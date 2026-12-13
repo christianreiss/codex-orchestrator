@@ -25,7 +25,6 @@ import {
 } from "$lib/api/memories";
 import { authStore } from "$lib/stores/auth";
 import { useFleetEngines } from "$lib/engines/fleet-engines";
-import { reactiveOptions } from "$lib/components/projects/reactive-options.svelte";
 
 export type LayerId = "tags" | "provenance";
 export const ALL_SCOPES: MemoryScope[] = ["shared", "project", "host"];
@@ -94,20 +93,17 @@ export class MemoriesState {
     cursor: this.cursor,
   });
 
-  private graphStore = fromStore(
-    createQuery(
-      reactiveOptions(() => ({
+  private graphStore = createQuery(
+      () => ({
         queryKey: memoriesKeys.graph(this.graphParams),
         queryFn: () => memoriesApi.graph(this.graphParams),
-      })),
-    ),
-  );
+      }),
+    );
   get query() {
-    return this.graphStore.current;
+    return this.graphStore;
   }
 
-  private deleteStore = fromStore(
-    createMutation({
+  private deleteStore = createMutation(() => ({
       mutationFn: (memory: MemoryRecord) => memoriesApi.delete(memory.scope, memory.record_id, memory.etag),
       onSuccess: () => {
         toast.success("Memory permanently deleted");
@@ -128,13 +124,12 @@ export class MemoriesState {
         }
         toast.error(error instanceof Error ? error.message : "Could not delete memory");
       },
-    }),
-  );
+    }));
   get deleting() {
-    return this.deleteStore.current.isPending;
+    return this.deleteStore.isPending;
   }
   confirmDelete() {
-    if (this.deleteTarget) this.deleteStore.current.mutate(this.deleteTarget);
+    if (this.deleteTarget) this.deleteStore.mutate(this.deleteTarget);
   }
 
   // ---- derived views of the graph response ----

@@ -103,7 +103,7 @@ async function fixture(page: Page, options: { disabledEngine?: string; failSetti
 }
 
 async function chooseEngine(page: Page, label = 'Claude') {
-  await page.getByRole('dialog').getByRole('button', { name: 'Engine', exact: true }).click();
+  await page.getByRole('dialog').getByRole('combobox', { name: 'Engine', exact: true }).click();
   await page.getByRole('option', { name: label, exact: true }).click();
 }
 async function assertNoOverflow(page: Page) {
@@ -175,7 +175,7 @@ test('creation failures preserve the draft and disabled engines are not offered'
   const { writes } = await fixture(page, { disabledEngine: 'grok', failCreate: true });
   await page.goto('/admin/api-keys?dialog=new');
   const dialog = page.getByRole('dialog');
-  await dialog.getByRole('button', { name: 'Engine', exact: true }).click();
+  await dialog.getByRole('combobox', { name: 'Engine', exact: true }).click();
   await expect(page.getByRole('option', { name: 'Claude', exact: true })).toBeVisible();
   await expect(page.getByRole('option', { name: /^Grok/ })).toHaveCount(0);
   await page.getByRole('option', { name: 'Claude', exact: true }).click();
@@ -235,9 +235,9 @@ test('API format and expiration can change without changing the assigned engine'
   await page.goto('/admin/api-keys?dialog=new');
   const dialog = page.getByRole('dialog');
   await chooseEngine(page, 'Codex');
-  await dialog.getByRole('button', { name: 'API format', exact: true }).click();
+  await dialog.getByRole('combobox', { name: 'API format', exact: true }).click();
   await page.getByRole('option', { name: 'Anthropic-compatible', exact: true }).click();
-  await expect(dialog.getByRole('button', { name: 'Engine', exact: true })).toHaveText('Codex');
+  await expect(dialog.getByRole('combobox', { name: 'Engine', exact: true })).toHaveText('Codex');
   await dialog.getByLabel('Name', { exact: true }).fill('Expiring connection');
   await dialog.getByRole('switch', { name: 'Set an expiration date' }).click();
   await dialog.getByLabel('Expiration date & time', { exact: true }).fill('2099-01-02T12:30');
@@ -253,11 +253,11 @@ test('Answered by: a provider API key pin sends no engine and shows where it goe
   const { writes } = await fixture(page, { sources: { openai: 'emulated' }, usable: { openai: 1 } });
   await page.goto('/admin/api-keys?dialog=new&engine=openai');
   const dialog = page.getByRole('dialog');
-  await expect(dialog.getByRole('button', { name: 'Answered by', exact: true })).toHaveText('API default (Subscription)');
+  await expect(dialog.getByRole('combobox', { name: 'Answered by', exact: true })).toHaveText('API default (Subscription)');
   await dialog.getByLabel('Name', { exact: true }).fill('Billed to OpenAI');
-  await dialog.getByRole('button', { name: 'Answered by', exact: true }).click();
+  await dialog.getByRole('combobox', { name: 'Answered by', exact: true }).click();
   await page.getByRole('option', { name: 'Provider API key', exact: true }).click();
-  await expect(dialog.getByRole('button', { name: 'Engine', exact: true })).toBeDisabled();
+  await expect(dialog.getByRole('combobox', { name: 'Engine', exact: true })).toBeDisabled();
   await expect(dialog).toContainText('Always forwarded to OpenAI with a stored provider key and billed to that account.');
   await dialog.getByRole('button', { name: 'Create key', exact: true }).click();
   await expect(dialog.getByRole('heading', { name: 'Key created' })).toBeVisible();
@@ -274,7 +274,7 @@ test('Answered by: the fallback pin sends source, fallback and engine', async ({
   await page.goto('/admin/api-keys?dialog=new&engine=openai');
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Name', { exact: true }).fill('Provider first');
-  await dialog.getByRole('button', { name: 'Answered by', exact: true }).click();
+  await dialog.getByRole('combobox', { name: 'Answered by', exact: true }).click();
   await page.getByRole('option', { name: 'Provider API key, then subscription', exact: true }).click();
   await expect(dialog).toContainText('the engine below answers instead and spends subscription quota');
   await expect(dialog.getByRole('button', { name: 'Create key', exact: true })).toBeDisabled();
@@ -289,9 +289,9 @@ test('Answered by: a subscription pin keeps the chosen engine', async ({ page })
   const { writes } = await fixture(page, { sources: { anthropic: 'upstream' }, usable: { anthropic: 1 } });
   await page.goto('/admin/api-keys?dialog=new&engine=claude');
   const dialog = page.getByRole('dialog');
-  await expect(dialog.getByRole('button', { name: 'Answered by', exact: true })).toHaveText('API default (Provider API key)');
+  await expect(dialog.getByRole('combobox', { name: 'Answered by', exact: true })).toHaveText('API default (Provider API key)');
   await dialog.getByLabel('Name', { exact: true }).fill('Stays on Claude');
-  await dialog.getByRole('button', { name: 'Answered by', exact: true }).click();
+  await dialog.getByRole('combobox', { name: 'Answered by', exact: true }).click();
   await page.getByRole('option', { name: 'Subscription', exact: true }).click();
   await expect(dialog.getByRole('button', { name: 'Create key', exact: true })).toBeDisabled();
   await chooseEngine(page, 'Claude');
@@ -362,7 +362,7 @@ test('Change backend: an API moves between default, engines and provider keys; o
   expect(writes[1]).toEqual({ path: '/admin/api/surfaces/openai/source', body: { source: 'upstream', fallback: null, provider_key_id: 1 } });
   await expect(menu).toContainText('OpenAI · Production OpenAI account');
   await expect(row).toContainText('pinned key first');
-  await expect(page.getByRole('button', { name: 'Backend for /v1', exact: true })).toBeDisabled();
+  await expect(page.getByRole('combobox', { name: 'Backend for /v1', exact: true })).toBeDisabled();
 
   // Key to key, and the fallback, apply at once.
   await menu.click();
@@ -530,7 +530,7 @@ test('Change routing: edits a key in place and sends only what changed', async (
   await page.getByRole('menuitem', { name: 'Change routing…' }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByRole('heading', { name: 'Change routing of CI' })).toBeVisible();
-  const answer = dialog.getByRole('button', { name: 'Answered by', exact: true });
+  const answer = dialog.getByRole('combobox', { name: 'Answered by', exact: true });
   await expect(answer).toHaveText('API default (Subscription)');
   await expect(dialog.getByRole('button', { name: 'Save routing', exact: true })).toBeDisabled();
 
@@ -539,7 +539,7 @@ test('Change routing: edits a key in place and sends only what changed', async (
   await page.getByRole('option', { name: 'Provider API key, then subscription', exact: true }).click();
   await expect(dialog.getByRole('status')).toContainText("This key's requests will be billed to your OpenAI account; a fallback spends subscription quota.");
   await expect(dialog).toContainText('Used when the subscription answers.');
-  await dialog.getByRole('button', { name: 'Engine', exact: true }).click();
+  await dialog.getByRole('combobox', { name: 'Engine', exact: true }).click();
   await page.getByRole('option', { name: 'Claude', exact: true }).click();
 
   // A draft is not dropped by accident.
@@ -559,7 +559,7 @@ test('Change routing: edits a key in place and sends only what changed', async (
   // Back to the API default clears both halves of the route together.
   await renamed.getByRole('button', { name: 'Actions for CI runner', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Change routing…' }).click();
-  await dialog.getByRole('button', { name: 'Answered by', exact: true }).click();
+  await dialog.getByRole('combobox', { name: 'Answered by', exact: true }).click();
   await page.getByRole('option', { name: 'API default (Subscription)', exact: true }).click();
   await dialog.getByRole('button', { name: 'Save routing', exact: true }).click();
   await expect(dialog).toHaveCount(0);
@@ -572,11 +572,11 @@ test('Change routing: a refusal stays in the dialog with the draft', async ({ pa
   await page.getByRole('button', { name: 'Actions for CI', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Change routing…' }).click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByRole('button', { name: 'Engine', exact: true }).click();
+  await dialog.getByRole('combobox', { name: 'Engine', exact: true }).click();
   await page.getByRole('option', { name: 'Claude', exact: true }).click();
   await dialog.getByRole('button', { name: 'Save routing', exact: true }).click();
   await expect(dialog.getByRole('alert')).toContainText('Claude is switched off fleet-wide');
-  await expect(dialog.getByRole('button', { name: 'Engine', exact: true })).toHaveText('Claude');
+  await expect(dialog.getByRole('combobox', { name: 'Engine', exact: true })).toHaveText('Claude');
   expect(writes).toEqual([{ method: 'PATCH', path: '/admin/openai/keys/7', body: { backend_engine: 'claude' } }]);
 });
 
@@ -587,7 +587,7 @@ test('Change routing: a provider answer of its own can start with one provider k
   await page.getByRole('button', { name: 'Actions for CI', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Change routing…' }).click();
   const dialog = page.getByRole('dialog');
-  const pin = dialog.getByRole('button', { name: 'Provider key', exact: true });
+  const pin = dialog.getByRole('combobox', { name: 'Provider key', exact: true });
   await expect(pin).toHaveText('Any OpenAI key (failover order)');
   await pin.click();
   await page.getByRole('option', { name: /^Production OpenAI account/ }).click();

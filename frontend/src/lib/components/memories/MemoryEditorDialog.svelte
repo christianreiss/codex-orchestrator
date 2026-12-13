@@ -41,7 +41,7 @@
 
   const qc = useQueryClient();
   const hostsQuery = hostsListQuery();
-  const projectsQuery = createQuery({ queryKey: projectKeys.list, queryFn: fetchProjects });
+  const projectsQuery = createQuery(() => ({ queryKey: projectKeys.list, queryFn: fetchProjects }));
 
   const NONE = "none";
   let scope = $state<MemoryScope>("shared");
@@ -72,8 +72,8 @@
   let wasOpen = false;
   let reloading = $state(false);
 
-  const hosts = $derived($hostsQuery.data?.hosts ?? []);
-  const projects = $derived($projectsQuery.data?.projects ?? []);
+  const hosts = $derived(hostsQuery.data?.hosts ?? []);
+  const projects = $derived(projectsQuery.data?.projects ?? []);
 
   // Every editable field, compared against its value when the dialog opened.
   const snapshot = () => JSON.stringify([scope, memoryId, hostId, projectSlug, title, summary, content, tagsInput, metadataMode, metadataInput, metadataRows, engine]);
@@ -87,7 +87,7 @@
 
   /** Escape, overlay, X and Cancel ask before discarding an unsaved edit. */
   function requestOpenChange(next: boolean): void {
-    if (!next && ($mutation.isPending || (dirty && !window.confirm(mode === "create" ? "Discard the new memory?" : "Discard your changes to this memory?")))) return;
+    if (!next && (mutation.isPending || (dirty && !window.confirm(mode === "create" ? "Discard the new memory?" : "Discard your changes to this memory?")))) return;
     setOpen(next);
   }
 
@@ -211,7 +211,7 @@
     return null;
   }
 
-  const mutation = createMutation({
+  const mutation = createMutation(() => ({
     mutationFn: async () => {
       validationError = null;
       const id = memoryId.trim();
@@ -285,12 +285,12 @@
       validationError = message;
       toast.error(message);
     },
-  });
+  }));
 
   function submit(event: SubmitEvent): void {
     event.preventDefault();
     conflict = null;
-    $mutation.mutate();
+    mutation.mutate();
   }
 
   async function reloadLatest(): Promise<void> {
@@ -372,7 +372,7 @@
         </Alert.Root>
       {/if}
 
-      <fieldset disabled={$mutation.isPending} class="grid gap-4 sm:grid-cols-2">
+      <fieldset disabled={mutation.isPending} class="grid gap-4 sm:grid-cols-2">
         <div class="grid gap-1.5">
           <Label for="memory-scope">Scope</Label>
           {#if mode === "create"}
@@ -500,9 +500,9 @@
       {/if}
 
       <Dialog.Footer>
-        <Button type="button" variant="outline" onclick={() => requestOpenChange(false)} disabled={$mutation.isPending}>Cancel</Button>
-        <Button type="submit" disabled={$mutation.isPending || !memoryId.trim() || !content.trim()}>
-          {$mutation.isPending ? "Saving…" : mode === "create" ? "Create memory" : "Save changes"}
+        <Button type="button" variant="outline" onclick={() => requestOpenChange(false)} disabled={mutation.isPending}>Cancel</Button>
+        <Button type="submit" disabled={mutation.isPending || !memoryId.trim() || !content.trim()}>
+          {mutation.isPending ? "Saving…" : mode === "create" ? "Create memory" : "Save changes"}
         </Button>
       </Dialog.Footer>
     </form>

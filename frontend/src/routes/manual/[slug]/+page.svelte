@@ -9,15 +9,15 @@
 
   const slug = $derived(page.params.slug ?? "");
 
-  const manifestQuery = createQuery({
+  const manifestQuery = createQuery(() => ({
     queryKey: ["manual", "manifest"],
     queryFn: fetchManifest,
     staleTime: 5 * 60_000,
-  });
+  }));
 
-  const articles = $derived($manifestQuery.data?.articles ?? []);
+  const articles = $derived(manifestQuery.data?.articles ?? []);
   const summary = $derived(articles.find((a) => a.slug === slug));
-  const notFound = $derived(!$manifestQuery.isLoading && !!articles.length && !summary);
+  const notFound = $derived(!manifestQuery.isLoading && !!articles.length && !summary);
 </script>
 
 <PageShell title={notFound ? "Article not found" : (summary?.title ?? slug)} description={summary?.summary}>

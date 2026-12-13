@@ -25,22 +25,22 @@ export interface GitCommitSettings {
 export const gitCommitSettingsKey = ["settings", "git-commit"] as const;
 
 export function gitCommitSettingsQuery() {
-  return createQuery<GitCommitSettings>({
+  return createQuery<GitCommitSettings>(() => ({
     queryKey: gitCommitSettingsKey,
     queryFn: () => api.get<GitCommitSettings>("/admin/git-director/commit-settings"),
-  });
+  }));
 }
 
 export function gitCommitSettingsMutation(opts: MutationOpts<GitCommitSettings, GitCommitSettings> = {}) {
   const client = useQueryClient();
-  return createMutation<GitCommitSettings, Error, GitCommitSettings>({
+  return createMutation<GitCommitSettings, Error, GitCommitSettings>(() => ({
     mutationFn: (settings) => api.post<GitCommitSettings>("/admin/git-director/commit-settings", settings),
     ...opts,
     onSettled: (...args) => {
       void client.invalidateQueries({ queryKey: gitCommitSettingsKey });
       opts.onSettled?.(...args);
     },
-  });
+  }));
 }
 
 export interface GitWorktreeRow {
@@ -112,17 +112,17 @@ export const gitDirectorKeys = {
 };
 
 export function gitDirectorStateQuery() {
-  return createQuery<GitDirectorState>({
+  return createQuery<GitDirectorState>(() => ({
     queryKey: gitDirectorKeys.state,
     queryFn: () => api.get<GitDirectorState>("/admin/git-director/state"),
-  });
+  }));
 }
 
 export function gitDirectorClonesQuery() {
-  return createQuery<{ clones: GitCloneRow[] }>({
+  return createQuery<{ clones: GitCloneRow[] }>(() => ({
     queryKey: gitDirectorKeys.clones,
     queryFn: () => api.get<{ clones: GitCloneRow[] }>("/admin/git-director"),
-  });
+  }));
 }
 
 function invalidateAll() {
@@ -132,33 +132,33 @@ function invalidateAll() {
 
 export function gitDirectorStateMutation(opts: MutationOpts<GitDirectorState, boolean> = {}) {
   const invalidate = invalidateAll();
-  return createMutation<GitDirectorState, Error, boolean>({
+  return createMutation<GitDirectorState, Error, boolean>(() => ({
     mutationFn: (enabled) => api.post<GitDirectorState>("/admin/git-director/state", { enabled }),
     ...opts,
     onSettled: (...args) => {
       invalidate();
       opts.onSettled?.(...args);
     },
-  });
+  }));
 }
 
 export function gitDirectorEvictMutation(opts: MutationOpts<unknown, string> = {}) {
   const invalidate = invalidateAll();
-  return createMutation<unknown, Error, string>({
+  return createMutation<unknown, Error, string>(() => ({
     mutationFn: (id) => api.post(`/admin/git-director/worktrees/${id}/release`),
     ...opts,
     onSettled: (...args) => {
       invalidate();
       opts.onSettled?.(...args);
     },
-  });
+  }));
 }
 
 export function gitDirectorDecideMutation(
   opts: MutationOpts<GitRequestRow, { id: string; verdict: "allow" | "deny"; reason?: string }> = {},
 ) {
   const invalidate = invalidateAll();
-  return createMutation<GitRequestRow, Error, { id: string; verdict: "allow" | "deny"; reason?: string }>({
+  return createMutation<GitRequestRow, Error, { id: string; verdict: "allow" | "deny"; reason?: string }>(() => ({
     mutationFn: ({ id, verdict, reason }) =>
       api.post<GitRequestRow>(`/admin/git-director/requests/${id}/decide`, { verdict, reason }),
     ...opts,
@@ -166,5 +166,5 @@ export function gitDirectorDecideMutation(
       invalidate();
       opts.onSettled?.(...args);
     },
-  });
+  }));
 }

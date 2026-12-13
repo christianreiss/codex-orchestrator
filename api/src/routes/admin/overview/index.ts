@@ -48,6 +48,7 @@ import { adminSpaHtmlPreHandler } from '../pages/static.js';
 import { engineMessage } from '../parse.js';
 import { CLAUDE_DEFAULT_MODEL } from '../../../services/claude-models.js';
 import { assertFleetEngineEnabledForAdmin, disabledEngines, readFleetEngineState } from '../../../services/engine-switch.js';
+import type { HostDetailOverview, HostDetailRow, HostListRow } from '../../../contracts/hosts.js';
 
 function intQuery(value: unknown, fallback: number): number {
   const n = Number(value);
@@ -388,15 +389,19 @@ kimi_version_stale: isClientVersionStale(kimiAvailable?.fetched_at),
     return ok({ ...info, last_event_id: lastEventId ?? 0 });
   });
 
+  // Cached targets only: host readiness must never probe providers or refresh releases.
+  async function cachedReadinessTargets() {
+    const snapshots = createVersionSnapshotService({ db: ctx.db, installationId: null });
+    const [codex, claude, grok, kimi] = await Promise.all([
+      snapshots.summary(ENGINE_CODEX), snapshots.summary(ENGINE_CLAUDE), snapshots.summary(ENGINE_GROK), snapshots.summary(ENGINE_KIMI),
+    ]);
+    return { codex, claude, grok, kimi };
+  }
+
   // ── /admin/hosts (JSON listing) ───────────────────────────────────────────
   app.get('/admin/hosts', { preHandler: [adminSpa, app.requireAdmin] }, async () => {
     await pruneHosts(ctx.db);
-    // Cached targets only: this list must never probe providers or refresh releases.
-    const snapshots = createVersionSnapshotService({ db: ctx.db, installationId: null });
-    const [codexTarget, claudeTarget, grokTarget, kimiTarget] = await Promise.all([
-      snapshots.summary(ENGINE_CODEX), snapshots.summary(ENGINE_CLAUDE), snapshots.summary(ENGINE_GROK), snapshots.summary(ENGINE_KIMI),
-    ]);
-    const targets = { codex: codexTarget, claude: claudeTarget, grok: grokTarget, kimi: kimiTarget };
+    const targets = await cachedReadinessTargets();
     const [rows, codexCanonical, claudeCanonical, tokenRows, grokCanonical, kimiCanonical] = await Promise.all([
       visibleHosts().then(rows=>[...rows].sort((a,b)=>a.fqdn.localeCompare(b.fqdn))),
       canonicalMetadata(ENGINE_CODEX),
@@ -420,7 +425,7 @@ kimi_version_stale: isClientVersionStale(kimiAvailable?.fetched_at),
       [ENGINE_KIMI]: kimiCanonical?.sha256 ?? null,
     };
     return ok({
-      hosts: rows.map((h) => {
+      hosts: rows.map((h): HostListRow<Date> => {
         const auth = hostAuthSummary(h, canonicalDigests);
         return {
           engine_readiness: hostEngineReadiness(h, targets),
@@ -524,13 +529,14 @@ kimi_recent_digests: [],
         canonicalMetadata(ENGINE_CLAUDE),
         ownedSnapshot().table('installTokens').by('hostId',id).toSorted((a,b)=>b.id-a.id).slice(0,1),
       ]);
-    const [grokCanonical, kimiCanonical, grokVersions, grokAvailable, kimiVersions, kimiAvailable] = await Promise.all([
+    const [grokCanonical, kimiCanonical, grokVersions, grokAvailable, kimiVersions, kimiAvailable, readinessTargets] = await Promise.all([
       canonicalMetadata(ENGINE_GROK),
       canonicalMetadata(ENGINE_KIMI),
       clientVersions.versionSummary(ENGINE_GROK),
       clientVersions.availableClientVersion(false, ENGINE_GROK),
       clientVersions.versionSummary(ENGINE_KIMI),
       clientVersions.availableClientVersion(false, ENGINE_KIMI),
+      cachedReadinessTargets(),
     ]);
     const auth = hostAuthSummary(h, {
       [ENGINE_CODEX]: codexCanonical?.sha256 ?? null,
@@ -592,15 +598,17 @@ kimi_recent_digests: [],
         model_override: h.modelOverride,
         reasoning_effort_override: h.reasoningEffortOverride,
         claude_model_override: h.claudeModelOverride,
+        claude_reasoning_effort_override: h.claudeReasoningEffortOverride,
         client_version_override: h.clientVersionOverride,
         claude_client_version_override: h.claudeClientVersionOverride,
         agents_document_id_override: h.agentsDocumentIdOverride,
+        engine_readiness: hostEngineReadiness(h, readinessTargets),
         effective_auto_update_enabled:
           h.autoUpdateOverride === null ? autoUpdateEnabled : h.autoUpdateOverride === 1,
         auto_update_label: null,
         config_version: Number(h.configVersion ?? 0),
         ...installerState(installerRows[0]),
-      },
+      } satisfies HostDetailRow<Date>,
       overview: {
         versions: {
           client_version: resolveAliasedVersion(codexVersions.client_version, codexAvailable),
@@ -619,7 +627,7 @@ kimi_version_stale: isClientVersionStale(kimiAvailable?.fetched_at),
         reverse_dns_enabled: reverseDnsEnabled,
         auto_update_enabled: autoUpdateEnabled,
         inactivity_window_days: inactivityWindowDays,
-      },
+      } satisfies HostDetailOverview,
     });
   });
 

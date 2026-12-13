@@ -15,12 +15,13 @@
  * request; the WS `engine.state.changed` and `settings.changed` events keep it
  * current across tabs. Host counts and actors live on `engineStateQuery`.
  */
-import { derived, type Readable } from "svelte/store";
+import { toStore, type Readable } from "svelte/store";
 import { engineActiveQuery } from "$lib/api/settings";
 import { fleetEngineView, type FleetEngineView } from "./fleet-state";
 
 export { FLEET_DISABLED_TAG, fleetDisabledTitle, type FleetEngineView } from "./fleet-state";
 
 export function useFleetEngines(): Readable<FleetEngineView> {
-  return derived(engineActiveQuery(), ($query) => fleetEngineView($query.data));
+  const query = engineActiveQuery();
+  return toStore(() => fleetEngineView(query.data));
 }

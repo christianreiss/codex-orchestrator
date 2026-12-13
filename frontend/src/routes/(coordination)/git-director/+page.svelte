@@ -43,8 +43,8 @@
   const search = $derived(filterState.values.q);
   let open = $state(false);
   let selection = $state<GitSelection | null>(null);
-  const cloneRows = $derived($clones.data?.clones ?? []);
-  const rows = $derived($clones.data ? buildGitRows(cloneRows, view, search) : undefined);
+  const cloneRows = $derived(clones.data?.clones ?? []);
+  const rows = $derived(clones.data ? buildGitRows(cloneRows, view, search) : undefined);
   const chosen = $derived(cloneRows.find((c) => c.clone_id === selection?.cloneId));
   const heading = $derived(selectionTitle(chosen, selection));
   const mergeCount = $derived(cloneRows.reduce((n, c) => n + c.leases.length, 0));
@@ -68,7 +68,7 @@
     open = true;
   }
   const emptyTitle = $derived(view === "worktrees" ? "No active worktrees" : view === "merges" ? "No open merge requests" : "No history yet");
-  const status = $derived($stateQuery.data);
+  const status = $derived(stateQuery.data);
 </script>
 
 {#snippet tabs()}
@@ -91,8 +91,8 @@
   toggle={{
     label: "Enable git merges",
     checked: status?.enabled ?? false,
-    disabled: !canMutate || $stateQuery.isPending || !status || $toggleMutation.isPending,
-    onChange: (next) => $toggleMutation.mutate(next),
+    disabled: !canMutate || stateQuery.isPending || !status || toggleMutation.isPending,
+    onChange: (next) => toggleMutation.mutate(next),
   }}
 >
   {#snippet actions()}
@@ -110,7 +110,7 @@
     {@render tabs()}
     <GitCommitSettingsSection />
   {:else}
-  {#if $clones.data}<StatStrip items={stats} />{/if}
+  {#if clones.data}<StatStrip items={stats} />{/if}
 
   <Toolbar bind:search={filterState.values.q} filtersActive={filterState.active} onClearFilters={() => filterState.clear()} searchPlaceholder="Search repository, host, user, task or branch…">
     {#snippet filters()}{@render tabs()}{/snippet}
@@ -120,9 +120,9 @@
     {#snippet list()}
       <DataTable
         items={rows}
-        loading={$clones.isPending}
-        error={$clones.error ?? null}
-        onRetry={() => $clones.refetch()}
+        loading={clones.isPending}
+        error={clones.error ?? null}
+        onRetry={() => clones.refetch()}
         key={(row) => `${row.kind}:${row.id}`}
         {emptyTitle}
         emptyIcon={GitMerge}
@@ -179,9 +179,9 @@
         clone={chosen}
         {selection}
         {canMutate}
-        busy={$decide.isPending || $evict.isPending}
-        onDecide={(id, verdict) => $decide.mutate({ id, verdict })}
-        onRelease={(id) => $evict.mutate(id)}
+        busy={decide.isPending || evict.isPending}
+        onDecide={(id, verdict) => decide.mutate({ id, verdict })}
+        onRelease={(id) => evict.mutate(id)}
       />
     {/snippet}
   </ListDetail>

@@ -3,6 +3,7 @@
   import { base } from "$app/paths";
   import { formatDateTime } from "$lib/utils/format";
   import { Button } from "$lib/components/ui/button";
+  import { SimpleSelect } from "$lib/components/ui/select";
   import * as Dialog from "$lib/components/ui/dialog";
   import * as Sheet from "$lib/components/ui/sheet";
   import type { ChatRoom } from "$lib/api/roomChats";
@@ -73,17 +74,21 @@
               >{/if}
           </li>{/each}
       </ul>
-      {#if editable}<label class="mt-4 block text-body-sm"
-          >Invite an agent<select
+      {#if editable}<div class="mt-4 text-body-sm">
+          <label class="block" for="room-invite-agent">Invite an agent</label>
+          <SimpleSelect
+            id="room-invite-agent"
+            class="mt-1 w-full"
             bind:value={invite}
             disabled={busy || !!retryAction}
-            class="mt-1 h-9 w-full rounded border border-input bg-background px-2"
-            ><option value="">Choose agent…</option
-            >{#each candidates.filter((a) => a.engine !== "server" && !room.members.some((m) => m.id === a.id)) as agent (agent.id)}<option
-                value={agent.id}>{agent.name ?? agent.alias ?? agent.address}{agent.engine === "external" ? " (External client)" : ""}</option
-              >{/each}</select
-          ></label
-        ><Button
+            options={[
+              { value: "", label: "Choose agent…" },
+              ...candidates
+                .filter((a) => a.engine !== "server" && !room.members.some((m) => m.id === a.id))
+                .map((agent) => ({ value: agent.id, label: `${agent.name ?? agent.alias ?? agent.address}${agent.engine === "external" ? " (External client)" : ""}` })),
+            ]}
+          />
+        </div><Button
           class="mt-2"
           size="sm"
           variant="outline"

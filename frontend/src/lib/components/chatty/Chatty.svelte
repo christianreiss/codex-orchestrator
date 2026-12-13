@@ -7,7 +7,6 @@
    * page (/assistant) the same mounted panel moves into the page's conversation
    * column (dock.slot), so there is never a second conversation or stream.
    */
-  import { toStore } from "svelte/store";
   import { onMount, tick, untrack } from "svelte";
   import { page } from "$app/state";
   import { goto } from "$app/navigation";
@@ -76,16 +75,16 @@
   const can = $derived($authStore.can("chatty.use"));
   // No polling (idle-network guard): a request started in another tab of this browser arrives over a
   // BroadcastChannel; one started elsewhere shows when this tab regains focus.
-  const status = createQuery(toStore(() => ({ queryKey: [...chattyKeys.status, $authStore.user?.id], queryFn: fetchChattyStatus, enabled: can, retry: false, refetchOnWindowFocus: true })));
+  const status = createQuery(() => ({ queryKey: [...chattyKeys.status, $authStore.user?.id], queryFn: fetchChattyStatus, enabled: can, retry: false, refetchOnWindowFocus: true }));
   /** An active run keeps the session and its stream alive while the panel is closed, so the launcher stays honest. */
   let watching = $state(false);
-  const session = createQuery(toStore(() => ({ queryKey: [...chattyKeys.session, $authStore.user?.id], queryFn: () => fetchChattySession(), enabled: (dock.open || watching) && can, retry: false })));
-  const ready = $derived(!!$status.data?.ready);
-  const active = $derived($session.data?.active ?? null);
+  const session = createQuery(() => ({ queryKey: [...chattyKeys.session, $authStore.user?.id], queryFn: () => fetchChattySession(), enabled: (dock.open || watching) && can, retry: false }));
+  const ready = $derived(!!status.data?.ready);
+  const active = $derived(session.data?.active ?? null);
   const phase = $derived(phaseOf(active));
-  $effect(() => { watching = !!active || !!$status.data?.active; });
-  const selectionLocked = $derived(busy || !!active || !$session.data);
-  const events = $derived([...($session.data?.generation === olderGeneration ? older : []), ...($session.data?.events ?? [])].filter((e, i, a) => a.findIndex((x) => x.id === e.id) === i));
+  $effect(() => { watching = !!active || !!status.data?.active; });
+  const selectionLocked = $derived(busy || !!active || !session.data);
+  const events = $derived([...(session.data?.generation === olderGeneration ? older : []), ...(session.data?.events ?? [])].filter((e, i, a) => a.findIndex((x) => x.id === e.id) === i));
   const items = $derived(timeline(events));
   /** The strip only offers the pending card while its buttons are out of view. */
   const pendingCard = $derived.by(() => {
@@ -99,21 +98,21 @@
   const applying = $derived(items.some((i) => i.type === "action" && cardStateOf(i.event, i.results, active) === "approved"));
   /** Typed names and notes of open change cards; the panel owns them so a minimize keeps them. */
   let cardDrafts = $state<Record<string, { typed: string; note: string; declining: boolean }>>({});
-  const unavailableReason = $derived(reasonText($status.data?.engines.find((e) => e.reason)?.reason));
-  const canSend = $derived(ready && !busy && !!$session.data && (!active || phase === "waiting_input"));
+  const unavailableReason = $derived(reasonText(status.data?.engines.find((e) => e.reason)?.reason));
+  const canSend = $derived(ready && !busy && !!session.data && (!active || phase === "waiting_input"));
   const stoppable = $derived(!!active && phase !== "waiting_input");
   const working = $derived(phase === "queued" || phase === "thinking" || phase === "tool");
   const needsYou = $derived(phase === "waiting_confirmation" && !pendingExpired);
   const caption = $derived(
-    $session.isPending && dock.open ? "Loading…"
-    : $session.error && !$session.data ? "Conversation not loaded"
+    session.isPending && dock.open ? "Loading…"
+    : session.error && !session.data ? "Conversation not loaded"
     : phase === "waiting_confirmation" && pendingExpired ? "The proposal expired"
     : stateCaption(phase, ready),
   );
   /** The live run already shows what it is doing; the bare "Thinking…" line covers a run with no step yet. */
   const liveRun = $derived.by(() => { const last = items.at(-1); return last?.type === "activity" && isLive(last.runId, active); });
   /** The launcher (closed panel) reads the status poll; the open panel reads its session. */
-  const launcherPhase = $derived(active ? phase : ($status.data?.active?.phase ?? null));
+  const launcherPhase = $derived(active ? phase : (status.data?.active?.phase ?? null));
   const launcherWorking = $derived(launcherPhase === "queued" || launcherPhase === "thinking" || launcherPhase === "tool");
   const launcherNeedsYou = $derived(active ? needsYou : launcherPhase === "waiting_confirmation");
   // A finished request shows a content face for a few seconds; a failed one shows trouble until the next question.
@@ -158,18 +157,18 @@
   // `@` candidates: loaded the first time the operator types `@`, each list only with its read permission.
   let mentionsWanted = $state(false);
   const mentionSource = (key: string, capability: Capability, load: () => Promise<MentionCandidate[]>) =>
-    createQuery(toStore(() => ({ queryKey: ["chatty", "mentions", key], queryFn: load, enabled: mentionsWanted && can && $authStore.can(capability), staleTime: 60_000, retry: false })));
+    createQuery(() => ({ queryKey: ["chatty", "mentions", key], queryFn: load, enabled: mentionsWanted && can && $authStore.can(capability), staleTime: 60_000, retry: false }));
   // Host state in the hosts table's own words ("Online", "Offline"), never the raw status field.
   const mentionHosts = mentionSource("hosts", "hosts.read", async () => ((await api.get<HostsListResponse>("/admin/hosts")).hosts ?? []).map((h) => ({ kind: "host" as const, id: String(h.id), label: h.fqdn, detail: hostStatusLabel(h) })));
   const mentionAccounts = mentionSource("accounts", "auth.read_metadata", async () => (await accountsApi.list()).accounts.map((a) => ({ kind: "account" as const, id: String(a.id), label: a.label, detail: engineLabel(a.engine) })));
   const mentionProjects = mentionSource("projects", "projects.read", async () => (await fetchProjects()).map((p) => ({ kind: "project" as const, id: p.slug, label: p.slug })));
   const mentionWorkflows = mentionSource("workflows", "workflows.read", async () => (await workflowsApi.list({ status: "active" })).items.map((w) => ({ kind: "workflow" as const, id: w.slug, label: w.slug })));
   const mentionSkills = mentionSource("skills", "content.read", async () => (await fetchSkills()).map((k) => ({ kind: "skill" as const, id: k.slug, label: k.slug })));
-  const mentionCandidates = $derived([$mentionHosts, $mentionAccounts, $mentionProjects, $mentionWorkflows, $mentionSkills].flatMap((q) => q.data ?? []));
-  const mentionsLoading = $derived([$mentionHosts, $mentionAccounts, $mentionProjects, $mentionWorkflows, $mentionSkills].some((q) => q.isFetching && !q.data));
+  const mentionCandidates = $derived([mentionHosts, mentionAccounts, mentionProjects, mentionWorkflows, mentionSkills].flatMap((q) => q.data ?? []));
+  const mentionsLoading = $derived([mentionHosts, mentionAccounts, mentionProjects, mentionWorkflows, mentionSkills].some((q) => q.isFetching && !q.data));
 
   // Drafts belong to the conversation (INT-8) and survive a reload.
-  const key = $derived(draftKey($authStore.user?.id, $session.data?.generation));
+  const key = $derived(draftKey($authStore.user?.id, session.data?.generation));
   $effect(() => { const k = key; if (k) untrack(() => { if (!draft) draft = loadDraft(k); }); });
   function draftChanged() { draftRevision++; saveDraft(key, draft); }
   /** A command pill adds to the draft at the caret instead of replacing what was typed. */
@@ -191,7 +190,7 @@
   function trackReading() { if (timelineEl) followingLatest = timelineEl.scrollHeight - timelineEl.scrollTop - timelineEl.clientHeight < 64; if (followingLatest) unreadOutput = false; }
 
   async function openPanel(text?: string) {
-    if (!can || !$status.data?.visible) return;
+    if (!can || !status.data?.visible) return;
     dock.open = true;
     if (text) { draft = text; draftChanged(); }
     await tick();
@@ -202,7 +201,7 @@
   }
   let focusPendingOnOpen = $state(false);
   $effect(() => {
-    if (!dock.open || !focusPendingOnOpen || !$session.data) return;
+    if (!dock.open || !focusPendingOnOpen || !session.data) return;
     focusPendingOnOpen = false;
     if (phase === "waiting_confirmation" && pendingCardId) void tick().then(() => requestAnimationFrame(() => void jumpToPending(true)));
   });
@@ -245,8 +244,8 @@
     if (command?.kind === "error") { error = command.message; return; }
     const message = command?.kind === "prompt" ? command.text : text;
     const submittedRevision = draftRevision;
-    if (!message.trim() || !canSend || !$session.data) return;
-    const generation = $session.data.generation;
+    if (!message.trim() || !canSend || !session.data) return;
+    const generation = session.data.generation;
     // Mentions belong to the composer's draft; a starter or suggestion sends none.
     const sent = fromComposer ? mentionPayload(mentions.filter((m) => text.includes(`@${m.label}`))) : [];
     followingLatest = true;
@@ -279,19 +278,19 @@
   /** A reset asked for before the conversation loaded (New chat on a cold Chatty page) runs once it has. */
   let pendingReset = $state<"new" | "clear" | null>(null);
   $effect(() => {
-    if (!pendingReset || !$session.data || busy) return;
+    if (!pendingReset || !session.data || busy) return;
     const kind = pendingReset;
     pendingReset = null;
     void untrack(() => reset(kind));
   });
   async function reset(kind: "new" | "clear") {
-    if (!$session.data) { pendingReset = kind; return; }
+    if (!session.data) { pendingReset = kind; return; }
     if (busy) return;
     // An empty conversation has nothing to keep or delete.
     if (!events.length && !active) { confirmReset = null; focusComposer(); return; }
     if (confirmReset !== kind && (kind === "clear" || active || applying)) { confirmReset = kind; return; }
     confirmReset = null;
-    const generation = $session.data.generation, oldKey = key;
+    const generation = session.data.generation, oldKey = key;
     await operation(async () => {
       if (kind === "new") await startChattyConversation(); else await deleteChattyConversation(generation);
       older = []; olderGeneration = 0; retryMessage = null; decisions = {}; cardDrafts = {}; proposals.clear();
@@ -322,9 +321,9 @@
     finally { loadingOlder = false; }
   }
   async function decide(id: string, approve: boolean, confirmText = "", note = "") {
-    if (!$session.data) return;
+    if (!session.data) return;
     decisions = { ...decisions, [id]: { busy: true } };
-    const body: ChattyDecision = { generation: $session.data.generation, approve };
+    const body: ChattyDecision = { generation: session.data.generation, approve };
     if (approve && confirmText) body.confirm_text = confirmText;
     if (!approve && note) body.note = note;
     try {
@@ -404,7 +403,7 @@
 
   let seenCount = 0;
   $effect(() => {
-    const count = $session.data?.events.length;
+    const count = session.data?.events.length;
     if (dock.open && count) {
       const grew = count > seenCount;
       seenCount = count;
@@ -414,7 +413,7 @@
   });
   $effect(() => {
     const el = timelineEl;
-    if (!dock.open || !el || savedScroll === null || !$session.data) return;
+    if (!dock.open || !el || savedScroll === null || !session.data) return;
     const top = savedScroll;
     savedScroll = null;
     void tick().then(() => { el.scrollTop = top; });
@@ -442,7 +441,7 @@
   onMount(() => {
     const show = (event: Event) => { const text = (event as CustomEvent<{ text?: string } | undefined>).detail?.text; void openPanel(text); };
     const flip = () => {
-      if (!$status.data?.visible || dock.slot) return;
+      if (!status.data?.visible || dock.slot) return;
       // On the Chatty page the current conversation lives in the page, not in a panel over it.
       if (onChattyPage) void goto(`${base}/assistant?c=current`); else toggle();
     };
@@ -455,7 +454,7 @@
   });
 </script>
 
-{#if can && $status.data?.visible}
+{#if can && status.data?.visible}
   <!-- The Chatty page lists the current conversation itself; a launcher there would open it a second time. -->
   {#if !dock.open}
     {#if !onChattyPage}
@@ -484,7 +483,7 @@
         <DropdownMenu.Root>
           <DropdownMenu.Trigger class="chatty-icon-button" aria-label="More Chatty actions" title="More"><Ellipsis size={16} /></DropdownMenu.Trigger>
           <DropdownMenu.Content align="end" class="w-64">
-            <DropdownMenu.Item disabled={busy || !$session.data} onSelect={() => void reset("new")}><SquarePen size={16} aria-hidden="true" />New chat</DropdownMenu.Item>
+            <DropdownMenu.Item disabled={busy || !session.data} onSelect={() => void reset("new")}><SquarePen size={16} aria-hidden="true" />New chat</DropdownMenu.Item>
             {#if !dock.slot}
               <DropdownMenu.Item onSelect={() => void goto(`${base}/assistant`)}><AppWindow size={16} aria-hidden="true" />Open full page</DropdownMenu.Item>
             {/if}
@@ -493,7 +492,7 @@
               <DropdownMenu.Item onSelect={() => void goto(`${base}/settings#chatty`).then(() => { if (dock.phone && !dock.slot) dock.open = false; })}><Settings size={16} aria-hidden="true" />Chatty settings</DropdownMenu.Item>
             {/if}
             <DropdownMenu.Separator />
-            <DropdownMenu.Item disabled={busy || !$session.data} onSelect={() => void reset("clear")}><Trash2 size={16} aria-hidden="true" />Delete conversation…</DropdownMenu.Item>
+            <DropdownMenu.Item disabled={busy || !session.data} onSelect={() => void reset("clear")}><Trash2 size={16} aria-hidden="true" />Delete conversation…</DropdownMenu.Item>
           </DropdownMenu.Content>
         </DropdownMenu.Root>
         {#if !dock.slot}
@@ -502,16 +501,16 @@
       </header>
 
       <div bind:this={timelineEl} onscroll={trackReading} class="chatty-log min-h-0 flex-1 overflow-y-auto overscroll-contain px-3" role="log" aria-label="Chatty conversation">
-        {#if $session.data && ($session.data.generation === olderGeneration ? olderHasMore : $session.data.has_older)}
+        {#if session.data && (session.data.generation === olderGeneration ? olderHasMore : session.data.has_older)}
           <Button variant="outline" class="chatty-element chatty-older mt-3" aria-disabled={busy || loadingOlder} aria-busy={loadingOlder} onclick={() => { if (!(busy || loadingOlder)) void more(); }}>{loadingOlder ? "Loading older messages…" : "Load older messages"}</Button>
           <p class="mt-1 text-body-sm text-destructive empty:hidden" role="status">{olderError ? "Older messages did not load. Try again." : ""}</p>
         {/if}
-        {#if $session.isPending}
+        {#if session.isPending}
           <p class="flex items-center justify-center gap-2 py-12 text-body-sm text-muted-foreground" role="status"><ChattyMascot size={20} thinking />Loading the conversation…</p>
-        {:else if $session.error && !$session.data}
+        {:else if session.error && !session.data}
           <div class="mx-auto flex max-w-sm flex-col items-center gap-3 py-12 text-center text-body-sm" role="alert">
-            <p>I couldn't load our conversation: {$session.error.message}</p>
-            <Button variant="outline" size="sm" onclick={() => void $session.refetch()}><RotateCcw size={14} aria-hidden="true" />Try again</Button>
+            <p>I couldn't load our conversation: {session.error.message}</p>
+            <Button variant="outline" size="sm" onclick={() => void session.refetch()}><RotateCcw size={14} aria-hidden="true" />Try again</Button>
           </div>
         {:else if events.length === 0}
           <ChattyStarters context={routeContext} {canSend} offline={!ready} offlineReason={unavailableReason}
@@ -533,7 +532,7 @@
       <div class="chatty-below shrink-0 space-y-2 px-3 empty:hidden">
         {#if unreadOutput}<button type="button" class="chatty-strip" onclick={followLatest}><ArrowDown size={16} aria-hidden="true" />Show new messages</button>{/if}
         {#if pendingCardId && phase === "waiting_confirmation" && !pendingVisible}<button type="button" class="chatty-strip text-primary" onclick={() => void jumpToPending(true)}>Needs your OK: review the change</button>{/if}
-        {#if !ready && (events.length > 0 || !$session.data)}
+        {#if !ready && (events.length > 0 || !session.data)}
           <p class="pt-2 text-body-sm text-muted-foreground">Chatty can't reach an AI right now{unavailableReason ? `: ${unavailableReason}` : ""}.{draft.trim() ? " Your draft stays here." : ""}{#if $authStore.can("chatty.manage")}{" "}<a class="text-primary underline-offset-4 hover:underline" href={`${base}/settings#chatty`} onclick={(e) => void navigate(e, "/settings#chatty")}>Chatty settings</a>{/if}</p>
         {/if}
         {#if confirmReset}
@@ -547,11 +546,11 @@
             </div>
           </div>
         {/if}
-        {#if error || ($session.error && $session.data)}<p class="pt-2 text-body-sm text-destructive" role="alert">{error || $session.error?.message}</p>{/if}
+        {#if error || (session.error && session.data)}<p class="pt-2 text-body-sm text-destructive" role="alert">{error || session.error?.message}</p>{/if}
       </div>
       <ChattyComposer bind:draft bind:input bind:mentions {mentionCandidates} {mentionsLoading} {contextLabel} {canSend} {stoppable} {busy} answering={phase === "waiting_input"}
-        offline={!ready} notLoaded={!$session.data} waiting={phase === "waiting_confirmation"} {applying} expiredProposal={pendingExpired}
-        engines={$status.data.engines} selection={$session.data?.selection} {selectionLocked} {showHelp}
+        offline={!ready} notLoaded={!session.data} waiting={phase === "waiting_confirmation"} {applying} expiredProposal={pendingExpired}
+        engines={status.data.engines} selection={session.data?.selection} {selectionLocked} {showHelp}
         onDraft={draftChanged} onSubmit={(text) => void send(text, true)} onStop={() => void stop()} onMentionsWanted={() => { mentionsWanted = true; }}
         onDropContext={() => { contextDroppedFor = page.url.pathname; }} onSelect={(engine, model) => void select(engine, model)} onCloseHelp={() => { showHelp = false; }} />
     </svelte:element>

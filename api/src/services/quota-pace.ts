@@ -11,26 +11,38 @@
  * account weighs 1 (unweighted points): plans of different sizes only lower
  * the confidence (`mixed_plans`), the plan name is never used to infer a size.
  */
-import type { PaceBankedAdvice } from './banked-resets/pace.js';
 import type { Engine } from '../util/engine.js';
-import type { PaceChart } from './quota-pace/chart.js';
+import type {
+  PaceVerdict,
+  PaceFreshness,
+  PaceMark,
+  WindowRateBasis,
+  DemandBasis,
+  PaceReason,
+  PaceExclusion,
+  WindowPace,
+  PaceAccount,
+  PaceBand,
+  PaceText,
+  EnginePace,
+} from '../contracts/quota-pace.js';
 import { reservePercentOf } from './account-selection.js';
 
-export type PaceVerdict = 'room' | 'on_course' | 'hot' | 'unknown';
-export type PaceFreshness = 'fresh' | 'aged' | 'reset_passed' | 'assumed_reset' | 'unavailable';
-export type PaceMark = 'ahead' | 'behind' | 'on_pace';
-export type WindowRateBasis = 'history' | 'history_partial' | 'window_average' | null;
-/** `history_weighted`: recent readings weigh more (`PACE_HALF_LIFE_MS`); `history_24h` is the flat basis of older caches. */
-export type DemandBasis = 'history_weighted' | 'history_24h' | 'history_partial' | 'window_average' | null;
-export type PaceReason = 'partial_coverage' | 'window_average' | 'mixed_plans' | 'aged_with_sessions' | 'assumed_reset';
-export type PaceExclusion =
-  | 'paused'
-  | 'removing'
-  | 'unverified'
-  | 'login_required'
-  | 'unlimited'
-  | 'no_reading'
-  | 'reset_passed';
+// The wire types live in the import-free contract the console imports; their names stay here.
+export type {
+  PaceVerdict,
+  PaceFreshness,
+  PaceMark,
+  WindowRateBasis,
+  DemandBasis,
+  PaceReason,
+  PaceExclusion,
+  WindowPace,
+  PaceAccount,
+  PaceBand,
+  PaceText,
+  EnginePace,
+} from '../contracts/quota-pace.js';
 
 export const HOUR_MS = 3_600_000;
 /** A reading within this age is `fresh`; older ones are a lower bound (`aged`). */
@@ -213,96 +225,6 @@ export interface RateBasis {
 }
 /** The production basis: three days, half the weight every 12 h back. */
 export const WEIGHTED_RATE: RateBasis = { lookback_ms: LONG_LOOKBACK_MS, half_life_ms: PACE_HALF_LIFE_MS };
-
-export interface WindowPace {
-  used_percent: number;
-  observed_at: string | null;
-  freshness: PaceFreshness;
-  resets_at: string | null;
-  starts_at: string | null;
-  /** Elapsed share of the window, 0..1 (null: length unknown). */
-  elapsed: number | null;
-  /** Linear expected value T·e. */
-  expected: number | null;
-  delta: number | null;
-  rate_per_hour: number | null;
-  rate_basis: WindowRateBasis;
-  /** Rate that lands on the target at reset: (T - u) / hours left. */
-  required_per_hour: number | null;
-  /** u + rate × hours left. */
-  projected_own: number | null;
-  reaches_target_at: string | null;
-}
-
-export interface PaceAccount {
-  account_id: number;
-  label: string;
-  mark: PaceMark | null;
-  mark_text: string;
-  /** At most 14 characters, for the TUI PACE column and `quota_pool.accounts[].pace`. */
-  cell: string;
-  long: WindowPace;
-  short: WindowPace | null;
-  /** Points that expire unused at this account's current reset, at the pool rate. */
-  expiring_points: number;
-  required_per_hour: number | null;
-  /** The account's quota reserve; its target is `target_percent` less this. */
-  reserve_percent: number;
-}
-
-export interface PaceBand {
-  floor_per_hour: number;
-  ceiling_per_hour: number;
-  add_to_floor: number | null;
-  add_to_ceiling: number | null;
-  agents_to_floor: number | null;
-  agents_to_ceiling: number | null;
-}
-
-export interface PaceText {
-  headline: string;
-  sentence: string;
-  line: string;
-  /** At most 24 characters. */
-  statusline: string;
-  /** The 5-hour "right now" line. */
-  right_now: string;
-}
-
-export interface EnginePace {
-  engine: Engine;
-  computed_at: string;
-  horizon_until: string | null;
-  target_percent: number;
-  strategy: string;
-  assumes_expiring_first: boolean;
-  verdict: PaceVerdict;
-  raw_verdict: PaceVerdict;
-  verdict_since: string;
-  confidence: 'normal' | 'low';
-  reasons: PaceReason[];
-  demand: {
-    per_hour: number | null;
-    basis: DemandBasis;
-    recent_per_hour: number | null;
-    active_sessions: number;
-    per_agent_per_hour: number | null;
-  };
-  band: PaceBand | null;
-  waste: { total: number; by_account: Array<{ account_id: number; points: number; at: string }> };
-  dry: Array<{ from: string; until: string }>;
-  now: { with_room: number; counted: number; next_short_reset_at: string | null };
-  accounts: PaceAccount[];
-  excluded: Array<{ account_id: number; label: string; reason: PaceExclusion }>;
-  text: PaceText;
-  /**
-   * The 14-day chart (`quota-pace/chart.ts`), attached by the worker. Cached
-   * with the pace but served only by `GET /admin/accounts/pace/chart`.
-   */
-  chart?: PaceChart;
-  /** Claude: when to spend the pool's banked resets (`banked-resets/pace.ts`), absent without one. */
-  banked?: PaceBankedAdvice;
-}
 
 // ---------------------------------------------------------------------------
 // Per account and window (section 2.1)

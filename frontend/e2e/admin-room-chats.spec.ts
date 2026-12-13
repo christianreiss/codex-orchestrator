@@ -1,3 +1,4 @@
+import { chooseOption } from "./select-option";
 import { withServerFields } from "./agent-server-fields";
 import { ownerStream } from "./owner-stream";
 import { expect, test, type Page } from "@playwright/test";
@@ -346,7 +347,7 @@ test("shared rooms sit beside direct chats; switching preserves drafts and targe
   await expect(page.getByLabel("Message this conversation")).toHaveValue("");
   await page.getByRole("button", { name: "New conversation" }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
-  await page.getByLabel("Conversation type").selectOption("conference");
+  await chooseOption(page.getByLabel("Conversation type"), "Conference · you chair");
   await page.getByLabel("Topic", { exact: true }).fill("Design review");
   await page.getByRole("button", { name: "Open conference" }).click();
   await expect(page.getByRole("dialog")).not.toBeVisible();

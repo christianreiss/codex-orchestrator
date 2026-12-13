@@ -50,7 +50,6 @@
   import { invalidateSetup } from "$lib/api/setup";
   import { autoCopyText } from "$lib/utils/clipboard";
   import { useFleetEngines, fleetDisabledTitle } from "$lib/engines/fleet-engines";
-  import { toStore } from "svelte/store";
   import { authStore } from "$lib/stores/auth";
   import { loginKeys, loginsApi, type LoginAttempt, type LoginOverview } from "$lib/api/logins";
   import { loginCapability, signInSupported } from "$lib/components/accounts/login-flow";
@@ -106,7 +105,7 @@
   // an overview that lands later never reorders or reselects the tabs under the operator.
   const canReadLogins = $derived($authStore.can("auth.read_metadata"));
   const canLogin = $derived($authStore.can("auth.login"));
-  const loginOverview = createQuery(toStore(() => ({ queryKey: loginKeys.overview(), queryFn: loginsApi.overview, enabled: canReadLogins, retry: false })));
+  const loginOverview = createQuery(() => ({ queryKey: loginKeys.overview(), queryFn: loginsApi.overview, enabled: canReadLogins, retry: false }));
   const overviewAtMount = untrack(() => qc.getQueryData<LoginOverview>(loginKeys.overview()));
   const defaultMethod = (option: AuthEngine): Method =>
     preferSignIn || (canLogin && loginCapability(overviewAtMount, option)?.available === true) ? "signin" : "upload";
@@ -144,7 +143,7 @@
   $effect(() => { if (!offerWrapperAdd && activeTab === "wrapper") activeTab = defaultMethod(engine); });
 
   const isApiKeyMode = $derived(engine === "codex" && uploadMode === "apikey");
-  const busy = $derived($uploadAuth.isPending);
+  const busy = $derived(uploadAuth.isPending);
 
   // A fleet-disabled engine is not part of the fleet: the picker leaves it out
   // and the selection moves off it — including when the fleet state lands
@@ -219,7 +218,7 @@
       }
     }
     try {
-      const res = await $uploadAuth.mutateAsync({ engine, payload: trimmed, accountId, accountLabel, accountManagement });
+      const res = await uploadAuth.mutateAsync({ engine, payload: trimmed, accountId, accountLabel, accountManagement });
       const state = res.verification_state ?? "unknown";
       result = { engine, state };
       invalidateSetup(qc);
@@ -266,7 +265,7 @@
       return;
     }
     try {
-      const res = await $seedCmd.mutateAsync({ engine, accountId });
+      const res = await seedCmd.mutateAsync({ engine, accountId });
       command = res.command ?? null;
       commandExpiresAt = res.expires_at ?? null;
       if (!command) {
@@ -306,7 +305,7 @@
             size="sm"
             title={engineLabel(option)}
             checked={engine === option}
-            disabled={busy || $seedCmd.isPending}
+            disabled={busy || seedCmd.isPending}
             class="rounded-md"
             onSelect={() => (engine = option)}
           />
@@ -404,9 +403,9 @@
         {accountName}
         {accountEmail}
         label={accountId === undefined ? accountLabel : undefined}
-        overview={$loginOverview.data}
-        overviewPending={canReadLogins && $loginOverview.isPending}
-        overviewFailed={!canReadLogins || $loginOverview.isError}
+        overview={loginOverview.data}
+        overviewPending={canReadLogins && loginOverview.isPending}
+        overviewFailed={!canReadLogins || loginOverview.isError}
         onSignedIn={signedIn}
         onDone={onStored ? () => onStored?.("verified") : undefined}
       />
@@ -536,8 +535,8 @@
     {/if}
 
     <div class="flex items-center gap-2">
-      <Button variant={command ? "outline" : "default"} onclick={generateCommand} disabled={$seedCmd.isPending || engineOff}>
-        {$seedCmd.isPending ? "Generating…" : command ? "Regenerate" : "Generate"}
+      <Button variant={command ? "outline" : "default"} onclick={generateCommand} disabled={seedCmd.isPending || engineOff}>
+        {seedCmd.isPending ? "Generating…" : command ? "Regenerate" : "Generate"}
       </Button>
     </div>
   </Tabs.Content>

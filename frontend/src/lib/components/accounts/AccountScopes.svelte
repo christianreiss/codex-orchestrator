@@ -4,7 +4,6 @@
    * session of that user on that host shares the scope's account, so a switch moves them all.
    */
   import { base } from "$app/paths";
-  import { derived, toStore } from "svelte/store";
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
   import { accountsApi, accountsKeys, type AccountScope, type ProviderAccount } from "$lib/api/accounts";
@@ -23,7 +22,10 @@
   let { engine, accounts, canManage }: Props = $props();
 
   const qc = useQueryClient();
-  const query = createQuery(derived(toStore(() => engine), (e) => ({ queryKey: accountsKeys.scopes(e), queryFn: () => accountsApi.scopes(e) })));
+  const query = createQuery(() => {
+    const e = engine;
+    return { queryKey: accountsKeys.scopes(e), queryFn: () => accountsApi.scopes(e) };
+  });
   const label = $derived(ENGINE_META[engine].label);
 
   let target = $state<AccountScope | null>(null);
@@ -37,27 +39,27 @@
   };
 
   const rowKey = (scope: AccountScope) => `${scope.host_id}:${scope.scope_id}`;
-  const change = createMutation({
+  const change = createMutation(() => ({
     mutationFn: (input: { scope: AccountScope; account_id: number }) => accountsApi.switchScope({ engine, host_id: input.scope.host_id, scope_id: input.scope.scope_id, account_id: input.account_id }),
     onMutate: () => { switchError = null; },
     onSuccess: () => { target = null; toast.success("Switch requested. Sessions take the new login with their next model request, also mid-turn; older wrappers wait for a gap between turns or a pause."); },
     // Beside the form (INT-5); a target whose login could not be proven gets its own message.
     onError: (error, input) => { switchError = unprovenMoveMessage(error, nameOf(input.account_id)) ?? error.message; toast.error(switchError); },
     onSettled: () => { void qc.invalidateQueries({ queryKey: accountsKeys.scopes(engine) }); void qc.invalidateQueries({ queryKey: accountsKeys.all() }); },
-  });
+  }));
 </script>
 
-<Section title={`Where ${label} sessions run`} description={$query.data && $query.data.length === 0 ? undefined : "Which account each host and user runs on now. A switch moves all sessions of that user on that host, because they share one credential file."}>
-  {#if $query.data && $query.data.length === 0}
+<Section title={`Where ${label} sessions run`} description={query.data && query.data.length === 0 ? undefined : "Which account each host and user runs on now. A switch moves all sessions of that user on that host, because they share one credential file."}>
+  {#if query.data && query.data.length === 0}
     <!-- Nothing to switch: one line, not an empty table. -->
     <p class="text-body-sm text-muted-foreground" data-testid="scopes-empty">No {label} session holds an account right now.</p>
   {:else}
   <DataTable
     reflow
-    items={$query.data}
-    loading={$query.isPending}
-    error={$query.error ?? null}
-    onRetry={() => $query.refetch()}
+    items={query.data}
+    loading={query.isPending}
+    error={query.error ?? null}
+    onRetry={() => query.refetch()}
     key={rowKey}
     emptyTitle="No active scopes"
     emptyDescription={`A scope appears while a ${label} session holds an account on a host.`}
@@ -124,7 +126,7 @@
 
 <Dialog.Root open={target !== null} onOpenChange={(open) => { if (!open) target = null; }}>
   <Dialog.Content size="md">
-    <form onsubmit={(event) => { event.preventDefault(); if (target && choice) $change.mutate({ scope: target, account_id: Number(choice) }); }}>
+    <form onsubmit={(event) => { event.preventDefault(); if (target && choice) change.mutate({ scope: target, account_id: Number(choice) }); }}>
       <Dialog.Header>
         <Dialog.Title>Switch {target?.host_fqdn ?? "scope"} to another account</Dialog.Title>
         <Dialog.Description>
@@ -139,7 +141,7 @@
       </div>
       <Dialog.Footer>
         <Button type="button" variant="outline" onclick={() => (target = null)}>Cancel</Button>
-        <Button type="submit" disabled={$change.isPending || !choice}>Request switch</Button>
+        <Button type="submit" disabled={change.isPending || !choice}>Request switch</Button>
       </Dialog.Footer>
     </form>
   </Dialog.Content>

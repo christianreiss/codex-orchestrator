@@ -17,11 +17,11 @@
     type SkillSourceUpdate,
   } from "$lib/api/skillSources";
   import { authStore } from "$lib/stores/auth";
-  import { reactiveOptions } from "$lib/components/projects/reactive-options.svelte";
   import { relativeTime } from "$lib/utils/format";
   import * as Alert from "$lib/components/ui/alert";
   import { Badge } from "$lib/components/ui/badge";
   import { Button } from "$lib/components/ui/button";
+  import { StateBlock } from "$lib/components/page";
   import { Label } from "$lib/components/ui/label";
   import { Switch } from "$lib/components/ui/switch";
   import * as Sheet from "$lib/components/ui/sheet";
@@ -30,11 +30,11 @@
 
   const qc = useQueryClient();
   const query = createQuery(
-    reactiveOptions(() => ({
+    () => ({
       queryKey: mattPocockSkillsKeys.source(),
       queryFn: () => mattPocockSkillsApi.get(),
       enabled: open,
-    })),
+    }),
   );
 
   function acceptState(next: SkillSourceState) {
@@ -42,7 +42,7 @@
     void qc.invalidateQueries({ queryKey: mattPocockSkillsKeys.all });
   }
 
-  const updateMutation = createMutation({
+  const updateMutation = createMutation(() => ({
     mutationFn: (payload: SkillSourceUpdate) => mattPocockSkillsApi.update(payload),
     onSuccess: (next) => {
       acceptState(next);
@@ -52,9 +52,9 @@
       void qc.invalidateQueries({ queryKey: mattPocockSkillsKeys.source() });
       toast.error(error instanceof Error ? error.message : "Failed to update skill source");
     },
-  });
+  }));
 
-  const refreshMutation = createMutation({
+  const refreshMutation = createMutation(() => ({
     mutationFn: () => mattPocockSkillsApi.refresh(),
     onSuccess: (next) => {
       acceptState(next);
@@ -64,11 +64,11 @@
       void qc.invalidateQueries({ queryKey: mattPocockSkillsKeys.source() });
       toast.error(error instanceof Error ? error.message : "Failed to check skill source");
     },
-  });
+  }));
 
-  const state = $derived($query.data);
+  const state = $derived(query.data);
   const canMutate = $derived($authStore.authenticated && $authStore.can("content.manage"));
-  const busy = $derived($query.isLoading || $query.isFetching || $updateMutation.isPending || $refreshMutation.isPending);
+  const busy = $derived(query.isLoading || query.isFetching || updateMutation.isPending || refreshMutation.isPending);
 
   function statusVariant(status: string | undefined) {
     switch (status?.toLowerCase()) {
@@ -118,14 +118,8 @@
       </Alert.Description>
     </Alert.Root>
 
-    {#if $query.isError}
-      <Alert.Root variant="destructive">
-        <Alert.Title>Could not load source state</Alert.Title>
-        <Alert.Description>
-          {$query.error instanceof Error ? $query.error.message : "The source API request failed."}
-          <button type="button" class="ml-1 font-medium underline underline-offset-2" onclick={() => void $query.refetch()}>Retry</button>
-        </Alert.Description>
-      </Alert.Root>
+    {#if query.isError}
+      <StateBlock state="error" cause={query.error} message={`Could not load source state: ${query.error instanceof Error ? query.error.message : "the source API request failed."}`} onRetry={() => void query.refetch()} />
     {/if}
     {#if state && !canMutate}
       <p class="text-body-sm text-muted-foreground">Owner or admin access is required to change or refresh this source.</p>
@@ -141,7 +135,7 @@
           id="mattpocock-skills-enabled"
           checked={state?.enabled ?? false}
           disabled={busy || !state || !canMutate}
-          onCheckedChange={(enabled) => $updateMutation.mutate({ enabled: Boolean(enabled) })}
+          onCheckedChange={(enabled) => updateMutation.mutate({ enabled: Boolean(enabled) })}
         />
       </div>
       <div class="flex items-center justify-between gap-4 p-3">
@@ -153,7 +147,7 @@
           id="mattpocock-skills-auto-update"
           checked={state?.auto_update ?? false}
           disabled={busy || !state || !canMutate}
-          onCheckedChange={(auto_update) => $updateMutation.mutate({ auto_update: Boolean(auto_update) })}
+          onCheckedChange={(auto_update) => updateMutation.mutate({ auto_update: Boolean(auto_update) })}
         />
       </div>
     </div>
@@ -179,8 +173,8 @@
     {/if}
 
     <Sheet.Footer class="mt-auto">
-      <Button variant="outline" onclick={() => $refreshMutation.mutate()} disabled={busy || !state?.enabled || !canMutate}>
-        <RefreshCw class={$refreshMutation.isPending ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
+      <Button variant="outline" onclick={() => refreshMutation.mutate()} disabled={busy || !state?.enabled || !canMutate}>
+        <RefreshCw class={refreshMutation.isPending ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
         Check now
       </Button>
     </Sheet.Footer>

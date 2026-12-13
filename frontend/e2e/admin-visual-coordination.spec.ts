@@ -47,14 +47,14 @@ for (const width of [320, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await installFixtures(page);
     await page.goto("/admin/agent-messaging");
-    const conversation = page.getByRole("button", { name: "Conversation status", exact: true });
+    const conversation = page.getByRole("combobox", { name: "Conversation status", exact: true });
     await expect(page.getByText("Conversation status", { exact: true })).toBeVisible();
     await expect(conversation).toHaveText("All conversations");
     await conversation.click();
     await page.getByRole("option", { name: "Open", exact: true }).click();
     await expect(conversation).toHaveText("Open");
     await page.getByRole("button", { name: "Delivery log", exact: true }).click();
-    const delivery = page.getByRole("button", { name: "Delivery status", exact: true });
+    const delivery = page.getByRole("combobox", { name: "Delivery status", exact: true });
     await expect(delivery).toHaveText("All deliveries");
     await expect(page.getByText("Delivery status", { exact: true })).toBeVisible();
     await delivery.click();

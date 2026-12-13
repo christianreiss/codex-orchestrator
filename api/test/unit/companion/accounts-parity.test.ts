@@ -40,6 +40,7 @@ interface ConsoleModule {
   displayName(a: Row): string;
   isNearQuota(a: Row): boolean;
   readingAge(at: string | null, now: number): string;
+  usageLevel(used: number | null | undefined): string;
 }
 let web: ConsoleModule;
 beforeAll(async () => {
@@ -349,12 +350,13 @@ describe('account view parity with the console', () => {
   it('ages readings and colours bars as the console does', () => {
     for (const reading of [null, at(-12), '2026-11-27T13:00:00Z', '2026-11-20T08:00:00Z', at(0), 'not a time'])
       expect(ageText(view.readingAge(reading, NOW))).toBe(web.readingAge(reading, NOW));
-    // UsageCell.svelte: `used >= <danger> ? "bg-destructive" : used >= <warning> ? "bg-warning"`.
+    // UsageCell.svelte colours the bar by the shared level, never by numbers of its own.
     const source = readFileSync(join(REPO, 'frontend/src/lib/components/accounts/UsageCell.svelte'), 'utf8');
-    const match = /used >= (\d+) \? "bg-destructive" : (?:used !== null && )?used >= (\d+) \? "bg-warning"/.exec(source);
-    expect(match, 'UsageCell.svelte thresholds').not.toBeNull();
-    expect([view.USAGE_CRITICAL_PERCENT, view.USAGE_WARN_PERCENT]).toEqual([Number(match![1]), Number(match![2])]);
-    expect([79.9, 80, 94.9, 95, null].map(view.usageLevel)).toEqual(['ok', 'warn', 'warn', 'critical', 'none']);
+    expect(source, 'UsageCell.svelte reads the shared level').toMatch(/\busageLevel\(used\)/);
+    expect(source, 'UsageCell.svelte has no threshold of its own').not.toMatch(/\bused\s*[<>]=?\s*\d/);
+    const levels = [79.9, 80, 94.9, 95, null];
+    expect(levels.map(view.usageLevel)).toEqual(['ok', 'warn', 'warn', 'critical', 'none']);
+    expect(levels.map(web.usageLevel)).toEqual(levels.map(view.usageLevel));
   });
 });
 
@@ -373,7 +375,7 @@ describe('one copy of the rules', () => {
       expect(source, `${name} is a wrapper`).not.toMatch(new RegExp(`function ${name}\\b`));
       expect(source, `${name} delegates to the rules`).toMatch(new RegExp(`export const ${name} = [^\\n]*(?:\\n[^\\n]*)?rules\\.${name}\\(`));
     }
-    for (const name of ['NEAR_QUOTA_PERCENT', 'IN_USE_CHECK_MAX_AGE_MS', 'IN_USE_EXPIRED_GRACE_MS'])
+    for (const name of ['NEAR_QUOTA_PERCENT', 'IN_USE_CHECK_MAX_AGE_MS', 'IN_USE_EXPIRED_GRACE_MS', 'usageLevel'])
       expect(source).toContain(`export const ${name} = rules.${name};`);
   });
   it('exports every shared name the server module exports', () => {

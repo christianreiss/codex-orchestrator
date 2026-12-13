@@ -1,6 +1,7 @@
 <script lang="ts">
   import * as Popover from "$lib/components/ui/popover";
   import { Button } from "$lib/components/ui/button";
+  import { Checkbox } from "$lib/components/ui/checkbox";
   import ChatUploads from "$lib/components/portal/ChatUploads.svelte";
   import { roomSendImmediate, type ChatRoom, type RoomDraft, type RoomEvent } from "$lib/api/roomChats";
   import {
@@ -42,6 +43,10 @@
       const member = room.members.find((m) => m.id === rid);
       return member ? (roomPersonName(member) ?? "Unnamed agent") : "Former member";
     }),
+  );
+  // The trigger shows "To: …"; its name starts with that text (WCAG 2.5.3).
+  const recipientsText = $derived(
+    `To: ${draft.audience === "note" ? "No reply requested" : draft.audience === "selected" ? selectedNames.join(", ") || "Choose agents" : "Everyone"}`,
   );
   const immediate = $derived(roomSendImmediate(draft));
   const replyTarget = $derived(draft.replyTo ? events.find((e) => e.id === draft.replyTo) : undefined);
@@ -90,7 +95,7 @@
         onitems={(_, items) => (draft.uploads = items)}
         disabled={busy || !!draft.pending}
       />
-      <label for="room-message" class="sr-only">Message this conversation</label><textarea
+      <label for="room-message" class="sr-only">Message this conversation</label><!-- slop-ok: chat composer; grows with its content and sends on a key, unlike the form Textarea --><textarea
         id="room-message"
         bind:this={input}
         bind:value={draft.text}
@@ -124,14 +129,10 @@
                 {...props}
                 type="button"
                 disabled={busy || !!draft.pending}
-                aria-label="Choose recipients"
+                aria-label={`${recipientsText}, choose recipients`}
                 class="min-h-9 max-w-full rounded border border-input px-3 text-left text-body-sm pointer-coarse:min-h-11"
               >
-                To: {draft.audience === "note"
-                  ? "No reply requested"
-                  : draft.audience === "selected"
-                    ? selectedNames.join(", ") || "Choose agents"
-                    : "Everyone"}
+                {recipientsText}
               </button>{/snippet}
           </Popover.Trigger>
           <Popover.Content align="start" class="max-h-[min(20rem,var(--bits-popover-content-available-height))]">
@@ -159,11 +160,10 @@
               {#if draft.audience === "selected"}<div class="space-y-1 pl-4">
                   {#each room.members as member (member.id)}<label
                       class="flex min-h-9 items-center gap-2 pointer-coarse:min-h-11"
-                      ><input
-                        type="checkbox"
+                      ><Checkbox
                         checked={draft.recipients.includes(member.id)}
-                        onchange={(e) => {
-                          if (e.currentTarget.checked) mention(member.id);
+                        onCheckedChange={(on) => {
+                          if (on) mention(member.id);
                           else draft.recipients = draft.recipients.filter((r) => r !== member.id);
                         }}
                       /><span
@@ -190,12 +190,11 @@
         <label
           class="flex min-h-9 items-center gap-2 text-body-sm pointer-coarse:min-h-11"
           class:text-muted-foreground={draft.audience === "note"}
-          ><input
-            type="checkbox"
+          ><Checkbox
             checked={immediate}
             disabled={busy || !!draft.pending || draft.audience === "note"}
             aria-describedby={immediate ? "room-timing-help" : undefined}
-            onchange={(e) => (draft.immediate = e.currentTarget.checked)}
+            onCheckedChange={(on) => (draft.immediate = on)}
           />Deliver during the current turn</label
         >
       </div>

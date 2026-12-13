@@ -1,5 +1,6 @@
 <script lang="ts">
   import { formatDateTime } from "$lib/utils/format";
+  import { Textarea } from "$lib/components/ui/textarea";
   /**
    * "Get install command" (mint installer): the header's one primary action and the
    * Fix for most problems. Exposes `mint()` so the Needs-attention list can trigger it.
@@ -51,13 +52,13 @@
   });
 
   async function doRelease(): Promise<void> {
-    await run("IP binding released", $release.mutateAsync({ id }), { rethrow: true });
+    await run("IP binding released", release.mutateAsync({ id }), { rethrow: true });
     releaseOpen = false;
   }
 
   export async function mint(): Promise<void> {
     try {
-      const response = await $mutation.mutateAsync({ id, curl_insecure: curlInsecure });
+      const response = await mutation.mutateAsync({ id, curl_insecure: curlInsecure });
       result = response.installer;
       open = true;
       await autoCopyText(response.installer.command, "Install command copied", "Install command ready");
@@ -67,8 +68,8 @@
   }
 </script>
 
-<Button onclick={mint} disabled={$mutation.isPending} title="Mint installer: a one-time command that installs or updates the host agent">
-  <Download class="h-4 w-4" /> {$mutation.isPending ? "Working…" : "Get install command"}
+<Button onclick={mint} disabled={mutation.isPending} title="Mint installer: a one-time command that installs or updates the host agent">
+  <Download class="h-4 w-4" /> {mutation.isPending ? "Working…" : "Get install command"}
 </Button>
 
 <Dialog.Root bind:open>
@@ -86,7 +87,7 @@
       </div>
       <div class="space-y-1.5">
         <Label for="host-installer-command">Command</Label>
-        <textarea id="host-installer-command" readonly class="h-36 w-full resize-none rounded-md border border-input bg-muted/40 p-3 font-mono text-body-sm" value={result?.command ?? ""}></textarea>
+        <Textarea id="host-installer-command" readonly class="h-36 min-h-0 resize-none bg-muted/40 p-3 font-mono text-body-sm" value={result?.command ?? ""} />
       </div>
       {#if host && bound}
         <section class="space-y-2" aria-labelledby="host-installer-binding">
@@ -107,7 +108,7 @@
             label="Allow IP changes"
             note="Roaming: the host may connect from a new IP address without its binding being released first."
             checked={host.allow_roaming_ips}
-            onchange={(v) => runQuiet($roaming.mutateAsync({ id, value: v }))}
+            onchange={(v) => runQuiet(roaming.mutateAsync({ id, value: v }))}
           />
           <div class="flex flex-wrap items-center justify-between gap-2 py-1">
             <span class="text-body-sm text-muted-foreground">Forget the stored addresses; the next valid request binds the new ones.</span>
@@ -117,8 +118,8 @@
       {/if}
     </div>
     <Dialog.Footer>
-      <Button variant="secondary" onclick={mint} disabled={$mutation.isPending}>
-        <RefreshCw class="h-4 w-4" /> {$mutation.isPending ? "Working…" : "Create a new one"}
+      <Button variant="secondary" onclick={mint} disabled={mutation.isPending}>
+        <RefreshCw class="h-4 w-4" /> {mutation.isPending ? "Working…" : "Create a new one"}
       </Button>
       <CopyButton value={result?.url ?? ""} label="Copy URL" toastMessage="Installer URL copied" disabled={!result?.url} />
       <CopyButton value={result?.command ?? ""} label="Copy command" toastMessage="Install command copied" disabled={!result?.command} />
@@ -133,6 +134,6 @@
   description="Clear the stored IPv4 and IPv6 bindings for {fqdn}. Its next valid authenticated request will establish the new binding; security and roaming settings stay unchanged."
   confirmLabel="Release binding"
   destructive
-  busy={$release.isPending}
+  busy={release.isPending}
   onConfirm={doRelease}
 />

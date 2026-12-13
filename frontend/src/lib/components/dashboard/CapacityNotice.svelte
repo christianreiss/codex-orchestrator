@@ -10,8 +10,8 @@
   import { setupStatusQuery } from "$lib/api/setup";
 
   const setup = setupStatusQuery();
-  const capacity = $derived($setup.data?.checks?.find((check) => check.id === "capacity" && !check.ok) ?? null);
-  const cleanupOff = $derived($setup.data?.next_actions.some((action) => action.id === "server_cleanup" && !action.complete) ?? false);
+  const capacity = $derived(setup.data?.checks?.find((check) => check.id === "capacity" && !check.ok) ?? null);
+  const cleanupOff = $derived(setup.data?.next_actions.some((action) => action.id === "server_cleanup" && !action.complete) ?? false);
 </script>
 
 {#if capacity}

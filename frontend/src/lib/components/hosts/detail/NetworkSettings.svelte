@@ -37,10 +37,10 @@
   });
 
   async function setMode(next: Mode): Promise<void> {
-    if (next !== mode) await runQuiet($reverseDns.mutateAsync({ id, mode: next }));
+    if (next !== mode) await runQuiet(reverseDns.mutateAsync({ id, mode: next }));
   }
   async function doRelease(): Promise<void> {
-    await run("IP binding released", $release.mutateAsync({ id }), { rethrow: true });
+    await run("IP binding released", release.mutateAsync({ id }), { rethrow: true });
     releaseOpen = false;
   }
 </script>
@@ -55,13 +55,13 @@
     label="Allow IP changes"
     note="Roaming: the host may connect from a new IP address without its binding being released first."
     checked={host.allow_roaming_ips}
-    onchange={(v) => runQuiet($roaming.mutateAsync({ id, value: v }))}
+    onchange={(v) => runQuiet(roaming.mutateAsync({ id, value: v }))}
   />
   <ToggleRow
     label="Skip TLS check"
     note="Curl insecure: the host config skips TLS verification when syncing, and the install command uses curl -k."
     checked={host.curl_insecure}
-    onchange={(v) => runQuiet($curlInsecure.mutateAsync({ id, value: v }))}
+    onchange={(v) => runQuiet(curlInsecure.mutateAsync({ id, value: v }))}
   />
   <div class="flex flex-wrap items-center justify-between gap-2 border-b py-2.5">
     <span>
@@ -73,7 +73,7 @@
         <button
           type="button"
           class="px-2.5 py-1.5 text-body-sm transition-colors hover:bg-accent {mode === option.id ? 'bg-foreground text-background hover:bg-foreground' : 'bg-background'}"
-          disabled={$reverseDns.isPending}
+          disabled={reverseDns.isPending}
           aria-pressed={mode === option.id}
           onclick={() => void setMode(option.id)}
         >{option.label}</button>
@@ -97,6 +97,6 @@
   description="Clear the stored IPv4 and IPv6 bindings for this host. Its next valid authenticated request will establish the new binding; security and roaming settings stay unchanged."
   confirmLabel="Release binding"
   destructive
-  busy={$release.isPending}
+  busy={release.isPending}
   onConfirm={doRelease}
 />

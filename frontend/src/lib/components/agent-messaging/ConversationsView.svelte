@@ -10,7 +10,6 @@
   import * as Table from "$lib/components/ui/table";
   import MessageSquare from "@lucide/svelte/icons/message-square";
   import { DataTable, ListDetail, StateBlock } from "$lib/components/page";
-  import { reactiveOptions } from "$lib/components/projects/reactive-options.svelte";
   import { authStore } from "$lib/stores/auth";
   import { agentConversationCancelMutation, agentMessagingConversationsQuery, agentMessagingTranscriptQuery } from "$lib/api/agentMessaging";
   import type { AgentConversation } from "$lib/api/agentMessaging";
@@ -21,14 +20,13 @@
   let { filters }: { filters: MessagingFilters } = $props();
 
   const conversations = createQuery(
-    reactiveOptions(() =>
+    () =>
       agentMessagingConversationsQuery({
         status: filters.conversationStatus === "all" ? undefined : filters.conversationStatus,
         limit: filters.limit,
         participant: filters.participant,
         includeService: filters.includeService,
       }),
-    ),
   );
   const cancel = agentConversationCancelMutation();
   const canMutate = $derived($authStore.can("agent_messaging.manage"));
@@ -38,9 +36,8 @@
   let detailOpen = $state(false);
   // The open conversation, decoded. Newest 250 messages, shown oldest first.
   const transcript = createQuery(
-    reactiveOptions(() =>
+    () =>
       agentMessagingTranscriptQuery({ conversationId: selected?.id, limit: 250, enabled: detailOpen && canReveal && selected !== null }),
-    ),
   );
   let cancelTarget = $state<AgentConversation | null>(null);
 
@@ -52,7 +49,7 @@
     const item = cancelTarget;
     if (!item) return;
     try {
-      await $cancel.mutateAsync({ id: item.id, reason: "Canceled from the Messages page" });
+      await cancel.mutateAsync({ id: item.id, reason: "Canceled from the Messages page" });
       toast.success("Conversation canceled");
       detailOpen = false;
     } catch (error) {
@@ -62,16 +59,16 @@
     }
   }
   const title = (item: AgentConversation) => `${routeLabel(item.address_a)} ↔ ${routeLabel(item.address_b)}`;
-  const items = $derived($conversations.data?.conversations);
+  const items = $derived(conversations.data?.conversations);
 </script>
 
 <ListDetail bind:open={detailOpen} title={selected ? title(selected) : "Conversation"} description={selected ? `Conversation ${selected.id.slice(0, 8)}` : undefined}>
   {#snippet list()}
     <DataTable
       {items}
-      loading={$conversations.isPending}
-      error={$conversations.isError ? $conversations.error : null}
-      onRetry={() => $conversations.refetch()}
+      loading={conversations.isPending}
+      error={conversations.isError ? conversations.error : null}
+      onRetry={() => conversations.refetch()}
       key={(item) => item.id}
       emptyTitle="No conversations"
       emptyDescription="Conversations start when one agent messages another."
@@ -111,14 +108,14 @@
         </p>
         {#if !canReveal}
           <StateBlock state="denied" capability="agent_messaging.reveal_content" message="Message text is hidden" />
-        {:else if $transcript.isPending}
+        {:else if transcript.isPending}
           <StateBlock state="loading" />
-        {:else if $transcript.isError}
-          <StateBlock state="error" cause={$transcript.error} message={$transcript.error.message} onRetry={() => $transcript.refetch()} />
-        {:else if !$transcript.data?.messages.length}
+        {:else if transcript.isError}
+          <StateBlock state="error" cause={transcript.error} message={transcript.error.message} onRetry={() => transcript.refetch()} />
+        {:else if !transcript.data?.messages.length}
           <StateBlock state="empty" message="No messages in this conversation yet." />
         {:else}
-          <MessageThread messages={$transcript.data.messages} label={`Messages between ${title(selected)}`} follow class="min-h-0 flex-1" />
+          <MessageThread messages={transcript.data.messages} label={`Messages between ${title(selected)}`} follow class="min-h-0 flex-1" />
         {/if}
       </div>
     {/if}
@@ -141,6 +138,6 @@
   confirmLabel="Cancel conversation"
   cancelLabel="Keep it"
   destructive
-  busy={$cancel.isPending}
+  busy={cancel.isPending}
   onConfirm={confirmCancel}
 />

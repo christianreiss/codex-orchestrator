@@ -8,7 +8,7 @@
   import { ChoiceCard } from "$lib/components/ui/choice-card";
   import { SimpleSelect } from "$lib/components/ui/select";
   import { Button } from "$lib/components/ui/button";
-  import { SaveState } from "$lib/components/page";
+  import { SaveState, StateBlock } from "$lib/components/page";
   import { CLAUDE_MODEL_OPTIONS } from "$lib/constants/models";
   import { claudeAutoCompactQuery, claudeAutoCompactMutation, type ClaudeAutoCompactValue } from "$lib/api/settings";
 
@@ -31,7 +31,7 @@
   let dirty = $state(false);
   let saved = $state(false);
   $effect(() => {
-    if ($query.data && !dirty) draft = { mode: $query.data.mode, models: { ...$query.data.models } };
+    if (query.data && !dirty) draft = { mode: query.data.mode, models: { ...query.data.models } };
   });
 
   const windowOf = (model: string) => {
@@ -52,7 +52,7 @@
     saved = false;
   }
   async function save() {
-    await $mutation.mutateAsync({ mode: draft.mode, models: draft.mode === "per_model" ? draft.models : {} });
+    await mutation.mutateAsync({ mode: draft.mode, models: draft.mode === "per_model" ? draft.models : {} });
     dirty = false;
     saved = true;
   }
@@ -63,10 +63,10 @@
   <p class="mb-3 mt-0.5 max-w-3xl text-body-sm text-muted-foreground">
     When Claude Code summarizes a long conversation. Applies at the next launch on hosts with clx 0.9.241 or newer.
   </p>
-  {#if $query.isError}
-    <p class="text-body-sm text-destructive" role="alert">Could not load the auto-compact setting. Reload the page to retry.</p>
+  {#if query.isError}
+    <StateBlock state="error" cause={query.error} message="Could not load the auto-compact setting." onRetry={() => void query.refetch()} retryLabel="Retry auto-compact" />
   {:else}
-    <fieldset disabled={!canManage || !$query.data || $mutation.isPending} class="grid max-w-3xl gap-3">
+    <fieldset disabled={!canManage || !query.data || mutation.isPending} class="grid max-w-3xl gap-3">
       <legend class="sr-only">Auto-compact mode</legend>
       <div role="radiogroup" aria-labelledby="claude-auto-compact-heading" class="grid gap-2 md:grid-cols-3">
         {#each MODES as option (option.value)}
@@ -93,10 +93,10 @@
         <p class="text-body-sm text-muted-foreground">Your role needs settings.manage to change this.</p>
       {/if}
       <div class="flex items-center gap-3">
-        <Button size="sm" onclick={() => void save().catch(() => undefined)} disabled={!dirty || !canManage || $mutation.isPending}>
-          {$mutation.isPending ? "Saving…" : "Save auto-compact"}
+        <Button size="sm" onclick={() => void save().catch(() => undefined)} disabled={!dirty || !canManage || mutation.isPending}>
+          {mutation.isPending ? "Saving…" : "Save auto-compact"}
         </Button>
-        <SaveState pending={$mutation.isPending} error={$mutation.error} {dirty} {saved} />
+        <SaveState pending={mutation.isPending} error={mutation.error} {dirty} {saved} />
       </div>
     </fieldset>
   {/if}

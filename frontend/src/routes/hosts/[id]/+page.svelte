@@ -20,7 +20,7 @@
 
   const id = $derived(page.params.id ?? "");
   const detail = $derived(hostDetailQuery(id));
-  const host = $derived($detail.data?.host);
+  const host = $derived(detail.data?.host);
   // The breadcrumb names the host, not "Host #id".
   $effect(() => {
     if (host?.fqdn) return setPageLabel(page.url.pathname, host.fqdn);
@@ -39,11 +39,11 @@
   } as const;
 </script>
 
-{#if $detail.isLoading}
+{#if detail.isLoading}
   <PageShell title="Host" width="narrow"><StateBlock state="loading" rows={5} /></PageShell>
-{:else if $detail.isError || !host || !$detail.data}
+{:else if detail.isError || !host || !detail.data}
   <PageShell title="Host" width="narrow">
-    <StateBlock state="error" cause={$detail.error} message={`Could not load this host: ${$detail.error?.message ?? "not found"}`} onRetry={() => void $detail.refetch()} />
+    <StateBlock state="error" cause={detail.error} message={`Could not load this host: ${detail.error?.message ?? "not found"}`} onRetry={() => void detail.refetch()} />
     <a href={`${base}/hosts`} class="text-body-sm underline">Back to all hosts</a>
   </PageShell>
 {:else}
@@ -60,7 +60,7 @@
       </div>
     {/snippet}
 
-    <HostAttention data={$detail.data} {id} onInstall={() => void installer?.mint()} />
+    <HostAttention data={detail.data} {id} onInstall={() => void installer?.mint()} />
     <div class="grid gap-x-10 gap-y-6 md:grid-cols-2">
       <EnginesSection {host} {id} />
       <AccessSection {host} {id} />
@@ -68,7 +68,7 @@
     <NetworkSection {host} {id} />
     {#key id}<AgentInstructions {id} fqdn={host.fqdn} />{/key}
     {#key id}<SecretScope {id} />{/key}
-    <AdvancedSection data={$detail.data} {id} />
+    <AdvancedSection data={detail.data} {id} />
     {#key id}<RtkSettings hostId={id} engines={hostEngines(host)} />{/key}
     <DeleteHost {id} fqdn={host.fqdn} />
   </PageShell>

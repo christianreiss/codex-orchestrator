@@ -17,14 +17,14 @@
 
   const qc = useQueryClient();
 
-  const portal = createQuery({
+  const portal = createQuery(() => ({
     queryKey: ["agent-portal", "state"],
     queryFn: () => api.get<PortalState>("/admin/agent-portal/state"),
-  });
-  const messaging = createQuery({
+  }));
+  const messaging = createQuery(() => ({
     queryKey: ["agent-messaging", "state"],
     queryFn: () => api.get<MessagingState>("/admin/agent-messaging/state"),
-  });
+  }));
 
   let portalOn = $state(false);
   let messagingOn = $state(false);
@@ -32,17 +32,17 @@
   let portalLoaded = $state(false);
   let messagingLoaded = $state(false);
 
-  const loading = $derived($portal.isLoading || $messaging.isLoading);
-  const loadError = $derived($portal.error?.message ?? $messaging.error?.message ?? null);
+  const loading = $derived(portal.isLoading || messaging.isLoading);
+  const loadError = $derived(portal.error?.message ?? messaging.error?.message ?? null);
   $effect(() => {
-    const value = $portal.data?.enabled;
+    const value = portal.data?.enabled;
     if (!portalLoaded && typeof value === "boolean") {
       portalOn = value;
       portalLoaded = true;
     }
   });
   $effect(() => {
-    const value = $messaging.data?.enabled;
+    const value = messaging.data?.enabled;
     if (!messagingLoaded && typeof value === "boolean") {
       messagingOn = value;
       messagingLoaded = true;
@@ -64,11 +64,11 @@
     saving = true;
     try {
       // Unloaded state is never written; see ModulesStep.
-      if (portalLoaded && portalOn !== ($portal.data?.enabled ?? false)) {
+      if (portalLoaded && portalOn !== (portal.data?.enabled ?? false)) {
         await api.post("/admin/agent-portal/state", { enabled: portalOn });
         void qc.invalidateQueries({ queryKey: ["agent-portal"] });
       }
-      if (messagingLoaded && messagingOn !== ($messaging.data?.enabled ?? false)) {
+      if (messagingLoaded && messagingOn !== (messaging.data?.enabled ?? false)) {
         await api.post("/admin/agent-messaging/state", { enabled: messagingOn });
         void qc.invalidateQueries({ queryKey: ["agent-messaging"] });
       }
@@ -89,8 +89,8 @@
       error={loadError}
       subject="collaboration settings"
       onRetry={() => {
-        void $portal.refetch();
-        void $messaging.refetch();
+        void portal.refetch();
+        void messaging.refetch();
       }}
     />
   {:else}

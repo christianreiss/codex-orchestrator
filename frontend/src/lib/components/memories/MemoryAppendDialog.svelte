@@ -21,7 +21,7 @@
   let wasOpen = false;
 
   function requestOpenChange(next: boolean): void {
-    if (!next && ($mutation.isPending || (content.trim() && !window.confirm("Discard the unsaved append?")))) return;
+    if (!next && (mutation.isPending || (content.trim() && !window.confirm("Discard the unsaved append?")))) return;
     setOpen(next);
   }
 
@@ -36,7 +36,7 @@
     wasOpen = open;
   });
 
-  const mutation = createMutation({
+  const mutation = createMutation(() => ({
     mutationFn: () => {
       if (!memory) throw new Error("No shared memory selected");
       if (!content) throw new Error("Append content is required");
@@ -53,11 +53,11 @@
       setOpen(false);
     },
     onError: (error: unknown) => toast.error(error instanceof Error ? error.message : "Could not append content"),
-  });
+  }));
 
   function submit(event: SubmitEvent): void {
     event.preventDefault();
-    $mutation.mutate();
+    mutation.mutate();
   }
 </script>
 
@@ -73,14 +73,14 @@
       </Dialog.Header>
       <div class="space-y-1.5">
         <Label for="append-memory-content">Content to append</Label>
-        <Textarea id="append-memory-content" disabled={$mutation.isPending} bind:value={content} rows={10} class="font-mono text-caption leading-5" placeholder="Additional durable context…" />
+        <Textarea id="append-memory-content" disabled={mutation.isPending} bind:value={content} rows={10} class="font-mono text-caption leading-5" placeholder="Additional durable context…" />
         <p class="text-right text-caption text-muted-foreground">{content.length.toLocaleString()} characters</p>
       </div>
-      {#if $mutation.error}<p role="alert" class="text-body-sm text-destructive">{$mutation.error instanceof Error ? $mutation.error.message : "Could not confirm the append."} Your text is retained. If the response was lost, check the memory before appending again.</p>{/if}
+      {#if mutation.error}<p role="alert" class="text-body-sm text-destructive">{mutation.error instanceof Error ? mutation.error.message : "Could not confirm the append."} Your text is retained. If the response was lost, check the memory before appending again.</p>{/if}
       <Dialog.Footer>
-        <Button type="button" variant="outline" onclick={() => requestOpenChange(false)} disabled={$mutation.isPending}>Cancel</Button>
-        <Button type="submit" disabled={$mutation.isPending || !content}>
-          {$mutation.isPending ? "Appending…" : "Append content"}
+        <Button type="button" variant="outline" onclick={() => requestOpenChange(false)} disabled={mutation.isPending}>Cancel</Button>
+        <Button type="submit" disabled={mutation.isPending || !content}>
+          {mutation.isPending ? "Appending…" : "Append content"}
         </Button>
       </Dialog.Footer>
     </form>

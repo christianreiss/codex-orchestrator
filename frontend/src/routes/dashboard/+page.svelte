@@ -44,13 +44,13 @@
   let refreshing = $state(false);
   // Freshness of what the page shows: the older of the two snapshots (0 = never loaded).
   const updatedAt = $derived(
-    $overview.dataUpdatedAt && $accounts.dataUpdatedAt ? Math.min($overview.dataUpdatedAt, $accounts.dataUpdatedAt) : 0,
+    overview.dataUpdatedAt && accounts.dataUpdatedAt ? Math.min(overview.dataUpdatedAt, accounts.dataUpdatedAt) : 0,
   );
   async function refresh() {
     refreshing = true;
     try {
       await Promise.all([
-        $overview.refetch(), $accounts.refetch(), $runner.refetch(), $engineState.refetch(),
+        overview.refetch(), accounts.refetch(), runner.refetch(), engineState.refetch(),
         // The fleet tier and the pace read these; refetch them only where they are mounted.
         qc.refetchQueries({ queryKey: hostsKeys.list(), exact: true, type: "active" }),
         qc.refetchQueries({ queryKey: agentSessionKeys.list, exact: true, type: "active" }),
@@ -79,7 +79,7 @@
     });
   });
 
-  const accountRows = $derived($accounts.data?.accounts);
+  const accountRows = $derived(accounts.data?.accounts);
   const fleet = useFleetEngines();
   // Every engine suspended: one recovery path instead of an empty quota table, runner and install list.
   const allDisabled = $derived($fleet.known && $fleet.enabled.length === 0);
@@ -109,7 +109,7 @@
 
     {#if allDisabled}
       <Section id="usage" title="Engines">
-        <StateBlock state="empty" message="All engines are disabled fleet-wide" description="Quota, login verification and engine installs appear for switched-on engines. Retained accounts remain available in Accounts.">
+        <StateBlock state="disabled" message="All engines are disabled fleet-wide" description="Quota, login verification and engine installs appear for switched-on engines. Retained accounts remain available in Accounts.">
           {#snippet action()}<Button variant="outline" href={`${base}/engines`}>Configure engines</Button>{/snippet}
         </StateBlock>
       </Section>
@@ -118,9 +118,9 @@
         {#snippet actions()}<Button size="sm" variant="outline" href={`${base}/accounts`}>Open Accounts</Button>{/snippet}
         <EngineQuota
           accounts={accountRows}
-          loading={$accounts.isPending}
-          error={$accounts.isError ? loadFailure($accounts.error, accountRows ? "Could not refresh accounts" : "Could not load provider accounts") : null}
-          onRetry={() => $accounts.refetch()}
+          loading={accounts.isPending}
+          error={accounts.isError ? loadFailure(accounts.error, accountRows ? "Could not refresh accounts" : "Could not load provider accounts") : null}
+          onRetry={() => accounts.refetch()}
         />
       </Section>
 
@@ -131,17 +131,17 @@
 
         <Section id="engines" title="Engine installs" description="Hosts reporting each CLI, and the latest release.">
           {#snippet actions()}<Button size="sm" variant="outline" href={`${base}/engines`}>Configure engines</Button>{/snippet}
-          {#if $overview.isError}
+          {#if overview.isError}
             <div class="mb-2">
               <StateBlock
                 state="error"
-                cause={$overview.error}
-                message={`${$overview.data ? "Overview could not refresh; showing the last snapshot" : "Could not load fleet overview"}: ${$overview.error?.message || "the server returned no reason"}`}
-                onRetry={() => $overview.refetch()}
+                cause={overview.error}
+                message={`${overview.data ? "Overview could not refresh; showing the last snapshot" : "Could not load fleet overview"}: ${overview.error?.message || "the server returned no reason"}`}
+                onRetry={() => overview.refetch()}
               />
             </div>
           {/if}
-          <EngineTable overview={$overview.data} loading={$overview.isPending} />
+          <EngineTable overview={overview.data} loading={overview.isPending} />
         </Section>
       </div>
     {/if}

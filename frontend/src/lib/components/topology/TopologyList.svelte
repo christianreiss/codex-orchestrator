@@ -62,7 +62,7 @@
           {#if item.ghost}<Badge variant="secondary">disconnected</Badge>
           {:else}<Badge variant={item.node.health === "live" ? "success" : item.node.health === "closing" ? "destructive" : "warning"}>{item.node.health}</Badge>{/if}
           <span class="text-caption text-muted-foreground">cxx {item.node.version} · {children.length} agent{children.length === 1 ? "" : "s"}</span>
-          {#if !item.ghost && isWrapperBehind(item.node.version, hostWrapperTarget($rollout.data, item.node.host_id))}<Badge variant="warning" title={`Behind cxx ${hostWrapperTarget($rollout.data, item.node.host_id)}; applies when its agents are idle`}>outdated</Badge>{/if}
+          {#if !item.ghost && isWrapperBehind(item.node.version, hostWrapperTarget(rollout.data, item.node.host_id))}<Badge variant="warning" title={`Behind cxx ${hostWrapperTarget(rollout.data, item.node.host_id)}; applies when its agents are idle`}>outdated</Badge>{/if}
         </button>
         {#if children.length > 0}<ul class="border-t p-1">{#each children as child (child.node.id)}{@render agentRow(child)}{/each}</ul>{/if}
       </section>

@@ -42,8 +42,8 @@
   const mutation = apiSurfaceMutation({ onError: (err) => toast.error(err.message) });
 
   const origin = $derived(typeof window === "undefined" ? "" : window.location.origin);
-  const rows = $derived($query.data?.surfaces ?? []);
-  const backends = $derived($query.data?.backends ?? []);
+  const rows = $derived(query.data?.surfaces ?? []);
+  const backends = $derived(query.data?.backends ?? []);
   const backendLabel = (engine: ApiBackendEngine) => backends.find((b) => b.engine === engine)?.label ?? engine;
   // Routing an API to a fleet-disabled backend is refused (409), and an API
   // whose current backend is off answers 503 until it comes back.
@@ -55,10 +55,10 @@
   const canReadKeys = $derived($authStore.can("auth.read_metadata"));
   // One provider key list for every row; the menu offers each API's own provider's keys.
   const keysQuery = providerKeysQuery();
-  const providerKeys = $derived($keysQuery.data?.keys ?? null);
+  const providerKeys = $derived(keysQuery.data?.keys ?? null);
   // Subscribe now: read first inside the menu's portaled content, the list never arrived there.
   $effect(() => {
-    void $keysQuery.data;
+    void keysQuery.data;
   });
 
   // Older servers omit the source fields: that is the subscription with no provider keys.
@@ -152,7 +152,7 @@
 
   function providerReasonOf(row: ApiSurfaceRow): string | null {
     if (!canReadKeys) return missingCapabilityReason("auth.read_metadata");
-    if ($keysQuery.isError) return "The provider keys could not be read.";
+    if (keysQuery.isError) return "The provider keys could not be read.";
     if (!$fleet.isEnabled(providerEngine(row))) return `${backendLabel(providerEngine(row))} is switched off fleet-wide, which also stops the ${providerName(row)} key path.`;
     if (usableKeys(row) === 0) return `No usable ${providerName(row)} key is stored yet.`;
     return null;
@@ -161,14 +161,14 @@
   function setBackend(row: ApiSurfaceRow, value: string | undefined) {
     const backend = backends.find((b) => b.engine === value)?.engine;
     if (!backend || backend === row.backend) return;
-    $mutation.mutate(
+    mutation.mutate(
       { surface: row.surface, backend },
       { onSuccess: () => toast.success(`${row.base_path} now served by ${backendLabel(backend)}`) },
     );
   }
 
   function setEnabled(row: ApiSurfaceRow, enabled: boolean) {
-    $mutation.mutate(
+    mutation.mutate(
       { surface: row.surface, disabled: !enabled },
       { onSuccess: () => toast.success(`${row.base_path} ${enabled ? "enabled" : "disabled"}`) },
     );
@@ -177,9 +177,9 @@
 
 <DataTable
   items={rows}
-  loading={$query.isPending}
-  error={$query.isError ? loadFailure($query.error, "Failed to load exposed APIs") : null}
-  onRetry={() => void $query.refetch()}
+  loading={query.isPending}
+  error={query.isError ? loadFailure(query.error, "Failed to load exposed APIs") : null}
+  onRetry={() => void query.refetch()}
   key={(row) => row.surface}
   caption="Exposed APIs"
   reflow
@@ -252,7 +252,7 @@
         <p class="text-caption text-muted-foreground sm:hidden">Default engine</p>
         <div class="flex items-center gap-2">
           <span title={answer === "upstream" ? `Not used while ${row.base_path} is answered by a provider API key: it is forwarded to ${providerName(row)}.` : undefined}>
-            <Select.Root type="single" value={row.backend} onValueChange={(v) => setBackend(row, v)} disabled={$mutation.isPending || answer === "upstream"}>
+            <Select.Root type="single" value={row.backend} onValueChange={(v) => setBackend(row, v)} disabled={mutation.isPending || answer === "upstream"}>
               <Select.Trigger id={`api-backend-${row.surface}`} class="w-32" aria-label={`Backend for ${row.base_path}`}>
                 {backendLabel(row.backend)}
               </Select.Trigger>
@@ -291,7 +291,7 @@
       </Table.Cell>
       <Table.Cell class="text-center max-sm:text-left">
         <span class="mr-2 align-middle text-caption text-muted-foreground sm:hidden" aria-hidden="true">Enabled</span>
-        <Switch checked={!row.disabled} onCheckedChange={(v) => setEnabled(row, v)} disabled={$mutation.isPending} aria-label={`Enable ${row.base_path}`} />
+        <Switch checked={!row.disabled} onCheckedChange={(v) => setEnabled(row, v)} disabled={mutation.isPending} aria-label={`Enable ${row.base_path}`} />
       </Table.Cell>
       <Table.Cell class="text-right max-sm:text-left">
         <span class="text-caption text-muted-foreground sm:hidden">Gateway keys:</span>

@@ -16,7 +16,6 @@
   import { Button } from "$lib/components/ui/button";
   import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
   import { StateBlock } from "$lib/components/page";
-  import { reactiveOptions } from "$lib/components/projects/reactive-options.svelte";
   import { authStore } from "$lib/stores/auth";
   import { formatBytes } from "$lib/utils/format";
   import {
@@ -38,7 +37,7 @@
   const canReveal = $derived($authStore.can("agent_messaging.reveal_content"));
   // With the content grant the log reads decoded bodies; without it, metadata only.
   const messages = createQuery(
-    reactiveOptions(() =>
+    () =>
       (canReveal ? agentMessagingTranscriptQuery : agentMessagingMessagesQuery)({
         conversationId: filters.validConversationId,
         messageId,
@@ -48,13 +47,12 @@
         includeService: filters.includeService,
         enabled: filters.conversationIdValid,
       }),
-    ),
   );
   const redrive = agentMessageRedriveMutation();
-  const quotaRetry = createMutation({
+  const quotaRetry = createMutation(() => ({
     mutationFn: (id: string) => api.post(`/admin/agent-messaging/messages/${id}/quota-retry`, {}),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: agentMessagingKeys.all }),
-  });
+  }));
   const canMutate = $derived($authStore.can("agent_messaging.manage"));
 
   let redriveTarget = $state<AgentMessageMetadata | null>(null);
@@ -72,7 +70,7 @@
 
   async function redriveMessage(item: AgentMessageMetadata) {
     try {
-      await $redrive.mutateAsync(item.id);
+      await redrive.mutateAsync(item.id);
       toast.success("Message redriven as a new ordered delivery");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Redrive failed");
@@ -115,8 +113,8 @@
     {#if message.timing_fallback_reason === "receiver_capability_missing"}<p class="text-warning-muted-foreground">Waiting for a receiver update; immediate delivery is not available yet.</p>{/if}
     {#if message.quota_emulation_wait && message.status === 'queued'}
       <p>{#if message.quota_emulation_wait.manual_resume}Retry requested — awaiting the original receiver{:else}Held by emulated quota · reset <Timestamp value={message.quota_emulation_wait.reset_at} /> · original session retained{/if}</p>
-      {#if canMutate && !message.quota_emulation_wait.manual_resume}<Button size="sm" variant="outline" disabled={$quotaRetry.isPending || !enabled} onclick={() => $quotaRetry.mutate(message.id)}>Retry held work</Button>{/if}
-      {#if $quotaRetry.isError && $quotaRetry.variables === message.id}<p role="alert" class="text-destructive">{$quotaRetry.error.message}</p>{/if}
+      {#if canMutate && !message.quota_emulation_wait.manual_resume}<Button size="sm" variant="outline" disabled={quotaRetry.isPending || !enabled} onclick={() => quotaRetry.mutate(message.id)}>Retry held work</Button>{/if}
+      {#if quotaRetry.isError && quotaRetry.variables === message.id}<p role="alert" class="text-destructive">{quotaRetry.error.message}</p>{/if}
     {/if}
     {#if message.last_error_code}<p class="text-destructive">{message.last_error_code}</p>{/if}
     {#if message.kind === "digest"}<p><a data-sveltekit-reload class="underline" href={retained(message.id)}>View retained originals</a></p>{/if}
@@ -125,7 +123,7 @@
     {#if needsFreshStart(message) || canRedrive(message)}
       <div class="flex flex-wrap gap-2 pt-1">
         {#if needsFreshStart(message)}<Button size="sm" variant="outline" disabled={freshBusy || !enabled} onclick={() => { freshReason = ""; freshError = null; freshUncertain = false; freshTarget = message; }}>Approve one fresh start</Button>{/if}
-        {#if canRedrive(message)}<Button size="sm" variant="outline" disabled={$redrive.isPending || !enabled} onclick={() => (redriveTarget = message)}>Redrive</Button>{/if}
+        {#if canRedrive(message)}<Button size="sm" variant="outline" disabled={redrive.isPending || !enabled} onclick={() => (redriveTarget = message)}>Redrive</Button>{/if}
       </div>
     {/if}
     <details>
@@ -150,14 +148,14 @@
   </div>
   {#if !filters.conversationIdValid}
     <StateBlock state="empty" message="Enter a complete conversation UUID to load deliveries." />
-  {:else if $messages.isPending}
+  {:else if messages.isPending}
     <StateBlock state="loading" />
-  {:else if $messages.isError}
-    <StateBlock state="error" cause={$messages.error} message={$messages.error.message} onRetry={() => $messages.refetch()} />
-  {:else if !$messages.data?.messages.length}
+  {:else if messages.isError}
+    <StateBlock state="error" cause={messages.error} message={messages.error.message} onRetry={() => messages.refetch()} />
+  {:else if !messages.data?.messages.length}
     <StateBlock state="empty" message="No deliveries" />
   {:else}
-    <MessageThread messages={$messages.data.messages} label="Delivery log messages" class="rounded-md border p-3" detail={plumbing} />
+    <MessageThread messages={messages.data.messages} label="Delivery log messages" class="rounded-md border p-3" detail={plumbing} />
   {/if}
 </section>
 
@@ -167,7 +165,7 @@
   title="Redrive this message?"
   description={redriveTarget ? `Create an explicit redrive of ${redriveTarget.id.slice(0, 8)}. The original remains terminal for audit.` : ""}
   confirmLabel="Redrive message"
-  busy={$redrive.isPending}
+  busy={redrive.isPending}
   onConfirm={() => { if (redriveTarget) void redriveMessage(redriveTarget); }}
 />
 <ReasonDialog

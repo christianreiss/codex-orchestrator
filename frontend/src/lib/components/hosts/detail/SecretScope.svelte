@@ -5,6 +5,7 @@
    * narrow (or widen) what a running host can reach.
    */
   import { untrack } from "svelte";
+  import StateBlock from "$lib/components/page/StateBlock.svelte";
   import { useQueryClient } from "@tanstack/svelte-query";
   import { DraftGuard, SaveState, Section } from "$lib/components/page";
   import { Button } from "$lib/components/ui/button";
@@ -33,11 +34,11 @@
   const current = $derived(key(mode, entries));
   const dirty = $derived(baseline !== null && current !== baseline);
   const storedKey = $derived(
-    $query.data ? key($query.data.scope === null ? "all" : "only", $query.data.scope ?? []) : null,
+    query.data ? key(query.data.scope === null ? "all" : "only", query.data.scope ?? []) : null,
   );
   const conflict = $derived(dirty && storedKey !== null && storedKey !== baseline);
   const canManage = $derived($authStore.can("secrets.manage"));
-  const busy = $derived($save.isPending);
+  const busy = $derived(save.isPending);
 
   function adopt(scope: string[] | null) {
     mode = scope === null ? "all" : "only";
@@ -45,7 +46,7 @@
     baseline = key(mode, scope ?? []);
   }
   $effect(() => {
-    const data = $query.data;
+    const data = query.data;
     if (!data) return;
     untrack(() => {
       if (seededFor !== id || !dirty) {
@@ -58,19 +59,19 @@
   async function submit() {
     if (!canManage || busy || !dirty) return;
     try {
-      adopt((await $save.mutateAsync({ id, scope: mode === "all" ? null : entries })).scope);
+      adopt((await save.mutateAsync({ id, scope: mode === "all" ? null : entries })).scope);
     } catch {
       // SaveState shows the failure; the draft stays.
     }
   }
   function reset() {
-    adopt($query.data?.scope ?? null);
-    $save.reset();
+    adopt(query.data?.scope ?? null);
+    save.reset();
   }
   function choose(value: string) {
     if (value !== "all" && value !== "only") return;
     mode = value;
-    $save.reset();
+    save.reset();
   }
   const options: Array<{ value: Mode; label: string; description: string }> = [
     { value: "all", label: "All fleet secrets", description: "Agents on this host can list and read every secret (default)." },
@@ -83,13 +84,10 @@
   title="Secret scope"
   description="Limit which fleet secrets agents on this host can use. Use it for hosts that read untrusted input."
 >
-  {#if $query.isPending}
-    <p role="status" class="text-body-sm text-muted-foreground">Loading secret scope…</p>
-  {:else if $query.isError}
-    <div role="alert" class="space-y-2 text-body-sm">
-      <p class="text-destructive">Could not load the secret scope: {$query.error.message}</p>
-      <Button variant="outline" size="sm" onclick={() => void $query.refetch()}>Retry loading</Button>
-    </div>
+  {#if query.isPending}
+    <StateBlock state="loading" rows={3} message="Loading secret scope" />
+  {:else if query.isError}
+    <StateBlock state="error" cause={query.error} message={`Could not load the secret scope: ${query.error.message}`} onRetry={() => void query.refetch()} retryLabel="Retry secret scope" />
   {:else}
     <form class="space-y-3" onsubmit={(event) => { event.preventDefault(); void submit(); }}>
       <RadioGroup
@@ -126,7 +124,7 @@
             placeholder="tower.recherche-token"
             disabled={!canManage || busy}
             aria-describedby="host-secret-scope-entries-hint"
-            oninput={() => $save.reset()}
+            oninput={() => save.reset()}
           />
         </FormField>
         {#if entries.length === 0}
@@ -150,7 +148,7 @@
         <Button size="sm" type="submit" disabled={!canManage || busy || !dirty || conflict}>Save secret scope</Button>
         <Button size="sm" variant="outline" type="button" onclick={reset} disabled={busy || !dirty}>Reset</Button>
       </div>
-      <SaveState pending={busy} error={$save.error} {dirty} saved={$save.isSuccess} />
+      <SaveState pending={busy} error={save.error} {dirty} saved={save.isSuccess} />
     </form>
   {/if}
 </Section>

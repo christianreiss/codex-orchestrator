@@ -1,7 +1,7 @@
 <script lang="ts">
   import { formatDateTime } from "$lib/utils/format";
+  import StateBlock from "$lib/components/page/StateBlock.svelte";
   import { base } from "$app/paths";
-  import { reactiveOptions } from "$lib/components/projects/reactive-options.svelte";
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { tick, onDestroy } from "svelte";
   import PinIcon from "@lucide/svelte/icons/pin";
@@ -58,28 +58,28 @@
   const canRead = $derived($authStore.can("agent_messaging.reveal_content"));
   const canWrite = $derived($authStore.can("agent_messaging.manage"));
   const history = createQuery(
-    reactiveOptions(() => roomHistoryOptions(id, canRead)),
+    () => roomHistoryOptions(id, canRead),
   );
   const candidates = createQuery(
-    reactiveOptions(() => ({
+    () => ({
       queryKey: ["agent-messaging", "chat-candidates"],
       queryFn: () =>
         api.get<{ addresses: AgentAddress[] }>(
           "/admin/agent-messaging/addresses",
         ),
       enabled: canWrite,
-    })),
+    }),
   );
-  const room = $derived($history.data?.room);
+  const room = $derived(history.data?.room);
   // Who is working: the agent snapshot the workspace already holds (same query key, no
   // extra fetch), by the server's rule. Unknown without it, never zero.
   const agents = createQuery(
-    reactiveOptions(() => ({
+    () => ({
       ...agentSessionsQueryOptions(),
       enabled: $authStore.can("agent_portal.read"),
-    })),
+    }),
   );
-  const agentRows = $derived($agents.isError ? null : ($agents.data?.sessions ?? null));
+  const agentRows = $derived(agents.isError ? null : (agents.data?.sessions ?? null));
   const working = $derived(room ? roomWorkingMembers(room.members, agentRows) : null);
   const memberStates = $derived(
     new Map((room?.members ?? []).map((m) => [m.id, roomMemberState(m, agentRows, working)])),
@@ -130,7 +130,7 @@
     if (!read) {
       // Nothing older is in flight any more, so the next read that lands began
       // after the toggle and may replace the overrides.
-      clearAfter = $history.dataUpdatedAt;
+      clearAfter = history.dataUpdatedAt;
       return;
     }
     const fresh = new Set(read.events.map((e) => e.id));
@@ -142,16 +142,16 @@
   // After a failed settle: the overrides go with the next history read instead.
   let clearAfter = $state<number | null>(null);
   $effect(() => {
-    const landed = $history.dataUpdatedAt;
+    const landed = history.dataUpdatedAt;
     if (clearAfter === null || landed === clearAfter) return;
     clearAfter = null;
     confirmedPins = null;
     confirmedReactions = {};
   });
-  const pinned = $derived(confirmedPins ?? $history.data?.pinned ?? []);
-  const annotationsSupported = $derived(Array.isArray($history.data?.pinned));
+  const pinned = $derived(confirmedPins ?? history.data?.pinned ?? []);
+  const annotationsSupported = $derived(Array.isArray(history.data?.pinned));
   const pins = createQuery(
-    reactiveOptions(() => ({
+    () => ({
       queryKey: [...roomKeys, id, "pins"],
       queryFn: ({ signal }: { signal: AbortSignal }) =>
         api.get<{ room_id: string; pins: PinnedEntry[] }>(
@@ -159,7 +159,7 @@
           { signal },
         ),
       enabled: canRead && pinsOpen,
-    })),
+    }),
   );
   let older = $state<RoomEvent[]>([]),
     before = $state<string | null | undefined>(undefined),
@@ -177,7 +177,7 @@
   const events = $derived(
     [
       ...new Map(
-        [...older, ...($history.data?.events ?? [])].map((e) => [e.id, e]),
+        [...older, ...(history.data?.events ?? [])].map((e) => [e.id, e]),
       ).values(),
     ].sort(
       (a, b) =>
@@ -185,7 +185,7 @@
     ),
   );
   const writable = $derived(
-    canWrite && canRead && room?.status === "open" && !$history.isError,
+    canWrite && canRead && room?.status === "open" && !history.isError,
   );
   $effect(() => {
     const newest = events.at(-1)?.id;
@@ -241,7 +241,7 @@
     try {
       const page = await api.post<RoomHistory>(`${roomRoot}/read`, {
         room_id: id,
-        before: before === undefined ? $history.data?.next_before : before,
+        before: before === undefined ? history.data?.next_before : before,
       });
       older = [...page.events, ...older];
       before = page.next_before;
@@ -399,23 +399,18 @@
       {#if !canRead}<p class="p-6 text-body-sm">
           Reading this room requires message content access.
         </p>
-      {:else if $history.isPending}<p
-          role="status"
-          class="p-6 text-body-sm text-muted-foreground"
-        >
-          Loading conversation…
-        </p>
+      {:else if history.isPending}<div class="p-6">
+          <StateBlock state="loading" rows={3} message="Loading conversation" />
+        </div>
       {:else}
-        {#if $history.isError}<div
-            role="alert"
-            class="border-b p-3 text-body-sm"
-          >
-            <p>Could not refresh this conversation. Your draft is kept.</p>
-            <Button
-              variant="outline"
-              size="sm"
-              onclick={() => $history.refetch()}>Retry</Button
-            >
+        {#if history.isError}<div class="border-b p-3">
+            <StateBlock
+              state="stale"
+              cause={history.error}
+              message="Could not refresh this conversation."
+              description="Showing the last loaded messages; your draft is kept."
+              onRetry={() => void history.refetch()}
+            />
           </div>{/if}
         <!-- svelte-ignore a11y_no_noninteractive_tabindex (The named scroll region needs keyboard scrolling.) -->
         <div
@@ -426,7 +421,7 @@
           aria-label="Conversation history"
           tabindex="0"
         >
-          {#if before === undefined ? $history.data?.next_before : before}<div
+          {#if before === undefined ? history.data?.next_before : before}<div
               class="mb-5 text-center"
             >
               <Button
@@ -436,7 +431,7 @@
                 onclick={earlier}>Earlier messages</Button
               >
             </div>{/if}
-          {#if !events.length && !$history.isError}<div
+          {#if !events.length && !history.isError}<div
               class="mx-auto max-w-sm py-12 text-center"
             >
               <h3 class="text-body font-medium">No messages yet</h3>
@@ -591,7 +586,7 @@
       {canWrite}
       {busy}
       retryAction={(draft.manageRequest?.action as "invite" | "remove" | "close" | undefined) ?? null}
-      candidates={$candidates.data?.addresses ?? []}
+      candidates={candidates.data?.addresses ?? []}
       onmanage={manage}
     />
   </div>
@@ -603,23 +598,21 @@
         >{room?.title ?? "Conversation"} · {pinned.length} of {MAX_ROOM_PINS}</Sheet.Description
       ></Sheet.Header
     >
-    {#if $pins.isPending}<p role="status" class="text-body-sm text-muted-foreground">
-        Loading pinned messages…
-      </p>
-    {:else if $pins.isError}<div role="alert" class="text-body-sm">
-        <p>Pinned messages could not be loaded.</p>
-        <Button
-          variant="outline"
-          size="sm"
-          class="mt-2"
-          onclick={() => $pins.refetch()}>Retry</Button
-        >
-      </div>
-    {:else if !$pins.data?.pins.length}<p class="text-body-sm text-muted-foreground">
-        No pinned messages. Pin a message from its actions to keep it here.
-      </p>
+    {#if pins.isPending}<StateBlock state="loading" rows={2} message="Loading pinned messages" />
+    {:else if pins.isError}<StateBlock
+        state="error"
+        cause={pins.error}
+        message="Pinned messages could not be loaded."
+        onRetry={() => pins.refetch()}
+        retryLabel="Retry pinned messages"
+      />
+    {:else if !pins.data?.pins.length}<StateBlock
+        state="empty"
+        message="No pinned messages"
+        description="Pin a message from its actions to keep it here."
+      />
     {:else}<ul class="divide-y">
-        {#each $pins.data.pins as entry (entry.event_id)}<li class="py-3">
+        {#each pins.data.pins as entry (entry.event_id)}<li class="py-3">
             <p class="text-body-sm font-medium">
               {entry.event?.name ?? "Message no longer retained"}
             </p>

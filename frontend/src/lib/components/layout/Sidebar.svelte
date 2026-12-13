@@ -68,11 +68,12 @@
 <Tooltip.Provider>
 <aside aria-label="Fleet workspace" class="sidebar-surface hidden h-full shrink-0 flex-col border-r md:flex md:w-14 lg:w-64">
   <!-- 48 px like the top bar, so both rules meet in one line. -->
-  <a href={`${base}/dashboard`} class="flex min-h-12 shrink-0 items-center gap-3 border-b px-3 outline-none md:max-lg:justify-center md:max-lg:px-0 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring" aria-label="Codex Orchestrator overview">
+  <a href={`${base}/dashboard`} class="flex min-h-12 shrink-0 items-center gap-3 border-b px-3 outline-none md:max-lg:justify-center md:max-lg:px-0 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
     <BrandMark class="h-8 w-8 shrink-0 rounded-md" />
-    <span class="min-w-0 md:max-lg:hidden">
+    <!-- The visible name is the link's name (WCAG 2.5.3); a collapsed rail keeps it for screen readers. The tagline is decoration. -->
+    <span class="min-w-0 md:max-lg:sr-only">
       <span class="block break-words text-body font-semibold leading-tight tracking-tight text-foreground">Codex Orchestrator</span>
-      <span class="block break-words text-caption leading-tight text-muted-foreground">Multi-engine fleet console</span>
+      <span class="block break-words text-caption leading-tight text-muted-foreground" aria-hidden="true">Multi-engine fleet console</span>
     </span>
   </a>
 
@@ -155,9 +156,10 @@
     <!-- One row: who is signed in, and one menu for everything about them. -->
     <div class="shrink-0 border-t px-3 py-2 md:max-lg:px-2">
       <DropdownMenu.Root>
-        <DropdownMenu.Trigger class="flex min-h-9 w-full items-center gap-2 rounded px-1 py-1 text-left outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-muted md:max-lg:justify-center md:max-lg:px-0" aria-label={`Account menu for ${displayName}`}>
+        <DropdownMenu.Trigger class="flex min-h-9 w-full items-center gap-2 rounded px-1 py-1 text-left outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-muted md:max-lg:justify-center md:max-lg:px-0">
           <span class="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-muted text-caption font-semibold text-foreground ring-1 ring-inset ring-border" aria-hidden="true">{initials}</span>
-          <span class="min-w-0 flex-1 break-words text-body-sm font-medium text-foreground md:max-lg:hidden">{displayName}</span>
+          <span class="sr-only">Account menu for </span>
+          <span class="min-w-0 flex-1 break-words text-body-sm font-medium text-foreground md:max-lg:sr-only">{displayName}</span>
           <ChevronsUpDown class="h-4 w-4 shrink-0 text-muted-foreground md:max-lg:hidden" aria-hidden="true" />
         </DropdownMenu.Trigger>
         <DropdownMenu.Content side="top" align="start" class="w-60">

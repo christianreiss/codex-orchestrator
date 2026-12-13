@@ -1,8 +1,7 @@
 /**
  * "Needs attention" for one host, derived client-side from fields that are
- * already in the host payload (list or detail). No new endpoint: signals that
- * only the detail endpoint knows (fleet version targets) arrive through the
- * optional `versions` context and are skipped when absent.
+ * already in the host payload. The list and the detail answer both carry
+ * `engine_readiness`, so version problems read the same on both pages.
  *
  * Only what needs an operator counts as a `warning`: a pending access approval,
  * a host that is offline, and an open temporary-access window. Missing, stale or
@@ -19,7 +18,7 @@ import {
   isInsecureWindowActive,
 } from "$lib/api/hosts";
 import { engineLabel } from "$lib/constants/engines";
-import type { HostEngine, HostEngineReadinessReason, HostListItem } from "$lib/api/types";
+import type { HostDetail, HostEngine, HostEngineReadinessReason, HostListItem } from "$lib/api/types";
 import { formatDateTime, relativeTime } from "$lib/utils/format";
 
 /** What the Fix button does. The component owning the page wires each kind. */
@@ -42,25 +41,16 @@ export interface AttentionContext {
   disabledEngines?: readonly string[];
   /** Clock for the offline check; defaults to now. */
   now?: number;
-  /** Fleet latest versions, from the detail overview. */
-  versions?: Partial<Record<HostEngine, string | null>>;
 }
 
 const INSTALL_HINT = "Gets a fresh install command to run on the host.";
-
-function installedVersion(host: HostListItem, engine: HostEngine): string | null {
-  if (engine === "claude") return host.claude_client_version_override ?? host.claude_client_version ?? null;
-  if (engine === "grok") return host.grok_client_version_override ?? host.grok_client_version ?? null;
-  if (engine === "kimi") return host.kimi_client_version_override ?? host.kimi_client_version ?? null;
-  return host.client_version_override ?? host.client_version ?? null;
-}
 
 const READINESS_TEXT: Partial<Record<HostEngineReadinessReason, string>> = {
   cli_outdated: "is not at the target version",
   cli_unknown: "version or target is unknown",
 };
 
-export function hostAttention(host: HostListItem, ctx: AttentionContext = {}): AttentionItem[] {
+export function hostAttention(host: HostListItem | HostDetail, ctx: AttentionContext = {}): AttentionItem[] {
   const items: AttentionItem[] = [];
   const assigned = hostEngines(host);
   const disabled = ctx.disabledEngines ?? [];
@@ -91,23 +81,15 @@ export function hostAttention(host: HostListItem, ctx: AttentionContext = {}): A
 
   let wrapperOutdated = false;
   for (const engine of active) {
+    // Readiness already weighs host pins, fleet locks and targets; a raw compare with the fleet's latest would not.
     const readiness = host.engine_readiness?.[engine as HostEngine];
     const label = engineLabel(engine);
-    if (readiness) {
-      for (const reason of readiness.reasons) {
-        if (reason === "wrapper_outdated" || reason === "wrapper_unknown") wrapperOutdated = true;
-        const text = READINESS_TEXT[reason];
-        if (text) {
-          items.push({ id: `${engine}-${reason}`, tone: "info", text: `${label} CLI ${text}`, hint: INSTALL_HINT, fix: "install" });
-        }
+    for (const reason of readiness?.reasons ?? []) {
+      if (reason === "wrapper_outdated" || reason === "wrapper_unknown") wrapperOutdated = true;
+      const text = READINESS_TEXT[reason];
+      if (text) {
+        items.push({ id: `${engine}-${reason}`, tone: "info", text: `${label} CLI ${text}`, hint: INSTALL_HINT, fix: "install" });
       }
-      continue;
-    }
-    // Older payload without readiness: compare with the fleet's latest, when known.
-    const target = ctx.versions?.[engine as HostEngine];
-    const have = installedVersion(host, engine as HostEngine);
-    if (target && have && target !== have) {
-      items.push({ id: `${engine}-drift`, tone: "info", text: `${label} is on ${have}, the fleet is on ${target}`, hint: INSTALL_HINT, fix: "install" });
     }
   }
   if (wrapperOutdated) {

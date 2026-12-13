@@ -54,7 +54,7 @@ for (const dark of [false, true]) test(`RTK host inheritance, unavailable status
   const section=page.locator('#host-rtk');
   await expect(section).toContainText('Previous policy reported; awaiting sync');
   await expect(section).toContainText('Not reported');
-  const select=section.getByRole('button',{name:'claude output filtering'});
+  const select=section.getByRole('combobox',{name:'claude output filtering'});
   await select.focus(); await page.keyboard.press('Enter');
   await page.getByRole('option',{name:'Disabled',exact:true}).click();
   await expect(select).toContainText('Disabled');
@@ -80,9 +80,9 @@ test('RTK failed save retains requested change and reconciles before retry', asy
 });
 test('RTK load failure provides recovery without claiming disabled', async ({page})=>{
   await installFixtures(page);
-  await page.route('**/admin/rtk',route=>route.fulfill({status:403,json:{status:'error',message:'Permission denied'}}));
+  await page.route('**/admin/rtk',route=>route.fulfill({status:503,json:{status:'error',message:'Policy store unavailable'}}));
   await page.goto('/admin/settings#rtk');
-  await expect(page.locator('#rtk')).toContainText('Could not refresh output filtering: Permission denied');
+  await expect(page.locator('#rtk')).toContainText('Could not refresh output filtering: Policy store unavailable');
   await expect(page.locator('#rtk').getByRole('switch')).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Reload output filtering'})).toBeVisible();
 });
@@ -121,5 +121,5 @@ test('RTK readiness ages locally while an idle host page remains open', async ({
  await expect(row).toContainText('Guidance prepared at last report');
  await page.clock.runFor(30_000);
  await expect(row).toContainText('Report older than 24 hours; readiness unknown');
- await expect(row.getByRole('button',{name:'codex output filtering'})).toHaveAccessibleDescription(/Enabled.*Fleet default.*Instruction mode.*older than 24 hours/);
+ await expect(row.getByRole('combobox',{name:'codex output filtering'})).toHaveAccessibleDescription(/Enabled.*Fleet default.*Instruction mode.*older than 24 hours/);
 });

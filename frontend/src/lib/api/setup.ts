@@ -100,7 +100,7 @@ export const setupStatusOptions = {
 };
 
 export function setupStatusQuery(enabled = true) {
-  return createQuery<SetupStatus>({ ...setupStatusOptions, enabled });
+  return createQuery<SetupStatus>(() => ({ ...setupStatusOptions, enabled }));
 }
 
 /**
@@ -114,12 +114,12 @@ export function setupStatusQuery(enabled = true) {
  * invalidate it themselves. `invalidateSetup` below is the one-liner for that.
  */
 export function createSetupWizardMutation(qc: QueryClient) {
-  return createMutation<SetupWizardState, ApiError, SetupWizardUpdate>({
+  return createMutation<SetupWizardState, ApiError, SetupWizardUpdate>(() => ({
     mutationFn: (vars) => api.post<SetupWizardState>("/admin/setup/wizard", vars),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: setupKeys.status() });
     },
-  });
+  }));
 }
 
 /** Call after any mutation whose result the setup checklist reflects. */

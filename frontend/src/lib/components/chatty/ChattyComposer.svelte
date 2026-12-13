@@ -243,7 +243,7 @@
         {/each}
       </div>
     {/if}
-    <textarea bind:this={input} bind:value={draft} oninput={() => { onDraft(); trackCaret(); dismissedFor = null; }} onkeydown={fieldKeys} onkeyup={trackCaret} onclick={trackCaret} onselect={trackCaret}
+    <!-- slop-ok: chat composer; grows with its content and sends on a key, unlike the form Textarea --><textarea bind:this={input} bind:value={draft} oninput={() => { onDraft(); trackCaret(); dismissedFor = null; }} onkeydown={fieldKeys} onkeyup={trackCaret} onclick={trackCaret} onselect={trackCaret}
       onblur={() => { if (listOpen) dismissedFor = draft; }}
       rows="1" maxlength="16000" aria-label="Message to Chatty" aria-autocomplete="list" aria-controls={options.length ? listId : undefined} aria-activedescendant={activeId}
       aria-describedby={`${uid}-keys`}

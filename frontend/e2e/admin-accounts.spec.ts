@@ -677,6 +677,17 @@ test("quota pace: a failed load offers Retry, keeps the last result as stale and
   await fixtures(page);
   let answer: { status?: number; engines?: Record<string, unknown> } = { status: 503 };
   await servePace(page, () => answer);
+  // Until Retry is clicked every read fails. The live stream's resync invalidation waits for the
+  // in-flight read and runs right after it fails; it must not load the answer and take the Retry
+  // button away before the click lands.
+  await page.addInitScript(() => document.addEventListener("click", (event) => {
+    if ((event.target as Element | null)?.closest("[role=alert]")?.textContent?.includes("Could not load quota pace")) (window as { paceRetried?: boolean }).paceRetried = true;
+  }, true));
+  await page.route("**/admin/accounts/pace", async (route) => {
+    const retried = await page.evaluate(() => (window as { paceRetried?: boolean }).paceRetried === true).catch(() => false);
+    if (retried) return route.fallback();
+    return route.fulfill({ status: 503, json: { status: "error", message: "Pace cache unavailable" } });
+  });
   const emit = await installOwnerUpdates(page);
   await page.goto("/admin/accounts");
   // Nothing loaded yet: the region says what failed and offers Retry (the client retries once first).

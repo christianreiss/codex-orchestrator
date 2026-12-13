@@ -82,7 +82,7 @@
   const usageNow = $derived(row.usage);
   const cells = $derived(usageCells(account));
   const where = $derived(sessionsText(account, hostNames));
-  const mark = $derived(accountMark($pace.data, account.engine, account.id));
+  const mark = $derived(accountMark(pace.data, account.engine, account.id));
   const stale = $derived(account.usage.stale && account.engine !== "grok");
   const emulatedNote = $derived(
     account.quota_snapshot?.emulation.enabled && !account.quota_policy?.unlimited && account.quota_snapshot.short?.source !== "emulated" && typeof account.usage.short_used_percent !== "number"

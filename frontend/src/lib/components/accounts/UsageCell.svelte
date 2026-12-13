@@ -3,13 +3,13 @@
    * One fixed-width usage cell of an account row (5-hour or Weekly): a bar, the percent right-aligned
    * and one caption line ("resets in 2 days · read 27 h ago"). No reading is "—", never 0%. The bar is
    * coloured by consequence, not by percent alone: a full account whose engine still has another
-   * account with room is the pool working (`calm`, primary); warning from 80 % and danger from 95 %
-   * only when nothing covers it. A stale reading keeps that colour (greying it read as "broken");
+   * account with room is the pool working (`calm`, primary); warning and danger at the shared usage
+   * levels (`usageLevel`: 80 % and 95 %) only when nothing covers it. A stale reading keeps that colour (greying it read as "broken");
    * its age is in the caption. The reading's time, the pace mark (weekly), an off-schedule reset
    * and any emulation note sit in the cell's tooltip, and the detail row repeats them. An account
    * with a quota reserve gets a tick at 100 - reserve: from there on the quota is the operator's.
    */
-  import { readingAge, untilPrecise, type UsageCell } from "./account-state";
+  import { readingAge, untilPrecise, usageLevel, type UsageCell } from "./account-state";
   import { InfoTip } from "$lib/components/ui/tooltip";
   import Timestamp from "$lib/components/page/Timestamp.svelte";
   import { cn } from "$lib/utils/cn";
@@ -35,7 +35,8 @@
 
   const used = $derived(cell && typeof cell.used === "number" && Number.isFinite(cell.used) ? cell.used : null);
   const clamped = $derived(used === null ? 0 : Math.min(100, Math.max(0, used)));
-  const tone = $derived(calm || used === null ? "bg-primary" : used >= 95 ? "bg-destructive" : used >= 80 ? "bg-warning" : "bg-primary");
+  const level = $derived(calm ? "ok" : usageLevel(used));
+  const tone = $derived(level === "critical" ? "bg-destructive" : level === "warn" ? "bg-warning" : "bg-primary");
   // The figure sits inside the bar; over the fill it takes the fill's own foreground colour.
   const onFill = $derived(tone === "bg-destructive" ? "text-destructive-foreground" : tone === "bg-warning" ? "text-warning-foreground" : "text-primary-foreground");
   const figure = $derived(used === null ? "" : `${Math.round(used)}%`);

@@ -21,13 +21,13 @@
   // A request is actionable while it is pending, unexpired and its host is still polling.
   const waiting = $derived(
     new Set(
-      ($approvals.data?.requests ?? [])
+      (approvals.data?.requests ?? [])
         .filter((r) => r.status === "pending" && r.live !== false && (!r.expires_at || Date.parse(r.expires_at) > Date.now()))
         .map((r) => r.host_id),
     ),
   );
   const list = new HostsListState(
-    () => $hosts.data?.hosts ?? [],
+    () => hosts.data?.hosts ?? [],
     () => waiting,
     () => $fleet.disabled,
   );
@@ -81,7 +81,7 @@
     <HostsActions onAdd={() => (addOpen = true)} onQuickVm={() => (quickOpen = true)} onReviewAccess={reviewAccess} />
   {/snippet}
   {#snippet subheader()}
-    {#if !$hosts.isLoading && !$hosts.isError}<StatStrip items={stats} />{/if}
+    {#if !hosts.isLoading && !hosts.isError}<StatStrip items={stats} />{/if}
   {/snippet}
 
   <Toolbar bind:search={list.search} searchPlaceholder="Search hosts" count={list.filtered ? `${list.rows.length} of ${list.counts.total}` : undefined}>
@@ -90,9 +90,9 @@
 
   <HostsTable
     state={list}
-    loading={$hosts.isLoading}
-    error={$hosts.isError ? loadFailure($hosts.error, "Could not load hosts") : null}
-    onRetry={() => void $hosts.refetch()}
+    loading={hosts.isLoading}
+    error={hosts.isError ? loadFailure(hosts.error, "Could not load hosts") : null}
+    onRetry={() => void hosts.refetch()}
     onAdd={() => (addOpen = true)}
     onReviewAccess={reviewAccess}
   />

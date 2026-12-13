@@ -51,7 +51,7 @@
     error = null;
   });
 
-  const mutation = createMutation({
+  const mutation = createMutation(() => ({
     mutationFn: (vars: { card: BoardCard; title: string; detail: string; due_at: string | null; depends_on: number[] }) =>
       updateCard(slug, vars.card.id, { title: vars.title, detail: vars.detail, due_at: vars.due_at, depends_on: vars.depends_on }),
     // A cycle or an unknown card number is the operator's mistake to fix, so it belongs in the sheet, not in a toast that closes it.
@@ -61,7 +61,7 @@
       void qc.invalidateQueries({ queryKey: projectKeys.board(slug) });
       void qc.invalidateQueries({ queryKey: projectKeys.detail(slug) });
     },
-  });
+  }));
 
   // Unsaved while any field differs from the card as loaded.
   const dirty = $derived(
@@ -74,7 +74,7 @@
 
   /** Close unless the operator keeps an unsaved edit (Escape, overlay, X and Cancel all come here). */
   function requestClose(): void {
-    if ($mutation.isPending) return;
+    if (mutation.isPending) return;
     if (dirty && !window.confirm(`Discard your changes to card #${card?.number}?`)) return;
     onClose();
   }
@@ -86,7 +86,7 @@
     const depends = parseDependsOn(dependsOn);
     if (depends === null) { error = "Depends on must be card numbers, like: #2, #3"; return; }
     error = null;
-    $mutation.mutate({ card, title: trimmed, detail, due_at: dueAt ? new Date(dueAt).toISOString() : null, depends_on: depends });
+    mutation.mutate({ card, title: trimmed, detail, due_at: dueAt ? new Date(dueAt).toISOString() : null, depends_on: depends });
   }
 </script>
 
@@ -109,7 +109,7 @@
       {#if error}<Alert.Root variant="destructive"><Alert.Description>{error}</Alert.Description></Alert.Root>{/if}
       <div class="flex justify-end gap-2 pt-2">
         <Button variant="ghost" type="button" onclick={requestClose}>Cancel</Button>
-        <Button type="submit" disabled={$mutation.isPending}>{$mutation.isPending ? "Saving…" : "Save card"}</Button>
+        <Button type="submit" disabled={mutation.isPending}>{mutation.isPending ? "Saving…" : "Save card"}</Button>
       </div>
     </form>
     {#if card}

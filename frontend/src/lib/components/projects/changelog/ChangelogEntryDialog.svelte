@@ -11,6 +11,7 @@
   import { Input } from "$lib/components/ui/input";
   import { Label } from "$lib/components/ui/label";
   import { Textarea } from "$lib/components/ui/textarea";
+  import { SimpleSelect } from "$lib/components/ui/select";
   import { ApiError } from "$lib/api/client";
   import {
     CHANGELOG_KINDS,
@@ -19,7 +20,6 @@
     updateChangelogEntry,
     type ChangelogEntry,
   } from "$lib/api/projects";
-  import { filterClass } from "$lib/components/feedback/report-model";
 
   type Props = {
     open: boolean;
@@ -55,14 +55,14 @@
   });
 
   function setOpen(next: boolean): void {
-    if (!next && ($mutation.isPending || (dirty && !window.confirm("Discard changes to this changelog entry?")))) {
+    if (!next && (mutation.isPending || (dirty && !window.confirm("Discard changes to this changelog entry?")))) {
       open = true;
       return;
     }
     open = next;
   }
 
-  const mutation = createMutation({
+  const mutation = createMutation(() => ({
     mutationFn: () => {
       const payload = {
         title: title.trim(),
@@ -82,13 +82,13 @@
       open = false;
     },
     onError: (err) => toast.error(err instanceof ApiError ? err.message : "Could not save the changelog entry"),
-  });
+  }));
 
   function submit(event: Event) {
     event.preventDefault();
     titleError = title.trim() ? null : "Title is required";
     if (titleError) return;
-    $mutation.mutate();
+    mutation.mutate();
   }
 </script>
 
@@ -111,9 +111,7 @@
         <div class="grid gap-3 sm:grid-cols-2">
           <div class="grid gap-1.5">
             <Label for="cl-kind">Kind</Label>
-            <select id="cl-kind" class="{filterClass} w-full" bind:value={kind}>
-              {#each CHANGELOG_KINDS as option (option)}<option value={option}>{option}</option>{/each}
-            </select>
+            <SimpleSelect id="cl-kind" class="w-full" bind:value={kind} options={CHANGELOG_KINDS.map((option) => ({ value: option, label: option }))} />
           </div>
           <div class="grid gap-1.5">
             <Label for="cl-card">Card id <span class="text-muted-foreground">(optional)</span></Label>
@@ -132,7 +130,7 @@
       </div>
       <Dialog.Footer>
         <Button type="button" variant="outline" onclick={() => setOpen(false)}>Cancel</Button>
-        <Button type="submit" disabled={$mutation.isPending}>{$mutation.isPending ? "Saving…" : entry ? "Save entry" : "Add entry"}</Button>
+        <Button type="submit" disabled={mutation.isPending}>{mutation.isPending ? "Saving…" : entry ? "Save entry" : "Add entry"}</Button>
       </Dialog.Footer>
     </form>
   </Dialog.Content>

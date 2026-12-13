@@ -20,14 +20,14 @@
 
   const qc = useQueryClient();
 
-  const projectsState = createQuery({
+  const projectsState = createQuery(() => ({
     queryKey: ["projects", "state"],
     queryFn: fetchProjectsState,
-  });
-  const secretsState = createQuery({
+  }));
+  const secretsState = createQuery(() => ({
     queryKey: ["secrets", "state"],
     queryFn: () => secretsApi.getState(),
-  });
+  }));
 
   let projectsOn = $state(false);
   let secretsOn = $state(false);
@@ -37,18 +37,18 @@
   let projectsLoaded = $state(false);
   let secretsLoaded = $state(false);
 
-  const loading = $derived($projectsState.isLoading || $secretsState.isLoading);
-  const loadError = $derived($projectsState.error?.message ?? $secretsState.error?.message ?? null);
+  const loading = $derived(projectsState.isLoading || secretsState.isLoading);
+  const loadError = $derived(projectsState.error?.message ?? secretsState.error?.message ?? null);
 
   $effect(() => {
-    const value = $projectsState.data?.enabled;
+    const value = projectsState.data?.enabled;
     if (!projectsLoaded && typeof value === "boolean") {
       projectsOn = value;
       projectsLoaded = true;
     }
   });
   $effect(() => {
-    const value = $secretsState.data?.enabled;
+    const value = secretsState.data?.enabled;
     if (!secretsLoaded && typeof value === "boolean") {
       secretsOn = value;
       secretsLoaded = true;
@@ -73,11 +73,11 @@
     try {
       // An unloaded state is never written: "off" read from a failed query is
       // not the operator's answer.
-      if (projectsLoaded && projectsOn !== ($projectsState.data?.enabled ?? false)) {
+      if (projectsLoaded && projectsOn !== (projectsState.data?.enabled ?? false)) {
         await updateProjectsState(projectsOn);
         void qc.invalidateQueries({ queryKey: ["projects"] });
       }
-      if (secretsLoaded && secretsOn !== ($secretsState.data?.enabled ?? false)) {
+      if (secretsLoaded && secretsOn !== (secretsState.data?.enabled ?? false)) {
         await secretsApi.setState(secretsOn);
         void qc.invalidateQueries({ queryKey: ["secrets"] });
       }
@@ -131,8 +131,8 @@
       error={loadError}
       subject="module settings"
       onRetry={() => {
-        void $projectsState.refetch();
-        void $secretsState.refetch();
+        void projectsState.refetch();
+        void secretsState.refetch();
       }}
     />
   {:else}

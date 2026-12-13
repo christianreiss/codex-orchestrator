@@ -31,7 +31,7 @@
     <Button variant="ghost" size="sm" aria-label="Close inspector" onclick={() => agents.select(null)}><X class="h-4 w-4" /> Close</Button>
   </div>
   <NodeDetail
-    snapshot={agents.topology.current.data}
+    snapshot={agents.topology.data}
     {item}
     onselect={(id) => agents.select(id)}
     onchat={(id) => agents.openChat(id)}

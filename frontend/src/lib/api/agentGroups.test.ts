@@ -11,7 +11,7 @@ registerHooks({
     return url ? { url, shortCircuit: true } : next(specifier, context);
   },
   load(url, context, next) {
-    if (url === QUERY) return { format: "module", shortCircuit: true, source: "export const invalidations = []; export function createMutation(options) { return options; } export function useQueryClient() { return { invalidateQueries: (options) => { invalidations.push(options.queryKey); return Promise.resolve(); } }; }" };
+    if (url === QUERY) return { format: "module", shortCircuit: true, source: "export const invalidations = []; export function createMutation(options) { return options(); } export function useQueryClient() { return { invalidateQueries: (options) => { invalidations.push(options.queryKey); return Promise.resolve(); } }; }" };
     if (url === CLIENT) return { format: "module", shortCircuit: true, source: "export const calls = []; export const api = { get: (path, options) => { calls.push({method:'GET',path,options}); return Promise.resolve({}); }, post: (path, body) => { calls.push({method:'POST',path,body}); return Promise.resolve({}); } };" };
     if (url === KEYS) return { format: "module", shortCircuit: true, source: "export const agentMessagingKeys = { all: ['agent-messaging'] };" };
     return next(url, context);

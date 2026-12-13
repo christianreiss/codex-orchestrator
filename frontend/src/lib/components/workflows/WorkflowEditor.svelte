@@ -10,11 +10,16 @@
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import { Textarea } from "$lib/components/ui/textarea";
+  import { SimpleSelect } from "$lib/components/ui/select";
+  import { Checkbox } from "$lib/components/ui/checkbox";
   import { newWorkflowDocument, moveTask, validateDraft } from "./helpers";
   let { definition, canManage = false, enabled = false, asNew = false }: { definition?: WorkflowDefinition; canManage?: boolean; enabled?: boolean; asNew?: boolean } = $props();
   let document = $state<WorkflowDocument>(newWorkflowDocument()), slug = $state(""), reason = $state(""), loaded = $state(false), baseline = $state(""), expected = $state(0);
   let errors = $state<Record<string, string>>({}), saved = $state(false), request = $state<{ fingerprint: string; id: string } | null>(null);
   const client = useQueryClient();
+  const INPUT_TYPES = ["string", "number", "boolean", "enum"].map(value => ({ value, label: value }));
+  const BOOLEAN_DEFAULTS = [{ value: "", label: "No default" }, { value: "true", label: "True" }, { value: "false", label: "False" }];
+  const SOURCE_KINDS = [{ value: "inline", label: "Inline notes" }, { value: "reference", label: "Reference" }];
   let conflictHead = $state<WorkflowDefinition | null>(null), conflictError = $state<string | null>(null);
   const conflictDiff = $derived(conflictHead ? Object.keys(document).filter(key => JSON.stringify(document[key as keyof WorkflowDocument]) !== JSON.stringify(conflictHead!.document[key as keyof WorkflowDocument])).map(field => ({ field, before: conflictHead!.document[field as keyof WorkflowDocument], after: document[field as keyof WorkflowDocument] })) : []);
   $effect(() => {
@@ -24,7 +29,7 @@
   });
   const dirty = $derived(loaded && JSON.stringify({ document, slug }) !== baseline);
   const frozenGoal = $derived(!!definition && !asNew);
-  const save = createMutation({
+  const save = createMutation(() => ({
     mutationFn: async () => {
       const fingerprint = JSON.stringify({ document, slug, reason, expected });
       if (request?.fingerprint !== fingerprint) request = { fingerprint, id: crypto.randomUUID() };
@@ -36,12 +41,12 @@
       await client.invalidateQueries({ queryKey: workflowKeys.all });
       if (!definition || asNew) await goto(`${base}/workflows/definitions/${encodeURIComponent(result.slug)}`);
     },
-  });
+  }));
   function submit(event: SubmitEvent) {
     event.preventDefault(); errors = validateDraft(document);
     if ((!slug.match(/^[a-z0-9]+(?:-[a-z0-9]+)*$/) || slug.length > 64)) errors.slug = "Use lowercase letters, numbers and single hyphens.";
     if (!reason.trim()) errors.reason = "Explain why this version is being published.";
-    if (!Object.keys(errors).length) $save.mutate();
+    if (!Object.keys(errors).length) save.mutate();
     else window.requestAnimationFrame(() => window.document.getElementById("workflow-errors")?.focus());
   }
   function addTask() {
@@ -57,7 +62,7 @@
 <form class="space-y-6" onsubmit={submit}>
   {#if Object.keys(errors).length}<div id="workflow-errors" tabindex="-1" role="alert" class="rounded-md border border-destructive/40 bg-destructive-muted p-3 text-body-sm"><p class="font-semibold">Correct these fields before publishing</p><ul class="mt-2 list-inside list-disc">{#each Object.entries(errors) as [id, error]}<li><a class="underline" href={`#${id}`}>{error}</a></li>{/each}</ul></div>{/if}
   {#if !canManage}<p class="text-body-sm">Your account can read this workflow. Editing requires workflows.manage.</p>{:else if !enabled}<p class="text-body-sm">Workflows are disabled. You can maintain definitions; new runs remain unavailable.</p>{/if}
-  <fieldset disabled={!canManage || $save.isPending} class="min-w-0 space-y-6">
+  <fieldset disabled={!canManage || save.isPending} class="min-w-0 space-y-6">
     <Section title="Identity" description="Publish a complete instruction. Changes save only when you publish a version.">
       <div class="grid gap-3 md:grid-cols-2">
         <FormField id="title" label="Title" required error={errors.title}>{#snippet children(f)}<Input id="title" aria-invalid={f.invalid} aria-describedby={f.describedBy} bind:value={document.title} />{/snippet}</FormField>
@@ -81,11 +86,11 @@
       <div class="space-y-4">
         {#each document.inputs as input, i (i)}<fieldset class="min-w-0 space-y-3 border-b pb-4"><legend class="text-body font-semibold">Input {i + 1}</legend>
           <div class="grid gap-3 sm:grid-cols-2"><FormField id={`input-key-${i}`} error={errors[`input-key-${i}`]} label="Key" required>{#snippet children(f)}<Input id={`input-key-${i}`} aria-invalid={f.invalid} aria-describedby={f.describedBy} bind:value={input.key} />{/snippet}</FormField><FormField id={`input-label-${i}`} error={errors[`input-label-${i}`]} label="Question" required>{#snippet children(f)}<Input id={`input-label-${i}`} aria-invalid={f.invalid} aria-describedby={f.describedBy} bind:value={input.label} />{/snippet}</FormField>
-          <FormField id={`input-type-${i}`} label="Type"><select id={`input-type-${i}`} class="h-9 w-full rounded border border-input bg-background px-2 text-body" value={input.type} onchange={e => { input.type = e.currentTarget.value as typeof input.type; delete input.default; if (input.type === "enum") input.options ??= []; else delete input.options; }}><option>string</option><option>number</option><option>boolean</option><option>enum</option></select></FormField>
-          <FormField id={`input-default-${i}`} error={errors[`input-default-${i}`]} label="Default (optional)">{#snippet children(f)}{#if input.type === "boolean"}<select id={`input-default-${i}`} aria-invalid={f.invalid} aria-describedby={f.describedBy} class="h-9 w-full rounded border border-input bg-background px-2" value={input.default === undefined ? "" : String(input.default)} onchange={e => { if (e.currentTarget.value === "") delete input.default; else input.default = e.currentTarget.value === "true"; }}><option value="">No default</option><option value="true">True</option><option value="false">False</option></select>{:else}<Input id={`input-default-${i}`} aria-invalid={f.invalid} aria-describedby={f.describedBy} type={input.type === "number" ? "number" : "text"} value={String(input.default ?? "")} oninput={e => { if (!e.currentTarget.value) delete input.default; else input.default = input.type === "number" ? Number(e.currentTarget.value) : e.currentTarget.value; }} />{/if}{/snippet}</FormField>
+          <FormField id={`input-type-${i}`} label="Type"><SimpleSelect id={`input-type-${i}`} class="w-full" value={input.type} onValueChange={value => { input.type = value as typeof input.type; delete input.default; if (input.type === "enum") input.options ??= []; else delete input.options; }} options={INPUT_TYPES} /></FormField>
+          <FormField id={`input-default-${i}`} error={errors[`input-default-${i}`]} label="Default (optional)">{#snippet children(f)}{#if input.type === "boolean"}<SimpleSelect id={`input-default-${i}`} aria-invalid={f.invalid} aria-describedby={f.describedBy} class="w-full" value={input.default === undefined ? "" : String(input.default)} onValueChange={value => { if (value === "") delete input.default; else input.default = value === "true"; }} options={BOOLEAN_DEFAULTS} />{:else}<Input id={`input-default-${i}`} aria-invalid={f.invalid} aria-describedby={f.describedBy} type={input.type === "number" ? "number" : "text"} value={String(input.default ?? "")} oninput={e => { if (!e.currentTarget.value) delete input.default; else input.default = input.type === "number" ? Number(e.currentTarget.value) : e.currentTarget.value; }} />{/if}{/snippet}</FormField>
           {#if input.type === "enum"}<FormField id={`input-options-${i}`} error={errors[`input-options-${i}`]} label="Choices, one per line" required>{#snippet children(f)}<Textarea id={`input-options-${i}`} aria-invalid={f.invalid} aria-describedby={f.describedBy} value={input.options?.join("\n") ?? ""} oninput={e => input.options = e.currentTarget.value.split("\n")} />{/snippet}</FormField>{/if}
           <FormField id={`input-description-${i}`} label="Description (optional)"><Input id={`input-description-${i}`} bind:value={input.description} /></FormField></div>
-          <label class="flex min-h-9 items-center gap-2 text-body"><input type="checkbox" bind:checked={input.required} />Required for every run</label>
+          <label class="flex min-h-9 items-center gap-2 text-body"><Checkbox bind:checked={input.required} />Required for every run</label>
           <Button type="button" size="sm" variant="ghost" onclick={() => document.inputs.splice(i, 1)}>Remove input {i + 1}</Button>
         </fieldset>{/each}
         <Button type="button" variant="outline" size="sm" onclick={() => document.inputs.push({ key: "", label: "", type: "string", required: false })}>Add question</Button>
@@ -100,26 +105,26 @@
         <FormField id={`task-instructions-${i}`} label={`Task ${i + 1} instructions`} required><Textarea id={`task-instructions-${i}`} rows={4} bind:value={task.instructions} aria-invalid={taskError && !task.instructions.trim() ? true : undefined} aria-describedby={taskError} /></FormField>
         <FormField id={`task-acceptance-${i}`} label={`Task ${i + 1} acceptance criteria, one per line`} required><Textarea id={`task-acceptance-${i}`} rows={2} aria-invalid={taskError && (!task.acceptance_criteria.length || task.acceptance_criteria.some(c => !c.trim())) ? true : undefined} aria-describedby={taskError} value={task.acceptance_criteria.join("\n")} oninput={e => task.acceptance_criteria = e.currentTarget.value.split("\n")} /></FormField>
         <FormField id={`task-location-${i}`} label="Execution location or access (optional)" hint="Describes needed access; grants no permission.">{#snippet children(f)}<Input id={`task-location-${i}`} aria-invalid={f.invalid} aria-describedby={f.describedBy} bind:value={task.execution_hint} />{/snippet}</FormField>
-        <fieldset class="min-w-0"><legend class="mb-1 text-body font-medium">Dependencies for task {i + 1}</legend>{#each document.tasks.filter(t => t.id !== task.id) as other}<label class="flex min-h-9 items-center gap-2 text-body"><input type="checkbox" value={other.id} bind:group={task.depends_on} />{other.title || other.id}</label>{/each}{#if document.tasks.length === 1}<p class="text-body-sm text-muted-foreground">No other tasks.</p>{/if}</fieldset>
-        {#if document.knowledge.length}<fieldset class="min-w-0"><legend class="mb-1 text-body font-medium">Knowledge for task {i + 1}</legend>{#each document.knowledge as source}<label class="flex min-h-9 items-center gap-2 text-body"><input type="checkbox" value={source.id} bind:group={task.knowledge_ids} />{source.title || source.id}</label>{/each}</fieldset>{/if}
+        <fieldset class="min-w-0"><legend class="mb-1 text-body font-medium">Dependencies for task {i + 1}</legend>{#each document.tasks.filter(t => t.id !== task.id) as other}<label class="flex min-h-9 items-center gap-2 text-body"><Checkbox checked={task.depends_on.includes(other.id)} onCheckedChange={on => task.depends_on = on ? [...task.depends_on, other.id] : task.depends_on.filter(id => id !== other.id)} />{other.title || other.id}</label>{/each}{#if document.tasks.length === 1}<p class="text-body-sm text-muted-foreground">No other tasks.</p>{/if}</fieldset>
+        {#if document.knowledge.length}<fieldset class="min-w-0"><legend class="mb-1 text-body font-medium">Knowledge for task {i + 1}</legend>{#each document.knowledge as source}<label class="flex min-h-9 items-center gap-2 text-body"><Checkbox checked={task.knowledge_ids.includes(source.id)} onCheckedChange={on => task.knowledge_ids = on ? [...task.knowledge_ids, source.id] : task.knowledge_ids.filter(id => id !== source.id)} />{source.title || source.id}</label>{/each}</fieldset>{/if}
       </li>{/each}</ol>
       <Button type="button" class="mt-3" variant="outline" onclick={addTask}>Add task</Button>
     </Section>
     <Section title="Knowledge" description="Optional inline notes or references. Referenced content is read by agents with their existing permissions.">
       <div class="space-y-4">{#each document.knowledge as source, i (source.id)}<fieldset class="min-w-0 space-y-3 border-b pb-4"><legend class="text-body font-semibold">Source {i + 1}</legend>
         <FormField id={`source-title-${i}`} error={errors[`source-title-${i}`]} label={`Source ${i + 1} title`} required>{#snippet children(f)}<Input id={`source-title-${i}`} aria-invalid={f.invalid} aria-describedby={f.describedBy} bind:value={source.title} />{/snippet}</FormField>
-        <FormField id={`source-kind-${i}`} label="Source type"><select id={`source-kind-${i}`} class="h-9 w-full rounded border border-input bg-background px-2" value={source.reference ? "reference" : "inline"} onchange={e => { if (e.currentTarget.value === "reference") { source.reference = { uri: "" }; delete source.inline; } else { source.inline = ""; delete source.reference; } }}><option value="inline">Inline notes</option><option value="reference">Reference</option></select></FormField>
+        <FormField id={`source-kind-${i}`} label="Source type"><SimpleSelect id={`source-kind-${i}`} class="w-full" value={source.reference ? "reference" : "inline"} onValueChange={value => { if (value === "reference") { source.reference = { uri: "" }; delete source.inline; } else { source.inline = ""; delete source.reference; } }} options={SOURCE_KINDS} /></FormField>
         {#if source.reference}<FormField id={`source-uri-${i}`} error={errors[`source-uri-${i}`]} label="Reference URI" required hint="shared://, project://, skill://, https:// or http://">{#snippet children(f)}<Input id={`source-uri-${i}`} aria-invalid={f.invalid} aria-describedby={f.describedBy} bind:value={source.reference!.uri} />{/snippet}</FormField><FormField id={`source-hint-${i}`} label="Reading hint (optional)"><Input id={`source-hint-${i}`} bind:value={source.reference.read_hint} /></FormField>{:else}<FormField id={`source-inline-${i}`} label="Notes (Markdown)"><Textarea id={`source-inline-${i}`} rows={4} bind:value={source.inline} /></FormField>{/if}
-        <label class="flex min-h-11 items-center gap-2 text-body" for={`source-check-${i}`}><input id={`source-check-${i}`} type="checkbox" checked={!!source.required_check} onchange={e => { if (e.currentTarget.checked) source.required_check = { applicability: "" }; else delete source.required_check; }} />Require an applicable source receipt before linked tasks start</label>
+        <label class="flex min-h-11 items-center gap-2 text-body" for={`source-check-${i}`}><Checkbox id={`source-check-${i}`} checked={!!source.required_check} onCheckedChange={on => { if (on) source.required_check = { applicability: "" }; else delete source.required_check; }} />Require an applicable source receipt before linked tasks start</label>
         {#if source.required_check}<FormField id={`source-applicability-${i}`} label="Required scope and operating system" required error={errors[`source-applicability-${i}`]} hint="Describe where this source applies. Each claiming agent must read it, record its digest or revision and attest that it fits the task.">{#snippet children(f)}<Textarea id={`source-applicability-${i}`} aria-invalid={f.invalid} aria-describedby={f.describedBy} rows={2} bind:value={source.required_check!.applicability} />{/snippet}</FormField>{/if}
         <Button type="button" variant="ghost" size="sm" onclick={() => { document.knowledge = document.knowledge.filter(k => k.id !== source.id); for (const task of document.tasks) task.knowledge_ids = task.knowledge_ids.filter(k => k !== source.id); }}>Remove source {i + 1}</Button>
       </fieldset>{/each}<Button type="button" variant="outline" size="sm" onclick={() => document.knowledge.push({ id: `knowledge-${crypto.randomUUID().slice(0, 8)}`, title: "", inline: "" })}>Add knowledge</Button></div>
     </Section>
     <Section title="Publish version"><FormField id="reason" label="Change reason" required error={errors.reason}>{#snippet children(f)}<Textarea id="reason" aria-invalid={f.invalid} aria-describedby={f.describedBy} rows={2} bind:value={reason} />{/snippet}</FormField></Section>
   </fieldset>
-  <SaveState pending={$save.isPending} error={$save.error} {dirty} {saved} />
-  {#if $save.error instanceof ApiError && $save.error.status === 409}
-    <div class="space-y-3"><p class="text-body-sm">The current version changed. Your draft is kept. Load the head to compare it with your draft before publishing again.</p><Button type="button" variant="outline" onclick={async () => { if (definition) { try { conflictHead = await workflowsApi.get(definition.workflow_id); conflictError = null; } catch (error) { conflictError = error instanceof Error ? error.message : "Could not load current head."; } } }}>Load current head for comparison</Button>{#if conflictError}<p role="alert" class="text-body-sm text-destructive">{conflictError} Your draft is retained.</p>{/if}{#if conflictHead}<p class="text-body-sm">Current head: version {conflictHead.version}. Compare the server value with your unsaved draft.</p><WorkflowVersionDiff diff={conflictDiff} beforeLabel={`Current head · Version ${conflictHead.version}`} afterLabel="Your unsaved draft" /><Button type="button" variant="outline" onclick={() => { expected = conflictHead!.version; $save.reset(); }}>I reviewed the comparison; use version {conflictHead.version} as base</Button>{/if}</div>
+  <SaveState pending={save.isPending} error={save.error} {dirty} {saved} />
+  {#if save.error instanceof ApiError && save.error.status === 409}
+    <div class="space-y-3"><p class="text-body-sm">The current version changed. Your draft is kept. Load the head to compare it with your draft before publishing again.</p><Button type="button" variant="outline" onclick={async () => { if (definition) { try { conflictHead = await workflowsApi.get(definition.workflow_id); conflictError = null; } catch (error) { conflictError = error instanceof Error ? error.message : "Could not load current head."; } } }}>Load current head for comparison</Button>{#if conflictError}<p role="alert" class="text-body-sm text-destructive">{conflictError} Your draft is retained.</p>{/if}{#if conflictHead}<p class="text-body-sm">Current head: version {conflictHead.version}. Compare the server value with your unsaved draft.</p><WorkflowVersionDiff diff={conflictDiff} beforeLabel={`Current head · Version ${conflictHead.version}`} afterLabel="Your unsaved draft" /><Button type="button" variant="outline" onclick={() => { expected = conflictHead!.version; save.reset(); }}>I reviewed the comparison; use version {conflictHead.version} as base</Button>{/if}</div>
   {/if}
-  <div class="flex flex-wrap gap-2"><Button type="submit" disabled={!canManage || $save.isPending}>{$save.isPending ? "Publishing…" : frozenGoal ? "Publish new version" : "Create workflow"}</Button>{#if frozenGoal}<Button type="button" variant="outline" href={`${base}/workflows/new?from=${encodeURIComponent(definition!.slug)}`}>Create as new workflow</Button>{/if}</div>
+  <div class="flex flex-wrap gap-2"><Button type="submit" disabled={!canManage || save.isPending}>{save.isPending ? "Publishing…" : frozenGoal ? "Publish new version" : "Create workflow"}</Button>{#if frozenGoal}<Button type="button" variant="outline" href={`${base}/workflows/new?from=${encodeURIComponent(definition!.slug)}`}>Create as new workflow</Button>{/if}</div>
 </form>

@@ -12,8 +12,8 @@
   import FilterSelect from "$lib/components/feedback/FilterSelect.svelte";
   import NewProjectReportDialog from "$lib/components/feedback/NewProjectReportDialog.svelte";
   import ReportInbox from "$lib/components/feedback/ReportInbox.svelte";
-  import { controlClass, type ReportRow } from "$lib/components/feedback/report-model";
-  import { reactiveOptions } from "$lib/components/projects/reactive-options.svelte.js";
+  import type { ReportRow } from "$lib/components/feedback/report-model";
+  import { SimpleSelect } from "$lib/components/ui/select";
   import { ApiError } from "$lib/api/client";
   import { fetchFeedback, projectKeys, updateFeedback } from "$lib/api/projects";
   import type { ProjectFeedback, ProjectFeedbackStatus, ProjectFeedbackType } from "$lib/api/types";
@@ -38,11 +38,11 @@
   let selected = $state("");
 
   const feedbackQuery = createQuery(
-    reactiveOptions(() => ({ queryKey: projectKeys.feedback(slug), queryFn: () => fetchFeedback(slug), enabled: slug.length > 0 })),
+    () => ({ queryKey: projectKeys.feedback(slug), queryFn: () => fetchFeedback(slug), enabled: slug.length > 0 }),
   );
 
   const all = $derived(
-    [...($feedbackQuery.data?.feedback ?? [])].sort((a, b) => (b.created_at ? Date.parse(b.created_at) : 0) - (a.created_at ? Date.parse(a.created_at) : 0)),
+    [...(feedbackQuery.data?.feedback ?? [])].sort((a, b) => (b.created_at ? Date.parse(b.created_at) : 0) - (a.created_at ? Date.parse(a.created_at) : 0)),
   );
   const openCount = $derived(all.filter((entry) => statusOf(entry) === "open").length);
   const shown = $derived.by(() => {
@@ -62,7 +62,7 @@
   );
   const entry = $derived(all.find((candidate) => String(candidate.id) === selected));
 
-  const statusMut = createMutation({
+  const statusMut = createMutation(() => ({
     mutationFn: ({ id, status }: { id: number; status: ProjectFeedbackStatus }) => updateFeedback(slug, id, { status }),
     onMutate: async ({ id, status }) => {
       await qc.cancelQueries({ queryKey: projectKeys.feedback(slug) });
@@ -81,7 +81,7 @@
       void qc.invalidateQueries({ queryKey: projectKeys.feedback(slug) });
       void qc.invalidateQueries({ queryKey: projectKeys.detail(slug) });
     },
-  });
+  }));
   export const snapshot: Snapshot<{ selected: typeof selected }> = {
     capture: () => ({ selected }),
     restore: (value) => { selected = value.selected; },
@@ -103,9 +103,9 @@
     {#snippet list()}
       <ReportInbox
         items={rows}
-        loading={$feedbackQuery.isLoading}
-        error={$feedbackQuery.isError ? ($feedbackQuery.error instanceof ApiError ? $feedbackQuery.error.message : "Could not load reports") : null}
-        onRetry={() => void $feedbackQuery.refetch()}
+        loading={feedbackQuery.isLoading}
+        error={feedbackQuery.isError ? (feedbackQuery.error instanceof ApiError ? feedbackQuery.error.message : "Could not load reports") : null}
+        onRetry={() => void feedbackQuery.refetch()}
         selectedId={selected}
         onSelect={(id) => { selected = id; detailOpen = true; }}
         filtered={Boolean(search.trim() || statusFilter || typeFilter)}
@@ -126,16 +126,15 @@
           {#if entry.id > 0}
             <div class="grid gap-1.5">
               <label for="project-report-status" class="text-body-sm font-medium">Status</label>
-              <select
+              <SimpleSelect
                 id="project-report-status"
-                disabled={$statusMut.isPending}
-                class="{controlClass} sm:w-56"
+                disabled={statusMut.isPending}
+                class="w-full sm:w-56"
                 value={statusOf(entry)}
-                onchange={(e) => $statusMut.mutate({ id: entry.id, status: e.currentTarget.value as ProjectFeedbackStatus })}
-              >
-                {#each STATUSES as value (value)}<option {value}>{value}</option>{/each}
-              </select>
-              {#if $statusMut.isError}<p role="alert" class="text-body-sm text-destructive">{$statusMut.error.message}</p>{/if}
+                onValueChange={(value) => statusMut.mutate({ id: entry.id, status: value as ProjectFeedbackStatus })}
+                options={STATUSES.map((value) => ({ value, label: value }))}
+              />
+              {#if statusMut.isError}<p role="alert" class="text-body-sm text-destructive">{statusMut.error.message}</p>{/if}
             </div>
           {/if}
         </div>

@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Engine } from "../../constants/engines";
-  import { reactiveOptions } from '$lib/components/projects/reactive-options.svelte';
+  import StateBlock from "$lib/components/page/StateBlock.svelte";
   import { createInfiniteQuery } from '@tanstack/svelte-query';
   import { goto } from '$app/navigation';
   import RoomConversation from '$lib/components/portal/RoomConversation.svelte';
@@ -37,7 +37,7 @@
     onstart?: () => void;
   };
   let { host, search = $bindable(""), engine = $bindable("all"), oninspect, onstart }: Props = $props();
-  const sessions = $derived(host.sessions.current);
+  const sessions = $derived(host.sessions);
   const conversationState = $derived(host.conversation);
   const canManage = $derived(host.canManage);
   // Current/Recent is a filter on the list, kept in the URL (INT-1, NAV-4).
@@ -49,10 +49,10 @@
   }
   const canReadRooms = $derived($authStore.can('agent_messaging.read'));
   // Current reads the server's live view (rooms with an online member); Recent its history view.
-  const liveRooms = createInfiniteQuery(reactiveOptions(()=>roomOptions(canReadRooms, 'live')));
-  const historyRooms = createInfiniteQuery(reactiveOptions(()=>roomOptions(canReadRooms && list === 'recent', 'history')));
-  const roomData = $derived($liveRooms.data ? {enabled:$liveRooms.data.pages[0]?.enabled, rooms:$liveRooms.data.pages.flatMap(p=>p.rooms ?? []), has_more:$liveRooms.hasNextPage} : undefined);
-  const roomList = (query: typeof $liveRooms) => ({
+  const liveRooms = createInfiniteQuery(()=>roomOptions(canReadRooms, 'live'));
+  const historyRooms = createInfiniteQuery(()=>roomOptions(canReadRooms && list === 'recent', 'history'));
+  const roomData = $derived(liveRooms.data ? {enabled:liveRooms.data.pages[0]?.enabled, rooms:liveRooms.data.pages.flatMap(p=>p.rooms ?? []), has_more:liveRooms.hasNextPage} : undefined);
+  const roomList = (query: typeof liveRooms) => ({
     rooms: query.data?.pages.flatMap(p => p.rooms ?? []) ?? [],
     enabled: Boolean(query.data?.pages[0]?.enabled),
     hasMore: query.hasNextPage,
@@ -143,8 +143,8 @@
         sessions={rows}
         daemonLinks={host.join.links}
         unread={host.unread}
-        liveRooms={roomList($liveRooms)}
-        historyRooms={roomList($historyRooms)}
+        liveRooms={roomList(liveRooms)}
+        historyRooms={roomList(historyRooms)}
         {failedSends}
         fresh={Boolean(sessions.data) && !sessions.isError && $wsStatus === "open"}
         sessionsUnavailable={sessions.isError && !sessions.data}
@@ -162,8 +162,8 @@
         onanswer={(row, value) => conversationState.submit(row, value, true)}
         onselectclient={selectClient}
         onselectroom={selectRoom}
-        onretryrooms={() => { void $liveRooms.refetch(); if (list === 'recent') void $historyRooms.refetch(); }}
-        onmorerooms={() => list === 'recent' ? $historyRooms.fetchNextPage() : $liveRooms.fetchNextPage()}
+        onretryrooms={() => { void liveRooms.refetch(); if (list === 'recent') void historyRooms.refetch(); }}
+        onmorerooms={() => list === 'recent' ? historyRooms.fetchNextPage() : liveRooms.fetchNextPage()}
         onsearchmessages={() => messageSearchOpen = true}
         onnewroom={() => newRoomOpen = true}
         {onstart}
@@ -190,7 +190,7 @@
         {:else if host.missing}
           <div class="grid flex-1 place-content-center p-8 text-center" role="status"><BotIcon class="mx-auto h-8 w-8 text-muted-foreground/60" /><h2 class="mt-3 text-body-sm font-medium">This conversation is no longer listed</h2><p class="mx-auto mt-1 max-w-xs text-caption leading-relaxed text-muted-foreground">It ended and its retention passed, or the link is wrong.</p><Button class="mx-auto mt-4" variant="outline" size="sm" onclick={closeDetail}>Back to the list</Button></div>
         {:else if host.selectedId}
-          <div class="grid flex-1 place-content-center p-8 text-center" role="status" aria-busy="true"><p class="text-caption text-muted-foreground">Loading conversation…</p></div>
+          <div class="flex-1 p-8"><StateBlock state="loading" rows={3} message="Loading conversation" /></div>
         {:else}
           <div class="grid flex-1 place-content-center p-8 text-center"><BotIcon class="mx-auto h-8 w-8 text-muted-foreground/60" /><h2 class="mt-3 text-body-sm font-medium">Choose a conversation</h2><p class="mx-auto mt-1 max-w-xs text-caption leading-relaxed text-muted-foreground">{needCount > 0 ? `${needCount} ${needCount === 1 ? "agent needs" : "agents need"} you. They lead the list.` : "Pick one from the list to read or write."}</p></div>
         {/if}

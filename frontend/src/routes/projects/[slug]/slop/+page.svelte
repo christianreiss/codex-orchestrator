@@ -12,7 +12,6 @@
   import { Badge, type BadgeVariant } from "$lib/components/ui/badge";
   import * as Table from "$lib/components/ui/table";
   import { Button } from "$lib/components/ui/button";
-  import { reactiveOptions } from "$lib/components/projects/reactive-options.svelte.js";
   import { ApiError } from "$lib/api/client";
   import { fetchSlopJob, fetchSlopJobs, projectKeys, type SlopJobSummary, type SlopRunSummary } from "$lib/api/projects";
 
@@ -21,17 +20,17 @@
   $effect(() => { void slug; open = null; });
 
   const jobsQuery = createQuery(
-    reactiveOptions(() => ({ queryKey: projectKeys.slop(slug), queryFn: () => fetchSlopJobs(slug), enabled: slug.length > 0 })),
+    () => ({ queryKey: projectKeys.slop(slug), queryFn: () => fetchSlopJobs(slug), enabled: slug.length > 0 }),
   );
   const detailQuery = createQuery(
-    reactiveOptions(() => ({
+    () => ({
       queryKey: projectKeys.slopJob(slug, open ?? ""),
       queryFn: () => fetchSlopJob(slug, open!),
       enabled: slug.length > 0 && open !== null,
-    })),
+    }),
   );
 
-  const jobs = $derived($jobsQuery.data?.jobs ?? []);
+  const jobs = $derived(jobsQuery.data?.jobs ?? []);
   const statusVariant = (status: SlopRunSummary["status"]): BadgeVariant =>
     status === "completed" ? "success" : status === "failed" ? "danger" : status === "incomplete" ? "warning" : "info";
   const priorityVariant = (priority: string): BadgeVariant => (priority === "P0" ? "danger" : priority === "P1" ? "warning" : "outline");
@@ -42,9 +41,9 @@
 
 <DataTable
   items={jobs}
-  loading={$jobsQuery.isLoading}
-  error={$jobsQuery.isError ? ($jobsQuery.error instanceof ApiError ? $jobsQuery.error : "Could not load slop jobs") : null}
-  onRetry={() => void $jobsQuery.refetch()}
+  loading={jobsQuery.isLoading}
+  error={jobsQuery.isError ? (jobsQuery.error instanceof ApiError ? jobsQuery.error : "Could not load slop jobs") : null}
+  onRetry={() => void jobsQuery.refetch()}
   key={(job) => job.job_id}
   emptyIcon={ScanSearch}
   emptyTitle="No slop jobs in this project"
@@ -84,12 +83,12 @@
   <section class="mt-4 space-y-3" aria-label="Selected slop job">
     <h3 class="text-h2">{jobs.find((job) => job.job_id === open)?.title ?? "Slop job"}</h3>
 
-        {#if $detailQuery.isLoading}
+        {#if detailQuery.isLoading}
           <StateBlock state="loading" rows={3} />
-        {:else if $detailQuery.isError}
-          <StateBlock state="error" message="Could not load this slop job" cause={$detailQuery.error} onRetry={() => void $detailQuery.refetch()} />
-        {:else if $detailQuery.data}
-          {@const detail = $detailQuery.data}
+        {:else if detailQuery.isError}
+          <StateBlock state="error" message="Could not load this slop job" cause={detailQuery.error} onRetry={() => void detailQuery.refetch()} />
+        {:else if detailQuery.data}
+          {@const detail = detailQuery.data}
           <div class="space-y-4">
             {#if detail.job.description}
               <section>

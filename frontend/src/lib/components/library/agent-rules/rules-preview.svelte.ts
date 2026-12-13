@@ -12,7 +12,6 @@ import { ApiError } from "$lib/api/client";
 import { hostEngines, hostsListQuery } from "$lib/api/hosts";
 import type { SecurityLevels } from "$lib/api/agentPolicyProfiles";
 import type { AgentPolicyComposition, AgentPolicyProvenanceEntry } from "$lib/api/types";
-import { reactiveOptions } from "$lib/components/projects/reactive-options.svelte";
 import { useFleetEngines } from "$lib/engines/fleet-engines";
 import { isEngine } from "$lib/constants/engines";
 import type { RulesDocState } from "./rules-doc.svelte";
@@ -38,9 +37,8 @@ type RenderRequest = {
  * stale response resolve into a stale key, and a setting you return to a hit.
  */
 function createRenderStore(self: RulesPreviewState) {
-  return fromStore(
-    createQuery(
-      reactiveOptions(() => {
+  return createQuery(
+      () => {
         const request = self.renderRequest;
         const hostId = Number(self.previewHostId);
         return {
@@ -57,15 +55,14 @@ function createRenderStore(self: RulesPreviewState) {
           // just multiply requests against an endpoint already known to fail.
           retry: false,
         };
-      }),
-    ),
+      },
   );
 }
 
 export class RulesPreviewState {
   doc!: RulesDocState;
   posture!: RulesPostureState;
-  private hostsStore = fromStore(hostsListQuery());
+  private hostsStore = hostsListQuery();
   /** Only engines switched on fleet-wide can be previewed; a switched-off one is not part of the fleet. */
   private fleet = fromStore(useFleetEngines());
   private previewable = (engine: string): engine is Engine => isEngine(engine) && this.fleet.current.isEnabled(engine);
@@ -82,9 +79,9 @@ export class RulesPreviewState {
   hoveredKey = $state<string | null>(null);
 
   previewHosts = $derived(
-    (this.hostsStore.current.data?.hosts ?? []).filter((host) => hostEngines(host).some(this.previewable)),
+    (this.hostsStore.data?.hosts ?? []).filter((host) => hostEngines(host).some(this.previewable)),
   );
-  hostsPending = $derived(this.hostsStore.current.isPending);
+  hostsPending = $derived(this.hostsStore.isPending);
   previewHostEngines = $derived.by<Engine[]>(() => {
     const host = this.previewHosts.find((candidate) => String(candidate.id) === this.previewHostId);
     return host ? hostEngines(host).filter(this.previewable) : [];
@@ -94,9 +91,9 @@ export class RulesPreviewState {
 
   private renderStore!: ReturnType<typeof createRenderStore>;
   get renderQuery() {
-    return this.renderStore.current;
+    return this.renderStore;
   }
-  rendered = $derived(this.renderStore.current.data ?? null);
+  rendered = $derived(this.renderStore.data ?? null);
   renderedSections = $derived(
     Object.entries(this.rendered?.sections ?? {})
       .filter(([name]) => name !== "memory_routing")
@@ -104,7 +101,7 @@ export class RulesPreviewState {
   );
   /** Reported in the pane, not as a toast: a failing host fails once per keystroke. */
   renderError = $derived.by(() => {
-    const err = this.renderStore.current.error;
+    const err = this.renderStore.error;
     if (!err) return null;
     return err instanceof ApiError ? err.message : "Failed to render AGENTS.md";
   });

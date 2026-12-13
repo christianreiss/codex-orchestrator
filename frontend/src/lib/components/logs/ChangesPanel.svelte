@@ -4,7 +4,7 @@
   import Activity from "@lucide/svelte/icons/activity";
   import { DataTable, EventFeed } from "$lib/components/page";
   import * as Table from "$lib/components/ui/table";
-  import { filterClass } from "$lib/components/feedback/report-model";
+  import { SimpleSelect } from "$lib/components/ui/select";
   import { CopyButton } from "$lib/components/ui/copy-button";
   import { eventLogsQuery, hostsForLogsQuery, buildHostLabelMap } from "$lib/api/logs";
   import type { AdminAuditLogRow } from "$lib/api/types";
@@ -17,11 +17,11 @@
 
   let { feed }: { feed: ActivityFilters } = $props();
 
-  const query = createQuery<AdminAuditLogRow[], Error>(eventLogsQuery(500));
-  const hostsQuery = createQuery(hostsForLogsQuery());
-  const hosts = $derived($hostsQuery.data ?? []);
+  const query = createQuery<AdminAuditLogRow[], Error>(() => eventLogsQuery(500));
+  const hostsQuery = createQuery(() => hostsForLogsQuery());
+  const hosts = $derived(hostsQuery.data ?? []);
   const labels = $derived(buildHostLabelMap(hosts));
-  const all = $derived($query.data ?? []);
+  const all = $derived(query.data ?? []);
 
   const hostLabel = (row: AdminAuditLogRow): string =>
     row.host_id === null || row.host_id === undefined ? "System" : (labels.get(String(row.host_id)) ?? `Host #${row.host_id}`);
@@ -45,19 +45,16 @@
   {#snippet filters()}
     <ActivityFilterBar {feed} {hosts} includeSystem searchLabel="Search changes" count={`${rows.length} of ${all.length} recent changes`}>
       {#snippet extra()}
-        <select class="{filterClass} w-44" aria-label="Filter by action" bind:value={feed.action}>
-          <option value="">All actions</option>
-          {#each groups as group (group.value)}<option value={group.value}>{group.value} ({group.count})</option>{/each}
-        </select>
+        <SimpleSelect class="w-44" aria-label="Filter by action" bind:value={feed.action} options={[{ value: "", label: "All actions" }, ...groups.map((group) => ({ value: group.value, label: `${group.value} (${group.count})` }))]} />
       {/snippet}
     </ActivityFilterBar>
   {/snippet}
 
   <DataTable
     items={pageRows}
-    loading={$query.isPending}
-    error={$query.isError ? $query.error : null}
-    onRetry={() => void $query.refetch()}
+    loading={query.isPending}
+    error={query.isError ? query.error : null}
+    onRetry={() => void query.refetch()}
     key={rowKey}
     filtered={feed.active}
     emptyIcon={Activity}

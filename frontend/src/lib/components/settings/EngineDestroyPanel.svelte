@@ -24,7 +24,7 @@
   });
   let typed = $state("");
   let purgeOpen = $state(false);
-  const progress = $derived($query.data);
+  const progress = $derived(query.data);
   const open = $derived(progress?.request != null);
   const unfinished = $derived(
     progress ? progress.counts.pending + progress.counts.running + progress.counts.failed : 0,
@@ -42,8 +42,8 @@
       <Input class="max-w-48" aria-label={`Type ${engine} to confirm`} placeholder={`type "${engine}"`} bind:value={typed} disabled={!suspended || !canMutate} />
       <Button
         variant="destructive"
-        disabled={!suspended || !canMutate || typed !== engine || $mutation.isPending}
-        onclick={() => $mutation.mutate({ engine, action: "request" })}
+        disabled={!suspended || !canMutate || typed !== engine || mutation.isPending}
+        onclick={() => mutation.mutate({ engine, action: "request" })}
       >Destroy</Button>
     </div>
     {#if !suspended}<p class="text-caption text-muted-foreground">Turn the engine off first.</p>{/if}
@@ -60,9 +60,9 @@
       {/each}
     </ul>
     <div class="flex gap-2">
-      <Button variant="outline" disabled={!canMutate || $mutation.isPending}
-        onclick={() => $mutation.mutate({ engine, action: "cancel" })}>Cancel request</Button>
-      <Button variant="destructive" disabled={!canMutate || $mutation.isPending} onclick={() => (purgeOpen = true)}>
+      <Button variant="outline" disabled={!canMutate || mutation.isPending}
+        onclick={() => mutation.mutate({ engine, action: "cancel" })}>Cancel request</Button>
+      <Button variant="destructive" disabled={!canMutate || mutation.isPending} onclick={() => (purgeOpen = true)}>
         {unfinished > 0 ? "Force purge server data" : "Purge server data"}
       </Button>
     </div>
@@ -77,6 +77,6 @@
     : `Deletes the stored ${ENGINE_META[engine].label} credentials and accounts on the server. This cannot be undone.`}
   confirmLabel={unfinished > 0 ? "Force purge" : "Purge"}
   destructive
-  busy={$mutation.isPending}
-  onConfirm={async () => { await $mutation.mutateAsync({ engine, action: "purge", force: unfinished > 0 }).catch(() => {}); purgeOpen = false; }}
+  busy={mutation.isPending}
+  onConfirm={async () => { await mutation.mutateAsync({ engine, action: "purge", force: unfinished > 0 }).catch(() => {}); purgeOpen = false; }}
 />

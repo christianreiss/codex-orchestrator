@@ -38,7 +38,7 @@
 </script>
 
 <section id="api-keys" aria-label="Gateway keys" class="scroll-mt-20 space-y-3">
-  {#if $apiState.data?.disabled}
+  {#if apiState.data?.disabled}
     <p role="status" class="text-body-sm text-warning">
       All API traffic is disabled. <a class="text-primary underline-offset-2 hover:underline" href={`${base}/api-keys?tab=routing#service-availability`}>Turn it back on under Routing</a>.
     </p>

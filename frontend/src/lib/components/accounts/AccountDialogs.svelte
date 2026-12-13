@@ -19,7 +19,6 @@
   import { ENGINE_META } from "$lib/constants/engines";
   import { FormField } from "$lib/components/ui/form-field";
   import Timestamp from "$lib/components/page/Timestamp.svelte";
-  import { derived, toStore } from "svelte/store";
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { accountsApi, accountsKeys } from "$lib/api/accounts";
   import { authStore } from "$lib/stores/auth";
@@ -65,14 +64,15 @@
   const drainReplaces = $derived(drainAccount ? runningDrainElsewhere(drainAccount, accounts) : null);
   // A drain started under another policy may have a target above what the engine allows now.
   const drainAboveMax = $derived(!!drainAccount?.drain && isDraining(drainAccount) && drainAccount.drain.target_percent > drainMax ? drainAccount.drain.target_percent : null);
-  const drainLiveQuery = createQuery(
-    derived(toStore(() => drainEngine), (engine) => ({
+  const drainLiveQuery = createQuery(() => {
+    const engine = drainEngine;
+    return {
       queryKey: accountsKeys.liveSwitch(engine ?? "claude"),
       queryFn: () => accountsApi.liveSwitch(engine ?? "claude"),
       enabled: !!engine && engine !== "claude",
-    })),
-  );
-  const drainLive = $derived(!!drainAccount && drainMovesRunning(drainAccount.engine, $drainLiveQuery.data?.live_switch));
+    };
+  });
+  const drainLive = $derived(!!drainAccount && drainMovesRunning(drainAccount.engine, drainLiveQuery.data?.live_switch));
   const drainIssue = $derived(
     !Number.isInteger(drainTarget) || drainTarget < DRAIN_MIN || drainTarget > drainMax ? `A whole number from ${DRAIN_MIN} to ${drainMax}.` : "",
   );
@@ -103,13 +103,13 @@
   });
   const reserveCurrent = $derived(reserveSaved ?? (quotaAccount ? configuredReserve(quotaAccount) : 0));
   const reserveIssue = $derived(!Number.isInteger(reserveDraft) || reserveDraft < 0 || reserveDraft > RESERVE_MAX ? `A whole number from 0 to ${RESERVE_MAX}.` : "");
-  const reserveSave = createMutation({
+  const reserveSave = createMutation(() => ({
     mutationFn: (input: { id: number; reserve_percent: number }) => accountsApi.update(input.id, { reserve_percent: input.reserve_percent }),
     onSuccess: async (_result: unknown, input: { id: number; reserve_percent: number }) => {
       reserveSaved = input.reserve_percent;
       await qc.invalidateQueries({ queryKey: accountsKeys.all() });
     },
-  });
+  }));
   const usageLine = (account: ProviderAccount) => {
     const pct = (value: number | null | undefined) => (typeof value === "number" ? `${Math.round(value)}%` : "no reading");
     if (account.engine === "grok") return `Now ${pct(account.pool?.weekly ?? account.usage.current_window?.used_percent)} weekly`;
@@ -211,7 +211,7 @@
       <form
         class="grid gap-3 border-t pt-4"
         data-testid="account-reserve-form"
-        onsubmit={(event) => { event.preventDefault(); if (quotaAccount && !reserveIssue && canManage) $reserveSave.mutate({ id: quotaAccount.id, reserve_percent: reserveDraft }); }}
+        onsubmit={(event) => { event.preventDefault(); if (quotaAccount && !reserveIssue && canManage) reserveSave.mutate({ id: quotaAccount.id, reserve_percent: reserveDraft }); }}
       >
         <FormField
           id="account-reserve"
@@ -220,14 +220,14 @@
           error={reserveIssue || undefined}
         >
           {#snippet children(f)}
-            <Input id="account-reserve" class="sm:max-w-32" type="number" min={0} max={RESERVE_MAX} step={1} required disabled={!canManage || $reserveSave.isPending} value={reserveDraft} oninput={(e) => (reserveDraft = e.currentTarget.valueAsNumber)} aria-describedby={f.describedBy} aria-invalid={f.invalid} />
+            <Input id="account-reserve" class="sm:max-w-32" type="number" min={0} max={RESERVE_MAX} step={1} required disabled={!canManage || reserveSave.isPending} value={reserveDraft} oninput={(e) => (reserveDraft = e.currentTarget.valueAsNumber)} aria-describedby={f.describedBy} aria-invalid={f.invalid} />
           {/snippet}
         </FormField>
         <div class="flex flex-wrap items-center gap-3">
-          <Button type="submit" size="sm" disabled={!canManage || !!reserveIssue || $reserveSave.isPending || reserveDraft === reserveCurrent}>Save reserve</Button>
+          <Button type="submit" size="sm" disabled={!canManage || !!reserveIssue || reserveSave.isPending || reserveDraft === reserveCurrent}>Save reserve</Button>
           {#if !canManage}<p class="text-body-sm text-muted-foreground">Changing the reserve needs the auth.manage permission.</p>{/if}
-          {#if $reserveSave.isPending}<p role="status" class="text-body-sm">Saving…</p>{:else if reserveSaved !== null && reserveDraft === reserveSaved}<p role="status" class="text-body-sm">Reserve saved: {reserveSaved}%.</p>{/if}
-          {#if $reserveSave.isError}<p role="alert" class="text-body-sm text-destructive">{$reserveSave.error.message}</p>{/if}
+          {#if reserveSave.isPending}<p role="status" class="text-body-sm">Saving…</p>{:else if reserveSaved !== null && reserveDraft === reserveSaved}<p role="status" class="text-body-sm">Reserve saved: {reserveSaved}%.</p>{/if}
+          {#if reserveSave.isError}<p role="alert" class="text-body-sm text-destructive">{reserveSave.error.message}</p>{/if}
         </div>
       </form>
     {/if}

@@ -1,7 +1,6 @@
 <script lang="ts">
   import { formatDateTime } from "$lib/utils/format";
   import { createQuery } from "@tanstack/svelte-query";
-  import { toStore } from "svelte/store";
   import { api } from "$lib/api/client";
   import { Badge } from "$lib/components/ui/badge";
   import { hostWrapperTarget, isWrapperBehind, wrapperRolloutQuery } from "$lib/api/wrapper-rollout";
@@ -91,15 +90,15 @@
     action = null;
   }
 
-  const nativeReceipt = createQuery(toStore(() => ({
+  const nativeReceipt = createQuery(() => ({
     queryKey: ["native-stop", action?.id],
     enabled: dialogOpen && phase === "done" && action?.kind === "stop_process" && Boolean(action.agent?.native_control),
     queryFn: ({ signal }: { signal: AbortSignal }) => api.get<{ status: string }>(`/admin/agent-sessions/${encodeURIComponent(action!.id)}/stop`, { signal }),
 
-  })));
+  }));
   $effect(() => {
-    if (action?.kind !== "stop_process" || !action.agent?.native_control || phase !== "done" || !$nativeReceipt.data) return;
-    const status = $nativeReceipt.data.status;
+    if (action?.kind !== "stop_process" || !action.agent?.native_control || phase !== "done" || !nativeReceipt.data) return;
+    const status = nativeReceipt.data.status;
     if (status === "exited") outcome = { title: "Process exited", lines: ["The owning wrapper observed the native process exit. Recovery of this execution is disabled."] };
     else if (status === "unknown") outcome = { title: "Stop outcome unknown", tone: "warning", lines: ["The wrapper has not supplied a recent receipt. No exit is assumed; a delayed receipt will update this status."] };
     else if (status === "refused") outcome = { title: "Process stop refused", tone: "warning", lines: ["The owning wrapper could not signal this process."] };
@@ -116,7 +115,7 @@
     errorMessage = "";
     try {
       if (action.kind === "disconnect" && targetCommunicator) {
-        const result = await $disconnect.mutateAsync({ target: targetCommunicator, note: note.trim() || undefined });
+        const result = await disconnect.mutateAsync({ target: targetCommunicator, note: note.trim() || undefined });
         outcome = {
           title: result.outcome === "closed" ? "Connection closed" : "Close requested, not yet confirmed",
           lines: [
@@ -127,7 +126,7 @@
           ],
         };
       } else if (action.kind === "terminate" && targetCommunicator) {
-        const result = await $terminate.mutateAsync({ target: targetCommunicator, note: note.trim() || undefined });
+        const result = await terminate.mutateAsync({ target: targetCommunicator, note: note.trim() || undefined });
         const pid = result.process.pid ? ` (pid ${result.process.pid})` : "";
         outcome =
           result.outcome === "acknowledged_closed"
@@ -143,16 +142,16 @@
                 ? { title: "The process declined", tone: "warning", lines: ["It reported that it cannot stop itself on request, or that the request was not meant for it. Nothing was stopped."] }
                 : { title: "No acknowledgement", tone: "warning", lines: ["The request was sent, but the process did not answer in time. As far as the server can tell it is still running."] };
       } else if (action.kind === "request_close" && targetAgent) {
-        await $requestClose.mutateAsync({ id: targetAgent.id, note: note.trim() || undefined });
+        await requestClose.mutateAsync({ id: targetAgent.id, note: note.trim() || undefined });
         outcome = { title: "Close request queued", lines: ["The agent picks it up the next time it listens; the live view shows when it does."] };
       } else if (action.kind === "stop_process" && targetAgent?.native_control?.available) {
-        const result = await $stopNative.mutateAsync(targetAgent);
+        const result = await stopNative.mutateAsync(targetAgent);
         outcome = { title: "Process stop requested", lines: [`Status: ${result.status}. The owning wrapper sends TERM, then KILL after five seconds if needed. Check the live status for the exit receipt.`] };
       } else if (action.kind === "stop_process" && targetAgent?.daemon) {
-        const result = await $stopDaemon.mutateAsync({ daemonSessionId: targetAgent.daemon.session_id });
+        const result = await stopDaemon.mutateAsync({ daemonSessionId: targetAgent.daemon.session_id });
         outcome = { title: "Stop requested", lines: [`Daemon session is now “${result.status}”. The host daemon stops the process on its next sweep.`] };
       } else if (action.kind === "end_record" && targetAgent) {
-        const result = await $forceClose.mutateAsync({ id: targetAgent.id, note: note.trim() || undefined });
+        const result = await forceClose.mutateAsync({ id: targetAgent.id, note: note.trim() || undefined });
         outcome = {
           title: result.forced ? "Session record ended" : "Already ended",
           lines: [result.forced ? "The server now treats the session as finished." : "Nothing changed: the session had already ended."],
@@ -261,7 +260,7 @@
         {:else}<Badge variant={healthVariant(communicator.health)}>{communicator.health === "live" ? "Live" : communicator.health === "stale" ? "Gone quiet" : "Closing"}</Badge>{/if}
         <Badge variant="outline">cxx {communicator.version}</Badge>
         {#if !ghost}
-          {@const target = hostWrapperTarget($rollout.data, communicator.host_id)}
+          {@const target = hostWrapperTarget(rollout.data, communicator.host_id)}
           {#if isWrapperBehind(communicator.version, target)}<Badge variant="warning" title="Updates when this host's agents are idle">outdated · target {target}</Badge>{/if}
         {/if}
       </header>

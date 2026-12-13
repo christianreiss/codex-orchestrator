@@ -33,7 +33,7 @@
   // Remount the form on reset so no field survives into the next host.
   let formKey = $state(0);
 
-  const defaultEngines = $derived(defaultEnginesOf($setup.data));
+  const defaultEngines = $derived(defaultEnginesOf(setup.data));
 
   function reset(): void {
     result = null;
@@ -94,10 +94,10 @@
   let deleteError = $state<string | null>(null);
 
   async function deleteAccident(): Promise<void> {
-    if (!result?.host?.id || $deleteMut.isPending) return;
+    if (!result?.host?.id || deleteMut.isPending) return;
     deleteError = null;
     try {
-      await $deleteMut.mutateAsync({ id: result.host.id });
+      await deleteMut.mutateAsync({ id: result.host.id });
       toast.success("Host deleted");
       deleteOpen = false;
       handleOpenChange(false);
@@ -179,8 +179,8 @@
           <Button variant="secondary" onclick={reset}>Register another</Button>
           <Button variant="ghost" onclick={() => handleOpenChange(false)}>Close</Button>
           <div class="ml-auto">
-            <Button variant="destructive" disabled={$deleteMut.isPending} onclick={() => { deleteError = null; deleteOpen = true; }}>
-              <Trash2 class="h-4 w-4" /> {$deleteMut.isPending ? "Deleting…" : "Delete host"}
+            <Button variant="destructive" disabled={deleteMut.isPending} onclick={() => { deleteError = null; deleteOpen = true; }}>
+              <Trash2 class="h-4 w-4" /> {deleteMut.isPending ? "Deleting…" : "Delete host"}
             </Button>
           </div>
         </div>
@@ -196,7 +196,7 @@
   confirmLabel="Delete host"
   busyLabel="Deleting…"
   destructive
-  busy={$deleteMut.isPending}
+  busy={deleteMut.isPending}
   error={deleteError}
   onConfirm={deleteAccident}
 />

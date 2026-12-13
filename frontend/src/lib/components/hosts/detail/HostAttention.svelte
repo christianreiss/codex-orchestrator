@@ -22,7 +22,7 @@
   const disableAccess = createDisableInsecureMutation(useQueryClient());
 
   const waiting = $derived(
-    ($approvals.data?.requests ?? []).some(
+    (approvals.data?.requests ?? []).some(
       (r) => r.host_id === data.host.id && r.status === "pending" && r.live !== false && (!r.expires_at || Date.parse(r.expires_at) > Date.now()),
     ),
   );
@@ -30,7 +30,6 @@
     hostAttention(data.host, {
       pendingApproval: waiting,
       disabledEngines: $fleet.disabled,
-      versions: { codex: data.overview?.versions.client_version, claude: data.overview?.versions.claude_version, grok: data.overview?.versions.grok_version, kimi: data.overview?.versions.kimi_version },
     }),
   );
 
@@ -43,7 +42,7 @@
   function fix(item: AttentionItem): void {
     if (item.fix === "install") onInstall();
     else if (item.fix === "review-access") window.dispatchEvent(new CustomEvent("codex:open-insecure-approvals"));
-    else if (item.fix === "close-window") { if (!$disableAccess.isPending) void run("Temporary access closed", $disableAccess.mutateAsync({ id })); }
+    else if (item.fix === "close-window") { if (!disableAccess.isPending) void run("Temporary access closed", disableAccess.mutateAsync({ id })); }
     else if (item.fix === "engines-page") void goto(`${base}/engines`);
   }
   const fixLabel: Record<NonNullable<AttentionItem["fix"]>, string> = {
@@ -64,7 +63,7 @@
             {#if item.hint && hintShownFor.has(item.id)}<p class="text-body-sm text-muted-foreground">{item.hint}</p>{/if}
           </div>
           {#if item.fix}
-            {@const closing = item.fix === "close-window" && $disableAccess.isPending}
+            {@const closing = item.fix === "close-window" && disableAccess.isPending}
             <Button size="sm" variant={item.tone === "warning" ? "default" : "outline"} aria-label={`${closing ? "Closing" : fixLabel[item.fix]}: ${item.text}`} title={item.hint} disabled={closing} onclick={() => fix(item)}>
               {closing ? "Closing…" : fixLabel[item.fix]}
             </Button>

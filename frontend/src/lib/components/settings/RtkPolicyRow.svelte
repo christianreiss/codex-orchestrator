@@ -16,15 +16,15 @@
   const endpoint = $derived(hostId ? `/admin/hosts/${hostId}/rtk` : "/admin/rtk");
   const selected = $derived(policy.override === null ? "inherit" : policy.override ? "enabled" : "disabled");
   const labels: Record<string, string> = { inherit: "Inherit", enabled: "Enabled", disabled: "Disabled" };
-  const save = createMutation({
+  const save = createMutation(() => ({
     mutationFn: (enabled: boolean | null) => api.post<RtkPolicy>(`${endpoint}/${engine}`, { enabled }),
     onSettled: async () => {
       reconciling = true;
       try { await Promise.all([qc.invalidateQueries({ queryKey: ["settings", "rtk"] }), qc.invalidateQueries({ queryKey: ["hosts"] })]); }
       finally { reconciling = false; }
     },
-  });
-  const describedBy = $derived([`${uid}-policy`, policy.adapter_mode ? `${uid}-mode` : null, hostId ? `${uid}-report` : null, hostId && policy.observation?.error_code ? `${uid}-runtime-error` : null, $save.error ? `${uid}-error` : null].filter(Boolean).join(" "));
+  }));
+  const describedBy = $derived([`${uid}-policy`, policy.adapter_mode ? `${uid}-mode` : null, hostId ? `${uid}-report` : null, hostId && policy.observation?.error_code ? `${uid}-runtime-error` : null, save.error ? `${uid}-error` : null].filter(Boolean).join(" "));
   let now = $state(Date.now());
   $effect(() => {
     if (!hostId) return;
@@ -33,9 +33,9 @@
   });
   async function change(value: boolean | null) {
     attempted = value;
-    try { await $save.mutateAsync(value); } catch { /* Keep the attempted value and inline error. */ }
+    try { await save.mutateAsync(value); } catch { /* Keep the attempted value and inline error. */ }
   }
-  const disabled = $derived(!canManage || stale || $save.isPending || reconciling || policy.assigned === false);
+  const disabled = $derived(!canManage || stale || save.isPending || reconciling || policy.assigned === false);
 </script>
 <div class="space-y-2 py-3" data-testid={`rtk-${engine}`}>
   <div class="flex flex-wrap items-center justify-between gap-3">
@@ -54,7 +54,7 @@
         </Select.Root>
       </div>
     {:else}
-      {#key `${$save.status}:${policy.enabled}`}
+      {#key `${save.status}:${policy.enabled}`}
         <Switch checked={policy.enabled} onCheckedChange={(v) => void change(v)} {disabled} aria-describedby={describedBy} aria-label={`${engine} output filtering`} />
       {/key}
     {/if}
@@ -68,10 +68,10 @@
     {:else if policy.enabled && policy.assigned !== false}<p class="text-body-sm text-muted-foreground">Run <code>cxx sync</code>, then start a new session on this host.</p>{/if}
   {/if}
   <div aria-live="polite" class="text-body-sm">
-    {#if $save.isPending || reconciling}<p role="status">{$save.isPending ? "Saving…" : "Refreshing confirmed policy…"}</p>
-    {:else if $save.error}
-      <p id={`${uid}-error`} role="alert" class="text-destructive">Save unconfirmed: {$save.error.message}. Requested: {attempted === null ? "Inherit" : attempted ? "Enabled" : "Disabled"}. The policy above shows the last fetched state.</p>
+    {#if save.isPending || reconciling}<p role="status">{save.isPending ? "Saving…" : "Refreshing confirmed policy…"}</p>
+    {:else if save.error}
+      <p id={`${uid}-error`} role="alert" class="text-destructive">Save unconfirmed: {save.error.message}. Requested: {attempted === null ? "Inherit" : attempted ? "Enabled" : "Disabled"}. The policy above shows the last fetched state.</p>
       <Button variant="outline" size="sm" disabled={disabled} onclick={() => { if (attempted !== undefined) void change(attempted); }}>Retry change</Button>
-    {:else if $save.isSuccess}<p role="status" class="text-muted-foreground">Saved. Applies to new sessions after host sync.</p>{/if}
+    {:else if save.isSuccess}<p role="status" class="text-muted-foreground">Saved. Applies to new sessions after host sync.</p>{/if}
   </div>
 </div>

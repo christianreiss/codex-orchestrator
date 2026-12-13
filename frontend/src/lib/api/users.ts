@@ -47,20 +47,20 @@ export async function wipeAllUsers(): Promise<void> {
 /** svelte-query wrappers. Components import these and never the raw fns. */
 
 export function createUsersQuery(): CreateQueryResult<AdminUser[], Error> {
-  return createQuery<AdminUser[], Error>({
+  return createQuery<AdminUser[], Error>(() => ({
     queryKey: USERS_QUERY_KEY,
     queryFn: listUsers,
-  });
+  }));
 }
 
 export function createUserCreateMutation(): CreateMutationResult<AdminUser, Error, AdminUserPayload, unknown> {
   const qc = useQueryClient();
-  return createMutation<AdminUser, Error, AdminUserPayload>({
+  return createMutation<AdminUser, Error, AdminUserPayload>(() => ({
     mutationFn: createUser,
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: USERS_QUERY_KEY });
     },
-  });
+  }));
 }
 
 export interface UpdateUserVars {
@@ -75,7 +75,7 @@ export function createUserUpdateMutation(): CreateMutationResult<
   { previous?: AdminUser[] }
 > {
   const qc = useQueryClient();
-  return createMutation<AdminUser, Error, UpdateUserVars, { previous?: AdminUser[] }>({
+  return createMutation<AdminUser, Error, UpdateUserVars, { previous?: AdminUser[] }>(() => ({
     mutationFn: ({ id, patch }) => updateUser(id, patch),
     onMutate: async ({ id, patch }) => {
       await qc.cancelQueries({ queryKey: USERS_QUERY_KEY });
@@ -96,7 +96,7 @@ export function createUserUpdateMutation(): CreateMutationResult<
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: USERS_QUERY_KEY });
     },
-  });
+  }));
 }
 
 export function createUserDeleteMutation(): CreateMutationResult<
@@ -106,7 +106,7 @@ export function createUserDeleteMutation(): CreateMutationResult<
   { previous?: AdminUser[] }
 > {
   const qc = useQueryClient();
-  return createMutation<void, Error, number | string, { previous?: AdminUser[] }>({
+  return createMutation<void, Error, number | string, { previous?: AdminUser[] }>(() => ({
     mutationFn: deleteUser,
     onMutate: async (id) => {
       await qc.cancelQueries({ queryKey: USERS_QUERY_KEY });
@@ -127,15 +127,15 @@ export function createUserDeleteMutation(): CreateMutationResult<
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: USERS_QUERY_KEY });
     },
-  });
+  }));
 }
 
 export function createWipeUsersMutation(): CreateMutationResult<void, Error, void, unknown> {
   const qc = useQueryClient();
-  return createMutation<void, Error, void>({
+  return createMutation<void, Error, void>(() => ({
     mutationFn: wipeAllUsers,
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: USERS_QUERY_KEY });
     },
-  });
+  }));
 }

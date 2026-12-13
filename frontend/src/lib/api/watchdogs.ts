@@ -1,5 +1,4 @@
 import { createQuery, createMutation, useQueryClient } from '@tanstack/svelte-query';
-import { derived, type Readable } from 'svelte/store';
 import { apiFetch } from './client';
 export interface Watchdog {
  quota?: { account_id:number; window:string; reset_at:string|null; attempts:number; last_attempt_at:string|null } | null;
@@ -11,10 +10,10 @@ export interface QuotaRun {
  id:string; schedule_id:string; target:string; status:string;
  quota:{account_id:number; window:string; reset_at:string|null; attempts:number}; next_attempt_at:string; last_error:string|null;
 }
-export function watchdogsQuery(target:Readable<string>) {
- return createQuery(derived(target,v=>({queryKey:['watchdogs',v],enabled:!!v,queryFn:()=>apiFetch<{watchdogs:Watchdog[];quota_runs?:QuotaRun[]}>('/admin/watchdogs?target='+encodeURIComponent(v))})));
+export function watchdogsQuery(target:()=>string) {
+ return createQuery(() => { const v=target(); return {queryKey:['watchdogs',v],enabled:!!v,queryFn:()=>apiFetch<{watchdogs:Watchdog[];quota_runs?:QuotaRun[]}>('/admin/watchdogs?target='+encodeURIComponent(v))}; });
 }
 export function watchdogMutation() {
  const client=useQueryClient();
- return createMutation<unknown,Error,{id?:string;body:unknown}>({mutationFn:({id,body})=>apiFetch('/admin/watchdogs'+(id?'/'+id+'/disable':''),{method:'POST',body}),onSuccess:()=>client.invalidateQueries({queryKey:['watchdogs']})});
+ return createMutation<unknown,Error,{id?:string;body:unknown}>(() => ({mutationFn:({id,body})=>apiFetch('/admin/watchdogs'+(id?'/'+id+'/disable':''),{method:'POST',body}),onSuccess:()=>client.invalidateQueries({queryKey:['watchdogs']})}));
 }

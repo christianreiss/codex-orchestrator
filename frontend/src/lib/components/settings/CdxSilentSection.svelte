@@ -10,8 +10,8 @@
 
   const description = $derived.by(() => {
     const base = "Suppresses non-essential output from cdx CLI invocations across the fleet.";
-    if ($query.isPending) return `${base} Loading…`;
-    return $query.data?.silent ? `${base} Currently suppressed.` : `${base} Currently normal.`;
+    if (query.isPending) return `${base} Loading…`;
+    return query.data?.silent ? `${base} Currently suppressed.` : `${base} Currently normal.`;
   });
 </script>
 
@@ -20,7 +20,7 @@
   {bordered}
   label="Silence cdx CLI output"
   {description}
-  checked={$query.data?.silent ?? false}
-  disabled={$query.isPending}
-  onCheckedChange={(v) => $mutation.mutateAsync(v)}
+  checked={query.data?.silent ?? false}
+  disabled={query.isPending}
+  onCheckedChange={(v) => mutation.mutateAsync(v)}
 />

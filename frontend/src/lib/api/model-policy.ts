@@ -1,4 +1,3 @@
-import { derived, readable, type Readable } from 'svelte/store';
 import { createQuery, createMutation, useQueryClient } from '@tanstack/svelte-query';
 import { api, apiFetch } from './client';
 import type { Engine } from '$lib/constants/engines';
@@ -8,21 +7,25 @@ export interface ModelPolicy {
   latest_models: string[];
   replacements: Record<string, string>;
 }
-export function modelPolicyQuery(engine: Engine | null | Readable<Engine | null>) {
-  const source = typeof engine === 'object' && engine !== null ? engine : readable(engine);
-  return createQuery<ModelPolicy>(derived(source, engine => ({
-    queryKey: ['settings', 'model-policy', engine],
-    queryFn: () => api.get<ModelPolicy>(`/admin/model-policy/${engine}`),
-    enabled: engine !== null,
-  })));
+/** `engine` may be a getter, so a caller whose engine changes keeps one query that follows it. */
+export function modelPolicyQuery(engine: Engine | null | (() => Engine | null)) {
+  const read = typeof engine === 'function' ? engine : () => engine;
+  return createQuery<ModelPolicy>(() => {
+    const current = read();
+    return {
+      queryKey: ['settings', 'model-policy', current],
+      queryFn: () => api.get<ModelPolicy>(`/admin/model-policy/${current}`),
+      enabled: current !== null,
+    };
+  });
 }
 export function modelPolicyMutation(engine: Engine) {
   const qc = useQueryClient();
-  return createMutation<ModelPolicy, Error, boolean>({
+  return createMutation<ModelPolicy, Error, boolean>(() => ({
     mutationFn: latest_only => apiFetch<ModelPolicy>(`/admin/model-policy/${engine}`, { method: 'PUT', body: { latest_only } }),
     onSuccess: data => {
       qc.setQueryData(['settings', 'model-policy', engine], data);
       void qc.invalidateQueries({ queryKey: ['settings'] });
     },
-  });
+  }));
 }

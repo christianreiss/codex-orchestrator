@@ -6,7 +6,6 @@
    * an archived conversation is read once and shown read-only. Narrow screens
    * show the directory or a conversation, never both.
    */
-  import { toStore } from "svelte/store";
   import { goto } from "$app/navigation";
   import { base } from "$app/paths";
   import { page } from "$app/state";
@@ -41,20 +40,20 @@
   import Trash2 from "@lucide/svelte/icons/trash-2";
 
   const qc = useQueryClient();
-  const list = createQuery(toStore(() => ({ queryKey: chattyKeys.conversations, queryFn: fetchChattyConversations, retry: false, refetchOnWindowFocus: true })));
-  const current = $derived($list.data?.generation ?? null);
+  const list = createQuery(() => ({ queryKey: chattyKeys.conversations, queryFn: fetchChattyConversations, retry: false, refetchOnWindowFocus: true }));
+  const current = $derived(list.data?.generation ?? null);
   /** The panel's own session query (same key, read from its cache): the current row says when its request needs the operator. */
-  const session = createQuery(toStore(() => ({ queryKey: [...chattyKeys.session, $authStore.user?.id], queryFn: () => fetchChattySession(), enabled: false })));
-  const currentState = $derived(requestState($session.data?.active));
-  const conversations = $derived($list.data?.conversations ?? []);
+  const session = createQuery(() => ({ queryKey: [...chattyKeys.session, $authStore.user?.id], queryFn: () => fetchChattySession(), enabled: false }));
+  const currentState = $derived(requestState(session.data?.active));
+  const conversations = $derived(list.data?.conversations ?? []);
   /** "Delete all" only when there is something to delete: an archived conversation, or a current one with messages. */
-  const deletable = $derived(conversations.some((c) => !c.current) || ($session.data?.events.length ?? 0) > 0);
+  const deletable = $derived(conversations.some((c) => !c.current) || (session.data?.events.length ?? 0) > 0);
   /** `?c=<generation>` opens one conversation; `?c=current` (or nothing, beside the directory) the current one. */
   const param = $derived(page.url.searchParams.get("c"));
   const chosen = $derived(param && /^\d+$/.test(param) ? Number(param) : null);
   const viewing = $derived(chosen ?? current);
   /** The panel keeps its own session, so the current conversation stays reachable even when the list fails to load. */
-  const showingCurrent = $derived((viewing !== null && viewing === current) || (chosen === null && $list.isError));
+  const showingCurrent = $derived((viewing !== null && viewing === current) || (chosen === null && list.isError));
   /** On narrow screens a conversation replaces the directory only when one was chosen. */
   const conversationOpen = $derived(param !== null);
   /** At lg and up the directory and a conversation show side by side. */
@@ -67,21 +66,21 @@
     return () => query.removeEventListener("change", change);
   });
 
-  const archived = createQuery(toStore(() => ({
+  const archived = createQuery(() => ({
     queryKey: [...chattyKeys.conversations, viewing],
     queryFn: () => fetchChattyConversation(viewing!),
     enabled: viewing !== null && !showingCurrent,
     retry: false,
-  })));
+  }));
   let older = $state<{ generation: number; events: ChattyEvent[]; hasOlder: boolean }>({ generation: 0, events: [], hasOlder: false });
   let olderError = $state<string | null>(null);
   /** More pages exist while the last page read (the first, or the last older one) said so. */
   // A conversation that turns out to be gone also leaves the directory.
   $effect(() => {
-    if ($archived.error instanceof ApiError && $archived.error.status === 404) void qc.invalidateQueries({ queryKey: chattyKeys.conversations, exact: true });
+    if (archived.error instanceof ApiError && archived.error.status === 404) void qc.invalidateQueries({ queryKey: chattyKeys.conversations, exact: true });
   });
-  const hasOlder = $derived(older.generation === viewing ? older.hasOlder : !!$archived.data?.has_older);
-  const archivedEvents = $derived([...(older.generation === viewing ? older.events : []), ...($archived.data?.events ?? [])]);
+  const hasOlder = $derived(older.generation === viewing ? older.hasOlder : !!archived.data?.has_older);
+  const archivedEvents = $derived([...(older.generation === viewing ? older.events : []), ...(archived.data?.events ?? [])]);
   let loadingOlder = $state(false);
   let archiveEl = $state<HTMLDivElement>();
   // Another conversation was opened: a page still loading for the previous one no longer counts.
@@ -187,18 +186,18 @@
       <Button variant="outline" class="chatty-element" onclick={() => void newChat()}><SquarePen size={16} aria-hidden="true" />New chat</Button>
     </div>
     <div class="min-h-0 flex-1 overflow-y-auto p-1.5">
-      {#if $list.isPending}
+      {#if list.isPending}
         <StateBlock state="loading" rows={4} />
-      {:else if $list.isError && !$list.data}
-        <StateBlock state="error" message="Chatty couldn't load your conversations." cause={$list.error} onRetry={() => void $list.refetch()} />
+      {:else if list.isError && !list.data}
+        <StateBlock state="error" message="Chatty couldn't load your conversations." cause={list.error} onRetry={() => void list.refetch()} />
         <!-- Below lg the conversation column is hidden beside the directory; the current conversation loads on its own. -->
         <a href={`${base}/assistant?c=current`} class="chatty-element mt-2 inline-flex items-center px-2 py-2 text-body-sm text-primary underline-offset-4 hover:underline lg:hidden" onclick={(e) => open(e, "current")}>Open the current conversation</a>
       {:else if !conversations.length}
         <p class="px-2 py-3 text-body-sm text-muted-foreground">No conversations yet. When you start a new chat, the one before it is kept here.</p>
       {:else}
-        {#if $list.isError}
+        {#if list.isError}
           <p class="flex flex-wrap items-center gap-x-2 px-2 pt-2 text-caption text-muted-foreground" role="status">Chatty couldn't refresh this list.
-            <button type="button" class="chatty-element rounded text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onclick={() => void $list.refetch()}>Retry</button></p>
+            <button type="button" class="chatty-element rounded text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onclick={() => void list.refetch()}>Retry</button></p>
         {/if}
         {#if !conversations.some((c) => !c.current)}
           <p class="px-2 pt-3 text-body-sm text-muted-foreground">Earlier conversations appear here after New chat.</p>
@@ -246,17 +245,17 @@
       <div bind:this={slot} class="flex min-h-0 flex-1 flex-col"></div>
     {:else if viewing === null}
       <div class="p-4"><StateBlock state="loading" rows={3} /></div>
-    {:else if $archived.isPending}
+    {:else if archived.isPending}
       <div class="history-measure px-3 py-4"><StateBlock state="loading" rows={6} /></div>
-    {:else if $archived.isError && !$archived.data}
-      {@const missing = $archived.error instanceof ApiError && $archived.error.status === 404}
+    {:else if archived.isError && !archived.data}
+      {@const missing = archived.error instanceof ApiError && archived.error.status === 404}
       <div class="history-measure px-3 py-4">
         <!-- A conversation known to be gone gets the way out as its action; Retry only where trying again can help. -->
-        <StateBlock state="error" message={missing ? `Chatty couldn't find this conversation. It may have been deleted or be older than ${CHATTY_HISTORY.days} days.` : "Chatty couldn't open this conversation."} cause={$archived.error} onRetry={missing ? undefined : () => void $archived.refetch()} />
+        <StateBlock state="error" message={missing ? `Chatty couldn't find this conversation. It may have been deleted or be older than ${CHATTY_HISTORY.days} days.` : "Chatty couldn't open this conversation."} cause={archived.error} onRetry={missing ? undefined : () => void archived.refetch()} />
         <Button href={`${base}/assistant?c=current`} variant="outline" class="chatty-element mt-3" onclick={(e: MouseEvent) => open(e, "current")}>Open the current conversation</Button>
       </div>
-    {:else if $archived.data}
-      {@const data = $archived.data}
+    {:else if archived.data}
+      {@const data = archived.data}
       <div class="min-h-0 flex-1 overflow-y-auto">
         <div class="history-measure px-3 py-4">
           <header class="flex min-w-0 flex-wrap items-start gap-x-3 gap-y-2">

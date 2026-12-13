@@ -6,7 +6,7 @@
  * never proves native client liveness.
  */
 import { createMutation, createQuery, useQueryClient, type CreateMutationOptions } from "@tanstack/svelte-query";
-import { get, toStore } from "svelte/store";
+import { get } from "svelte/store";
 import { api } from "./client";
 import { authStore } from "../stores/auth";
 import { createSessionWriter } from "./session-write";
@@ -88,7 +88,7 @@ export function agentSessionsQueryOptions() {
 }
 
 export function agentSessionsQuery() {
-  return createQuery<AgentSessionsResponse>(agentSessionsQueryOptions());
+  return createQuery<AgentSessionsResponse>(() => agentSessionsQueryOptions());
 }
 
 /**
@@ -99,7 +99,7 @@ export function agentSessionsQuery() {
 export function sessionEventsQuery(sessionId: () => string | null) {
   // svelte-query 5 expects a store for changing options. Getters on a plain
   // object are read once, leaving the first null selection disabled forever.
-  return createQuery<SessionEventsResponse>(toStore(() => ({
+  return createQuery<SessionEventsResponse>(() => ({
     queryKey: agentSessionKeys.events(sessionId() ?? ""),
     enabled: Boolean(sessionId()),
     queryFn: ({ queryKey, signal }) =>
@@ -108,7 +108,7 @@ export function sessionEventsQuery(sessionId: () => string | null) {
         signal,
       ),
     retry: 1,
-  })));
+  }));
 }
 
 async function boundedGet<T>(path: string, signal: AbortSignal): Promise<T> {
@@ -146,7 +146,7 @@ export function sendMutation(
 ) {
   const client = useQueryClient();
   const write = sessionWriter();
-  return createMutation<unknown, Error, { id: string; content: string; prompt?: { id: string; version: number } | null; metadata?: {attachments?:string[];reply_to?:number;choice_value?:string} }>({
+  return createMutation<unknown, Error, { id: string; content: string; prompt?: { id: string; version: number } | null; metadata?: {attachments?:string[];reply_to?:number;choice_value?:string} }>(() => ({
     mutationFn: ({ id, content, prompt, metadata }) => {
       const session = encodeURIComponent(id);
       return write(JSON.stringify(["send", id, content, prompt ?? null, metadata ?? {}]), (clientMessageId, signal) => prompt
@@ -166,14 +166,14 @@ export function sendMutation(
       void client.invalidateQueries({ queryKey: agentSessionKeys.all });
       opts.onSettled?.(...args);
     },
-  });
+  }));
 }
 
 /** Ask the agent to wrap up. Queued for it to honour; see force for the rest. */
 export function requestCloseMutation(opts: MutationOpts<unknown, { id: string; note?: string }> = {}) {
   const client = useQueryClient();
   const write = sessionWriter();
-  return createMutation<unknown, Error, { id: string; note?: string }>({
+  return createMutation<unknown, Error, { id: string; note?: string }>(() => ({
     mutationFn: ({ id, note }) =>
       write(JSON.stringify(["close", id, note ?? null]), (clientMessageId, signal) => api.post(`/admin/agent-sessions/${encodeURIComponent(id)}/close`, {
         client_message_id: clientMessageId,
@@ -184,13 +184,13 @@ export function requestCloseMutation(opts: MutationOpts<unknown, { id: string; n
       void client.invalidateQueries({ queryKey: agentSessionKeys.all });
       opts.onSettled?.(...args);
     },
-  });
+  }));
 }
 
 export function forceCloseMutation(opts: MutationOpts<ForceCloseResult, { id: string; note?: string }> = {}) {
   const client = useQueryClient();
   const write = sessionWriter();
-  return createMutation<ForceCloseResult, Error, { id: string; note?: string }>({
+  return createMutation<ForceCloseResult, Error, { id: string; note?: string }>(() => ({
     mutationFn: ({ id, note }) =>
       write(JSON.stringify(["force", id, note ?? null]), (clientMessageId, signal) => api.post<ForceCloseResult>(`/admin/agent-sessions/${encodeURIComponent(id)}/close/force`, {
         client_message_id: clientMessageId,
@@ -201,15 +201,15 @@ export function forceCloseMutation(opts: MutationOpts<ForceCloseResult, { id: st
       void client.invalidateQueries({ queryKey: agentSessionKeys.all });
       opts.onSettled?.(...args);
     },
-  });
+  }));
 }
 
 export function reconnectReceiverMutation() {
   const client = useQueryClient();
-  return createMutation({
+  return createMutation(() => ({
     mutationFn: (id: string) => api.post(`/admin/agent-sessions/${id}/receiver/verify`, {}),
     onSuccess: () => client.invalidateQueries({ queryKey: agentSessionKeys.all }),
-  });
+  }));
 }
 
 /**
@@ -221,7 +221,7 @@ export function reconnectReceiverMutation() {
 /** Marks an open notice of the conversation resolved (`POST /admin/agent-sessions/{id}/notices/resolve`). */
 export function resolveNoticeMutation(opts: MutationOpts<unknown, { id: string; noticeId: string }> = {}) {
   const client = useQueryClient();
-  return createMutation<unknown, Error, { id: string; noticeId: string }>({
+  return createMutation<unknown, Error, { id: string; noticeId: string }>(() => ({
     mutationFn: ({ id, noticeId }) =>
       api.post(`/admin/agent-sessions/${encodeURIComponent(id)}/notices/resolve`, {
         notice_id: noticeId,
@@ -232,12 +232,12 @@ export function resolveNoticeMutation(opts: MutationOpts<unknown, { id: string; 
       void client.invalidateQueries({ queryKey: agentSessionKeys.all });
       opts.onSettled?.(...args);
     },
-  });
+  }));
 }
 
 export function withdrawMessageMutation(opts: MutationOpts<unknown, { id: string; messageId: string }> = {}) {
   const client = useQueryClient();
-  return createMutation<unknown, Error, { id: string; messageId: string }>({
+  return createMutation<unknown, Error, { id: string; messageId: string }>(() => ({
     mutationFn: ({ id, messageId }) =>
       api.post(`/admin/agent-sessions/${encodeURIComponent(id)}/messages/${encodeURIComponent(messageId)}/cancel`, {}),
     ...opts,
@@ -245,5 +245,5 @@ export function withdrawMessageMutation(opts: MutationOpts<unknown, { id: string
       void client.invalidateQueries({ queryKey: agentSessionKeys.all });
       opts.onSettled?.(...args);
     },
-  });
+  }));
 }

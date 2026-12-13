@@ -41,13 +41,13 @@ export interface Connection {
   operations: string[];
 }
 export const connectorConfig = () =>
-  createQuery({
+  createQuery(() => ({
     queryKey: ["connectors", "config"],
     queryFn: () => api.get<Config>("/admin/connectors/config"),
-  });
+  }));
 export const connectorConnections = () =>
-  createQuery({
+  createQuery(() => ({
     queryKey: ["connectors", "connections"],
     queryFn: () =>
       api.get<{ connections: Connection[] }>("/admin/connectors/connections"),
-  });
+  }));

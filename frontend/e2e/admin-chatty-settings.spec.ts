@@ -34,7 +34,7 @@ test('Chatty settings save the switch, the priority and a validated concurrency'
   await toggle.click();
   await expect(toggle).toBeChecked();
   expect(f.puts.at(-1)).toMatchObject({ enabled: true });
-  await area.getByRole('button', { name: 'Automatic priority' }).click();
+  await area.getByRole('combobox', { name: 'Automatic priority' }).click();
   await page.getByRole('option', { name: 'Claude → Grok → Codex → Kimi Code', exact: true }).click();
   await expect.poll(() => f.puts.at(-1)?.engine_order).toEqual(['claude', 'grok', 'codex', 'kimi']);
   const parallel = area.getByLabel('Parallel Chatty requests');

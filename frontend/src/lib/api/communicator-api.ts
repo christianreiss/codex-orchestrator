@@ -25,8 +25,8 @@ export interface CommunicatorApiState {
 export const communicatorApiQueryKey = ["communicator-api-version"] as const;
 
 export function communicatorApiQuery() {
-  return createQuery<CommunicatorApiState>({
+  return createQuery<CommunicatorApiState>(() => ({
     queryKey: communicatorApiQueryKey,
     queryFn: () => api.get<CommunicatorApiState>("/admin/communicator/api-version"),
-  });
+  }));
 }

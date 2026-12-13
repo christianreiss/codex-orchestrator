@@ -6,7 +6,6 @@
   import { Section } from "$lib/components/page";
   import { Label } from "$lib/components/ui/label";
   import SaveIndicator from "./SaveIndicator.svelte";
-  import { filterClass } from "$lib/components/feedback/report-model";
   import SwitchRow from "./SwitchRow.svelte";
 
   let previewEngine = $state("Codex");
@@ -19,9 +18,9 @@
     },
     onError: (error) => toast.error(error.message),
   });
-  const data = $derived($query.data);
-  const disabled = $derived(!$authStore.can("git_director.manage") || !data || $mutation.isPending || $query.isFetching);
-  const status = $derived($mutation.isPending ? "saving" : $mutation.isError ? "error" : $mutation.isSuccess ? "saved" : "idle");
+  const data = $derived(query.data);
+  const disabled = $derived(!$authStore.can("git_director.manage") || !data || mutation.isPending || query.isFetching);
+  const status = $derived(mutation.isPending ? "saving" : mutation.isError ? "error" : mutation.isSuccess ? "saved" : "idle");
   function preview(engine: string) {
     return "Fix stale host status"
       + (data?.message_style === "long"
@@ -37,7 +36,7 @@
   description="How agents write commit messages. Applies to every enabled engine, independent of the Director switch."
 >
   {#snippet actions()}
-    <SaveIndicator {status} savedAt={lastSavedAt} error={$mutation.error?.message ?? $query.error?.message} />
+    <SaveIndicator {status} savedAt={lastSavedAt} error={mutation.error?.message ?? query.error?.message} />
   {/snippet}
 
   <div class="grid gap-3 sm:grid-cols-2">
@@ -50,14 +49,14 @@
         class="w-full"
         value={data?.message_style ?? "short"}
         {disabled}
-        onValueChange={(value) => { if (data) $mutation.mutate({ ...data, message_style: value === "long" ? "long" : "short" }); }}
+        onValueChange={(value) => { if (data) mutation.mutate({ ...data, message_style: value === "long" ? "long" : "short" }); }}
         options={[{ value: "short", label: "Short" }, { value: "long", label: "Long" }]}
       />
       <p class="text-caption text-muted-foreground">Short: subject only. Long: subject, change and reason, plus relevant verification.</p>
     </div>
     <!-- The shared switch retains internal state; recreate it when a save
          settles so a rejected change also returns to the saved value. -->
-    {#key `${$mutation.status}:${data?.ai_attribution}`}
+    {#key `${mutation.status}:${data?.ai_attribution}`}
       <div class="space-y-1">
         <Label for="git-commit-attribution">AI attribution</Label>
         <SwitchRow
@@ -67,7 +66,7 @@
           checked={data?.ai_attribution ?? false}
           {disabled}
           onCheckedChange={(ai_attribution) => {
-            if (data) $mutation.mutate({ ...data, ai_attribution });
+            if (data) mutation.mutate({ ...data, ai_attribution });
           }}
         />
       </div>

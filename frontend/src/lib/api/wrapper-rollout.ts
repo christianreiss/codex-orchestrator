@@ -37,39 +37,39 @@ export interface WrapperRolloutStatus {
 export const wrapperRolloutQueryKey = ["wrapper-rollout"] as const;
 
 export function wrapperRolloutQuery() {
-  return createQuery<WrapperRolloutStatus>({
+  return createQuery<WrapperRolloutStatus>(() => ({
     queryKey: wrapperRolloutQueryKey,
     queryFn: () => api.get<WrapperRolloutStatus>("/admin/wrapper/rollout"),
-  });
+  }));
 }
 
 export function wrapperRolloutActionMutation() {
   const qc = useQueryClient();
-  return createMutation<WrapperRolloutStatus, Error, { action: RolloutAction; reason?: string }>({
+  return createMutation<WrapperRolloutStatus, Error, { action: RolloutAction; reason?: string }>(() => ({
     mutationFn: ({ action, reason }) =>
       api.post<WrapperRolloutStatus>(`/admin/wrapper/rollout/${action}`, reason ? { reason } : {}),
     onSuccess: (data) => qc.setQueryData(wrapperRolloutQueryKey, data),
-  });
+  }));
 }
 
 export function wrapperRolloutEnabledMutation() {
   const qc = useQueryClient();
-  return createMutation<{ enabled: boolean; source: "setting" | "env" }, Error, boolean>({
+  return createMutation<{ enabled: boolean; source: "setting" | "env" }, Error, boolean>(() => ({
     mutationFn: (enabled) => api.post("/admin/wrapper/rollout/enabled", { enabled }),
     onSettled: () => void qc.invalidateQueries({ queryKey: wrapperRolloutQueryKey }),
-  });
+  }));
 }
 
 export function wrapperCanaryMutation() {
   const qc = useQueryClient();
-  return createMutation<{ id: number; wrapper_canary: boolean }, Error, { hostId: number; enabled: boolean }>({
+  return createMutation<{ id: number; wrapper_canary: boolean }, Error, { hostId: number; enabled: boolean }>(() => ({
     mutationFn: ({ hostId, enabled }) =>
       api.post(`/admin/hosts/${hostId}/wrapper-canary`, { enabled }),
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: wrapperRolloutQueryKey });
       void qc.invalidateQueries({ queryKey: ["hosts"] });
     },
-  });
+  }));
 }
 
 function versionParts(value: string): number[] | null {

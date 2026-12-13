@@ -7,7 +7,6 @@
    */
   import { page } from "$app/state";
   import { untrack } from "svelte";
-  import { derived, toStore } from "svelte/store";
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { accountsApi, accountsKeys, type AccountPolicy, type PolicySpread } from "$lib/api/accounts";
   import { ENGINE_META, type Engine } from "$lib/constants/engines";
@@ -30,11 +29,17 @@
   let { engine, canManage }: Props = $props();
 
   const qc = useQueryClient();
-  const query = createQuery(derived(toStore(() => engine), (e) => ({ queryKey: accountsKeys.policy(e), queryFn: () => accountsApi.policy(e) })));
+  const query = createQuery(() => {
+    const e = engine;
+    return { queryKey: accountsKeys.policy(e), queryFn: () => accountsApi.policy(e) };
+  });
   // Claude always switches running sessions; Codex, Grok and Kimi unless the operator turns
   // live switching off (default on since 2026-11-30; not verified with two real accounts here).
   const always = $derived(engine === "claude");
-  const liveQuery = createQuery(derived(toStore(() => engine), (e) => ({ queryKey: accountsKeys.liveSwitch(e), queryFn: () => accountsApi.liveSwitch(e), enabled: e !== "claude" })));
+  const liveQuery = createQuery(() => {
+    const e = engine;
+    return { queryKey: accountsKeys.liveSwitch(e), queryFn: () => accountsApi.liveSwitch(e), enabled: e !== "claude" };
+  });
   let liveDraft = $state<boolean | null>(null);
   let liveBaseline = $state<boolean | null>(null);
   const live = $derived(always || liveBaseline === true);
@@ -53,7 +58,7 @@
   // would depend on the object it just wrote and rerun forever (effect_update_depth_exceeded),
   // which froze the whole Accounts page after its first render.
   $effect(() => {
-    const server = $query.data;
+    const server = query.data;
     if (!server || untrack(() => dirty)) return;
     const next = { ...server };
     draft = next;
@@ -61,7 +66,7 @@
   });
 
   $effect(() => {
-    const server = $liveQuery.data;
+    const server = liveQuery.data;
     if (!server || untrack(() => liveDirty)) return;
     liveDraft = server.live_switch;
     liveBaseline = server.live_switch;
@@ -70,7 +75,7 @@
   const issues = $derived(draft ? policyIssues(draft) : {});
   const hasIssues = $derived(Object.keys(issues).length > 0);
 
-  const save = createMutation({
+  const save = createMutation(() => ({
     mutationFn: async () => {
       if (liveDirty && liveDraft !== null) {
         const stored = await accountsApi.setLiveSwitch(engine, liveDraft);
@@ -100,23 +105,23 @@
       qc.setQueryData(accountsKeys.policy(engine), policy);
     },
     onSettled: () => { void qc.invalidateQueries({ queryKey: accountsKeys.all() }); },
-  });
+  }));
   function submit(event: SubmitEvent) {
     event.preventDefault();
     if (!draft || hasIssues) return;
     saved = false;
-    $save.mutate();
+    save.mutate();
   }
-  const edit = (change: Partial<AccountPolicy>) => { if (draft) { draft = { ...draft, ...change }; saved = false; $save.reset(); } };
+  const edit = (change: Partial<AccountPolicy>) => { if (draft) { draft = { ...draft, ...change }; saved = false; save.reset(); } };
   const prefix = $derived(`policy-${engine}`);
   let editing = $state(false);
   // A link to the form (the pace panel's "Change the distribution policy") opens it.
   $effect(() => { if (page.url.hash === "#account-policy") editing = true; });
   const showForm = $derived(editing || dirty);
-  const facts = $derived($query.data ? [
-    ...policyFacts($query.data),
+  const facts = $derived(query.data ? [
+    ...policyFacts(query.data),
     ...(!always && liveBaseline !== null ? [liveBaseline ? "Live switching on" : "Live switching off"] : []),
-    ...(always && $query.data.auto_drain !== undefined ? [$query.data.auto_drain ? "Auto-drain on" : "Auto-drain off"] : []),
+    ...(always && query.data.auto_drain !== undefined ? [query.data.auto_drain ? "Auto-drain on" : "Auto-drain off"] : []),
   ] : []);
   const label = $derived(ENGINE_META[engine].label);
 </script>
@@ -124,8 +129,8 @@
 <DraftGuard {dirty} preserveOnSamePath />
 
 <Section id="account-policy" title={`${label} distribution policy`} description="Decides which account new sessions use and when running sessions move to another one.">
-  {#if $query.isError && !draft}
-    <StateBlock state="error" cause={$query.error} message={`Could not load the ${label} policy: ${$query.error.message}`} onRetry={() => $query.refetch()} />
+  {#if query.isError && !draft}
+    <StateBlock state="error" cause={query.error} message={`Could not load the ${label} policy: ${query.error.message}`} onRetry={() => query.refetch()} />
   {:else if !draft}
     <StateBlock state="loading" />
   {:else}
@@ -145,7 +150,7 @@
     </div>
     {#if showForm}
     <form id={`${prefix}-form`} class="grid max-w-3xl gap-5" onsubmit={submit}>
-      <fieldset class="grid gap-4" disabled={!canManage || $save.isPending}>
+      <fieldset class="grid gap-4" disabled={!canManage || save.isPending}>
         <!-- Each choice is a card with its consequence on it: the difference between the options is the explanation. -->
         <div class="grid gap-2">
           <span id={`${prefix}-mode-label`} class="text-body-sm font-medium">Mode</span>
@@ -194,7 +199,7 @@
                 labels={["Soft limit", "Hard limit"]}
                 format={(value) => `${value}%`}
                 scale={[50, 60, 70, 80, 90, 100]}
-                disabled={!canManage || $save.isPending}
+                disabled={!canManage || save.isPending}
                 onValueChange={(pair) => edit(ceilingsFrom(pair))}
               />
               <p id={`${prefix}-limits-hint`} class="text-body-sm text-muted-foreground">
@@ -226,7 +231,7 @@
               <Switch
                 checked={draft.pause === "on"}
                 onCheckedChange={(on) => edit({ pause: on ? "on" : "off" })}
-                disabled={!canManage || $save.isPending}
+                disabled={!canManage || save.isPending}
                 aria-labelledby={`${prefix}-pause-label`}
                 aria-describedby={`${prefix}-pause-hint`}
               />
@@ -259,7 +264,7 @@
             <Switch
               checked={draft.auto_drain === true}
               onCheckedChange={(on) => edit({ auto_drain: on })}
-              disabled={!canManage || $save.isPending}
+              disabled={!canManage || save.isPending}
               aria-labelledby={`${prefix}-auto-drain-label`}
               aria-describedby={`${prefix}-auto-drain-hint`}
             />
@@ -278,8 +283,8 @@
             </div>
             <Switch
               checked={liveDraft === true}
-              onCheckedChange={(on) => { liveDraft = on; saved = false; $save.reset(); }}
-              disabled={!canManage || $save.isPending}
+              onCheckedChange={(on) => { liveDraft = on; saved = false; save.reset(); }}
+              disabled={!canManage || save.isPending}
               aria-labelledby={`${prefix}-live-label`}
               aria-describedby={`${prefix}-live-hint`}
             />
@@ -299,8 +304,8 @@
 
       {#if canManage}
         <div class="flex flex-wrap items-center gap-3">
-          <Button type="submit" size="sm" disabled={$save.isPending || !dirty || hasIssues}>Save policy</Button>
-          <SaveState pending={$save.isPending} error={$save.error} {dirty} {saved} />
+          <Button type="submit" size="sm" disabled={save.isPending || !dirty || hasIssues}>Save policy</Button>
+          <SaveState pending={save.isPending} error={save.error} {dirty} {saved} />
         </div>
       {/if}
     </form>

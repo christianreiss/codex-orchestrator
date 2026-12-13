@@ -25,7 +25,7 @@
 
   let actionError = $state("");
   const qc = useQueryClient();
-  const passkeysQuery = createQuery<Passkey[]>({ queryKey: accountKeys.passkeys, queryFn: () => listPasskeys() });
+  const passkeysQuery = createQuery<Passkey[]>(() => ({ queryKey: accountKeys.passkeys, queryFn: () => listPasskeys() }));
 
   let webauthnSupported = $state(true);
   $effect(() => {
@@ -176,10 +176,10 @@
   {/if}
 
   <DataTable
-    items={$passkeysQuery.data}
-    loading={$passkeysQuery.isLoading}
-    error={$passkeysQuery.isError ? loadFailure($passkeysQuery.error) : null}
-    onRetry={() => $passkeysQuery.refetch()}
+    items={passkeysQuery.data}
+    loading={passkeysQuery.isLoading}
+    error={passkeysQuery.isError ? loadFailure(passkeysQuery.error) : null}
+    onRetry={() => passkeysQuery.refetch()}
     key={(p) => p.id}
     caption="Registered passkeys"
     emptyTitle="No passkeys registered"

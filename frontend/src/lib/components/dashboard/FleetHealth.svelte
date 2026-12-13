@@ -21,7 +21,6 @@
   import { Button } from "$lib/components/ui/button";
   import { Skeleton } from "$lib/components/ui/skeleton";
   import { Timestamp } from "$lib/components/page";
-  import { reactiveOptions } from "$lib/components/projects/reactive-options.svelte";
   import { authStore } from "$lib/stores/auth";
   import { useFleetEngines } from "$lib/engines/fleet-engines";
   import { hostsListQueryOptions, hostStatusKind } from "$lib/api/hosts";
@@ -43,12 +42,12 @@
   const canRunner = $derived(auth.can("admin.read"));
 
   // Without `hosts.read` the cell is not shown, so the list is not requested either (it would answer 403).
-  const hosts = createQuery<HostsListResponse>(reactiveOptions(() => ({ ...hostsListQueryOptions(), enabled: canHosts })));
+  const hosts = createQuery<HostsListResponse>(() => ({ ...hostsListQueryOptions(), enabled: canHosts }));
   const approvals = insecureApprovalsPendingQuery();
   const accounts = accountsQuery();
   const runner = createRunnerStateQuery();
   const sessions = createQuery<AgentSessionsResponse>(
-    reactiveOptions(() => ({ ...agentSessionsQueryOptions(), enabled: canAgents })),
+    () => ({ ...agentSessionsQueryOptions(), enabled: canAgents }),
   );
 
   // Offline and an expiring access window are judged against the clock, as on Hosts.
@@ -67,11 +66,11 @@
 
   // A request counts while it is pending, unexpired and its host still polls (the Hosts page's rule).
   const waiting = $derived(new Set(
-    (($approvals.data?.requests ?? []) as Array<{ host_id: number; status: string; live?: boolean; expires_at?: string | null }>)
+    ((approvals.data?.requests ?? []) as Array<{ host_id: number; status: string; live?: boolean; expires_at?: string | null }>)
       .filter((r) => r.status === "pending" && r.live !== false && (!r.expires_at || Date.parse(r.expires_at) > now))
       .map((r) => r.host_id),
   ));
-  const hostCell = $derived(cell($hosts, (data) => {
+  const hostCell = $derived(cell(hosts, (data) => {
     const list = data.hosts ?? [];
     return {
       total: list.length,
@@ -79,13 +78,13 @@
       attention: list.filter((host) => attentionCount(hostAttention(host, { pendingApproval: waiting.has(host.id), disabledEngines: $fleet.disabled, now })) > 0).length,
     };
   }));
-  const agentCell = $derived(cell($sessions, (data) => ({
+  const agentCell = $derived(cell(sessions, (data) => ({
     off: data.enabled === false,
     ...agentCounts(data.sessions ?? [], now),
     waiting: countNeedsOperator(data.sessions ?? []),
   })));
-  const accountCell = $derived(cell($accounts, (data) => accountCounts(enginePools((data.accounts ?? []).filter((account) => $fleet.isEnabled(account.engine))))));
-  const runnerCell = $derived(cell($runner, (data) => runnerSummary(data.runner ?? null, $fleet.enabled)));
+  const accountCell = $derived(cell(accounts, (data) => accountCounts(enginePools((data.accounts ?? []).filter((account) => $fleet.isEnabled(account.engine))))));
+  const runnerCell = $derived(cell(runner, (data) => runnerSummary(data.runner ?? null, $fleet.enabled)));
 
   const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
   // The runner cannot verify. Without a runner URL that is how the installation is set up (existing

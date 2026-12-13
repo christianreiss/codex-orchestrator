@@ -80,6 +80,27 @@ test('page order: problems first, then engines and access, Advanced collapsed, D
   await expect(page.getByRole('listitem').filter({ hasText: 'Grok is switched off fleet-wide' })).toBeVisible();
 });
 
+test('Needs attention reads engine readiness from the detail answer, not a compare with the fleet latest', async ({ page }) => {
+  const { host } = await fixture(page);
+  const ready = (cli: string) => ({ state: 'ready', reasons: [], cli_version: cli, cli_target: cli, wrapper_version: '0.9.40', wrapper_target: '0.9.40' });
+  // The detail answer carries readiness like the list (N-70). Claude is pinned to 2.3.4 while the
+  // fleet's latest is 2.9.9: readiness says ready, so no version line may appear for it.
+  await page.route('**/admin/hosts/1/detail', route => route.fulfill({ json: { status: 'ok', data: {
+    host: { ...host, claude_client_version_override: '2.3.4', claude_reasoning_effort_override: null, engine_readiness: {
+      codex: { ...ready('1.2.3'), state: 'attention', reasons: ['cli_outdated'], cli_target: '1.3.0' },
+      claude: ready('2.3.4'),
+      grok: { ...ready('1.0.50'), state: 'attention', reasons: ['wrapper_outdated'], wrapper_target: '0.9.50' },
+      kimi: { ...ready(''), state: 'inactive', reasons: ['not_assigned'] },
+    } },
+    overview: { versions: { client_version: '1.3.0', claude_version: '2.9.9', grok_version: '1.0.50', kimi_version: null } },
+  } } }));
+  await page.goto('/admin/hosts/1');
+  const attention = page.getByRole('list', { name: 'Problems on this host' });
+  await expect(attention.getByRole('listitem').filter({ hasText: 'Codex CLI is not at the target version' })).toBeVisible();
+  await expect(attention).not.toContainText('Claude is on');
+  await expect(attention).not.toContainText('the fleet is on');
+});
+
 test('Fix on a host without credentials produces the install command', async ({ page }) => {
   const { writes } = await fixture(page, false, true, false, false);
   await page.goto('/admin/hosts/1');
@@ -189,7 +210,9 @@ test('an idle connected host view makes no periodic HTTP reads for ten minutes',
   }
   await page.waitForLoadState("networkidle");
   const before = reads.length;
-  await page.clock.runFor(600_000);
+  // Advance in steps shorter than the 30 s heartbeat so each ping's pong can arrive before the next
+  // check, as it would against a live server; one 600 s jump fires every heartbeat without yielding.
+  for (let elapsed = 0; elapsed < 600_000; elapsed += 10_000) await page.clock.runFor(10_000);
   expect(reads.slice(before)).toEqual([]);
   await expect(page.getByRole('status').filter({ hasText: 'Live updates connected' })).toHaveCount(1);
 });
@@ -203,7 +226,7 @@ test('Codex host override names the models its installed version cannot run, wit
   const codex = page.getByRole('region', { name: 'Codex engine overrides' });
   await expect(codex.getByText('Needs a newer Codex CLI than this host reports: GPT-6.2 Sol (0.166.0), GPT-6.1 Terra (0.159.0), GPT-6.3 Astra (0.177.1), GPT-6.2 Astra (0.166.0).')).toBeVisible();
   await codex.getByRole('button', { name: 'Edit', exact: true }).nth(1).click();
-  await page.getByRole('button', { name: 'Model', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Model', exact: true }).click();
   await expect(page.getByRole('option', { name: 'GPT-6.1 Terra', exact: true })).toHaveAttribute('aria-disabled', 'true');
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
@@ -215,7 +238,7 @@ test('Codex host override names the models its installed version cannot run, wit
   await expect(note).toContainText('GPT-6.2 Sol (0.166.0), GPT-6.3 Astra (0.177.1), GPT-6.2 Astra (0.166.0).');
   await expect(note).not.toContainText('Terra');
   await codex.getByRole('button', { name: 'Edit', exact: true }).nth(1).click();
-  await page.getByRole('button', { name: 'Model', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Model', exact: true }).click();
   await expect(page.getByRole('option', { name: 'GPT-6.1 Terra', exact: true })).not.toHaveAttribute('aria-disabled', 'true');
   await expect(page.getByRole('option', { name: 'GPT-6.3 Astra', exact: true })).toHaveAttribute('aria-disabled', 'true');
   host.client_version = '0.177.1';
@@ -232,11 +255,11 @@ test('a model list longer than a short window scrolls inside it', async ({ page 
   await openAdvanced(page);
   const claude = page.getByRole('region', { name: 'Claude engine overrides' });
   await claude.getByRole('button', { name: 'Edit', exact: true }).nth(1).click();
-  await page.getByRole('button', { name: 'Model', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Model', exact: true }).click();
   const list = page.getByRole('listbox');
   await expect.poll(() => list.evaluate(el => { const box = el.getBoundingClientRect(); return box.top >= 0 && box.bottom <= innerHeight; })).toBe(true);
   await page.getByRole('option', { name: 'Haiku 4.5', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Model', exact: true })).toContainText('Haiku 4.5');
+  await expect(page.getByRole('combobox', { name: 'Model', exact: true })).toContainText('Haiku 4.5');
 });
 
 test('Claude host override names the blocked models too, and a latest-only policy drops the replaced ones', async ({ page }) => {

@@ -28,13 +28,13 @@
 
   let draft = $state<TierDraft>({});
   let saved = $state(false);
-  const models = $derived($query.data?.models ?? []);
+  const models = $derived(query.data?.models ?? []);
   const moves = $derived(unsavedMoves(models, draft));
   const dirty = $derived(moves > 0);
 
   // Adopt the server's placements, never over unsaved moves (and never read `draft` here).
   $effect(() => {
-    const data = $query.data;
+    const data = query.data;
     if (!data || untrack(() => dirty)) return;
     draft = draftFrom(data.models);
   });
@@ -42,7 +42,7 @@
   const save = modelTiersMutation({
     onSuccess: (value) => { draft = draftFrom(value.models); saved = true; },
   });
-  const columns = $derived(tierColumns($query.data?.levels ?? [], models, draft, (engine) => $fleet.isEnabled(engine)));
+  const columns = $derived(tierColumns(query.data?.levels ?? [], models, draft, (engine) => $fleet.isEnabled(engine)));
   const hidden = $derived(models.filter((model) => !$fleet.isEnabled(model.engine)).length);
   const placedAway = $derived(deviations(models, draft));
 
@@ -54,7 +54,7 @@
     if (!canManage || !model || placedTier(model) === tier) return;
     draft = { ...draft, [key]: tier };
     saved = false;
-    $save.reset();
+    save.reset();
   }
 
   // Native drag and drop; the menu on every card does the same without a pointer.
@@ -92,9 +92,9 @@
   title="Model tiers"
   description="Which tier each model counts as. Agents compare their model's tier with the task's (Model Class Check), pick models for delegated work by tier, and the Fleet Advisor uses the strongest one. Drag a model to another tier, or use its menu. The five levels and their rules stay fixed."
 >
-  {#if $query.isError && !$query.data}
-    <StateBlock state="error" cause={$query.error} message={`Could not load the model tiers: ${$query.error.message}`} onRetry={() => $query.refetch()} />
-  {:else if !$query.data}
+  {#if query.isError && !query.data}
+    <StateBlock state="error" cause={query.error} message={`Could not load the model tiers: ${query.error.message}`} onRetry={() => query.refetch()} />
+  {:else if !query.data}
     <StateBlock state="loading" />
   {:else}
     <div class="divide-y overflow-hidden rounded-md border" data-testid="tier-board">
@@ -186,10 +186,10 @@
       <HiddenEngineNote count={hidden} />
       {#if canManage}
         <div class="flex flex-wrap items-center gap-3">
-          <Button size="sm" disabled={!dirty || $save.isPending} onclick={() => { saved = false; $save.mutate(tierPayload(models, draft)); }}>Save tiers</Button>
-          <Button size="sm" variant="outline" disabled={!dirty || $save.isPending} onclick={() => { draft = draftFrom(models); $save.reset(); }}>Discard changes</Button>
-          <Button size="sm" variant="ghost" disabled={placedAway === 0 || $save.isPending} onclick={() => { draft = defaultsDraft(models); saved = false; $save.reset(); }}>Reset all to defaults</Button>
-          <SaveState pending={$save.isPending} error={$save.error} {dirty} {saved} />
+          <Button size="sm" disabled={!dirty || save.isPending} onclick={() => { saved = false; save.mutate(tierPayload(models, draft)); }}>Save tiers</Button>
+          <Button size="sm" variant="outline" disabled={!dirty || save.isPending} onclick={() => { draft = draftFrom(models); save.reset(); }}>Discard changes</Button>
+          <Button size="sm" variant="ghost" disabled={placedAway === 0 || save.isPending} onclick={() => { draft = defaultsDraft(models); saved = false; save.reset(); }}>Reset all to defaults</Button>
+          <SaveState pending={save.isPending} error={save.error} {dirty} {saved} />
         </div>
         <p class="text-body-sm text-muted-foreground">Saved tiers reach agents at their next sync. No new document version is needed.</p>
       {:else}

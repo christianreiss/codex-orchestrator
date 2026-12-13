@@ -62,14 +62,14 @@ export interface UploadAuthVars {
 }
 
 export function createSeedCommandMutation() {
-  return createMutation<SeedCommandResponse, ApiError, SeedCommandVars>({
+  return createMutation<SeedCommandResponse, ApiError, SeedCommandVars>(() => ({
     mutationFn: ({ engine, accountId }) =>
       api.post<SeedCommandResponse>("/admin/auth/seed-command", { engine, ...(accountId === undefined ? {} : { account_id: accountId }) }),
-  });
+  }));
 }
 
 export function createUploadAuthMutation(qc: QueryClient) {
-  return createMutation<UploadAuthResponse, ApiError, UploadAuthVars>({
+  return createMutation<UploadAuthResponse, ApiError, UploadAuthVars>(() => ({
     mutationFn: ({ engine, payload, accountId, accountLabel, accountManagement }) =>
       accountManagement
         ? accountId !== undefined
@@ -80,5 +80,5 @@ export function createUploadAuthMutation(qc: QueryClient) {
       void qc.invalidateQueries({ queryKey: hostsKeys.all() });
       void qc.invalidateQueries({ queryKey: ["accounts"] });
     },
-  });
+  }));
 }

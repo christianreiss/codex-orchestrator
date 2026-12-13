@@ -7,9 +7,9 @@
    * changelog switch for agents' "what changed and why" entries.
    */
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
+  import StateBlock from "$lib/components/page/StateBlock.svelte";
   import { toast } from "svelte-sonner";
   import * as Sheet from "$lib/components/ui/sheet";
-  import { Button } from "$lib/components/ui/button";
   import { Switch } from "$lib/components/ui/switch";
   import { ApiError } from "$lib/api/client";
   import {
@@ -25,9 +25,9 @@
   let { open = $bindable() }: { open: boolean } = $props();
 
   const qc = useQueryClient();
-  const boardState = createQuery({ queryKey: projectKeys.boardState, queryFn: fetchBoardState });
+  const boardState = createQuery(() => ({ queryKey: projectKeys.boardState, queryFn: fetchBoardState }));
 
-  const boardMutation = createMutation({
+  const boardMutation = createMutation(() => ({
     mutationFn: (enabled: boolean) => setBoardEnabled(enabled),
     onMutate: async (enabled) => {
       await qc.cancelQueries({ queryKey: projectKeys.boardState });
@@ -43,10 +43,10 @@
     },
     onSuccess: () => toast.success("Module state updated"),
     onSettled: () => void qc.invalidateQueries({ queryKey: projectKeys.boardState }),
-  });
+  }));
 
-  const slopState = createQuery({ queryKey: projectKeys.slopState, queryFn: fetchSlopState });
-  const slopMutation = createMutation({
+  const slopState = createQuery(() => ({ queryKey: projectKeys.slopState, queryFn: fetchSlopState }));
+  const slopMutation = createMutation(() => ({
     mutationFn: (enabled: boolean) => setSlopEnabled(enabled),
     onMutate: async (enabled) => {
       await qc.cancelQueries({ queryKey: projectKeys.slopState });
@@ -62,11 +62,11 @@
     },
     onSuccess: () => toast.success("Module state updated"),
     onSettled: () => void qc.invalidateQueries({ queryKey: projectKeys.slopState }),
-  });
-  const slopEnabled = $derived(($slopState.data?.enabled ?? false) === true);
+  }));
+  const slopEnabled = $derived((slopState.data?.enabled ?? false) === true);
 
-  const changelogState = createQuery({ queryKey: projectKeys.changelogState, queryFn: fetchChangelogState });
-  const changelogMutation = createMutation({
+  const changelogState = createQuery(() => ({ queryKey: projectKeys.changelogState, queryFn: fetchChangelogState }));
+  const changelogMutation = createMutation(() => ({
     mutationFn: (enabled: boolean) => setChangelogEnabled(enabled),
     onMutate: async (enabled) => {
       await qc.cancelQueries({ queryKey: projectKeys.changelogState });
@@ -82,15 +82,15 @@
     },
     onSuccess: () => toast.success("Module state updated"),
     onSettled: () => void qc.invalidateQueries({ queryKey: projectKeys.changelogState }),
-  });
-  const changelogEnabled = $derived(($changelogState.data?.enabled ?? false) === true);
-  const slopJobs = $derived($slopState.data?.jobs ?? 0);
+  }));
+  const changelogEnabled = $derived((changelogState.data?.enabled ?? false) === true);
+  const slopJobs = $derived(slopState.data?.jobs ?? 0);
 
-  const enabled = $derived(($boardState.data?.enabled ?? false) === true);
+  const enabled = $derived((boardState.data?.enabled ?? false) === true);
   /** Counts only when there is something to count, so an empty fleet reads cleanly. */
   const summary = $derived.by(() => {
-    const cards = $boardState.data?.cards ?? 0;
-    const claimed = $boardState.data?.claimed ?? 0;
+    const cards = boardState.data?.cards ?? 0;
+    const claimed = boardState.data?.claimed ?? 0;
     if (cards === 0) return "";
     return ` — ${cards} card${cards === 1 ? "" : "s"}, ${claimed} currently held`;
   });
@@ -106,7 +106,7 @@
       <div class="min-w-0">
         <label for="project-board-enabled" class="text-body font-medium">Project board</label>
         <p class="mt-0.5 text-body-sm text-muted-foreground">
-          {!$boardState.data || $boardState.isError ? "Board module state unavailable. Retry before changing it." : enabled
+          {!boardState.data || boardState.isError ? "Board module state unavailable. Retry before changing it." : enabled
             ? `Enabled. Agents can claim, move and release cards${summary}.`
             : "Disabled. The board's agent tools are unavailable and its page is read-only. Todos keep working either way; they are a view of the same cards."}
         </p>
@@ -114,17 +114,17 @@
       <Switch
         id="project-board-enabled"
         checked={enabled}
-        disabled={!$boardState.data || $boardState.isError || $boardState.isLoading || $boardMutation.isPending}
-        onCheckedChange={(next) => $boardMutation.mutate(next)}
+        disabled={!boardState.data || boardState.isError || boardState.isLoading || boardMutation.isPending}
+        onCheckedChange={(next) => boardMutation.mutate(next)}
       />
     </div>
-    {#if $boardState.isError}<p role="alert" class="text-body-sm text-destructive">{$boardState.error.message}</p><Button size="sm" variant="outline" onclick={() => $boardState.refetch()}>Retry board state</Button>{/if}
-    {#if $boardMutation.isError}<p role="alert" class="text-body-sm text-destructive">{$boardMutation.error.message}</p>{/if}
+    {#if boardState.isError}<StateBlock state={boardState.data ? "stale" : "error"} cause={boardState.error} message={`Could not load the board state: ${boardState.error.message}.`} onRetry={() => boardState.refetch()} retryLabel="Retry board state" />{/if}
+    {#if boardMutation.isError}<p role="alert" class="text-body-sm text-destructive">{boardMutation.error.message}</p>{/if}
     <div class="mt-6 flex items-start justify-between gap-4">
       <div class="min-w-0">
         <label for="slop-jobs-enabled" class="text-body font-medium">Slop jobs</label>
         <p class="mt-0.5 text-body-sm text-muted-foreground">
-          {!$slopState.data || $slopState.isError ? "Slop module state unavailable. Retry before changing it." : slopEnabled
+          {!slopState.data || slopState.isError ? "Slop module state unavailable. Retry before changing it." : slopEnabled
             ? `Enabled. Agents review UI work with the slop_job_* tools and are told to in their instructions${slopJobs ? ` — ${slopJobs} job${slopJobs === 1 ? "" : "s"} open` : ""}.`
             : "Disabled. The slop_job_* tools and their instructions are withheld from agents. Existing jobs stay readable here until they expire."}
         </p>
@@ -132,17 +132,17 @@
       <Switch
         id="slop-jobs-enabled"
         checked={slopEnabled}
-        disabled={!$slopState.data || $slopState.isError || $slopState.isLoading || $slopMutation.isPending}
-        onCheckedChange={(next) => $slopMutation.mutate(next)}
+        disabled={!slopState.data || slopState.isError || slopState.isLoading || slopMutation.isPending}
+        onCheckedChange={(next) => slopMutation.mutate(next)}
       />
     </div>
-    {#if $slopState.isError}<p role="alert" class="text-body-sm text-destructive">{$slopState.error.message}</p><Button size="sm" variant="outline" onclick={() => $slopState.refetch()}>Retry slop state</Button>{/if}
-    {#if $slopMutation.isError}<p role="alert" class="text-body-sm text-destructive">{$slopMutation.error.message}</p>{/if}
+    {#if slopState.isError}<StateBlock state={slopState.data ? "stale" : "error"} cause={slopState.error} message={`Could not load the design review state: ${slopState.error.message}.`} onRetry={() => slopState.refetch()} retryLabel="Retry slop state" />{/if}
+    {#if slopMutation.isError}<p role="alert" class="text-body-sm text-destructive">{slopMutation.error.message}</p>{/if}
     <div class="mt-6 flex items-start justify-between gap-4">
       <div class="min-w-0">
         <label for="project-changelog-enabled" class="text-body font-medium">Changelog</label>
         <p class="mt-0.5 text-body-sm text-muted-foreground">
-          {!$changelogState.data || $changelogState.isError ? "Changelog module state unavailable. Retry before changing it." : changelogEnabled
+          {!changelogState.data || changelogState.isError ? "Changelog module state unavailable. Retry before changing it." : changelogEnabled
             ? "Enabled. Agents read and append what changed and why with the project_changelog_* tools, and are told to in their instructions."
             : "Disabled. The project_changelog_* tools and their instructions are withheld from agents. Existing entries stay readable and editable here."}
         </p>
@@ -150,11 +150,11 @@
       <Switch
         id="project-changelog-enabled"
         checked={changelogEnabled}
-        disabled={!$changelogState.data || $changelogState.isError || $changelogState.isLoading || $changelogMutation.isPending}
-        onCheckedChange={(next) => $changelogMutation.mutate(next)}
+        disabled={!changelogState.data || changelogState.isError || changelogState.isLoading || changelogMutation.isPending}
+        onCheckedChange={(next) => changelogMutation.mutate(next)}
       />
     </div>
-    {#if $changelogState.isError}<p role="alert" class="text-body-sm text-destructive">{$changelogState.error.message}</p><Button size="sm" variant="outline" onclick={() => $changelogState.refetch()}>Retry changelog state</Button>{/if}
-    {#if $changelogMutation.isError}<p role="alert" class="text-body-sm text-destructive">{$changelogMutation.error.message}</p>{/if}
+    {#if changelogState.isError}<StateBlock state={changelogState.data ? "stale" : "error"} cause={changelogState.error} message={`Could not load the changelog state: ${changelogState.error.message}.`} onRetry={() => changelogState.refetch()} retryLabel="Retry changelog state" />{/if}
+    {#if changelogMutation.isError}<p role="alert" class="text-body-sm text-destructive">{changelogMutation.error.message}</p>{/if}
   </Sheet.Content>
 </Sheet.Root>

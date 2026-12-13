@@ -1,3 +1,4 @@
+import { chooseOption } from "./select-option";
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
@@ -121,7 +122,7 @@ test("editing a failed publication creates a new ID and Server followers are exp
   await page.getByLabel("Message to subscribers").fill("First draft");
   await page.getByRole("button", { name: "Publish to subscribers", exact: true }).click();
   await expect(page.getByRole("button", { name: "Retry publication" })).toBeVisible();
-  await page.getByLabel("Publication audience").selectOption("server");
+  await chooseOption(page.getByLabel("Publication audience"), "Agents following Server");
   await page.getByLabel("Message to subscribers").fill("Server feed update");
   await page.getByRole("button", { name: "Publish to subscribers", exact: true }).click();
   await expect(page.getByRole("status", { name: "Publication receipt" })).toContainText("1 recipient queued");
@@ -132,12 +133,12 @@ test("editing a failed publication creates a new ID and Server followers are exp
 test("delivery timing defaults to after-turn and an edited timing has a new retry identity", async ({ page }) => {
   const state = await fixtures(page); state.dropPublish = 1; await open(page);
   const timing = page.getByLabel("Delivery timing", { exact: true });
-  await expect(timing).toHaveValue("after_turn");
+  await expect(timing).toHaveText("After the current turn");
   await page.getByLabel("Message to subscribers").fill("Important coordination update");
   await page.getByRole("button", { name: "Publish to subscribers", exact: true }).click();
   await expect(page.getByRole("button", { name: "Retry publication" })).toBeVisible();
   expect(state.bodies[0].body.delivery_timing).toBe("after_turn");
-  await timing.selectOption("immediate");
+  await chooseOption(timing, "During the current turn");
   await expect(page.getByText("Surface this update at the next supported boundary", { exact: false })).toBeVisible();
   await page.getByRole("button", { name: "Publish to subscribers", exact: true }).click();
   expect(state.bodies[1].body.delivery_timing).toBe("immediate");

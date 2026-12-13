@@ -29,11 +29,10 @@ import {
   spanText,
   windowLengthMs,
   type EnginePace,
-  type PaceExclusion,
-  type PaceFreshness,
   type PaceInput,
   type UsageRow,
 } from '../quota-pace.js';
+import type { ChartPoint, ChartReset, ChartAccount, ChartSummaryPart, PaceChart } from '../../contracts/quota-pace.js';
 
 /** The chart spans this far back and ahead of now. */
 export const CHART_SPAN_MS = 7 * 24 * HOUR_MS;
@@ -49,64 +48,8 @@ export const CHART_JUMP_POINTS = 5;
 /** At most this many measured points per account; more are thinned to the last point of each hour. */
 export const CHART_MAX_POINTS = 400;
 
-export interface ChartPoint {
-  at: string;
-  used: number;
-  /** The stretch from the previous point to this one had no reading (drawn as an estimate). */
-  unobserved?: true;
-}
-
-export interface ChartReset {
-  at: string;
-  when: 'past' | 'future';
-  /**
-   * Used share at the reset: the last reading before it (past), the forecast
-   * (future), null when nothing was read in that window or there is no rate.
-   */
-  used_percent: number | null;
-  /** Past: the last reading was older than 10 min at the reset, so the share is a lower bound. */
-  lower_bound: boolean;
-  /** Points left below the target at the reset: expired (past) or expiring at the current pace (future). */
-  expiring_points: number | null;
-  /** Past: no reading since this reset; the line after it is assumed to start from 0 %. */
-  assumed: boolean;
-}
-
-export interface ChartAccount {
-  account_id: number;
-  label: string;
-  /** Stable colour slot: the account's place among the engine's accounts by id. */
-  slot: number;
-  counted: boolean;
-  excluded_reason: PaceExclusion | null;
-  freshness: PaceFreshness | null;
-  observed_at: string | null;
-  measured: ChartPoint[];
-  forecast: ChartPoint[];
-  resets: ChartReset[];
-}
-
-export type ChartSummaryPart = { text: string } | { at: string };
-
-export interface PaceChart {
-  engine: EnginePace['engine'];
-  computed_at: string;
-  from: string;
-  until: string;
-  target_percent: number;
-  /** The pace's own horizon (its latest current reset); the forecast past it runs the same pool on. */
-  horizon_until: string | null;
-  /** False for engines that keep only the newest reading (Grok, Kimi): no measured line, only that reading. */
-  history: boolean;
-  demand_per_hour: number | null;
-  accounts: ChartAccount[];
-  /** Pool average of the counted accounts. */
-  average: { measured: ChartPoint[]; forecast: ChartPoint[]; measured_accounts: number; counted: number };
-  /** Times with no quota on any counted account, within the chart. */
-  dry: Array<{ from: string; until: string; beyond_horizon: boolean }>;
-  /** One sentence for the operator, with instants for the console to render in local time. */
-  summary: ChartSummaryPart[];
-}
+// The wire types live in the import-free contract the console imports; their names stay here.
+export type { ChartPoint, ChartReset, ChartAccount, ChartSummaryPart, PaceChart } from '../../contracts/quota-pace.js';
 
 const parse = (iso: string | null | undefined) => {
   const at = iso ? Date.parse(iso) : NaN;

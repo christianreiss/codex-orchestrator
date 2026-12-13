@@ -149,7 +149,7 @@
     }
     submitting = true;
     try {
-      const data = await $register.mutateAsync({
+      const data = await register.mutateAsync({
         fqdn: parsed.data.fqdn,
         engines: parsed.data.engines,
         secure: options.includes("trusted"),

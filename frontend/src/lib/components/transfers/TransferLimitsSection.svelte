@@ -45,7 +45,7 @@
 
   function save() {
     const sent = draft;
-    $mutation.mutate({
+    mutation.mutate({
       default_ttl_seconds: Number(defaultTtlMinutes) * 60,
       max_ttl_seconds: Number(maxTtlMinutes) * 60,
       max_file_bytes: Number(maxFileMib) * 1024 * 1024,
@@ -107,6 +107,6 @@
   </div>
 
   <div class="mt-3 flex justify-end">
-    <Button size="sm" onclick={save} disabled={!canManage || $mutation.isPending}>{$mutation.isPending ? "Saving…" : "Save limits"}</Button>
+    <Button size="sm" onclick={save} disabled={!canManage || mutation.isPending}>{mutation.isPending ? "Saving…" : "Save limits"}</Button>
   </div>
 </Section>

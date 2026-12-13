@@ -53,22 +53,22 @@ function makeToggle<T>(path: string, key: "disabled" | "enabled" | "silent") {
 export const apiStateQueryKey = ["settings", "api-state"] as const;
 
 export function apiStateQuery() {
-  return createQuery<ApiStateValue>({
+  return createQuery<ApiStateValue>(() => ({
     queryKey: apiStateQueryKey,
     queryFn: () => api.get<ApiStateValue>("/admin/api/state"),
-  });
+  }));
 }
 
 export function apiStateMutation(opts: MutationOpts<ApiStateValue, boolean> = {}) {
   const qc = useQueryClient();
-  return createMutation<ApiStateValue, Error, boolean>({
+  return createMutation<ApiStateValue, Error, boolean>(() => ({
     mutationFn: makeToggle<ApiStateValue>("/admin/api/state", "disabled"),
     ...opts,
     onSettled: (...args) => {
       void qc.invalidateQueries({ queryKey: apiStateQueryKey });
       opts.onSettled?.(...args);
     },
-  });
+  }));
 }
 
 /* ─────────────── 1b. Exposed APIs (surface → backend) ─────────────── */
@@ -76,22 +76,22 @@ export function apiStateMutation(opts: MutationOpts<ApiStateValue, boolean> = {}
 export const apiSurfacesQueryKey = ["settings", "api-surfaces"] as const;
 
 export function apiSurfacesQuery() {
-  return createQuery<ApiSurfacesValue>({
+  return createQuery<ApiSurfacesValue>(() => ({
     queryKey: apiSurfacesQueryKey,
     queryFn: () => api.get<ApiSurfacesValue>("/admin/api/surfaces"),
-  });
+  }));
 }
 
 export function apiSurfaceMutation(opts: MutationOpts<ApiSurfaceRow, ApiSurfaceUpdate> = {}) {
   const qc = useQueryClient();
-  return createMutation<ApiSurfaceRow, Error, ApiSurfaceUpdate>({
+  return createMutation<ApiSurfaceRow, Error, ApiSurfaceUpdate>(() => ({
     mutationFn: ({ surface, ...body }) => api.post<ApiSurfaceRow>(`/admin/api/surfaces/${surface}`, body),
     ...opts,
     onSettled: (...args) => {
       void qc.invalidateQueries({ queryKey: apiSurfacesQueryKey });
       opts.onSettled?.(...args);
     },
-  });
+  }));
 }
 
 /* ──────────────── 1c. Fleet engine master switches ──────────────── */
@@ -104,24 +104,24 @@ export const engineActiveQueryKey = ["settings", "engine-active"] as const;
 
 /** Which engines belong to the fleet; feeds `useFleetEngines` for every viewer. */
 export function engineActiveQuery() {
-  return createQuery<EngineActiveValue>({
+  return createQuery<EngineActiveValue>(() => ({
     queryKey: engineActiveQueryKey,
     queryFn: () => api.get<EngineActiveValue>("/admin/engines/active"),
-  });
+  }));
 }
 
 export function engineStateQuery() {
-  return createQuery<EngineStateValue>({
+  return createQuery<EngineStateValue>(() => ({
     queryKey: engineStateQueryKey,
     queryFn: () => api.get<EngineStateValue>("/admin/engines/state"),
-  });
+  }));
 }
 
 export function engineStateMutation(
   opts: MutationOpts<EngineStateChange, EngineStateUpdate> = {},
 ) {
   const qc = useQueryClient();
-  return createMutation<EngineStateChange, Error, EngineStateUpdate>({
+  return createMutation<EngineStateChange, Error, EngineStateUpdate>(() => ({
     mutationFn: ({ engine, enabled }) =>
       api.post<EngineStateChange>(`/admin/engines/${engine}/state`, { enabled }),
     ...opts,
@@ -132,7 +132,7 @@ export function engineStateMutation(
       void qc.invalidateQueries({ queryKey: ["settings"] });
       opts.onSettled?.(...args);
     },
-  });
+  }));
 }
 
 /* ──────────────── 1d. Fleet engine destroy ──────────────── */
@@ -149,11 +149,11 @@ export interface EngineDestroyProgress {
 export const engineDestroyQueryKey = (engine: string) => ["settings", "engine-destroy", engine] as const;
 
 export function engineDestroyQuery(engine: string) {
-  return createQuery<EngineDestroyProgress>({
+  return createQuery<EngineDestroyProgress>(() => ({
     queryKey: engineDestroyQueryKey(engine),
     queryFn: () => api.get<EngineDestroyProgress>(`/admin/engines/${engine}/destroy`),
 
-  });
+  }));
 }
 
 export type EngineDestroyAction =
@@ -163,7 +163,7 @@ export type EngineDestroyAction =
 
 export function engineDestroyMutation(opts: MutationOpts<unknown, EngineDestroyAction> = {}) {
   const qc = useQueryClient();
-  return createMutation<unknown, Error, EngineDestroyAction>({
+  return createMutation<unknown, Error, EngineDestroyAction>(() => ({
     mutationFn: (a) => {
       const base = `/admin/engines/${a.engine}/destroy`;
       if (a.action === "request") return api.post<unknown>(base, { confirm: a.engine });
@@ -175,7 +175,7 @@ export function engineDestroyMutation(opts: MutationOpts<unknown, EngineDestroyA
       void qc.invalidateQueries({ queryKey: ["settings"] });
       opts.onSettled?.(...args);
     },
-  });
+  }));
 }
 
 /* ────────────────────── 3a. Claude settings ──────────────────────── */
@@ -183,24 +183,24 @@ export function engineDestroyMutation(opts: MutationOpts<unknown, EngineDestroyA
 export const claudeSettingsQueryKey = ["settings", "claude-settings"] as const;
 
 export function claudeSettingsQuery() {
-  return createQuery<ClaudeSettingsValue>({
+  return createQuery<ClaudeSettingsValue>(() => ({
     queryKey: claudeSettingsQueryKey,
     queryFn: () => api.get<ClaudeSettingsValue>("/admin/claude/settings"),
-  });
+  }));
 }
 
 export function claudeSettingsMutation(
   opts: MutationOpts<ClaudeSettingsValue, Partial<ClaudeSettingsValue>> = {},
 ) {
   const qc = useQueryClient();
-  return createMutation<ClaudeSettingsValue, Error, Partial<ClaudeSettingsValue>>({
+  return createMutation<ClaudeSettingsValue, Error, Partial<ClaudeSettingsValue>>(() => ({
     mutationFn: (payload) => api.post<ClaudeSettingsValue>("/admin/claude/settings", payload),
     ...opts,
     onSettled: (...args) => {
       void qc.invalidateQueries({ queryKey: claudeSettingsQueryKey });
       opts.onSettled?.(...args);
     },
-  });
+  }));
 }
 
 /* ─────────────────────── 3b. Fleet model defaults ─────────────────────── */
@@ -209,10 +209,10 @@ export const modelDefaultsQueryKey = (engine: ModelDefaultsEngine) =>
   ["settings", "model-defaults", engine] as const;
 
 export function modelDefaultsQuery(engine: ModelDefaultsEngine) {
-  return createQuery<ModelDefaultsValue>({
+  return createQuery<ModelDefaultsValue>(() => ({
     queryKey: modelDefaultsQueryKey(engine),
     queryFn: () => api.get<ModelDefaultsValue>(`/admin/model-defaults/${engine}`),
-  });
+  }));
 }
 
 export function modelDefaultsMutation(
@@ -220,7 +220,7 @@ export function modelDefaultsMutation(
   opts: MutationOpts<ModelDefaultsValue, ModelDefaultsUpdate> = {},
 ) {
   const qc = useQueryClient();
-  return createMutation<ModelDefaultsValue, Error, ModelDefaultsUpdate>({
+  return createMutation<ModelDefaultsValue, Error, ModelDefaultsUpdate>(() => ({
     mutationFn: (payload) =>
       api.post<ModelDefaultsValue>(`/admin/model-defaults/${engine}`, payload),
     ...opts,
@@ -231,7 +231,7 @@ export function modelDefaultsMutation(
       }
       opts.onSettled?.(...args);
     },
-  });
+  }));
 }
 
 /* ─────────────────── 3c. Engine versions ─────────────────── */
@@ -245,25 +245,25 @@ export function modelDefaultsMutation(
 export const versionsCheckQueryKey = ["settings", "versions-check"] as const;
 
 export function versionsQuery() {
-  return createQuery<CodexVersionsCheckResult>({
+  return createQuery<CodexVersionsCheckResult>(() => ({
     queryKey: versionsCheckQueryKey,
     queryFn: () => api.post<CodexVersionsCheckResult>("/admin/versions/check"),
     staleTime: Infinity,
-  });
+  }));
 }
 
 export function versionsCheckMutation(
   opts: MutationOpts<CodexVersionsCheckResult, void> = {},
 ) {
   const qc = useQueryClient();
-  return createMutation<CodexVersionsCheckResult, Error, void>({
+  return createMutation<CodexVersionsCheckResult, Error, void>(() => ({
     mutationFn: () => api.post<CodexVersionsCheckResult>("/admin/versions/check"),
     ...opts,
     onSettled: (...args) => {
       void qc.invalidateQueries({ queryKey: versionsCheckQueryKey });
       opts.onSettled?.(...args);
     },
-  });
+  }));
 }
 
 /** Where each engine's fleet version policy is written (Codex predates the `/admin/<engine>/version` shape). */
@@ -281,7 +281,7 @@ export function engineVersionMutation(
   opts: MutationOpts<ClaudeVersionLockValue, string> = {},
 ) {
   const qc = useQueryClient();
-  return createMutation<ClaudeVersionLockValue, Error, string>({
+  return createMutation<ClaudeVersionLockValue, Error, string>(() => ({
     mutationFn: (selection) =>
       api.post<ClaudeVersionLockValue>(ENGINE_VERSION_ENDPOINT[engine], { selection }),
     ...opts,
@@ -289,7 +289,7 @@ export function engineVersionMutation(
       void qc.invalidateQueries({ queryKey: versionsCheckQueryKey });
       opts.onSettled?.(...args);
     },
-  });
+  }));
 }
 
 /* ────────────────────────── 4. Reverse DNS ───────────────────────── */
@@ -297,22 +297,22 @@ export function engineVersionMutation(
 export const reverseDnsQueryKey = ["settings", "reverse-dns"] as const;
 
 export function reverseDnsQuery() {
-  return createQuery<ReverseDnsValue>({
+  return createQuery<ReverseDnsValue>(() => ({
     queryKey: reverseDnsQueryKey,
     queryFn: () => api.get<ReverseDnsValue>("/admin/reverse-dns"),
-  });
+  }));
 }
 
 export function reverseDnsMutation(opts: MutationOpts<ReverseDnsValue, boolean> = {}) {
   const qc = useQueryClient();
-  return createMutation<ReverseDnsValue, Error, boolean>({
+  return createMutation<ReverseDnsValue, Error, boolean>(() => ({
     mutationFn: makeToggle<ReverseDnsValue>("/admin/reverse-dns", "enabled"),
     ...opts,
     onSettled: (...args) => {
       void qc.invalidateQueries({ queryKey: reverseDnsQueryKey });
       opts.onSettled?.(...args);
     },
-  });
+  }));
 }
 
 /* ─────────────────── 4b. Host override overview ──────────────────── */
@@ -321,10 +321,10 @@ export const hostOverridesQueryKey = ["settings", "host-overrides"] as const;
 
 /** Counts only: which fleet settings individual hosts override. */
 export function hostOverridesQuery() {
-  return createQuery<HostOverrideCounts>({
+  return createQuery<HostOverrideCounts>(() => ({
     queryKey: hostOverridesQueryKey,
     queryFn: () => api.get<HostOverrideCounts>("/admin/settings/host-overrides"),
-  });
+  }));
 }
 
 /* ────────────────────────── 5. Auto-update ───────────────────────── */
@@ -332,22 +332,22 @@ export function hostOverridesQuery() {
 export const autoUpdateQueryKey = ["settings", "auto-update"] as const;
 
 export function autoUpdateQuery() {
-  return createQuery<AutoUpdateValue>({
+  return createQuery<AutoUpdateValue>(() => ({
     queryKey: autoUpdateQueryKey,
     queryFn: () => api.get<AutoUpdateValue>("/admin/auto-update"),
-  });
+  }));
 }
 
 export function autoUpdateMutation(opts: MutationOpts<AutoUpdateValue, boolean> = {}) {
   const qc = useQueryClient();
-  return createMutation<AutoUpdateValue, Error, boolean>({
+  return createMutation<AutoUpdateValue, Error, boolean>(() => ({
     mutationFn: makeToggle<AutoUpdateValue>("/admin/auto-update", "enabled"),
     ...opts,
     onSettled: (...args) => {
       void qc.invalidateQueries({ queryKey: autoUpdateQueryKey });
       opts.onSettled?.(...args);
     },
-  });
+  }));
 }
 
 /* ─────────────────── 5b. Authorization posture ───────────────────── */
@@ -370,17 +370,17 @@ export interface AuthorizationState {
 export const authorizationQueryKey = ["settings", "authorization"] as const;
 
 export function authorizationQuery() {
-  return createQuery<AuthorizationState>({
+  return createQuery<AuthorizationState>(() => ({
     queryKey: authorizationQueryKey,
     queryFn: () => api.get<AuthorizationState>("/admin/authorization"),
-  });
+  }));
 }
 
 export function authorizationMutation(
   opts: MutationOpts<AuthorizationState, "compatible" | "strict"> = {},
 ) {
   const qc = useQueryClient();
-  return createMutation<AuthorizationState, Error, "compatible" | "strict">({
+  return createMutation<AuthorizationState, Error, "compatible" | "strict">(() => ({
     mutationFn: (mode) => api.post<AuthorizationState>("/admin/authorization", { mode }),
     ...opts,
     onSettled: (...args) => {
@@ -390,7 +390,7 @@ export function authorizationMutation(
       void qc.invalidateQueries({ queryKey: ["auth", "status"] });
       opts.onSettled?.(...args);
     },
-  });
+  }));
 }
 
 /* ────────────────────── 6. Codex silent mode ─────────────────────── */
@@ -398,22 +398,22 @@ export function authorizationMutation(
 export const cdxSilentQueryKey = ["settings", "cdx-silent"] as const;
 
 export function cdxSilentQuery() {
-  return createQuery<CdxSilentValue>({
+  return createQuery<CdxSilentValue>(() => ({
     queryKey: cdxSilentQueryKey,
     queryFn: () => api.get<CdxSilentValue>("/admin/cdx-silent"),
-  });
+  }));
 }
 
 export function cdxSilentMutation(opts: MutationOpts<CdxSilentValue, boolean> = {}) {
   const qc = useQueryClient();
-  return createMutation<CdxSilentValue, Error, boolean>({
+  return createMutation<CdxSilentValue, Error, boolean>(() => ({
     mutationFn: makeToggle<CdxSilentValue>("/admin/cdx-silent", "silent"),
     ...opts,
     onSettled: (...args) => {
       void qc.invalidateQueries({ queryKey: cdxSilentQueryKey });
       opts.onSettled?.(...args);
     },
-  });
+  }));
 }
 
 /* ─────────────────── 6b. Model Class Check guidance ─────────────────── */
@@ -422,21 +422,21 @@ export const modelTierCheckQueryKey = ["settings", "model-tier-check"] as const;
 
 export const subagentModelSelectionQueryKey = ["settings", "subagent-model-selection"] as const;
 export function subagentModelSelectionQuery() {
-  return createQuery<ApiKeysInChatValue>({
+  return createQuery<ApiKeysInChatValue>(() => ({
     queryKey: subagentModelSelectionQueryKey,
     queryFn: () => api.get<ApiKeysInChatValue>("/admin/subagent-model-selection"),
-  });
+  }));
 }
 export function subagentModelSelectionMutation(opts: MutationOpts<ApiKeysInChatValue, boolean> = {}) {
   const qc = useQueryClient();
-  return createMutation<ApiKeysInChatValue, Error, boolean>({
+  return createMutation<ApiKeysInChatValue, Error, boolean>(() => ({
     mutationFn: makeToggle<ApiKeysInChatValue>("/admin/subagent-model-selection", "enabled"),
     ...opts,
     onSettled: (...args) => {
       void qc.invalidateQueries({ queryKey: subagentModelSelectionQueryKey });
       opts.onSettled?.(...args);
     },
-  });
+  }));
 }
 
 /** One registry model as the tier board places it (`GET /admin/model-tiers`). */
@@ -458,15 +458,15 @@ export interface ModelTiersValue {
 /** Under "settings": `settings.changed` refreshes it after a save anywhere. */
 export const modelTiersQueryKey = ["settings", "model-tiers"] as const;
 export function modelTiersQuery() {
-  return createQuery<ModelTiersValue>({
+  return createQuery<ModelTiersValue>(() => ({
     queryKey: modelTiersQueryKey,
     queryFn: () => api.get<ModelTiersValue>("/admin/model-tiers"),
-  });
+  }));
 }
 /** Replaces every placement: send each model's tier; the server keeps only deviations. */
 export function modelTiersMutation(opts: MutationOpts<ModelTiersValue, Record<string, Record<string, number>>> = {}) {
   const qc = useQueryClient();
-  return createMutation<ModelTiersValue, Error, Record<string, Record<string, number>>>({
+  return createMutation<ModelTiersValue, Error, Record<string, Record<string, number>>>(() => ({
     mutationFn: (tiers) => api.post<ModelTiersValue>("/admin/model-tiers", { tiers }),
     ...opts,
     onSuccess: (value, ...rest) => {
@@ -477,28 +477,28 @@ export function modelTiersMutation(opts: MutationOpts<ModelTiersValue, Record<st
       void qc.invalidateQueries({ queryKey: modelTiersQueryKey });
       opts.onSettled?.(...args);
     },
-  });
+  }));
 }
 
 export function modelTierCheckQuery() {
-  return createQuery<ApiKeysInChatValue>({
+  return createQuery<ApiKeysInChatValue>(() => ({
     queryKey: modelTierCheckQueryKey,
     queryFn: () => api.get<ApiKeysInChatValue>("/admin/model-tier-check"),
-  });
+  }));
 }
 
 export function modelTierCheckMutation(
   opts: MutationOpts<ApiKeysInChatValue, boolean> = {},
 ) {
   const qc = useQueryClient();
-  return createMutation<ApiKeysInChatValue, Error, boolean>({
+  return createMutation<ApiKeysInChatValue, Error, boolean>(() => ({
     mutationFn: makeToggle<ApiKeysInChatValue>("/admin/model-tier-check", "enabled"),
     ...opts,
     onSettled: (...args) => {
       void qc.invalidateQueries({ queryKey: modelTierCheckQueryKey });
       opts.onSettled?.(...args);
     },
-  });
+  }));
 }
 
 /* ─────────────────── 6a. API keys supplied in chat ─────────────────── */
@@ -506,24 +506,24 @@ export function modelTierCheckMutation(
 export const apiKeysInChatQueryKey = ["settings", "api-keys-in-chat"] as const;
 
 export function apiKeysInChatQuery() {
-  return createQuery<ApiKeysInChatValue>({
+  return createQuery<ApiKeysInChatValue>(() => ({
     queryKey: apiKeysInChatQueryKey,
     queryFn: () => api.get<ApiKeysInChatValue>("/admin/api-keys-in-chat"),
-  });
+  }));
 }
 
 export function apiKeysInChatMutation(
   opts: MutationOpts<ApiKeysInChatValue, boolean> = {},
 ) {
   const qc = useQueryClient();
-  return createMutation<ApiKeysInChatValue, Error, boolean>({
+  return createMutation<ApiKeysInChatValue, Error, boolean>(() => ({
     mutationFn: makeToggle<ApiKeysInChatValue>("/admin/api-keys-in-chat", "enabled"),
     ...opts,
     onSettled: (...args) => {
       void qc.invalidateQueries({ queryKey: apiKeysInChatQueryKey });
       opts.onSettled?.(...args);
     },
-  });
+  }));
 }
 
 /* ─────────────────── 7. Insecure approval policy ─────────────────── */
@@ -531,24 +531,24 @@ export function apiKeysInChatMutation(
 export const insecureApprovalQueryKey = ["settings", "insecure-approval"] as const;
 
 export function insecureApprovalQuery() {
-  return createQuery<InsecureApprovalValue>({
+  return createQuery<InsecureApprovalValue>(() => ({
     queryKey: insecureApprovalQueryKey,
     queryFn: () => api.get<InsecureApprovalValue>("/admin/insecure-approval"),
-  });
+  }));
 }
 
 export function insecureApprovalMutation(
   opts: MutationOpts<InsecureApprovalValue, boolean> = {},
 ) {
   const qc = useQueryClient();
-  return createMutation<InsecureApprovalValue, Error, boolean>({
+  return createMutation<InsecureApprovalValue, Error, boolean>(() => ({
     mutationFn: makeToggle<InsecureApprovalValue>("/admin/insecure-approval", "enabled"),
     ...opts,
     onSettled: (...args) => {
       void qc.invalidateQueries({ queryKey: insecureApprovalQueryKey });
       opts.onSettled?.(...args);
     },
-  });
+  }));
 }
 
 /* ───────────────────────── 8. Quota mode ─────────────────────────── */
@@ -556,22 +556,22 @@ export function insecureApprovalMutation(
 export const quotaModeQueryKey = ["settings", "quota-mode"] as const;
 
 export function quotaModeQuery() {
-  return createQuery<QuotaModeValue>({
+  return createQuery<QuotaModeValue>(() => ({
     queryKey: quotaModeQueryKey,
     queryFn: () => api.get<QuotaModeValue>("/admin/quota-mode"),
-  });
+  }));
 }
 
 export function quotaModeMutation(opts: MutationOpts<QuotaModeValue, Partial<QuotaModeValue>> = {}) {
   const qc = useQueryClient();
-  return createMutation<QuotaModeValue, Error, Partial<QuotaModeValue>>({
+  return createMutation<QuotaModeValue, Error, Partial<QuotaModeValue>>(() => ({
     mutationFn: (payload) => api.post<QuotaModeValue>("/admin/quota-mode", payload),
     ...opts,
     onSettled: (...args) => {
       void qc.invalidateQueries({ queryKey: quotaModeQueryKey });
       opts.onSettled?.(...args);
     },
-  });
+  }));
 }
 
 /* Grok subscription gateway and fleet version controls. */
@@ -580,19 +580,19 @@ export const grokSettingsQueryKey = ["settings", "grok-settings"] as const;
 export interface GrokGatewaySettings { default_model: string; disabled?: boolean }
 export interface KimiGatewaySettings { default_model: string; disabled?: boolean }
 export function grokSettingsQuery() {
-  return createQuery<GrokGatewaySettings>({ queryKey: grokSettingsQueryKey, queryFn: () => api.get<GrokGatewaySettings>("/admin/grok/settings") });
+  return createQuery<GrokGatewaySettings>(() => ({ queryKey: grokSettingsQueryKey, queryFn: () => api.get<GrokGatewaySettings>("/admin/grok/settings") }));
 }
 export function kimiSettingsQuery() {
-  return createQuery<KimiGatewaySettings>({ queryKey: kimiSettingsQueryKey, queryFn: () => api.get<KimiGatewaySettings>("/admin/kimi/settings") });
+  return createQuery<KimiGatewaySettings>(() => ({ queryKey: kimiSettingsQueryKey, queryFn: () => api.get<KimiGatewaySettings>("/admin/kimi/settings") }));
 }
 export function grokSettingsMutation(opts: MutationOpts<GrokGatewaySettings, Pick<GrokGatewaySettings, "default_model">> = {}) {
   const qc = useQueryClient();
-  return createMutation<GrokGatewaySettings, Error, Pick<GrokGatewaySettings, "default_model">>({ mutationFn: (value) => api.post<GrokGatewaySettings>("/admin/grok/settings", value), ...opts, onSettled: (...args) => { void qc.invalidateQueries({ queryKey: grokSettingsQueryKey }); opts.onSettled?.(...args); } });
+  return createMutation<GrokGatewaySettings, Error, Pick<GrokGatewaySettings, "default_model">>(() => ({ mutationFn: (value) => api.post<GrokGatewaySettings>("/admin/grok/settings", value), ...opts, onSettled: (...args) => { void qc.invalidateQueries({ queryKey: grokSettingsQueryKey }); opts.onSettled?.(...args); } }));
 }
 /* Per-model gateway gate: a disabled model leaves `/grok/v1/models` and 403s at inference. */
 export function kimiSettingsMutation(opts: MutationOpts<KimiGatewaySettings, Pick<KimiGatewaySettings, "default_model">> = {}) {
   const qc = useQueryClient();
-  return createMutation<KimiGatewaySettings, Error, Pick<KimiGatewaySettings, "default_model">>({ mutationFn: (value) => api.post<KimiGatewaySettings>("/admin/kimi/settings", value), ...opts, onSettled: (...args) => { void qc.invalidateQueries({ queryKey: kimiSettingsQueryKey }); opts.onSettled?.(...args); } });
+  return createMutation<KimiGatewaySettings, Error, Pick<KimiGatewaySettings, "default_model">>(() => ({ mutationFn: (value) => api.post<KimiGatewaySettings>("/admin/kimi/settings", value), ...opts, onSettled: (...args) => { void qc.invalidateQueries({ queryKey: kimiSettingsQueryKey }); opts.onSettled?.(...args); } }));
 }
 /* Per-model gateway gate: a disabled model leaves `/kimi/v1/models` and 403s at inference. */
 export const grokModelsQueryKey = ["settings", "grok-models"] as const;
@@ -602,38 +602,38 @@ export interface KimiGatewayModel { id: string; enabled: boolean; ownedBy?: stri
 export interface GrokModelToggle { model: string; enabled: boolean }
 export interface KimiModelToggle { model: string; enabled: boolean }
 export function grokModelsQuery() {
-  return createQuery<{ models: GrokGatewayModel[] }>({ queryKey: grokModelsQueryKey, queryFn: () => api.get<{ models: GrokGatewayModel[] }>("/admin/grok/models") });
+  return createQuery<{ models: GrokGatewayModel[] }>(() => ({ queryKey: grokModelsQueryKey, queryFn: () => api.get<{ models: GrokGatewayModel[] }>("/admin/grok/models") }));
 }
 export function kimiModelsQuery() {
-  return createQuery<{ models: KimiGatewayModel[] }>({ queryKey: kimiModelsQueryKey, queryFn: () => api.get<{ models: KimiGatewayModel[] }>("/admin/kimi/models") });
+  return createQuery<{ models: KimiGatewayModel[] }>(() => ({ queryKey: kimiModelsQueryKey, queryFn: () => api.get<{ models: KimiGatewayModel[] }>("/admin/kimi/models") }));
 }
 export function grokModelToggleMutation(opts: MutationOpts<GrokModelToggle, GrokModelToggle> = {}) {
   const qc = useQueryClient();
-  return createMutation<GrokModelToggle, Error, GrokModelToggle>({ mutationFn: ({ model, enabled }) => api.post<GrokModelToggle>(`/admin/grok/models/${encodeURIComponent(model)}/toggle`, { enabled }), ...opts, onSettled: (...args) => {
+  return createMutation<GrokModelToggle, Error, GrokModelToggle>(() => ({ mutationFn: ({ model, enabled }) => api.post<GrokModelToggle>(`/admin/grok/models/${encodeURIComponent(model)}/toggle`, { enabled }), ...opts, onSettled: (...args) => {
     void qc.invalidateQueries({ queryKey: grokModelsQueryKey });
     void qc.invalidateQueries({ queryKey: grokSettingsQueryKey });
     opts.onSettled?.(...args);
-  } });
+  } }));
 }
 export function kimiModelToggleMutation(opts: MutationOpts<KimiModelToggle, KimiModelToggle> = {}) {
   const qc = useQueryClient();
-  return createMutation<KimiModelToggle, Error, KimiModelToggle>({ mutationFn: ({ model, enabled }) => api.post<KimiModelToggle>(`/admin/kimi/models/${encodeURIComponent(model)}/toggle`, { enabled }), ...opts, onSettled: (...args) => {
+  return createMutation<KimiModelToggle, Error, KimiModelToggle>(() => ({ mutationFn: ({ model, enabled }) => api.post<KimiModelToggle>(`/admin/kimi/models/${encodeURIComponent(model)}/toggle`, { enabled }), ...opts, onSettled: (...args) => {
     void qc.invalidateQueries({ queryKey: kimiModelsQueryKey });
     void qc.invalidateQueries({ queryKey: kimiSettingsQueryKey });
     opts.onSettled?.(...args);
-  } });
+  } }));
 }
 
 export function hostSpawnQuery() {
-  return createQuery({ queryKey: ['settings', 'host-spawn'],
-    queryFn: () => api.get<{ enabled: boolean; vip_required: boolean }>('/admin/host-spawn/state') });
+  return createQuery(() => ({ queryKey: ['settings', 'host-spawn'],
+    queryFn: () => api.get<{ enabled: boolean; vip_required: boolean }>('/admin/host-spawn/state') }));
 }
 export function hostSpawnMutation(opts: MutationOpts<{ enabled: boolean; vip_required: boolean }, boolean> = {}) {
   const client = useQueryClient();
-  return createMutation({ mutationFn: (enabled: boolean) =>
+  return createMutation(() => ({ mutationFn: (enabled: boolean) =>
     api.post<{ enabled: boolean; vip_required: boolean }>('/admin/host-spawn/state', { enabled }),
     ...opts,
-    onSettled: (...args) => { void client.invalidateQueries({ queryKey: ['settings', 'host-spawn'] }); opts.onSettled?.(...args); } });
+    onSettled: (...args) => { void client.invalidateQueries({ queryKey: ['settings', 'host-spawn'] }); opts.onSettled?.(...args); } }));
 }
 
 /* ──────────────────── Claude account-move dialog ──────────────────── */
@@ -642,22 +642,22 @@ export function hostSpawnMutation(opts: MutationOpts<{ enabled: boolean; vip_req
 export const claudeAccountDialogQueryKey = ["settings", "claude-account-dialog"] as const;
 
 export function claudeAccountDialogQuery() {
-  return createQuery<ApiKeysInChatValue>({
+  return createQuery<ApiKeysInChatValue>(() => ({
     queryKey: claudeAccountDialogQueryKey,
     queryFn: () => api.get<ApiKeysInChatValue>("/admin/claude-account-dialog"),
-  });
+  }));
 }
 
 export function claudeAccountDialogMutation(opts: MutationOpts<ApiKeysInChatValue, boolean> = {}) {
   const qc = useQueryClient();
-  return createMutation<ApiKeysInChatValue, Error, boolean>({
+  return createMutation<ApiKeysInChatValue, Error, boolean>(() => ({
     mutationFn: makeToggle<ApiKeysInChatValue>("/admin/claude-account-dialog", "enabled"),
     ...opts,
     onSettled: (...args) => {
       void qc.invalidateQueries({ queryKey: claudeAccountDialogQueryKey });
       opts.onSettled?.(...args);
     },
-  });
+  }));
 }
 
 /* ─────────────────────── Claude auto-compact ─────────────────────── */
@@ -671,20 +671,20 @@ export interface ClaudeAutoCompactValue {
 export const claudeAutoCompactQueryKey = ["settings", "claude-auto-compact"] as const;
 
 export function claudeAutoCompactQuery() {
-  return createQuery<ClaudeAutoCompactValue>({
+  return createQuery<ClaudeAutoCompactValue>(() => ({
     queryKey: claudeAutoCompactQueryKey,
     queryFn: () => api.get<ClaudeAutoCompactValue>("/admin/claude-auto-compact"),
-  });
+  }));
 }
 
 export function claudeAutoCompactMutation(opts: MutationOpts<ClaudeAutoCompactValue, ClaudeAutoCompactValue> = {}) {
   const qc = useQueryClient();
-  return createMutation<ClaudeAutoCompactValue, Error, ClaudeAutoCompactValue>({
+  return createMutation<ClaudeAutoCompactValue, Error, ClaudeAutoCompactValue>(() => ({
     mutationFn: (value) => api.post<ClaudeAutoCompactValue>("/admin/claude-auto-compact", value),
     ...opts,
     onSettled: (...args) => {
       void qc.invalidateQueries({ queryKey: claudeAutoCompactQueryKey });
       opts.onSettled?.(...args);
     },
-  });
+  }));
 }

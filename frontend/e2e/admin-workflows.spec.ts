@@ -83,7 +83,7 @@ test("new workflow validates tasks and offers keyboard dependency ordering",asyn
 });
 
 test("typed preparation retries a lost response with the same receipt and no agent start",async({page})=>{
-  const {state}=await fixtures(page);await page.goto("/admin/workflows/definitions/verify-artifacts?mode=run");await page.getByRole("textbox",{name:"Release name",exact:true}).fill("release-42");await page.getByRole("spinbutton",{name:"Copies",exact:true}).fill("3");await page.getByRole("button",{name:"Dry run",exact:true}).click();await page.getByRole("option",{name:"No",exact:true}).click();await page.getByRole("button",{name:"Region",exact:true}).click();await page.getByRole("option",{name:"east",exact:true}).click();state.dropPrepare=true;
+  const {state}=await fixtures(page);await page.goto("/admin/workflows/definitions/verify-artifacts?mode=run");await page.getByRole("textbox",{name:"Release name",exact:true}).fill("release-42");await page.getByRole("spinbutton",{name:"Copies",exact:true}).fill("3");await page.getByRole("combobox",{name:"Dry run",exact:true}).click();await page.getByRole("option",{name:"No",exact:true}).click();await page.getByRole("combobox",{name:"Region",exact:true}).click();await page.getByRole("option",{name:"east",exact:true}).click();state.dropPrepare=true;
   await page.getByRole("button",{name:"Prepare run",exact:true}).click();await expect(page.getByRole("alert")).toContainText("Save not confirmed");await expect(page.getByRole("textbox",{name:"Release name",exact:true})).toHaveValue("release-42");await page.getByRole("button",{name:"Prepare run",exact:true}).click();await expect(page).toHaveURL(new RegExp(RUN_ID));await expect(page.getByText("Prepared; no agent has started execution.")).toBeVisible();await expect(page.getByRole("button",{name:"Copy assignment"})).toBeVisible();
   const calls=state.calls.filter(c=>c.path==="/admin/workflow-runs");expect(calls).toHaveLength(2);expect(calls[0].body).toEqual(calls[1].body);expect(calls[1].body).toMatchObject({version:2,workflow_id:WORKFLOW_ID,inputs:{release:"release-42",copies:3,dry_run:false,region:"east"}});expect(state.errors).toEqual([]);
 });
@@ -356,8 +356,8 @@ for (const width of [320, 390, 1440]) for (const theme of ["light", "dark"] as c
   const answer = page.getByRole("textbox",{name:"Release name",exact:true});
   expect(await answer.evaluate(el => el.tagName)).toBe("TEXTAREA");
   await expect(page.getByRole("spinbutton",{name:"Copies",exact:true})).toHaveValue("0");
-  await expect(page.getByRole("button",{name:"Dry run",exact:true})).toHaveText("No");
-  const select = page.getByRole("button",{name:"Region",exact:true});
+  await expect(page.getByRole("combobox",{name:"Dry run",exact:true})).toHaveText("No");
+  const select = page.getByRole("combobox",{name:"Region",exact:true});
   await select.focus(); await page.keyboard.press("Enter");
   await page.getByRole("option",{name:"east",exact:true}).click();
   await page.getByRole("button",{name:"Save answers",exact:true}).click();

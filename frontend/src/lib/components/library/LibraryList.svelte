@@ -16,7 +16,6 @@
   import { ApiError } from "$lib/api/client";
   import { relativeTime } from "$lib/utils/format";
   import { DataTable, Toolbar } from "$lib/components/page";
-  import { reactiveOptions } from "$lib/components/projects/reactive-options.svelte";
   import { Badge } from "$lib/components/ui/badge";
   import { Button } from "$lib/components/ui/button";
   import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
@@ -32,10 +31,10 @@
 
   const qc = useQueryClient();
   const query = createQuery(
-    reactiveOptions(() => ({ queryKey: [...config.listKey], queryFn: () => config.load() })),
+    () => ({ queryKey: [...config.listKey], queryFn: () => config.load() }),
   );
 
-  const items = $derived($query.data ?? []);
+  const items = $derived(query.data ?? []);
   const filterState = new UrlFilters({ q: "" });
   const search = $derived(filterState.values.q);
   let createOpen = $state(false);
@@ -67,7 +66,7 @@
     });
   });
 
-  const remove = createMutation({
+  const remove = createMutation(() => ({
     mutationFn: (slug: string) => config.remove(slug),
     onSuccess: (_data, slug) => {
       toast.success(`${config.singular[0]!.toUpperCase()}${config.singular.slice(1)} "${slug}" deleted`);
@@ -75,7 +74,7 @@
       deleteOpen = false;
     },
     onError: (err: unknown) => toast.error(err instanceof ApiError ? err.message : `Failed to delete ${config.singular}`),
-  });
+  }));
 
   const plural = $derived(config.id === "output-styles" ? "reply styles" : config.id);
   const count = $derived(
@@ -87,8 +86,8 @@
 <div class="space-y-3">
   <Toolbar bind:search={filterState.values.q} filtersActive={filterState.active} onClearFilters={() => filterState.clear()} searchPlaceholder={`Search ${plural} by name or description`} {count}>
     {#snippet actions()}
-      <Button variant="outline" size="icon" aria-label="Refresh" disabled={$query.isFetching} onclick={() => void $query.refetch()}>
-        <RefreshCw class={$query.isFetching ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
+      <Button variant="outline" size="icon" aria-label="Refresh" disabled={query.isFetching} onclick={() => void query.refetch()}>
+        <RefreshCw class={query.isFetching ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
       </Button>
       {#if config.id === "skills"}
         <Button variant="outline" onclick={() => (importOpen = true)}>
@@ -105,9 +104,9 @@
 
   <DataTable
     items={sorted}
-    loading={$query.isLoading}
-    error={$query.isError ? loadFailure($query.error) : null}
-    onRetry={() => void $query.refetch()}
+    loading={query.isLoading}
+    error={query.isError ? loadFailure(query.error) : null}
+    onRetry={() => void query.refetch()}
     key={(row) => row.slug}
     filtered={search.trim() !== ""}
     onClearFilters={() => filterState.clear()}
@@ -165,6 +164,6 @@
   description={`${deleteTarget?.slug ?? ""}: ${config.deleteNote}`}
   confirmLabel={`Delete ${config.singular}`}
   destructive
-  busy={$remove.isPending}
-  onConfirm={() => { if (deleteTarget) $remove.mutate(deleteTarget.slug); }}
+  busy={remove.isPending}
+  onConfirm={() => { if (deleteTarget) remove.mutate(deleteTarget.slug); }}
 />

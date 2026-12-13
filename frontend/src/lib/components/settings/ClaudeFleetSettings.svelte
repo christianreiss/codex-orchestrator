@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { derived } from "svelte/store";
   import { untrack } from "svelte";
+  import StateBlock from "$lib/components/page/StateBlock.svelte";
   import { authStore } from "$lib/stores/auth";
   import { mergeFormSettings, sameSettings, hasAdvancedHooks } from "./config-edit";
   import { createQuery, createMutation, useQueryClient } from "@tanstack/svelte-query";
@@ -30,11 +30,11 @@
 
   const qc = useQueryClient();
 
-  const query = createQuery<ClaudeConfigResponse>(derived(authStore, auth => ({
+  const query = createQuery<ClaudeConfigResponse>(() => ({
     queryKey: claudeSettingsKeys.config(),
     queryFn: () => claudeSettingsApi.get(),
-    enabled: auth.can("content.read"),
-  })));
+    enabled: $authStore.can("content.read"),
+  }));
 
   // ---- Local editor state ----
   let env = $state<KeyValueRow[]>([]);
@@ -101,11 +101,11 @@
     hydrated = true;
   }
   $effect(() => {
-    const data = $query.data;
+    const data = query.data;
     if (data && untrack(() => !hydrated || !dirty)) untrack(() => hydrate(data));
   });
   async function refresh() {
-    const result = await $query.refetch();
+    const result = await query.refetch();
     if (result.data && !result.error) hydrate(result.data);
   }
 
@@ -161,7 +161,7 @@
   const dirty = $derived(hydrated && !sameSettings(initialForm, builtSettings));
 
   // ---- Save ----
-  const saveMutation = createMutation({
+  const saveMutation = createMutation(() => ({
     mutationFn: async () => {
       const submitted = structuredClone($state.snapshot(builtSettings));
       const latest = await claudeSettingsApi.get();
@@ -179,11 +179,11 @@
     onError: (err: unknown) => {
       toast.error(err instanceof ApiError ? err.message : "Failed to save settings");
     },
-  });
+  }));
 
   const saveStatus = $derived.by(() => {
-    if ($saveMutation.isPending) return "saving" as const;
-    if ($saveMutation.isError) return "error" as const;
+    if (saveMutation.isPending) return "saving" as const;
+    if (saveMutation.isError) return "error" as const;
     if (savedAt) return "saved" as const;
     return "idle" as const;
   });
@@ -209,14 +209,14 @@
         variant="outline"
         size="sm"
         onclick={() => void refresh()}
-        disabled={!$authStore.can("content.read") || $query.isFetching || $saveMutation.isPending}
+        disabled={!$authStore.can("content.read") || query.isFetching || saveMutation.isPending}
       >
-        <RefreshCw class={$query.isFetching ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
+        <RefreshCw class={query.isFetching ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
         {dirty ? "Discard draft and refresh" : "Refresh"}
       </Button>
-      <Button size="sm" onclick={() => $saveMutation.mutate()} disabled={!canManage || !dirty || !$query.isSuccess || $saveMutation.isPending}>
+      <Button size="sm" onclick={() => saveMutation.mutate()} disabled={!canManage || !dirty || !query.isSuccess || saveMutation.isPending}>
         <Save class="h-4 w-4" />
-        {$saveMutation.isPending ? "Saving…" : "Save changes"}
+        {saveMutation.isPending ? "Saving…" : "Save changes"}
       </Button>
     </div>
   </div>
@@ -224,21 +224,19 @@
     <SaveIndicator
       status={saveStatus}
       {savedAt}
-      error={$saveMutation.error instanceof Error ? $saveMutation.error.message : null}
+      error={saveMutation.error instanceof Error ? saveMutation.error.message : null}
     />
   </div>
 </section>
 
 {#if !$authStore.can("content.read")}
   <p class="text-body-sm text-muted-foreground">Your role needs content.read to view Claude settings.</p>
-{:else if $query.isLoading}
-  <p class="text-body-sm text-muted-foreground">Loading settings…</p>
-{:else if $query.isError}
-  <p class="text-body-sm text-destructive">
-    {$query.error instanceof Error ? $query.error.message : "Failed to load settings"}
-  </p>
+{:else if query.isLoading}
+  <StateBlock state="loading" rows={4} message="Loading Claude settings" />
+{:else if query.isError}
+  <StateBlock state="error" cause={query.error} message={`Could not load Claude settings: ${query.error instanceof Error ? query.error.message : "the server returned no reason"}`} onRetry={() => void query.refetch()} retryLabel="Retry Claude settings" />
 {:else}
-  <fieldset disabled={!canManage || $saveMutation.isPending} class="min-w-0 divide-y border-b border-border">
+  <fieldset disabled={!canManage || saveMutation.isPending} class="min-w-0 divide-y border-b border-border">
     <section class="py-5" aria-labelledby="advisor-model-heading">
       <div class="mb-3 max-w-3xl">
         <h3 id="advisor-model-heading" class="text-body-sm font-semibold">
@@ -319,7 +317,7 @@
         <p class="text-body-sm text-muted-foreground">These hooks contain additional types or options. They are preserved when saving this form; edit them through the configuration API.</p>
         <MdPreview json={baseline.hooks} />
       {:else}
-        <HooksEditor bind:hooks disabled={!canManage || $saveMutation.isPending} />
+        <HooksEditor bind:hooks disabled={!canManage || saveMutation.isPending} />
       {/if}
     </section>
 

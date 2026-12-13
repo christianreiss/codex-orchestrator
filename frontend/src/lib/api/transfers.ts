@@ -67,24 +67,24 @@ export const transferKeys = {
 };
 
 export function transferStateQuery() {
-  return createQuery<TransferState>({
+  return createQuery<TransferState>(() => ({
     queryKey: transferKeys.state,
     queryFn: () => api.get<TransferState>("/admin/transfers/state"),
-  });
+  }));
 }
 
 export function transferListQuery() {
-  return createQuery<{ transfers: TransferRow[] }>({
+  return createQuery<{ transfers: TransferRow[] }>(() => ({
     queryKey: transferKeys.list,
     queryFn: () => api.get<{ transfers: TransferRow[] }>("/admin/transfers"),
     // Every row carries a deadline that the server sweeps past. Without a
     // refetch a page left open shows files that expired minutes ago as live.
 
-  });
+  }));
 }
 
 export function transferEventsQuery(id: () => string | null) {
-  return createQuery<{ events: TransferEventRow[] }>({
+  return createQuery<{ events: TransferEventRow[] }>(() => ({
     get queryKey() {
       return transferKeys.events(id() ?? "");
     },
@@ -92,7 +92,7 @@ export function transferEventsQuery(id: () => string | null) {
       return id() !== null;
     },
     queryFn: () => api.get<{ events: TransferEventRow[] }>(`/admin/transfers/${id()}/events`),
-  });
+  }));
 }
 
 function invalidateAll() {
@@ -102,38 +102,38 @@ function invalidateAll() {
 
 export function transferStateMutation(opts: MutationOpts<TransferState, boolean> = {}) {
   const invalidate = invalidateAll();
-  return createMutation<TransferState, Error, boolean>({
+  return createMutation<TransferState, Error, boolean>(() => ({
     mutationFn: (enabled) => api.post<TransferState>("/admin/transfers/state", { enabled }),
     ...opts,
     onSettled: (...args) => {
       invalidate();
       opts.onSettled?.(...args);
     },
-  });
+  }));
 }
 
 export function transferLimitsMutation(opts: MutationOpts<TransferState, Partial<TransferLimits>> = {}) {
   const invalidate = invalidateAll();
-  return createMutation<TransferState, Error, Partial<TransferLimits>>({
+  return createMutation<TransferState, Error, Partial<TransferLimits>>(() => ({
     mutationFn: (limits) => api.post<TransferState>("/admin/transfers/limits", limits),
     ...opts,
     onSettled: (...args) => {
       invalidate();
       opts.onSettled?.(...args);
     },
-  });
+  }));
 }
 
 export function transferDeleteMutation(opts: MutationOpts<TransferRow, string> = {}) {
   const invalidate = invalidateAll();
-  return createMutation<TransferRow, Error, string>({
+  return createMutation<TransferRow, Error, string>(() => ({
     mutationFn: (id) => api.delete<TransferRow>(`/admin/transfers/${id}`),
     ...opts,
     onSettled: (...args) => {
       invalidate();
       opts.onSettled?.(...args);
     },
-  });
+  }));
 }
 
 /**
@@ -142,14 +142,14 @@ export function transferDeleteMutation(opts: MutationOpts<TransferRow, string> =
  */
 export function transferDownloadMutation(opts: MutationOpts<void, TransferRow> = {}) {
   const invalidate = invalidateAll();
-  return createMutation<void, Error, TransferRow>({
+  return createMutation<void, Error, TransferRow>(() => ({
     mutationFn: (row) => downloadFile(`/admin/transfers/${row.id}/content`, row.name),
     ...opts,
     onSettled: (...args) => {
       invalidate();
       opts.onSettled?.(...args);
     },
-  });
+  }));
 }
 
 /** Seconds as a compact duration, for the TTL settings inputs. */

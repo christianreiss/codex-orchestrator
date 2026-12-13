@@ -139,7 +139,8 @@ test('closed-window daemon remains online and can be opened from host details', 
   await page.getByRole('link', {name:'Start agent on this host'}).click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await expect(page).not.toHaveURL(/host=/);
-  await expect(page.getByLabel('Host',{exact:true})).toHaveValue('1');
+  // The fixture daemon has no FQDN, so the preselected host shows the fallback name.
+  await expect(page.getByLabel('Host',{exact:true})).toHaveText('Unknown host');
   await page.locator('summary').filter({hasText: /^Working directory$/}).click();
   await expect(page.getByLabel('Working directory',{exact:true})).toHaveAttribute('placeholder','Service account home directory');
   await page.getByLabel('Title',{exact:true}).fill('Home default');

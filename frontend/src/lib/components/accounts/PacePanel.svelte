@@ -37,18 +37,18 @@
 
   const query = paceQuery();
   const charts = paceChartQuery();
-  const shown = $derived(paceEngines($query.data, engines));
+  const shown = $derived(paceEngines(query.data, engines));
   // A failed refresh leaves the last result on screen, marked stale. The pace names its own
   // failure above the panels; a chart failure has its own note and "Retry chart" in the panel.
-  const paceStale = $derived($query.isError && Boolean($query.data));
-  const stale = $derived(paceStale || ($charts.isError && Boolean($charts.data)));
+  const paceStale = $derived(query.isError && Boolean(query.data));
+  const stale = $derived(paceStale || (charts.isError && Boolean(charts.data)));
 
   // A polite announcement only when a verdict changes, never on the first load or a quiet refresh.
   let announced: Map<string, PaceVerdict> | null = null;
   let announcement = $state("");
   $effect(() => {
     const list = shown;
-    if (!$query.data) return;
+    if (!query.data) return;
     untrack(() => {
       const text = verdictAnnouncement(announced, list, engineLabel);
       if (text) announcement = text;
@@ -61,8 +61,8 @@
    * successful retry, focus moves into the panel onto the chart, since the button itself is gone.
    */
   async function retryChart(engine: Engine) {
-    if ($charts.isFetching) return;
-    const result = await $charts.refetch();
+    if (charts.isFetching) return;
+    const result = await charts.refetch();
     if (result.isError) return;
     await tick();
     document.querySelector<HTMLElement>(`#pace-${engine} [role="slider"]`)?.focus();
@@ -85,13 +85,13 @@
 
 <p class="sr-only" aria-live="polite" aria-atomic="true">{announcement}</p>
 
-{#if !$query.data}
-  {#if engines.length && ($query.isPending || $query.isError)}
+{#if !query.data}
+  {#if engines.length && (query.isPending || query.isError)}
     <Section id="pace" title="Quota pace">
-      {#if $query.isPending}
+      {#if query.isPending}
         <StateBlock state="loading" rows={3} />
       {:else}
-        <StateBlock state="error" cause={$query.error} message={String(loadFailure($query.error, "Could not load quota pace") ?? "Could not load quota pace")} onRetry={() => $query.refetch()} />
+        <StateBlock state="error" cause={query.error} message={String(loadFailure(query.error, "Could not load quota pace") ?? "Could not load quota pace")} onRetry={() => query.refetch()} />
       {/if}
     </Section>
   {/if}
@@ -99,7 +99,7 @@
   {#if paceStale}
     <p class="text-body-sm text-warning" role="alert" data-testid="pace-stale">
       Could not load quota pace, showing the last result; it may be stale.
-      <Button size="sm" variant="outline" class="ml-1" onclick={() => $query.refetch()} disabled={$query.isFetching}>Retry quota pace</Button>
+      <Button size="sm" variant="outline" class="ml-1" onclick={() => query.refetch()} disabled={query.isFetching}>Retry quota pace</Button>
     </p>
   {/if}
   {#each shown as p (p.engine)}
@@ -113,7 +113,7 @@
         <span class="text-caption text-muted-foreground">Updated <Timestamp value={p.computed_at} live /></span>
         {#if stale}<Badge variant="warning">Stale</Badge>{/if}
       {/snippet}
-      {@const chart = $charts.data?.engines?.[p.engine] ?? null}
+      {@const chart = charts.data?.engines?.[p.engine] ?? null}
       <div class="space-y-3" data-testid="pace-panel">
         {#snippet verdictRow()}
           <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
@@ -153,21 +153,21 @@
         <!-- The answer first (how long the pool lasts) in every state, then the picture behind it. -->
         {@render verdictRow()}
         {#if chart}
-          {#if $charts.isError}
+          {#if charts.isError}
             <p class="text-body-sm text-muted-foreground" data-testid="pace-chart-stale">
               The chart could not be refreshed; it shows the last result.
-              <Button size="sm" variant="outline" class="ml-1" onclick={() => retryChart(p.engine)} aria-disabled={$charts.isFetching}>Retry chart</Button>
+              <Button size="sm" variant="outline" class="ml-1" onclick={() => retryChart(p.engine)} aria-disabled={charts.isFetching}>Retry chart</Button>
             </p>
           {/if}
           <PaceChart {chart} engineName={engineLabel(p.engine)} />
         {:else}
-          {#if $charts.isPending}
+          {#if charts.isPending}
             <!-- As tall as the loaded chart with its legend and key, so nothing jumps when it arrives. -->
             <div class="h-[22rem] animate-pulse rounded-md bg-muted" aria-hidden="true"></div>
-          {:else if $charts.isError}
+          {:else if charts.isError}
             <p class="text-body-sm text-muted-foreground" data-testid="pace-chart-error">
-              {chartFailure($charts.error)}
-              <Button size="sm" variant="outline" class="ml-1" onclick={() => retryChart(p.engine)} aria-disabled={$charts.isFetching}>Retry chart</Button>
+              {chartFailure(charts.error)}
+              <Button size="sm" variant="outline" class="ml-1" onclick={() => retryChart(p.engine)} aria-disabled={charts.isFetching}>Retry chart</Button>
             </p>
           {/if}
         {/if}

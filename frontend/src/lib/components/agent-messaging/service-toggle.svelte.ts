@@ -19,16 +19,15 @@ import {
 } from "$lib/components/settings/agent-messaging-consequences";
 
 export function createServiceToggle() {
-  const query = fromStore(agentMessagingStateQuery());
+  const query = agentMessagingStateQuery();
   // Unconditional on purpose: gating on a capability captured at mount would
   // leave the query disabled if the auth store resolves later. Shares the
   // ["hosts","list"] key, so it is free once Hosts has been visited.
-  const hosts = fromStore(hostsListQuery());
+  const hosts = hostsListQuery();
   const auth = fromStore(authStore);
   let pendingTarget = $state<boolean | null>(null);
 
-  const mutation = fromStore(
-    agentMessagingStateMutation({
+  const mutation = agentMessagingStateMutation({
       onSuccess: (data) => {
         pendingTarget = null;
         toast.success(
@@ -41,13 +40,12 @@ export function createServiceToggle() {
         pendingTarget = null;
         toast.error(error.message);
       },
-    }),
-  );
+    });
 
-  const data = $derived(query.current.data);
+  const data = $derived(query.data);
   const currentEnabled = $derived(data?.enabled ?? false);
   const radius = $derived<AgentMessagingBlastRadius>({
-    activeHosts: hosts.current.data?.hosts?.filter((host) => host.status === "active").length ?? null,
+    activeHosts: hosts.data?.hosts?.filter((host) => host.status === "active").length ?? null,
     openConversations: data?.open_conversations ?? 0,
     pendingDeliveries: (data?.messages.queued ?? 0) + (data?.messages.leased ?? 0),
     acceptedDeliveries: data?.messages.accepted ?? 0,
@@ -59,7 +57,7 @@ export function createServiceToggle() {
       return data;
     },
     get pending() {
-      return query.current.isPending;
+      return query.isPending;
     },
     get canManage() {
       return auth.current.can("agent_messaging.manage");
@@ -68,7 +66,7 @@ export function createServiceToggle() {
       return pendingTarget ?? currentEnabled;
     },
     get disabled() {
-      return !auth.current.can("agent_messaging.manage") || query.current.isPending || mutation.current.isPending;
+      return !auth.current.can("agent_messaging.manage") || query.isPending || mutation.isPending;
     },
     request(next: boolean) {
       pendingTarget = next;
@@ -78,9 +76,9 @@ export function createServiceToggle() {
       return {
         open: pendingTarget !== null && pendingTarget !== currentEnabled,
         copy: agentMessagingConfirmCopy(pendingTarget === true, radius),
-        busy: mutation.current.isPending,
+        busy: mutation.isPending,
         onConfirm: () => {
-          if (pendingTarget !== null) mutation.current.mutate(pendingTarget);
+          if (pendingTarget !== null) mutation.mutate(pendingTarget);
         },
         onClose: () => {
           pendingTarget = null;

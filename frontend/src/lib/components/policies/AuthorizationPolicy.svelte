@@ -12,8 +12,8 @@
   const canManage = $derived($authStore.can("security.manage_authorization"));
   // A background refresh of data that is already loaded must not lock the control: the fleet
   // pushes `settings.changed` often, and locking on every refetch makes the page flicker.
-  const disabled = $derived(!canManage || !$query.isSuccess || $mutation.isPending);
-  const wouldDeny = $derived($query.data?.would_deny ?? []);
+  const disabled = $derived(!canManage || !query.isSuccess || mutation.isPending);
+  const wouldDeny = $derived(query.data?.would_deny ?? []);
 </script>
 
 <PolicyRow
@@ -27,21 +27,21 @@
     <SimpleSelect
       id="authorization-mode"
       aria-label="Role checks mode"
-      value={$query.data?.mode ?? "compatible"}
+      value={query.data?.mode ?? "compatible"}
       {disabled}
-      onValueChange={(value) => $mutation.mutate(value === "strict" ? "strict" : "compatible")}
+      onValueChange={(value) => mutation.mutate(value === "strict" ? "strict" : "compatible")}
       options={[{ value: "compatible", label: "Compatible: legacy role rules" }, { value: "strict", label: "Strict: enforce capabilities" }]}
     />
   {/snippet}
   <p role="status" class="text-body-sm text-muted-foreground">
-    {#if $query.isPending}Loading current setting…
-    {:else if $query.isError}<span class="text-destructive">Could not load setting: {$query.error.message}</span>
-    {:else if $mutation.isPending}Saving…
-    {:else if $mutation.isError}<span class="text-destructive">Save failed: {$mutation.error.message}. The saved mode is unchanged.</span>
-    {:else}Current mode: {$query.data?.mode}{#if $mutation.isSuccess} · Saved{/if}{/if}
+    {#if query.isPending}Loading current setting…
+    {:else if query.isError}<span class="text-destructive">Could not load setting: {query.error.message}</span>
+    {:else if mutation.isPending}Saving…
+    {:else if mutation.isError}<span class="text-destructive">Save failed: {mutation.error.message}. The saved mode is unchanged.</span>
+    {:else}Current mode: {query.data?.mode}{#if mutation.isSuccess} · Saved{/if}{/if}
   </p>
-  {#if $query.isError}<Button variant="outline" size="sm" class="mt-1" onclick={() => void $query.refetch()}>Retry loading</Button>{/if}
-  {#if $query.isSuccess && $query.data.mode === "compatible"}
+  {#if query.isError}<Button variant="outline" size="sm" class="mt-1" onclick={() => void query.refetch()}>Retry loading</Button>{/if}
+  {#if query.isSuccess && query.data.mode === "compatible"}
     <p class="mt-1 text-body-sm">
       {#if !wouldDeny.length}No conflicting requests recorded. Review role assignments before switching to strict mode.
       {:else}<strong>{wouldDeny.length} conflicting request {wouldDeny.length === 1 ? "pattern" : "patterns"} recorded.</strong> Strict mode would refuse these requests. Review the affected role assignments first.{/if}

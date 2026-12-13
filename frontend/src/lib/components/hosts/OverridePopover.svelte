@@ -10,7 +10,6 @@
    * "effective value + source" interaction rule, and the inline-popover
    * replacement for what used to be a full modal per field.
    */
-  import { toStore } from 'svelte/store';
   import { modelPolicyQuery } from '$lib/api/model-policy';
   import { filterModelOptions, modelOptionsEngine } from '$lib/components/ui/model-select/policy';
   import * as Popover from "$lib/components/ui/popover";
@@ -51,9 +50,9 @@
     onSave,
   }: Props = $props();
 
-  const policy = modelPolicyQuery(toStore(() => modelOptionsEngine(options ?? [])));
-  const visibleOptions = $derived(filterModelOptions(options ?? [], $policy.data));
-  const successor = $derived($policy.data?.latest_only && override ? $policy.data.replacements[override] : undefined);
+  const policy = modelPolicyQuery(() => modelOptionsEngine(options ?? []));
+  const visibleOptions = $derived(filterModelOptions(options ?? [], policy.data));
+  const successor = $derived(policy.data?.latest_only && override ? policy.data.replacements[override] : undefined);
 
   const fieldId = `override-popover-${++instances}`;
 

@@ -51,10 +51,10 @@
   ];
 
   const qc = useQueryClient();
-  const openaiQuery = createQuery<AdminApiKey[]>({ queryKey: keyQueryKeys.list("openai"), queryFn: () => keysApi.list("openai") });
-  const claudeQuery = createQuery<AdminApiKey[]>({ queryKey: keyQueryKeys.list("claude"), queryFn: () => keysApi.list("claude") });
-  const grokQuery = createQuery<AdminApiKey[]>({ queryKey: keyQueryKeys.list("grok"), queryFn: () => keysApi.list("grok") });
-  const kimiQuery = createQuery<AdminApiKey[]>({ queryKey: keyQueryKeys.list("kimi"), queryFn: () => keysApi.list("kimi") });
+  const openaiQuery = createQuery<AdminApiKey[]>(() => ({ queryKey: keyQueryKeys.list("openai"), queryFn: () => keysApi.list("openai") }));
+  const claudeQuery = createQuery<AdminApiKey[]>(() => ({ queryKey: keyQueryKeys.list("claude"), queryFn: () => keysApi.list("claude") }));
+  const grokQuery = createQuery<AdminApiKey[]>(() => ({ queryKey: keyQueryKeys.list("grok"), queryFn: () => keysApi.list("grok") }));
+  const kimiQuery = createQuery<AdminApiKey[]>(() => ({ queryKey: keyQueryKeys.list("kimi"), queryFn: () => keysApi.list("kimi") }));
 
   let revokeOpen = $state(false);
   let revokeTarget = $state<KeyRow | null>(null);
@@ -68,10 +68,10 @@
   let sortDir = $state<"asc" | "desc">("asc");
 
   const sources = $derived([
-    { engine: "openai" as const, q: $openaiQuery },
-    { engine: "claude" as const, q: $claudeQuery },
-    { engine: "grok" as const, q: $grokQuery },
-    { engine: "kimi" as const, q: $kimiQuery },
+    { engine: "openai" as const, q: openaiQuery },
+    { engine: "claude" as const, q: claudeQuery },
+    { engine: "grok" as const, q: grokQuery },
+    { engine: "kimi" as const, q: kimiQuery },
   ]);
   const scoped = $derived(sources.filter((entry) => vendor === "all" || entry.engine === vendor));
   const loading = $derived(scoped.some((entry) => entry.q.isLoading));
@@ -82,7 +82,7 @@
   // backend if it names one, else the one its API serves with.
   const fleet = useFleetEngines();
   const surfaces = apiSurfacesQuery();
-  const surfaceOf = (record: KeyRow) => $surfaces.data?.surfaces.find((row) => row.surface === keySurface(record.format));
+  const surfaceOf = (record: KeyRow) => surfaces.data?.surfaces.find((row) => row.surface === keySurface(record.format));
   const routeOf = (record: KeyRow) => effectiveRoute(record, surfaceOf(record));
   // A provider-only key belongs to the provider's engine (OpenAI to Codex, and so on); any key the
   // subscription can answer belongs to its engine.
@@ -92,7 +92,7 @@
   const keysQuery = providerKeysQuery();
   // Subscribe now: read first inside the menu's portaled content, the list never arrived there.
   $effect(() => {
-    void $keysQuery.data;
+    void keysQuery.data;
   });
   const rowId = (record: KeyRow) => `${record.format}:${record.id}`;
   let pendingRow = $state<string | null>(null);
@@ -103,7 +103,7 @@
   let billingError = $state<string | null>(null);
 
   const providerName = (surface: ApiSurfaceRow | undefined) => surface?.provider_label ?? "the provider";
-  const menuKeys = (surface: ApiSurfaceRow | undefined) => ($keysQuery.data ? menuProviderKeys($keysQuery.data.keys, surface?.provider) : null);
+  const menuKeys = (surface: ApiSurfaceRow | undefined) => (keysQuery.data ? menuProviderKeys(keysQuery.data.keys, surface?.provider) : null);
   const labelFor = (surface: ApiSurfaceRow | undefined, choice: BackendChoice, defaultLabel = "API default") =>
     choiceLabel(choice, {
       defaultLabel,
@@ -127,7 +127,7 @@
   }
   function providerReasonOf(surface: ApiSurfaceRow | undefined): string | null {
     if (!canReadKeys) return missingCapabilityReason("auth.read_metadata");
-    if ($keysQuery.isError) return "The provider keys could not be read.";
+    if (keysQuery.isError) return "The provider keys could not be read.";
     if (!surface) return "Loading the API.";
     if (!$fleet.isEnabled(providerEngine(surface))) return `${BACKEND_LABEL[providerEngine(surface)]} is switched off fleet-wide, which also stops the ${providerName(surface)} key path.`;
     if ((surface.provider_keys?.usable ?? 0) === 0) return `No usable ${providerName(surface)} key is stored yet.`;
@@ -205,7 +205,7 @@
     else { sortKey = key; sortDir = "asc"; }
   }
 
-  const toggleMutation = createMutation<unknown, Error, { engine: ApiKeyEngine; id: number; active: boolean }, { previousActive?: number | boolean }>({
+  const toggleMutation = createMutation<unknown, Error, { engine: ApiKeyEngine; id: number; active: boolean }, { previousActive?: number | boolean }>(() => ({
     mutationFn: ({ engine, id, active }) => keysApi.toggle(engine, id, active),
     onMutate: async ({ engine, id, active }) => {
       const listKey = keyQueryKeys.list(engine);
@@ -223,9 +223,9 @@
     },
     onSuccess: (_data, vars) => toast.success(vars.active ? "Key enabled" : "Key disabled"),
     onSettled: (_d, _e, vars) => void qc.invalidateQueries({ queryKey: keyQueryKeys.list(vars.engine) }),
-  });
+  }));
 
-  const deleteMutation = createMutation<unknown, Error, { engine: ApiKeyEngine; id: number }, { previousRecord?: AdminApiKey; previousIndex?: number }>({
+  const deleteMutation = createMutation<unknown, Error, { engine: ApiKeyEngine; id: number }, { previousRecord?: AdminApiKey; previousIndex?: number }>(() => ({
     mutationFn: ({ engine, id }) => keysApi.remove(engine, id),
     onMutate: async ({ engine, id }) => {
       const listKey = keyQueryKeys.list(engine);
@@ -255,7 +255,7 @@
       revokeTarget = null;
     },
     onSettled: (_d, _e, vars) => void qc.invalidateQueries({ queryKey: keyQueryKeys.list(vars.engine) }),
-  });
+  }));
 
   function formatExpires(s: string | null | undefined): string {
     const d = s ? new Date(s) : null;
@@ -299,7 +299,7 @@
     items={rows}
     {loading}
     {error}
-    onRetry={() => { void $openaiQuery.refetch(); void $claudeQuery.refetch(); void $grokQuery.refetch(); void $kimiQuery.refetch(); }}
+    onRetry={() => { void openaiQuery.refetch(); void claudeQuery.refetch(); void grokQuery.refetch(); void kimiQuery.refetch(); }}
     key={(r) => `${r.format}:${r.id}`}
     filtered={q !== ""}
     onClearFilters={() => filterState.clear()}
@@ -361,9 +361,9 @@
         <Table.Cell>
           <Switch
             checked={active}
-            disabled={$toggleMutation.isPending}
+            disabled={toggleMutation.isPending}
             aria-label={`Active: ${record.name}`}
-            onCheckedChange={(next) => $toggleMutation.mutate({ engine: record.format, id: Number(record.id), active: next })}
+            onCheckedChange={(next) => toggleMutation.mutate({ engine: record.format, id: Number(record.id), active: next })}
           />
         </Table.Cell>
         <Table.Cell class="hidden text-body-sm md:table-cell">
@@ -409,8 +409,8 @@
   description={`${revokeTarget?.name || revokeTarget?.key_prefix || "This key"} will stop working immediately for every client that uses it. This cannot be undone.`}
   confirmLabel="Revoke key"
   destructive
-  busy={$deleteMutation.isPending}
-  onConfirm={() => { if (revokeTarget) $deleteMutation.mutate({ engine: revokeTarget.format, id: Number(revokeTarget.id) }); }}
+  busy={deleteMutation.isPending}
+  onConfirm={() => { if (revokeTarget) deleteMutation.mutate({ engine: revokeTarget.format, id: Number(revokeTarget.id) }); }}
   onClose={() => (revokeTarget = null)}
 />
 

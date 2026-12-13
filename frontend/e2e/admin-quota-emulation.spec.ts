@@ -29,10 +29,10 @@ test('engine emulation defaults off, persists independently, and explains resume
   await expect(panel.getByRole('switch', { name: 'Enable when the provider has no native short window' })).not.toBeChecked();
   await expect(panel.getByRole('switch', { name: 'Server resume after reset' })).not.toBeChecked();
   await panel.getByRole('switch', { name: 'Enable when the provider has no native short window' }).click();
-  await panel.getByRole('button', { name: 'Window duration' }).click();
+  await panel.getByRole('combobox', { name: 'Window duration' }).click();
   await page.getByRole('option', { name: '8 hours', exact: true }).click();
   await expect(panel).toContainText('4.76% of the weekly allowance');
-  await panel.getByRole('button', { name: 'At the local limit' }).click();
+  await panel.getByRole('combobox', { name: 'At the local limit' }).click();
   await page.getByRole('option', { name: 'Hard stop — block new work', exact: true }).click();
   await panel.getByRole('switch', { name: 'Server resume after reset' }).click();
   await panel.getByRole('button', { name: 'Save quota policy' }).click();
@@ -54,7 +54,7 @@ test('emulation controls reflow and remain operable in light and dark at phone w
   for (const theme of ['light', 'dark']) {
     await page.evaluate(t => document.documentElement.classList.toggle('dark', t === 'dark'), theme);
     await expect(panel.getByRole('switch', { name: 'Server resume after reset' })).toBeVisible();
-    await panel.getByRole('button', { name: 'At the local limit' }).focus();
+    await panel.getByRole('combobox', { name: 'At the local limit' }).focus();
     await page.keyboard.press('Enter');
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Enter');

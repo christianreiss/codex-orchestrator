@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { writable } from "svelte/store";
   import { toast } from "svelte-sonner";
   import { useQueryClient } from "@tanstack/svelte-query";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
@@ -26,11 +25,11 @@
   import Timestamp from "$lib/components/page/Timestamp.svelte";
 
   const client = useQueryClient();
-  const after = writable<string | undefined>();
-  const listQuery = schedulesQuery(after);
+  let after = $state<string | undefined>();
+  const listQuery = schedulesQuery(() => after);
   const addresses = agentMessagingAddressesQuery();
-  const selected = writable("");
-  const detailQuery = scheduleQuery(selected);
+  let selected = $state("");
+  const detailQuery = scheduleQuery(() => selected);
   const canManage = $derived($authStore.can("agent_messaging.manage"));
 
   let formDirty = $state(false);
@@ -50,13 +49,13 @@
     (error) => toast.error(error.message),
   );
   const fleet = useFleetEngines();
-  const everyAgent = $derived($addresses.data?.addresses ?? []);
+  const everyAgent = $derived(addresses.data?.addresses ?? []);
   // Agents of a switched-off engine cannot be woken: not offered as a target, and wake-ups aimed at them are counted in a note.
   const agents = $derived(everyAgent.filter((agent) => $fleet.isEnabled(agent.engine)));
   const offAgents = $derived(new Set(everyAgent.filter((agent) => !$fleet.isEnabled(agent.engine)).map((agent) => agent.address)));
   // Wake-ups retired because their agent is gone stay one click away, not in the way.
   let show = $state<"active" | "all">("active");
-  const all = $derived($listQuery.data?.schedules);
+  const all = $derived(listQuery.data?.schedules);
   const retired = $derived(all?.filter((row) => row.pause_reason === "agent_gone").length ?? 0);
   const shown = $derived(show === "all" ? all : all?.filter((row) => row.pause_reason !== "agent_gone"));
   const rows = $derived(shown?.filter((row) => !offAgents.has(row.target)));
@@ -71,7 +70,7 @@
     return agent ? agent.name || agent.alias || agent.username : address;
   }
   function view(row: Schedule) {
-    $selected = row.id;
+    selected = row.id;
     editing = false;
     panelOpen = true;
   }
@@ -81,13 +80,13 @@
     editing = true;
     panelOpen = true;
   }
-  const togglePaused = (row: Schedule) => $mutation.mutate({ method: "PATCH", id: row.id, body: { version: row.version, enabled: !row.enabled } });
+  const togglePaused = (row: Schedule) => mutation.mutate({ method: "PATCH", id: row.id, body: { version: row.version, enabled: !row.enabled } });
   async function confirmDelete() {
     const row = deleteTarget;
-    if (!row || $mutation.isPending) return;
+    if (!row || mutation.isPending) return;
     try {
-      await $mutation.mutateAsync({ method: "DELETE", id: row.id, body: { version: row.version } });
-      $selected = "";
+      await mutation.mutateAsync({ method: "DELETE", id: row.id, body: { version: row.version } });
+      selected = "";
       deleteTarget = null;
     } catch { /* Mutation error remains in the confirmation for recovery. */ }
   }
@@ -96,12 +95,12 @@
     if (!canManage) return base;
     return [
       ...base,
-      { label: row.enabled ? "Pause" : "Enable", icon: row.enabled ? Pause : Play, onClick: () => togglePaused(row), disabled: $mutation.isPending },
-      { label: "Delete schedule", icon: Trash2, destructive: true, onClick: () => { $mutation.reset(); deleteTarget = row; }, disabled: $mutation.isPending },
+      { label: row.enabled ? "Pause" : "Enable", icon: row.enabled ? Pause : Play, onClick: () => togglePaused(row), disabled: mutation.isPending },
+      { label: "Delete schedule", icon: Trash2, destructive: true, onClick: () => { mutation.reset(); deleteTarget = row; }, disabled: mutation.isPending },
     ];
   }
   const timing = (row: Schedule) => (row.kind === "interval" ? `Every ${row.interval_minutes} min` : row.kind === "cron" ? row.cron : "Once");
-  const title = $derived(editing ? (editTarget ? "Edit wake-up" : "New wake-up") : ($detailQuery.data?.schedule.name ?? "Wake-up details"));
+  const title = $derived(editing ? (editTarget ? "Edit wake-up" : "New wake-up") : (detailQuery.data?.schedule.name ?? "Wake-up details"));
 </script>
 
 <PageShell title="Wake-ups" description="Prompts sent to an agent on a schedule, with optional recovery of the same session (wake/cron).">
@@ -125,9 +124,9 @@
       <HiddenEngineNote count={hiddenWakeups} />
       <DataTable
         items={rows}
-        loading={$listQuery.isPending}
-        error={$listQuery.error ?? null}
-        onRetry={() => $listQuery.refetch()}
+        loading={listQuery.isPending}
+        error={listQuery.error ?? null}
+        onRetry={() => listQuery.refetch()}
         key={(row) => row.id}
         emptyTitle="No timed wake-ups yet"
         emptyDescription="Regular wake-ups wait for a receiver. Persistent recovery resumes the same session."
@@ -161,10 +160,10 @@
           </Table.Row>
         {/snippet}
       </DataTable>
-      {#if $after || $listQuery.data?.next_cursor}
+      {#if after || listQuery.data?.next_cursor}
         <div class="mt-3 flex gap-2">
-          {#if $after}<Button variant="outline" size="sm" onclick={() => ($after = undefined)}>First page</Button>{/if}
-          {#if $listQuery.data?.next_cursor}<Button variant="outline" size="sm" onclick={() => ($after = $listQuery.data!.next_cursor!)}>Next page</Button>{/if}
+          {#if after}<Button variant="outline" size="sm" onclick={() => (after = undefined)}>First page</Button>{/if}
+          {#if listQuery.data?.next_cursor}<Button variant="outline" size="sm" onclick={() => (after = listQuery.data!.next_cursor!)}>Next page</Button>{/if}
         </div>
       {/if}
     {/snippet}
@@ -174,19 +173,19 @@
           <ScheduleForm bind:dirty={formDirty}
             schedule={editTarget}
             {agents}
-            agentsError={$addresses.error?.message}
-            pending={$mutation.isPending}
-            onSubmit={(method, id, body) => $mutation.mutate({ method, id, body })}
+            agentsError={addresses.error?.message}
+            pending={mutation.isPending}
+            onSubmit={(method, id, body) => mutation.mutate({ method, id, body })}
             onCancel={() => (panelOpen = false)}
           />
         {/key}
-      {:else if $selected}
+      {:else if selected}
         <ScheduleDetailView
-          detail={$detailQuery.data}
-          error={$detailQuery.error?.message}
+          detail={detailQuery.data}
+          error={detailQuery.error?.message}
           {agentLabel}
           {canManage}
-          onEdit={() => $detailQuery.data && openForm($detailQuery.data.schedule)}
+          onEdit={() => detailQuery.data && openForm(detailQuery.data.schedule)}
         />
       {/if}
     {/snippet}
@@ -200,7 +199,7 @@
   description={deleteTarget ? `"${deleteTarget.name}" stops waking its agent. This cannot be undone.` : ""}
   confirmLabel="Delete schedule"
   destructive
-  busy={$mutation.isPending}
-  error={$mutation.error?.message}
+  busy={mutation.isPending}
+  error={mutation.error?.message}
   onConfirm={confirmDelete}
 />

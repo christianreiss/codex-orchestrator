@@ -1,5 +1,8 @@
 <script lang="ts">
   import type { Scope } from "$lib/api/connectors";
+  import { Input } from "$lib/components/ui/input";
+  import { SimpleSelect } from "$lib/components/ui/select";
+  import { Checkbox } from "$lib/components/ui/checkbox";
   let {
     value = $bindable(),
     hosts,
@@ -19,6 +22,11 @@
     "coordination",
     "workflows",
     "feedback",
+  ];
+  const ACCESS_MODES = [
+    { value: "off", label: "No access" },
+    { value: "ro", label: "Read only" },
+    { value: "rw", label: "Read and write" },
   ];
   const sensitive = [
     "secrets.metadata",
@@ -42,30 +50,27 @@
   <legend class="font-medium">Permissions</legend>
   <div class="grid gap-3 sm:grid-cols-2">
     {#each categories as category}
-      <label class="flex items-center justify-between gap-3"
-        ><span class="capitalize">{category}</span><select
+      <div class="flex items-center justify-between gap-3">
+        <span class="capitalize">{category}</span>
+        <SimpleSelect
           aria-label={`${category} access`}
-          class="rounded border border-input bg-background p-2"
+          {disabled}
           value={value.categories[category] ?? "off"}
-          onchange={(e) => {
-            const mode = e.currentTarget.value;
+          onValueChange={(mode) => {
             if (mode === "off") delete value.categories[category];
             else value.categories[category] = mode as "ro" | "rw";
           }}
-          ><option value="off">No access</option><option value="ro"
-            >Read only</option
-          ><option value="rw">Read and write</option></select
-        ></label
-      >
+          options={ACCESS_MODES}
+        />
+      </div>
     {/each}
   </div>
   <fieldset class="space-y-2">
     <legend class="font-medium">Managed hosts</legend>
     {#each hosts as host}<label class="flex min-h-10 items-center gap-2"
-        ><input
-          type="checkbox"
+        ><Checkbox
           checked={value.hosts.includes(host.id)}
-          onchange={(e) => toggleHost(host.id, e.currentTarget.checked)}
+          onCheckedChange={(on) => toggleHost(host.id, on)}
         />{host.name}</label
       >{/each}
     {#if !hosts.length}<p class="text-muted-foreground">
@@ -75,15 +80,14 @@
   <fieldset class="space-y-2">
     <legend class="font-medium">Projects</legend>
     {#each projects as project}<label class="flex min-h-10 items-center gap-2"
-        ><input
-          type="checkbox"
+        ><Checkbox
           checked={value.projects.includes(project)}
-          onchange={(e) => toggleProject(project, e.currentTarget.checked)}
+          onCheckedChange={(on) => toggleProject(project, on)}
         />{project}</label
       >{/each}
   </fieldset>
   <label class="flex min-h-10 items-center gap-2"
-    ><input type="checkbox" bind:checked={value.global} />Allow fleet-wide
+    ><Checkbox bind:checked={value.global} />Allow fleet-wide
     shared data</label
   >
   <fieldset class="space-y-2">
@@ -93,11 +97,10 @@
       Read and write access alone never grants these operations.
     </p>
     {#each sensitive as name}<label class="flex min-h-10 items-center gap-2"
-        ><input
-          type="checkbox"
+        ><Checkbox
           checked={value.sensitive.includes(name)}
-          onchange={(e) =>
-            (value.sensitive = e.currentTarget.checked
+          onCheckedChange={(on) =>
+            (value.sensitive = on
               ? [...value.sensitive, name]
               : value.sensitive.filter((v) => v !== name))}
         />{name}</label
@@ -106,8 +109,7 @@
   <label class="block space-y-1"
     ><span
       >Restrict to tool names (comma separated, empty allows eligible tools)</span
-    ><input
-      class="w-full rounded border border-input bg-background p-2"
+    ><Input
       value={value.tools.join(", ")}
       onchange={(e) =>
         (value.tools = e.currentTarget.value

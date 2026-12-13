@@ -39,7 +39,7 @@
   const hosts = hostsListQuery();
   const surfaces = apiSurfacesQuery();
 
-  const view = $derived(fleetEngineView<EngineStateRow>($query.data));
+  const view = $derived(fleetEngineView<EngineStateRow>(query.data));
   const canMutate = $derived($authStore.can("settings.manage"));
 
   /**
@@ -89,8 +89,8 @@
 
   const copy = $derived.by(() => {
     const { engine, enabled } = shown;
-    const hostRows = $hosts.data?.hosts;
-    const surfaceRows = $surfaces.data?.surfaces;
+    const hostRows = hosts.data?.hosts;
+    const surfaceRows = surfaces.data?.surfaces;
     return engineSwitchConfirmCopy(enabled, {
       label: label(engine),
       command: ENGINE_META[engine].command,
@@ -105,8 +105,8 @@
   });
 
   function describe(engine: Engine): string {
-    if ($query.isPending) return "Loading current state…";
-    if ($query.isError) return `Could not load engine switches: ${$query.error?.message || "the server returned no reason"}`;
+    if (query.isPending) return "Loading current state…";
+    if (query.isError) return `Could not load engine switches: ${query.error?.message || "the server returned no reason"}`;
     const row = view.row(engine);
     if (!row) return "State unavailable.";
     const hostsText = `${row.assigned_hosts} ${row.assigned_hosts === 1 ? "host" : "hosts"} assigned`;
@@ -119,7 +119,7 @@
 
   function short(engine: Engine): string {
     const row = view.row(engine);
-    if (!row) return $query.isPending ? "Loading…" : "State unavailable";
+    if (!row) return query.isPending ? "Loading…" : "State unavailable";
     const hostsText = `${row.assigned_hosts} ${row.assigned_hosts === 1 ? "host" : "hosts"}`;
     return row.enabled ? `On · ${hostsText}` : `Off · ${hostsText} suspended`;
   }
@@ -157,14 +157,14 @@
         <Switch
           id="engine-switch-{engine}"
           checked={pending?.engine === engine ? pending.enabled : on}
-          disabled={!canMutate || !view.known || $mutation.isPending}
+          disabled={!canMutate || !view.known || mutation.isPending}
           onCheckedChange={(next) => request(engine, next)}
           aria-label="{label(engine)} ({ENGINE_META[engine].command})"
         />
       </div>
     {/each}
   </div>
-  {#if $mutation.isError}<p class="mt-2 text-caption text-destructive" role="alert">{$mutation.error?.message}</p>{/if}
+  {#if mutation.isError}<p class="mt-2 text-caption text-destructive" role="alert">{mutation.error?.message}</p>{/if}
   <p class="mt-1.5 text-caption font-normal text-muted-foreground">
     Off suspends an engine on every host: running sessions are not killed, and nothing is uninstalled or deleted. Both directions ask first.
   </p>
@@ -178,9 +178,9 @@
   confirmLabel={copy.confirmLabel}
   busyLabel="Applying…"
   destructive={copy.destructive}
-  busy={$mutation.isPending}
+  busy={mutation.isPending}
   onConfirm={() => {
-    if (pending !== null) $mutation.mutate(pending);
+    if (pending !== null) mutation.mutate(pending);
   }}
   onClose={() => (pending = null)}
 >

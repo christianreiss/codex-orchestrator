@@ -7,7 +7,6 @@
  * the Chats/Graph switch, and `DraftGuard` can read them. `submit` takes the
  * target row, so a caller can answer a row that is not the open conversation.
  */
-import { fromStore } from "svelte/store";
 import { toast } from "svelte-sonner";
 import { sendMutation, type AgentSessionRow } from "$lib/api/agentSessions";
 import { approvePlanMutation, daemonResumeMutation } from "$lib/api/hostDaemons";
@@ -75,9 +74,9 @@ export class ConversationState {
   constructor(options: ConversationStateOptions) {
     this.#options = options;
     // Failures are shown beside the composer (INT-5), never only as a toast.
-    this.#send = fromStore(sendMutation());
-    this.#resume = fromStore(daemonResumeMutation());
-    this.#approve = fromStore(approvePlanMutation());
+    this.#send = sendMutation();
+    this.#resume = daemonResumeMutation();
+    this.#approve = approvePlanMutation();
   }
 
   get sending() { return this.#pending > 0; }
@@ -157,7 +156,7 @@ export class ConversationState {
     if (!prompt) return false;
     this.#setLocal(id, { kind: "sending" });
     try {
-      await this.#resume.current.mutateAsync({ id: link.remote.id, prompt });
+      await this.#resume.mutateAsync({ id: link.remote.id, prompt });
       this.#setLocal(id, undefined);
       if ((this.drafts[id] ?? "").trim() === prompt) this.drafts = { ...this.drafts, [id]: "" };
       return true;
@@ -178,7 +177,7 @@ export class ConversationState {
       : undefined;
     this.approvals = { ...this.approvals, [id]: { state: "pending" } };
     try {
-      await this.#approve.current.mutateAsync({ id, agent: prompt ? target.id : undefined, prompt });
+      await this.#approve.mutateAsync({ id, agent: prompt ? target.id : undefined, prompt });
       const next = { ...this.approvals }; delete next[id]; this.approvals = next;
       return true;
     } catch (error) {
@@ -202,7 +201,7 @@ export class ConversationState {
     const choice = currentQuestion ? text : undefined;
     this.#setLocal(id, { kind: "sending", choice });
     try {
-      const result = await this.#send.current.mutateAsync({ id, content: intent.content, prompt: intent.prompt, metadata: intent.metadata });
+      const result = await this.#send.mutateAsync({ id, content: intent.content, prompt: intent.prompt, metadata: intent.metadata });
       const retained = { ...this.failedSends }; delete retained[id]; this.failedSends = retained;
       const refused = refusedOnArrival(result, agentName(target), Date.now());
       if (refused) {

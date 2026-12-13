@@ -50,15 +50,15 @@
     return engines.map((engine) => ({ engine, pool: pools.find((pool) => pool.engine === engine) ?? null }));
   });
 
-  const paced = $derived(new Map(paceEngines($pace.data, $fleet.enabled).map((p) => [p.engine, p])));
-  const paceStale = $derived($pace.isError && Boolean($pace.data));
+  const paced = $derived(new Map(paceEngines(pace.data, $fleet.enabled).map((p) => [p.engine, p])));
+  const paceStale = $derived(pace.isError && Boolean(pace.data));
   const paceComputed = $derived([...paced.values()].map((p) => p.computed_at).filter(Boolean).sort()[0] ?? null);
 
   let announced: Map<string, PaceVerdict> | null = null;
   let announcement = $state("");
   $effect(() => {
     const list = [...paced.values()];
-    if (!$pace.data) return;
+    if (!pace.data) return;
     untrack(() => {
       const text = verdictAnnouncement(announced, list, engineLabel);
       if (text) announcement = text;
@@ -107,14 +107,14 @@
   {/snippet}
 </DataTable>
 
-{#if $pace.isError && !$pace.data}
+{#if pace.isError && !pace.data}
   <div class="mt-2">
-    <StateBlock state="error" cause={$pace.error} message={String(loadFailure($pace.error, "Could not load quota pace") ?? "Could not load quota pace")} onRetry={() => $pace.refetch()} />
+    <StateBlock state="error" cause={pace.error} message={String(loadFailure(pace.error, "Could not load quota pace") ?? "Could not load quota pace")} onRetry={() => pace.refetch()} />
   </div>
 {:else if paceStale}
   <p class="mt-2 flex flex-wrap items-center gap-2 text-body-sm text-warning" role="alert">
     Could not load quota pace, showing the last result.
-    <Button size="sm" variant="outline" onclick={() => $pace.refetch()} disabled={$pace.isFetching}>Retry quota pace</Button>
+    <Button size="sm" variant="outline" onclick={() => pace.refetch()} disabled={pace.isFetching}>Retry quota pace</Button>
   </p>
 {/if}
 {#if rows?.length}
@@ -211,7 +211,7 @@
         <span class="text-caption text-muted-foreground xl:hidden">Pace: </span>
         <a href={`${base}/accounts?engine=${entry.engine}#pace-${entry.engine}`} class={cn("text-body font-medium underline-offset-2 hover:underline", VERDICT_TONE[p.verdict] ?? VERDICT_TONE.unknown)}>{verdict.label}<span class="sr-only">, quota pace details for {meta.label} in Accounts</span></a>
         {#if detail}<p class="mt-0.5 text-caption text-muted-foreground">{detail}</p>{/if}
-      {:else if $pace.isPending && pool}
+      {:else if pace.isPending && pool}
         <Skeleton class="h-4 w-20" />
       {:else}
         <span class="text-body-sm text-muted-foreground max-xl:hidden" aria-label="No pace for this engine">—</span>

@@ -26,17 +26,17 @@
     initialized = true;
   });
   const client = useQueryClient();
-  const save = createMutation({ mutationFn: () => {
+  const save = createMutation(() => ({ mutationFn: () => {
     const fingerprint = JSON.stringify({ title, inputs, questions, expected });
     if (request?.fingerprint !== fingerprint) request = { fingerprint, id: crypto.randomUUID() };
     if (run) return workflowsApi.control(run.run_id, { client_request_id: request!.id, expected_run_version: expected, action: "configure", title, inputs, ...(run.preparation ? { questions } : {}) });
     return workflowsApi.prepare({ client_request_id: request!.id, workflow_id: definition.workflow_id, version: definition.version, title, inputs });
-  }, onSuccess: async result => { dirty = false; saved = true; request = null; conflictHead = null; await client.invalidateQueries({ queryKey: workflowRunKeys.all }); if (!run) await goto(`${base}/workflows/runs/${result.run_id}`); } });
+  }, onSuccess: async result => { dirty = false; saved = true; request = null; conflictHead = null; await client.invalidateQueries({ queryKey: workflowRunKeys.all }); if (!run) await goto(`${base}/workflows/runs/${result.run_id}`); } }));
 </script>
 <DraftGuard {dirty} />
-<form class="max-w-3xl space-y-6" oninput={() => dirty = true} onsubmit={e => { e.preventDefault(); $save.mutate(); }}>
+<form class="max-w-3xl space-y-6" oninput={() => dirty = true} onsubmit={e => { e.preventDefault(); save.mutate(); }}>
   <p class="text-body-sm text-muted-foreground">{run ? "Save your answers, then review the execution summary." : `Uses workflow version ${definition.version}. Save the request first, then clarify questions and confirm the summary. Preparation does not start an agent.`} Secret values belong in the Secrets Store.</p>
-  <fieldset disabled={!allowed || $save.isPending} class="min-w-0 space-y-4">
+  <fieldset disabled={!allowed || save.isPending} class="min-w-0 space-y-4">
     <legend class="text-body font-semibold">Request</legend>
     <FormField id="run-title" label="Run title" required><Input id="run-title" bind:value={title} required /></FormField>
     <fieldset class="min-w-0 space-y-4"><legend class="text-body font-semibold">Workflow answers</legend>
@@ -46,7 +46,7 @@
         {@const fieldId = `run-input-${input.key}`}
         {@const describedBy = errors[fieldId] ? `${fieldId}-error` : input.description ? `${fieldId}-hint` : undefined}
         {#if input.type === "boolean" || input.type === "enum"}
-          <Select.Root type="single" disabled={!allowed || $save.isPending} value={inputs[input.key] === undefined ? "" : String(inputs[input.key])}
+          <Select.Root type="single" disabled={!allowed || save.isPending} value={inputs[input.key] === undefined ? "" : String(inputs[input.key])}
             onValueChange={value => { if (!value) delete inputs[input.key]; else inputs[input.key] = input.type === "boolean" ? value === "true" : value; dirty = true; }}>
             <Select.Trigger id={fieldId} aria-required={input.required} aria-invalid={!!errors[fieldId]} aria-describedby={describedBy}>
               <span class="truncate">{inputs[input.key] === undefined ? "Choose…" : input.type === "boolean" ? inputs[input.key] ? "Yes" : "No" : String(inputs[input.key])}</span>
@@ -81,8 +81,8 @@
       </fieldset>
     {/if}
   </fieldset>
-  <SaveState pending={$save.isPending} error={$save.error} {dirty} {saved} />
-  {#if run && $save.error instanceof ApiError && $save.error.status === 409}
+  <SaveState pending={save.isPending} error={save.error} {dirty} {saved} />
+  {#if run && save.error instanceof ApiError && save.error.status === 409}
     <p class="text-body-sm">The saved run changed. Your draft is retained. Compare the current answers before saving again.</p>
     <Button type="button" variant="outline" onclick={loadComparison}>Load current answers for comparison</Button>
     {#if conflictError}<p role="alert" class="text-body-sm text-destructive">{conflictError}</p>{/if}
@@ -90,5 +90,5 @@
       {#if conflictHead.status === "pending"}<Button type="button" variant="outline" onclick={() => { expected = conflictHead!.version; request = null; conflictHead = null; }}>I reviewed the saved answers; keep my draft</Button>{:else}<p class="text-body-sm">This run has left preparation. Its answers can no longer be changed.</p>{/if}
     </div>{/if}
   {/if}
-  <Button type="submit" variant={run && !dirty ? "outline" : "default"} disabled={!allowed || $save.isPending}>{run ? "Save answers" : "Prepare run"}</Button>
+  <Button type="submit" variant={run && !dirty ? "outline" : "default"} disabled={!allowed || save.isPending}>{run ? "Save answers" : "Prepare run"}</Button>
 </form>

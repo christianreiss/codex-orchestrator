@@ -20,11 +20,11 @@
   const toggle = wrapperRolloutEnabledMutation();
 
   const canManage = $derived($authStore.can("hosts.manage"));
-  const rollout = $derived($query.data?.rollout ?? null);
+  const rollout = $derived(query.data?.rollout ?? null);
   const live = $derived(rollout?.status === "active" || rollout?.status === "halted");
-  const canaries = $derived(($query.data?.hosts ?? []).filter((h) => h.canary && !h.excluded).length);
-  const eligible = $derived(($query.data?.hosts ?? []).filter((h) => !h.excluded).length);
-  const busy = $derived($action.isPending || $toggle.isPending);
+  const canaries = $derived((query.data?.hosts ?? []).filter((h) => h.canary && !h.excluded).length);
+  const eligible = $derived((query.data?.hosts ?? []).filter((h) => !h.excluded).length);
+  const busy = $derived(action.isPending || toggle.isPending);
 
   const STATUS_VARIANT: Record<RolloutStatus, "success" | "warning" | "info" | "secondary"> = {
     active: "info",
@@ -80,7 +80,7 @@
     if (!pending) return;
     const kind = pending;
     try {
-      await $action.mutateAsync({ action: kind });
+      await action.mutateAsync({ action: kind });
       actionDone = COPY[kind].done;
       confirming = false;
     } catch (error) {
@@ -93,7 +93,7 @@
     toggleDone = false;
     const refocus = hasFocus("wrapper-rollout-toggle");
     try {
-      await $toggle.mutateAsync(enabled);
+      await toggle.mutateAsync(enabled);
       toggleDone = true;
     } catch (error) {
       toggleError = (error as Error).message;
@@ -108,30 +108,30 @@
 </script>
 
 <Section id="cxx-rollout" title="Host agent rollout" description="Try new host-agent versions early: a few hosts get each new cxx release first, the rest follow in stages.">
-  {#if $query.isPending}
+  {#if query.isPending}
     <StateBlock state="loading" rows={2} />
-  {:else if $query.isError}
-    <StateBlock state="error" cause={$query.error} message="Could not load the rollout." onRetry={() => void $query.refetch()} />
-  {:else if $query.data}
+  {:else if query.isError}
+    <StateBlock state="error" cause={query.error} message="Could not load the rollout." onRetry={() => void query.refetch()} />
+  {:else if query.data}
     <div id="wrapper-rollout" class="scroll-mt-24 space-y-3">
       <div class="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 border-y py-3 sm:flex-nowrap">
         <div class="min-w-0 flex-1 space-y-1">
           <label for="wrapper-rollout-toggle" class="text-body font-medium">Stage new releases</label>
           <p id="wrapper-rollout-help" class="text-body-sm text-muted-foreground">
-            {#if $query.data.enabled}
-              A new release goes to hosts that try new versions early first, then {$query.data.settings.stages.filter((s) => s !== "canary").join(" → ")}. Each stage soaks {$query.data.settings.soak_minutes} min and needs one of its own hosts on the new build before the next begins. Busy hosts apply when their agents are idle; that delay never blocks a stage.
+            {#if query.data.enabled}
+              A new release goes to hosts that try new versions early first, then {query.data.settings.stages.filter((s) => s !== "canary").join(" → ")}. Each stage soaks {query.data.settings.soak_minutes} min and needs one of its own hosts on the new build before the next begins. Busy hosts apply when their agents are idle; that delay never blocks a stage.
             {:else}
               Off: every host is offered the newest host-agent release at once.
             {/if}
           </p>
           <p class="text-caption text-muted-foreground">
-            {$query.data.enabled_source === "env" ? "Using the server default; the first change here is stored and then wins." : "Set here; takes effect on the next host check-in, no restart."}
+            {query.data.enabled_source === "env" ? "Using the server default; the first change here is stored and then wins." : "Set here; takes effect on the next host check-in, no restart."}
           </p>
         </div>
-        {#key `${$toggle.status}:${$query.data.enabled}`}
+        {#key `${toggle.status}:${query.data.enabled}`}
           <Switch
             id="wrapper-rollout-toggle"
-            checked={$query.data.enabled}
+            checked={query.data.enabled}
             disabled={!canManage || busy}
             aria-describedby="wrapper-rollout-help wrapper-rollout-toggle-status"
             onCheckedChange={(enabled) => (!enabled && live ? (confirmingOff = true) : void setEnabled(enabled))}
@@ -139,7 +139,7 @@
         {/key}
       </div>
       <div id="wrapper-rollout-toggle-status" role="status" aria-live="polite" class="text-body-sm empty:hidden">
-        {#if $toggle.isPending}<span class="text-muted-foreground">Saving…</span>
+        {#if toggle.isPending}<span class="text-muted-foreground">Saving…</span>
         {:else if toggleError}<span class="text-destructive">Save failed: {toggleError}. The switch shows the server's current value.</span>
         {:else if toggleDone}<span class="text-muted-foreground">Saved</span>{/if}
       </div>
@@ -199,7 +199,7 @@
   description="A rollout is in progress. With staging off, every host is offered the newest host-agent release at once; the remaining stages and soak times no longer apply."
   confirmLabel="Turn staging off"
   destructive
-  busy={$toggle.isPending}
+  busy={toggle.isPending}
   error={toggleError}
   onConfirm={async () => { await setEnabled(false); if (!toggleError) confirmingOff = false; }}
 />
@@ -212,7 +212,7 @@
     confirmLabel={COPY[pending].confirm}
     busyLabel="Working…"
     destructive={pending === "complete"}
-    busy={$action.isPending}
+    busy={action.isPending}
     error={actionError}
     onConfirm={run}
     onClose={() => { pending = null; }}

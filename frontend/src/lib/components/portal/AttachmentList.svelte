@@ -1,17 +1,16 @@
 <script lang="ts">
   import { createQuery } from '@tanstack/svelte-query';
-  import { toStore } from 'svelte/store';
   import { api } from '$lib/api/client';
   import { attachmentBase, attachmentUrl, type ChatFile } from '$lib/portal/chat-files';
   let { session, ids }: { session: string; ids: string[] } = $props();
   let expanded = $state<string | null>(null);
-  const query = createQuery(toStore(() => ({
+  const query = createQuery(() => ({
     queryKey: ['chat-attachments', session, ...ids],
     enabled: ids.length > 0,
     queryFn: ({ signal }: { signal: AbortSignal }) => Promise.all(ids.map(id => api.get<ChatFile>(`${attachmentBase(session)}/${id}`, { signal }))),
-  })));
-  const files = $derived($query.data ?? []);
-  const error = $derived($query.error?.message ?? '');
+  }));
+  const files = $derived(query.data ?? []);
+  const error = $derived(query.error?.message ?? '');
 </script>
 <div class="mt-2 grid gap-2">
   {#if error}<p class="text-caption text-destructive">{error}</p>{/if}

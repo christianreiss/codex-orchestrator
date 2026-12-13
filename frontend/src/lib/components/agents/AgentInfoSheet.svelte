@@ -44,7 +44,7 @@
   function setStanding(next: boolean) {
     if (!daemon) return;
     standingError = null;
-    $standing.mutate({ id: daemon.remote.id, standing: next }, { onError: (error) => (standingError = error.message) });
+    standing.mutate({ id: daemon.remote.id, standing: next }, { onError: (error) => (standingError = error.message) });
   }
 
   const reconnect = reconnectReceiverMutation();
@@ -86,8 +86,8 @@
             <p class="text-muted-foreground">{proof.source}: {proof.state} · transport health</p>
           {/each}
           {#if canManage && !agent.ended_at}
-            <Button class="mt-2" variant="outline" size="sm" disabled={$reconnect.isPending || !enabled}
-              onclick={() => { reconnectError = null; $reconnect.mutate(agent.id, { onError: (error) => (reconnectError = error.message) }); }}>Reconnect receiver</Button>
+            <Button class="mt-2" variant="outline" size="sm" disabled={reconnect.isPending || !enabled}
+              onclick={() => { reconnectError = null; reconnect.mutate(agent.id, { onError: (error) => (reconnectError = error.message) }); }}>Reconnect receiver</Button>
             {#if reconnectError}<p class="mt-1 text-destructive">Couldn't reconnect the receiver: {reconnectError}</p>{/if}
           {/if}
         </section>
@@ -97,13 +97,13 @@
           <div class="flex items-center justify-between gap-3">
             <Label for="standing-agent-{daemon.remote.id}" class="font-medium">Standing agent</Label>
             <Switch id="standing-agent-{daemon.remote.id}" aria-describedby="standing-agent-help-{daemon.remote.id}"
-              checked={!!standingName} disabled={!canRemoteManage || $standing.isPending} onCheckedChange={setStanding} />
+              checked={!!standingName} disabled={!canRemoteManage || standing.isPending} onCheckedChange={setStanding} />
           </div>
           <p id="standing-agent-help-{daemon.remote.id}" class="mt-1 leading-relaxed text-muted-foreground">
             {#if standingName}The name {standingName} stays reserved for this address. Any message wakes the agent, also after its session closed, and idle timeouts never close it.{:else}Keep this address reachable for good: any message wakes the agent, also after its session closed, idle timeouts never close it and its name stays reserved.{/if}
             Stop ends only the current turn; to stop it for good, switch this off first. Changes save immediately.
           </p>
-          {#if $standing.isPending}<p class="mt-1 text-muted-foreground" role="status">Saving…</p>{/if}
+          {#if standing.isPending}<p class="mt-1 text-muted-foreground" role="status">Saving…</p>{/if}
           {#if standingError}<p class="mt-1 text-destructive" role="alert">Couldn't change the standing agent setting: {standingError}</p>{/if}
           {#if !canRemoteManage}<p class="mt-1 text-muted-foreground">Managing remote sessions needs the agent messaging manage permission.</p>{/if}
         </section>

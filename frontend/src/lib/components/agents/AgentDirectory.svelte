@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Engine } from "../../constants/engines";
+  import StateBlock from "$lib/components/page/StateBlock.svelte";
   /**
    * The Agents list (PLAN §1.1): Current shows Needs you, Working and Ready;
    * Recent shows offline and ended conversations and inactive rooms. Sleeping
@@ -208,7 +209,7 @@
       {/if}
     {/if}
     {#if canReadRooms}
-      {#if rooms.loading}<p role="status" class="px-3 py-2 text-caption text-muted-foreground">Loading rooms…</p>
+      {#if rooms.loading}<div class="px-3 py-2"><StateBlock state="loading" rows={2} message="Loading rooms" /></div>
       {:else if !rooms.enabled && !rooms.error}<p class="px-3 py-2 text-caption text-muted-foreground">Agent messaging is disabled.</p>{/if}
       {#if rooms.hasMore}<Button variant="ghost" size="sm" class="m-2" disabled={rooms.fetchingMore} onclick={onmorerooms}>More rooms</Button>{/if}
     {/if}

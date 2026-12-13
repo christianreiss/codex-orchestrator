@@ -72,15 +72,15 @@
   let collabStep = $state<CollaborationStep | null>(null);
   let hostStep = $state<HostStep | null>(null);
 
-  const data = $derived($status.data ?? null);
-  const unauthorized = $derived($status.error instanceof ApiError && $status.error.status === 401);
+  const data = $derived(status.data ?? null);
+  const unauthorized = $derived(status.error instanceof ApiError && status.error.status === 401);
   const criticalFailing = $derived(
     (data?.checks ?? []).some((check) => check.critical && !check.ok),
   );
   const infrastructureBlock = $derived(
-    $status.isPaused ? "Reconnect to check the infrastructure." :
-    $status.isFetching ? "Wait for the current check to finish." :
-    $status.isError ? "Check again to verify the current infrastructure." :
+    status.isPaused ? "Reconnect to check the infrastructure." :
+    status.isFetching ? "Wait for the current check to finish." :
+    status.isError ? "Check again to verify the current infrastructure." :
     criticalFailing ? "Fix the failing checks on the host first." : undefined,
   );
   const runnerHealthy = $derived(
@@ -150,7 +150,7 @@
   }
 
   function record(update: SetupWizardUpdate): void {
-    $wizardMutation.mutate(update);
+    wizardMutation.mutate(update);
   }
 
   /** Bookmark payload; engines ride along only once they are an answer. */
@@ -174,7 +174,7 @@
   async function finish(): Promise<void> {
     finishing = true;
     try {
-      await $wizardMutation.mutateAsync({ ...progress(current), completed: true });
+      await wizardMutation.mutateAsync({ ...progress(current), completed: true });
       await goto(`${base}/dashboard`);
     } catch {
       // Recording completion is bookkeeping; never trap the operator here.
@@ -193,7 +193,7 @@
     switch (current) {
       case "owner": {
         if (!(await ownerStep?.submit())) return;
-        void $status.refetch();
+        void status.refetch();
         break;
       }
       case "engines":
@@ -273,13 +273,13 @@
   );
 
   onMount(() => {
-    void $status.refetch();
+    void status.refetch();
   });
 
   /** One placeholder for every "nothing to show yet" state. */
   const gate = $derived.by<{ kind: "error" | "wait"; message: string } | null>(() => {
     if (unauthorized) return { kind: "wait", message: "Your session has ended. Redirecting to sign in…" };
-    if ($status.isError && !data) return { kind: "error", message: $status.error?.message ?? "Could not reach the API." };
+    if (status.isError && !data) return { kind: "error", message: status.error?.message ?? "Could not reach the API." };
     if (data?.owner_created && data.hosts?.total > 0 && !isSetupStep(page.url.searchParams.get("step"))) {
       return { kind: "wait", message: "Returning to the overview…" };
     }
@@ -295,7 +295,7 @@
           <AlertTitle>API unreachable</AlertTitle>
           <AlertDescription>{gate.message}</AlertDescription>
         </Alert>
-        <Button variant="outline" onclick={() => $status.refetch()}>Retry</Button>
+        <Button variant="outline" onclick={() => status.refetch()}>Retry</Button>
       </div>
     {:else}
       <p class="text-body-sm text-muted-foreground" role="status">{gate.message}</p>
@@ -319,15 +319,15 @@
     {#if current === "infrastructure"}
       <InfrastructureStep
         checks={data.checks} warnings={data.warnings}
-        checking={$status.isFetching} paused={$status.isPaused}
-        refreshError={$status.error?.message ?? null}
-        onRecheck={() => void $status.refetch({ cancelRefetch: false })}
+        checking={status.isFetching} paused={status.isPaused}
+        refreshError={status.error?.message ?? null}
+        onRecheck={() => void status.refetch({ cancelRefetch: false })}
       />
     {:else if current === "owner"}
       <OwnerStep
         bind:this={ownerStep}
         ownerCreated={data.owner_created}
-        onCreated={() => void $status.refetch()}
+        onCreated={() => void status.refetch()}
         onSubmitRequested={next}
       />
     {:else if current === "engines"}

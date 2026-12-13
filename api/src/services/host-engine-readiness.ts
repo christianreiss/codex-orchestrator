@@ -3,16 +3,10 @@ import { ENGINES, ENGINE_HOST_FIELDS, type Engine } from '../util/engine.js';
 import { hostEnginesList } from './host-engine-policy.js';
 import { applyHostClientVersionPin, type VersionSnapshot } from './version-snapshot.js';
 import { isSemanticVersion, normalizeVersion } from './client-versions.js';
+import type { HostEngineReadiness, HostEngineReadinessReason } from '../contracts/hosts.js';
 
-export type HostEngineReadinessReason = 'not_assigned' | 'fleet_disabled' | 'auth_missing' | 'cli_unknown' | 'cli_outdated' | 'wrapper_unknown' | 'wrapper_outdated';
-export interface HostEngineReadiness {
-  state: 'ready' | 'attention' | 'inactive';
-  reasons: HostEngineReadinessReason[];
-  cli_version: string | null;
-  cli_target: string | null;
-  wrapper_version: string | null;
-  wrapper_target: string | null;
-}
+// The wire types live in the import-free contract the console imports; their names stay here.
+export type { HostEngineReadiness, HostEngineReadinessReason } from '../contracts/hosts.js';
 
 /** Semver precedence, including prereleases; build metadata does not change precedence. */
 function compareVersions(a: string, b: string): number {

@@ -30,7 +30,7 @@
 
   const listQuery = externalClientsQuery();
   const canManage = $derived($authStore.can("external_clients.manage"));
-  const all = $derived($listQuery.data?.clients);
+  const all = $derived(listQuery.data?.clients);
 
   const filterState = new UrlFilters({ q: "" });
   const search = $derived(filterState.values.q);
@@ -84,8 +84,8 @@
     dialogOpen = true;
   }
   function submit(input: ExternalClientInput) {
-    if (editing) $updateMutation.mutate({ id: editing.id, patch: input });
-    else $createMutation.mutate(input);
+    if (editing) updateMutation.mutate({ id: editing.id, patch: input });
+    else createMutation.mutate(input);
   }
   function actionsFor(row: ExternalClient): RowAction[] {
     const reason = canManage ? undefined : "Changing external clients needs the external_clients.manage capability";
@@ -94,7 +94,7 @@
       {
         label: row.enabled ? "Disable" : "Enable",
         icon: Power,
-        onClick: () => $updateMutation.mutate({ id: row.id, patch: { enabled: !row.enabled } }),
+        onClick: () => updateMutation.mutate({ id: row.id, patch: { enabled: !row.enabled } }),
         disabled: !canManage,
         reason,
       },
@@ -121,9 +121,9 @@
     />
     <DataTable
       items={rows}
-      loading={$listQuery.isPending}
-      error={$listQuery.isError ? ($listQuery.error ?? "Could not load external clients") : null}
-      onRetry={() => $listQuery.refetch()}
+      loading={listQuery.isPending}
+      error={listQuery.isError ? (listQuery.error ?? "Could not load external clients") : null}
+      onRetry={() => listQuery.refetch()}
       key={(row) => row.id}
       emptyTitle="No external clients"
       emptyDescription="Create one to let a bot join agent messaging. It receives a key once; the bot polls /external/v1 with it."
@@ -176,7 +176,7 @@
 <ExternalClientDialog
   open={dialogOpen}
   client={editing}
-  busy={$createMutation.isPending || $updateMutation.isPending}
+  busy={createMutation.isPending || updateMutation.isPending}
   onSubmit={submit}
   onClose={() => (dialogOpen = false)}
 />
@@ -188,8 +188,8 @@
   title="Replace this key?"
   description={rotateTarget ? `The current key of "${rotateTarget.name}" stops working at once and its connection is dropped. The new key is shown once.` : ""}
   confirmLabel="Replace key"
-  busy={$rotateMutation.isPending}
-  onConfirm={() => { if (rotateTarget) $rotateMutation.mutate(rotateTarget.id); }}
+  busy={rotateMutation.isPending}
+  onConfirm={() => { if (rotateTarget) rotateMutation.mutate(rotateTarget.id); }}
 />
 <ConfirmDialog
   open={deleteTarget !== null}
@@ -198,6 +198,6 @@
   description={deleteTarget ? `"${deleteTarget.name}" and its key are removed and its connection is dropped. Messages already delivered stay in the history.` : ""}
   confirmLabel="Delete client"
   destructive
-  busy={$deleteMutation.isPending}
-  onConfirm={() => { if (deleteTarget) $deleteMutation.mutate(deleteTarget.id); }}
+  busy={deleteMutation.isPending}
+  onConfirm={() => { if (deleteTarget) deleteMutation.mutate(deleteTarget.id); }}
 />

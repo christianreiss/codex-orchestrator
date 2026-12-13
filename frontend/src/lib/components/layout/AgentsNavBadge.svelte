@@ -10,7 +10,6 @@
    * is the phone tab bar's count on the icon, its words in the link name.
    */
   import { createQuery } from "@tanstack/svelte-query";
-  import { reactiveOptions } from "$lib/components/projects/reactive-options.svelte";
   import { agentSessionsQueryOptions, type AgentSessionsResponse } from "$lib/api/agentSessions";
   import { countNeedsOperator } from "$lib/agents/inbox";
   import { authStore } from "$lib/stores/auth";
@@ -20,9 +19,9 @@
   const auth = $derived($authStore);
   const canRead = $derived(auth.authenticated && auth.can("agent_portal.read"));
   const sessions = createQuery<AgentSessionsResponse>(
-    reactiveOptions(() => ({ ...agentSessionsQueryOptions(), enabled: canRead })),
+    () => ({ ...agentSessionsQueryOptions(), enabled: canRead }),
   );
-  const count = $derived(canRead && $sessions.data?.enabled !== false ? countNeedsOperator($sessions.data?.sessions ?? []) : 0);
+  const count = $derived(canRead && sessions.data?.enabled !== false ? countNeedsOperator(sessions.data?.sessions ?? []) : 0);
   const label = $derived(count === 1 ? "1 agent needs you" : `${count} agents need you`);
 </script>
 

@@ -37,7 +37,7 @@
   async function spin(engines: (Engine)[], key: Engine | "all"): Promise<void> {
     pending = key;
     try {
-      const data = await $mutation.mutateAsync({ engines });
+      const data = await mutation.mutateAsync({ engines });
       result = data;
       await autoCopyText(
         data.installer.command,
