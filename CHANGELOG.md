@@ -6,6 +6,10 @@
   - An operator session that ended for good no longer stays because an instruction was offered or still queued; only an instruction held for a reboot handoff keeps it.
   - Claude housekeeping removes a session's `file-history`, `session-env`, `tasks`, debug log and todos together with the session. A clx resume of a named session waits for a running deletion of that session instead of racing it.
   - Codex housekeeping keeps the threads that desktop-app automations run into.
+  - Messages, wakes and daemon work for a Claude session that housekeeping has briefly set aside wait for it instead of failing with `native_transcript_missing`; reboot continuations do the same.
+  - A clx resume no longer refuses to start when the housekeeping fence cannot be taken; it warns once.
+  - Codex housekeeping is skipped (`unsupported_native_database`) when the desktop app's `codex.db` has no readable automation targets.
+  - A Claude file that is a link no longer stops housekeeping for all sessions; only its own session is kept. A Claude session found in several project folders is cleaned as one session instead of stopping housekeeping.
 - **Speed:** provider accounts that are being removed are retired by a background worker, so account listings no longer write. Owner-state key encoding, workflow knowledge selection and room unread counts at start are much faster (room unread: 217 s to under 1 s on 150,000 events).
 - **Console:**
   - A section whose server answer is incomplete shows its own error state instead of taking the page down.
