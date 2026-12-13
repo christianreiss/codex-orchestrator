@@ -13,6 +13,7 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/accountpool"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/communicator"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/launchcard"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/launchphase"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/launchupdate"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/modelpolicy"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/updateprogress"
@@ -367,19 +368,15 @@ func Run(ctx context.Context, opts Options) (exitCode int, runErr error) {
 		// Insecure-host approval polling — block here until status flips or
 		// the operator aborts. Re-bundle once on resolution.
 		if !opts.SkipCredentialExchange && dec.NeedsApprovalPoll {
-			if opts.Headless {
+			resolved, refusal := launchphase.ApprovalPoll(ctx, opts.Headless, logger, func(c context.Context) (bool, error) {
+				return ui.PollApproval(c, client, 5*time.Second, opts.Minimal)
+			})
+			if refusal != "" {
 				dec.Allowed = false
-				dec.Reason = "Insecure host approval is required; open Admin → Host Detail, then retry."
-			} else {
-				logger.Warn("auth status insecure; opening approval-pending box")
-				resolved, perr := ui.PollApproval(ctx, client, 5*time.Second, opts.Minimal)
-				if perr != nil && !errors.Is(perr, context.Canceled) {
-					logger.Warn("approval poll failed", "err", perr)
-				}
-				if resolved {
-					syncBundle()
-					dec = decideAuth(authResp, authErr, authPath, cfg.Host.Secure)
-				}
+				dec.Reason = refusal
+			} else if resolved {
+				syncBundle()
+				dec = decideAuth(authResp, authErr, authPath, cfg.Host.Secure)
 			}
 		}
 
