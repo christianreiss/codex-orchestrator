@@ -5,6 +5,8 @@ import { chatGptUsageObligations, grokUsageObligations, kimiUsageObligations } f
 import { accountPolicyObligations } from '../../../src/ops/account-policy-worker.js';
 import { memoryOwner } from '../../helpers/memory-owner.js';
 import { storedRow } from '../../helpers/owner-rows.js';
+import { testKeyring } from '../../helpers/test-keyring.js';
+import { ChatGptUsageService } from '../../../src/services/chatgpt-usage.js';
 import type { Engine } from '../../../src/util/engine.js';
 
 const open: Array<() => void> = [];
@@ -41,5 +43,16 @@ describe('engine master switch, read from a snapshot', () => {
   it('keeps no policy pass for the pool of an engine switched off that way', () => {
     expect(accountPolicyObligations(owner('claude', ' 1').state.snapshot(), Date.parse(at))).toEqual([]);
     expect(accountPolicyObligations(owner('claude', '0').state.snapshot(), Date.parse(at))).toHaveLength(1);
+  });
+
+  it('stores no ChatGPT reading while Codex is switched off that way', async () => {
+    const h = owner('codex', 'TRUE ');
+    const service = new ChatGptUsageService(h.db, undefined, { accountId: 1, keyring: testKeyring() });
+    const insert = (
+      service as unknown as { insertSnapshot(v: Record<string, unknown>): Promise<{ id: number }> }
+    ).insertSnapshot.bind(service);
+    await expect(insert({ status: 'ok', fetchedAt: at, nextEligibleAt: at, createdAt: at })).rejects.toThrow(
+      'Codex engine is disabled',
+    );
   });
 });

@@ -13,6 +13,7 @@ import { parseEnginesInput } from './host-management.js';
 import { createSetupWizardService, type SetupWizardState } from './setup-wizard.js';
 import { ENGINE_CODEX, ENGINE_LABELS, type Engine } from '../util/engine.js';
 import { ALL_ENGINES_ENABLED, readFleetEngineState } from './engine-switch.js';
+import { engineDisabled } from './engine-switch/flags.js';
 import { ownerStateWarnings, type OwnerStateWarning } from '../control-plane/state/limits.js';
 import { serverRetentionPolicy } from './server-retention/policy.js';
 import { ownerRuntimeFor, type OwnerRuntime } from '../control-plane/state/runtime.js';
@@ -243,7 +244,7 @@ export class SetupStatusService {
     const owner = ownerRuntimeFor(this.db);
     owner.assertOwner();
     const snapshot = owner.state.snapshot();
-    const engines = parseEnginesInput(this.env.DEFAULT_HOST_ENGINES,[ENGINE_CODEX]).filter(engine => !['1','true','yes','on'].includes(snapshot.setting(`${engine}_engine_disabled`)?.toLowerCase() ?? ''));
+    const engines = parseEnginesInput(this.env.DEFAULT_HOST_ENGINES,[ENGINE_CODEX]).filter(engine => !engineDisabled(snapshot, engine));
     const ok = engines.every(engine => snapshot.setting(engine === 'codex' ? 'runner_state' : `runner_state_${engine}`) === 'ok');
     return { id:'runner',label:'Auth runner',ok,critical:true,detail:ok ? 'last observed health is healthy' : 'runner health is missing or failed' };
   }

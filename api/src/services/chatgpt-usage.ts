@@ -10,6 +10,7 @@ import type { Keyring } from '../security/keyring.js';
 import { createRunnerValidationService, type RunnerValidationService } from './runner-validation.js';
 import { ENGINE_CODEX } from '../util/engine.js';
 import { isFleetEngineEnabled } from './engine-switch.js';
+import { engineDisabled } from './engine-switch/flags.js';
 import { noteEarlyReset, type UsageReading } from './quota-reset-early.js';
 
 type Logger = {
@@ -545,7 +546,7 @@ export class ChatGptUsageService {
             account.mergedIntoAccountId)
         )
           throw new Error('Usage account is no longer eligible');
-        if (['1', 'true', 'yes', 'on'].includes(context.snapshot.setting('codex_engine_disabled') ?? ''))
+        if (engineDisabled(context.snapshot, 'codex'))
           throw new Error('Codex engine is disabled');
         const row = {
           hostId: null,
