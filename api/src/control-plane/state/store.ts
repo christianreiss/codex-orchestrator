@@ -68,9 +68,14 @@ function keyOf(value: Key): string {
   // row key; every get() and every staged row encodes its key, so the replacer call added up.
   if (typeof value === 'string') return `[${JSON.stringify(value)}]`;
   if (typeof value === 'number' && Number.isFinite(value)) return `[${JSON.stringify(value)}]`;
-  if (Array.isArray(value) && value.length === 1) {
-    const only: unknown = value[0];
-    if (typeof only === 'string' || (typeof only === 'number' && Number.isFinite(only))) return `[${JSON.stringify(only)}]`;
+  if (Array.isArray(value)) {
+    if (value.length === 1) {
+      const only: unknown = value[0];
+      if (typeof only === 'string' || (typeof only === 'number' && Number.isFinite(only))) return `[${JSON.stringify(only)}]`;
+    }
+    // Composite keys: the replacer only rewrites bigints, so without one the plain form is identical.
+    if (value.every((part: unknown) => typeof part === 'string' || (typeof part === 'number' && Number.isFinite(part))))
+      return JSON.stringify(value);
   }
   return JSON.stringify(Array.isArray(value) ? value : [value], (_, x: unknown) =>
     typeof x === 'bigint' ? { bigint: x.toString() } : x,
