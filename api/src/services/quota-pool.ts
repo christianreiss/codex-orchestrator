@@ -14,14 +14,13 @@ import {
 } from './account-policy.js';
 import { readGrokUsage } from './grok-usage.js';
 import { quotaWindowScore, reservedScore } from './account-selection.js';
-import { effectiveReserve, readStoredDrains } from './account-drain/store.js';
 import { poolPosition, trustedPlan } from './account-switch.js';
 import { quotaAttemptGate, quotaRecoveryAllowed, quotaResumeGate, quotaSnapshot, type QuotaRecovery } from './quota-observation.js';
 import { readQuotaExhaustion, type QuotaExhaustion } from './quota-exhaustion.js';
 import type { QuotaPolicy } from './quota-policy.js';
 import { readQuotaLimits } from './quota-limits.js';
-import { accountProof, proofInput } from './account-proof.js';
 import { isLiveLease, ownedRefreshState } from '../control-plane/streams/provider-leases.js';
+import { projectPool } from '../control-plane/streams/provider-pool.js';
 import { AUTH_SWITCH_WINDOW } from './watchdog-lifecycle.js';
 
 /**
@@ -78,14 +77,16 @@ export async function poolQuotaState(db: PersistenceTransaction, engine: Engine,
   const state = owner.state.snapshot();
   const rows = state.accounts.by('engine', engine);
   const policy = await readAccountPolicy(db, engine);
-  const drains = await readStoredDrains(db, engine);
+  // Usable, proven and the reserve as the launch pick sees them; the score below is the recovery's own (`quotaSnapshot`).
+  const members = new Map(projectPool(state, engine, now).members.map((m) => [m.account.id, m]));
   const limit = (await readQuotaLimits(db)).limitPercent;
   const ceiling = policyCeiling(policy, limit);
   const accounts: PoolQuotaAccount[] = [];
   for (const row of [...rows].sort((a, b) => a.id - b.id)) {
     if (row.state === 'removed' || row.mergedIntoAccountId) continue;
     const snapshot = await quotaSnapshot(db, row.id, engine, now);
-    if (!snapshot) continue;
+    const member = members.get(row.id);
+    if (!snapshot || !member) continue;
     const payload = !row.payloadId
       ? undefined
       : state.table('authPayloads').get(row.payloadId);
@@ -111,8 +112,8 @@ export async function poolQuotaState(db: PersistenceTransaction, engine: Engine,
         quota_snapshot: snapshot,
         quota_exhausted: exhausted,
         refresh_state: refresh,
-        // An active overdrive drain suspends the reserve.
-        reserve_percent: effectiveReserve(row.reservePercent, drains.find((d) => d.account_id === row.id)),
+        // An active overdrive drain suspends the reserve (`effectiveReserve`).
+        reserve_percent: member.position.reserve,
       },
       now,
     );
@@ -128,8 +129,8 @@ export async function poolQuotaState(db: PersistenceTransaction, engine: Engine,
     accounts.push({
       id: row.id,
       label: row.label,
-      usable: position.usable,
-      proven: position.usable && accountProof(proofInput(row.state, payload, refresh), now).proven,
+      usable: member.usable,
+      proven: member.proven,
       score: position.score,
       used: position.used,
       reserve_percent: position.reserve_percent,
