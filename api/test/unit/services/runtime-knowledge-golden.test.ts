@@ -89,8 +89,17 @@ const QUERIES: Array<[string, string[]]> = [
   ['guide', []],
 ];
 
-function results(snapshot: OwnerStateSnapshot) {
-  return QUERIES.map(([query, tags]) => ({
+/** Queries made of tag words: the tag text is tokenized with the body, so a cache that misses a
+ * tag-only change ranks these differently. */
+const TAG_QUERIES: Array<[string, string[]]> = [
+  ['ops', []],
+  ['fleet ops', []],
+  ['db kimi', []],
+  ['fleet recovery', ['ops']],
+];
+
+function results(snapshot: OwnerStateSnapshot, queries: Array<[string, string[]]>) {
+  return queries.map(([query, tags]) => ({
     query,
     tags,
     shared: searchOwnedKnowledge(snapshot, query, tags).map((hit) => [
@@ -106,7 +115,10 @@ function results(snapshot: OwnerStateSnapshot) {
 const next = (store: OwnerStateStore) => ({ ...store.revision(), sequence: store.revision().sequence + 1n });
 
 describe('owner knowledge search golden', () => {
-  it('ranks the fixed corpus identically through content, title, tag and deletion changes', async () => {
+  it.each([
+    ['ranked-results.jsonl', QUERIES],
+    ['ranked-results-tag-words.jsonl', TAG_QUERIES],
+  ] as const)('ranks the fixed corpus identically through content, title, tag and deletion changes (%s)', async (golden, queries) => {
     const seed = corpus();
     const store = new OwnerStateStore(
       new OwnerStateSnapshot({ epoch: randomUUID(), sequence: 0n }, seed as unknown as StateSeed),
@@ -114,8 +126,8 @@ describe('owner knowledge search golden', () => {
     const steps: Array<{ step: string; results: ReturnType<typeof results> }> = [];
     const record = (step: string) => {
       // Twice per step: a warm second search must answer like the first.
-      const first = results(store.snapshot());
-      expect(results(store.snapshot())).toEqual(first);
+      const first = results(store.snapshot(), queries as Array<[string, string[]]>);
+      expect(results(store.snapshot(), queries as Array<[string, string[]]>)).toEqual(first);
       steps.push({ step, results: first });
     };
     const write = (change: (draft: ReturnType<OwnerStateStore['begin']>) => void) => {
@@ -157,6 +169,6 @@ describe('owner knowledge search golden', () => {
     record('doc added and doc removed');
 
     const lines = steps.flatMap(({ step, results }) => results.map((result) => JSON.stringify({ step, ...result })));
-    await expect(lines.join('\n') + '\n').toMatchFileSnapshot('../../golden/runtime-knowledge/ranked-results.jsonl');
+    await expect(lines.join('\n') + '\n').toMatchFileSnapshot(`../../golden/runtime-knowledge/${golden}`);
   });
 });
