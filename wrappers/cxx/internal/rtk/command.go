@@ -49,9 +49,6 @@ func Command(args []string, engine string, in io.Reader, out, stderr io.Writer) 
 			return 2
 		}
 		r := map[string]any{"engine": engine, "requested": false, "available": false, "rtk_version": Version, "mode": "instructions"}
-		if engine == "codex" {
-			r["mode"] = "instructions"
-		}
 		p, e := config.DefaultPathForEngine(engine)
 		if e == nil {
 			var cfg *config.Config
