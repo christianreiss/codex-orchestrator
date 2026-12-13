@@ -90,18 +90,13 @@ func Install(ctx context.Context, cfg *config.Config, logger *slog.Logger) (resu
 	// The communicator updater prefetches the verified artifact while agents
 	// run; applying it later is then a local swap.
 	if staged, err := StagedPath(expectedSHA); err == nil && VerifyChecksum(staged, expectedSHA) == nil {
-		err := checkCandidate(ctx, staged, cfg)
+		binary, err := selfCheck(ctx, staged, cfg)
 		if err != nil && !errors.Is(err, fs.ErrPermission) {
 			return "", err
 		}
 		// A noexec staging directory falls back to a download elsewhere.
 		if err == nil {
-			if err := layout.WithTargetLock(ctx, dest, func() error {
-				if VerifyChecksum(dest, expectedSHA) == nil {
-					return nil
-				}
-				return installVerifiedBinary(ctx, staged, dest)
-			}); err != nil {
+			if err := swap(ctx, binary, dest, expectedSHA); err != nil {
 				return "", err
 			}
 			logger.Info("cxx update complete from staged artifact", "version", targetVersion, "path", dest)
@@ -111,29 +106,11 @@ func Install(ctx context.Context, cfg *config.Config, logger *slog.Logger) (resu
 
 	downloadCtx, cancel := context.WithTimeout(ctx, downloadTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(downloadCtx, http.MethodGet, binaryURL, nil)
+	resp, err := download(downloadCtx, cfg, binaryURL, targetVersion)
 	if err != nil {
 		return "", err
-	}
-	if cfg.Orchestrator.APIKey != "" && sameHost(binaryURL, cfg.Orchestrator.BaseURL) {
-		req.Header.Set("X-API-Key", cfg.Orchestrator.APIKey)
-		communicator.SetAPIHeader(req.Header)
-	}
-	req.Header.Set("User-Agent", "cxx-update/"+targetVersion)
-	client, err := DirectHTTPClient(cfg)
-	if err != nil {
-		return "", err
-	}
-	client.CheckRedirect = safeRedirect
-	resp, err := client.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("download binary: %w", err)
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode >= 400 {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
-		return "", fmt.Errorf("download binary: %w", operatorerror.ParseHTTPResponse(resp.StatusCode, body))
-	}
 
 	stageDirs := updateStageDirs(dest)
 	tmp, stageIndex, err := createStageFileWithSpace(ctx, stageDirs, dest, installspace.Size(resp.ContentLength, installspace.Wrapper))
@@ -167,14 +144,8 @@ func Install(ctx context.Context, cfg *config.Config, logger *slog.Logger) (resu
 	if err != nil {
 		return "", err
 	}
-	tmpPath = checkedPath
-	if err := layout.WithTargetLock(ctx, dest, func() error {
-		// A concurrent persona may already have installed the same common bytes.
-		if VerifyChecksum(dest, expectedSHA) == nil {
-			return nil
-		}
-		return installVerifiedBinary(ctx, tmpPath, dest)
-	}); err != nil {
+	// verifyStagedExecutable ran the self-check on checkedPath.
+	if err := swap(ctx, checkedBinary{checkedPath}, dest, expectedSHA); err != nil {
 		return "", err
 	}
 	logger.Info("cxx update complete", "version", targetVersion, "path", dest)
@@ -227,29 +198,11 @@ func Prefetch(ctx context.Context, cfg *config.Config) (result string, retErr er
 	}
 	downloadCtx, cancel := context.WithTimeout(ctx, downloadTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(downloadCtx, http.MethodGet, binaryURL, nil)
+	resp, err := download(downloadCtx, cfg, binaryURL, targetVersion)
 	if err != nil {
 		return "", err
-	}
-	if cfg.Orchestrator.APIKey != "" && sameHost(binaryURL, cfg.Orchestrator.BaseURL) {
-		req.Header.Set("X-API-Key", cfg.Orchestrator.APIKey)
-		communicator.SetAPIHeader(req.Header)
-	}
-	req.Header.Set("User-Agent", "cxx-update/"+targetVersion)
-	client, err := DirectHTTPClient(cfg)
-	if err != nil {
-		return "", err
-	}
-	client.CheckRedirect = safeRedirect
-	resp, err := client.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("download binary: %w", err)
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode >= 400 {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
-		return "", fmt.Errorf("download binary: %w", operatorerror.ParseHTTPResponse(resp.StatusCode, body))
-	}
 	if err := installspace.Ensure(ctx, "cxx prefetch", nil, installspace.Need{Path: dir, Bytes: installspace.Size(resp.ContentLength, installspace.Wrapper), Inodes: 128}); err != nil {
 		return "", err
 	}
@@ -279,7 +232,7 @@ func Prefetch(ctx context.Context, cfg *config.Config) (result string, retErr er
 	if err := VerifyChecksum(tmpPath, expectedSHA); err != nil {
 		return "", err
 	}
-	if err := checkCandidate(downloadCtx, tmpPath, cfg); err != nil {
+	if _, err := selfCheck(downloadCtx, tmpPath, cfg); err != nil {
 		return "", err
 	}
 	if err := os.Rename(tmpPath, dest); err != nil {
@@ -293,6 +246,59 @@ func Prefetch(ctx context.Context, cfg *config.Config) (result string, retErr er
 		}
 	}
 	return dest, nil
+}
+
+// download requests the release. It returns the response only for a
+// successful answer; the caller closes its body.
+func download(ctx context.Context, cfg *config.Config, binaryURL, targetVersion string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, binaryURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.Orchestrator.APIKey != "" && sameHost(binaryURL, cfg.Orchestrator.BaseURL) {
+		req.Header.Set("X-API-Key", cfg.Orchestrator.APIKey)
+		communicator.SetAPIHeader(req.Header)
+	}
+	req.Header.Set("User-Agent", "cxx-update/"+targetVersion)
+	client, err := DirectHTTPClient(cfg)
+	if err != nil {
+		return nil, err
+	}
+	client.CheckRedirect = safeRedirect
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("download binary: %w", err)
+	}
+	if resp.StatusCode >= 400 {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
+		resp.Body.Close()
+		return nil, fmt.Errorf("download binary: %w", operatorerror.ParseHTTPResponse(resp.StatusCode, body))
+	}
+	return resp, nil
+}
+
+// checkedBinary is a staged file that passed the self-check of this host.
+// swap accepts nothing else, so no path can replace the installed binary
+// with an unchecked one.
+type checkedBinary struct{ path string }
+
+// selfCheck lets the staged file at path prove itself (checkCandidate).
+func selfCheck(ctx context.Context, path string, cfg *config.Config) (checkedBinary, error) {
+	if err := checkCandidate(ctx, path, cfg); err != nil {
+		return checkedBinary{}, err
+	}
+	return checkedBinary{path}, nil
+}
+
+// swap atomically replaces dest with binary under the target lock. A
+// concurrent persona may already have installed the same common bytes.
+func swap(ctx context.Context, binary checkedBinary, dest, expectedSHA string) error {
+	return layout.WithTargetLock(ctx, dest, func() error {
+		if VerifyChecksum(dest, expectedSHA) == nil {
+			return nil
+		}
+		return installVerifiedBinary(ctx, binary.path, dest)
+	})
 }
 
 func safeRedirect(next *http.Request, via []*http.Request) error {
