@@ -39,6 +39,7 @@ import {
   AGENT_MESSAGING_DEFAULT_TTL_SECONDS,
   AGENT_MESSAGING_MAX_DELIVERY_ATTEMPTS,
   TERMINAL_MESSAGE_STATUSES,
+  ambiguousResultRefused,
 } from './constants.js';
 import { taskResultSchema, taskNotAcceptedError, unknownTaskResult, type TaskResult } from './task-execution.js';
 import { sha256Hex } from '../../security/hash.js';
@@ -191,8 +192,7 @@ export async function adoptLateReceipt(
   if (message.status === 'completed') return { message: { ...message, ...lease }, late: true, replaced: false };
   if (
     !ctx.snapshot.messages.has(message.id) ||
-    !(message.status === 'accepted' ||
-      (message.status === 'ambiguous' && message.lastErrorCode === 'relay_instance_lost'))
+    !(message.status === 'accepted' || (message.status === 'ambiguous' && !ambiguousResultRefused(message)))
   )
     return { message, late: false, replaced: false };
   if (await executionReplaced(db, message)) return { message, late: true, replaced: true };

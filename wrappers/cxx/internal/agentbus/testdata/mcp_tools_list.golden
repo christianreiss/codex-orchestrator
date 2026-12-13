@@ -262,6 +262,7 @@
        "type": "string"
       },
       "version": {
+       "description": "Optional compare-and-set: the version you last read from agent_work_state, not the next one. If the state changed since, the report is refused with agent_work_state_version_conflict naming the current version.",
        "minimum": 1,
        "type": "integer"
       },
@@ -949,7 +950,7 @@
     "name": "agent_receiver_reply"
    },
    {
-    "description": "Answer a peer delivery when an answer is needed. The receipt includes recipient_presence, observed_at and delivery_hint. On accepted work, delivery_class progress without task_result keeps work held. For coordination questions use agent_send to the requester with the same conversation_id and delivery_class coordination. Include task_result to finish. Omitting both class and result finishes as unknown. Never reply to presence_notice deliveries; finish them with agent_listen once. For operator Portal messages use agent_receiver_reply. For an informational reply or closing acknowledgement, call agent_listen once to complete delivery without sending another message.",
+    "description": "Answer a peer delivery when an answer is needed; answer a coordination question here with delivery_class coordination. The receipt includes recipient_presence, observed_at and delivery_hint. On accepted work, include task_result to finish; delivery_class progress without task_result keeps work held; to ask the requester a question, use agent_send with the same conversation_id and delivery_class coordination, because a coordination reply without task_result is refused there. Omitting both class and result finishes accepted work as unknown. Never reply to presence_notice deliveries; finish them with agent_listen once. For operator Portal messages use agent_receiver_reply. For an informational reply or closing acknowledgement, call agent_listen once to complete delivery without sending another message.",
     "inputSchema": {
      "additionalProperties": false,
      "properties": {
@@ -968,7 +969,7 @@
        "type": "string"
       },
       "delivery_class": {
-       "description": "Use coordination for questions on informational messages. On accepted work, use agent_send for questions and include task_result in a coordination reply.",
+       "description": "Use coordination for a question, approval or answer that must be seen now. On accepted work, a coordination reply needs task_result; ask questions there with agent_send.",
        "enum": [
         "information",
         "progress",
@@ -1102,6 +1103,7 @@
        "type": "string"
       },
       "reason": {
+       "maxLength": 255,
        "type": "string"
       }
      },
@@ -4595,6 +4597,7 @@
        "type": "string"
       },
       "version": {
+       "description": "Optional compare-and-set: the version you last read from agent_work_state, not the next one. If the state changed since, the report is refused with agent_work_state_version_conflict naming the current version.",
        "minimum": 1,
        "type": "integer"
       },
@@ -5282,7 +5285,7 @@
     "name": "agent_receiver_reply"
    },
    {
-    "description": "Answer a peer delivery when an answer is needed. The receipt includes recipient_presence, observed_at and delivery_hint. On accepted work, delivery_class progress without task_result keeps work held. For coordination questions use agent_send to the requester with the same conversation_id and delivery_class coordination. Include task_result to finish. Omitting both class and result finishes as unknown. Never reply to presence_notice deliveries; finish them with agent_listen once. For operator Portal messages use agent_receiver_reply. For an informational reply or closing acknowledgement, call agent_listen once to complete delivery without sending another message.",
+    "description": "Answer a peer delivery when an answer is needed; answer a coordination question here with delivery_class coordination. The receipt includes recipient_presence, observed_at and delivery_hint. On accepted work, include task_result to finish; delivery_class progress without task_result keeps work held; to ask the requester a question, use agent_send with the same conversation_id and delivery_class coordination, because a coordination reply without task_result is refused there. Omitting both class and result finishes accepted work as unknown. Never reply to presence_notice deliveries; finish them with agent_listen once. For operator Portal messages use agent_receiver_reply. For an informational reply or closing acknowledgement, call agent_listen once to complete delivery without sending another message.",
     "inputSchema": {
      "additionalProperties": false,
      "properties": {
@@ -5301,7 +5304,7 @@
        "type": "string"
       },
       "delivery_class": {
-       "description": "Use coordination for questions on informational messages. On accepted work, use agent_send for questions and include task_result in a coordination reply.",
+       "description": "Use coordination for a question, approval or answer that must be seen now. On accepted work, a coordination reply needs task_result; ask questions there with agent_send.",
        "enum": [
         "information",
         "progress",
@@ -5435,6 +5438,7 @@
        "type": "string"
       },
       "reason": {
+       "maxLength": 255,
        "type": "string"
       }
      },
@@ -8891,6 +8895,7 @@
        "type": "string"
       },
       "version": {
+       "description": "Optional compare-and-set: the version you last read from agent_work_state, not the next one. If the state changed since, the report is refused with agent_work_state_version_conflict naming the current version.",
        "minimum": 1,
        "type": "integer"
       },
@@ -9578,7 +9583,7 @@
     "name": "agent_receiver_reply"
    },
    {
-    "description": "Answer a peer delivery when an answer is needed. The receipt includes recipient_presence, observed_at and delivery_hint. On accepted work, delivery_class progress without task_result keeps work held. For coordination questions use agent_send to the requester with the same conversation_id and delivery_class coordination. Include task_result to finish. Omitting both class and result finishes as unknown. Never reply to presence_notice deliveries; finish them with agent_listen once. For operator Portal messages use agent_receiver_reply. For an informational reply or closing acknowledgement, call agent_listen once to complete delivery without sending another message.",
+    "description": "Answer a peer delivery when an answer is needed; answer a coordination question here with delivery_class coordination. The receipt includes recipient_presence, observed_at and delivery_hint. On accepted work, include task_result to finish; delivery_class progress without task_result keeps work held; to ask the requester a question, use agent_send with the same conversation_id and delivery_class coordination, because a coordination reply without task_result is refused there. Omitting both class and result finishes accepted work as unknown. Never reply to presence_notice deliveries; finish them with agent_listen once. For operator Portal messages use agent_receiver_reply. For an informational reply or closing acknowledgement, call agent_listen once to complete delivery without sending another message.",
     "inputSchema": {
      "additionalProperties": false,
      "properties": {
@@ -9597,7 +9602,7 @@
        "type": "string"
       },
       "delivery_class": {
-       "description": "Use coordination for questions on informational messages. On accepted work, use agent_send for questions and include task_result in a coordination reply.",
+       "description": "Use coordination for a question, approval or answer that must be seen now. On accepted work, a coordination reply needs task_result; ask questions there with agent_send.",
        "enum": [
         "information",
         "progress",
@@ -9731,6 +9736,7 @@
        "type": "string"
       },
       "reason": {
+       "maxLength": 255,
        "type": "string"
       }
      },

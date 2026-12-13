@@ -8,7 +8,7 @@ import { SUPERVISOR } from './policy.js';
 /** Marks a status reminder on the bus. Coordination mail is never coalesced by key. */
 export const SUPERVISOR_REMINDER_KEY = 'supervisor-reminder';
 const ACTION =
-  'Report current status with agent_work_state; deliver any outstanding result using its original work ID. Continue only existing authorized work.';
+  'Report current status with agent_work_state; deliver any outstanding result using its original work ID, or with agent_send where a reason above says the work can no longer take a result. Continue only existing authorized work.';
 
 const sent = (ctx: OwnerMutationContext, addressId: string) =>
   ctx.draft

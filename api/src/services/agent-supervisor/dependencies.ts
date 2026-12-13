@@ -7,7 +7,7 @@ import { stageUpdate } from '../../control-plane/state/rows.js';
 import { stageCoordinationNotice } from '../../control-plane/state/coordination-notices.js';
 import { stageSupervisorAttention } from './notices.js';
 import type { SupervisorRemind } from './reminders.js';
-import { hasHandoffResult, SUPERVISOR } from './policy.js';
+import { hasHandoffResult, refusedResultAction, refusedWorkResult, SUPERVISOR } from './policy.js';
 import { isEngine } from '../../util/engine.js';
 
 function insertDependency(ctx: OwnerMutationContext, row: StateRow<'agentWorkDependencies'>) {
@@ -173,6 +173,12 @@ export function stageSupervisorDependencies(
         });
       continue;
     }
+    // Work that can no longer take a result is settled by the worker's own outcome message.
+    const refused = request ? refusedWorkResult(ctx.draft.table('agentBusMessages'), request) : null;
+    if (refused?.reported) {
+      stageUpdate(ctx, 'agentWorkDependencies', edge.id, { status: 'notified', updatedAt: timestamp });
+      continue;
+    }
     if (edge.status === 'attention') continue;
     const workerState = ctx.draft.table('agentWorkStates').get(edge.dependencyAddressId);
     const dog = workerState?.watchdogId
@@ -196,7 +202,9 @@ export function stageSupervisorDependencies(
       remind(
         workerSession,
         `${edge.waiterAddressId}:${work}`,
-        `agent:${edge.waiterAddressId} still needs the result for ${work}`,
+        refused && request
+          ? `agent:${edge.waiterAddressId} still needs the outcome of ${work}, which ${refusedResultAction(request)}`
+          : `agent:${edge.waiterAddressId} still needs the result for ${work}`,
         (staged) => {
           if (staged)
             stageUpdate(ctx, 'agentWorkDependencies', edge.id, {

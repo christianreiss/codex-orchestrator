@@ -56,6 +56,8 @@ import {
   type Work,
   observedNativeTask,
   supervisorHasOutstandingWork,
+  refusedResultAction,
+  refusedWorkResult,
 } from './agent-supervisor/policy.js';
 
 const address = z
@@ -219,6 +221,14 @@ export class AgentSupervisor {
           target.bindingGeneration !== session.bindingGeneration
         )
           throw new ForbiddenError('Session binding changed');
+        // A work state belongs to one native session; without its id there is nothing
+        // to key it to, and the NOT NULL column would refuse it as a server error.
+        const nativeSessionId = current.upstreamSessionId;
+        if (!nativeSessionId)
+          throw new ConflictError(
+            'This session has no native session id yet, so no task state can be recorded for it; nothing was stored. Your work and its results are unaffected; report again once the session has one.',
+            'agent_work_state_native_session_unknown',
+          );
         const old = ctx.draft.table('agentWorkStates').get(target.id);
         const message = input.message_id
           ? ctx.draft.table('agentBusMessages').get(input.message_id)
@@ -245,10 +255,10 @@ export class AgentSupervisor {
           // otherwise the work message identifies the task.
           taskKey =
             input.task_key ??
-            (input.state === 'waiting_agent' && old?.nativeSessionId === current.upstreamSessionId
+            (input.state === 'waiting_agent' && old?.nativeSessionId === nativeSessionId
               ? old.taskKey
               : `message:${input.message_id}`),
-          sameTask = !!old && old.nativeSessionId === current.upstreamSessionId && old.taskKey === taskKey;
+          sameTask = !!old && old.nativeSessionId === nativeSessionId && old.taskKey === taskKey;
         const patch = {
           state: input.state,
           taskKey,
@@ -266,7 +276,13 @@ export class AgentSupervisor {
         )
           return null;
         if (input.version !== undefined && old?.version !== input.version)
-          throw new ConflictError('Work state changed');
+          throw new ConflictError(
+            old
+              ? `Work state changed: the current version is ${old.version}. Read agent_work_state, then resend with version ${old.version} if your report still applies.`
+              : 'Work state changed: no work state is recorded yet. Resend without version.',
+            'agent_work_state_version_conflict',
+            { current_version: old?.version ?? null },
+          );
         if (sameTask && old.state === 'completed' && WORK_LIVE.includes(input.state))
           throw new ConflictError(
             'This task key is completed. Use a new task key for new work.',
@@ -281,7 +297,7 @@ export class AgentSupervisor {
           addressId: target.id,
           sessionId,
           bindingGeneration: current.bindingGeneration,
-          nativeSessionId: current.upstreamSessionId!,
+          nativeSessionId,
           turnId: current.activeTurnId,
           model: sameTask
             ? old.model
@@ -573,11 +589,20 @@ export class AgentSupervisor {
           const dependency = work.waitingForMessageId
             ? ctx.draft.table('agentBusMessages').get(work.waitingForMessageId)
             : undefined;
+          // The requester waits on its worker for work that can no longer take a result.
+          const refused =
+            dependency &&
+            dependency.senderAddressId === work.addressId &&
+            dependency.targetAddressId === work.waitingForAddressId
+              ? refusedWorkResult(ctx.draft.table('agentBusMessages'), dependency)
+              : null;
           if (work.state === 'waiting_agent') {
             if (dependency && hasHandoffResult(dependency.taskResultStatus)) {
               stageExplicitResultNotice(ctx, this.keyring, work, dependency, session, timestamp);
               continue;
             }
+            // The worker already sent the outcome the refusal asks for; nothing is left to chase.
+            if (refused?.reported) continue;
             if (work.reminderAt && now.getTime() - Date.parse(work.reminderAt) >= 300000) {
               const peer = work.waitingForAddressId
                 ? ctx.draft.table('agentWorkStates').get(work.waitingForAddressId)
@@ -630,7 +655,11 @@ export class AgentSupervisor {
             continue;
           const sharedRequest =
             dependency && (dependency.senderAddressId === recipientId || dependency.targetAddressId === recipientId);
-          const handoff = sharedRequest ? `work ${dependency.id}` : 'no shared work message';
+          const handoff = sharedRequest
+            ? refused
+              ? `work ${dependency.id}, which ${refusedResultAction(dependency)}`
+              : `work ${dependency.id}`
+            : 'no shared work message';
           reminders.remind(
             recipientSession,
             work.state === 'waiting_agent' ? `${work.addressId}:${work.waitingForMessageId ?? ''}` : 'self',

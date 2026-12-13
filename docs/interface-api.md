@@ -2990,7 +2990,10 @@ metadata; omitted metadata preserves the existing value. Old sessions remain val
   UUID". A send is accepted only from the lifecycle currently bound to the
   sender address (`agent_messaging_binding_stale` otherwise).
 - `POST /host/agent-sessions/{id}/agent-messaging/cancel` — cancel an open
-  participant conversation and all queued/leased messages in it.
+  participant conversation and all queued/leased messages in it. The optional
+  `reason` is trimmed and holds at most 255 characters (the `cancel_reason`
+  column); a longer one answers 422 `validation_failed` with `param: "reason"`
+  and cancels nothing.
 - `POST /host/agent-sessions/{id}/agent-messaging/mailbox` — peek the queue for
   this session's address: what is waiting, and what expired unanswered in the
   last 30 minutes. `missed` lists only calls: expired `presence_notice`
@@ -3296,7 +3299,7 @@ that metadata; every mutation and plaintext reveal requires `owner` or `admin`:
   name, alias, address or id contains the text (case-insensitive). External
   clients are ordinary participants and always listed.
 - `POST /admin/agent-messaging/conversations/{id}/cancel` — cancel an open
-  conversation.
+  conversation. `reason` follows the same 255-character limit.
 - `GET /admin/agent-messaging/messages` — metadata-only listing, optionally
   filtered by conversation UUID/status and bounded to 1..500. Takes the same
   `include_service` and `participant` filters; a named `conversation_id` or
@@ -5593,7 +5596,10 @@ the work stays `accepted` and held, so later progress and the real result still 
 (the wrapper sends `progress` even without negotiated `queue_delivery_v1`). An explicit
 `coordination` reply without a result is refused before sending on held work (session API
 returns 422). Send the question with `agent_send` to the requester using the same
-`conversation_id` and `delivery_class: coordination`. Other result-less replies finish as `unknown`. Only `agent_request`
+`conversation_id` and `delivery_class: coordination`. Other result-less replies finish as `unknown`.
+A coordination question that is not accepted work is answered with `agent_reply`. A reply
+to a `coordination` message that sets none of `delivery_class`, `delivery_timing`,
+`coalesce_key` and `related_work_id` is itself `coordination`. Only `agent_request`
 (kind `request`), `task` and schedule messages create work; a plain `agent_send` message
 carries a delivery claim but no work, so `task_result` on its reply answers 422
 `validation_failed` ("Task result requires claimed work ...") and the sender must resend the

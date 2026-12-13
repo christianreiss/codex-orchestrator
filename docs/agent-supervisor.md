@@ -13,13 +13,19 @@ several outstanding dependencies. An agent can explicitly report its current tas
 with `agent_work_state`; empty arguments read its state. Required write fields:
 `state` (`working`, `waiting_agent`, `waiting_user`, `completed`, `canceled`) and
 `task_key` or `message_id`. Optional fields: `reason`, `waiting_for` (canonical
-`agent:UUID`), `coordinator`, and optimistic `version`. A report without `task_key`
+`agent:UUID`), `coordinator`, and optimistic `version`: the version last read, not
+the next one. A report whose `version` no longer matches returns
+`409 agent_work_state_version_conflict` with `current_version` (null while no state
+is recorded) and the current version in its message. A report without `task_key`
 derives it from `message_id` as `message:<id>`; a `waiting_agent` report without
 `task_key` continues the current task of the same native session. A wait needs an
 agent or a work message. Only participants can reference a work message. Task keys
 identify actual tasks; keep them stable during recovery and use a new key for new work.
 Reporting a live state for the currently completed task key returns
 `409 agent_work_state_task_completed` and leaves the completed state intact.
+A work state is keyed to the session's native session; while the session has no
+native session id yet, a report returns `409 agent_work_state_native_session_unknown`
+and stores nothing.
 
 Native children sharing a fleet binding leave task-state reports to their parent.
 They also never run a closing cleanup, even one that host or repository instructions
@@ -68,7 +74,16 @@ with a `reason` if it helps the operator. `waiting_agent` needs a fleet agent or
 work message and must not be used for native children.
 
 A stored `succeeded`, `failed` or `blocked` result ends handoff reminders and
-unanswered-handoff escalation for an explicit wait on that message. The requester
+unanswered-handoff escalation for an explicit wait on that message.
+Ambiguous work, for example after a reboot or a lost lease, can no longer take a
+result: `agent_task_result` refuses it for good (2026-12-13, feedback 43d6e48a). A
+reminder about such work names the `agent_send` route instead of the original work
+ID: the measured outcome goes to the requester in the work's conversation. The first
+message, other than progress, from the worker to the requester in that conversation
+after the work became ambiguous settles its handoff edge (`notified`) and ends the
+reminders for the requester's explicit wait on it. Work left ambiguous only because
+its relay process vanished (`relay_instance_lost`) can still take its result from the
+relay's next worker and is chased as before. The requester
 receives its result notice when its session can receive mail and updates its own
 work state.
 A wait registered by agent address alone continues until the requester updates
