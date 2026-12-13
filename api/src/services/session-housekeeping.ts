@@ -9,13 +9,15 @@ import { ENGINES, type Engine } from '../util/engine.js';
 import { activeHostEngines } from './host-engine-policy.js';
 import { readFleetEngineState } from './engine-switch.js';
 import { SettingsService } from './settings.js';
-import { ConflictError, ValidationError } from '../http/errors.js';
+import { ConflictError } from '../http/errors.js';
 import { nowIso } from '../util/timestamp.js';
 import { mutateOwnerState, ownerRuntimeFor } from '../control-plane/state/runtime.js';
 import type { OwnerStateSnapshot } from '../control-plane/state/store.js';
 import { ownerPresence, type ConnectionPresence } from '../control-plane/presence.js';
 import { retentionFacts } from './server-retention/ram.js';
 import { daemonSessionDeliverable } from './host-daemon/standing.js';
+import { DEFAULT_HOUSEKEEPING, housekeepingKey as key, ownedHousekeepingPolicy as ownedPolicy, validateHousekeeping, type HousekeepingPolicy } from './session-housekeeping-policy.js';
+export { DEFAULT_HOUSEKEEPING, validateHousekeeping, type HousekeepingPolicy };
 
 /**
  * Native sessions the host must keep. A running session, a live watchdog's and
@@ -44,24 +46,6 @@ function ownedProtection(snapshot: OwnerStateSnapshot, hostId: number, engine: E
   const stops = snapshot.table('agentQuotaStops').all().filter(row => row.hostId === hostId && row.engine === engine && ['open', 'recovering'].includes(row.state));
   return [...new Set([...kept.map(row => row.lastUpstreamSessionId), ...sessions.map(row => row.upstreamSessionId), ...watchdogs.map(row => row.nativeSessionId), ...stops.map(row => row.nativeSessionId)].filter((id): id is string => !!id))];
 }
-function ownedPolicy(snapshot: OwnerStateSnapshot, engine: Engine, hostId: number) {
-  const raw = snapshot.setting(key(engine, hostId)), fleetRaw = snapshot.setting(key(engine));
-  const fleet = fleetRaw ? validateHousekeeping(JSON.parse(fleetRaw)) : { ...DEFAULT_HOUSEKEEPING };
-  const override = raw ? validateHousekeeping(JSON.parse(raw)) : null;
-  return { ...(override ?? fleet), source: override ? 'host' : 'fleet', override, fleet };
-}
-
-export interface HousekeepingPolicy { enabled: boolean; retention_days: number; max_bytes: number; min_age_days: number }
-export const DEFAULT_HOUSEKEEPING: HousekeepingPolicy = { enabled: true, retention_days: 30, max_bytes: 5 * 1024 ** 3, min_age_days: 7 };
-export function validateHousekeeping(value: unknown): HousekeepingPolicy {
-  const p = value as HousekeepingPolicy;
-  if (!p || typeof p.enabled !== 'boolean' || !Number.isInteger(p.retention_days) || p.retention_days < 1 || p.retention_days > 3650 ||
-      !Number.isSafeInteger(p.max_bytes) || p.max_bytes < 1024 ** 2 || p.max_bytes > 1024 ** 4 ||
-      !Number.isInteger(p.min_age_days) || p.min_age_days < 1 || p.min_age_days > p.retention_days)
-    throw new ValidationError('Housekeeping needs enabled, retention_days (1–3650), max_bytes (1 MiB–1 TiB), and min_age_days (1–retention_days)');
-  return { enabled: p.enabled, retention_days: p.retention_days, max_bytes: p.max_bytes, min_age_days: p.min_age_days };
-}
-const key = (engine: Engine, hostId?: number) => `session_housekeeping_${engine}${hostId == null ? '' : `_host_${hostId}`}`;
 export async function housekeepingPolicy(db: Database, engine: Engine, hostId?: number) {
   const settings = new SettingsService(db);
   const raw = hostId == null ? null : await settings.getRaw(key(engine, hostId));
