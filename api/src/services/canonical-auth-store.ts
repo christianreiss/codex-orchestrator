@@ -1,11 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { appendAuditLog, persistAuditLog } from './audit-log.js';
-import {
-  HOST_LOGIN_REJECTION_REASON,
-  hostLoginRejectionReason,
-  type HostLoginRejectionReport,
-  type HostLoginRejectionResult,
-} from './host-login-rejection.js';
+import { persistAuditLog } from './audit-log.js';
 import { canonicalTransaction, canonicalContext, canonicalState, insertCanonicalPayload, patchCanonicalPayload, setOwnedGrokState, setOwnedKimiState } from '../control-plane/streams/canonical-state.js';
 import { ownerRuntimeFor, mutateOwnerState } from '../control-plane/state/runtime.js';
 import { stageUpdate } from '../control-plane/state/rows.js';
@@ -24,15 +18,7 @@ import type { Database } from '../db/client.js';
 import type { Keyring } from '../security/keyring.js';
 import { encrypt } from '../security/secret-box.js';
 import { ConflictError, ServiceUnavailableError, ValidationError } from '../http/errors.js';
-import {
-  compareRfc3339,
-  formatRfc3339Nanos,
-  isRfc3339,
-  normalizeRfc3339Nanos,
-  nowIso,
-  parseRfc3339Millis,
-  parseRfc3339Nanos,
-} from '../util/timestamp.js';
+import { compareRfc3339, nowIso } from '../util/timestamp.js';
 import type { Engine } from '../util/engine.js';
 import type { RunnerClient, RunnerVerifyResult } from './runner-client.js';
 import type {
@@ -40,7 +26,7 @@ import type {
   NormalizedAuthEntry,
   RunnerValidationService,
 } from './runner-validation.js';
-import { ENGINE_CLAUDE, ENGINE_CODEX, ENGINE_GROK, ENGINE_KIMI, ENGINE_HOST_FIELDS } from '../util/engine.js';
+import { ENGINE_CLAUDE, ENGINE_GROK, ENGINE_KIMI, ENGINE_HOST_FIELDS } from '../util/engine.js';
 import { normalizeGrokAuth, projectGrokAuth, selectGrokCredential } from './grok-auth.js';
 import { normalizeKimiAuth, projectKimiAuth, projectKimiRunnerAuth, selectKimiCredential } from './kimi-auth.js';
 import { withGrokAccountLock } from './grok-auth-lock.js';
@@ -48,7 +34,6 @@ import { withKimiAccountLock } from './kimi-auth-lock.js';
 import { ProviderAccountsService } from './provider-accounts.js';
 import { createRunnerValidationService } from './runner-validation.js';
 import {
-  accessCredentialExpired,
   compareCredentialFreshness,
   credentialMetadata,
   fingerprintMatches,
@@ -59,14 +44,17 @@ import {
 import { retentionDeadline } from './auth-generation-retention.js';
 import { highestGeneration, lineageRows, matchingCredentials } from './credential-history.js';
 import { assertFleetEngineEnabledForAdmin } from './engine-switch.js';
+import { sharesConsumableCredentialLineage, unverifiableWithoutRefreshSpend } from './canonical-auth-store/credential-rules.js';
+import { createHostRejections, type HostLoginRejectionInput, type HostLoginRejectionOutcome } from './canonical-auth-store/host-rejection.js';
+import { createRefreshLedger } from './canonical-auth-store/refresh-ledger.js';
+import { createRefreshSpend } from './canonical-auth-store/refresh-spend.js';
+import { prepareRunnerUpdatedAuth, runnerReadbackFailure } from './canonical-auth-store/runner-readback.js';
+import { assertReasonableLastRefresh, compareCanonicalStamps, nextCanonicalStamp, normalizeLastRefresh } from './canonical-auth-store/stamps.js';
 
-const MIN_REFRESH_EPOCH_MS = Date.UTC(2000, 0, 1);
-const MAX_FUTURE_SKEW_MS = 300 * 1000;
-// Treat an access token as unverifiable slightly before its hard expiry so a
-// probe never lands in the window where the native CLI would want to refresh
-// (codex refreshes proactively within 5 minutes of its JWT expiry; Claude
-// refreshes at expiry).
-const ACCESS_PROBE_MARGIN_MS = 300 * 1000;
+export { assertReasonableLastRefresh } from './canonical-auth-store/stamps.js';
+export { unverifiableWithoutRefreshSpend } from './canonical-auth-store/credential-rules.js';
+export type { HostLoginRejectionInput, HostLoginRejectionOutcome } from './canonical-auth-store/host-rejection.js';
+
 // All route groups and the verification worker construct their own service
 // instance. Keep the store coordinator process-wide so those independent
 // instances still serialize a shared per-engine refresh-token lineage.
@@ -217,20 +205,6 @@ export interface CanonicalAuthStoreService {
    * digest; false when it moved on or was not verified.
    */
   failRefreshSpendHead(input: { engine: Engine; accountId: number; digest: string; reason: string }): Promise<boolean>;
-}
-
-export interface HostLoginRejectionInput extends HostLoginRejectionReport {
-  engine: Engine;
-  hostId: number;
-  hostFqdn: string;
-}
-
-export interface HostLoginRejectionOutcome {
-  result: HostLoginRejectionResult;
-  /** Why the report was not applied (stale/declined), for the debug log. */
-  detail?: string;
-  accountId?: number;
-  payloadId?: number;
 }
 
 export function createCanonicalAuthStoreService(deps: CanonicalAuthStoreDeps, ownerAccountId?: number, ownerSourceHostId?: number): CanonicalAuthStoreService {
@@ -1426,133 +1400,21 @@ export function createCanonicalAuthStoreService(deps: CanonicalAuthStoreDeps, ow
     }
   }
 
-  async function recordGrokRefreshCandidate(auth: Record<string, unknown>, base: CanonicalPayloadRow): Promise<CanonicalPayloadRow> {
-    if (!base.accountId || ownerAccountId !== base.accountId) throw new ConflictError('Grok refresh requires its account owner', 'grok_owner_required');
-    const canonical = normalizeGrokAuth(auth, true);
-    const encoded = JSON.stringify(canonical);
-    const entries = runnerValidation.normalizeAuthEntries(canonical, ENGINE_GROK);
-    const identity = inspectCredential(canonical, ENGINE_GROK)!;
-    const now = nowIso();
-    let payloadId = 0;
-    await canonicalTransaction(db, 'auth.grok.candidate', async tx => {
-      await lockAccount(ENGINE_GROK, base.accountId!);
-      const heads = await readHeads(ENGINE_GROK, base.accountId!);
-      if (heads[0]?.payloadId !== base.id || heads[0]?.generation !== base.generation) throw new ConflictError('Grok generation changed during refresh', 'grok_generation_conflict');
-      const generation = (await highestGeneration(tx, ENGINE_GROK, base.generation ?? 0, base.accountId!)) + 1;
-      payloadId = await insertCanonicalPayload(tx, { accountId: base.accountId, engine: ENGINE_GROK, lastRefresh: String(canonical.last_refresh), sha256: runnerValidation.calculateDigest(encoded), body: encrypt(encoded, keyring), sourceHostId: null, createdAt: now, generation, parentPayloadId: base.id, sourceKind: 'grok_refresh', verificationState: 'pending', ...credentialMetadata(identity, keyring.active()) }, keyring);
-      await persistLegacyEntries(tx, payloadId, entries, canonical, ENGINE_GROK, now);
-      await persistAuditLog(tx, { action: 'grok.auth.refresh.candidate', engine: ENGINE_GROK, details: JSON.stringify({ account_id: base.accountId, payload_id: payloadId, base_generation: base.generation, generation }), createdAt: now });
-    });
-    return (await db.select().from(authPayloads).where(eq(authPayloads.id, payloadId)))[0]!;
-  }
-
-  async function promoteGrokRefreshCandidate(payloadId: number, base: CanonicalPayloadRow): Promise<boolean> {
-    if (!base.accountId || ownerAccountId !== base.accountId) throw new ConflictError('Grok refresh requires its account owner', 'grok_owner_required');
-    return promotePendingQuarantine(payloadId, ENGINE_GROK, base, nowIso(), base.accountId);
-  }
-
-  async function recordKimiRefreshCandidate(auth: Record<string, unknown>, base: CanonicalPayloadRow): Promise<CanonicalPayloadRow> {
-    if (!base.accountId || ownerAccountId !== base.accountId) throw new ConflictError('Kimi refresh requires its account owner', 'kimi_owner_required');
-    const canonical = normalizeKimiAuth(auth, true);
-    const encoded = JSON.stringify(canonical);
-    const entries = runnerValidation.normalizeAuthEntries(canonical, ENGINE_KIMI);
-    const identity = inspectCredential(canonical, ENGINE_KIMI)!;
-    const now = nowIso();
-    let payloadId = 0;
-    await canonicalTransaction(db, 'auth.kimi.candidate', async tx => {
-      await lockAccount(ENGINE_KIMI, base.accountId!);
-      const heads = await readHeads(ENGINE_KIMI, base.accountId!);
-      if (heads[0]?.payloadId !== base.id || heads[0]?.generation !== base.generation) throw new ConflictError('Kimi generation changed during refresh', 'kimi_generation_conflict');
-      const generation = (await highestGeneration(tx, ENGINE_KIMI, base.generation ?? 0, base.accountId!)) + 1;
-      payloadId = await insertCanonicalPayload(tx, { accountId: base.accountId, engine: ENGINE_KIMI, lastRefresh: String(canonical.last_refresh), sha256: runnerValidation.calculateDigest(encoded), body: encrypt(encoded, keyring), sourceHostId: null, createdAt: now, generation, parentPayloadId: base.id, sourceKind: 'kimi_refresh', verificationState: 'pending', ...credentialMetadata(identity, keyring.active()) }, keyring);
-      await persistLegacyEntries(tx, payloadId, entries, canonical, ENGINE_KIMI, now);
-      await persistAuditLog(tx, { action: 'kimi.auth.refresh.candidate', engine: ENGINE_KIMI, details: JSON.stringify({ account_id: base.accountId, payload_id: payloadId, base_generation: base.generation, generation }), createdAt: now });
-    });
-    return (await db.select().from(authPayloads).where(eq(authPayloads.id, payloadId)))[0]!;
-  }
-
-  async function promoteKimiRefreshCandidate(payloadId: number, base: CanonicalPayloadRow): Promise<boolean> {
-    if (!base.accountId || ownerAccountId !== base.accountId) throw new ConflictError('Kimi refresh requires its account owner', 'kimi_owner_required');
-    return promotePendingQuarantine(payloadId, ENGINE_KIMI, base, nowIso(), base.accountId);
-  }
-
-  async function recordHostLoginRejection(input: HostLoginRejectionInput): Promise<HostLoginRejectionOutcome> {
-    const { engine, digest } = input;
-    if (engine !== ENGINE_CLAUDE) return { result: 'declined', detail: 'engine does not report login rejections' };
-    const accountId = await new ProviderAccountsService(db, keyring).accountOfDigest(engine, digest);
-    if (accountId === undefined) return { result: 'stale', detail: 'digest names no account payload' };
-    // The store's own lock: an upload of the same account orders wholly
-    // before (the head moved on, the report is stale) or after (it repairs).
-    return withEngineStoreLock(`${engine}:${accountId}`, async (): Promise<HostLoginRejectionOutcome> => {
-      const row = await runnerValidation.resolveCanonicalPayload(engine, accountId);
-      if (!row || row.sha256 !== digest || row.engine !== engine || row.accountId !== accountId)
-        return { result: 'stale', detail: 'digest is not the account head', accountId };
-      if (row.verificationState === 'failed') return { result: 'already_failed', accountId, payloadId: row.id };
-      if (row.verificationState !== 'verified')
-        return { result: 'declined', detail: `head is ${row.verificationState}`, accountId, payloadId: row.id };
-      const validated = runnerValidation.validateCanonicalPayload(row);
-      const identity = validated ? inspectCredential(validated.auth, engine) : null;
-      if (!validated || !identity || identity.kind !== 'claude_oauth' || identity.refresh === '')
-        return { result: 'declined', detail: 'head is not a refreshable OAuth login', accountId, payloadId: row.id };
-      // Claude Code refreshes only an access token that is (about to be)
-      // expired. A head still live for longer cannot be the one whose refresh
-      // failed, and the verification worker can probe it directly.
-      if (!accessCredentialExpired(identity, Date.now() + ACCESS_PROBE_MARGIN_MS))
-        return { result: 'declined', detail: 'head access token is not due for refresh', accountId, payloadId: row.id };
-      const headAccountUuid = claudeAccountUuid(validated.auth);
-      if (input.accountUuid && headAccountUuid && input.accountUuid !== headAccountUuid)
-        return { result: 'declined', detail: 'cleared login names another Claude account', accountId, payloadId: row.id };
-      const now = nowIso();
-      await patchCanonicalPayload(db, row.id, {
-        verificationState: 'failed',
-        verificationCheckedAt: now,
-        verificationReason: hostLoginRejectionReason(input.hostFqdn, now),
-      });
-      await appendAuditLog(db, {
-        hostId: input.hostId,
-        engine,
-        action: 'provider_account.login_rejected',
-        details: JSON.stringify({
-          account_id: accountId,
-          payload_id: row.id,
-          host_id: input.hostId,
-          reason: HOST_LOGIN_REJECTION_REASON,
-          canonical_last_refresh: row.lastRefresh,
-          reported_last_refresh: input.lastRefresh,
-        }),
-        createdAt: now,
-      });
-      wsPublisher.publish('auth.invalidated', { engine, account_id: accountId });
-      wsPublisher.publish('accounts.updated', { account_id: accountId });
-      return { result: 'applied', accountId, payloadId: row.id };
-    });
-  }
-
-  async function promoteRefreshSpendCandidate(payloadId: number, base: CanonicalPayloadRow): Promise<boolean> {
-    const engine = base.engine as Engine;
-    if (!base.accountId || (engine !== ENGINE_CLAUDE && engine !== ENGINE_CODEX))
-      throw new ConflictError('Refresh spend promotes only account-scoped Claude/Codex heads', 'refresh_spend_invalid');
-    return withEngineStoreLock(`${engine}:${base.accountId}`, () =>
-      promotePendingQuarantine(payloadId, engine, base, nowIso(), base.accountId!));
-  }
-
-  async function failRefreshSpendHead(input: { engine: Engine; accountId: number; digest: string; reason: string }): Promise<boolean> {
-    const { engine, accountId, digest } = input;
-    return withEngineStoreLock(`${engine}:${accountId}`, async () => {
-      const row = await runnerValidation.resolveCanonicalPayload(engine, accountId);
-      if (!row || row.sha256 !== digest || row.accountId !== accountId || row.verificationState !== 'verified') return false;
-      await patchCanonicalPayload(db, row.id, {
-        verificationState: 'failed',
-        verificationCheckedAt: nowIso(),
-        verificationReason: input.reason.slice(0, 500),
-      });
-      wsPublisher.publish('auth.invalidated', { engine, account_id: accountId });
-      wsPublisher.publish('accounts.updated', { account_id: accountId });
-      return true;
-    });
-  }
-
-  return { storeCandidate, servedVerificationSnapshot, ensureServedVerification, recordGrokRefreshCandidate, promoteGrokRefreshCandidate, recordKimiRefreshCandidate, promoteKimiRefreshCandidate, recordHostLoginRejection, promoteRefreshSpendCandidate, failRefreshSpendHead };
+  const ledger = createRefreshLedger({ db, keyring, runnerValidation, ownerAccountId, lockAccount, readHeads, persistLegacyEntries, promotePendingQuarantine });
+  const { recordHostLoginRejection } = createHostRejections({ db, keyring, runnerValidation, withEngineStoreLock });
+  const spend = createRefreshSpend({ db, runnerValidation, withEngineStoreLock, promotePendingQuarantine });
+  return {
+    storeCandidate,
+    servedVerificationSnapshot,
+    ensureServedVerification,
+    recordGrokRefreshCandidate: ledger.recordGrokRefreshCandidate,
+    promoteGrokRefreshCandidate: ledger.promoteGrokRefreshCandidate,
+    recordKimiRefreshCandidate: ledger.recordKimiRefreshCandidate,
+    promoteKimiRefreshCandidate: ledger.promoteKimiRefreshCandidate,
+    recordHostLoginRejection,
+    promoteRefreshSpendCandidate: spend.promoteRefreshSpendCandidate,
+    failRefreshSpendHead: spend.failRefreshSpendHead,
+  };
 }
 
 export async function touchHostAuthFields(
@@ -1590,159 +1452,6 @@ export async function touchHostAuthState(
   await mutateOwnerState(owner,{kind:'auth.host.canonical-state',payload:{hostId,payloadId,digest,engine},prepare(c){const current=c.draft.table('hostAuthStates').get([hostId,engine]);if(current?.payloadId===payloadId&&current.seenDigest===digest)return null;c.draft.upsert('hostAuthStates',value);c.write(tx=>tx.insert(hostAuthStates).values(value).onDuplicateKeyUpdate({set:{payloadId,seenDigest:digest,seenAt:now}}));return null;}});return;
 }
 
-export function assertReasonableLastRefresh(value: string, field: string): void {
-  if (!isRfc3339(value)) throw new ValidationError(`${field} must be an RFC3339 timestamp`, { param: field });
-  const ts = parseRfc3339Millis(value);
-  if (ts === null) throw new ValidationError(`${field} must be an RFC3339 timestamp`, { param: field });
-  if (ts < MIN_REFRESH_EPOCH_MS) throw new ValidationError(`${field} is implausibly old`, { param: field });
-  if (ts > Date.now() + MAX_FUTURE_SKEW_MS)
-    throw new ValidationError(`${field} is in the future`, { param: field });
-}
-
-function prepareRunnerUpdatedAuth(
-  updatedAuth: unknown,
-  sourceAuth: Record<string, unknown>,
-  uploadLastRefresh: string,
-  engine: Engine,
-  runnerValidation: RunnerValidationService,
-):
-  | {
-      ok: true;
-      canonical: Record<string, unknown>;
-      encoded: string;
-      digest: string;
-      entries: NormalizedAuthEntry[];
-    }
-  | { ok: false; reason?: string } {
-  if (!updatedAuth || typeof updatedAuth !== 'object' || Array.isArray(updatedAuth)) return { ok: false };
-  const returned = { ...(updatedAuth as Record<string, unknown>) };
-  const sourceIdentity = inspectCredential(sourceAuth, engine);
-  const updatedIdentity = inspectCredential(returned, engine);
-  if (!sourceIdentity) return { ok: false, reason: 'updated_auth_source_credential_uninspectable' };
-  if (!updatedIdentity) return { ok: false, reason: 'updated_auth_no_inspectable_credential' };
-  if (updatedIdentity.kind !== sourceIdentity.kind) {
-    return { ok: false, reason: 'updated_auth_credential_kind_changed' };
-  }
-  if (sourceIdentity.refresh && !updatedIdentity.refresh) {
-    return { ok: false, reason: 'updated_auth_refresh_token_lost' };
-  }
-  const updated = projectNativeOauthBearer(returned, updatedIdentity, engine);
-  // Codex and Claude own their native credential files and may rewrite them
-  // without our wrapper-only generation field. The runner just observed that
-  // rewrite during this verified probe, so inherit the upload generation
-  // instead of discarding the refreshed token.
-  const rawUpdatedLast = typeof updated.last_refresh === 'string' ? updated.last_refresh.trim() : '';
-  const updatedLast = rawUpdatedLast || uploadLastRefresh;
-  try {
-    assertReasonableLastRefresh(updatedLast, 'updated_auth.last_refresh');
-  } catch {
-    return { ok: false, reason: 'updated_auth_invalid_last_refresh' };
-  }
-  updated.last_refresh = normalizeLastRefresh(updatedLast);
-  if (compareCanonicalStamps(updatedLast, uploadLastRefresh) < 0) {
-    return { ok: false, reason: 'updated_auth_older_than_upload' };
-  }
-  const withFallback = runnerValidation.ensureAuthsFallback(updated, engine);
-  const entries = runnerValidation.normalizeAuthEntries(withFallback, engine);
-  if (!runnerValidation.hasUsableEngineCredential(withFallback, engine)) {
-    return { ok: false, reason: 'updated_auth_no_usable_tokens' };
-  }
-  const canonical = runnerValidation.canonicalizeAuthPayload(
-    withFallback,
-    entries,
-    normalizeLastRefresh(updatedLast),
-    engine,
-  );
-  const encoded = JSON.stringify(canonical);
-  return {
-    ok: true,
-    canonical,
-    encoded,
-    digest: runnerValidation.calculateDigest(encoded),
-    entries,
-  };
-}
-
-function projectNativeOauthBearer(
-  auth: Record<string, unknown>,
-  identity: NonNullable<ReturnType<typeof inspectCredential>>,
-  engine: Engine,
-): Record<string, unknown> {
-  if (identity.kind === 'api_key') return auth;
-  const target = engine === ENGINE_CLAUDE ? 'api.anthropic.com' : engine === ENGINE_GROK ? 'cli-chat-proxy.grok.com' : engine === ENGINE_KIMI ? 'api.kimi.com' : 'api.openai.com';
-  const rawAuths = isObjectRecord(auth.auths) ? auth.auths : {};
-  const rawNativeEntry = isObjectRecord(rawAuths[target]) ? rawAuths[target] : {};
-  return {
-    ...auth,
-    auths: {
-      ...rawAuths,
-      [target]: {
-        ...rawNativeEntry,
-        token: identity.access,
-        token_type:
-          typeof rawNativeEntry.token_type === 'string' && rawNativeEntry.token_type.trim()
-            ? rawNativeEntry.token_type
-            : 'bearer',
-      },
-    },
-  };
-}
-
-// The one OAuth shape a live probe can only check by consuming refresh
-// material: access token expired (or about to), refresh token present and
-// unexpired. Anything else either probes cleanly on its access token or is
-// dead outright and may fail definitively. Applies to both engines — Anthropic
-// and OpenAI both rotate refresh tokens per use, and a probe-side spend races
-// host-side native refreshes of the same grant (Anthropic revokes the family
-// outright; OpenAI locks out reuse beyond a short grace).
-// Exported for the verification worker, which uses it to skip the ensure
-// round-trip before it starts.
-export function unverifiableWithoutRefreshSpend(
-  identity: ReturnType<typeof inspectCredential>,
-): boolean {
-  return (
-    identity !== null &&
-    (identity.kind === 'claude_oauth' || identity.kind === 'codex_oauth') &&
-    identity.refresh !== '' &&
-    accessCredentialExpired(identity, Date.now() + ACCESS_PROBE_MARGIN_MS) &&
-    !refreshCredentialExpired(identity)
-  );
-}
-
-function sharesConsumableCredentialLineage(
-  candidate: NonNullable<ReturnType<typeof inspectCredential>>,
-  selected: NonNullable<ReturnType<typeof inspectCredential>>,
-): boolean {
-  if (candidate.kind !== selected.kind) return false;
-  if (candidate.kind === 'api_key') return candidate.access === selected.access;
-  return (
-    candidate.access === selected.access ||
-    (candidate.refresh !== '' && selected.refresh !== '' && candidate.refresh === selected.refresh)
-  );
-}
-
-function claudeAccountUuid(auth: Record<string, unknown>): string | null {
-  const oauth = isObjectRecord(auth.claudeAiOauth) ? auth.claudeAiOauth : null;
-  const value = typeof oauth?.accountUuid === 'string' ? oauth.accountUuid.trim() : '';
-  return value === '' ? null : value;
-}
-
-function isObjectRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
-function runnerReadbackFailure(verdict: Awaited<ReturnType<RunnerClient['verify']>>): string | null {
-  if (verdict.auth_readback === 'error') {
-    return typeof verdict.auth_readback_error === 'string' && verdict.auth_readback_error.trim()
-      ? verdict.auth_readback_error.trim()
-      : 'post-probe credential file unreadable';
-  }
-  if (verdict.auth_readback === 'updated' && verdict.updated_auth === undefined) {
-    return 'runner reported changed credentials without replacement bytes';
-  }
-  return null;
-}
-
 async function markPayloadFailed(
   db: Database,
   payloadId: number,
@@ -1761,33 +1470,3 @@ function normalizeVerificationState(value: string): 'pending' | 'verified' | 'fa
   return value === 'verified' || value === 'failed' ? value : 'pending';
 }
 
-function normalizeLastRefresh(value: string): string {
-  const normalized = normalizeRfc3339Nanos(value);
-  if (!normalized)
-    throw new ValidationError('last_refresh must be an RFC3339 timestamp', { param: 'last_refresh' });
-  return normalized;
-}
-
-function nextCanonicalStamp(current: string, reflectRotationTime = false): string {
-  const currentNanos = parseRfc3339Nanos(current);
-  if (currentNanos === null) {
-    throw new ServiceUnavailableError('Canonical auth timestamp is invalid', 'canonical_timestamp_exhausted');
-  }
-  const nowNanos = BigInt(Date.now()) * 1_000_000n;
-  const nextNanos = reflectRotationTime && nowNanos > currentNanos ? nowNanos : currentNanos + 1_000_000n;
-  if (nextNanos > nowNanos + BigInt(MAX_FUTURE_SKEW_MS) * 1_000_000n) {
-    throw new ServiceUnavailableError(
-      'Canonical auth timestamp cannot advance within the accepted future-skew bound',
-      'canonical_timestamp_exhausted',
-    );
-  }
-  return formatRfc3339Nanos(nextNanos);
-}
-
-function compareCanonicalStamps(a: string, b: string): number {
-  const compared = compareRfc3339(a, b);
-  if (compared === null) {
-    throw new ServiceUnavailableError('Canonical auth timestamp is invalid', 'canonical_timestamp_exhausted');
-  }
-  return compared;
-}
