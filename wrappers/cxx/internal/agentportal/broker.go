@@ -93,7 +93,8 @@ type Broker struct {
 const ReceiverOwnerSocketName = "receiver-owner.sock"
 
 func newBrokerDir() (string, error) {
-	const prefix = "cxx-agent-portal-"
+	const prefix = brokerDirPrefix
+	sweepOwnBrokerDirs() // killed sessions cannot remove their own
 	dir, err := os.MkdirTemp("", prefix)
 	if err != nil {
 		return "", err
