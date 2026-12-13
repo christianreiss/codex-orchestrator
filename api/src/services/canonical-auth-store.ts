@@ -618,12 +618,12 @@ export function createCanonicalAuthStoreService(deps: CanonicalAuthStoreDeps, ow
         // temporary file. Mark the selected head failed with the real reason;
         // an empty/unreadable file is not a rotated credential generation.
         const reason = (verdict.reason ?? 'runner verification failed').slice(0, 500);
-        await markPayloadFailed(db, row.id, now, reason, engine, accountId);
+        await markPayloadFailed(db, row.id, now, reason, { engine, accountId, headFailed: !retryingQuarantine });
         return { ...unchanged, state: 'failed', reason };
       }
       if (unsafeReason) {
         const reason = unsafeReason;
-        await markPayloadFailed(db, row.id, now, reason, engine, accountId);
+        await markPayloadFailed(db, row.id, now, reason, { engine, accountId, headFailed: !retryingQuarantine });
         return { ...unchanged, state: 'failed', reason };
       }
 
@@ -657,13 +657,13 @@ export function createCanonicalAuthStoreService(deps: CanonicalAuthStoreDeps, ow
               verdict.reason ? `: ${verdict.reason}` : ''
             }`
           ).slice(0, 500);
-          await markPayloadFailed(db, row.id, now, reason, engine, accountId);
+          await markPayloadFailed(db, row.id, now, reason, { engine, accountId, headFailed: !retryingQuarantine });
           return { ...unchanged, state: 'failed', reason };
         } catch {
           const reason = definitive
             ? 'runner refreshed auth before definitive rejection but failed replacement persistence'
             : 'runner refreshed auth after an inconclusive probe but canonical persistence failed';
-          await markPayloadFailed(db, row.id, now, reason, engine, accountId);
+          await markPayloadFailed(db, row.id, now, reason, { engine, accountId, headFailed: !retryingQuarantine });
           return { ...unchanged, state: 'failed', reason };
         }
       }
@@ -676,12 +676,7 @@ export function createCanonicalAuthStoreService(deps: CanonicalAuthStoreDeps, ow
       // credential bytes is not evidence that the known-good head is bad.
       if (!verdict.ok && !verdict.definitive) return unchanged;
       if (!verdict.ok) {
-        await patchCanonicalPayload(db, row.id, {
-            verificationState: 'failed',
-            verificationCheckedAt: now,
-            verificationReason: (verdict.reason ?? 'runner verification failed').slice(0, 500),
-          });
-        wsPublisher.publish('auth.invalidated', { engine, account_id: accountId ?? null });
+        await markPayloadFailed(db, row.id, now, verdict.reason ?? 'runner verification failed', { engine, accountId, headFailed: !retryingQuarantine });
         return { ...unchanged, state: 'failed', reason: verdict.reason };
       }
 
@@ -708,14 +703,12 @@ export function createCanonicalAuthStoreService(deps: CanonicalAuthStoreDeps, ow
             );
           }
           if (retryingQuarantine) {
-            await markPayloadFailed(
-              db,
-              row.id,
-              now,
-              'runner refreshed credential; verified replacement promoted',
-              engine,
-              accountId,
-            );
+            // The retired candidate never was the head: nothing to announce.
+            await patchCanonicalPayload(db, row.id, {
+              verificationState: 'failed',
+              verificationCheckedAt: now,
+              verificationReason: 'runner refreshed credential; verified replacement promoted',
+            });
           }
           return {
             state: 'verified',
@@ -729,7 +722,7 @@ export function createCanonicalAuthStoreService(deps: CanonicalAuthStoreDeps, ow
           // cannot be made canonical, the pre-refresh blob must not be stamped
           // verified and served as though the rotation never happened.
           const reason = 'runner refreshed auth but canonical persistence failed';
-          await markPayloadFailed(db, row.id, now, reason, engine, accountId);
+          await markPayloadFailed(db, row.id, now, reason, { engine, accountId, headFailed: !retryingQuarantine });
           return { ...unchanged, state: 'failed', reason };
         }
       }
@@ -759,14 +752,12 @@ export function createCanonicalAuthStoreService(deps: CanonicalAuthStoreDeps, ow
             );
           }
           if (retryingQuarantine) {
-            await markPayloadFailed(
-              db,
-              row.id,
-              now,
-              'runner verified normalized credential; replacement promoted',
-              engine,
-              accountId,
-            );
+            // The retired candidate never was the head: nothing to announce.
+            await patchCanonicalPayload(db, row.id, {
+              verificationState: 'failed',
+              verificationCheckedAt: now,
+              verificationReason: 'runner verified normalized credential; replacement promoted',
+            });
           }
           return {
             state: 'verified',
@@ -777,7 +768,7 @@ export function createCanonicalAuthStoreService(deps: CanonicalAuthStoreDeps, ow
           };
         } catch {
           const reason = 'runner verified normalized auth but canonical persistence failed';
-          await markPayloadFailed(db, row.id, now, reason, engine, accountId);
+          await markPayloadFailed(db, row.id, now, reason, { engine, accountId, headFailed: !retryingQuarantine });
           return { ...unchanged, state: 'failed', reason };
         }
       }
@@ -962,20 +953,23 @@ export async function touchHostAuthState(
   await mutateOwnerState(owner,{kind:'auth.host.canonical-state',payload:{hostId,payloadId,digest,engine},prepare(c){const current=c.draft.table('hostAuthStates').get([hostId,engine]);if(current?.payloadId===payloadId&&current.seenDigest===digest)return null;c.draft.upsert('hostAuthStates',value);c.write(tx=>tx.insert(hostAuthStates).values(value).onDuplicateKeyUpdate({set:{payloadId,seenDigest:digest,seenAt:now}}));return null;}});return;
 }
 
+/**
+ * Fails a payload. `auth.invalidated` is published only when that payload was
+ * the head: a quarantined candidate being retried was never served.
+ */
 async function markPayloadFailed(
   db: Database,
   payloadId: number,
   checkedAt: string,
   reason: string,
-  engine: Engine,
-  accountId: number | undefined,
+  scope: { engine: Engine; accountId: number | undefined; headFailed: boolean },
 ): Promise<void> {
   await patchCanonicalPayload(db, payloadId, {
       verificationState: 'failed',
       verificationCheckedAt: checkedAt,
       verificationReason: reason.slice(0, 500),
     });
-  wsPublisher.publish('auth.invalidated', { engine, account_id: accountId ?? null });
+  if (scope.headFailed) wsPublisher.publish('auth.invalidated', { engine: scope.engine, account_id: scope.accountId ?? null });
 }
 
 function normalizeVerificationState(value: string): 'pending' | 'verified' | 'failed' {
