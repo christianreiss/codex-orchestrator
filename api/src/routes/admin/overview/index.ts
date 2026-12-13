@@ -48,6 +48,7 @@ import { adminSpaHtmlPreHandler } from '../pages/static.js';
 import { engineMessage } from '../parse.js';
 import { CLAUDE_DEFAULT_MODEL } from '../../../services/claude-models.js';
 import { assertFleetEngineEnabledForAdmin, disabledEngines, readFleetEngineState } from '../../../services/engine-switch.js';
+import type { HostDetailOverview, HostDetailRow, HostListRow } from '../../../contracts/hosts.js';
 
 function intQuery(value: unknown, fallback: number): number {
   const n = Number(value);
@@ -420,7 +421,7 @@ kimi_version_stale: isClientVersionStale(kimiAvailable?.fetched_at),
       [ENGINE_KIMI]: kimiCanonical?.sha256 ?? null,
     };
     return ok({
-      hosts: rows.map((h) => {
+      hosts: rows.map((h): HostListRow<Date> => {
         const auth = hostAuthSummary(h, canonicalDigests);
         return {
           engine_readiness: hostEngineReadiness(h, targets),
@@ -600,7 +601,7 @@ kimi_recent_digests: [],
         auto_update_label: null,
         config_version: Number(h.configVersion ?? 0),
         ...installerState(installerRows[0]),
-      },
+      } satisfies HostDetailRow<Date>,
       overview: {
         versions: {
           client_version: resolveAliasedVersion(codexVersions.client_version, codexAvailable),
@@ -619,7 +620,7 @@ kimi_version_stale: isClientVersionStale(kimiAvailable?.fetched_at),
         reverse_dns_enabled: reverseDnsEnabled,
         auto_update_enabled: autoUpdateEnabled,
         inactivity_window_days: inactivityWindowDays,
-      },
+      } satisfies HostDetailOverview,
     });
   });
 
