@@ -162,7 +162,14 @@ func repair(ctx context.Context, seed *config.Config, running string, stderr io.
 	installCtx, stop := context.WithTimeout(ctx, installTimeout)
 	defer stop()
 	fmt.Fprintf(stderr, "Updating cxx from %s to %s before startup…\n", running, target.TargetVersion)
-	exe, err := update.Install(installCtx, cfg.WithSourcePath(seed.SourcePath()), slog.New(slog.DiscardHandler))
+	// verifyTarget judged the offer against the configuration fetched above.
+	// No Protect: this route has never uploaded an unsent login before the
+	// swap; the new binary continues the same launch. Reexec happens in
+	// attemptRepair, once the maintenance lock is released.
+	exe, err := update.Transaction{
+		Resolve: update.Resolved(cfg.WithSourcePath(seed.SourcePath())),
+		Logger:  slog.New(slog.DiscardHandler),
+	}.Run(installCtx)
 	return exe, target.TargetVersion, err
 }
 
