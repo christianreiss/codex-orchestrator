@@ -8,7 +8,7 @@
 </script>
 
 <CommandPrimitive.List
-  class={cn("max-h-[300px] overflow-y-auto overflow-x-hidden", className)}
+  class={cn("max-h-[min(300px,var(--bits-popover-content-available-height,300px))] overflow-y-auto overflow-x-hidden", className)}
   tabindex={0}
   {...rest}
 >

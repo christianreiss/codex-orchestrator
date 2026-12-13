@@ -139,3 +139,19 @@ test('wake-ups paused because their agent is gone are hidden until All is chosen
  await expect(page.getByRole('cell',{name:/^Dead review/})).toBeVisible();
  await expect(page.getByText('Paused: Agent gone for 24 h or more. Enable to restore.')).toBeVisible();
 });
+
+test('the agent list is capped to the window height and scrolls inside it',async({page})=>{
+ await fixture(page);
+ const addresses=Array.from({length:14},(_,n)=>{const uuid='00000000-0000-4000-8000-'+String(n).padStart(12,'0');return {id:uuid,address:'agent:'+uuid,name:'Agent '+n,alias:null,engine:'codex',username:'operator',fqdn:'host.example',host_id:1};});
+ await page.route('**/admin/agent-messaging/addresses',route=>route.request().headers().accept?.includes('application/json')?route.fulfill({json:{addresses}}):route.fallback());
+ await page.setViewportSize({width:1280,height:360});
+ await page.goto('/admin/schedules');
+ await page.getByRole('button',{name:'Create schedule'}).click();
+ await page.getByRole('combobox',{name:'Target agent'}).click();
+ await expect(page.getByRole('option')).toHaveCount(14);
+ const inWindow=(selector:string)=>page.locator(selector).evaluate(el=>{const box=el.getBoundingClientRect();return box.top>=0&&box.bottom<=innerHeight;});
+ await expect.poll(()=>inWindow('[data-popover-content] [role=listbox]')).toBe(true);
+ const last=page.getByRole('option',{name:/Agent 13/});
+ await last.scrollIntoViewIfNeeded();
+ await expect(last).toBeInViewport({ratio:1});
+});
