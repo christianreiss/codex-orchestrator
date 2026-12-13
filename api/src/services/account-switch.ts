@@ -7,6 +7,7 @@ import { nowIso } from '../util/timestamp.js';
 import type { Engine } from '../util/engine.js';
 import { mutateOwnerState, ownerRuntimeFor } from '../control-plane/state/runtime.js';
 import { isLiveLease, ownedAccount, ownedAccountUsable } from '../control-plane/streams/provider-leases.js';
+import { pickLaunchAccount, projectPool } from '../control-plane/streams/provider-pool.js';
 import { stageUpdate } from '../control-plane/state/rows.js';
 import { appendAuditLog, persistAuditLog } from './audit-log.js';
 import { wsPublisher } from '../ws/publisher.js';
@@ -1454,9 +1455,11 @@ export class AccountSwitchService {
       live ?? (await readLiveSwitch(this.db, engine)),
       planned,
     );
-    const blocked = new Set(pool.filter((a) => a.emulation_blocked).map((a) => a.id));
-    const admitted = launchCandidates.filter((c) => !blocked.has(c.id));
-    const launch = selectForLaunch(policy, admitted.length ? admitted : launchCandidates, limitPercent, Date.now());
+    // The account a launch would really get: the launch pick itself (`acquireOwnedProvider`).
+    const owner = ownerRuntimeFor(this.db);
+    owner.assertOwner();
+    const snapshot = owner.state.snapshot();
+    const launch = pickLaunchAccount(snapshot, projectPool(snapshot, engine, now), { threshold: limitPercent }).account;
     const ceiling = policyCeiling(policy, limitPercent);
     const views = drainViews(await readStoredDrains(this.db, engine), (id) => pool.find((a) => a.id === id), (id) => accountCeiling(policy, id, ceiling), now);
     const withDrain = pool.map((a) => ({ ...a, drain: (views.get(a.id) as DrainView | undefined) ?? null }));
