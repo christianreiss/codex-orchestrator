@@ -283,7 +283,11 @@ the native target when it returns `no_update`. The wrapper retains a supported
 installed version and uses its minimum only to repair a missing or unsupported
 CLI. An explicit `update` needs a concrete target. A lower supported version
 can be selected by an exact pin. A disabled update or an operator-supplied
-binary path skips native installation.
+binary path skips native installation. Unlike Grok, Kimi reinstalls only when
+the installed version differs from the target: Kimi is outside the
+[Linux engine libc selection](OVERVIEW.md#linux-engine-libc-selection), so a
+same-version run has no libc variant to reconcile (`InstallWanted` in
+`internal/app/kimi/core.go` and `internal/app/grok/core.go`).
 
 `ckx` shares the root-in-another-user's-home guard and the root-owned config
 repair of cxx 0.9.224 with the other personas (`~/.kimi-code`, `~/.ckx` and a
