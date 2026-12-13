@@ -14,7 +14,7 @@ import { randomUUID } from 'node:crypto';
 import { posix } from 'node:path';
 import { eq, inArray } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
-import { externalClients, hosts, type ExternalClient, type Host } from '../../db/schema.js';
+import { externalClients, type ExternalClient, type Host } from '../../db/schema.js';
 import type { Env } from '../../env.js';
 import { ApiError, ConflictError, ForbiddenError, NotFoundError, ServiceUnavailableError } from '../../http/errors.js';
 import type { Keyring } from '../../security/keyring.js';
@@ -23,6 +23,7 @@ import { pollOwnedControl, realignOwnedControl } from '../../control-plane/strea
 import { mutateOwnerState, ownerRuntimeFor, requireOwnerRuntime, type OwnerRuntime } from '../../control-plane/state/runtime.js';
 import { stageReleaseFixedName } from '../../control-plane/state/names.js';
 import { registerOwnedMessagingSession } from '../../control-plane/state/session-registration.js';
+import { requestHost } from '../../control-plane/state/admission.js';
 import { claimOwnedDelivery } from '../agent-messaging/owned-claim.js';
 import { acknowledgeOwnedDelivery } from '../agent-messaging/owned-delivery.js';
 import { replyOwnedMessage } from '../agent-messaging/owned-reply.js';
@@ -84,11 +85,16 @@ export class ExternalBridge {
     private readonly keyring: Keyring,
   ) {}
 
-  /** The server-owned host that carries every external session; created at boot. */
-  private async externalHost(): Promise<Host> {
-    const [host] = await this.db.select().from(hosts).where(eq(hosts.internalRole, EXTERNAL_ROLE)).limit(1);
-    if (!host) throw new ServiceUnavailableError('External clients are not provisioned', 'external_host_missing');
-    return host;
+  /**
+   * The server-owned host that carries every external session; created at boot.
+   * Read from owner state: `hosts.internal_role` has no index, and a query here
+   * scanned the table on every re-registration.
+   */
+  private externalHost(runtime: OwnerRuntime): Host {
+    const row = runtime.state.snapshot().hosts.all().find((host) => host.internalRole === EXTERNAL_ROLE);
+    if (!row) throw new ServiceUnavailableError('External clients are not provisioned', 'external_host_missing');
+    // No request presented a credential; registration uses the host's derived fingerprint.
+    return requestHost(row, '');
   }
 
   private readonly ensuring = new Map<string, Promise<unknown>>();
@@ -127,7 +133,7 @@ export class ExternalBridge {
     // A disable racing an in-flight call must not re-take the name it just released.
     if (client.enabled !== 1) throw new ExternalCallError(403, 'client_disabled', 'This client is disabled');
     const runtime = requireOwnerRuntime(this.db);
-    const host = await this.externalHost();
+    const host = this.externalHost(runtime);
     const token = bridgeTokenFor(client.id, client.bridgeSecret);
     const attempt = async (sessionId: string) =>
       registerOwnedMessagingSession(
