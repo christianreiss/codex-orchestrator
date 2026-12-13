@@ -138,4 +138,53 @@ describe('owned portal: messages wait for a connected receiver', () => {
       f.portal.cancelMessage(operator, { sessionId: f.id, messageId: String(sent.message_id) }),
     ).rejects.toMatchObject({ status: 404 });
   });
+
+  // A plain message that answers the open question is stored as kind `answer`
+  // (feedback c9185295). Queued while the receiver is down, it must follow the
+  // message rules: the waiting cap, the 24 h expiry with its notice, and on
+  // expiry the question reopens as it does when the answer is withdrawn.
+  describe('a message that answered the open question', () => {
+    const old = () => new Date(Date.now() - (AGENT_PORTAL_QUEUED_MESSAGE_TTL_SECONDS + 60) * 1000).toISOString();
+    const staleAnswer = (f: ReturnType<typeof fixture>) => {
+      const promptId = f.seedPrompt('text');
+      const messageId = f.seedQueued(old(), '82 cm', { kind: 'answer', promptId });
+      f.upsert('agentPrompts', { ...f.prompt(promptId)!, status: 'answered', answerMessageId: messageId, answeredByUserId: 7, answeredAt: old(), version: 2 });
+      return { promptId, messageId };
+    };
+    const notice = (messageId: string) =>
+      expect.objectContaining({
+        type: 'message_canceled',
+        id: `server:message-dead:${messageId}`,
+        payload: expect.objectContaining({ message_id: messageId, delivery_status: 'canceled', reason: 'expired' }),
+      });
+
+    it('counts toward the waiting cap', async () => {
+      const f = fixture();
+      const promptId = f.seedPrompt('text');
+      await expect(f.send('82 cm')).resolves.toMatchObject({ kind: 'answer', prompt_id: promptId, status: 'queued' });
+      for (let i = 1; i < AGENT_PORTAL_MAX_WAITING_MESSAGES; i++) await f.send(`m${i}`);
+      await expect(f.send('overflow')).rejects.toMatchObject({ code: 'agent_queue_full', status: 409 });
+    });
+
+    it('expires after the TTL when the next message is sent, with a notice, and reopens the question', async () => {
+      const f = fixture();
+      const { promptId, messageId } = staleAnswer(f);
+      const next = await f.send('91 cm');
+      expect(f.message(messageId)).toMatchObject({ status: 'canceled', terminalReason: 'expired' });
+      expect(f.events()).toContainEqual(notice(messageId));
+      // The question is open again, so the new message answers it.
+      expect(next).toMatchObject({ kind: 'answer', prompt_id: promptId });
+      expect(f.prompt(promptId)).toMatchObject({ status: 'answered', answerMessageId: next.message_id });
+    });
+
+    it('expires at claim time with a notice and reopens the question', async () => {
+      const f = fixture({ receiverAttached: true });
+      const { promptId, messageId } = staleAnswer(f);
+      f.aliasBodies();
+      expect(await f.claim()).toBeNull();
+      expect(f.message(messageId)).toMatchObject({ status: 'canceled', terminalReason: 'expired', attempts: 0 });
+      expect(f.events()).toContainEqual(notice(messageId));
+      expect(f.prompt(promptId)).toMatchObject({ status: 'open', answerMessageId: null, answeredByUserId: null });
+    });
+  });
 });

@@ -38,7 +38,7 @@ export function stageUndeliveredNotice(
   keyring: Keyring,
   reason: TerminalReason | null = null,
 ): void {
-  if (!['message', 'close'].includes(message.kind)) return;
+  if (!['message', 'answer', 'close'].includes(message.kind)) return;
   const close = message.kind === 'close';
   const payload = close
     ? {

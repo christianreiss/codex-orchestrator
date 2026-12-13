@@ -900,7 +900,7 @@ export class OwnedPortal {
             const waiting = ctx.draft
               .table('agentMessages')
               .by('sessionId', session.id)
-              .filter((m) => m.kind === 'message' && ['queued', 'leased'].includes(m.status)).length;
+              .filter((m) => TRACKED_KINDS.includes(m.kind) && ['queued', 'leased'].includes(m.status)).length;
             if (waiting >= AGENT_PORTAL_MAX_WAITING_MESSAGES) throw queueFullError();
           }
         } else owning(() => instance(this.runtime, ctx.snapshot, session));
@@ -908,8 +908,9 @@ export class OwnedPortal {
         let rowKind = kind,
           promptId = input.promptId ?? null;
         if (kind === 'message') {
-          // The message stays as written and is delivered as the question's answer.
-          answerPrompt = freeTextPrompt(ctx.snapshot, session.id, text, metadata, now);
+          // The message stays as written and is delivered as the question's answer. The draft
+          // includes a question the expiry sweep above just reopened.
+          answerPrompt = freeTextPrompt(ctx.draft.view(), session.id, text, metadata, now);
           if (answerPrompt) {
             rowKind = 'answer';
             promptId = answerPrompt.id;
@@ -1093,6 +1094,8 @@ export class OwnedPortal {
         terminalReason: 'expired',
         updatedAt: now,
       });
+      // An expired answer reopens its question, as withdrawing it does.
+      releaseAnswer(ctx, row, now);
       stageUndeliveredNotice(ctx, row, now, this.keyring, 'expired');
     }
   }
