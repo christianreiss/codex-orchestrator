@@ -19,7 +19,7 @@
   - A conversation cancel reason over 255 characters is refused with a named 422 instead of a server error.
   - `agent_reply` states one rule for answering coordination messages.
   - Supervisor reminders no longer ask for a result on work that can no longer take one. They point to `agent_send` and stop once the worker has sent the outcome.
-- **Model tiers:** a new model in a Codex or Claude family you have placed takes that family's tier instead of its registry tier. The console shows it as inherited, and you can still place it yourself.
+- **Model tiers:** a Codex or Claude model added to the registry from now on takes the tier you placed its family at, instead of its registry tier. The console shows it as inherited, and you can still place it yourself. Models that exist today, GPT-6.3 Astra included, keep their current tier.
 
 **Later the same day: server and cxx 0.9.254**
 

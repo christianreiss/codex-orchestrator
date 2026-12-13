@@ -7,9 +7,9 @@
  * deviations under `model_tier_overrides`. A `TierResolver` combines both: an
  * exact id or alias resolves to its placement; a Claude `[1m]` variant or a dated
  * snapshot to its base id; other unknown Codex and Claude ids (the CLI's bare
- * aliases, a new version) to their family. A model with no placement of its own
- * that is newer than the placed members of its family takes their placement
- * (see `inheritedPlacement`). A family split by an override falls
+ * aliases, a new version) to their family. A model registered after 0.9.255 with
+ * no placement of its own that is newer than the placed members of its family
+ * takes their placement (see `inheritedPlacement`). A family split by an override falls
  * back to its newest member (the first registry entry). Grok and Kimi rank by
  * exact id only. The engine-maintenance prompt
  * (docs/prompts/engine-maintenance.md) owns keeping the registry current.
@@ -45,7 +45,23 @@ export interface InheritedPlacement {
 }
 
 /**
- * What a model with no placement of its own inherits (operator decision 2026-12-13). The family is
+ * The Codex and Claude ids registered when family inheritance shipped (0.9.255). They never
+ * inherit, so each keeps the tier it had before: its own placement, else its registry tier.
+ * Inheriting would re-tier existing models at deploy: the console used to drop placements equal
+ * to the registry tier, so an operator who moved only an old Opus would see every newer Opus move
+ * too. Only models registered later take their family's placement. Never add an id here.
+ */
+export const REGISTERED_BEFORE_INHERITANCE: Readonly<Partial<Record<Engine, ReadonlySet<string>>>> = {
+  codex: new Set(['gpt-6.2-sol', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6.1-luna', 'gpt-6.3-astra', 'gpt-6.2-astra',
+    'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-luna']),
+  claude: new Set(['claude-fable-5-2', 'claude-fable-5-1', 'claude-fable-5', 'claude-opus-5-5', 'claude-opus-5',
+    'claude-opus-4-8', 'claude-sonnet-5-5', 'claude-sonnet-5', 'claude-opus-4-7', 'claude-sonnet-4-6', 'claude-haiku-5-5',
+    'claude-opus-4-6', 'claude-haiku-4-5-20251001']),
+};
+
+/**
+ * What a model with no placement of its own inherits (operator decision 2026-12-13). Only a model
+ * registered after 0.9.255 inherits (`REGISTERED_BEFORE_INHERITANCE`). The family is
  * the registry's `family` field (Codex and Claude only; Grok's and Kimi's families mix generations).
  * Members are listed newest first, so "older" means later in the registry. The model inherits when
  * at least one older member is placed (`explicit`: id -> tier) and all placed older members share
@@ -55,6 +71,7 @@ export interface InheritedPlacement {
  */
 export function inheritedPlacement(engine: Engine, entry: ModelEntry, explicit: Readonly<Record<string, ModelTier>> | undefined): InheritedPlacement | null {
   if (!FAMILY_ENGINES.includes(engine) || !explicit || explicit[entry.id] !== undefined) return null;
+  if (REGISTERED_BEFORE_INHERITANCE[engine]?.has(entry.id)) return null;
   const members = accepted(engine).filter((member) => member.family === entry.family);
   const older = members.slice(members.indexOf(entry) + 1).filter((member) => explicit[member.id] !== undefined);
   const first = older[0];

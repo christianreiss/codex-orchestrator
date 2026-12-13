@@ -6,6 +6,7 @@ import {
   tierResolver,
   validateModelTierOverrides,
   serializeModelTierOverrides,
+  REGISTERED_BEFORE_INHERITANCE,
   ENGINE_VENDOR,
   renderModelTierGuidance,
   renderSubagentModelGuidance,
@@ -197,55 +198,47 @@ describe('renderModelTierGuidance', () => {
   });
 });
 
-describe('a new family member inherits the operator placement of its family (feedback 46fa07a1)', () => {
+// Inheritance (feedback 46fa07a1) applies only to models registered after 0.9.255; the
+// cases for such a model are in model-tiers-inheritance.test.ts. Models registered then
+// keep the tier they had before inheritance shipped, whatever older members are placed.
+describe('existing models keep their tier when family inheritance ships', () => {
   const placed = (value: unknown) => tierResolver(JSON.stringify(value));
-  const astra = { codex: { 'gpt-6.2-astra': 4, 'gpt-6-astra': 4 } };
+  // The models registered when inheritance shipped; later additions inherit and are not checked here.
+  const families = (engine: typeof ENGINE_CODEX | typeof ENGINE_CLAUDE) =>
+    registryModels(engine).filter((entry) => entry.status !== 'retired' && REGISTERED_BEFORE_INHERITANCE[engine]!.has(entry.id));
 
-  it('puts a model newer than every placed member at the placed tier, in the rendered table', () => {
-    const resolver = placed(astra);
-    expect(resolver.tier(ENGINE_CODEX, 'gpt-6.3-astra')).toBe(4);
-    const latest = buildModelPolicy('codex', true).latest_models;
-    const table = buildModelTierTable([ENGINE_CODEX], { codex: latest }, resolver);
-    expect(table.find((row) => row.tier === 4)?.models.map((entry) => entry.model)).toContain('gpt-6.3-astra');
-    expect(table.find((row) => row.tier === 5)?.models.map((entry) => entry.model) ?? []).not.toContain('gpt-6.3-astra');
-    const guidance = renderModelTierGuidance(table, { engine: ENGINE_CODEX, model: 'gpt-6.3-astra', tier: resolver.tier(ENGINE_CODEX, 'gpt-6.3-astra') });
-    expect(guidance).toContain('(Tier 4)');
+  it('leaves every newer Opus at its tier when the operator placed only an old Opus', () => {
+    const resolver = placed({ claude: { 'claude-opus-4-6': 3 } });
+    expect(resolver.tier(ENGINE_CLAUDE, 'claude-opus-4-6')).toBe(3);
+    for (const id of ['claude-opus-5-5', 'claude-opus-5', 'claude-opus-4-8', 'claude-opus-4-7']) {
+      expect(resolver.tier(ENGINE_CLAUDE, id)).toBe(4);
+      expect(modelTierCatalog(resolver).find((entry) => entry.id === id)).toMatchObject({ tier: 4, inherited_from: null });
+    }
   });
 
-  it('lets an explicit placement of the new model win and ignores families without a placement', () => {
-    expect(placed({ codex: { ...astra.codex, 'gpt-6.3-astra': 5 } }).tier(ENGINE_CODEX, 'gpt-6.3-astra')).toBe(5);
-    expect(placed({ codex: { 'gpt-6.2-sol': 2 } }).tier(ENGINE_CODEX, 'gpt-6.3-astra')).toBe(5);
-    expect(tierResolver(null).tier(ENGINE_CODEX, 'gpt-6.3-astra')).toBe(5);
+  it('leaves GPT-6.3 Astra at its registry tier with every older Astra placed', () => {
+    const resolver = placed({ codex: { 'gpt-6.2-astra': 4, 'gpt-6-astra': 4 } });
+    expect(resolver.tier(ENGINE_CODEX, 'gpt-6.3-astra')).toBe(5);
+    expect(modelTierCatalog(resolver).find((entry) => entry.id === 'gpt-6.3-astra')).toMatchObject({ tier: 5, inherited_from: null });
+    // A placement of its own still moves it.
+    expect(placed({ codex: { 'gpt-6.2-astra': 4, 'gpt-6.3-astra': 4 } }).tier(ENGINE_CODEX, 'gpt-6.3-astra')).toBe(4);
   });
 
-  it('does not inherit when the older placements disagree, or into a model older than the placed one', () => {
-    expect(placed({ codex: { 'gpt-6.2-astra': 4, 'gpt-6-astra': 3 } }).tier(ENGINE_CODEX, 'gpt-6.3-astra')).toBe(5);
-    expect(placed({ codex: { 'gpt-6.2-astra': 4 } }).tier(ENGINE_CODEX, 'gpt-6-astra')).toBe(5);
+  it('resolves every registered Codex and Claude model as before: own placement, else registry tier', () => {
+    for (const engine of [ENGINE_CODEX, ENGINE_CLAUDE] as const) {
+      const entries = families(engine);
+      // The oldest member of each family placed one tier away from its registry tier.
+      const oldest = new Map(entries.map((entry) => [entry.family, entry]));
+      const tiers = Object.fromEntries([...oldest.values()].map((entry) => [entry.id, entry.tier === 1 ? 2 : entry.tier - 1]));
+      const resolver = placed({ [engine]: tiers });
+      for (const entry of entries) expect(resolver.tier(engine, entry.id)).toBe(tiers[entry.id] ?? entry.tier);
+      const ids = new Set(entries.map((entry) => entry.id));
+      expect(modelTierCatalog(resolver).filter((entry) => ids.has(entry.id) && entry.inherited_from !== null)).toEqual([]);
+    }
   });
 
-  it('works for Claude and leaves engines without versioned families alone', () => {
-    expect(placed({ claude: { 'claude-opus-5': 3 } }).tier(ENGINE_CLAUDE, 'claude-opus-5-5')).toBe(3);
-    expect(placed({ grok: { 'grok-4.5': 3 } }).tier(ENGINE_GROK, 'grok-4.7')).toBe(2);
-  });
-
-  it('names the model the inherited placement came from in the console catalog', () => {
-    const entry = (resolver: ReturnType<typeof tierResolver>, id: string) => modelTierCatalog(resolver).find((candidate) => candidate.id === id)!;
-    expect(entry(placed(astra), 'gpt-6.3-astra')).toMatchObject({ default_tier: 5, tier: 4, inherited_from: { id: 'gpt-6.2-astra', label: 'GPT-6.2 Astra' } });
-    expect(entry(placed(astra), 'gpt-6.2-astra').inherited_from).toBeNull();
-    expect(entry(placed({ codex: { ...astra.codex, 'gpt-6.3-astra': 5 } }), 'gpt-6.3-astra')).toMatchObject({ tier: 5, inherited_from: null });
-  });
-
-  it('stores a pin back to the registry default only where the model would inherit another tier', () => {
+  it('stores no pin for an existing model sent at its registry tier', () => {
     const stored = (tiers: unknown) => serializeModelTierOverrides(validateModelTierOverrides(tiers).overrides);
-    // Left out of the write: inherited, nothing stored for it.
-    expect(stored({ codex: astra.codex })).toBe('{"codex":{"gpt-6.2-astra":4,"gpt-6-astra":4}}');
-    // Sent at the registry default while it would inherit 4: the operator's pin.
-    const pinned = stored({ codex: { ...astra.codex, 'gpt-6.3-astra': 5 } });
-    expect(pinned).toBe('{"codex":{"gpt-6.3-astra":5,"gpt-6.2-astra":4,"gpt-6-astra":4}}');
-    expect(placed(JSON.parse(pinned)).tier(ENGINE_CODEX, 'gpt-6.3-astra')).toBe(5);
-    // Without a placed family the default is the default: nothing stored.
-    expect(stored({ codex: { 'gpt-6.3-astra': 5, 'gpt-6.2-sol': 3 } })).toBe('{}');
-    // A move to the tier it would inherit anyway stays the operator's own placement.
-    expect(stored({ codex: { ...astra.codex, 'gpt-6.3-astra': 4 } })).toBe('{"codex":{"gpt-6.3-astra":4,"gpt-6.2-astra":4,"gpt-6-astra":4}}');
+    expect(stored({ codex: { 'gpt-6.3-astra': 5, 'gpt-6.2-astra': 4, 'gpt-6-astra': 4 } })).toBe('{"codex":{"gpt-6.2-astra":4,"gpt-6-astra":4}}');
   });
 });
