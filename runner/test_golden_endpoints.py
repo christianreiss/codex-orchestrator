@@ -333,6 +333,7 @@ for engine in ("grok", "kimi"):
         "usage": {"input_tokens": 1, "output_tokens": 2, "cache_read_input_tokens": 0,
                   "cache_creation_input_tokens": 0}})
     case(f"exec {engine} ok", "/exec", exec_body, const(proc(native)))
+    case(f"exec {engine} slash command", "/exec", {**exec_body, "prompt": "/context"}, const(proc(native)))
     case(f"exec {engine} nonzero", "/exec", exec_body, const(proc("bad", 1, "stderr")))
     case(f"exec {engine} unexpected format", "/exec", exec_body, const(proc("not json")))
     case(f"exec {engine} control refused", "/exec", {**exec_body, "temperature": 0.5, "top_k": 3})

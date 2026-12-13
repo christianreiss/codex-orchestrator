@@ -121,3 +121,20 @@ def test_controls_rejected_before_launch():
         app._exec_prompt(app.ExecRequest(auth_json=auth(), engine="grok", prompt="hi", temperature=0))
     assert error.value.status_code == 400
     run.assert_not_called()
+
+
+@pytest.mark.parametrize("prompt", ["/context", "/compact now", "  /status"])
+def test_slash_command_prompt_reaches_the_model_as_written(prompt, tmp_path):
+    # Grok answers /context and /status itself and runs /compact, also headless;
+    # --verbatim alone does not stop those. A verbatim prompt in Grok's own
+    # wrapper is what a plain prompt becomes.
+    cmd = grok.build_command(prompt, str(tmp_path))
+    assert "--verbatim" in cmd
+    path = cmd[cmd.index("--prompt-file") + 1]
+    assert open(path).read() == f"<user_query>\n{prompt}\n</user_query>"
+
+
+def test_plain_prompt_keeps_grok_wrapping_it(tmp_path):
+    cmd = grok.build_command("user: /context", str(tmp_path))
+    assert "--verbatim" not in cmd
+    assert open(cmd[cmd.index("--prompt-file") + 1]).read() == "user: /context"

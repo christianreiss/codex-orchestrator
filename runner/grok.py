@@ -144,17 +144,29 @@ def verify(auth: dict, timeout: float) -> dict:
                 "grok_version": version()}
 
 
+def user_query(prompt: str) -> str:
+    """How Grok 1.0.106 wraps a prompt before the model sees it."""
+    return f"<user_query>\n{prompt}\n</user_query>"
+
+
 def build_command(prompt: str, home: str, model: str | None = None,
                   system: str | None = None) -> list[str]:
+    # Grok answers a leading `/context` or `/status` itself and runs `/compact`,
+    # also headless, and `--verbatim` alone does not stop that. Such a prompt
+    # goes verbatim inside Grok's own wrapper, so the model gets the request a
+    # plain prompt would make (probe_no_tools.py checks the wrapper).
+    command = prompt.lstrip().startswith("/")
     # `-p -` sends a literal dash. A private prompt file avoids shell parsing,
     # ARG_MAX, and exposing the user's prompt in the process command line.
     path = os.path.join(home, "prompt.txt")
     with open(path, "w", encoding="utf-8") as output:
-        output.write(prompt)
+        output.write(user_query(prompt) if command else prompt)
     os.chmod(path, 0o600)
     cmd = [CLI_PATH, "--no-leader", "--prompt-file", path, "--output-format", "json",
            "--permission-mode", "plan", "--no-subagents", "--disable-web-search",
            *no_tools.GROK_SWITCHES, "--cwd", home]
+    if command:
+        cmd.append("--verbatim")
     if model:
         cmd.extend(["--model", model])
     if system:

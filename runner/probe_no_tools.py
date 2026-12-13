@@ -233,6 +233,9 @@ def probe(label: str, engine: str, build, allowed: tuple = (), expect_image: boo
             faults.append("the attached image is missing")
         if command and json.dumps(prompt)[1:-1] not in sent:
             faults.append("the prompt never reached the provider as written")
+        if engine == "grok" and json.dumps(grok.user_query(prompt))[1:-1] not in sent:
+            # A command prompt goes verbatim in this wrapper (grok.build_command).
+            faults.append("grok no longer wraps a prompt as grok.user_query does")
         print(f"{'FAIL' if faults else 'ok  '} {label}{''.join(chr(10) + '     ' + fault for fault in faults)}", flush=True)
         return faults
     finally:
@@ -293,6 +296,8 @@ def main() -> int:
             stdin_file(home, claude_cli.stream_input(prompt, []))), allowed=("WebSearch",), command=True)
         faults += probe("grok", "grok", lambda prompt, home: (
             grok.build_command(prompt, home, None, "Answer briefly. " * 12_000), None))
+        faults += probe("grok command", "grok", lambda prompt, home: (
+            grok.build_command(prompt, home), None), command=True)
         faults += probe("kimi", "kimi", lambda prompt, home: (kimi.build_command(prompt, home), None))
         for engine, model in (("codex", codex[0]), ("claude", claude), ("grok", "grok-4.6"),
                               ("kimi", kimi.DEFAULT_MODEL)):

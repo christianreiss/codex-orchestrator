@@ -412,6 +412,18 @@ because the text names it. `runner/no_tools.py` holds the switches:
 | Grok | `--tools todo_write` (Grok ignores an empty list) with `--disallowed-tools todo_write,search_tool,use_tool`, `--deny "*"` (also stops `@file` attachments), `--no-memory`, `--no-subagents`, `--disable-web-search` | no tools; Grok's own session-title request keeps its private function |
 | Kimi | agent profile with `tools: []` plus a deny rule for `*` | no tools |
 
+A prompt is someone else's text, so no CLI may read it as its own command
+either. The gateway's chat and message APIs prefix every line with its role
+(`user: …`), but `/v1/completions` passes its prompt as written, so a prompt
+can start with `/`:
+
+| Engine | A prompt that starts with `/` |
+| --- | --- |
+| Codex | `codex exec` sends it as written |
+| Claude | one stream-json message with `client_composed: true` (`claude.stream_input`); without it Claude Code answers `/context` or `/compact` itself, also with `--disable-slash-commands` |
+| Grok | `--verbatim` with the prompt inside Grok's own `<user_query>` wrapper (`grok.user_query`), which is what Grok makes of a plain prompt; without it Grok answers `/context` or `/status` itself and runs `/compact`, and `--verbatim` alone does not stop that |
+| Kimi | `kimi -p` sends it as written |
+
 Two limits. A Codex model newer than the pinned CLI has no entry in the catalog
 file: its online description may still name a tool such as `apply_patch`, which
 fails without an execution environment. And the credential probe runs without
@@ -419,7 +431,10 @@ that catalog, so a verdict never depends on it.
 
 `python /app/probe_no_tools.py` proves this with the CLIs of the image, without
 network or login: a local stand-in for the providers records every request and
-answers with tool calls. Run it after every CLI pin change:
+answers with tool calls. Its `command` cases also send a prompt that starts
+with `/context` and fail when it does not reach the provider as written, and
+every Grok case fails when Grok no longer wraps a prompt as `grok.user_query`
+does. Run it after every CLI pin change:
 
 ```bash
 docker run --rm --network none --entrypoint python <runner image> /app/probe_no_tools.py
