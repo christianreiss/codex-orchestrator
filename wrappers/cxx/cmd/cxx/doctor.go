@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/clihelp"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/engine"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/launcherdoctor"
 	ui "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/terminalui"
 )
@@ -39,10 +40,10 @@ func runLauncherDoctor(args []string, w, stderr io.Writer) int {
 		return 1
 	}
 	var engines, personas []string
-	for _, entry := range []struct{ engine, name string }{{"codex", "cdx"}, {"claude", "clx"}, {"grok", "cgx"}, {"kimi", "ckx"}} {
-		if _, err := exec.LookPath(entry.name); err == nil {
-			engines = append(engines, entry.engine)
-			personas = append(personas, entry.name)
+	for _, d := range engine.All() {
+		if _, err := exec.LookPath(d.Wrapper); err == nil {
+			engines = append(engines, d.Name)
+			personas = append(personas, d.Wrapper)
 		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -86,7 +87,9 @@ func runLauncherDoctor(args []string, w, stderr io.Writer) int {
 // It names the persona commands found on PATH and all four when none was.
 func engineDoctorHint(personas []string) string {
 	if len(personas) == 0 {
-		personas = []string{"cdx", "clx", "cgx", "ckx"}
+		for _, d := range engine.All() {
+			personas = append(personas, d.Wrapper)
+		}
 	}
 	commands := make([]string, len(personas))
 	for i, name := range personas {
