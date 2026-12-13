@@ -45,6 +45,9 @@ function harness() {
   return { ...memory, bridge, client };
 }
 
+const ownedWrites = (fake: ReturnType<typeof harness>['fake']) =>
+  fake.updates.filter((u) => u.table === schema.agentSessions || u.table === schema.agentBusAddresses).length;
+
 describe('external bridge on an idle client', () => {
   it('finds the external host in owner state, not with a hosts query', async () => {
     const { bridge, client, fake } = harness();
@@ -52,5 +55,20 @@ describe('external bridge on an idle client', () => {
     fake.tables.set(schema.hosts, []);
     await bridge.poll(client(), 0);
     expect(client().sessionId).toBeTruthy();
+  });
+
+  it('a following poll keeps the session attached and writes nothing owned', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.parse('2026-12-13T10:00:00.000Z'));
+    const { bridge, client, fake } = harness();
+    await bridge.poll(client(), 0);
+    const writes = ownedWrites(fake), transactions = fake.transactions.length;
+    for (const seconds of [25, 50, 75]) {
+      vi.setSystemTime(Date.parse('2026-12-13T10:00:00.000Z') + seconds * 1000);
+      await bridge.poll(client(), 0);
+    }
+    expect(ownedWrites(fake)).toBe(writes);
+    // Only the once-a-minute last_poll_at touch remains.
+    expect(fake.transactions.length - transactions).toBeLessThanOrEqual(2);
   });
 });

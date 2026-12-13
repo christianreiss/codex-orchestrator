@@ -194,14 +194,13 @@ export class ExternalBridge {
     return { client, runtime, host, sessionId, token, addressId: address.id, instanceId };
   }
 
-  /** Attach presence for this client; a newer attachment replaces (and aborts) the older poll. */
+  /**
+   * Attach presence for this client; a newer attachment replaces (and aborts) the older poll.
+   * The new attachment comes first, so back-to-back polls never show the session
+   * disconnected (each such edge was a `heartbeat_at` write).
+   */
   private attach(client: ExternalClient, v: Virtual): { signal: AbortSignal; release(): void } {
     const previous = this.presence.get(client.id);
-    if (previous) {
-      previous.abort();
-      previous.detach();
-      if (previous.timer) clearTimeout(previous.timer);
-    }
     const session = v.runtime.state.snapshot().sessions.get(v.sessionId)!;
     const handle = ownerPresence(v.runtime).attach({
       connectionId: `external:${client.id}:${randomUUID()}`,
@@ -217,6 +216,11 @@ export class ExternalBridge {
     const controller = new AbortController();
     const entry: Presence = { detach: () => handle.detach(), abort: () => controller.abort() };
     this.presence.set(client.id, entry);
+    if (previous) {
+      previous.abort();
+      previous.detach();
+      if (previous.timer) clearTimeout(previous.timer);
+    }
     return {
       signal: controller.signal,
       release: () => {
