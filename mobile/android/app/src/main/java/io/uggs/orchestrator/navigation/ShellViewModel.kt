@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 /**
  * The shell's state (navigation/): which phase to show, the link banner and the destination
@@ -24,8 +25,8 @@ import kotlinx.coroutines.flow.stateIn
 class ShellViewModel(private val graph: AppGraph) : ViewModel() {
     val phase: StateFlow<ShellPhase> = graph.session.flatMapLatest { session ->
         if (session == null) graph.sessionEnd.map { ShellPhase.Unpaired(it) }
-        else combine(session.me.me, session.me.health, session.live.state) { me, health, link ->
-            shellPhase(true, serverHost(session.connection.server), me.data, health, link, me.loadedAt, null)
+        else combine(session.me.me, session.me.health, session.live.state, session.untrusted) { me, health, link, untrusted ->
+            shellPhase(true, serverHost(session.connection.server), me.data, health, link, me.loadedAt, null, untrusted?.issuer)
         }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, initial())
 
@@ -44,9 +45,14 @@ class ShellViewModel(private val graph: AppGraph) : ViewModel() {
 
     fun signOut() = graph.signOut()
 
+    /** "Trust certificates installed on this device" on a paired device; [onResult] is false when nothing was saved. */
+    fun trustInstalledCertificates(onResult: (Boolean) -> Unit) {
+        viewModelScope.launch { onResult(graph.trustInstalledCertificates()) }
+    }
+
     private fun initial(): ShellPhase {
         val session = graph.session.value ?: return ShellPhase.Unpaired(graph.sessionEnd.value)
         val me = session.me.me.value
-        return shellPhase(true, serverHost(session.connection.server), me.data, session.me.health.value, session.live.state.value, me.loadedAt, null)
+        return shellPhase(true, serverHost(session.connection.server), me.data, session.me.health.value, session.live.state.value, me.loadedAt, null, session.untrusted.value?.issuer)
     }
 }

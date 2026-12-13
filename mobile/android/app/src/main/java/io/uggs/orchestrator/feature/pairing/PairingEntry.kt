@@ -199,7 +199,11 @@ private fun WelcomeStep(notice: SessionEnd?, codeError: PairingCodeError?, onSca
         Text(stringResource(R.string.pair_welcome_title), Modifier.fillMaxWidth().semantics { heading() }, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
         Text(stringResource(R.string.pair_welcome_body), Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         if (notice != null) Notice(
-            when (notice) { SessionEnd.Revoked -> stringResource(R.string.pair_notice_revoked); SessionEnd.Unreadable -> stringResource(R.string.pair_notice_unreadable) },
+            when (notice) {
+                SessionEnd.Revoked -> stringResource(R.string.pair_notice_revoked)
+                SessionEnd.Unreadable -> stringResource(R.string.pair_notice_unreadable)
+                SessionEnd.RevokeNotDelivered -> stringResource(R.string.pair_notice_revoke_not_delivered)
+            },
             StatusTone.Attention,
         )
         if (codeError != null) Notice(codeErrorText(codeError), StatusTone.Error)
@@ -301,6 +305,7 @@ private fun ConfirmStep(state: PairingUiState, onName: (String) -> Unit, onConne
         if (state.error == PairError.Untrusted) Surface(Modifier.fillMaxWidth().testTag("pair-trust-offer"), shape = AppShape.Card, color = MaterialTheme.colorScheme.surfaceContainerLow) {
             Column(Modifier.padding(Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s3)) {
                 Text(stringResource(R.string.pair_trust_body, code.host), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                state.issuer?.let { TrustIssuer(it) }
                 OutlinedButton(onTrustInstalled, Modifier.fillMaxWidth().heightIn(min = Size.TouchMin).testTag("pair-trust-installed"), enabled = !state.connecting, border = outlinedButtonBorder(!state.connecting)) {
                     Text(stringResource(R.string.pair_trust_action))
                 }
@@ -315,6 +320,12 @@ private fun ConfirmStep(state: PairingUiState, onName: (String) -> Unit, onConne
             } else Text(stringResource(R.string.action_connect))
         }
     })
+}
+
+/** The authority that signed the server's certificate, beside the offer to trust installed authorities. */
+@Composable
+fun TrustIssuer(issuer: String, modifier: Modifier = Modifier) {
+    Text(stringResource(R.string.pair_trust_issuer, issuer), modifier.testTag("trust-issuer"), style = MaterialTheme.typography.bodyMedium.monospace, color = MaterialTheme.colorScheme.onSurface)
 }
 
 @Composable

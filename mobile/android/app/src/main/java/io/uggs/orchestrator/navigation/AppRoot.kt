@@ -14,6 +14,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -25,6 +26,7 @@ import io.uggs.orchestrator.app.AppGraph
 import io.uggs.orchestrator.app.SessionEnd
 import io.uggs.orchestrator.feature.pairing.PairingEntry
 import io.uggs.orchestrator.feature.pairing.rememberPairingViewModel
+import io.uggs.orchestrator.ui.components.LinkBannerState
 import io.uggs.orchestrator.ui.components.LocalWindowClass
 import io.uggs.orchestrator.ui.components.WindowClass
 import io.uggs.orchestrator.ui.theme.Motion
@@ -67,6 +69,18 @@ private fun RootContent(app: AppGraph, link: DeepLink?, onLinkHandled: () -> Uni
         onPauseOrDispose { }
     }
 
+    // The banner's action: Retry, or for a certificate only an installed authority vouches for, the pairing's confirmation.
+    var trustReview by rememberSaveable { mutableStateOf(false) }
+    val untrusted = when (val current = phase) {
+        is ShellPhase.Starting -> current.banner
+        is ShellPhase.Ready -> current.banner
+        else -> null
+    } as? LinkBannerState.Untrusted
+    val onBannerAction: () -> Unit = { if (untrusted != null) trustReview = true else shell.retry() }
+    if (trustReview && untrusted != null) {
+        TrustReviewDialog(shell.session?.connection?.server?.let(::serverHost).orEmpty(), untrusted.issuer, shell::trustInstalledCertificates) { trustReview = false }
+    }
+
     // The pairing flow stays on screen through its notification step, after the session has opened.
     val surface = when (val current = phase) {
         is ShellPhase.Unpaired -> RootSurface.Pairing(current.notice)
@@ -81,11 +95,11 @@ private fun RootContent(app: AppGraph, link: DeepLink?, onLinkHandled: () -> Uni
         when (target) {
             is RootSurface.Pairing -> PairingEntry(app, target.notice, onFinished = {})
             is RootSurface.Paired -> when (val p = target.phase) {
-                is ShellPhase.Starting -> StartupScreen(p.server, p.banner, shell::retry, shell::signOut)
+                is ShellPhase.Starting -> StartupScreen(p.server, p.banner, onBannerAction, shell::signOut)
                 is ShellPhase.ServerTooOld -> ServerUpdateScreen(p.server, shell::retry, shell::signOut)
                 is ShellPhase.Ready -> {
                     val session = shell.session
-                    if (session != null) AppShell(app, session, p.me, p.destinations, badges, p.banner, notificationsBlocked, shell::retry, link, onLinkHandled)
+                    if (session != null) AppShell(app, session, p.me, p.destinations, badges, p.banner, notificationsBlocked, onBannerAction, link, onLinkHandled)
                 }
                 is ShellPhase.Unpaired -> Unit
             }

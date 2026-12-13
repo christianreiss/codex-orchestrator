@@ -18,6 +18,11 @@ import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import javax.net.ssl.SSLHandshakeException
 
 /** The availability probe, its cache, and clip retention around transcription. */
@@ -30,13 +35,23 @@ class DictationRepositoryTest {
     @Volatile private var probeStatus = 405
     @Volatile private var upload: MockResponse? = null
     @Volatile private var text = "Hallo"
+    /** While set, a probe is held at the server until the test releases it. */
+    @Volatile private var probeGate: CountDownLatch? = null
+    private val probeArrived = Semaphore(0)
 
     @Before fun start() {
         dir = Files.createTempDirectory("clips").toFile()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 paths.add("${request.method} ${request.path}")
-                if (request.method == "GET") return MockResponse().setResponseCode(probeStatus).setBody("{}")
+                if (request.method == "GET") {
+                    val status = probeStatus
+                    // The gate is read before the test hears of the probe, which then clears it for the next one.
+                    val gate = probeGate
+                    probeArrived.release()
+                    gate?.await(5, TimeUnit.SECONDS)
+                    return MockResponse().setResponseCode(status).setBody("{}")
+                }
                 if (request.path == "/upload") return upload ?: MockResponse().setHeader("Content-Type", "application/json").setBody("""{"upload_id":"u1"}""")
                 val body = request.body.readUtf8()
                 Regex("\"idempotency_key\":\"([^\"]+)\"").find(body)?.let { keys.add(it.groupValues[1]) }
@@ -112,6 +127,34 @@ class DictationRepositoryTest {
         probeStatus = 503
         assertEquals("forced: the cache is skipped", DictationAvailability.Busy, repo.check(force = true))
         assertEquals(4, probes())
+    }
+
+    /** Holds the next probe at the server, runs [during] once it arrived, then lets the probe answer. */
+    private suspend fun raceAProbe(repo: DictationRepository, during: () -> Unit): DictationAvailability = kotlinx.coroutines.coroutineScope {
+        val gate = CountDownLatch(1).also { probeGate = it }
+        val check = async(Dispatchers.IO) { repo.check() }
+        assertTrue(probeArrived.tryAcquire(5, TimeUnit.SECONDS))
+        probeGate = null
+        during()
+        gate.countDown()
+        check.await()
+    }
+
+    @Test fun aProbeThatANetworkChangeOvertookIsNotCached() = runBlocking {
+        val repo = repository()
+        // The answer in flight was measured on the old network; the network change makes it stale.
+        val answer = raceAProbe(repo) { probeStatus = 503; repo.invalidate() }
+        assertEquals("the stale answer is not reported", DictationAvailability.Busy, answer)
+        assertEquals(DictationAvailability.Busy, repo.availability.value)
+        assertEquals("probed again on the new network", 2, probes())
+    }
+
+    @Test fun aProbeOfAnAddressTheServerNoLongerNamesIsNotCached() = runBlocking {
+        val repo = repository()
+        val answer = raceAProbe(repo) { repo.configure(null, userCaTrusted = false) }
+        assertEquals(DictationAvailability.NotConfigured, answer)
+        assertEquals(DictationAvailability.NotConfigured, repo.availability.value)
+        assertEquals(DictationAvailability.NotConfigured, repo.check())
     }
 
     @Test fun aSuccessfulTranscriptionDeletesTheClip() = runBlocking {

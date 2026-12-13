@@ -42,6 +42,17 @@ class ShellStateTest {
         assertNull(ready.banner)
     }
 
+    @Test fun aCertificateOnlyAnInstalledAuthorityVouchesForOffersTheConfirmation() {
+        val issuer = "CN=Private test CA"
+        assertEquals(LinkBannerState.Untrusted(issuer), linkBanner(LinkState.Reconnecting(1, 2), SessionHealth.Unknown, null, issuer))
+        assertEquals(LinkBannerState.Untrusted(issuer), linkBanner(LinkState.Live(1), SessionHealth.Ok, 1, issuer))
+        assertEquals("an unconfirmed 401 still wins", LinkBannerState.Unverified, linkBanner(LinkState.Reconnecting(1, 2), SessionHealth.Unverified, 1, issuer))
+        // The upgrade case: no /me was ever read with this pairing's trust, so startup offers it.
+        assertEquals(ShellPhase.Starting("fleet.example", LinkBannerState.Untrusted(issuer)),
+            shellPhase(true, "fleet.example", null, SessionHealth.Unknown, LinkState.Reconnecting(1, 2), null, null, untrustedIssuer = issuer))
+        assertEquals(LinkBannerState.Untrusted(issuer), (shellPhase(true, "fleet.example", me, SessionHealth.Ok, LinkState.Reconnecting(1, 2), 1, null, untrustedIssuer = issuer) as ShellPhase.Ready).banner)
+    }
+
     @Test fun anOldServerReplacesTheWholeApp() {
         assertEquals(ShellPhase.ServerTooOld("s"), shellPhase(true, "s", me.copy(companionApi = 1), SessionHealth.Ok, LinkState.Live(1), 1, null))
         assertEquals(ShellPhase.ServerTooOld("s"), shellPhase(true, "s", null, SessionHealth.ServerTooOld, LinkState.Idle, null, null))

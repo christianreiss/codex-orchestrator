@@ -90,7 +90,14 @@ class ConnectionStore(private val prefs: KeyValueStore, private val cipher: Secr
      */
     @Synchronized fun savePendingRevoke(connection: Connection) {
         val sealed = cipher.seal(AppJson.encodeToString(Connection.serializer(), connection.copy(firebase = null)).toByteArray(Charsets.UTF_8))
-        check(prefs.edit { putString(PENDING_REVOKE_KEY, Base64.getEncoder().encodeToString(sealed)) }) { "revoke not queued" }
+        check(prefs.edit { putString(PENDING_REVOKE_KEY, Base64.getEncoder().encodeToString(sealed)); remove(PENDING_REVOKE_TLS_KEY) }) { "revoke not queued" }
+    }
+
+    /** One more attempt of the pending revoke failed on the server's certificate; returns how many did so far. */
+    @Synchronized fun countRevokeTlsFailure(): Long {
+        val count = prefs.getLong(PENDING_REVOKE_TLS_KEY, 0) + 1
+        prefs.edit { putLong(PENDING_REVOKE_TLS_KEY, count) }
+        return count
     }
 
     @Synchronized fun loadPendingRevoke(): Connection? = prefs.getString(PENDING_REVOKE_KEY)?.let { encoded ->
@@ -98,12 +105,29 @@ class ConnectionStore(private val prefs: KeyValueStore, private val cipher: Secr
             .getOrElse { prefs.edit { remove(PENDING_REVOKE_KEY) }; null }
     }
 
-    @Synchronized fun clearPendingRevoke() { prefs.edit { remove(PENDING_REVOKE_KEY) } }
+    @Synchronized fun clearPendingRevoke() { prefs.edit { remove(PENDING_REVOKE_KEY); remove(PENDING_REVOKE_TLS_KEY) } }
 
-    /** Sign-out: removes the pairing and everything else in this file, except a quarantined value and a pending revoke. */
+    /**
+     * Marks the stored pairing and the pending revoke, where [where] holds, as trusting user-installed authorities
+     * ([LegacyUserCaTrust]). A value that does not open is left untouched for [load] to quarantine.
+     */
+    @Synchronized fun grantUserCaTrust(where: (Connection) -> Boolean) {
+        val open = { key: String -> prefs.getString(key)?.let { encoded ->
+            runCatching { AppJson.decodeFromString(Connection.serializer(), String(cipher.open(Base64.getDecoder().decode(encoded)), Charsets.UTF_8)) }.getOrNull()
+        } }
+        open(VALUE_KEY)?.takeIf { !it.trustUserCa && it.server.isNotBlank() && where(it) }?.let { save(it.copy(trustUserCa = true)) }
+        open(PENDING_REVOKE_KEY)?.takeIf { !it.trustUserCa && where(it) }?.let { savePendingRevoke(it.copy(trustUserCa = true)) }
+    }
+
+    /** Sign-out: removes the pairing and everything else in this file, except a quarantined value and a pending revoke (with its count). */
     @Synchronized fun clear() {
         val kept = listOf(QUARANTINE_KEY, QUARANTINE_REASON_KEY, PENDING_REVOKE_KEY).associateWith { prefs.getString(it) }
-        prefs.edit { clear(); kept.forEach { (key, value) -> if (value != null) putString(key, value) } }
+        val tlsFailures = prefs.getLong(PENDING_REVOKE_TLS_KEY, 0)
+        prefs.edit {
+            clear()
+            kept.forEach { (key, value) -> if (value != null) putString(key, value) }
+            if (tlsFailures > 0) putLong(PENDING_REVOKE_TLS_KEY, tlsFailures)
+        }
     }
 
     companion object {
@@ -113,5 +137,7 @@ class ConnectionStore(private val prefs: KeyValueStore, private val cipher: Secr
         const val QUARANTINE_KEY = "value_quarantined"
         const val QUARANTINE_REASON_KEY = "value_quarantined_reason"
         const val PENDING_REVOKE_KEY = "pending_revoke"
+        /** Attempts of the pending revoke that failed on the server's certificate ([DeviceRevoker][io.uggs.orchestrator.data.DeviceRevoker]). */
+        const val PENDING_REVOKE_TLS_KEY = "pending_revoke_tls_failures"
     }
 }

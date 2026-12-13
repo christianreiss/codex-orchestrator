@@ -26,12 +26,15 @@
     <string name="link_unverified">Gerät kann nicht geprüft werden</string>
     <string name="link_service_disabled">Die App ist auf dem Server ausgeschaltet</string>
     <string name="link_revoked">Gerätezugriff entzogen</string>
+    <string name="link_untrusted">Das Zertifikat dieses Servers ist nicht vertrauenswürdig</string>
+    <string name="link_untrusted_review">Prüfen</string>
 
     <string name="startup_connecting">Verbinde mit %1$s</string>
     <string name="startup_body">Lade, was dieses Gerät sehen darf.</string>
     <string name="startup_sign_out">Von diesem Server abmelden</string>
     <string name="startup_unverified_title">Gerät konnte nicht geprüft werden</string>
     <string name="startup_unverified_body">Der Server hat dieses Gerät gerade nicht bestätigt. Die Kopplung bleibt erhalten, versuch es erneut.</string>
+    <string name="startup_untrusted_title">Zertifikat nicht vertrauenswürdig</string>
     <string name="startup_disabled_body">Die App verbindet sich wieder, sobald sie auf dem Server eingeschaltet ist. Die Kopplung bleibt erhalten.</string>
 
     <string name="server_update_title">Server-Update nötig</string>

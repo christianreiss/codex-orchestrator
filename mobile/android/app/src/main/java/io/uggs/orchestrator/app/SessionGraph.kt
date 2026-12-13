@@ -6,6 +6,8 @@ import io.uggs.orchestrator.core.live.LiveConnection
 import io.uggs.orchestrator.core.live.LiveEvent
 import io.uggs.orchestrator.core.live.LiveScopes
 import io.uggs.orchestrator.core.network.ApiClient
+import io.uggs.orchestrator.core.network.AppError
+import io.uggs.orchestrator.core.network.ServerTrust
 import io.uggs.orchestrator.core.store.BlobWriter
 import io.uggs.orchestrator.core.store.Connection
 import io.uggs.orchestrator.core.store.EncryptedFileStore
@@ -24,6 +26,7 @@ import io.uggs.orchestrator.data.HostsRepository
 import io.uggs.orchestrator.data.MeRepository
 import io.uggs.orchestrator.data.ReadCursorSync
 import io.uggs.orchestrator.data.RefreshReason
+import io.uggs.orchestrator.data.Resource
 import io.uggs.orchestrator.data.SearchRepository
 import io.uggs.orchestrator.data.SessionHealth
 import io.uggs.orchestrator.data.StartRepository
@@ -46,11 +49,15 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -79,6 +86,8 @@ class SessionDeps(
     /** This pairing's attachment download cache (`cacheDir/chat-downloads/…`); deleted at sign-out. */
     val downloads: File = File(dir, "chat-downloads"),
     val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    /** Inspects the certificate [Connection.server] presents, without sending a request ([UserCaTrust.inspect]). */
+    val inspectTrust: suspend (server: String) -> ServerTrust? = { null },
 )
 
 /**
@@ -149,6 +158,14 @@ class SessionGraph(val connection: Connection, private val deps: SessionDeps) {
         appliedMe = current
     }
 
+    private val untrustedState = MutableStateFlow<ServerTrust?>(null)
+    /**
+     * Set while `/me` fails on the server's certificate, the system store refuses it, an authority installed on the
+     * phone vouches for it, and this pairing never confirmed such trust (a pairing made before the app asked). The
+     * shell then offers the pairing's confirmation; [AppGraph.trustInstalledCertificates] applies it.
+     */
+    val untrusted: StateFlow<ServerTrust?> = untrustedState.asStateFlow()
+
     /** The session ended on the server (confirmed revoke): the app signs out locally. */
     val revoked = me.health.map { it == SessionHealth.Revoked }.distinctUntilChanged().stateIn(scope, SharingStarted.Eagerly, false)
 
@@ -183,8 +200,23 @@ class SessionGraph(val connection: Connection, private val deps: SessionDeps) {
         }
         // A send answered 401: the outbox holds until /me settles the session.
         scope.launch { outbox.heldForSession.filter { it }.collect { releaseOutboxHold() } }
+        if (!connection.trustUserCa) scope.launch {
+            // The server's certificate is looked at after a settled `/me` that failed on it, and after every failed link
+            // attempt while no `/me` got through (on a cold start `/me` waits for the link's hello). Any other settled
+            // `/me` clears the offer. Each failure looks again: an authority may have been installed meanwhile.
+            val suspect = { r: Resource<Me> -> r.data == null || r.error == AppError.Tls }
+            merge(
+                me.me.filter { !it.isLoading }.map { it.error == AppError.Tls },
+                live.state.filterIsInstance<LinkState.Reconnecting>().filter { suspect(me.me.value) }.map { true },
+            ).collectLatest { tls ->
+                untrustedState.value = if (tls) deps.inspectTrust(connection.server)?.takeIf { it.confirmable } else null
+            }
+        }
         sync.attach(live.events)
     }
+
+    /** The writers reach the disk (before this graph is replaced by one over the same files). */
+    suspend fun flush() { outbox.flush(); roomsWriter.flush(); transcriptsWriter.flush() }
 
     private var lastHoldReleaseAt = Long.MIN_VALUE / 2
 
@@ -256,7 +288,7 @@ class SessionGraph(val connection: Connection, private val deps: SessionDeps) {
         transcripts.clear()
         outbox.clear()
         starts.clear()
-        outbox.flush(); roomsWriter.flush(); transcriptsWriter.flush()
+        flush()
     }
 
     /** Sign-out or revoke: the link stops and nothing of this pairing keeps running. */

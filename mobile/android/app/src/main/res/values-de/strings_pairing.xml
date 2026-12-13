@@ -7,6 +7,7 @@
     <string name="pair_where">Wo bekomme ich den Code?</string>
     <string name="pair_where_body">Öffne die Orchestrator-Konsole im Browser und gehe zu Account › Companion devices › Pair companion device. Dort steht ein QR-Code und derselbe Code als Text. Jeder Code gilt einmal und läuft nach wenigen Minuten ab.</string>
     <string name="pair_notice_revoked">Der Server hat dieses Gerät abgemeldet. Kopple es erneut, um weiterzumachen.</string>
+    <string name="pair_notice_revoke_not_delivered">Auf diesem Gerät abgemeldet. Das Zertifikat des Servers konnte nicht geprüft werden, deshalb hat die App die Abmeldung nicht dorthin geschickt und dieses Gerät ist dort eventuell noch eingetragen. Entferne es in der Konsole unter Account › Companion devices.</string>
     <string name="pair_notice_unreadable">Die gespeicherte Kopplung konnte auf diesem Gerät nicht gelesen werden. Kopple es erneut, um weiterzumachen.</string>
 
     <string name="pair_code_title">Kopplungscode eingeben</string>
@@ -27,6 +28,9 @@
     <string name="pair_error_untrusted">Die Verbindung zu %1$s ist nicht sicher (Zertifikat nicht vertrauenswürdig).</string>
     <string name="pair_trust_body">Hat dein Administrator eine private Zertifizierungsstelle auf diesem Gerät installiert, kannst du der App erlauben, ihr nur für %1$s zu vertrauen. Wer ein solches Zertifikat auf diesem Gerät installieren kann, könnte dann den Datenverkehr der App mit diesem Server mitlesen. Vertraue ihr nur, wenn du weißt, woher sie stammt.</string>
     <string name="pair_trust_action">Auf diesem Gerät installierten Zertifikaten vertrauen</string>
+    <string name="pair_trust_issuer">Ausgestellt von %1$s</string>
+    <string name="pair_trust_review_title">Einer Zertifizierungsstelle vertrauen?</string>
+    <string name="pair_trust_save_failed">Die Auswahl konnte nicht gespeichert werden. Versuch es erneut.</string>
     <string name="pair_error_refused">Der Server hat die Kopplung abgelehnt. Erstelle in der Konsole einen neuen Code.</string>
     <string name="pair_error_failed">Die Kopplung hat nicht geklappt. Versuche es erneut.</string>
 

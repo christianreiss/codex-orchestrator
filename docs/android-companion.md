@@ -63,6 +63,7 @@ The banner under every app bar appears only when the link is not live:
 | Reconnecting | "Reconnecting · showing data from 14:02" · Retry |
 | Offline | "Offline · messages send when online" |
 | 401 that is not a confirmed revoke | "Can't verify this device" · Retry (the pairing stays) |
+| Certificate only an unconfirmed installed authority vouches for | "This server's certificate is not trusted" · Review (see Pairing) |
 | `companion_disabled` | "The companion service is turned off on the server" · Retry |
 | `companion_api` < 2 | "Server update needed" |
 | Revoked or expired | "Device access revoked", then back to pairing with the reason |
@@ -274,7 +275,11 @@ Server & device (host, user, device name and expiry, server version, permissions
 Notifications (master switch, permission and channel health with fix buttons, channel settings);
 Appearance (System, Light, Dark); Dictation (availability and Test); Help (report a problem:
 `POST /companion/v1/feedback` through the outbox); About (version, licences for Inter and lobe-icons);
-Sign out (local first; the server revoke is queued and best-effort).
+Sign out (local first; the server revoke is queued and best-effort). The revoke is never sent over a connection
+the pairing does not trust. If the server's certificate is vouched for only by an installed authority the pairing
+never confirmed, the revoke is given up at once; any other certificate failure is tried at most five times (the
+sign-out and later starts). Then the pairing screen says the sign-out finished on this phone only and the device
+may still be listed in the console (Account › Companion devices).
 
 ## Pairing
 
@@ -288,8 +293,21 @@ private authority, or `--tls selfsigned`), Confirm explains that and offers "Tru
 this device". Only after the user taps it does the pairing connect again with the authorities installed in the
 device's user store counted as trusted for that server, and the pairing keeps that choice
 (`trust_user_ca` in the sealed connection). Nothing else trusts user-installed authorities, and the choice is
-never taken silently. A pairing made before this release has no such choice: if its server needs a private
-authority, sign out and pair again, confirming it.
+never taken silently. Confirm names the authority that issued the server's certificate; the app learns it from a
+handshake it ends before any request is sent.
+
+A paired device whose pairing has no such choice can still meet a server that only an installed authority vouches
+for (a pairing made before the app asked). The app looks at the certificate after a `/me` that failed on it and after
+each failed link attempt while no `/me` got through. When the system store refuses it
+and an installed authority vouches for it, the app shows "This server's certificate is not trusted · Review" (a
+full screen while nothing has loaded yet). Review opens the same confirmation with the issuer; confirming saves the
+choice with the pairing and reconnects without signing out. When no installed authority vouches, nothing is
+offered: confirming could not help.
+
+Earlier releases trusted user-installed authorities for two fixed host names in the network security config.
+On the first start after the update, a pairing (and a queued sign-out revoke) to exactly one of those hosts
+keeps that trust as its stored choice; the app keeps the two names only as SHA-256 digests. This runs once
+per installation, also when nothing is paired, so a pairing made later always needs the confirmation.
 
 ## Notifications
 
