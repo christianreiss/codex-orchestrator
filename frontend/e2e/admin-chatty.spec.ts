@@ -618,6 +618,8 @@ test('starters mirror the Overview: non-zero rows only, one-click questions, and
   expect(asked).toEqual(['?page=dashboard']);
   await expect(panel.getByRole('group', { name: 'Questions to start with' }).getByRole('button')).toHaveText(['Which hosts need attention?', 'Which hosts have not checked in lately?']);
   expect((await new AxeBuilder({ page }).include('aside[aria-label="Chatty"]').analyze()).violations).toEqual([]);
+  // Command pills are set in the console's monospace face, like every other command.
+  expect(await panel.getByRole('button', { name: '/status' }).evaluate((element) => getComputedStyle(element).fontFamily)).toMatch(/^"?JetBrains Mono/);
   // A command pill goes into an empty draft; with something typed it runs and the draft stays.
   const field = panel.getByRole('textbox', { name: 'Message to Chatty' });
   await panel.getByRole('button', { name: '/status' }).click();

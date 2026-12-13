@@ -116,7 +116,7 @@
     </div>
   {/if}
   <p class="mt-5 text-center text-body-sm text-muted-foreground">
-    Try <button type="button" class="chatty-command" onclick={() => onCommand("/status")}>/status</button>, <button type="button" class="chatty-command" onclick={() => onCommand("@")}>@</button> to point at something, or <button type="button" class="chatty-command" onclick={onHelp}>/help</button>
+    Try <button type="button" class="chatty-command font-mono" onclick={() => onCommand("/status")}>/status</button>, <button type="button" class="chatty-command font-mono" onclick={() => onCommand("@")}>@</button> to point at something, or <button type="button" class="chatty-command font-mono" onclick={onHelp}>/help</button>
   </p>
 </div>
 
@@ -134,7 +134,7 @@
   .starter-retry { border-radius: var(--radius-sm); padding: .125rem .5rem; font-weight: 500; color: hsl(var(--primary)); text-decoration-line: underline; text-underline-offset: 4px; }
   .starter-retry:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
   .starter-ask { display: inline-flex; align-items: center; gap: .25rem; align-self: center; flex-shrink: 0; font-size: .875rem; font-weight: 500; color: hsl(var(--foreground)); }
-  .chatty-command { border-radius: var(--radius-sm); background: hsl(var(--muted)); padding: 0 .375rem; font-family: var(--font-mono, ui-monospace, monospace); color: hsl(var(--foreground)); }
+  .chatty-command { border-radius: var(--radius-sm); background: hsl(var(--muted)); padding: 0 .375rem; color: hsl(var(--foreground)); }
   .chatty-command:hover { background: hsl(var(--accent)); }
   @media (any-pointer: coarse) { .chatty-command, .starter-retry { min-height: 44px; min-width: 44px; } .starter-retry { display: inline-flex; align-items: center; } }
   /* In a narrow column the chips would mix natural-width and wrapped full-width ones; make them one even stack. */
