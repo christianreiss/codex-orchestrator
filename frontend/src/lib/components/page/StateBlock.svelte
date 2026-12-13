@@ -28,6 +28,11 @@
     onRetry?: () => void;
     /** Names the retried object when a page holds several ("Retry Codex defaults"). */
     retryLabel?: string;
+    /**
+     * A retry or save is running: Retry stays in place and inert (aria-disabled, not `disabled`,
+     * which would drop keyboard focus to the page).
+     */
+    busy?: boolean;
     /** `no-match`: offers "Clear filters" (INT-1). */
     onClearFilters?: () => void;
     rows?: number;
@@ -38,7 +43,7 @@
     /** For `error`/`stale`: the failure itself. A 403 renders as `denied` instead, without Retry. */
     cause?: unknown;
   };
-  let { state, message, description, icon, onRetry, retryLabel = "Retry", onClearFilters, rows = 4, action, capability = null, cause }: Props = $props();
+  let { state, message, description, icon, onRetry, retryLabel = "Retry", busy = false, onClearFilters, rows = 4, action, capability = null, cause }: Props = $props();
 
   const denial = $derived(state === "error" || state === "stale" ? accessDenied(cause) : null);
   const denied = $derived(state === "denied" || denial !== null);
@@ -61,13 +66,13 @@
   <div class="flex items-center gap-3 rounded-md border border-destructive/40 bg-destructive-muted px-3 py-2 text-body-sm text-destructive-muted-foreground" role="alert">
     <AlertCircle class="h-4 w-4 shrink-0" />
     <span class="min-w-0 flex-1">{message ?? "Could not load this."}</span>
-    {#if onRetry}<Button size="sm" variant="outline" onclick={onRetry}>{retryLabel}</Button>{:else if action}{@render action()}{/if}
+    {#if onRetry}{@render retry(onRetry)}{:else if action}{@render action()}{/if}
   </div>
 {:else if state === "stale"}
   <div class="flex items-center gap-3 rounded-md border border-warning/40 bg-warning-muted px-3 py-2 text-body-sm text-warning-muted-foreground" role="status">
     <History class="h-4 w-4 shrink-0" />
     <p class="min-w-0 flex-1">{#if message}<span>{message}</span> {/if}<span>{description ?? "Showing the last successful load."}</span></p>
-    {#if onRetry}<Button size="sm" variant="outline" onclick={onRetry}>{retryLabel}</Button>{/if}
+    {#if onRetry}{@render retry(onRetry)}{/if}
   </div>
 {:else if state === "no-match"}
   <EmptyState icon={icon ?? SearchX} title={message ?? "No matches"} description={description ?? "Try a different search or clear the filters."} action={onClearFilters ? clearFilters : action} size="sm" class="py-8" />
@@ -77,4 +82,5 @@
   <EmptyState {icon} title={message ?? "Nothing here yet"} {description} {action} size="sm" class="py-8" />
 {/if}
 
+{#snippet retry(run: () => void)}<Button size="sm" variant="outline" class="aria-disabled:opacity-50" aria-disabled={busy || undefined} onclick={() => { if (!busy) run(); }}>{retryLabel}</Button>{/snippet}
 {#snippet clearFilters()}<Button variant="outline" onclick={onClearFilters}>Clear filters</Button>{/snippet}

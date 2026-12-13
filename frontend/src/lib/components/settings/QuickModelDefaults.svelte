@@ -184,7 +184,7 @@
   {/if}
   {#if query.isError}
     <div class="mt-2">
-      <StateBlock state={query.data ? "stale" : "error"} cause={query.error} message={`Could not load the latest ${label} defaults: ${query.error.message}.`} description={query.data ? "Showing the last loaded defaults." : undefined} onRetry={query.isFetching || saving ? undefined : refresh} retryLabel={`Retry ${label} defaults`} />
+      <StateBlock state={query.data ? "stale" : "error"} cause={query.error} message={`Could not load the latest ${label} defaults: ${query.error.message}.`} description={query.data ? "Showing the last loaded defaults." : undefined} onRetry={refresh} busy={query.isFetching || saving} retryLabel={`Retry ${label} defaults`} />
     </div>
   {/if}
 </section>

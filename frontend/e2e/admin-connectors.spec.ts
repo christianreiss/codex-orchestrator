@@ -1,3 +1,4 @@
+import { installOwnerUpdates } from "./owner-stream";
 import { chooseOption } from "./select-option";
 import AxeBuilder from "@axe-core/playwright";
 import { writeFile } from "node:fs/promises";
@@ -313,4 +314,32 @@ test("a failed revocation and a failed copy stay beside what failed", async ({ p
   const serverUrl = page.getByText(/Server URL$/).locator("..");
   await serverUrl.getByRole("button", { name: /^Copy .*Server URL$/ }).click();
   await expect(serverUrl.getByRole("alert")).toContainText("Copy failed");
+});
+
+test("Retry stays in place and disabled while a failed connections refresh is retried", async ({ page }) => {
+  await fixture(page, true);
+  const emit = await installOwnerUpdates(page);
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  // First load answers, then a refresh fails (through the query's own retry); the operator's Retry is held.
+  let phase: "ok" | "failing" | "held" = "ok";
+  await page.route("**/admin/connectors/connections", async (route) => {
+    if (phase === "failing") return route.fulfill({ status: 503, json: { status: "error", message: "Grant store unavailable" } });
+    if (phase === "held") await held;
+    return route.fulfill({ json: { status: "ok", data: { connections: [] } } });
+  });
+  await page.goto("/admin/connectors");
+  await expect(page.getByRole("heading", { name: "Connections", exact: true })).toBeVisible();
+  await expect(page.getByRole("status", { name: "Loading connections" })).toHaveCount(0);
+  phase = "failing";
+  await emit("connector.changed");
+  const retry = page.getByRole("button", { name: "Retry connections" });
+  await expect(retry).toBeVisible({ timeout: 15_000 });
+  phase = "held";
+  await retry.click();
+  // While the retry runs the button stays, inert, and keeps keyboard focus.
+  await expect(retry).toBeDisabled();
+  await expect(retry).toBeFocused();
+  release();
+  await expect(retry).toHaveCount(0);
 });

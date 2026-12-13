@@ -26,7 +26,7 @@
   title="Connections"
   description="Revoke access here immediately. Enabling a disabled connector does not restore revoked grants."
 >
-  {#if connections.error}<StateBlock state={connections.data ? "stale" : "error"} cause={connections.error} message={`Could not load connections: ${connections.error.message}.`} onRetry={connections.isFetching ? undefined : () => void connections.refetch()} />{/if}
+  {#if connections.error}<StateBlock state={connections.data ? "stale" : "error"} cause={connections.error} message={`Could not load connections: ${connections.error.message}.`} onRetry={() => void connections.refetch()} busy={connections.isFetching} retryLabel="Retry connections" />{/if}
   {#if !connections.data}{#if !connections.error}<StateBlock state="loading" rows={2} message="Loading connections" />{/if}{:else if !connections.data.connections.length}<StateBlock state="empty" message="No authorized connections yet" description="A chat app appears here once someone authorizes it." />{:else}
     <ul class="divide-y">
       {#each connections.data.connections as connection}<li
