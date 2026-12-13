@@ -1,13 +1,10 @@
 /**
- * Server port of the console's account derivation,
- * `frontend/src/lib/components/accounts/account-state.ts` (plus the usage bar
- * levels of `UsageCell.svelte`). Pure: no I/O and no runtime imports.
- *
- * It keeps the console's function names and order of rules, but returns
- * **codes** where the console returns English words, so the Android companion
- * (`GET /companion/v1/accounts`) can localise them. A change to either file
- * must keep `test/unit/companion/accounts-parity.test.ts` green: it runs the
- * same rows through both and maps every code to the console's label.
+ * The account rules, shared by the API and the console. The console's
+ * `frontend/src/lib/components/accounts/account-state.ts` imports this file
+ * (so it must stay free of imports) and adds the words; the Android companion
+ * (`GET /companion/v1/accounts`) gets the **codes** and localises them itself.
+ * `test/unit/companion/accounts-parity.test.ts` maps every code to the
+ * console's label and fails if a rule is written into the console again.
  *
  * Input is one `GET /admin/accounts` row (the listing plus `pool` from
  * `poolPosition` and `drain` from `withAccountDrains`). Scores come from
