@@ -1031,7 +1031,10 @@ export class SlopJobsService {
     } catch {
       /* no runs directory yet */
     }
-    if (idle.length === 200 || orphans.length === 200) return Date.now();
+    if (idle.length === 200 || orphans.length === 200) {
+      this.housekeepingDue = 0; // the rest of a full batch runs on the next tick, open runs or not
+      return Date.now();
+    }
     if (open.length) return Date.now() + 15_000;
     const [oldest] = await this.ctx.db.select({ at: slopJobs.lastActivityAt }).from(slopJobs)
       .orderBy(asc(slopJobs.lastActivityAt)).limit(1);

@@ -104,4 +104,36 @@ describe.skipIf(!readDbConfig())('Slop worker recovery on MySQL', () => {
       await rm(root, { recursive: true, force: true });
     }
   });
+
+  it('continues a full housekeeping batch on the next tick while a run is open', async () => {
+    // A full batch of 200 asks for an immediate rerun; the 10-minute housekeeping
+    // deferral for open runs must not swallow that rerun.
+    const db = handle.db;
+    const root = await mkdtemp(join(tmpdir(), 'slop-sweep-'));
+    const now = new Date().toISOString();
+    const expired = new Date(Date.now() - 25 * 3600_000).toISOString();
+    const [project] = await db.insert(coordProjects).values({ slug: `sweep-${randomUUID()}`, createdAt: now, updatedAt: now });
+    const projectId = Number(project.insertId);
+    const owner = await sqlOwner(db);
+    const service = new SlopJobsService({ db: owner.db, env: { ...loadTestEnv(), DATA_ROOT: root }, keyring: testKeyring() } as RouteContext);
+    const busy = randomUUID(), run = randomUUID();
+    const idle = Array.from({ length: 205 }, () => randomUUID());
+    try {
+      const values = { projectId, title: 'batch fixture', createdBy: 'fixture', createdAt: expired, updatedAt: expired };
+      await db.insert(slopJobs).values([{ ...values, id: busy, lastActivityAt: now }, ...idle.map((id) => ({ ...values, id, lastActivityAt: expired }))]);
+      await db.insert(slopRuns).values({
+        id: run, jobId: busy, seq: 1, clientKey: run, mode: 'quick', status: 'scanning', snapshotJson: '{}',
+        createdBy: 'fixture', createdAt: now, updatedAt: now,
+      });
+      expect(await service.sweep()).toBeLessThanOrEqual(Date.now());
+      await service.sweep();
+      expect(await db.select({ id: slopJobs.id }).from(slopJobs).where(inArray(slopJobs.id, idle))).toEqual([]);
+    } finally {
+      owner.close();
+      await db.delete(slopRuns).where(eq(slopRuns.id, run));
+      await db.delete(slopJobs).where(inArray(slopJobs.id, [busy, ...idle]));
+      await db.delete(coordProjects).where(eq(coordProjects.id, projectId));
+      await rm(root, { recursive: true, force: true });
+    }
+  });
 });
