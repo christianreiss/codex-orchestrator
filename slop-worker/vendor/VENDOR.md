@@ -1,7 +1,7 @@
 # Vendored slop-detector
 
-`slop-detector/` is based on a `git archive` of
-`ssh://git@git.alpha-labs.net:2222/christian/slop-detector.git` at commit
+`slop-detector/` is based on a `git archive` of the slop-detector repository, a
+private repository of the project owner that is not publicly reachable, at commit
 `ee264c609e3627145ff00f47d6475fab0c7c0d4e` (release 0.3.1 plus the brand review rubric and the arbitrated guidelines), limited to
 `src/`, the package files, the guidelines `00-06-*.md`, `README.md` and `CHANGELOG.md`.
 Tests, fixtures and templates are left out.
