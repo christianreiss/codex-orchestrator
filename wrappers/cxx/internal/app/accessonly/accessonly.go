@@ -10,4 +10,5 @@ package accessonly
 type Engine interface {
 	ParseCore
 	RefusalCore
+	UninstallCore
 }

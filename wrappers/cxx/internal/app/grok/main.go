@@ -42,7 +42,6 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/launchupdate"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/layout"
 	hostmaintenance "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/maintenance"
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/managedfile"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/memoryrouting"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/nativeargs"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/nativeengine"
@@ -54,7 +53,6 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/selfupdate"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/signing"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/terminalui"
-	shareduninstall "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/uninstall"
 	coreupdate "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/update"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/updateprogress"
 )
@@ -1287,128 +1285,5 @@ func loginConflictMetadata(raw []byte) (int64, int64) {
 	return find(doc)
 }
 func uninstall(ctx context.Context, cfg *config.Config, client *orchestrator.Client, stdout, stderr io.Writer) error {
-	home, err := native.Home()
-	if err != nil {
-		return err
-	}
-	guard, err := native.TryAcquireMaintenance(home)
-	if err != nil {
-		if errors.Is(err, ipc.ErrHeld) {
-			return errors.New("uninstall refused: another cgx process is using this Grok home")
-		}
-		return err
-	}
-	defer guard.Release()
-	// Shared aliases, cxx and cron belong to every user of the host. Refuse a
-	// multi-user host unless this process can act for all of them, failing
-	// closed when the registry cannot be asked (cdx/clx semantics).
-	others, othersErr := otherHostUsers(ctx, client)
-	if othersErr != nil || len(others) > 0 {
-		reason := fmt.Sprintf("host has registered users besides this one (%v)", others)
-		if othersErr != nil {
-			reason = "the multi-user safety check could not run"
-		}
-		if os.Geteuid() != 0 && exec.CommandContext(ctx, "sudo", "-n", "true").Run() != nil {
-			fmt.Fprintf(stderr, "cgx uninstall refused: %s, but the process is not root and `sudo -n true` is unavailable.\n", reason)
-			return errors.New("uninstall refused: multi-user host without root/sudo")
-		}
-	}
-	// The server decides whether shared cxx artifacts may go. Local Grok state
-	// is removed even when that call fails; shared artifacts are then kept.
-	result := shareduninstall.ServerResult{}
-	var raw json.RawMessage
-	if err := client.JSON(ctx, http.MethodDelete, "/auth?engine=grok", nil, &raw, 0); err != nil {
-		terminalui.Say(stderr, "cgx", terminalui.ToneWarn, "uninstall", "server-side delete failed (best-effort): "+err.Error())
-	} else if decoded, err := shareduninstall.DecodeServerResult(strings.NewReader(string(raw))); err != nil {
-		terminalui.Say(stderr, "cgx", terminalui.ToneWarn, "uninstall", "shared artifacts preserved; delete response was not authoritative: "+err.Error())
-	} else {
-		result = decoded
-		terminalui.Say(stdout, "cgx", terminalui.ToneOK, "uninstall", "server-side delete confirmed")
-	}
-	// Cancellation must stop the destructive phase, unlike an ordinary server
-	// failure for which local uninstall remains best-effort.
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	var errs error
-	step := func(what string, err error) {
-		if err != nil {
-			errs = errors.Join(errs, fmt.Errorf("%s: %w", what, err))
-			terminalui.Say(stderr, "cgx", terminalui.ToneFail, "uninstall", what+": "+err.Error())
-			return
-		}
-		terminalui.Say(stdout, "cgx", terminalui.ToneOK, "uninstall", what)
-	}
-	step("removed abandoned private runtimes", native.SweepPrivateDirectories())
-	step("removed pending login", clearPendingLogin())
-	records := []string{"grok-bin"}
-	contentErr := errors.Join(stripManagedContent(home), managedfile.RemoveIfEmpty(filepath.Join(home, "config.toml")), managedfile.RemoveSidecars(home))
-	step("removed fleet skills, instructions, settings and memory reminder", contentErr)
-	if contentErr == nil {
-		// Otherwise a later install needs the record to finish the cleanup.
-		records = append(records, "managed-keys.json")
-	}
-	state, err := native.StateDir()
-	if err != nil {
-		return errors.Join(errs, err)
-	}
-	for _, name := range records {
-		if err := os.Remove(filepath.Join(state, name)); err != nil && !os.IsNotExist(err) {
-			errs = errors.Join(errs, err)
-		}
-	}
-	step("removed signed cgx config", fleetconfig.Remove(ctx, "grok"))
-	step("removed private Grok installs", native.RemoveInstalledCopies(ctx))
-	exe, err := os.Executable()
-	if err != nil {
-		return errors.Join(errs, err)
-	}
-	switch {
-	case !result.Confirmed:
-		terminalui.Say(stderr, "cgx", terminalui.ToneWarn, "uninstall", "shared cxx aliases and cron preserved because remaining engines were not confirmed")
-	default:
-		if err := shareduninstall.Apply(ctx, result, "grok", exe); err != nil {
-			step("shared cxx cleanup", err)
-		} else if len(result.RemainingEngines) == 0 {
-			terminalui.Say(stdout, "cgx", terminalui.ToneOK, "uninstall", "removed last-engine cxx aliases, binary, and managed cron")
-		} else {
-			terminalui.Say(stdout, "cgx", terminalui.ToneOK, "uninstall", "removed cgx alias; shared cxx and cron retained")
-		}
-	}
-	return errs
-}
-
-// otherHostUsers asks the orchestrator which other accounts on this host run
-// fleet wrappers. The call also records the current user, as cdx/clx do.
-func otherHostUsers(ctx context.Context, client *orchestrator.Client) ([]string, error) {
-	username := os.Getenv("USER")
-	if current, err := user.Current(); err == nil && current.Username != "" {
-		username = current.Username
-	}
-	hostname, _ := os.Hostname()
-	type hostUser struct {
-		Username string `json:"username"`
-	}
-	var resp struct {
-		Users []hostUser `json:"users"`
-		Data  struct {
-			Users []hostUser `json:"users"`
-		} `json:"data"`
-	}
-	if err := client.JSON(ctx, http.MethodPost, "/host/users", map[string]any{"username": username, "hostname": hostname}, &resp, 0); err != nil {
-		return nil, err
-	}
-	users := resp.Users
-	if len(users) == 0 {
-		users = resp.Data.Users
-	}
-	seen := map[string]bool{username: true}
-	out := []string{}
-	for _, u := range users {
-		if u.Username != "" && !seen[u.Username] {
-			seen[u.Username] = true
-			out = append(out, u.Username)
-		}
-	}
-	return out, nil
+	return accessonly.Uninstall(ctx, core, client, stdout, stderr)
 }

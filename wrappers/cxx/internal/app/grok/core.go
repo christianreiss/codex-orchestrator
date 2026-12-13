@@ -1,8 +1,12 @@
 package grok
 
 import (
+	"context"
+
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/app/accessonly"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
+	native "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/grok"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/ipc"
 )
 
 // engineCore is what Grok brings to the flow it shares with the other
@@ -35,6 +39,20 @@ func (engineCore) CommandRefusal(command string, args []string, at int) string {
 		}
 	}
 	return ""
+}
+
+func (engineCore) Wrapper() string                    { return "cgx" }
+func (engineCore) Label() string                      { return "Grok" }
+func (engineCore) Home() (string, error)              { return native.Home() }
+func (engineCore) StateDir() (string, error)          { return native.StateDir() }
+func (engineCore) SweepPrivateDirectories() error     { return native.SweepPrivateDirectories() }
+func (engineCore) ClearPendingLogin() error           { return clearPendingLogin() }
+func (engineCore) StripManagedContent(h string) error { return stripManagedContent(h) }
+func (engineCore) TryAcquireMaintenance(home string) (*ipc.Lock, error) {
+	return native.TryAcquireMaintenance(home)
+}
+func (engineCore) RemoveInstalledCopies(ctx context.Context) error {
+	return native.RemoveInstalledCopies(ctx)
 }
 
 func fromShared(o accessonly.Options) options {
