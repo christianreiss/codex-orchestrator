@@ -26,6 +26,7 @@
   import { Badge } from "$lib/components/ui/badge";
   import { Button } from "$lib/components/ui/button";
   import { CopyButton } from "$lib/components/ui/copy-button";
+  import { StateBlock } from "$lib/components/page";
   import * as Sheet from "$lib/components/ui/sheet";
   import { Skeleton } from "$lib/components/ui/skeleton";
   import * as Tabs from "$lib/components/ui/tabs";
@@ -197,10 +198,8 @@
         <Skeleton class="h-24 w-full" />
       </div>
     {:else if detailQuery.isError}
-      <div class="m-5 rounded-md border border-destructive/35 bg-destructive-muted p-4 text-body-sm text-destructive-muted-foreground" role="alert">
-        <p class="font-semibold">Could not load this memory</p>
-        <p class="mt-1">{(detailQuery.error instanceof Error && detailQuery.error.message) || "The server returned no reason."}</p>
-        <Button class="mt-3" size="sm" variant="outline" onclick={() => detailQuery.refetch()}>Try again</Button>
+      <div class="m-5">
+        <StateBlock state="error" cause={detailQuery.error} message={`Could not load this memory: ${(detailQuery.error instanceof Error && detailQuery.error.message) || "the server returned no reason."}`} onRetry={() => void detailQuery.refetch()} />
       </div>
     {:else if memory}
       <div class="flex flex-wrap gap-2 border-b border-border/70 px-5 py-3 sm:px-6">
@@ -327,9 +326,7 @@
             <Skeleton class="h-28 w-full" />
             <Skeleton class="h-20 w-full" />
           {:else if auditQuery.isError}
-            <div class="border border-destructive/30 bg-destructive-muted p-4 text-body-sm text-destructive-muted-foreground" role="alert">
-              {auditQuery.error instanceof Error ? auditQuery.error.message : "Could not load activity"}
-            </div>
+            <StateBlock state="error" cause={auditQuery.error} message={`Could not load activity${auditQuery.error instanceof Error && auditQuery.error.message ? `: ${auditQuery.error.message}` : "."}`} onRetry={() => void auditQuery.refetch()} retryLabel="Retry activity" />
           {:else if auditQuery.data}
             <div class="border border-warning/25 bg-warning-muted p-3 text-caption text-warning-muted-foreground">
               <p class="font-semibold">Operational history</p>

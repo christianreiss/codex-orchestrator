@@ -66,3 +66,19 @@ for (const r of regions) {
     await expect(alert).toHaveCount(0);
   });
 }
+
+test("a failed auto-compact load names what failed and retries in place", async ({ page }) => {
+  await installFixtures(page);
+  let fail = true;
+  await page.route("**/admin/claude-auto-compact", (route) => {
+    if (route.request().method() !== "GET" || !fail) return route.fallback();
+    return route.fulfill({ status: 500, json: { status: "error", message: "boom" } });
+  });
+  // #claude-client opens the Claude tab and its advanced settings, where auto-compact lives.
+  await page.goto("/admin/engines?engine=claude#claude-client");
+  const section = page.locator("#claude-auto-compact");
+  await expect(section.getByRole("alert")).toContainText("Could not load the auto-compact setting.");
+  fail = false;
+  await section.getByRole("button", { name: "Retry auto-compact" }).click();
+  await expect(section.getByRole("alert")).toHaveCount(0);
+});

@@ -403,16 +403,14 @@
           <StateBlock state="loading" rows={3} message="Loading conversation" />
         </div>
       {:else}
-        {#if history.isError}<div
-            role="alert"
-            class="border-b p-3 text-body-sm"
-          >
-            <p>Could not refresh this conversation. Your draft is kept.</p>
-            <Button
-              variant="outline"
-              size="sm"
-              onclick={() => history.refetch()}>Retry</Button
-            >
+        {#if history.isError}<div class="border-b p-3">
+            <StateBlock
+              state="stale"
+              cause={history.error}
+              message="Could not refresh this conversation."
+              description="Showing the last loaded messages; your draft is kept."
+              onRetry={() => void history.refetch()}
+            />
           </div>{/if}
         <!-- svelte-ignore a11y_no_noninteractive_tabindex (The named scroll region needs keyboard scrolling.) -->
         <div

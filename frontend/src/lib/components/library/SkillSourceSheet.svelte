@@ -21,6 +21,7 @@
   import * as Alert from "$lib/components/ui/alert";
   import { Badge } from "$lib/components/ui/badge";
   import { Button } from "$lib/components/ui/button";
+  import { StateBlock } from "$lib/components/page";
   import { Label } from "$lib/components/ui/label";
   import { Switch } from "$lib/components/ui/switch";
   import * as Sheet from "$lib/components/ui/sheet";
@@ -118,13 +119,7 @@
     </Alert.Root>
 
     {#if query.isError}
-      <Alert.Root variant="destructive">
-        <Alert.Title>Could not load source state</Alert.Title>
-        <Alert.Description>
-          {query.error instanceof Error ? query.error.message : "The source API request failed."}
-          <button type="button" class="ml-1 font-medium underline underline-offset-2" onclick={() => void query.refetch()}>Retry</button>
-        </Alert.Description>
-      </Alert.Root>
+      <StateBlock state="error" cause={query.error} message={`Could not load source state: ${query.error instanceof Error ? query.error.message : "the source API request failed."}`} onRetry={() => void query.refetch()} />
     {/if}
     {#if state && !canMutate}
       <p class="text-body-sm text-muted-foreground">Owner or admin access is required to change or refresh this source.</p>
