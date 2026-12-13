@@ -279,7 +279,7 @@ func toolAgentReceiverStatus(ctx context.Context, client *sessionClient, channel
 
 // toolAgentReceiverReply serves agent_receiver_reply.
 func toolAgentReceiverReply(ctx context.Context, client *sessionClient, channelState *channelTracker, name string, args map[string]any) (map[string]any, error) {
-	if channelState.receiver == nil {
+	if channelState == nil || channelState.receiver == nil {
 		return nil, errors.New("automatic receiver unavailable")
 	}
 	return channelState.receiver.reply(ctx, args)
