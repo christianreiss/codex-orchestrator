@@ -424,7 +424,12 @@ export function workingSetPredicate(name: OwnedTableName): SQL | undefined {
     case 'gitMergeRequests':
       return or(
         isNull(schema.gitMergeRequests.completedAt),
-        sql`(SELECT COUNT(*) FROM git_merge_requests newer WHERE newer.clone_id = ${schema.gitMergeRequests.cloneId} AND (newer.requested_at > ${schema.gitMergeRequests.requestedAt} OR (newer.requested_at = ${schema.gitMergeRequests.requestedAt} AND newer.id > ${schema.gitMergeRequests.id}))) < 25`,
+        sql`${schema.gitMergeRequests.id} IN (
+          SELECT id FROM (
+            SELECT id, ROW_NUMBER() OVER (PARTITION BY clone_id ORDER BY requested_at DESC, id DESC) AS position
+            FROM git_merge_requests
+          ) recent WHERE position <= 25
+        )`,
       );
     case 'workflowRunEvents':
       return sql`${schema.workflowRunEvents.type} = 'note.knowledge' AND JSON_EXTRACT(${schema.workflowRunEvents.detail}, '$.source.knowledge_id') IS NOT NULL AND EXISTS (SELECT 1 FROM workflow_runs r WHERE BINARY r.id = BINARY ${schema.workflowRunEvents.runId} AND r.status <> 'completed') AND NOT EXISTS (SELECT 1 FROM workflow_run_events n WHERE n.run_id = ${schema.workflowRunEvents.runId} AND n.type = 'note.knowledge' AND n.sequence > ${schema.workflowRunEvents.sequence} AND JSON_EXTRACT(n.detail,'$.source.knowledge_id') <=> JSON_EXTRACT(${schema.workflowRunEvents.detail},'$.source.knowledge_id') AND JSON_EXTRACT(n.detail,'$.task_id') <=> JSON_EXTRACT(${schema.workflowRunEvents.detail},'$.task_id') AND JSON_EXTRACT(n.actor,'$.address_id') <=> JSON_EXTRACT(${schema.workflowRunEvents.actor},'$.address_id') AND JSON_EXTRACT(n.actor,'$.session_id') <=> JSON_EXTRACT(${schema.workflowRunEvents.actor},'$.session_id') AND JSON_EXTRACT(n.actor,'$.binding_generation') <=> JSON_EXTRACT(${schema.workflowRunEvents.actor},'$.binding_generation'))`;

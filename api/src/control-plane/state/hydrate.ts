@@ -165,7 +165,9 @@ export async function hydrateOwnerState(
       })
       .from(e)
       .where(
-        sql`(SELECT COUNT(*) FROM coord_project_events newer WHERE newer.project_id=${e.projectId} AND newer.seq>${e.seq})<20`,
+        // One pass over the table; a count of newer events per row read each project's events
+        // once per event it holds.
+        sql`${e.id} IN (SELECT id FROM (SELECT id, ROW_NUMBER() OVER (PARTITION BY project_id ORDER BY seq DESC) AS position FROM coord_project_events) recent WHERE position <= 20)`,
       );
     const projects = new Map(
       (seed.coordProjects as Array<Record<string, unknown>>).map((row) => [row.id, row]),
