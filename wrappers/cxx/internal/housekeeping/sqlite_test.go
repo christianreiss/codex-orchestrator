@@ -246,6 +246,44 @@ func TestCodexDesktopStateProtectsItsThreads(t *testing.T) {
 	}
 }
 
+// A desktop-app automation may run into an existing thread (target_thread_id in
+// sqlite/codex.db); that thread stays, whatever its age. The store is never written.
+func TestCodexAutomationTargetThreadIsProtected(t *testing.T) {
+	for name, schema := range map[string]string{
+		"automations": `CREATE TABLE automations(id TEXT PRIMARY KEY,name TEXT NOT NULL,prompt TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'ACTIVE',kind TEXT NOT NULL DEFAULT 'cron',target_thread_id TEXT);
+			INSERT INTO automations VALUES('a1','daily','go','ACTIVE','heartbeat','` + idKeep + `'),('a2','paused','go','PAUSED','heartbeat','` + idChild + `'),('a3','new chat','go','ACTIVE','cron',NULL)`,
+		"no automations yet": `CREATE TABLE inbox_items(id TEXT PRIMARY KEY,title TEXT)`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			old := fileAt(t, root, "sessions/x/rollout-date-"+idOld+".jsonl", 40)
+			target := fileAt(t, root, "sessions/x/rollout-date-"+idKeep+".jsonl", 40)
+			paused := fileAt(t, root, "sessions/x/rollout-date-"+idChild+".jsonl", 40)
+			path := filepath.Join(root, "sqlite", "codex.db")
+			if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+				t.Fatal(err)
+			}
+			createDB(t, path, schema)
+			before, _ := os.ReadFile(path)
+			r, err := Run(context.Background(), opts(root, "codex", testServer()))
+			targets := name == "automations"
+			want := 3
+			if targets {
+				want = 1
+			}
+			if err != nil || r.Deleted != want {
+				t.Fatalf("%+v %v", r, err)
+			}
+			exists(t, old, false)
+			exists(t, target, targets)
+			exists(t, paused, targets)
+			if after, _ := os.ReadFile(path); string(after) != string(before) {
+				t.Fatal("the desktop app's store was written to")
+			}
+		})
+	}
+}
+
 func TestCodexTurnMetadataGoesWithItsSession(t *testing.T) {
 	root := t.TempDir()
 	_ = fileAt(t, root, "sessions/x/rollout-date-"+idOld+".jsonl", 40)
