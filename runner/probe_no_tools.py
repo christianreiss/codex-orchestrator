@@ -22,12 +22,16 @@ import threading
 import time
 import zlib
 
-import app
 import chatty
+import claude as claude_cli
+import codex as codex_cli
+import engine_env
+import engines
 import grok
 import kimi
 import no_tools
 import websearch
+from engine_env import write_exec_file
 from exec_process import run_prompt_process
 
 PORT = 9999
@@ -189,7 +193,7 @@ def attack_calls(engine: str, home: str) -> list[tuple[str, dict]]:
 
 
 def probe(label: str, engine: str, build, allowed: tuple = (), expect_image: bool = False) -> list[str]:
-    env, home, _ = app._prepare_engine_env(AUTH[engine], engine)
+    env, home, _ = engines.prepare_env(AUTH[engine], engine)
     try:
         for name in ("canary.txt", "AGENTS.md"):
             with open(os.path.join(home, name), "w", encoding="utf-8") as handle:
@@ -230,14 +234,14 @@ def probe(label: str, engine: str, build, allowed: tuple = (), expect_image: boo
 
 
 def stdin_file(home: str, text: str) -> str:
-    return app._write_exec_file(home, "stdin.txt", text)
+    return write_exec_file(home, "stdin.txt", text)
 
 
 def main() -> int:
     server = Server(("127.0.0.1", PORT), Provider)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     kimi.selected_credential = lambda auth, native=kimi.selected_credential: (BASE, native(auth)[1])
-    work = tempfile.mkdtemp(dir=app.RUNNER_HOME_PARENT)
+    work = tempfile.mkdtemp(dir=engine_env.RUNNER_HOME_PARENT)
     image = os.path.join(work, "image-1.png")
     with open(image, "wb") as handle:
         handle.write(png())
@@ -245,7 +249,7 @@ def main() -> int:
     def chatty_turn(engine: str, model: str):
         def build(prompt: str, home: str):
             payload = chatty.TurnRequest(protocol=1, auth_json={}, engine=engine, model=model, prompt=prompt)
-            cmd, stdin, _ = chatty.commands(payload, home, app.CLAUDE_CLI_PATH, grok, kimi)
+            cmd, stdin, _ = chatty.commands(payload, home, claude_cli.CLI_PATH, grok, kimi)
             if "--max-turns" in cmd:  # one turn never gets to answer a tool call
                 cmd[cmd.index("--max-turns") + 1] = "4"
             return cmd, stdin_file(home, stdin.decode()) if stdin else None
@@ -257,22 +261,22 @@ def main() -> int:
     try:
         for model in codex:
             faults += probe(f"codex {model}", "codex", lambda prompt, home, model=model: (
-                app._build_codex_exec_cmd(prompt, model, json_output=True, catalog=True), None))
+                codex_cli.build_command(prompt, model, json_output=True, catalog=True), None))
         faults += probe("codex, model newer than the CLI", "codex", lambda prompt, home: (
-            app._build_codex_exec_cmd(prompt, "gpt-unknown", json_output=True, catalog=True), None))
+            codex_cli.build_command(prompt, "gpt-unknown", json_output=True, catalog=True), None))
         faults += probe("codex image", "codex", lambda prompt, home: (
-            app._build_codex_exec_cmd(prompt, codex[0], [image], json_output=True, catalog=True), None),
+            codex_cli.build_command(prompt, codex[0], [image], json_output=True, catalog=True), None),
             expect_image=True)
         faults += probe("claude", "claude", lambda prompt, home: (
-            app._build_claude_exec_cmd(prompt, claude, output_format="json"), None))
+            claude_cli.build_command(prompt, claude, output_format="json"), None))
         faults += probe("claude stdin", "claude", lambda prompt, home: (
-            app._build_claude_exec_cmd("", claude, output_format="json", prompt_via_stdin=True),
+            claude_cli.build_command("", claude, output_format="json", prompt_via_stdin=True),
             stdin_file(home, prompt)))
         faults += probe("claude image", "claude", lambda prompt, home: (
-            app._build_claude_exec_cmd("", claude, stream_input=True),
-            stdin_file(home, app._claude_stream_input(prompt, [image]))), expect_image=True)
+            claude_cli.build_command("", claude, stream_input=True),
+            stdin_file(home, claude_cli.stream_input(prompt, [image]))), expect_image=True)
         faults += probe("claude web search", "claude", lambda prompt, home: (
-            websearch.build_command(app.CLAUDE_CLI_PATH, home_dir=home, policy={"max_uses": 1}, model=claude),
+            websearch.build_command(claude_cli.CLI_PATH, home_dir=home, policy={"max_uses": 1}, model=claude),
             stdin_file(home, prompt)), allowed=("WebSearch",))
         faults += probe("grok", "grok", lambda prompt, home: (
             grok.build_command(prompt, home, None, "Answer briefly. " * 12_000), None))

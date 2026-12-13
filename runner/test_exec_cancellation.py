@@ -16,6 +16,10 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 import app
+import claude
+import codex
+import engine_env
+import engines
 import chatty
 import exec_process
 
@@ -127,14 +131,14 @@ while not Path(sys.argv[2]).exists():
             asyncio.run(exercise())
         else:
             owner, attr = {
-                "codex": (app, "_build_codex_exec_cmd"),
-                "claude": (app, "_build_claude_exec_cmd"),
+                "codex": (codex, "build_command"),
+                "claude": (claude, "build_command"),
                 "grok": (app.grok, "build_command"),
                 "kimi": (app.kimi, "build_command"),
             }[engine]
             with patch.object(owner, attr, return_value=cmd):
                 if engine in ("codex", "claude"):
-                    app._run_engine_exec("test", env, 4, engine)
+                    engines.run("test", env, 4, engine)
                 else:
                     owner.run("test", env, 4)
         pid = int(marker.read_text())
@@ -188,11 +192,11 @@ def test_engine_exec_cancellation_removes_actual_private_home(tmp_path, engine):
     env = os.environ.copy()
     env["HOME"] = str(home)
     try:
-        with patch.object(app, "_prepare_engine_env", return_value=(env, str(home), "unused")), \
+        with patch.object(engines, "prepare_env", return_value=(env, str(home), "unused")), \
              patch.object(app.grok, "prepare_env", return_value=(env, str(home), "unused")), \
              patch.object(app.kimi, "prepare_env", return_value=(env, str(home), "unused")), \
-             patch.object(app, "_build_codex_exec_cmd", return_value=cmd), \
-             patch.object(app, "_build_claude_exec_cmd", return_value=cmd), \
+             patch.object(codex, "build_command", return_value=cmd), \
+             patch.object(claude, "build_command", return_value=cmd), \
              patch.object(app.grok, "build_command", return_value=cmd), \
              patch.object(app.kimi, "build_command", return_value=cmd):
             observer.start()
@@ -298,7 +302,7 @@ def test_invalid_output_reports_only_fixed_reason():
 def test_output_limit_http_response_and_single_native_execution(tmp_path, monkeypatch, path):
     monkeypatch.setattr(exec_process, "MAX_OUTPUT_BYTES", 32)
     monkeypatch.setattr(app, "RUNNER_SHARED_SECRET", "fixture-runner")
-    monkeypatch.setattr(app, "RUNNER_HOME_PARENT", str(tmp_path))
+    monkeypatch.setattr(engine_env, "RUNNER_HOME_PARENT", str(tmp_path))
     runs = tmp_path / "runs"
     code = """
 import os, sys
@@ -307,7 +311,7 @@ with open(sys.argv[1], 'a') as count:
 os.write(2, b'synthetic-private-text' * 3)
 """
     cmd = [sys.executable, "-c", code, str(runs)]
-    monkeypatch.setattr(app, "_build_codex_exec_cmd", lambda *args, **kwargs: cmd)
+    monkeypatch.setattr(codex, "build_command", lambda *args, **kwargs: cmd)
     payload = {"auth_json": {"tokens": {"access_token": "fixture-token"}}, "timeout_seconds": 3}
     if path != "/verify":
         payload["prompt"] = "fixture"

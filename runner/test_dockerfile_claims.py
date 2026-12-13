@@ -19,6 +19,7 @@ file: unindented `ARG`/`ENV` lines, and one `case "$arch" in` per download
 step.
 """
 
+import ast
 import hashlib
 import os
 import re
@@ -392,3 +393,35 @@ class KimiImageTest(unittest.TestCase):
         self.assertIn("COPY install-kimi.sh /tmp/install-kimi.sh", text)
         self.assertIn('sh /tmp/install-kimi.sh "${TARGETARCH:-amd64}"', text)
         self.assertIn("grok.py kimi.py", text)
+
+
+class RuntimeModulesTest(unittest.TestCase):
+    """The image copies each module by name, so a new sibling module that no
+    COPY line lists passes every test here and then fails `import app` in the
+    container."""
+
+    ENTRYPOINTS = ("app.py", "login_app.py", "probe_no_tools.py")
+
+    def test_every_module_the_entrypoints_import_is_copied_into_the_image(self):
+        with open(DOCKERFILE_PATH, encoding="utf-8") as source:
+            copy = next(line for line in source if line.startswith("COPY --chmod=0644 app.py"))
+        copied = {name for name in copy.split() if name.endswith(".py")}
+
+        needed, queue = set(), list(self.ENTRYPOINTS)
+        while queue:
+            name = queue.pop()
+            if name in needed:
+                continue
+            needed.add(name)
+            with open(os.path.join(RUNNER_DIR, name), encoding="utf-8") as source:
+                tree = ast.parse(source.read())
+            for node in ast.walk(tree):
+                modules = []
+                if isinstance(node, ast.Import):
+                    modules = [alias.name.split(".")[0] for alias in node.names]
+                elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                    modules = [node.module.split(".")[0]]
+                queue += [f"{module}.py" for module in modules
+                          if os.path.exists(os.path.join(RUNNER_DIR, f"{module}.py"))]
+
+        self.assertEqual([], sorted(needed - copied))

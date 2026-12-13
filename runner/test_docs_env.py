@@ -8,7 +8,12 @@ import unittest
 from test_docs_surface import AUTH_RUNNER_DOC_PATH, _bullet_lines, _section_lines
 
 RUNNER_DIR = os.path.dirname(os.path.abspath(__file__))
-APP_PATH = os.path.join(RUNNER_DIR, "app.py")
+# The routes live in app.py, the engine code it imports in sibling modules.
+APP_PATHS = [
+    os.path.join(RUNNER_DIR, name)
+    for name in ("app.py", "assist.py", "claude.py", "codex.py", "engine_env.py", "engines.py")
+]
+CODEX_PATH = os.path.join(RUNNER_DIR, "codex.py")
 
 CONFIG_HEADING = "## Configuration quick reference"
 PROBE_HEADING = "## Probe lifecycle (runner/app.py)"
@@ -30,9 +35,12 @@ ENV_NAME_RE = re.compile(r"`([A-Z][A-Z0-9_]*)(?:=[^`]*)?`")
 API_ONLY_PREFIX = "AUTH_RUNNER_"
 
 
-def _app_tree():
-    with open(APP_PATH, encoding="utf-8") as fh:
-        return ast.parse(fh.read())
+def _app_trees():
+    trees = []
+    for path in APP_PATHS:
+        with open(path, encoding="utf-8") as fh:
+            trees.append(ast.parse(fh.read()))
+    return trees
 
 
 def _reads_env(func):
@@ -54,7 +62,7 @@ def _reads_env(func):
 
 def _env_names_app_reads():
     names = set()
-    for node in ast.walk(_app_tree()):
+    for node in (node for tree in _app_trees() for node in ast.walk(tree)):
         if not (isinstance(node, ast.Call) and _reads_env(node.func) and node.args):
             continue
         name = node.args[0]
@@ -66,9 +74,11 @@ def _env_names_app_reads():
 
 
 def _codex_exec_flags():
-    """Every literal flag `_build_codex_exec_cmd` can put on the command line."""
-    for node in ast.walk(_app_tree()):
-        if isinstance(node, ast.FunctionDef) and node.name == "_build_codex_exec_cmd":
+    """Every literal flag `codex.build_command` can put on the command line."""
+    with open(CODEX_PATH, encoding="utf-8") as fh:
+        tree = ast.parse(fh.read())
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef) and node.name == "build_command":
             return {
                 child.value
                 for child in ast.walk(node)
@@ -76,7 +86,7 @@ def _codex_exec_flags():
                 and isinstance(child.value, str)
                 and child.value.startswith("-")
             }
-    raise AssertionError("runner/app.py no longer defines _build_codex_exec_cmd")
+    raise AssertionError("runner/codex.py no longer defines build_command")
 
 
 def _config_entries():
@@ -118,7 +128,7 @@ class RunnerDocsEnvTest(unittest.TestCase):
 
     Its two derived facts are pinned here: every runner-container knob comes
     from an env literal in `runner/app.py`, and every flag in the documented
-    probe command comes from `_build_codex_exec_cmd`. Both drifted silently
+    probe command comes from `codex.build_command`. Both drifted silently
     before, because `test_docs_surface.py` only checks the route inventory.
     """
 
@@ -172,6 +182,6 @@ class RunnerDocsEnvTest(unittest.TestCase):
         self.assertEqual(
             [],
             missing,
-            f"emitted by _build_codex_exec_cmd but absent from the documented "
+            f"emitted by codex.build_command but absent from the documented "
             f"probe command: {', '.join(missing)}",
         )

@@ -19,6 +19,13 @@ from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
 import app as runner_app
+import assist  # noqa: F401
+import claude  # noqa: F401
+import codex  # noqa: F401
+import engine_env  # noqa: F401
+import engines  # noqa: F401
+import launch_stub
+from launch_stub import patch_launch  # noqa: F401
 import no_tools
 from images import ImageLimits
 
@@ -58,7 +65,7 @@ class RunnerAppTest(unittest.TestCase):
         for label, code, events, status, output, reason in cases:
             with self.subTest(case=label):
                 proc = subprocess.CompletedProcess([], code, stdout="\n".join(events), stderr="")
-                with patch.object(runner_app, "run_prompt_process", return_value=proc) as launch:
+                with patch_launch(return_value=proc) as launch:
                     result = runner_app._exec_prompt(payload)
                 self.assertIn("--json", launch.call_args.args[0])
                 self.assertEqual(status, result["status"])
@@ -84,7 +91,7 @@ class RunnerAppTest(unittest.TestCase):
             auth_json={"claudeAiOauth": {"accessToken": "sk-ant-oat01-test-token"}}, engine="claude",
             prompt=big_prompt, system=big_system, builtin_tools=False, timeout_seconds=2,
         )
-        with patch.object(runner_app, "run_prompt_process", side_effect=run):
+        with patch_launch(side_effect=run):
             result = runner_app._exec_prompt(payload)
         self.assertEqual("ok", result["status"])
         self.assertEqual(big_prompt, seen["stdin"])
@@ -95,7 +102,7 @@ class RunnerAppTest(unittest.TestCase):
         self.assertTrue(all(len(arg.encode()) <= runner_app.ARGV_SAFE_BYTES for arg in seen["cmd"]))
 
     def test_small_claude_payload_stays_on_the_command_line(self):
-        cmd = runner_app._build_claude_exec_cmd("hi", system="be brief", output_format="json")
+        cmd = claude.build_command("hi", system="be brief", output_format="json")
         self.assertEqual(["--", "hi"], cmd[-2:])
         self.assertIn("--system-prompt", cmd)
 
@@ -107,14 +114,14 @@ class RunnerAppTest(unittest.TestCase):
             return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps({"result": "Banana", "usage": {}}), stderr="")
 
         auth = {"claudeAiOauth": {"accessToken": "sk-ant-oat01-test-token"}}
-        with patch.object(runner_app, "run_prompt_process", side_effect=run), \
-                patch.object(runner_app, "_claude_version", return_value="test"):
+        with patch_launch(side_effect=run), \
+                patch.object(claude, "version", return_value="test"):
             for builtin_tools in (None, True, False):
                 runner_app._exec_prompt(runner_app.ExecRequest(
                     auth_json=auth, engine="claude", prompt="hi", builtin_tools=builtin_tools))
-            runner_app._run_claude_probe(runner_app.VerifyRequest(auth_json=auth))
-            env, home, _ = runner_app._prepare_engine_env(auth, "claude")
-            runner_app._run_engine_exec("draft", env, 5, "claude")
+            claude.verify(runner_app.VerifyRequest(auth_json=auth))
+            env, home, _ = engines.prepare_env(auth, "claude")
+            engines.run("draft", env, 5, "claude")
             shutil.rmtree(home)
         self.assertEqual(5, len(seen))
         for cmd, env in seen:
@@ -132,14 +139,14 @@ class RunnerAppTest(unittest.TestCase):
             return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="x")
 
         auth = {"tokens": {"access_token": "test-token"}}
-        with patch.object(runner_app, "run_prompt_process", side_effect=run), \
-                patch.object(runner_app, "_codex_version", return_value="test"), \
+        with patch_launch(side_effect=run), \
+                patch.object(codex, "version", return_value="test"), \
                 patch.object(no_tools, "_codex_catalog_models", return_value=frozenset({"gpt-6-astra"})):
             for model in ("gpt-6-astra", "gpt-newer"):
                 runner_app._exec_prompt(runner_app.ExecRequest(auth_json=auth, prompt="hi", model=model))
-            runner_app._run_probe(runner_app.VerifyRequest(auth_json=auth))
-            env, home, _ = runner_app._prepare_engine_env(auth, "codex")
-            runner_app._run_engine_exec("draft", env, 5, "codex")
+            codex.verify(runner_app.VerifyRequest(auth_json=auth))
+            env, home, _ = engines.prepare_env(auth, "codex")
+            engines.run("draft", env, 5, "codex")
             shutil.rmtree(home)
         for cmd, env in seen:
             settings = cmd[:cmd.index("--")]
@@ -164,7 +171,7 @@ class RunnerAppTest(unittest.TestCase):
             return subprocess.CompletedProcess(cmd, 0, stdout="\n".join(map(json.dumps, lines)), stderr="")
 
         data = base64.b64encode(png).decode()
-        with patch.object(runner_app, "run_prompt_process", side_effect=run):
+        with patch_launch(side_effect=run):
             result = runner_app._exec_prompt(runner_app.ExecRequest(
                 auth_json={"claudeAiOauth": {"accessToken": "sk-ant-oat01-test-token"}}, engine="claude",
                 prompt="what colour?", images=[{"url": f"data:image/png;base64,{data}"}]))
@@ -197,8 +204,8 @@ class RunnerAppTest(unittest.TestCase):
                 handle.write("2026-12-06T15:03:53Z [DEBUG] Mid-stream 529 before content \u2014 retrying streaming (1/3)\n")
             raise runner_app.ExecCancelled("exec cancelled")
 
-        with patch.object(runner_app, "run_prompt_process", side_effect=cancelled_run), \
-                patch.object(runner_app, "_prepare_engine_env", side_effect=lambda auth, engine: ({}, tempfile.mkdtemp(), "")), \
+        with patch_launch(side_effect=cancelled_run), \
+                patch.object(engines, "prepare_env", side_effect=lambda auth, engine: ({}, tempfile.mkdtemp(), "")), \
                 self.assertLogs("uvicorn.error", level="INFO") as logs:
             with self.assertRaises(runner_app.ExecCancelled):
                 runner_app._exec_prompt(payload)
@@ -217,8 +224,8 @@ class RunnerAppTest(unittest.TestCase):
                 "duration_ms": 4100, "duration_api_ms": 3900, "num_turns": 1,
             }), stderr="")
 
-        with patch.object(runner_app, "run_prompt_process", side_effect=quick_run), \
-                patch.object(runner_app, "_prepare_engine_env", side_effect=lambda auth, engine: ({}, tempfile.mkdtemp(), "")), \
+        with patch_launch(side_effect=quick_run), \
+                patch.object(engines, "prepare_env", side_effect=lambda auth, engine: ({}, tempfile.mkdtemp(), "")), \
                 self.assertLogs("uvicorn.error", level="INFO") as logs:
             self.assertEqual("ok", runner_app._exec_prompt(payload)["status"])
         self.assertEqual(1, len(logs.output))
@@ -244,7 +251,7 @@ class RunnerAppTest(unittest.TestCase):
         payload = runner_app.ExecRequest(
             auth_json={"tokens": {"access_token": "test-token"}}, prompt=big_prompt, timeout_seconds=2,
         )
-        with patch.object(runner_app, "run_prompt_process", side_effect=run):
+        with patch_launch(side_effect=run):
             result = runner_app._exec_prompt(payload)
         self.assertEqual("ok", result["status"])
         self.assertEqual(big_prompt, seen["stdin"])
@@ -257,7 +264,7 @@ class RunnerAppTest(unittest.TestCase):
         )
         failure = "ERROR: The 'gpt-6.1-sol' model is not supported when using Codex with a ChatGPT account."
         proc = subprocess.CompletedProcess([], 1, stdout="", stderr="CLI banner\n" * 80 + failure)
-        with patch.object(runner_app, "run_prompt_process", return_value=proc):
+        with patch_launch(return_value=proc):
             result = runner_app._exec_prompt(payload)
         self.assertEqual("fail", result["status"])
         self.assertEqual("", result["output"])
@@ -270,9 +277,9 @@ class RunnerAppTest(unittest.TestCase):
         )
         failure = "ERROR: The 'gpt-6-astra' model requires a newer version of Codex."
         proc = subprocess.CompletedProcess([], 1, stdout="", stderr="CLI banner\n" * 80 + failure)
-        with patch.object(runner_app, "_run_codex_exec", return_value=(proc, 100)), \
-             patch.object(runner_app, "_codex_version", return_value="old"):
-            result = runner_app._run_probe(payload)
+        with patch.object(codex, "run", return_value=(proc, 100)), \
+             patch.object(codex, "version", return_value="old"):
+            result = codex.verify(payload)
         self.assertEqual("fail", result["status"])
         self.assertFalse(result["definitive"])
         self.assertIn(failure, result["reason"])
@@ -285,18 +292,18 @@ class RunnerAppTest(unittest.TestCase):
             captured["timeout"] = timeout
             raise subprocess.TimeoutExpired(cmd, timeout)
 
-        original_run = runner_app.run_prompt_process
-        runner_app.run_prompt_process = timeout_version
+        original_run = launch_stub.originals()
+        launch_stub.install(timeout_version)
         try:
-            version = runner_app._codex_version({"HOME": "/tmp/runner-version-test"})
+            version = codex.version({"HOME": "/tmp/runner-version-test"})
         finally:
-            runner_app.run_prompt_process = original_run
+            launch_stub.restore(original_run)
 
         self.assertEqual("unavailable", version)
         self.assertEqual(5, captured["timeout"])
 
     def test_build_codex_exec_cmd_places_options_before_prompt(self):
-        cmd = runner_app._build_codex_exec_cmd(
+        cmd = codex.build_command(
             "Describe the image.",
             "gpt-6-astra",
             ["/tmp/image-1.png"],
@@ -323,8 +330,8 @@ class RunnerAppTest(unittest.TestCase):
         )
 
     def test_run_codex_exec_uses_probe_model(self):
-        with patch.object(runner_app, "run_prompt_process") as run:
-            runner_app._run_codex_exec("Reply Banana if this works.", {"HOME": "/tmp/home"}, 2.0, "gpt-6-astra")
+        with patch_launch() as run:
+            codex.run("Reply Banana if this works.", {"HOME": "/tmp/home"}, 2.0, "gpt-6-astra")
 
         self.assertEqual(
             [
@@ -346,7 +353,7 @@ class RunnerAppTest(unittest.TestCase):
 
     def test_build_codex_exec_cmd_pins_the_pre_0174_approval_policy(self):
         for json_output in (False, True):
-            cmd = runner_app._build_codex_exec_cmd("-c approval_policy=on-request", None, json_output=json_output)
+            cmd = codex.build_command("-c approval_policy=on-request", None, json_output=json_output)
             sentinel = cmd.index("--")
             self.assertEqual(["-c", 'approval_policy="never"'], cmd[2:4])
             self.assertEqual(1, cmd[:sentinel].count('approval_policy="never"'))
@@ -354,9 +361,9 @@ class RunnerAppTest(unittest.TestCase):
             self.assertEqual("-c approval_policy=on-request", cmd[-1])
 
     def test_build_claude_exec_cmd_uses_supported_print_flag(self):
-        cmd = runner_app._build_claude_exec_cmd("Reply Banana.")
+        cmd = claude.build_command("Reply Banana.")
 
-        self.assertEqual([runner_app.CLAUDE_CLI_PATH, "--print", *no_tools.CLAUDE_SWITCHES, "--", "Reply Banana."], cmd)
+        self.assertEqual([claude.CLI_PATH, "--print", *no_tools.CLAUDE_SWITCHES, "--", "Reply Banana."], cmd)
         self.assertNotIn("--no-input", cmd)
 
     def test_build_claude_exec_cmd_drops_unsupported_max_tokens_flag(self):
@@ -364,22 +371,22 @@ class RunnerAppTest(unittest.TestCase):
         # subprocess exit non-zero on every request that sets max_tokens
         # (i.e. virtually every real Anthropic client request) — confirmed
         # live via "error: unknown option '--max-tokens'".
-        cmd = runner_app._build_claude_exec_cmd("Reply Banana.", max_tokens=512)
+        cmd = claude.build_command("Reply Banana.", max_tokens=512)
 
         self.assertNotIn("--max-tokens", cmd)
-        self.assertEqual([runner_app.CLAUDE_CLI_PATH, "--print", *no_tools.CLAUDE_SWITCHES, "--", "Reply Banana."], cmd)
+        self.assertEqual([claude.CLI_PATH, "--print", *no_tools.CLAUDE_SWITCHES, "--", "Reply Banana."], cmd)
 
     def test_build_claude_exec_cmd_appends_output_format_flag(self):
-        cmd = runner_app._build_claude_exec_cmd("hi", output_format="json")
+        cmd = claude.build_command("hi", output_format="json")
 
         self.assertEqual(
-            [runner_app.CLAUDE_CLI_PATH, "--print", *no_tools.CLAUDE_SWITCHES,
+            [claude.CLI_PATH, "--print", *no_tools.CLAUDE_SWITCHES,
              "--output-format", "json", "--verbose", "--", "hi"],
             cmd,
         )
 
     def test_prepare_codex_env_uses_non_tmp_home_and_sets_tmpdir(self):
-        env, home_dir, auth_path = runner_app._prepare_codex_env(
+        env, home_dir, auth_path = codex.prepare_env(
             {"tokens": {"access_token": "tok_test_12345678901234567890"}}
         )
 
@@ -395,7 +402,7 @@ class RunnerAppTest(unittest.TestCase):
             shutil.rmtree(home_dir, ignore_errors=True)
 
     def test_extract_anthropic_token_accepts_claude_oauth_credentials(self):
-        token = runner_app._extract_anthropic_token(
+        token = claude.extract_token(
             {"claudeAiOauth": {"accessToken": "sk-ant-oat01-test-token"}}
         )
 
@@ -407,7 +414,7 @@ class RunnerAppTest(unittest.TestCase):
 
         self.assertEqual(
             api_key,
-            runner_app._extract_openai_token(
+            codex.extract_token(
                 {
                     "OPENAI_API_KEY": api_key,
                     "tokens": {"access_token": oauth},
@@ -417,7 +424,7 @@ class RunnerAppTest(unittest.TestCase):
         )
         self.assertEqual(
             oauth,
-            runner_app._extract_openai_token(
+            codex.extract_token(
                 {
                     "auth_mode": "chatgpt",
                     "OPENAI_API_KEY": api_key,
@@ -427,7 +434,7 @@ class RunnerAppTest(unittest.TestCase):
         )
         self.assertEqual(
             api_key,
-            runner_app._extract_openai_token(
+            codex.extract_token(
                 {
                     "auth_mode": "apikey",
                     "OPENAI_API_KEY": api_key,
@@ -438,17 +445,17 @@ class RunnerAppTest(unittest.TestCase):
 
     def test_extract_openai_token_rejects_non_native_and_unsupported_fallbacks(self):
         self.assertIsNone(
-            runner_app._extract_openai_token(
+            codex.extract_token(
                 {"auths": {"api.openai.com": {"token": "legacy-auths-only"}}}
             )
         )
         self.assertIsNone(
-            runner_app._extract_openai_token(
+            codex.extract_token(
                 {"tokens": {"openai_api_key": "legacy-nested-only"}}
             )
         )
         self.assertIsNone(
-            runner_app._extract_openai_token(
+            codex.extract_token(
                 {
                     "auth_mode": "headers",
                     "OPENAI_API_KEY": "sk-shadow-key",
@@ -457,7 +464,7 @@ class RunnerAppTest(unittest.TestCase):
             )
         )
         self.assertIsNone(
-            runner_app._extract_openai_token(
+            codex.extract_token(
                 {
                     "personal_access_token": "pat-selects-unsupported-mode",
                     "OPENAI_API_KEY": "sk-shadow-key",
@@ -466,7 +473,7 @@ class RunnerAppTest(unittest.TestCase):
         )
 
     def test_extract_anthropic_token_uses_runtime_credential_precedence(self):
-        oauth = runner_app._extract_anthropic_token(
+        oauth = claude.extract_token(
             {
                 "claudeAiOauth": {"accessToken": "sk-ant-oat01-oauth-winner"},
                 "api_key": "sk-ant-api03-api-key-loser",
@@ -475,7 +482,7 @@ class RunnerAppTest(unittest.TestCase):
                 },
             }
         )
-        api_key = runner_app._extract_anthropic_token(
+        api_key = claude.extract_token(
             {
                 "api_key": "sk-ant-api03-api-key-winner",
                 "anthropic_api_key": "sk-ant-api03-secondary-loser",
@@ -489,7 +496,7 @@ class RunnerAppTest(unittest.TestCase):
         self.assertEqual("sk-ant-api03-api-key-winner", api_key)
 
     def test_extract_anthropic_token_rejects_auths_only_oauth_projection(self):
-        token = runner_app._extract_anthropic_token(
+        token = claude.extract_token(
             {
                 "auths": {
                     "api.anthropic.com": {
@@ -512,37 +519,37 @@ class RunnerAppTest(unittest.TestCase):
 
         for credential in credentials:
             with self.subTest(credential=credential):
-                self.assertIsNone(runner_app._extract_anthropic_token(credential))
+                self.assertIsNone(claude.extract_token(credential))
 
     def test_anthropic_api_keys_use_x_api_key_header(self):
         self.assertEqual(
             {"x-api-key": "sk-ant-api03-test-token"},
-            runner_app._anthropic_auth_headers("sk-ant-api03-test-token"),
+            claude.auth_headers("sk-ant-api03-test-token"),
         )
 
     def test_cli_auth_rejection_classifier_is_narrow(self):
         self.assertTrue(
-            runner_app._is_definitive_auth_rejection(
+            engine_env.is_definitive_auth_rejection(
                 "refresh token has already been used; run codex login"
             )
         )
         self.assertTrue(
-            runner_app._is_definitive_auth_rejection(
+            engine_env.is_definitive_auth_rejection(
                 "OAuth token has expired. Please run /login"
             )
         )
         self.assertTrue(
-            runner_app._is_definitive_auth_rejection(
+            engine_env.is_definitive_auth_rejection(
                 "Failed to authenticate: OAuth session expired and could not be refreshed"
             )
         )
         self.assertFalse(
-            runner_app._is_definitive_auth_rejection(
+            engine_env.is_definitive_auth_rejection(
                 "service unavailable while contacting provider"
             )
         )
         self.assertFalse(
-            runner_app._is_definitive_auth_rejection(
+            engine_env.is_definitive_auth_rejection(
                 "model is overloaded; retry later"
             )
         )
@@ -557,7 +564,7 @@ class RunnerAppTest(unittest.TestCase):
             "scopes": ["user:inference"],
         }
         try:
-            env, home_dir, auth_path = runner_app._prepare_claude_env(
+            env, home_dir, auth_path = claude.prepare_env(
                 {
                     "claudeAiOauth": oauth,
                     "last_refresh": "2026-06-05T00:00:00Z",
@@ -604,20 +611,20 @@ class RunnerAppTest(unittest.TestCase):
             stderr = ""
             returncode = 0
 
-        original_exec = runner_app._run_codex_exec
-        original_version = runner_app._codex_version
+        original_exec = codex.run
+        original_version = codex.version
 
         def fake_exec(prompt, env, timeout, model):
             os.unlink(os.path.join(env["HOME"], ".codex", "auth.json"))
             return Result(), 12
 
-        runner_app._run_codex_exec = fake_exec
-        runner_app._codex_version = lambda env: "1.0.0"
+        codex.run = fake_exec
+        codex.version = lambda env: "1.0.0"
         try:
-            result = runner_app._run_probe(Payload())
+            result = codex.verify(Payload())
         finally:
-            runner_app._run_codex_exec = original_exec
-            runner_app._codex_version = original_version
+            codex.run = original_exec
+            codex.version = original_version
 
         self.assertEqual("ok", result["status"])
         self.assertEqual("unchanged", result["auth_readback"])
@@ -640,8 +647,8 @@ class RunnerAppTest(unittest.TestCase):
             stderr = ""
             returncode = 0
 
-        original_exec = runner_app._run_claude_exec
-        original_version = runner_app._claude_version
+        original_exec = claude.run
+        original_version = claude.version
 
         def fake_exec(prompt, env, timeout):
             path = os.path.join(env["HOME"], ".claude", ".credentials.json")
@@ -649,13 +656,13 @@ class RunnerAppTest(unittest.TestCase):
                 fh.write("[]")
             return Result(), 12
 
-        runner_app._run_claude_exec = fake_exec
-        runner_app._claude_version = lambda env=None: "1.0.0"
+        claude.run = fake_exec
+        claude.version = lambda env=None: "1.0.0"
         try:
-            result = runner_app._run_claude_probe(Payload())
+            result = claude.verify(Payload())
         finally:
-            runner_app._run_claude_exec = original_exec
-            runner_app._claude_version = original_version
+            claude.run = original_exec
+            claude.version = original_version
 
         self.assertEqual("ok", result["status"])
         self.assertEqual("unchanged", result["auth_readback"])
@@ -685,10 +692,10 @@ class RunnerAppTest(unittest.TestCase):
                 "timeout_seconds": 0.01,
             },
         )()
-        original_codex_exec = runner_app._run_codex_exec
-        original_claude_exec = runner_app._run_claude_exec
-        original_codex_version = runner_app._codex_version
-        original_claude_version = runner_app._claude_version
+        original_codex_exec = codex.run
+        original_claude_exec = claude.run
+        original_codex_version = codex.version
+        original_claude_version = claude.version
 
         def timeout_codex(prompt, env, timeout, model):
             path = os.path.join(env["HOME"], ".codex", "auth.json")
@@ -702,18 +709,18 @@ class RunnerAppTest(unittest.TestCase):
                 json.dump({"claudeAiOauth": {"accessToken": "sk-ant-oat01-new-valid-token"}}, fh)
             raise subprocess.TimeoutExpired("claude", timeout)
 
-        runner_app._run_codex_exec = timeout_codex
-        runner_app._run_claude_exec = timeout_claude
-        runner_app._codex_version = lambda env: "1.0.0"
-        runner_app._claude_version = lambda env=None: "1.0.0"
+        codex.run = timeout_codex
+        claude.run = timeout_claude
+        codex.version = lambda env: "1.0.0"
+        claude.version = lambda env=None: "1.0.0"
         try:
-            codex_result = runner_app._run_probe(codex_payload)
-            claude_result = runner_app._run_claude_probe(claude_payload)
+            codex_result = codex.verify(codex_payload)
+            claude_result = claude.verify(claude_payload)
         finally:
-            runner_app._run_codex_exec = original_codex_exec
-            runner_app._run_claude_exec = original_claude_exec
-            runner_app._codex_version = original_codex_version
-            runner_app._claude_version = original_claude_version
+            codex.run = original_codex_exec
+            claude.run = original_claude_exec
+            codex.version = original_codex_version
+            claude.version = original_claude_version
 
         # Probes for both engines run without spendable refresh material and
         # therefore never report a rotated lineage, even on timeout.
@@ -729,9 +736,9 @@ class RunnerAppTest(unittest.TestCase):
         )
         for body, status in (({"data": [], "has_more": False}, "ok"), ({"page": "proxy login"}, "fail")):
             with self.subTest(body=body), \
-                    patch.object(runner_app.httpx, "get", return_value=runner_app.httpx.Response(200, json=body)) as get, \
-                    patch.object(runner_app, "_claude_version", return_value="2.1.296"):
-                result = runner_app._run_claude_probe(payload)
+                    patch.object(claude.httpx, "get", return_value=claude.httpx.Response(200, json=body)) as get, \
+                    patch.object(claude, "version", return_value="2.1.296"):
+                result = claude.verify(payload)
             self.assertEqual((status, status == "ok"), (result["status"], result["definitive"]))
             self.assertTrue(get.call_args.args[0].endswith("/v1/models"))
             self.assertNotIn("claude-", str(get.call_args))
@@ -748,21 +755,21 @@ class RunnerAppTest(unittest.TestCase):
             def json(self):
                 return {"error": {"type": "rate_limit_error", "message": "Error"}}
 
-        original_get = runner_app.httpx.get
-        original_version = runner_app._claude_version
+        original_get = claude.httpx.get
+        original_version = claude.version
         captured = {}
 
         def fake_get(url, params, headers, timeout):
             captured["headers"] = headers
             return Response()
 
-        runner_app.httpx.get = fake_get
-        runner_app._claude_version = lambda: "1.0.0"
+        claude.httpx.get = fake_get
+        claude.version = lambda: "1.0.0"
         try:
-            result = runner_app._run_claude_probe(Payload())
+            result = claude.verify(Payload())
         finally:
-            runner_app.httpx.get = original_get
-            runner_app._claude_version = original_version
+            claude.httpx.get = original_get
+            claude.version = original_version
 
         self.assertEqual("ok", result["status"])
         self.assertTrue(result["definitive"])
@@ -784,9 +791,9 @@ class RunnerAppTest(unittest.TestCase):
             def json(self):
                 return {"error": {"type": self.error_type, "message": "Error"}}
 
-        original_get = runner_app.httpx.get
-        original_version = runner_app._claude_version
-        runner_app._claude_version = lambda: "1.0.0"
+        original_get = claude.httpx.get
+        original_version = claude.version
+        claude.version = lambda: "1.0.0"
         try:
             for status_code, error_type, expected in (
                 (401, "authentication_error", True),
@@ -796,16 +803,16 @@ class RunnerAppTest(unittest.TestCase):
                 (400, "invalid_request_error", False),
             ):
                 with self.subTest(status_code=status_code, error_type=error_type):
-                    runner_app.httpx.get = (
+                    claude.httpx.get = (
                         lambda *args, _status=status_code, _type=error_type, **kwargs:
                         Response(_status, _type)
                     )
-                    result = runner_app._run_claude_probe(Payload())
+                    result = claude.verify(Payload())
                     self.assertEqual("fail", result["status"])
                     self.assertEqual(expected, result["definitive"])
         finally:
-            runner_app.httpx.get = original_get
-            runner_app._claude_version = original_version
+            claude.httpx.get = original_get
+            claude.version = original_version
 
     def test_claude_oauth_probe_uses_native_cli(self):
         class Payload:
@@ -829,8 +836,8 @@ class RunnerAppTest(unittest.TestCase):
             stderr = ""
             returncode = 0
 
-        original_exec = runner_app._run_claude_exec
-        original_version = runner_app._claude_version
+        original_exec = claude.run
+        original_version = claude.version
         captured = {}
 
         def fake_exec(prompt, env, timeout):
@@ -845,14 +852,14 @@ class RunnerAppTest(unittest.TestCase):
                 captured["credentials"] = json.load(fh)
             return Result(), 123
 
-        runner_app._run_claude_exec = fake_exec
+        claude.run = fake_exec
         version_calls = []
-        runner_app._claude_version = lambda env=None: version_calls.append(env) or "1.0.0"
+        claude.version = lambda env=None: version_calls.append(env) or "1.0.0"
         try:
-            result = runner_app._run_claude_probe(Payload())
+            result = claude.verify(Payload())
         finally:
-            runner_app._run_claude_exec = original_exec
-            runner_app._claude_version = original_version
+            claude.run = original_exec
+            claude.version = original_version
 
         self.assertEqual("ok", result["status"])
         self.assertTrue(result["definitive"])
@@ -882,7 +889,7 @@ class RunnerAppTest(unittest.TestCase):
                 "account_id": "acct-1",
             },
         }
-        projected = runner_app._codex_probe_auth(source)
+        projected = codex.probe_auth(source)
         # The key must stay present (codex's TokenData refuses to parse a
         # ChatGPT token block without it) but hold nothing spendable.
         self.assertEqual("", projected["tokens"]["refresh_token"])
@@ -893,10 +900,10 @@ class RunnerAppTest(unittest.TestCase):
         self.assertEqual("refresh-secret", source["tokens"]["refresh_token"])
         # API-key payloads (no tokens block) pass through unmodified.
         api_key = {"OPENAI_API_KEY": "sk-openai-x"}
-        self.assertIs(api_key, runner_app._codex_probe_auth(api_key))
+        self.assertIs(api_key, codex.probe_auth(api_key))
 
     def test_prepare_codex_env_always_writes_blanked_refresh_token(self):
-        env, home_dir, auth_path = runner_app._prepare_codex_env(
+        env, home_dir, auth_path = codex.prepare_env(
             {
                 "last_refresh": "2026-06-05T00:00:00Z",
                 "tokens": {
@@ -914,7 +921,7 @@ class RunnerAppTest(unittest.TestCase):
             shutil.rmtree(home_dir, ignore_errors=True)
 
     def test_prepare_claude_env_always_strips_refresh_material(self):
-        env, home_dir, auth_path = runner_app._prepare_claude_env(
+        env, home_dir, auth_path = claude.prepare_env(
             {
                 "claudeAiOauth": {
                     "accessToken": "sk-ant-oat01-test-token",
@@ -940,7 +947,7 @@ class RunnerAppTest(unittest.TestCase):
     def test_prepared_homes_never_keep_refresh_material(self):
         cases = [
             (
-                runner_app._prepare_codex_env,
+                codex.prepare_env,
                 {
                     "tokens": {
                         "access_token": "test-access",
@@ -950,7 +957,7 @@ class RunnerAppTest(unittest.TestCase):
                 {"tokens": {"access_token": "test-access", "refresh_token": ""}},
             ),
             (
-                runner_app._prepare_claude_env,
+                claude.prepare_env,
                 {
                     "last_refresh": "2026-09-07T00:00:00Z",
                     "claudeAiOauth": {
@@ -981,7 +988,7 @@ class RunnerAppTest(unittest.TestCase):
                     shutil.rmtree(home_dir, ignore_errors=True)
 
     def test_claude_probe_credentials_strips_only_refresh_material(self):
-        projected = runner_app._claude_probe_credentials(
+        projected = claude.probe_credentials(
             {
                 "claudeAiOauth": {
                     "accessToken": "sk-ant-oat01-test-token",
@@ -1006,14 +1013,14 @@ class RunnerAppTest(unittest.TestCase):
             projected,
         )
         # Exec environments keep the full native credential untouched.
-        full = runner_app._claude_native_credentials(
+        full = claude.native_credentials(
             {"claudeAiOauth": {"accessToken": "a", "refreshToken": "r"}}
         )
         self.assertEqual({"claudeAiOauth": {"accessToken": "a", "refreshToken": "r"}}, full)
         # Non-OAuth envelopes (genuine API keys) pass through unmodified.
         self.assertEqual(
             {"api_key": "sk-ant-api03-x"},
-            runner_app._claude_probe_credentials({"api_key": "sk-ant-api03-x"}),
+            claude.probe_credentials({"api_key": "sk-ant-api03-x"}),
         )
 
     def test_claude_oauth_transient_cli_failure_is_not_definitive(self):
@@ -1029,15 +1036,15 @@ class RunnerAppTest(unittest.TestCase):
             stderr = "provider overloaded; retry later"
             returncode = 1
 
-        original_exec = runner_app._run_claude_exec
-        original_version = runner_app._claude_version
-        runner_app._run_claude_exec = lambda prompt, env, timeout: (Result(), 123)
-        runner_app._claude_version = lambda env=None: "1.0.0"
+        original_exec = claude.run
+        original_version = claude.version
+        claude.run = lambda prompt, env, timeout: (Result(), 123)
+        claude.version = lambda env=None: "1.0.0"
         try:
-            result = runner_app._run_claude_probe(Payload())
+            result = claude.verify(Payload())
         finally:
-            runner_app._run_claude_exec = original_exec
-            runner_app._claude_version = original_version
+            claude.run = original_exec
+            claude.version = original_version
 
         self.assertEqual("fail", result["status"])
         self.assertFalse(result["definitive"])
@@ -1048,9 +1055,9 @@ class RunnerAppTest(unittest.TestCase):
             timeout_seconds=2,
         )
         proc = subprocess.CompletedProcess([], returncode, stdout=stdout, stderr=stderr)
-        with patch.object(runner_app, "_run_claude_exec", return_value=(proc, 100)), \
-             patch.object(runner_app, "_claude_version", return_value="1.0.0"):
-            return runner_app._run_claude_probe(payload)
+        with patch.object(claude, "run", return_value=(proc, 100)), \
+             patch.object(claude, "version", return_value="1.0.0"):
+            return claude.verify(payload)
 
     def test_claude_oauth_usage_limit_proves_the_credential(self):
         # A full account is the normal case; the provider checks the limit
@@ -1103,9 +1110,9 @@ class RunnerAppTest(unittest.TestCase):
         proc = subprocess.CompletedProcess(
             [], 1, stdout="", stderr="CLI banner\n" * 5 + "ERROR: You’ve hit your usage limit. Upgrade or try again later."
         )
-        with patch.object(runner_app, "_run_codex_exec", return_value=(proc, 100)), \
-             patch.object(runner_app, "_codex_version", return_value="1.0.0"):
-            result = runner_app._run_probe(payload)
+        with patch.object(codex, "run", return_value=(proc, 100)), \
+             patch.object(codex, "version", return_value="1.0.0"):
+            result = codex.verify(payload)
         self.assertEqual("ok", result["status"])
         self.assertTrue(result["definitive"])
         self.assertTrue(result["auth_limited"])
@@ -1173,14 +1180,14 @@ class RunnerRouteAuthTest(unittest.TestCase):
         self.client = TestClient(runner_app.app)
         self.probe_payloads = []
         self._original_secret = runner_app.RUNNER_SHARED_SECRET
-        self._original_probe = runner_app._run_probe
-        runner_app._run_probe = lambda payload: (
+        self._original_probe = codex.verify
+        codex.verify = lambda payload: (
             self.probe_payloads.append(payload) or {"status": "ok", "reachable": True}
         )
 
     def tearDown(self):
         runner_app.RUNNER_SHARED_SECRET = self._original_secret
-        runner_app._run_probe = self._original_probe
+        codex.verify = self._original_probe
 
     def test_health_needs_no_secret(self):
         runner_app.RUNNER_SHARED_SECRET = ""
@@ -1525,17 +1532,17 @@ class RunnerResponseContractTest(unittest.TestCase):
         self.client = TestClient(runner_app.app)
         self._original_secret = runner_app.RUNNER_SHARED_SECRET
         self._original_run = runner_app.subprocess.run
-        self._original_prompt_process = runner_app.run_prompt_process
-        self._original_get = runner_app.httpx.get
-        self._original_engine_exec = runner_app._run_engine_exec
+        self._original_prompt_process = launch_stub.originals()
+        self._original_get = claude.httpx.get
+        self._original_engine_exec = engines.run
         runner_app.RUNNER_SHARED_SECRET = "runner-secret"
 
     def tearDown(self):
         runner_app.RUNNER_SHARED_SECRET = self._original_secret
         runner_app.subprocess.run = self._original_run
-        runner_app.run_prompt_process = self._original_prompt_process
-        runner_app.httpx.get = self._original_get
-        runner_app._run_engine_exec = self._original_engine_exec
+        launch_stub.restore(self._original_prompt_process)
+        claude.httpx.get = self._original_get
+        engines.run = self._original_engine_exec
 
     def stub_subprocess(self, on_exec):
         """Answer every spawned process: the version probes, then `on_exec(env)`."""
@@ -1546,9 +1553,9 @@ class RunnerResponseContractTest(unittest.TestCase):
             return on_exec(env)
 
         runner_app.subprocess.run = fake_run
-        runner_app.run_prompt_process = lambda cmd, *, env, timeout, cancelled=None: fake_run(
+        launch_stub.install(lambda cmd, *, env, timeout, cancelled=None: fake_run(
             cmd, env=env, capture_output=True, text=True, timeout=timeout
-        )
+        ))
 
     def stub_anthropic(self, outcome):
         """Answer the Anthropic HTTP probe with `outcome`, or raise it."""
@@ -1558,20 +1565,20 @@ class RunnerResponseContractTest(unittest.TestCase):
                 raise outcome
             return outcome
 
-        runner_app.httpx.get = fake_get
+        claude.httpx.get = fake_get
 
     def stub_engine_exec(self, returncode, stdout):
         """Answer the drafting exec with `stdout`; the version probe stays stubbed."""
 
         def no_cli(env):
-            raise AssertionError("the drafting call must go through _run_engine_exec")
+            raise AssertionError("the drafting call must go through engines.run")
 
         self.stub_subprocess(no_cli)
 
         def fake_engine_exec(prompt, env, timeout, engine="codex"):
             return _FakeCompletedProcess(returncode, stdout=stdout), 12
 
-        runner_app._run_engine_exec = fake_engine_exec
+        engines.run = fake_engine_exec
 
     def post(self, path, body):
         return self.client.post(path, json=body, headers={"x-runner-auth": "runner-secret"})
@@ -1695,7 +1702,7 @@ class RunnerResponseContractTest(unittest.TestCase):
                 Response(401, {"error": {"type": "authentication_error", "message": "bad key"}}),
                 self.CLAUDE_HTTP_FAIL_KEYS,
             ),
-            ("timeout", runner_app.httpx.TimeoutException("probe timed out"), self.CLAUDE_HTTP_FAIL_KEYS),
+            ("timeout", claude.httpx.TimeoutException("probe timed out"), self.CLAUDE_HTTP_FAIL_KEYS),
         ):
             with self.subTest(probe=label):
                 self.stub_subprocess(no_cli)
@@ -1895,7 +1902,7 @@ class RunnerSkillDraftSanitizerTest(unittest.TestCase):
     }
 
     def test_sanitize_skill_line_bounds_its_default_max_len(self):
-        line = runner_app._sanitize_skill_line("z" * 500)
+        line = assist._sanitize_skill_line("z" * 500)
 
         self.assertEqual(200, len(line))
         self.assertTrue(line.endswith("..."))
@@ -1914,18 +1921,18 @@ class RunnerSkillDraftSanitizerTest(unittest.TestCase):
             ):
                 with self.subTest(max_len=max_len, value=label):
                     self.assertLessEqual(
-                        len(runner_app._sanitize_skill_line(value, max_len=max_len)),
+                        len(assist._sanitize_skill_line(value, max_len=max_len)),
                         max_len,
                     )
 
     def test_sanitize_skill_line_leaves_short_values_untruncated(self):
         self.assertEqual(
             "Deploy the api to crane",
-            runner_app._sanitize_skill_line("  `Deploy the\n api   to crane`  "),
+            assist._sanitize_skill_line("  `Deploy the\n api   to crane`  "),
         )
 
     def test_sanitize_skill_section_trims_blank_edges_and_trailing_space(self):
-        section = runner_app._sanitize_skill_section(
+        section = assist._sanitize_skill_section(
             "\r\n\n  \n1. build  \r\n\n2. ship\t\n\n   \n"
         )
 
@@ -1934,10 +1941,10 @@ class RunnerSkillDraftSanitizerTest(unittest.TestCase):
     def test_sanitize_skill_tags_ignores_anything_that_is_not_a_list(self):
         for value in ("deploy", {"tags": ["deploy"]}, None, 7):
             with self.subTest(value=value):
-                self.assertEqual([], runner_app._sanitize_skill_tags(value))
+                self.assertEqual([], assist._sanitize_skill_tags(value))
 
     def test_sanitize_skill_tags_drops_non_strings_dedupes_and_caps_each_tag(self):
-        tags = runner_app._sanitize_skill_tags(
+        tags = assist._sanitize_skill_tags(
             ["deploy", 7, None, {"tag": "x"}, "  deploy  ", "", "-", "x" * 90, ["crane"]]
         )
 
@@ -1947,20 +1954,20 @@ class RunnerSkillDraftSanitizerTest(unittest.TestCase):
     def test_extract_json_payload_unwraps_a_fenced_block(self):
         self.assertEqual(
             {"slug": "deploy", "steps": 2},
-            runner_app._extract_json_payload('  ```json\n{"slug": "deploy", "steps": 2}\n```  '),
+            assist._extract_json_payload('  ```json\n{"slug": "deploy", "steps": 2}\n```  '),
         )
 
     def test_extract_json_payload_reads_a_bare_object(self):
         self.assertEqual(
             {"slug": "deploy"},
-            runner_app._extract_json_payload('\n{"slug": "deploy"}\n'),
+            assist._extract_json_payload('\n{"slug": "deploy"}\n'),
         )
 
     def test_extract_json_payload_rejects_json_that_is_not_an_object(self):
         for label, text in (("array", "[1, 2]"), ("string", '"deploy"'), ("number", "12")):
             with self.subTest(payload=label):
                 with self.assertRaises(ValueError) as caught:
-                    runner_app._extract_json_payload(text)
+                    assist._extract_json_payload(text)
                 self.assertEqual("runner response was not a JSON object", str(caught.exception))
 
     def test_normalize_generated_skill_requires_every_field(self):
@@ -1974,11 +1981,11 @@ class RunnerSkillDraftSanitizerTest(unittest.TestCase):
                         data[key] = replacement
 
                     with self.assertRaises(ValueError) as caught:
-                        runner_app._normalize_generated_skill(data)
+                        assist._normalize_generated_skill(data)
                     self.assertEqual(f"missing required field: {key}", str(caught.exception))
 
     def test_normalize_generated_skill_returns_the_skill_keys(self):
-        normalized = runner_app._normalize_generated_skill(dict(self.GENERATED_DRAFT))
+        normalized = assist._normalize_generated_skill(dict(self.GENERATED_DRAFT))
 
         self.assertEqual(
             {"slug", "display_name", "description", "tags", "what", "when", "steps"},
@@ -1989,7 +1996,7 @@ class RunnerSkillDraftSanitizerTest(unittest.TestCase):
         self.assertEqual("What it does", normalized["what"])
 
     def test_normalize_generated_skill_keeps_the_slug_inside_the_column_width(self):
-        normalized = runner_app._normalize_generated_skill(
+        normalized = assist._normalize_generated_skill(
             {**self.GENERATED_DRAFT, "slug": "s" * 400}
         )
 
@@ -2003,7 +2010,7 @@ class RunnerSkillDraftSanitizerTest(unittest.TestCase):
         ):
             with self.subTest(value=label):
                 with self.assertRaises(ValueError) as caught:
-                    runner_app._normalize_assisted_skill(data)
+                    assist._normalize_assisted_skill(data)
                 self.assertEqual(
                     "missing required field: assistant_message", str(caught.exception)
                 )
@@ -2013,11 +2020,11 @@ class RunnerSkillDraftSanitizerTest(unittest.TestCase):
         data.pop("slug")
 
         with self.assertRaises(ValueError) as caught:
-            runner_app._normalize_assisted_skill(data)
+            assist._normalize_assisted_skill(data)
         self.assertEqual("missing required field: slug", str(caught.exception))
 
     def test_normalize_assisted_skill_adds_assistant_message_to_the_skill_keys(self):
-        normalized = runner_app._normalize_assisted_skill(
+        normalized = assist._normalize_assisted_skill(
             {**self.GENERATED_DRAFT, "assistant_message": "Drafted the skill."}
         )
 
@@ -2040,13 +2047,13 @@ class RunnerSkillDraftSanitizerTest(unittest.TestCase):
         for label, data in (("missing", {}), ("blank", {"assistant_message": " '' "})):
             with self.subTest(value=label):
                 with self.assertRaises(ValueError) as caught:
-                    runner_app._normalize_assisted_project(data)
+                    assist._normalize_assisted_project(data)
                 self.assertEqual(
                     "missing required field: assistant_message", str(caught.exception)
                 )
 
     def test_normalize_assisted_project_returns_the_project_keys(self):
-        normalized = runner_app._normalize_assisted_project(
+        normalized = assist._normalize_assisted_project(
             {
                 "assistant_message": "Drafted the project.",
                 "title": "Crane rollout",
@@ -2072,7 +2079,7 @@ class RunnerClaudeExecResultTest(unittest.TestCase):
     """A claude exec that didn't answer the requested JSON shape must fail closed.
 
     The claude engine always spawns the CLI with `--output-format json`, so
-    _parse_claude_json_result is the only thing between an unexpected stdout and
+    claude.parse_result is the only thing between an unexpected stdout and
     a raw JSON blob reaching the caller as the assistant's reply (see its
     docstring). Its None returns, the is_error it lifts out of a 0-exit result
     and the message it recovers from a non-zero exit are each a separate /exec
@@ -2112,13 +2119,13 @@ class RunnerClaudeExecResultTest(unittest.TestCase):
         self.client = TestClient(runner_app.app)
         self._original_secret = runner_app.RUNNER_SHARED_SECRET
         self._original_run = runner_app.subprocess.run
-        self._original_prompt_process = runner_app.run_prompt_process
+        self._original_prompt_process = launch_stub.originals()
         runner_app.RUNNER_SHARED_SECRET = "runner-secret"
 
     def tearDown(self):
         runner_app.RUNNER_SHARED_SECRET = self._original_secret
         runner_app.subprocess.run = self._original_run
-        runner_app.run_prompt_process = self._original_prompt_process
+        launch_stub.restore(self._original_prompt_process)
 
     def stub_exec(self, returncode, stdout="", stderr=""):
         """Answer the one process /exec spawns with the given CLI outcome."""
@@ -2126,9 +2133,9 @@ class RunnerClaudeExecResultTest(unittest.TestCase):
         def fake_run(cmd, env=None, capture_output=False, text=False, timeout=None):
             return _FakeCompletedProcess(returncode, stdout=stdout, stderr=stderr)
 
-        runner_app.run_prompt_process = lambda cmd, *, env, timeout, cancelled=None: fake_run(
+        launch_stub.install(lambda cmd, *, env, timeout, cancelled=None: fake_run(
             cmd, env=env, capture_output=True, text=True, timeout=timeout
-        )
+        ))
 
     def exec_claude(self):
         response = self.client.post(
@@ -2161,7 +2168,7 @@ class RunnerClaudeExecResultTest(unittest.TestCase):
             proc.stopped_early = True
             return proc
 
-        runner_app.run_prompt_process = stopping_run
+        launch_stub.install(stopping_run)
         response = self.client.post(
             "/exec",
             json={"auth_json": self.CLAUDE_AUTH, "prompt": "p", "engine": "claude", "timeout_seconds": 2.0,
@@ -2185,7 +2192,7 @@ class RunnerClaudeExecResultTest(unittest.TestCase):
             {"type": "assistant", "message": {"content": [{"type": "text", "text": "second"}]}},
             {**self.CLAUDE_RESULT, "type": "result", "result": "second"},
         ]
-        parsed = runner_app._parse_claude_json_result("".join(json.dumps(line) + "\n" for line in lines))
+        parsed = claude.parse_result("".join(json.dumps(line) + "\n" for line in lines))
         self.assertEqual("first\n\nsecond", parsed["output"])
         self.assertTrue(parsed["usage_known"])
 
@@ -2197,7 +2204,7 @@ class RunnerClaudeExecResultTest(unittest.TestCase):
             ("log line before the object", 'starting claude\n{"result": "Banana"}'),
         ):
             with self.subTest(stdout=label):
-                self.assertIsNone(runner_app._parse_claude_json_result(stdout))
+                self.assertIsNone(claude.parse_result(stdout))
 
     def test_parse_claude_json_result_rejects_json_without_a_result_field(self):
         for label, payload in (
@@ -2207,7 +2214,7 @@ class RunnerClaudeExecResultTest(unittest.TestCase):
             ("non-text result", {"result": {"nested": "content"}}),
         ):
             with self.subTest(payload=label):
-                self.assertIsNone(runner_app._parse_claude_json_result(json.dumps(payload)))
+                self.assertIsNone(claude.parse_result(json.dumps(payload)))
 
     def test_parse_claude_json_result_rejects_json_that_is_not_an_object(self):
         for label, stdout in (
@@ -2218,7 +2225,7 @@ class RunnerClaudeExecResultTest(unittest.TestCase):
             ("boolean", "true"),
         ):
             with self.subTest(payload=label):
-                self.assertIsNone(runner_app._parse_claude_json_result(stdout))
+                self.assertIsNone(claude.parse_result(stdout))
 
     def test_parse_claude_json_result_preserves_unknown_usage(self):
         for label, payload in (
@@ -2240,14 +2247,14 @@ class RunnerClaudeExecResultTest(unittest.TestCase):
             ),
         ):
             with self.subTest(usage=label):
-                parsed = runner_app._parse_claude_json_result(json.dumps(payload))
+                parsed = claude.parse_result(json.dumps(payload))
 
                 self.assertEqual("Banana", parsed["output"])
                 self.assertFalse(parsed["usage_known"])
                 self.assertEqual(self.UNKNOWN_USAGE, {key: parsed[key] for key in self.UNKNOWN_USAGE})
 
     def test_parse_claude_json_result_reads_the_reply_and_every_usage_total(self):
-        parsed = runner_app._parse_claude_json_result(json.dumps(self.CLAUDE_RESULT))
+        parsed = claude.parse_result(json.dumps(self.CLAUDE_RESULT))
 
         self.assertEqual(
             {
@@ -2311,7 +2318,7 @@ class RunnerClaudeExecResultTest(unittest.TestCase):
             assistant({"type": "text", "text": "[SILENT]"}),
             {**self.CLAUDE_RESULT, "type": "result", "result": "[SILENT]"},
         ]
-        parsed = runner_app._parse_claude_json_result(json.dumps(messages))
+        parsed = claude.parse_result(json.dumps(messages))
 
         self.assertEqual(
             '<tool_call>{"name": "skill_view"}</tool_call> checking\n\n[SILENT]', parsed["output"]
@@ -2320,13 +2327,13 @@ class RunnerClaudeExecResultTest(unittest.TestCase):
         # An error result keeps the CLI's error text, and a list without text
         # blocks falls back to the result.
         errored = [assistant({"type": "text", "text": "partial"}), {**self.ERRORED_RESULT, "type": "result"}]
-        self.assertEqual("Credit balance is too low", runner_app._parse_claude_json_result(json.dumps(errored))["output"])
+        self.assertEqual("Credit balance is too low", claude.parse_result(json.dumps(errored))["output"])
         bare = [{**self.CLAUDE_RESULT, "type": "result"}]
-        self.assertEqual("Banana", runner_app._parse_claude_json_result(json.dumps(bare))["output"])
-        self.assertIsNone(runner_app._parse_claude_json_result(json.dumps([assistant({"type": "text", "text": "x"})])))
+        self.assertEqual("Banana", claude.parse_result(json.dumps(bare))["output"])
+        self.assertIsNone(claude.parse_result(json.dumps([assistant({"type": "text", "text": "x"})])))
 
     def test_parse_claude_json_result_lifts_is_error_out_of_a_result(self):
-        parsed = runner_app._parse_claude_json_result(json.dumps(self.ERRORED_RESULT))
+        parsed = claude.parse_result(json.dumps(self.ERRORED_RESULT))
 
         self.assertTrue(parsed["is_error"])
         self.assertEqual("Credit balance is too low", parsed["output"])
@@ -2376,7 +2383,7 @@ class RunnerClaudeExecResultTest(unittest.TestCase):
 class RunnerSubprocessEnvIsolationTest(unittest.TestCase):
     """Pin the allowlist that keeps runner secrets out of agent subprocesses.
 
-    _minimal_subprocess_env is the only thing between the runner's own process
+    engine_env.minimal_subprocess_env is the only thing between the runner's own process
     environment -- which holds RUNNER_SHARED_SECRET and the AUTH_RUNNER_* values
     it shares with the API -- and a model-driven codex/claude process. An
     `os.environ.copy()` here, or one extra allow-listed name, would hand that
@@ -2392,7 +2399,7 @@ class RunnerSubprocessEnvIsolationTest(unittest.TestCase):
         "DATABASE_URL": "postgres://orchestrator:password@db/orchestrator",
     }
     # Only part of the allowlist is set, so the unset names cover the other half
-    # of _minimal_subprocess_env: absent variables are omitted, not set empty.
+    # of minimal_subprocess_env: absent variables are omitted, not set empty.
     AMBIENT_ALLOWLISTED = {
         "PATH": "/usr/local/bin:/usr/bin",
         "LANG": "C.UTF-8",
@@ -2415,8 +2422,8 @@ class RunnerSubprocessEnvIsolationTest(unittest.TestCase):
 
     def setUp(self):
         self._home_parent = tempfile.mkdtemp(prefix="runner-env-isolation-")
-        self._original_home_parent = runner_app.RUNNER_HOME_PARENT
-        runner_app.RUNNER_HOME_PARENT = self._home_parent
+        self._original_home_parent = engine_env.RUNNER_HOME_PARENT
+        engine_env.RUNNER_HOME_PARENT = self._home_parent
         self._original_environ = dict(os.environ)
         os.environ.clear()
         os.environ.update(self.AMBIENT_SECRETS)
@@ -2425,7 +2432,7 @@ class RunnerSubprocessEnvIsolationTest(unittest.TestCase):
     def tearDown(self):
         os.environ.clear()
         os.environ.update(self._original_environ)
-        runner_app.RUNNER_HOME_PARENT = self._original_home_parent
+        engine_env.RUNNER_HOME_PARENT = self._original_home_parent
         shutil.rmtree(self._home_parent, ignore_errors=True)
 
     def assertNoSecrets(self, env, allowed):
@@ -2434,40 +2441,42 @@ class RunnerSubprocessEnvIsolationTest(unittest.TestCase):
             self.assertNotIn(name, env)
 
     def test_minimal_subprocess_env_passes_only_set_allowlisted_names(self):
-        env = runner_app._minimal_subprocess_env()
+        env = engine_env.minimal_subprocess_env()
 
-        self.assertNoSecrets(env, set(runner_app._SUBPROCESS_ENV_ALLOWLIST))
+        self.assertNoSecrets(env, set(engine_env.SUBPROCESS_ENV_ALLOWLIST))
         # Set allow-listed names keep their ambient value; unset ones are dropped.
         self.assertEqual(self.AMBIENT_ALLOWLISTED, env)
 
     def test_prepare_codex_env_adds_nothing_but_its_own_names(self):
-        env, home_dir, _auth_path = runner_app._prepare_codex_env(
+        env, home_dir, _auth_path = codex.prepare_env(
             {"tokens": {"access_token": "sk-openai-valid-test-token"}}
         )
 
         try:
             self.assertNoSecrets(
-                env, set(runner_app._SUBPROCESS_ENV_ALLOWLIST) | self.CODEX_OWN_KEYS
+                env, set(engine_env.SUBPROCESS_ENV_ALLOWLIST) | self.CODEX_OWN_KEYS
             )
             self.assertEqual(self.AMBIENT_ALLOWLISTED["PATH"], env["PATH"])
         finally:
             shutil.rmtree(home_dir, ignore_errors=True)
 
     def test_prepare_claude_env_adds_nothing_but_its_own_names(self):
-        env, home_dir, _auth_path = runner_app._prepare_claude_env(
+        env, home_dir, _auth_path = claude.prepare_env(
             {"claudeAiOauth": {"accessToken": "sk-ant-oat01-test-token"}}
         )
 
         try:
             self.assertNoSecrets(
-                env, set(runner_app._SUBPROCESS_ENV_ALLOWLIST) | self.CLAUDE_OWN_KEYS
+                env, set(engine_env.SUBPROCESS_ENV_ALLOWLIST) | self.CLAUDE_OWN_KEYS
             )
             self.assertEqual(self.AMBIENT_ALLOWLISTED["PATH"], env["PATH"])
         finally:
             shutil.rmtree(home_dir, ignore_errors=True)
 
 
-APP_SOURCE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "app.py")
+RUNNER_DIR = os.path.dirname(os.path.abspath(__file__))
+# `app.py` keeps the routes; the probes that report auth_readback live in the engine modules.
+APP_SOURCE_PATHS = [os.path.join(RUNNER_DIR, name) for name in ("app.py", "claude.py", "codex.py")]
 
 
 class RunnerCredentialReadbackTest(unittest.TestCase):
@@ -2503,7 +2512,7 @@ class RunnerCredentialReadbackTest(unittest.TestCase):
             fh.write(text)
 
     def readback(self, path=None):
-        return runner_app._credential_readback(path or self.auth_path, self.ORIGINAL)
+        return claude.credential_readback(path or self.auth_path, self.ORIGINAL)
 
     def assertReadbackError(self, result, expected_error=None):
         """An error verdict never doubles as a replacement lineage."""
@@ -2590,14 +2599,16 @@ class RunnerCredentialReadbackTest(unittest.TestCase):
                 )
 
     def test_every_auth_readback_literal_in_app_is_a_known_state(self):
-        with open(APP_SOURCE_PATH, encoding="utf-8") as fh:
-            tree = ast.parse(fh.read())
+        trees = []
+        for path in APP_SOURCE_PATHS:
+            with open(path, encoding="utf-8") as fh:
+                trees.append(ast.parse(fh.read()))
 
         def is_auth_readback_key(node):
             return isinstance(node, ast.Constant) and node.value == "auth_readback"
 
         assigned = set()
-        for node in ast.walk(tree):
+        for node in (node for tree in trees for node in ast.walk(tree)):
             if isinstance(node, ast.Dict):
                 for key, value in zip(node.keys, node.values):
                     if is_auth_readback_key(key) and isinstance(value, ast.Constant):
@@ -2667,11 +2678,11 @@ class RunnerCredentialFileTest(unittest.TestCase):
 
     def setUp(self):
         self._home_parent = tempfile.mkdtemp(prefix="runner-credential-file-")
-        self._original_home_parent = runner_app.RUNNER_HOME_PARENT
-        runner_app.RUNNER_HOME_PARENT = self._home_parent
+        self._original_home_parent = engine_env.RUNNER_HOME_PARENT
+        engine_env.RUNNER_HOME_PARENT = self._home_parent
 
     def tearDown(self):
-        runner_app.RUNNER_HOME_PARENT = self._original_home_parent
+        engine_env.RUNNER_HOME_PARENT = self._original_home_parent
         shutil.rmtree(self._home_parent, ignore_errors=True)
 
     def prepare(self, prepare_env, auth_json):
@@ -2691,13 +2702,13 @@ class RunnerCredentialFileTest(unittest.TestCase):
             return json.load(fh)
 
     def test_codex_credential_file_is_private_and_refresh_stripped(self):
-        home_dir, auth_path = self.prepare(runner_app._prepare_codex_env, self.CODEX_AUTH)
+        home_dir, auth_path = self.prepare(codex.prepare_env, self.CODEX_AUTH)
 
         self.assertEqual(os.path.join(home_dir, ".codex", "auth.json"), auth_path)
         self.assertPrivateCredential(home_dir, auth_path)
         # Verbatim except the refresh token, which is blanked on every endpoint.
         self.assertEqual(
-            runner_app._codex_probe_auth(self.CODEX_AUTH), self.read_credential(auth_path)
+            codex.probe_auth(self.CODEX_AUTH), self.read_credential(auth_path)
         )
 
     def test_claude_credential_file_is_private_and_refresh_stripped(self):
@@ -2706,14 +2717,14 @@ class RunnerCredentialFileTest(unittest.TestCase):
             ("api key", self.CLAUDE_API_KEY_AUTH),
         ):
             with self.subTest(credential=label):
-                home_dir, auth_path = self.prepare(runner_app._prepare_claude_env, auth_json)
+                home_dir, auth_path = self.prepare(claude.prepare_env, auth_json)
 
                 self.assertEqual(
                     os.path.join(home_dir, ".claude", ".credentials.json"), auth_path
                 )
                 self.assertPrivateCredential(home_dir, auth_path)
                 written = self.read_credential(auth_path)
-                self.assertEqual(runner_app._claude_probe_credentials(auth_json), written)
+                self.assertEqual(claude.probe_credentials(auth_json), written)
                 self.assertNotIn("last_refresh", written)
                 self.assertNotIn("auths", written)
 

@@ -21,7 +21,12 @@ import sys
 import unittest
 
 RUNNER_DIR = os.path.dirname(os.path.abspath(__file__))
-APP_PATH = os.path.join(RUNNER_DIR, "app.py")
+# `app.py` keeps the routes; the engine code it imports lives in sibling modules
+# that need the same third-party packages.
+APP_PATHS = [
+    os.path.join(RUNNER_DIR, name)
+    for name in ("app.py", "assist.py", "claude.py", "codex.py", "engine_env.py", "engines.py")
+]
 REQUIREMENTS_PATH = os.path.join(RUNNER_DIR, "requirements.txt")
 
 # Import name -> the distribution that ships it, for the pairs that differ.
@@ -48,11 +53,13 @@ def _normalize(name):
 
 def _imported_modules():
     """Every top-level module `app.py` imports."""
-    with open(APP_PATH, encoding="utf-8") as fh:
-        tree = ast.parse(fh.read())
+    trees = []
+    for path in APP_PATHS:
+        with open(path, encoding="utf-8") as fh:
+            trees.append(ast.parse(fh.read()))
 
     modules = set()
-    for node in ast.walk(tree):
+    for node in (node for tree in trees for node in ast.walk(tree)):
         if isinstance(node, ast.Import):
             for alias in node.names:
                 modules.add(alias.name.split(".")[0])

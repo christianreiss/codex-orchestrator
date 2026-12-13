@@ -6,12 +6,17 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
 from urllib.parse import urlparse
 
 from fastapi import HTTPException
 
 import app as runner_app
+import assist  # noqa: F401
+import claude  # noqa: F401
+import codex  # noqa: F401
+import engine_env  # noqa: F401
+import engines  # noqa: F401
+from launch_stub import patch_launch  # noqa: F401
 import websearch
 
 asyncio.set_event_loop(asyncio.new_event_loop())
@@ -232,12 +237,12 @@ class ExecTest(unittest.TestCase):
     def test_runs_the_bounded_turn_in_the_private_home(self):
         stdout = fixture("claude-2.1.332-web-search-max-uses.stream.jsonl")
         proc = subprocess.CompletedProcess([], 0, stdout=stdout, stderr="")
-        with patch.object(runner_app, "run_prompt_process", return_value=proc) as launch:
+        with patch_launch(return_value=proc) as launch:
             result = runner_app._exec_prompt(self.payload(web_search={"max_uses": 1}))
         cmd = launch.call_args.args[0]
         self.assertIn("stream-json", cmd)
         home = launch.call_args.kwargs["cwd"]
-        self.assertTrue(home.startswith(runner_app.RUNNER_HOME_PARENT))
+        self.assertTrue(home.startswith(engine_env.RUNNER_HOME_PARENT))
         self.assertFalse(os.path.exists(home))
         self.assertEqual(result["status"], "ok")
         self.assertEqual(result["web_search"]["protocol"], websearch.PROTOCOL)
@@ -254,7 +259,7 @@ class ExecTest(unittest.TestCase):
                 seen.update(cmd=cmd, env=kwargs["env"], prompt=prompt.read(), system=system.read())
             return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="x")
 
-        with patch.object(runner_app, "run_prompt_process", side_effect=run):
+        with patch_launch(side_effect=run):
             runner_app._exec_prompt(self.payload(web_search={}, prompt=big, system=big))
         self.assertEqual((seen["prompt"], seen["system"]), (big, big))
         self.assertLess(max(map(len, seen["cmd"])), 4096)
@@ -262,7 +267,7 @@ class ExecTest(unittest.TestCase):
 
     def test_plain_claude_exec_is_unchanged(self):
         proc = subprocess.CompletedProcess([], 0, stdout=json.dumps({"result": "hi", "usage": {}}), stderr="")
-        with patch.object(runner_app, "run_prompt_process", return_value=proc) as launch:
+        with patch_launch(return_value=proc) as launch:
             result = runner_app._exec_prompt(self.payload())
         cmd = launch.call_args.args[0]
         self.assertEqual(cmd[cmd.index("--output-format") + 1], "json")
@@ -280,13 +285,13 @@ class ExecTest(unittest.TestCase):
              f"claude web search turn exceeded {websearch.max_turns({'max_uses': 1})} turns"),
         )
         for label, proc, message in cases:
-            with self.subTest(case=label), patch.object(runner_app, "run_prompt_process", return_value=proc):
+            with self.subTest(case=label), patch_launch(return_value=proc):
                 result = runner_app._exec_prompt(self.payload(web_search={"max_uses": 1}))
                 self.assertEqual((result["status"], result["error"], result["output"]), ("fail", message, ""))
                 self.assertNotIn("web_search", result)
 
     def test_refuses_other_engines_and_invalid_options_before_any_process(self):
-        with patch.object(runner_app, "run_prompt_process") as launch:
+        with patch_launch() as launch:
             for payload in (
                 runner_app.ExecRequest(auth_json={"tokens": {"access_token": "t"}}, engine="codex", prompt="hi", web_search={}),
                 self.payload(web_search={"user_location": {"city": "Berlin"}}),

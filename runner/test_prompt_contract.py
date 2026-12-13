@@ -2,6 +2,7 @@ import re
 import unittest
 
 import app as runner_app
+import assist
 
 # Each draft prompt tells the model which JSON keys to emit on a single prose
 # line. The normalizer that parses the reply decides the same thing again, in
@@ -104,18 +105,18 @@ def _cases():
     return (
         (
             "_skill_generation_prompt",
-            runner_app._skill_generation_prompt("Draft a crane deploy skill.", "deploy-crane"),
-            runner_app._normalize_generated_skill,
+            assist._skill_generation_prompt("Draft a crane deploy skill.", "deploy-crane"),
+            assist._normalize_generated_skill,
         ),
         (
             "_skill_assist_prompt",
-            runner_app._skill_assist_prompt(assist_request),
-            runner_app._normalize_assisted_skill,
+            assist._skill_assist_prompt(assist_request),
+            assist._normalize_assisted_skill,
         ),
         (
             "_project_assist_prompt",
-            runner_app._project_assist_prompt(project_request),
-            runner_app._normalize_assisted_project,
+            assist._project_assist_prompt(project_request),
+            assist._normalize_assisted_project,
         ),
     )
 
