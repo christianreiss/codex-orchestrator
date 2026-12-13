@@ -366,9 +366,9 @@ wrapper together before enabling. Protocol 0 remains observable but cannot acqui
 claims. Revert by disabling the feature after operations drain; preserve uncertain
 claims for explicit resolution. Production rollout requires its own authorization.
 
-## Claim and workspace refinements (2026-10-24)
+## Claim and workspace refinements
 
-Legacy timed waiting claims begin with a 180-second expiry and may renew without authorizing a write; new connection-owned claims retain their native attachment fence. Negotiation remains 120 seconds; uncertain claims cannot be taken over; only the reconnect or same-agent continuation described above may renew them, and only the same agent or the sole-agent release may release them without an operator. Blockers include overlapping waiting claims ahead in arrival order (`state: "waiting"`; a legacy timed waiter only until its expiry). Without the owner runtime the legacy path applies that order on acquire and status only: its waiters are granted by their own polling and receive no grant notice. Blockers carry purpose, resources, owner address/name and, for uncertain outcomes, the supported audited operator endpoint `/admin/agent-messaging/scopes/resolve`. Owner metadata is loaded only for overlapping claims. A live same-session Git lease does not block its own claims.
+Claims are connection-owned and keep their native attachment fence (migration 0196 released the older timed claims). Negotiation remains 120 seconds; uncertain claims cannot be taken over; only the reconnect or same-agent continuation described above may renew them, and only the same agent or the sole-agent release may release them without an operator. Blockers include overlapping waiting claims ahead in arrival order (`state: "waiting"`). Blockers carry purpose, resources, owner address/name and, for uncertain outcomes, the supported audited operator endpoint `/admin/agent-messaging/scopes/resolve`. Owner metadata is loaded only for overlapping claims. A live same-session Git lease does not block its own claims.
 
 Unmanaged SSH targets use `{kind:"remote",fqdn:"mx1.example.org",service:"mail"}`.
 The compatibility field `fqdn` also accepts a single-label hostname such as
