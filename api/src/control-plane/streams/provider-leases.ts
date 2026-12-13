@@ -293,7 +293,7 @@ export async function acquireOwnedProvider(
       const sessions = s
         .table('providerAccountSessions')
         .all()
-        .filter((r) => r.ownershipMode === 'connection' || r.expiresAt > now);
+        .filter((r) => isLiveLease(r, now));
       const prior = s.table('providerAccountSessions').get(sessionId);
       if (prior && (prior.hostId !== hostId || prior.engine !== engine || prior.scopeId !== scopeId))
         throw new ConflictError('Session ID already in use');

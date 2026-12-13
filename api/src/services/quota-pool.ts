@@ -21,7 +21,7 @@ import { readQuotaExhaustion, type QuotaExhaustion } from './quota-exhaustion.js
 import type { QuotaPolicy } from './quota-policy.js';
 import { readQuotaLimits } from './quota-limits.js';
 import { accountProof, proofInput } from './account-proof.js';
-import { ownedRefreshState } from '../control-plane/streams/provider-leases.js';
+import { isLiveLease, ownedRefreshState } from '../control-plane/streams/provider-leases.js';
 import { AUTH_SWITCH_WINDOW } from './watchdog-lifecycle.js';
 
 /**
@@ -162,8 +162,6 @@ export interface ContinueScope {
 }
 
 type Lease = typeof providerAccountSessions.$inferSelect;
-const liveLease = (row: Lease, now: string) => row.ownershipMode === 'connection' || row.expiresAt > now;
-
 /** The live lease of a session and the live leases of its scope (none: unknown lease). Snapshot or SQL reads only. */
 export async function continueLeases(db: PersistenceTransaction, engine: Engine, scope: ContinueScope): Promise<{ lease: Lease; scope: Lease[]; host: Lease[] } | null> {
   if (!scope.leaseId) return null;
@@ -171,7 +169,7 @@ export async function continueLeases(db: PersistenceTransaction, engine: Engine,
   const owner = ownerRuntimeFor(db);
   owner.assertOwner();
   const rows = owner.state.snapshot().table('providerAccountSessions').all().filter((r) => r.hostId === scope.hostId && r.engine === engine);
-  const live = rows.filter((r) => liveLease(r as Lease, now)) as Lease[];
+  const live = rows.filter((r) => isLiveLease(r as Lease, now)) as Lease[];
   const lease = live.find((r) => r.id === scope.leaseId);
   return lease ? { lease, scope: live.filter((r) => r.scopeId === lease.scopeId), host: live } : null;
 }

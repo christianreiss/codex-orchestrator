@@ -15,10 +15,11 @@ interface LeaseTiming {
 
 /**
  * Whether a lease holds: a connection-owned lease until it is released or
- * reaped (`reapAbandonedProviders`), a timed one until its expiry.
+ * reaped (`reapAbandonedProviders`), a timed one until its expiry. `now` may
+ * be an ISO time; both are compared as instants, never as text.
  */
-export function isLiveLease(row: LeaseTiming, now: number = Date.now()): boolean {
-  return row.ownershipMode === 'connection' || Date.parse(row.expiresAt) > now;
+export function isLiveLease(row: LeaseTiming, now: number | string = Date.now()): boolean {
+  return row.ownershipMode === 'connection' || Date.parse(row.expiresAt) > (typeof now === 'string' ? Date.parse(now) : now);
 }
 
 /**

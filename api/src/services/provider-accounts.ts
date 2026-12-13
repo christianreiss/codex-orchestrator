@@ -1,7 +1,7 @@
 import { quotaSnapshot } from './quota-observation.js';
 import {persistAuditLog} from './audit-log.js';
 import { ownerRuntimeFor, mutateOwnerState, type OwnerRuntime } from '../control-plane/state/runtime.js';
-import { ownedAccount, ownedAccountUsable, ownedProviderSession, acquireOwnedProvider, releaseOwnedProvider, drainOwnedProviders, noteProviderRenewal, ownedRefreshRow, PROVIDER_LEASE_TTL_MS } from '../control-plane/streams/provider-leases.js';
+import { ownedAccount, ownedAccountUsable, ownedProviderSession, acquireOwnedProvider, releaseOwnedProvider, drainOwnedProviders, noteProviderRenewal, ownedRefreshRow, isLiveLease, PROVIDER_LEASE_TTL_MS } from '../control-plane/streams/provider-leases.js';
 import { readQuotaPolicy } from './quota-policy.js';
 import { readQuotaExhaustion } from './quota-exhaustion.js';
 import { readEarlyReset } from './quota-reset-early.js';
@@ -536,7 +536,7 @@ export class ProviderAccountsService {
       const live =
         sourceHostId == null
           ? []
-          : owner.state.snapshot().table('providerAccountSessions').by('accountId',account.id).filter(r=>r.hostId===sourceHostId&&(r.ownershipMode==='connection'||r.expiresAt>nowIso()));
+          : owner.state.snapshot().table('providerAccountSessions').by('accountId',account.id).filter(r=>r.hostId===sourceHostId&&isLiveLease(r));
       if (!live.length) throw new ConflictError('Account is retired', 'account_removed');
     }
     const replaceable = (key: string | null | undefined) => !key || key.startsWith('credential:') || (!!replaces && key === replaces);
@@ -615,7 +615,7 @@ export class ProviderAccountsService {
     const accounts = [...(engine ? accountTable.by('engine', engine) : accountTable.all())].sort((a,b)=>a.id-b.id);
     const now = nowIso();
     const sessionTable = owner.state.snapshot().table('providerAccountSessions');
-    const sessions = (engine ? sessionTable.by('engine', engine) : sessionTable.all()).filter(r=>r.ownershipMode==='connection'||r.expiresAt>now);
+    const sessions = (engine ? sessionTable.by('engine', engine) : sessionTable.all()).filter(r=>isLiveLease(r,now));
     const sessionsByAccount = new Map<number, (typeof sessions)[number][]>();
     for (const session of sessions) {
       const group = sessionsByAccount.get(session.accountId);

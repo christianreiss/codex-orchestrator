@@ -5,6 +5,7 @@ import { ConflictError, NotFoundError } from '../../http/errors.js';
 import { mutateOwnerState, ownerRuntimeFor, type OwnerRuntime } from '../../control-plane/state/runtime.js';
 import { ownerPresence } from '../../control-plane/presence.js';
 import { stageUpdate } from '../../control-plane/state/rows.js';
+import { isLiveLease } from '../../control-plane/streams/provider-lease-rules.js';
 import { persistAuditLog } from '../audit-log.js';
 import { wsPublisher } from '../../ws/publisher.js';
 import type { Engine } from '../../util/engine.js';
@@ -114,7 +115,6 @@ function memoryOf(owner: OwnerRuntime): OwnerMemory {
 }
 
 const scopeKey = (hostId: number, engine: string, scopeId: string) => `${hostId}\u0000${engine}\u0000${scopeId}`;
-const liveLease = (row: Lease, now: string) => row.ownershipMode === 'connection' || row.expiresAt > now;
 const generationOf = (row: Pick<Lease, 'bindingGeneration'>) => row.bindingGeneration ?? 1;
 const CLEARED = { pauseRound: null, pauseDeadline: null, pauseState: null, pauseReportedAt: null, pauseReadyAt: null } as const;
 
@@ -165,7 +165,7 @@ export class AccountPauseRounds {
         const rows = command.draft
           .table('providerAccountSessions')
           .all()
-          .filter((r) => r.hostId === scope.hostId && r.engine === scope.engine && r.scopeId === scope.scopeId && liveLease(r, now));
+          .filter((r) => r.hostId === scope.hostId && r.engine === scope.engine && r.scopeId === scope.scopeId && isLiveLease(r, now));
         const planned = plan(rows);
         changed = !!planned && planned.patches.size > 0;
         if (!planned) return null;
@@ -281,7 +281,7 @@ export class AccountPauseRounds {
       throw new ConflictError('Live account switching is not available for this engine or this launch; the next launch uses the pool policy', 'account_switch_unsupported_engine');
     const owner = this.owner();
     const session = owner.state.snapshot().table('providerAccountSessions').get(sessionId);
-    if (!session || session.hostId !== hostId || session.engine !== engine || !liveLease(session, new Date(now).toISOString()))
+    if (!session || session.hostId !== hostId || session.engine !== engine || !isLiveLease(session, now))
       throw new NotFoundError('Account session not found');
     const scope = { hostId, engine, scopeId: session.scopeId };
     if (state === 'capable') {
@@ -414,7 +414,7 @@ export class AccountPauseRounds {
     const iso = new Date(now).toISOString();
     const groups = new Map<string, Lease[]>();
     for (const row of owner.state.snapshot().table('providerAccountSessions').all()) {
-      if (row.engine !== engine || row.hostId <= 0 || !liveLease(row, iso)) continue;
+      if (row.engine !== engine || row.hostId <= 0 || !isLiveLease(row, iso)) continue;
       const key = scopeKey(row.hostId, engine, row.scopeId);
       groups.set(key, [...(groups.get(key) ?? []), row]);
     }

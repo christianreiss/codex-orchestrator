@@ -6,7 +6,7 @@ import type { Keyring } from '../security/keyring.js';
 import { nowIso } from '../util/timestamp.js';
 import type { Engine } from '../util/engine.js';
 import { mutateOwnerState, ownerRuntimeFor } from '../control-plane/state/runtime.js';
-import { ownedAccount, ownedAccountUsable } from '../control-plane/streams/provider-leases.js';
+import { isLiveLease, ownedAccount, ownedAccountUsable } from '../control-plane/streams/provider-leases.js';
 import { stageUpdate } from '../control-plane/state/rows.js';
 import { appendAuditLog, persistAuditLog } from './audit-log.js';
 import { wsPublisher } from '../ws/publisher.js';
@@ -381,7 +381,6 @@ function agentRowFilter(leases: readonly Lease[], scopeId: string, from: number 
   };
 }
 
-const liveLease = (row: Lease, now: string) => row.ownershipMode === 'connection' || row.expiresAt > now;
 const generationOf = (row: Pick<Lease, 'bindingGeneration'>) => row.bindingGeneration ?? 1;
 
 /** Identifies one switch request: asking again for the same account is another request. */
@@ -457,7 +456,7 @@ export class AccountSwitchService {
           r.engine === filter.engine &&
           (filter.hostId === undefined || r.hostId === filter.hostId) &&
           (filter.scopeId === undefined || r.scopeId === filter.scopeId) &&
-          liveLease(r, now),
+          isLiveLease(r, now),
       );
   }
 
@@ -602,7 +601,7 @@ export class AccountSwitchService {
     const stored = encodeSwitchModes(input.switchModes);
     const now = nowIso();
     const check = (row: Lease | undefined) => {
-      if (!row || row.hostId !== hostId || row.engine !== engine || !liveLease(row, now)) throw new NotFoundError('Account session not found');
+      if (!row || row.hostId !== hostId || row.engine !== engine || !isLiveLease(row, now)) throw new NotFoundError('Account session not found');
       return row;
     };
     const owner = ownerRuntimeFor(this.db);
@@ -679,7 +678,7 @@ export class AccountSwitchService {
     const accountId = (await this.accounts.canonicalId(input.accountId, engine)) ?? input.accountId;
     const now = nowIso();
     const check = (row: Lease | undefined) => {
-      if (!row || row.hostId !== hostId || row.engine !== engine || !liveLease(row, now)) throw new NotFoundError('Account session not found');
+      if (!row || row.hostId !== hostId || row.engine !== engine || !isLiveLease(row, now)) throw new NotFoundError('Account session not found');
       const bound = generationOf(row);
       if (generation > bound || (generation === bound && row.accountId !== accountId))
         throw new ConflictError('The reported binding is not this session\'s', 'account_switch_stale', { binding_generation: bound, account_id: row.accountId });
@@ -832,7 +831,7 @@ export class AccountSwitchService {
         const rows = snapshot
           .table('providerAccountSessions')
           .all()
-          .filter((r) => r.hostId === hostId && r.engine === engine && r.scopeId === scopeId && liveLease(r, now));
+          .filter((r) => r.hostId === hostId && r.engine === engine && r.scopeId === scopeId && isLiveLease(r, now));
         matches(rows);
         for (const row of rows) draft.upsert('providerAccountSessions', { ...row, ...changes });
         write(async (tx) => {
@@ -1231,7 +1230,7 @@ export class AccountSwitchService {
       payload: { hostId, engine, scopeId, sessionId, target, generation, pauseRound: input.pauseRound ?? null, repair: input.audit === null } as never,
       prepare(command) {
         const { snapshot, draft, write } = command;
-        const all = snapshot.table('providerAccountSessions').all().filter((r) => r.hostId === hostId && r.engine === engine && liveLease(r, now));
+        const all = snapshot.table('providerAccountSessions').all().filter((r) => r.hostId === hostId && r.engine === engine && isLiveLease(r, now));
         const rows = all.filter((r) => r.scopeId === scopeId);
         const { replayed, session } = decide(rows, () => {
           const account = ownedAccount(snapshot, target, engine);
