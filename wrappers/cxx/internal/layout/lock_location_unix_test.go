@@ -13,11 +13,13 @@ import (
 )
 
 // lockDirFixture points the fixed lock directory at a private one, as
-// testhome does for every package, and returns it.
+// testhome does for every package, and returns it. HOME moves too.
 func lockDirFixture(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("CXX_LAYOUT_LOCK_DIR", dir)
+	// The private fallback lives under HOME.
+	t.Setenv("HOME", t.TempDir())
 	return dir
 }
 
@@ -133,8 +135,8 @@ func TestLayoutLockTakesOneFileOnce(t *testing.T) {
 }
 
 // A fixed directory this process cannot create the lock in (a sandbox that
-// leaves /tmp read-only to it) falls back to the TMPDIR file alone, which is
-// what such a process used before.
+// leaves /tmp read-only to it) falls back to the private file under HOME and
+// the TMPDIR file, which is what such a process used before.
 func TestLayoutLockFallsBackWhenFixedDirectoryRefusesCreation(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root ignores directory permissions")
@@ -155,7 +157,8 @@ func TestLayoutLockFallsBackWhenFixedDirectoryRefusesCreation(t *testing.T) {
 	if err := lock.Release(); err != nil {
 		t.Fatal(err)
 	}
-	// An existing file this process may not open is refused, not bypassed.
+	// An existing file of this user's that it may not open is refused, not
+	// bypassed.
 	if err := os.Chmod(fixed, 0o755); err != nil {
 		t.Fatal(err)
 	}

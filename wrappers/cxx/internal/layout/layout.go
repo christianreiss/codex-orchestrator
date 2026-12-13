@@ -12,10 +12,12 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -43,76 +45,231 @@ type Lock struct {
 // cron and unprivileged interactive updates therefore share a lock without
 // unnecessarily serializing unrelated custom BIN_DIR installations.
 //
-// The lock lives in one fixed directory (lockDir), so processes that differ
-// only in TMPDIR (cron, communicator sync workers, a login shell) exclude each
-// other. Releases up to 0.9.251 locked the same file name in os.TempDir()
-// instead, and a waiting process of such a release keeps the file it opened.
-// While those may still run, the legacy file in this process's os.TempDir()
-// is locked as well, after the fixed one; neither file is ever removed.
+// The lock is several files, always taken in this order:
+//
+//  1. root's file in the fixed directory (lockDir). Root creates it, readable
+//     by everyone; a user takes it only when it exists and root owns it, so
+//     root and users exclude each other.
+//  2. this user's own file in the fixed directory, which only its owner can
+//     open, so the user's processes exclude each other whatever their TMPDIR
+//     (cron, communicator sync workers, a login shell). When it cannot be
+//     used, a file under the user's ~/.cxx takes its place.
+//  3. the shared file in the fixed directory, and
+//  4. the same name in this process's os.TempDir(), where releases up to
+//     0.9.251 lock target. A waiting process of such a release keeps the
+//     file it opened, so both are locked while those may still run.
+//
+// A file at one of these names that belongs to an account the lock does not
+// trust is skipped rather than opened or waited for, with a warning where
+// only this user or root should own one. No file is ever removed.
 func AcquireForTarget(ctx context.Context, target string) (*Lock, error) {
 	lock := &Lock{}
-	primary := lockPathForTarget(target)
-	f, err := acquireLockFile(ctx, primary, nil)
-	switch {
-	case err == nil:
-		lock.files = append(lock.files, f)
-	case errors.Is(err, errLockDirUnavailable):
-		// No usable fixed directory (no /tmp, a read-only one, or one this
-		// process may not create in): fall back to the legacy location alone,
-		// which is what such a process used before.
-	default:
-		return nil, err
-	}
-	legacy := legacyLockPathForTarget(target)
-	if legacy != primary || len(lock.files) == 0 {
-		f, err := acquireLockFile(ctx, legacy, lock.files)
-		if err != nil {
-			_ = lock.Release()
-			return nil, err
-		}
-		if f != nil {
-			lock.files = append(lock.files, f)
+	for _, choices := range lockFilesForTarget(target) {
+		for _, spec := range choices {
+			f, err := acquireLockFile(ctx, spec, lock.files)
+			if errors.Is(err, errLockFileUnusable) {
+				continue
+			}
+			if err != nil {
+				_ = lock.Release()
+				return nil, err
+			}
+			if f != nil {
+				lock.files = append(lock.files, f)
+			}
+			break
 		}
 	}
 	if len(lock.files) == 0 {
-		return nil, fmt.Errorf("open cxx layout lock: no usable lock directory for %s", primary)
+		return nil, fmt.Errorf("open cxx layout lock: no usable lock file for %s", lockPathForTarget(target))
 	}
 	return lock, nil
 }
 
-var errLockDirUnavailable = errors.New("cxx layout lock directory unavailable")
+// lockFile is one file of a layout lock.
+type lockFile struct {
+	path string
+	// create makes the file when it is missing, with mode; mkdir makes its
+	// directory first.
+	create, mkdir bool
+	mode          os.FileMode
+	// shared files are opened by other accounts too and must be readable
+	// by everyone.
+	shared bool
+	// trusted reports whether a file owned by uid may be used.
+	trusted func(uid uint32) bool
+	// quiet skips a file of another account without a warning: at a shared
+	// name, one left by another user of the same installation is normal.
+	quiet bool
+}
 
-// lockFileAbsent separates a directory that refuses creation from an existing
-// lock file this process may not open; only the first is a fallback case.
-func lockFileAbsent(path string) bool {
-	_, err := os.Lstat(path)
-	return errors.Is(err, os.ErrNotExist)
+// lockFilesForTarget lists the files of target's lock in acquisition order.
+// Each entry is a list of alternatives: the first usable one is taken.
+func lockFilesForTarget(target string) [][]lockFile {
+	shared := func(path string) lockFile {
+		return lockFile{path: path, create: true, mode: 0o666, shared: true, trusted: sharedLockTrust(target), quiet: true}
+	}
+	fixed, legacy := shared(lockPathForTarget(target)), shared(legacyLockPathForTarget(target))
+	euid := os.Geteuid()
+	if euid < 0 {
+		// No user ids (Windows): the fixed directory is the per-user
+		// temporary directory there.
+		return [][]lockFile{{fixed}, {legacy}}
+	}
+	self := func(uid uint32) bool { return int64(uid) == int64(euid) }
+	own := lockFile{path: ownLockPathForTarget(target, euid), create: true, mode: 0o600, trusted: self}
+	var files [][]lockFile
+	if euid == 0 {
+		own.mode, own.shared = 0o644, true
+	} else {
+		files = append(files, []lockFile{{path: ownLockPathForTarget(target, 0), shared: true, trusted: func(uid uint32) bool { return uid == 0 }}})
+	}
+	ownChoices := []lockFile{own}
+	if dir, ok := privateLockDir(); ok {
+		ownChoices = append(ownChoices, lockFile{path: filepath.Join(dir, lockName(target)), create: true, mkdir: true, mode: 0o600, trusted: self})
+	}
+	return append(files, ownChoices, []lockFile{fixed}, []lockFile{legacy})
+}
+
+// sharedLockTrust accepts a shared file created by this user, by root, or by
+// the owner of target's directory, who can change the target anyway.
+func sharedLockTrust(target string) func(uint32) bool {
+	owner, haveOwner := targetOwner(target)
+	euid := os.Geteuid()
+	return func(uid uint32) bool {
+		return int64(uid) == int64(euid) || uid == 0 || (haveOwner && uid == owner)
+	}
+}
+
+// targetOwner is the owner of the nearest existing directory above target.
+func targetOwner(target string) (uint32, bool) {
+	dir := filepath.Dir(target)
+	if abs, err := filepath.Abs(dir); err == nil {
+		dir = abs
+	}
+	for {
+		if info, err := os.Stat(dir); err == nil {
+			return lockFileOwner(info)
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return 0, false
+		}
+		dir = parent
+	}
+}
+
+// privateLockDir is .cxx/locks in a home directory that belongs to this
+// user, so that no other account can create anything there: HOME, or else
+// the account's home (root may run with another user's HOME). It is made
+// only when a lock needs it.
+func privateLockDir() (string, bool) {
+	homes := []string{os.Getenv("HOME")}
+	if u, err := user.Current(); err == nil {
+		homes = append(homes, u.HomeDir)
+	}
+	for _, home := range homes {
+		if home == "" {
+			continue
+		}
+		info, err := os.Stat(home)
+		if err != nil {
+			continue
+		}
+		if uid, ok := lockFileOwner(info); ok && int64(uid) == int64(os.Geteuid()) {
+			return filepath.Join(home, ".cxx", "locks"), true
+		}
+	}
+	return "", false
+}
+
+// lockFileOwner reads a file's owner; a variable so tests can stand in for
+// files other accounts own.
+var lockFileOwner = func(info os.FileInfo) (uint32, bool) {
+	st, ok := info.Sys().(*posix.Stat_t)
+	if !ok {
+		return 0, false
+	}
+	return st.Uid, true
+}
+
+// errLockFileUnusable marks a lock file that is skipped: its directory
+// refuses creation, it is optional and missing, or another account owns it.
+var errLockFileUnusable = errors.New("cxx layout lock file unusable")
+
+var warnedLockFiles sync.Map
+
+// notOurs decides about a lock file that cannot be used as found. One that
+// belongs to another account is skipped with a warning; this user's own is
+// an error to fix rather than to bypass.
+func notOurs(spec lockFile, info os.FileInfo, cause error) error {
+	path := spec.path
+	if info != nil {
+		if uid, ok := lockFileOwner(info); ok && int64(uid) != int64(os.Geteuid()) {
+			warnLockFile(spec, fmt.Sprintf("owned by uid %d", uid))
+			return fmt.Errorf("%w: %s owned by uid %d", errLockFileUnusable, path, uid)
+		}
+	}
+	return cause
+}
+
+func warnLockFile(spec lockFile, why string) {
+	if _, seen := warnedLockFiles.LoadOrStore(spec.path, true); !seen && !spec.quiet {
+		fmt.Fprintf(os.Stderr, "cxx: not using layout lock %s: %s\n", spec.path, why)
+	}
 }
 
 // acquireLockFile opens and flocks one lock file. It returns nil, nil when the
 // file is one already held (TMPDIR naming the fixed directory, perhaps through
 // a symlink): a second flock on it would wait for this process itself.
-func acquireLockFile(ctx context.Context, path string, held []*os.File) (*os.File, error) {
-	f, created, err := openSharedLock(path)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.EROFS) || (errors.Is(err, os.ErrPermission) && lockFileAbsent(path)) {
-			return nil, fmt.Errorf("%w: %v", errLockDirUnavailable, err)
+func acquireLockFile(ctx context.Context, spec lockFile, held []*os.File) (*os.File, error) {
+	path := spec.path
+	if spec.mkdir {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			return nil, fmt.Errorf("%w: %v", errLockFileUnusable, err)
 		}
-		return nil, fmt.Errorf("open cxx layout lock: %w", err)
+	}
+	f, created, err := openSharedLock(path, spec.create, spec.mode)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.EROFS) {
+			return nil, fmt.Errorf("%w: %v", errLockFileUnusable, err)
+		}
+		info, lerr := os.Lstat(path)
+		if errors.Is(lerr, os.ErrNotExist) {
+			// The directory refuses creation (a sandbox that leaves /tmp
+			// read-only to this process).
+			return nil, fmt.Errorf("%w: %v", errLockFileUnusable, err)
+		}
+		return nil, notOurs(spec, info, fmt.Errorf("open cxx layout lock: %w", err))
 	}
 	if created {
-		// OpenFile's creation mode is filtered by umask; explicitly widen the
-		// creator-owned inode so a later process under another UID can read-open
-		// and flock it. No data is trusted from this world-readable file.
-		if err := f.Chmod(0o666); err != nil {
+		// OpenFile's creation mode is filtered by umask; set it explicitly, so
+		// that a shared file can be read-opened and flocked by a later process
+		// under another UID. No data is trusted from a lock file.
+		if err := f.Chmod(spec.mode); err != nil {
 			_ = f.Close()
-			return nil, fmt.Errorf("set shared cxx lock mode: %w", err)
+			return nil, fmt.Errorf("set cxx layout lock mode: %w", err)
 		}
 	}
 	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o004 == 0 {
+	if err != nil {
 		_ = f.Close()
 		return nil, fmt.Errorf("unsafe cxx layout lock %s", path)
+	}
+	if !info.Mode().IsRegular() || (spec.shared && info.Mode().Perm()&0o004 == 0) {
+		_ = f.Close()
+		return nil, notOurs(spec, info, fmt.Errorf("unsafe cxx layout lock %s", path))
+	}
+	if !spec.shared && info.Mode().Perm()&0o077 != 0 {
+		// A private file others can open (perhaps a link to a shared one)
+		// is skipped, never changed: the inode may be another lock's.
+		_ = f.Close()
+		warnLockFile(spec, fmt.Sprintf("mode %#o", info.Mode().Perm()))
+		return nil, fmt.Errorf("%w: %s is not private", errLockFileUnusable, path)
+	}
+	if uid, ok := lockFileOwner(info); ok && !spec.trusted(uid) {
+		_ = f.Close()
+		return nil, notOurs(spec, info, fmt.Errorf("untrusted cxx layout lock %s", path))
 	}
 	for _, other := range held {
 		if otherInfo, err := other.Stat(); err == nil && os.SameFile(info, otherInfo) {
@@ -138,15 +295,17 @@ func acquireLockFile(ctx context.Context, path string, held []*os.File) (*os.Fil
 	}
 }
 
-func openSharedLock(path string) (*os.File, bool, error) {
-	f, err := posix.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_RDONLY|posix.O_NOFOLLOW|syscall.O_NONBLOCK, 0o666)
-	if err == nil {
-		return f, true, nil
+func openSharedLock(path string, create bool, mode os.FileMode) (*os.File, bool, error) {
+	if create {
+		f, err := posix.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_RDONLY|posix.O_NOFOLLOW|syscall.O_NONBLOCK, mode)
+		if err == nil {
+			return f, true, nil
+		}
+		if !errors.Is(err, os.ErrExist) {
+			return nil, false, err
+		}
 	}
-	if !errors.Is(err, os.ErrExist) {
-		return nil, false, err
-	}
-	f, err = posix.OpenFile(path, os.O_RDONLY|posix.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	f, err := posix.OpenFile(path, os.O_RDONLY|posix.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	return f, false, err
 }
 
@@ -172,8 +331,15 @@ func lockName(target string) string {
 	return lockPrefix + hex.EncodeToString(sum[:12]) + ".lock"
 }
 
+// lockPathForTarget is the shared file in the fixed directory.
 func lockPathForTarget(target string) string {
 	return filepath.Join(lockDir(), lockName(target))
+}
+
+// ownLockPathForTarget is uid's file in the fixed directory; uid 0 names
+// root's file.
+func ownLockPathForTarget(target string, uid int) string {
+	return filepath.Join(lockDir(), strings.TrimSuffix(lockName(target), ".lock")+"-"+strconv.Itoa(uid)+".lock")
 }
 
 // legacyLockPathForTarget is where 0.9.251 and earlier lock target: the
