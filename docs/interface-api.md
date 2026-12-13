@@ -5596,7 +5596,9 @@ the work stays `accepted` and held, so later progress and the real result still 
 (the wrapper sends `progress` even without negotiated `queue_delivery_v1`). An explicit
 `coordination` reply without a result is refused before sending on held work (session API
 returns 422). Send the question with `agent_send` to the requester using the same
-`conversation_id` and `delivery_class: coordination`. Other result-less replies finish as `unknown`. Only `agent_request`
+`conversation_id` and `delivery_class: coordination`. Other result-less replies finish as `unknown`.
+A coordination question that is not accepted work is answered with `agent_reply`; a reply
+without `delivery_class` to a `coordination` message is itself `coordination`. Only `agent_request`
 (kind `request`), `task` and schedule messages create work; a plain `agent_send` message
 carries a delivery claim but no work, so `task_result` on its reply answers 422
 `validation_failed` ("Task result requires claimed work ...") and the sender must resend the
