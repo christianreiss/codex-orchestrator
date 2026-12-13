@@ -165,9 +165,11 @@ protocol version 2 for new runs. Old wrappers must upgrade before new-run partic
 protocol 1 remains available for historical runs.
 Check the running host daemon as well as the interactive CLI: legacy installations
 can pin `/usr/local/lib/cxx-daemon/cxx` independently of `/usr/local/bin/cxx`.
-After draining active daemon operations, run `cxx daemon install` from the updated
-binary as the existing service administrator if that copy is stale. Verify its
-version and restarted service before resuming the original native sessions.
+From cxx 0.9.252 a sync stages the updated copy and the daemon restarts onto it
+once its operations have drained (`docs/communicator.md` → *Host daemon updates*);
+where that cannot happen (no `sudo -n`, or a stale copy left by an older wrapper),
+run `sudo cxx daemon install` from the updated binary. Verify its version and
+restarted service before resuming the original native sessions.
 An updated CLI alone does not prove the daemon's broker supports workflow routes.
 
 After a session binding changes, `agent_workflow_run_current` separates current

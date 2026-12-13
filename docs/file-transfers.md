@@ -72,7 +72,8 @@ A hash mismatch leaves the partial file unpublished: discard it and restart.
 Transfer requests go through the running local communicator owner, which may be
 older than the `cxx` that issues them: an owner started by the host daemon runs
 the daemon's root-owned copy (`/usr/local/lib/cxx-daemon/cxx`), which only
-`sudo cxx daemon install` replaces, and any owner keeps running its old image
+wrapper updates restage when the daemon is idle (cxx 0.9.252, see
+`docs/communicator.md` → *Host daemon updates*), and any owner keeps running its old image
 while leases or native agents keep it busy. An owner older than 0.9.93
 (commit cdc9e6b9) buffers every request body and refuses anything over 8 MiB
 with a plain-text HTTP 413, so every 16 MiB upload chunk fails. Before the fix
@@ -90,8 +91,9 @@ allow native sessions and finite work to finish. A replaced owner retires when
 quiet; the next managed call starts the installed `cxx`. If an older owner
 remains, coordinate its restart only after verifying no native sessions or
 in-flight work across the whole owner. Its version alone does not prove that it
-is safe to interrupt. If it runs from `/usr/local/lib/cxx-daemon/cxx`, refresh
-the daemon's copy with `sudo cxx daemon install`.
+is safe to interrupt. If it runs from `/usr/local/lib/cxx-daemon/cxx`, the
+daemon's copy is refreshed by the next sync once the daemon is idle; on a host
+where `sudo -n` is unavailable, run `sudo cxx daemon install`.
 
 Smaller files, unversioned (`dev`) owners and owners whose status cannot be read
 (none running, direct HTTPS) proceed unchanged. Downloads are not checked: they

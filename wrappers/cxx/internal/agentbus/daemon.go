@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"os/user"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -180,14 +179,15 @@ func RunDaemonCommand(args []string, stdout, stderr io.Writer, version string) i
 		fmt.Fprintln(stderr, "host daemon requires Linux/systemd")
 		return 1
 	}
+	if len(args) > 0 && args[0] == "reconcile" {
+		return runDaemonReconcileCommand(args[1:], stdout, stderr)
+	}
 	if len(args) != 1 {
 		fmt.Fprintln(stderr, "usage: cxx daemon install|status|start|stop|uninstall|run")
 		return 2
 	}
 	var err error
-	if args[0] == "reconcile" {
-		err = ReconcileHostDaemon(stdout, stderr)
-	} else if args[0] == "run" {
+	if args[0] == "run" {
 		err = runHostDaemon(context.Background(), version, stdout, stderr)
 	} else {
 		err = daemonService(args[0], stdout, stderr)
@@ -222,37 +222,61 @@ func daemonConfig(ctx context.Context) (map[string]*config.Config, *relayClient,
 	return configs, client, settings, err
 }
 
-// ReconcileHostDaemon is called after wrapper sync. Unprivileged installs report
-// pending instead of escalating; existing per-user messaging remains independent.
+// runDaemonReconcileCommand is the hidden `cxx daemon reconcile`. With
+// --update-only and --sha256 it is what an unprivileged reconcile runs through
+// `sudo -n`: it refreshes an installed service with exactly the wrapper bytes
+// the caller verified, and never installs one or changes its account.
+func runDaemonReconcileCommand(args []string, stdout, stderr io.Writer) int {
+	updateOnly, expect := false, ""
+	for i := 0; i < len(args); i++ {
+		switch {
+		case args[i] == "--update-only":
+			updateOnly = true
+		case args[i] == "--sha256" && i+1 < len(args):
+			i++
+			expect = args[i]
+		default:
+			fmt.Fprintln(stderr, "usage: cxx daemon reconcile [--update-only --sha256 HEX]")
+			return 2
+		}
+	}
+	var err error
+	switch {
+	case !updateOnly && expect == "":
+		err = ReconcileHostDaemon(stdout, stderr)
+	case !updateOnly || len(expect) != 64:
+		fmt.Fprintln(stderr, "usage: cxx daemon reconcile [--update-only --sha256 HEX]")
+		return 2
+	case daemonEUID() != 0:
+		err = errors.New("system daemon management requires root")
+	default:
+		err = installHostDaemon(daemonModeUpdate, expect, stdout, stderr)
+	}
+	if err != nil {
+		fmt.Fprintln(stderr, "cxx daemon:", err)
+		return 1
+	}
+	return 0
+}
+
+// ReconcileHostDaemon is called after wrapper sync. As root it stages the
+// service and restarts it only when idle; unprivileged it updates an installed
+// service through `sudo -n` where that is permitted (unprivilegedDaemonReconcile).
+// Existing per-user messaging remains independent.
 func ReconcileHostDaemon(stdout, stderr io.Writer) error {
+	if daemonEUID() == 0 {
+		return installHostDaemon(daemonModeReconcile, "", stdout, stderr)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	_, _, settings, err := daemonConfig(ctx)
+	_, _, settings, err := daemonLoadConfig(ctx)
 	if err != nil {
 		return err
 	}
 	if !settings.Enabled {
 		return nil
 	} // the connected service drains itself
-	if os.Geteuid() != 0 {
-		return unprivilegedDaemonPending(daemonUnitPath)
-	}
-	return daemonService("install", stdout, stderr)
-}
-
-const daemonUnitPath = "/etc/systemd/system/cxx-daemon.service"
-
-// unprivilegedDaemonPending keeps current installs quiet, but never treats an
-// existing unit as proof that its private binary matches this wrapper.
-func unprivilegedDaemonPending(unitPath string) error {
-	if _, err := os.Stat(unitPath); err != nil {
-		return errors.New("daemon enabled: run 'sudo cxx daemon install' to install the system service")
-	}
-	exe, err := daemonExecutable()
-	if err != nil {
-		return errors.New("daemon update unverified: run 'sudo cxx daemon install' to reconcile the system service")
-	}
-	return daemonBinaryPending(exe, "/usr/local/lib/cxx-daemon/cxx")
+	return unprivilegedDaemonReconcile(stdout)
 }
 
 func daemonBinaryPending(wrapper, installed string) error {
@@ -269,88 +293,26 @@ func daemonBinaryPending(wrapper, installed string) error {
 
 func daemonService(action string, stdout, stderr io.Writer) error {
 	if action == "status" {
-		return runServiceProcess(stdout, stderr, "systemctl", "status", "cxx-daemon.service")
+		return daemonSystemctl(stdout, stderr, "status", daemonServiceUnit)
 	}
-	if os.Geteuid() != 0 {
+	if daemonEUID() != 0 {
 		return errors.New("system daemon management requires root")
 	}
 	switch action {
 	case "start", "stop":
-		return runServiceProcess(stdout, stderr, "systemctl", action, "cxx-daemon.service")
+		return daemonSystemctl(stdout, stderr, action, daemonServiceUnit)
 	case "uninstall":
-		if err := runServiceProcess(stdout, stderr, "systemctl", "disable", "--now", "cxx-daemon.service"); err != nil {
+		if err := daemonSystemctl(stdout, stderr, "disable", "--now", daemonServiceUnit); err != nil {
 			return err
 		}
-		if err := os.Remove(daemonUnitPath); err != nil && !os.IsNotExist(err) {
-			return err
-		}
-		return runServiceProcess(stdout, stderr, "systemctl", "daemon-reload")
-	case "install":
-		configs, _, settings, err := daemonConfig(context.Background())
-		if err != nil {
-			return err
-		}
-		if !settings.Enabled {
-			return errors.New("enable the host daemon in the WebUI first")
-		}
-		account, err := user.Lookup(settings.Username)
-		if err != nil {
-			return err
-		}
-		exe, err := os.Executable()
-		if err != nil {
-			return err
-		}
-		body, err := os.ReadFile(exe)
-		if err != nil {
-			return err
-		}
-		installed := "/usr/local/lib/cxx-daemon/cxx"
-		if err := os.MkdirAll(filepath.Dir(installed), 0755); err != nil {
-			return err
-		}
-		old, _ := os.ReadFile(installed)
-		changed := string(old) != string(body)
-		var env strings.Builder
-		for _, d := range engines.All() {
-			cfg := configs[d.Name]
-			if cfg == nil {
-				continue
-			}
-			path, ok := daemonAccountConfigPath(cfg.SourcePath(), d.Name, account.HomeDir)
-			if !ok {
-				continue
-			}
-			fmt.Fprintf(&env, "Environment=%s\n", systemdQuote(d.ConfigEnv+"="+path))
-		}
-		if env.Len() == 0 {
-			return fmt.Errorf("daemon user %s has no enrolled engine config under %s", settings.Username, account.HomeDir)
-		}
-		unit := hostDaemonUnit(settings.Username, account.HomeDir, env.String(), installed)
-		if changed {
-			if err := replaceServiceBinary(installed, body); err != nil {
+		for _, path := range []string{daemonUnitPath, daemonDeploymentMarker(), daemonRestartPendingPath()} {
+			if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 				return err
 			}
 		}
-		unitChanged, err := writeProtectedFileIfChanged(daemonUnitPath, []byte(unit))
-		if err != nil {
-			return err
-		}
-		if err := runServiceProcess(stdout, stderr, "systemctl", "daemon-reload"); err != nil {
-			return err
-		}
-		if err := runServiceProcess(stdout, stderr, "systemctl", "enable", "cxx-daemon.service"); err != nil {
-			return err
-		}
-		verb := "start"
-		if changed || unitChanged {
-			verb = "restart"
-		}
-		if err := runServiceProcess(stdout, stderr, "systemctl", verb, "cxx-daemon.service"); err != nil {
-			return err
-		}
-		fmt.Fprintf(stdout, "host daemon: cxx-daemon.service enabled · %sed (connection: cxx daemon status)\n", verb)
-		return nil
+		return daemonSystemctl(stdout, stderr, "daemon-reload")
+	case "install":
+		return installHostDaemon(daemonModeInstall, "", stdout, stderr)
 	default:
 		return fmt.Errorf("unknown daemon action %q", action)
 	}
@@ -408,6 +370,9 @@ func runHostDaemon(parent context.Context, version string, stdout, stderr io.Wri
 		}
 	}
 	recoverDaemonPeerReceipts(dir)
+	updates := newDaemonSelfUpdate(dir, stderr)
+	updateTick := time.NewTicker(daemonUpdateCheckEvery)
+	defer updateTick.Stop()
 	active := map[string]context.CancelFunc{}
 	var activeMu sync.Mutex
 	var workers sync.WaitGroup
@@ -441,6 +406,9 @@ func runHostDaemon(parent context.Context, version string, stdout, stderr io.Wri
 	reconnect := backoff.New(relayRetryFirst, relayRetryMax)
 	retry := func(err error) bool { return reconnectWait(ctx, reconnect.Next(retryHint(err))) }
 	for ctx.Err() == nil {
+		if drainForUpdate(updates, &activeMu, active, cancel) {
+			return errDaemonUpdateRestart
+		}
 		activeMu.Lock()
 		noActiveWork := len(active) == 0
 		activeMu.Unlock()
@@ -568,6 +536,7 @@ func runHostDaemon(parent context.Context, version string, stdout, stderr io.Wri
 		ticker := time.NewTicker(15 * time.Second)
 		stateTimer := time.NewTimer(time.Hour)
 		stateTimer.Stop()
+		restartForUpdate := false
 	loop:
 		for {
 			var changed <-chan struct{}
@@ -645,6 +614,18 @@ func runHostDaemon(parent context.Context, version string, stdout, stderr io.Wri
 				continue
 			case <-localStateChanged:
 				stateTimer.Stop()
+				// The last operation may just have ended: a staged update
+				// restarts now instead of at the next check.
+				if drainForUpdate(updates, &activeMu, active, cancel) {
+					restartForUpdate = true
+					break loop
+				}
+				continue
+			case <-updateTick.C:
+				if drainForUpdate(updates, &activeMu, active, cancel) {
+					restartForUpdate = true
+					break loop
+				}
 				continue
 			case <-ctx.Done():
 				break loop
@@ -774,6 +755,9 @@ func runHostDaemon(parent context.Context, version string, stdout, stderr io.Wri
 			connection = nil
 		}
 		connectionMu.Unlock()
+		if restartForUpdate {
+			return errDaemonUpdateRestart
+		}
 		if !retry(nil) {
 			break
 		}
