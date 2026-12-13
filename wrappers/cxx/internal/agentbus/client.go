@@ -150,14 +150,21 @@ func (c *sessionClient) post(ctx context.Context, suffix string, body any, out a
 	return err
 }
 
+// claimAttachmentWait bounds the wait for a reconnecting native attachment.
+// It must end well inside the native client's 35-second tools/call timeout,
+// or the caller sees a silent timeout instead of the typed not-sent answer.
+var claimAttachmentWait = 20 * time.Second
+
 // Do not broaden this to transport errors: a lost response can hide a
 // committed mutation. Only the broker's explicit pre-dispatch rejection is safe.
+// When the bound runs out, the last rejection is returned as it is: nothing
+// was dispatched, so it is not an unknown outcome.
 func (c *sessionClient) waitClaimAttachment(ctx context.Context, suffix string, body, out any, err error) error {
 	var api *APIError
 	if !errors.As(err, &api) || api.Status != http.StatusServiceUnavailable || api.Code != "native_attachment_unavailable" {
 		return err
 	}
-	reconnectCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	reconnectCtx, cancel := context.WithTimeout(ctx, claimAttachmentWait)
 	defer cancel()
 	delay := 250 * time.Millisecond
 	for {
@@ -165,7 +172,10 @@ func (c *sessionClient) waitClaimAttachment(ctx context.Context, suffix string, 
 		select {
 		case <-reconnectCtx.Done():
 			timer.Stop()
-			return errors.Join(err, reconnectCtx.Err())
+			if ctx.Err() != nil {
+				return errors.Join(err, ctx.Err())
+			}
+			return err
 		case <-timer.C:
 		}
 		err = doJSON(reconnectCtx, c.http, "http://agent-messaging.local", http.MethodPost, c.path(suffix), body, nil, out)

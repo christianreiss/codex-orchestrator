@@ -172,7 +172,14 @@ func TestClaimAttachmentRejectionNeverDispatches(t *testing.T) {
 	for _, engine := range []string{"codex", "claude", "grok", "kimi"} {
 		t.Run(engine, func(t *testing.T) {
 			var upstream atomic.Int32
-			remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { upstream.Add(1) }))
+			// Only the claim operation itself must stay local; an eligible
+			// session's read-only self probe answering 200 keeps the 503.
+			remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.Contains(r.URL.Path, "/agent-messaging/claims/") {
+					upstream.Add(1)
+				}
+				_, _ = w.Write([]byte(`{"session_id":"ours"}`))
+			}))
 			defer remote.Close()
 			b := &Broker{ctx: context.Background(), requests: make(map[uint64]context.CancelFunc), session: &Session{ID: "ours", Engine: engine, BridgeToken: "fixture", BaseURL: remote.URL, http: remote.Client()}}
 			for _, operation := range []string{"acquire", "status", "release"} {
@@ -184,6 +191,48 @@ func TestClaimAttachmentRejectionNeverDispatches(t *testing.T) {
 			}
 			if upstream.Load() != 0 {
 				t.Fatalf("rejected claims reached upstream: %d", upstream.Load())
+			}
+		})
+	}
+}
+
+// A missing attachment is not always a reconnect: when the server has refused
+// this host or session, waiting cannot help. The broker names that refusal at
+// once, still without dispatching the claim operation (feedback c3d5679b).
+func TestClaimAttachmentGapReportsServerRefusal(t *testing.T) {
+	old := portalStateRequired
+	portalStateRequired = func(string) bool { return true }
+	defer func() { portalStateRequired = old }()
+	for _, engine := range []string{"codex", "claude", "grok", "kimi"} {
+		t.Run(engine, func(t *testing.T) {
+			var claims, probes atomic.Int32
+			remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.Contains(r.URL.Path, "/agent-messaging/claims/") {
+					claims.Add(1)
+				}
+				if r.URL.Path != "/host/agent-sessions/ours/agent-messaging/self" {
+					w.WriteHeader(http.StatusInternalServerError)
+					return
+				}
+				probes.Add(1)
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte(`{"status":"error","code":"agent_messaging_host_ineligible","message":"Agent Messaging requires a currently eligible host"}`))
+			}))
+			defer remote.Close()
+			b := &Broker{ctx: context.Background(), requests: make(map[uint64]context.CancelFunc), session: &Session{ID: "ours", Engine: engine, BridgeToken: "fixture", BaseURL: remote.URL, http: remote.Client()}}
+			for _, operation := range []string{"acquire", "status", "release"} {
+				w := httptest.NewRecorder()
+				b.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/host/agent-sessions/ours/agent-messaging/claims/"+operation, strings.NewReader(`{}`)))
+				var body map[string]any
+				_ = json.Unmarshal(w.Body.Bytes(), &body)
+				if w.Code != http.StatusForbidden || body["code"] != "agent_messaging_host_ineligible" || body["not_sent"] != true ||
+					!strings.Contains(body["message"].(string), "requires a currently eligible host") {
+					t.Fatalf("%s: refusal not named: %d %s", operation, w.Code, w.Body.String())
+				}
+			}
+			if claims.Load() != 0 || probes.Load() != 3 {
+				t.Fatalf("claims dispatched=%d probes=%d", claims.Load(), probes.Load())
 			}
 		})
 	}
