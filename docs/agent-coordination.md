@@ -257,9 +257,8 @@ nothing.
 
 New owned claims use a proven native connection (`ownership_mode: connection`),
 not a renewable 60-second lease. Their public `expires_at` is null while the exact
-native session/generation/instance attachment holds ownership. Legacy timed claims
-retain their bounded compatibility drain; their timestamps never establish a new
-connection grant. Check status before each protected mutation.
+native session/generation/instance attachment holds ownership. There are no
+timed claims; a timestamp never establishes a connection grant. Check status before each protected mutation.
 
 Native engine children can share the parent's session and broker. A separate
 transcript or worktree is not a separate fleet identity. Children read `agent_self`

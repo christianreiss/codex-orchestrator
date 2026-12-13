@@ -667,7 +667,8 @@ the signed config of every other enabled engine from
 host/engine identity, writes `<persona>.json{,.sig}` and converges the same
 `cxx` binary plus the relative persona aliases. A stale peer config target does
 not block reconciliation. An engine no longer assigned is cleaned up locally
-(alias, config and managed native state) without deleting the host row; the
+(alias, config and managed native state; for Codex also `/opt/codex` when
+writable and the npm-global `codex-cli` package when detected) without deleting the host row; the
 shared schedule stays in place for the remaining engines. A launch whose `/auth`
 answer shows a changed engine set or fleet switch only requests immediate
 maintenance (`provisioning in background`). `clx --cron run` forwards to the

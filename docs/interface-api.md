@@ -132,9 +132,9 @@ owner-state byte budget. See [control-plane-owner.md](control-plane-owner.md).
 New connection-owned grants use authenticated session/binding/native-instance
 proof. Disconnect, silence, owner restart and old timestamp expiry do not prove
 execution ended or release uncertain work. Genuine authorization, retry, business
-and retention deadlines still apply. Legacy timed rows and draining old processes
-retain their explicitly bounded compatibility behavior; a retained expiry column
-does not make a connection-owned row a timed lease.
+and retention deadlines still apply. Only provider-account reservations can still
+be timed (`ownership_mode: timed`, kept until their expiry); a retained expiry
+column does not make a connection-owned row a timed lease.
 
 Negotiated `control_state_v1` streams deliver authenticated snapshots and deltas;
 communicator WebSocket and local Unix-socket liveness replace recurring domain
@@ -1788,7 +1788,7 @@ All four engine config GET/store routes share the revision contract: `revision` 
   The durable `server:abandoned` marker is inserted once per lifecycle, including
   when its own process re-registers and it later disconnects again. Reusing the
   marker never rewinds newer portal event cursors or aborts reconciliation.
-  Legacy timed registrations retain their compatibility rules. `git_list` omits clones with no active or
+  `git_list` omits clones with no active or
   uncertain registration, no live lease and no registration retired in the last 24 hours unless `include_idle: true`
   (`idle_omitted` counts them; scope `clone` always shows its clone). A clone with no `active`/`uncertain`
   registration, no open merge request (lease or wait) and no activity (its `last_seen_at`/`updated_at`, or any

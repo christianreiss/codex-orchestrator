@@ -1961,7 +1961,7 @@ home and uploads the canonical credential before removing it. See
 ## Host installation space checks
 
 The generated host bootstrap, shared wrapper install/prefetch,
-Codex (including its companion), Claude, Grok, RTK and Node/npm prerequisite
+Codex (including its companion), Claude, Grok, Kimi, RTK and Node/npm prerequisite
 installation check their actual write filesystems before large writes. This
 covers cron, manual updates, sync and first-launch installation through the common
 installers; it does not change server installation or Docker deployment.
