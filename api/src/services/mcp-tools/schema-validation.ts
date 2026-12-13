@@ -276,13 +276,18 @@ function ownViolation(path: string, field: string, schema: Schema, value: unknow
   }
 
   if (typeof value === 'string') {
-    // JSON Schema counts characters (code points), not UTF-16 units.
-    const length = [...value].length;
     const minLength = numberKeyword(schema, 'minLength');
+    const maxLength = numberKeyword(schema, 'maxLength');
+    // JSON Schema counts characters (code points), not UTF-16 units. Counting
+    // walks the whole string, so it runs only when a bound needs it: a code
+    // point count lies between half the UTF-16 length and the full length.
+    const units = value.length;
+    const needsCount =
+      (minLength !== null && units < minLength * 2) || (maxLength !== null && units > maxLength);
+    const length = needsCount ? codePointLength(value) : units;
     if (minLength !== null && length < minLength) {
       return fail('minLength', `${quote(path)} must be at least ${minLength} character${minLength === 1 ? '' : 's'} long`);
     }
-    const maxLength = numberKeyword(schema, 'maxLength');
     if (maxLength !== null && length > maxLength) {
       return fail('maxLength', `${quote(path)} must be at most ${maxLength} character${maxLength === 1 ? '' : 's'} long`);
     }
@@ -431,4 +436,19 @@ function join(path: string, key: string): string {
 
 function quote(path: string): string {
   return "'" + path + "'";
+}
+
+/** Code points in `value`, without materialising them. */
+function codePointLength(value: string): number {
+  let count = 0;
+  for (let i = 0; i < value.length; i++) {
+    const unit = value.charCodeAt(i);
+    // A high surrogate followed by a low one is one code point.
+    if (unit >= 0xd800 && unit <= 0xdbff && i + 1 < value.length) {
+      const next = value.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) i++;
+    }
+    count++;
+  }
+  return count;
 }

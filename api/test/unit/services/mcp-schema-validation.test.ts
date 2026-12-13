@@ -105,6 +105,22 @@ describe('validateAgainstSchema: one bad value per declared keyword', () => {
   it('counts characters, not UTF-16 units', () => {
     expect(validateAgainstSchema(object({ field: { type: 'string', maxLength: 2 } }), { field: '😀😀' })).toBeNull();
   });
+
+  it('counts characters at both bounds, including a lone surrogate', () => {
+    const field = { type: 'string', minLength: 2, maxLength: 3 };
+    expect(validateAgainstSchema(object({ field }), { field: '😀' })).toBe("'field' must be at least 2 characters long");
+    expect(validateAgainstSchema(object({ field }), { field: '😀😀😀' })).toBeNull();
+    expect(validateAgainstSchema(object({ field }), { field: '😀😀😀😀' })).toBe("'field' must be at most 3 characters long");
+    expect(validateAgainstSchema(object({ field }), { field: '\ud83d\ud83d' })).toBeNull();
+  });
+
+  it('checks a long string against a bound it clearly meets', () => {
+    const long = 'x'.repeat(5_000_000);
+    expect(validateAgainstSchema(object({ field: { type: 'string', minLength: 1, maxLength: 6_000_000 } }), { field: long })).toBeNull();
+    expect(validateAgainstSchema(object({ field: { type: 'string', maxLength: 4_000_000 } }), { field: long })).toBe(
+      "'field' must be at most 4000000 characters long",
+    );
+  });
 });
 
 describe('validateAgainstSchema: deliberate leniencies', () => {
@@ -413,6 +429,18 @@ describe('McpToolsRegistry.dispatch', () => {
       { tool: 'memory_search', field: 'limit', keyword: 'type', valueType: 'string' },
       { tool: 'memory_search', field: 'tags', keyword: 'type', valueType: 'string' },
     ]);
+  });
+
+  it.each([false, true])('passes null through to clear a card due date and block reason (enforce %s)', async (enforceSchema) => {
+    forgetObservedSchemaViolations();
+    const updateCard = vi.fn(async (_args: Record<string, unknown>) => ({ card: {} }));
+    const log = { warn: vi.fn() };
+    const board = { getEnabled: async () => true, updateCard };
+    const registry = new McpToolsRegistry({ board, projects: {}, skills: {} } as unknown as ToolDeps, { enforceSchema, log });
+    const args = { slug: 'p', card: 7, due_at: null, blocked_reason: null };
+    expect(await registry.dispatch('project_card_update', args, HOST)).toMatchObject({ isError: false });
+    expect(updateCard.mock.calls[0]![0]).toMatchObject({ due_at: null, blocked_reason: null });
+    expect(log.warn).not.toHaveBeenCalled();
   });
 
   it('logs every bad field of one call', async () => {

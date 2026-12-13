@@ -179,8 +179,9 @@ export function projectBoardTools(deps: Pick<ToolDeps, 'board' | 'changelog'>): 
             detail: { type: 'string' },
             labels: { type: 'array', items: { type: 'string' } },
             priority: { type: 'integer' },
-            blocked_reason: { type: 'string' },
-            due_at: { type: 'string' },
+            // null clears either field, as the service and its error text promise.
+            blocked_reason: { type: ['string', 'null'] },
+            due_at: { type: ['string', 'null'] },
             depends_on: { type: 'array', items: { type: 'integer' } },
             // Every board handler reads this off args; it was never declared,
             // so closing the schema without it would start rejecting it.

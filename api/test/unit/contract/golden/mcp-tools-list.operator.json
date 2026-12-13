@@ -2453,10 +2453,16 @@
               "type": "integer"
             },
             "blocked_reason": {
-              "type": "string"
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "due_at": {
-              "type": "string"
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "depends_on": {
               "type": "array",
