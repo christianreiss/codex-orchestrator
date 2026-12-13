@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/housekeeping"
@@ -24,21 +25,50 @@ var (
 	errNativeTranscriptSetAside = errors.New("native session is set aside by a housekeeping run; retry later")
 )
 
+// nativeSetAsideWait bounds how long a resume waits for a Claude session that
+// housekeeping has set aside, as clx does at launch.
+var nativeSetAsideWait = 2 * time.Minute
+
 // holdNativeResume takes the housekeeping fence of a Claude session about to
-// be resumed, before its transcript is looked for. It waits while a run has the
-// session set aside, so a session that run keeps is found, and the run keeps a
-// session whose fence is held. Release it once the native process has ended.
-// Codex, Grok and Kimi runs need an idle engine and reserve it on the server,
-// so they set nothing aside beside a delivery.
+// be resumed and looks for its transcript (checkNativeTranscript). It waits
+// while a run has the session set aside, so a session the run keeps is found,
+// and the run keeps a session whose fence is held. Past nativeSetAsideWait it
+// goes ahead without the fence, and a session still set aside is
+// errNativeTranscriptSetAside, never missing. Release the fence once the
+// native process has ended. Codex, Grok and Kimi runs need an idle engine and
+// reserve it on the server, so they set nothing aside beside a delivery and
+// are only checked.
 func holdNativeResume(ctx context.Context, engine, id string) (func(), error) {
-	if engine != config.EngineClaude || id == "" {
-		return func() {}, nil
+	release := func() {}
+	if engine != config.EngineClaude {
+		return release, checkNativeTranscript(engine, id)
 	}
-	root, err := sessionguard.Root(engine)
-	if err != nil {
-		return func() {}, nil // checkNativeTranscript reports it
+	deadline := time.Now().Add(nativeSetAsideWait)
+	if root, err := sessionguard.Root(engine); err == nil {
+		fenceCtx, cancel := context.WithDeadline(ctx, deadline)
+		release, err = housekeeping.HoldClaudeResume(fenceCtx, root, []string{"--resume", id})
+		cancel()
+		if err != nil && ctx.Err() != nil {
+			return func() {}, err
+		}
+		if err != nil {
+			release = func() {} // past the bound: go ahead unfenced
+		}
 	}
-	return housekeeping.HoldClaudeResume(ctx, root, []string{"--resume", id})
+	for {
+		// A run may set the session aside after the fence was taken; it then
+		// moves it back, because the fence is held.
+		err := checkNativeTranscript(engine, id)
+		if !errors.Is(err, errNativeTranscriptSetAside) || !time.Now().Before(deadline) {
+			return release, err
+		}
+		select {
+		case <-ctx.Done():
+			release()
+			return func() {}, ctx.Err()
+		case <-time.After(min(200*time.Millisecond, time.Until(deadline))):
+		}
+	}
 }
 
 // checkNativeTranscript looks for the session an engine is asked to resume in

@@ -150,26 +150,66 @@ func TestClaudeDeliveryDuringHousekeepingFindsItsSession(t *testing.T) {
 	}
 }
 
-// A session still set aside after the wait (a run that stopped mid-way) is
-// not proven gone: the delivery is retried, not settled dead.
-func TestClaudeSessionStillSetAsideIsNotMissing(t *testing.T) {
+// A session still set aside when the wait ends (a run that stopped mid-way)
+// is not proven gone: the worker retries the delivery instead of settling it
+// dead. Without a run's record the same absence is native_transcript_missing.
+func TestClaudeDeliveryForASessionStillSetAsideIsRetried(t *testing.T) {
 	const id = headlessUUID
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	root := filepath.Join(home, ".claude")
-	record, _ := json.Marshal(map[string]any{
-		"version": 1, "token": "33333333-3333-4333-8333-333333333333",
-		"sessions": []map[string]any{{"id": id, "project": "-work", "bytes": 3}},
-	})
-	writeNativeSession(t, filepath.Join(root, ".cxx-housekeeping", "aside.json"))
-	if err := os.WriteFile(filepath.Join(root, ".cxx-housekeeping", "aside.json"), record, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(root, "projects", "-work"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	err := checkNativeTranscript(config.EngineClaude, id)
-	if err == nil || errors.Is(err, errNativeTranscriptMissing) {
-		t.Fatalf("a session set aside was taken as missing: %v", err)
+	defer func(wait time.Duration) { nativeSetAsideWait = wait }(nativeSetAsideWait)
+	nativeSetAsideWait = 300 * time.Millisecond
+	old := startNativeCommand
+	defer func() { startNativeCommand = old }()
+	startNativeCommand = func(*exec.Cmd) error { t.Error("started without a transcript"); return errors.New("fixture") }
+	for name, aside := range map[string]bool{"set aside": true, "deleted": false} {
+		t.Run(name, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			root := filepath.Join(home, ".claude")
+			if err := os.MkdirAll(filepath.Join(root, "projects", "-work"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(filepath.Join(home, ".cxx", "agent", "locks"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if aside {
+				record, _ := json.Marshal(map[string]any{
+					"version": 1, "token": "33333333-3333-4333-8333-333333333333",
+					"sessions": []map[string]any{{"id": id, "project": "-work", "bytes": 3}},
+				})
+				writeNativeSession(t, filepath.Join(root, ".cxx-housekeeping", "aside.json"))
+				if err := os.WriteFile(filepath.Join(root, ".cxx-housekeeping", "aside.json"), record, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var requests []recordedRequest
+			client := &relayClient{id: "55555555-5555-4555-8555-555555555555", token: "relay-token", baseURL: "https://relay.invalid"}
+			client.http = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				raw, _ := io.ReadAll(req.Body)
+				var body map[string]any
+				_ = json.Unmarshal(raw, &body)
+				requests = append(requests, recordedRequest{path: req.URL.Path, body: body})
+				return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{}`))}, nil
+			})}
+			delivery := &relayDelivery{
+				MessageID: "11111111-1111-4111-8111-111111111112", ClaimID: "33333333-3333-4333-8333-333333333334",
+				Target: map[string]any{"engine": config.EngineClaude, "address": "agent:target", "cwd": home, "continuity": "native", "upstream_session_id": id},
+			}
+			_ = client.processDelivery(context.Background(), map[string]*config.Config{config.EngineClaude: {Engine: config.EngineClaude}}, delivery)
+			var got []string
+			for _, req := range requests {
+				if strings.HasSuffix(req.path, "/ack") {
+					outcome, _ := req.body["outcome"].(string)
+					code, _ := req.body["error_code"].(string)
+					got = append(got, outcome+" "+code)
+				}
+			}
+			want := "dead native_transcript_missing"
+			if aside {
+				want = "retry native_start_failed"
+			}
+			if len(got) != 1 || got[0] != want {
+				t.Fatalf("settled %v, want %q", got, want)
+			}
+		})
 	}
 }
