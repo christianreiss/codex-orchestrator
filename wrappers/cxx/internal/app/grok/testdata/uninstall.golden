@@ -1,0 +1,19 @@
+err=<nil>
+stdout:
+cgx uninstall: removed abandoned private runtimes
+cgx uninstall: removed pending login
+cgx uninstall: removed fleet skills, instructions, settings and memory reminder
+cgx uninstall: removed signed cgx config
+cgx uninstall: removed private Grok installs
+stderr:
+cgx uninstall: server-side delete failed (best-effort): DELETE /auth -> 502: {"code":"golden_unrouted"}
+cgx uninstall: shared cxx aliases and cron preserved because remaining engines were not confirmed
+> POST /host/users <user and host>
+> DELETE /auth?engine=grok 
+home after uninstall:
+  .cgx/
+  .cgx/state/
+  .cgx/state/managed-config.lock -rw-------
+  .cgx/state/skills.json.lock -rw-------
+  native/
+  native/.cgx-sessions.lock -rw-------

@@ -28,6 +28,8 @@ import (
 //     for upload when status is `missing`/`upload_required`.
 //   - Agents/Config — local SHA256 digests for the matching docs.
 type BundleRequest struct {
+	AccountID int64  `json:"account_id,omitempty"`
+	SessionID string `json:"session_id,omitempty"`
 	// VersionProbe is local-only and runs only after a reachable server rejects
 	// an unreported CLI version. Hidden/warm healthy boots never spawn a probe.
 	VersionProbe  func(context.Context) string `json:"-"`

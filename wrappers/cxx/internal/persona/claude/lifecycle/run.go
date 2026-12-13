@@ -13,12 +13,12 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/accountpool"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/communicator"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/launchcard"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/launchphase"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/launchupdate"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/modelpolicy"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/updateprogress"
 	"io"
 	"log/slog"
-	"net/http"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -105,35 +105,16 @@ var lifecycleIsTerminal = term.IsTerminal
 var promptIn io.Reader = os.Stdin
 var requestBackgroundMaintenance = maintenance.Request
 
-type presentedError struct{ err error }
-
-func (e *presentedError) Error() string { return e.err.Error() }
-func (e *presentedError) Unwrap() error { return e.err }
-
-func ErrorWasPresented(err error) bool {
-	var target *presentedError
-	return errors.As(err, &target)
-}
+func ErrorWasPresented(err error) bool { return launchphase.ErrorWasPresented(err) }
 
 func markPresented(err error, opts Options) error {
-	if err != nil && !opts.SkipBoot {
-		return &presentedError{err: err}
-	}
-	return err
+	return launchphase.MarkPresented(err, opts.SkipBoot)
 }
 
-func portalInvocationKind(headless bool) string {
-	if headless {
-		return "execute"
-	}
-	return "interactive"
-}
+func portalInvocationKind(headless bool) string { return launchphase.PortalInvocationKind(headless) }
 
 func portalExit(exitCode int, runErr error) (string, string) {
-	if exitCode == 0 && runErr == nil {
-		return "completed", "Agent completed"
-	}
-	return "failed", fmt.Sprintf("Agent exited with code %d", exitCode)
+	return launchphase.PortalExit(exitCode, runErr)
 }
 
 func Run(ctx context.Context, opts Options) (exitCode int, retErr error) {
@@ -280,22 +261,19 @@ func Run(ctx context.Context, opts Options) (exitCode int, retErr error) {
 		}
 
 		if !opts.SkipCredentialExchange && dec.NeedsApprovalPoll {
-			if opts.Headless {
+			resolved, refusal := launchphase.ApprovalPoll(ctx, opts.Headless, logger, func(c context.Context) (bool, error) {
+				return ui.PollApproval(c, client, 5*time.Second, opts.Minimal)
+			})
+			if refusal != "" {
 				dec.Allowed = false
-				dec.Reason = "Insecure host approval is required; open Admin → Host Detail, then retry."
-			} else {
-				logger.Warn("auth status insecure; opening approval-pending box")
-				resolved, perr := ui.PollApproval(ctx, client, 5*time.Second, opts.Minimal)
-				if perr != nil && !errors.Is(perr, context.Canceled) {
-					logger.Warn("approval poll failed", "err", perr)
+				dec.Reason = refusal
+			} else if resolved {
+				syncBundle()
+				// Claude also keeps the host's security state with its auth session.
+				if err := updateAuthSessionSecurity(authSession, authResp); err != nil {
+					return 1, fmt.Errorf("persist API host security state: %w", err)
 				}
-				if resolved {
-					syncBundle()
-					if err := updateAuthSessionSecurity(authSession, authResp); err != nil {
-						return 1, fmt.Errorf("persist API host security state: %w", err)
-					}
-					dec = decideAuth(authResp, authErr, authPath, cfg.Host.Secure)
-				}
+				dec = decideAuth(authResp, authErr, authPath, cfg.Host.Secure)
 			}
 		}
 
@@ -891,18 +869,10 @@ func localAuthFresh(authPath string, secure bool) bool {
 }
 
 func safeLifecycleText(value string, portable bool) string {
-	if portable {
-		return ui.PlainInline(value)
-	}
-	return ui.CleanInline(value)
+	return launchphase.SafeText(value, portable)
 }
 
-func footerCaps(caps ui.Caps, minimal bool) ui.Caps {
-	if minimal {
-		return ui.MinimalCaps(caps)
-	}
-	return caps
-}
+func footerCaps(caps ui.Caps, minimal bool) ui.Caps { return launchphase.FooterCaps(caps, minimal) }
 
 // startProgress opens a stderr progress line for one foreground step. Silent,
 // --skip-boot and --minimal runs stay exactly as quiet as before, and --debug
@@ -1448,32 +1418,19 @@ func storeChangedAuthCandidate(ctx context.Context, client *orchestrator.Client)
 // runner_updated_auth_invalid: the launch already refuses that local pair as
 // possibly spent.
 func serverSettledLocalLogin(resp *orchestrator.AuthRetrieveResponse, uploadErr error) bool {
-	if resp.AuthCandidateAccepted() || resp.PresentedOtherAccount() {
-		return true
-	}
-	if resp != nil && (resp.CandidateRejectedDefinitive || resp.CandidateCredentialRejected ||
-		(resp.CandidateMatchesFailedHead != nil && *resp.CandidateMatchesFailedHead)) {
-		return true
-	}
-	if orchestrator.IsDefinitiveAuthCandidateRejection(uploadErr) || orchestrator.IsUnsafeRunnerUpdatedAuthError(uploadErr) {
-		return true
-	}
-	var refused *orchestrator.HTTPError
-	return errors.As(uploadErr, &refused) && refused.StatusCode == http.StatusConflict && refused.Code == "account_removed"
+	return launchphase.ServerSettledLocalLogin(launchphase.LoginFacts{
+		CandidateAccepted:     resp.AuthCandidateAccepted(),
+		PresentedOtherAccount: resp.PresentedOtherAccount(),
+		CandidateRefused: resp != nil && (resp.CandidateRejectedDefinitive || resp.CandidateCredentialRejected ||
+			(resp.CandidateMatchesFailedHead != nil && *resp.CandidateMatchesFailedHead)),
+		UploadRefused: orchestrator.IsDefinitiveAuthCandidateRejection(uploadErr) || orchestrator.IsUnsafeRunnerUpdatedAuthError(uploadErr),
+	}, uploadErr)
 }
 
 // uploadPendingError refuses an account assignment over a local login that
-// exists nowhere else. The failed upload is named by status and code only and
-// is not wrapped: the refusal is this launch's own, not that HTTP answer.
+// exists nowhere else (launchphase.UploadPendingError).
 func uploadPendingError(uploadErr error) error {
-	detail := ""
-	var refused *orchestrator.HTTPError
-	if errors.As(uploadErr, &refused) {
-		detail = " (the last upload attempt was answered " + strings.TrimSpace(fmt.Sprintf("%d %s", refused.StatusCode, refused.Code)) + ")"
-	} else if uploadErr != nil {
-		detail = " (the last upload attempt failed)"
-	}
-	return errors.New("upload pending: the local Claude login has not reached the orchestrator" + detail + ", and the assigned account's credentials would replace it; retry when the orchestrator accepts the upload (`clx sync`), or sign in again with `clx auth login`")
+	return launchphase.UploadPendingError("Claude", "clx sync", "clx auth login", uploadErr)
 }
 
 func needsInteractiveAuthRecovery(dec orchestrator.AuthDecision, uploadErr error, localUsable bool) bool {
@@ -1947,20 +1904,9 @@ func postRunAuthUploadAttemptWithError(ctx context.Context, client *orchestrator
 	return "uploaded", ui.ToneOK, nil
 }
 
-func markOfflineHealth(dots []ui.HealthDot) {
-	for i := range dots {
-		if dots[i].Name == "api" || dots[i].Name == "auth" {
-			dots[i].Tone = ui.ToneWarn
-		}
-	}
-}
+func markOfflineHealth(dots []ui.HealthDot) { launchphase.MarkOfflineHealth(dots) }
 
-func themeFromConfig(cfg *config.Config) string {
-	if cfg == nil || cfg.EngineOptions.AdminThemeHint == nil {
-		return ""
-	}
-	return *cfg.EngineOptions.AdminThemeHint
-}
+func themeFromConfig(cfg *config.Config) string { return launchphase.ThemeFromConfig(cfg) }
 
 // concurrentNote picks the right "Concurrent" row text for the boot screen.
 // The note makes clear that only managed writes are paused; credential

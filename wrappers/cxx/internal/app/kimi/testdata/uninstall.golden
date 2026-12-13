@@ -1,0 +1,19 @@
+err=<nil>
+stdout:
+ckx uninstall: removed abandoned private runtimes
+ckx uninstall: removed pending login
+ckx uninstall: removed fleet skills, instructions, settings and memory reminder
+ckx uninstall: removed signed ckx config
+ckx uninstall: removed private Kimi installs
+stderr:
+ckx uninstall: server-side delete failed (best-effort): DELETE /auth -> 502: {"code":"golden_unrouted"}
+ckx uninstall: shared cxx aliases and cron preserved because remaining engines were not confirmed
+> POST /host/users <user and host>
+> DELETE /auth?engine=kimi 
+home after uninstall:
+  .ckx/
+  .ckx/state/
+  .ckx/state/managed-config.lock -rw-------
+  .ckx/state/skills.json.lock -rw-------
+  native/
+  native/.ckx-sessions.lock -rw-------

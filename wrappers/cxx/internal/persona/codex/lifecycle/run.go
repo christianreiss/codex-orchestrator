@@ -13,12 +13,12 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/accountpool"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/communicator"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/launchcard"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/launchphase"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/launchupdate"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/modelpolicy"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/updateprogress"
 	"io"
 	"log/slog"
-	"net/http"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -106,42 +106,23 @@ var lifecycleIsTerminal = term.IsTerminal
 var promptIn io.Reader = os.Stdin
 var errAuthRecoveryNonInteractive = errors.New("Codex authentication refresh requires an interactive terminal")
 
-type presentedError struct{ err error }
-
 type authMaterializationError struct{ err error }
 
 func (e *authMaterializationError) Error() string { return e.err.Error() }
 func (e *authMaterializationError) Unwrap() error { return e.err }
 
-func (e *presentedError) Error() string { return e.err.Error() }
-func (e *presentedError) Unwrap() error { return e.err }
-
 // ErrorWasPresented tells the command dispatcher that the responsive card
 // already rendered this failure and a second raw line would be duplicate noise.
-func ErrorWasPresented(err error) bool {
-	var target *presentedError
-	return errors.As(err, &target)
-}
+func ErrorWasPresented(err error) bool { return launchphase.ErrorWasPresented(err) }
 
 func markPresented(err error, opts Options) error {
-	if err != nil && !opts.SkipBoot {
-		return &presentedError{err: err}
-	}
-	return err
+	return launchphase.MarkPresented(err, opts.SkipBoot)
 }
 
-func portalInvocationKind(headless bool) string {
-	if headless {
-		return "execute"
-	}
-	return "interactive"
-}
+func portalInvocationKind(headless bool) string { return launchphase.PortalInvocationKind(headless) }
 
 func portalExit(exitCode int, runErr error) (string, string) {
-	if exitCode == 0 && runErr == nil {
-		return "completed", "Agent completed"
-	}
-	return "failed", fmt.Sprintf("Agent exited with code %d", exitCode)
+	return launchphase.PortalExit(exitCode, runErr)
 }
 
 func decideAuth(resp *orchestrator.AuthRetrieveResponse, authErr error, authPath string, hostSecure bool) orchestrator.AuthDecision {
@@ -367,19 +348,15 @@ func Run(ctx context.Context, opts Options) (exitCode int, runErr error) {
 		// Insecure-host approval polling — block here until status flips or
 		// the operator aborts. Re-bundle once on resolution.
 		if !opts.SkipCredentialExchange && dec.NeedsApprovalPoll {
-			if opts.Headless {
+			resolved, refusal := launchphase.ApprovalPoll(ctx, opts.Headless, logger, func(c context.Context) (bool, error) {
+				return ui.PollApproval(c, client, 5*time.Second, opts.Minimal)
+			})
+			if refusal != "" {
 				dec.Allowed = false
-				dec.Reason = "Insecure host approval is required; open Admin → Host Detail, then retry."
-			} else {
-				logger.Warn("auth status insecure; opening approval-pending box")
-				resolved, perr := ui.PollApproval(ctx, client, 5*time.Second, opts.Minimal)
-				if perr != nil && !errors.Is(perr, context.Canceled) {
-					logger.Warn("approval poll failed", "err", perr)
-				}
-				if resolved {
-					syncBundle()
-					dec = decideAuth(authResp, authErr, authPath, cfg.Host.Secure)
-				}
+				dec.Reason = refusal
+			} else if resolved {
+				syncBundle()
+				dec = decideAuth(authResp, authErr, authPath, cfg.Host.Secure)
 			}
 		}
 
@@ -840,18 +817,10 @@ func launchArgsForAuth(args []string, auth *orchestrator.AuthRetrieveResponse) [
 }
 
 func safeLifecycleText(value string, portable bool) string {
-	if portable {
-		return ui.PlainInline(value)
-	}
-	return ui.CleanInline(value)
+	return launchphase.SafeText(value, portable)
 }
 
-func footerCaps(caps ui.Caps, minimal bool) ui.Caps {
-	if minimal {
-		return ui.MinimalCaps(caps)
-	}
-	return caps
-}
+func footerCaps(caps ui.Caps, minimal bool) ui.Caps { return launchphase.FooterCaps(caps, minimal) }
 
 // startProgress opens a stderr progress line for one foreground step. Silent,
 // --skip-boot and --minimal runs stay exactly as quiet as before, and --debug
@@ -1702,32 +1671,19 @@ func extractLastRefresh(raw []byte) string {
 // runner_updated_auth_invalid: the launch already refuses that local pair as
 // possibly spent.
 func serverSettledLocalLogin(resp *orchestrator.AuthRetrieveResponse, uploadErr error) bool {
-	if resp.AuthCandidateAccepted() || resp.PresentedOtherAccount() {
-		return true
-	}
-	if resp != nil && (resp.CandidateRejectedDefinitive || resp.CandidateCredentialRejected ||
-		(resp.CandidateMatchesFailedHead != nil && *resp.CandidateMatchesFailedHead)) {
-		return true
-	}
-	if orchestrator.IsDefinitiveAuthCandidateRejection(uploadErr) || orchestrator.IsUnsafeRunnerUpdatedAuthError(uploadErr) {
-		return true
-	}
-	var refused *orchestrator.HTTPError
-	return errors.As(uploadErr, &refused) && refused.StatusCode == http.StatusConflict && refused.Code == "account_removed"
+	return launchphase.ServerSettledLocalLogin(launchphase.LoginFacts{
+		CandidateAccepted:     resp.AuthCandidateAccepted(),
+		PresentedOtherAccount: resp.PresentedOtherAccount(),
+		CandidateRefused: resp != nil && (resp.CandidateRejectedDefinitive || resp.CandidateCredentialRejected ||
+			(resp.CandidateMatchesFailedHead != nil && *resp.CandidateMatchesFailedHead)),
+		UploadRefused: orchestrator.IsDefinitiveAuthCandidateRejection(uploadErr) || orchestrator.IsUnsafeRunnerUpdatedAuthError(uploadErr),
+	}, uploadErr)
 }
 
 // uploadPendingError refuses an account assignment over a local login that
-// exists nowhere else. The failed upload is named by status and code only and
-// is not wrapped: the refusal is this launch's own, not that HTTP answer.
+// exists nowhere else (launchphase.UploadPendingError).
 func uploadPendingError(uploadErr error) error {
-	detail := ""
-	var refused *orchestrator.HTTPError
-	if errors.As(uploadErr, &refused) {
-		detail = " (the last upload attempt was answered " + strings.TrimSpace(fmt.Sprintf("%d %s", refused.StatusCode, refused.Code)) + ")"
-	} else if uploadErr != nil {
-		detail = " (the last upload attempt failed)"
-	}
-	return errors.New("upload pending: the local Codex login has not reached the orchestrator" + detail + ", and the assigned account's credentials would replace it; retry when the orchestrator accepts the upload (`cdx sync`), or sign in again with `cdx login`")
+	return launchphase.UploadPendingError("Codex", "cdx sync", "cdx login", uploadErr)
 }
 
 // maybePostRunAuthUpload pushes the local file back when either the SHA or
@@ -1904,13 +1860,7 @@ func postRunAuthUploadAttempt(ctx context.Context, client *orchestrator.Client, 
 	return "uploaded", ui.ToneOK, nil
 }
 
-func markOfflineHealth(dots []ui.HealthDot) {
-	for i := range dots {
-		if dots[i].Name == "api" || dots[i].Name == "auth" {
-			dots[i].Tone = ui.ToneWarn
-		}
-	}
-}
+func markOfflineHealth(dots []ui.HealthDot) { launchphase.MarkOfflineHealth(dots) }
 
 // concurrentNote picks the right "Concurrent" row text for the boot screen.
 // The note makes clear that only managed writes are paused; credential
@@ -1945,12 +1895,7 @@ func currentWrapperVersion(opts Options, cfg *config.Config) string {
 	return wrapperVersion(cfg)
 }
 
-func themeFromConfig(cfg *config.Config) string {
-	if cfg == nil || cfg.EngineOptions.AdminThemeHint == nil {
-		return ""
-	}
-	return *cfg.EngineOptions.AdminThemeHint
-}
+func themeFromConfig(cfg *config.Config) string { return launchphase.ThemeFromConfig(cfg) }
 
 // buildSessionCounts merges the wrapper-side local count (this host's
 // concurrent cdx processes, walked from /proc) with the fleet aggregates the

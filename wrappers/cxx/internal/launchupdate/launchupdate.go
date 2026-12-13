@@ -21,11 +21,11 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/fleetconfig"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/maintenance"
-	claudeorchestrator "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/claude/orchestrator"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/codex/orchestrator"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/selfupdate"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/terminalui"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/update"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/wire"
 )
 
 const (
@@ -75,10 +75,7 @@ func CacheFailure(ctx context.Context, err error) error {
 
 func recoverable(err error) bool {
 	var code string
-	if v, ok := errors.AsType[*orchestrator.HTTPError](err); ok {
-		code = v.Code
-	}
-	if v, ok := errors.AsType[*claudeorchestrator.HTTPError](err); ok {
+	if v, ok := errors.AsType[*wire.HTTPError](err); ok {
 		code = v.Code
 	}
 	switch code {

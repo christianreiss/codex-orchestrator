@@ -371,25 +371,3 @@ func (c *Client) AuthEnroll(ctx context.Context, payload json.RawMessage) (*Auth
 	}
 	return out, nil
 }
-
-// ServerMessage extracts the human sentence from an orchestrator error body.
-func (e *HTTPError) ServerMessage() string {
-	var env struct {
-		Message string `json:"message"`
-		Error   any    `json:"error"`
-	}
-	if json.Unmarshal([]byte(e.Body), &env) == nil {
-		if env.Message != "" {
-			return env.Message
-		}
-		if nested, ok := env.Error.(map[string]any); ok {
-			if m, _ := nested["message"].(string); m != "" {
-				return m
-			}
-		}
-		if m, ok := env.Error.(string); ok && m != "" {
-			return m
-		}
-	}
-	return e.Error()
-}

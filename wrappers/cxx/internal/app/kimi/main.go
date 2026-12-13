@@ -3,35 +3,28 @@ package kimi
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/app/accessonly"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"os"
 	"os/exec"
-	"os/user"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/accountpool"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/accountscli"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/agentbus"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/agentportal"
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/agentquiet"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/clihelp"
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/codex"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/communicator"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
-	hostcron "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/cron"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/fleetconfig"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/ipc"
 	native "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/kimi"
@@ -39,22 +32,15 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/launchupdate"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/layout"
 	hostmaintenance "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/maintenance"
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/managedfile"
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/memoryrouting"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/modelpolicy"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/nativeargs"
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/nativeengine"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/nativeprocess"
 	orchestrator "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/codex/orchestrator"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/quotaadvice"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/rtk"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/schedulewatch"
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/selfupdate"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/signing"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/terminalui"
-	shareduninstall "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/uninstall"
-	coreupdate "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/update"
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/updateprogress"
 )
 
 var Version, Commit, BuildDate = "dev", "unknown", "unknown"
@@ -72,95 +58,8 @@ type options struct {
 }
 
 func parse(args []string) (options, error) {
-	path, err := config.DefaultPathForEngine(config.EngineKimi)
-	if err != nil {
-		return options{}, err
-	}
-	o := options{configPath: path, command: "run"}
-	for len(args) > 0 {
-		arg := args[0]
-		args = args[1:]
-		switch arg {
-		case "--config":
-			if len(args) == 0 {
-				return o, errors.New("--config requires a file")
-			}
-			o.configPath, args = args[0], args[1:]
-		case "--skip-boot", "--minimal-output", "--silent", "--no-banner":
-			o.skipBoot = true
-			if arg == "--minimal-output" {
-				o.minimal = true
-			}
-		case "--quota-choice-reset":
-			o.quotaChoiceReset = true
-		case "--allow-concurrent-sync":
-			o.concurrent = true
-		case "-4":
-			o.ipv4 = true
-		case "--verbose", "--debug":
-			o.debug = true
-		case "--wrapper-version", "-W":
-			o.command = "version"
-			return o, nil
-		case "--wrapper-help":
-			o.command = "help"
-			return o, nil
-		case "--update", "-U":
-			args = append([]string{"update"}, args...)
-		case "--uninstall":
-			o.command = "uninstall"
-			o.args = args
-			return o, nil
-		case "--status":
-			args = append([]string{"status"}, args...)
-		case "--doctor":
-			args = append([]string{"doctor"}, args...)
-		case "--cron":
-			args = append([]string{"cron"}, args...)
-		case "--execute":
-			if len(args) == 0 {
-				return o, errors.New("--execute requires a prompt")
-			}
-			o.command = "execute"
-			o.args = args
-			return o, nil
-		case "run", "resume":
-			var reset bool
-			o.args, reset = quotaadvice.TakeReset("kimi", args)
-			o.quotaChoiceReset = o.quotaChoiceReset || reset
-			if arg == "resume" {
-				o.args = append([]string{"-S"}, o.args...)
-			}
-			return o, nil
-		case "sync", "status", "doctor", "update", "uninstall", "cron", "login", "logout", "auth-sync", "auth-upload-auto", "auth-reconcile", "help", "accounts":
-			o.command = arg
-			if arg == "sync" || arg == "update" || arg == "cron" || arg == "status" || arg == "doctor" {
-				for _, value := range args {
-					if hasArg([]string{value}, "--minimal", "--minimal-output", "--silent", "--skip-boot", "--no-banner") {
-						if value == "--minimal" || value == "--minimal-output" {
-							o.minimal = true
-						}
-						o.skipBoot = true
-						continue
-					}
-					if value == "--allow-concurrent-sync" {
-						o.concurrent = true
-						continue
-					}
-					o.args = append(o.args, value)
-				}
-			} else {
-				o.args = args
-			}
-			return o, nil
-		default:
-			var reset bool
-			o.args, reset = quotaadvice.TakeReset("kimi", append([]string{arg}, args...))
-			o.quotaChoiceReset = o.quotaChoiceReset || reset
-			return o, nil
-		}
-	}
-	return o, nil
+	o, err := accessonly.Parse(core, args)
+	return fromShared(o), err
 }
 
 func Run(args []string, stdout, stderr io.Writer) int {
@@ -189,36 +88,8 @@ func RunNative(args []string, stdout, stderr io.Writer) int {
 }
 
 func nativeOptions(args []string) (options, error) {
-	path, err := config.DefaultPathForEngine(config.EngineKimi)
-	if err != nil {
-		return options{}, err
-	}
-	o := options{configPath: path, command: "run", args: append([]string(nil), args...), skipBoot: true, nativeInvocation: true}
-	command, at := nativeargs.Command("kimi", args)
-	if refusal := managedNativeRefusal(args); refusal == installRefusal {
-		return options{}, errors.New(installRefusal)
-	}
-	if !isHelpPassthrough(args) && !nativeAnyFlag(args, "--version") {
-		if command == "login" || command == "logout" {
-			if err := nativeargs.ValidateAuth("kimi", args); err != nil {
-				return options{}, err
-			}
-			o.command = command
-			// Native root session options/prompt do not apply to its login command.
-			// Preserve global diagnostics, which native accepts on either side.
-			o.args = []string{}
-			for i := 0; i < at; i++ {
-				name, _, end := nativeargs.Option("kimi", args, i)
-				if name == "--debug" || name == "--debug-file" || name == "--leader-socket" {
-					o.args = append(o.args, args[i:end+1]...)
-				}
-				i = end
-			}
-			o.args = append(o.args, args[at+1:]...)
-		}
-	}
-
-	return o, nil
+	o, err := accessonly.NativeOptions(core, args)
+	return fromShared(o), err
 }
 
 const (
@@ -228,28 +99,7 @@ const (
 
 // Managed updates and sign-in stay with the wrapper. Help, version probes and
 // option values pass through to Kimi.
-func managedNativeRefusal(args []string) string {
-	if isHelpPassthrough(args) || nativeVersionCommand(args) {
-		return ""
-	}
-	command, at := nativeargs.Command("kimi", args)
-	root := args
-	if at >= 0 {
-		root = args[:at]
-	}
-	if nativeAnyFlag(root, "--version") {
-		return ""
-	}
-	if command == "update" || command == "upgrade" {
-		return installRefusal
-	}
-	for _, flag := range []string{"--force-login", "--oauth", "--reauth"} {
-		if nativeFlag(args, flag) {
-			return fmt.Sprintf(authRefusal, flag)
-		}
-	}
-	return ""
-}
+func managedNativeRefusal(args []string) string { return accessonly.Refusal(core, args) }
 
 func runOptions(o options, stdout, stderr io.Writer) int {
 	if !o.nativeInvocation {
@@ -455,225 +305,27 @@ func newClient(cfg *config.Config, forceIPv4 ...bool) (*orchestrator.Client, err
 }
 
 func syncManaged(ctx context.Context, cfg *config.Config, client *orchestrator.Client, concurrent ...bool) error {
-	_, err := syncMeasuredManagedWith(ctx, cfg, client, len(concurrent) > 0 && concurrent[0])
-	if err == nil {
-		agentbus.ReconcileConfiguredHostDaemon(cfg, updateprogress.Output(ctx, os.Stderr))
-	}
-	if err == nil {
-		err = rtk.Sync(ctx, cfg)
-	}
-	return err
+	return accessonly.SyncManaged(ctx, core, cfg, client, concurrent...)
 }
 
 func syncMeasuredManaged(ctx context.Context, cfg *config.Config, client *orchestrator.Client) (managedSyncSummary, error) {
-	return syncMeasuredManagedWith(ctx, cfg, client, false)
+	return accessonly.SyncMeasuredManagedWith(ctx, core, cfg, client, false)
 }
 
-// syncMeasuredManagedWith converges instructions, config, native skills and
-// peer engines. unlocked mirrors cdx --allow-concurrent-sync: the operator
-// explicitly accepts writing while another ckx lifecycle holds the lock.
-func syncMeasuredManagedWith(ctx context.Context, cfg *config.Config, client *orchestrator.Client, unlocked bool) (summary managedSyncSummary, syncErr error) {
-	if communicator.SyncManaged(client.BaseURL) {
-		ctx = communicator.WithSyncConfig(ctx, cfg)
-		out, err := communicator.Sync(ctx, client.BaseURL, "kimi", "", "content", false, false, nil, 0, "")
-		if err == nil {
-			err = out.Err()
-		}
-		if len(out.Sessions) > 0 {
-			_ = json.Unmarshal(out.Sessions, &summary.Sessions)
-		}
-		skills, settings := out.Resources["skills"], out.Resources["config"]
-		summary.Skills = resourceSync{Checked: skills.Checked, Updated: skills.Updated, Failed: skills.Error != ""}
-		summary.Config = resourceSync{Checked: settings.Checked, Updated: settings.Updated, Failed: settings.Error != ""}
-		return summary, err
-	}
-
-	release, err := communicator.Fence(ctx, client.BaseURL, "kimi", "")
-	if err != nil {
-		return summary, err
-	}
-	defer release()
-	if !unlocked {
-		lock, err := ipc.TryAcquireExclusive("ckx-sync")
-		if err != nil {
-			return summary, fmt.Errorf("managed Kimi sync lock: %w", err)
-		}
-		defer lock.Release()
-	}
-	home, err := native.Home()
-	if err != nil {
-		return summary, err
-	}
-	store, err := native.Skills()
-	if err != nil {
-		return summary, err
-	}
-	bundle, err := client.SyncBootstrap(ctx, orchestrator.BundleRequest{Engine: "kimi", IncludeAuth: false, Home: home, Skills: store.Digests(), VersionProbe: func(c context.Context) string {
-		path, e := native.FindCLI()
-		if e != nil {
-			return "unknown"
-		}
-		v, _ := native.ProbeVersion(c, path)
-		return v
-	}})
-	if err != nil {
-		var refusal *orchestrator.HTTPError
-		scope, disabled := orchestrator.EngineDisabledScope(err)
-		if (errors.As(err, &refusal) && memoryrouting.TrustLost(refusal.Code)) || (disabled && scope == config.EngineDisabledScopeHost) {
-			cleanupErr := stripManagedContent(home)
-			if cleanupErr != nil {
-				return summary, errors.Join(err, cleanupErr)
-			}
-		}
-		if disabled {
-			return summary, errors.New(config.EngineDisabledMessage(config.EngineKimi, scope))
-		}
-		return summary, fmt.Errorf("Kimi managed sync unavailable: %w", err)
-	}
-	summary.Sessions = bundle.Sessions
-	// SyncBootstrap already unwraps resource objects to document bytes.
-	if body := bundle.Agents; len(body) > 0 {
-		digest := sha256.Sum256(body)
-		// An enabled memory reminder is a separately owned prefix of this same
-		// file: compare the instructions without it, as doctor does, keep the
-		// existing reminder when the instructions change, and let memory routing
-		// alone settle the reminder below.
-		onDisk := documentDigest(filepath.Join(home, "AGENTS.md"))
-		var reminder []byte
-		if bundle.MemoryRouting != nil && bundle.MemoryRouting.Enabled {
-			if raw, err := os.ReadFile(filepath.Join(home, "AGENTS.md")); err == nil {
-				instructions := withoutMemoryReminder(raw)
-				reminder = raw[:len(raw)-len(instructions)]
-				stripped := sha256.Sum256(instructions)
-				onDisk = hex.EncodeToString(stripped[:])
-			}
-		}
-		if onDisk != hex.EncodeToString(digest[:]) {
-			if err := native.AtomicWrite(filepath.Join(home, "AGENTS.md"), append(append([]byte{}, reminder...), body...), 0o600); err != nil {
-				return summary, err
-			}
-			summary.Config.Updated = true
-		}
-		state, err := native.StateDir()
-		if err != nil {
-			return summary, err
-		}
-		if err := native.AtomicWrite(filepath.Join(state, "managed-agents.sha256"), []byte(hex.EncodeToString(digest[:])), 0o600); err != nil {
-			return summary, err
-		}
-	}
-	if body := bundle.Config; len(body) > 0 || bundle.ConfigOwnedPaths != nil {
-		path := filepath.Join(home, "config.toml")
-		before := documentDigest(path)
-		if err := native.SyncConfig(home, body, bundle.ConfigOwnedPaths); err != nil {
-			return summary, err
-		}
-		summary.Config.Checked = true
-		summary.Config.Updated = summary.Config.Updated || before != documentDigest(path)
-	}
-	if bundle.MemoryRouting != nil {
-		updated, err := memoryrouting.ApplyWithWarnings("kimi", home, bundle.MemoryRouting, nil, func(err error) {
-			warn(client, "memory routing reminder left unchanged", err)
-		})
-		summary.Config.Checked = true
-		summary.Config.Updated = summary.Config.Updated || updated
-		if err != nil {
-			return summary, err
-		}
-	}
-	// Kimi loads ~/.kimi-code/skills natively. Skill failures warn like cdx/clx:
-	// they never block a launch or a content sync.
-	if bundle.KimiSkills != nil {
-		updated, err := store.Apply(bundle.KimiSkills)
-		summary.Skills = resourceSync{Checked: err == nil, Updated: updated, Failed: err != nil}
-		if err != nil {
-			warn(client, "native Kimi skills sync incomplete", err)
-		}
-	} else {
-		// An older server sends no bundle; prove the MCP listing is reachable.
-		var skills map[string]any
-		if err := client.JSON(ctx, http.MethodGet, "/skills?engine=kimi", nil, &skills, 0); err != nil {
-			summary.Skills.Failed = true
-			warn(client, "Kimi skills listing unavailable", err)
-		} else {
-			summary.Skills.Checked = true
-		}
-	}
-	username := os.Getenv("USER")
-	if current, err := user.Current(); err == nil {
-		username = current.Username
-	}
-	hostname, _ := os.Hostname()
-	if username != "" {
-		_ = client.JSON(ctx, http.MethodPost, "/host/users", map[string]any{"username": username, "hostname": hostname}, nil, 0)
-	}
-	if os.Getenv("CXX_COMMUNICATOR_SYNC") != "1" {
-		if err := reconcilePeers(ctx, cfg); err != nil {
-			warn(client, "peer engine reconcile incomplete", err)
-		}
-	}
-	return summary, nil
+func syncMeasuredManagedWith(ctx context.Context, cfg *config.Config, client *orchestrator.Client, unlocked bool) (managedSyncSummary, error) {
+	return accessonly.SyncMeasuredManagedWith(ctx, core, cfg, client, unlocked)
 }
 
 func warn(client *orchestrator.Client, message string, err error) {
-	if client != nil && client.Logger != nil {
-		client.Logger.Warn(message, "err", err)
-	}
+	accessonly.Warn(client, message, err)
 }
 
-func documentDigest(path string) string {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return ""
-	}
-	digest := sha256.Sum256(raw)
-	return hex.EncodeToString(digest[:])
-}
-func reconcilePeers(ctx context.Context, cfg *config.Config) error {
-	exe, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	engines := config.EnabledEngines(cfg.Host, cfg.Engine)
-	var errs error
-	for _, engine := range engines {
-		if engine == cfg.Engine {
-			continue
-		}
-		item, err := fleetconfig.Fetch(ctx, cfg, engine)
-		if errors.Is(err, fleetconfig.ErrEngineDisabled) {
-			continue
-		}
-		if err == nil {
-			err = fleetconfig.Persist(ctx, item)
-		}
-		if err != nil {
-			errs = errors.Join(errs, fmt.Errorf("%s config: %w", engine, err))
-		}
-	}
-	_, err = layout.EnsureAliases(ctx, exe, engines)
-	return errors.Join(errs, err)
-}
+func documentDigest(path string) string { return accessonly.DocumentDigest(path) }
 
 // Wait only at a cancellable boundary; NotifyContext must still be able to
 // stop a launch queued behind another process's exclusive content sync.
 func acquireContentLease(ctx context.Context) (*ipc.Lock, error) {
-	for {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		lock, err := ipc.TryAcquireShared("ckx-sync")
-		if !errors.Is(err, ipc.ErrHeld) {
-			return lock, err
-		}
-		timer := time.NewTimer(50 * time.Millisecond)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return nil, ctx.Err()
-		case <-timer.C:
-		}
-	}
+	return accessonly.AcquireContentLease(ctx, core)
 }
 
 func run(ctx context.Context, cfg *config.Config, client *orchestrator.Client, o options, stdout, stderr io.Writer) (exitCode int, runErr error) {
@@ -825,17 +477,10 @@ func run(ctx context.Context, cfg *config.Config, client *orchestrator.Client, o
 	launchPool.Capable = pool.Capable
 	launchPool.SwitchModes = launchSwitchModes(headless, o.args)
 	pool, client.Pool, rt.Pool = launchPool, launchPool, launchPool
-	release, lease, err := pool.Start(ctx, client, false, func(raw json.RawMessage, _ string, _ bool) (bool, error) {
-		err := rt.Apply(raw, 0)
-		return err == nil, err
-	})
-	if err != nil {
-		agentportal.RecordAccountRefusal(err)
-		return 1, err
-	}
+	release, lease, leaseCode, err := accessonly.StartLease(ctx, "Kimi", client, pool, rt)
 	defer release()
 	if lease == nil {
-		return 1, errors.New("Kimi account lease unavailable")
+		return leaseCode, err
 	}
 	// The lease supplies the comparison for the selected account. A return
 	// here runs the normal lease and private-home cleanup before dispatch.
@@ -921,26 +566,13 @@ func run(ctx context.Context, cfg *config.Config, client *orchestrator.Client, o
 	authFailure := make(chan error, 1)
 	defer func() { stop(); <-refreshDone }()
 	runReadiness := func(refreshCtx context.Context) {
-		ticker := time.NewTicker(30 * time.Second)
-		defer ticker.Stop()
-		for {
+		accessonly.Readiness(refreshCtx, accessonly.ReadinessInterval, rt.RefreshConfirmed, native.FatalAuthError, func() {
 			select {
-			case <-refreshCtx.Done():
-				return
-			case <-ticker.C:
-				// A 404 is re-checked before it counts: a lease without a live
-				// provider attachment answers it for under a second at a time.
-				err := rt.RefreshConfirmed(refreshCtx, 6*time.Second)
-				if native.FatalAuthError(err) {
-					select {
-					case authFailure <- errKimiAuthEnded:
-					default:
-					}
-					stopSession(errKimiAuthEnded)
-					return
-				}
+			case authFailure <- errKimiAuthEnded:
+			default:
 			}
-		}
+			stopSession(errKimiAuthEnded)
+		})
 	}
 	// The readiness loop and the communicator auth watch pin the account they
 	// started with; an account switch pauses them across the commit and
@@ -1050,24 +682,10 @@ func run(ctx context.Context, cfg *config.Config, client *orchestrator.Client, o
 	return code, nil
 }
 func nativeAnyFlag(args []string, names ...string) bool {
-	for _, name := range names {
-		if nativeFlag(args, name) {
-			return true
-		}
-	}
-	return false
+	return accessonly.NativeAnyFlag(config.EngineKimi, args, names...)
 }
 
-func hasArg(args []string, names ...string) bool {
-	for _, arg := range args {
-		for _, name := range names {
-			if arg == name || strings.HasPrefix(arg, name+"=") {
-				return true
-			}
-		}
-	}
-	return false
-}
+func hasArg(args []string, names ...string) bool { return accessonly.HasArg(args, names...) }
 
 type childLeaseAttacher interface {
 	AttachChild(*exec.Cmd) (func(), error)
@@ -1171,129 +789,11 @@ func status(ctx context.Context, cfg *config.Config, client *orchestrator.Client
 // maintenance is the cron tick (force=false) and `ckx update` (force=true):
 // wrapper self-update, native CLI convergence, shell alias, observed-version
 // report and content sync. A failed sync does not suppress the version report.
-func maintenance(ctx context.Context, cfg *config.Config, client *orchestrator.Client, force bool, stdout, stderr io.Writer, concurrent ...bool) (retErr error) {
-	_ = native.Prune() // Keep the just-published previous prefix until the next tick.
-	path, _ := native.FindCLI()
-	before := ""
-	if path != "" {
-		before, _ = native.ProbeVersion(ctx, path)
-	}
-	check, err := client.CronCheck(ctx, orchestrator.CronCheckRequest{Engine: "kimi", ClientVersion: before, WrapperVersion: Version})
-	if err != nil {
-		return err
-	}
-	// A scheduled tick leaves binaries to the communicator updater while agents
-	// run; an explicit update (force) always applies.
-	if !force && path != "" && agentquiet.DeferScheduledUpdates(cfg.Orchestrator.CommunicatorUpdateProtocol) {
-		check.Action, check.Wrapper = "disable", nil
-	}
-	if check.Action != "disable" && check.Wrapper != nil && check.Wrapper.Action == "update" {
-		if os.Getenv(wrapperRestartedEnv) == "1" {
-			return fmt.Errorf("wrapper update loop detected for target %s", check.Wrapper.TargetVersion)
-		}
-		if check.Wrapper.URL == "" || check.Wrapper.SHA256 == "" || check.Wrapper.TargetVersion == "" {
-			return errors.New("wrapper update requested but metadata incomplete")
-		}
-		if semverVersion.MatchString(Version) && !codex.SemverGT(check.Wrapper.TargetVersion, Version) {
-			warn(client, "skipping wrapper downgrade to "+check.Wrapper.TargetVersion+" from "+Version, nil)
-		} else if installed, err := selfupdate.Install(ctx, cfg, selfupdate.Offer{Version: check.Wrapper.TargetVersion, SHA256: check.Wrapper.SHA256}, Version, client.Logger); !force && errors.As(err, new(*coreupdate.RefusedError)) {
-			// The installed version keeps maintaining the host. The refusal
-			// still fails the tick, so it stays visible.
-			warn(client, "wrapper update refused", err)
-			defer func() { retErr = errors.Join(err, retErr) }()
-		} else if err != nil {
-			return err
-		} else {
-			// Re-run the same command on the new binary so it also converges the
-			// native CLI; the marker stops a server that keeps offering a binary
-			// which does not report the offered version.
-			engine, args := "kimi", []string{"cron", "run"}
-			if force {
-				args = []string{"update"}
-			}
-			if len(concurrent) > 0 && concurrent[0] {
-				args = append(args, "--allow-concurrent-sync")
-			}
-			return syscall.Exec(installed, layout.ReexecArgv(installed, engine, args), append(os.Environ(), wrapperRestartedEnv+"=1"))
-		}
-	}
-	version := before
-	cliUpdated := false
-	override := strings.TrimSpace(os.Getenv("CKX_KIMI_BIN")) != ""
-	if path == "" && (check.Action == "disable" || override) {
-		return errors.New("Kimi native CLI missing; no installation authorized")
-	}
-	var target string
-	if !override {
-		target, err = nativeengine.MaintenanceTarget(check, before, native.CoerceVersionToMinimum)
-		if err != nil {
-			return err
-		}
-	}
-	if target != "" && before != target {
-		path, err = native.Install(ctx, target)
-		if err != nil {
-			return err
-		}
-		version, err = native.ProbeVersion(ctx, path)
-		if err != nil {
-			return err
-		}
-		cliUpdated = version != before
-	}
-	if err := native.EnsureShellAliases(); err != nil {
-		warn(client, "shell alias", err)
-	}
-	var reportErr error
-	reported := false
-	for attempt := 1; attempt <= 2; attempt++ {
-		if reportErr = client.CronReport(ctx, orchestrator.CronReportRequest{Engine: "kimi", ClientVersion: version, WrapperVersion: Version}); reportErr == nil {
-			reported = true
-			break
-		}
-		if attempt < 2 {
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-time.After(2 * time.Second):
-			}
-		}
-	}
-	// Publish the observed installed CLI before requesting version-gated config.
-	// Preserve sync and report failures independently so a later tick can retry.
-	syncErr := syncManaged(ctx, cfg, client, concurrent...)
-	if errors.Is(syncErr, ipc.ErrHeld) {
-		syncErr = errors.New("managed sync paused by an active session; retry when it finishes or use --allow-concurrent-sync")
-	}
-	if !hostcron.IsCoordinated() {
-		if err := hostcron.Install(ctx, cfg); err != nil {
-			syncErr = errors.Join(syncErr, err)
-		}
-	}
-	label := "cron"
-	if force {
-		label = "update"
-	}
-	switch {
-	case cliUpdated && before != "":
-		fmt.Fprintf(stdout, "%s: kimi updated %s -> %s (wrapper %s, reported=%t)\n", label, before, version, Version, reported)
-	case cliUpdated:
-		fmt.Fprintf(stdout, "%s: kimi installed %s (wrapper %s, reported=%t)\n", label, version, Version, reported)
-	default:
-		fmt.Fprintf(stdout, "%s: Kimi version unchanged (wrapper %s, kimi %s, no updates, reported=%t)\n", label, Version, version, reported)
-	}
-	if syncErr != nil {
-		fmt.Fprintln(stderr, "ckx "+label+": managed content sync failed:", syncErr)
-	}
-	if reportErr != nil {
-		reportErr = fmt.Errorf("/cron/report failed after retry: %w", reportErr)
-	}
-	return errors.Join(syncErr, reportErr)
+func maintenance(ctx context.Context, cfg *config.Config, client *orchestrator.Client, force bool, stdout, stderr io.Writer, concurrent ...bool) error {
+	return accessonly.Maintenance(ctx, core, cfg, client, force, stdout, stderr, concurrent...)
 }
 
 const wrapperRestartedEnv = "CKX_WRAPPER_RESTARTED"
-
-var semverVersion = regexp.MustCompile(`^v?[0-9]+\.[0-9]+\.[0-9]+`)
 
 func loginConflictMetadata(raw []byte) (int64, int64) {
 	var doc map[string]any
@@ -1319,128 +819,5 @@ func loginConflictMetadata(raw []byte) (int64, int64) {
 	return find(doc)
 }
 func uninstall(ctx context.Context, cfg *config.Config, client *orchestrator.Client, stdout, stderr io.Writer) error {
-	home, err := native.Home()
-	if err != nil {
-		return err
-	}
-	guard, err := native.TryAcquireMaintenance(home)
-	if err != nil {
-		if errors.Is(err, ipc.ErrHeld) {
-			return errors.New("uninstall refused: another ckx process is using this Kimi home")
-		}
-		return err
-	}
-	defer guard.Release()
-	// Shared aliases, cxx and cron belong to every user of the host. Refuse a
-	// multi-user host unless this process can act for all of them, failing
-	// closed when the registry cannot be asked (cdx/clx semantics).
-	others, othersErr := otherHostUsers(ctx, client)
-	if othersErr != nil || len(others) > 0 {
-		reason := fmt.Sprintf("host has registered users besides this one (%v)", others)
-		if othersErr != nil {
-			reason = "the multi-user safety check could not run"
-		}
-		if os.Geteuid() != 0 && exec.CommandContext(ctx, "sudo", "-n", "true").Run() != nil {
-			fmt.Fprintf(stderr, "ckx uninstall refused: %s, but the process is not root and `sudo -n true` is unavailable.\n", reason)
-			return errors.New("uninstall refused: multi-user host without root/sudo")
-		}
-	}
-	// The server decides whether shared cxx artifacts may go. Local Kimi state
-	// is removed even when that call fails; shared artifacts are then kept.
-	result := shareduninstall.ServerResult{}
-	var raw json.RawMessage
-	if err := client.JSON(ctx, http.MethodDelete, "/auth?engine=kimi", nil, &raw, 0); err != nil {
-		terminalui.Say(stderr, "ckx", terminalui.ToneWarn, "uninstall", "server-side delete failed (best-effort): "+err.Error())
-	} else if decoded, err := shareduninstall.DecodeServerResult(strings.NewReader(string(raw))); err != nil {
-		terminalui.Say(stderr, "ckx", terminalui.ToneWarn, "uninstall", "shared artifacts preserved; delete response was not authoritative: "+err.Error())
-	} else {
-		result = decoded
-		terminalui.Say(stdout, "ckx", terminalui.ToneOK, "uninstall", "server-side delete confirmed")
-	}
-	// Cancellation must stop the destructive phase, unlike an ordinary server
-	// failure for which local uninstall remains best-effort.
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	var errs error
-	step := func(what string, err error) {
-		if err != nil {
-			errs = errors.Join(errs, fmt.Errorf("%s: %w", what, err))
-			terminalui.Say(stderr, "ckx", terminalui.ToneFail, "uninstall", what+": "+err.Error())
-			return
-		}
-		terminalui.Say(stdout, "ckx", terminalui.ToneOK, "uninstall", what)
-	}
-	step("removed abandoned private runtimes", native.SweepPrivateDirectories())
-	step("removed pending login", clearPendingLogin())
-	records := []string{"kimi-bin"}
-	contentErr := errors.Join(stripManagedContent(home), managedfile.RemoveIfEmpty(filepath.Join(home, "config.toml")), managedfile.RemoveSidecars(home))
-	step("removed fleet skills, instructions, settings and memory reminder", contentErr)
-	if contentErr == nil {
-		// Otherwise a later install needs the record to finish the cleanup.
-		records = append(records, "managed-keys.json")
-	}
-	state, err := native.StateDir()
-	if err != nil {
-		return errors.Join(errs, err)
-	}
-	for _, name := range records {
-		if err := os.Remove(filepath.Join(state, name)); err != nil && !os.IsNotExist(err) {
-			errs = errors.Join(errs, err)
-		}
-	}
-	step("removed signed ckx config", fleetconfig.Remove(ctx, "kimi"))
-	step("removed private Kimi installs", native.RemoveInstalledCopies(ctx))
-	exe, err := os.Executable()
-	if err != nil {
-		return errors.Join(errs, err)
-	}
-	switch {
-	case !result.Confirmed:
-		terminalui.Say(stderr, "ckx", terminalui.ToneWarn, "uninstall", "shared cxx aliases and cron preserved because remaining engines were not confirmed")
-	default:
-		if err := shareduninstall.Apply(ctx, result, "kimi", exe); err != nil {
-			step("shared cxx cleanup", err)
-		} else if len(result.RemainingEngines) == 0 {
-			terminalui.Say(stdout, "ckx", terminalui.ToneOK, "uninstall", "removed last-engine cxx aliases, binary, and managed cron")
-		} else {
-			terminalui.Say(stdout, "ckx", terminalui.ToneOK, "uninstall", "removed ckx alias; shared cxx and cron retained")
-		}
-	}
-	return errs
-}
-
-// otherHostUsers asks the orchestrator which other accounts on this host run
-// fleet wrappers. The call also records the current user, as cdx/clx do.
-func otherHostUsers(ctx context.Context, client *orchestrator.Client) ([]string, error) {
-	username := os.Getenv("USER")
-	if current, err := user.Current(); err == nil && current.Username != "" {
-		username = current.Username
-	}
-	hostname, _ := os.Hostname()
-	type hostUser struct {
-		Username string `json:"username"`
-	}
-	var resp struct {
-		Users []hostUser `json:"users"`
-		Data  struct {
-			Users []hostUser `json:"users"`
-		} `json:"data"`
-	}
-	if err := client.JSON(ctx, http.MethodPost, "/host/users", map[string]any{"username": username, "hostname": hostname}, &resp, 0); err != nil {
-		return nil, err
-	}
-	users := resp.Users
-	if len(users) == 0 {
-		users = resp.Data.Users
-	}
-	seen := map[string]bool{username: true}
-	out := []string{}
-	for _, u := range users {
-		if u.Username != "" && !seen[u.Username] {
-			seen[u.Username] = true
-			out = append(out, u.Username)
-		}
-	}
-	return out, nil
+	return accessonly.Uninstall(ctx, core, client, stdout, stderr)
 }

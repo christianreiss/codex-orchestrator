@@ -3,6 +3,7 @@ package kimi
 import (
 	"encoding/json"
 	"errors"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/app/accessonly"
 	"io"
 	"math"
 	"os"
@@ -52,28 +53,11 @@ type kimiUsageWindow struct {
 	UsedPercent *float64 `json:"used_percent"`
 	ResetsAt    *string  `json:"resets_at"`
 }
-type startupHost struct {
-	FQDN        string   `json:"fqdn"`
-	Secure      bool     `json:"secure"`
-	APICalls    int64    `json:"api_calls"`
-	Engines     string   `json:"engines"`
-	EnginesList []string `json:"engines_list"`
-	// FleetDisabledEngines is nil on servers that predate the fleet switch.
-	FleetDisabledEngines []string `json:"fleet_disabled_engines"`
-}
+type startupHost = accessonly.StartupHost
 
-type resourceSync struct {
-	Checked bool
-	Updated bool
-	// Failed marks a check that ran and could not complete; it warns.
-	Failed bool
-}
+type resourceSync = accessonly.ResourceSync
 
-type managedSyncSummary struct {
-	Skills, Config resourceSync
-	Sessions       *orchestrator.FleetSessions
-	Concurrent     bool
-}
+type managedSyncSummary = accessonly.SyncSummary
 
 type startupInput struct {
 	Config         *config.Config
@@ -410,14 +394,12 @@ func previewRuntimeModelPolicy(cfg *config.Config, args []string, rt *native.Run
 func nativeArgument(args []string, names ...string) string {
 	return nativeargs.Value("kimi", args, names...)
 }
-func nativeFlag(args []string, name string) bool { return nativeargs.Has("kimi", args, name) }
-func nativeCommand(args []string) string {
-	command, _ := nativeargs.Command("kimi", args)
-	return command
+func nativeFlag(args []string, name string) bool {
+	return accessonly.NativeFlag(config.EngineKimi, args, name)
 }
+func nativeCommand(args []string) string { return accessonly.NativeCommand(config.EngineKimi, args) }
 func nativeVersionCommand(args []string) bool {
-	command := nativeCommand(args)
-	return command == "version" || command == "v"
+	return accessonly.NativeVersionCommand(config.EngineKimi, args)
 }
 
 func interactiveArgs(args []string, headless, skipBoot bool) []string { return args }
