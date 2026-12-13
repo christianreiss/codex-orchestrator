@@ -39,7 +39,7 @@
     "@internationalized/date": "^3.12.4",
     "@lucide/svelte": "^1.91.0",
     "@simplewebauthn/browser": "^13.3.0",
-    "@tanstack/svelte-query": "^5.90.2",
+    "@tanstack/svelte-query": "^6.4.10",
     "@xyflow/svelte": "1.6.2",
     "bits-ui": "^2.24.1",
     "clsx": "^2.1.1",

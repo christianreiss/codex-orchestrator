@@ -23,7 +23,7 @@ const storage = () => { try { return globalThis.localStorage ?? null; } catch { 
 export class ConversationHost {
   readonly #auth = fromStore(authStore);
   readonly #client = useQueryClient();
-  readonly sessions = fromStore(agentSessionsQuery());
+  readonly sessions = agentSessionsQuery();
   readonly conversation;
 
   /** Wall clock, ticking once a second only while the page is visible. */
@@ -38,15 +38,15 @@ export class ConversationHost {
   canReadTranscript = $derived(this.#auth.current.can("agent_portal.reveal_transcript"));
   /** Daemon sessions need `agent_messaging.manage`; without it the list has no daemon rows and never asks for them. */
   canRemoteManage = $derived(this.#auth.current.can("agent_messaging.manage"));
-  readonly daemonHosts = fromStore(hostDaemonsQuery(() => this.canRemoteManage));
-  enabled = $derived(this.sessions.current.data?.enabled ?? true);
-  timings = $derived(this.sessions.current.data?.timings ?? {});
+  readonly daemonHosts = hostDaemonsQuery(() => this.canRemoteManage);
+  enabled = $derived(this.sessions.data?.enabled ?? true);
+  timings = $derived(this.sessions.data?.timings ?? {});
   /** Server-corrected clock in ms. */
-  now = $derived(clientClock(this.sessions.current.data, this.sessions.current.dataUpdatedAt, this.clock));
-  join = $derived(joinDaemon(this.sessions.current.data?.sessions ?? [], this.canRemoteManage ? (this.daemonHosts.current.data?.hosts ?? null) : null));
+  now = $derived(clientClock(this.sessions.data, this.sessions.dataUpdatedAt, this.clock));
+  join = $derived(joinDaemon(this.sessions.data?.sessions ?? [], this.canRemoteManage ? (this.daemonHosts.data?.hosts ?? null) : null));
   /** The daemon rows are known (or not wanted), so a missing row is really missing. */
-  settled = $derived(Boolean(this.sessions.current.data) && !this.sessions.current.isFetching &&
-    (!this.canRemoteManage || (!this.daemonHosts.current.isPending && !this.daemonHosts.current.isFetching)));
+  settled = $derived(Boolean(this.sessions.data) && !this.sessions.isFetching &&
+    (!this.canRemoteManage || (!this.daemonHosts.isPending && !this.daemonHosts.isFetching)));
   unread = $derived(unreadAgents(this.#seen, this.join.rows));
 
   readonly #selected: () => string | null;
@@ -117,8 +117,8 @@ export class ConversationHost {
     if (!id) return null;
     const direct = this.join.rows.find((row) => row.id === id) ?? rowForRemote(this.join, id);
     if (direct) return direct;
-    const run = (this.sessions.current.data?.sessions ?? []).find((row) => row.id === id);
-    const remote = remoteForAgent(run, (this.daemonHosts.current.data?.hosts ?? []).flatMap((host) => host.sessions));
+    const run = (this.sessions.data?.sessions ?? []).find((row) => row.id === id);
+    const remote = remoteForAgent(run, (this.daemonHosts.data?.hosts ?? []).flatMap((host) => host.sessions));
     return remote ? (rowForRemote(this.join, remote.id) ?? null) : null;
   });
   /**

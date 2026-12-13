@@ -1,4 +1,4 @@
-import { fromStore, get } from "svelte/store";
+import { get } from "svelte/store";
 import { createMutation, useQueryClient } from "@tanstack/svelte-query";
 import { toast } from "svelte-sonner";
 import { accountKeys, setTheme as persistTheme } from "$lib/api/account";
@@ -13,7 +13,7 @@ import { setTheme, themeStore, type ThemeChoice } from "$lib/stores/theme";
 export function createAppearanceControl() {
   const qc = useQueryClient();
   let attempted = $state<ThemeChoice>("system");
-  const mutation = createMutation({
+  const mutation = createMutation(() => ({
     mutationFn: (value: ThemeChoice) => persistTheme(value === "system" ? "auto" : value),
     onMutate: async (value: ThemeChoice) => {
       attempted = value;
@@ -31,24 +31,22 @@ export function createAppearanceControl() {
       }
       toast.error("Could not save appearance", { description: error.message });
     },
-  });
-
-  const result = fromStore(mutation);
+  }));
 
   return {
     /** A save is in flight; the switch is disabled meanwhile. */
     get pending(): boolean {
-      return result.current.isPending;
+      return mutation.isPending;
     },
     /** The last save failed and the previous appearance was restored. */
     get failed(): boolean {
-      return result.current.isError;
+      return mutation.isError;
     },
     choose(value: string): void {
-      if (value === "light" || value === "dark" || value === "system") get(mutation).mutate(value);
+      if (value === "light" || value === "dark" || value === "system") mutation.mutate(value);
     },
     retry(): void {
-      get(mutation).mutate(attempted);
+      mutation.mutate(attempted);
     },
   };
 }

@@ -3,7 +3,6 @@
  * document (posture per profile, verbosity fleet-wide), so each has its own
  * draft, its own dirty flag and its own save.
  */
-import { fromStore } from "svelte/store";
 import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
 import { toast } from "svelte-sonner";
 import { addressFormApi, responseVerbosityApi, type AddressFormOption, type ResponseVerbosityLevelOption } from "$lib/api/agents";
@@ -17,10 +16,10 @@ import {
 
 export class RulesPostureState {
   private qc = useQueryClient();
-  private profilesStore = fromStore(createQuery({ queryKey: ["agent-policy-profiles"], queryFn: () => agentPolicyProfilesApi.list() }));
-  private verbosityStore = fromStore(createQuery({ queryKey: ["response-verbosity"], queryFn: () => responseVerbosityApi.get() }));
+  private profilesStore = createQuery(() => ({ queryKey: ["agent-policy-profiles"], queryFn: () => agentPolicyProfilesApi.list() }));
+  private verbosityStore = createQuery(() => ({ queryKey: ["response-verbosity"], queryFn: () => responseVerbosityApi.get() }));
 
-  private addressFormStore = fromStore(createQuery({ queryKey: ["address-form"], queryFn: () => addressFormApi.get() }));
+  private addressFormStore = createQuery(() => ({ queryKey: ["address-form"], queryFn: () => addressFormApi.get() }));
 
   securityCatalog = $state<SecurityLevelCatalog | null>(null);
   defaultProfile = $state<AgentPolicyProfile | null>(null);
@@ -51,7 +50,7 @@ export class RulesPostureState {
    * describes what hosts are served right now, not a draft.
    */
   rootClampWarning = $derived.by(() => {
-    const rootHosts = this.profilesStore.current.data?.root_hosts ?? [];
+    const rootHosts = this.profilesStore.data?.root_hosts ?? [];
     if (!this.defaultProfile || this.defaultProfile.claude_permission_mode !== "bypassPermissions") return null;
     if (rootHosts.length === 0) return null;
     const named = rootHosts.slice(0, 3).join(", ");
@@ -59,8 +58,7 @@ export class RulesPostureState {
     return `${rootHosts.length} host${rootHosts.length === 1 ? "" : "s"} run their agent as root (${named}${rest}). Claude Code refuses to start as root in bypassPermissions, so those hosts are served "auto" instead — reads and edits are auto-approved and everything else is vetted by a classifier. Run the agent as a non-root user to get the full bypass.`;
   });
 
-  private saveLevelsStore = fromStore(
-    createMutation({
+  private saveLevelsStore = createMutation(() => ({
       mutationFn: () => {
         if (!this.defaultProfile || !this.draftLevels) throw new Error("No fleet default profile to update");
         return agentPolicyProfilesApi.update(this.defaultProfile.id, { levels: this.draftLevels });
@@ -72,11 +70,9 @@ export class RulesPostureState {
         void this.qc.invalidateQueries({ queryKey: ["agent-policy-profiles"] });
       },
       onError: (err: unknown) => toast.error(err instanceof ApiError ? err.message : "Failed to save posture"),
-    }),
-  );
+    }));
 
-  private saveVerbosityStore = fromStore(
-    createMutation({
+  private saveVerbosityStore = createMutation(() => ({
       mutationFn: () => responseVerbosityApi.set(this.draftVerbosity),
       onSuccess: (result) => {
         this.savedVerbosity = result.level;
@@ -85,11 +81,9 @@ export class RulesPostureState {
         void this.qc.invalidateQueries({ queryKey: ["response-verbosity"] });
       },
       onError: (err: unknown) => toast.error(err instanceof ApiError ? err.message : "Failed to save response verbosity"),
-    }),
-  );
+    }));
 
-  private saveAddressFormStore = fromStore(
-    createMutation({
+  private saveAddressFormStore = createMutation(() => ({
       mutationFn: () => addressFormApi.set(this.draftAddressForm),
       onSuccess: (result) => {
         this.savedAddressForm = result.form;
@@ -98,32 +92,31 @@ export class RulesPostureState {
         void this.qc.invalidateQueries({ queryKey: ["address-form"] });
       },
       onError: (err: unknown) => toast.error(err instanceof ApiError ? err.message : "Failed to save address form"),
-    }),
-  );
+    }));
 
   get savingAddressForm() {
-    return this.saveAddressFormStore.current.isPending;
+    return this.saveAddressFormStore.isPending;
   }
   saveAddressForm() {
-    this.saveAddressFormStore.current.mutate();
+    this.saveAddressFormStore.mutate();
   }
 
   get savingLevels() {
-    return this.saveLevelsStore.current.isPending;
+    return this.saveLevelsStore.isPending;
   }
   get savingVerbosity() {
-    return this.saveVerbosityStore.current.isPending;
+    return this.saveVerbosityStore.isPending;
   }
   saveLevels() {
-    this.saveLevelsStore.current.mutate();
+    this.saveLevelsStore.mutate();
   }
   saveVerbosity() {
-    this.saveVerbosityStore.current.mutate();
+    this.saveVerbosityStore.mutate();
   }
 
   constructor() {
     $effect(() => {
-      const data = this.addressFormStore.current.data;
+      const data = this.addressFormStore.data;
       if (!data || this.addressFormHydrated) return;
       this.savedAddressForm = data.form;
       this.draftAddressForm = data.form;
@@ -132,7 +125,7 @@ export class RulesPostureState {
     });
 
     $effect(() => {
-      const data = this.profilesStore.current.data;
+      const data = this.profilesStore.data;
       if (!data || this.levelsHydrated) return;
       this.securityCatalog = data.catalog;
       this.defaultProfile = data.profiles.find((profile) => profile.is_default) ?? null;
@@ -141,7 +134,7 @@ export class RulesPostureState {
     });
 
     $effect(() => {
-      const data = this.verbosityStore.current.data;
+      const data = this.verbosityStore.data;
       if (!data || this.verbosityHydrated) return;
       this.savedVerbosity = data.level;
       this.draftVerbosity = data.level;

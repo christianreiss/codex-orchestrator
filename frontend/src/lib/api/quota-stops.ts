@@ -1,6 +1,5 @@
 import { createQuery } from "@tanstack/svelte-query";
 import { api } from "./client";
-import { reactiveOptions } from "$lib/components/projects/reactive-options.svelte";
 
 /** How an open stop can be resumed now (`GET /admin/quota-stops`). */
 export interface QuotaStopResume {
@@ -54,5 +53,5 @@ export const quotaStopsApi = {
 };
 /** Call inside a component: `enabled` is re-read as the operator's capabilities load. */
 export function quotaStopsQuery(enabled: () => boolean = () => true) {
-  return createQuery(reactiveOptions(() => ({ queryKey: quotaStopsKeys.all(), queryFn: quotaStopsApi.list, enabled: enabled() })));
+  return createQuery(() => ({ queryKey: quotaStopsKeys.all(), queryFn: quotaStopsApi.list, enabled: enabled() }));
 }

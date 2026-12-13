@@ -6,7 +6,7 @@
  */
 import type { Engine } from "../../constants/engines";
 import { onMount, untrack } from "svelte";
-import { fromStore, get } from "svelte/store";
+import { get } from "svelte/store";
 import { authStore } from "$lib/stores/auth";
 import { page } from "$app/state";
 import { goto, replaceState } from "$app/navigation";
@@ -22,7 +22,7 @@ const PREFS_KEY = "topology-view-v1";
 class AgentsView {
   readonly #actorId = get(authStore).user?.id;
   readonly #prefsKey = this.#actorId == null ? null : `${PREFS_KEY}:${this.#actorId}`;
-  readonly topology = fromStore(topologyQuery());
+  readonly topology = topologyQuery();
 
   // One shared filter row.
   search = $state("");
@@ -49,11 +49,11 @@ class AgentsView {
   #prefsLoaded = $state(false);
 
   view = $derived<AgentsViewName>(page.url.searchParams.get("view") === "graph" ? "graph" : "live");
-  model = $derived(graphModel(this.topology.current.data, this.ghostState, this.now));
+  model = $derived(graphModel(this.topology.data, this.ghostState, this.now));
   visibleModel = $derived(
     filterGraph(this.model, { engine: this.engine, status: this.status, host: this.host }, this.collapsed),
   );
-  summary = $derived(summarize(this.topology.current.data));
+  summary = $derived(summarize(this.topology.data));
   selectedItem = $derived(
     this.selectedId ? ([...this.model.communicators, ...this.model.agents].find((item) => item.node.id === this.selectedId) ?? null) : null,
   );
@@ -77,7 +77,7 @@ class AgentsView {
     });
     // Nodes that just left stay on the canvas, faded, for a few seconds.
     $effect(() => {
-      const data = this.topology.current.data;
+      const data = this.topology.data;
       if (!data) return;
       this.#latest = data;
       this.ghostState = trackGhosts(untrack(() => this.ghostState), data, Date.now());
@@ -92,7 +92,7 @@ class AgentsView {
     });
     // A selection that no longer exists (and has no ghost) is dropped.
     $effect(() => {
-      if (this.selectedId && this.topology.current.data && !this.selectedItem) this.select(null);
+      if (this.selectedId && this.topology.data && !this.selectedItem) this.select(null);
     });
     onMount(() => {
       try {

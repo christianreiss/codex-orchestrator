@@ -107,47 +107,47 @@ export const runnerKeys = {
 
 /** Runner observations refresh through owner events and explicit checks. */
 export function createRunnerStateQuery() {
-  return createQuery<RunnerStateResponse>({
+  return createQuery<RunnerStateResponse>(() => ({
     queryKey: runnerKeys.state(),
     queryFn: () => api.get<RunnerStateResponse>("/admin/runner"),
 
-  });
+  }));
 }
 
 export function createRunCodexRunnerMutation() {
   const qc = useQueryClient();
-  return createMutation<RunnerRunResult, ApiError, void>({
+  return createMutation<RunnerRunResult, ApiError, void>(() => ({
     mutationFn: () => api.post<RunnerRunResult>("/admin/runner/run", {}),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: runnerKeys.state() });
     },
-  });
+  }));
 }
 
 export function createRunClaudeRunnerMutation() {
   const qc = useQueryClient();
-  return createMutation<RunnerRunResult, ApiError, void>({
+  return createMutation<RunnerRunResult, ApiError, void>(() => ({
     mutationFn: () => api.post<RunnerRunResult>("/admin/runner/run-claude", {}),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: runnerKeys.state() });
     },
-  });
+  }));
 }
 export function createRunGrokRunnerMutation() {
   const qc = useQueryClient();
-  return createMutation<RunnerRunResult, ApiError, void>({
+  return createMutation<RunnerRunResult, ApiError, void>(() => ({
     mutationFn: () => api.post<RunnerRunResult>("/admin/runner/run-grok", {}),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: runnerKeys.state() });
     },
-  });
+  }));
 }
 export function createRunKimiRunnerMutation() {
   const qc = useQueryClient();
-  return createMutation<RunnerRunResult, ApiError, void>({
+  return createMutation<RunnerRunResult, ApiError, void>(() => ({
     mutationFn: () => api.post<RunnerRunResult>("/admin/runner/run-kimi", {}),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: runnerKeys.state() });
     },
-  });
+  }));
 }

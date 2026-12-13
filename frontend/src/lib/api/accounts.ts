@@ -335,13 +335,13 @@ export const accountsApi = {
   paceChart: () => api.get<import("./accounts-pace").QuotaPaceChartResponse>("/admin/accounts/pace/chart"),
 };
 export function accountsQuery() {
-  return createQuery({ queryKey: accountsKeys.all(), queryFn: accountsApi.list });
+  return createQuery(() => ({ queryKey: accountsKeys.all(), queryFn: accountsApi.list }));
 }
 /** Quota pace of every engine, from the server's cache (`quota.pace.updated` and `accounts.updated` refresh it). */
 export function paceQuery() {
-  return createQuery({ queryKey: accountsKeys.pace(), queryFn: accountsApi.pace });
+  return createQuery(() => ({ queryKey: accountsKeys.pace(), queryFn: accountsApi.pace }));
 }
 /** The 14-day pace charts (Accounts only); under the pace key, so the same events refresh them. */
 export function paceChartQuery() {
-  return createQuery({ queryKey: accountsKeys.paceChart(), queryFn: accountsApi.paceChart });
+  return createQuery(() => ({ queryKey: accountsKeys.paceChart(), queryFn: accountsApi.paceChart }));
 }

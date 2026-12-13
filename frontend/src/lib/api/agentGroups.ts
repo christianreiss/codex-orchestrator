@@ -74,16 +74,16 @@ export function agentSubscriptionsOptions() {
 }
 export function agentGroupCreateMutation() {
   const client = useQueryClient();
-  return createMutation({
+  return createMutation(() => ({
     mutationFn: (input: { slug: string; title: string; description?: string }) => api.post<{ created: boolean; group: AgentGroup }>("/admin/agent-messaging/groups", input),
     onSettled: () => void client.invalidateQueries({ queryKey: agentMessagingKeys.all }),
-  });
+  }));
 }
 export function agentPublishMutation() {
   const client = useQueryClient();
-  return createMutation({
+  return createMutation(() => ({
     mutationFn: (input: AgentPublishInput) => api.post<AgentPublication>("/admin/agent-messaging/publish", input),
     // The operator's draft is never placed in a query cache.
     onSettled: () => void client.invalidateQueries({ queryKey: agentMessagingKeys.all }),
-  });
+  }));
 }

@@ -4,7 +4,6 @@ import {
   useQueryClient,
 } from "@tanstack/svelte-query";
 import { apiFetch } from "./client";
-import { derived, type Readable } from "svelte/store";
 export interface Schedule {
   id: string;
   name: string;
@@ -41,25 +40,27 @@ export interface ScheduleDetail {
   runs: ScheduleRun[];
 }
 export const scheduleKeys = { all: ["schedules"] as const };
-export function schedulesQuery(after: Readable<string | undefined>) {
-  return createQuery(
-    derived(after, (value) => ({
+export function schedulesQuery(after: () => string | undefined) {
+  return createQuery(() => {
+    const value = after();
+    return {
       queryKey: [...scheduleKeys.all, "list", value],
       queryFn: () =>
         apiFetch<{ schedules: Schedule[]; next_cursor: string | null }>(
           "/admin/schedules" + (value ? "?after=" + value : ""),
         ),
-    })),
-  );
+    };
+  });
 }
-export function scheduleQuery(id: Readable<string>) {
-  return createQuery(
-    derived(id, (value) => ({
+export function scheduleQuery(id: () => string) {
+  return createQuery(() => {
+    const value = id();
+    return {
       queryKey: [...scheduleKeys.all, "detail", value],
       enabled: !!value,
       queryFn: () => apiFetch<ScheduleDetail>("/admin/schedules/" + value),
-    })),
-  );
+    };
+  });
 }
 export function scheduleMutation(
   onSuccess: () => void,
@@ -70,7 +71,7 @@ export function scheduleMutation(
     unknown,
     Error,
     { method: "POST" | "PATCH" | "DELETE"; id?: string; body: unknown }
-  >({
+  >(() => ({
     mutationFn: ({ method, id, body }) =>
       apiFetch("/admin/schedules" + (id ? "/" + id : ""), { method, body }),
     onSuccess: async () => {
@@ -78,5 +79,5 @@ export function scheduleMutation(
       onSuccess();
     },
     onError,
-  });
+  }));
 }

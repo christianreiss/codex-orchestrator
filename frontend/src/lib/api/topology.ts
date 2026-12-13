@@ -64,14 +64,14 @@ export const topologyKeys = {
 };
 
 export function topologyQuery() {
-  return createQuery<Topology>({
+  return createQuery<Topology>(() => ({
     queryKey: topologyKeys.all,
     queryFn: ({ signal }) => api.get<Topology>("/admin/topology", { signal }),
     // Owner transitions refresh the graph; reconnect resnapshots every active view.
     // Keep the last tree on screen while a refetch is in flight or has failed.
     placeholderData: (previous) => previous,
     retry: 1,
-  });
+  }));
 }
 
 function writer(timeoutMs?: number) {
@@ -92,7 +92,7 @@ function writer(timeoutMs?: number) {
 export function disconnectCommunicatorMutation() {
   const client = useQueryClient();
   const write = writer();
-  return createMutation<DisconnectResult, Error, { target: TopologyCommunicator; note?: string }>({
+  return createMutation<DisconnectResult, Error, { target: TopologyCommunicator; note?: string }>(() => ({
     mutationFn: ({ target, note }) =>
       write(JSON.stringify(["disconnect", target.id, note ?? null]), (clientMessageId, signal) =>
         api.post<DisconnectResult>(
@@ -109,7 +109,7 @@ export function disconnectCommunicatorMutation() {
       void client.invalidateQueries({ queryKey: topologyKeys.all });
       void client.invalidateQueries({ queryKey: ["communicators"] });
     },
-  });
+  }));
 }
 
 /**
@@ -120,7 +120,7 @@ export function disconnectCommunicatorMutation() {
 export function terminateCommunicatorMutation() {
   const client = useQueryClient();
   const write = writer(25_000);
-  return createMutation<TerminateResult, Error, { target: TopologyCommunicator; note?: string }>({
+  return createMutation<TerminateResult, Error, { target: TopologyCommunicator; note?: string }>(() => ({
     mutationFn: ({ target, note }) =>
       write(JSON.stringify(["terminate", target.id, note ?? null]), (clientMessageId, signal) =>
         api.post<TerminateResult>(
@@ -133,7 +133,7 @@ export function terminateCommunicatorMutation() {
       void client.invalidateQueries({ queryKey: topologyKeys.all });
       void client.invalidateQueries({ queryKey: ["communicators"] });
     },
-  });
+  }));
 }
 
 export interface StopDaemonResult {
@@ -145,7 +145,7 @@ export interface StopDaemonResult {
 export function stopDaemonSessionMutation() {
   const client = useQueryClient();
   const write = writer();
-  return createMutation<StopDaemonResult, Error, { daemonSessionId: string }>({
+  return createMutation<StopDaemonResult, Error, { daemonSessionId: string }>(() => ({
     mutationFn: ({ daemonSessionId }) =>
       write(JSON.stringify(["stop", daemonSessionId]), (_clientMessageId, signal) =>
         api.post<StopDaemonResult>(`/admin/daemon-sessions/${encodeURIComponent(daemonSessionId)}/stop`, {}, { signal }),
@@ -156,18 +156,18 @@ export function stopDaemonSessionMutation() {
       void client.invalidateQueries({ queryKey: ["daemon-sessions"] });
       void client.invalidateQueries({ queryKey: ["host-daemons"] });
     },
-  });
+  }));
 }
 
 export function stopNativeSessionMutation() {
   const client = useQueryClient();
   const write = writer();
-  return createMutation({
+  return createMutation(() => ({
     mutationFn: (target: Pick<TopologyAgent, "id" | "native_control">) => {
       if (!target.native_control) throw new Error("Native process control is unavailable.");
       const expect = { instance_id: target.native_control.instance_id, binding_generation: target.native_control.binding_generation };
       return write(JSON.stringify(["native-stop", target.id, expect]), (key, signal) => api.post<{ status: string }>(`/admin/agent-sessions/${encodeURIComponent(target.id)}/stop`, { client_message_id: key, expect }, { signal }));
     },
     onSettled: () => client.invalidateQueries({ queryKey: topologyKeys.all }),
-  });
+  }));
 }

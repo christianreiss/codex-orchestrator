@@ -4,7 +4,7 @@ import {
   useQueryClient,
   type QueryClient,
 } from "@tanstack/svelte-query";
-import { get, toStore } from "svelte/store";
+import { get } from "svelte/store";
 import type { Engine } from "$lib/portal/types";
 import { authStore } from "../stores/auth";
 import { api } from "./client";
@@ -71,26 +71,26 @@ export const daemonDefaults: DaemonSettings = {
   question_minutes: 1440,
 };
 export function hostDaemonsQuery(enabled: () => boolean = () => true) {
-  return createQuery(toStore(() => ({
+  return createQuery(() => ({
     enabled: enabled(),
     queryKey: ["host-daemons"],
     queryFn: () => api.get<{ hosts: DaemonHost[] }>("/admin/host-daemons"),
 
-  })));
+  }));
 }
 export function hostDaemonQuery(id: string | number) {
-  return createQuery({
+  return createQuery(() => ({
     queryKey: ["host-daemons", String(id)],
     queryFn: () => api.get<DaemonHost>(`/admin/hosts/${id}/daemon`),
 
-  });
+  }));
 }
 export function configureDaemon(qc: QueryClient, id: string | number) {
-  return createMutation({
+  return createMutation(() => ({
     mutationFn: (settings: DaemonSettings) =>
       api.put(`/admin/hosts/${id}/daemon`, settings),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["host-daemons"] }),
-  });
+  }));
 }
 
 function daemonWriter() {
@@ -113,14 +113,14 @@ function daemonWriter() {
 export function daemonResumeMutation() {
   const client = useQueryClient();
   const write = daemonWriter();
-  return createMutation<unknown, Error, { id: string; prompt: string }>({
+  return createMutation<unknown, Error, { id: string; prompt: string }>(() => ({
     mutationFn: ({ id, prompt }) => write(JSON.stringify(["resume", id, prompt]), (clientMessageId, signal) =>
       api.post(`/admin/daemon-sessions/${encodeURIComponent(id)}/messages`, { prompt, client_message_id: clientMessageId }, { signal })),
     onSettled: () => {
       void client.invalidateQueries({ queryKey: ["host-daemons"] });
       void client.invalidateQueries({ queryKey: ["agent-sessions"] });
     },
-  });
+  }));
 }
 
 /**
@@ -130,14 +130,14 @@ export function daemonResumeMutation() {
  */
 export function daemonStandingMutation() {
   const client = useQueryClient();
-  return createMutation<{ standing: boolean; standing_name: string | null; changed: boolean }, Error, { id: string; standing: boolean }>({
+  return createMutation<{ standing: boolean; standing_name: string | null; changed: boolean }, Error, { id: string; standing: boolean }>(() => ({
     mutationFn: ({ id, standing }) =>
       api.put(`/admin/daemon-sessions/${encodeURIComponent(id)}/standing`, { standing }),
     onSettled: () => {
       void client.invalidateQueries({ queryKey: ["host-daemons"] });
       void client.invalidateQueries({ queryKey: ["agent-sessions"] });
     },
-  });
+  }));
 }
 
 /**
@@ -150,7 +150,7 @@ export function daemonStandingMutation() {
 export function approvePlanMutation() {
   const client = useQueryClient();
   const keys = new Map<string, string>();
-  return createMutation<unknown, Error, { id: string; agent?: string; prompt?: { id: string; version: number; choice: boolean } }>({
+  return createMutation<unknown, Error, { id: string; agent?: string; prompt?: { id: string; version: number; choice: boolean } }>(() => ({
     mutationFn: async ({ id, agent, prompt }) => {
       const signature = JSON.stringify([get(authStore).user?.id, id, prompt?.id ?? null]);
       const key = keys.get(signature) ?? crypto.randomUUID();
@@ -169,5 +169,5 @@ export function approvePlanMutation() {
       void client.invalidateQueries({ queryKey: ["host-daemons"] });
       void client.invalidateQueries({ queryKey: ["agent-sessions"] });
     },
-  });
+  }));
 }

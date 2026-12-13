@@ -15,10 +15,10 @@ const queryStubSource = `
 export const invalidations = [];
 
 export function createQuery(options) {
-  return options;
+  return options();
 }
 export function createMutation(options) {
-  return options;
+  return options();
 }
 export function useQueryClient() {
   return {

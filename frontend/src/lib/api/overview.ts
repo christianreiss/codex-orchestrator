@@ -110,16 +110,16 @@ export const overviewKeys = {
 };
 
 export function overviewQuery() {
-  return createQuery<OverviewResponse>({
+  return createQuery<OverviewResponse>(() => ({
     queryKey: overviewKeys.root,
     queryFn: () => api.get<OverviewResponse>("/admin/overview"),
-  });
+  }));
 }
 
 export function insecureApprovalsPendingQuery() {
-  return createQuery<InsecureApprovalsPending>({
+  return createQuery<InsecureApprovalsPending>(() => ({
     queryKey: overviewKeys.insecure,
     queryFn: () => api.get<InsecureApprovalsPending>("/admin/insecure-approvals/pending"),
     retry: 0,
-  });
+  }));
 }

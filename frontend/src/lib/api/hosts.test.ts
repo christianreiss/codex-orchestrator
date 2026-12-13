@@ -15,10 +15,10 @@ const CLIENT_STUB = "stub:api-client";
 
 const queryStubSource = `
 export function createQuery(options) {
-  return options;
+  return options();
 }
 export function createMutation(options) {
-  return options;
+  return options();
 }
 `;
 

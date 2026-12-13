@@ -249,17 +249,17 @@ function queryString(params: Record<string, string | number | undefined>): strin
 }
 
 export function agentMessagingStateQuery() {
-  return createQuery<AgentMessagingState>({
+  return createQuery<AgentMessagingState>(() => ({
     queryKey: agentMessagingKeys.state,
     queryFn: () => api.get<AgentMessagingState>("/admin/agent-messaging/state"),
-  });
+  }));
 }
 
 export function agentMessagingAddressesQuery() {
-  return createQuery<{ addresses: AgentAdminAddress[] }>({
+  return createQuery<{ addresses: AgentAdminAddress[] }>(() => ({
     queryKey: agentMessagingKeys.addresses,
     queryFn: () => api.get<{ addresses: AgentAdminAddress[] }>("/admin/agent-messaging/addresses"),
-  });
+  }));
 }
 
 export function agentMessagingConversationsQuery(
@@ -346,7 +346,7 @@ export function agentMessagingStateMutation(
   opts: MutationOpts<AgentMessagingToggleResult, boolean> = {},
 ) {
   const invalidate = invalidateAll();
-  return createMutation<AgentMessagingToggleResult, Error, boolean>({
+  return createMutation<AgentMessagingToggleResult, Error, boolean>(() => ({
     mutationFn: (enabled) =>
       api.post<AgentMessagingToggleResult>("/admin/agent-messaging/state", { enabled }),
     ...opts,
@@ -354,55 +354,55 @@ export function agentMessagingStateMutation(
       invalidate();
       opts.onSettled?.(...args);
     },
-  });
+  }));
 }
 
 export function agentAddressEnabledMutation(opts: MutationOpts<unknown, { id: string; enabled: boolean }> = {}) {
   const invalidate = invalidateAll();
-  return createMutation<unknown, Error, { id: string; enabled: boolean }>({
+  return createMutation<unknown, Error, { id: string; enabled: boolean }>(() => ({
     mutationFn: ({ id, enabled }) => api.post(`/admin/agent-messaging/addresses/${id}/enabled`, { enabled }),
     ...opts,
     onSettled: (...args) => {
       invalidate();
       opts.onSettled?.(...args);
     },
-  });
+  }));
 }
 
 export function agentAddressAliasMutation(opts: MutationOpts<unknown, { id: string; alias: string | null }> = {}) {
   const invalidate = invalidateAll();
-  return createMutation<unknown, Error, { id: string; alias: string | null }>({
+  return createMutation<unknown, Error, { id: string; alias: string | null }>(() => ({
     mutationFn: ({ id, alias }) => api.patch(`/admin/agent-messaging/addresses/${id}`, { alias }),
     ...opts,
     onSettled: (...args) => {
       invalidate();
       opts.onSettled?.(...args);
     },
-  });
+  }));
 }
 
 export function agentConversationCancelMutation(opts: MutationOpts<unknown, { id: string; reason?: string }> = {}) {
   const invalidate = invalidateAll();
-  return createMutation<unknown, Error, { id: string; reason?: string }>({
+  return createMutation<unknown, Error, { id: string; reason?: string }>(() => ({
     mutationFn: ({ id, reason }) => api.post(`/admin/agent-messaging/conversations/${id}/cancel`, { reason: reason ?? null }),
     ...opts,
     onSettled: (...args) => {
       invalidate();
       opts.onSettled?.(...args);
     },
-  });
+  }));
 }
 
 export function agentMessageRedriveMutation(opts: MutationOpts<unknown, string> = {}) {
   const invalidate = invalidateAll();
-  return createMutation<unknown, Error, string>({
+  return createMutation<unknown, Error, string>(() => ({
     mutationFn: (id) => api.post(`/admin/agent-messaging/messages/${id}/redrive`),
     ...opts,
     onSettled: (...args) => {
       invalidate();
       opts.onSettled?.(...args);
     },
-  });
+  }));
 }
 
 export async function approveAgentFreshStart(id: string, version: number, reason: string) {

@@ -28,26 +28,26 @@ export const insecureKeys = {
 // --- queries --------------------------------------------------------------
 
 export function insecureSummaryQuery() {
-  return createQuery<InsecureSummaryResponse>({
+  return createQuery<InsecureSummaryResponse>(() => ({
     queryKey: insecureKeys.summary(),
     queryFn: () => api.get<InsecureSummaryResponse>("/admin/hosts/insecure"),
 
-  });
+  }));
 }
 
 export function insecureApprovalsQuery() {
-  return createQuery<InsecureApprovalsResponse>({
+  return createQuery<InsecureApprovalsResponse>(() => ({
     queryKey: insecureKeys.approvals(),
     queryFn: () =>
       api.get<InsecureApprovalsResponse>("/admin/insecure-approvals/pending"),
     // Approval and expiry transitions arrive through the owner event stream.
-  });
+  }));
 }
 
 // --- mutations ------------------------------------------------------------
 
 export function createEnableInsecureMutation(qc: QueryClient) {
-  return createMutation<unknown, ApiError, { id: number | string; duration_minutes?: number }>({
+  return createMutation<unknown, ApiError, { id: number | string; duration_minutes?: number }>(() => ({
     mutationFn: ({ id, duration_minutes }) =>
       api.post(`/admin/hosts/${id}/insecure/enable`, {
         duration_minutes: duration_minutes ?? undefined,
@@ -57,42 +57,42 @@ export function createEnableInsecureMutation(qc: QueryClient) {
       void qc.invalidateQueries({ queryKey: insecureKeys.summary() });
       void qc.invalidateQueries({ queryKey: ["hosts", "detail", String(vars.id)] });
     },
-  });
+  }));
 }
 
 export function createDisableInsecureMutation(qc: QueryClient) {
-  return createMutation<unknown, ApiError, { id: number | string }>({
+  return createMutation<unknown, ApiError, { id: number | string }>(() => ({
     mutationFn: ({ id }) => api.post(`/admin/hosts/${id}/insecure/disable`),
     onSuccess: (_d, vars) => {
       void qc.invalidateQueries({ queryKey: ["hosts"] });
       void qc.invalidateQueries({ queryKey: insecureKeys.summary() });
       void qc.invalidateQueries({ queryKey: ["hosts", "detail", String(vars.id)] });
     },
-  });
+  }));
 }
 
 export function createExtendAllInsecureMutation(qc: QueryClient) {
-  return createMutation<{ extended?: number } | unknown, ApiError, void>({
+  return createMutation<{ extended?: number } | unknown, ApiError, void>(() => ({
     mutationFn: () => api.post("/admin/hosts/insecure/extend"),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["hosts"] });
       void qc.invalidateQueries({ queryKey: insecureKeys.summary() });
     },
-  });
+  }));
 }
 
 export function createDisableAllInsecureMutation(qc: QueryClient) {
-  return createMutation<unknown, ApiError, void>({
+  return createMutation<unknown, ApiError, void>(() => ({
     mutationFn: () => api.post("/admin/hosts/insecure/disable-all"),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["hosts"] });
       void qc.invalidateQueries({ queryKey: insecureKeys.summary() });
     },
-  });
+  }));
 }
 
 export function createOpenFleetWindowMutation(qc: QueryClient) {
-  return createMutation<unknown, ApiError, { duration_minutes?: number }>({
+  return createMutation<unknown, ApiError, { duration_minutes?: number }>(() => ({
     mutationFn: ({ duration_minutes }) =>
       api.post("/admin/hosts/insecure/window", {
         duration_minutes: duration_minutes ?? undefined,
@@ -102,22 +102,22 @@ export function createOpenFleetWindowMutation(qc: QueryClient) {
       void qc.invalidateQueries({ queryKey: insecureKeys.summary() });
       void qc.invalidateQueries({ queryKey: insecureKeys.approvals() });
     },
-  });
+  }));
 }
 
 export function createCloseFleetWindowMutation(qc: QueryClient) {
-  return createMutation<unknown, ApiError, void>({
+  return createMutation<unknown, ApiError, void>(() => ({
     mutationFn: () => api.post("/admin/hosts/insecure/window/close"),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["hosts"] });
       void qc.invalidateQueries({ queryKey: insecureKeys.summary() });
       void qc.invalidateQueries({ queryKey: insecureKeys.approvals() });
     },
-  });
+  }));
 }
 
 export function createApproveInsecureMutation(qc: QueryClient) {
-  return createMutation<unknown, ApiError, { id: number | string; duration_minutes?: number }>({
+  return createMutation<unknown, ApiError, { id: number | string; duration_minutes?: number }>(() => ({
     mutationFn: ({ id, duration_minutes }) =>
       api.post(`/admin/insecure-approvals/${id}/approve`, {
         duration_minutes: duration_minutes ?? undefined,
@@ -127,16 +127,16 @@ export function createApproveInsecureMutation(qc: QueryClient) {
       void qc.invalidateQueries({ queryKey: insecureKeys.summary() });
       void qc.invalidateQueries({ queryKey: ["hosts"] });
     },
-  });
+  }));
 }
 
 export function createDenyInsecureMutation(qc: QueryClient) {
-  return createMutation<unknown, ApiError, { id: number | string }>({
+  return createMutation<unknown, ApiError, { id: number | string }>(() => ({
     mutationFn: ({ id }) => api.post(`/admin/insecure-approvals/${id}/deny`),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: insecureKeys.approvals() });
     },
-  });
+  }));
 }
 
 export function createAllowDomainMutation(qc: QueryClient) {
@@ -144,7 +144,7 @@ export function createAllowDomainMutation(qc: QueryClient) {
     unknown,
     ApiError,
     { id: number | string; domain?: string; duration_minutes?: number; permanent?: boolean }
-  >({
+  >(() => ({
     mutationFn: ({ id, domain, duration_minutes, permanent }) =>
       api.post(`/admin/insecure-approvals/${id}/allow-domain`, {
         domain,
@@ -155,15 +155,15 @@ export function createAllowDomainMutation(qc: QueryClient) {
       void qc.invalidateQueries({ queryKey: insecureKeys.approvals() });
       void qc.invalidateQueries({ queryKey: insecureKeys.summary() });
     },
-  });
+  }));
 }
 
 export function createRevokeDomainMutation(qc: QueryClient) {
-  return createMutation<unknown, ApiError, { id: number | string }>({
+  return createMutation<unknown, ApiError, { id: number | string }>(() => ({
     mutationFn: ({ id }) =>
       api.post(`/admin/insecure-domain-allows/${id}/revoke`),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: insecureKeys.summary() });
     },
-  });
+  }));
 }

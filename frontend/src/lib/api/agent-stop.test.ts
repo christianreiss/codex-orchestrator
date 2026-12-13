@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { describe, it } from "node:test";
 
-// The module under test only borrows mutations and the API client. They are
+// The module under test only borrows mutations (svelte-query 6 results: plain objects) and the API client. They are
 // answered by stubs so each mechanism can succeed, fail or be uncertain.
 const STUBS: Record<string, string> = {
   "./client": "stub:client",
@@ -14,16 +14,16 @@ const source: Record<string, string> = {
   "stub:sessions": `
     export const calls = [];
     export const behaviour = { close: null, force: null };
-    const store = (name) => ({ subscribe(run) { run({ mutateAsync: async (v) => { calls.push([name, v]); const b = behaviour[name]; if (b instanceof Error) throw b; return b ?? (name === "force" ? { forced: true } : {}); } }); return () => {}; } });
-    export const requestCloseMutation = () => store("close");
-    export const forceCloseMutation = () => store("force");
+    const mutation = (name) => ({ mutateAsync: async (v) => { calls.push([name, v]); const b = behaviour[name]; if (b instanceof Error) throw b; return b ?? (name === "force" ? { forced: true } : {}); } });
+    export const requestCloseMutation = () => mutation("close");
+    export const forceCloseMutation = () => mutation("force");
   `,
   "stub:topology": `
     import { calls, behaviour } from "stub:sessions";
     behaviour.daemon = null; behaviour.native = null;
-    const store = (name, fallback) => ({ subscribe(run) { run({ mutateAsync: async (v) => { calls.push([name, v]); const b = behaviour[name]; if (b instanceof Error) throw b; return b ?? fallback; } }); return () => {}; } });
-    export const stopDaemonSessionMutation = () => store("daemon", { id: "d", status: "stopping" });
-    export const stopNativeSessionMutation = () => store("native", { status: "requested" });
+    const mutation = (name, fallback) => ({ mutateAsync: async (v) => { calls.push([name, v]); const b = behaviour[name]; if (b instanceof Error) throw b; return b ?? fallback; } });
+    export const stopDaemonSessionMutation = () => mutation("daemon", { id: "d", status: "stopping" });
+    export const stopNativeSessionMutation = () => mutation("native", { status: "requested" });
   `,
 };
 registerHooks({

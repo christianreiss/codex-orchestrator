@@ -47,10 +47,10 @@ type MutationOpts<T, V> = Omit<CreateMutationOptions<T, Error, V, unknown>, "mut
 export const externalClientKeys = { all: ["external-clients"] as const };
 
 export function externalClientsQuery() {
-  return createQuery<{ clients: ExternalClient[] }>({
+  return createQuery<{ clients: ExternalClient[] }>(() => ({
     queryKey: externalClientKeys.all,
     queryFn: () => api.get<{ clients: ExternalClient[] }>("/admin/external-clients"),
-  });
+  }));
 }
 
 function settle<T, V>(opts: MutationOpts<T, V>) {
@@ -65,29 +65,29 @@ function settle<T, V>(opts: MutationOpts<T, V>) {
 }
 
 export function externalClientCreateMutation(opts: MutationOpts<ExternalClientWithKey, ExternalClientInput> = {}) {
-  return createMutation<ExternalClientWithKey, Error, ExternalClientInput>({
+  return createMutation<ExternalClientWithKey, Error, ExternalClientInput>(() => ({
     mutationFn: (input) => api.post<ExternalClientWithKey>("/admin/external-clients", input),
     ...settle(opts),
-  });
+  }));
 }
 
 export function externalClientUpdateMutation(opts: MutationOpts<{ client: ExternalClient }, { id: string; patch: Partial<ExternalClientInput> }> = {}) {
-  return createMutation<{ client: ExternalClient }, Error, { id: string; patch: Partial<ExternalClientInput> }>({
+  return createMutation<{ client: ExternalClient }, Error, { id: string; patch: Partial<ExternalClientInput> }>(() => ({
     mutationFn: ({ id, patch }) => api.patch<{ client: ExternalClient }>(`/admin/external-clients/${id}`, patch),
     ...settle(opts),
-  });
+  }));
 }
 
 export function externalClientRotateMutation(opts: MutationOpts<ExternalClientWithKey, string> = {}) {
-  return createMutation<ExternalClientWithKey, Error, string>({
+  return createMutation<ExternalClientWithKey, Error, string>(() => ({
     mutationFn: (id) => api.post<ExternalClientWithKey>(`/admin/external-clients/${id}/rotate-key`, {}),
     ...settle(opts),
-  });
+  }));
 }
 
 export function externalClientDeleteMutation(opts: MutationOpts<{ ok: boolean }, string> = {}) {
-  return createMutation<{ ok: boolean }, Error, string>({
+  return createMutation<{ ok: boolean }, Error, string>(() => ({
     mutationFn: (id) => api.delete<{ ok: boolean }>(`/admin/external-clients/${id}`),
     ...settle(opts),
-  });
+  }));
 }

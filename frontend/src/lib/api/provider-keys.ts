@@ -28,10 +28,10 @@ import type {
 export const providerKeysQueryKey = ["provider-keys"] as const;
 
 export function providerKeysQuery() {
-  return createQuery<ProviderKeysValue>({
+  return createQuery<ProviderKeysValue>(() => ({
     queryKey: providerKeysQueryKey,
     queryFn: () => providerKeysApi.list(),
-  });
+  }));
 }
 
 export const providerKeysApi = {

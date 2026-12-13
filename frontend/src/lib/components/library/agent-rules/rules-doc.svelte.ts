@@ -3,7 +3,6 @@
  * instructions, the composed Markdown, and the three things that change them
  * (compose, save, generation mode). Construct during component initialisation.
  */
-import { fromStore } from "svelte/store";
 import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
 import { toast } from "svelte-sonner";
 import { agentsApi } from "$lib/api/agents";
@@ -30,18 +29,18 @@ type Hydratable = {
 
 export class RulesDocState {
   private qc = useQueryClient();
-  private store = fromStore(createQuery({ queryKey: ["agents"], queryFn: () => agentsApi.get() }));
+  private store = createQuery(() => ({ queryKey: ["agents"], queryFn: () => agentsApi.get() }));
   get query() {
-    return this.store.current;
+    return this.store;
   }
   get data(): AgentsDocument | undefined {
-    return this.store.current.data;
+    return this.store.data;
   }
 
   baseline = $state("");
   private submitted = "";
-  get saveError() { return this.saveStore.current.error ?? this.composeStore.current.error ?? this.modeStore.current.error; }
-  get saved() { return this.saveStore.current.isSuccess; }
+  get saveError() { return this.saveStore.error ?? this.composeStore.error ?? this.modeStore.error; }
+  get saved() { return this.saveStore.isSuccess; }
   content = $state("");
   serverSha = $state<string | null>(null);
   hydrated = $state(false);
@@ -72,24 +71,21 @@ export class RulesDocState {
   canonicalDraft = $derived(this.builderMode ? this.composedDraft : this.content);
   generationModeHint = $derived(GENERATION_MODES.find((entry) => entry.id === this.generationMode)?.hint ?? "");
 
-  private composeStore = fromStore(
-    createMutation({
+  private composeStore = createMutation(() => ({
       mutationFn: (composition: AgentPolicyComposition) => agentsApi.compose(composition),
       onSuccess: (result) => {
         this.composedDraft = result.content;
         this.composedProvenance = result.provenance ?? [];
       },
       onError: (err: unknown) => toast.error(err instanceof ApiError ? err.message : "Failed to compose policy"),
-    }),
-  );
+    }));
   get composing() {
-    return this.composeStore.current.isPending;
+    return this.composeStore.isPending;
   }
 
   // `sha256` is a submit-time integrity check against the NEW content being
   // sent, not an optimistic-concurrency token. Never pass the previous hash.
-  private saveStore = fromStore(
-    createMutation({
+  private saveStore = createMutation(() => ({
       mutationFn: () => {
         this.submitted = this.draftKey;
         return this.builderMode ? agentsApi.store({ composition: this.draftComposition }) : agentsApi.store({ content: this.content });
@@ -102,20 +98,18 @@ export class RulesDocState {
         void this.qc.invalidateQueries({ queryKey: ["agents"] });
       },
       onError: (err: unknown) => toast.error(err instanceof ApiError ? err.message : "Failed to save"),
-    }),
-  );
+    }));
   get saving() {
-    return this.saveStore.current.isPending;
+    return this.saveStore.isPending;
   }
   save() {
-    this.saveStore.current.mutate();
+    this.saveStore.mutate();
   }
 
   // Applied fleet-wide the moment it is saved, with no new document version:
   // the mode changes what a stored document contributes when rendered, not what
   // is stored. Flipping back restores the modules exactly.
-  private modeStore = fromStore(
-    createMutation({
+  private modeStore = createMutation(() => ({
       mutationFn: (mode: AgentsGenerationMode) => agentsApi.setGenerationMode(mode),
       onSuccess: (result) => {
         // Only after the server has it: the effective preview keys off this value.
@@ -132,14 +126,13 @@ export class RulesDocState {
         void this.qc.invalidateQueries({ queryKey: ["agents"] });
       },
       onError: (err: unknown) => toast.error(err instanceof ApiError ? err.message : "Failed to change generation mode"),
-    }),
-  );
+    }));
   get modePending() {
-    return this.modeStore.current.isPending;
+    return this.modeStore.isPending;
   }
   setGenerationMode(mode: AgentsGenerationMode) {
     if (this.dirty && !window.confirm("Changing generation mode can replace the current draft. Continue?")) return;
-    this.modeStore.current.mutate(mode);
+    this.modeStore.mutate(mode);
   }
 
   constructor() {
@@ -154,7 +147,7 @@ export class RulesDocState {
     $effect(() => {
       if (!this.hydrated || !this.builderMode) return;
       const composition = this.draftComposition;
-      const timer = setTimeout(() => this.composeStore.current.mutate(composition), 150);
+      const timer = setTimeout(() => this.composeStore.mutate(composition), 150);
       return () => clearTimeout(timer);
     });
   }

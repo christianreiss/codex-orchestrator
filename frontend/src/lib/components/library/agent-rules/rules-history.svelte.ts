@@ -4,7 +4,6 @@
  * restoring an old version. None of it changes the draft, so none of it moves
  * the live preview.
  */
-import { fromStore } from "svelte/store";
 import { createMutation, useQueryClient } from "@tanstack/svelte-query";
 import { toast } from "svelte-sonner";
 import { agentsApi } from "$lib/api/agents";
@@ -26,38 +25,31 @@ export class RulesHistoryState {
   versions = $derived<AgentsVersionMeta[]>(this.doc.data?.versions ?? []);
   currentVersionId = $derived(this.doc.data?.served_id ?? this.doc.data?.active_id ?? null);
 
-  private serveStore = fromStore(
-    createMutation({
+  private serveStore = createMutation(() => ({
       mutationFn: (payload: { mode: "latest" | "locked"; version_id?: number | null }) => agentsApi.serve(payload),
       onSuccess: () => {
         toast.success("Serve mode updated");
         void this.qc.invalidateQueries({ queryKey: ["agents"] });
       },
       onError: (err: unknown) => toast.error(err instanceof ApiError ? err.message : "Failed to update serve mode"),
-    }),
-  );
+    }));
 
-  private retentionStore = fromStore(
-    createMutation({
+  private retentionStore = createMutation(() => ({
       mutationFn: () => agentsApi.retention({ backup_limit: this.retentionInput }),
       onSuccess: () => {
         toast.success("Retention updated");
         void this.qc.invalidateQueries({ queryKey: ["agents"] });
       },
       onError: (err: unknown) => toast.error(err instanceof ApiError ? err.message : "Failed to update retention"),
-    }),
-  );
+    }));
 
-  private versionStore = fromStore(
-    createMutation({
+  private versionStore = createMutation(() => ({
       mutationFn: (id: number) => agentsApi.getVersion(id),
       onSuccess: (data) => (this.viewingVersion = data),
       onError: (err: unknown) => toast.error(err instanceof ApiError ? err.message : "Failed to load version"),
-    }),
-  );
+    }));
 
-  private revertStore = fromStore(
-    createMutation({
+  private revertStore = createMutation(() => ({
       mutationFn: (id: number) => agentsApi.revert({ version_id: id }),
       onSuccess: (result) => {
         // Hydrate from the mutation's own result rather than waiting on the
@@ -75,20 +67,19 @@ export class RulesHistoryState {
         void this.qc.invalidateQueries({ queryKey: ["agents"] });
       },
       onError: (err: unknown) => toast.error(err instanceof ApiError ? err.message : "Failed to restore"),
-    }),
-  );
+    }));
 
   get serving() {
-    return this.serveStore.current.isPending;
+    return this.serveStore.isPending;
   }
   get savingRetention() {
-    return this.retentionStore.current.isPending;
+    return this.retentionStore.isPending;
   }
   get loadingVersion() {
-    return this.versionStore.current.isPending;
+    return this.versionStore.isPending;
   }
   get reverting() {
-    return this.revertStore.current.isPending;
+    return this.revertStore.isPending;
   }
 
   constructor(doc: RulesDocState) {
@@ -115,21 +106,21 @@ export class RulesHistoryState {
       toast.error("Pick a version to lock to");
       return;
     }
-    this.serveStore.current.mutate({
+    this.serveStore.mutate({
       mode: this.serveMode,
       version_id: this.serveMode === "locked" ? this.serveLockedId : null,
     });
   }
   saveRetention() {
-    this.retentionStore.current.mutate();
+    this.retentionStore.mutate();
   }
   loadVersion(id: number) {
-    this.versionStore.current.mutate(id);
+    this.versionStore.mutate(id);
   }
   closeVersion() {
     this.viewingVersion = null;
   }
   makeVersionCurrent() {
-    if (this.viewingVersion) this.revertStore.current.mutate(this.viewingVersion.id);
+    if (this.viewingVersion) this.revertStore.mutate(this.viewingVersion.id);
   }
 }

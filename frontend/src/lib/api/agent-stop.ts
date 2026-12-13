@@ -9,7 +9,6 @@
  * The mutations themselves live in `topology.ts` and `agentSessions.ts` and
  * keep their idempotency keys; this module only picks, words and reads back.
  */
-import { get } from "svelte/store";
 import { api } from "./client";
 import { forceCloseMutation, requestCloseMutation } from "./agentSessions";
 import { UncertainSessionWrite, transientSessionWrite } from "./session-write";
@@ -114,18 +113,18 @@ export function createAgentStop() {
       if (mechanism === "daemon") {
         const id = daemonSessionId(agent, remote);
         if (!id) throw new Error("The target is no longer connected.");
-        return daemonOutcome((await get(daemon).mutateAsync({ daemonSessionId: id })).status);
+        return daemonOutcome((await daemon.mutateAsync({ daemonSessionId: id })).status);
       }
       if (!agent) throw new Error("The target is no longer connected.");
       if (mechanism === "native") {
-        await get(native).mutateAsync(agent);
+        await native.mutateAsync(agent);
         return nativeRequestedOutcome();
       }
-      await get(close).mutateAsync({ id: agent.id });
+      await close.mutateAsync({ id: agent.id });
       return closeOutcome();
     },
     async forceEnd(agent: StopTarget): Promise<StopOutcome> {
-      return forceOutcome((await get(force).mutateAsync({ id: agent.id })).forced);
+      return forceOutcome((await force.mutateAsync({ id: agent.id })).forced);
     },
   };
 }

@@ -69,13 +69,13 @@ export function hostsListQueryOptions() {
 }
 
 export function hostsListQuery() {
-  return createQuery<HostsListResponse>(hostsListQueryOptions());
+  return createQuery<HostsListResponse>(() => hostsListQueryOptions());
 }
 
 export function hostDetailQuery(
   id: number | string,
 ) {
-  return createQuery<HostDetailResponse>({
+  return createQuery<HostDetailResponse>(() => ({
     queryKey: hostsKeys.detail(id),
     queryFn: async ({ client, queryKey }) => {
       const previous = client.getQueryData<HostDetailResponse>(queryKey);
@@ -85,16 +85,16 @@ export function hostDetailQuery(
 
     enabled: id !== undefined && id !== null && String(id) !== "",
 
-  });
+  }));
 }
 
 // --- create / delete ------------------------------------------------------
 
 export function createRegisterHostMutation() {
-  return createMutation<HostRegisterResponse, ApiError, HostRegisterPayload>({
+  return createMutation<HostRegisterResponse, ApiError, HostRegisterPayload>(() => ({
     mutationFn: (payload) =>
       api.post<HostRegisterResponse>("/admin/hosts/register", payload),
-  });
+  }));
 }
 
 export function createQuickRegisterMutation() {
@@ -102,19 +102,19 @@ export function createQuickRegisterMutation() {
     HostRegisterResponse,
     ApiError,
     HostQuickRegisterPayload
-  >({
+  >(() => ({
     mutationFn: (payload) =>
       api.post<HostRegisterResponse>("/admin/hosts/quick-register", payload),
-  });
+  }));
 }
 
 export function createDeleteHostMutation(qc: QueryClient) {
-  return createMutation<void, ApiError, { id: number | string }>({
+  return createMutation<void, ApiError, { id: number | string }>(() => ({
     mutationFn: ({ id }) => api.delete<void>(`/admin/hosts/${id}`),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: hostsKeys.all() });
     },
-  });
+  }));
 }
 
 export function createReleaseIpBindingMutation(qc: QueryClient) {
@@ -122,14 +122,14 @@ export function createReleaseIpBindingMutation(qc: QueryClient) {
     { host: HostDetail },
     ApiError,
     { id: number | string }
-  >({
+  >(() => ({
     mutationFn: ({ id }) =>
       api.post<{ host: HostDetail }>(`/admin/hosts/${id}/release-ip-binding`),
     onSuccess: (_data, vars) => {
       void qc.invalidateQueries({ queryKey: hostsKeys.detail(vars.id) });
       void qc.invalidateQueries({ queryKey: hostsKeys.list() });
     },
-  });
+  }));
 }
 
 export function createMintInstallerMutation(qc: QueryClient) {
@@ -137,7 +137,7 @@ export function createMintInstallerMutation(qc: QueryClient) {
     HostInstallerResponse,
     ApiError,
     { id: number | string } & HostInstallerPayload
-  >({
+  >(() => ({
     mutationFn: ({ id, engines, curl_insecure }) => {
       const payload: HostInstallerPayload = {};
       if (engines && engines.length) payload.engines = engines;
@@ -151,7 +151,7 @@ export function createMintInstallerMutation(qc: QueryClient) {
       void qc.invalidateQueries({ queryKey: hostsKeys.detail(vars.id) });
       void qc.invalidateQueries({ queryKey: hostsKeys.list() });
     },
-  });
+  }));
 }
 
 export function createHostEnginesMutation(qc: QueryClient) {
@@ -160,7 +160,7 @@ export function createHostEnginesMutation(qc: QueryClient) {
     ApiError,
     { id: number | string; engines: HostEngine[] },
     { previous?: HostDetailResponse }
-  >({
+  >(() => ({
     mutationFn: ({ id, engines }) =>
       api.post<{ host: HostDetail }>(`/admin/hosts/${id}/engines`, { engines }),
     onMutate: async ({ id, engines }) => {
@@ -188,7 +188,7 @@ export function createHostEnginesMutation(qc: QueryClient) {
       void qc.invalidateQueries({ queryKey: hostsKeys.list() });
       void qc.invalidateQueries({ queryKey: ["agent-messaging"] });
     },
-  });
+  }));
 }
 
 // --- generic optimistic boolean-toggle factory ----------------------------
@@ -239,7 +239,7 @@ function makeBoolToggle(qc: QueryClient, cfg: ToggleConfig) {
     ApiError,
     ToggleVars,
     { previous?: HostDetailResponse }
-  >({
+  >(() => ({
     mutationFn: ({ id, value }) =>
       api.post(`/admin/hosts/${id}/${cfg.endpoint}`, { [cfg.bodyKey]: value }),
     onMutate: async ({ id, value }) => {
@@ -267,7 +267,7 @@ function makeBoolToggle(qc: QueryClient, cfg: ToggleConfig) {
         void qc.invalidateQueries({ queryKey });
       }
     },
-  });
+  }));
 }
 
 export function createSecureToggleMutation(qc: QueryClient) {
@@ -301,7 +301,7 @@ export function createAutoUpdateToggleMutation(qc: QueryClient) {
     ApiError,
     ToggleVars,
     { previous?: HostDetailResponse }
-  >({
+  >(() => ({
     mutationFn: ({ id, value }) =>
       api.post(`/admin/hosts/${id}/auto-update`, { override: value }),
     onMutate: async ({ id, value }) => {
@@ -329,7 +329,7 @@ export function createAutoUpdateToggleMutation(qc: QueryClient) {
       void qc.invalidateQueries({ queryKey: hostsKeys.detail(vars.id) });
       void qc.invalidateQueries({ queryKey: hostsKeys.list() });
     },
-  });
+  }));
 }
 
 export function createCurlInsecureToggleMutation(qc: QueryClient) {
@@ -355,14 +355,14 @@ export function createReverseDnsMutation(qc: QueryClient) {
     unknown,
     ApiError,
     { id: number | string; mode: "global" | "enabled" | "disabled" }
-  >({
+  >(() => ({
     mutationFn: ({ id, mode }) =>
       api.post(`/admin/hosts/${id}/reverse-dns`, { mode }),
     onSuccess: (_d, vars) => {
       void qc.invalidateQueries({ queryKey: hostsKeys.detail(vars.id) });
       void qc.invalidateQueries({ queryKey: hostsKeys.list() });
     },
-  });
+  }));
 }
 
 export function createModelOverrideMutation(qc: QueryClient) {
@@ -375,7 +375,7 @@ export function createModelOverrideMutation(qc: QueryClient) {
       model?: string | null;
       reasoning_effort?: string | null;
     }
-  >({
+  >(() => ({
     mutationFn: ({ id, engine, model, reasoning_effort }) => {
       // Each key is only included when the caller actually means to touch
       // it, so a reasoning-effort-only save can't silently clear the model
@@ -399,7 +399,7 @@ export function createModelOverrideMutation(qc: QueryClient) {
       void qc.invalidateQueries({ queryKey: hostsKeys.detail(vars.id) });
       void qc.invalidateQueries({ queryKey: hostsKeys.list() });
     },
-  });
+  }));
 }
 
 export function createCodexVersionMutation(qc: QueryClient) {
@@ -407,14 +407,14 @@ export function createCodexVersionMutation(qc: QueryClient) {
     unknown,
     ApiError,
     { id: number | string; version: string | null }
-  >({
+  >(() => ({
     mutationFn: ({ id, version }) =>
       api.post(`/admin/hosts/${id}/codex-version`, { selection: version }),
     onSuccess: (_d, vars) => {
       void qc.invalidateQueries({ queryKey: hostsKeys.detail(vars.id) });
       void qc.invalidateQueries({ queryKey: hostsKeys.list() });
     },
-  });
+  }));
 }
 
 export function createClaudeVersionMutation(qc: QueryClient) {
@@ -422,7 +422,7 @@ export function createClaudeVersionMutation(qc: QueryClient) {
     unknown,
     ApiError,
     { id: number | string; version: string | null }
-  >({
+  >(() => ({
     mutationFn: ({ id, version }) =>
       api.post(`/admin/hosts/${id}/claude-version`, {
         selection: version,
@@ -431,27 +431,27 @@ export function createClaudeVersionMutation(qc: QueryClient) {
       void qc.invalidateQueries({ queryKey: hostsKeys.detail(vars.id) });
       void qc.invalidateQueries({ queryKey: hostsKeys.list() });
     },
-  });
+  }));
 }
 
 export function createGrokVersionMutation(qc: QueryClient) {
-  return createMutation<unknown, ApiError, { id: number | string; version: string | null }>({
+  return createMutation<unknown, ApiError, { id: number | string; version: string | null }>(() => ({
     mutationFn: ({ id, version }) => api.post(`/admin/hosts/${id}/grok-version`, { selection: version }),
     onSuccess: (_data, vars) => {
       void qc.invalidateQueries({ queryKey: hostsKeys.detail(vars.id) });
       void qc.invalidateQueries({ queryKey: hostsKeys.list() });
     },
-  });
+  }));
 }
 
 export function createKimiVersionMutation(qc: QueryClient) {
-  return createMutation<unknown, ApiError, { id: number | string; version: string | null }>({
+  return createMutation<unknown, ApiError, { id: number | string; version: string | null }>(() => ({
     mutationFn: ({ id, version }) => api.post(`/admin/hosts/${id}/kimi-version`, { selection: version }),
     onSuccess: (_data, vars) => {
       void qc.invalidateQueries({ queryKey: hostsKeys.detail(vars.id) });
       void qc.invalidateQueries({ queryKey: hostsKeys.list() });
     },
-  });
+  }));
 }
 
 export function createAgentsVersionMutation(qc: QueryClient) {
@@ -459,7 +459,7 @@ export function createAgentsVersionMutation(qc: QueryClient) {
     unknown,
     ApiError,
     { id: number | string; document_id: number | null }
-  >({
+  >(() => ({
     mutationFn: ({ id, document_id }) =>
       api.post(`/admin/hosts/${id}/agents-version`, {
         selection: document_id,
@@ -467,45 +467,45 @@ export function createAgentsVersionMutation(qc: QueryClient) {
     onSuccess: (_d, vars) => {
       void qc.invalidateQueries({ queryKey: hostsKeys.detail(vars.id) });
     },
-  });
+  }));
 }
 
 // --- per-host agent instructions ------------------------------------------
 
 export function hostAgentsExtraQuery(id: number | string) {
-  return createQuery<HostAgentsExtra>({
+  return createQuery<HostAgentsExtra>(() => ({
     queryKey: hostsKeys.agentsExtra(id),
     queryFn: () => api.get<HostAgentsExtra>(`/admin/hosts/${id}/agents-extra`),
     enabled: String(id) !== "",
-  });
+  }));
 }
 
 export function createHostAgentsExtraMutation(qc: QueryClient) {
-  return createMutation<HostAgentsExtra, ApiError, { id: number | string; content: string | null }>({
+  return createMutation<HostAgentsExtra, ApiError, { id: number | string; content: string | null }>(() => ({
     mutationFn: ({ id, content }) => api.put<HostAgentsExtra>(`/admin/hosts/${id}/agents-extra`, { content }),
     onSuccess: (data, vars) => {
       qc.setQueryData(hostsKeys.agentsExtra(vars.id), data);
     },
-  });
+  }));
 }
 
 // --- per-host secret scope -----------------------------------------------
 
 export function hostSecretScopeQuery(id: number | string) {
-  return createQuery<HostSecretScope>({
+  return createQuery<HostSecretScope>(() => ({
     queryKey: hostsKeys.secretScope(id),
     queryFn: () => api.get<HostSecretScope>(`/admin/hosts/${id}/secret-scope`),
     enabled: String(id) !== "",
-  });
+  }));
 }
 
 export function createHostSecretScopeMutation(qc: QueryClient) {
-  return createMutation<HostSecretScope, ApiError, { id: number | string; scope: string[] | null }>({
+  return createMutation<HostSecretScope, ApiError, { id: number | string; scope: string[] | null }>(() => ({
     mutationFn: ({ id, scope }) => api.put<HostSecretScope>(`/admin/hosts/${id}/secret-scope`, { scope }),
     onSuccess: (data, vars) => {
       qc.setQueryData(hostsKeys.secretScope(vars.id), data);
     },
-  });
+  }));
 }
 
 /** One entry per line or comma; blanks dropped. The server normalizes and validates. */

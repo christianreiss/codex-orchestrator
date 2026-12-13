@@ -22,10 +22,10 @@ export const cancellations = [];
 export const cache = new Map();
 
 export function createQuery(options) {
-  return options;
+  return options();
 }
 export function createMutation(options) {
-  return options;
+  return options();
 }
 export function useQueryClient() {
   return {
