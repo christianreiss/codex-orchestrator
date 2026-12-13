@@ -13,6 +13,18 @@ import {
 } from './project-mutations.js';
 import { ProjectContentService } from './project-content.js';
 import { ProjectsService } from './projects.js';
+import {
+  checkProjectAbout,
+  checkProjectFeedback,
+  checkProjectFile,
+  checkProjectNote,
+  checkProjectRoster,
+  checkProjectSlug,
+  checkProjectStoredName,
+  checkProjectTodo,
+  hostValue,
+  type ProjectFileInput,
+} from './project-rules.js';
 import type { Json } from '../control-plane/commands.js';
 /**
  * Host-facing project coordination service. Mirrors the legacy
@@ -37,19 +49,10 @@ import { ValidationError, NotFoundError, ConflictError } from '../http/errors.js
 import { nowIso } from '../util/timestamp.js';
 import { wsPublisher } from '../ws/publisher.js';
 import type { Host } from '../db/schema.js';
-import { isProjectFeedbackType, projectFeedbackTypeList } from './project-feedback-types.js';
 import { managedCocoBootstrapGuidance } from './managed-coco-skill.js';
 import { parseTags, sortedLowercase, sortedAssoc } from './memory-tags.js';
 import { checkMemoryContent, checkMemoryKey, checkMemoryMetadata, checkMemoryTags, MEMORY_MAX_CONTENT, type Checked } from './memory-validation.js';
-import {
-  STORED_NAME_TOO_LONG_MESSAGE,
-  acceptFileBody,
-  hasProjectFileBody,
-  decodedByteLength,
-  inferMimeType,
-  storedNameTooLong,
-  type ProjectFileEncoding,
-} from './project-file-encoding.js';
+import { decodedByteLength } from './project-file-encoding.js';
 import {
   DEFAULT_BOARD_TEMPLATE,
   ProjectBoardService,
@@ -60,9 +63,6 @@ import {
 } from './project-board.js';
 import { SettingsService } from './settings.js';
 import { sha256Hex } from '../security/hash.js';
-
-const SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
-const STORED_NAME_RE = /^[^\0]+$/;
 
 // Memory validation is shared with mcp-memories.ts (memory-validation.ts), so
 // the two stores stay interchangeable from a caller's point of view, except
@@ -1365,129 +1365,31 @@ export class HostProjectsService {
   }
 
   normalizeSlug(value: unknown): string {
-    const slug = String(value ?? '').trim();
-    if (slug === '')
-      throw new ValidationError('Validation failed', { extra: { errors: { slug: ['slug is required'] } } });
-    if (!SLUG_RE.test(slug)) {
-      throw new ValidationError('Validation failed', {
-        extra: { errors: { slug: ['slug must match /^[A-Za-z0-9][A-Za-z0-9_-]*$/'] } },
-      });
-    }
-    return slug;
+    return hostValue(checkProjectSlug(value));
   }
 
   normalizeAbout(value: unknown): Record<string, unknown> | null {
-    if (value === null || value === undefined) return null;
-    if (typeof value !== 'object' || Array.isArray(value)) {
-      throw new ValidationError('Validation failed', {
-        extra: { errors: { about: ['about must be an object'] } },
-      });
-    }
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      if (!k.trim()) continue;
-      if (v === null || typeof v === 'boolean' || typeof v === 'number') {
-        out[k] = v;
-      } else if (typeof v === 'string') {
-        out[k] = v.trim();
-      } else if (typeof v === 'object') {
-        out[k] = v;
-      }
-    }
-    return Object.keys(out).length === 0 ? null : out;
+    return hostValue(checkProjectAbout(value));
   }
 
   normalizeRoster(value: unknown): string {
-    const text = String(value ?? '').trim();
-    if (text.length > 65535) {
-      throw new ValidationError('Validation failed', {
-        extra: { errors: { roster_markdown: ['roster_markdown must be 65535 characters or fewer'] } },
-      });
-    }
-    return text;
+    return hostValue(checkProjectRoster(value));
   }
 
   normalizeNotePayload(payload: Record<string, unknown>): { header: string; body: string } {
-    const header = String(payload['header'] ?? '').trim();
-    const body = String(payload['body'] ?? '').trim();
-    const errors: Record<string, string[]> = {};
-    if (!header) errors['header'] = ['header is required'];
-    if (!body) errors['body'] = ['body is required'];
-    if (Object.keys(errors).length) throw new ValidationError('Validation failed', { extra: { errors } });
-    return { header, body };
+    return hostValue(checkProjectNote(payload));
   }
 
   normalizeTodoPayload(payload: Record<string, unknown>): { title: string; detail: string } {
-    const title = String(payload['title'] ?? '').trim();
-    const detail = String(payload['detail'] ?? '').trim();
-    if (!title)
-      throw new ValidationError('Validation failed', { extra: { errors: { title: ['title is required'] } } });
-    return { title, detail };
+    return hostValue(checkProjectTodo(payload));
   }
 
-  normalizeFilePayload(payload: Record<string, unknown>): {
-    storedName: string;
-    description: string | null;
-    content: string;
-    mimeType: string | null;
-    encoding: ProjectFileEncoding;
-    sha256: string;
-  } {
-    const rawName = payload['stored_name'] ?? payload['name'] ?? '';
-    const storedName = this.normalizeStoredName(rawName);
-    const content = payload['content'] ?? payload['text'];
-    if (!hasProjectFileBody(content, payload['encoding']))
-      throw new ValidationError('Validation failed', {
-        extra: { errors: { content: ['content is required'] } },
-      });
-    const accepted = acceptFileBody(content, payload['encoding']);
-    if (!accepted.ok) {
-      throw new ValidationError('Validation failed', {
-        extra: { errors: { [accepted.error.field]: [accepted.error.message] } },
-      });
-    }
-    return {
-      storedName,
-      description: this.optString(payload['description']),
-      content: accepted.value.body,
-      // An explicit mime type always wins; inference only fills a gap the
-      // caller left, which is most of them.
-      mimeType: this.optString(payload['mime_type']) ?? inferMimeType(storedName),
-      encoding: accepted.value.encoding,
-      sha256: accepted.value.sha256,
-    };
+  normalizeFilePayload(payload: Record<string, unknown>): ProjectFileInput {
+    return hostValue(checkProjectFile(payload));
   }
 
   normalizeStoredName(value: unknown): string {
-    const name = String(value ?? '').trim();
-    if (!name)
-      throw new ValidationError('Validation failed', {
-        extra: { errors: { stored_name: ['stored_name is required'] } },
-      });
-    if (!STORED_NAME_RE.test(name))
-      throw new ValidationError('Validation failed', {
-        extra: { errors: { stored_name: ['stored_name is invalid'] } },
-      });
-    const normalized = name.replaceAll('\\', '/').replace(/\/+/g, '/');
-    const segments = normalized.split('/').filter((s) => s !== '');
-    if (segments.length === 0)
-      throw new ValidationError('Validation failed', {
-        extra: { errors: { stored_name: ['stored_name is invalid'] } },
-      });
-    for (const seg of segments) {
-      if (seg === '.' || seg === '..') {
-        throw new ValidationError('Validation failed', {
-          extra: { errors: { stored_name: ['stored_name cannot contain dot segments'] } },
-        });
-      }
-    }
-    const joined = segments.join('/');
-    if (storedNameTooLong(joined)) {
-      throw new ValidationError('Validation failed', {
-        extra: { errors: { stored_name: [STORED_NAME_TOO_LONG_MESSAGE] } },
-      });
-    }
-    return joined;
+    return hostValue(checkProjectStoredName(value));
   }
 
   normalizeMemoryPayload(payload: Record<string, unknown>): {
@@ -1544,17 +1446,7 @@ export class HostProjectsService {
   }
 
   normalizeFeedbackPayload(payload: Record<string, unknown>): { type: string; title: string; body: string } {
-    const type = String(payload['type'] ?? 'feature')
-      .trim()
-      .toLowerCase();
-    const title = String(payload['title'] ?? '').trim();
-    const body = String(payload['body'] ?? '').trim();
-    const errors: Record<string, string[]> = {};
-    if (!isProjectFeedbackType(type)) errors['type'] = [`type must be one of: ${projectFeedbackTypeList()}`];
-    if (!title) errors['title'] = ['title is required'];
-    if (!body) errors['body'] = ['body is required'];
-    if (Object.keys(errors).length) throw new ValidationError('Validation failed', { extra: { errors } });
-    return { type, title, body };
+    return hostValue(checkProjectFeedback(payload));
   }
 
   private optString(v: unknown): string | null {

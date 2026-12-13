@@ -41,7 +41,14 @@ import {
   coordProjects,
   versions,
 } from '../db/schema.js';
-import { ConflictError, NotFoundError, ValidationError } from '../http/errors.js';
+import { ConflictError, NotFoundError } from '../http/errors.js';
+import {
+  checkProjectAbout,
+  checkProjectRoster,
+  checkProjectSlug,
+  consoleValue,
+  projectOptionalText,
+} from './project-rules.js';
 import { nowIso } from '../util/timestamp.js';
 import { wsPublisher } from '../ws/publisher.js';
 import { decodedByteLength } from './project-file-encoding.js';
@@ -49,7 +56,6 @@ import { ProjectBoardService, type ProjectTodoWire } from './project-board.js';
 import { HostProjectsService } from './host-projects.js';
 
 const PROJECTS_ENABLED_FLAG = 'projects_module_enabled';
-const SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 const MANAGED_SKILL_SLUG = 'coco';
 
 export interface ProjectSummary {
@@ -65,44 +71,19 @@ export interface ProjectSummary {
 }
 
 export function normalizeSlug(value: unknown): string {
-  const slug = typeof value === 'string' ? value.trim() : '';
-  if (slug === '') throw new ValidationError('slug is required', { param: 'slug' });
-  if (!SLUG_RE.test(slug)) {
-    throw new ValidationError('slug must match /^[A-Za-z0-9][A-Za-z0-9_-]*$/', { param: 'slug' });
-  }
-  return slug;
+  return consoleValue(checkProjectSlug(value));
 }
 
 export function normalizeAbout(value: unknown): Record<string, unknown> | null {
-  if (value === null || value === undefined) return null;
-  if (typeof value !== 'object' || Array.isArray(value)) {
-    throw new ValidationError('about must be an object', { param: 'about' });
-  }
-  const out: Record<string, unknown> = {};
-  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
-    if (typeof key !== 'string' || key.trim() === '') continue;
-    if (entry === null || ['string', 'number', 'boolean'].includes(typeof entry)) {
-      out[key] = typeof entry === 'string' ? entry.trim() : entry;
-    } else if (Array.isArray(entry) || (typeof entry === 'object')) {
-      out[key] = entry;
-    }
-  }
-  return Object.keys(out).length === 0 ? null : out;
+  return consoleValue(checkProjectAbout(value));
 }
 
 export function normalizeRoster(value: unknown): string {
-  const text = typeof value === 'string' ? value.trim() : '';
-  if (text.length > 65535) {
-    throw new ValidationError('roster_markdown must be 65535 characters or fewer', { param: 'roster_markdown' });
-  }
-  return text;
+  return consoleValue(checkProjectRoster(value));
 }
 
 export function normalizeOptionalString(value: unknown): string | null {
-  if (value === null || value === undefined) return null;
-  if (typeof value === 'boolean') return null;
-  const s = String(value).trim();
-  return s === '' ? null : s;
+  return projectOptionalText(value);
 }
 
 function buildSummary(project: typeof coordProjects.$inferSelect): ProjectSummary {
