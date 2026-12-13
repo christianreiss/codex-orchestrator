@@ -20,7 +20,7 @@
   <p class="text-body-sm text-muted-foreground">Shares one server connection across this user's agent sessions. Coordinates live content and credential updates without restarting native sessions. An enabled host daemon keeps it running.</p>
   {#if query.error}<StateBlock state="error" cause={query.error} message={`Could not load connection status: ${query.error.message}`} onRetry={() => void query.refetch()} retryLabel="Retry connection status" />
   {:else if query.isPending}<StateBlock state="loading" rows={2} message="Loading connection status" />
-  {:else if !query.data?.enabled}<StateBlock state="disabled" message="Shared transport is off" description="The communicator transport is disabled on the server, so every session connects directly." />
+  {:else if !query.data?.enabled}<StateBlock state="disabled" message="Shared transport is off" description="Shared transport is disabled on the server." />
   {:else if connections.length === 0}<p class="text-body text-muted-foreground">No communicator connected. Requires cxx 0.9.71 or newer.</p>
   {:else}
     {#each connections as connection}
