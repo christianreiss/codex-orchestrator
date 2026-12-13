@@ -3,11 +3,11 @@ import {
   canonicalTransaction,
   insertCanonicalPayload,
   patchCanonicalPayload,
-  setOwnedGrokState,
-  setOwnedKimiState,
   type CanonicalDb,
 } from '../../control-plane/streams/canonical-state.js';
+import { eq } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
+import { grokAuthRefreshState, kimiAuthRefreshState } from '../../db/schema.js';
 import { ConflictError, ValidationError } from '../../http/errors.js';
 import type { Keyring } from '../../security/keyring.js';
 import { encrypt } from '../../security/secret-box.js';
@@ -133,6 +133,11 @@ export async function commitCandidate(
     if (promotesCanonical) {
       await writeHead(tx,engine, accountId, payloadId, nextGeneration, now);
     }
+    // A verified Grok/Kimi head is a login the refresh owner has not spent:
+    // its fence ends with the same commit that makes it the head.
+    if (promotesCanonical && (engine === ENGINE_GROK || engine === ENGINE_KIMI)) {
+      await settleRefreshState(tx, engine, accountId!, now);
+    }
 
     await persistLegacyEntries(tx, payloadId, entriesToStore, canonicalToStore, engine, now);
     if (promotesCanonical && input.sourceHostId !== null) {
@@ -177,12 +182,28 @@ export async function commitCandidate(
     engine,
     account_id: accountId,
   };
-  if (engine === ENGINE_GROK && promotesCanonical) {
-    await setOwnedGrokState(db,accountId!,{ state: 'idle', attemptId: null, basePayloadId: null, baseGeneration: null, pendingPayloadId: null, responseEnc: null, nextAttemptAt: null, errorCode: null, updatedAt: now });
-  }
-  if (engine === ENGINE_KIMI && promotesCanonical) {
-    await setOwnedKimiState(db,accountId!,{ state: 'idle', attemptId: null, basePayloadId: null, baseGeneration: null, pendingPayloadId: null, responseEnc: null, nextAttemptAt: null, errorCode: null, updatedAt: now });
-  }
   if (postPersistError) throw postPersistError;
   return result;
+}
+
+/**
+ * Sets the account's refresh ledger to idle inside the open canonical write,
+ * creating the row when the account has none yet. The account itself was
+ * checked by the write's account lock.
+ */
+async function settleRefreshState(tx: CanonicalDb, engine: typeof ENGINE_GROK | typeof ENGINE_KIMI, accountId: number, now: string): Promise<void> {
+  const c = canonicalContext();
+  if (!c) throw new Error('Refresh state is settled only inside a canonical write');
+  const name = engine === ENGINE_GROK ? 'grokAuthRefreshState' : 'kimiAuthRefreshState';
+  const table = engine === ENGINE_GROK ? grokAuthRefreshState : kimiAuthRefreshState;
+  const patch = { state: 'idle', attemptId: null, basePayloadId: null, baseGeneration: null, pendingPayloadId: null, responseEnc: null, nextAttemptAt: null, errorCode: null, updatedAt: now };
+  const prior = c.draft.table(name).get(accountId);
+  if (prior) {
+    await tx.update(table).set(patch).where(eq(table.accountId, accountId));
+    c.draft.upsert(name, { ...prior, ...patch });
+    return;
+  }
+  const row = { accountId, startedAt: null, ...patch };
+  await tx.insert(table).values(row);
+  c.draft.upsert(name, row);
 }
