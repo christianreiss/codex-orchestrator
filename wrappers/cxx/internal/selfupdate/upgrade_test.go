@@ -55,6 +55,9 @@ func TestInstalledReleaseUpdatesToThisBuild(t *testing.T) {
 		{"cxx", "update", "--minimal"}, {"cxx", "cron", "run"},
 		{"cdx", "--update"}, {"clx", "--update"}, {"cgx", "update"}, {"ckx", "update"},
 		{"cdx", "cron", "run"}, {"clx", "cron", "run"}, {"cgx", "cron", "run"}, {"ckx", "cron", "run"},
+		// A launch on a configuration older than a day repairs the wrapper
+		// before it starts (launchupdate).
+		{"cdx", "--execute", "hello"}, {"clx", "--execute", "hello"}, {"cgx", "--execute", "hello"}, {"ckx", "--execute", "hello"},
 	} {
 		t.Run(strings.Join(command, "_"), func(t *testing.T) {
 			home := t.TempDir()
@@ -112,9 +115,11 @@ func TestInstalledReleaseUpdatesToThisBuild(t *testing.T) {
 			}
 			f.mu.Lock()
 			defer f.mu.Unlock()
-			// The new build ran afterwards and asked the server as itself.
-			if !slices.Contains(f.checked, runningVersion) && !slices.Contains(f.reports, runningVersion) {
-				t.Fatalf("the new build did not take over: checks=%v reports=%v (%v)\n%s", f.checked, f.reports, runErr, out)
+			// The new build ran afterwards and asked the server as itself. A
+			// launch continues with its own requests, not a check or report.
+			if !slices.Contains(f.checked, runningVersion) && !slices.Contains(f.reports, runningVersion) &&
+				(command[1] != "--execute" || !slices.Contains(f.versions, runningVersion)) {
+				t.Fatalf("the new build did not take over: checks=%v reports=%v versions=%v (%v)\n%s", f.checked, f.reports, slices.Compact(f.versions), runErr, out)
 			}
 			t.Logf("checks=%v reports=%v exit=%v\n%s", f.checked, f.reports, runErr, out)
 		})

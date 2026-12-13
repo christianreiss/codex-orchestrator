@@ -52,12 +52,16 @@ type fleet struct {
 	downloads []string
 	checked   []string // wrapper versions that asked /cron/check
 	reports   []string
+	versions  []string // X-Wrapper-Version of every request
 }
 
 func (f *fleet) ServeHTTP(t *testing.T) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
+		if v := r.Header.Get("X-Wrapper-Version"); v != "" {
+			f.versions = append(f.versions, v)
+		}
 		switch body, ok := f.binaries[r.URL.Path]; {
 		case ok:
 			f.downloads = append(f.downloads, r.URL.Path)
