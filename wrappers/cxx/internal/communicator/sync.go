@@ -649,29 +649,31 @@ func (s *server) syncLoop(ctx context.Context) {
 		} else {
 			poll.Stop()
 		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-poll.C:
-		case <-s.dirty:
-			force = true
-		case <-s.authDirty:
-		case event := <-events:
-			// Directory events carry the directory's own name, so coverage is
-			// repaired before the filter looks at the name.
-			forgetReplacedWatch(watcher, watched, event)
-			if !s.watchedSyncFile(event.Name) {
-				continue
+		// File events that start no pass keep waiting here, so they never
+		// re-arm the poll above and cannot postpone a due coverage repair.
+		for waiting := true; waiting; {
+			waiting = false
+			select {
+			case <-ctx.Done():
+				return
+			case <-poll.C:
+			case <-s.dirty:
+				force = true
+			case <-s.authDirty:
+			case event := <-events:
+				// Directory events carry the directory's own name, so coverage
+				// is repaired before the filter looks at the name.
+				forgetReplacedWatch(watcher, watched, event)
+				if settle == nil && s.watchedSyncFile(event.Name) {
+					settle = time.After(watchSettle)
+				}
+				waiting = true
+			case <-settle:
+				settle = nil
+				s.notifyLocal()
+			case <-watchErrors:
+				s.recoverWatchCoverage(watcher, watched)
 			}
-			if settle == nil {
-				settle = time.After(watchSettle)
-			}
-			continue
-		case <-settle:
-			settle = nil
-			s.notifyLocal()
-		case <-watchErrors:
-			s.recoverWatchCoverage(watcher, watched)
 		}
 		if s.draining.Load() {
 			continue
