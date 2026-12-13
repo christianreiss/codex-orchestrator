@@ -153,6 +153,11 @@ its TalkBack state). Failed, expired and withdrawn always show glyph and word.
 | expired | server `expired` | Expired after 24 h, not delivered | Nach 24 h abgelaufen, nicht zugestellt |
 | failed | server `failed` + reason | Not delivered: <reason> | Nicht zugestellt: <Grund> |
 
+Reasons: agent ended, too many attempts, refused by agent, you were away too long, agent busy, agent not
+ready, agent was offline, too many waiting messages, not allowed for this device, chat no longer exists,
+refused by the server, and `not_delivered` ("could not be handed to the agent"). Only a code the app does not
+know reads "unknown error".
+
 Rooms show an aggregate under the latest own message ("2 of 3 answered · 1 working"). A tap lists each
 member: Not reached (offline), Queued, Delivering, Delivered, Working, Answered, No answer, Expired, Failed.
 Daemon conversations map `remote_status`: `queued` → "Waking agent…", `running` → Working, idle after a

@@ -122,6 +122,7 @@
     <string name="chat_r_permission">not allowed for this device</string>
     <string name="chat_r_gone">chat no longer exists</string>
     <string name="chat_r_server">refused by the server</string>
+    <string name="chat_r_not_delivered">could not be handed to the agent</string>
     <string name="chat_r_unknown">unknown error</string>
     <string name="chat_withdraw">Withdraw</string>
     <string name="chat_retry_now">Retry now</string>

@@ -21,7 +21,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
 
-/** The conversation's presentation rules (PLAN §1.4–§1.6). */
+/** The conversation's presentation rules. */
 class ConversationRulesTest {
     private fun agent(json: String): AgentSession = AppJson.decodeFromString(AgentSession.serializer(), json)
     private fun room(json: String): Room = AppJson.decodeFromString(Room.serializer(), json)
@@ -96,6 +96,7 @@ class ConversationRulesTest {
         assertEquals(SendProblem.NoPermission, sendProblem("Forbidden"))
         assertEquals(SendProblem.Gone, sendProblem("NotFound"))
         assertEquals(SendProblem.ServerRefused, sendProblem("Rejected"))
+        assertEquals(SendProblem.NotDelivered, sendProblem("not_delivered"))
         assertEquals(SendProblem.Unknown, sendProblem("something_new"))
         assertEquals(SendProblem.Unknown, sendProblem(null))
     }
