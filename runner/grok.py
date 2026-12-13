@@ -27,6 +27,11 @@ USER_URL = "https://cli-chat-proxy.grok.com/v1/user?include=subscription"
 CLI_PATH = shutil.which("grok") or "/usr/local/bin/grok"
 VERSION: str | None = None
 REFRESH_BUFFER_SECONDS = 300
+#: Grok asks the model for a one-line summary of every answer, for its own
+#: dashboard. A runner turn has no dashboard. The session title request has no
+#: such switch in 1.0.106: `features.title_refresh` covers only the later
+#: re-titling, `models.session_summary` only picks its model.
+RUN_ENV = {"GROK_TURN_SUMMARY": "0"}
 
 
 def selected_credential(auth: dict) -> tuple[str, dict]:
@@ -82,7 +87,7 @@ def prepare_env(auth: dict, home_parent: str, minimum_seconds: float) -> tuple[d
         os.chmod(path, 0o600)
         env = {"PATH": os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin"),
                "HOME": home, "GROK_HOME": native_home, "GROK_AUTH_PATH": path,
-               "GROK_DISABLE_API_KEY_AUTH": "1", "GROK_DISABLE_AUTOUPDATER": "1"}
+               "GROK_DISABLE_API_KEY_AUTH": "1", "GROK_DISABLE_AUTOUPDATER": "1", **RUN_ENV}
         for key in ("LANG", "LC_ALL", "TZ", "SSL_CERT_FILE", "SSL_CERT_DIR"):
             if os.environ.get(key):
                 env[key] = os.environ[key]

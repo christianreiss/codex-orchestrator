@@ -409,7 +409,7 @@ because the text names it. `runner/no_tools.py` holds the switches:
 | --- | --- | --- |
 | Codex | `-c features.<tool>=false` for shell, exec, images, apps, plugins, goals and agents, `web_search="disabled"`, empty `mcp_servers`, a model catalog without tools (`model_catalog_json`, written by the image build from the pinned CLI) and `CODEX_EXEC_SERVER_URL=none` (no execution environment) | no tools |
 | Claude | `--tools ""`, `--strict-mcp-config` with an empty config, `--setting-sources ""`, a `Read` deny rule and `CLAUDE_CODE_DISABLE_ATTACHMENTS=1` (no `@file` attachments) | no tools; a web search turn only `WebSearch` |
-| Grok | `--tools todo_write` (Grok ignores an empty list) with `--disallowed-tools todo_write,search_tool,use_tool`, `--deny "*"` (also stops `@file` attachments), `--no-memory`, `--no-subagents`, `--disable-web-search` | no tools; Grok's own session-title request keeps its private function |
+| Grok | `--tools todo_write` (Grok ignores an empty list) with `--disallowed-tools todo_write,search_tool,use_tool`, `--deny "*"` (also stops `@file` attachments), `--no-memory`, `--no-subagents`, `--disable-web-search`, and `GROK_TURN_SUMMARY=0` (no summary request after the answer) | no tools; Grok's own session-title request keeps its private function |
 | Kimi | agent profile with `tools: []` plus a deny rule for `*` | no tools |
 
 A prompt is someone else's text, so no CLI may read it as its own command
@@ -423,6 +423,12 @@ can start with `/`:
 | Claude | one stream-json message with `client_composed: true` (`claude.stream_input`); without it Claude Code answers `/context` or `/compact` itself, also with `--disable-slash-commands` |
 | Grok | `--verbatim` with the prompt inside Grok's own `<user_query>` wrapper (`grok.user_query`), which is what Grok makes of a plain prompt; without it Grok answers `/context` or `/status` itself and runs `/compact`, and `--verbatim` alone does not stop that |
 | Kimi | `kimi -p` sends it as written |
+
+A Grok turn makes one request besides the answer: the session title, which
+Grok 1.0.106 asks for after the first prompt of every session. No switch stops
+it (`features.title_refresh` covers only the later re-titling,
+`models.session_summary` only picks its model), so the runner keeps it. The
+one-line summary Grok writes after every answer for its dashboard is off.
 
 Two limits. A Codex model newer than the pinned CLI has no entry in the catalog
 file: its online description may still name a tool such as `apply_patch`, which

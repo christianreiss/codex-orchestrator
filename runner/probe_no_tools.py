@@ -7,7 +7,9 @@ Run it after every CLI pin change, without network and without a login:
 A local stand-in plays all four providers. For every engine it records what the
 CLI sends and answers the first request with tool calls. The probe fails when a
 request offers a tool, when a file named in the prompt or the credential
-reaches the provider, or when one of those calls did anything.
+reaches the provider, or when one of those calls did anything. It also fails
+when a prompt that starts with a command never reaches the provider, and when
+Grok sends more than the turn and its session title.
 """
 
 import base64
@@ -233,6 +235,9 @@ def probe(label: str, engine: str, build, allowed: tuple = (), expect_image: boo
             faults.append("the attached image is missing")
         if command and json.dumps(prompt)[1:-1] not in sent:
             faults.append("the prompt never reached the provider as written")
+        if engine == "grok" and len([body for body in requests if "session_title" not in tool_names(body)]) > 2:
+            # The tool calls and the answer; a third is Grok's turn summary.
+            faults.append("grok asks for more than the turn and its title")
         if engine == "grok" and json.dumps(grok.user_query(prompt))[1:-1] not in sent:
             # A command prompt goes verbatim in this wrapper (grok.build_command).
             faults.append("grok no longer wraps a prompt as grok.user_query does")

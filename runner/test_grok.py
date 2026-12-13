@@ -138,3 +138,12 @@ def test_plain_prompt_keeps_grok_wrapping_it(tmp_path):
     cmd = grok.build_command("user: /context", str(tmp_path))
     assert "--verbatim" not in cmd
     assert open(cmd[cmd.index("--prompt-file") + 1]).read() == "user: /context"
+
+
+def test_runner_turns_skip_the_turn_summary_request():
+    # Grok otherwise asks the model for a one-line summary of every answer.
+    env, home, _ = grok.prepare_env(auth(), tempfile.gettempdir(), 900)
+    try:
+        assert env["GROK_TURN_SUMMARY"] == "0"
+    finally:
+        shutil.rmtree(home)

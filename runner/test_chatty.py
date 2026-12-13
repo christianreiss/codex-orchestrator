@@ -134,3 +134,26 @@ print(json.dumps({'role':'assistant','content':json.dumps({'kind':'answer','text
             self.assertEqual("stream-json", cmd[cmd.index("--output-format")+1])
             self.assertEqual("kimi-code/k3.1-pro", cmd[cmd.index("-m")+1])
             self.assertIsNone(stdin)
+
+
+class GrokChattyTest(unittest.TestCase):
+    def test_grok_turn_keeps_the_switch_that_skips_the_turn_summary(self):
+        homes = []
+        app = FastAPI()
+        def prepare(auth, engine):
+            env, home, path = grok.prepare_env(auth, tempfile.gettempdir(), 900)
+            homes.append(home)
+            return env, home, path
+        chatty.register_chatty(app, lambda _: None, prepare, "claude", grok, {"grok": types.SimpleNamespace(available=True)})
+        script = '''import os,json
+assert os.environ.get('GROK_TURN_SUMMARY') == '0', 'turn summary switch dropped'
+print(json.dumps({'text': json.dumps({'kind':'answer','text':'OK'}), 'stopReason': 'end_turn'}))
+'''
+        expires = "2099-01-01T00:00:00+00:00"
+        with patch.object(chatty, "commands", lambda *_: ([sys.executable, "-c", script], None, None)):
+            response = TestClient(app).post("/chatty/turn", json={"protocol": 1, "engine": "grok", "model": "grok-4.6", "prompt": "hi",
+                "auth_json": {"grok_auth": {grok.DEFAULT_SCOPE: {
+                    "auth_mode": "oidc", "key": "test", "oidc_issuer": grok.ISSUER, "expires_at": expires}}}})
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual("OK", response.json()["response"]["text"])
+        self.assertFalse(Path(homes[0]).exists())

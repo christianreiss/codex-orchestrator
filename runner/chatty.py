@@ -122,7 +122,8 @@ def register_chatty(app, require_auth, prepare_env, claude_path, grok_module, ru
                            {"KIMI_CODE_HOME", "KIMI_DISABLE_TELEMETRY", "KIMI_CODE_NO_AUTO_UPDATE"})
             env = {k: v for k, v in env.items() if k in allowed}
             env.update(no_tools.CODEX_ENV if payload.engine == "codex" else
-                       no_tools.CLAUDE_ENV if payload.engine == "claude" else {})
+                       no_tools.CLAUDE_ENV if payload.engine == "claude" else
+                       grok_module.RUN_ENV if payload.engine == "grok" else {})
             proc = None
             tasks = []
             readers = []
