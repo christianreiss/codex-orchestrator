@@ -6,7 +6,7 @@
 import type { ModelTierModel } from "../../api/settings";
 
 export type TierDraft = Record<string, number>;
-type Placed = Pick<ModelTierModel, "engine" | "id" | "tier" | "default_tier">;
+type Placed = Pick<ModelTierModel, "engine" | "id" | "tier" | "default_tier"> & { inherited_from?: ModelTierModel["inherited_from"] };
 
 export const tierKey = (model: Pick<ModelTierModel, "engine" | "id">): string => `${model.engine}:${model.id}`;
 
@@ -32,11 +32,17 @@ export function defaultsDraft(models: readonly Placed[]): TierDraft {
 
 /**
  * The write body: every model's draft tier, hidden engines included, so a save
- * never drops a placement the board does not show.
+ * never drops a placement the board does not show. A model that inherits its
+ * family's placement and was not moved is left out, so a save does not turn the
+ * inherited tier into a placement of its own.
  */
 export function tierPayload(models: readonly Placed[], draft: TierDraft): Record<string, Record<string, number>> {
   const out: Record<string, Record<string, number>> = {};
-  for (const model of models) (out[model.engine] ??= {})[model.id] = draft[tierKey(model)] ?? model.tier;
+  for (const model of models) {
+    const tier = draft[tierKey(model)] ?? model.tier;
+    if (model.inherited_from && tier === model.tier) continue;
+    (out[model.engine] ??= {})[model.id] = tier;
+  }
   return out;
 }
 

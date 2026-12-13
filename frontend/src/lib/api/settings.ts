@@ -449,6 +449,8 @@ export interface ModelTierModel {
   /** The registry's tier; `tier` is the effective one with the operator's placement. */
   default_tier: number;
   tier: number;
+  /** The family member whose placement this model takes while it has none of its own. */
+  inherited_from?: { id: string; label: string } | null;
 }
 export interface ModelTiersValue {
   levels: { tier: number; work: string }[];

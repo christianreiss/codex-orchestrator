@@ -32,6 +32,27 @@ retired later is ignored. When a family is split by a placement (for example onl
 family's newest member. Engine-maintenance runs keep registry tiers current and leave
 the operator's placements alone.
 
+### A new family member inherits the family's placement (2026-12-13)
+
+A model with no placement of its own takes the placement of the older members of its
+family. "Family" is the registry's `family` field, for Codex and Claude (Grok's and Kimi's
+families mix generations and keep exact-id tiers). Members are listed newest first, so a
+model's older members are the ones after it in the registry. It inherits when at least one
+older member is placed and all placed older members share one tier; the placed member
+closest to it is shown as the source. Mixed placements, or no placed older member (the
+model is the oldest, or older than every placed one), leave the registry default. A
+placement of the model itself always wins, including a pin back to its registry tier. The
+registry default applies only to a family with no placement.
+
+Example: `gpt-6-astra` and `gpt-6.2-astra` placed at Tier 4, then `gpt-6.3-astra` (registry
+Tier 5) is added: it counts as Tier 4 in the Model Class Check, Subagent Model Selection
+and the advisor, and the console shows it as inherited from GPT-6.2 Astra. The registry
+does not record when a model was added, so "new" means newer than a placed member:
+moving only an old model also moves the newer ones that have no placement, until the
+operator places them. A save from the console leaves an unmoved inherited model out of
+the stored placements, so it keeps following its family; a placement equal to the
+registry tier is stored only as such a pin.
+
 The operator set this table after a seven-agent fleet review (4 Codex, 3 Claude) had first put Sonnet,
 Opus and Sol together in Tier 3: that flattened three models nobody considers equal. It is a judgment
 of routing, not a benchmark result; no head-to-head Sonnet 5.5 / Opus 5.5 / Sol data was available.
@@ -52,9 +73,8 @@ and it follows the Model Class Check switch.
 
 `gpt-6.3-astra`: unlisted → Tier 5, matching its active Astra family. The
 [provider release](https://openai.com/index/introducing-gpt-6-3-astra/) positions it as
-the flagship at GPT-6.2 Astra's API prices. Placements an operator stored for older
-Astra ids do not carry over: an installation that moved those to another tier places 6.3
-itself under the model tiers setting. All other tiers remain unchanged.
+the flagship at GPT-6.2 Astra's API prices. An operator's placement of the older Astra ids carries over
+to it (see the inheritance rule above); a placement of 6.3 itself overrides that. All other tiers remain unchanged.
 
 ## Sol 6.2 addition (2026-11-18)
 

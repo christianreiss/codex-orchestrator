@@ -39,3 +39,12 @@ it("fills each column with the visible models of its tier in canonical order", (
     [1, []], [2, []], [3, ["gpt-6.2-sol", "k3.1-pro"]], [4, ["claude-sonnet-5-5"]], [5, []],
   ]);
 });
+
+it("leaves out an unmoved model that inherits its family's tier, and sends it once it moves", () => {
+  const family = [
+    { engine: "codex" as const, id: "gpt-6.3-astra", tier: 4, default_tier: 5, inherited_from: { id: "gpt-6.2-astra", label: "GPT-6.2 Astra" } },
+    { engine: "codex" as const, id: "gpt-6.2-astra", tier: 4, default_tier: 5 },
+  ];
+  assert.deepEqual(tierPayload(family, draftFrom(family)), { codex: { "gpt-6.2-astra": 4 } });
+  assert.deepEqual(tierPayload(family, { ...draftFrom(family), [tierKey(family[0]!)]: 5 }), { codex: { "gpt-6.3-astra": 5, "gpt-6.2-astra": 4 } });
+});
