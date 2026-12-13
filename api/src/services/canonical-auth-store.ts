@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { persistAuditLog } from './audit-log.js';
-import { canonicalTransaction, canonicalContext, canonicalState, insertCanonicalPayload, patchCanonicalPayload, setOwnedGrokState, setOwnedKimiState } from '../control-plane/streams/canonical-state.js';
+import { canonicalTransaction, canonicalContext, canonicalState, patchCanonicalPayload } from '../control-plane/streams/canonical-state.js';
 import { ownerRuntimeFor, mutateOwnerState } from '../control-plane/state/runtime.js';
 import { stageUpdate } from '../control-plane/state/rows.js';
 import { wsPublisher } from '../ws/publisher.js';
@@ -17,8 +17,8 @@ import {
 import type { Database } from '../db/client.js';
 import type { Keyring } from '../security/keyring.js';
 import { encrypt } from '../security/secret-box.js';
-import { ConflictError, ServiceUnavailableError, ValidationError } from '../http/errors.js';
-import { compareRfc3339, nowIso } from '../util/timestamp.js';
+import { ConflictError, ServiceUnavailableError } from '../http/errors.js';
+import { nowIso } from '../util/timestamp.js';
 import type { Engine } from '../util/engine.js';
 import type { RunnerClient, RunnerVerifyResult } from './runner-client.js';
 import type {
@@ -27,29 +27,23 @@ import type {
   RunnerValidationService,
 } from './runner-validation.js';
 import { ENGINE_CLAUDE, ENGINE_GROK, ENGINE_KIMI, ENGINE_HOST_FIELDS } from '../util/engine.js';
-import { normalizeGrokAuth, projectGrokAuth, selectGrokCredential } from './grok-auth.js';
-import { normalizeKimiAuth, projectKimiAuth, projectKimiRunnerAuth, selectKimiCredential } from './kimi-auth.js';
+import { normalizeGrokAuth, projectGrokAuth } from './grok-auth.js';
+import { normalizeKimiAuth, projectKimiAuth, projectKimiRunnerAuth } from './kimi-auth.js';
 import { withGrokAccountLock } from './grok-auth-lock.js';
 import { withKimiAccountLock } from './kimi-auth-lock.js';
 import { ProviderAccountsService } from './provider-accounts.js';
 import { createRunnerValidationService } from './runner-validation.js';
-import {
-  compareCredentialFreshness,
-  credentialMetadata,
-  fingerprintMatches,
-  inspectCredential,
-  pairFingerprints,
-  refreshCredentialExpired,
-} from './auth-generation.js';
+import { inspectCredential } from './auth-generation.js';
 import { retentionDeadline } from './auth-generation-retention.js';
-import { highestGeneration, lineageRows, matchingCredentials } from './credential-history.js';
 import { assertFleetEngineEnabledForAdmin } from './engine-switch.js';
-import { sharesConsumableCredentialLineage, unverifiableWithoutRefreshSpend } from './canonical-auth-store/credential-rules.js';
+import { unverifiableWithoutRefreshSpend } from './canonical-auth-store/credential-rules.js';
 import { createHostRejections, type HostLoginRejectionInput, type HostLoginRejectionOutcome } from './canonical-auth-store/host-rejection.js';
 import { createRefreshLedger } from './canonical-auth-store/refresh-ledger.js';
 import { createRefreshSpend } from './canonical-auth-store/refresh-spend.js';
 import { prepareRunnerUpdatedAuth, runnerReadbackFailure } from './canonical-auth-store/runner-readback.js';
-import { assertReasonableLastRefresh, compareCanonicalStamps, nextCanonicalStamp, normalizeLastRefresh } from './canonical-auth-store/stamps.js';
+import { arbitrate, checkGrokLogin, checkKimiLogin, classifyCandidate, finalHeadCheck, readHistory, type ExistingDecision } from './canonical-auth-store/candidate.js';
+import { commitCandidate } from './canonical-auth-store/commit.js';
+import { initialPlan, interpretVerdict, restampAfterHead } from './canonical-auth-store/verdict.js';
 
 export { assertReasonableLastRefresh } from './canonical-auth-store/stamps.js';
 export { unverifiableWithoutRefreshSpend } from './canonical-auth-store/credential-rules.js';
@@ -259,532 +253,44 @@ export function createCanonicalAuthStoreService(deps: CanonicalAuthStoreDeps, ow
   }
 
   async function storeCandidateLocked(input: StoreAuthCandidateInput): Promise<StoreAuthCandidateResult> {
+    if (input.engine === ENGINE_GROK) input = await checkGrokLogin(input, db, runnerValidation, ownerAccountId);
+    if (input.engine === ENGINE_KIMI) input = await checkKimiLogin(input, db, runnerValidation, ownerAccountId);
     const { engine, accountId } = input;
-    if (engine === ENGINE_GROK) {
-      if (accountId !== ownerAccountId) throw new ConflictError('Grok canonical store requires its account owner', 'grok_owner_required');
-      input = { ...input, auth: normalizeGrokAuth(input.auth, true) };
-      const head = await runnerValidation.resolveCanonicalPayload(engine, accountId);
-      const current = runnerValidation.validateCanonicalPayload(head);
-      const identity = selectGrokCredential(input.auth);
-      const existing = current ? selectGrokCredential(current.auth) : null;
-      if (head && input.sourceHostId !== null && input.baseCanonicalGeneration !== head.generation && identity?.access !== existing?.access) {
-        throw new ConflictError('Grok canonical generation changed; retrieve before retrying the login upload', 'grok_generation_conflict', { account_id: accountId, canonical_generation: head.generation });
-      }
-      const state = canonicalState(db).table('grokAuthRefreshState').get(accountId!);
-      if (state && state.state !== 'idle' && identity?.refresh === existing?.refresh) {
-        throw new ConflictError('This Grok refresh credential is fenced; a distinct subscription login is required', 'grok_login_required');
-      }
-      // An explicit new login is a new lineage, even when its issue timestamp
-      // predates a just-completed server renewal. Historical-pair checks remain.
-      if (current && identity?.refresh !== existing?.refresh && compareRfc3339(String(input.auth.last_refresh), current.last_refresh)! <= 0) {
-        input = { ...input, auth: { ...input.auth, last_refresh: nextCanonicalStamp(current.last_refresh, true) } };
-      }
-    }
-    if (engine === ENGINE_KIMI) {
-      if (accountId !== ownerAccountId) throw new ConflictError('Kimi canonical store requires its account owner', 'kimi_owner_required');
-      input = { ...input, auth: normalizeKimiAuth(input.auth, true) };
-      const head = await runnerValidation.resolveCanonicalPayload(engine, accountId);
-      const current = runnerValidation.validateCanonicalPayload(head);
-      const identity = selectKimiCredential(input.auth);
-      const existing = current ? selectKimiCredential(current.auth) : null;
-      if (head && input.sourceHostId !== null && input.baseCanonicalGeneration !== head.generation && identity?.access !== existing?.access) {
-        throw new ConflictError('Kimi canonical generation changed; retrieve before retrying the login upload', 'kimi_generation_conflict', { account_id: accountId, canonical_generation: head.generation });
-      }
-      const state = canonicalState(db).table('kimiAuthRefreshState').get(accountId!);
-      if (state && state.state !== 'idle' && identity?.refresh === existing?.refresh) {
-        throw new ConflictError('This Kimi refresh credential is fenced; a distinct subscription login is required', 'kimi_login_required');
-      }
-      // An explicit new login is a new lineage, even when its issue timestamp
-      // predates a just-completed server renewal. Historical-pair checks remain.
-      if (current && identity?.refresh !== existing?.refresh && compareRfc3339(String(input.auth.last_refresh), current.last_refresh)! <= 0) {
-        input = { ...input, auth: { ...input.auth, last_refresh: nextCanonicalStamp(current.last_refresh, true) } };
-      }
-    }
-    const rawLastRefresh = typeof input.auth.last_refresh === 'string' ? input.auth.last_refresh.trim() : '';
-    const suppliedLastRefresh = rawLastRefresh || (input.requireLastRefresh ? '' : nowIso());
-    if (!suppliedLastRefresh) {
-      throw new ValidationError('last_refresh is required', { param: 'auth.last_refresh' });
-    }
-    assertReasonableLastRefresh(suppliedLastRefresh, 'auth.last_refresh');
-    const lastRefresh = normalizeLastRefresh(suppliedLastRefresh);
+    const candidate = classifyCandidate(input, runnerValidation);
+    const history = await readHistory(input, candidate, db, keyring, runnerValidation);
+    const { currentRow, current } = history;
+    const decision = arbitrate(input, candidate, history, runner.isConfigured());
+    if (decision.kind === 'existing') return answerExisting(input, decision);
 
-    const withFallback = runnerValidation.ensureAuthsFallback(input.auth, engine);
-    const entries = runnerValidation.normalizeAuthEntries(withFallback, engine);
-    if (!runnerValidation.hasUsableEngineCredential(withFallback, engine)) {
-      throw new ValidationError('payload contains no usable auth tokens', { param: 'auth' });
-    }
-
-    const canonical = runnerValidation.canonicalizeAuthPayload(withFallback, entries, lastRefresh, engine);
-    const encoded = JSON.stringify(canonical);
-    const digest = runnerValidation.calculateDigest(encoded);
-
-    const currentRow = await runnerValidation.resolveCanonicalPayload(engine, accountId);
-    const current = runnerValidation.validateCanonicalPayload(currentRow);
-    const currentDistributable = currentRow ? runnerValidation.canonicalAuthFromPayload(currentRow) : null;
-    const sourceKind = input.sourceKind ?? (input.sourceHostId === null ? 'legacy' : 'host');
-    const nonVerifiedRunnerReadback = input.runnerPending === true || input.runnerFailed === true;
-    const candidateIdentity = inspectCredential(withFallback, engine);
-    const currentIdentity = current ? inspectCredential(current.auth, engine) : null;
-    if (!candidateIdentity) {
-      throw new ValidationError('payload contains no inspectable engine credential', { param: 'auth' });
-    }
-    const candidateFingerprints = pairFingerprints(candidateIdentity, keyring);
-    const sameCredential = (await matchingCredentials(db, engine, { pair: [...candidateFingerprints.values()] })).filter((row) =>
-      accountId === undefined ? !row.accountId : row.accountId === accountId);
-    const currentIdentityMatches = currentRow
-      ? fingerprintMatches(
-          currentRow.pairFingerprint,
-          candidateFingerprints.get(currentRow.fingerprintKid ?? ''),
-        )
-      : false;
-    const historicalIdentityMatch = sameCredential.find(
-      (row) =>
-        row.id !== currentRow?.id &&
-        row.verificationState === 'verified' &&
-        fingerprintMatches(row.pairFingerprint, candidateFingerprints.get(row.fingerprintKid ?? '')),
-    );
-    const newestUnresolvedQuarantine = (await lineageRows(db, engine, accountId, { state: 'verified', not: true, above: currentRow === null ? null : (currentRow.generation ?? 0) }))
-      .sort((a, b) => (b.generation ?? 0) - (a.generation ?? 0))[0];
-    const quarantinedIdentityMatch =
-      newestUnresolvedQuarantine?.verificationState === 'pending' &&
-      fingerprintMatches(
-        newestUnresolvedQuarantine.pairFingerprint,
-        candidateFingerprints.get(newestUnresolvedQuarantine.fingerprintKid ?? ''),
-      )
-        ? newestUnresolvedQuarantine
-        : undefined;
-    if (
-      !nonVerifiedRunnerReadback &&
-      !input.runnerVerified &&
-      currentIdentityMatches &&
-      currentRow &&
-      current &&
-      currentRow.verificationState === 'verified' &&
-      currentDistributable !== null
-    ) {
-      return returnExisting(input, currentRow.id, currentRow.verificationState, current, 'valid', {
-        generation: currentRow.generation ?? undefined,
-        candidateResult: 'current',
-      });
-    }
-    if (
-      historicalIdentityMatch &&
-      !quarantinedIdentityMatch &&
-      currentRow?.verificationState === 'verified' &&
-      current &&
-      currentDistributable !== null
-    ) {
-      return returnExisting(input, currentRow.id, currentRow.verificationState, current, 'outdated', {
-        generation: currentRow.generation ?? undefined,
-        candidateResult: 'historical_replay',
-        definitive: currentRow.verificationState === 'verified',
-      });
-    }
-    if (refreshCredentialExpired(candidateIdentity)) {
-      if (
-        !quarantinedIdentityMatch &&
-        currentRow?.verificationState === 'verified' &&
-        current &&
-        currentDistributable !== null
-      ) {
-        return returnExisting(input, currentRow.id, currentRow.verificationState, current, 'outdated', {
-          generation: currentRow.generation ?? undefined,
-          candidateResult: 'older_internal',
-          definitive: currentRow.verificationState === 'verified',
-        });
-      }
-      throw new ValidationError('credential refresh token is expired', { param: 'auth' });
-    }
-    const isExplicitDescendant =
-      sourceKind === 'runner' || input.runnerVerified || input.runnerPending || input.runnerFailed;
-    if (
-      sourceKind === 'host' && engine !== ENGINE_GROK && engine !== ENGINE_KIMI &&
-      !isExplicitDescendant &&
-      !quarantinedIdentityMatch &&
-      currentIdentity &&
-      currentRow?.verificationState === 'verified' &&
-      current &&
-      currentDistributable !== null
-    ) {
-      const freshness = compareCredentialFreshness(candidateIdentity, currentIdentity);
-      if (freshness !== null && freshness <= 0) {
-        return returnExisting(input, currentRow.id, currentRow.verificationState, current, 'outdated', {
-          generation: currentRow.generation ?? undefined,
-          candidateResult: 'older_internal',
-          definitive: currentRow.verificationState === 'verified',
-        });
-      }
-    }
-    if (
-      (input.runnerVerified || input.runnerPending || input.runnerFailed) &&
-      input.expectedCanonicalDigest &&
-      currentRow &&
-      current &&
-      current.digest !== input.expectedCanonicalDigest
-    ) {
-      return returnExisting(input, currentRow.id, currentRow.verificationState, current, 'outdated');
-    }
-    const runnerRefreshOfCurrent =
-      (input.runnerVerified === true || input.runnerPending === true || input.runnerFailed === true) &&
-      typeof input.expectedCanonicalDigest === 'string' &&
-      current?.digest === input.expectedCanonicalDigest;
-    let mustAdvanceSelectedStamp = false;
-    const hasInternalRunnerVerdict =
-      input.runnerVerified === true || input.runnerPending === true || input.runnerFailed === true;
-    const canLiveVerify = hasInternalRunnerVerdict || runner.isConfigured();
-    if (currentRow?.verificationState === 'failed' && !canLiveVerify) {
-      throw new ServiceUnavailableError(
-        'Auth runner unavailable; failed canonical cannot be replaced without live verification',
-        'runner_unreachable',
-      );
-    }
-    if (!hasInternalRunnerVerdict && !runner.isConfigured()) {
-      throw new ServiceUnavailableError(
-        'Auth runner unavailable; canonical store requires live verification',
-        'runner_unreachable',
-      );
-    }
-    // Pending/failed rows are quarantine, never distributable canonical
-    // credentials. Only a live-verified candidate may repair that state.
-    const currentRepairable =
-      runnerRefreshOfCurrent ||
-      (!nonVerifiedRunnerReadback && quarantinedIdentityMatch !== undefined && canLiveVerify) ||
-      (currentRow?.verificationState === 'failed' && canLiveVerify) ||
-      (currentRow?.verificationState === 'pending' && canLiveVerify) ||
-      (currentRow?.verificationState === 'verified' && currentDistributable === null && canLiveVerify);
-    if (currentRow && current) {
-      if (digest === current.digest && !currentRepairable) {
-        return returnExisting(input, currentRow.id, currentRow.verificationState, current, 'valid');
-      }
-      const generationOrder = compareCanonicalStamps(lastRefresh, current.last_refresh);
-      // An explicit console sign-in is a new lineage even when the head carries
-      // a later stamp (a just-completed renewal, a future-stamped head), as for
-      // Grok/Kimi above. It still has to pass the live gate below, and is then
-      // restamped strictly after the head. Admin uploads keep the old rule.
-      const explicitNewLogin =
-        sourceKind === 'web_login' &&
-        engine !== ENGINE_GROK &&
-        engine !== ENGINE_KIMI &&
-        currentIdentity !== null &&
-        candidateIdentity.refresh !== '' &&
-        candidateIdentity.refresh !== currentIdentity.refresh;
-      if (generationOrder < 0 && !currentRepairable && !explicitNewLogin) {
-        return returnExisting(input, currentRow.id, currentRow.verificationState, current, 'outdated');
-      }
-      // A proven/pending newest lineage must not make an older, still-valid
-      // credential permanently unable to repair the fleet. If it verifies,
-      // restamp it strictly after the failed/pending row. A different candidate
-      // on an exact timestamp tie is likewise allowed through the live gate,
-      // then restamped after verification. Deferring the restamp until after
-      // the runner call lets native updated_auth legitimately echo the submitted
-      // generation instead of looking older than a synthetic pre-probe stamp.
-      if (generationOrder <= 0 && (currentRepairable || explicitNewLogin || digest !== current.digest)) {
-        mustAdvanceSelectedStamp = true;
-      }
-    }
-
-    let verificationState: 'pending' | 'verified' | 'failed' = input.runnerVerified
-      ? 'verified'
-      : input.runnerFailed
-        ? 'failed'
-        : 'pending';
-    let canonicalToStore = canonical;
-    let encodedToStore = encoded;
-    let digestToStore = digest;
-    let entriesToStore = entries;
-    let runnerApplied = false;
-    let runnerSkippedReason = input.runnerFailureReason?.slice(0, 500);
-    let postPersistError: ServiceUnavailableError | undefined;
-    let invalidateSelectedReason: string | undefined;
-
-    // An OAuth candidate past its access-token lifetime cannot be
-    // live-verified without spending its refresh token, and a probe-side spend
-    // races host-side native refreshes of the same rotating grant (a replayed
-    // spent token gets the whole family revoked or locked out — the fleet's
-    // daily forced re-logins). Never probe such a candidate: a verified
-    // canonical wins arbitration non-definitively, and without one the store
-    // stays gated until the uploading host refreshes natively and re-submits.
-    if (!hasInternalRunnerVerdict && unverifiableWithoutRefreshSpend(candidateIdentity)) {
-      if (currentRow?.verificationState === 'verified' && current && currentDistributable !== null) {
-        return returnExisting(input, currentRow.id, currentRow.verificationState, current, 'outdated', {
-          generation: currentRow.generation ?? undefined,
-        });
-      }
-      throw new ServiceUnavailableError(
-        'Access token expired; live verification would spend the refresh token. Awaiting native host refresh.',
-        'candidate_unverifiable_expired',
-      );
-    }
-
+    let plan = initialPlan(input, candidate);
     if (runner.isConfigured() && !input.runnerVerified && !input.runnerPending && !input.runnerFailed) {
+      const { canonical } = candidate;
       const verdict =
         engine === ENGINE_CLAUDE
           ? await runner.verifyClaude({ authJson: canonical })
           : engine === ENGINE_GROK ? await (runner.verifyGrok?.({ authJson: projectGrokAuth(canonical) }) ?? Promise.resolve<RunnerVerifyResult>({ ok: false, status: 'unconfigured', reachable: false }))
           : engine === ENGINE_KIMI ? await (runner.verifyKimi?.({ authJson: projectKimiRunnerAuth(canonical) }) ?? Promise.resolve<RunnerVerifyResult>({ ok: false, status: 'unconfigured', reachable: false }))
           : await runner.verify({ authJson: canonical });
-      const readbackFailure = runnerReadbackFailure(verdict);
-      const applied = prepareRunnerUpdatedAuth(
-        verdict.updated_auth,
-        canonical,
-        lastRefresh,
-        engine,
-        runnerValidation,
-      );
-      const definitiveUnusableReadback =
-        !verdict.ok &&
-        verdict.definitive === true &&
-        (readbackFailure !== null || (verdict.updated_auth !== undefined && !applied.ok));
-      if (definitiveUnusableReadback) {
-        // Current native CLIs may clear their temporary credential file after
-        // an explicit provider rejection. That is not a replacement lineage to
-        // quarantine: the submitted credential is simply dead, and wrappers
-        // must receive the normal 422 path so they can repair from canonical
-        // auth or enter login recovery.
-        throw new ValidationError(
-          `auth candidate failed live verification${verdict.reason ? `: ${verdict.reason}` : ''}`,
-          { param: 'auth' },
-        );
-      }
-      if (readbackFailure) {
-        throw new ServiceUnavailableError(
-          `Auth runner could not safely read refreshed credentials: ${readbackFailure}`,
-          'runner_updated_auth_invalid',
-        );
-      }
-      if (verdict.updated_auth !== undefined && !applied.ok) {
-        const reason = applied.reason ?? 'updated_auth_invalid';
-        throw new ServiceUnavailableError(
-          `Auth runner returned unusable refreshed credentials: ${reason}`,
-          'runner_updated_auth_invalid',
-        );
-      }
-      if (!verdict.ok) {
-        // Native CLIs may rewrite formatting or drop wrapper-only fields while
-        // leaving the selected credential unchanged. Canonicalization collapses
-        // that harmless raw rewrite back to the submitted digest, so apply the
-        // ordinary verdict semantics instead of quarantining an identical
-        // credential generation as though a refresh had consumed it.
-        if (!applied.ok || applied.digest === digest) {
-          if (verdict.definitive) {
-            throw new ValidationError(
-              `auth candidate failed live verification${verdict.reason ? `: ${verdict.reason}` : ''}`,
-              { param: 'auth' },
-            );
-          }
-          // Keep the runner's own words: a reachable runner whose probe was
-          // merely inconclusive is otherwise indistinguishable from an outage.
-          const runnerReason = typeof verdict.reason === 'string' ? verdict.reason.slice(0, 200) : undefined;
-          throw new ServiceUnavailableError(
-            verdict.reachable === true && runnerReason
-              ? `Auth runner verification was inconclusive; canonical store is gated: ${runnerReason}`
-              : 'Auth runner unavailable; canonical store is gated',
-            'runner_unreachable',
-            { runner_reachable: verdict.reachable === true, ...(runnerReason ? { runner_reason: runnerReason } : {}) },
-          );
-        }
-        // The native CLI changed its credential file before its final verdict.
-        // Preserve that new lineage as pending after a retryable failure, or
-        // failed after a definitive rejection; the submitted pre-refresh token
-        // may already have been consumed and must never remain the only copy.
-        canonicalToStore = applied.canonical;
-        encodedToStore = applied.encoded;
-        digestToStore = applied.digest;
-        entriesToStore = applied.entries;
-        verificationState = verdict.definitive ? 'failed' : 'pending';
-        runnerApplied = true;
-        runnerSkippedReason = `${
-          verdict.definitive
-            ? 'runner refreshed credentials then definitively rejected them'
-            : 'runner refresh pending retry'
-        }${verdict.reason ? `: ${verdict.reason}` : ''}`.slice(0, 500);
-        if (
-          currentRow?.verificationState === 'verified' &&
-          currentIdentity &&
-          sharesConsumableCredentialLineage(candidateIdentity, currentIdentity)
-        ) {
-          invalidateSelectedReason = `${
-            verdict.definitive
-              ? 'runner changed credentials before definitive rejection'
-              : 'runner changed credentials before inconclusive verdict'
-          }; prior selected credential may have been consumed${
-            verdict.reason ? `: ${verdict.reason}` : ''
-          }`.slice(0, 500);
-        }
-        postPersistError = new ServiceUnavailableError(
-          verdict.definitive
-            ? 'Auth runner refreshed credentials before rejecting them; replacement saved failed and requires login'
-            : 'Auth runner refreshed credentials but the live probe was inconclusive; refresh saved pending retry',
-          // Wrappers already classify this code as unsafe for offline fallback:
-          // the pre-refresh local token may have been consumed even though the
-          // replacement was safely retained server-side as pending or failed.
-          'runner_updated_auth_invalid',
-        );
-      } else {
-        verificationState = 'verified';
-        if (applied.ok) {
-          canonicalToStore = applied.canonical;
-          encodedToStore = applied.encoded;
-          digestToStore = applied.digest;
-          entriesToStore = applied.entries;
-          runnerApplied = true;
-        }
-      }
+      plan = interpretVerdict(verdict, plan, { engine, candidate, runnerValidation, currentRow, currentIdentity: history.currentIdentity, candidateIdentity: history.candidateIdentity });
     }
+    plan = restampAfterHead(plan, { engine, lastRefresh: candidate.lastRefresh, current, mustAdvanceSelectedStamp: decision.mustAdvanceSelectedStamp, runnerRefreshOfCurrent: decision.runnerRefreshOfCurrent, runnerValidation });
 
-    // Canonical digest changes must also advance the canonical timestamp. This
-    // gives wrappers an ordering key for delayed response races, including a
-    // runner rotation whose native file omitted last_refresh or retained the
-    // submitted value. Auth ordering retains nanoseconds; synthetic rotations
-    // advance by 1 ms for compatibility with existing clients. If the selected
-    // lineage already occupies the +300s ceiling, nextCanonicalStamp fails
-    // closed instead of minting an invalid future generation.
-    if (
-      current &&
-      compareCanonicalStamps(String(canonicalToStore.last_refresh ?? lastRefresh), current.last_refresh) <=
-        0 &&
-      (mustAdvanceSelectedStamp || digestToStore !== current.digest)
-    ) {
-      const advancedStamp = nextCanonicalStamp(current.last_refresh, runnerRefreshOfCurrent || runnerApplied);
-      canonicalToStore = runnerValidation.canonicalizeAuthPayload(
-        canonicalToStore,
-        entriesToStore,
-        advancedStamp,
-        engine,
-      );
-      encodedToStore = JSON.stringify(canonicalToStore);
-      digestToStore = runnerValidation.calculateDigest(encodedToStore);
-    }
-
-    const lastRefreshToStore = String(canonicalToStore.last_refresh ?? lastRefresh);
+    const lastRefreshToStore = String(plan.canonical.last_refresh ?? candidate.lastRefresh);
     // Re-read after the potentially slow runner call. This is the CAS check
     // that prevents an in-flight stale probe from overwriting a newer store.
     const latestRow = await runnerValidation.resolveCanonicalPayload(engine, accountId);
     const latest = runnerValidation.validateCanonicalPayload(latestRow);
-    if (latestRow && latest && latestRow.id !== currentRow?.id) {
-      if (digestToStore === latest.digest) {
-        return returnExisting(input, latestRow.id, latestRow.verificationState, latest, 'valid');
-      }
-      // The row changed while the runner call was in flight. Even if that new
-      // row is pending/failed, it may represent a genuinely newer login. Only
-      // the exact row observed before the probe may be repaired by restamping;
-      // never leapfrog a different lineage during this final CAS.
-      if (compareCanonicalStamps(lastRefreshToStore, latest.last_refresh) <= 0) {
-        return returnExisting(input, latestRow.id, latestRow.verificationState, latest, 'outdated');
-      }
-    }
+    const moved = finalHeadCheck(currentRow, latestRow, latest, plan.digest, lastRefreshToStore);
+    if (moved) return answerExisting(input, moved);
 
-    const now = nowIso();
-    const finalLastRefresh = String(canonicalToStore.last_refresh ?? lastRefreshToStore);
-    const finalIdentity = inspectCredential(canonicalToStore, engine);
-    if (!finalIdentity) {
-      throw new ValidationError('canonical payload contains no inspectable credential', { param: 'auth' });
-    }
-    const finalMetadata = credentialMetadata(finalIdentity, keyring.active());
-    const parentRow = latestRow ?? currentRow;
-    let nextGeneration = (await highestGeneration(db, engine, parentRow?.generation ?? 0)) + 1;
-    const promotesCanonical = verificationState === 'verified';
-    let payloadId = 0;
-    await canonicalTransaction(db, 'auth.canonical.write', async (tx) => {
-      await lockAccount(engine, accountId, input.sourceHostId);
-      if(canonicalContext()){
-        const head=(await readHeads(engine,accountId))[0];
-        if((head?.payloadId??null)!==(parentRow?.id??null))throw new ConflictError('Canonical changed during verification','canonical_generation_conflict');
-        nextGeneration=(await highestGeneration(db,engine,parentRow?.generation??0))+1;
-      }
-      payloadId = await insertCanonicalPayload(tx, {
-        lastRefresh: finalLastRefresh,
-        sha256: digestToStore,
-        sourceHostId: input.sourceHostId,
-        createdAt: now,
-        body: encrypt(encodedToStore, keyring),
-        verificationState,
-        verificationCheckedAt: verificationState === 'pending' ? null : now,
-        verificationReason: runnerSkippedReason ?? null,
-        engine,
-        accountId,
-        generation: nextGeneration,
-        sourceKind,
-        parentPayloadId: parentRow?.id ?? null,
-        ...finalMetadata,
-        supersededAt: promotesCanonical ? null : now,
-        purgeAfter: promotesCanonical ? null : retentionDeadline(now),
-      }, keyring);
+    return commitCandidate(
+      { db, keyring, lockAccount, readHeads, writeHead, persistLegacyEntries, recordHostCanonical, writeStoreLog },
+      { input, plan, currentRow, latestRow, lastRefreshToStore },
+    );
+  }
 
-
-      if (invalidateSelectedReason && currentRow?.verificationState === 'verified') {
-        // The native CLI already replaced the candidate before returning a
-        // non-OK verdict. Its predecessor may have been consumed; atomically
-        // fail the selected head while retaining the replacement in quarantine
-        // so no retrieve can fleet stale pre-refresh bytes.
-        const heads = await readHeads(engine, accountId);
-        if (heads[0]?.payloadId === currentRow.id) {
-          await patchCanonicalPayload(tx, currentRow.id, {
-              verificationState: 'failed',
-              verificationCheckedAt: now,
-              verificationReason: invalidateSelectedReason,
-            });
-        }
-      }
-
-      if (promotesCanonical && parentRow) {
-        await patchCanonicalPayload(tx, parentRow.id, { supersededAt: now, purgeAfter: retentionDeadline(now) });
-      }
-      if (promotesCanonical) {
-        await writeHead(tx,engine, accountId, payloadId, nextGeneration, now);
-      }
-
-      await persistLegacyEntries(tx, payloadId, entriesToStore, canonicalToStore, engine, now);
-      if (promotesCanonical && input.sourceHostId !== null) {
-        await recordHostCanonical(
-          tx,
-          input.sourceHostId,
-          payloadId,
-          digestToStore,
-          finalLastRefresh,
-          engine,
-          now,
-        );
-      }
-      await writeStoreLog(
-        tx,
-        input,
-        promotesCanonical ? 'updated' : 'outdated',
-        digestToStore,
-        now,
-        runnerApplied,
-        runnerSkippedReason,
-        promotesCanonical ? 'accepted' : undefined,
-      );
-    });
-
-    if (promotesCanonical) {
-      wsPublisher.publish('auth.canonical', { engine, account_id: accountId ?? null, generation: nextGeneration });
-    } else if (invalidateSelectedReason) {
-      wsPublisher.publish('auth.invalidated', { engine, account_id: accountId ?? null });
-    }
-    const result: StoreAuthCandidateResult = {
-      status: promotesCanonical ? 'updated' : 'outdated',
-      ...(promotesCanonical ? { auth: engine === ENGINE_GROK ? projectGrokAuth(canonicalToStore) : engine === ENGINE_KIMI ? projectKimiAuth(canonicalToStore) : canonicalToStore } : {}),
-      canonical_last_refresh: finalLastRefresh,
-      canonical_digest: digestToStore,
-      verification_state: verificationState,
-      pending_payload_id: payloadId,
-      runner_applied: runnerApplied,
-      canonical_generation: nextGeneration,
-      ...(promotesCanonical ? { candidate_result: 'accepted' as const } : {}),
-      ...(runnerSkippedReason ? { runner_skipped_reason: runnerSkippedReason } : {}),
-      engine,
-      account_id: accountId,
-    };
-    if (engine === ENGINE_GROK && promotesCanonical) {
-      await setOwnedGrokState(db,accountId!,{ state: 'idle', attemptId: null, basePayloadId: null, baseGeneration: null, pendingPayloadId: null, responseEnc: null, nextAttemptAt: null, errorCode: null, updatedAt: now });
-    }
-    if (engine === ENGINE_KIMI && promotesCanonical) {
-      await setOwnedKimiState(db,accountId!,{ state: 'idle', attemptId: null, basePayloadId: null, baseGeneration: null, pendingPayloadId: null, responseEnc: null, nextAttemptAt: null, errorCode: null, updatedAt: now });
-    }
-    if (postPersistError) throw postPersistError;
-    return result;
+  function answerExisting(input: StoreAuthCandidateInput, decision: ExistingDecision): Promise<StoreAuthCandidateResult> {
+    return returnExisting(input, decision.row.id, decision.row.verificationState, decision.canonical, decision.status, decision.options);
   }
 
   async function returnExisting(
