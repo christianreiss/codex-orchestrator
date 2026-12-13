@@ -164,7 +164,7 @@ describe('quota reserve in owner launch selection', () => {
     expect(ownedPoolPosition(snapshot, 'claude', 2)).toMatchObject({ score: 80, reserve: 0 });
     // Both score through the one rule (`accountScore`); another copy of the arithmetic would let them drift apart.
     const src = (file: string) => readFileSync(resolve(import.meta.dirname, '../../../src', file), 'utf8');
-    for (const file of ['services/account-switch.ts', 'control-plane/streams/provider-leases.ts'])
+    for (const file of ['services/account-switch.ts', 'control-plane/streams/provider-pool.ts'])
       expect(src(file), file).toMatch(/accountScore\(\{/);
   });
 
