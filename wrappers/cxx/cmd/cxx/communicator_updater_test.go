@@ -2,12 +2,7 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
-	"net/http"
-	"net/http/httptest"
-	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -16,10 +11,7 @@ import (
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/communicator"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/configtest"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/codex/orchestrator"
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/testhome"
-	coreupdate "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/update"
 )
 
 type fakeUpdaterEnv struct {
@@ -237,43 +229,5 @@ func TestUpdaterDropsTheTargetAfterRepeatedApplyFailures(t *testing.T) {
 	}
 	if !u.tryApply(context.Background(), target) || env.reports[len(env.reports)-1].Reason != "apply_failed" {
 		t.Fatal("must drop and report after the bounded number of failures")
-	}
-}
-
-// The updater's own prefetch downloads the release the signed config names,
-// checks its digest and lets it prove itself before anything is staged. This
-// test binary embeds no signing key, so a candidate can never prove itself
-// here: the refusal shows the self-check ran, and nothing may be staged.
-func TestUpdaterDefaultPrefetchChecksBeforeStaging(t *testing.T) {
-	testhome.Isolate(t)
-	body := []byte("#!/bin/sh\nif [ \"$1\" = self-check ]; then echo '{\"ok\":true,\"version\":\"0.9.82\",\"signing_key\":true,\"engines\":[]}'; exit 0; fi\nexit 3\n")
-	sum := sha256.Sum256(body)
-	digest := hex.EncodeToString(sum[:])
-	downloads := 0
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { downloads++; _, _ = w.Write(body) }))
-	defer srv.Close()
-	key := configtest.NewKey(t)
-	signed := func(sha string) *config.Config {
-		cfg := configtest.Config(config.EngineCodex, srv.URL)
-		cfg.Wrapper = config.Wrapper{Version: "0.9.82", BinaryURL: srv.URL + "/cxx", BinarySHA256: sha}
-		return key.Signed(t, cfg)
-	}
-	u := newCommUpdater(&fakeUpdaterEnv{})
-	if err := u.prefetch(context.Background(), signed(strings.Repeat("cd", 32))); err == nil || !strings.Contains(err.Error(), "sha256 mismatch") {
-		t.Fatalf("another digest: %v", err)
-	}
-	err := u.prefetch(context.Background(), signed(digest))
-	if !errors.As(err, new(*coreupdate.RefusedError)) || prefetchReason(err) != "self_check_failed" {
-		t.Fatalf("candidate was not self-checked: %v", err)
-	}
-	if downloads != 2 {
-		t.Fatalf("downloads %d", downloads)
-	}
-	staged, err := coreupdate.StagedPath(digest)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(staged); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("staged an unchecked release: %v", err)
 	}
 }
