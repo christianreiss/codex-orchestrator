@@ -175,7 +175,9 @@ shell and inspect `cxx native-entry status`. Provider binaries are not replaced.
 Native arguments use the provider grammar: `status`, `--config`, `-p` and other
 options are not interpreted as wrapper commands or profile shorthand. Use
 `cdx`, `clx`, `cgx` or explicit `cxx <engine>` for wrapper operations. Provider
-login/logout retains the existing central auth protections; native Claude/Grok
+login/logout retains the existing central auth protections (a native `claude login`
+or `claude logout` runs as `claude auth login`/`auth logout`, see the `auth ...` row
+below); native Claude/Grok
 install/update/upgrade is refused so the fleet pin cannot be bypassed, and
 `clx update` / `cgx update` remains the managed update path.
 
@@ -287,13 +289,27 @@ install/update commands remain fleet-owned, including when preceded by options.
 
 Required values (including advisor, prompt-file, subagent-prompt and turn-limit
 flags), optional values, and variadic lists are parsed separately. The root
-value tables follow Claude Code 2.1.336, including the hidden required-value
+value tables follow Claude Code 2.1.336 (re-checked against the 2.1.346 help on
+2026-12-13: only the boolean `--allow-account-switch` is new), including the hidden required-value
 options `--launch-model-request <request>` and `--instruction-dirs <json>`. A command name
 inside a prompt, channel list or resume value stays a value; auth settings are
 inserted before the actual native subcommand (including `accept-program [path]`, which only edits Claude Code's local allowlist of moved or newly installed programs and is forwarded verbatim). Model/effort and help detection use
 the same consumption rules. A launch using `--append-system-prompt-file` reads
 that file and combines its text with the session identity in one native append
 argument, avoiding the native conflict between file and inline forms.
+
+`--restricted` (a boolean, passed through unchanged) removes the built-in tools
+that run commands or code and WebFetch unless `--tools` names them, and ignores
+the user, project and local settings files; managed settings and `--settings`
+still apply. The fleet's runtime overlay comes in through `--settings`, so
+managed authentication, the auto-compact window, the session cleanup period and
+the account-dialog switch stay in force. What clx merges into
+`~/.claude/settings.json` does not: the fleet `statusLine` (so
+`cxx claude-quota-statusline` reports no usage from that session), fleet
+permissions and every `native_settings` value. MCP servers from
+`~/.claude.json` still load unless `--strict-mcp-config` is added. Whether the
+receiver plugin's hooks (`--plugin-dir`) run in restricted mode has not been
+measured.
 
 **Service integration boundary:** managed starts explicitly refuse `daemon`,
 `remote-control` (including `rc`, `remote`, `bridge` and native `sync` aliases),
@@ -371,7 +387,7 @@ Claude settings and MCP merges preserve unreadable or non-object user files and 
 | `status` / `--status` | Responsive local config + `/auth` round-trip (API, auth, and reported runner health) on stdout. Returned canonical credentials can seed/repair the local file but replace a fresher usable local login only when that exact candidate was definitively rejected and the canonical is verified; unreadable config/marker state and failed health return a structured non-zero report. |
 | `doctor` / `--doctor` | Responsive self-diagnostic (config, paths, CLI, usable credentials, parsed settings/MCP state, HTTP reachability, latency, disk, cron) on stdout; an unreadable signed config is rendered as a blocked diagnostic instead of bypassing the terminal UI |
 | `auth-upload` | Stabilize and POST native `~/.claude/.credentials.json`; apply the authoritative response only if that native generation is still current |
-| `auth ...` | Passed through to upstream Claude under the active-child/session leases. `auth login` uploads the resulting generation and applies guarded canonical writeback; `auth logout` journals durable intent before destructive native mutation; `auth status` remains read-only passthrough. The top-level `login`/`logout` aliases follow the same rules. |
+| `auth ...` | Passed through to upstream Claude under the active-child/session leases. `auth login` uploads the resulting generation and applies guarded canonical writeback; `auth logout` journals durable intent before destructive native mutation; `auth status` remains read-only passthrough. The top-level `login`/`logout` aliases follow the same rules and are sent to Claude as `auth login`/`auth logout` (leading options kept), from `clx` and from a native `claude` start alike: since Claude Code 2.1.345 the bare word is no longer a command (with a terminal it starts a session with that word as the prompt, without one the CLI only points to `claude auth login`). `claude -p -- login` sends the word as a prompt. Known gap: clx still classifies a subcommand word after `-p`/`--print` (`claude -p login`) as that subcommand, although Claude Code (2.1.337 and 2.1.346 alike) reads it as a prompt. |
 | `accounts [list\|add\|use]` | Claude account pool: `list [--json]` shows pool, quota, policy and this scope's binding; `add` signs another subscription in through `claude auth login` in an isolated private config dir and enrolls it (`enroll: true`) without touching `~/.claude`; `use <id\|auto>` requests a live switch of this scope (see *Mid-turn switch*), or, with no leased session running, records the account for the next launch. See *Multiple provider accounts*. |
 | `exec -- <cmd...>` | Bypass startup sync; run a single Claude command |
 | `cxx agent ...` | Shared Agent Messaging control surface: `list` (alias `peers`, `--engine codex\|claude\|grok\|kimi`, `--online`), `send`, `request`, `wait`, `reply`, `message <id>`, `cancel`, `listen`, `poll --hook Stop\|UserPromptSubmit` (the Claude ringer hook), `status`, `service install\|remove\|start\|stop\|restart\|status`, `worker --foreground`, and `mcp [--auto]` (the stdio MCP server the managed `cxx-agent` entry launches). Message and reply content is accepted only on stdin. |
@@ -1440,6 +1456,18 @@ this guarantee.
 compaction; `true` leaves native eligibility in control and does not force it
 on. Removing the key withdraws fleet ownership without changing local sibling
 settings. It needs no CLI floor above the 2.1.296 native-settings minimum.
+`precomputeCompactionEnabled` (optional boolean, native default `true`) is
+accepted the same way; 2.1.296 already reads it.
+
+`sandbox.credentials.preset` is `"standard"` (native default: sandboxed commands
+cannot read saved SSH or cloud logins) or `"none"` (the list is off). Any other
+value is rejected with HTTP 422 at that path. Naming it requires an observed CLI
+of 2.1.341, which introduced it: older CLIs ignore the field. Only the leaf is
+owned, so local `sandbox.credentials` siblings stay. `sandbox.allowNewRepositories`
+(optional boolean, default `false`, macOS only; the settings reference says
+`true` weakens the sandbox) requires an observed CLI of 2.1.346. The fleet sets
+neither by default. The 2.1.346 parser (`claude doctor`, offline) accepts all
+three keys and reports a wrong type or preset value as invalid.
 
 `sandbox.allowNestedUserNamespaces` is an optional boolean, default `false`.
 Configuring either boolean value requires a
@@ -1506,7 +1534,9 @@ missing. Thinking tokens are reported only when the native result supplies them.
 
 The registry follows the [official settings reference](https://code.claude.com/docs/en/settings-reference).
 `enforceAnthropicSignIn`, `disableDirectMcpSkills`, `attributionProjectPolicy`,
-`disableWindowsBashCommandSplit` and `allowedAdminConsoleOrgUUIDs`
+`disableWindowsBashCommandSplit`, `allowedAdminConsoleOrgUUIDs`, `lockedEffortLevel`,
+`allowManagedModsOnly`, `permissions.webFetchAllowRulesSkipAsk` and
+`sandbox.allowManagedExcludedCommandsOnly`
 require native managed settings. Fleet user settings reject them with a scope-specific diagnostic.
 The user-scope string `attributionProject` (the claude.ai Project
 that usage reports group a session under) is accepted. Naming it requires an
@@ -1563,9 +1593,11 @@ Deprecated keys `includeCoAuthoredBy`, `disableArtifact`, `voiceEnabled`,
 `keybindingFlavor`, `taskOutputMaxChars`, `ignorePatterns`,
 `permissionExplainerEnabled`, `teammateDefaultModel`, and `subagentStatusLine` are rejected with
 replacement/removal guidance. `model` and top-level `effortLevel` belong in the
-existing model controls. `apiKeyHelper`, `autoUpdatesChannel` and
+existing model controls. `apiKeyHelper`, `customHeadersHelper`, `autoUpdatesChannel` and
 `minimumVersion` cannot be set here because managed authentication and fleet
-version selection own them: managed launches disable native updates and refuse
+version selection own them (`customHeadersHelper`, new in 2.1.341, would run a
+command that adds headers to every model request, a gateway concern of the
+managed launch): managed launches disable native updates and refuse
 native install/update, so `minimumVersion` would have no effect. Idempotent
 migration 0115 removes stored `native_settings.minimumVersion` values without
 touching siblings or historical body/hash snapshots.

@@ -1,4 +1,4 @@
-/** Public user-scope settings, verified against Claude Code 2.1.337 on 2026-12-09.
+/** Public user-scope settings, verified against Claude Code 2.1.346 on 2026-12-13.
  * Sources: https://code.claude.com/docs/en/settings-reference
  * https://github.com/anthropics/claude-code/releases/tag/v2.1.314 (write boundary).
  * Only key names, JSON types and fixed enum values are recorded here. Native
@@ -47,6 +47,7 @@ export const CLAUDE_NATIVE_SETTING_RULES: Readonly<Record<string, ClaudeNativeSe
   "env": {"type": "object"},
   "fileCheckpointingEnabled": {"type": "boolean"},
   "idleCompaction": {"type": "boolean"},
+  "precomputeCompactionEnabled": {"type": "boolean"},
   "plansDirectory": {"type": "string"},
   "skillListingBudgetFraction": {"type": "number"},
   "skillListingMaxDescChars": {"type": "number"},
@@ -142,6 +143,7 @@ export const CLAUDE_NATIVE_SETTING_RULES: Readonly<Record<string, ClaudeNativeSe
   "forceLoginOrgUUID": {"type": ["string", "array"]},
   "gcpAuthRefresh": {"type": "string"},
   "otelHeadersHelper": {"type": "string"},
+  "customHeadersHelper": {"type": "string"},
   "autoUpdatesChannel": {"type": "string", "values": ["latest", "stable"]},
   "minimumVersion": {"type": "string"},
   "cleanupPeriodDays": {"type": "number"},
@@ -192,7 +194,9 @@ export const CLAUDE_MANAGED_ONLY_SETTINGS: readonly string[] = [
   "wslInheritsWindowsSettings",
   "attributionProjectPolicy",
   "disableWindowsBashCommandSplit",
-  "allowedAdminConsoleOrgUUIDs"
+  "allowedAdminConsoleOrgUUIDs",
+  "lockedEffortLevel",
+  "allowManagedModsOnly"
 ];
 
 export const CLAUDE_GLOBAL_ONLY_SETTINGS: readonly string[] = [
@@ -232,6 +236,7 @@ export const CLAUDE_NATIVE_NESTED_SETTING_RULES: Readonly<Record<string, ClaudeN
   "sandbox.excludedCommands": {"type": "array", "items": "string"},
   "sandbox.allowUnsandboxedCommands": {"type": "boolean"},
   "sandbox.allowNestedUserNamespaces": {"type": "boolean"},
+  "sandbox.allowNewRepositories": {"type": "boolean"},
   "sandbox.filesystem": {"type": "object"},
   "sandbox.filesystem.allowWrite": {"type": "array", "items": "string"},
   "sandbox.filesystem.denyWrite": {"type": "array", "items": "string"},
@@ -249,6 +254,7 @@ export const CLAUDE_NATIVE_NESTED_SETTING_RULES: Readonly<Record<string, ClaudeN
   "sandbox.credentials.allowPlaintextInject": {"type": "boolean"},
   "sandbox.credentials.awsPairs": {"type": "array"},
   "sandbox.credentials.sigv4": {"type": "object"},
+  "sandbox.credentials.preset": {"type": "string", "values": ["standard", "none"]},
   "sandbox.network": {"type": "object"},
   "sandbox.network.allowUnixSockets": {"type": "array", "items": "string"},
   "sandbox.network.allowAllUnixSockets": {"type": "boolean"},
@@ -278,6 +284,8 @@ export const CLAUDE_MANAGED_ONLY_NESTED_SETTINGS: readonly string[] = [
   "sandbox.bwrapPath",
   "sandbox.socatPath",
   "sandbox.network.allowManagedDomainsOnly",
+  "sandbox.allowManagedExcludedCommandsOnly",
+  "permissions.webFetchAllowRulesSkipAsk",
   "strictPluginOnlyCustomization.skills",
   "strictPluginOnlyCustomization.agents",
   "strictPluginOnlyCustomization.hooks",

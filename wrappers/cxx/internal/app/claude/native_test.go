@@ -85,32 +85,64 @@ func TestNativeUpdaterCannotBypassFleetPin(t *testing.T) {
 	}
 }
 
-func TestNativeAuthMutationPassesExactVendorArgv(t *testing.T) {
+// Claude Code 2.1.345 dropped the top-level `login`/`logout` commands: in a
+// terminal the bare word starts a session with it as the prompt, without one the
+// CLI only prints a pointer to `claude auth login`. The fake below models that
+// (bare word exits 0 without touching credentials), so forwarding it verbatim
+// would report an upload or a local logout that never happened.
+func TestNativeAuthMutationForwardsCurrentAuthGrammar(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	path := filepath.Join(t.TempDir(), "claude")
 	argvFile := filepath.Join(t.TempDir(), "argv")
 	t.Setenv("CXX_NATIVE_TEST_ARGV", argvFile)
 	t.Setenv("CLX_CLAUDE_BIN", path)
-	if err := os.WriteFile(path, []byte("#!/bin/sh\nprintf '%s\n' \"$@\" > \"$CXX_NATIVE_TEST_ARGV\"\nexit 7\n"), 0700); err != nil {
+	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$CXX_NATIVE_TEST_ARGV\"\n" +
+		"while [ \"$1\" = --settings ] || [ \"$1\" = --advisor ]; do shift 2; done\n" +
+		"case \"$1\" in login|logout) exit 0 ;; esac\nexit 7\n"
+	if err := os.WriteFile(path, []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
-	for _, args := range [][]string{{"login", "--method", "oauth"}, {"logout"}, {"auth", "login", "--method", "oauth"}, {"auth", "logout"}} {
+	for _, tc := range []struct{ args, want []string }{
+		{[]string{"login", "--method", "oauth"}, []string{"auth", "login", "--method", "oauth"}},
+		{[]string{"logout"}, []string{"auth", "logout"}},
+		{[]string{"--advisor", "opus", "login", "--email", "a@example.invalid"}, []string{"--advisor", "opus", "auth", "login", "--email", "a@example.invalid"}},
+		{[]string{"--advisor", "opus", "logout"}, []string{"--advisor", "opus", "auth", "logout"}},
+		{[]string{"auth", "login", "--method", "oauth"}, []string{"auth", "login", "--method", "oauth"}},
+		{[]string{"auth", "logout"}, []string{"auth", "logout"}},
+	} {
+		_ = os.Remove(argvFile)
 		var stdout, stderr bytes.Buffer
-		if code := runClaudeAuthMutation(context.Background(), &config.Config{Host: config.Host{Secure: true}}, args, &stdout, &stderr, true); code != 7 {
-			t.Fatalf("code=%d stderr=%q", code, stderr.String())
+		if code := runClaudeAuthMutation(context.Background(), &config.Config{Host: config.Host{Secure: true}}, tc.args, &stdout, &stderr); code != 7 {
+			t.Fatalf("%v: code=%d stdout=%q stderr=%q", tc.args, code, stdout.String(), stderr.String())
+		}
+		if strings.Contains(stdout.String(), "credentials uploaded") || strings.Contains(stdout.String(), "logout recorded") {
+			t.Fatalf("%v: reported an auth change the CLI never made: %q", tc.args, stdout.String())
 		}
 		body, err := os.ReadFile(argvFile)
 		if err != nil {
 			t.Fatal(err)
 		}
-		forwarded := strings.Split(strings.TrimSuffix(string(body), "\n"), "\n")
-		// The existing managed runtime auth overlay prepends its settings path.
-		if len(forwarded) >= 2 && forwarded[0] == "--settings" {
-			forwarded = forwarded[2:]
+		var forwarded []string
+		lines := strings.Split(strings.TrimSuffix(string(body), "\n"), "\n")
+		for i := 0; i < len(lines); i++ {
+			// The managed runtime auth overlay inserts its settings path
+			// before the subcommand.
+			if lines[i] == "--settings" {
+				i++
+				continue
+			}
+			forwarded = append(forwarded, lines[i])
 		}
-		if !reflect.DeepEqual(forwarded, args) {
-			t.Fatalf("native auth args changed: got %v args=%v", forwarded, args)
+		if !reflect.DeepEqual(forwarded, tc.want) {
+			t.Fatalf("native auth args: got %v want %v (args=%v)", forwarded, tc.want, tc.args)
 		}
+	}
+}
+
+// After `--` the word is a prompt, never the login alias.
+func TestNativeSeparatorKeepsLoginAPrompt(t *testing.T) {
+	if got := authMutationKind([]string{"-p", "--", "login"}); got != "" {
+		t.Fatalf("literal prompt classified as %q", got)
 	}
 }
 

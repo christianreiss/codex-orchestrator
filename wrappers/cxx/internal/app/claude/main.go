@@ -599,7 +599,7 @@ func runMode(args []string, stdout, stderr io.Writer, native bool, choices ...*q
 				execArgs = args
 			}
 			if authMutationKind(execArgs) != "" {
-				return runClaudeAuthMutation(ctx, cfg, execArgs, stdout, stderr, native)
+				return runClaudeAuthMutation(ctx, cfg, execArgs, stdout, stderr)
 			}
 			exit, err := claude.RunWithAuthSession(ctx, cfg, execArgs, commandSession)
 			if err != nil {
@@ -651,23 +651,30 @@ func authMutationKind(args []string) string {
 	return ""
 }
 
+// normalizeClaudeAuthMutationArgs rewrites the top-level `login`/`logout`
+// aliases to `auth login`/`auth logout`, keeping any leading options. Claude
+// Code 2.1.345 removed those aliases: the bare word is a prompt there (a
+// terminal starts a session with it, otherwise the CLI only prints a pointer),
+// so forwarding it would run the auth journal around a command that never logs
+// in or out. `auth …` exists in every supported version, so the rewrite is
+// unconditional, for clx and native starts alike.
 func normalizeClaudeAuthMutationArgs(args []string) []string {
-	if len(args) == 0 || (args[0] != "login" && args[0] != "logout") {
+	at, ok := claude.NativeSubcommandIndex(args)
+	if !ok || (args[at] != "login" && args[at] != "logout") {
 		return args
 	}
 	out := make([]string, 0, len(args)+1)
-	out = append(out, "auth", args[0])
-	out = append(out, args[1:]...)
+	out = append(out, args[:at]...)
+	out = append(out, "auth")
+	out = append(out, args[at:]...)
 	return out
 }
 
 var errClaudeCanonicalWon = errors.New("server verified canonical Claude credentials won upload arbitration")
 
-func runClaudeAuthMutation(ctx context.Context, cfg *config.Config, args []string, stdout, stderr io.Writer, native ...bool) (code int) {
+func runClaudeAuthMutation(ctx context.Context, cfg *config.Config, args []string, stdout, stderr io.Writer) (code int) {
 	kind := authMutationKind(args)
-	if len(native) == 0 || !native[0] {
-		args = normalizeClaudeAuthMutationArgs(args)
-	}
+	args = normalizeClaudeAuthMutationArgs(args)
 	var (
 		session     *claude.AuthSession
 		logoutPeers bool

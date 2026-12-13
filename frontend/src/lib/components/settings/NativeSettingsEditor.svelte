@@ -25,7 +25,7 @@
   const parse = (text: string) => profiles ? parseNativeProfiles(text) : parseNativeSettings(text);
   const references = {
     codex: { version: "0.177.4", url: "https://learn.chatgpt.com/docs/config-file/config-reference" },
-    claude: { version: "2.1.337", url: "https://code.claude.com/docs/en/settings-reference" },
+    claude: { version: "2.1.346", url: "https://code.claude.com/docs/en/settings-reference" },
     grok: { version: "1.0.106", url: "https://docs.grok.com/build/settings/reference" },
     kimi: { version: "2.10.0", url: "https://moonshotai.github.io/kimi-code/en/configuration/config-files.html" },
   };
@@ -133,6 +133,7 @@
       Set true to block Write, Edit and NotebookEdit outside working directories in every permission mode.
       permissions.denyInsteadOfPrompting requires Claude Code 2.1.319 or newer, including an explicit false.
       Set true to deny calls that would wait for approval; it stays unset by default. False does not override true from another settings scope.
+      sandbox.credentials.preset requires Claude Code 2.1.341 or newer; sandbox.allowNewRepositories requires 2.1.346 or newer.
       Desktop-only sshHostCommands is configured in Claude Desktop.
     </p>
   {/if}
