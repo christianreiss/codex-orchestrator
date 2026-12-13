@@ -7,6 +7,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as schema from '../../../src/db/schema.js';
 import { ownedPoolPosition } from '../../../src/control-plane/streams/provider-leases.js';
 import { AccountSwitchService } from '../../../src/services/account-switch.js';
+import { ProviderAccountsService } from '../../../src/services/provider-accounts.js';
+import { withPoolPositions } from '../../../src/routes/admin/accounts/drain.js';
 import { ownedEmulation } from '../../../src/services/quota-emulation.js';
 import { readQuotaPolicy } from '../../../src/services/quota-policy.js';
 import { memoryOwner } from '../../helpers/memory-owner.js';
@@ -50,6 +52,12 @@ describe('pool rules shared by the console and the launch pick', () => {
     expect(headless.proven).toBe(false);
     expect(headless.proof_gap).toBe('account_unusable');
     expect(pool.find((a) => a.id === 1)!.verified).toBe(true);
+    // The console row's pool position follows the same rule; the row keeps the newest credential's verdict.
+    const rows = await withPoolPositions(h.db, await new ProviderAccountsService(h.db, testKeyring()).list('claude'), NOW);
+    const row = rows.find((a) => a.id === 2)!;
+    expect(row.verification_state).toBe('verified');
+    expect(row.pool.usable).toBe(false);
+    expect(rows.find((a) => a.id === 1)!.pool.usable).toBe(true);
   });
 
   it('scores a Kimi reading kept after a failed fetch at launch as the console does', async () => {

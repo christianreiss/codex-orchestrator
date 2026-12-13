@@ -6,6 +6,7 @@ import type { Keyring } from '../security/keyring.js';
 import { nowIso } from '../util/timestamp.js';
 import type { Engine } from '../util/engine.js';
 import { mutateOwnerState, ownerRuntimeFor } from '../control-plane/state/runtime.js';
+import type { OwnerStateSnapshot } from '../control-plane/state/store.js';
 import { isLiveLease, ownedAccount, ownedAccountUsable } from '../control-plane/streams/provider-leases.js';
 import { pickLaunchAccount, projectPool } from '../control-plane/streams/provider-pool.js';
 import { stageUpdate } from '../control-plane/state/rows.js';
@@ -228,6 +229,16 @@ export interface PoolPositionInput {
   refresh_state?: string | null;
   /** The account's quota reserve (`provider_accounts.reserve_percent`); absent: none. */
   reserve_percent?: number | null;
+}
+
+/**
+ * The verdict a listed account counts with in the pool. The list shows the
+ * newest credential's verdict when the head pointer is empty; a launch or a
+ * switch commit can serve only the head (`ownedAccountUsable`), so without
+ * one the account counts as not verified.
+ */
+export function headVerdict(snapshot: OwnerStateSnapshot, account: { id: number; verification_state: string }): string {
+  return snapshot.accounts.get(account.id)?.payloadId ? account.verification_state : 'pending';
 }
 
 /**
@@ -473,10 +484,7 @@ export class AccountSwitchService {
       .filter((a) => a.state !== 'removed')
       .map((a) => {
         const usage = a.usage as Record<string, unknown>;
-        // The listed verdict is the newest credential's when the head pointer
-        // is empty; a launch or a switch commit can serve only the head
-        // (`ownedAccountUsable`), so without one the account is not usable here either.
-        const verification = owned.accounts.get(a.id)?.payloadId ? a.verification_state : 'pending';
+        const verification = headVerdict(owned, a);
         // An active overdrive drain suspends the reserve for scoring and limits.
         const position = poolPosition({ ...a, verification_state: verification, reserve_percent: effectiveReserve(a.reserve_percent, drains.find((d) => d.account_id === a.id)) }, now);
         const billing = a.engine === 'grok' ? grokPoolWindow(usage.current_window as GrokUsageWindow | null | undefined, now) : null;
