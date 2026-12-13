@@ -18,7 +18,7 @@ profile sidecars, Claude `settings.json`, Grok `config.toml` and Kimi Code `conf
 editors complement the existing model, effort, posture, MCP and authentication
 controls. This is not a claim that every native file or enterprise policy plane
 can be authored centrally. Coverage was reviewed against Codex 0.175.0
-(2026-12-09), Claude Code 2.1.337 (2026-12-09), Grok Build 1.0.106 (2026-12-09) and Kimi Code 2.9.1 (2026-12-09).
+(2026-12-09), Claude Code 2.1.346 (2026-12-13), Grok Build 1.0.106 (2026-12-09) and Kimi Code 2.9.1 (2026-12-09).
 
 | Engine | Centrally authored | Remains native-owned | Decision and reason |
 | --- | --- | --- | --- |

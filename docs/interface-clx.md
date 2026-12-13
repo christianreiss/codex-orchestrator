@@ -1440,6 +1440,18 @@ this guarantee.
 compaction; `true` leaves native eligibility in control and does not force it
 on. Removing the key withdraws fleet ownership without changing local sibling
 settings. It needs no CLI floor above the 2.1.296 native-settings minimum.
+`precomputeCompactionEnabled` (optional boolean, native default `true`) is
+accepted the same way; 2.1.296 already reads it.
+
+`sandbox.credentials.preset` is `"standard"` (native default: sandboxed commands
+cannot read saved SSH or cloud logins) or `"none"` (the list is off). Any other
+value is rejected with HTTP 422 at that path. Naming it requires an observed CLI
+of 2.1.341, which introduced it: older CLIs ignore the field. Only the leaf is
+owned, so local `sandbox.credentials` siblings stay. `sandbox.allowNewRepositories`
+(optional boolean, default `false`, macOS only; the settings reference says
+`true` weakens the sandbox) requires an observed CLI of 2.1.346. The fleet sets
+neither by default. The 2.1.346 parser (`claude doctor`, offline) accepts all
+three keys and reports a wrong type or preset value as invalid.
 
 `sandbox.allowNestedUserNamespaces` is an optional boolean, default `false`.
 Configuring either boolean value requires a
@@ -1506,7 +1518,9 @@ missing. Thinking tokens are reported only when the native result supplies them.
 
 The registry follows the [official settings reference](https://code.claude.com/docs/en/settings-reference).
 `enforceAnthropicSignIn`, `disableDirectMcpSkills`, `attributionProjectPolicy`,
-`disableWindowsBashCommandSplit` and `allowedAdminConsoleOrgUUIDs`
+`disableWindowsBashCommandSplit`, `allowedAdminConsoleOrgUUIDs`, `lockedEffortLevel`,
+`allowManagedModsOnly`, `permissions.webFetchAllowRulesSkipAsk` and
+`sandbox.allowManagedExcludedCommandsOnly`
 require native managed settings. Fleet user settings reject them with a scope-specific diagnostic.
 The user-scope string `attributionProject` (the claude.ai Project
 that usage reports group a session under) is accepted. Naming it requires an
@@ -1563,9 +1577,11 @@ Deprecated keys `includeCoAuthoredBy`, `disableArtifact`, `voiceEnabled`,
 `keybindingFlavor`, `taskOutputMaxChars`, `ignorePatterns`,
 `permissionExplainerEnabled`, `teammateDefaultModel`, and `subagentStatusLine` are rejected with
 replacement/removal guidance. `model` and top-level `effortLevel` belong in the
-existing model controls. `apiKeyHelper`, `autoUpdatesChannel` and
+existing model controls. `apiKeyHelper`, `customHeadersHelper`, `autoUpdatesChannel` and
 `minimumVersion` cannot be set here because managed authentication and fleet
-version selection own them: managed launches disable native updates and refuse
+version selection own them (`customHeadersHelper`, new in 2.1.341, would run a
+command that adds headers to every model request, a gateway concern of the
+managed launch): managed launches disable native updates and refuse
 native install/update, so `minimumVersion` would have no effect. Idempotent
 migration 0115 removes stored `native_settings.minimumVersion` values without
 touching siblings or historical body/hash snapshots.

@@ -25,6 +25,7 @@ const reserved: Readonly<Record<string, string>> = {
   model: 'Use the model control.',
   effortLevel: 'Use the reasoning effort control, or modelSettings for per-model defaults.',
   apiKeyHelper: 'Authentication is owned by the managed launch and overrides apiKeyHelper.',
+  customHeadersHelper: 'Model request routing and authentication are owned by the managed launch; a header helper on every model request is not offered.',
   autoUpdatesChannel: 'Native updates are disabled; use the fleet Claude version control.',
   // Only constrains native auto-updates and `claude update`, both off under managed launches.
   minimumVersion: 'Native updates are disabled; use the fleet Claude version control.',
