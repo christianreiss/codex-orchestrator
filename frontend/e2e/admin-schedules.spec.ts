@@ -11,7 +11,7 @@ async function fixture(page:Page, manage=true) {
   if(path==='/admin/auth/status') return json({authenticated:true,enforced:true,user:{id:1,username:'operator',roles:['owner']},capabilities:['admin.read','agent_messaging.read',...(manage?['agent_messaging.manage']:[])]});
   if(path==='/admin/setup/status')return json({setup_complete:true,critical_complete:true,checks:[],next_actions:[],wizard:{completed_at:new Date().toISOString(),dismissed_at:null}});
   if(path==='/admin/ws/info')return json({enabled:false});
-  if(path==='/admin/agent-messaging/addresses')return json({addresses:[{id:target.slice(6),address:target,name:'Beate',alias:'Review agent',engine:'codex',username:'chris',fqdn:'host.example',host_id:1}]});
+  if(path==='/admin/agent-messaging/addresses')return json({addresses:[{id:target.slice(6),address:target,name:'Beate',alias:'Review agent',engine:'codex',username:'ada',fqdn:'host.example',host_id:1}]});
   if(path==='/admin/schedules' && req.method()==='GET')return json({schedules:schedule?[schedule]:[],next_cursor:null});
   if(path==='/admin/schedules' && req.method()==='POST') {
    const body=req.postDataJSON();calls.push({method:req.method(),body});schedule={...body,id,version:1,next_due_at:'2026-10-08T12:05:00Z',created_by:'admin:1',updated_by:'admin:1'};return json({schedule,runs:[]});

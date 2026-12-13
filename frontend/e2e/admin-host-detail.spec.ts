@@ -14,7 +14,7 @@ async function fixture(page: Page, overrides = false, manage = true, singleEngin
     grok_client_version: '1.0.50', model_override: overrides ? 'gpt-6.1-sol' : null,
     effective_auto_update_enabled: true, reverse_dns_mode: 'global',
   };
-  let daemon = { host_id: 1, enabled: true, username: 'chris', default_cwd: '', max_parallel: 8, idle_minutes: 60, question_minutes: 1440,
+  let daemon = { host_id: 1, enabled: true, username: 'ada', default_cwd: '', max_parallel: 8, idle_minutes: 60, question_minutes: 1440,
     access: { secure: true, allowed: true }, health: { state: 'green', reasons: [], heartbeat_at: stamp, used_slots: 0, max_slots: 8 }, sessions: [] };
   const writes: { path: string; value: any }[] = [];
   await page.routeWebSocket('**/host-detail-ws', ws => { ownerStream(ws); });
@@ -54,7 +54,7 @@ for (const width of [320, 1440]) for (const managedSessions of [2, null]) {
     await page.setViewportSize({ width, height: 900 });
     await fixture(page);
     await page.route('**/admin/communicators', route => route.fulfill({ json: { status: 'ok', data: {
-      enabled: true, connections: [{ host_id: 1, username: 'chris', version: '0.9.149', sessions: 9,
+      enabled: true, connections: [{ host_id: 1, username: 'ada', version: '0.9.149', sessions: 9,
         ...(managedSessions === null ? {} : { transport_leases: 9, managed_sessions: managedSessions }),
         requests: 42, connected_at: new Date().toISOString(), synced_at: null }],
     } } }));

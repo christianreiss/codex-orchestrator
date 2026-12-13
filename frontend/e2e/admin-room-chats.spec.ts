@@ -101,7 +101,7 @@ async function fixture(page: Page) {
       return json({
         authenticated: true,
         enforced: true,
-        user: { id: 1, username: "Chris", roles: ["owner"] },
+        user: { id: 1, username: "Ada", roles: ["owner"] },
         capabilities: [
           "agent_portal.read",
           "agent_portal.manage",
@@ -202,7 +202,7 @@ async function fixture(page: Page) {
         events.push({
           id: b.client_request_id,
           actor: "admin:1",
-          name: "Chris",
+          name: "Ada",
           created_at: new Date().toISOString(),
           content: b.content,
           attachments: b.attachments,
@@ -492,7 +492,7 @@ test("one Send defaults to everyone, notes are explicit, and replies select the 
   await expect(quote).toContainText("release candidate");
   await quote.click();
   await expect(original).toBeFocused();
-  await page.getByRole("article", { name: "Message from Chris" }).first().getByRole("button", { name: "Reply", exact: true }).click();
+  await page.getByRole("article", { name: "Message from Ada" }).first().getByRole("button", { name: "Reply", exact: true }).click();
   await expect(target).toHaveText("To: Everyone");
 });
 
@@ -606,7 +606,7 @@ test("new messages retain the reading position, and unresolvable replies explain
   state.events.push(...Array.from({ length: 12 }, (_, i) => ({ ...state.events[0], id: `event-${i}`, created_at: new Date(Date.now() + i + 1).toISOString(), content: `Review ${i}. ` + "Further evidence. ".repeat(25) })));
   state.events[0].content = Array.from({length: 45}, (_, i) => `Evidence paragraph ${i + 1}.`).join("\n\n");
   state.events[0].reply_to = "older-event";
-  Object.assign(state.events[0], { actor: "admin:1", name: "Chris", deliveries: [{ address_id: AGENT, status: "unreachable", raw_status: null }] });
+  Object.assign(state.events[0], { actor: "admin:1", name: "Ada", deliveries: [{ address_id: AGENT, status: "unreachable", raw_status: null }] });
   await page.goto(`/admin/agents?room=${GROUP}`);
   const history = page.getByRole("region", { name: "Conversation history" });
   await history.evaluate(node => { node.scrollTop = 0; node.dispatchEvent(new Event("scroll")); });
@@ -706,7 +706,7 @@ test("own room messages summarise who answered in room words, and the header cou
   );
   state.agents[0].activity = { state: "working", wait_reason: null, source: "hook", changed_at: at(0), expires_at: null };
   state.events.push(
-    { id: "ask", actor: "admin:1", name: "Chris", created_at: at(10), content: "Who checked the rollout?", attachments: [], kind: "chat",
+    { id: "ask", actor: "admin:1", name: "Ada", created_at: at(10), content: "Who checked the rollout?", attachments: [], kind: "chat",
       deliveries: [
         { address_id: AGENT, status: "accepted", raw_status: "accepted" },
         { address_id: morgan, status: "completed", raw_status: "completed" },
@@ -719,7 +719,7 @@ test("own room messages summarise who answered in room words, and the header cou
   );
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`/admin/agents?room=${GROUP}`);
-  const own = page.getByRole("article", { name: "Message from Chris" });
+  const own = page.getByRole("article", { name: "Message from Ada" });
   const summary = own.getByText("1 of 3 answered · 1 working · 1 not reached", { exact: true });
   await expect(summary).toBeVisible();
   await summary.click();

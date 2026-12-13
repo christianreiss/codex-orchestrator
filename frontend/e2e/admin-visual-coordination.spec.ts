@@ -83,7 +83,7 @@ for (const width of [320, 1440]) {
     const card = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Capture baseline", exact: true }) });
     await card.scrollIntoViewIfNeeded();
     // Claims have no expiry: the badge names the role and the holder, and whether it is connected.
-    await expect(card.getByText(/^code · chris on crane\.example/)).toBeVisible();
+    await expect(card.getByText(/^code · ada on crane\.example/)).toBeVisible();
 
     const due = card.getByText(/^due /);
     const dueSpacing = await due.evaluate((element) => {

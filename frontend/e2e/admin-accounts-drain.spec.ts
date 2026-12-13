@@ -16,7 +16,7 @@ const activeDrain = {
 function stop(id: string, name: string, mode: "continue" | "manual", reason: string | null) {
   return {
     id, state: "open", version: 3, engine: "claude", host: { id: 7, fqdn: "build01.example" }, agent: { address: `agent:${id}`, launch_name: name },
-    session_id: `sess-${id}`, native_session_id: `native-${id}`, username: "chris", cwd: "/srv/app", account: { id: 1, label: "Claude Alpha" }, window: "long",
+    session_id: `sess-${id}`, native_session_id: `native-${id}`, username: "ada", cwd: "/srv/app", account: { id: 1, label: "Claude Alpha" }, window: "long",
     reset_at: reset, proof: "quota_limit", stopped_at: "2026-11-28T09:00:00Z", watchdog_id: null, schedule_id: null, resume_mode: null, resolved_at: null,
     resolved_by: null, last_error: null, resume: { mode, reason, command: `clx resume native-${id}` },
   };
