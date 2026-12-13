@@ -24,7 +24,7 @@ can be authored centrally. Coverage was reviewed against Codex 0.175.0
 | --- | --- | --- | --- |
 | Codex | Current user configuration and named profile layers | System `requirements.toml`, MDM and cloud Agent Security policy; repository config | Requirements enforce constraints with separate authority and platform/cloud applicability. Writing them as user defaults would not enforce them. Repository policy belongs to that repository. |
 | Claude | Current user `settings.json`; managed MCP entries and existing native artifact collections | General `managed-settings.json`/drop-ins and cloud enterprise policy; global preferences/state in `~/.claude.json`; project/local settings; Desktop-only `sshHostCommands` | Native global state also contains sign-in and project trust. Native `/config` owns its local preferences. Enterprise policies take precedence over defaults and require a separate policy deployment contract. The existing narrow channels-policy drop-in remains supported. |
-| Kimi Code | Validated user paths of `config.toml`, native Skills, `mcp.json` and AGENTS.md | `tui.toml`, project registry/trust records, private per-launch credentials/identity, remote-runtime provisioning and the 2.9.0 organization-managed scope (`/etc/kimi/code/`, macOS `/Library/Application Support/Kimi/Code/`: `config.toml`, `config.d/*.toml`, `policy.toml`, `AGENTS.md`, `rules/*.md`, `mcp.json`, `plugins/`) | File defaults and declarations do not establish trust, refresh credentials or provision remote runtimes; see [ckx](interface-ckx.md#native-configuration-maintenance-2026-11-17). The managed scope is OS-admin owned, read only when root-owned and not group/other-writable, and outranks user config and env; authoring it as user defaults would not enforce it, so it would need its own policy deployment contract. `ckx doctor` reports it and warns when `policy.toml` can drop the fleet hooks or MCP servers. |
+| Kimi Code | Validated user paths of `config.toml`, native Skills, `mcp.json` and AGENTS.md | `tui.toml`, project registry/trust records, private per-launch credentials/identity, remote-runtime provisioning and the 2.9.0 organization-managed scope (`/etc/kimi/code/`, macOS `/Library/Application Support/Kimi/Code/`: `config.toml`, `config.d/*.toml`, `policy.toml`, `AGENTS.md`, `rules/*.md`, `mcp.json`, `plugins/`) | File defaults and declarations do not establish trust, refresh credentials or provision remote runtimes; see [ckx](interface-ckx.md#native-configuration-maintenance). The managed scope is OS-admin owned, read only when root-owned and not group/other-writable, and outranks user config and env; authoring it as user defaults would not enforce it, so it would need its own policy deployment contract. `ckx doctor` reports it and warns when `policy.toml` can drop the fleet hooks or MCP servers. |
 | Grok | Current user `config.toml`, including references to local sandbox profiles | `managed_config.toml`, signed `requirements.toml`/MDM, `pager.toml`, custom sandbox profile files and project configuration | Managed defaults and enforced signed requirements have different precedence. Machine-local UI customizations and filesystem-specific sandbox artifacts remain provisioned on their host; the config editor may select an existing profile. |
 
 These exclusions preserve the engines' native configuration layering; they do
@@ -43,7 +43,7 @@ Grok user defaults and supported version layers reject numeric values outside
 the stable 1.0.70 reference's documented bounds, rather than let the native CLI
 silently clamp them. This covers batch-Dream budgets, prompt suggestions,
 long-reasoning reminders, per-model compaction percentages and subagent retry
-attempts; [the exact ranges](interface-cgx.md#native-configuration-maintenance-2026-10-26)
+attempts; [the exact ranges](interface-cgx.md#native-configuration-maintenance)
 retain native number-versus-integer types. Invalid historical snapshots remain
 available for explicit correction with their original body/hash and a validation
 error; this validation change performs no data migration.
@@ -53,7 +53,7 @@ an exact `allow|deny|ask` action is required; optional tool, pattern and
 `glob|domain` matching mode retain native defaults. Unknown fields and rules the
 CLI would skip are rejected with indexed paths before save or preview, including
 conditional layers. The editor keeps invalid historical snapshots visible for
-correction. See [the permission rule contract](interface-cgx.md#native-configuration-maintenance-2026-10-26).
+correction. See [the permission rule contract](interface-cgx.md#native-configuration-maintenance).
 
 Fixed Grok nested user tables (named auth/model providers, marketplace sources,
 MCP setup, reasoning-effort menus, S3 output and worktree GC) receive full known
@@ -62,7 +62,7 @@ effort menus are supported. Invalid saved snapshots remain editable rather than
 being silently pruned. Native defaults, short-token-TTL helper behavior and the
 optional read-only S3 fallback are preserved. Validation executes no helper,
 connection, download or cleanup; native selection/preferences stay on the host.
-See [the detailed contracts and ranges](interface-cgx.md#native-configuration-maintenance-2026-10-26).
+See [the detailed contracts and ranges](interface-cgx.md#native-configuration-maintenance).
 
 Kimi user settings preserve literal map names, reject wrong nested types and
 ignored retirements, and support existing `default_provider` / `model_catalog`
@@ -71,7 +71,7 @@ the newly unreserved `primary` subagent-pool alias require observed 2.6.2+.
 Migration 0134 and stored reads heal exact old loop names and remove obsolete
 secondary tuning/force and task concurrency keys while preserving siblings,
 other engines and historical body/hash snapshots. Unknown or invalid legacy data
-stays visible for correction. See [the inventory, ranges and verification limits](interface-ckx.md#native-configuration-maintenance-2026-11-17).
+stays visible for correction. See [the inventory, ranges and verification limits](interface-ckx.md#native-configuration-maintenance).
 
 Use the official native mechanisms for the separate scopes:
 
@@ -177,12 +177,12 @@ Four further Boolean fields from Grok 1.0.89 (`features.auto_title_border`,
 and 1.0.92 image relay and headless deadline each require their observed version.
 Older dashboard settings can be retained in a conditional layer through 1.0.89.
 Native shared-daemon lifetime remains controlled by the managed session.
-See the [1.0.92 fields and compatibility rules](interface-cgx.md#grok-1092-stable-2026-11-21).
+See the [1.0.92 fields and compatibility rules](interface-cgx.md#grok-1092-settings).
 Grok 1.0.93 adds `features.keybindings` and `telemetry.otel_headers_helper`,
 1.0.94 `features.cursor_hook_entries` and `features.hide_unanswerable_always_allow`;
 each requires its observed version. `features.login_dpop`, `features.unify_team_ask`
 and `ui.permission_mode = "bypassPermissions"` receive specific refusals. See the
-[1.0.100 fields](interface-cgx.md#grok-10100-stable-2026-12-04).
+[1.0.100 fields](interface-cgx.md#grok-10100-settings).
 
 ## Native version compatibility
 

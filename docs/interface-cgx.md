@@ -32,12 +32,12 @@ show an engine by connection-type matrix and the Communicator owner origin/PID
 with current client counts, from bounded local-only observations. Pending launch
 admission recovers before required state attachment, retaining the original
 identity and safe rejection diagnostics. See
-[statistics and admission](communicator.md#native-session-statistics-cxx-09156).
+[statistics and admission](communicator.md#native-session-statistics).
 
 Shared communicator sync deadlines follow the same content-owner election as
 execution. Each private Grok broker keeps its auth deadline, while only the
 selected live content owner schedules shared home content. See
-[idle sync scheduling](communicator.md#idle-sync-scheduling-cxx-09155).
+[idle sync scheduling](communicator.md#idle-sync-scheduling).
 
 Shared HTTP calls refuse cross-origin authenticated redirects and oversized JSON
 documents. Update downloads send host keys only to the exact orchestrator origin
@@ -70,11 +70,11 @@ communicator RAM, without server confirmation. Public loaded Skills/config may
 remain available offline; private Knowledge/project reads require a coherent
 connection. Each new native launch still obtains live engine-specific
 auth/account admission, and Grok's server stays the sole refresher. See the
-[current communicator contract](communicator.md#local-content-ram-cache-cxx-09128-protocol-3).
+[current communicator contract](communicator.md#local-content-ram-cache-protocol-3).
 
 With `communicator_cache_protocol: 2` (or an owner that only offers it) every
 selected content/Skill/auth read obtains a fresh
-[server confirmation](communicator.md#server-confirmed-ram-cache-cxx-09122-protocol-2);
+[server confirmation](communicator.md#server-confirmed-ram-cache-protocol-2);
 a failed content confirmation blocks a new native launch. A client checks the
 owner's cache capability before dispatch and, against an owner without it,
 obtains the same proof directly over authenticated HTTPS. Missing receipts after
@@ -269,7 +269,7 @@ visibility.
 | `doctor` / `--doctor` | The status card plus a doctor report: paths, native CLI vs fleet target, `config.toml` parse and owned keys, managed `AGENTS.md`, native skill drift, auth, `/auth` latency, disk, cron and session environment. Never reads or changes credentials; exit 1 on any failed check. |
 | `login [retry]` | Native subscription device login in a throwaway home, uploaded to the central owner; `retry` re-sends a protected pending login within 24 hours. |
 | `logout` | Erase pending login material. |
-| `accounts [list\|add\|use]` | Grok account pool: `list [--json]`, `add` (isolated device login enrolled with `enroll: true`), `use <id\|auto>` (every running interactive launch switches live while live switching is on, see [Several Grok subscriptions](#several-grok-subscriptions-and-live-switching); otherwise the next launch). See [Account pool commands](interface-cdx.md#account-pool-commands-cdx-cgx-ckx-2026-11-28). |
+| `accounts [list\|add\|use]` | Grok account pool: `list [--json]`, `add` (isolated device login enrolled with `enroll: true`), `use <id\|auto>` (every running interactive launch switches live while live switching is on, see [Several Grok subscriptions](#several-grok-subscriptions-and-live-switching); otherwise the next launch). See [Account pool commands](interface-cdx.md#account-pool-commands-cdx-cgx-ckx). |
 | `update` / `--update` / `-U` | Wrapper self-update (downgrade- and loop-guarded), then the server's target Grok CLI, shell alias, observed-version report and content sync. The CLI is reinstalled only when its version differs from the target. |
 | `cron [install\|remove\|run]` / `--cron …` | Manage or run the host-wide `cxx cron` schedule. The coordinator's per-engine Grok tick runs the same maintenance as `update` without forcing a CLI reinstall, reports versions even when content sync fails, and prints one `cron: …` result line. |
 | `uninstall` / `--uninstall` | Refuse a multi-user host without root or passwordless sudo; best-effort server delete; then remove fleet skills, owned config keys, the managed `AGENTS.md` (only if unchanged), the memory reminder, pending login, signed config and the private Grok installs. An already absent private install counts as removed. An active private executable, held installer lock, redirected store path or filesystem error is reported. Shared cxx aliases and cron are removed only on a confirmed server result. Native history and unwrapped credentials stay; see [What stays](USAGE.md#uninstall--decommission-a-host) of the user's settings. |
@@ -2268,7 +2268,7 @@ independent of the release number). When the server declares `api_version` (S) a
 The binary is shared, so this is identical for cgx, cdx and clx. `cxx communicator status`
 shows the `api` block and `doctor` fails on `api.state: backoff`; the cgx doctor itself does
 not probe `/versions`. See
-[API level and server minimum](communicator.md#api-level-and-server-minimum-pending-release).
+[API level and server minimum](communicator.md#api-level-and-server-minimum).
 
 
 ### Communicator sync ownership
@@ -2282,11 +2282,11 @@ replaced by short native-home fences; local credential changes and server auth
 invalidations converge through the existing validated writers. Local materialization
 is reported separately from native adoption. Signed rollback drains auth work and
 hands polling back to the existing wrapper without restarting the native CLI.
-See [Communicator ownership and rollout](communicator.md#central-sync-ownership-cxx-0973).
+See [Communicator ownership and rollout](communicator.md#central-sync-ownership).
 A content pass that changes `~/.grok/AGENTS.md`, the native
 Skill manifest or `config.toml` while a session runs produces a per-session
 content-change notice at the next agent MCP tool result; see
-[Content-change notices](communicator.md#content-change-notices-cxx-0996).
+[Content-change notices](communicator.md#content-change-notices).
 Startup snapshots existing content and credential notice generations without
 waiting on the publisher lock. Only that captured baseline is suppressed; later
 content changes or credential rotations remain eligible for delivery. A busy
@@ -2533,10 +2533,10 @@ by repeating the same terminal receipt within its existing budget.
 
 `cgx secret store SLUG --file PATH` / `--stdin` saves a fleet
 credential through MCP `secret_store` without the value entering model context;
-see [the shared command contract](interface-cdx.md#local-secret-store-from-a-file-or-stdin-cxx-09210).
+see [the shared command contract](interface-cdx.md#local-secret-store-from-a-file-or-stdin).
 `cgx secret exec --env NAME=SLUG -- COMMAND` replaces itself with
 `COMMAND`, with the named fleet secrets read through MCP `secret_get` into that
-command's environment only; see [the shared command contract](interface-cdx.md#local-command-with-fleet-secrets-in-its-environment-cxx-09219).
+command's environment only; see [the shared command contract](interface-cdx.md#local-command-with-fleet-secrets-in-its-environment).
 
 
 ## Optional emulated short quota
@@ -2568,7 +2568,7 @@ Wrapper-owned command help (`-h`/`--help`, including nested command groups) retu
 
 ## Installer and maintenance error reporting
 
-The installer distinguishes **engine maintenance** (CLI updates and configuration sync) from native CLI **availability**. An available CLI may accompany `INCOMPLETE` maintenance. Host-name failures identify the machine and configured host, explain how to check/correct the identity, and preserve full repair commands in minimal or redirected logs. The host identity guard still blocks mismatched hosts. See [installer diagnostics](OVERVIEW.md#installer-and-maintenance-diagnostics-cxx-09175) for recovery and conditional retry hints.
+The installer distinguishes **engine maintenance** (CLI updates and configuration sync) from native CLI **availability**. An available CLI may accompany `INCOMPLETE` maintenance. Host-name failures identify the machine and configured host, explain how to check/correct the identity, and preserve full repair commands in minimal or redirected logs. The host identity guard still blocks mismatched hosts. See [installer diagnostics](OVERVIEW.md#installer-and-maintenance-diagnostics) for recovery and conditional retry hints.
 
 ## Fourth-engine contract: Kimi Code
 

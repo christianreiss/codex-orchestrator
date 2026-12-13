@@ -41,12 +41,12 @@ See [job memory admission](workload-admission.md) for scope, reserve, cgroup and
 Native startup/exit separates unique managed sessions from
 transport leases and shows an engine by connection-type matrix. Pending launch
 admission recovers before required state attachment, retaining the original
-identity and safe rejection diagnostics. See [statistics and admission](communicator.md#native-session-statistics-cxx-09156).
+identity and safe rejection diagnostics. See [statistics and admission](communicator.md#native-session-statistics).
 
 Shared communicator sync deadlines follow the same content-owner
 election as execution, preventing idle scans triggered by private Grok auth
 states. Per-engine auth and watch recovery remain independent. See
-[idle sync scheduling](communicator.md#idle-sync-scheduling-cxx-09155).
+[idle sync scheduling](communicator.md#idle-sync-scheduling).
 
 Shared HTTP calls refuse cross-origin authenticated redirects
 and oversized JSON documents. Update downloads send host keys only to the exact
@@ -56,7 +56,7 @@ See the [shared HTTP contract](wrapper-v2-architecture.md#shared-http-trust-and-
 
 Normal native-session startup and exit show Communicator owner
 origin/PID and current client counts, using bounded local-only observations. See
-[session statistics](communicator.md#native-session-statistics-cxx-09156) for count,
+[session statistics](communicator.md#native-session-statistics) for count,
 unknown, owner-replacement and silent-output semantics shared with cdx/cgx.
 
 ## Sender-selected delivery timing
@@ -77,11 +77,11 @@ without server confirmation. Public loaded Skills/config may remain available
 offline; private Knowledge/project reads require a coherent connection. Each
 new native launch still obtains live engine-specific auth/account admission.
 Auth refresh ownership is unchanged, including Grok's central sole refresher.
-See the [current communicator contract](communicator.md#local-content-ram-cache-cxx-09128-protocol-3).
+See the [current communicator contract](communicator.md#local-content-ram-cache-protocol-3).
 
 The server picks the protocol from the host's reported wrapper version
 (`wrapper-config.ts`): 3 from cxx 0.9.128, 2 (the
-[server-confirmed RAM cache](communicator.md#server-confirmed-ram-cache-cxx-09122-protocol-2),
+[server-confirmed RAM cache](communicator.md#server-confirmed-ram-cache-protocol-2),
 a fresh server confirmation for every read) from 0.9.122, otherwise 1. A client
 checks the owner's cache capability before dispatch: an older owner still busy
 with native sessions keeps them, and the client obtains the same fresh proof
@@ -545,7 +545,7 @@ See [wrapper error messages](interface-cdx.md#wrapper-error-messages) for common
 `cxx emergency claude [--] [native arguments]` runs the plain native `claude`
 with no Orchestrator involvement on secure hosts (verified `clx.json` with
 `host.secure=true`; otherwise exit 1). Behaviour, gate and environment scrubbing
-match [Codex emergency mode](interface-cdx.md#emergency-mode-cxx-09141). Claude
+match [Codex emergency mode](interface-cdx.md#emergency-mode). Claude
 specifics: the binary comes from `CLX_CLAUDE_BIN`, the read-only
 `~/.clx/state/claude-bin` cache (which also covers the pinned private copy under
 `~/.cxx/engines/claude`), then `claude`/`claude-code` on `PATH`. The `--settings`
@@ -1064,7 +1064,7 @@ an active child and existing credentials; it never starts a native CLI.
 
 Fleet content changes (instructions, Skills, managed config) that a content
 pass writes while a session runs produce a per-session content-change notice at
-the next agent MCP tool result or prompt hook; see [Content-change notices](communicator.md#content-change-notices-cxx-0996).
+the next agent MCP tool result or prompt hook; see [Content-change notices](communicator.md#content-change-notices).
 Startup snapshots existing content and credential notice generations without
 waiting on the publisher lock. Only that captured baseline is suppressed; later
 content changes or credential rotations remain eligible for delivery. A busy
@@ -1861,7 +1861,7 @@ cxx retains caller retry IDs for sends, requests and call joins; a request
 whose wait fails returns the saved send receipt and directs `agent_wait` without
 resending. Automatic `agent_listen` is a single release/health check followed by
 yield, while manual fallback may long-poll. Background result storage keeps the
-accepted lease alive. See [delivery reliability](interface-api.md#delivery-reliability-cxx-0926).
+accepted lease alive. See [delivery reliability](interface-api.md#delivery-reliability).
 
 The same plugin-scoped MCP server serves `agent_group_list`,
 `agent_group_create`, `agent_group_members`, `agent_group_delete`,
@@ -1873,7 +1873,7 @@ tool `cxx agent mcp` serves (including `agent_accept`, `agent_git_remote` and th
 `api/test/unit/contract/cxx-agent-tool-catalog.test.ts`. Explicit
 subscriptions route publications only; private traffic is never copied.
 Informational deliveries finish without an acknowledgement reply. API and
-retry contracts: [Scoped publications](interface-api.md#scoped-publications-migration-0041-cxx-0920).
+retry contracts: [Scoped publications](interface-api.md#scoped-publications).
 `agent_accept` on a target that is not claimable names the server-reported
 blocker and the step that clears it (for example `agent_listen` once for a held
 informational delivery, `agent_task_result` for held work); see
@@ -2086,7 +2086,7 @@ Negotiated heartbeat telemetry exposes the last local claim gate
 through `agent_list`, including held deliveries or a pending portal reply. It is
 a bounded snapshot with `claim_gate_observed_at`, separate from transport readiness;
 stale evidence is omitted. See
-[receiver telemetry](interface-api.md#automatic-receiver-protocol-0810).
+[receiver telemetry](interface-api.md#automatic-receiver-protocol).
 
 Ordinary deliveries are serialized across both sources. Peer requests use
 `agent_reply(message_id, content)` when an answer is needed. The native
@@ -2485,7 +2485,7 @@ subscription becomes a second account instead of overwriting the first.
   `#account-switch`) and the Accounts page request switches. Codex, Grok and Kimi report
   `account_switch_unsupported_engine` while their live-switch setting is off or their scope advertises no
   `switch_modes` (a launch without a running switch supervisor), and keep the launch-time selection; `cdx|cgx|ckx accounts
-  use` then records the next-launch account ([Account pool commands](interface-cdx.md#account-pool-commands-cdx-cgx-ckx-2026-11-28)).
+  use` then records the next-launch account ([Account pool commands](interface-cdx.md#account-pool-commands-cdx-cgx-ckx)).
 - The statusline reads the account from the binding file, so usage after a switch is reported for the new
   account; reports for an account the session no longer holds are ignored by the server. The payload
   after a switch can still be the previous account's last response until the session's next request; the
@@ -3100,7 +3100,7 @@ reminder, not a local copy of central knowledge. See Anthropic's
 [auto-memory documentation](https://code.claude.com/docs/en/memory#auto-memory).
 
 The additive bootstrap contract, marker ownership, cleanup and failure behavior are
-documented in [interface-api.md](interface-api.md#native-memory-reminders-cxx-0935).
+documented in [interface-api.md](interface-api.md#native-memory-reminders).
 
 ## Watchdog
 
@@ -3673,7 +3673,7 @@ independent of the release number). When the server declares `api_version` (S) a
 
 `cxx communicator status` shows the `api` block; `doctor` fails on `api.state: backoff`, and
 the clx doctor's API row shows the declared levels from `/versions`. See
-[API level and server minimum](communicator.md#api-level-and-server-minimum-pending-release).
+[API level and server minimum](communicator.md#api-level-and-server-minimum).
 
 
 ### Communicator sync ownership
@@ -3693,7 +3693,7 @@ generation through the session writer; concurrent login, rotation and logout win
 Equal, older or unverified heads remain unresolved. Successful recovery reports
 adoption and then clears the matching pending marker, never an upload acknowledgement.
 
-See [Communicator ownership and rollout](communicator.md#central-sync-ownership-cxx-0973).
+See [Communicator ownership and rollout](communicator.md#central-sync-ownership).
 
 ### Explicit interrupted-upload recovery
 
@@ -3858,9 +3858,9 @@ transcript on persistent hosts, with bounded retries and no fresh-session fallba
 restoration depends on the native parent's resume implementation; no independent helpers are
 spawned. With several Claude accounts under the automatic distribution policy a quota-failed turn
 continues on another account first (see *Continuing a quota-failed turn on another account*). See
-[API contract](interface-api.md#account-quota-warnings-and-reset-recovery-cxx-09112).
+[API contract](interface-api.md#account-quota-warnings-and-reset-recovery).
 
-Quota reserve: an account may keep a share of its quota for the operator's own use, such as claude.ai, which shares the subscription with Claude Code (`provider_accounts.reserve_percent`, 0-50). The server adds it to the account's pool score, so launches, live switches and drains move off the account that many points earlier, and `/auth` sends `quota_limit_percent` per account (the fleet limit less the reserve, never below 50). clx does not hard-stop on that limit; it reads it for warnings only. `quota_get` reports the raw windows; the wrapper's pool view (`clx accounts`, doctor, quota advice) still shows the pool `score`, which includes the reserve, and its doctor compares that score with the account's lowered limit, so with a reserve it reports "at its limit" early (a known display delta). See [API contract](interface-api.md#account-quota-reserve-2026-12-04).
+Quota reserve: an account may keep a share of its quota for the operator's own use, such as claude.ai, which shares the subscription with Claude Code (`provider_accounts.reserve_percent`, 0-50). The server adds it to the account's pool score, so launches, live switches and drains move off the account that many points earlier, and `/auth` sends `quota_limit_percent` per account (the fleet limit less the reserve, never below 50). clx does not hard-stop on that limit; it reads it for warnings only. `quota_get` reports the raw windows; the wrapper's pool view (`clx accounts`, doctor, quota advice) still shows the pool `score`, which includes the reserve, and its doctor compares that score with the account's lowered limit, so with a reserve it reports "at its limit" early (a known display delta). See [API contract](interface-api.md#account-quota-reserve).
 
 ## Workflow clarification
 
@@ -3986,10 +3986,10 @@ repeating the same terminal receipt within its existing budget.
 
 `clx secret store SLUG --file PATH` / `--stdin` saves a fleet
 credential through MCP `secret_store` without the value entering model context;
-see [the shared command contract](interface-cdx.md#local-secret-store-from-a-file-or-stdin-cxx-09210).
+see [the shared command contract](interface-cdx.md#local-secret-store-from-a-file-or-stdin).
 `clx secret exec --env NAME=SLUG -- COMMAND` replaces itself with
 `COMMAND`, with the named fleet secrets read through MCP `secret_get` into that
-command's environment only; see [the shared command contract](interface-cdx.md#local-command-with-fleet-secrets-in-its-environment-cxx-09219).
+command's environment only; see [the shared command contract](interface-cdx.md#local-command-with-fleet-secrets-in-its-environment).
 
 
 ## Optional emulated short quota
@@ -4004,7 +4004,7 @@ server observation freshness. Hard stop is enforced by server admission, includi
 VIP hosts, while current turns finish. Server resume offers only held follow-up
 work in the original native session, using the existing receiver/relay. With resume
 off use Retry held work in delivery history. See the
-[API contract](interface-api.md#emulated-short-quotas-cxx-09150) for settings,
+[API contract](interface-api.md#emulated-short-quotas) for settings,
 failure behavior and exact-session safeguards.
 
 
@@ -4021,9 +4021,9 @@ Wrapper-owned command help (`-h`/`--help`, including nested command groups) retu
 
 ## Installer and maintenance error reporting
 
-The installer distinguishes **engine maintenance** (CLI updates and configuration sync) from native CLI **availability**. An available CLI may accompany `INCOMPLETE` maintenance. Host-name failures identify the machine and configured host, explain how to check/correct the identity, and preserve full repair commands in minimal or redirected logs. The host identity guard still blocks mismatched hosts. See [installer diagnostics](OVERVIEW.md#installer-and-maintenance-diagnostics-cxx-09175) for recovery and conditional retry hints.
+The installer distinguishes **engine maintenance** (CLI updates and configuration sync) from native CLI **availability**. An available CLI may accompany `INCOMPLETE` maintenance. Host-name failures identify the machine and configured host, explain how to check/correct the identity, and preserve full repair commands in minimal or redirected logs. The host identity guard still blocks mismatched hosts. See [installer diagnostics](OVERVIEW.md#installer-and-maintenance-diagnostics) for recovery and conditional retry hints.
 
-Persona links: after an engine change the assignment refresh adds the `cdx`/`clx`/`cgx`/`ckx` links of newly assigned engines and removes those of retired ones (only links that resolve to this cxx) in every directory that holds them; an unwritable directory is reported as a "Persona links" doctor warning with the repair commands. See [communicator.md → Persona links](communicator.md#persona-links-cxx-09222).
+Persona links: after an engine change the assignment refresh adds the `cdx`/`clx`/`cgx`/`ckx` links of newly assigned engines and removes those of retired ones (only links that resolve to this cxx) in every directory that holds them; an unwritable directory is reported as a "Persona links" doctor warning with the repair commands. See [communicator.md → Persona links](communicator.md#persona-links).
 
 ## Fourth-engine contract: Kimi Code
 

@@ -1239,7 +1239,7 @@ before `communicator.Configure`, takes no sync job, lease, auth session or
 housekeeping gate, and replaces the process with the native CLI, so a wedged
 communicator, journal or lease cannot block it. It is available only on hosts
 whose verified signed config says `host.secure=true`. See
-[Emergency mode](interface-cdx.md#emergency-mode-cxx-09141).
+[Emergency mode](interface-cdx.md#emergency-mode).
 
 ## Rollout and checks
 

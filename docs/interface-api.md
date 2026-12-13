@@ -5864,7 +5864,7 @@ MCP exposes the same read-only lookup as `agent_self` without arguments.
 The shared wrapper command `cxx agent self` reads this endpoint through the
 managed session broker and prints the JSON identity for local tooling.
 The local Codex MCP adapter adds nullable `session_model`
-from the bound native thread. See the [Codex model observation contract](interface-cdx.md#confirmed-launch-identity-cxx-0937).
+from the bound native thread. See the [Codex model observation contract](interface-cdx.md#confirmed-launch-identity).
 Ended, expired, disabled or stale bindings cannot read another launch's identity.
 A missing endpoint, API outage, empty name or mismatched confirmation refuses
 the native launch. Launches with messaging disabled skip this confirmation.
@@ -6884,7 +6884,7 @@ replaced by short native-home fences; local credential changes and server auth
 invalidations converge through the existing validated writers. Local materialization
 is reported separately from native adoption. Signed rollback drains auth work and
 hands polling back to the existing wrapper without restarting the native CLI.
-See [Communicator ownership and rollout](communicator.md#central-sync-ownership-cxx-0973).
+See [Communicator ownership and rollout](communicator.md#central-sync-ownership).
 
 
 ## Fleet model policy

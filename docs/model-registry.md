@@ -14,7 +14,7 @@ is active at Tier 5 with default `low` and `low|medium|high|xhigh|max|ultra`. It
 provider rejects. A stated `minimal_client_version` is therefore a lower bound; run one
 `codex exec -m <id>` on that exact release before copying it. The native seventh effort
 `persistent` is left out on purpose. See
-[the Codex contract](interface-cdx.md#astra-63-model-support-2026-12-12).
+[the Codex contract](interface-cdx.md#astra-63-model-support).
 
 ## GPT-6.2 Sol and Astra client floor (2026-11-29)
 
@@ -26,7 +26,7 @@ when the host's observed Codex meets the successor's floor: below it, or with an
 unreported version, the per-host render keeps the stored retired id
 (`codexModelUpgradesForHost`, root, profiles and sidecars, native model keys and
 the host model override). Host-blind normalization (admin reads, fleet saves) still
-heals. See [the Codex contract](interface-cdx.md#gpt-62-sol-client-floor-and-per-host-heal-2026-11-29).
+heals. See [the Codex contract](interface-cdx.md#gpt-62-sol-and-astra-client-floor-and-per-host-heal).
 
 ## Kimi K3 and K3 256K retired (2026-12-09)
 
@@ -36,7 +36,7 @@ K3.1 Pro as the move. Both entries left the registry and are `upgradesFrom` of `
 shape below. Kimi had no consumer of `upgradeMap` before: `normalizeKimiModel` now heals through
 `KIMI_LEGACY_MODEL_UPGRADES`, and the latest-only policy includes it. A healed `k3-256k` keeps its
 262,144 window unless one was stored. Tier overrides stored for the removed ids are ignored; the
-K3 family left the tier table. See [the Kimi contract](interface-ckx.md#k3-and-k3-256k-retired-2026-12-09).
+K3 family left the tier table. See [the Kimi contract](interface-ckx.md#k3-and-k3-256k-retired).
 
 ## Deprecations (2026-11-28)
 
@@ -56,7 +56,7 @@ Codex 0.170.0 catalog observed on 2026-11-18 verify `gpt-6.2-sol`: active Tier 3
 native default `low`, persistent `low|medium|high|xhigh|max|ultra`. It has no
 invented CLI floor, live-catalog gate or forced-upgrade sources. The existing
 latest-family policy selects 6.2 only when enabled; older Sol choices and the
-GPT-6 Astra fleet default remain. See [the Codex contract](interface-cdx.md#sol-62-model-support-2026-11-18).
+GPT-6 Astra fleet default remain. See [the Codex contract](interface-cdx.md#sol-62-model-support).
 
 ## Astra 6.2 (2026-11-18)
 
@@ -66,7 +66,7 @@ Tier 5, with native default `low` and persistent `low|medium|high|xhigh|max|ultr
 No minimum CLI version is asserted. The verified model is offered directly;
 the optional latest-family policy resolves older Astra models to 6.2 without
 rewriting stored selections. The fleet default remains `gpt-6-astra` at `low`,
-and GPT-6 Astra stays active. See [the Codex contract](interface-cdx.md#astra-62-model-support-2026-11-18).
+and GPT-6 Astra stays active. See [the Codex contract](interface-cdx.md#astra-62-model-support).
 
 ## Fable 5.2 (2026-11-10)
 
@@ -75,7 +75,7 @@ Tier 5, default effort medium, persistent low/medium/high/xhigh, session-only ma
 advisor rank 10, 1M context and 128K output. Its user `effortLevel` is ignored;
 the per-model key applies. The advisor alias and optional latest-family policy
 track 5.2; active Fable 5/5.1 remain selectable and no default is changed.
-See [the source and behavior contract](interface-clx.md#fable-52-model-support-2026-11-10).
+See [the source and behavior contract](interface-clx.md#fable-52-model-support).
 
 ## Inventory (2026-10-29, before the registry)
 

@@ -27,7 +27,7 @@ This page describes what the Orchestrator does today. Release history lives in
   ([wrapper error messages](interface-cdx.md#wrapper-error-messages)).
 - During an Orchestrator outage, `cdx emergency`, `clx emergency`, `cgx emergency`
   or `ckx emergency` starts the native engine on a host with a signed secure
-  configuration ([emergency mode](interface-cdx.md#emergency-mode-cxx-09141)).
+  configuration ([emergency mode](interface-cdx.md#emergency-mode)).
 - Linux heavy jobs can opt into shared per-user RAM reservations with
   `cxx workload run --memory 8GiB --wait 5m -- command`; commands outside the
   launcher stay outside its coverage. See [job memory admission](workload-admission.md).
@@ -41,12 +41,12 @@ This page describes what the Orchestrator does today. Release history lives in
   Astra (Tier 5, default low, Codex 0.177.1 or newer), GPT-6.2 Astra (Tier 5) and
   GPT-6.2 Sol (Tier 3, all six persistent efforts). The opt-in latest-family
   policy follows Astra 6.3 and Sol 6.2; fleet defaults stay as set. See the
-  [Astra](interface-cdx.md#astra-63-model-support-2026-12-12) and
-  [Sol](interface-cdx.md#sol-62-model-support-2026-11-18) contracts.
+  [Astra](interface-cdx.md#astra-63-model-support) and
+  [Sol](interface-cdx.md#sol-62-model-support) contracts.
 - Claude offers Fable 5.2 from Claude Code 2.1.321 (Tier 5, default medium); the
   latest-family policy and advisor alias follow it, and its per-model user effort
   never inherits the ignored legacy key. See the
-  [model contract](interface-clx.md#fable-52-model-support-2026-11-10).
+  [model contract](interface-clx.md#fable-52-model-support).
 - Claude native user settings include the opt-in booleans
   `permissions.denyInsteadOfPrompting` (Claude Code 2.1.319) and
   `permissions.blockWritesOutsideWorkingDirectories` (2.1.314), edited in the
@@ -59,7 +59,7 @@ This page describes what the Orchestrator does today. Release history lives in
   `"file"` because the wrapper owns `auth.json`. See the
   [Codex contract](interface-cdx.md#native-configuration-maintenance-codex-01670).
   Codex queue/archive utilities are refused until their shared daemon has a
-  managed lifecycle adapter ([Codex](interface-cdx.md#native-command-maintenance-cxx-0966)).
+  managed lifecycle adapter ([Codex](interface-cdx.md#native-command-maintenance)).
   Noninteractive Codex runs use the direct native transport, never the TUI-only
   `--remote` argument.
 - Grok native settings validate provider, marketplace, MCP, S3, worktree-GC and
@@ -67,8 +67,8 @@ This page describes what the Orchestrator does today. Release history lives in
   versions (for example hook `failClosed` and `keys.vim = "all"`) and reject
   `cli.channels.<name>` as fleet update policy. Invalid historical snapshots stay
   visible for correction. Native flag-looking argument values stay opaque. See
-  [the Grok contract](interface-cgx.md#native-configuration-maintenance-2026-10-26)
-  and [argument boundaries](interface-cgx.md#native-argument-boundaries-grok-build-1070).
+  [the Grok contract](interface-cgx.md#native-configuration-maintenance)
+  and [argument boundaries](interface-cgx.md#native-argument-boundaries).
   Managed launches keep `GROK_CONFIG` / `GROK_CONFIG_PATH` out of disk
   configuration ([private runtime](interface-cgx.md#isolated-managed-lifecycle)).
 
@@ -97,7 +97,7 @@ This page describes what the Orchestrator does today. Release history lives in
   Director errors point resumed transcripts to explicit recovery
   ([Communicator recovery](communicator.md)). A Codex conversation switch to a
   uniquely identified replacement root keeps the fleet name
-  ([native session names](interface-cdx.md#native-names-in-android-cxx-0932)).
+  ([native session names](interface-cdx.md#native-names-in-android)).
 - Current content and authority live in owner RAM; see the
   [stateful control plane](control-plane-owner.md). Cache protocol 3 serves valid
   content hits locally with scoped push invalidations; protocol 2 confirms every
@@ -434,7 +434,7 @@ quiet live bound registrations keep their claims. Gateway disconnect and
 shutdown cancel all four CLI backends, and synthesized streams retain unknown
 stop reasons as `null`.
 
-Managed Grok leader diagnostics are kept in private per-run logs rather than written over the interactive terminal; `cgx doctor` locates them. Actual tool errors remain visible in the native UI and transcript. See [Grok diagnostics](interface-cgx.md#private-leader-diagnostics-cxx-0931).
+Managed Grok leader diagnostics are kept in private per-run logs rather than written over the interactive terminal; `cgx doctor` locates them. Actual tool errors remain visible in the native UI and transcript. See [Grok diagnostics](interface-cgx.md#private-leader-diagnostics).
 
 For Grok (`cgx`), managed subscription refresh is centrally
 owned and durably fenced; hosts and the runner receive access-only credentials.
@@ -1006,7 +1006,7 @@ listen requires a peer source even when Portal is healthy. Receiver
 reconnects preserve outstanding work, uncertain result receipts retain their
 original payload, and concurrent completion tools serialize per delivery.
 Explicit ordinary fresh-start approval renews its queue window and attempt budget.
-See the [API reliability contract](interface-api.md#delivery-reliability-cxx-0926).
+See the [API reliability contract](interface-api.md#delivery-reliability).
 
 Agent Messaging lets any eligible managed agent address any other one, covering
 all sixteen source/target pairs across Codex, Claude, Grok and Kimi. Server-to-agent
@@ -1173,7 +1173,7 @@ For transient Codex model-capacity failures, the signed
 continuation in the same conversation (15s to 5min backoff, at most eight attempts).
 This also handles Codex's terminal `systemError` thread state;
 user stops, newer turns and active threads prevent the retry. See
-[Capacity auto-continue](interface-cdx.md#capacity-auto-continue-cxx-09140).
+[Capacity auto-continue](interface-cdx.md#capacity-auto-continue).
 
 For opt-in native verification, build `make -C wrappers cxx` and run
 `python3 wrappers/scripts/receiver-canary.py --engine codex --cxx "$PWD/wrappers/bin/cxx"`
@@ -1357,7 +1357,7 @@ launch-time name. The command uses the inherited session broker and exits with a
 error if the current identity cannot be read.
 For managed Codex, it also reports the model of the bound native turn
 or thread as `session_model`. Codex's Model Class Check treats a missing
-observation as unknown. See the [Codex model observation contract](interface-cdx.md#confirmed-launch-identity-cxx-0937).
+observation as unknown. See the [Codex model observation contract](interface-cdx.md#confirmed-launch-identity).
 Ended, expired, disabled or stale bindings cannot read another launch's identity.
 A missing endpoint, API outage,
 empty name or mismatched confirmation refuses the native launch. Signed
@@ -1538,7 +1538,7 @@ different active turn cannot leave an old message marked as currently processing
 
 The Admin WebUI includes a personal product assistant for Owner/Admin after the first verified usable AI access. It combines build-versioned documentation and MCP knowledge with typed administration tools, durable confirmations and personal encrypted conversations. Knowledge builds include maintained installation, security, runtime/owner, Android, workflow and coordination guides plus component READMEs; dated audits and design proposals stay outside the default corpus. Chatty can perform confirmed application administration across workflow definitions, quota policies, retention and supervisor configuration; host execution, scheduling and task recovery activation remain excluded. Activating updated knowledge requires rebuilding and recreating the API, and the status response exposes its knowledge version. See [Chatty architecture and operations](chatty.md).
 
-Automatic MCP instances within one managed launch share an elected local receiver and receipt tracker. See [shared receiver ownership](interface-cdx.md#shared-receiver-ownership-cxx-0944).
+Automatic MCP instances within one managed launch share an elected local receiver and receipt tracker. See [shared receiver ownership](interface-cdx.md#shared-receiver-ownership).
 
 The session mailbox ring includes due queued operator Portal commands for all
 engines, with `source: "portal"` and sender identity, never a body or lease.
@@ -1791,7 +1791,7 @@ delivered messages already wait in its conversation. See
 
 Native acceptance: `python3 wrappers/scripts/receiver-canary.py --engine codex --cxx /absolute/path/to/cxx --native-cli /absolute/path/to/native/codex --peer-batch` verifies 31 originals, one continuation, a paginated actionable question, one presentation completion, and a quiet interval. It uses an isolated native home with access-only credentials and a temporary broker.
 
-Account quota monitoring: Engines owns per-engine defaults; Accounts owns overrides and explicit PayG/unlimited. The cxx-agent `quota_get` tool reports bound short/long windows and observation age. Warnings request checkpoints, while confirmed quota interruptions can use bounded exact-session reset recovery. See [quota contract](interface-api.md#account-quota-warnings-and-reset-recovery-cxx-09112).
+Account quota monitoring: Engines owns per-engine defaults; Accounts owns overrides and explicit PayG/unlimited. The cxx-agent `quota_get` tool reports bound short/long windows and observation age. Warnings request checkpoints, while confirmed quota interruptions can use bounded exact-session reset recovery. See [quota contract](interface-api.md#account-quota-warnings-and-reset-recovery).
 
 
 ## User feedback routing
@@ -1855,11 +1855,11 @@ the same way (SHA-256 verified before an atomic write, `--overwrite` required to
 see [the CLI contract](interface-cdx.md#local-durable-project-files-and-bootstrap-reconciliation).
 Fleet credentials can likewise be saved from a key file or a pipe with
 `cxx secret store SLUG --file PATH` or `--stdin` (all four engine aliases): the wrapper calls MCP `secret_store` and prints only slug, status and byte
-count; see [the secret store contract](interface-cdx.md#local-secret-store-from-a-file-or-stdin-cxx-09210).
+count; see [the secret store contract](interface-cdx.md#local-secret-store-from-a-file-or-stdin).
 The reverse direction is `cxx secret exec --env NAME=SLUG -- COMMAND` (all four
 engine aliases): the wrapper reads each slug through MCP `secret_get` and
 replaces itself with `COMMAND`, which finds the values in its environment and
-nowhere else; see [the secret exec contract](interface-cdx.md#local-command-with-fleet-secrets-in-its-environment-cxx-09219).
+nowhere else; see [the secret exec contract](interface-cdx.md#local-command-with-fleet-secrets-in-its-environment).
 Communicator diagnostics distinguish transport leases from authenticated observed
 managed sessions; see [communicator status](communicator.md).
 
@@ -1882,7 +1882,7 @@ Choose pause advice, continue advice or a hard stop for new work; server resume
 after reset has its own switch. Both switches start off. Accounts and Overview
 label synthetic readings explicitly. Held work appears in Messages → Delivery log
 with Retry held work for manual continuation. See the
-[API contract](interface-api.md#emulated-short-quotas-cxx-09150).
+[API contract](interface-api.md#emulated-short-quotas).
 
 ### Workflow preparation and execution handoff
 
@@ -2094,7 +2094,7 @@ without changing running sessions. Packages and Voice inventory hashes, target,
 version and helper build identity are verified before publication. Old releases
 without packages retain standalone installation. Linux Voice requires glibc for
 the audio helper, including packages whose main CLI uses musl. See
-[package and Voice contract](interface-cdx.md#complete-codex-packages-and-voice-cxx-09181).
+[package and Voice contract](interface-cdx.md#complete-codex-packages-and-voice).
 
 
 Managed session tools expose explicit reconciliation: `agent_session_name` accepts
