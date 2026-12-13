@@ -30,7 +30,7 @@ and housekeeping responses.
 
 ## Owner-mode configuration identity
 
-In single-owner mode, `config_version` is a positive 52-bit SHA-256-derived fingerprint of the served semantic configuration. It is opaque, not monotonic and not an antirollback counter. `issued_at`, `expires_at`, `config_version`, and `etag` are excluded from this fingerprint; all policy, credential, document, and binary fields participate. The signed full-payload etag remains authoritative for integrity. Fetching or renewing an unchanged config performs no host-version write and cannot trigger a state-change/fetch loop. Legacy mode retains its persisted incrementing counter. Codex, Claude, Grok, and Kimi wrappers accept the opaque value without ordering comparisons.
+In single-owner mode, `config_version` is a positive 52-bit SHA-256-derived fingerprint of the served semantic configuration. It is opaque, not monotonic and not an antirollback counter. `issued_at`, `expires_at`, `config_version`, and `etag` are excluded from this fingerprint; all policy, credential, document, and binary fields participate. The signed full-payload etag remains authoritative for integrity. Fetching or renewing an unchanged config performs no host-version write and cannot trigger a state-change/fetch loop. Codex, Claude, Grok, and Kimi wrappers accept the opaque value without ordering comparisons.
 
 ## Terminal presentation
 
@@ -154,8 +154,8 @@ storage/wrapper/v2/
 └── bin/cxx/<os>-<arch>/{manifest.json, v<version>/cxx}
 ```
 
-Per-host config is baked on demand by `wrapper-config.ts` whenever the host's
-`config_version` advances; the active Ed25519 signing keys live in the
+Per-host config is baked on demand by `wrapper-config.ts` on every
+`/wrapper/v2/config` fetch; the active Ed25519 signing keys live in the
 `wrapper_signing_keys` table and are loaded by `wrapper-signing-key.ts`. More
 than one row may be active at a time — see [Signing-key rotation](#signing-key-rotation).
 
@@ -206,8 +206,9 @@ does not serve fails the suite.
 
 ## Database additions
 
-`hosts.config_version` — bumped by `wrapper-config.ts` so the binary sees a new
-version every time the input changes.
+`hosts.config_version` — a change marker that admin actions bump (engine master
+switch, host management, messaging toggles). The bake itself never writes it: the
+served `config_version` is the semantic fingerprint described above.
 
 The per-host gate is `hosts.engines`, enforced by `assertHostEngineEnabled`.
 (`track` in the baked wrapper block is always `stable`.)
@@ -590,7 +591,6 @@ GET /wrapper/v2/config          route handler; http.request_id, wrapper.host_id,
 └── wrapper.config.bake         wrapper.engine, wrapper.config_version
     ├── wrapper.config.collect  the Promise.all fan-out (documents, skills,
     │                           settings, binary resolution, messaging flag)
-    ├── wrapper.config.bump_version   the SELECT … FOR UPDATE + UPDATE
     └── wrapper.config.sign     canonicalStringify + etag + one signature per
                                 active key; wrapper.signer_count
 ```

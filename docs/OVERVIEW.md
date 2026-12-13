@@ -480,11 +480,9 @@ usage text with exit 2. Details are in `docs/interface-cdx.md`.
 
 cxx 0.9.86 reuses verified credentials confirmed by a fresh matching account lease
 and overlaps launch identity confirmation with peer discovery. Bootstrap version
-data is reused within each request. The API also keeps valid empty receiver polls
-off the global messaging and host-row locks; real deliveries retain their fences.
-Peer and portal empty-poll checks share one fresh SQL snapshot of admission,
-receiver generation and queue absence. Compiled query plans are reused, never
-authorization or queue results. Scope reconciliation batches scope and binding
+data is reused within each request. Empty receiver polls answer from the
+control-plane owner's in-memory state (admission, receiver generation and queue
+absence) without SQL; real deliveries run as owner commands and keep their fences. Scope reconciliation batches scope and binding
 lookups within its transaction instead of rereading them for each session.
 
 Idle coordination avoids repeating fleet work for each transport beat: active

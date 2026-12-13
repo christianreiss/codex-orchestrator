@@ -1461,7 +1461,7 @@ All four engine config GET/store routes share the revision contract: `revision` 
   hard, including host and project memories. A delete has no trash or undo;
   a shared document's replaced body can be restored (below) while it exists.
 - `POST /admin/memories/shared/{recordId}/append` — append to a shared document
-  through the same row-lock/chunk/revision path as `shared_memory_append`, so
+  through the same owner command, chunk and revision path as `shared_memory_append`, so
   concurrent additions are serialized rather than lost. The strict body is
   `{content:string}`; other keys fail validation. Returns the updated normalized
   memory with `status:"appended"` and the new HTTP `ETag`.
@@ -3593,11 +3593,10 @@ applicable peer/portal switch. No host credential is sent to the model process.
   queue `delivery` (peer) or `message` (portal), possibly null. It never returns a probe.
   Queue transactions check generation again before leasing ordinary work; manual
   claims cannot race the automatic owner. Enabled sources need no model acknowledgment.
-  Empty peer polls and presence-return checks use one nonlocking database snapshot
-  of admission, binding, receiver health and queue absence. They avoid global bus
-  and host-row locks only when that snapshot certifies a valid empty result.
-  Pending/expired deliveries, waiting presence notices and uncertain or invalid
-  admission retain the existing locked path, error handling and delivery fences.
+  Empty peer polls and presence-return checks read admission, binding, receiver
+  health and queue absence from the control-plane owner's in-memory state, without
+  SQL. Leasing a delivery, expiry and presence notices run as owner commands, which
+  execute one at a time and keep the delivery fences.
   An empty claim is held for up to 8 seconds and answered again, once, as soon as a message, this session's portal, or a fleet switch event is published; otherwise it returns empty when the hold ends. Changes without an event (lease expiry, retry due) are seen on the next claim.
 - `ack`: deprecated compatibility endpoint for already-delivered old probes. Requires
   a matching generation/source/nonce and delivered legacy probe on a healthy connection.
@@ -4666,8 +4665,7 @@ drain. It is an override on top of the distribution policy, not a strategy, and 
   reserve*, Drains); on a change, an absent `overdrive` keeps the running drain's choice, `false` ends it. At most one
   drain per engine is active: starting one ends the engine's other active drain in the same step (`ended`,
   reason `superseded`, audit `provider_account.drain_ended` with `superseded_by`; `drain_started` lists
-  `superseded`). The decision runs inside one owner command over all the engine's drain keys (without the
-  owner runtime: one transaction holding the engine's `provider_accounts` rows `FOR UPDATE`), so two
+  `superseded`). The decision runs inside one owner command over all the engine's drain keys, so two
   concurrent starts leave one active drain. A `returning` drain of another account keeps handing back. Answer
   `{account_id, drain}`, plus `superseded: [{account_id, account_label}]` when a drain ended so.
   `target_percent` is the weekly used percent at which the account stops being
@@ -7020,11 +7018,10 @@ only for pruning. Repeated restarts leave it unchanged. The bound never appears 
 extends insecure access. A clean disconnect starts the 30-minute provisioning window or the
 configured inactivity window at its actual time. The first subsequent HTTP contact resumes coarse
 checkpoints, every five minutes during provisioning and every six hours for provisioned hosts.
-The SQL-only path retains a 30-second checkpoint. Every contact checks the current
-credentials, status and expiry. A valid contact that changes a temporary host’s sliding expiry
-commits that change under the host lock before the response.
-Optional contact bookkeeping reuses the same request's fresh authenticated host
-snapshot; checkpoints that write still revalidate the current row under lock.
+Every contact checks the current credentials, status and expiry. A checkpoint, including the
+renewed sliding expiry of a temporary host, commits as one owner command
+(`host.contact.checkpoint`) before the response; the command revalidates the current host row
+inside the owner's serialized command queue, so a concurrent key or status change wins.
 Owner-mode empty peer/portal claims use the current RAM snapshot for admission,
 receiver ownership and queue absence, without SQL. Permissions, settings and queue
 state are authoritative owner state updated by durable commands, not TTL-cached
