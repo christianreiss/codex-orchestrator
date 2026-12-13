@@ -12,7 +12,8 @@
   import FilterSelect from "$lib/components/feedback/FilterSelect.svelte";
   import NewProjectReportDialog from "$lib/components/feedback/NewProjectReportDialog.svelte";
   import ReportInbox from "$lib/components/feedback/ReportInbox.svelte";
-  import { controlClass, type ReportRow } from "$lib/components/feedback/report-model";
+  import type { ReportRow } from "$lib/components/feedback/report-model";
+  import { SimpleSelect } from "$lib/components/ui/select";
   import { ApiError } from "$lib/api/client";
   import { fetchFeedback, projectKeys, updateFeedback } from "$lib/api/projects";
   import type { ProjectFeedback, ProjectFeedbackStatus, ProjectFeedbackType } from "$lib/api/types";
@@ -125,15 +126,14 @@
           {#if entry.id > 0}
             <div class="grid gap-1.5">
               <label for="project-report-status" class="text-body-sm font-medium">Status</label>
-              <select
+              <SimpleSelect
                 id="project-report-status"
                 disabled={statusMut.isPending}
-                class="{controlClass} sm:w-56"
+                class="w-full sm:w-56"
                 value={statusOf(entry)}
-                onchange={(e) => statusMut.mutate({ id: entry.id, status: e.currentTarget.value as ProjectFeedbackStatus })}
-              >
-                {#each STATUSES as value (value)}<option {value}>{value}</option>{/each}
-              </select>
+                onValueChange={(value) => statusMut.mutate({ id: entry.id, status: value as ProjectFeedbackStatus })}
+                options={STATUSES.map((value) => ({ value, label: value }))}
+              />
               {#if statusMut.isError}<p role="alert" class="text-body-sm text-destructive">{statusMut.error.message}</p>{/if}
             </div>
           {/if}

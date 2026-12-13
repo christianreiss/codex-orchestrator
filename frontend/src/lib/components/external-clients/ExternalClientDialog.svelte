@@ -3,6 +3,7 @@
   import * as Dialog from "$lib/components/ui/dialog";
   import { Button } from "$lib/components/ui/button";
   import { FormField } from "$lib/components/ui/form-field";
+  import { SimpleSelect } from "$lib/components/ui/select";
   import { controlClass } from "$lib/components/feedback/report-model";
   import {
     EXTERNAL_TRUST_HELP,
@@ -65,9 +66,7 @@
         <input id="ec-description" class={controlClass} bind:value={description} maxlength="160" autocomplete="off" />
       </FormField>
       <FormField id="ec-trust" label="Trust level" hint={EXTERNAL_TRUST_HELP[trust]}>
-        <select id="ec-trust" class={controlClass} bind:value={trust}>
-          {#each EXTERNAL_TRUST_LEVELS as level (level)}<option value={level}>{level}</option>{/each}
-        </select>
+        <SimpleSelect id="ec-trust" class="w-full" value={trust} onValueChange={(value) => (trust = value as typeof trust)} aria-describedby="ec-trust-hint" options={EXTERNAL_TRUST_LEVELS.map((level) => ({ value: level, label: level }))} />
       </FormField>
       <FormField
         id="ec-project"

@@ -2,6 +2,7 @@
   import { formatDateTime } from "$lib/utils/format";
   import * as Sheet from "$lib/components/ui/sheet";
   import { Button } from "$lib/components/ui/button";
+  import { SimpleSelect } from "$lib/components/ui/select";
   import { api } from "$lib/api/client";
   import { authStore } from "$lib/stores/auth";
   import {
@@ -90,14 +91,16 @@
         /></label
       >
       <div class="flex items-end gap-2">
-        <label class="block flex-1 text-body-sm"
-          >Conversations<select
-            class="mt-1 h-9 w-full rounded border border-input bg-background px-3"
-            bind:value={scope}
-            ><option value="all">All</option><option value="rooms">Shared rooms</option
-            >{#if canDirect}<option value="direct">Direct messages</option>{/if}</select
-          ></label
-        >
+        <div class="flex-1 text-body-sm">
+          <label class="block" for="message-search-scope">Conversations</label>
+          <SimpleSelect
+            id="message-search-scope"
+            class="mt-1 w-full"
+            value={scope}
+            onValueChange={(value) => (scope = value as typeof scope)}
+            options={[{ value: "all", label: "All" }, { value: "rooms", label: "Shared rooms" }, ...(canDirect ? [{ value: "direct", label: "Direct messages" }] : [])]}
+          />
+        </div>
         <Button type="submit" disabled={busy}>{busy && !hits.length ? "Searching…" : "Search"}</Button>
       </div>
     </form>

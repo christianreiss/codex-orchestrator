@@ -1,3 +1,4 @@
+import { chooseOption } from "./select-option";
 import { withServerFields } from "./agent-server-fields";
 import { ownerStream } from "./owner-stream";
 import { fixture as adminFixture } from "./admin-fixtures";
@@ -104,9 +105,9 @@ test("one switch picks Chats or Graph, one engine filter, one Start agent", asyn
   await expect(page).not.toHaveURL(/view=graph/);
   await expect(page.locator(`#client-${NATIVE}`)).toBeVisible();
   await expect(page.getByLabel("Engine", { exact: true })).toHaveCount(1);
-  await page.getByLabel("Engine", { exact: true }).selectOption("claude");
+  await chooseOption(page.getByLabel("Engine", { exact: true }), "Claude");
   await expect(page.locator(`#client-${NATIVE}`)).toHaveCount(0);
-  await page.getByLabel("Engine", { exact: true }).selectOption("all");
+  await chooseOption(page.getByLabel("Engine", { exact: true }), "All engines");
   await expect(page.locator(`#client-${NATIVE}`)).toBeVisible();
   await expect(page.getByText("Remote sessions", { exact: true })).toHaveCount(0);
 });
@@ -132,7 +133,7 @@ test("deep links land on the daemon row or open Start agent for the host", async
   await page.goto("/admin/clients?view=remote&host=1");
   await expect(page).toHaveURL(/\/admin\/agents$/);
   await expect(page.getByRole("dialog")).toBeVisible();
-  await expect(page.getByRole("dialog").getByLabel("Host", { exact: true })).toHaveValue("1");
+  await expect(page.getByRole("dialog").getByLabel("Host", { exact: true })).toHaveText("worker.test");
 });
 
 test("Start agent supports all engines and keeps one request ID after a lost response", async ({ page }) => {
@@ -141,7 +142,7 @@ test("Start agent supports all engines and keeps one request ID after a lost res
   await page.getByRole("button", { name: "Start agent", exact: true }).first().click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();
-  await dialog.getByLabel("Engine", { exact: true }).selectOption("grok");
+  await chooseOption(dialog.getByLabel("Engine", { exact: true }), "Grok");
   await dialog.getByLabel("Title", { exact: true }).fill("Build helper");
   await dialog.getByLabel("Instruction", { exact: true }).fill("Run the build");
   await dialog.getByRole("button", { name: "Start agent", exact: true }).click();
@@ -267,7 +268,7 @@ test("search and engine filters handle a long retained list in Recent", async ({
   for (let i = 0; i < 50; i++) state.host.sessions.push({ ...state.remote, id: `history-${i}`, title: `Archived review ${i}`, engine: i % 2 ? "claude" : "grok", sessionId: null, addressId: null, status: "closed" });
   await page.goto("/admin/agents?list=recent");
   await expect(page.locator('[id^="client-history-"]')).toHaveCount(50);
-  await page.getByLabel("Engine", { exact: true }).selectOption("grok");
+  await chooseOption(page.getByLabel("Engine", { exact: true }), "Grok");
   await expect(page.locator('[id^="client-history-"]')).toHaveCount(25);
   await page.getByLabel("Find a conversation").fill("Archived review 48");
   await expect(page.locator('[id^="client-history-"]')).toHaveCount(1);

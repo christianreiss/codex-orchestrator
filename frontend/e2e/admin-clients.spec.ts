@@ -1,3 +1,4 @@
+import { chooseOption } from "./select-option";
 import { withServerFields } from "./agent-server-fields";
 import { ownerStream } from "./owner-stream";
 import { expect, test, type Page } from "@playwright/test";
@@ -117,7 +118,7 @@ test("client directory exposes both engines, searchable work, and accessible ava
   await expect(page.locator(`#client-${CLAUDE}`)).toContainText("Working");
   const icon = page.locator(`#client-${CODEX} [data-agent-state="ready"]`);
   expect(await icon.evaluate((element) => element.getBoundingClientRect().width)).toBeGreaterThan(0);
-  await page.getByLabel("Engine", { exact: true }).selectOption("claude");
+  await chooseOption(page.getByLabel("Engine", { exact: true }), "Claude");
   await expect(page.locator(`#client-${CODEX}`)).toHaveCount(0);
   await page.getByLabel("Find a conversation").fill("release fix/claude");
   await expect(page.locator(`#client-${CLAUDE}`)).toBeVisible();
@@ -422,7 +423,7 @@ test("Grok clients are visible and searchable by cgx", async ({ page }) => {
   state.sessions.push(session(id, "grok", "idle"));
   await open(page);
   await expect(page.locator(`#client-${id}`)).toBeVisible();
-  await page.getByLabel("Engine", { exact: true }).selectOption("grok");
+  await chooseOption(page.getByLabel("Engine", { exact: true }), "Grok");
   await page.getByLabel("Find a conversation").fill("cgx");
   await expect(page.locator(`#client-${id}`)).toBeVisible();
   await expect(page.locator(`#client-${CODEX}`)).toHaveCount(0);

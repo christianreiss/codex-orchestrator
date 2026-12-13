@@ -1,3 +1,4 @@
+import { chooseOption } from "./select-option";
 import AxeBuilder from "@axe-core/playwright";
 import { writeFile } from "node:fs/promises";
 import { test, expect, type Page } from "@playwright/test";
@@ -125,15 +126,11 @@ test("a late preview never authorizes permissions the user removed", async ({
     });
   });
   await page.goto("/admin/connectors?request=example");
-  await page
-    .getByRole("combobox", { name: "hosts access", exact: true })
-    .selectOption("ro");
+  await chooseOption(page.getByRole("combobox", { name: "hosts access", exact: true }), "Read only");
   await page
     .getByRole("button", { name: "Review effective permissions" })
     .click();
-  await page
-    .getByRole("combobox", { name: "hosts access", exact: true })
-    .selectOption("off");
+  await chooseOption(page.getByRole("combobox", { name: "hosts access", exact: true }), "No access");
   release();
   await expect(
     page.getByRole("button", { name: "Review effective permissions" }),
@@ -243,9 +240,7 @@ test("authorization freezes the reviewed selection until failure or redirect", a
     });
   });
   await page.goto("/admin/connectors?request=example");
-  await page
-    .getByRole("combobox", { name: "hosts access", exact: true })
-    .selectOption("ro");
+  await chooseOption(page.getByRole("combobox", { name: "hosts access", exact: true }), "Read only");
   await page
     .getByRole("button", { name: "Review effective permissions" })
     .click();

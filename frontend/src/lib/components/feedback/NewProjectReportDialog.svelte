@@ -8,7 +8,8 @@
   import { ApiError } from "$lib/api/client";
   import { createFeedback, projectKeys } from "$lib/api/projects";
   import type { ProjectFeedbackType } from "$lib/api/types";
-  import { areaClass, controlClass } from "./report-model";
+  import { SimpleSelect } from "$lib/components/ui/select";
+  import { areaClass, controlClass, sentence } from "./report-model";
 
   type Props = { slug: string; open: boolean; onCreated?: () => void };
   let { slug, open = $bindable(), onCreated }: Props = $props();
@@ -40,7 +41,7 @@
       </Dialog.Header>
       <div class="grid gap-3 sm:grid-cols-[10rem_1fr]">
         <FormField id="pr-type" label="Type">
-          <select id="pr-type" class={controlClass} bind:value={type}>{#each TYPES as value (value)}<option {value}>{value}</option>{/each}</select>
+          <SimpleSelect id="pr-type" class="w-full" value={type} onValueChange={(value) => (type = value as ProjectFeedbackType)} options={TYPES.map((value) => ({ value, label: sentence(value) }))} />
         </FormField>
         <FormField id="pr-title" label="Title"><input id="pr-title" class={controlClass} bind:value={title} placeholder="Short summary" /></FormField>
       </div>

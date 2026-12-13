@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Scope } from "$lib/api/connectors";
+  import { SimpleSelect } from "$lib/components/ui/select";
   let {
     value = $bindable(),
     hosts,
@@ -19,6 +20,11 @@
     "coordination",
     "workflows",
     "feedback",
+  ];
+  const ACCESS_MODES = [
+    { value: "off", label: "No access" },
+    { value: "ro", label: "Read only" },
+    { value: "rw", label: "Read and write" },
   ];
   const sensitive = [
     "secrets.metadata",
@@ -42,21 +48,19 @@
   <legend class="font-medium">Permissions</legend>
   <div class="grid gap-3 sm:grid-cols-2">
     {#each categories as category}
-      <label class="flex items-center justify-between gap-3"
-        ><span class="capitalize">{category}</span><select
+      <div class="flex items-center justify-between gap-3">
+        <span class="capitalize">{category}</span>
+        <SimpleSelect
           aria-label={`${category} access`}
-          class="rounded border border-input bg-background p-2"
+          {disabled}
           value={value.categories[category] ?? "off"}
-          onchange={(e) => {
-            const mode = e.currentTarget.value;
+          onValueChange={(mode) => {
             if (mode === "off") delete value.categories[category];
             else value.categories[category] = mode as "ro" | "rw";
           }}
-          ><option value="off">No access</option><option value="ro"
-            >Read only</option
-          ><option value="rw">Read and write</option></select
-        ></label
-      >
+          options={ACCESS_MODES}
+        />
+      </div>
     {/each}
   </div>
   <fieldset class="space-y-2">

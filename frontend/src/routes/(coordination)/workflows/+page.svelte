@@ -7,6 +7,7 @@
   import { authStore } from "$lib/stores/auth";
   import { PageShell, Toolbar, DataTable, StateBlock, SaveState, Timestamp } from "$lib/components/page";
   import { Button } from "$lib/components/ui/button";
+  import { SimpleSelect } from "$lib/components/ui/select";
   import * as Table from "$lib/components/ui/table";
   import WorkflowStatus from "$lib/components/workflows/WorkflowStatus.svelte";
   const client = useQueryClient();
@@ -27,7 +28,7 @@
     {#if toggle.error}<SaveState error={toggle.error} />{/if}
     {#if stateQuery.data && !stateQuery.data.enabled}<div class="rounded-md border bg-muted p-3 text-body-sm"><p class="font-semibold">Workflows are disabled</p><p>New runs and invitations are unavailable. Existing runs can continue, record results and complete evaluation. History remains readable.</p>{#if !canManage}<p>Ask an owner with workflows.manage to enable new work.</p>{/if}</div>{/if}
     {#if stateQuery.data?.unavailable_reason}<p role="status" class="text-body-sm text-warning-muted-foreground">{stateQuery.data.unavailable_reason}</p>{/if}
-    <form onsubmit={e => { e.preventDefault(); filter({ search }); }}><Toolbar bind:search searchPlaceholder="Find workflows" filtersActive={!!(filterValues.search || filterValues.status)} onClearFilters={() => filter({ search: "", status: "" })} count={list.data ? `${list.data.items.length} on this page` : undefined}>{#snippet filters()}<select aria-label="Workflow status" class="h-9 rounded border border-input bg-background px-2 text-body" value={filterValues.status} onchange={e => filter({ status: e.currentTarget.value })}><option value="">All workflows</option><option value="active">Active</option><option value="archived">Archived</option></select><Button type="submit" variant="outline">Search</Button>{/snippet}</Toolbar></form>
+    <form onsubmit={e => { e.preventDefault(); filter({ search }); }}><Toolbar bind:search searchPlaceholder="Find workflows" filtersActive={!!(filterValues.search || filterValues.status)} onClearFilters={() => filter({ search: "", status: "" })} count={list.data ? `${list.data.items.length} on this page` : undefined}>{#snippet filters()}<SimpleSelect aria-label="Workflow status" value={filterValues.status} onValueChange={value => filter({ status: value })} options={[{ value: "", label: "All workflows" }, { value: "active", label: "Active" }, { value: "archived", label: "Archived" }]} /><Button type="submit" variant="outline">Search</Button>{/snippet}</Toolbar></form>
     <DataTable items={list.data?.items} loading={list.isFetching} error={list.error} onRetry={() => list.refetch()} emptyTitle="No workflows created" emptyDescription="Create a reusable instruction with one goal and one or more tasks." filtered={!!(filterValues.search || filterValues.status)} onClearFilters={() => filter({ search: "", status: "" })} caption="Workflow catalog">
       {#snippet emptyAction()}{#if canManage}<Button variant="outline" href={`${base}/workflows/new`}>New workflow</Button>{/if}{/snippet}
       {#snippet head()}<Table.Head>Workflow</Table.Head><Table.Head>Version</Table.Head><Table.Head>Status</Table.Head><Table.Head>Updated</Table.Head>{/snippet}

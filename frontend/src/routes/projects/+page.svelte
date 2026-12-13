@@ -20,7 +20,7 @@
   import NewProjectDialog from "$lib/components/projects/NewProjectDialog.svelte";
   import ProjectSettingsSheet from "$lib/components/projects/ProjectSettingsSheet.svelte";
   import { PROJECT_SORTS, visibleProjects, type ProjectSort } from "$lib/components/projects/project-list";
-  import { filterClass } from "$lib/components/feedback/report-model";
+  import { SimpleSelect } from "$lib/components/ui/select";
   import Timestamp from "$lib/components/page/Timestamp.svelte";
   import { ApiError } from "$lib/api/client";
   import { deleteProject, fetchProjects, fetchProjectsState, projectKeys, updateProjectsState } from "$lib/api/projects";
@@ -123,9 +123,7 @@
           Show archived ({archivedCount})
         </label>
       {/if}
-      <select class="{filterClass} w-44" aria-label="Sort projects" bind:value={filterState.values.sort}>
-        {#each PROJECT_SORTS as option (option.value)}<option value={option.value}>{option.label}</option>{/each}
-      </select>
+      <SimpleSelect class="w-44" aria-label="Sort projects" bind:value={filterState.values.sort} options={PROJECT_SORTS} />
     {/snippet}
   </Toolbar>
 

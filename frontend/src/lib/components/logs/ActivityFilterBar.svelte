@@ -3,7 +3,7 @@
   import type { Snippet } from "svelte";
   import { Toolbar } from "$lib/components/page";
   import { Button } from "$lib/components/ui/button";
-  import { filterClass } from "$lib/components/feedback/report-model";
+  import { SimpleSelect } from "$lib/components/ui/select";
   import type { HostFqdnSummary } from "$lib/api/types";
   import type { ActivityFilters } from "./activity-filters.svelte";
   import { TIME_WINDOWS, parseWindow } from "./event-model";
@@ -25,15 +25,9 @@
 
 <Toolbar bind:search={feed.q} searchPlaceholder={searchLabel} {count}>
   {#snippet filters()}
-    <select class="{filterClass} w-48" aria-label="Filter by host" bind:value={feed.host}>
-      <option value="all">All hosts</option>
-      {#if includeSystem}<option value="system">System (no host)</option>{/if}
-      {#each hosts as host (host.id)}<option value={String(host.id)}>{hostName(host)}</option>{/each}
-    </select>
+    <SimpleSelect class="w-48" aria-label="Filter by host" bind:value={feed.host} options={[{ value: "all", label: "All hosts" }, ...(includeSystem ? [{ value: "system", label: "System (no host)" }] : []), ...hosts.map((host) => ({ value: String(host.id), label: hostName(host) }))]} />
     {@render extra?.()}
-    <select class="{filterClass} w-44" aria-label="Time window" value={feed.window} onchange={(e) => (feed.window = parseWindow(e.currentTarget.value))}>
-      {#each TIME_WINDOWS as w (w.value)}<option value={w.value}>{w.label}</option>{/each}
-    </select>
+    <SimpleSelect class="w-44" aria-label="Time window" value={feed.window} onValueChange={(value) => (feed.window = parseWindow(value))} options={TIME_WINDOWS} />
   {/snippet}
   {#snippet actions()}
     {#if feed.active}<Button variant="ghost" size="sm" onclick={() => feed.reset()}>Clear filters</Button>{/if}

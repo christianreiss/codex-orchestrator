@@ -6,7 +6,8 @@
   import { Button } from "$lib/components/ui/button";
   import { FormField } from "$lib/components/ui/form-field";
   import { feedbackApi, feedbackKeys, feedbackPriorities, feedbackTypes, type FeedbackPriority, type FeedbackType } from "$lib/api/feedback";
-  import { areaClass, controlClass } from "./report-model";
+  import { SimpleSelect } from "$lib/components/ui/select";
+  import { areaClass, controlClass, sentence } from "./report-model";
 
   type Props = { open: boolean; disabled?: boolean; onCreated: (id: string) => void };
   let { open = $bindable(), disabled = false, onCreated }: Props = $props();
@@ -75,10 +76,10 @@
       <FormField id="nr-title" label="Title"><input id="nr-title" class={controlClass} bind:value={title} required maxlength="255" /></FormField>
       <div class="grid gap-3 sm:grid-cols-3">
         <FormField id="nr-type" label="Type">
-          <select id="nr-type" class={controlClass} bind:value={type}>{#each feedbackTypes as value (value)}<option>{value}</option>{/each}</select>
+          <SimpleSelect id="nr-type" class="w-full" value={type} onValueChange={(value) => (type = value as FeedbackType)} options={feedbackTypes.map((value) => ({ value, label: sentence(value) }))} />
         </FormField>
         <FormField id="nr-priority" label="Priority">
-          <select id="nr-priority" class={controlClass} bind:value={priority}>{#each feedbackPriorities as value (value)}<option>{value}</option>{/each}</select>
+          <SimpleSelect id="nr-priority" class="w-full" value={priority} onValueChange={(value) => (priority = value as FeedbackPriority)} options={feedbackPriorities.map((value) => ({ value, label: sentence(value) }))} />
         </FormField>
         <FormField id="nr-component" label="Component">
           <input id="nr-component" class={controlClass} bind:value={component} required maxlength="100" placeholder="MCP, wrapper, WebUI…" />
@@ -97,7 +98,7 @@
           </div>
           <FormField id="nr-versions" label="Versions"><input id="nr-versions" class={controlClass} bind:value={versions} maxlength="1000" /></FormField>
           <FormField id="nr-probe" label="Automatic API retest" hint="The server checks this read-only assertion. Other reproduction steps remain in the report.">
-            <select id="nr-probe" class={controlClass} bind:value={probeEndpoint}><option value="">No supported API assertion</option><option value="health">GET /healthz</option><option value="versions">GET /versions</option></select>
+            <SimpleSelect id="nr-probe" class="w-full" bind:value={probeEndpoint} aria-describedby="nr-probe-hint" options={[{ value: "", label: "No supported API assertion" }, { value: "health", label: "GET /healthz" }, { value: "versions", label: "GET /versions" }]} />
           </FormField>
           {#if probeEndpoint}
             <FormField id="nr-pointer" label="Response JSON pointer"><input id="nr-pointer" class={controlClass} bind:value={probePointer} maxlength="300" placeholder="/ok" /></FormField>

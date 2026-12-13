@@ -6,6 +6,7 @@
   import { Input } from "$lib/components/ui/input";
   import { Label } from "$lib/components/ui/label";
   import { Textarea } from "$lib/components/ui/textarea";
+  import { SimpleSelect } from "$lib/components/ui/select";
   import type { AgentAddress } from "$lib/api/agentMessaging";
   import type { Schedule } from "$lib/api/schedules";
   import AgentSelect from "./AgentSelect.svelte";
@@ -89,11 +90,7 @@
 
   <div class="space-y-1.5">
     <Label for="schedule-kind">Timing</Label>
-    <select id="schedule-kind" class="h-9 w-full rounded-md border border-input bg-card px-3 text-body-sm" bind:value={kind}>
-      <option value="once">Once</option>
-      <option value="interval">Every X minutes</option>
-      <option value="cron">Cron</option>
-    </select>
+    <SimpleSelect id="schedule-kind" class="w-full" value={kind} onValueChange={(value) => (kind = value as Schedule["kind"])} options={[{ value: "once", label: "Once" }, { value: "interval", label: "Every X minutes" }, { value: "cron", label: "Cron" }]} />
   </div>
   <div class="space-y-1.5">
     {#if kind === "once"}

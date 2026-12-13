@@ -16,6 +16,7 @@
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import { Textarea } from "$lib/components/ui/textarea";
+  import { SimpleSelect } from "$lib/components/ui/select";
   import * as Sheet from "$lib/components/ui/sheet";
 
   type Props = {
@@ -81,8 +82,8 @@
   <Sheet.Content class="flex w-full flex-col overflow-y-auto sm:max-w-lg">
     <Sheet.Header><Sheet.Title>Start agent</Sheet.Title><Sheet.Description>Choose a host and give the agent its first instruction. It appears in the Agents list.</Sheet.Description></Sheet.Header>
     <form class="mt-6 space-y-5" onsubmit={(event) => { event.preventDefault(); void submit(); }}>
-      <div class="space-y-1.5"><label class="text-body-sm font-medium" for="start-host">Host</label><select id="start-host" class="h-9 w-full rounded-md border bg-background px-3 text-body-sm" bind:value={hostId}><option value={0}>Choose a host</option>{#each hosts as row (row.host_id)}<option value={row.host_id}>{row.fqdn ?? "Unknown host"}{!row.enabled ? " · Disabled" : ""}</option>{/each}</select></div>
-      <div class="space-y-1.5"><label class="text-body-sm font-medium" for="start-engine">Engine</label><select id="start-engine" class="h-9 w-full rounded-md border bg-background px-3 text-body-sm" bind:value={engine}>{#each $fleet.enabled as value (value)}<option value={value} disabled={!host?.engines?.includes(value as Engine)}>{engineLabel(value)}</option>{/each}</select></div>
+      <div class="space-y-1.5"><label class="text-body-sm font-medium" for="start-host">Host</label><SimpleSelect id="start-host" class="w-full" value={String(hostId)} onValueChange={(value) => (hostId = Number(value))} options={[{ value: "0", label: "Choose a host" }, ...hosts.map((row) => ({ value: String(row.host_id), label: `${row.fqdn ?? "Unknown host"}${!row.enabled ? " · Disabled" : ""}` }))]} /></div>
+      <div class="space-y-1.5"><label class="text-body-sm font-medium" for="start-engine">Engine</label><SimpleSelect id="start-engine" class="w-full" value={engine} onValueChange={(value) => (engine = value as Engine)} options={$fleet.enabled.map((value) => ({ value, label: engineLabel(value), disabled: !host?.engines?.includes(value as Engine) }))} /></div>
       <div class="space-y-1.5"><label class="text-body-sm font-medium" for="start-title">Title</label><Input id="start-title" bind:value={title} maxlength={160} required placeholder="What should this session accomplish?" /></div>
       <div class="space-y-1.5"><label class="text-body-sm font-medium" for="start-prompt">Instruction</label><Textarea id="start-prompt" bind:value={prompt} maxlength={100000} required rows={5} placeholder="Describe the task…" /></div>
       <details class="rounded-md border p-3"><summary class="cursor-pointer text-body-sm font-medium">Working directory</summary><div class="mt-3 space-y-1.5"><label class="text-body-sm" for="start-cwd">Working directory</label><Input id="start-cwd" bind:value={cwd} maxlength={1024} placeholder={host?.default_cwd || "Service account home directory"} /></div></details>

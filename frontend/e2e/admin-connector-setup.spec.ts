@@ -1,3 +1,4 @@
+import { chooseOption } from "./select-option";
 import { expect, test } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { installFixtures } from './admin-fixtures';
@@ -55,7 +56,7 @@ test('copy, manual registration, policy and revoke', async ({ page, context }, i
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('client-1');
   await page.getByRole('button', { name: 'Edit policy' }).click();
   await page.getByLabel('hosts access').screenshot({ path: info.outputPath('policy.png') });
-  await page.getByLabel('hosts access').selectOption('rw');
+  await chooseOption(page.getByLabel('hosts access'), 'Read and write');
   await page.getByLabel('test-host').check();
   await page.getByLabel('test-project').check();
   await page.getByLabel('Allow fleet-wide shared data').check();

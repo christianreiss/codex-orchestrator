@@ -81,6 +81,12 @@ hits=$(grep -rnE --include='*.svelte' "${excludes[@]}" -- '(^|[^&[:alnum:]_/-])#
   | grep -vE 'href=["'"'"'`]#|slop-ok' || true)
 report "Raw hex color in a component (use a token)" "$hits"
 
+# Native form controls outside the shared primitives in components/ui (DESIGN.md INT-2):
+# selects use SimpleSelect. A reviewed exception carries "slop-ok: <reason>" on that line.
+hits=$(grep -rnE --include='*.svelte' "${excludes[@]}" --exclude-dir=ui -- '<select([[:space:]]|>|$)' "$@" 2>>"$scan_errors" \
+  | grep -v 'slop-ok' || true)
+report "Native <select> (use SimpleSelect from ui/select)" "$hits"
+
 # Removed focus outline without a replacement on the same line.
 hits=$(grep -rnE "${includes[@]}" "${excludes[@]}" -- 'outline-none|outline:[[:space:]]*(none|0)[[:space:]]*;' "$@" 2>>"$scan_errors" \
   | grep -vE 'focus-visible|focus-within|focus:ring|data-\[(selected|highlighted)|slop-ok' || true)

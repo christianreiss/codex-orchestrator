@@ -11,6 +11,7 @@
   import { CopyButton } from "$lib/components/ui/copy-button";
   import { Input } from "$lib/components/ui/input";
   import { Textarea } from "$lib/components/ui/textarea";
+  import { SimpleSelect } from "$lib/components/ui/select";
   import { authStore } from "$lib/stores/auth";
   import {
     agentGroupCreateMutation, agentGroupOptions, agentGroupsOptions,
@@ -169,19 +170,14 @@
         <h3 id="publish-heading" class="text-h2">Publish from Server</h3>
         <p class="text-body-sm text-muted-foreground">Each publication snapshots its subscribers and queues a separate ordered delivery per recipient.</p>
         <form onsubmit={send} class="mt-3 space-y-3">
-          <label class="block text-body-sm">Audience
-            <select aria-label="Publication audience" class="mt-1 h-9 w-full rounded-md border border-input bg-card px-3 text-body-sm" bind:value={recipientMode} disabled={publish.isPending}>
-              <option value="group">Selected group{selectedSlug ? `: ${detail.data?.group.title ?? selectedSlug}` : " (choose a group)"}</option>
-              <option value="server">Agents following Server</option>
-            </select>
-          </label>
+          <div class="text-body-sm">
+            <label class="block" for="publication-audience">Audience</label>
+            <SimpleSelect id="publication-audience" aria-label="Publication audience" class="mt-1 w-full" bind:value={recipientMode} disabled={publish.isPending} options={[{ value: "group", label: `Selected group${selectedSlug ? `: ${detail.data?.group.title ?? selectedSlug}` : " (choose a group)"}` }, { value: "server", label: "Agents following Server" }]} />
+          </div>
           <p class="break-all font-mono text-caption text-muted-foreground">{topic || "Choose a group above"}</p>
           <div class="text-body-sm">
             <label for="publication-timing">Delivery timing</label>
-            <select id="publication-timing" class="mt-1 min-h-9 w-full rounded border border-input bg-card px-3 text-body-sm" bind:value={deliveryTiming} disabled={publish.isPending} aria-describedby="publication-timing-help">
-              <option value="after_turn">After the current turn</option>
-              <option value="immediate">During the current turn</option>
-            </select>
+            <SimpleSelect id="publication-timing" class="mt-1 w-full" value={deliveryTiming} onValueChange={(value) => (deliveryTiming = value === "immediate" ? "immediate" : "after_turn")} disabled={publish.isPending} aria-describedby="publication-timing-help" options={[{ value: "after_turn", label: "After the current turn" }, { value: "immediate", label: "During the current turn" }]} />
           </div>
           <p id="publication-timing-help" class="text-body-sm text-muted-foreground">{deliveryTiming === "immediate" ? "Surface this update at the next supported boundary while current work keeps running. Only one immediate update is admitted while the recipient remains busy; further updates stay queued. A receiver without this capability keeps it queued until updated. Delivery is not a cancellation or a new task." : "Wait until the recipient finishes its current turn."}</p>
           <label class="block text-body-sm">Message to subscribers<Textarea class="mt-1" bind:value={content} placeholder="Share a scoped update…" maxlength={maxContentBytes} aria-describedby="publication-size" aria-invalid={contentTooLarge} rows={4} /></label>

@@ -12,6 +12,7 @@
   import { Toolbar } from "$lib/components/page";
   import SegmentedControl from "$lib/components/page/SegmentedControl.svelte";
   import { Button } from "$lib/components/ui/button";
+  import { SimpleSelect } from "$lib/components/ui/select";
   import { authStore } from "$lib/stores/auth";
   import { agentSessionKeys } from "$lib/api/agentSessions";
   import type { AgentsView } from "./agents-view.svelte";
@@ -38,7 +39,6 @@
     void client.invalidateQueries({ queryKey: ["daemon-sessions"] });
     void agents.topology.refetch();
   }
-  const selectClass = "h-9 rounded-md border border-input bg-card px-3 text-body-sm";
   // Only engines switched on fleet-wide can be filtered by.
   const fleet = useFleetEngines();
 </script>
@@ -53,19 +53,10 @@
       { value: "graph", label: "Graph", hint: "How agents connect to the server (topology)" },
     ]}
   />
-  <select aria-label="Engine" id="client-engine" bind:value={agents.engine} class={selectClass}>
-    <option value="all">All engines</option>
-    {#each $fleet.enabled as engine (engine)}<option value={engine}>{engineLabel(engine)}</option>{/each}
-  </select>
+  <SimpleSelect aria-label="Engine" id="client-engine" value={agents.engine} onValueChange={(value) => (agents.engine = value as typeof agents.engine)} options={[{ value: "all", label: "All engines" }, ...$fleet.enabled.map((engine) => ({ value: engine, label: engineLabel(engine) }))]} />
   {#if agents.view === "graph"}
-    <select aria-label="Filter status" bind:value={agents.status} class={selectClass}>
-      <option value="all">All statuses</option>
-      {#each statuses as status (status)}<option value={status}>{status}</option>{/each}
-    </select>
-    <select aria-label="Filter host" bind:value={agents.host} class={selectClass}>
-      <option value="all">All hosts</option>
-      {#each hosts as [id, host] (id)}<option value={String(id)}>{host}</option>{/each}
-    </select>
+    <SimpleSelect aria-label="Filter status" bind:value={agents.status} options={[{ value: "all", label: "All statuses" }, ...statuses.map((status) => ({ value: status, label: status }))]} />
+    <SimpleSelect aria-label="Filter host" bind:value={agents.host} options={[{ value: "all", label: "All hosts" }, ...hosts.map(([id, host]) => ({ value: String(id), label: host }))]} />
     <SegmentedControl
       label="View"
       value={agents.layout}

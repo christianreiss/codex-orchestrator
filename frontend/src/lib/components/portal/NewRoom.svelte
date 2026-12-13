@@ -3,6 +3,7 @@
   import * as Dialog from "$lib/components/ui/dialog";
   import { engineLabel } from "$lib/constants/engines";
   import { Button } from "$lib/components/ui/button";
+  import { SimpleSelect } from "$lib/components/ui/select";
   import { api } from "$lib/api/client";
   import { roomKeys, roomRoot } from "$lib/api/roomChats";
   import type { AgentAddress } from "$lib/api/agentMessaging";
@@ -86,15 +87,16 @@
       }}
     >
       <fieldset disabled={busy || !!pending} class="space-y-4">
-        <label class="block text-body-sm"
-          >Conversation type<select
-            class="mt-1 h-9 w-full rounded border border-input bg-background px-3"
-            bind:value={kind}
-            ><option value="group">Group</option><option value="conference"
-              >Conference · you chair</option
-            ></select
-          ></label
-        >
+        <div class="text-body-sm">
+          <label class="block" for="new-room-kind">Conversation type</label>
+          <SimpleSelect
+            id="new-room-kind"
+            class="mt-1 w-full"
+            value={kind}
+            onValueChange={(value) => (kind = value === "conference" ? "conference" : "group")}
+            options={[{ value: "group", label: "Group" }, { value: "conference", label: "Conference · you chair" }]}
+          />
+        </div>
         <label class="block text-body-sm"
           >{kind === "group" ? "Name" : "Topic"}<input
             required
@@ -110,17 +112,16 @@
             rows="2"
             bind:value={description}></textarea></label
         >
-        {#if kind === "conference"}<label class="block text-body-sm"
-            >Duration<select
-              class="mt-1 h-9 w-full rounded border border-input bg-background px-3"
-              bind:value={duration}
-              ><option value={30}>30 minutes</option><option value={60}
-                >1 hour</option
-              ><option value={180}>3 hours</option><option value={360}
-                >6 hours</option
-              ></select
-            ></label
-          >{/if}
+        {#if kind === "conference"}<div class="text-body-sm">
+            <label class="block" for="new-room-duration">Duration</label>
+            <SimpleSelect
+              id="new-room-duration"
+              class="mt-1 w-full"
+              value={String(duration)}
+              onValueChange={(value) => (duration = Number(value))}
+              options={[{ value: "30", label: "30 minutes" }, { value: "60", label: "1 hour" }, { value: "180", label: "3 hours" }, { value: "360", label: "6 hours" }]}
+            />
+          </div>{/if}
         <fieldset class="space-y-2">
           <legend class="mb-2 text-body-sm font-medium"
             >Participants <span class="text-muted-foreground"

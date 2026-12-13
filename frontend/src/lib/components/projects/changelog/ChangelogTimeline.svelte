@@ -15,6 +15,7 @@
   import Timestamp from "$lib/components/page/Timestamp.svelte";
   import { Badge } from "$lib/components/ui/badge";
   import { Button } from "$lib/components/ui/button";
+  import { SimpleSelect } from "$lib/components/ui/select";
   import * as Table from "$lib/components/ui/table";
   import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
   import EventRow from "$lib/components/logs/EventRow.svelte";
@@ -129,10 +130,7 @@
     count={list.data ? `${entries.length}${list.hasNextPage ? "+" : ""} ${entries.length === 1 ? "entry" : "entries"}` : undefined}
   >
     {#snippet filters()}
-      <select class="{filterClass} w-36" aria-label="Kind" bind:value={kind}>
-        <option value="">All kinds</option>
-        {#each CHANGELOG_KINDS as option (option)}<option value={option}>{option}</option>{/each}
-      </select>
+      <SimpleSelect class="w-36" aria-label="Kind" bind:value={kind} options={[{ value: "", label: "All kinds" }, ...CHANGELOG_KINDS.map((option) => ({ value: option, label: option }))]} />
       {#if fleet}
         <input class="{filterClass} w-40" aria-label="Project slug" placeholder="Project slug" bind:value={projectFilter} />
       {/if}
