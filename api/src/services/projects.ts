@@ -1,6 +1,12 @@
 import { ownerRuntimeFor, mutateOwnerState } from '../control-plane/state/runtime.js';
-import { stageDelete, stageUpdate } from '../control-plane/state/rows.js';
-import { stageProjectEvent } from '../control-plane/state/projects.js';
+import { stageDelete } from '../control-plane/state/rows.js';
+import {
+  readProjectChanges,
+  stageProjectAbout,
+  stageProjectArchived,
+  stageProjectInsert,
+  stageProjectRoster,
+} from './project-mutations.js';
 import { adminAudit } from '../control-plane/state/admin.js';
 /**
  * Projects domain service. CRUD on `coord_projects` + cascades.
@@ -18,7 +24,7 @@ import { adminAudit } from '../control-plane/state/admin.js';
  * additionally check the flag — the legacy admin paths bypassed the gate
  * for management operations as well, so we follow that convention.
  */
-import { and, asc, desc, eq, gt, sql } from 'drizzle-orm';
+import { asc, desc, eq, sql } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import {
   coordProjectEvents,
@@ -190,10 +196,23 @@ export class ProjectsService {
     const slug = normalizeSlug(payload.slug);
     const about = normalizeAbout(payload.about);
     const roster = normalizeRoster(payload.roster_markdown ?? payload.agents_markdown);
-    const owner=ownerRuntimeFor(this.db);let id=0;await mutateOwnerState(owner,{kind:'project.create',payload:{slug},prepare:ctx=>{
-          if(ctx.snapshot.table('coordProjects').by('slug',slug).length)throw new ConflictError('slug already exists','project_slug_taken');const now=nowIso(),row={slug,aboutJson:about,rosterMarkdown:roster,latestEventSeq:0,createdAt:now,updatedAt:now,archivedAt:null};
-          ctx.write(async tx=>{const result=await tx.insert(coordProjects).values(row);id=Number(result[0].insertId);ctx.draft.upsert('coordProjects',{id,...row});stageProjectEvent(ctx,id,'project','create','project',id,{slug,about},sourceHostId);});return ()=>({id});
-        }});wsPublisher.publish('project.created',{slug,id});wsPublisher.publish('project.changed',{slug});return this.detail(slug);
+    const owner = ownerRuntimeFor(this.db);
+    let inserted = { id: 0 };
+    await mutateOwnerState(owner, {
+      kind: 'project.create',
+      payload: { slug },
+      prepare: (ctx) => {
+        ({ inserted } = stageProjectInsert(
+          ctx,
+          { slug, about, roster },
+          sourceHostId,
+          () => new ConflictError('slug already exists', 'project_slug_taken'),
+        ));
+        return () => ({ id: inserted.id });
+      },
+    });
+    const id = inserted.id;
+    wsPublisher.publish('project.created',{slug,id});wsPublisher.publish('project.changed',{slug});return this.detail(slug);
   }
 
   async deleteBySlug(rawSlug: string, _sourceHostId: number | null = null): Promise<{ deleted: string }> {
@@ -320,7 +339,7 @@ export class ProjectsService {
   async updateAbout(rawSlug: string, payload: { about?: unknown } | Record<string, unknown>, sourceHostId: number | null = null): Promise<{ project: ProjectSummary; about: Record<string, unknown> | null }> {
     const project = await this.requireProject(rawSlug);
     const about = normalizeAbout('about' in payload && payload.about !== undefined ? (payload as { about: unknown }).about : payload);
-    const owner=ownerRuntimeFor(this.db);await mutateOwnerState(owner,{kind:'project.updateAbout',payload:{slug:project.slug},prepare:ctx=>{stageUpdate(ctx,'coordProjects',project.id,{aboutJson:about});stageProjectEvent(ctx,project.id,'about','update','project',project.id,{about},sourceHostId);return null;}});
+    const owner=ownerRuntimeFor(this.db);await mutateOwnerState(owner,{kind:'project.updateAbout',payload:{slug:project.slug},prepare:ctx=>{stageProjectAbout(ctx,project.id,about,sourceHostId);return null;}});
 
     wsPublisher.publish('project.updated', { slug: project.slug, id: project.id });
     wsPublisher.publish('project.changed', { slug: project.slug });
@@ -342,7 +361,7 @@ export class ProjectsService {
     }
     const nowTs = nowIso();
     const archivedAt = archived ? nowTs : null;
-    const owner=ownerRuntimeFor(this.db);await mutateOwnerState(owner,{kind:'project.setArchived',payload:{slug:project.slug},prepare:ctx=>{stageUpdate(ctx,'coordProjects',project.id,{archivedAt});stageProjectEvent(ctx,project.id,'project',archived?'archive':'unarchive','project',project.id,{archived_at:archivedAt},sourceHostId);return null;}});
+    const owner=ownerRuntimeFor(this.db);await mutateOwnerState(owner,{kind:'project.setArchived',payload:{slug:project.slug},prepare:ctx=>{stageProjectArchived(ctx,project.id,archivedAt,sourceHostId);return null;}});
 
     wsPublisher.publish(archived ? 'project.archived' : 'project.unarchived', { slug: project.slug, id: project.id });
     wsPublisher.publish('project.updated', { slug: project.slug, id: project.id });
@@ -355,7 +374,7 @@ export class ProjectsService {
   async updateRoster(rawSlug: string, payload: { roster_markdown?: unknown; markdown?: unknown }, sourceHostId: number | null = null): Promise<{ project: ProjectSummary; roster_markdown: string }> {
     const project = await this.requireProject(rawSlug);
     const roster = normalizeRoster(payload.roster_markdown ?? payload.markdown ?? '');
-    const owner=ownerRuntimeFor(this.db);await mutateOwnerState(owner,{kind:'project.updateRoster',payload:{slug:project.slug},prepare:ctx=>{stageUpdate(ctx,'coordProjects',project.id,{rosterMarkdown:roster});stageProjectEvent(ctx,project.id,'roster','update','project',project.id,{roster_markdown:roster},sourceHostId);return null;}});
+    const owner=ownerRuntimeFor(this.db);await mutateOwnerState(owner,{kind:'project.updateRoster',payload:{slug:project.slug},prepare:ctx=>{stageProjectRoster(ctx,project.id,roster,sourceHostId);return null;}});
 
     wsPublisher.publish('project.updated', { slug: project.slug, id: project.id });
     wsPublisher.publish('project.changed', { slug: project.slug });
@@ -368,19 +387,8 @@ export class ProjectsService {
     const project = await this.requireProject(rawSlug);
     const safeSince = Math.max(0, since);
     if(safeSince>=project.latestEventSeq)return {project:project.slug,since:safeSince,latest_seq:project.latestEventSeq,changes:[]};
-    const rows = safeSince === 0
-      ? await this.db
-          .select()
-          .from(coordProjectEvents)
-          .where(eq(coordProjectEvents.projectId, project.id))
-          .orderBy(asc(coordProjectEvents.seq))
-          .limit(200)
-      : await this.db
-          .select()
-          .from(coordProjectEvents)
-          .where(and(eq(coordProjectEvents.projectId, project.id), gt(coordProjectEvents.seq, safeSince)))
-          .orderBy(asc(coordProjectEvents.seq))
-          .limit(200);
+    // Event sequences start at 1, so `since = 0` reads the feed from the start.
+    const rows = await readProjectChanges(this.db, project.id, safeSince);
     return {
       project: project.slug,
       since: safeSince,

@@ -4,6 +4,13 @@ import { persistAuditLog } from './audit-log.js';
 import { ownerRuntimeFor, mutateOwnerState } from '../control-plane/state/runtime.js';
 import { stageUpdate, stageDelete } from '../control-plane/state/rows.js';
 import { stageProjectEvent } from '../control-plane/state/projects.js';
+import {
+  readProjectChanges,
+  stageProjectAbout,
+  stageProjectArchived,
+  stageProjectInsert,
+  stageProjectRoster,
+} from './project-mutations.js';
 import { ProjectContentService } from './project-content.js';
 import { ProjectsService } from './projects.js';
 import type { Json } from '../control-plane/commands.js';
@@ -16,7 +23,7 @@ import type { Json } from '../control-plane/commands.js';
  * publishes a matching `project.*` WS event. The host (the authenticated
  * caller) is recorded in `source_host_id`.
  */
-import { eq, and, gt, asc, desc } from 'drizzle-orm';
+import { eq, desc } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import {
   coordProjects,
@@ -212,25 +219,23 @@ export class HostProjectsService {
   private content() {
     return new ProjectContentService(this.db, new ProjectsService(this.db));
   }
-  private async patchOwnedProject(
+  private async setOwnedArchived(
     project: ProjectRow,
-    patch: Partial<typeof coordProjects.$inferSelect>,
-    eventType: string,
-    action: string,
-    payload: Record<string, unknown>,
+    archivedAt: string | null,
+    detail: Record<string, unknown>,
     host: Host,
   ): Promise<ProjectRow> {
+    const action = archivedAt === null ? 'unarchive' : 'archive';
     const owner = ownerRuntimeFor(this.db);
     await mutateOwnerState(owner, {
-      kind: 'project.' + eventType + '.' + action,
+      kind: 'project.project.' + action,
       payload: { projectId: project.id },
       prepare: (ctx) => {
-        stageUpdate(ctx, 'coordProjects', project.id, { ...patch, updatedAt: nowIso() });
-        stageProjectEvent(ctx, project.id, eventType, action, 'project', project.id, payload, host.id);
+        stageProjectArchived(ctx, project.id, archivedAt, host.id, detail);
         ctx.write(async (tx) =>
           persistAuditLog(tx, {
             hostId: host.id,
-            action: 'project.' + eventType + '.' + action,
+            action: 'project.project.' + action,
             details: JSON.stringify({ slug: project.slug }),
             createdAt: nowIso(),
             engine: null,
@@ -290,14 +295,7 @@ export class HostProjectsService {
     if (project.archived_at)
       return { project: this.buildSummary(project), archived_at: project.archived_at, status: 'unchanged' };
     const now = nowIso(),
-      updated = await this.patchOwnedProject(
-        project,
-        { archivedAt: now },
-        'project',
-        'archive',
-        { archived_at: now, reason },
-        host,
-      );
+      updated = await this.setOwnedArchived(project, now, { reason }, host);
     wsPublisher.publish('project.archived', { slug, source_host_id: host.id });
     return { project: this.buildSummary(updated), archived_at: now, status: 'archived' };
   }
@@ -306,14 +304,7 @@ export class HostProjectsService {
     const project = await this.requireProject(slug);
     if (!project.archived_at)
       return { project: this.buildSummary(project), archived_at: null, status: 'unchanged' };
-    const updated = await this.patchOwnedProject(
-      project,
-      { archivedAt: null },
-      'project',
-      'unarchive',
-      { archived_at: null },
-      host,
-    );
+    const updated = await this.setOwnedArchived(project, null, {}, host);
     wsPublisher.publish('project.unarchived', { slug, source_host_id: host.id });
     return { project: this.buildSummary(updated), archived_at: null, status: 'unarchived' };
   }
@@ -334,29 +325,12 @@ export class HostProjectsService {
       kind: 'project.create',
       payload: { slug },
       prepare: (ctx) => {
-        if (
-          ctx.snapshot
-            .table('coordProjects')
-            .all()
-            .some((row) => row.slug === slug)
-        )
-          throw new ConflictError('Project already exists');
-        const now = nowIso(),
-          values = {
-            slug,
-            aboutJson: about,
-            rosterMarkdown: roster,
-            latestEventSeq: 0,
-            archivedAt: null,
-            createdAt: now,
-            updatedAt: now,
-          };
-        ctx.write(async (tx) => {
-          const inserted = await tx.insert(coordProjects).values(values),
-            id = Number(inserted[0].insertId);
-          ctx.draft.upsert('coordProjects', { ...values, id });
-          stageProjectEvent(ctx, id, 'project', 'create', 'project', id, { slug, about }, host.id);
-        });
+        const { now } = stageProjectInsert(
+          ctx,
+          { slug, about, roster },
+          host.id,
+          () => new ConflictError('Project already exists'),
+        );
         ctx.write(async (tx) =>
           persistAuditLog(tx, {
             hostId: host.id,
@@ -553,22 +527,11 @@ export class HostProjectsService {
               payload['replace'] === true
                 ? incoming
                 : { ...((row.aboutJson as Record<string, unknown>) ?? {}), ...incoming };
-          stageUpdate(ctx, 'coordProjects', project.id, { aboutJson: about });
-          stageProjectEvent(ctx, project.id, 'about', 'update', 'project', project.id, { about }, host.id);
+          stageProjectAbout(ctx, project.id, about, host.id);
         }
         if (touchesRoster) {
           const roster = this.normalizeRoster(payload['roster_markdown'] ?? payload['markdown'] ?? '');
-          stageUpdate(ctx, 'coordProjects', project.id, { rosterMarkdown: roster });
-          stageProjectEvent(
-            ctx,
-            project.id,
-            'roster',
-            'update',
-            'project',
-            project.id,
-            { roster_markdown: roster },
-            host.id,
-          );
+          stageProjectRoster(ctx, project.id, roster, host.id);
         }
         return null;
       },
@@ -595,12 +558,7 @@ export class HostProjectsService {
     const preview = String(args['payloads'] ?? '').toLowerCase() === 'preview';
     if (safeSince >= project.latest_event_seq)
       return { project: project.slug, since: safeSince, latest_seq: project.latest_event_seq, changes: [] };
-    const rows = await this.db
-      .select()
-      .from(coordProjectEvents)
-      .where(and(eq(coordProjectEvents.projectId, project.id), gt(coordProjectEvents.seq, safeSince)))
-      .orderBy(asc(coordProjectEvents.seq))
-      .limit(200);
+    const rows = await readProjectChanges(this.db, project.id, safeSince);
     const hydrated = rows.map((r) => this.hydrateEvent(r));
     const changes = preview ? hydrated.map((e) => this.toEventPreview(e)) : hydrated;
     return {
