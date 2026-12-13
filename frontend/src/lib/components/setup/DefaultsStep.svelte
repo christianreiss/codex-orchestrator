@@ -117,8 +117,10 @@
   );
   const loadError = $derived(
     $codexQuery.error?.message ??
-      (targets.includes("claude") ? ($claudeQuery.error?.message ?? null) : null) ??
-      (targets.includes("grok") ? ($grokQuery.error?.message ?? null) : null) ?? (targets.includes("kimi") ? ($kimiQuery.error?.message ?? null) : null),
+      (targets.includes("claude") ? $claudeQuery.error?.message : undefined) ??
+      (targets.includes("grok") ? $grokQuery.error?.message : undefined) ??
+      (targets.includes("kimi") ? $kimiQuery.error?.message : undefined) ??
+      null,
   );
 
   /** Function, not `$derived`: derived state cannot be exported from a
