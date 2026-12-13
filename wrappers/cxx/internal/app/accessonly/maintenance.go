@@ -83,27 +83,41 @@ func Maintenance(ctx context.Context, core MaintenanceCore, cfg *config.Config, 
 		if check.Wrapper.URL == "" || check.Wrapper.SHA256 == "" || check.Wrapper.TargetVersion == "" {
 			return errors.New("wrapper update requested but metadata incomplete")
 		}
+		offer := selfupdate.Offer{Version: check.Wrapper.TargetVersion, SHA256: check.Wrapper.SHA256}
 		if semverVersion.MatchString(wrapperVersion) && !codex.SemverGT(check.Wrapper.TargetVersion, wrapperVersion) {
 			Warn(client, "skipping wrapper downgrade to "+check.Wrapper.TargetVersion+" from "+wrapperVersion, nil)
-		} else if installed, err := selfupdate.Install(ctx, cfg, selfupdate.Offer{Version: check.Wrapper.TargetVersion, SHA256: check.Wrapper.SHA256}, wrapperVersion, client.Logger); !force && errors.As(err, new(*coreupdate.RefusedError)) {
+		} else if _, err := (coreupdate.Transaction{
+			// selfupdate.Install resolves the offer against the signed
+			// configuration before it stages anything.
+			Resolve: coreupdate.Resolved(cfg),
+			// No Protect: Grok and Kimi hold access-only projections, which
+			// the server renews; there is no unsent login to lose.
+			Install: func(ctx context.Context, signed *config.Config) (string, error) {
+				return selfupdate.Install(ctx, signed, offer, wrapperVersion, client.Logger)
+			},
+			// Re-run the same command on the new binary so it also converges
+			// the native CLI; the marker stops a server that keeps offering a
+			// binary which does not report the offered version.
+			Reexec: func(installed string) error {
+				args := []string{"cron", "run"}
+				if force {
+					args = []string{"update"}
+				}
+				if len(concurrent) > 0 && concurrent[0] {
+					args = append(args, "--allow-concurrent-sync")
+				}
+				return syscall.Exec(installed, layout.ReexecArgv(installed, engine, args), append(os.Environ(), core.RestartedEnv()+"=1"))
+			},
+		}).Run(ctx); !force && errors.As(err, new(*coreupdate.RefusedError)) {
 			// The installed version keeps maintaining the host. The refusal
 			// still fails the tick, so it stays visible.
 			Warn(client, "wrapper update refused", err)
 			defer func() { retErr = errors.Join(err, retErr) }()
-		} else if err != nil {
-			return err
 		} else {
-			// Re-run the same command on the new binary so it also converges the
-			// native CLI; the marker stops a server that keeps offering a binary
-			// which does not report the offered version.
-			args := []string{"cron", "run"}
-			if force {
-				args = []string{"update"}
+			if continuation, ok := errors.AsType[*coreupdate.ReexecError](err); ok {
+				return continuation.Err
 			}
-			if len(concurrent) > 0 && concurrent[0] {
-				args = append(args, "--allow-concurrent-sync")
-			}
-			return syscall.Exec(installed, layout.ReexecArgv(installed, engine, args), append(os.Environ(), core.RestartedEnv()+"=1"))
+			return err // nil only if exec returned without an error
 		}
 	}
 	version := before
