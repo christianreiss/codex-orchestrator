@@ -7,6 +7,7 @@
     <string name="pair_where">Where do I get this?</string>
     <string name="pair_where_body">Open the Orchestrator console in a browser, then go to Account › Companion devices › Pair companion device. It shows a QR code and the same code as text. Each code works once and expires after a few minutes.</string>
     <string name="pair_notice_revoked">This device was signed out by the server. Pair it again to continue.</string>
+    <string name="pair_notice_revoke_not_delivered">Signed out on this device. The server\'s certificate could not be verified, so the app did not send the sign-out there and this device may still be listed. Remove it in the console under Account › Companion devices.</string>
     <string name="pair_notice_unreadable">The saved pairing could not be read on this device. Pair it again to continue.</string>
 
     <string name="pair_code_title">Enter the pairing code</string>

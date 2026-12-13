@@ -7,6 +7,7 @@
     <string name="pair_where">Wo bekomme ich den Code?</string>
     <string name="pair_where_body">Öffne die Orchestrator-Konsole im Browser und gehe zu Account › Companion devices › Pair companion device. Dort steht ein QR-Code und derselbe Code als Text. Jeder Code gilt einmal und läuft nach wenigen Minuten ab.</string>
     <string name="pair_notice_revoked">Der Server hat dieses Gerät abgemeldet. Kopple es erneut, um weiterzumachen.</string>
+    <string name="pair_notice_revoke_not_delivered">Auf diesem Gerät abgemeldet. Das Zertifikat des Servers konnte nicht geprüft werden, deshalb hat die App die Abmeldung nicht dorthin geschickt und dieses Gerät ist dort eventuell noch eingetragen. Entferne es in der Konsole unter Account › Companion devices.</string>
     <string name="pair_notice_unreadable">Die gespeicherte Kopplung konnte auf diesem Gerät nicht gelesen werden. Kopple es erneut, um weiterzumachen.</string>
 
     <string name="pair_code_title">Kopplungscode eingeben</string>

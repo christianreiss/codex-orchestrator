@@ -199,7 +199,11 @@ private fun WelcomeStep(notice: SessionEnd?, codeError: PairingCodeError?, onSca
         Text(stringResource(R.string.pair_welcome_title), Modifier.fillMaxWidth().semantics { heading() }, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
         Text(stringResource(R.string.pair_welcome_body), Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         if (notice != null) Notice(
-            when (notice) { SessionEnd.Revoked -> stringResource(R.string.pair_notice_revoked); SessionEnd.Unreadable -> stringResource(R.string.pair_notice_unreadable) },
+            when (notice) {
+                SessionEnd.Revoked -> stringResource(R.string.pair_notice_revoked)
+                SessionEnd.Unreadable -> stringResource(R.string.pair_notice_unreadable)
+                SessionEnd.RevokeNotDelivered -> stringResource(R.string.pair_notice_revoke_not_delivered)
+            },
             StatusTone.Attention,
         )
         if (codeError != null) Notice(codeErrorText(codeError), StatusTone.Error)

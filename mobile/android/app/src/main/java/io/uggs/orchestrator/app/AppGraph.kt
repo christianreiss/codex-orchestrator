@@ -18,6 +18,7 @@ import io.uggs.orchestrator.core.time.Clock
 import io.uggs.orchestrator.data.DeviceRevoker
 import io.uggs.orchestrator.data.PairingRepository
 import io.uggs.orchestrator.data.ReadCursorSync
+import io.uggs.orchestrator.data.RevokeOutcome
 import io.uggs.orchestrator.data.UnreadLedger
 import io.uggs.orchestrator.data.dictation.AudioRecorder
 import io.uggs.orchestrator.data.dictation.DictationClient
@@ -68,7 +69,7 @@ class AppGraph(
     val connectionStore by lazy { ConnectionStore(PrefsStore(app, ConnectionStore.PREFERENCES), cipher) }
     val flags by lazy { PrefsStore(app, FLAGS) }
     val pairing by lazy { PairingRepository(http, connectionStore) }
-    val revoker by lazy { DeviceRevoker(connectionStore, http) }
+    val revoker by lazy { DeviceRevoker(connectionStore, http) { connection -> UserCaTrust.inspect(http, connection.server) } }
     val preferences by lazy { AppPreferences(flags) }
     /**
      * Dictation: probe and transcription against the speech-to-text service the paired server names in
@@ -115,7 +116,7 @@ class AppGraph(
     @Synchronized fun restore(): StoredConnection {
         // Before anything reads the pairing: one that the old configuration let trust installed authorities keeps that.
         runCatching { LegacyUserCaTrust.migrate(connectionStore, flags) }
-        scope.launch { withTimeoutOrNull(REVOKE_TIMEOUT_MS) { revoker.revokePending() } }
+        scope.launch { revokeNoting { revoker.revokePending() } }
         val stored = connectionStore.load()
         if (stored is StoredConnection.Quarantined) endState.value = SessionEnd.Unreadable
         if (stored is StoredConnection.Paired && sessionState.value?.connection != stored.connection) open(stored.connection)
@@ -175,8 +176,17 @@ class AppGraph(
         scope.launch {
             wipe(graph)
             graph.close()
-            withTimeoutOrNull(REVOKE_TIMEOUT_MS) { revoker.revokePending(fallback = graph.connection.takeUnless { queued }) }
+            revokeNoting { revoker.revokePending(fallback = graph.connection.takeUnless { queued }) }
         }
+    }
+
+    /**
+     * Sends the pending revoke, bounded. When it is given up on the server's certificate, the pairing screen says the
+     * sign-out finished on this phone only (shown while nothing is paired; a new pairing clears it).
+     */
+    private suspend fun revokeNoting(revoke: suspend () -> RevokeOutcome) {
+        if (withTimeoutOrNull(REVOKE_TIMEOUT_MS) { revoke() } != RevokeOutcome.Abandoned) return
+        synchronized(this) { if (sessionState.value == null) endState.value = SessionEnd.RevokeNotDelivered }
     }
 
     /** The device was revoked on the server: like [signOut], without the revoke call. */

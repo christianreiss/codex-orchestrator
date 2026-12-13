@@ -274,7 +274,11 @@ Server & device (host, user, device name and expiry, server version, permissions
 Notifications (master switch, permission and channel health with fix buttons, channel settings);
 Appearance (System, Light, Dark); Dictation (availability and Test); Help (report a problem:
 `POST /companion/v1/feedback` through the outbox); About (version, licences for Inter and lobe-icons);
-Sign out (local first; the server revoke is queued and best-effort).
+Sign out (local first; the server revoke is queued and best-effort). The revoke is never sent over a connection
+the pairing does not trust. If the server's certificate is vouched for only by an installed authority the pairing
+never confirmed, the revoke is given up at once; any other certificate failure is tried at most five times (the
+sign-out and later starts). Then the pairing screen says the sign-out finished on this phone only and the device
+may still be listed in the console (Account › Companion devices).
 
 ## Pairing
 

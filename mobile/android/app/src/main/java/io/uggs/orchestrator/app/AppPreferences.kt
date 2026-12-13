@@ -12,6 +12,11 @@ enum class SessionEnd {
     Revoked,
     /** The stored pairing could not be opened (Keystore key lost); it was set aside, not wiped. */
     Unreadable,
+    /**
+     * Signed out on this phone, but the server revoke was given up on a certificate that could not be verified
+     * ([io.uggs.orchestrator.data.RevokeOutcome.Abandoned]): the device may still be listed on the server.
+     */
+    RevokeNotDelivered,
 }
 
 /**
