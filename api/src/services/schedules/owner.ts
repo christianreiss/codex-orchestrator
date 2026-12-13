@@ -42,6 +42,7 @@ import { activeHostEngines } from '../host-engine-policy.js';
 import { messagingHostEligible } from '../agent-messaging/eligibility.js';
 import { newQueuedMessage } from '../agent-messaging/views.js';
 import { daemonResidentFor } from '../host-daemon/policy.js';
+import { daemonSessionClosedToWakes } from '../host-daemon/standing.js';
 import { isEngine } from '../../util/engine.js';
 import { wsPublisher } from '../../ws/publisher.js';
 import { TERMINAL_MESSAGE_STATUSES } from '../agent-messaging/constants.js';
@@ -188,6 +189,17 @@ async function advance(
     else set({ quotaRecovery: { ...run.quotaRecovery!, attempts: q.attempts + 1, attempt_at: timestamp } });
     return true;
   };
+  /**
+   * A persistent wake whose target is an ordinary daemon helper that an
+   * operator stop or the idle timeout closed (feedback 146a7e8f): the relay
+   * never takes it (host-daemon/standing.ts), so it would stay queued and hold
+   * the schedule. The run is blocked instead; the next due time tries again.
+   */
+  const helperClosed = () => {
+    if (!run.persistent || watchdog || !target) return false;
+    const helper = draft.table('hostDaemonSessions').by('addressId', target.id)[0];
+    return !!helper && daemonSessionClosedToWakes(helper);
+  };
   /** Queues a wake of the run: a new conversation from the server carrying the run's prompt. */
   const queueWake = async (address: NonNullable<typeof target>, clientMessageId: string, patch: Partial<Run> = {}) => {
     const sender = stageServerAddress(context, timestamp),
@@ -247,6 +259,18 @@ async function advance(
       return;
     }
     if (message.status === 'reboot_hold') return;
+    if (message.status === 'queued' && helperClosed()) {
+      // Closed after the wake was queued: nothing would ever claim it.
+      stageUpdate(context, 'agentBusMessages', message.id, {
+        status: 'canceled',
+        canceledAt: timestamp,
+        leaseOwner: null,
+        leaseUntil: null,
+        updatedAt: timestamp,
+      });
+      set({ status: 'blocked', lastError: 'daemon_session_closed' });
+      return;
+    }
     if (['queued', 'leased', 'accepted', 'completed', 'canceled'].includes(message.status)) {
       set({ status: message.status });
       return;
@@ -398,6 +422,10 @@ async function advance(
         return;
       }
       if (!liveReceiver()) return;
+    }
+    if (helperClosed()) {
+      set({ status: 'blocked', lastError: 'daemon_session_closed' });
+      return;
     }
   } else if (!liveReceiver()) return;
   if (quotaSwitch) {

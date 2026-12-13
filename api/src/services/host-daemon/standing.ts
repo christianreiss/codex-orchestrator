@@ -14,7 +14,11 @@
  * exact native transcript after a crash, hang or capacity failure; the relay
  * never starts a fresh session for a wake and holds the transcript's writer
  * lock. `closed` (an operator stop or the idle timeout) stays excluded, and all
- * other mail still waits for an operator.
+ * other mail still waits for an operator. A persistent wake for a closed helper
+ * would wait for that operator for good and hold its schedule (feedback
+ * 146a7e8f): the schedule owner blocks such a run instead, visibly, with
+ * `daemon_session_closed` (`daemonSessionClosedToWakes`), and the next due time
+ * tries again.
  */
 import type { OwnerStateSnapshot } from '../../control-plane/state/store.js';
 
@@ -54,6 +58,11 @@ export function daemonSessionNeedsOperator(session: StandingFields): boolean {
 /** An ordinary helper that takes persistent schedule wakes and nothing else. */
 export function daemonSessionWakeOnly(session: StandingFields): boolean {
   return !isStanding(session) && PERSISTENT_WAKE_STATUSES.includes(session.status);
+}
+
+/** An ordinary helper an operator stop or the idle timeout closed: no persistent wake reaches it. */
+export function daemonSessionClosedToWakes(session: StandingFields): boolean {
+  return !isStanding(session) && session.status === 'closed';
 }
 
 /**

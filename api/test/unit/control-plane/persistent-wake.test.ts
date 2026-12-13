@@ -480,15 +480,84 @@ describe('persistent wake for a helper whose last run failed (owner runtime)', (
     expect(daemonSession(f)).toMatchObject({ status: 'running', activeMessageId: run!.messageId });
   });
 
-  it('keeps a closed helper unreachable for a persistent wake', async () => {
-    const f = helperFixture('closed');
+  it('blocks a persistent wake for a helper the idle timeout closed instead of queuing it (feedback 146a7e8f)', async () => {
+    const f = helperFixture('idle');
+    // The idle sweep closes the helper: it rested longer than idle_minutes with no mail queued.
+    await f.service.sweep(HOST);
+    expect(daemonSession(f).status).toBe('closed');
     await tickOwnedSchedules(f.db, f.keyring);
     const [run] = runs(f);
+    // Nothing would ever claim the wake: the run ends visibly and holds nothing.
+    expect(run).toMatchObject({ status: 'blocked', lastError: 'daemon_session_closed', messageId: null });
+    expect(wakes(f)).toHaveLength(0);
+    expect(Date.parse(scheduleRow(f).nextDueAt!)).toBeGreaterThan(Date.now());
     const relay = await relayFor(f);
     expect(ownedRelayTargets(f.owner, relay.id, relay.token)).toBeNull();
-    expect(await claimFor(f, relay, [f.ids.helper])).toBeNull();
-    expect(message(f, run!.messageId!).status).toBe('queued');
     expect(daemonSession(f).status).toBe('closed');
+
+    // An operator revives the helper; the next due time wakes it again.
+    await mutateOwnerState(f.owner, {
+      kind: 'fixture.revived',
+      payload: {},
+      prepare(c) {
+        stageUpdate(c, 'hostDaemonSessions', f.ids.daemon, { status: 'idle', lastActivityAt: new Date().toISOString() });
+        return null;
+      },
+    });
+    await makeDue(f);
+    await tickOwnedSchedules(f.db, f.keyring);
+    const next = runs(f).find((row) => row.id !== run!.id)!;
+    expect(next).toMatchObject({ status: 'queued', persistent: 1 });
+    expect((await relayClaim(f, relay))?.message_id).toBe(next.messageId);
+  });
+
+  it('cancels a queued persistent wake once its helper was closed, and blocks the run (feedback 146a7e8f)', async () => {
+    const f = helperFixture('running');
+    await tickOwnedSchedules(f.db, f.keyring);
+    const [run] = runs(f);
+    expect(run).toMatchObject({ status: 'queued' });
+    // An operator stop closes the helper while the wake waits for it.
+    await mutateOwnerState(f.owner, {
+      kind: 'fixture.stopped',
+      payload: {},
+      prepare(c) {
+        stageUpdate(c, 'hostDaemonSessions', f.ids.daemon, { status: 'closed' });
+        return null;
+      },
+    });
+    await tickOwnedSchedules(f.db, f.keyring);
+    expect(runRow(f, run!.id)).toMatchObject({ status: 'blocked', lastError: 'daemon_session_closed', messageId: run!.messageId });
+    expect(message(f, run!.messageId!)).toMatchObject({ status: 'canceled' });
+    // A standing agent is woken from closed, so its wake is queued as before.
+    const standing = helperFixture('closed');
+    await mutateOwnerState(standing.owner, {
+      kind: 'fixture.standing',
+      payload: {},
+      prepare(c) {
+        stageUpdate(c, 'hostDaemonSessions', standing.ids.daemon, { standingName: 'Daniele' });
+        return null;
+      },
+    });
+    await tickOwnedSchedules(standing.db, standing.keyring);
+    expect(runs(standing)[0]).toMatchObject({ status: 'queued', lastError: null });
+  });
+
+  it('leaves a wake the relay already claimed alone when the helper is stopped', async () => {
+    const f = helperFixture('idle');
+    await tickOwnedSchedules(f.db, f.keyring);
+    const relay = await relayFor(f);
+    const delivery = (await relayClaim(f, relay))!;
+    await mutateOwnerState(f.owner, {
+      kind: 'fixture.stopped',
+      payload: {},
+      prepare(c) {
+        stageUpdate(c, 'hostDaemonSessions', f.ids.daemon, { status: 'closed' });
+        return null;
+      },
+    });
+    await tickOwnedSchedules(f.db, f.keyring);
+    expect(message(f, delivery.message_id).status).toBe('leased');
+    expect(runs(f)[0]).toMatchObject({ status: 'leased' });
   });
 
   it('never offers or claims ordinary mail for an unknown helper', async () => {
