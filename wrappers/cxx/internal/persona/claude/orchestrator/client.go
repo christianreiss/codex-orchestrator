@@ -28,11 +28,8 @@ func New(opts Options) (*Client, error) {
 	return (*Client)(c), err
 }
 
-// scope is the Claude credential scope. A client built without a pool still
-// carries this scope's binding: an /auth or /sync/bootstrap without
-// account_id is answered for the server's default account, and observing
-// that answer would rebind the scope.
-var scope = wire.Scope{Load: loadScope, BindUnpooled: true}
+// scope is the Claude credential scope.
+var scope = wire.Scope{Load: loadScope}
 
 func loadScope(baseURL string) *accountpool.Context {
 	home, _ := os.UserHomeDir()

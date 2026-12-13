@@ -136,9 +136,6 @@ func (c *Client) Do(ctx context.Context, req *http.Request, retries int) (*http.
 type Scope struct {
 	// Load reads the binding of a client built without a pool.
 	Load func(baseURL string) *accountpool.Context
-	// BindUnpooled lets a client built without a pool name the loaded
-	// binding on its requests, not only observe the answer into it.
-	BindUnpooled bool
 }
 
 // AccountBound is a typed request that carries the binding in its own
@@ -150,10 +147,12 @@ type AccountBound interface {
 
 // JSON is a convenience for POSTing JSON and decoding a JSON response envelope.
 // An /auth or /sync/bootstrap request names the scope's account binding, and a
-// verified answer is observed into it.
+// verified answer is observed into it. A client built without a pool still
+// carries the binding: a request without account_id is answered for the
+// server's default account, and observing that answer would rebind the scope.
 func (c *Client) JSON(ctx context.Context, scope Scope, method, path string, in any, out any, retries int) error {
 	pool := c.Pool
-	if pool == nil && scope.BindUnpooled {
+	if pool == nil {
 		pool = scope.load(c.BaseURL)
 	}
 	in = bind(pool, path, in)
@@ -198,11 +197,7 @@ func (c *Client) JSON(ctx context.Context, scope Scope, method, path string, in 
 	if err := json.Unmarshal(raw, out); err != nil {
 		return err
 	}
-	observer := pool
-	if observer == nil {
-		observer = scope.load(c.BaseURL)
-	}
-	observer.Observe(path, raw)
+	pool.Observe(path, raw)
 	return nil
 }
 

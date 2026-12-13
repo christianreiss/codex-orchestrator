@@ -34,8 +34,8 @@ func New(opts Options) (*Client, error) {
 	return (*Client)(c), err
 }
 
-// scope is the Codex credential scope. A client built without a pool
-// observes verified answers into it.
+// scope is the Codex credential scope. Grok and Kimi clients always carry
+// their own engine's pool, so they never fall back to it.
 var scope = wire.Scope{Load: loadScope}
 
 func loadScope(baseURL string) *accountpool.Context {
@@ -66,6 +66,16 @@ func (c *Client) Get(ctx context.Context, path string, out any, retries int) err
 }
 
 func (c *Client) loadAccountPool() *accountpool.Context { return scope.Load(c.BaseURL) }
+
+// WithAccountBinding names the scope's binding on a bootstrap that asks for
+// auth; a content-only bootstrap names none.
+func (r BundleRequest) WithAccountBinding(accountID int64, sessionID string) (any, bool) {
+	if !r.IncludeAuth {
+		return nil, false
+	}
+	r.AccountID, r.SessionID = accountID, sessionID
+	return r, true
+}
 
 func parseErrorCode(raw []byte) string  { return wire.ErrorCodeOf(raw) }
 func parseErrorScope(raw []byte) string { return wire.ErrorScopeOf(raw) }

@@ -41,8 +41,8 @@ func (r boundRequest) WithAccountBinding(account int64, session string) (any, bo
 	return r, true
 }
 
-// A typed request names the binding only when it accepts one; a scope whose
-// clients may not bind without a pool still observes the answer.
+// A typed request names the binding only when it accepts one, and a client
+// without a pool names and observes its scope's loaded binding.
 func TestJSONBindsTypedRequestsAndObservesWithoutAPool(t *testing.T) {
 	var sent map[string]any
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -71,10 +71,15 @@ func TestJSONBindsTypedRequestsAndObservesWithoutAPool(t *testing.T) {
 		}
 	}
 	c.Pool = nil
-	if err := c.JSON(context.Background(), Scope{Load: load}, http.MethodPost, "/auth", map[string]any{"command": "retrieve"}, &map[string]any{}, 0); err != nil {
-		t.Fatal(err)
-	}
-	if id, _ := load(srv.URL).Binding(); id != 9 {
-		t.Fatalf("pool-less answer not observed: binding %d", id)
+	for _, want := range []any{nil, float64(9)} {
+		if err := c.JSON(context.Background(), Scope{Load: load}, http.MethodPost, "/auth", map[string]any{"command": "retrieve"}, &map[string]any{}, 0); err != nil {
+			t.Fatal(err)
+		}
+		if sent["account_id"] != want {
+			t.Fatalf("pool-less request named %v, want %v", sent["account_id"], want)
+		}
+		if id, _ := load(srv.URL).Binding(); id != 9 {
+			t.Fatalf("pool-less answer not observed: binding %d", id)
+		}
 	}
 }
