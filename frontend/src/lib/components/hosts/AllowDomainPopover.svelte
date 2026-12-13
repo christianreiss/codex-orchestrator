@@ -11,6 +11,7 @@
   import * as Popover from "$lib/components/ui/popover";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
+  import { Checkbox } from "$lib/components/ui/checkbox";
   import { Label } from "$lib/components/ui/label";
   import Globe from "@lucide/svelte/icons/globe";
 
@@ -116,7 +117,7 @@
     </div>
 
     <label class="flex items-start gap-2 text-body-sm">
-      <input type="checkbox" bind:checked={permanent} class="mt-0.5 accent-primary" />
+      <Checkbox bind:checked={permanent} class="mt-0.5" />
       <span>
         <span class="font-medium">Never expires</span>
         <span class="block text-caption text-muted-foreground">

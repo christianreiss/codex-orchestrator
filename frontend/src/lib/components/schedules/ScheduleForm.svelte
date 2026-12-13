@@ -7,6 +7,7 @@
   import { Label } from "$lib/components/ui/label";
   import { Textarea } from "$lib/components/ui/textarea";
   import { SimpleSelect } from "$lib/components/ui/select";
+  import { Checkbox } from "$lib/components/ui/checkbox";
   import type { AgentAddress } from "$lib/api/agentMessaging";
   import type { Schedule } from "$lib/api/schedules";
   import AgentSelect from "./AgentSelect.svelte";
@@ -108,13 +109,13 @@
     <Label for="schedule-timezone">Timezone</Label>
     <Input id="schedule-timezone" bind:value={timezone} required />
   </div>
-  <label class="flex items-center gap-2 self-end pb-2 text-body-sm"><input type="checkbox" bind:checked={enabled} /> Enabled</label>
+  <label class="flex items-center gap-2 self-end pb-2 text-body-sm"><Checkbox bind:checked={enabled} /> Enabled</label>
 
   <details class="rounded-md border px-3 py-2 sm:col-span-2" open={persistent}>
     <summary class="cursor-pointer select-none text-body font-medium">Recovery and resume limits</summary>
     <div class="mt-3 space-y-3">
       <label class="flex items-start gap-2 text-body-sm">
-        <input type="checkbox" class="mt-1" bind:checked={persistent} />
+        <Checkbox class="mt-0.5" bind:checked={persistent} />
         <span>Persistent recovery — explicitly resume after crash, hang or capacity failure</span>
       </label>
       <p class="text-caption text-muted-foreground">Off by default. Repeating alone does not enable recovery. Requires a known native session and an active host worker. Missing transcripts block recovery.</p>

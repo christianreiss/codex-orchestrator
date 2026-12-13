@@ -4,6 +4,7 @@
   import { Button } from "$lib/components/ui/button";
   import { FormField } from "$lib/components/ui/form-field";
   import { SimpleSelect } from "$lib/components/ui/select";
+  import { Checkbox } from "$lib/components/ui/checkbox";
   import { controlClass } from "$lib/components/feedback/report-model";
   import {
     EXTERNAL_TRUST_HELP,
@@ -79,12 +80,12 @@
       </FormField>
       {#if client?.project_repository_key}
         <label class="flex items-center gap-2 text-body-sm">
-          <input type="checkbox" bind:checked={clearProject} />
+          <Checkbox bind:checked={clearProject} />
           Remove project view <span class="text-muted-foreground">— the client is fleet-only again</span>
         </label>
       {/if}
       <label class="flex items-center gap-2 text-body-sm">
-        <input type="checkbox" bind:checked={enabled} />
+        <Checkbox bind:checked={enabled} />
         Enabled <span class="text-muted-foreground">— a disabled client cannot connect and is shown as offline</span>
       </label>
       <Dialog.Footer>

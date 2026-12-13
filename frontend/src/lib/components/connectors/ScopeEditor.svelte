@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Scope } from "$lib/api/connectors";
   import { SimpleSelect } from "$lib/components/ui/select";
+  import { Checkbox } from "$lib/components/ui/checkbox";
   let {
     value = $bindable(),
     hosts,
@@ -66,10 +67,9 @@
   <fieldset class="space-y-2">
     <legend class="font-medium">Managed hosts</legend>
     {#each hosts as host}<label class="flex min-h-10 items-center gap-2"
-        ><input
-          type="checkbox"
+        ><Checkbox
           checked={value.hosts.includes(host.id)}
-          onchange={(e) => toggleHost(host.id, e.currentTarget.checked)}
+          onCheckedChange={(on) => toggleHost(host.id, on)}
         />{host.name}</label
       >{/each}
     {#if !hosts.length}<p class="text-muted-foreground">
@@ -79,15 +79,14 @@
   <fieldset class="space-y-2">
     <legend class="font-medium">Projects</legend>
     {#each projects as project}<label class="flex min-h-10 items-center gap-2"
-        ><input
-          type="checkbox"
+        ><Checkbox
           checked={value.projects.includes(project)}
-          onchange={(e) => toggleProject(project, e.currentTarget.checked)}
+          onCheckedChange={(on) => toggleProject(project, on)}
         />{project}</label
       >{/each}
   </fieldset>
   <label class="flex min-h-10 items-center gap-2"
-    ><input type="checkbox" bind:checked={value.global} />Allow fleet-wide
+    ><Checkbox bind:checked={value.global} />Allow fleet-wide
     shared data</label
   >
   <fieldset class="space-y-2">
@@ -97,11 +96,10 @@
       Read and write access alone never grants these operations.
     </p>
     {#each sensitive as name}<label class="flex min-h-10 items-center gap-2"
-        ><input
-          type="checkbox"
+        ><Checkbox
           checked={value.sensitive.includes(name)}
-          onchange={(e) =>
-            (value.sensitive = e.currentTarget.checked
+          onCheckedChange={(on) =>
+            (value.sensitive = on
               ? [...value.sensitive, name]
               : value.sensitive.filter((v) => v !== name))}
         />{name}</label

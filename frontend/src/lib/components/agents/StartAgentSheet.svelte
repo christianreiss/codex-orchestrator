@@ -17,6 +17,7 @@
   import { Input } from "$lib/components/ui/input";
   import { Textarea } from "$lib/components/ui/textarea";
   import { SimpleSelect } from "$lib/components/ui/select";
+  import { Checkbox } from "$lib/components/ui/checkbox";
   import * as Sheet from "$lib/components/ui/sheet";
 
   type Props = {
@@ -89,7 +90,7 @@
       <details class="rounded-md border p-3"><summary class="cursor-pointer text-body-sm font-medium">Working directory</summary><div class="mt-3 space-y-1.5"><label class="text-body-sm" for="start-cwd">Working directory</label><Input id="start-cwd" bind:value={cwd} maxlength={1024} placeholder={host?.default_cwd || "Service account home directory"} /></div></details>
       <fieldset class="space-y-1.5 rounded-md border p-3">
         <legend class="px-1 text-body-sm font-medium">Permission mode</legend>
-        <label class="flex items-start gap-2 text-body-sm"><input type="checkbox" class="mt-1" bind:checked={planFirst} disabled={!!planReason} aria-describedby="start-plan-help" /><span>Plan first, then wait for my approval</span></label>
+        <label class="flex items-start gap-2 text-body-sm"><Checkbox class="mt-0.5" bind:checked={planFirst} disabled={!!planReason} aria-describedby="start-plan-help" /><span>Plan first, then wait for my approval</span></label>
         <p id="start-plan-help" class="text-caption text-muted-foreground">{planReason || "The agent runs in native plan mode, proposes a plan and asks you to approve, reject or revise it before it changes anything."}</p>
       </fieldset>
       {#if startReason}<p role="status" class="text-body-sm text-muted-foreground">{startReason}</p>{/if}

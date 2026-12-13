@@ -16,6 +16,7 @@
   } from "$lib/api/connectors";
   import { PageShell, Section } from "$lib/components/page";
   import { Button } from "$lib/components/ui/button";
+  import { Checkbox } from "$lib/components/ui/checkbox";
   import Timestamp from "$lib/components/page/Timestamp.svelte";
   import DraftGuard from "$lib/components/page/DraftGuard.svelte";
   import ScopeEditor from "$lib/components/connectors/ScopeEditor.svelte";
@@ -374,13 +375,12 @@
             <fieldset disabled={save.isPending} class="space-y-4">
               <legend class="font-medium">Policy permissions</legend>
               <label class="flex min-h-10 items-center gap-2"
-                ><input type="checkbox" bind:checked={draft.enabled} />Enable
+                ><Checkbox bind:checked={draft.enabled} />Enable
                 connector access (switching off revokes all connections)</label
               >
               {#each ["chatgpt", "claude", "grok", "kimi"] as p}<label
                   class="flex min-h-10 items-center gap-2"
-                  ><input
-                    type="checkbox"
+                  ><Checkbox
                     bind:checked={
                       draft.providers[p as keyof typeof draft.providers]
                     }

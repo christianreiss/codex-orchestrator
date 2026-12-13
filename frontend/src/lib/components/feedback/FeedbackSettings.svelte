@@ -3,6 +3,7 @@
   import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { Button } from '$lib/components/ui/button';
   import { FormField } from '$lib/components/ui/form-field';
+  import { Checkbox } from "$lib/components/ui/checkbox";
   import { StateBlock } from '$lib/components/page';
   import { feedbackApi, feedbackKeys, type FeedbackConfiguration } from '$lib/api/feedback';
   import { controlClass } from './report-model';
@@ -53,7 +54,7 @@
         </FormField>
         {#if draft.mode === 'user'}
           <p class="break-words text-body-sm">Public destination: <a class="underline" href="https://github.com/christianreiss/codex-orchestrator/issues" target="_blank" rel="noreferrer">christianreiss/codex-orchestrator</a>. Every report is retained locally first.</p>
-          <label class="flex min-h-11 items-center gap-3 text-body-sm"><input type="checkbox" bind:checked={draft.runner_enabled} /> Enable server checks and API retests</label>
+          <label class="flex min-h-11 items-center gap-3 text-body-sm"><Checkbox bind:checked={draft.runner_enabled} /> Enable server checks and API retests</label>
           {#if draft.runner_enabled && !reportingEnabled}<p role="status" class="text-body-sm text-muted-foreground">Server checks are paused while Agent reports is off. Enable Agent reports above to process the queue.</p>{/if}
           <div class="grid gap-3 sm:grid-cols-2">
             <FormField id="feedback-engine" label="Review engine">
@@ -68,8 +69,8 @@
             <input id="feedback-github-token" type="password" class={controlClass} bind:value={token} autocomplete="new-password" placeholder={draft.token_configured ? 'Token stored — leave empty to keep it' : 'Paste a classic GitHub PAT'} />
           </FormField>
           <p class="text-body-sm">GitHub connection: {draft.token_configured ? 'Token stored; access is checked on use' : 'Not connected'}</p>
-          {#if draft.token_configured}<label class="flex min-h-11 items-center gap-3 text-body-sm"><input type="checkbox" bind:checked={disconnect} /> Remove stored GitHub token</label>{/if}
-          <label class="flex min-h-11 items-start gap-3 py-2 text-body-sm"><input class="mt-1" type="checkbox" bind:checked={draft.auto_publish} /> Allow automatic publication of checked reports and useful comments to this public GitHub repository</label>
+          {#if draft.token_configured}<label class="flex min-h-11 items-center gap-3 text-body-sm"><Checkbox bind:checked={disconnect} /> Remove stored GitHub token</label>{/if}
+          <label class="flex min-h-11 items-start gap-3 py-2 text-body-sm"><Checkbox class="mt-0.5" bind:checked={draft.auto_publish} /> Allow automatic publication of checked reports and useful comments to this public GitHub repository</label>
           <p class="text-body-sm text-muted-foreground">Old versions wait for an update and retest. Incomplete checks stay local. Turning this off stops new publications; confirmed GitHub posts remain public.</p>
         {/if}
       </fieldset>

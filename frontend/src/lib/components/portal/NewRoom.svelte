@@ -4,6 +4,7 @@
   import { engineLabel } from "$lib/constants/engines";
   import { Button } from "$lib/components/ui/button";
   import { SimpleSelect } from "$lib/components/ui/select";
+  import { Checkbox } from "$lib/components/ui/checkbox";
   import { api } from "$lib/api/client";
   import { roomKeys, roomRoot } from "$lib/api/roomChats";
   import type { AgentAddress } from "$lib/api/agentMessaging";
@@ -147,10 +148,12 @@
             <div class="max-h-44 overflow-y-auto">
               {#each candidates as agent (agent.id)}<label
                   class="flex min-h-11 items-center gap-3 border-b py-2 text-body-sm"
-                  ><input
-                    type="checkbox"
-                    value={agent.id}
-                    bind:group={members}
+                  ><Checkbox
+                    checked={members.includes(agent.id)}
+                    onCheckedChange={(on) =>
+                      (members = on
+                        ? [...members, agent.id]
+                        : members.filter((id) => id !== agent.id))}
                   /><span class="min-w-0 flex-1 break-words"
                     >{agent.name ?? agent.alias ?? agent.address}<span
                       class="block text-caption text-muted-foreground"

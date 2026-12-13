@@ -1,6 +1,7 @@
 <script lang="ts">
   import * as Popover from "$lib/components/ui/popover";
   import { Button } from "$lib/components/ui/button";
+  import { Checkbox } from "$lib/components/ui/checkbox";
   import ChatUploads from "$lib/components/portal/ChatUploads.svelte";
   import { roomSendImmediate, type ChatRoom, type RoomDraft, type RoomEvent } from "$lib/api/roomChats";
   import {
@@ -159,11 +160,10 @@
               {#if draft.audience === "selected"}<div class="space-y-1 pl-4">
                   {#each room.members as member (member.id)}<label
                       class="flex min-h-9 items-center gap-2 pointer-coarse:min-h-11"
-                      ><input
-                        type="checkbox"
+                      ><Checkbox
                         checked={draft.recipients.includes(member.id)}
-                        onchange={(e) => {
-                          if (e.currentTarget.checked) mention(member.id);
+                        onCheckedChange={(on) => {
+                          if (on) mention(member.id);
                           else draft.recipients = draft.recipients.filter((r) => r !== member.id);
                         }}
                       /><span
@@ -190,12 +190,11 @@
         <label
           class="flex min-h-9 items-center gap-2 text-body-sm pointer-coarse:min-h-11"
           class:text-muted-foreground={draft.audience === "note"}
-          ><input
-            type="checkbox"
+          ><Checkbox
             checked={immediate}
             disabled={busy || !!draft.pending || draft.audience === "note"}
             aria-describedby={immediate ? "room-timing-help" : undefined}
-            onchange={(e) => (draft.immediate = e.currentTarget.checked)}
+            onCheckedChange={(on) => (draft.immediate = on)}
           />Deliver during the current turn</label
         >
       </div>
