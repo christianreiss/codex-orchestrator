@@ -566,7 +566,7 @@ test("Overview lists what needs you, counted like the owning pages and linked to
     // Unclaimed feedback is on the top bar and the Feedback page, not in Needs you.
     if (path === "/admin/feedback/summary") return { open: 3, in_progress: 1, blocked: 0 };
     // The server's pace for this pool: claude-2 and claude-3 lose 4 and 48 points at their resets.
-    if (path === "/admin/accounts/pace") return { computed_at: "2026-11-28T12:00:00.000Z", engines: { claude: paceExample("room", { labels: { Private: "claude-1", ICS: "claude-2", DLS: "claude-3" } }) } };
+    if (path === "/admin/accounts/pace") return { computed_at: "2026-11-28T12:00:00.000Z", engines: { claude: paceExample("room", { labels: { Private: "claude-1", Cod: "claude-2", Bay: "claude-3" } }) } };
   });
   await page.goto("/admin/dashboard");
   const list = page.getByRole("list", { name: "Waiting on you" });

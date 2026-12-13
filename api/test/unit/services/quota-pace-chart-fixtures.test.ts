@@ -23,7 +23,7 @@ function scenarios(): Record<string, PaceInput> {
   // The operator's pool as the console shows it: each account also has a 5-hour reading.
   const normal = productionPool();
   const short = (used: number) => ({ used_percent: used, resets_at: '2026-11-30T11:00:00Z', limit_seconds: 18_000, observed_at: '2026-11-30T08:58:00Z', history: null });
-  normal.accounts = normal.accounts.map((a) => ({ ...a, short: short(a.label === 'ICS' ? 40 : a.label === 'DLS' ? 20 : 0) }));
+  normal.accounts = normal.accounts.map((a) => ({ ...a, short: short(a.label === 'Cod' ? 40 : a.label === 'Bay' ? 20 : 0) }));
   return {
     // Runs dry on 06.12., 9 h before Private resets. The other scenarios have no 5-hour reading.
     normal,
@@ -57,7 +57,7 @@ describe('quota pace chart console fixtures', () => {
   it('cover the states the console shows', () => {
     const built = build();
     expect(built.normal!.pace.verdict).toBe('hot');
-    expect(built.normal!.pace.text.right_now).toBe('5 h: Private 0 %, ICS 40 % and DLS 20 % have room.');
+    expect(built.normal!.pace.text.right_now).toBe('5 h: Private 0 %, Cod 40 % and Bay 20 % have room.');
     expect(built.room!.pace.text.right_now).toMatch(/have no 5-hour reading/);
     expect(built.no_reading!.pace.excluded).toEqual([{ account_id: 4, label: 'Spare', reason: 'no_reading' }]);
     expect(built.empty!.pace.dry.length).toBeGreaterThan(0);

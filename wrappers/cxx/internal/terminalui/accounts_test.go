@@ -81,8 +81,8 @@ func TestAccountColumnsLineUpWhatever5hShows(t *testing.T) {
 	pct := func(v int) *int { return &v }
 	rows := []QuotaAccount{
 		{ID: 1, Label: "Private", Short: nil, Weekly: pct(100), Note: "at limit"},
-		{ID: 8, Label: "DLS", Short: nil, Weekly: pct(0)},
-		{ID: 9, Label: "ICS", Short: pct(53), Weekly: pct(91), Bound: true, Note: "in use"},
+		{ID: 8, Label: "Bay", Short: nil, Weekly: pct(0)},
+		{ID: 9, Label: "Cod", Short: pct(53), Weekly: pct(91), Bound: true, Note: "in use"},
 		{ID: 10, Label: "Buffies", Short: pct(69), Weekly: pct(28)},
 		{ID: 11, Label: "New"},
 	}

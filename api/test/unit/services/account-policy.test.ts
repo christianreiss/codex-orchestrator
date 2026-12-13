@@ -145,14 +145,14 @@ describe('pool-aware quota recommendation', () => {
 
 describe('reset-aware strategy with a 5-hour account (operator report 2026-12-09)', () => {
   const p = policy({ strategy: 'reset_aware' });
-  // Wednesday 2026-12-09 12:00 UTC, as on the day: ICS has a 5-hour window, Private and DLS do not.
+  // Wednesday 2026-12-09 12:00 UTC, as on the day: Cod has a 5-hour window, Private and Bay do not.
   const t = Date.parse('2026-12-09T12:00:00Z');
   const inHours = (hours: number) => new Date(t + hours * 3_600_000).toISOString();
   const candidate = (id: number, score: number, weekly: number, resetIn: number, fiveHour: boolean): PolicyCandidate => ({
     id, score, weekly, fiveHour, active: 0, lastSelectedAt: null, weeklyResetsAt: inHours(resetIn),
   });
   const ids = (accounts: PolicyCandidate[]) => accounts.map((a) => a.id);
-  // ICS: week reset in 6 days (one day of seven passed), 3 % used: behind its pace of 14 %.
+  // Cod: week reset in 6 days (one day of seven passed), 3 % used: behind its pace of 14 %.
   const ics = (patch: Partial<PolicyCandidate> = {}) => ({ ...candidate(9, 10, 3, 144, true), ...patch });
   const privat = candidate(1, 40, 40, 96, false); // resets in 4 days
   const dls = candidate(8, 60, 60, 20, false); // resets in 20 h
@@ -164,13 +164,13 @@ describe('reset-aware strategy with a 5-hour account (operator report 2026-12-09
 
   it('takes a 5-hour account within one window of its pace before a weekly-only account that resets in days', () => {
     expect(selectForLaunch(p, [ics(), privat], 95, t)?.id).toBe(9);
-    // As live at 15:45: ICS at 24 % weekly, 5.5 days left (pace 22 %), Private at 93 % with 3.9 days left.
+    // As live at 15:45: Cod at 24 % weekly, 5.5 days left (pace 22 %), Private at 93 % with 3.9 days left.
     const live = Date.parse('2026-12-09T15:45:00Z');
     const icsLive: PolicyCandidate = { id: 9, score: 24, weekly: 24, fiveHour: true, active: 0, lastSelectedAt: null, weeklyResetsAt: '2026-12-15T03:00:00Z' };
     const privatLive: PolicyCandidate = { id: 1, score: 93, weekly: 93, fiveHour: false, active: 10, lastSelectedAt: null, weeklyResetsAt: '2026-12-13T15:00:00Z' };
     expect(selectForLaunch(p, [icsLive, privatLive], 95, live)?.id).toBe(9);
     expect(rebalanceTarget(p, 1, [icsLive, privatLive], longAgo, live, 95)?.id).toBe(9);
-    expect(resetAwareReason(p, { id: 9, label: 'ICS', score: 10, usable: true, weeklyResetsAt: inHours(144), weekly: 3, fiveHour: true }, t)).toMatch(/5-hour window, which is lost when unused/);
+    expect(resetAwareReason(p, { id: 9, label: 'Cod', score: 10, usable: true, weeklyResetsAt: inHours(144), weekly: 3, fiveHour: true }, t)).toMatch(/5-hour window, which is lost when unused/);
     // Without a 5-hour window the same readings keep the plain reset order.
     expect(selectForLaunch(p, [ics({ fiveHour: false }), privat], 95, t)?.id).toBe(1);
   });
@@ -551,8 +551,8 @@ describe('account drains in the distribution policy', () => {
   describe('a scope that must leave its account at the soft ceiling', () => {
     const hour = 3_600_000;
     const justBound = new Date(now - 60_000).toISOString();
-    // Production on 2026-11-30: reset_aware, soft 95, hard 100, dwell 15. DLS (8) is bound at 95 %,
-    // ICS (9) is drained to 100 % past the ceiling at 95 % with its weekly reset in 11 h, Private (1) is at 1 %.
+    // Production on 2026-11-30: reset_aware, soft 95, hard 100, dwell 15. Bay (8) is bound at 95 %,
+    // Cod (9) is drained to 100 % past the ceiling at 95 % with its weekly reset in 11 h, Private (1) is at 1 %.
     const prod = (drains: PolicyDrain[]) =>
       drained({ strategy: 'reset_aware', soft_ceiling: 95, hard_ceiling: 100, min_dwell_minutes: 15 }, drains);
     const ics = drain(9, { target_percent: 100, past_ceiling: true });
@@ -585,7 +585,7 @@ describe('account drains in the distribution policy', () => {
     });
 
     it('prefers the open drain only with room for a running scope, else the strategy pick (report 2026-12-09)', () => {
-      // DLS (9) is drained to 100 % past the ceiling but already at 98 % weekly; Private (1) is at 30 %.
+      // Bay (9) is drained to 100 % past the ceiling but already at 98 % weekly; Private (1) is at 30 %.
       const nearlyFull = [at(8, 96, 30, 4), at(9, 98, 11), at(1, 30, 6 * 24)];
       const p = prod([ics]);
       // Rule 2b (bound at the soft ceiling) and the hard-ceiling move go to Private, not onto 2 points of room.
@@ -599,7 +599,7 @@ describe('account drains in the distribution policy', () => {
     });
 
     it('pulls a scope below the soft ceiling onto every drain once its dwell allows, stored pull or not', () => {
-      // The live ICS drain was stored with `pull: false`; every drain pulls since 2026-11-30.
+      // The live Cod drain was stored with `pull: false`; every drain pulls since 2026-11-30.
       const p = prod([{ ...ics, pull: false }]);
       const fromPrivate = [at(1, 1, 6 * 24), at(9, 95, 11), at(8, 95, 30, 4)];
       expect(rebalanceMove(p, 1, fromPrivate, longAgo, now, 100)).toMatchObject({ reason: 'drain', target: { id: 9 } });

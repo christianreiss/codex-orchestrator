@@ -104,12 +104,12 @@ class PushEventTest {
     }
 
     @Test fun bankedResetCarriesTheOccasionAndItsEnd() {
-        val event = PushEvent.parse(data("banked_reset", "target_id" to "4", "account_id" to "4", "account_label" to "DLS", "occasion" to "expiry48",
-            "ends_at" to "2026-12-10T08:00:00.000Z", "summary" to "DLS: a weekly reset expires in 40 h."), device) as PushEvent.BankedReset
+        val event = PushEvent.parse(data("banked_reset", "target_id" to "4", "account_id" to "4", "account_label" to "Bay", "occasion" to "expiry48",
+            "ends_at" to "2026-12-10T08:00:00.000Z", "summary" to "Bay: a weekly reset expires in 40 h."), device) as PushEvent.BankedReset
         assertEquals("4", event.accountId)
         assertEquals("expiry48", event.occasion)
         assertEquals(java.time.Instant.parse("2026-12-10T08:00:00Z").toEpochMilli(), event.endsAt)
-        assertEquals("DLS: a weekly reset expires in 40 h.", event.summary)
+        assertEquals("Bay: a weekly reset expires in 40 h.", event.summary)
         // An occasion this app does not know is not shown.
         assertTrue(PushEvent.parse(data("banked_reset", "account_id" to "4", "occasion" to "later"), device) is PushEvent.Unknown)
     }

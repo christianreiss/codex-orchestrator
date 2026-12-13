@@ -156,7 +156,7 @@ func TestNextLaunchChoiceReachesTheLaunch(t *testing.T) {
 	t.Run("no session", func(t *testing.T) {
 		c := Load("claude", filepath.Join(t.TempDir(), ".credentials.json"), "https://fleet")
 		c.AccountID, c.Capable = 1, true
-		if err := c.SaveDesired(9, "ICS", "host"); err != nil {
+		if err := c.SaveDesired(9, "Cod", "host"); err != nil {
 			t.Fatal(err)
 		}
 		f := &fakeClient{account: 9}
@@ -180,7 +180,7 @@ func TestNextLaunchChoiceReachesTheLaunch(t *testing.T) {
 	t.Run("next to running sessions, scope pinned elsewhere", func(t *testing.T) {
 		c := Load("claude", filepath.Join(t.TempDir(), ".credentials.json"), "https://fleet")
 		c.AccountID, c.Capable = 1, true
-		if err := c.SaveDesired(9, "ICS", "host"); err != nil {
+		if err := c.SaveDesired(9, "Cod", "host"); err != nil {
 			t.Fatal(err)
 		}
 		f := &fakeClient{account: 1}

@@ -532,7 +532,7 @@ describe('the 2026-11-29 incident replayed', () => {
       policy: { strategy: 'reset_aware', soft_ceiling: 95, hard_ceiling: 100 },
       accounts: [
         { id: 1, label: 'Private', short: 0, weekly: 20, weeklyReset: at(20 * HOUR), accessExpiresIn: -72 * HOUR, checkedAgo: 72 * HOUR },
-        { id: 2, label: 'DLS', short: 20, weekly: 50, weeklyReset: at(60 * HOUR), accessExpiresIn: 6 * HOUR },
+        { id: 2, label: 'Bay', short: 20, weekly: 50, weeklyReset: at(60 * HOUR), accessExpiresIn: 6 * HOUR },
         { id: 3, label: 'Other', short: 20, weekly: 40, weeklyReset: at(100 * HOUR), accessExpiresIn: 6 * HOUR },
       ],
       scopes: [

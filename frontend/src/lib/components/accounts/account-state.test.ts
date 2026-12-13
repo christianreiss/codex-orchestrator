@@ -48,7 +48,7 @@ describe("account status", () => {
     assert.deepEqual(status.times, [{ label: "Rejected", at: "2026-11-29T07:55:00Z" }, { label: "Access token expired", at: "2026-11-26T09:00:00Z" }]);
     assert.equal(needsAttention(rejected), true);
     assert.equal(signInName(rejected), "chris@example.test");
-    assert.equal(signInName(account({ id: 2, label: "DLS" })), "DLS");
+    assert.equal(signInName(account({ id: 2, label: "Bay" })), "Bay");
   });
   it("incident 2026-11-29: a verified login whose access token expired days ago is never OK", () => {
     const idle = account({ id: 1, label: "Private", access_expires_at: "2026-11-26T09:00:00Z", verification_checked_at: "2026-11-26T05:00:00Z", login_health: "unchecked" });
@@ -172,17 +172,17 @@ describe("account groups", () => {
   });
 
   it("incident 2026-11-29: an account whose reset passed is unknown, never the least used", () => {
-    // Console: "Least used Private (no reading yet)" while Private's weekly 99 % had reset and ICS read 58 %.
+    // Console: "Least used Private (no reading yet)" while Private's weekly 99 % had reset and Cod read 58 %.
     const now = Date.parse("2026-11-29T12:00:00Z");
     const passed = "2026-11-29T09:00:00Z";
     const ahead = "2026-12-02T09:00:00Z";
     const privateAccount = account({ id: 1, label: "Private", login_health: "ok", usage: { ...usage(1, null, 99), weekly_resets_at: passed }, pool: { score: null, short: null, weekly: null, usable: true, emulation_blocked: false } });
-    const ics = account({ id: 2, label: "ICS", login_health: "ok", usage: { ...usage(2, 58, 40), short_resets_at: passed, weekly_resets_at: ahead }, pool: { score: 40, short: null, weekly: 40, usable: true, emulation_blocked: false } });
+    const ics = account({ id: 2, label: "Cod", login_health: "ok", usage: { ...usage(2, 58, 40), short_resets_at: passed, weekly_resets_at: ahead }, pool: { score: 40, short: null, weekly: 40, usable: true, emulation_blocked: false } });
     const [pool] = enginePools([privateAccount, ics]);
-    assert.equal(pool.best?.label, "ICS");
+    assert.equal(pool.best?.label, "Cod");
     assert.deepEqual(pool.unread.map((a) => a.label), ["Private"]);
     assert.match(poolDetailText(pool), /No current reading for Private: unknown until one arrives/);
-    const dls = account({ id: 3, label: "DLS", login_health: "ok", usage: usage(3, 10, 20), pool: { score: 20, short: 10, weekly: 20, usable: true, emulation_blocked: false } });
+    const dls = account({ id: 3, label: "Bay", login_health: "ok", usage: usage(3, 10, 20), pool: { score: 20, short: 10, weekly: 20, usable: true, emulation_blocked: false } });
     const fresh = account({ id: 4, label: "New", login_health: "ok", usage: usage(4, null, null), pool: { score: null, usable: true, emulation_blocked: false } });
     const [three] = enginePools([privateAccount, ics, dls, fresh]);
   });
@@ -192,11 +192,11 @@ describe("account groups", () => {
     const expired = new Date(now - 3 * 86_400_000).toISOString();
     const accounts = [
       row(1, null, 86, { label: "Private", access_expires_at: expired, login_health: "unchecked" }),
-      row(2, null, 15, { label: "DLS", login_health: "ok" }),
-      row(3, 3, 79, { label: "ICS", login_health: "ok" }),
+      row(2, null, 15, { label: "Bay", login_health: "ok" }),
+      row(3, 3, 79, { label: "Cod", login_health: "ok" }),
     ];
     const [pool] = enginePools(accounts);
-    assert.equal(pool.best?.label, "DLS");
+    assert.equal(pool.best?.label, "Bay");
     assert.match(poolDetailText(pool), /Least used leaves out Private: login not OK\./);
     const [broken] = enginePools([...accounts, row(4, 10, 10, { label: "Old", login_health: "rejected" })]);
   });
@@ -401,8 +401,8 @@ describe("refused moves and verify outcomes", () => {
       "Private's login could not be proven just now (its access token expired and checking it would spend the refresh token a host may still use; its access token has expired or expires within 15 minutes). Nothing moved.",
     );
     assert.equal(
-      unprovenMoveMessage(conflict("account_drain_target_unproven", { proof_gap: "check_stale", live_check: "unavailable" }), "DLS"),
-      "DLS's login could not be proven just now (the check could not run; its last check is older than 30 minutes). Nothing moved.",
+      unprovenMoveMessage(conflict("account_drain_target_unproven", { proof_gap: "check_stale", live_check: "unavailable" }), "Bay"),
+      "Bay's login could not be proven just now (the check could not run; its last check is older than 30 minutes). Nothing moved.",
     );
     assert.equal(unprovenMoveMessage(conflict("account_switch_target_unavailable", {}), "X"), null);
     assert.equal(unprovenMoveMessage(new Error("boom"), "X"), null);
@@ -535,10 +535,10 @@ describe("Login in use (operator report 2026-11-30)", () => {
     const row = rowStatus(priv, true, new Map(), false, now);
     assert.deepEqual([row.login.label, row.usage?.label], ["Login in use", "Active"]);
     // The header does not count it; it is still never the least-used pick.
-    const dls = account({ id: 2, label: "DLS", login_health: "ok", proven: true });
+    const dls = account({ id: 2, label: "Bay", login_health: "ok", proven: true });
     const [pool] = enginePools([priv, dls]);
     assert.equal(pool.unchecked.length, 0);
-    assert.equal(pool.best?.label, "DLS");
+    assert.equal(pool.best?.label, "Bay");
     assert.match(poolDetailText(pool), /Least used leaves out Private: login in use, not proven right now\./);
   });
 
@@ -556,7 +556,7 @@ describe("Login in use (operator report 2026-11-30)", () => {
     assert.deepEqual([status.tone, status.label], ["warning", "Login not checked"]);
     assert.match(status.detail, /^Its access token expired 3 days ago, so it is not used as a switch target until a check proves it\. A host that uses it renews it; if the provider refuses, it shows Sign-in needed\.$/);
     assert.equal(loginUnchecked(a, now), true);
-    const [pool] = enginePools([a, account({ id: 2, label: "DLS", login_health: "ok" })]);
+    const [pool] = enginePools([a, account({ id: 2, label: "Bay", login_health: "ok" })]);
   });
 
   it("(d) expired 30 min ago, with sessions: past the 20-minute grace, a warning", () => {
@@ -634,25 +634,25 @@ describe("pool resets", () => {
   it("orders the weekly resets soonest first and names the account that gets capacity back next", () => {
     const pool = enginePools([
       weekly(1, "Private", "2026-12-06T14:59:59Z"),
-      weekly(8, "DLS", "2026-12-04T11:00:00Z"),
-      weekly(9, "ICS", "2026-12-08T03:00:00Z"),
+      weekly(8, "Bay", "2026-12-04T11:00:00Z"),
+      weekly(9, "Cod", "2026-12-08T03:00:00Z"),
     ])[0]!;
     assert.deepEqual(poolResets(pool, now).map((r) => [r.account.label, r.window, r.in]), [
-      ["DLS", "weekly", "3 days"],
+      ["Bay", "weekly", "3 days"],
       ["Private", "weekly", "5 days"],
-      ["ICS", "weekly", "7 days"],
+      ["Cod", "weekly", "7 days"],
     ]);
-    assert.equal(poolResetOrderText(pool, now), "Weekly resets: DLS in 3 days, Private in 5 days, ICS in 7 days.");
+    assert.equal(poolResetOrderText(pool, now), "Weekly resets: Bay in 3 days, Private in 5 days, Cod in 7 days.");
   });
 
   it("adds the next 5-hour reset where an account still has that window, and skips passed or unread windows", () => {
     const pool = enginePools([
       weekly(1, "Private", "2026-12-06T14:59:59Z", { used: 40, at: "2026-12-01T09:00:00Z" }),
-      weekly(8, "DLS", "2026-11-30T11:00:00Z"),
-      weekly(9, "ICS", "2026-12-08T03:00:00Z", { used: 0, at: null }),
+      weekly(8, "Bay", "2026-11-30T11:00:00Z"),
+      weekly(9, "Cod", "2026-12-08T03:00:00Z", { used: 0, at: null }),
       account({ id: 10, label: "Paused", state: "paused", usage: { fetched_at: null, stale: false, short_used_percent: null, short_resets_at: null, weekly_used_percent: 5, weekly_resets_at: "2026-12-02T00:00:00Z" } }),
     ])[0]!;
-    assert.deepEqual(poolResets(pool, now).map((r) => [r.account.label, r.window]), [["Private", "short"], ["Private", "weekly"], ["ICS", "weekly"]]);
+    assert.deepEqual(poolResets(pool, now).map((r) => [r.account.label, r.window]), [["Private", "short"], ["Private", "weekly"], ["Cod", "weekly"]]);
   });
 
   it("says nothing without a known reset, and lists no order for a single one", () => {

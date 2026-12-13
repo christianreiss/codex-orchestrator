@@ -77,7 +77,7 @@
       },
       {
         "account_id": 2,
-        "label": "ICS",
+        "label": "Cod",
         "mark": "on_pace",
         "long": {
           "used_percent": 52,
@@ -116,7 +116,7 @@
       },
       {
         "account_id": 3,
-        "label": "DLS",
+        "label": "Bay",
         "mark": "behind",
         "long": {
           "used_percent": 15,
@@ -149,10 +149,10 @@
     ],
     "text": {
       "headline": "Room to spare: 52 points expire unused",
-      "sentence": "Room to spare: at 0.67 points/h (last 24 h) 52 points expire unused, 4 on ICS in 3 d and 48 on DLS in 5 d. At least 1.1 points/h (+0.43, about 1 more agent running continuously) uses them; above 2.7 points/h (+2.0, about 3 more) the pool runs dry before DLS resets. Not counted: Spare (no reading).",
+      "sentence": "Room to spare: at 0.67 points/h (last 24 h) 52 points expire unused, 4 on Cod in 3 d and 48 on Bay in 5 d. At least 1.1 points/h (+0.43, about 1 more agent running continuously) uses them; above 2.7 points/h (+2.0, about 3 more) the pool runs dry before Bay resets. Not counted: Spare (no reading).",
       "line": "Room to spare: 52 points expire unused at 0.67/h; 1.1-2.7/h uses them",
       "statusline": "pool room +0.4/h",
-      "right_now": "5 h: ICS 16 % has room; Private and DLS have no 5-hour reading (not counted for right now)."
+      "right_now": "5 h: Cod 16 % has room; Private and Bay have no 5-hour reading (not counted for right now)."
     }
   },
   "on_course": {
@@ -220,7 +220,7 @@
       },
       {
         "account_id": 2,
-        "label": "ICS",
+        "label": "Cod",
         "mark": "on_pace",
         "long": {
           "used_percent": 52,
@@ -259,7 +259,7 @@
       },
       {
         "account_id": 3,
-        "label": "DLS",
+        "label": "Bay",
         "mark": "behind",
         "long": {
           "used_percent": 15,
@@ -286,10 +286,10 @@
     "excluded": [],
     "text": {
       "headline": "On course",
-      "sentence": "On course: at 1.5 points/h (last 24 h) nothing expires unused and the pool lasts until DLS resets in 5 d. Up to 2.7 points/h (+1.2, about 1 more) still fits.",
+      "sentence": "On course: at 1.5 points/h (last 24 h) nothing expires unused and the pool lasts until Bay resets in 5 d. Up to 2.7 points/h (+1.2, about 1 more) still fits.",
       "line": "On course at 1.5/h; up to 2.7/h fits",
       "statusline": "pool on course",
-      "right_now": "5 h: ICS 16 % has room; Private and DLS have no 5-hour reading (not counted for right now)."
+      "right_now": "5 h: Cod 16 % has room; Private and Bay have no 5-hour reading (not counted for right now)."
     }
   },
   "hot": {
@@ -366,7 +366,7 @@
       },
       {
         "account_id": 2,
-        "label": "ICS",
+        "label": "Cod",
         "mark": "on_pace",
         "long": {
           "used_percent": 52,
@@ -405,7 +405,7 @@
       },
       {
         "account_id": 3,
-        "label": "DLS",
+        "label": "Bay",
         "mark": "behind",
         "long": {
           "used_percent": 15,
@@ -432,10 +432,10 @@
     "excluded": [],
     "text": {
       "headline": "Too hot: dry in 2 d 17 h",
-      "sentence": "Too hot: at 3.5 points/h the pool runs dry in 2 d 17 h, until ICS resets 7 h later. Stay below 2.7 points/h (-0.82, about 1-2 fewer agents).",
+      "sentence": "Too hot: at 3.5 points/h the pool runs dry in 2 d 17 h, until Cod resets 7 h later. Stay below 2.7 points/h (-0.82, about 1-2 fewer agents).",
       "line": "Too hot at 3.5/h: dry in 2 d 17 h; stay below 2.7/h",
       "statusline": "pool hot -0.8/h",
-      "right_now": "5 h: ICS 16 % has room; Private and DLS have no 5-hour reading (not counted for right now)."
+      "right_now": "5 h: Cod 16 % has room; Private and Bay have no 5-hour reading (not counted for right now)."
     }
   },
   "unknown": {

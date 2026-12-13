@@ -2350,7 +2350,7 @@ at debug level; a failed attempt (fetch, report, no usable token, account repair
 claim after 10 minutes and the session tries again then, a successful one keeps the hour. An owner
 that refuses the report path locally (`403 communicator route forbidden`) makes the report go over
 direct HTTPS (`docs/communicator.md` → managed routes). `clx status` adds the pool line from `GET
-/auth/accounts` `banked_resets` ("Banked resets: 3 on 2 accounts · first expires: DLS in 8 d 20 h",
+/auth/accounts` `banked_resets` ("Banked resets: 3 on 2 accounts · first expires: Bay in 8 d 20 h",
 plus the pace's recommendation).
 clx also sends `observed_at`, the UTC time when it started the provider read. The server orders reports from different hosts by this timestamp at millisecond precision. The first accepted report wins a tie. A report without it uses server receipt time. The server ignores a malformed timestamp, a report older than one hour, or a clock more than five minutes ahead. A smaller positive skew is clamped to receipt time. An incomplete list cannot remove stored grants. The hourly read cadence is unchanged.
 
@@ -2802,7 +2802,7 @@ another lease pins the scope, the launch asks for a live switch to the chosen ac
 urgent), which is then forced at once.
 
 **Status.** The statusline names the binding file's account and, while a repair is pending, the account
-the credentials still hold: `#9 ICS (still #1, switching)`. `clx status` and `clx doctor` show a pending
+the credentials still hold: `#9 Cod (still #1, switching)`. `clx status` and `clx doctor` show a pending
 repair with its age ("credentials file still on #1, bound #9 (repair pending for 4m12s; forced at the
 next hook of every session)"); doctor warns when it is older than 5 minutes. The repair flag is JSON
 (`since`, `from_account_id`, `bound_account_id`, `urgent`); a flag holding only its time still reads.

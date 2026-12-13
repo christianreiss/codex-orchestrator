@@ -535,7 +535,7 @@ for (const mobile of [false, true]) {
 }
 
 // Quota pace payloads from the server's worked examples, relabelled to this spec's Claude accounts.
-const PACE_LABELS = { Private: "Claude Alpha", ICS: "Claude Beta", DLS: "Claude Gamma", Spare: "Claude Spare" };
+const PACE_LABELS = { Private: "Claude Alpha", Cod: "Claude Beta", Bay: "Claude Gamma", Spare: "Claude Spare" };
 const pace = (kind: Parameters<typeof paceExample>[0], patch: (p: ReturnType<typeof paceExample>) => void = () => {}) => {
   const value = paceExample(kind, { labels: PACE_LABELS });
   patch(value);

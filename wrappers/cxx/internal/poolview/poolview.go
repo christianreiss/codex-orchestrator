@@ -206,7 +206,7 @@ func FromView(v *View, localBound int64) *State {
 		LiveSwitch: v.LiveSwitch, Accounts: v.Accounts, Recommendation: v.Recommendation, Pace: v.Pace, Banked: v.Banked}
 }
 
-// BankedLine is "Banked resets: 3 on 2 accounts · first expires DLS in 8 d 20 h",
+// BankedLine is "Banked resets: 3 on 2 accounts · first expires Bay in 8 d 20 h",
 // plus the pool's recommendation; "" when none is known.
 func (s *State) BankedLine(now time.Time) string {
 	if s == nil || s.Banked == nil || s.Banked.Total <= 0 {

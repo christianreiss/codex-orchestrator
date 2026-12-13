@@ -97,7 +97,7 @@ describe('admin provider account routes', () => {
   it('persists a pause, audits the state change with its actor once, and answers what changed (#9)', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ status: 'ok', reachable: true }), { status: 200 })));
     const { app, db } = await build('owner');
-    await app.inject({ method: 'POST', url: '/admin/accounts', payload: { engine: 'claude', label: 'DLS', payload: 'sk-ant-api03-private-provider-account-pause' } });
+    await app.inject({ method: 'POST', url: '/admin/accounts', payload: { engine: 'claude', label: 'Bay', payload: 'sk-ant-api03-private-provider-account-pause' } });
     const paused = await app.inject({ method: 'PATCH', url: '/admin/accounts/1', payload: { state: 'paused' } });
     expect(paused.statusCode).toBe(200);
     expect(paused.json()).toMatchObject({ state: 'paused', state_changed: true });

@@ -44,8 +44,8 @@ function account(
 }
 
 /**
- * Section 2.5 of the design: Private 86 % / 24 h, ICS 52 % / 72 h, DLS 15 % /
- * 120 h, T = 95. Over the last 24 h Private gained 10, ICS 6 and DLS 0, so the
+ * Section 2.5 of the design: Private 86 % / 24 h, Cod 52 % / 72 h, Bay 15 % /
+ * 120 h, T = 95. Over the last 24 h Private gained 10, Cod 6 and Bay 0, so the
  * demand is 16/24 = 0.667 points/h; over the last 60 min the pool gained 1.2
  * with 2 sessions.
  */
@@ -61,11 +61,11 @@ function workedPool(gains: { private?: number; ics?: number } = {}): PaceInput {
     rate_basis: FLAT_24H_RATE,
     accounts: [
       account(1, 'Private', 86, 24, rows(24, [-25, 86 - privateGain], [-61 / 60, 85], [-10 / 60, 86]), { sessions: 1 }),
-      account(2, 'ICS', 52, 72, rows(72, [-25, 52 - icsGain], [-61 / 60, 51.8], [-5 / 60, 52]), {
+      account(2, 'Cod', 52, 72, rows(72, [-25, 52 - icsGain], [-61 / 60, 51.8], [-5 / 60, 52]), {
         sessions: 1,
         short: { used_percent: 16, resets_at: at(4), limit_seconds: 18000, observed_at: at(-1 / 60), history: null },
       }),
-      account(3, 'DLS', 15, 120, rows(120, [-30, 15])),
+      account(3, 'Bay', 15, 120, rows(120, [-30, 15])),
     ],
   };
 }
@@ -87,14 +87,14 @@ describe('quota pace: worked examples (design 2.5)', () => {
     expect(byLabel.Private!.long.delta).toBeCloseTo(4.57, 2);
     expect(byLabel.Private!.mark).toBe('on_pace');
     expect(byLabel.Private!.required_per_hour).toBeCloseTo(0.375, 6);
-    expect(byLabel.ICS!.long.delta).toBeCloseTo(-2.29, 2);
-    expect(byLabel.ICS!.mark).toBe('on_pace');
-    expect(byLabel.ICS!.required_per_hour).toBeCloseTo(43 / 72, 6);
-    expect(byLabel.DLS!.long.delta).toBeCloseTo(-12.14, 2);
-    expect(byLabel.DLS!.mark).toBe('behind');
-    expect(byLabel.DLS!.required_per_hour).toBeCloseTo(80 / 120, 6);
-    expect(byLabel.DLS!.long.rate_per_hour).toBe(0);
-    expect(byLabel.DLS!.long.rate_basis).toBe('history');
+    expect(byLabel.Cod!.long.delta).toBeCloseTo(-2.29, 2);
+    expect(byLabel.Cod!.mark).toBe('on_pace');
+    expect(byLabel.Cod!.required_per_hour).toBeCloseTo(43 / 72, 6);
+    expect(byLabel.Bay!.long.delta).toBeCloseTo(-12.14, 2);
+    expect(byLabel.Bay!.mark).toBe('behind');
+    expect(byLabel.Bay!.required_per_hour).toBeCloseTo(80 / 120, 6);
+    expect(byLabel.Bay!.long.rate_per_hour).toBe(0);
+    expect(byLabel.Bay!.long.rate_basis).toBe('history');
   });
 
   it('band: floor 1.10 and ceiling 2.68 points/h', () => {
@@ -124,16 +124,16 @@ describe('quota pace: worked examples (design 2.5)', () => {
     expect(pace.dry).toEqual([]);
     expect(pace.band!.agents_to_floor).toBe(1);
     expect(pace.band!.agents_to_ceiling).toBe(3);
-    expect(pace.accounts.find((a) => a.label === 'DLS')!.expiring_points).toBeCloseTo(48, 6);
-    expect(pace.accounts.find((a) => a.label === 'DLS')!.cell).toBe('expires 48');
+    expect(pace.accounts.find((a) => a.label === 'Bay')!.expiring_points).toBeCloseTo(48, 6);
+    expect(pace.accounts.find((a) => a.label === 'Bay')!.cell).toBe('expires 48');
     expect(pace.accounts.find((a) => a.label === 'Private')!.cell).toBe('on pace');
     expect(pace.text.sentence).toBe(
-      'Room to spare: at 0.67 points/h (last 24 h) 52 points expire unused, 4 on ICS in 3 d and 48 on DLS in 5 d. ' +
+      'Room to spare: at 0.67 points/h (last 24 h) 52 points expire unused, 4 on Cod in 3 d and 48 on Bay in 5 d. ' +
         'At least 1.1 points/h (+0.43, about 1 more agent running continuously) uses them; ' +
-        'above 2.7 points/h (+2.0, about 3 more) the pool runs dry before DLS resets.',
+        'above 2.7 points/h (+2.0, about 3 more) the pool runs dry before Bay resets.',
     );
     expect(pace.text.right_now).toBe(
-      '5 h: ICS 16 % has room; Private and DLS have no 5-hour reading (not counted for right now).',
+      '5 h: Cod 16 % has room; Private and Bay have no 5-hour reading (not counted for right now).',
     );
     expect(pace.text.statusline).toBe('pool room +0.4/h');
   });
@@ -164,7 +164,7 @@ describe('quota pace: worked examples (design 2.5)', () => {
     expect(pace.demand.per_hour).toBeCloseTo(3.5, 6);
     expect(pace.verdict).toBe('hot');
     expect(pace.text.sentence).toBe(
-      'Too hot: at 3.5 points/h the pool runs dry in 2 d 17 h, until ICS resets 7 h later. ' +
+      'Too hot: at 3.5 points/h the pool runs dry in 2 d 17 h, until Cod resets 7 h later. ' +
         'Stay below 2.7 points/h (-0.82, about 1-2 fewer agents).',
     );
     expect(pace.text.statusline).toBe('pool hot -0.8/h');
@@ -225,7 +225,7 @@ describe('quota pace: a reset that passed without a new reading', () => {
       account(1, 'Private', 99, -3, null, {
         long: { used_percent: 99, resets_at: at(-3), limit_seconds: 604800, observed_at: at(-6), history: rows(-3, [-30, 90], [-4, 99]) },
       }),
-      account(2, 'ICS', 20, 100, rows(100, [-25, 0], [-1 / 60, 20]), { sessions: 1 }),
+      account(2, 'Cod', 20, 100, rows(100, [-25, 0], [-1 / 60, 20]), { sessions: 1 }),
     ],
   });
 
@@ -249,8 +249,8 @@ describe('quota pace: a reset that passed without a new reading', () => {
 
   it('no longer predicts a dry pool from the remaining account alone', () => {
     const counted = buildEnginePace(pool(), null);
-    // ICS alone (Private dropped, as before): 75 points left at 20 points/24 h runs dry before its reset.
-    const without = buildEnginePace({ ...pool(), accounts: pool().accounts.filter((a) => a.label === 'ICS') }, null);
+    // Cod alone (Private dropped, as before): 75 points left at 20 points/24 h runs dry before its reset.
+    const without = buildEnginePace({ ...pool(), accounts: pool().accounts.filter((a) => a.label === 'Cod') }, null);
     expect(without.dry.length).toBeGreaterThan(0);
     expect(counted.now.counted).toBe(2);
     expect(counted.band!.ceiling_per_hour).toBeGreaterThan(without.band!.ceiling_per_hour);
@@ -264,7 +264,7 @@ describe('quota pace: a reset that passed without a new reading', () => {
     const [first, ...rest] = base.accounts;
     const heavy: PaceInput = { ...base, accounts: [{ ...first!, long: { ...first!.long!, history: rows(-3, [-30, 60], [-4, 99]) } }, ...rest] };
     const pace = buildEnginePace(heavy, null);
-    const ics = buildEnginePace({ ...heavy, accounts: heavy.accounts.filter((a) => a.label === 'ICS') }, null);
+    const ics = buildEnginePace({ ...heavy, accounts: heavy.accounts.filter((a) => a.label === 'Cod') }, null);
     expect(pace.demand.per_hour).toBeCloseTo(ics.demand.per_hour!, 9);
     expect(pace.dry).toEqual([]);
     expect(pace.accounts.find((a) => a.label === 'Private')!.long.rate_per_hour).toBe(0);
@@ -353,7 +353,7 @@ describe('quota pace: inputs and flags', () => {
       { ...input, accounts: input.accounts.map((a) => (a.id === 2 ? { ...a, exhausted_until: at(72) } : a)) },
       null,
     );
-    // ICS has nothing left: no 4 points expire there.
+    // Cod has nothing left: no 4 points expire there.
     expect(spent.waste.by_account.map((w) => w.account_id)).toEqual([3]);
     const r = simulatePool(
       [
@@ -541,8 +541,8 @@ describe('quota pace: per-account quota reserve', () => {
     const input = workedPool();
     input.accounts = input.accounts.map((a) => (a.id === 3 ? { ...a, reserve_percent: 20 } : a));
     const reserved = buildEnginePace(input, null);
-    const dls = (p: typeof plain) => p.accounts.find((a) => a.label === 'DLS')!;
-    // DLS at 15 %: 95 - 15 = 80 points without the reserve, 75 - 15 = 60 with it.
+    const dls = (p: typeof plain) => p.accounts.find((a) => a.label === 'Bay')!;
+    // Bay at 15 %: 95 - 15 = 80 points without the reserve, 75 - 15 = 60 with it.
     expect(dls(plain).required_per_hour).toBeCloseTo(80 / 120, 6);
     expect(dls(reserved).required_per_hour).toBeCloseTo(60 / 120, 6);
     expect(dls(reserved).reserve_percent).toBe(20);
@@ -550,7 +550,7 @@ describe('quota pace: per-account quota reserve', () => {
     // Fewer points left to use: less expires unused.
     expect(reserved.waste.total).toBeLessThan(plain.waste.total);
     // The other accounts are unchanged.
-    const ics = (p: typeof plain) => p.accounts.find((a) => a.label === 'ICS')!;
+    const ics = (p: typeof plain) => p.accounts.find((a) => a.label === 'Cod')!;
     expect(ics(reserved).required_per_hour).toBeCloseTo(ics(plain).required_per_hour!, 9);
   });
 });

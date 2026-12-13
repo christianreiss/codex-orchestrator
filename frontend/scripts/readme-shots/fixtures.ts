@@ -18,7 +18,7 @@ import { CAPABILITIES } from "../../src/lib/auth/capabilities.ts";
 // times. Give its three accounts public demo names, including in the forecast text.
 const paceExamples = readFileSync(new URL("../../e2e/quota-pace-chart-examples.json", import.meta.url), "utf8");
 const { normal: claudePool } = JSON.parse(
-  paceExamples.replaceAll("Private", "Engineering").replaceAll("ICS", "Build").replaceAll("DLS", "Reviews"),
+  paceExamples.replaceAll("Private", "Engineering").replace(/\bCod\b/g, "Build").replace(/\bBay\b/g, "Reviews"),
 ) as { normal: { pace: EnginePace; chart: PaceChart } };
 export const DEMO_TIME = claudePool.pace.computed_at;
 // The Overview shows every engine's pace verdict: the API's worked examples for the other three.

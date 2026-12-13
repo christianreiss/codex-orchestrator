@@ -61,7 +61,7 @@ describe("banked resets in the detail row", () => {
     grant({ grant_key: key.repeat(64), kind: "fable", label: `Launch ${key}`, ends_at: at(2268), percent_used: { seven_day_overage_included: 3 }, advice: keep, ...patch });
 
   it("shows grants that read the same as one item, resets added up", () => {
-    const weekly = grant({ advice: { state: "window", from: at(35), until: at(128), gain_hours: 35, text: "Use it on DLS between in 35 h and in 5 d 8 h: it saves about 35 h without capacity." } });
+    const weekly = grant({ advice: { state: "window", from: at(35), until: at(128), gain_hours: 35, text: "Use it on Bay between in 35 h and in 5 d 8 h: it saves about 35 h without capacity." } });
     // The three ends differ by seconds, as campaign grants do: still one item.
     const groups = bankedGroups(banked({ grants: [weekly, fable("b"), fable("c", { ends_at: new Date(Date.parse(at(2268)) + 40_000).toISOString() }), fable("d", { resets_total: 3, resets_left: 2 }), grant({ grant_key: "u".repeat(64), state: "used_up", resets_left: 0 })] }));
     assert.deepEqual(groups.map((g) => [g.kind, g.count, g.total, g.grants.length]), [["weekly", 1, 1, 1], ["fable", 4, 5, 3]]);

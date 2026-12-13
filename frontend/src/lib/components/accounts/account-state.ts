@@ -283,7 +283,7 @@ export function poolResets(pool: Pick<EnginePool, "usable">, now = Date.now()): 
   return out.sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || a.account.id - b.account.id);
 }
 
-/** The order of the long resets for the header tooltip: "Weekly resets: DLS in 2 d 4 h, Private in 5 d 8 h." */
+/** The order of the long resets for the header tooltip: "Weekly resets: Bay in 2 d 4 h, Private in 5 d 8 h." */
 export function poolResetOrderText(pool: Pick<EnginePool, "usable">, now = Date.now()): string {
   const long = poolResets(pool, now).filter((reset) => reset.window !== "short");
   if (long.length < 2) return "";

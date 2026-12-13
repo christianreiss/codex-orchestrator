@@ -37,7 +37,7 @@ func nebulaScenes() map[string]ScreenInput {
 		},
 		QuotaAccounts: []QuotaAccount{
 			{ID: 1, Label: "Private", Short: nil, Weekly: &full, Note: "at limit", NoteTone: ToneFail},
-			{ID: 9, Label: "ICS", Short: &short, Weekly: &weekly, Bound: true, Note: "in use"},
+			{ID: 9, Label: "Cod", Short: &short, Weekly: &weekly, Bound: true, Note: "in use"},
 		},
 		QuotaNote: "Account pool: 3 accounts; policy auto/reset_aware; bound #9.",
 		QuotaPace: PaceNote{Verdict: "hot", Line: "Too hot at 2.1/h: dry in 6 d 16 h; stay below 2.0/h"},

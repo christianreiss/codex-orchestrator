@@ -58,9 +58,9 @@ export function rampRows(reset: string, ...keys: Array<[at: string, used: number
 }
 
 /**
- * ICS 95 % (reset 01.12. 03:00), DLS 53 % (reset 04.12. 11:00, 18 % the day
+ * Cod 95 % (reset 01.12. 03:00), Bay 53 % (reset 04.12. 11:00, 18 % the day
  * before), Private 0 % (reset 06.12. 15:00), routing target 100. Over the last
- * 24 h ICS gained `icsGain` and DLS `dlsGain` points: 25 + 35 is the 2.5
+ * 24 h Cod gained `icsGain` and Bay `dlsGain` points: 25 + 35 is the 2.5
  * points/h measured that morning.
  */
 export function productionPool(options: { icsGain?: number; dlsGain?: number; engine?: Engine } = {}): PaceInput {
@@ -81,7 +81,7 @@ export function productionPool(options: { icsGain?: number; dlsGain?: number; en
         // The newest reading, unchanged, kept in owner RAM (merged in by inputs.ts).
         usageRow('2026-11-30T08:58:00Z', 0, '2026-12-06T15:00:00Z'),
       ]),
-      scenarioAccount(2, 'ICS', 95, '2026-12-01T03:00:00Z', [
+      scenarioAccount(2, 'Cod', 95, '2026-12-01T03:00:00Z', [
         usageRow('2026-11-23T00:00:00Z', 70, '2026-11-24T03:00:00Z'),
         ...rampRows(
           '2026-12-01T03:00:00Z',
@@ -93,7 +93,7 @@ export function productionPool(options: { icsGain?: number; dlsGain?: number; en
           ['2026-11-30T08:58:00Z', 95],
         ),
       ]),
-      scenarioAccount(3, 'DLS', 53, '2026-12-04T11:00:00Z', [
+      scenarioAccount(3, 'Bay', 53, '2026-12-04T11:00:00Z', [
         ...rampRows('2026-11-27T11:00:00Z', ['2026-11-22T20:00:00Z', 60], ['2026-11-26T20:00:00Z', 88]),
         ...rampRows(
           '2026-12-04T11:00:00Z',

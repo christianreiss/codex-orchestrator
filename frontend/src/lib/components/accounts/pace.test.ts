@@ -33,8 +33,8 @@ it("Room to spare: the floor is still ahead, the ceiling has headroom", () => {
   assert.equal(pace.floorText(band), "At least 1.1 points/h (+0.43, about 1 more agent running continuously)");
   assert.equal(pace.ceilingText(band), "Up to 2.7 points/h (+2.0)");
   assert.deepEqual(pace.wasteRows(examples.room).map(({ label, points, at }) => [label, points, at]), [
-    ["ICS", 4, "2026-12-01T12:00:00.000Z"],
-    ["DLS", 48, "2026-12-03T12:00:00.000Z"],
+    ["Cod", 4, "2026-12-01T12:00:00.000Z"],
+    ["Bay", 48, "2026-12-03T12:00:00.000Z"],
   ]);
   assert.deepEqual(pace.excludedRows(examples.room).map(({ label, words }) => [label, words]), [["Spare", "no reading"]]);
 });

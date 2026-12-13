@@ -19,7 +19,7 @@ function account(id: number, engine: string, label: string, percent: number | nu
 async function serve(page: Page, kind: keyof typeof examples, options: { chartStatus?: number | (() => number | undefined); chartHeld?: Promise<void>; example?: Example } = {}) {
   const example = options.example ?? examples[kind];
   const engine = example.pace.engine;
-  const accounts = [account(1, engine, "Private", 0), account(2, engine, "ICS", 95), account(3, engine, "DLS", 53)];
+  const accounts = [account(1, engine, "Private", 0), account(2, engine, "Cod", 95), account(3, engine, "Bay", 53)];
   if (kind === "no_reading") accounts.push(account(4, engine, "Spare", null));
   await page.route("**/admin/**", async (route) => {
     const request = route.request();
@@ -97,11 +97,11 @@ test("pace chart: the operator's pool reads at a glance, by mouse, keyboard and 
     // Every account has a 5-hour reading here, so "Room now" counts them.
     await expect(panel.getByTestId("pace-facts").locator("dd").nth(2)).toHaveText("3 of 3 accounts");
     // Every line is named with its value now; the average leads.
-    await expect(chart.getByTestId("pace-chart-legend").getByRole("listitem")).toHaveText([/^\s*Average\s*49 % now$/, /^\s*Private\s*0 % now$/, /^\s*ICS\s*95 % now$/, /^\s*DLS\s*53 % now$/]);
+    await expect(chart.getByTestId("pace-chart-legend").getByRole("listitem")).toHaveText([/^\s*Average\s*49 % now$/, /^\s*Private\s*0 % now$/, /^\s*Cod\s*95 % now$/, /^\s*Bay\s*53 % now$/]);
     // Reset marks name the account and the level reached (desktop: with what expires).
     if (width >= 640) {
-      await expect(chart.getByTestId("pace-chart-plot").locator("text", { hasText: "ICS ≥70 % · 30 expired" })).toHaveCount(1);
-      await expect(chart.getByTestId("pace-chart-plot").locator("text", { hasText: "ICS 100 %" })).toHaveCount(1);
+      await expect(chart.getByTestId("pace-chart-plot").locator("text", { hasText: "Cod ≥70 % · 30 expired" })).toHaveCount(1);
+      await expect(chart.getByTestId("pace-chart-plot").locator("text", { hasText: "Cod 100 %" })).toHaveCount(1);
       await expect(chart.getByTestId("pace-chart-plot").locator("text", { hasText: "Empty" })).toHaveCount(1);
       // The reset the sentence names ("9 h before Private resets") carries its label.
       // (The node test pins which reset; Private's earlier coming reset may carry a label too.)
@@ -143,7 +143,7 @@ test("pace chart: the operator's pool reads at a glance, by mouse, keyboard and 
   await page.locator(`#pace-${engine}`).screenshot({ path: shot(testInfo, "normal-1440-light-keyboard.png") });
   await expect(slider).toHaveAttribute("aria-valuetext", /^Now, /);
   await page.keyboard.press("ArrowLeft");
-  await expect(slider).toHaveAttribute("aria-valuetext", /^30 Nov 2026, 07:00 CET: Average \d+ %, Private 0 %, ICS \d+ %, DLS \d+ %$/);
+  await expect(slider).toHaveAttribute("aria-valuetext", /^30 Nov 2026, 07:00 CET: Average \d+ %, Private 0 %, Cod \d+ %, Bay \d+ %$/);
   await page.keyboard.press("End");
   await expect(slider).toHaveAttribute("aria-valuetext", /forecast/);
   await page.keyboard.press("Escape");
@@ -154,7 +154,7 @@ test("pace chart: the operator's pool reads at a glance, by mouse, keyboard and 
   await expect(chart.getByRole("button", { name: "Resets as a table" })).toHaveAttribute("aria-expanded", "true");
   await expect(chart.getByTestId("pace-chart-keyhint")).toBeHidden();
   const table = chart.getByTestId("pace-chart-table");
-  await expect(table.getByRole("row").filter({ hasText: "ICS" }).first()).toContainText("≥70 %");
+  await expect(table.getByRole("row").filter({ hasText: "Cod" }).first()).toContainText("≥70 %");
   await expect(table.getByRole("row").filter({ hasText: "Private" }).first()).toContainText("≥40 %");
   const { default: AxeBuilder } = await import("@axe-core/playwright");
   expect((await new AxeBuilder({ page }).include(`#pace-${engine}`).analyze()).violations).toEqual([]);
@@ -191,10 +191,10 @@ test("pace chart: the operator's pool reads at a glance, by mouse, keyboard and 
 
 for (const [kind, expectation] of [
   ["no_reading", { legend: /Spare\s*not counted: no reading/, summary: /Not counted: Spare \(no reading\)\.$/ }],
-  ["empty", { legend: /ICS\s*95 %/, summary: /^Lasts until .+, 36 h before DLS resets\./ }],
-  ["room", { legend: /DLS\s*53 %/, summary: /^Lasts through\. At 0\.29 points\/h 108 points expire unused, the first 23 on DLS at its reset .+\. At least 1\.0 points\/h would use them\.$/ }],
-  ["no_history", { legend: /ICS\s*95 %/, summary: /^Lasts through to Private's reset .+ with nothing expiring unused\./ }],
-  ["no_history_kimi", { legend: /ICS\s*95 %/, summary: /^Lasts through to Private's reset .+ with nothing expiring unused\./ }],
+  ["empty", { legend: /Cod\s*95 %/, summary: /^Lasts until .+, 36 h before Bay resets\./ }],
+  ["room", { legend: /Bay\s*53 %/, summary: /^Lasts through\. At 0\.29 points\/h 108 points expire unused, the first 23 on Bay at its reset .+\. At least 1\.0 points\/h would use them\.$/ }],
+  ["no_history", { legend: /Cod\s*95 %/, summary: /^Lasts through to Private's reset .+ with nothing expiring unused\./ }],
+  ["no_history_kimi", { legend: /Cod\s*95 %/, summary: /^Lasts through to Private's reset .+ with nothing expiring unused\./ }],
 ] as const) {
   test(`pace chart: ${kind.replaceAll("_", " ")} state`, async ({ page }, testInfo) => {
     test.setTimeout(90_000);

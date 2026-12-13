@@ -77,7 +77,7 @@ function accountRow(id: number, label: string, payloadId: number) {
 function seed() {
   const db = createDbFake();
   const idle = payloadRow(db, 934, 1, 'private', Date.now() - 2 * 86_400_000);
-  const fresh = payloadRow(db, 935, 2, 'dls', Date.now() + 6 * 3_600_000);
+  const fresh = payloadRow(db, 935, 2, 'bay', Date.now() + 6 * 3_600_000);
   db.tables.set(hostsTable, [hostRow()]);
   db.tables.set(versionsTable, []);
   db.tables.set(authPayloads, [idle, fresh]);
@@ -86,7 +86,7 @@ function seed() {
   db.tables.set(hostAuthStates, []);
   db.tables.set(logsTable, []);
   db.tables.set(claudeUsageSnapshots, []);
-  db.tables.set(providerAccounts, [accountRow(1, 'Private', 934), accountRow(2, 'DLS', 935)]);
+  db.tables.set(providerAccounts, [accountRow(1, 'Private', 934), accountRow(2, 'Bay', 935)]);
   db.tables.set(providerAccountSessions, []);
   db.tables.set(authCanonicalHeads, [{ engine: 'claude', payloadId: 934, generation: 934, updatedAt: stamp }]);
   return { db, idle, fresh };
@@ -165,7 +165,7 @@ describe('POST /auth rejected_canonical', () => {
       expect(published).toHaveBeenCalledWith('accounts.updated', { account_id: 1 });
       expect(published).toHaveBeenCalledWith('auth.invalidated', { engine: 'claude', account_id: 1 });
 
-      // The Accounts page now reads it as a login to renew; the pool counts only DLS.
+      // The Accounts page now reads it as a login to renew; the pool counts only Bay.
       const accounts = new ProviderAccountsService(db as unknown as Database, keyring);
       const rows = await accounts.list('claude');
       expect(rows.find((a) => a.id === 1)).toMatchObject({
@@ -177,7 +177,7 @@ describe('POST /auth rejected_canonical', () => {
       expect(rows.find((a) => a.id === 1)!.access_expires_at).toEqual(expect.any(String));
       expect(rows.find((a) => a.id === 2)).toMatchObject({ verification_state: 'verified' });
       expect(rows.find((a) => a.id === 2)).not.toHaveProperty('refresh_state');
-      // A new launch is leased to DLS, never to the failed head.
+      // A new launch is leased to Bay, never to the failed head.
       const lease = await accounts.acquire(7, 'claude', 'scope-after-rejection', 'session-after-rejection', 100);
       expect(lease.account.id).toBe(2);
 
@@ -231,7 +231,7 @@ describe('POST /auth rejected_canonical', () => {
     const { db, fresh, idle } = seed();
     const server = await app(db);
     try {
-      // DLS's access token is still live: Claude Code would not have refreshed it.
+      // Bay's access token is still live: Claude Code would not have refreshed it.
       const live = await retrieve(server, { account_id: 2, rejected_canonical: report(fresh.sha256, { account_uuid: 'acc-2' }) });
       expect(live.body.rejected_canonical_result).toBe('declined');
       const other = await retrieve(server, { account_id: 1, rejected_canonical: report(idle.sha256, { account_uuid: 'acc-someone-else' }) });

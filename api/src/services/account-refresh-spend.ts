@@ -287,7 +287,7 @@ async function spendLocked(
       // account, an unreachable runner). Probing it now draws "access token has expired",
       // which says nothing about the login. Its refresh token is the account's live one
       // and never left the server (a pending candidate is served to no host), so it is
-      // spent once under the same fence instead (incident 2026-12-04, account DLS).
+      // spent once under the same fence instead (incident 2026-12-04, account Bay).
       const resend: RefreshSpendIntent = { ...fence, state: 'refreshing' };
       await write(resend);
       await audit('provider_account.refresh_spend', { phase: 'started', attempt_id: fence.attempt_id, base_payload_id: fence.base_payload_id, payload_id: candidateId, reason: 'captured_login_expired' });

@@ -53,13 +53,13 @@ it("reads a polyline back, taking the value after a reset at its instant", () =>
 });
 
 it("names each reset with its level and what expires there, shortly on a phone", () => {
-  const ics = normal.accounts.find((a) => a.label === "ICS")!;
+  const ics = normal.accounts.find((a) => a.label === "Cod")!;
   const past = ics.resets.find((r) => r.when === "past")!;
-  assert.equal(chartLib.resetText(ics, past), "ICS ≥70 % · 30 expired");
-  assert.equal(chartLib.resetText(ics, ics.resets.find((r) => r.when === "future")!), "ICS 100 %");
-  assert.equal(chartLib.resetText(ics, past, true), "ICS");
-  assert.equal(chartLib.resetText(ics, { ...past, used_percent: null }), "ICS reset");
-  assert.equal(chartLib.resetText(ics, { ...past, when: "future", used_percent: 80, lower_bound: false, expiring_points: 20 }), "ICS 80 % · 20 expire");
+  assert.equal(chartLib.resetText(ics, past), "Cod ≥70 % · 30 expired");
+  assert.equal(chartLib.resetText(ics, ics.resets.find((r) => r.when === "future")!), "Cod 100 %");
+  assert.equal(chartLib.resetText(ics, past, true), "Cod");
+  assert.equal(chartLib.resetText(ics, { ...past, used_percent: null }), "Cod reset");
+  assert.equal(chartLib.resetText(ics, { ...past, when: "future", used_percent: 80, lower_bound: false, expiring_points: 20 }), "Cod 80 % · 20 expire");
 });
 
 it("places reset labels in rows without overlap and inside the plot's width", () => {
@@ -84,7 +84,7 @@ it("places reset labels in rows without overlap and inside the plot's width", ()
 it("keeps end labels 13 px apart and leaves them out when compact", () => {
   const frame = chartLib.chartFrame(normal, 1000, 2);
   const labels = chartLib.endLabels(normal, frame);
-  assert.deepEqual(labels.map((l) => l.text).sort(), ["Average", "DLS", "ICS", "Private"]);
+  assert.deepEqual(labels.map((l) => l.text).sort(), ["Average", "Bay", "Cod", "Private"]);
   const ys = labels.map((l) => l.y).sort((a, b) => a - b);
   for (let i = 1; i < ys.length; i++) assert.ok(ys[i]! - ys[i - 1]! >= 13 - 1e-9);
   assert.deepEqual(chartLib.endLabels(normal, chartLib.chartFrame(normal, 390, 2)), []);
@@ -93,7 +93,7 @@ it("keeps end labels 13 px apart and leaves them out when compact", () => {
 it("reads every line at an instant, from the forecast ahead of now", () => {
   const before = chartLib.readout(normal, ms(normal.computed_at) - 2 * 3_600_000);
   assert.equal(before.forecast, false);
-  assert.deepEqual(before.rows.map((r) => r.label), ["Average", "Private", "ICS", "DLS"]);
+  assert.deepEqual(before.rows.map((r) => r.label), ["Average", "Private", "Cod", "Bay"]);
   assert.ok(before.rows.every((r) => r.value !== null));
   const dry = normal.dry[0]!;
   const inside = chartLib.readout(normal, (ms(dry.from) + ms(dry.until)) / 2);
@@ -109,14 +109,14 @@ it("tables every reset in time order and keeps unknown levels as a dash", () => 
   assert.ok(past.length > 0);
   assert.ok(past.every((r) => r.used === "—" && r.expiring === "—" && r.note === "Not read in that window"));
   const normalRows = chartLib.resetRows(normal);
-  assert.equal(normalRows.find((r) => r.label === "ICS" && r.when === "past")!.note, "Last reading before the reset");
-  assert.equal(normalRows.find((r) => r.label === "ICS" && r.when === "future")!.note, "Forecast at the current pace");
+  assert.equal(normalRows.find((r) => r.label === "Cod" && r.when === "past")!.note, "Last reading before the reset");
+  assert.equal(normalRows.find((r) => r.label === "Cod" && r.when === "future")!.note, "Forecast at the current pace");
 });
 
 it("has lines to draw unless no account has a reading", () => {
   assert.equal(chartLib.chartHasLines(normal), true);
   assert.equal(chartLib.chartHasLines({ ...normal, accounts: normal.accounts.map((a) => ({ ...a, measured: [], forecast: [] })) }), false);
-  assert.equal(chartLib.currentValue(normal.accounts.find((a) => a.label === "ICS")!), 95);
+  assert.equal(chartLib.currentValue(normal.accounts.find((a) => a.label === "Cod")!), 95);
 });
 
 it("starts an engine without history (Grok, Kimi) a day before now", () => {

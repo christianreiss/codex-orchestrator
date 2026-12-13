@@ -171,15 +171,15 @@ describe('quota pace chart: the operator pool of 30.11.', () => {
     expect([chart.from, chart.until]).toEqual([iso(NOW - 7 * 24 * HOUR_MS), iso(NOW + 7 * 24 * HOUR_MS)]);
     expect(chart.accounts.map((a) => [a.account_id, a.label, a.slot, a.counted])).toEqual([
       [1, 'Private', 0, true],
-      [2, 'ICS', 1, true],
-      [3, 'DLS', 2, true],
+      [2, 'Cod', 1, true],
+      [3, 'Bay', 2, true],
     ]);
     expect(chart.history).toBe(true);
     expect(chart.demand_per_hour).toBeCloseTo(pace.demand.per_hour!, 9);
   });
 
   it('starts every forecast at the reading and drops it to 0 at each reset', () => {
-    const ics = accountOf(chart, 'ICS');
+    const ics = accountOf(chart, 'Cod');
     expect(ics.forecast[0]).toEqual({ at: iso(NOW), used: 95 });
     const reset = '2026-12-01T03:00:00.000Z';
     const at = ics.forecast.filter((p) => p.at === reset).map((p) => p.used);
@@ -190,7 +190,7 @@ describe('quota pace chart: the operator pool of 30.11.', () => {
   });
 
   it('lists past and future resets with the level and what expires', () => {
-    const ics = accountOf(chart, 'ICS');
+    const ics = accountOf(chart, 'Cod');
     expect(ics.resets.map((r) => [r.at, r.when, r.used_percent, r.expiring_points])).toEqual([
       ['2026-11-24T03:00:00.000Z', 'past', 70, 30],
       ['2026-12-01T03:00:00.000Z', 'future', 100, 0],
@@ -291,7 +291,7 @@ describe('quota pace chart: honest states', () => {
     input.accounts = input.accounts.map((a) => ({ ...a, long: a.long && { ...a.long, history: null } }));
     const { chart } = chartOf(input);
     expect(chart.history).toBe(false);
-    const dls = accountOf(chart, 'DLS');
+    const dls = accountOf(chart, 'Bay');
     expect(dls.measured).toEqual([
       { at: iso(NOW - 2 * 60_000), used: 53 },
       { at: iso(NOW), used: 53 },
@@ -355,10 +355,10 @@ describe('quota pace chart: a reading filed under the wrong account', () => {
     const other = iso(h(100));
     const input: PaceInput = {
       engine: 'claude', now: NOW, target_percent: 100, mode: 'auto', strategy: 'reset_aware', rate_basis: FLAT_24H_RATE,
-      accounts: [account(1, 'DLS', 40, own, [row(iso(h(-60)), 0, own), row(iso(h(-30)), 20, own), row(iso(h(-29)), 91, other), row(iso(h(-28)), 21, own), row(iso(h(-1)), 40, own)])],
+      accounts: [account(1, 'Bay', 40, own, [row(iso(h(-60)), 0, own), row(iso(h(-30)), 20, own), row(iso(h(-29)), 91, other), row(iso(h(-28)), 21, own), row(iso(h(-1)), 40, own)])],
     };
     const { chart } = chartOf(input);
-    const dls = chart.accounts.find((a) => a.label === 'DLS')!;
+    const dls = chart.accounts.find((a) => a.label === 'Bay')!;
     expect(dls.measured.map((p) => p.used)).not.toContain(91);
     expect(dls.measured.map((p) => p.used)).toContain(21);
     expect(dls.resets.filter((r) => r.when === 'past')).toEqual([]);

@@ -134,9 +134,9 @@ describe("scope switch reasons and withdrawals", () => {
     assert.equal(boundReasonText(null), null);
   });
   it("names an unproven target's gap", () => {
-    const names = (id: number) => (id === 2 ? "DLS" : `#${id}`);
+    const names = (id: number) => (id === 2 ? "Bay" : `#${id}`);
     assert.deepEqual(withdrawalText({ withdrawn: "target_unproven", to_account_id: 2, proof_gap: "check_stale" }, names, (gap) => `gap ${gap}`), {
-      text: "Switch to DLS withdrawn: its login is not proven right now (gap check_stale).", notable: true,
+      text: "Switch to Bay withdrawn: its login is not proven right now (gap check_stale).", notable: true,
     });
     assert.equal(withdrawalText({ withdrawn: "readings", to_account_id: null, proof_gap: null }, names, String).notable, false);
   });

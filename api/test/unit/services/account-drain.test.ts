@@ -665,7 +665,7 @@ describe('drain view phases', () => {
 });
 
 describe('the operator timeline of 2026-11-29', () => {
-  // Drain on Private (A), stop, drain on DLS (B), drain on Private again. "Usable" here is enabled,
+  // Drain on Private (A), stop, drain on Bay (B), drain on Private again. "Usable" here is enabled,
   // verified and open with room to pull; whether the target's login is proven is the proof gate's part.
   it('leaves exactly one active drain, and the scope follows the newest drain', async () => {
     const f = pool({ a: { short: 20, weekly: 40 }, b: { short: 10, weekly: 50 } });
@@ -674,16 +674,16 @@ describe('the operator timeline of 2026-11-29', () => {
     await start(f, { id: A });
     await switches.evaluate('claude');
     expect(lease(f)).toMatchObject({ accountId: A, desiredAccountId: null });
-    // 2. Stop: the scope goes back to the pool (DLS) at once.
+    // 2. Stop: the scope goes back to the pool (Bay) at once.
     await stopDrain(f.db, A, 'operator@example.test');
     await switches.evaluate('claude');
     expect(lease(f)).toMatchObject({ desiredAccountId: B, desiredReason: 'drain' });
     await commit(f, B);
-    // 3. Drain DLS: the scope is there already.
+    // 3. Drain Bay: the scope is there already.
     await start(f, { id: B });
     await switches.evaluate('claude');
     expect(lease(f)).toMatchObject({ accountId: B, desiredAccountId: null });
-    // 4. Drain Private again, a minute after the scope moved: DLS's drain ends, and the scope
+    // 4. Drain Private again, a minute after the scope moved: Bay's drain ends, and the scope
     //    follows the newest drain at once (the operator's start is not held by the dwell).
     await start(f, { id: A });
     expect(activeDrains(f).map((d) => d!.account_id)).toEqual([A]);

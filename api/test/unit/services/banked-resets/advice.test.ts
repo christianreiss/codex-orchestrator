@@ -16,7 +16,7 @@ function grant(patch: Partial<AdviceGrant> & { accountId: number }): AdviceGrant
   };
 }
 function input(patch: Partial<AdviceInput>): AdviceInput {
-  return { now: NOW, demand: 2, accounts: [], labels: new Map([[1, 'DLS'], [2, 'Private'], [3, 'Three'], [4, 'Four'], [5, 'Five']]), short: new Map(), cooldownUntil: new Map(), grants: [], ...patch };
+  return { now: NOW, demand: 2, accounts: [], labels: new Map([[1, 'Bay'], [2, 'Private'], [3, 'Three'], [4, 'Four'], [5, 'Five']]), short: new Map(), cooldownUntil: new Map(), grants: [], ...patch };
 }
 
 describe('simulatePool bonuses', () => {

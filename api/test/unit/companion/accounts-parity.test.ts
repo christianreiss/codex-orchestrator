@@ -215,14 +215,14 @@ const poolSets: Row[][] = [
   [row({ id: 903, ...scored(90, 90) }), row({ id: 904, ...scored(85, 10) })],
   [row({ id: 905, ...scored(90, 90) }), row({ id: 906, ...scored(10, 10), verification_state: 'failed', login_health: 'failed' })],
   [row({ id: 907, ...scored(10, 87) }), row({ id: 908, ...scored(null, null) })],
-  [row({ id: 909, ...scored(null, 86), login_health: 'unchecked', proven: false }), row({ id: 910, ...scored(null, 15), label: 'DLS' }), row({ id: 911, ...scored(3, 79) })],
-  [row({ id: 920, label: 'Private', usage: { ...usage(55, 86), short_resets_at: at(-1), weekly_resets_at: at(-1) }, pool: { score: null, short: null, weekly: null, usable: true } }), row({ id: 921, label: 'DLS', ...scored(10, 15) })],
+  [row({ id: 909, ...scored(null, 86), login_health: 'unchecked', proven: false }), row({ id: 910, ...scored(null, 15), label: 'Bay' }), row({ id: 911, ...scored(3, 79) })],
+  [row({ id: 920, label: 'Private', usage: { ...usage(55, 86), short_resets_at: at(-1), weekly_resets_at: at(-1) }, pool: { score: null, short: null, weekly: null, usable: true } }), row({ id: 921, label: 'Bay', ...scored(10, 15) })],
   [row({ id: 922, ...scored(null, null) }), row({ id: 923, ...scored(10, 15) }), row({ id: 924, ...scored(20, 30) }), row({ id: 925, usage: { ...usage(55, 86), weekly_resets_at: at(-1) }, pool: { score: 55, short: 55, weekly: null, usable: true } })],
-  [row({ id: 926, label: 'Fresh', ...scored(null, null) }), row({ id: 927, label: 'Private', usage: { ...usage(55, 86), weekly_resets_at: at(-1), short_resets_at: at(-1) }, pool: { score: null, short: null, weekly: null, usable: true } }), row({ id: 928, label: 'DLS', ...scored(10, 15) })],
+  [row({ id: 926, label: 'Fresh', ...scored(null, null) }), row({ id: 927, label: 'Private', usage: { ...usage(55, 86), weekly_resets_at: at(-1), short_resets_at: at(-1) }, pool: { score: null, short: null, weekly: null, usable: true } }), row({ id: 928, label: 'Bay', ...scored(10, 15) })],
   [row({ id: 913, engine: 'codex', ...scored(91, 96) })],
   // A login in use is not counted in the header; an unchecked one beside it still is.
-  [inUseRows()[0]!, row({ id: 929, label: 'DLS', ...scored(10, 15) })],
-  [inUseRows()[0]!, inUseRows()[3]!, row({ id: 930, label: 'ICS', ...scored(10, 15) })],
+  [inUseRows()[0]!, row({ id: 929, label: 'Bay', ...scored(10, 15) })],
+  [inUseRows()[0]!, inUseRows()[3]!, row({ id: 930, label: 'Cod', ...scored(10, 15) })],
   [inUseRows()[4]!],
   [row({ id: 914, ...scored(80, 10) }), row({ id: 915, ...scored(10, 80) })],
   [row({ id: 916, ...scored(79, 10) }), row({ id: 917, ...scored(10, 80) })],
@@ -240,10 +240,10 @@ describe('Login in use (operator report 2026-11-30)', () => {
     expect(rows.map((r) => view.loginUnchecked(r, NOW))).toEqual(codes.map((code) => code === 'unchecked'));
   });
   it('keeps the header OK for a pool whose only unproven login is in use', () => {
-    const [pool] = view.enginePools([rows[0]!, row({ label: 'DLS', ...scored(10, 15) })], NOW);
+    const [pool] = view.enginePools([rows[0]!, row({ label: 'Bay', ...scored(10, 15) })], NOW);
     expect(view.poolState(pool!)).toEqual({ code: 'ok', tone: 'ok', count: 0 });
     // Still never the least-used pick: it is not proven.
-    expect(pool!.best?.label).toBe('DLS');
+    expect(pool!.best?.label).toBe('Bay');
   });
   it('bounds the check age by the verification worker interval', async () => {
     const { LOGIN_CHECK_GRACE_MS } = await import('../../../src/services/account-login-health.js');

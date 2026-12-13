@@ -10,8 +10,8 @@ import (
 
 // room is the server's own `text.*` of the "room" example of quota pace v1.
 const roomPoolJSON = `{"policy":{"mode":"auto","strategy":"balanced"},"bound_account_id":1,
-"accounts":[{"id":1,"label":"ICS","state":"enabled","verified":true,"weekly_used_percent":40,"score":40,"pace":"on pace"},
-{"id":2,"label":"DLS","state":"enabled","verified":true,"weekly_used_percent":10,"score":10,"pace":"expires 48"},
+"accounts":[{"id":1,"label":"Cod","state":"enabled","verified":true,"weekly_used_percent":40,"score":40,"pace":"on pace"},
+{"id":2,"label":"Bay","state":"enabled","verified":true,"weekly_used_percent":10,"score":10,"pace":"expires 48"},
 {"id":3,"label":"Spare","state":"enabled","verified":true,"score":null,"pace":"not counted"}],
 "pace":{"verdict":"room","headline":"Room to spare: 52 points expire unused",
 "line":"Room to spare: 52 points expire unused at 0.67/h; 1.1-2.7/h uses them","statusline":"pool room +0.4/h","computed_at":"2026-11-28T10:00:00.000Z"}}`

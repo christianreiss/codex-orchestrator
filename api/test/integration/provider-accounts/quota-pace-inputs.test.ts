@@ -68,8 +68,8 @@ describe.skipIf(!handle)('quota pace inputs on MySQL', () => {
 
   it('reproduces the worked example from stored change points', async () => {
     const privateId = await enroll('claude', 'Private');
-    const ics = await enroll('claude', 'ICS');
-    const dls = await enroll('claude', 'DLS');
+    const ics = await enroll('claude', 'Cod');
+    const dls = await enroll('claude', 'Bay');
     await claude(privateId, -25, 76, 24);
     await claude(privateId, -1, 86, 24);
     await claude(ics, -25, 46, 72);
@@ -78,8 +78,8 @@ describe.skipIf(!handle)('quota pace inputs on MySQL', () => {
 
     const input = await collectPaceInput(owned, keyring, 'claude', now);
     const byLabel = Object.fromEntries(input.accounts.map((a) => [a.label, a]));
-    // The anchor before the lookback is read: DLS is fully covered with a gain of 0.
-    expect(byLabel.DLS!.long!.history!.map((r) => r.used)).toEqual([15]);
+    // The anchor before the lookback is read: Bay is fully covered with a gain of 0.
+    expect(byLabel.Bay!.long!.history!.map((r) => r.used)).toEqual([15]);
     expect(byLabel.Private!.long!.history!.map((r) => r.used)).toEqual([76, 86]);
     expect(input.target_percent).toBe(95);
 

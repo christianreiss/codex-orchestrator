@@ -135,7 +135,7 @@ export function dayTicks(from: number, until: number, step = 1): number[] {
 export const usedText = (reset: Pick<PaceChartReset, "used_percent" | "lower_bound">): string =>
   reset.used_percent === null ? "" : `${reset.lower_bound ? "≥" : ""}${Math.round(reset.used_percent)} %`;
 
-/** "ICS 95 % · 5 expire", "Private 40 % · 60 expired", "DLS reset"; just the name when compact. */
+/** "Cod 95 % · 5 expire", "Private 40 % · 60 expired", "Bay reset"; just the name when compact. */
 export function resetText(account: Pick<PaceChartAccount, "label">, reset: PaceChartReset, compact = false): string {
   if (compact) return account.label;
   if (reset.used_percent === null) return `${account.label} reset`;
