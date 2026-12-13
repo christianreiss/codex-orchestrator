@@ -17,8 +17,16 @@ test("coverage inventory includes every route entry", () => {
   expect(routes.map((r) => r.source).sort()).toEqual(pages("src/routes").sort());
 });
 
+// Signed in, /admin/login shows its own heading and then sends the browser on to Overview, so a
+// check could read the heading of one page and the title of the other. The reflow pass measures
+// the sign-in page itself, signed out.
+const SIGNED_OUT_PATHS = new Set(["/admin/login"]);
+let signedOut = false;
+
 test.beforeEach(async ({ page }) => {
+  signedOut = false;
   await installFixtures(page, (path) => {
+    if (signedOut && path === "/admin/auth/status") return { authenticated: false, enforced: true, user: null, roles: [], capabilities: [] };
     if (path === "/admin/theme") return { theme: "system" };
     if (path === "/admin/skills/design-fixture") return { slug: "design-fixture", display_name: "Design fixture with a deliberately long readable title", manifest: "# Document title\n\n## Details\n\nReadable body", description: "Editable test document", sha256: "fixture", managed: false };
     if (/\/admin\/claude\/(subagents?|commands?|output-styles?)\/design-fixture$/.test(path)) return { slug: "design-fixture", body: "# Document title\n\nBody", description: "Test description", frontmatter: {}, sha256: "fixture" };
@@ -35,6 +43,7 @@ for (const colorScheme of ["light", "dark"] as const) {
       await page.addInitScript((theme) => localStorage.setItem("codex.theme", theme), colorScheme);
       for (const path of [...routes.map((r) => r.path), ...variants]) {
         await test.step(path, async () => {
+          signedOut = SIGNED_OUT_PATHS.has(path);
           await page.goto(path);
           await expect.soft(page.locator("h1")).toHaveCount(1, { timeout: 10_000 });
           await expect.soft(page.locator("h1")).toBeVisible();
