@@ -16,6 +16,8 @@ import type { Engine } from "../../constants/engines";
 import * as rules from "../../../../../api/src/services/account-view.ts";
 
 export const NEAR_QUOTA_PERCENT = rules.NEAR_QUOTA_PERCENT;
+/** The usage bar level (`UsageCell.svelte`): ok, warn or critical, none without a reading. */
+export const usageLevel = rules.usageLevel;
 
 export type LoginHealth = NonNullable<ProviderAccount["login_health"]>;
 
