@@ -1,5 +1,21 @@
 # 2026-12-13
 
+**Later the same day: server and cxx 0.9.250**
+
+- MCP tools check arguments against everything their schema advertises (types, ranges, lengths, patterns, list sizes). For now a mismatch is logged and the call still runs; `MCP_SCHEMA_ENFORCE=1` refuses it with an error that names the field. An optional argument sent as `null` counts as absent.
+- MCP and the console apply the same rules to project content. A taken slug answers `project_slug_taken` and a missing project `project_not_found` on both.
+- A new Grok or Kimi login can no longer stay marked "login required" when the server stops right after storing it.
+- The console is told which engine and account lost its login, and no longer hears that an account lost it when only a held-back candidate login failed verification.
+- Quota recovery counts Grok usage readings without a known billing period, as launches and account switches already did. The account a launch would take, as shown in the pool view, now matches the one it really takes.
+- An engine switched off with a value like `TRUE` or ` 1` also stops its usage polls, verification and account policy, not only host access. A provider lease that has just expired no longer counts as live for up to a second.
+- The model-policy route names all four engines when it refuses an unknown one.
+- The database drops the tables and columns the previous release stopped reading (migration 0197).
+- The auth runner answers a `/verify-claude` timeout with 504, like `/verify`.
+- Rooms: a reaction or pin you just confirmed no longer disappears for a moment when an older refresh arrives.
+- cdx names the account it is bound to on every auth and bootstrap request, as clx already did.
+- Read-only agent tools report a request the communicator refused before sending as "Not sent, retry shortly", as quota and agent list already did. `agent_receiver_reply` no longer crashes a session without an automatic receiver.
+- Killed sessions no longer leave `cxx-agent-portal-*` directories in /tmp; the next start removes them.
+
 **Later the same day: server and cxx 0.9.249**
 
 - With Agent Messaging switched off, a running session keeps its MCP access (Skills, memory, projects, secrets), its portal stream, the stop button and the Git Director. Before, all of its MCP calls answered 503.
