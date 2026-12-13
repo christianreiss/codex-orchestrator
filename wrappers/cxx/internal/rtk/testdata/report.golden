@@ -1,0 +1,16 @@
+== codex enabled=false err=<nil>
+POST /host/rtk/report {"adapter_mode":"instructions","engine":"codex","error_code":"disabled","native_version":"1.2.3","policy_revision":"rev-7","ready":false,"rtk_version":"1.2.0","wrapper_version":"dev"}
+== codex enabled=true err=unsupported_policy
+POST /host/rtk/report {"adapter_mode":"instructions","engine":"codex","error_code":"unsupported_native","native_version":"1.2.3","policy_revision":"rev-7","ready":false,"rtk_version":"1.2.0","wrapper_version":"dev"}
+== claude enabled=false err=<nil>
+POST /host/rtk/report {"adapter_mode":"instructions","engine":"claude","error_code":"disabled","native_version":"1.2.3","policy_revision":"rev-7","ready":false,"rtk_version":"1.2.0","wrapper_version":"dev"}
+== claude enabled=true err=unsupported_policy
+POST /host/rtk/report {"adapter_mode":"instructions","engine":"claude","error_code":"unsupported_native","native_version":"1.2.3","policy_revision":"rev-7","ready":false,"rtk_version":"1.2.0","wrapper_version":"dev"}
+== grok enabled=false err=<nil>
+POST /host/rtk/report {"adapter_mode":"instructions","engine":"grok","error_code":"disabled","native_version":"1.2.3","policy_revision":"rev-7","ready":false,"rtk_version":"1.2.0","wrapper_version":"dev"}
+== grok enabled=true err=unsupported_policy
+POST /host/rtk/report {"adapter_mode":"instructions","engine":"grok","error_code":"unsupported_native","native_version":"1.2.3","policy_revision":"rev-7","ready":false,"rtk_version":"1.2.0","wrapper_version":"dev"}
+== kimi enabled=false err=<nil>
+POST /host/rtk/report {"adapter_mode":"instructions","engine":"kimi","error_code":"disabled","native_version":"1.2.3","policy_revision":"rev-7","ready":false,"rtk_version":"1.2.0","wrapper_version":"dev"}
+== kimi enabled=true err=unsupported_policy
+POST /host/rtk/report {"adapter_mode":"instructions","engine":"kimi","error_code":"unsupported_native","native_version":"1.2.3","policy_revision":"rev-7","ready":false,"rtk_version":"1.2.0","wrapper_version":"dev"}

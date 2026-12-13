@@ -1,0 +1,30 @@
+"codex": valid=true
+"claude": valid=true
+"grok": valid=true
+"kimi": valid=true
+"": valid=false
+"Codex": valid=false
+"other": valid=false
+install other: unknown engine "other"
+installed: claude codex grok kimi
+-- codex
+#!/bin/sh
+# cxx:managed-native-entry:v1
+exec '$HOME/cxx' native codex -- "$@"
+-- claude
+#!/bin/sh
+# cxx:managed-native-entry:v1
+exec '$HOME/cxx' native claude -- "$@"
+-- grok
+#!/bin/sh
+# cxx:managed-native-entry:v1
+exec '$HOME/cxx' native grok -- "$@"
+-- kimi
+#!/bin/sh
+# cxx:managed-native-entry:v1
+exec '$HOME/cxx' native kimi -- "$@"
+diagnose: [codex claude grok kimi]
+remove other: unknown engine "other"
+after removing grok: claude codex kimi
+after removing all: 
+diagnose: []

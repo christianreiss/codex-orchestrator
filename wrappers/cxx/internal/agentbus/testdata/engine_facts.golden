@@ -1,0 +1,14 @@
+== default
+CDX_CONFIG_PATH=$HOME/.config/codex-orchestrator/cdx.json
+CGX_CONFIG_PATH=$HOME/.config/codex-orchestrator/cgx.json
+CKX_CONFIG_PATH=$HOME/.config/codex-orchestrator/ckx.json
+CLX_CONFIG_PATH=$HOME/.config/codex-orchestrator/clx.json
+CODEX_HOME=$HOME/.codex
+KIMI_CODE_HOME=$HOME/.kimi-code
+== override
+CDX_CONFIG_PATH=$HOME/override/CDX_CONFIG_PATH
+CGX_CONFIG_PATH=$HOME/override/CGX_CONFIG_PATH
+CKX_CONFIG_PATH=$HOME/override/CKX_CONFIG_PATH
+CLX_CONFIG_PATH=$HOME/override/CLX_CONFIG_PATH
+CODEX_HOME=$HOME/.codex
+KIMI_CODE_HOME=$HOME/.kimi-code

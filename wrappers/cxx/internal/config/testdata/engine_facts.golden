@@ -1,0 +1,36 @@
+== home
+codex: $HOME/.config/codex-orchestrator/cdx.json
+claude: $HOME/.config/codex-orchestrator/clx.json
+grok: $HOME/.config/codex-orchestrator/cgx.json
+kimi: $HOME/.config/codex-orchestrator/ckx.json
+: error: unsupported engine ""
+Codex: error: unsupported engine "Codex"
+ codex : error: unsupported engine " codex "
+other: error: unsupported engine "other"
+== xdg
+codex: /xdg/codex-orchestrator/cdx.json
+claude: /xdg/codex-orchestrator/clx.json
+grok: /xdg/codex-orchestrator/cgx.json
+kimi: /xdg/codex-orchestrator/ckx.json
+: error: unsupported engine ""
+Codex: error: unsupported engine "Codex"
+ codex : error: unsupported engine " codex "
+other: error: unsupported engine "other"
+== override
+codex: /override/CDX_CONFIG_PATH
+claude: /override/CLX_CONFIG_PATH
+grok: /override/CGX_CONFIG_PATH
+kimi: /override/CKX_CONFIG_PATH
+: error: unsupported engine ""
+Codex: error: unsupported engine "Codex"
+ codex : error: unsupported engine " codex "
+other: error: unsupported engine "other"
+== labels
+codex: Codex
+claude: Claude
+grok: Grok
+kimi: Kimi Code
+: Engine
+Codex: Codex
+ codex : Codex
+other: Engine
