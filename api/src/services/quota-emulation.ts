@@ -6,6 +6,7 @@ import { quotaEmulationStates } from '../db/schema.js';
 import type { Engine } from '../util/engine.js';
 import type { OwnerStateSnapshot } from '../control-plane/state/store.js';
 import { ownerRuntimeFor, type OwnerMutationContext } from '../control-plane/state/runtime.js';
+import { quotaUnlimited } from './quota-policy.js';
 
 export const emulationSettingsSchema = z
   .object({
@@ -223,13 +224,9 @@ export function emulationBlocks(
   );
 }
 
+/** By `readQuotaPolicy`'s rules, as the launch pick reads it (`quotaUnlimited`). */
 function unlimitedAccount(s: OwnerStateSnapshot, engine: Engine, accountId: number) {
-  const raw = s.setting(`quota_policy_account_${accountId}`) || s.setting(`quota_policy_${engine}`);
-  try {
-    return !!raw && JSON.parse(raw).unlimited === true;
-  } catch {
-    return false;
-  }
+  return quotaUnlimited((key) => s.setting(key), engine, accountId);
 }
 export function assertEmulationAdmission(s: OwnerStateSnapshot, engine: Engine, accountId: number) {
   if (unlimitedAccount(s, engine, accountId)) return;

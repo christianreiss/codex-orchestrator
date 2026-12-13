@@ -7,6 +7,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as schema from '../../../src/db/schema.js';
 import { ownedPoolPosition } from '../../../src/control-plane/streams/provider-leases.js';
 import { AccountSwitchService } from '../../../src/services/account-switch.js';
+import { ownedEmulation } from '../../../src/services/quota-emulation.js';
+import { readQuotaPolicy } from '../../../src/services/quota-policy.js';
 import { memoryOwner } from '../../helpers/memory-owner.js';
 import { storedRow } from '../../helpers/owner-rows.js';
 import { testKeyring } from '../../helpers/test-keyring.js';
@@ -65,5 +67,24 @@ describe('pool rules shared by the console and the launch pick', () => {
     expect(launch.score).toBe(97);
     expect(launch.weeklyResetsAt).toBe(at(3000));
     expect(launch.fiveHour).toBe(true);
+  });
+
+  it('reads an unlimited quota policy by one rule for scoring and for the emulated budget', async () => {
+    // Valid JSON that the policy schema refuses (fields missing): not a policy, so not unlimited.
+    const setting = (name: string, version: string) => storedRow(schema.versions, { name, version, updatedAt: at(-5) });
+    const h = owner({
+      providerAccounts: [account('claude', 1, true), account('claude', 2, true), account('claude', 3, true)],
+      authPayloads: [payload('claude', 1), payload('claude', 2), payload('claude', 3)],
+      versions: [
+        setting('quota_policy_account_1', '{"unlimited":true}'),
+        setting('quota_policy_account_2', JSON.stringify({ unlimited: true, short_warn_percent: 85, long_warn_percent: 85, short_auto_resume: true, long_auto_resume: false })),
+        setting('quota_policy_claude', '{"unlimited":true}'),
+      ],
+    });
+    for (const id of [1, 2, 3]) {
+      const policy = (await readQuotaPolicy(h.db, 'claude', id)).effective.unlimited;
+      expect(ownedEmulation(h.state.snapshot(), 'claude', id).unlimited, `account ${id}`).toBe(policy);
+      expect(ownedPoolPosition(h.state.snapshot(), 'claude', id).score === 0, `account ${id}`).toBe(policy);
+    }
   });
 });

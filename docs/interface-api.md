@@ -4322,7 +4322,9 @@ advice pool (`AccountSwitchService.pool` / `poolView`, from the account list, al
 reserve. An account whose head pointer is empty is usable in none of them, since neither a launch nor a
 switch commit can serve it; `GET /admin/accounts` still shows its newest credential's verdict. All of them
 score each engine's last good reading: a Kimi reading kept after a failed fetch (`error_code` set) counts like
-Codex's newest successful one. Deltas kept on purpose:
+Codex's newest successful one. Whether an account is unlimited is read by one rule (`quotaUnlimited`, as
+`readQuotaPolicy`): a stored policy the schema refuses counts as limited for scoring and for the emulated budget
+alike. Deltas kept on purpose:
 - Credential metadata: the launch pick runs inside an owner command and reads only the head's metadata
   columns, so a head stored without credential kind or access expiry is judged by its check alone (see
   *Proof* above). The account list reads the expiry from the encrypted body when the column is empty, so its

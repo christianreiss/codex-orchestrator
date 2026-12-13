@@ -16,7 +16,7 @@ import { ConflictError } from '../../http/errors.js';
 import { accountScore, quotaWindowScore } from '../../services/account-selection.js';
 import { accountPolicyKey, parseStoredPolicy, selectForLaunch, softPreference, withDrains, type AccountPolicy, type PolicyCandidate } from '../../services/account-policy.js';
 import { accountDrainKey, effectiveReserve, ownedDrains, parseDrain } from '../../services/account-drain/store.js';
-import { DEFAULT_QUOTA_POLICY, quotaPolicySchema } from '../../services/quota-policy.js';
+import { quotaUnlimited } from '../../services/quota-policy.js';
 import { ownedQuotaExhaustion } from '../../services/quota-exhaustion.js';
 import { assertEmulationAdmission } from '../../services/quota-emulation.js';
 import { grokPoolWindow } from '../../services/grok-usage.js';
@@ -66,14 +66,6 @@ export function ownedAccountUsable(s: OwnerStateSnapshot, account: OwnedAccountR
   });
 }
 
-function unlimited(s: OwnerStateSnapshot, engine: Engine, id: number) {
-  const raw = s.setting(`quota_policy_account_${id}`) || s.setting(`quota_policy_${engine}`);
-  try {
-    return raw ? quotaPolicySchema.parse(JSON.parse(raw)).unlimited : DEFAULT_QUOTA_POLICY.unlimited;
-  } catch {
-    return false;
-  }
-}
 /** Where an account stands for the launch pick (`ownedPoolPosition`). */
 export interface OwnedPoolPosition {
   score: number | null;
@@ -92,7 +84,7 @@ export function ownedPoolPosition(s: OwnerStateSnapshot, engine: Engine, id: num
   // An active overdrive drain suspends the reserve (`effectiveReserve`).
   const reserve = effectiveReserve(s.accounts.get(id)?.reservePercent, parseDrain(s.setting(accountDrainKey(id)), id));
   // Unlimited quota never expires, so it has no reset to race.
-  if (unlimited(s, engine, id)) return { score: 0, weekly: null, weeklyResetsAt: null, reserve, fiveHour: false };
+  if (quotaUnlimited((key) => s.setting(key), engine, id)) return { score: 0, weekly: null, weeklyResetsAt: null, reserve, fiveHour: false };
   // The provider refused a turn on this account with its usage limit: a new
   // launch goes elsewhere while any other account has room.
   const exhausted = !!ownedQuotaExhaustion(s, id, now);
