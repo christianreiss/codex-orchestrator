@@ -15,7 +15,7 @@
  * drift, covered by its own test.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { acquireOwnedProvider, ownedPoolPosition } from '../../../src/control-plane/streams/provider-leases.js';
+import { acquireOwnedProvider, drainOwnedProviders, ownedPoolPosition } from '../../../src/control-plane/streams/provider-leases.js';
 import { AccountSwitchService } from '../../../src/services/account-switch.js';
 import { poolQuotaState } from '../../../src/services/quota-pool.js';
 import { memoryOwner } from '../../helpers/memory-owner.js';
@@ -49,6 +49,9 @@ async function record(s: Scenario) {
   const positions = Object.fromEntries(s.ids.map((id) => [id, ownedPoolPosition(snapshot, s.engine, id)]));
   const quota = s.engine !== 'grok' || s.grokStable ? await poolQuotaState(read.db, s.engine, NOW) : 'not recorded';
   const svc = new AccountSwitchService(read.db, keyring);
+  // Recorded when a listing retired removing accounts no lease holds; the provider drain worker
+  // does that now (its obligation is due at once), so it runs where the listing used to.
+  await drainOwnedProviders(read.owner);
   const pool = await svc.pool(s.engine);
   const view = async (bound: number | null) => {
     const v = await svc.poolView(s.engine, bound);
