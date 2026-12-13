@@ -16,7 +16,8 @@ import type { FastifyInstance } from 'fastify';
 import type { RouteContext } from '../../index.js';
 import { ValidationError } from '../../../http/errors.js';
 import { ok } from '../../../http/reply.js';
-import { engineMessage } from '../parse.js';
+import { z } from 'zod';
+import { bodyOf, checked, engineMessage, parseZod } from '../parse.js';
 import { ENGINE_LABELS, ENGINES, isEngine } from '../../../util/engine.js';
 import { listEngineStates, readFleetEngineState, setFleetEngineEnabled } from '../../../services/engine-switch.js';
 import {
@@ -46,13 +47,13 @@ export async function registerAdminEngineRoutes(app: FastifyInstance, ctx: Route
     if (!isEngine(normalized)) {
       throw new ValidationError(engineMessage(), { param: 'engine' });
     }
-    const body = (req.body ?? {}) as { enabled?: unknown };
-    if (typeof body.enabled !== 'boolean') {
-      throw new ValidationError('enabled must be boolean', { param: 'enabled' });
-    }
+    const { enabled } = parseZod(
+      bodyOf({ enabled: checked('enabled must be boolean', (value) => (typeof value === 'boolean' ? value : null)) }),
+      req.body,
+    );
     const actor = req.admin?.user.username ?? null;
-    if (body.enabled) await assertNoDestroyRequest(ctx.db, normalized);
-    const change = await setFleetEngineEnabled(ctx.db, normalized, body.enabled, actor);
+    if (enabled) await assertNoDestroyRequest(ctx.db, normalized);
+    const change = await setFleetEngineEnabled(ctx.db, normalized, enabled, actor);
     const row = (await listEngineStates(ctx.db)).find((r) => r.engine === normalized);
     return ok({ ...row, previous: change.previous, hosts_suspended: change.hosts_suspended });
   });
@@ -72,15 +73,16 @@ export async function registerAdminEngineRoutes(app: FastifyInstance, ctx: Route
 
   app.post('/admin/engines/:engine/destroy', { preHandler: app.requireAdmin }, async (req) => {
     const engine = engineParam(req);
-    const body = (req.body ?? {}) as { confirm?: unknown };
-    return ok(await requestEngineDestroy(ctx.db, engine, body.confirm, req.admin?.user.username ?? null));
+    // The service decides whether `confirm` matches the engine.
+    const { confirm } = parseZod(bodyOf({ confirm: z.unknown() }), req.body);
+    return ok(await requestEngineDestroy(ctx.db, engine, confirm, req.admin?.user.username ?? null));
   });
 
   app.post('/admin/engines/:engine/destroy/purge', { preHandler: app.requireAdmin }, async (req) => {
-    const body = (req.body ?? {}) as { force?: unknown };
+    const { force } = parseZod(bodyOf({ force: z.unknown().transform((value) => value === true) }), req.body);
     return ok(
       await purgeEngineServerData(ctx.db, engineParam(req), {
-        force: body.force === true,
+        force,
         actor: req.admin?.user.username ?? null,
       }),
     );
