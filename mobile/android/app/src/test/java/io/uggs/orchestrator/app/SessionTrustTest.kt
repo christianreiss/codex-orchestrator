@@ -1,6 +1,8 @@
 package io.uggs.orchestrator.app
 
 import io.uggs.orchestrator.core.network.AppError
+import io.uggs.orchestrator.core.network.ServerTrust
+import java.util.concurrent.atomic.AtomicInteger
 import io.uggs.orchestrator.core.network.UserCaTrust
 import io.uggs.orchestrator.core.store.Connection
 import io.uggs.orchestrator.core.store.MemoryStore
@@ -53,8 +55,11 @@ class SessionTrustTest {
     }
 
     private fun graph(connection: Connection, http: OkHttpClient, installed: List<X509Certificate>) =
+        graph(connection, http) { UserCaTrust.inspect(OkHttpClient(), it) { installed } }
+
+    private fun graph(connection: Connection, http: OkHttpClient, inspect: suspend (String) -> ServerTrust?) =
         SessionGraph(connection, SessionDeps(http, tmp.root, testCipher(), MutableStateFlow(true), Clock.System, MemoryStore(),
-            inspectTrust = { UserCaTrust.inspect(OkHttpClient(), it) { installed } })).also { graphs += it }
+            inspectTrust = inspect)).also { graphs += it }
 
     private suspend fun until(block: () -> Boolean) = withTimeout(5_000) { while (!block()) delay(20) }
 
@@ -82,5 +87,25 @@ class SessionTrustTest {
         assertEquals(AppError.Tls, graph.me.me.value.error)
         delay(500)
         assertNull("confirming would not help: no offer", graph.untrusted.value)
+    }
+
+    @Test fun theAppComingToTheForegroundIsEnoughToOfferIt() = runBlocking {
+        // On a cold start /me waits for the live link's hello; a link that fails on the certificate must still lead to the offer.
+        val url = serve()
+        val graph = graph(Connection(url, "token", "d1"), OkHttpClient(), listOf(authority.certificate))
+        graph.foreground()
+        withTimeout(15_000) { while (graph.untrusted.value == null) delay(50) }
+        assertTrue(graph.untrusted.value!!.issuer.contains("Private test CA"))
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test fun aLaterFailureInspectsAgain() = runBlocking {
+        // The first look found nothing to offer (the authority was not installed yet, or a portal answered).
+        val url = serve()
+        val looks = AtomicInteger()
+        val graph = graph(Connection(url, "token", "d1"), OkHttpClient()) { looks.incrementAndGet(); if (looks.get() == 1) null else ServerTrust("CN=Private test CA", systemTrusted = false, userTrusted = true) }
+        graph.foreground()
+        withTimeout(15_000) { while (graph.untrusted.value == null) delay(50) }
+        assertTrue(looks.get() >= 2)
     }
 }

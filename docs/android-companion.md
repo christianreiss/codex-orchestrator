@@ -63,6 +63,7 @@ The banner under every app bar appears only when the link is not live:
 | Reconnecting | "Reconnecting · showing data from 14:02" · Retry |
 | Offline | "Offline · messages send when online" |
 | 401 that is not a confirmed revoke | "Can't verify this device" · Retry (the pairing stays) |
+| Certificate only an unconfirmed installed authority vouches for | "This server's certificate is not trusted" · Review (see Pairing) |
 | `companion_disabled` | "The companion service is turned off on the server" · Retry |
 | `companion_api` < 2 | "Server update needed" |
 | Revoked or expired | "Device access revoked", then back to pairing with the reason |
@@ -296,7 +297,8 @@ never taken silently. Confirm names the authority that issued the server's certi
 handshake it ends before any request is sent.
 
 A paired device whose pairing has no such choice can still meet a server that only an installed authority vouches
-for (a pairing made before the app asked). When `/me` then fails on the certificate, the system store refuses it
+for (a pairing made before the app asked). The app looks at the certificate after a `/me` that failed on it and after
+each failed link attempt while no `/me` got through. When the system store refuses it
 and an installed authority vouches for it, the app shows "This server's certificate is not trusted · Review" (a
 full screen while nothing has loaded yet). Review opens the same confirmation with the issuer; confirming saves the
 choice with the pairing and reconnects without signing out. When no installed authority vouches, nothing is

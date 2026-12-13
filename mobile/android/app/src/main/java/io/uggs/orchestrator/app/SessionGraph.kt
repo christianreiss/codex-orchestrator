@@ -26,6 +26,7 @@ import io.uggs.orchestrator.data.HostsRepository
 import io.uggs.orchestrator.data.MeRepository
 import io.uggs.orchestrator.data.ReadCursorSync
 import io.uggs.orchestrator.data.RefreshReason
+import io.uggs.orchestrator.data.Resource
 import io.uggs.orchestrator.data.SearchRepository
 import io.uggs.orchestrator.data.SessionHealth
 import io.uggs.orchestrator.data.StartRepository
@@ -56,6 +57,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -199,8 +201,14 @@ class SessionGraph(val connection: Connection, private val deps: SessionDeps) {
         // A send answered 401: the outbox holds until /me settles the session.
         scope.launch { outbox.heldForSession.filter { it }.collect { releaseOutboxHold() } }
         if (!connection.trustUserCa) scope.launch {
-            // Settled reads only (a refresh in flight keeps the last verdict): a certificate failure, or anything else.
-            me.me.mapNotNull { r -> if (r.isLoading) null else r.error == AppError.Tls }.distinctUntilChanged().collectLatest { tls ->
+            // The server's certificate is looked at after a settled `/me` that failed on it, and after every failed link
+            // attempt while no `/me` got through (on a cold start `/me` waits for the link's hello). Any other settled
+            // `/me` clears the offer. Each failure looks again: an authority may have been installed meanwhile.
+            val suspect = { r: Resource<Me> -> r.data == null || r.error == AppError.Tls }
+            merge(
+                me.me.filter { !it.isLoading }.map { it.error == AppError.Tls },
+                live.state.filterIsInstance<LinkState.Reconnecting>().filter { suspect(me.me.value) }.map { true },
+            ).collectLatest { tls ->
                 untrustedState.value = if (tls) deps.inspectTrust(connection.server)?.takeIf { it.confirmable } else null
             }
         }

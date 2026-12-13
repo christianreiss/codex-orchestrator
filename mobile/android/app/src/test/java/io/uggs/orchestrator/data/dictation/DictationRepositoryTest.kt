@@ -46,8 +46,10 @@ class DictationRepositoryTest {
                 paths.add("${request.method} ${request.path}")
                 if (request.method == "GET") {
                     val status = probeStatus
+                    // The gate is read before the test hears of the probe, which then clears it for the next one.
+                    val gate = probeGate
                     probeArrived.release()
-                    probeGate?.await(5, TimeUnit.SECONDS)
+                    gate?.await(5, TimeUnit.SECONDS)
                     return MockResponse().setResponseCode(status).setBody("{}")
                 }
                 if (request.path == "/upload") return upload ?: MockResponse().setHeader("Content-Type", "application/json").setBody("""{"upload_id":"u1"}""")
