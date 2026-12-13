@@ -191,3 +191,56 @@ describe('long chains of derived table views', () => {
     60_000,
   );
 });
+
+describe('owned content bytes across drafts', () => {
+  it.each([3, 4])('equal a full recount after writes, removals, null bodies and reads (seed %i)', (seed) => {
+    const rand = prng(seed);
+    const at = '2026-12-04T00:00:00.000Z';
+    const body = () => (rand() < 0.15 ? null : 'ä€x'.repeat(Math.floor(rand() * 400)));
+    const memory = (id: number) => ({ id, slug: `m${id}`, title: 't', content: body(), revision: 1, updatedAt: at });
+    const note = (id: number) => ({ id, projectId: 1, title: 'n', body: body(), updatedAt: at });
+    let published = { sharedMemories: new Map<number, Row>(), coordProjectNotes: new Map<number, Row>() };
+    for (let id = 1; id <= 40; id++) {
+      published.sharedMemories.set(id, memory(id));
+      published.coordProjectNotes.set(id, note(id));
+    }
+    const build = (model: typeof published) =>
+      new OwnerStateSnapshot({ epoch: randomUUID(), sequence: 0n }, {
+        sharedMemories: [...model.sharedMemories.values()],
+        coordProjectNotes: [...model.coordProjectNotes.values()],
+      } as unknown as StateSeed);
+    const store = new OwnerStateStore(build(published));
+    for (let round = 0; round < 120; round++) {
+      const draft = store.begin();
+      const model = { sharedMemories: new Map(published.sharedMemories), coordProjectNotes: new Map(published.coordProjectNotes) };
+      for (let op = 1 + Math.floor(rand() * 8); op > 0; op--) {
+        const table = rand() < 0.5 ? 'sharedMemories' : 'coordProjectNotes';
+        const id = 1 + Math.floor(rand() * 60);
+        const roll = rand();
+        if (roll < 0.55) {
+          const row = table === 'sharedMemories' ? memory(id) : note(id);
+          draft.upsert(table, row as never);
+          model[table].set(id, row);
+        } else if (roll < 0.75) {
+          draft.remove(table, id);
+          model[table].delete(id);
+        } else {
+          // A read publishes the draft's contents; the next write must not change what it saw.
+          const view = draft.view();
+          const bytes = view.contentBytes;
+          expect(bytes).toBe(build(model).contentBytes);
+          draft.upsert(table, (table === 'sharedMemories' ? memory(id) : note(id)) as never);
+          draft.remove(table, id);
+          model[table].delete(id);
+          expect(view.contentBytes).toBe(bytes);
+        }
+      }
+      expect(draft.view().contentBytes).toBe(build(model).contentBytes);
+      if (rand() < 0.8) {
+        store.publish(draft.seal(next(store)));
+        published = model;
+        expect(store.snapshot().contentBytes).toBe(build(published).contentBytes);
+      }
+    }
+  });
+});
