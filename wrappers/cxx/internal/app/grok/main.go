@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/agentquiet"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/app/accessonly"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/clihelp"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/communicator"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/launchcard"
@@ -73,95 +74,8 @@ type options struct {
 }
 
 func parse(args []string) (options, error) {
-	path, err := config.DefaultPathForEngine(config.EngineGrok)
-	if err != nil {
-		return options{}, err
-	}
-	o := options{configPath: path, command: "run"}
-	for len(args) > 0 {
-		arg := args[0]
-		args = args[1:]
-		switch arg {
-		case "--config":
-			if len(args) == 0 {
-				return o, errors.New("--config requires a file")
-			}
-			o.configPath, args = args[0], args[1:]
-		case "--skip-boot", "--minimal-output", "--silent", "--no-banner":
-			o.skipBoot = true
-			if arg == "--minimal-output" {
-				o.minimal = true
-			}
-		case "--quota-choice-reset":
-			o.quotaChoiceReset = true
-		case "--allow-concurrent-sync":
-			o.concurrent = true
-		case "-4":
-			o.ipv4 = true
-		case "--verbose", "--debug":
-			o.debug = true
-		case "--wrapper-version", "-W":
-			o.command = "version"
-			return o, nil
-		case "--wrapper-help":
-			o.command = "help"
-			return o, nil
-		case "--update", "-U":
-			args = append([]string{"update"}, args...)
-		case "--uninstall":
-			o.command = "uninstall"
-			o.args = args
-			return o, nil
-		case "--status":
-			args = append([]string{"status"}, args...)
-		case "--doctor":
-			args = append([]string{"doctor"}, args...)
-		case "--cron":
-			args = append([]string{"cron"}, args...)
-		case "--execute":
-			if len(args) == 0 {
-				return o, errors.New("--execute requires a prompt")
-			}
-			o.command = "execute"
-			o.args = args
-			return o, nil
-		case "run", "resume":
-			var reset bool
-			o.args, reset = quotaadvice.TakeReset("grok", args)
-			o.quotaChoiceReset = o.quotaChoiceReset || reset
-			if arg == "resume" {
-				o.args = append([]string{"--resume"}, o.args...)
-			}
-			return o, nil
-		case "sync", "status", "doctor", "update", "uninstall", "cron", "login", "logout", "auth-sync", "auth-upload-auto", "auth-reconcile", "help", "accounts":
-			o.command = arg
-			if arg == "sync" || arg == "update" || arg == "cron" || arg == "status" || arg == "doctor" {
-				for _, value := range args {
-					if hasArg([]string{value}, "--minimal", "--minimal-output", "--silent", "--skip-boot", "--no-banner") {
-						if value == "--minimal" || value == "--minimal-output" {
-							o.minimal = true
-						}
-						o.skipBoot = true
-						continue
-					}
-					if value == "--allow-concurrent-sync" {
-						o.concurrent = true
-						continue
-					}
-					o.args = append(o.args, value)
-				}
-			} else {
-				o.args = args
-			}
-			return o, nil
-		default:
-			var reset bool
-			o.args, reset = quotaadvice.TakeReset("grok", append([]string{arg}, args...))
-			o.quotaChoiceReset = o.quotaChoiceReset || reset
-			return o, nil
-		}
-	}
-	return o, nil
+	o, err := accessonly.Parse(core, args)
+	return fromShared(o), err
 }
 
 func Run(args []string, stdout, stderr io.Writer) int {
@@ -1166,16 +1080,7 @@ func nativeAnyFlag(args []string, names ...string) bool {
 	return false
 }
 
-func hasArg(args []string, names ...string) bool {
-	for _, arg := range args {
-		for _, name := range names {
-			if arg == name || strings.HasPrefix(arg, name+"=") {
-				return true
-			}
-		}
-	}
-	return false
-}
+func hasArg(args []string, names ...string) bool { return accessonly.HasArg(args, names...) }
 
 type childLeaseAttacher interface {
 	AttachChild(*exec.Cmd) (func(), error)
