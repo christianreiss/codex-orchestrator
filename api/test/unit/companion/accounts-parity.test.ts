@@ -1,10 +1,13 @@
 /**
- * Parity of the server port `src/services/account-view.ts` with the console's
- * `frontend/src/lib/components/accounts/account-state.ts`: the same
- * `GET /admin/accounts` rows go through both, and every server code must map
- * to the console's label through the table documented in
- * docs/interface-api.md › Companion API 2 › Accounts. A rule changed on one
- * side only fails here.
+ * The console's account words against the server's account codes. The rules
+ * (who needs attention, what is near quota, how accounts are pooled and
+ * ordered) live once, in `src/services/account-view.ts`; the console's
+ * `frontend/src/lib/components/accounts/account-state.ts` imports them and
+ * adds the words. The same `GET /admin/accounts` rows go through both, and
+ * every server code must map to the console's label through the table
+ * documented in docs/interface-api.md › Companion API 2 › Accounts. A word
+ * changed on one side only fails here, and so does a rule written into the
+ * console again (see the last test).
  *
  * The console module is import-free at runtime; it is loaded through a string
  * path (as frontend-path-coverage.test.ts does) so `tsc` never pulls the
@@ -29,14 +32,11 @@ interface ConsoleModule {
   rowStatus(a: Row, engineOn: boolean, hosts: Map<number, string>, poolCovered: boolean, now: number): { login: { tone: string; label: string; signIn: boolean }; usage: { kind: string; label: string; times: Times[] } | null; sessions: number };
   usageCells(a: Row): { short: { label: string | null; used: number | null; reset: string | null } | null; long: { label: string | null; used: number | null; reset: string | null } | null; note: string | null };
   enginePools(rows: Row[]): Array<{ engine: string; pooled: boolean; nearQuota: boolean; best: Row | null; avgShort: number | null; avgWeekly: number | null; usable: Row[]; headroom: Row[]; attention: Row[]; unchecked: Row[]; draining: Row[]; high: Row[] }>;
-  poolState(pool: unknown): { tone: string; label: string };
-  poolUsageText(pool: unknown, now?: number): string;
   serverReadNote(a: Row): string | null;
   unreadText(a: Row, now: number): string;
   resetPassed(a: Row, now: number): boolean;
   poolCoveredIds(rows: Row[]): Set<number>;
   sortAccounts(rows: Row[], now?: number): Row[];
-  entryRank(entry: { kind: 'account'; account: Row }): number;
   displayName(a: Row): string;
   isNearQuota(a: Row): boolean;
   readingAge(at: string | null, now: number): string;
@@ -357,3 +357,27 @@ describe('account view parity with the console', () => {
     expect([79.9, 80, 94.9, 95, null].map(view.usageLevel)).toEqual(['ok', 'warn', 'warn', 'critical', 'none']);
   });
 });
+
+describe('one copy of the rules', () => {
+  // The console keeps the names of the shared rules as thin wrappers over `account-view.ts`. A body
+  // written into the console again is a second copy of the rule, which this file cannot keep in step.
+  const source = readFileSync(join(REPO, 'frontend/src/lib/components/accounts/account-state.ts'), 'utf8');
+  const shared = [
+    'liveDrain', 'isDraining', 'quotaExhausted', 'peakUsage', 'isNearQuota', 'isUsable', 'poolScore', 'reservedScore', 'resetPassed',
+    'hasHeadroom', 'loginHealthOf', 'needsAttention', 'loginUnchecked', 'loginInUse', 'loginOkUnproven', 'sessionHosts', 'isDefaultLabel',
+    'displayName', 'longResetAt', 'sortAccounts', 'poolCoveredIds', 'enginePools',
+  ];
+  it('imports the server module and declares no body for a shared rule', () => {
+    expect(source).toMatch(/import \* as rules from "(?:\.\.\/)+api\/src\/services\/account-view\.ts"/);
+    for (const name of shared) {
+      expect(source, `${name} is a wrapper`).not.toMatch(new RegExp(`function ${name}\\b`));
+      expect(source, `${name} delegates to the rules`).toMatch(new RegExp(`export const ${name} = [^\\n]*(?:\\n[^\\n]*)?rules\\.${name}\\(`));
+    }
+    for (const name of ['NEAR_QUOTA_PERCENT', 'IN_USE_CHECK_MAX_AGE_MS', 'IN_USE_EXPIRED_GRACE_MS'])
+      expect(source).toContain(`export const ${name} = rules.${name};`);
+  });
+  it('exports every shared name the server module exports', () => {
+    for (const name of shared) expect(typeof (view as unknown as Record<string, unknown>)[name], name).toBe('function');
+  });
+});
+

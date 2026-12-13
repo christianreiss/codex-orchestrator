@@ -4,6 +4,7 @@
  * same renderer the wrapper uses), keyed structurally on the draft so a slow
  * stale response can never overwrite a newer one.
  */
+import type { Engine } from "../../../constants/engines";
 import { fromStore } from "svelte/store";
 import { createQuery, keepPreviousData } from "@tanstack/svelte-query";
 import { agentsApi } from "$lib/api/agents";
@@ -17,7 +18,6 @@ import { isEngine } from "$lib/constants/engines";
 import type { RulesDocState } from "./rules-doc.svelte";
 import type { RulesPostureState } from "./rules-posture.svelte";
 
-type Engine = "codex" | "claude" | "grok" | "kimi";
 export type PreviewMode = "effective" | "canonical";
 export type ActiveSetting =
   | { kind: "module"; id: string }

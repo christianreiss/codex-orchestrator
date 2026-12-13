@@ -1,3 +1,4 @@
+import type { Engine } from "../constants/engines";
 import { api } from './client';
 
 export const feedbackTypes = ['bug', 'feature', 'feedback'] as const;
@@ -8,7 +9,7 @@ export type FeedbackStatus = typeof feedbackStatuses[number];
 export type FeedbackPriority = typeof feedbackPriorities[number];
 export interface FeedbackConfiguration {
   mode: 'source_developer' | 'user'; auto_publish: boolean; runner_enabled: boolean;
-  engine: 'codex' | 'claude' | 'grok' | 'kimi' | null; model: string | null;
+  engine: Engine | null; model: string | null;
   revision: string; token_configured: boolean; repository: string;
 }
 export interface FeedbackProbe { endpoint: 'health' | 'versions'; pointer: string; equals: string | number | boolean | null }

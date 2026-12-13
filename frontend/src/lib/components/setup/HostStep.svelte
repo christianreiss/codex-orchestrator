@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Engine } from "../../constants/engines";
   /**
    * Optional final step: register the first host and watch it install.
    *
@@ -11,7 +12,6 @@
   import HostInstallProgress from "$lib/components/hosts/HostInstallProgress.svelte";
   import type { HostRegisterResponse } from "$lib/api/types";
 
-  type Engine = "codex" | "claude" | "grok" | "kimi";
   type Props = {
     defaultEngines: Engine[];
     /** Enter in the hostname field runs the same path as the footer. */

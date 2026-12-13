@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 // Include the inputs to Vite, SvelteKit, PostCSS and Tailwind. Tailwind
@@ -15,9 +15,13 @@ const configFiles = [
   "vite.config.ts",
 ];
 
+// Files outside the console that it bundles (relative to its root). A change in one is a new
+// console build; the file must exist, or the build fails on the import anyway.
+const sharedFiles = ["../api/src/services/account-view.ts"];
+
 export function buildVersion(root) {
   const hash = createHash("sha256");
-  const files = [...configFiles];
+  const files = [...configFiles, ...sharedFiles.filter((path) => existsSync(join(root, path)))];
   function collect(directory) {
     for (const entry of readdirSync(join(root, directory), { withFileTypes: true })) {
       const path = directory + "/" + entry.name;

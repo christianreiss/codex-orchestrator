@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Engine } from "../../constants/engines";
   import { SimpleSelect } from "$lib/components/ui/select";
   import { formatDateTime } from "$lib/utils/format";
   import DraftGuard from "$lib/components/page/DraftGuard.svelte";
@@ -14,7 +15,6 @@
   import PolicyRow from "./PolicyRow.svelte";
   import { ENGINE_META } from "$lib/constants/engines";
   import { useFleetEngines } from "$lib/engines/fleet-engines";
-  type Engine = "codex" | "claude" | "grok" | "kimi";
   type Policy = { enabled: boolean; retention_days: number; max_bytes: number; min_age_days: number };
   type Effective = Policy & { source: "fleet" | "host"; override: Policy | null; fleet: Policy };
   type Stalled = { host_id: number; fqdn: string; engine: Engine; reason: string | null; skipped_since: string };

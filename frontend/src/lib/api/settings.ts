@@ -7,6 +7,7 @@
  * invalidates ['settings'] hierarchically (see lib/ws/events.ts),
  * so cross-tab edits stay in sync.
  */
+import type { Engine } from "../constants/engines";
 import {
   createMutation,
   createQuery,
@@ -440,7 +441,7 @@ export function subagentModelSelectionMutation(opts: MutationOpts<ApiKeysInChatV
 
 /** One registry model as the tier board places it (`GET /admin/model-tiers`). */
 export interface ModelTierModel {
-  engine: "codex" | "claude" | "grok" | "kimi";
+  engine: Engine;
   id: string;
   label: string;
   family: string;

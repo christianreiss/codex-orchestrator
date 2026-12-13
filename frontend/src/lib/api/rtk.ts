@@ -1,4 +1,5 @@
-export type RtkEngine = "codex" | "claude" | "grok" | "kimi";
+import type { Engine } from "../constants/engines";
+export type RtkEngine = Engine;
 export const RTK_ENGINES: RtkEngine[] = ["codex", "claude", "grok", "kimi"];
 export interface RtkObservation {
   engine: RtkEngine; ready: boolean; wrapper_version: string; native_version: string;

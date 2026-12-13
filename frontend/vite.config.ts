@@ -48,7 +48,9 @@ export default defineConfig({
     strictPort: false,
     // `lib/agents/vocabulary.ts` imports docs/contracts/agent-states.json, the
     // one source shared with the Android app; the dev server must serve it.
-    fs: { allow: [searchForWorkspaceRoot(process.cwd()), "../docs/contracts/agent-states.json"] },
+    // `lib/components/accounts/account-state.ts` imports the account rules from the API's
+    // import-free `account-view.ts`, so the console and the Android companion share one copy.
+    fs: { allow: [searchForWorkspaceRoot(process.cwd()), "../docs/contracts/agent-states.json", "../api/src/services/account-view.ts"] },
     proxy: {
       "/admin/ws": { target: "ws://127.0.0.1:8488", ws: true },
       "/admin": adminProxy,

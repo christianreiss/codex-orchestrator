@@ -15,121 +15,19 @@ import { api } from "./client";
 import { authStore } from "../stores/auth";
 import { createSessionWriter } from "./session-write";
 
-export type CommunicatorHealth = "live" | "stale" | "closing";
-export type AssociationState = "attributed" | "stale" | "unattributed";
+// The wire shape of `GET /admin/topology` is the server's own type (an import-free file, so
+// importing it only costs a compile-time check): a renamed or removed field fails `svelte-check`.
+import type * as Wire from "../../../../api/src/services/topology/types.ts";
 
-export interface TopologyServer {
-  id: "server";
-  label: string;
-  started_at: string;
-  uptime_s: number;
-  communicator_enabled: boolean;
-  portal_enabled: boolean;
-  scope: "api_process";
-}
-
-export interface TopologyCommunicator {
-  kind: "communicator";
-  id: string;
-  /** `user@host`, plus a runtime tag when several connections would read alike. */
-  label: string;
-  host_id: number;
-  host: string;
-  username: string;
-  version: string;
-  connected_at: string;
-  last_frame_at: string;
-  last_heartbeat_at: string | null;
-  health: CommunicatorHealth;
-  idle_s: number;
-  leases_reported: number;
-  requests: number;
-  synced_at: string | null;
-  sync_scopes: number;
-  sync_errors: number;
-  remote_address: string | null;
-  daemon_attached: boolean;
-  agent_ids: string[];
-  /** The owner process's own account of itself; null if it never gave one. */
-  process: { pid: number; started_at: string | null; instance_id: string | null; runtime_id: string | null } | null;
-  /** True only when the owner said it can be stopped remotely. */
-  can_terminate: boolean;
-  /** Optional for compatibility with API versions before owner reports. */
-}
-
-export interface ActionAvailability {
-  allowed: boolean;
-  reason: string | null;
-}
-
-export interface TopologyAssociation {
-  state: AssociationState;
-  basis: "session_traffic" | "none";
-  parent_id: string;
-  last_seen_at: string | null;
-  age_s: number | null;
-  also_seen_on: string[];
-}
-
-export interface TopologyAgent {
-  kind: "agent";
-  id: string;
-  name: string;
-  task_title?: string | null;
-  engine: string;
-  host_id: number;
-  host: string;
-  username: string;
-  cwd: string;
-  invocation_kind: string;
-  presence: string;
-  status: string;
-  relay_ready: boolean;
-  started_at: string;
-  heartbeat_at: string;
-  heartbeat_age_s: number | null;
-  address: string | null;
-  address_alias: string | null;
-  binding_generation: number | null;
-  close: { state: string; requested_at: string | null } | null;
-  daemon: { session_id: string; status: string } | null;
-  native_control?: { instance_id: string; binding_generation: number; status: string; request_id: string | null; available: boolean; updated_at: string } | null;
-  association: TopologyAssociation;
-  actions: {
-    request_close: ActionAvailability;
-    stop_process: ActionAvailability;
-    end_record: ActionAvailability;
-  };
-}
-
-export interface TopologyDisconnect {
-  id: string;
-  label: string;
-  host_id: number;
-  host: string;
-  username: string;
-  version: string;
-  connected_at: string;
-  ended_at: string;
-  reason: "admin_disconnect" | "admin_terminate" | "peer_closed";
-  actor: string | null;
-  pid: number | null;
-  affected_agent_ids: string[];
-  /** Set only on proof: the same process dialled again, or a replacement in the same runtime. */
-  successor_id: string | null;
-  successor_basis: "same_process" | "same_runtime" | null;
-  /** Same host and user, no identity linking them. Unverified. */
-  candidate_ids: string[];
-}
-
-export interface Topology {
-  generated_at: string;
-  server: TopologyServer;
-  communicators: TopologyCommunicator[];
-  agents: TopologyAgent[];
-  recent_disconnects: TopologyDisconnect[];
-  counts: { communicators: number; agents: number; attributed: number; stale: number; unattributed: number };
-}
+export type CommunicatorHealth = Wire.CommunicatorHealth;
+export type AssociationState = Wire.AssociationState;
+export type TopologyServer = Wire.TopologyServerNode;
+export type TopologyCommunicator = Wire.TopologyCommunicatorNode;
+export type ActionAvailability = Wire.ActionAvailability;
+export type TopologyAssociation = Wire.TopologyAssociation;
+export type TopologyAgent = Wire.TopologyAgentNode;
+export type TopologyDisconnect = Wire.TopologyDisconnect;
+export type Topology = Wire.TopologySnapshot;
 
 export interface DisconnectResult {
   outcome: "closed" | "requested";

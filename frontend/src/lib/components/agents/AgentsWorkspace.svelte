@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Engine } from "../../constants/engines";
   import { reactiveOptions } from '$lib/components/projects/reactive-options.svelte';
   import { createInfiniteQuery } from '@tanstack/svelte-query';
   import { goto } from '$app/navigation';
@@ -29,7 +30,7 @@
     host: ConversationHost;
     /** Directory filters, owned by the Agents page toolbar. */
     search?: string;
-    engine?: "all" | "codex" | "claude" | "grok" | "kimi";
+    engine?: "all" | Engine;
     /** Show this agent's connection in the shared inspector. */
     oninspect?: (id: string) => void;
     /** Open the Start agent sheet; absent when the operator may not start agents. */

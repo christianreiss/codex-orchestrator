@@ -1,3 +1,4 @@
+import type { Engine } from "../constants/engines";
 import { createMutation, createQuery, type QueryClient } from "@tanstack/svelte-query";
 import { api, type ApiError } from "./client";
 
@@ -40,7 +41,7 @@ export interface SetupWizardState {
   dismissed_at: string | null;
   last_step: SetupStep | null;
   /** `[]` is a real answer ("no engines yet"); `null` means "not asked". */
-  engines: ("codex" | "claude" | "grok" | "kimi")[] | null;
+  engines: (Engine)[] | null;
 }
 
 export interface SetupStatus {
@@ -54,7 +55,7 @@ export interface SetupStatus {
    * server's `DEFAULT_HOST_ENGINES`. Optional only while an older API is served;
    * read it through `defaultEnginesOf`.
    */
-  default_engines?: ("codex" | "claude" | "grok" | "kimi")[];
+  default_engines?: (Engine)[];
   canonical_auth: { codex: boolean; claude: boolean; grok?: boolean; kimi?: boolean };
   hosts: { total: number; synced: number };
   public_base_url: string | null;
@@ -64,7 +65,7 @@ export interface SetupStatus {
 }
 
 /** Engines to pre-select for a new host; codex when the server says nothing. */
-export function defaultEnginesOf(status: SetupStatus | null | undefined): ("codex" | "claude" | "grok" | "kimi")[] {
+export function defaultEnginesOf(status: SetupStatus | null | undefined): (Engine)[] {
   const engines = status?.default_engines;
   return engines && engines.length > 0 ? [...engines] : ["codex"];
 }
@@ -82,7 +83,7 @@ export function stepForAction(id: string): SetupStep | null {
 
 export interface SetupWizardUpdate {
   last_step?: SetupStep;
-  engines?: ("codex" | "claude" | "grok" | "kimi")[];
+  engines?: (Engine)[];
   completed?: boolean;
   dismissed?: boolean;
 }

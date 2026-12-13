@@ -2,6 +2,7 @@
  * Shared API types. Intentionally minimal — feature agents in Phase 2 will
  * extend these (or add their own per-resource files).
  */
+import type { Engine } from "../constants/engines";
 
 export type Role = "admin" | "fleet_operator" | "trusted_user" | "user";
 
@@ -735,16 +736,7 @@ export interface ClaudeConfigStoreResult {
 // register / quick-register endpoints. These supersede the minimal `Host`
 // stub above for everything under /hosts.
 
-export type HostEngine = "codex" | "claude" | "grok" | "kimi";
-
-export type HostAutoUpdateState =
-  | "disabled"
-  | "current"
-  | "available"
-  | "applying"
-  | "error"
-  | "unknown"
-  | string;
+export type HostEngine = Engine;
 
 export type HostEngineReadinessReason = "not_assigned" | "fleet_disabled" | "auth_missing" | "cli_unknown" | "cli_outdated" | "wrapper_unknown" | "wrapper_outdated";
 export interface HostEngineReadiness {
@@ -812,19 +804,13 @@ export interface HostListItem {
   engines_list?: HostEngine[] | string[];
   auto_update_override: boolean | null;
   effective_auto_update_enabled: boolean;
-  auto_update_state: HostAutoUpdateState;
   auto_update_label: string | null;
-  auto_update_emoji: string | null;
-  auto_update_rank: number | null;
-  auto_update_last_event_at: string | null;
-  auto_update_target_version: string | null;
   canonical_digest: string | null;
   claude_canonical_digest: string | null;
   recent_digests: string[];
   claude_recent_digests: string[];
   authed: boolean;
   auth_outdated: boolean;
-  auth_source: boolean;
   users: Array<{
     user_id?: number | string;
     username?: string;
@@ -1028,7 +1014,7 @@ export interface ApiStateValue {
 /** Exposed API surface id (`/v1`, `/anthropic/v1`, `/grok/v1`). */
 export type ApiSurfaceId = "openai" | "anthropic" | "grok" | "kimi";
 /** Backend engine that answers a surface's requests. */
-export type ApiBackendEngine = "codex" | "claude" | "grok" | "kimi";
+export type ApiBackendEngine = Engine;
 
 /**
  * Who answers a surface: `emulated` (a subscription backend through the runner)
@@ -1213,7 +1199,7 @@ export interface UpdateProviderKeyPayload {
 export type ProviderKeyCreditCorrection = { spent_cents: number } | { remaining_cents: number };
 
 /** Engine id of a fleet-wide master switch. */
-export type FleetEngineId = "codex" | "claude" | "grok" | "kimi";
+export type FleetEngineId = Engine;
 
 /**
  * GET /admin/engines/state row. `enabled: false` turns the engine off for the
@@ -1288,7 +1274,7 @@ export interface ClaudeSettingsValue {
   disabled: boolean;
 }
 
-export type ModelDefaultsEngine = "codex" | "claude" | "grok" | "kimi";
+export type ModelDefaultsEngine = Engine;
 
 export interface ModelDefaultsCatalogEntry {
   model: string;
@@ -1339,8 +1325,8 @@ export interface QuotaModeValue {
 export interface HostOverrideCounts {
   auto_update: number;
   reverse_dns: number;
-  rtk: Record<"codex" | "claude" | "grok" | "kimi", number>;
-  session_housekeeping: Record<"codex" | "claude" | "grok" | "kimi", number>;
+  rtk: Record<Engine, number>;
+  session_housekeeping: Record<Engine, number>;
 }
 
 export interface CodexVersionsSummary {
@@ -1348,7 +1334,6 @@ export interface CodexVersionsSummary {
   client_version_lock_updated_at?: string | null;
   client_version: string | null;
   client_version_checked_at?: string | null;
-  client_version_source?: string | null;
   client_version_enforce_exact?: boolean;
   wrapper_version?: string | null;
   [key: string]: unknown;
@@ -1430,7 +1415,7 @@ export interface AdminSecret {
   description: string | null;
   /** Host that created it over MCP; null means an operator did, via this UI. */
   source_host_id: number | null;
-  source_engine: "codex" | "claude" | "grok" | "kimi" | null;
+  source_engine: Engine | null;
   tags: string[];
   created_at: string;
   updated_at: string;

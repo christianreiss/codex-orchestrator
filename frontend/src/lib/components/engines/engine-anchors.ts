@@ -5,7 +5,8 @@
  *
  * Pure and import-free at runtime so `node --test` can load it.
  */
-export type AnchorEngine = "codex" | "claude" | "grok" | "kimi";
+import type { Engine } from "../../constants/engines";
+export type AnchorEngine = Engine;
 
 const ENGINE_ANCHOR = /^(codex|claude|grok|kimi)-(advanced|native-settings|profile-settings)$/;
 const CODEX_ONLY = new Set(["codex-async-compaction", "cdx-silent"]);

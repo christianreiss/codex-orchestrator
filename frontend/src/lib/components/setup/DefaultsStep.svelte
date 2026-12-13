@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Engine } from "../../constants/engines";
   import { engineLabel } from "$lib/constants/engines";
   /**
    * Fleet model defaults — and, more importantly, the step that turns MCP on.
@@ -38,7 +39,7 @@
   import StepQueryState from "./StepQueryState.svelte";
   import { useFleetEngines } from "$lib/engines/fleet-engines";
 
-  type Props = { engines: ("codex" | "claude" | "grok" | "kimi")[] };
+  type Props = { engines: (Engine)[] };
   let { engines }: Props = $props();
 
   const qc = useQueryClient();

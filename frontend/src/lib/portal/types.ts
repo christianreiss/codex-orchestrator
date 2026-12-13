@@ -1,5 +1,6 @@
 /** Wire types for the admin console’s active clients and shared agent sessions. */
-export type Engine = "codex" | "claude" | "grok" | "kimi";
+import type { Engine } from "../constants/engines";
+export type { Engine };
 
 /**
  * Server-derived liveness. `Agent.status` cannot answer this: the API writes it

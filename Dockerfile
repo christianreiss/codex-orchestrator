@@ -20,6 +20,8 @@ WORKDIR /app/frontend
 COPY frontend/package.json frontend/package-lock.json frontend/.npmrc ./
 RUN npm ci --no-audit --no-fund
 COPY docs/contracts/agent-states.json /app/docs/contracts/agent-states.json
+# The console imports the account rules from the API's import-free module.
+COPY api/src/services/account-view.ts /app/api/src/services/account-view.ts
 COPY frontend ./
 RUN npm run build && touch /console-built
 
