@@ -99,7 +99,7 @@ trigger a second admission attempt; see the linked cache contract.
 
 ## Workflow protocol v1 (cxx 0.9.111)
 
-The shared wrapper advertises `workflow_protocol_version: 1` and exposes the
+The shared wrapper advertises `workflow_protocol_version: 2` and exposes the
 session-bound `agent_workflow_*` tools on `cxx-agent` for all four engines.
 Catalog reads remain on the central MCP. The managed `workflows` and `invite`
 Skills explain task claims, autonomous invitations, evaluation and report links.
@@ -479,7 +479,8 @@ amd64 and arm64 use exact-version official npm native packages
 `@xai-official/grok-{linux-x64,linux-arm64,darwin-x64,darwin-arm64}`. The installer
 verifies sha512 `dist.integrity` before extracting only `package/bin/grok.br` and
 decoding Brotli. It does not run npm lifecycle scripts. A verified private CLI
-lives below `~/.cxx/engines/grok`; updates retain the previous installation.
+lives below `~/.cxx/engines/grok`; the store keeps exactly the selected version,
+and an older one is removed once no running process uses it.
 Grok's native self-updater is disabled for managed processes.
 
 Version 1.0.50 is the native settings floor (`ui.timestamps` requires it), not a
@@ -985,11 +986,10 @@ an unset key reads as on, and a session still moves only when every lease of its
   under the sole account. `cgx login` does not keep such a login for
   `cgx login retry`. An operator naming the account explicitly, and a pool
   of unattributed legacy accounts, keep the earlier rules.
-- **Not verified with real subscriptions.** The hot-swap on 1.0.92, history
-  replay across accounts, account-bound caches in the private home and the
-  exhaustion wording need the post-deploy check in
-  `docs/reports/multi-account-grok.md` (step 0) before the setting is turned
-  on.
+- **Not verified with real subscriptions.** The hot-swap, history replay
+  across accounts, account-bound caches in the private home and the exhaustion
+  wording are still unchecked with two real subscriptions; the check is in
+  `docs/reports/multi-account-grok.md` (step 0).
 
 ## Startup and checks
 
@@ -1134,8 +1134,7 @@ and unselected bearer keys; the selected runtime credential uses `external`
 mode. Runtime projections and native enrichment are never canonical uploads.
 
 The server owns refresh for managed Grok accounts. The exclusive API owner
-serializes each account in RAM; standalone legacy paths use a MySQL connection
-lock. A durable `grok_auth_refresh_state` fence
+serializes each account in RAM. A durable `grok_auth_refresh_state` fence
 records intent before the token request. A successful raw response is encrypted
 immediately, and the replacement is staged in the auth ledger before static
 verification and compare-and-swap promotion. Retryable verification rechecks the
@@ -1693,7 +1692,7 @@ continue their own sync; `cgx update` already skips equal wrapper versions.
 
 ### Peer discovery and send diagnostics
 
-From cxx 0.9.59, `agent_list` also accepts `scope: fleet|directory|project`
+From cxx 0.9.59, `agent_list` also accepts `scope: fleet|directory|checkout|project`
 (default `fleet`). Directory matches canonical cwd on this host; project adds
 Git subdirectories, linked worktrees and clones sharing normalized origin across
 hosts. Registration automatically captures session workspace facts, independently
@@ -1933,7 +1932,7 @@ kept alive merely because the daemon is online.
 
 `cgx housekeeping status`, `cgx housekeeping run --dry-run`, and `cgx housekeeping run` inspect or remove local native sessions using the centrally signed/current effective policy. `--json` returns structured results; `--engine` selects an engine when using `cxx`. `cgx housekeeping pin UUID` and `unpin UUID` manage local protection. Automatic upkeep uses the existing cxx coordinator, at most daily after success; active engines retry on later maintenance ticks.
 
-Default: enabled, 30 days inactivity, 5 GiB session files per engine/local user, with budget removal only after 7 days. Parent/subagent bundles share their newest activity and protection. Native pins, open goals/queued work, incomplete metadata and fleet resume/wake/recovery bindings are retained. A fleet address keeps its last native session only while work can still resume it (a wake, watchdog, open work or dependency, reboot, unsettled message, open quota stop, or a daemon session that still takes deliveries, which every standing agent does) or while the address was seen within the policy's `retention_days`; after that the session is idle like any other. Work sent later to that address is settled dead by the host (`native_transcript_missing`, `schedule_transcript_missing` for a wake), never started as a fresh session. Unknown database versions or schemas and unavailable protection skip deletion. An unknown native database layout is reported as `skipped (unsupported_native_database: <file>/<table>: missing <columns>)` in cron.log and to the central housekeeping report, and does not fail the maintenance run; an older Codex database left beside its newer supported version (e.g. `logs_1.sqlite` next to `logs_2.sqlite`) is ignored and never modified. A Codex database cxx does not know blocks the cleanup only while it may hold session data: a newer version of a known one, a table or column named after threads, sessions, rollouts or conversations, or the id of an existing session in any value. The desktop app's `.codex-global-state.sqlite` is read for pinned threads and queued follow-ups and never written. Supported current native layouts are Codex state_5/thread_history_1/goals_1/queue_1/logs_2/memories_1/memories_v2_1/turn_metadata_1 SQLite databases, Claude project transcripts/subagent artifacts/session indexes, and Grok native session directories plus external-content FTS search. General logs, provider auth/config and project memory files are not removed.
+Default: enabled, 30 days inactivity, 5 GiB session files per engine/local user, with budget removal only after 7 days. Parent/subagent bundles share their newest activity and protection. Native pins, open goals/queued work, incomplete metadata and fleet resume/wake/recovery bindings are retained. A fleet address keeps its last native session only while work can still resume it (a wake, watchdog, open work or dependency, reboot, unsettled message, open quota stop, or a daemon session that still takes deliveries, which every standing agent does) or while the address was seen within the policy's `retention_days`; after that the session is idle like any other. Work sent later to that address is settled dead by the host (`native_transcript_missing`, `schedule_transcript_missing` for a wake), never started as a fresh session. Unknown database versions or schemas and unavailable protection skip deletion. An unknown native database layout is reported as `skipped (unsupported_native_database: <file>/<table>: missing <columns>)` in cron.log and to the central housekeeping report, and does not fail the maintenance run; an older Codex database left beside its newer supported version (e.g. `logs_1.sqlite` next to `logs_2.sqlite`) is ignored and never modified. A Codex database cxx does not know blocks the cleanup only while it may hold session data: a newer version of a known one, a table or column named after threads, sessions, rollouts or conversations, or the id of an existing session in any value. The desktop app's `.codex-global-state.sqlite` is read for pinned threads and queued follow-ups and never written. Supported current native layouts are Codex state_5/thread_history_1/goals_1/queue_1/logs_2/memories_1/memories_v2_1/turn_metadata_1 SQLite databases, Claude project transcripts/subagent artifacts/session indexes, Grok native session directories plus external-content FTS search, and Kimi session directories with `session_index.jsonl` (`docs/interface-ckx.md` → *Session housekeeping*). General logs, provider auth/config and project memory files are not removed.
 
 Removal uses an exclusive native-home guard and a host/engine reservation. A journal under the original native home's `.cxx-housekeeping` records quarantine paths and session IDs. Recovery resumes this cleanup, never native work; run `cgx housekeeping run` to finish it. From cxx 0.9.247 a native process that starts while the quarantined files are being deleted no longer interrupts the removal or its recovery, a bare version query (`--version`, `-V`, `-v`) does not count as a running native process, and a launch refused with `session_housekeeping_busy` names the recovery command. Before that phase (files still moving, indexes being cleaned) a running native process still defers the cleanup. Reservations do not expire automatically while native data may be inconsistent. The budget can remain exceeded by protected or young sessions; results state this instead of removing them.
 
@@ -1941,7 +1940,7 @@ Output and `--json` name what keeps the space (`held`: reason, sessions, bytes).
 
 Every `skipped` line names who defers housekeeping. `active_launch_or_maintenance` and `active_native_runtime` append `held by pid N <cmd>` from `/proc/locks` for `.cxx-housekeeping.lock` and `.cgx-sessions.lock`; `native_process_active` appends up to three matching processes as `pid N <exe> <subcommand words> up <age>` (flags, values and prompts are never printed). The details are diagnostics only; the lock probes and process scan stay authoritative.
 
-### Orphan reaper (pending release)
+### Orphan reaper
 
 Native Grok 1.0.50 can start its own detached `grok agent leader --no-exit-on-disconnect --relay-on-demand --grok-ws-url …` from inside a cgx-launched TUI. cgx never starts that form (its own leader is `agent leader --leader-socket <runtime>/grok.sock`, supervised in cgx's process group). The detached leader inherits the private `GROK_HOME`, the lease descriptors and the runtime directory but not cgx's lifetime: after cgx exits it is reparented to init or the user manager, the runtime's `auth.sock` is gone, and every credential refresh fails (`auth: external binary refresh failed`, thousands of consecutive failures) while it keeps rewriting its own `home/leader.log` and `unified.jsonl`. Because cgx's `ipc.Lock.Release` unlocks the shared open file description, such an orphan holds the lease descriptors but no flock. It still matches the housekeeping process scan (`native_process_active`), pins its runtime directory through the `GROK_HOME` fence, keeps the old engine version "in use" for engine-store pruning and holds a systemd inhibitor reference.
 
@@ -2291,7 +2290,7 @@ deploy), from validated values and fixed wording only (`docs/communicator.md`).
 For approved idempotent content reads, the adapter also supplies a retry hint
 after a gateway failure. Retry an individual read if it was part of a batch.
 
-Pending release: every request carries `X-Cxx-Api` (the binary's integer protocol level,
+Every request carries `X-Cxx-Api` (the binary's integer protocol level,
 independent of the release number). When the server declares `api_version` (S) and
 `min_api` (M), the communicator's updater acts on them; absent fields change nothing:
 
