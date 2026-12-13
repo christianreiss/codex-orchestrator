@@ -1,0 +1,188 @@
+{
+  "partial": {
+    "ok": {
+      "partial": {
+        "language": "german",
+        "modelSettings": {
+          "claude-sonnet-4-6": {
+            "autoCompactWindow": 300000,
+            "effortLevel": "high"
+          }
+        },
+        "permissions": {
+          "defaultMode": "default",
+          "additionalDirectories": [
+            "/srv"
+          ],
+          "allow": [
+            "Bash(ls:*)",
+            "mcp__clx__feedback_submit",
+            "mcp__clx__feedback_claim",
+            "mcp__clx__feedback_update",
+            "mcp__clx__shared_memory_write",
+            "mcp__clx__shared_memory_append",
+            "mcp__clx__shared_memory_replace",
+            "mcp__clx__shared_memory_delete",
+            "mcp__clx__project_memory_upsert",
+            "mcp__clx__project_memory_replace",
+            "mcp__clx__project_memory_delete",
+            "mcp__clx__project_update",
+            "mcp__clx__project_archive",
+            "mcp__clx__project_unarchive",
+            "mcp__clx__project_feedback_update",
+            "mcp__clx__transfer_put",
+            "mcp__clx__transfer_delete",
+            "mcp__clx__slop_job_create",
+            "mcp__clx__slop_job_put",
+            "mcp__clx__slop_job_import",
+            "mcp__clx__slop_job_describe",
+            "mcp__clx__slop_job_run",
+            "mcp__clx__slop_job_close",
+            "mcp__srv__feedback_submit",
+            "mcp__srv__feedback_claim",
+            "mcp__srv__feedback_update",
+            "mcp__srv__shared_memory_write",
+            "mcp__srv__shared_memory_append",
+            "mcp__srv__shared_memory_replace",
+            "mcp__srv__shared_memory_delete",
+            "mcp__srv__project_memory_upsert",
+            "mcp__srv__project_memory_replace",
+            "mcp__srv__project_memory_delete",
+            "mcp__srv__project_update",
+            "mcp__srv__project_archive",
+            "mcp__srv__project_unarchive",
+            "mcp__srv__project_feedback_update",
+            "mcp__srv__transfer_put",
+            "mcp__srv__transfer_delete",
+            "mcp__srv__slop_job_create",
+            "mcp__srv__slop_job_put",
+            "mcp__srv__slop_job_import",
+            "mcp__srv__slop_job_describe",
+            "mcp__srv__slop_job_run",
+            "mcp__srv__slop_job_close",
+            "mcp__stdio__feedback_submit",
+            "mcp__stdio__feedback_claim",
+            "mcp__stdio__feedback_update",
+            "mcp__stdio__shared_memory_write",
+            "mcp__stdio__shared_memory_append",
+            "mcp__stdio__shared_memory_replace",
+            "mcp__stdio__shared_memory_delete",
+            "mcp__stdio__project_memory_upsert",
+            "mcp__stdio__project_memory_replace",
+            "mcp__stdio__project_memory_delete",
+            "mcp__stdio__project_update",
+            "mcp__stdio__project_archive",
+            "mcp__stdio__project_unarchive",
+            "mcp__stdio__project_feedback_update",
+            "mcp__stdio__transfer_put",
+            "mcp__stdio__transfer_delete",
+            "mcp__stdio__slop_job_create",
+            "mcp__stdio__slop_job_put",
+            "mcp__stdio__slop_job_import",
+            "mcp__stdio__slop_job_describe",
+            "mcp__stdio__slop_job_run",
+            "mcp__stdio__slop_job_close",
+            "Bash(clx:*)",
+            "Bash(cxx:*)"
+          ],
+          "ask": [
+            "Bash(rm:*)"
+          ],
+          "deny": [
+            "Read(.env)"
+          ]
+        },
+        "attribution": {
+          "commit": "x"
+        },
+        "env": {
+          "DOTTED.KEY": "1",
+          "FOO": "bar",
+          "BAZ": "1"
+        },
+        "effortLevel": "high",
+        "model": "claude-sonnet-4-6",
+        "mcpServers": {
+          "clx": {
+            "command": "cxx",
+            "args": [
+              "communicator",
+              "mcp",
+              "claude"
+            ],
+            "env": {
+              "CXX_MCP_BEARER": "fixture-key"
+            }
+          },
+          "srv": {
+            "type": "http",
+            "url": "https://s.example/mcp",
+            "headers": {
+              "A": "b"
+            }
+          },
+          "stdio": {
+            "command": "node",
+            "args": [
+              "x"
+            ],
+            "env": {
+              "E": "1"
+            }
+          }
+        },
+        "statusLine": {
+          "type": "command",
+          "command": "echo hi"
+        },
+        "hooks": {
+          "Stop": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "echo stop"
+                }
+              ]
+            }
+          ],
+          "PreToolUse": []
+        },
+        "advisorModel": "claude-opus-5-5"
+      },
+      "owned_paths": [
+        "language",
+        "modelSettings.claude-sonnet-4-6.autoCompactWindow",
+        "modelSettings.claude-sonnet-4-6.effortLevel",
+        "permissions.defaultMode",
+        "permissions.additionalDirectories",
+        "attribution.commit",
+        "json:[\"env\",\"DOTTED.KEY\"]",
+        "effortLevel",
+        "model",
+        "mcpServers.clx",
+        "mcpServers.srv",
+        "mcpServers.stdio",
+        "env.FOO",
+        "env.BAZ",
+        "statusLine",
+        "hooks.Stop",
+        "hooks.PreToolUse",
+        "permissions.allow",
+        "permissions.ask",
+        "permissions.deny",
+        "advisorModel"
+      ],
+      "sha256": "b13802fc7743fd495eda317d32ddeba589d74d10c975128699814cac82504241",
+      "clamped": null
+    }
+  },
+  "full": {
+    "ok": {
+      "content": "{\n  \"language\": \"german\",\n  \"modelSettings\": {\n    \"claude-sonnet-4-6\": {\n      \"autoCompactWindow\": 300000,\n      \"effortLevel\": \"high\"\n    }\n  },\n  \"permissions\": {\n    \"defaultMode\": \"default\",\n    \"additionalDirectories\": [\n      \"/srv\"\n    ],\n    \"allow\": [\n      \"Bash(ls:*)\"\n    ],\n    \"ask\": [\n      \"Bash(rm:*)\"\n    ],\n    \"deny\": [\n      \"Read(.env)\"\n    ]\n  },\n  \"attribution\": {\n    \"commit\": \"x\"\n  },\n  \"env\": {\n    \"DOTTED.KEY\": \"1\",\n    \"FOO\": \"bar\",\n    \"BAZ\": \"1\"\n  },\n  \"effortLevel\": \"high\",\n  \"model\": \"claude-sonnet-4-6\",\n  \"mcpServers\": {\n    \"clx\": {\n      \"command\": \"cxx\",\n      \"args\": [\n        \"communicator\",\n        \"mcp\",\n        \"claude\"\n      ],\n      \"env\": {\n        \"CXX_MCP_BEARER\": \"fixture-key\"\n      }\n    },\n    \"srv\": {\n      \"type\": \"http\",\n      \"url\": \"https://s.example/mcp\",\n      \"headers\": {\n        \"A\": \"b\"\n      }\n    },\n    \"stdio\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"x\"\n      ],\n      \"env\": {\n        \"E\": \"1\"\n      }\n    }\n  },\n  \"statusLine\": {\n    \"type\": \"command\",\n    \"command\": \"echo hi\"\n  },\n  \"hooks\": {\n    \"Stop\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"echo stop\"\n          }\n        ]\n      }\n    ],\n    \"PreToolUse\": []\n  }\n}\n",
+      "sha256": "ea1ff94fd81eca7718376ba73af092d3cb1c3aa6b6f6cf18e2109e16411e0209",
+      "size_bytes": 1268,
+      "settings_sha256": "13409555ded6cddd8ea80048061ab622b8763ff2feb58166d0560b8f49e4414d"
+    }
+  }
+}

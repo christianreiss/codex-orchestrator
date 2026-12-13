@@ -1,0 +1,15 @@
+{
+  "ok": {
+    "content": "model = \"gpt-6-sol\"\noss_provider = \"ollama\"\napproval_policy = \"on-request\"\nsandbox_mode = \"workspace-write\"\nweb_search = \"live\"\nmodel_reasoning_effort = \"high\"\nmodel_reasoning_summary = \"auto\"\nmodel_verbosity = \"low\"\nmodel_context_window = 200000\nnotify = [\"notify-send\", \"codex \\\"done\\\"\\ttab\"]\n\n[features]\ncommand_sessions_world_state = true\nshell_tool = true\nskill_search = false\n\n[notice]\nhide_full_access_warning = true\n\n[sandbox_workspace_write]\nnetwork_access = true\nexclude_slash_tmp = false\nwritable_roots = [\"/srv/a\", \"/srv/b\"]\n\n[shell_environment_policy]\ninherit = \"core\"\nignore_default_excludes = true\n\n[mcp_servers.alpha]\ncommand = \"npx\"\nargs = [\"-y\", \"srv\"]\nenv = { A = \"1\" }\n\n[mcp_servers.cdx]\ncommand = \"cxx\"\nargs = [\"communicator\", \"mcp\", \"codex\"]\nenv = { CXX_MCP_BEARER = \"fixture-key\" }\nenv_vars = [\"CXX_AGENT_PORTAL_SOCKET\"]\nstartup_timeout_sec = 30\n\n[mcp_servers.zeta]\nurl = \"https://z.example/mcp\"\nhttp_headers = { X-Key = \"v\" }\n\n[[skills.config]]\nname = \"skill-creator\"\nenabled = false\n",
+    "sha256": "f8ac5d3d52fadc809e49600cc39de33fcdf6abd78522af97d29e10263e6ca555",
+    "size_bytes": 1008,
+    "profiles": [
+      {
+        "name": "workhorse",
+        "sha256": "8df0fc505517284cef3dc6ecdfae54591f2a38836e0eedbe762418ea3cbf47e1",
+        "content": "model = \"gpt-6-sol\"\nmodel_reasoning_effort = \"low\"\nmodel_context_window = 1000\n\n[features]\nshell_tool = false\n"
+      }
+    ],
+    "settings_sha256": "65b46f19b44436f5ae768beee711b03a2b6a3e893fbe8ffbfe9121abd21a4eff"
+  }
+}

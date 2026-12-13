@@ -5,8 +5,15 @@
  * of `client-config.ts` must leave every byte identical. These snapshots were
  * generated from the unsplit module and must never be regenerated: a diff here
  * means the move changed behaviour.
+ *
+ * The files are kept small for the public repository: `digests.txt` holds one
+ * SHA-256 per rendered case (of the case's canonical JSON), and one
+ * representative case per engine is kept in full next to it. A mismatch names
+ * the case and shows the first lines of what it rendered now.
  */
 import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   CODEX_PROFILE_FILES_MIN_VERSION,
@@ -39,7 +46,8 @@ import { normalizeSettings } from '../../../src/services/config-normalizer.js';
 import { SECURITY_PRESETS } from '../../../src/services/agent-security-levels.js';
 import { ENGINE_CLAUDE, ENGINE_CODEX, ENGINE_GROK, ENGINE_KIMI, type Engine } from '../../../src/util/engine.js';
 
-const dir = (name: string): string => `../../golden/client-config/${name}.json`;
+const GOLDEN = '../../golden/client-config';
+const sha = (text: string): string => createHash('sha256').update(text).digest('hex');
 const pretty = (value: unknown): string => JSON.stringify(value, (_k, v) => (v === undefined ? '__undefined__' : v), 2) + '\n';
 
 /** Run a render; a refusal is part of the contract and is captured, not thrown. */
@@ -207,10 +215,41 @@ function opts(
   return { settings, host: h as never, baseUrl: BASE_URL, apiKey: API_KEY, engine, managedMcpToken: 'ephemeral-token', ...extra };
 }
 
+// --- recording and comparison -------------------------------------------------
+
+const recorded: Record<string, Record<string, unknown>> = {};
+
+/** Every test records its cases; the last test compares them all with the files. */
+function record(section: string, out: Record<string, unknown> | unknown[]): void {
+  recorded[section] = Object.fromEntries(Object.entries(out));
+}
+
+/** One representative case per engine, kept in full. */
+const REPRESENTATIVES: Record<string, { section: string; key: string }> = {
+  codex: { section: 'codex-host', key: 'structured/0.173.0/none/anon/0.9.71/secure/on/nomsg' },
+  claude: { section: 'claude-host', key: 'full/2.1.310/none/anon/0.9.71/secure/on/nomsg' },
+  grok: { section: 'grok', key: 'full/none/0.9.71/secure/on/nomsg' },
+  kimi: { section: 'kimi', key: 'full/none/0.9.71/secure/on/nomsg' },
+};
+
+const head = (text: string, lines = 30): string => text.split('\n').slice(0, lines).join('\n');
+
+/** First lines where two renders differ, with their line numbers. */
+function firstDifferences(expected: string, actual: string, limit = 8): string {
+  // Rendered file bodies sit in JSON strings; show their lines, not one long line.
+  const a = expected.replace(/\\n/g, '\n').split('\n');
+  const b = actual.replace(/\\n/g, '\n').split('\n');
+  const out: string[] = [];
+  for (let i = 0; i < Math.max(a.length, b.length) && out.length < limit; i++) {
+    if (a[i] !== b[i]) out.push(`  line ${i + 1}\n    golden: ${a[i] ?? '<missing>'}\n    now:    ${b[i] ?? '<missing>'}`);
+  }
+  return out.join('\n');
+}
+
 // --- tests ------------------------------------------------------------------
 
 describe('client-config golden', () => {
-  it('codex: per host render (version gates x posture x wrapper x secure x user x MCP)', async () => {
+  it('codex: per host render (version gates x posture x wrapper x secure x user x MCP)', () => {
     const out: Record<string, unknown> = {};
     const settingsSets: Array<[string, unknown]> = [['structured', CODEX_STRUCTURED], ['native', CODEX_NATIVE], ['empty', {}]];
     for (const [sname, settings] of settingsSets) {
@@ -236,10 +275,10 @@ describe('client-config golden', () => {
       }
     }
     expect(Object.keys(out).length).toBeGreaterThan(100);
-    await expect(pretty(out)).toMatchFileSnapshot(dir('codex-host'));
+    record('codex-host', out);
   });
 
-  it('codex: host overrides, browseros and no host', async () => {
+  it('codex: host overrides, browseros and no host', () => {
     const out: Record<string, unknown> = {};
     out['no-host'] = capture(() => renderTomlForHost(opts(ENGINE_CODEX, CODEX_STRUCTURED, null)));
     out['no-host-native'] = capture(() => renderTomlForHost(opts(ENGINE_CODEX, CODEX_NATIVE, null)));
@@ -255,10 +294,10 @@ describe('client-config golden', () => {
         );
       }
     }
-    await expect(pretty(out)).toMatchFileSnapshot(dir('codex-host-overrides'));
+    record('codex-host-overrides', out);
   });
 
-  it('codex: pure helpers', async () => {
+  it('codex: pure helpers', () => {
     const out: Record<string, unknown> = {
       consts: { CODEX_PROFILE_FILES_MIN_VERSION, CODEX_REMOVED_PATH_VERSIONS, CURATION_TOOLS, GROK_PERMISSION_MODES, ROOT_CLAMPED_CLAUDE_PERMISSION_MODE },
       usesProfileFiles: Object.fromEntries(
@@ -294,10 +333,10 @@ describe('client-config golden', () => {
     out['renderProfileToml'] = (CODEX_STRUCTURED.profiles as Array<Record<string, unknown>>).map((p) => renderProfileToml(p))
       .concat((CODEX_NATIVE.profiles as Array<Record<string, unknown>>).map((p) => capture(() => renderProfileToml(p)) as never));
     out['quoting'] = renderToml(normalizeSettings({ model: 'gpt-6-sol', notify: ['a\\b"c\u0008d\te\nf\rg\u0001h\u007f', 'ünï'], mcp_servers: [{ name: 'x.y', command: 'c', env: { 'k.k': 'v', ok: 1.5, bad: Infinity, nested: { a: [1, 'b', null] } } }] }));
-    await expect(pretty(out)).toMatchFileSnapshot(dir('codex-helpers'));
+    record('codex-helpers', out);
   });
 
-  it('claude: per host partial and legacy full render', async () => {
+  it('claude: per host partial and legacy full render', () => {
     const out: Record<string, unknown> = {};
     const settingsSets: Array<[string, unknown]> = [['full', CLAUDE_FULL], ['min', CLAUDE_MIN], ['bypass', CLAUDE_BYPASS], ['empty', {}]];
     for (const [sname, settings] of settingsSets) {
@@ -316,10 +355,10 @@ describe('client-config golden', () => {
       }
     }
     expect(Object.keys(out).length).toBeGreaterThan(50);
-    await expect(pretty(out)).toMatchFileSnapshot(dir('claude-host'));
+    record('claude-host', out);
   });
 
-  it('claude: overrides, no host, direct partial, clamp', async () => {
+  it('claude: overrides, no host, direct partial, clamp', () => {
     const out: Record<string, unknown> = {};
     for (const [name, extra] of Object.entries({
       none: {},
@@ -340,10 +379,10 @@ describe('client-config golden', () => {
       [{ permissionMode: 'bypassPermissions' }, 'root'], [{ permissionMode: 'bypassPermissions' }, ' root '], [{ permissionMode: 'bypassPermissions' }, 'alice'],
       [{ native_settings: { permissions: { defaultMode: 'bypassPermissions' } } }, 'root'], [{ permissionMode: 'auto' }, 'root'], [{}, null],
     ].map(([s, u]) => clampClaudePermissionModeForUser(s as Record<string, unknown>, u as string | null));
-    await expect(pretty(out)).toMatchFileSnapshot(dir('claude-helpers'));
+    record('claude-helpers', out);
   });
 
-  it('grok: per host render and owned paths', async () => {
+  it('grok: per host render and owned paths', () => {
     const out: Record<string, unknown> = {};
     for (const [sname, settings] of [['full', GROK_FULL], ['min', GROK_MIN]] as const) {
       for (const c of cases(POSTURES.map((p) => p.name), ['anon'], [...WRAPPERS], ['secure', 'insecure'], ['on', 'off'], ['nomsg', 'msg'], true)) {
@@ -369,10 +408,10 @@ describe('client-config golden', () => {
       { models: { default: 'grok-build', default_reasoning_effort: 'low' } }, { permission_mode: 'always-approve' }, { permission_mode: 'bogus' },
       { ui: { permission_mode: 'auto' } }, { context_window: 256000 }, { native_settings: { model: { 'grok-build': { context_window: 1 } } } },
     ].map((s) => capture(() => normalizeGrokSettings(s)));
-    await expect(pretty(out)).toMatchFileSnapshot(dir('grok'));
+    record('grok', out);
   });
 
-  it('kimi: per host render and owned paths', async () => {
+  it('kimi: per host render and owned paths', () => {
     const out: Record<string, unknown> = {};
     for (const [sname, settings] of [['full', KIMI_FULL], ['min', KIMI_MIN]] as const) {
       for (const c of cases(POSTURES.map((p) => p.name), ['anon'], [...WRAPPERS], ['secure', 'insecure'], ['on', 'off'], ['nomsg', 'msg'], true)) {
@@ -398,10 +437,10 @@ describe('client-config golden', () => {
       { default_model: 'kimi-for-coding' }, { model: 'kimi-for-coding', reasoning_effort: 'bogus' }, { permissionMode: 'yolo' },
       { default_permission_mode: 'nope' }, { context_window: 1 }, { native_settings: { thinking: { effort: 'on' } } },
     ].map((s) => ({ authored: capture(() => normalizeKimiSettings(s)), stored: capture(() => normalizeKimiSettings(s, true)) }));
-    await expect(pretty(out)).toMatchFileSnapshot(dir('kimi'));
+    record('kimi', out);
   });
 
-  it('posture overlay per engine and preset', async () => {
+  it('posture overlay per engine and preset', () => {
     const out: Record<string, unknown> = {};
     for (const engine of [ENGINE_CODEX, ENGINE_CLAUDE, ENGINE_GROK, ENGINE_KIMI] as const) {
       for (const posture of POSTURES) {
@@ -412,18 +451,18 @@ describe('client-config golden', () => {
       }
     }
     out['default-engine'] = applyPostureToSettings({}, SECURITY_PRESETS[1]!.levels);
-    await expect(pretty(out)).toMatchFileSnapshot(dir('posture'));
+    record('posture', out);
   });
 
-  it('managed MCP availability', async () => {
+  it('managed MCP availability', () => {
     const s = (v: boolean | undefined) => normalizeSettings({ orchestrator_mcp_enabled: v });
     const out = [
       [true, BASE_URL, API_KEY], [false, BASE_URL, API_KEY], [undefined, BASE_URL, API_KEY], [true, null, API_KEY], [true, BASE_URL, ' '], [true, undefined, undefined],
     ].map(([v, b, k]) => managedMcpAvailability({ settings: s(v as boolean | undefined), host: null, baseUrl: b as string | null, apiKey: k as string | null }));
-    await expect(pretty(out)).toMatchFileSnapshot(dir('managed-mcp-availability'));
+    record('managed-mcp-availability', out);
   });
 
-  it('ClientConfigService.render for every engine', async () => {
+  it('ClientConfigService.render for every engine', () => {
     const service = new ClientConfigService(null as never);
     const out: Record<string, unknown> = {};
     const sets: Record<string, Array<[string, unknown]>> = {
@@ -442,7 +481,40 @@ describe('client-config golden', () => {
       for (const [name, settings] of list) out[`inspect/${engine}/${name}`] = capture(() => inspect(settings, engine as Engine));
     }
     out['inspect/kimi/invalid'] = capture(() => inspect({ model: 'kimi-for-coding', reasoning_effort: 'bogus' }, ENGINE_KIMI));
-    await expect(pretty(out)).toMatchFileSnapshot(dir('service-render'));
+    record('service-render', out);
+  });
+  it('every case still renders what the golden files say', async () => {
+    const digests: string[] = [];
+    for (const section of Object.keys(recorded).sort()) {
+      for (const key of Object.keys(recorded[section]!).sort()) digests.push(`${sha(pretty(recorded[section]![key]))}  ${section}/${key}`);
+    }
+    expect(digests.length).toBeGreaterThan(1000);
+    const digestFile = resolve(import.meta.dirname, GOLDEN, 'digests.txt');
+    if (existsSync(digestFile)) {
+      const expected = new Map(readFileSync(digestFile, 'utf8').split('\n').filter(Boolean).map((line) => [line.slice(66), line.slice(0, 64)] as const));
+      const failures: string[] = [];
+      for (const line of digests) {
+        const name = line.slice(66);
+        if (expected.get(name) === line.slice(0, 64)) continue;
+        const [section, ...rest] = name.split('/');
+        const actual = pretty(recorded[section!]![rest.join('/')]);
+        const rep = Object.entries(REPRESENTATIVES).find(([, r]) => r.section === section && r.key === rest.join('/'));
+        const golden = rep && existsSync(resolve(import.meta.dirname, GOLDEN, `representative-${rep[0]}.json`))
+          ? readFileSync(resolve(import.meta.dirname, GOLDEN, `representative-${rep[0]}.json`), 'utf8') : null;
+        failures.push(`case ${name}${expected.has(name) ? '' : ' (not in golden)'}\n` +
+          (golden !== null ? firstDifferences(golden, actual) : `  now renders (first lines):\n${head(actual)}`));
+        if (failures.length >= 5) break;
+      }
+      const missing = [...expected.keys()].filter((name) => !digests.some((line) => line.endsWith(`  ${name}`)));
+      if (failures.length > 0 || missing.length > 0)
+        throw new Error(`client-config render changed (the golden files must not be regenerated):\n${failures.join('\n')}${missing.length ? `\nmissing cases: ${missing.slice(0, 5).join(', ')}` : ''}`);
+    }
+    await expect(digests.join('\n') + '\n').toMatchFileSnapshot(`${GOLDEN}/digests.txt`);
+    for (const [engine, { section, key }] of Object.entries(REPRESENTATIVES)) {
+      const value = recorded[section]?.[key];
+      expect(value, `${engine} representative ${section}/${key}`).toBeDefined();
+      await expect(pretty(value)).toMatchFileSnapshot(`${GOLDEN}/representative-${engine}.json`);
+    }
   });
 });
 
