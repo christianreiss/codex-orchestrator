@@ -17,11 +17,15 @@ const settledUncertain = (m: { status: string; taskResultStatus: string | null }
   m.status === 'ambiguous' || m.taskResultStatus === 'unknown';
 const heldBusMessage = (m: { status: string; taskResultStatus: string | null }) =>
   liveBusPending.has(m.status) || settledUncertain(m);
-// Operator (portal) messages that can still move. `accepted` is final: the
-// bridge took the instruction, and once its session ended for good nothing
-// completes it, so it must not keep that session and its history for ever.
-// A session that was only abandoned is the exception (`abandonedHolds`).
-const portalPending = new Set(['queued', 'leased', 'reboot_hold', 'ambiguous']);
+// Operator (portal) messages keep an ended session only while a reboot handoff
+// holds them; the handoff settles them (resumed, or dead when it fails or
+// expires). Operator messages are never `ambiguous`. `accepted` is final, and
+// `leased` (offered, waiting for a late receipt) and `queued` (retried after the
+// session ended) may never move again once their session ended for good, so
+// none of them keeps that session and its history for ever. A session that was
+// only abandoned is the exception for all three (`abandonedHolds`).
+const portalPending = new Set(['reboot_hold']);
+const abandonedHoldStatuses = new Set(['accepted', 'leased', 'queued']);
 const liveWatchdogs = new Set(['watching', 'recovering', 'capacity_wait']);
 const liveReboots = new Set(['prepared', 'armed', 'resuming']);
 const heldByRelay = new Set(['leased', 'accepted', 'reboot_hold']);
@@ -50,8 +54,8 @@ const tablesBySqlName = new Map(OWNED_TABLE_NAMES.map((name) => [stateTableName(
 /**
  * Ended operator sessions that may still come back, with the time (ms) until
  * which they are kept. The server closed them as abandoned while they held an
- * accepted instruction (a laptop asleep mid-turn); their own process can
- * re-register and answer it, which needs the session and that message. A
+ * accepted, offered or queued instruction (a laptop asleep mid-turn); their own
+ * process can re-register and answer it, which needs the session and that message. A
  * `replied_at` does not end this: the first interim line of a turn stamps it. They
  * are kept until the host's session housekeeping `retention_days` for the
  * session's engine after they ended, the horizon of their native transcript,
@@ -60,7 +64,7 @@ const tablesBySqlName = new Map(OWNED_TABLE_NAMES.map((name) => [stateTableName(
 export function abandonedHolds(state: OwnerStateSnapshot): Map<string, number> {
   const holds = new Map<string, number>();
   for (const message of state.table('agentMessages').all()) {
-    if (message.status !== 'accepted' || holds.has(message.sessionId)) continue;
+    if (!abandonedHoldStatuses.has(message.status) || holds.has(message.sessionId)) continue;
     const session = state.sessions.get(message.sessionId);
     if (!session?.endedAt || !abandonedSessionRevivable(state, session)) continue;
     let days = Infinity;
