@@ -369,11 +369,24 @@ def _file(path):
         return text if len(text) < 300 else {"chars": len(text), "head": text[:40]}
 
 
+def _host_neutral(arg):
+    """An argument with this host's interpreter and checkout replaced.
+
+    The web search hook command embeds both, so its length would differ per machine.
+    Home paths are left for _scrub.
+    """
+    if not isinstance(arg, str):
+        return arg
+    runner_dir = os.path.dirname(os.path.abspath(__file__))
+    return arg.replace(sys.executable, "<python>").replace(runner_dir + "/", "<runner>/")
+
+
 def _launch_record(cmd, kwargs):
     env = kwargs.get("env") or {}
     home = env.get("HOME")
+    neutral = [_host_neutral(arg) for arg in cmd]
     record = {
-        "cmd": [arg if len(arg) < 300 else {"chars": len(arg), "head": arg[:40]} for arg in cmd],
+        "cmd": [arg if len(arg) < 300 else {"chars": len(arg), "head": arg[:40]} for arg in neutral],
         "kwargs": sorted(key for key in kwargs if key not in ("env",)),
         "cwd": kwargs.get("cwd"),
         "env": dict(sorted(env.items())),
