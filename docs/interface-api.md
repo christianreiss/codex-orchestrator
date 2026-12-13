@@ -4321,9 +4321,9 @@ advice pool (`AccountSwitchService.pool` / `poolView`, from the account list, al
 `GET /auth/accounts`) and the quota recovery (`poolQuotaState`). They share usable, proven and the quota
 reserve. An account whose head pointer is empty is usable in none of them, since neither a launch nor a
 switch commit can serve it; a `GET /admin/accounts` row still shows its newest credential's verdict, and its
-`pool.usable` is false. All of them
-score each engine's last good reading: a Kimi reading kept after a failed fetch (`error_code` set) counts like
-Codex's newest successful one. Whether an account is unlimited is read by one rule (`quotaUnlimited`, as
+`pool.usable` is false. The launch
+pick and the switch pool score each engine's last good reading: a Kimi reading kept after a failed fetch
+(`error_code` set) counts like Codex's newest successful one. Whether an account is unlimited is read by one rule (`quotaUnlimited`, as
 `readQuotaPolicy`): a stored policy the schema refuses counts as limited for scoring and for the emulated budget
 alike. Deltas kept on purpose:
 - Credential metadata: the launch pick runs inside an owner command and reads only the head's metadata
@@ -4333,11 +4333,11 @@ alike. Deltas kept on purpose:
 - Emulated budget: the switch pool scores an account its emulated budget blocks as full (100), so nothing
   moves onto it; the launch pick skips it while another account is admitted and is refused only when all
   are blocked. Both keep work off the blocked account.
-- Codex windows: the pool scores a window shorter than 7 days as short and one of 7 days or more as weekly;
-  quota emulation asks whether the provider reports a window shorter than one day (then it emulates none) and
-  takes its weekly baseline only from an exact 7-day window. The questions differ.
-- `poolQuotaState` scores the measured windows of `quotaSnapshot` and adds when each blocking window resets,
-  because it decides when a stopped session can continue.
+- Codex windows: selection scores a window shorter than 7 days as short and one of 7 days or more as weekly;
+  quota emulation and `quotaSnapshot` count a window shorter than one day as short (emulation then emulates
+  none) and emulation takes its weekly baseline only from an exact 7-day window. The questions differ.
+- `poolQuotaState` scores the measured windows of `quotaSnapshot` (the newest reading, a failed one marked
+  stale) and adds when each blocking window resets, because it decides when a stopped session can continue.
 
 **Pre-verification.** The policy worker runs while a live scope, a drain or a pool (two or more usable
 accounts of an enabled engine) exists. After each pass it live-proves pool accounts whose check is 20
