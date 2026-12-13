@@ -7,8 +7,7 @@
  *
  * Both must match. Failure is a 403 with `reverse_dns_mismatch`.
  *
- * The PHP version is synchronous via `dns_get_record`; this TS version uses
- * `node:dns/promises`. The host-side `reverse_dns_mode` tinyint stays the same
+ * Lookups are asynchronous through `node:dns/promises`. The host-side `reverse_dns_mode` tinyint stays the same
  * (null = follow fleet flag, 1 = always enforce, 0 = always skip).
  */
 import { promises as dns } from 'node:dns';

@@ -1,9 +1,9 @@
 import { mutateOwnerState, ownerRuntimeFor } from '../control-plane/state/runtime.js';
 /**
- * Generic typed settings reader/writer backed by the `versions` table. The
- * legacy PHP code stored arbitrary key/value pairs in `versions` (name/version
- * columns) under a wide variety of keys; we preserve that convention so old
- * rows stay readable.
+ * Generic typed settings reader/writer backed by the `versions` table. Arbitrary
+ * key/value pairs live in `versions` (name/version columns) under a wide
+ * variety of keys; that convention is kept so rows written by earlier releases
+ * stay readable.
  *
  * Every mutation publishes a `settings.changed` WS event.
  */

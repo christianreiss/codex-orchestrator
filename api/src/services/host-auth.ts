@@ -22,8 +22,7 @@ import { observeRequestApiLevel } from './communicator-api-version.js';
 /**
  * Host authentication helpers. Foundation already provides
  * `app.resolveHostFromKey` / `app.requireHost`; this service adds the
- * audit hooks the legacy PHP AuthService performed and exposes a
- * unified resolve that's reusable from cron/seed contexts.
+ * audit hooks and exposes a unified resolve that's reusable from cron/seed contexts.
  */
 export interface HostAuthService {
   /**

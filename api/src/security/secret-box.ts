@@ -7,8 +7,8 @@ const sodium = require('libsodium-wrappers') as typeof import('libsodium-wrapper
 import type { Keyring } from './keyring.js';
 
 /**
- * Drop-in replacement for the PHP App\Security\SecretBox helper. The wire
- * format is preserved exactly so existing rows are decryptable:
+ * Authenticated encryption for stored secrets. The wire format must stay
+ * stable so existing rows remain decryptable:
  *
  *   modern:  sbox:v1:kid=<url-encoded-kid>:<base64(nonce || ciphertext)>
  *   legacy:  sbox:v1:<base64(nonce || ciphertext)>     (no kid → 'legacy')

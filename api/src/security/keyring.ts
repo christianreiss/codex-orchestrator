@@ -19,7 +19,7 @@ export interface KeyEntry {
  * which is `kid:b64,kid2:b64,…`. When the rotation list is given, the active
  * kid is named by ENCRYPTION_ACTIVE_KID / AUTH_ENCRYPTION_ACTIVE_KID; the
  * single-key path uses the kid 'legacy' to stay byte-compatible with envelopes
- * the PHP code wrote before rotation was introduced.
+ * written before key rotation was introduced.
  */
 export class Keyring {
   private constructor(

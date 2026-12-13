@@ -2,7 +2,7 @@ import { mutateOwnerState, ownerRuntimeFor } from '../control-plane/state/runtim
 import { stageUpdate } from '../control-plane/state/rows.js';
 import { adminAudit } from '../control-plane/state/admin.js';
 /**
- * Skills domain service. Port of src/Services/SkillService.php (admin slice).
+ * Skills domain service (admin slice).
  *
  * - list() returns every row (optionally including soft-deleted) plus the
  *   code-derived managed skills, which shadow same-named rows.

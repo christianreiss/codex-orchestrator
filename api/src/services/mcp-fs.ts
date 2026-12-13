@@ -1,6 +1,6 @@
 /**
- * Operator-only filesystem tools. Mirrors the legacy `fs_*` MCP surface
- * (`src/Mcp/McpFileOperations.php`) with strict path confinement.
+ * Operator-only filesystem tools. Serves the `fs_*` MCP tools with
+ * strict path confinement.
  *
  * Every path argument is resolved against the configured root via
  * `resolveSafe()`, which rejects paths that escape the root after symlink

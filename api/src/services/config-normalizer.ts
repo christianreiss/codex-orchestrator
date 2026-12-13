@@ -393,7 +393,7 @@ function normalizeMcpServers(value: unknown): Array<Record<string, unknown>> {
 }
 
 /**
- * Produce a fully normalized settings object matching the legacy PHP shape.
+ * Produce a fully normalized settings object in the shape stored and served to clients.
  */
 export function normalizeSettings(
   raw: unknown,

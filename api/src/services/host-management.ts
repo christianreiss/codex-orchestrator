@@ -14,9 +14,8 @@ import { normalizeHostAgentsExtra, summarizeHostAgentsExtra } from './host-agent
 import { normalizeSecretScope } from './secret-scope.js';
 /**
  * Admin-side host management: register / clear / delete / toggle flags / set
- * version overrides. Mirrors the surface of the legacy PHP AdminHostController
- * plus the AuthService::register path, with one twist: the WS publish + audit
- * write is folded into `admin-events-writer` so the call sites are short.
+ * version overrides. Covers the admin host routes
+ * and the register path; the WS publish + audit write is folded into `admin-events-writer` so the call sites are short.
  */
 import { eq } from 'drizzle-orm';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -63,7 +62,7 @@ import { fleetEngineConflictError, type FleetEngineState } from './host-engine-p
 import { sha256Hex } from '../security/hash.js';
 
 // ────────────────────────────────────────────────────────────────────────────
-// Constants (mirrored from legacy PHP)
+// Constants
 // ────────────────────────────────────────────────────────────────────────────
 
 export {

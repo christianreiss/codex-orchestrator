@@ -1,6 +1,5 @@
 /**
- * Anthropic-compatible HTTP API. Mirrors the legacy
- * src/Http/Controllers/ClaudeApiController.php route surface. Every route this
+ * Anthropic-compatible HTTP API. Every route this
  * module registers:
  *
  *   OPTIONS /anthropic/v1/*                     (CORS preflight)
@@ -10,7 +9,7 @@
  *   POST    /anthropic/v1/completions           (deprecated alias of /complete)
  *   GET     /anthropic/v1/models
  *   GET     /anthropic/v1/models/:model_id      (single-model lookup)
- *   POST    /anthropic/v1/responses             (SSE not implemented — same as PHP)
+ *   POST    /anthropic/v1/responses             (SSE not implemented)
  *   POST    /anthropic/v1/embeddings            (501 — Anthropic has no embeddings API)
  *   GET     /anthropic/v1/*                     (upstream forward, else 404)
  *   POST    /anthropic/v1/*                     (upstream forward, else 404)
@@ -27,8 +26,8 @@
  * answered by the emulated backend when the forward sent nothing to
  * Anthropic (see `fallbackDispatch` below).
  *
- * Streaming: synthesised SSE events from the completed runner response, same
- * shape as the legacy PHP `AnthropicCompat::messageStreamEvents`.
+ * Streaming: synthesised SSE events from the completed runner response, the event
+ * sequence documented in `http/stream/anthropic-sse.ts`.
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { randomBytes } from 'node:crypto';
@@ -505,7 +504,7 @@ async function mountAnthropicCompatRoutes(
   });
 
   // POST /anthropic/v1/responses — OpenAI-style responses wrapping a Claude
-  // call. The PHP version refuses streaming here; we keep the same constraint.
+  // call. Streaming is refused here: the wrapped call has no SSE mapping.
   app.route({
     method: 'POST',
     url: '/anthropic/v1/responses',

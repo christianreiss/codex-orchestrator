@@ -3,7 +3,7 @@ import type { ApiError } from '../errors.js';
 /**
  * Anthropic wire format:
  *   { type: 'error', error: { type, message } }
- * Mirrors the PHP App\Http\AnthropicResponse helper.
+ * Formats errors for the Anthropic-compatible surface.
  */
 
 export interface AnthropicError {

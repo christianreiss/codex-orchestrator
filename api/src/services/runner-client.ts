@@ -5,7 +5,7 @@ import { projectKimiRunnerAuth } from './kimi-auth.js';
 import { claudeAccessToken, lookupClaudeIdentity, type ClaudeIdentityLookup } from './claude-identity.js';
 
 /**
- * Port of RunnerVerifier.php. POSTs canonical auth payloads to the runner's
+ * Runner verification client. POSTs canonical auth payloads to the runner's
  * `/verify` endpoint for inspection, returning the verdict (and optionally an
  * `updated_auth` blob if the runner refreshed tokens).
  *
@@ -14,9 +14,9 @@ import { claudeAccessToken, lookupClaudeIdentity, type ClaudeIdentityLookup } fr
  *   - returns `{ ok: false, status: 'fail', reason }` on transport / parse error
  *   - returns `{ status: 'unconfigured' }` when AUTH_RUNNER_URL is unset
  *
- * Timeout via AbortSignal.timeout. The legacy PHP code did a /health probe
- * before sending the body — we skip that here: a single POST with sane
- * timeouts is enough; the route layer can implement a retry on its own.
+ * Timeout via AbortSignal.timeout. There is no /health probe before the body:
+ * a single POST with sane timeouts is enough, and the route layer can retry
+ * on its own.
  */
 
 export interface RunnerVerifyInput {

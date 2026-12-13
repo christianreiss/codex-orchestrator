@@ -1,6 +1,7 @@
 /**
- * Anthropic-shape <-> internal message normalization helpers. Direct port of
- * src/Http/AnthropicCompat.php; same name choices to make the diff small.
+ * Anthropic-shape <-> internal message normalization helpers: message and
+ * system-prompt normalization, parameter extraction, token estimates and
+ * request validation per API version.
  *
  * Used by /anthropic/v1/messages, /anthropic/v1/completions, /anthropic/v1/responses.
  */

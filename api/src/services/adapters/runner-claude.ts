@@ -1,9 +1,9 @@
 import { assertRunnerPrompt } from './runner-prompt.js';
 import { runnerFetchFailure, withRunnerCancellation } from './runner-cancellation.js';
 /**
- * Runner-backed Anthropic adapter. Mirror of src/Adapters/ClaudeBackendAdapter.php.
+ * Runner-backed Anthropic adapter.
  *
- * The wire contract with the runner is unchanged:
+ * The wire contract with the runner:
  *   POST <runner_url>/exec
  *   X-Runner-Auth: <shared secret>
  *   Content-Type: application/json
@@ -21,9 +21,8 @@ import { runnerFetchFailure, withRunnerCancellation } from './runner-cancellatio
  * `{status:'fail', error:'…'}`. Failures bubble up as 502 ApiError; the
  * envelope plugin then renders them in the Anthropic shape.
  *
- * Streaming is implemented in the route handler — the PHP version synthesises
- * SSE events from the completed response (no token-by-token stream); we do
- * the same to stay drop-in compatible.
+ * Streaming is implemented in the route handler: the runner has no token
+ * streaming, so SSE events are synthesised from the completed response.
  */
 import { ApiError } from '../../http/errors.js';
 import type { Env } from '../../env.js';
@@ -389,7 +388,7 @@ function randomHex16(): string {
 
 /**
  * Flattens an Anthropic-shaped message list into the runner's prompt string +
- * image list. Mirrors PHP ClaudeBackendAdapter::buildPromptPayload.
+ * image list.
  */
 export function buildPromptPayload(messages: ClaudeMessage[]): {
   prompt: string;

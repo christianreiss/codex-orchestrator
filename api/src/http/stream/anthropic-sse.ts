@@ -2,8 +2,7 @@ import {ownerRuntimeFor,ownerReadResponseGuard} from '../../control-plane/state/
 /**
  * Anthropic Server-Sent-Events emitter.
  *
- * Emits the canonical event sequence used by the legacy PHP backend
- * (`AnthropicCompat::messageStreamEvents`):
+ * Emits the canonical event sequence clients of the Anthropic API expect:
  *
  *   event: message_start         data: { type:'message_start', message:{…} }
  *   event: content_block_start   data: { type:'content_block_start', index:0, … }
@@ -12,8 +11,8 @@ import {ownerRuntimeFor,ownerReadResponseGuard} from '../../control-plane/state/
  *   event: message_delta         data: { type:'message_delta', delta:{…}, usage:{…} }
  *   event: message_stop          data: { type:'message_stop' }
  *
- * The PHP code generates these from a *completed* response object (the runner
- * has no token streaming). We do the same — one shot, emitted at flush time.
+ * Events are generated from a *completed* response object (the runner has no
+ * token streaming), in one shot at flush time.
  *
  * Callers set `reply.envelopeRaw = true` and the correct content-type before
  * invoking this module; we only touch `reply.raw` (the Node `ServerResponse`).

@@ -1,6 +1,6 @@
 /**
- * Anthropic-compatible API-key resolver. Accepts the same three header forms
- * the legacy PHP `ClaudeApiController::authenticate()` honoured:
+ * Anthropic-compatible API-key resolver. Accepts the three header forms
+ * Anthropic clients send:
  *
  *   Authorization: Bearer <key>
  *   x-api-key: <key>              (raw, no prefix — matches Anthropic public API)
