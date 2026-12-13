@@ -87,11 +87,9 @@ export async function commitCandidate(
   let payloadId = 0;
   await canonicalTransaction(db, 'auth.canonical.write', async (tx) => {
     await lockAccount(engine, accountId, input.sourceHostId);
-    if(canonicalContext()){
-      const head=(await readHeads(engine,accountId))[0];
-      if((head?.payloadId??null)!==(parentRow?.id??null))throw new ConflictError('Canonical changed during verification','canonical_generation_conflict');
-      nextGeneration=(await highestGeneration(db,engine,parentRow?.generation??0))+1;
-    }
+    const head=(await readHeads(engine,accountId))[0];
+    if((head?.payloadId??null)!==(parentRow?.id??null))throw new ConflictError('Canonical changed during verification','canonical_generation_conflict');
+    nextGeneration=(await highestGeneration(db,engine,parentRow?.generation??0))+1;
     payloadId = await insertCanonicalPayload(tx, {
       lastRefresh: finalLastRefresh,
       sha256: digestToStore,

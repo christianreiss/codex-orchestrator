@@ -5,7 +5,7 @@ import { canonicalTransaction, canonicalContext, canonicalState, patchCanonicalP
 import { ownerRuntimeFor, mutateOwnerState } from '../control-plane/state/runtime.js';
 import { stageUpdate } from '../control-plane/state/rows.js';
 import { wsPublisher } from '../ws/publisher.js';
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import {
   authCanonicalHeads,
   providerAccounts,
@@ -311,7 +311,7 @@ export function createCanonicalAuthStoreService(deps: CanonicalAuthStoreDeps, ow
     const responseCandidateResult = distributable ? options.candidateResult : undefined;
     const generation = options.generation ?? storedRow?.generation ?? undefined;
     await canonicalTransaction(db, 'auth.canonical.write', async (tx) => {
-      if(canonicalContext()){await lockAccount(input.engine,input.accountId,input.sourceHostId);if(distributable&&(await readHeads(input.engine,input.accountId))[0]?.payloadId!==payloadId)throw new ConflictError('Canonical changed before response','canonical_generation_conflict');}
+      await lockAccount(input.engine,input.accountId,input.sourceHostId);if(distributable&&(await readHeads(input.engine,input.accountId))[0]?.payloadId!==payloadId)throw new ConflictError('Canonical changed before response','canonical_generation_conflict');
 
       if (distributable && input.sourceHostId !== null) {
         await recordHostCanonical(
@@ -377,26 +377,19 @@ export function createCanonicalAuthStoreService(deps: CanonicalAuthStoreDeps, ow
     engine: Engine,
     now: string,
   ): Promise<void> {
+    // Only ever called inside a canonical write (canonicalTransaction).
     const c = canonicalContext();
-    if (c) {
-      const previous = c.draft.table('hostAuthDigests').by('hostId', hostId)
-        .find(row => row.engine === engine && row.digest === digest);
-      if (!previous) {
-        const value = { hostId, engine, digest, lastSeen: now, createdAt: now };
-        const [result] = await tx.insert(hostAuthDigests).values(value);
-        c.draft.upsert('hostAuthDigests', { ...value, id: Number(result.insertId) });
-      } else if (previous.lastSeen < now) {
-        await tx.update(hostAuthDigests).set({ lastSeen: now }).where(eq(hostAuthDigests.id, previous.id));
-        c.draft.upsert('hostAuthDigests', { ...previous, lastSeen: now });
-      }
-      await touchHostAuthState(tx, hostId, payloadId, digest, engine);
-      await touchHostAuthFields(tx, hostId, lastRefresh, digest, engine);
-      return;
+    if (!c) throw new Error('A host canonical is recorded only inside a canonical write');
+    const previous = c.draft.table('hostAuthDigests').by('hostId', hostId)
+      .find(row => row.engine === engine && row.digest === digest);
+    if (!previous) {
+      const value = { hostId, engine, digest, lastSeen: now, createdAt: now };
+      const [result] = await tx.insert(hostAuthDigests).values(value);
+      c.draft.upsert('hostAuthDigests', { ...value, id: Number(result.insertId) });
+    } else if (previous.lastSeen < now) {
+      await tx.update(hostAuthDigests).set({ lastSeen: now }).where(eq(hostAuthDigests.id, previous.id));
+      c.draft.upsert('hostAuthDigests', { ...previous, lastSeen: now });
     }
-    await tx
-      .insert(hostAuthDigests)
-      .values({ hostId, digest, lastSeen: now, createdAt: now, engine })
-      .onDuplicateKeyUpdate({ set: { lastSeen: now } });
     await touchHostAuthState(tx, hostId, payloadId, digest, engine);
     await touchHostAuthFields(tx, hostId, lastRefresh, digest, engine);
   }
@@ -521,31 +514,14 @@ export function createCanonicalAuthStoreService(deps: CanonicalAuthStoreDeps, ow
     generation: number,
     now: string,
   ) {
+    // Only ever called inside a canonical write (canonicalTransaction).
     const c=canonicalContext();
-    if(c){
-      if(accountId!==undefined){const account=c.draft.table('providerAccounts').get(accountId);if(!account)throw new ConflictError('Account removed','account_removed');const patch={payloadId,generation,updatedAt:now};await tx.update(providerAccounts).set(patch).where(eq(providerAccounts.id,accountId));c.draft.upsert('providerAccounts',{...account,...patch});}
-      const head=c.draft.table('authCanonicalHeads').get(engine);
-      if(accountId!==undefined&&head&&c.draft.table('authPayloads').get(head.payloadId)?.accountId!==accountId)return;
-      const value={engine,payloadId,generation,updatedAt:now};
-      await tx.insert(authCanonicalHeads).values(value).onDuplicateKeyUpdate({set:{payloadId,generation,updatedAt:now}});c.draft.upsert('authCanonicalHeads',value);return;
-    }
-    if (accountId !== undefined) {
-      await tx
-        .update(providerAccounts)
-        .set({ payloadId, generation, updatedAt: now })
-        .where(and(eq(providerAccounts.id, accountId), eq(providerAccounts.engine, engine)));
-      const heads = await tx.select().from(authCanonicalHeads).where(eq(authCanonicalHeads.engine, engine));
-      if (heads[0]) {
-        const rows = await tx.select().from(authPayloads).where(eq(authPayloads.id, heads[0].payloadId));
-        if (rows[0]?.accountId !== accountId) return;
-      }
-    }
-    const existing = await tx.select().from(authCanonicalHeads).where(eq(authCanonicalHeads.engine, engine));
-    if (existing.length) {
-      await tx.update(authCanonicalHeads).set({ payloadId, generation, updatedAt: now }).where(eq(authCanonicalHeads.engine, engine));
-    } else {
-      await tx.insert(authCanonicalHeads).values({ engine, payloadId, generation, updatedAt: now });
-    }
+    if(!c)throw new Error('The canonical head is written only inside a canonical write');
+    if(accountId!==undefined){const account=c.draft.table('providerAccounts').get(accountId);if(!account)throw new ConflictError('Account removed','account_removed');const patch={payloadId,generation,updatedAt:now};await tx.update(providerAccounts).set(patch).where(eq(providerAccounts.id,accountId));c.draft.upsert('providerAccounts',{...account,...patch});}
+    const head=c.draft.table('authCanonicalHeads').get(engine);
+    if(accountId!==undefined&&head&&c.draft.table('authPayloads').get(head.payloadId)?.accountId!==accountId)return;
+    const value={engine,payloadId,generation,updatedAt:now};
+    await tx.insert(authCanonicalHeads).values(value).onDuplicateKeyUpdate({set:{payloadId,generation,updatedAt:now}});c.draft.upsert('authCanonicalHeads',value);
   }
 
   const ledger = createRefreshLedger({ db, keyring, runnerValidation, ownerAccountId, lockAccount, readHeads, persistLegacyEntries, promotePendingQuarantine });
