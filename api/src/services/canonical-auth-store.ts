@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
+import { isLiveLease } from '../control-plane/streams/provider-lease-rules.js';
 import { persistAuditLog } from './audit-log.js';
 import { canonicalTransaction, canonicalContext, canonicalState, patchCanonicalPayload } from '../control-plane/streams/canonical-state.js';
 import { ownerRuntimeFor, mutateOwnerState } from '../control-plane/state/runtime.js';
@@ -857,7 +858,7 @@ export function createCanonicalAuthStoreService(deps: CanonicalAuthStoreDeps, ow
     const owned=canonicalState(db);
     const account=owned.table('providerAccounts').get(accountId);
     if(!account||account.engine!==engine||account.state==='removed'||account.mergedIntoAccountId)throw new ConflictError('Account is retired','account_removed');
-    if(account.state==='removing'&&!owned.table('providerAccountSessions').all().some(lease=>lease.accountId===accountId&&lease.hostId===sourceHostId&&(lease.ownershipMode==='connection'||Date.parse(lease.expiresAt)>Date.now())))throw new ConflictError('Account is retired','account_removed');
+    if(account.state==='removing'&&!owned.table('providerAccountSessions').all().some(lease=>lease.accountId===accountId&&lease.hostId===sourceHostId&&isLiveLease(lease)))throw new ConflictError('Account is retired','account_removed');
     return;
   }
 
