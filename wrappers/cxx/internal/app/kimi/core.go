@@ -5,15 +5,17 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	orchestrator "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/codex/orchestrator"
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/skillstore"
 	"io"
 	"os"
+	"time"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/app/accessonly"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/ipc"
 	native "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/kimi"
+	orchestrator "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/codex/orchestrator"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/skillstore"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/terminalui"
 )
 
 // engineCore is what Kimi brings to the flow it shares with the other
@@ -108,6 +110,13 @@ func (engineCore) InstructionsOnDisk(path string, reminderEnabled bool) (string,
 		}
 	}
 	return onDisk, reminder
+}
+
+func (engineCore) PollApproval(ctx context.Context, checker terminalui.AuthChecker, every time.Duration, minimal bool) (bool, error) {
+	return pollApproval(ctx, checker, every, minimal)
+}
+func (engineCore) RequestMaintenanceNow(engine, configPath string) error {
+	return requestMaintenanceNow(engine, configPath)
 }
 
 func fromShared(o accessonly.Options) options {

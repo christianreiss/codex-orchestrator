@@ -2,17 +2,19 @@ package grok
 
 import (
 	"context"
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/libcselect"
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/operatorerror"
-	orchestrator "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/codex/orchestrator"
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/skillstore"
 	"io"
 	"os"
+	"time"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/app/accessonly"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	native "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/grok"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/ipc"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/libcselect"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/operatorerror"
+	orchestrator "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/codex/orchestrator"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/skillstore"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/terminalui"
 )
 
 // engineCore is what Grok brings to the flow it shares with the other
@@ -110,6 +112,13 @@ func (engineCore) NativeSkills(bundle *orchestrator.BundleResponse) []skillstore
 // its own memory files, not in AGENTS.md.
 func (engineCore) InstructionsOnDisk(path string, _ bool) (string, []byte) {
 	return documentDigest(path), nil
+}
+
+func (engineCore) PollApproval(ctx context.Context, checker terminalui.AuthChecker, every time.Duration, minimal bool) (bool, error) {
+	return pollApproval(ctx, checker, every, minimal)
+}
+func (engineCore) RequestMaintenanceNow(engine, configPath string) error {
+	return requestMaintenanceNow(engine, configPath)
 }
 
 func fromShared(o accessonly.Options) options {

@@ -13,4 +13,5 @@ type Engine interface {
 	UninstallCore
 	MaintenanceCore
 	SyncCore
+	StartupAuthCore
 }

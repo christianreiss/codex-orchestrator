@@ -3,16 +3,19 @@ package accessonly_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/accountpool"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/app/accessonly"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/app/grok"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/app/kimi"
@@ -247,6 +250,51 @@ func TestEnginesManagedSync(t *testing.T) {
 			}
 			if !strings.HasSuffix(string(agents), "# fleet\n") || strings.Contains(string(agents), "reminder") != e.reminderInAgents {
 				t.Fatalf("AGENTS.md = %q", agents)
+			}
+		})
+	}
+}
+
+func TestEnginesStartupAuth(t *testing.T) {
+	for _, e := range engines {
+		t.Run(e.name, func(t *testing.T) {
+			isolate(t, e.homeEnv)
+			status, body := http.StatusOK, `{"status":"valid"}`
+			var sent string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				raw, _ := io.ReadAll(r.Body)
+				sent = string(raw)
+				w.WriteHeader(status)
+				_, _ = w.Write([]byte(body))
+			}))
+			defer srv.Close()
+			client := &orchestrator.Client{BaseURL: srv.URL, HTTP: srv.Client(), Pool: accountpool.Load(e.name, filepath.Join(t.TempDir(), "auth.json"), srv.URL)}
+			type answer struct{ Status string }
+			read := func(a *answer) string { return a.Status }
+			got, err := accessonly.RetrieveStartupAuth(context.Background(), e.core, client, true, false, io.Discard, read)
+			if err != nil || got.Status != "valid" || sent != `{"command":"retrieve","engine":"`+e.name+`","metadata_only":true}` {
+				t.Fatalf("retrieve: %+v %v sent %s", got, err, sent)
+			}
+			status, body = http.StatusLocked, `{"code":"insecure_pending"}`
+			if _, err := accessonly.RetrieveStartupAuth(context.Background(), e.core, client, true, false, io.Discard, read); err == nil || !strings.Contains(err.Error(), "approval is required") {
+				t.Fatalf("headless pending: %v", err)
+			}
+
+			suspended := &config.Config{Host: config.Host{EnginesList: []string{e.name}, FleetDisabledEngines: []string{e.name}}}
+			outage := &url.Error{Op: "Post", URL: srv.URL, Err: errors.New("refused")}
+			if err := accessonly.LaunchRefusal(e.name, suspended, outage); err == nil || err.Error() != config.FleetDisabledMessage(e.name) {
+				t.Fatalf("outage under suspension: %v", err)
+			}
+			if err := accessonly.LaunchRefusal(e.name, &config.Config{}, outage); err != nil {
+				t.Fatalf("outage without suspension: %v", err)
+			}
+			if err := accessonly.LaunchRefusal(e.name, &config.Config{}, &orchestrator.HTTPError{StatusCode: 403, Code: "engine_disabled", Scope: "host"}); err == nil || err.Error() != config.EngineDisabledMessage(e.name, config.EngineDisabledScopeHost) {
+				t.Fatalf("host removal: %v", err)
+			}
+
+			plain := &config.Config{Host: config.Host{EnginesList: []string{e.name}}}
+			if accessonly.EngineDrift(e.name, plain, &accessonly.StartupHost{EnginesList: []string{e.name}}) || !accessonly.EngineDrift(e.name, plain, &accessonly.StartupHost{Engines: "codex," + e.name}) || !accessonly.EngineDrift(e.name, suspended, nil) {
+				t.Fatal("engine drift")
 			}
 		})
 	}

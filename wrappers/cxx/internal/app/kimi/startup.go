@@ -53,15 +53,7 @@ type kimiUsageWindow struct {
 	UsedPercent *float64 `json:"used_percent"`
 	ResetsAt    *string  `json:"resets_at"`
 }
-type startupHost struct {
-	FQDN        string   `json:"fqdn"`
-	Secure      bool     `json:"secure"`
-	APICalls    int64    `json:"api_calls"`
-	Engines     string   `json:"engines"`
-	EnginesList []string `json:"engines_list"`
-	// FleetDisabledEngines is nil on servers that predate the fleet switch.
-	FleetDisabledEngines []string `json:"fleet_disabled_engines"`
-}
+type startupHost = accessonly.StartupHost
 
 type resourceSync = accessonly.ResourceSync
 
