@@ -2,7 +2,7 @@
 
 **Later the same day: server and cxx 0.9.250**
 
-- MCP tools check arguments against everything their schema advertises (types, ranges, lengths, patterns, list sizes). For now a mismatch is logged and the call still runs; `MCP_SCHEMA_ENFORCE=1` refuses it with an error that names the field. An optional argument sent as `null` counts as absent.
+- MCP tools check arguments against everything their schema advertises (types, ranges, lengths, patterns, list sizes). For now a mismatch is logged and the call still runs; `MCP_SCHEMA_ENFORCE=1` refuses it with an error that names the field. An optional argument sent as `null` counts as absent; `project_card_update` takes `null` to clear `due_at` or `blocked_reason`.
 - MCP and the console apply the same rules to project content. A taken slug answers `project_slug_taken` and a missing project `project_not_found` on both.
 - A new Grok or Kimi login can no longer stay marked "login required" when the server stops right after storing it.
 - The console is told which engine and account lost its login, and no longer hears that an account lost it when only a held-back candidate login failed verification.
