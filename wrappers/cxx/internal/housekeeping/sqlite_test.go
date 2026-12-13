@@ -247,11 +247,13 @@ func TestCodexDesktopStateProtectsItsThreads(t *testing.T) {
 }
 
 // A desktop-app automation may run into an existing thread (target_thread_id in
-// sqlite/codex.db); that thread stays, whatever its age. The store is never written.
+// sqlite/codex.db); that thread stays, whatever its age. No real target was
+// seen yet, so the id is found in the value whatever its case or prefix. The
+// store is never written.
 func TestCodexAutomationTargetThreadIsProtected(t *testing.T) {
 	for name, schema := range map[string]string{
 		"automations": `CREATE TABLE automations(id TEXT PRIMARY KEY,name TEXT NOT NULL,prompt TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'ACTIVE',kind TEXT NOT NULL DEFAULT 'cron',target_thread_id TEXT);
-			INSERT INTO automations VALUES('a1','daily','go','ACTIVE','heartbeat','` + idKeep + `'),('a2','paused','go','PAUSED','heartbeat','` + idChild + `'),('a3','new chat','go','ACTIVE','cron',NULL)`,
+			INSERT INTO automations VALUES('a1','daily','go','ACTIVE','heartbeat','` + idKeep + `'),('a2','paused','go','PAUSED','heartbeat','thread:` + strings.ToUpper(idChild) + `'),('a3','new chat','go','ACTIVE','cron',NULL)`,
 		"no automations yet": `CREATE TABLE inbox_items(id TEXT PRIMARY KEY,title TEXT)`,
 	} {
 		t.Run(name, func(t *testing.T) {

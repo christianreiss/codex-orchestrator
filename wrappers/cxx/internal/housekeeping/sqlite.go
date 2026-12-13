@@ -406,15 +406,19 @@ func databaseProtection(dbs []database, sessions []session) ([]session, error) {
 			if !d.tables["automations"]["target_thread_id"] {
 				break
 			}
+			// No real target was seen yet: take any thread id in the value.
 			err = query(`SELECT DISTINCT target_thread_id FROM automations WHERE target_thread_id IS NOT NULL`, func(rs *sql.Rows) error {
-				var id string
-				if e := rs.Scan(&id); e != nil {
+				var value string
+				if e := rs.Scan(&value); e != nil {
 					return e
 				}
-				nativeProtected[id] = true
-				if i, ok := byID[id]; ok {
-					sessions[i].Protected = true
-					sessions[i].Reason = "native_automation"
+				for _, id := range anyUUID.FindAllString(value, -1) {
+					id = strings.ToLower(id)
+					nativeProtected[id] = true
+					if i, ok := byID[id]; ok {
+						sessions[i].Protected = true
+						sessions[i].Reason = "native_automation"
+					}
 				}
 				return nil
 			})
