@@ -19,6 +19,7 @@ wrapper exposed through the `cdx` / `clx` / `cgx` / `ckx` aliases.
 
 - **Docker**, with the Compose v2 plugin. The legacy `docker-compose` binary will
   not do.
+- **`git`**, for the checkout and for `bin/orchestrator update`.
 - **Python 3, `curl`, `openssl`, `awk`, `flock`, `tar`, and GNU coreutils**
   (including `du`, `df`, `realpath`, and `sha256sum`) on the host. The installer
   checks these before proceeding; Python validates rollback configuration.
@@ -42,7 +43,11 @@ wrapper exposed through the `cdx` / `clx` / `cgx` / `ckx` aliases.
 
 ## Install
 
+Run the installer from a checkout of the `main` branch on the Docker host:
+
 ```bash
+git clone https://github.com/christianreiss/codex-orchestrator.git
+cd codex-orchestrator
 bin/install.sh
 ```
 
