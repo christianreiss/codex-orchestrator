@@ -124,6 +124,20 @@ for (const file of migrations) {
   copyFileSync(resolve(migrationsSrc, file), resolve(migrationsDist, file));
 }
 
+// The installer and launcher scripts the API serves are assembled from
+// `wrapper-installer/*.sh`, read beside the bundle at startup
+// (`src/services/wrapper-installer-assets.ts`): `src/services/wrapper-installer`
+// under tsx, `dist/wrapper-installer` in the image. Copied by directory
+// listing, like migrations, so a new fragment cannot be left out of the image.
+const installerAssetsSrc = resolve(root, 'src/services/wrapper-installer');
+const installerAssetsDist = resolve(dist, 'wrapper-installer');
+mkdirSync(installerAssetsDist, { recursive: true });
+const installerAssets = readdirSync(installerAssetsSrc).filter((file) => file.endsWith('.sh'));
+if (installerAssets.length === 0) throw new Error(`no installer assets found in ${installerAssetsSrc}`);
+for (const file of installerAssets) {
+  copyFileSync(resolve(installerAssetsSrc, file), resolve(installerAssetsDist, file));
+}
+
 // `migrate.js --init-schema` reads the starting schema from `baseline/` beside
 // the bundle, resolved by `defaultBaselineFile()` exactly the way migrations are.
 // Fail loudly if it is missing: a silent omission here is a fresh install that
@@ -200,7 +214,7 @@ writeFileSync(
 // under `dist/`.
 
 console.log(
-  `Build complete -> dist/server.js, dist/migrate.js, dist/setup-signing-key.js, dist/rotate-signing-key.js, dist/migrations/ (${migrations.length} files), dist/baseline/schema.sql, dist/package-lock.json (${Object.keys(runtimeLockEntries).length} packages)`,
+  `Build complete -> dist/server.js, dist/migrate.js, dist/setup-signing-key.js, dist/rotate-signing-key.js, dist/migrations/ (${migrations.length} files), dist/wrapper-installer/ (${installerAssets.length} files), dist/baseline/schema.sql, dist/package-lock.json (${Object.keys(runtimeLockEntries).length} packages)`,
 );
 
 function readBuildManifest(path: string): unknown {
