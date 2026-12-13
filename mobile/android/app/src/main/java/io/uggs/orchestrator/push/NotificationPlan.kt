@@ -5,7 +5,7 @@ import io.uggs.orchestrator.domain.PromptOption
 import io.uggs.orchestrator.domain.PushActionKind
 
 /*
- * What the app's notifications should be (PLAN §2.6), as pure data: stable tags, the metadata a posted
+ * What the app's notifications should be, as pure data: stable tags, the metadata a posted
  * notification carries, and [planReconcile], which decides from the current inputs which shown notifications
  * stay and which go. The Android side ([NotificationPresenter]) only lists what is shown, calls the plan and
  * executes it. Nothing here posts; posting happens only for a real push.
@@ -27,7 +27,7 @@ object ShownKind {
     val OWNED = setOf(REPLY, UNREAD, ROOM, APPROVAL, QUESTION, ATTENTION, QUOTA, BANKED, QUOTA_RESET, GROUP, NOT_SENT)
 }
 
-/** Stable tags (PLAN §2.6). The pairing is fenced by the scope in the extras, not by the tag. */
+/** Stable tags. The pairing is fenced by the scope in the extras, not by the tag. */
 object Tags {
     fun chat(session: String) = "chat:$session"
     fun room(room: String) = "room:$room"
@@ -210,7 +210,7 @@ private fun keeps(entry: Shown, input: ReconcileInput): Boolean {
 // ---- Content decisions (pure, unit-tested) ---------------------------------------------------------------
 
 /**
- * The buttons of a question (PLAN §2.6): every choice and, when the prompt takes text, a typed answer, as long
+ * The buttons of a question: every choice and, when the prompt takes text, a typed answer, as long
  * as they all fit. A question never shows a partial set: when the choices do not fit it offers "Answer in chat"
  * (plus a typed answer when allowed); when only the typed answer does not fit, the choices stay and a line
  * says that more is possible in the chat.
@@ -260,7 +260,7 @@ fun notSentReason(code: String?): NotSentReason {
 
 /**
  * Below Android 12 `setAuthenticationRequired` has no effect, so the receiver itself refuses every action but
- * Mark read while the device is locked (PLAN §1.3 #29); the notification stays for after unlocking.
+ * Mark read while the device is locked; the notification stays for after unlocking.
  */
 fun actionAllowedNow(sdk: Int, deviceLocked: Boolean, action: String?): Boolean =
     sdk >= 31 || !deviceLocked || action == PushActionKind.MarkRead.name

@@ -14,7 +14,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import io.uggs.orchestrator.ui.theme.MaxWidth
 
-/** The list pane's width at [total] window width: a third of it, clamped to 340–420 dp (PLAN §1.7). */
+/** The list pane's width at [total] window width: a third of it, clamped to 340–420 dp. */
 fun listPaneWidth(total: Dp): Dp = (total / 3).coerceIn(MaxWidth.PaneListMin, MaxWidth.PaneListMax)
 
 /**

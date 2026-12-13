@@ -18,7 +18,7 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.longOrNull
 
 /**
- * The one JSON configuration of the app (PLAN §2.3). Every server field is nullable or defaulted, unknown
+ * The one JSON configuration of the app. Every server field is nullable or defaulted, unknown
  * keys are ignored, an explicit `null` decodes like an absent field, and quoted numbers or unquoted ids are
  * accepted (`isLenient`). Wire enums use [WireEnumSerializer], so an unknown code is `Unknown`, never a crash.
  * A structurally wrong body still fails to decode; [io.uggs.orchestrator.core.network.ApiClient] reports it.

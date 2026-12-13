@@ -94,7 +94,7 @@ data class RoomTimeline(
 )
 
 /**
- * Rooms: the directory, the open room's timeline, live activity and room sends (PLAN §1.4, §2.4).
+ * Rooms: the directory, the open room's timeline, live activity and room sends.
  * Replaces 0.x `RoomChats` without Compose state. The offline cache keeps the 0.x file and format
  * ([RoomHistoryCache]). Room sends go through the [outbox] (`room_send` ops), so they survive a restart
  * and are retried with the same `client_request_id`.

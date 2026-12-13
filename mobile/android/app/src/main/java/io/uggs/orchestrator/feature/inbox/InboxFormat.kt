@@ -58,7 +58,7 @@ fun stateTone(state: AgentState): StatusTone = when (state) {
     AgentState.Sleeping, AgentState.Offline, AgentState.Ended -> StatusTone.Idle
 }
 
-/** The avatar mark of a state (PLAN §1.4: pulsing ring, dot, amber outline, hollow dot, dimmed). */
+/** The avatar mark of a state (pulsing ring, dot, amber outline, hollow dot, dimmed). */
 fun presenceOf(state: AgentState): Presence = when (state) {
     AgentState.Working -> Presence.Working
     AgentState.Ready -> Presence.Ready
@@ -101,7 +101,7 @@ fun rowTimeText(ms: Long, now: Long, locale: Locale, zone: ZoneId): String {
     }
 }
 
-/** The glyph and tone of a delivery state (PLAN §1.6). */
+/** The glyph and tone of a delivery state. */
 fun deliveryGlyph(kind: DeliveryKind): DeliveryGlyph = when (kind) {
     DeliveryKind.Sending, DeliveryKind.Waiting -> DeliveryGlyph.Clock
     DeliveryKind.Offline -> DeliveryGlyph.ClockOffline

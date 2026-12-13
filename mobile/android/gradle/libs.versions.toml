@@ -1,11 +1,10 @@
-# All app dependencies (PLAN §2.2). Compose artifacts take their versions from the BOM.
+# All app dependencies. Compose artifacts take their versions from the BOM.
 [versions]
 agp = "9.2.1"
 kotlin = "2.2.10"
 kotlinx-serialization = "1.9.0"
-# The unit-test classpath already resolves coroutines-core to 1.9.0 (Compose/Lifecycle); test matches it.
-kotlinx-coroutines = "1.9.0"
-kotlinx-coroutines-android = "1.8.1"
+# One version for the app and its tests; core, android and test artifacts must not drift apart.
+kotlinx-coroutines = "1.11.0"
 compose-bom = "2026.06.01"
 material-icons = "1.7.8"
 activity = "1.13.0"
@@ -14,8 +13,8 @@ core = "1.18.0"
 core-splashscreen = "1.2.0"
 navigation = "2.9.8"
 work = "2.11.2"
-okhttp = "4.12.0"
-firebase-messaging = "24.1.0"
+okhttp = "5.3.2"
+firebase-messaging = "26.0.3"
 zxing = "4.3.0"
 junit = "4.13.2"
 json = "20240303"
@@ -43,7 +42,7 @@ androidx-navigation-compose = { module = "androidx.navigation:navigation-compose
 androidx-work-runtime-ktx = { module = "androidx.work:work-runtime-ktx", version.ref = "work" }
 androidx-work-testing = { module = "androidx.work:work-testing", version.ref = "work" }
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinx-serialization" }
-kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "kotlinx-coroutines-android" }
+kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "kotlinx-coroutines" }
 kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "kotlinx-coroutines" }
 okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
 okhttp-mockwebserver = { module = "com.squareup.okhttp3:mockwebserver", version.ref = "okhttp" }

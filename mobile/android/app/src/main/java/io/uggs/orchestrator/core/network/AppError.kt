@@ -1,7 +1,7 @@
 package io.uggs.orchestrator.core.network
 
 /**
- * Every failure a repository can report (PLAN §2.3). HTTP status and transport failures are mapped
+ * Every failure a repository can report. HTTP status and transport failures are mapped
  * before any body is parsed; [serverMessage] is the server's own text, best effort, for diagnostics
  * and as a last-resort fallback (the UI words errors from [code] first).
  */
@@ -50,7 +50,7 @@ sealed class AppError(val serverMessage: String? = null) {
     override fun toString(): String = "${this::class.simpleName}(status=$httpStatus, code=$errorCode)"
 }
 
-/** How a write that failed with [AppError] is handled by the outbox (PLAN §2.5). */
+/** How a write that failed with [AppError] is handled by the outbox. */
 enum class FailureKind {
     /** The server's final answer: 4xx except 408 and 429. Shown as "Not sent", never retried automatically. */
     Definitive,
@@ -70,7 +70,7 @@ fun AppError.failureKind(): FailureKind = when (this) {
 /** The device credential is gone for good (`device_revoked` covers revoked, expired and disabled accounts). */
 fun AppError.isDeviceRevoked(): Boolean = this is AppError.Unauthorized && code in DEVICE_GONE_CODES
 
-/** Server codes that end the session after a confirming second `/me` (PLAN §2.3). */
+/** Server codes that end the session after a confirming second `/me`. */
 val DEVICE_GONE_CODES = setOf("device_revoked", "device_expired")
 
 /** An exception carrying an [AppError] through coroutine and Flow boundaries. */

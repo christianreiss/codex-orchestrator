@@ -76,7 +76,7 @@ fun StartupScreen(server: String, banner: LinkBannerState?, onRetry: () -> Unit,
     }
 }
 
-/** `/me.companion_api` < 2 (PLAN §1.3 #36): the whole app is replaced by this screen. */
+/** `/me.companion_api` < 2: the whole app is replaced by this screen. */
 @Composable
 fun ServerUpdateScreen(server: String, onRetry: () -> Unit, onSignOut: () -> Unit, modifier: Modifier = Modifier) {
     Surface(modifier.fillMaxSize().testTag("screen-server-update"), color = MaterialTheme.colorScheme.surface) {
@@ -89,7 +89,7 @@ fun ServerUpdateScreen(server: String, onRetry: () -> Unit, onSignOut: () -> Uni
     }
 }
 
-/** A route this device may not open (PLAN §1.2): never another screen in its place. */
+/** A route this device may not open: never another screen in its place. */
 @Composable
 fun NotAvailableScreen(onHome: () -> Unit, onBack: (() -> Unit)?, modifier: Modifier = Modifier) {
     // The body carries the title; the bar only holds the way back.

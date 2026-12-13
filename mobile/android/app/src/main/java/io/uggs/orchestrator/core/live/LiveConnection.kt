@@ -24,7 +24,7 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import kotlin.random.Random
 
-/** The live link as the app shows it (PLAN §2.4). */
+/** The live link as the app shows it. */
 sealed interface LinkState {
     /** Not running: the app is in the background, or there is no pairing. */
     data object Idle : LinkState
@@ -55,7 +55,7 @@ sealed interface LiveEvent {
     data class RoomActivity(val frame: LiveFrame.RoomActivity, val receivedAt: Long) : LiveEvent
 }
 
-/** What a 401 / close 4001 turned out to be after `/me` was asked again (PLAN §2.3 revoke rule). */
+/** What a 401 / close 4001 turned out to be after `/me` was asked again (revoke rule). */
 enum class AuthVerdict { Valid, Unverified, Revoked }
 
 data class LiveTiming(

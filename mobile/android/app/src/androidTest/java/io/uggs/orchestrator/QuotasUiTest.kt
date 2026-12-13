@@ -42,7 +42,7 @@ import java.time.Instant
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * The Quotas tab (PLAN §4.2 AN3) against `GET /accounts` fixtures. Display-neutral: the phone, large-font and
+ * The Quotas tab (AN3) against `GET /accounts` fixtures. Display-neutral: the phone, large-font and
  * dark runs come from `tools/screens/capture.sh`; the two-column check runs where the window is wide enough.
  * Carries the 0.x `quotaTabShowsProviderUsageAndUnavailableEngines`.
  */

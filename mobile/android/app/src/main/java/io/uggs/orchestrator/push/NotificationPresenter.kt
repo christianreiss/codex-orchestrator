@@ -32,7 +32,7 @@ import io.uggs.orchestrator.ui.components.Engine
 import kotlin.math.roundToInt
 
 /**
- * Posts and cancels every notification of the app (PLAN §2.6). A push is the only thing that posts an alert;
+ * Posts and cancels every notification of the app. A push is the only thing that posts an alert;
  * [reconcile] is the one function that decides, from the unread ledger, the server snapshots ([Snapshots],
  * fed by [NotificationSync]), resolution tombstones and what is on screen, which notifications stay. It also
  * keeps the silent unread counter and the per-channel group summaries.
@@ -640,7 +640,7 @@ object NotificationPresenter {
         return style
     }
 
-    /** Opens [link] in the app (`orchestrator://…`, PLAN §2.1 navigation); distinct per link. */
+    /** Opens [link] in the app (`orchestrator://…`, navigation); distinct per link. */
     fun openIntent(context: Context, link: String): PendingIntent {
         val intent = Intent(Intent.ACTION_VIEW, link.toUri(), context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)

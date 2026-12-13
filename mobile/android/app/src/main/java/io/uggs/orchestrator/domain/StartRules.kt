@@ -51,7 +51,7 @@ fun startRequest(hostId: Long, engine: String, task: String, title: String, cwd:
     )
 
 /**
- * How a failed start is handled (PLAN §1.4 Start sheet): any 4xx except 408/429 is definitive (the sheet
+ * How a failed start is handled (Start sheet): any 4xx except 408/429 is definitive (the sheet
  * shows it and the pending start is cleared); 5xx, timeouts and lost responses leave the outcome unknown
  * ("Check again" resends the same `client_message_id`).
  */

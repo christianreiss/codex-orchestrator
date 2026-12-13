@@ -182,8 +182,7 @@ sentence case, never all-caps (`SectionHeader`, `Typography.sectionHeader`).
 - **Badges:** Chats shows the outstanding count from Pending (attention tone). Quotas = a dot: a larger error badge
   with "!" for a sign-in, a failed login or an engine without a usable account; a small amber dot for
   near quota or a hot pace. Hosts = count of hosts in Needs attention (Offline, or Problem: blocked,
-  messaging off, wrong user, host service error, no engine ready; `hostsWithProblems`), as PLAN §1.2
-  decides. Waiting approvals count towards Pending.
+  messaging off, wrong user, host service error, no engine ready; `hostsWithProblems`). Waiting approvals count towards Pending.
 - The Settings avatar ends every top-level app bar; Search sits in the Chats app bar. Agents provides the extended Start agent button.
 
 ## Motion (`Motion.kt`)

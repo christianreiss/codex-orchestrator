@@ -1,7 +1,7 @@
 package io.uggs.orchestrator.ui.theme
 
 /**
- * The colour token table (PLAN §1.7, "calm operations console"): slate neutrals, one indigo accent,
+ * The colour token table ("calm operations console"): slate neutrals, one indigo accent,
  * status by shape plus tone. Plain ARGB values so the contrast test runs on the JVM without Compose.
  *
  * Deviation from the plan table (reported in AN0b): the light `ok`, `attention`, `warning` and `idle`

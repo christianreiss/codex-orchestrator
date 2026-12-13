@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Captures every screen and state of the UI tests for one or more display configurations (PLAN §6 design runs).
+# Captures every screen and state of the UI tests for one or more display configurations.
 #
 #   tools/screens/capture-all.sh [--install] [--groups a,b,c] [--classes C1,C2] <out-dir> <config>...
 #

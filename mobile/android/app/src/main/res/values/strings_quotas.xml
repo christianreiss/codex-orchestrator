@@ -1,5 +1,5 @@
 <resources>
-    <!-- Quotas (AN3, PLAN §1.4 Quotas). Login and usage words follow the web console (account-state.ts). -->
+    <!-- Quotas (AN3). Login and usage words follow the web console (account-state.ts). -->
     <string name="quotas_updated_at">Updated %1$s</string>
     <string name="quotas_refresh_a11y">Updated %1$s. Refresh</string>
     <string name="quotas_refresh">Refresh</string>

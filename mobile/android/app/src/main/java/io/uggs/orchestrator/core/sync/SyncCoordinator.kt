@@ -35,7 +35,7 @@ fun interface ScopeHandler { suspend fun refresh(trigger: SyncTrigger) }
 data class ScopeStatus(val lastRunAt: Long? = null, val failures: Int = 0)
 
 /**
- * Maps live events to repository refreshes (PLAN §2.3 SyncCoordinator):
+ * Maps live events to repository refreshes (SyncCoordinator):
  * - each `changed` scope refreshes that scope's handlers, passing the S1 hints along;
  * - `hello` with `resync`, or a reconnect after more than [resyncAfterMs] down, refreshes every scope
  *   (`me` first, so capability changes apply before the other reads);

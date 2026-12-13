@@ -6,13 +6,13 @@ import io.uggs.orchestrator.core.model.Presence
 import io.uggs.orchestrator.core.time.epochMillis
 
 /*
- * Whether an agent can act on a message now, and what it is doing (PLAN §2.3 "Liveness").
+ * Whether an agent can act on a message now, and what it is doing ("Liveness").
  * Carried from 0.x NativeActivity.kt / MobileOverview.kt with the connection-shape fix: the owned
  * control plane reports `presence_source:"connection"` with `activity.expires_at:null` and a receiver
  * heartbeat that does not advance; that shape is trusted, never read as expired.
  */
 
-/** Listing class of a conversation: only [Live] and [Sleeping] agents appear in the inbox (PLAN §1.1). */
+/** Listing class of a conversation: only [Live] and [Sleeping] agents appear in the inbox. */
 enum class Liveness { Live, Sleeping, Offline, Ended }
 
 /** What a listed agent is doing. [WaitingForYou]: its question is open. [Unknown]: no fresh evidence. */
@@ -72,7 +72,7 @@ fun liveness(agent: AgentSession): Liveness {
     return if (!agent.readOnly && agent.presence in LIVE_PRESENCE) Liveness.Live else Liveness.Offline
 }
 
-/** Only live agents and sleeping daemon sessions are listed (PLAN §1.1). */
+/** Only live agents and sleeping daemon sessions are listed. */
 fun isListed(agent: AgentSession): Boolean = liveness(agent).let { it == Liveness.Live || it == Liveness.Sleeping }
 
 /**
@@ -155,7 +155,7 @@ fun sendability(agent: AgentSession): Sendability = when (liveness(agent)) {
     }
 }
 
-/** The one-word state the conversation header and inbox rows show (PLAN §1.4). */
+/** The one-word state the conversation header and inbox rows show. */
 enum class AgentState { Working, Ready, Busy, Sleeping, Offline, Ended }
 
 fun agentState(agent: AgentSession, now: Long): AgentState = when (liveness(agent)) {

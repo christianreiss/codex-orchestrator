@@ -69,7 +69,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/** Agent info (§1.4): engine, host, folder, session id (copy), "Open host". */
+/** Agent info: engine, host, folder, session id (copy), "Open host". */
 @Composable
 internal fun AgentInfoSheet(header: ConversationHeader, nav: AppNavigator, onDismiss: () -> Unit, onCopied: () -> Unit) {
     val agent = header.agent
@@ -116,7 +116,7 @@ private fun InfoField(label: String, value: String, mono: Boolean = false) {
     }
 }
 
-/** The members sheet (§1.4): presence word per member, "Open chat" (the whole row), End conference. */
+/** The members sheet: presence word per member, "Open chat" (the whole row), End conference. */
 @Composable
 internal fun MembersSheet(header: ConversationHeader, nav: AppNavigator, onDismiss: () -> Unit, onEnd: () -> Unit) {
     AppSheet(onDismiss, Modifier.testTag("members-sheet")) {

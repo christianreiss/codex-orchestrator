@@ -87,7 +87,7 @@ class BlobWriter(private val store: EncryptedFileStore) {
 
 /**
  * File names in the no-backup directory. The outbox keeps its 0.x name so pending sends survive the
- * upgrade; the transcript cache moves to a `v2` name and the 0.x cache is deleted once (PLAN §2.7).
+ * upgrade; the transcript cache moves to a `v2` name and the 0.x cache is deleted once.
  */
 object SessionFiles {
     const val OUTBOX = "chat-outbox.bin"

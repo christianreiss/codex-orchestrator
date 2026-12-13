@@ -88,7 +88,7 @@ import io.uggs.orchestrator.ui.theme.rememberAnimationsEnabled
 import kotlinx.serialization.json.Json
 
 /**
- * The paired app (PLAN §1.2, §1.7): the permitted bottom destinations in a `NavigationSuiteScaffold` (bar
+ * The paired app: the permitted bottom destinations in a `NavigationSuiteScaffold` (bar
  * below 600 dp, rail from 600 dp; hidden with a single destination and on phone detail screens), one
  * type-safe NavHost, the shell sheets, and the Inbox list pane beside the NavHost at ≥ 840 dp.
  *
@@ -324,7 +324,7 @@ private fun isTopLevelNav(destination: NavDestination): Boolean =
     destination.hasRoute<InboxRoute>() || destination.hasRoute<QuotasRoute>() || destination.hasRoute<HostsRoute>()
 
 /*
- * Transitions (PLAN §1.7): fade-through between tabs; shared-axis X for list → detail. In a two-pane window
+ * Transitions: fade-through between tabs; shared-axis X for list → detail. In a two-pane window
  * the Inbox ↔ conversation change happens inside the detail pane and only cross-fades.
  */
 private fun AnimatedContentTransitionScope<NavBackStackEntry>.isTabSwitch(): Boolean =

@@ -63,7 +63,7 @@ import io.uggs.orchestrator.ui.theme.Space
 import kotlinx.coroutines.delay
 
 /*
- * The Inbox rows (PLAN §1.4 row anatomy) on the shared InboxRow frame. Each row's test tag is its kind and
+ * The Inbox rows (row anatomy) on the shared InboxRow frame. Each row's test tag is its kind and
  * id (`agent:<id>`, `room:<id>`, `approval:<id>`, `failed-send:<id>`, `start:<id>`, `account:<engine>:<id>`).
  */
 
@@ -161,7 +161,7 @@ private fun OwnMessageLine(own: OwnLine, modifier: Modifier = Modifier) {
     val tone = deliveryTone(own.delivery.kind)
     if (own.text != null) {
         Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.half)) {
-            // Always the latest unconfirmed message: glyph and word (PLAN §1.6), never the glyph alone; as large as
+            // Always the latest unconfirmed message: glyph and word, never the glyph alone; as large as
             // the text it qualifies, its glyph growing with the font.
             DeliveryLabel(glyph, word, showWord = true, tone = tone, style = MaterialTheme.typography.bodyMedium)
             RowSupportingText(stringResource(R.string.inbox_you, own.text), maxLines = if (Layout.largeText) 3 else 1)
@@ -335,7 +335,7 @@ fun ApprovalRow(item: NeedsYouItem.Approval, now: Long, onReview: () -> Unit, mo
     )
 }
 
-/** A send the server refused for good (PLAN §1.6 `not_sent`): "Not sent to X", its text, Edit (opens the chat) or Discard. */
+/** A send the server refused for good (`not_sent`): "Not sent to X", its text, Edit (opens the chat) or Discard. */
 @Composable
 fun FailedSendRow(item: NeedsYouItem.FailedSend, target: String, text: String?, now: Long, onOpen: () -> Unit, onDiscard: () -> Unit, modifier: Modifier = Modifier) {
     InboxRow(
@@ -379,7 +379,7 @@ fun UnknownStartRow(item: NeedsYouItem.UnknownStart, checking: Boolean, stillUnk
                 RowSupportingText(stringResource(R.string.inbox_start_unknown_body), maxLines = 4)
                 // "Check again" came back without an answer again: say so (and announce it) instead of silently re-arming.
                 if (stillUnknown && !checking) {
-                    // A status is glyph + word + colour (PLAN §1.7), never tinted text alone.
+                    // A status is glyph + word + colour, never tinted text alone.
                     Row(
                         Modifier.testTag("start-still-unknown:${item.start.clientMessageId}").semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
                         horizontalArrangement = Arrangement.spacedBy(Space.s2),

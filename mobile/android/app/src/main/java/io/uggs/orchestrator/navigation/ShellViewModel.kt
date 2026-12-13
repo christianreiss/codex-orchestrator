@@ -17,7 +17,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
 /**
- * The shell's state (PLAN §2.1 navigation/): which phase to show, the link banner and the destination
+ * The shell's state (navigation/): which phase to show, the link banner and the destination
  * badges, all from the current session. One instance per activity.
  */
 @OptIn(ExperimentalCoroutinesApi::class)

@@ -55,14 +55,14 @@ import io.uggs.orchestrator.ui.components.WindowClass
 import io.uggs.orchestrator.ui.theme.Size
 import io.uggs.orchestrator.ui.theme.Space
 
-/** Font scale up to which the two windows of a row sit side by side on a wide window (PLAN §1.4). */
+/** Font scale up to which the two windows of a row sit side by side on a wide window. */
 private const val SIDE_BY_SIDE_MAX_SCALE = 1.15f
 
 /** Status chips of this tab wrap rather than end in an ellipsis (font scale 2.0 on a phone). */
 const val CHIP_MAX_LINES = 3
 
 /**
- * One account (`AccountQuotaRow`, PLAN §1.4): name and the two-part status, then the short and long windows.
+ * One account (`AccountQuotaRow`): name and the two-part status, then the short and long windows.
  * An account in use gets a 4 dp primary leading rail and the `surfaceContainerHigh` background.
  */
 @OptIn(ExperimentalLayoutApi::class)

@@ -11,7 +11,7 @@ import kotlinx.coroutines.launch
 
 /**
  * The FCM entry point (manifest `<service>`). AN0b placeholder: it keeps the token registered; message
- * handling (PushHandler → NotificationPresenter, PLAN §2.6) is AN5's.
+ * handling (PushHandler → NotificationPresenter) is AN5's.
  */
 class FirebaseService : FirebaseMessagingService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

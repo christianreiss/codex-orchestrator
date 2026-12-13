@@ -44,7 +44,7 @@ sealed interface QuickTarget {
 }
 
 /**
- * The long-press quick sheet (PLAN §1.4 Gestures): Open, Mark read, Notifications (direct: follow on/off;
+ * The long-press quick sheet (Gestures): Open, Mark read, Notifications (direct: follow on/off;
  * room: the three server modes), Open host, Stop (own daemon sessions; the caller confirms).
  */
 @Composable

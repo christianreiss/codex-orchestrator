@@ -32,7 +32,7 @@ sealed interface ConversationTarget {
     }
 }
 
-/** The whole screen as one value (PLAN §2.3); built by [ConversationViewModel]. */
+/** The whole screen as one value; built by [ConversationViewModel]. */
 @Immutable
 data class ConversationUi(
     val target: ConversationTarget,

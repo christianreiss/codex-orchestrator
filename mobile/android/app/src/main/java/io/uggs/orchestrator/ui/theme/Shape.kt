@@ -4,7 +4,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Shapes
 import androidx.compose.ui.unit.dp
 
-/** Shapes (PLAN §1.7): chips 8, cards and row containers 12, bubbles 18, sheets and FAB 28. */
+/** Shapes: chips 8, cards and row containers 12, bubbles 18, sheets and FAB 28. */
 object AppShape {
     val Chip = RoundedCornerShape(8.dp)
     val Card = RoundedCornerShape(12.dp)

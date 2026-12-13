@@ -40,7 +40,7 @@ import io.uggs.orchestrator.ui.theme.tabular
 const val LARGE_TEXT_SCALE = 1.3f
 
 /**
- * The shared row frame of the Inbox, Search and Hosts lists (PLAN §1.4 row anatomy; agents and rooms look
+ * The shared row frame of the Inbox, Search and Hosts lists (row anatomy; agents and rooms look
  * identical). Min height 64 dp, grows with its content. The title wraps to two lines (three at large text)
  * and host chip and time move to their own line, so identities stay complete.
  *

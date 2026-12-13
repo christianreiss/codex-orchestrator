@@ -15,7 +15,7 @@ import io.uggs.orchestrator.domain.pushActions
 import io.uggs.orchestrator.navigation.DeepLinks
 
 /**
- * The buttons of the app's notifications (PLAN §1.3 #5 and #29, §2.6). Every action but "Mark read" needs
+ * The buttons of the app's notifications. Every action but "Mark read" needs
  * the device unlocked (`setAuthenticationRequired`, from Android 12; below it [NotificationActionReceiver] refuses
  * them while the device is locked): an answer, a typed reply or a deny can steer work.
  * Approvals offer Deny and Review only; allowing access always goes through the approval sheet, which

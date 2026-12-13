@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** PLAN §1.7: every text/background token pair reaches 4.5:1 in both themes, computed from the token table. */
+/** Every text/background token pair reaches 4.5:1 in both themes, computed from the token table. */
 class ContrastTest {
     private fun failures(scheme: PaletteScheme) = Palette.textPairs(scheme)
         .mapValues { (_, pair) -> Contrast.ratio(pair.first, pair.second) }

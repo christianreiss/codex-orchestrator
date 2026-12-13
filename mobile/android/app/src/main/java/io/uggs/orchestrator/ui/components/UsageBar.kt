@@ -32,7 +32,7 @@ import io.uggs.orchestrator.ui.theme.Size
 import io.uggs.orchestrator.ui.theme.Space
 import io.uggs.orchestrator.ui.theme.tabular
 
-/** The server's usage `level` (console thresholds 80/95, PLAN §1.3 #17). [Unknown]: no reading, no fill. */
+/** The server's usage `level` (console thresholds 80/95). [Unknown]: no reading, no fill. */
 enum class UsageLevel { Ok, Warning, Danger, Unknown }
 
 @Composable

@@ -23,7 +23,7 @@ sealed interface LoadStatus {
 }
 
 /**
- * The state of one repository (PLAN §2.3). Data stays visible when a refresh fails: the UI then
+ * The state of one repository. Data stays visible when a refresh fails: the UI then
  * says "as of [loadedAt]" next to the error.
  */
 data class Resource<out T>(val data: T? = null, val loadedAt: Long? = null, val status: LoadStatus = LoadStatus.Idle) {

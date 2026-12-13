@@ -81,7 +81,7 @@ fun ErrorState(title: String, modifier: Modifier = Modifier, body: String? = nul
 }
 
 /**
- * A per-scope notice ("Couldn't load rooms · Retry") that never hides other content (PLAN §1.4): the one inset,
+ * A per-scope notice ("Couldn't load rooms · Retry") that never hides other content: the one inset,
  * tone-coloured card for scoped problems (Inbox read errors, Search errors and limits). [asOf] adds "showing data
  * from 14:02" when older data stays visible. At large text Retry goes under the words, as in [LinkBanner], so the
  * sentence keeps whole words.

@@ -102,7 +102,7 @@ class RemoteLiveTest {
     }
 
     /**
-     * Mapped to AN2 (PLAN §4.2): start a daemon agent from Hosts, send a follow-up from the conversation and check
+     * Mapped to AN2: start a daemon agent from Hosts, send a follow-up from the conversation and check
      * the native transcript continues. It needs the new Start sheet (AN4) and composer (AN2), which replace the
      * 0.x tags this test drove; AN2 rewrites it on the same `-e livePairingPath` gate.
      */

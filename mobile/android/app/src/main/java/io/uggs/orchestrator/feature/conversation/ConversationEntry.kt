@@ -80,7 +80,7 @@ import io.uggs.orchestrator.ui.theme.rememberHaptics
 import kotlinx.coroutines.delay
 
 /**
- * The conversation (PLAN §1.4): a direct chat or a room, by [key] (`<session id>` or `room:<id>`). [inPane]: the
+ * The conversation: a direct chat or a room, by [key] (`<session id>` or `room:<id>`). [inPane]: the
  * right pane of the two-pane Inbox (no back arrow, the list pane owns the banner).
  */
 @Composable
@@ -187,7 +187,7 @@ private fun ConversationScreen(vm: ConversationViewModel, nav: AppNavigator, inP
             // Snackbars sit at the bottom of the timeline, above the decision bar and the composer: never over the field (DESIGN ACC-3).
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).testTag("conversation-snackbar"))
         }
-        // The composer stays while the first load fails: sends queue in the outbox as they do offline (§1.4).
+        // The composer stays while the first load fails: sends queue in the outbox as they do offline.
         if (ui.body == BodyState.Ready || ui.body == BodyState.Loading || ui.body is BodyState.Failed) {
             StaleStrip(ui, onRetry = vm::refresh)
             ui.decision?.let { DecisionBar(it, vm, ui.composer.answering, focus) }

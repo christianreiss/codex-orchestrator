@@ -14,7 +14,7 @@ import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 
 /**
- * Every server code the Quotas tab shows has a word in English and German (PLAN §4.2 AN3): the code enums are
+ * Every server code the Quotas tab shows has a word in English and German (AN3): the code enums are
  * enumerated, each label resource is looked up by name in `values/` and `values-de/strings_quotas.xml`.
  */
 class QuotaTextTest {

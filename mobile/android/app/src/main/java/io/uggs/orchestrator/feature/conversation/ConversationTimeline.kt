@@ -98,7 +98,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
- * The timeline (PLAN §1.4), newest at the bottom: a reversed list, so it follows new messages while the
+ * The timeline, newest at the bottom: a reversed list, so it follows new messages while the
  * operator reads the end and holds its place while they read history ("New messages" pill instead).
  */
 @Composable
@@ -324,7 +324,7 @@ private fun Quote(preview: ReplyPreview) {
     }
 }
 
-/** Time, delivery glyph/word and actions under an own message, outside the bubble (§1.4). */
+/** Time, delivery glyph/word and actions under an own message, outside the bubble. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun OwnFooter(row: ConversationRow.Bubble, vm: ConversationViewModel) {
@@ -405,7 +405,7 @@ private fun RoomAskLine(delivery: DeliveryUi.RoomAskUi, time: String, key: Strin
                     Column(Modifier.fillMaxWidth().heightIn(min = Size.TouchMin).padding(horizontal = Space.s3, vertical = Space.s2)
                         .testTag("room-ask-member-${member.addressId}").clearAndSetSemantics { contentDescription = "$name, $word" }) {
                         Text(name, style = MaterialTheme.typography.bodyMedium)
-                        // Glyph + word (§1.7): the same delivery glyphs as a direct conversation.
+                        // Glyph + word: the same delivery glyphs as a direct conversation.
                         DeliveryLabel(recipientGlyph(member.state), word,
                             tone = if (tone == StatusTone.Error) DeliveryTone.Error else DeliveryTone.Muted, style = MaterialTheme.typography.labelMedium)
                     }

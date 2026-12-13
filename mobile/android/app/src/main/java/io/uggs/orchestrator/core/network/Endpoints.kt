@@ -5,7 +5,7 @@ import java.net.URLEncoder
 
 /**
  * Every `/companion/v1` path the app calls, in one place. Paths are relative to `$server/companion/v1`.
- * Deviations from PLAN §3 (verified against `api/src/routes/companion`): the live socket is `/ws`
+ * Deviations from the original design (verified against `api/src/routes/companion`): the live socket is `/ws`
  * (there is no `/live`), and agent starts go to `/daemon-sessions` (there is no `/start`).
  */
 object Endpoints {

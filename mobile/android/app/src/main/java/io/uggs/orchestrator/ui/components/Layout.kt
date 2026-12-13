@@ -18,7 +18,7 @@ import androidx.compose.ui.unit.sp
 import io.uggs.orchestrator.ui.theme.Gutter
 
 /**
- * Window classes (PLAN §1.7): Compact < 600 dp (bottom bar, single pane), Medium 600–839 dp (rail, single
+ * Window classes: Compact < 600 dp (bottom bar, single pane), Medium 600–839 dp (rail, single
  * pane centred), Expanded ≥ 840 dp (rail, list + detail panes; Quotas two columns).
  */
 enum class WindowClass {

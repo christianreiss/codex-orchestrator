@@ -38,7 +38,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** What an item's own action is doing (PLAN §2.3: per-item action state, no global busy flag). */
+/** What an item's own action is doing (per-item action state, no global busy flag). */
 sealed interface ActionState {
     data object Running : ActionState
     data class Failed(val problem: InboxProblem) : ActionState
@@ -83,7 +83,7 @@ fun inboxSources(session: SessionGraph, unread: Flow<UnreadSnapshot>, clock: Clo
     }
 }
 
-/** The Inbox tab badge: the "Needs you" count, from the same derivation as the screen (PLAN §1.2). */
+/** The Inbox tab badge: the "Needs you" count, from the same derivation as the screen. */
 /**
  * Sends hidden behind the "Undo" snackbar, per pairing. The navigation badge reads them too, so it drops a
  * discarded send at once instead of when the undo window ends (it lagged up to [DISCARD_UNDO_MS]).
@@ -138,7 +138,7 @@ class InboxViewModel(private val session: SessionGraph, private val ledger: Unre
     private fun running(key: String) = actionState.value[key] == ActionState.Running
 
     /**
-     * Pull-to-refresh: re-reads every Inbox scope in parallel and returns when all answered (PLAN §1.4: a
+     * Pull-to-refresh: re-reads every Inbox scope in parallel and returns when all answered (a
      * real refresh, not a timer). Without `/me` yet, `/me` is read first.
      */
     fun refresh() {
@@ -158,7 +158,7 @@ class InboxViewModel(private val session: SessionGraph, private val ledger: Unre
         }
     }
 
-    /** An inline choice (≤ 3) answers the agent's open question through the outbox (PLAN §4.2 AN1). */
+    /** An inline choice (≤ 3) answers the agent's open question through the outbox (AN1). */
     fun answer(agent: AgentSession, choice: InlineChoice) {
         val key = "agent:${agent.id}"
         val prompt = answerPrompt(agent) ?: return

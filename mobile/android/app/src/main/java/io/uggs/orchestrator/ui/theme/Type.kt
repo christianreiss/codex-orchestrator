@@ -41,7 +41,7 @@ private fun style(size: Int, line: Int, weight: FontWeight, tracking: Double = 0
 )
 
 /**
- * The type scale (PLAN §1.7). The floor is 12 sp: `labelSmall` is 12 sp too, so nothing renders at 11.
+ * The type scale. The floor is 12 sp: `labelSmall` is 12 sp too, so nothing renders at 11.
  * Inter is slightly wide; a small negative tracking on the large sizes keeps titles compact.
  */
 val AppTypography = Typography(

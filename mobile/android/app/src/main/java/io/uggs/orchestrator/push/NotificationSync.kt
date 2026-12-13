@@ -20,7 +20,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 /**
- * Feeds the [NotificationPresenter] from one pairing's repositories (PLAN §2.6 "snapshot refreshes call
+ * Feeds the [NotificationPresenter] from one pairing's repositories ("snapshot refreshes call
  * reconcile()"): the unread ledger, `/me` (whether replies may notify), and the agents, approvals and
  * accounts snapshots (a question, notice, approval or quota warning the server no longer has goes). Started
  * per session by the app's session lifecycle; it stops with the session's scope.

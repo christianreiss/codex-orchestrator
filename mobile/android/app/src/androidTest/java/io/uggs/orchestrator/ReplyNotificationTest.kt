@@ -33,7 +33,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * The 0.10.2 reply-notification rules (PLAN §2.6, carried from `ReplyNotificationTest`) on the 1.0 presenter:
+ * The 0.10.2 reply-notification rules (carried from `ReplyNotificationTest`) on the 1.0 presenter:
  * Android's real NotificationManager, pushes through [CompanionTestServer.push], the unread ledger of a
  * paired session in the background (no activity: no snapshot refresh races the ledger). The 0.x
  * "notifications off" switch is the presenter's replies policy (`/me.notifications` and transcript
@@ -95,7 +95,7 @@ class ReplyNotificationTest {
         val background = manager.getNotificationChannel(NotificationChannels.BACKGROUND)
         assertFalse(messages.canShowBadge())
         assertTrue(background.canShowBadge())
-        assertEquals("PLAN §1.3 #28: the counter channel is silent (min)", NotificationManager.IMPORTANCE_MIN, background.importance)
+        assertEquals("The counter channel is silent (min)", NotificationManager.IMPORTANCE_MIN, background.importance)
         assertNull(background.sound)
         for (entry in replies()) {
             assertEquals(NotificationChannels.MESSAGES, entry.notification.channelId)

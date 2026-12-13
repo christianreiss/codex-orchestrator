@@ -11,7 +11,7 @@ import io.uggs.orchestrator.core.model.text
 import io.uggs.orchestrator.core.time.epochMillis
 
 /**
- * The delivery vocabulary of an own message (PLAN §1.6). The first four are local (the server has not
+ * The delivery vocabulary of an own message. The first four are local (the server has not
  * confirmed the message); the rest come from the server's S6 `delivery.state`.
  */
 enum class DeliveryKind {
@@ -123,7 +123,7 @@ fun receiptIndex(events: List<TranscriptEvent>): Map<String, String> {
 }
 
 /**
- * The delivery of one own message (PLAN §1.3 #12). Precedence:
+ * The delivery of one own message. Precedence:
  * 1. a server S6 delivery for the message (by message or client id);
  * 2. while the server has not confirmed the message, the local outbox state ([local]);
  * 3. the 0.x receipt fallback from transcript events ([receipts]).

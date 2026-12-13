@@ -47,7 +47,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * One direct conversation on the test server (PLAN §1.4–§1.6): the agent card (`POST /agents`), its
+ * One direct conversation on the test server: the agent card (`POST /agents`), its
  * transcript (`GET /agents/{id}/events`, tail and `after=` pages with S6 `deliveries`), sends, answers and
  * withdrawals. Fixtures live in `androidTest/assets/fixtures/conversation/`; `{{ago:N}}` is N seconds ago.
  */
@@ -177,7 +177,7 @@ internal fun ComposeTestRule.waitForDelivery(key: String, word: String, timeout:
 internal fun ComposeTestRule.deliveryWordShown(key: String): Boolean = onAllNodes(hasTestTag("delivery-state") and hasAnyAncestor(hasTestTag("delivery-$key")), useUnmergedTree = true)
     .fetchSemanticsNodes().first().config.getOrElseNullable(SemanticsProperties.ContentDescription) { null } != null
 
-/** Direct conversations (PLAN §1.4, §1.6): timeline, delivery ladder, withdraw, decision bar, states. */
+/** Direct conversations: timeline, delivery ladder, withdraw, decision bar, states. */
 @RunWith(AndroidJUnit4::class)
 class ConversationUiTest {
     @get:org.junit.Rule(order = 0) val server = CompanionTestServer()
@@ -263,7 +263,7 @@ class ConversationUiTest {
         return top
     }
 
-    /** Each of [tags] is on screen and ends above the keyboard (PLAN §1.4: the keyboard keeps the composer visible). */
+    /** Each of [tags] is on screen and ends above the keyboard (the keyboard keeps the composer visible). */
     private fun assertAboveKeyboard(vararg tags: String) {
         val keyboard = imeTop() ?: error("the keyboard is not shown")
         for (tag in tags) {

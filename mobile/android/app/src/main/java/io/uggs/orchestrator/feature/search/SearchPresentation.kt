@@ -20,7 +20,7 @@ import io.uggs.orchestrator.domain.isLiveRoom
 import java.util.Locale
 
 /*
- * Pure derivation of the Search screen (PLAN decision #7): one full-screen surface whose empty query is
+ * Pure derivation of the Search screen: one full-screen surface whose empty query is
  * "Recent" (the history the Inbox no longer lists) and whose query shows two groups, local conversation
  * matches and the server's message hits. Nothing here acknowledges a reply.
  */
@@ -120,7 +120,7 @@ private val RECENT_STATES = setOf(AgentState.Offline, AgentState.Ended, AgentSta
 
 /**
  * Recent (empty query): offline, ended and sleeping chats and rooms without an online member, newest
- * first (PLAN decision #7). Live chats are in the Inbox and do not repeat here.
+ * first. Live chats are in the Inbox and do not repeat here.
  */
 fun recentItems(all: List<ConversationItem>): List<ConversationItem> = all.filter {
     when (it) {

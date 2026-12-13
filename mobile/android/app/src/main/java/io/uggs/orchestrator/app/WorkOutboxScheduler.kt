@@ -13,7 +13,7 @@ import io.uggs.orchestrator.data.outbox.OutboxWorker
 import java.util.concurrent.TimeUnit
 
 /**
- * The outbox's background scheduler (PLAN §2.5): one unique [OutboxWorker] with a network constraint,
+ * The outbox's background scheduler: one unique [OutboxWorker] with a network constraint,
  * expedited when the app's quota allows (otherwise it runs as ordinary work; below Android 12 the worker
  * shows a silent `background` notification while it runs) and backoff 10 s exponential. Re-enqueued when ops
  * are pending at restore and by every notification action.

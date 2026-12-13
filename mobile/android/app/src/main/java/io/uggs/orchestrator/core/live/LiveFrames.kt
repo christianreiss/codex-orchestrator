@@ -11,7 +11,7 @@ import io.uggs.orchestrator.core.model.text
 import kotlinx.serialization.json.JsonObject
 import kotlin.random.Random
 
-/** The scopes the app subscribes to; the server filters them by capability (PLAN §3 S1). */
+/** The scopes the app subscribes to; the server filters them by capability (S1). */
 object LiveScopes {
     const val ME = "me"
     const val AGENTS = "agents"

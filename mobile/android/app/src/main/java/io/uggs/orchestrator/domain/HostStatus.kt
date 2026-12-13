@@ -4,7 +4,7 @@ import io.uggs.orchestrator.core.model.Host
 import io.uggs.orchestrator.core.model.HostStatusCode
 
 /*
- * Host status and reasons (PLAN §1.4 Hosts). Reads both host shapes: the S8 fleet view carries the
+ * Host status and reasons (Hosts). Reads both host shapes: the S8 fleet view carries the
  * server's `status`; the default daemon-only cards are derived with the same precedence the server uses
  * (`docs/interface-api.md` › Hosts fleet view). Replaces 0.x HostsScreen.kt `hostReason`/`defaultHostEngine`.
  */
@@ -84,7 +84,7 @@ fun hostSummary(hosts: List<Host>): Map<HostStatusCode, Int> = hosts.groupingBy(
 /** Needs attention first by severity (problem, then offline), then alphabetical by FQDN. */
 val attentionOrder: Comparator<Host> = compareBy<Host>({ if (hostStatus(it) == HostStatusCode.Problem) 0 else 1 }, { it.fqdn.orEmpty().lowercase() }, { it.hostId })
 
-/** The Hosts badge (PLAN §1.2): hosts that are offline or have a problem (error, blocked, wrong user). */
+/** The Hosts badge: hosts that are offline or have a problem (error, blocked, wrong user). */
 fun hostsWithProblems(hosts: List<Host>): Int = hosts.count(::needsAttention)
 
 /**

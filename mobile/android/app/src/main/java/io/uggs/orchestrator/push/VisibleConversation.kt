@@ -8,7 +8,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * The conversation on screen right now (PLAN §2.6), process-wide: its replies are recorded but post without
+ * The conversation on screen right now, process-wide: its replies are recorded but post without
  * sound or heads-up, its room pushes are skipped, and the server is told through `PATCH /device`
  * `visible_session_id` so it does not push them at all. The server keeps the mark for 45 s, so it is renewed
  * every [RENEW_MS] while the screen stays resumed, and cleared when it pauses or the conversation closes.
