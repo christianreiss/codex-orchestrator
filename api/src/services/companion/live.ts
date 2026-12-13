@@ -1,4 +1,5 @@
 import { wsPublisher } from '../../ws/publisher.js';
+import { trafficCensus } from '../../observability/traffic-census.js';
 import type { OwnedTableName, StateRow } from '../../control-plane/state/catalog.js';
 import type { OwnerStateChanges, OwnerStateSnapshot } from '../../control-plane/state/store.js';
 
@@ -291,10 +292,10 @@ export class CompanionLive {
   private activityRunning?: Promise<void>;
 
   constructor(private readonly sources: CompanionLiveSources) {
-    this.interval = setInterval(() => { for (const client of this.clients) this.send(client, { type: 'ping' }); }, 15_000);
+    this.interval = setInterval(() => trafficCensus.tick('companion-ping', () => { for (const client of this.clients) this.send(client, { type: 'ping' }); }), 15_000);
     if (this.sources.roomActivity) {
       this.activity = setInterval(() => {
-        if (this.activeRooms.size) void this.refreshActivity();
+        if (this.activeRooms.size) void trafficCensus.tick('companion-room-activity', () => this.refreshActivity());
       }, ROOM_ACTIVITY_RENEW_MS);
       this.activity.unref();
     }
@@ -356,6 +357,7 @@ export class CompanionLive {
         return;
       }
       client.socket.send(JSON.stringify({ ...frame, ts: new Date().toISOString() }));
+      trafficCensus.wsOut('companion', String(frame.type));
     } catch {
       this.close(client, 1013);
     }
@@ -376,7 +378,7 @@ export class CompanionLive {
     if (this.running || this.scheduled) return;
     this.scheduled = setTimeout(() => {
       this.scheduled = undefined;
-      this.running = this.flush().finally(() => {
+      this.running = trafficCensus.tick('companion-flush', () => this.flush()).finally(() => {
         this.running = undefined;
         if (this.pending.size) this.schedule();
       });

@@ -27,6 +27,7 @@ import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '.
 import { decrypt } from '../security/secret-box.js';
 import { wsPublisher } from '../ws/publisher.js';
 import { mutateOwnerState, ownerRuntimeFor, withOwnerBackgroundScope } from '../control-plane/state/runtime.js';
+import { trafficCensus } from '../observability/traffic-census.js';
 import type { PersistenceTransaction } from '../control-plane/persistence.js';
 import { currentNativePrincipal } from '../control-plane/state/native-principal.js';
 import { AgentTransfersService } from './agent-transfers.js';
@@ -1141,7 +1142,7 @@ export function startSlopJobsWorker(
     } catch {
       return;
     }
-    active = withOwnerBackgroundScope(() => service.sweep()).catch((err) => {
+    active = trafficCensus.tick('slop-jobs-sweep', () => withOwnerBackgroundScope(() => service.sweep())).catch((err) => {
       app.log.error({ err }, 'slop job sweep failed');
       return Date.now() + 15_000;
     }).then((next) => {

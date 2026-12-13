@@ -6723,6 +6723,19 @@ is retained between frames. The 15-second connection recheck remains active.
 - `GET /admin/communicators`: requires `hosts.read`; reports the API process's live communicator connections, users, versions, client counts and last sync. Each connection carries `api_version` (the communicator API level the owner stated in its handshake, or `null`).
 - `GET /admin/communicators/routes`: requires `hosts.read`; counts the requests communicators tunnel into this API process (`app.inject`), which the reverse proxy never sees. Answers `{since, window_minutes: 15, routes: [{route, total, errors, recent, recent_per_second}]}`, busiest in the last 15 minutes first. `route` is the method and path with UUID/hex segments as `:id` and numbers as `:n`, without the query; `errors` counts answers of 400 and above. In memory, per API process, since its start; at most 400 routes, the rest is counted under `OTHER (route table full)`.
 
+- `GET /admin/traffic`: requires `admin.read`; the traffic census of this API process, see *Traffic census* below.
+
+### Traffic census
+
+Counts what asks this API process for work, so idle traffic can be ranked and removed. In memory, per process; nothing is stored in the database and nothing identifying (no ids, keys, payloads or addresses) enters it. Each interval (`TRAFFIC_CENSUS_INTERVAL_SECONDS`, default 900; `0` turns the log line off) counts:
+
+- `http`: requests as `<METHOD> <route pattern> | <client> [| via <channel>]`. The route is Fastify's pattern (`/companion/v1/agents/:id`), `(unmatched)` for 404s. Requests a communicator tunnels in (`app.inject`) carry `via communicator`; one a worker injects carries `via timer`. `<client>` comes from headers only: `cxx <persona> [<x-cxx-version>]` (`cdx|clx|cgx|ckx/…` user agents), `cxx <tool>` (`cxx-startup-update`, `cdx-wrapper-update-check`, …), `android` (okhttp), `plasmoid` (a `Mozilla/…` user agent with a bearer: the KDE widget's QML XHR), `browser` (the console), `external` (`/external/*`), `healthcheck` (`/healthz`, `/readyz`), `none`, else `ua:<product>`.
+- `ws`: WebSocket frames as `in|out <channel> <type>`; channels `communicator`, `daemon`, `companion`, `admin`; a communicator reply is `out communicator response`.
+- `timers`: callbacks of owner deadlines by key with ids folded to `*` (`worker:quota-pace`, `outbox:*`, `host-auth-usage`) and of the few raw intervals (`communicator-auth-recheck`, `companion-ping`, `companion-flush`, `companion-room-activity`, `slop-jobs-sweep`).
+- `db`: every SQL statement mysql2 sends (its `mysql2:query`/`mysql2:execute` diagnostics channels, so the owner's held connection is included). `total` and `by_source` count `statements, reads, writes, begins, commits, rollbacks`; `statements` counts `<source> | <VERB> <first table>`. The source is the request, frame or timer whose async context issued the statement (`http POST /external/v1/heartbeat`, `ws communicator heartbeat`, `timer worker:chatgpt-usage`), else `unattributed` (boot, process-level work).
+
+Each list keeps at most 400 keys; the rest is counted under `OTHER (table full)`. At the end of an interval the API writes one `info` line with message `traffic census` and field `census` (`since`, `until`, `seconds`, and the 40 largest entries per list), then starts the next interval empty; a clean shutdown writes the partial interval. `GET /admin/traffic` answers `{interval_seconds, current, last}`: the running interval and the last complete one, each with every entry.
+
 See [CoCo Communicator](communicator.md) for the local socket, reconnect and rollout contract.
 
 From cxx 0.9.74, communicator HTTPS transfers use the signed host key and remove

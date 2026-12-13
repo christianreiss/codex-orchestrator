@@ -1,5 +1,6 @@
 import { authorizeAgentInsecureEnable } from '../control-plane/streams/insecure-enable.js';
 import { startOwnerWorker } from '../ops/owner-worker.js';
+import { trafficCensus } from '../observability/traffic-census.js';
 import { daemonSweepObligations } from '../control-plane/streams/daemon-deadlines.js';
 import { ownerRuntimeFor, withOwnerRequestScope, setOwnerRequestPrincipal } from '../control-plane/state/runtime.js';
 import { StreamAuthorization } from '../control-plane/streams/authorization.js';
@@ -237,7 +238,10 @@ export function attachHostDaemonSocket(socket: DaemonSocket, req: FastifyRequest
         closed = false;
       let chain = Promise.resolve();
       const send = (data: unknown) => {
-        if (!closed) socket.send(JSON.stringify(data));
+        if (closed) return;
+        const type = (data as { type?: unknown } | null)?.type;
+        trafficCensus.wsOut('daemon', typeof type === 'string' ? type : 'reply');
+        socket.send(JSON.stringify(data));
       };
       let pendingWake = false;
       const poll = () => {
@@ -286,7 +290,7 @@ export function attachHostDaemonSocket(socket: DaemonSocket, req: FastifyRequest
         } catch {socket.close(1008,'Authorization changed');}
       };
       const stopOwner=runtime.state.subscribe(ownerChanged);
-      socket.on('message', (raw: { toString(): string }) => {
+      socket.on('message', (raw: { toString(): string }) => trafficCensus.run('ws', 'ws daemon frame', () => {
         chain = chain
           .then(() => withOwnerRequestScope(async () => {
             const msg = z
@@ -296,6 +300,8 @@ export function attachHostDaemonSocket(socket: DaemonSocket, req: FastifyRequest
                 payload: z.object({}).catchall(z.unknown()).default({}),
               })
               .parse(JSON.parse(raw.toString()));
+            trafficCensus.wsIn('daemon', msg.type.slice(0, 40));
+            trafficCensus.relabel(`ws daemon ${msg.type.slice(0, 40)}`);
             try {
               const kill={version:runtime.state.snapshot().setting('api_disabled')};
               if (kill?.version === '1') {
@@ -367,7 +373,7 @@ export function attachHostDaemonSocket(socket: DaemonSocket, req: FastifyRequest
           .catch(() => {
             socket.close(1008, 'Invalid daemon frame');
           });
-      });
+      }));
       socket.on('close', () => {
         closed = true;
         clearInterval(timer);

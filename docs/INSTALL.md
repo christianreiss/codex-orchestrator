@@ -250,6 +250,13 @@ Prefer `bin/install.sh` to generate `.env`. If you edit manually instead:
      imported and no exporter connection exists. Endpoint, headers and sampling
      use the standard `OTEL_EXPORTER_OTLP_*` / `OTEL_TRACES_SAMPLER*` variables
      read by the SDK itself. See `docs/wrapper-v2-architecture.md`.
+   - Traffic census: `TRAFFIC_CENSUS_INTERVAL_SECONDS` (default 900, `0`
+     turns it off) writes one `traffic census` log line per interval with the
+     requests by route and client kind, WebSocket frames, timer ticks and SQL
+     statements by the work that issued them; `GET /admin/traffic` reads the
+     running and the last interval. In memory only. To rank idle traffic, read
+     a weekday's lines with `docker compose logs api | grep 'traffic census'`.
+     See `docs/interface-api.md` → *Traffic census*.
    - Usage telemetry: ChatGPT refresh obligations run inside the sole API
      owner, using `CHATGPT_USAGE_CRON_INTERVAL` (default 900 seconds) and the
      service's five-minute cooldown. Configure `CHATGPT_BASE_URL` and

@@ -1,4 +1,5 @@
 import { withOwnerBackgroundScope } from './state/runtime.js';
+import { timerName, trafficCensus } from '../observability/traffic-census.js';
 export interface DeadlineClock {
   now(): number;
   set(callback: () => void, delayMs: number): unknown;
@@ -120,7 +121,9 @@ export class DeadlineQueue {
     for (const entry of due) {
       if (this.closed) break;
       try {
-        Promise.resolve(withOwnerBackgroundScope(() => entry.run())).catch((error) =>
+        // The timer was armed inside whichever request scheduled last; the census
+        // bills the entry to its own key instead.
+        Promise.resolve(trafficCensus.tick(timerName(entry.key), () => withOwnerBackgroundScope(() => entry.run()))).catch((error) =>
           this.onError(error, entry.key),
         );
       } catch (error) {
