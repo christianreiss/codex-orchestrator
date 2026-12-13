@@ -329,7 +329,7 @@ answers, withdraws, starts, the sign-out revoke and feedback. Each item keeps it
 ## Dictation
 
 The composer mic records a clip and sends it to the speech service the paired server names in
-`/me.dictation_url` (an `https://` address; optional). Without one, or with any other scheme, there is no
+`/me.dictation_url` (an `https://` address, set on the server with `COMPANION_DICTATION_URL`; null when unset). Without one, or with any other scheme, there is no
 dictation: the mic is hidden and Settings says "Not set up on this server". The recognized text is added to
 the draft for review; nothing is sent automatically.
 
@@ -349,7 +349,7 @@ the draft for review; nothing is sent automatically.
 All under `/companion/v1` with the device bearer. The app reads them as nullable typed fields and ignores
 unknown ones.
 
-- `GET /me`: `companion_api` (must be ≥ 2), `dictation_url` (optional; the server does not send it yet, so the mic stays hidden), `capabilities`, `device_expires_at`, `server_version`,
+- `GET /me`: `companion_api` (must be ≥ 2), `dictation_url` (the server sends `COMPANION_DICTATION_URL`, or null; null hides the mic), `capabilities`, `device_expires_at`, `server_version`,
   `push_protocol`, `resolved_push_protocol`, the view flags `accounts_protocol`, `delivery_protocol`,
   `rooms_live_protocol`, `hosts_fleet_protocol`, `room_send_timing_protocol` (gates the room composer's "Deliver during the current turn"), and the 0.x flags it still reads (`read_sync_protocol`,
   `room_delta_protocol`, `search_protocol`, `portal_queue_protocol`, `feedback_protocol`, …).

@@ -52,6 +52,7 @@ describe.skipIf(!handle)('Android companion with real MySQL', { timeout: 120_000
     ...loadTestEnv(),
     PUBLIC_BASE_URL: 'https://fleet.example',
     COMPANION_FIREBASE_PROJECT_ID: 'test-project',
+    COMPANION_DICTATION_URL: 'https://voice.example.org',
     COMPANION_FIREBASE_CREDENTIAL_FILE: '/unused/test-credential',
   };
   let owner: SqlOwner, ctx: { db: Database; env: typeof env; keyring: Keyring }, devices: CompanionDevices;
@@ -255,6 +256,16 @@ describe.skipIf(!handle)('Android companion with real MySQL', { timeout: 120_000
       read_sync_protocol: 1,
     });
     expect(me.json()).toHaveProperty('server_version');
+    // The speech service the app dictates to; an installation that sets none sends null and the app hides the mic.
+    expect(me.json().dictation_url).toBe('https://voice.example.org');
+    const bare = Fastify();
+    bare.decorate('requireAdmin', async () => {});
+    bare.decorate('requireCapability', () => async () => {});
+    await bare.register(envelopePlugin);
+    await registerCompanionRoutes(bare, { ...ctx, env: { ...env, COMPANION_DICTATION_URL: undefined, COMPANION_FIREBASE_CREDENTIAL_FILE: undefined } });
+    await bare.ready();
+    expect((await bare.inject({ url: '/companion/v1/me', headers })).json().dictation_url).toBeNull();
+    await bare.close();
     for (const value of [0, 4, '2', 1.5, null]) {
       const refused = await app.inject({ method: 'PATCH', url: '/companion/v1/device', headers, payload: { push_protocol: value } });
       expect(refused.statusCode).toBe(400);

@@ -261,6 +261,14 @@ const schema = z
     COMPANION_FIREBASE_API_KEY: z.string().optional(),
     COMPANION_FIREBASE_SENDER_ID: z.string().optional(),
     COMPANION_FIREBASE_CREDENTIAL_FILE: z.string().optional(),
+    // The speech-to-text service the app dictates to, sent in `/companion/v1/me.dictation_url`. HTTPS origin only.
+    COMPANION_DICTATION_URL: z.preprocess(
+      (v) => (typeof v === 'string' && !v.trim() ? undefined : v),
+      z.string()
+        .refine(v => canonicalConnectorOrigin(v) !== null, 'Dictation URL must be an HTTPS origin without credentials, path, query or fragment')
+        .transform(v => canonicalConnectorOrigin(v)!)
+        .optional(),
+    ),
 
     // SMTP
     SMTP_HOST: z.string().optional(),

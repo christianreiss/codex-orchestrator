@@ -5216,7 +5216,7 @@ fields. Clients treat an absent field as "not supported".
 
 #### /me and device
 
-- `GET /companion/v1/me` adds `companion_api: 2`, `server_version` (the build's git commit, null when unknown), `device_expires_at`, `push_protocol` (the device's stored value), `resolved_push_protocol: 1`, `banked_push_protocol: 1`, and the four view flags `accounts_protocol`, `delivery_protocol`, `rooms_live_protocol`, `hosts_fleet_protocol`, each `1`, and `account_actions_protocol: 1` (account controls, see "Account actions" below). All earlier flags stay. App 1.0 requires `companion_api >= 2`; a missing or `0` flag means "not supported".
+- `GET /companion/v1/me` adds `companion_api: 2`, `server_version` (the build's git commit, null when unknown), `device_expires_at`, `push_protocol` (the device's stored value), `resolved_push_protocol: 1`, `banked_push_protocol: 1`, and the four view flags `accounts_protocol`, `delivery_protocol`, `rooms_live_protocol`, `hosts_fleet_protocol`, each `1`, and `account_actions_protocol: 1` (account controls, see "Account actions" below), and `dictation_url`: the HTTPS origin set in `COMPANION_DICTATION_URL`, `null` when unset (the app then hides its microphone). All earlier flags stay. App 1.0 requires `companion_api >= 2`; a missing or `0` flag means "not supported".
 
   | Field | Value | Advertises |
   |---|---|---|
