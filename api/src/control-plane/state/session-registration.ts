@@ -39,18 +39,28 @@ import { mutateOwnerState, type OwnerMutationContext, type OwnerRuntime } from '
 import { abandonedSessionRevivable, detachedHolderReplaceable, holderKind } from './owner-liveness.js';
 import { assertOwnedHousekeeping } from './session-lifecycle.js';
 import { sha256Hex } from '../../security/hash.js';
+import { ownerPresence } from '../presence.js';
 
 /**
- * A repeat registration of a live session restates what the rows hold (the
- * external bridge does so every 30 s). Observed times are written again only
- * when they are this old: their readers are the 24 h retention and suspend
- * rules, the 24 h schedule-target grace, ordering and displays, while live
- * presence comes from attachments. Five minutes is the reconnect grace.
+ * A repeat registration of a connected session restates what the rows hold
+ * (the external bridge does so every 30 s while its client polls). While the
+ * session is attached, its liveness comes from the attachment and its observed
+ * times are written again only when they are this old; their other readers are
+ * the 24 h retention and suspend rules, the 24 h schedule-target grace,
+ * ordering and displays. A session that is not attached is seen at every
+ * registration: that time bounds its claims, Git lease and address.
  */
 const OBSERVED_REFRESH_MS = 5 * 60_000;
-function observedStale(stored: string | null | undefined, now: string): boolean {
+function observedStale(stored: string | null | undefined, now: string, attached: boolean): boolean {
   const at = stored ? Date.parse(stored) : NaN;
-  return !Number.isFinite(at) || Date.parse(now) - at >= OBSERVED_REFRESH_MS;
+  return !attached || !Number.isFinite(at) || Date.parse(now) - at >= OBSERVED_REFRESH_MS;
+}
+function sessionAttached(runtime: OwnerRuntime, sessionId: string, generation: number): boolean {
+  try {
+    return ownerPresence(runtime).hasSession(sessionId, generation);
+  } catch {
+    return false; // no presence bound: nothing proves the session connected
+  }
 }
 /** The bridge credential is renewed once less than half its TTL is left; the answer names the stored expiry. */
 function bridgeRenewalDue(stored: string | null | undefined, now: string, ttlSeconds: number): boolean {
@@ -142,7 +152,9 @@ export async function registerOwnedMessagingSession(
           ...(revive || bridgeRenewalDue(existing.bridgeExpiresAt, now, env.AGENT_PORTAL_BRIDGE_TTL_SECONDS)
             ? { bridgeExpiresAt }
             : {}),
-          ...(revive || observedStale(existing.heartbeatAt, now) ? { heartbeatAt: now } : {}),
+          ...(revive || observedStale(existing.heartbeatAt, now, sessionAttached(runtime, sessionId, existing.bindingGeneration))
+            ? { heartbeatAt: now }
+            : {}),
           updatedAt: now,
         });
       } else {
@@ -302,7 +314,9 @@ export async function registerOwnedMessagingSession(
           adapterCapabilities: input.adapterCapabilities ?? null,
           readiness: input.adapterProtocol ? 'ready' : 'resumable',
           receiveHeartbeatAt: null,
-          ...(rebinding || observedStale(address.lastSeenAt, now) ? { lastSeenAt: now } : {}),
+          ...(rebinding || observedStale(address.lastSeenAt, now, sessionAttached(runtime, sessionId, address.bindingGeneration))
+            ? { lastSeenAt: now }
+            : {}),
           updatedAt: now,
         });
       }
@@ -363,7 +377,9 @@ export async function registerOwnedMessagingSession(
         adapterCapabilities: input.adapterCapabilities ?? null,
         receiveHeartbeatAt: null,
         bindingGeneration: address.bindingGeneration,
-        ...(rebound || observedStale(bound.heartbeatAt, now) ? { heartbeatAt: now } : {}),
+        ...(rebound || observedStale(bound.heartbeatAt, now, sessionAttached(runtime, sessionId, bound.bindingGeneration))
+          ? { heartbeatAt: now }
+          : {}),
         ...(rebound || bridgeRenewalDue(bound.bridgeExpiresAt, now, env.AGENT_PORTAL_BRIDGE_TTL_SECONDS)
           ? { bridgeExpiresAt }
           : {}),

@@ -23,7 +23,7 @@ afterEach(() => {
 });
 
 function harness() {
-  const { fake, owner, close } = memoryOwner({
+  const { fake, owner, presence, close } = memoryOwner({
     hosts: [{
       id: 2, fqdn: 'external.internal', apiKey: 'key-2', apiKeyHash: null, status: 'active', configVersion: 0,
       secure: 1, engines: 'external', internalRole: 'external', expiresAt: null, insecureEnabledUntil: null,
@@ -47,16 +47,25 @@ function harness() {
     }, env);
   const events: string[] = [];
   open.push(wsPublisher.subscribe((event) => events.push(event.type)));
-  return { fake, owner, register, events };
+  /** The session's own connection, as the wrapper's control stream or an external poll holds it. */
+  const attach = () => {
+    const session = owner.state.snapshot().sessions.get(SESSION)!;
+    presence.attach({
+      connectionId: 'fixture', hostId: 2, username: 'external-client',
+      scope: { topic: 'session', session_id: SESSION, binding_generation: session.bindingGeneration },
+    });
+  };
+  return { fake, owner, register, events, attach };
 }
 
 describe('repeat registration of an unchanged session', () => {
   it('writes nothing, publishes nothing and answers the stored bridge expiry', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(Date.parse('2026-12-13T10:00:00.000Z'));
-    const { fake, owner, register, events } = harness();
+    const { fake, owner, register, events, attach } = harness();
     const first = await register();
     expect(first.name_status).toBe('assigned');
+    attach();
     const writes = fake.updates.length + fake.inserts.length, transactions = fake.transactions.length, published = events.length;
     const revision = owner.state.revision().sequence;
 
@@ -72,11 +81,12 @@ describe('repeat registration of an unchanged session', () => {
     expect(owner.state.snapshot().sessions.get(SESSION)!.bridgeExpiresAt).toBe(first.expires_at);
   });
 
-  it('renews the bridge expiry once less than half the TTL is left', async () => {
+  it('renews the bridge expiry of a connected session once less than half the TTL is left', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(Date.parse('2026-12-13T10:00:00.000Z'));
-    const { owner, register } = harness();
+    const { owner, register, attach } = harness();
     const first = await register();
+    attach();
     vi.setSystemTime(Date.parse('2026-12-13T10:29:00.000Z'));
     expect((await register()).expires_at).toBe(first.expires_at);
     vi.setSystemTime(Date.parse('2026-12-13T10:31:00.000Z'));
@@ -91,8 +101,9 @@ describe('repeat registration of an unchanged session', () => {
   it('still resets a live receiver heartbeat and refreshes an old last-seen time', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(Date.parse('2026-12-13T10:00:00.000Z'));
-    const { fake, owner, register, events } = harness();
+    const { fake, owner, register, events, attach } = harness();
     await register();
+    attach();
     const addressId = owner.state.snapshot().sessions.get(SESSION)!.agentBusAddressId!;
     await mutateOwnerState(owner, { kind: 'test.receiver', payload: {}, prepare(context) {
       stageUpdate(context, 'agentBusAddresses', addressId, { receiveHeartbeatAt: '2026-12-13T10:00:05.000Z' });
@@ -109,5 +120,19 @@ describe('repeat registration of an unchanged session', () => {
     vi.setSystemTime(Date.parse('2026-12-13T10:20:00.000Z'));
     await register();
     expect(owner.state.snapshot().table('agentBusAddresses').get(addressId)!.lastSeenAt).toBe('2026-12-13T10:20:00Z');
+  });
+
+  it('a session that is not connected is seen again at every registration', async () => {
+    // Its last-seen time is how long it keeps claims, Git leases and its
+    // address against a newer launch: a registration is proof of life.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.parse('2026-12-13T10:00:00.000Z'));
+    const { owner, register } = harness();
+    await register();
+    vi.setSystemTime(Date.parse('2026-12-13T10:04:00.000Z'));
+    await register();
+    const session = owner.state.snapshot().sessions.get(SESSION)!;
+    expect(session.heartbeatAt).toBe('2026-12-13T10:04:00Z');
+    expect(owner.state.snapshot().table('agentBusAddresses').get(session.agentBusAddressId!)!.lastSeenAt).toBe('2026-12-13T10:04:00Z');
   });
 });
