@@ -1,17 +1,6 @@
 # Database Interface (Source of Truth)
 
-## Codex 0.166 retired controls (migration 0121)
-
-`0121_codex_166_retired_controls.sql` idempotently removes
-`features.code_mode_tool_description_first` and
-`features.guardianv2.async_classifier_mode` from Codex root/native root and every
-structured/native profile in `client_config_documents.settings`. It preserves
-other engines, sibling values, literal dotted map names, profile order/names,
-`body`, `sha256` and timestamps. No schema shape changes are needed. Apply through
-the migration runner; rollback requires restoring the prior settings JSON from
-a database backup, because ignored/removed values have no modern equivalent.
-
-## Quiet runtime (2026-10-25)
+## Quiet runtime
 
 Read, volatile observation and durable mutation have separate execution paths.
 No-op work opens no transaction and publishes no revision. Presence, contact and
@@ -40,9 +29,7 @@ the existing push connection and scoped cache families. See [the owner runtime](
 
 The single-server Compose deployment disables unused MySQL binary logging and
 rotates API/MySQL container logs at three 10 MB files. External backups provide
-recovery history; `scripts/deploy.sh` creates no local DB/storage archive. Migration `0102_remove_routine_audit_noise.sql` removes
-redundant successful version/delivery audit copies without changing tables or
-canonical host/message data. New writes omit those same audit actions.
+recovery history; `scripts/deploy.sh` creates no local DB/storage archive. Routine successful version/delivery audit copies are not written.
 
 The running API is the single owner of bounded current state and private current document content in RAM.
 It hydrates once under exclusive database ownership; production also holds the
@@ -60,31 +47,6 @@ execution ended or release uncertain work. Genuine authorization, retry, busines
 and retention deadlines still apply. Migration 0196 ended the claims, worktree
 registrations, workflow task claims and card claims from before this; only
 provider account reservations can still be timed.
-
-## Native configuration data repairs (0071/0072)
-
-Migration `0122_claude_opus48_fast_mode.sql` changes only Claude config rows with
-effective known `claude-opus-4-8` / `[1m]` model references and an actual boolean
-`native_settings.fastMode: true` to `false`. Model, JSON siblings, other engines,
-body, hash and timestamps are preserved; no schema shape changes. Selection
-matches structured `env` over native env, then `ANTHROPIC_MODEL` over root model
-over `ANTHROPIC_DEFAULT_MODEL`, including known family-alias pins. The
-candidate selection applies the registry's existing known retired-ID upgrades
-to Opus 4.8 without rewriting authored model/env references. Temporary
-candidate tables are connection-local and removed; repeated application is safe.
-
-These idempotent data migrations change `client_config_documents.settings`, with
-no table or column change. `0071` removes Codex's retired `shell_zsh_fork` only
-at structured/native root and profile feature paths. `0072` removes corroborated
-Grok memory controls and repairs known invalid inheritance/status-line/notice
-shapes, including conditional version layers and the accidental per-model
-`6.api_key` path. Opaque model IDs and unrelated valid siblings are preserved;
-unknown custom content remains visible to validation.
-
-Historical `body` and `sha256` remain together unchanged. Host configuration and
-admin previews render the repaired JSON; the next normal revision-checked save
-writes a new consistent settings/body/digest snapshot. A GET's saved content is
-historical evidence, rather than proof of the currently rendered host config.
 
 ## Smart queue metadata (migration 0068)
 
@@ -211,11 +173,11 @@ Encryption: `AUTH_ENCRYPTION_KEY` (single-key mode) is generated into `.env` by 
 
 ## Operator input acceptance receipts
 
-From cxx/API 0.9.27, an accepted `agent_messages` row retains `lease_owner` as its
-immutable receipt correlation while clearing `lease_until`. It is no longer an
-active lease. Acceptance replay requires that owner, an `accepted` outcome and
-the same normalized `upstream_id`; older accepted rows with no retained owner
-cannot authenticate a replay. No column or migration changes are required.
+An accepted `agent_messages` row retains `lease_owner` as its immutable receipt
+correlation while clearing `lease_until`; it is not an active lease. Acceptance
+replay requires that owner, an `accepted` outcome and the same normalized
+`upstream_id`; an accepted row without a retained owner cannot authenticate a
+replay.
 
 ## Receiver connection evidence
 
@@ -275,15 +237,6 @@ Migration `0039_android_companion.sql` creates these tables idempotently. Notifi
 
 Git Director worktree status `superseded` retains an obsolete host/path-to-clone mapping for history. These rows are excluded from path resolution and may only be reactivated by explicit registration of that clone; no schema change is required. Registration reassigns inside one owner command and preserves live merge leases.
 
-### Fourth messaging lifecycle pass (2026-10-08)
-
-No schema migration is needed. Claimed informational replies now commit the
-reply row and parent completion together, retaining the terminal claim receipt
-and original completion timestamp on identical retry. Renewal-expired rows
-commit `expired` and clear the lease before returning the conflict. Receiver
-JSON generation retries preserve their original native identity and source set.
-One-shot informational claims leave work rows and attempt counters untouched.
-
 ## Agent launch names (migrations 0045, 0080)
 
 `agent_name_pool` holds 664 pre-filled German names, an ASCII normalized
@@ -310,21 +263,18 @@ in `agent_schedules.prompt_enc`. `status` is watching/recovering/capacity_wait o
 completed/disabled/expired/blocked. `deadline_at`, `progress_timeout_seconds`,
 `last_progress_at`, `last_error`, optimistic `version`, `created_by`, `created_at`,
 `updated_at` provide policy and audit metadata. `last_progress_at` is the progress of the
-last failure report or state transition; plain progress lives in owner RAM only (2026-12-03). Unique target/native/task key and schedule
+last failure report or state transition; plain progress lives in owner RAM only. Unique target/native/task key and schedule
 ID prevent duplicate activation; status/deadline index supports expiry scans. Internal
-schedule/run/message history remains in MySQL after stop. From 0169 a stopped watchdog's
+schedule/run/message history remains in MySQL after stop. A stopped watchdog's
 schedule is soft-deleted (`deleted_at`) once no run on it is unfinished, at stop or by the
-next watchdog tick; before, it stayed paused forever and pinned its address against
-history retention. Owner memory keeps a terminal watchdog only while an unfinished run, a
+next watchdog tick, so it does not pin its address against history retention. Owner memory keeps a terminal watchdog only while an unfinished run, a
 work state, an open/recovering quota stop, a live current session on its address or a not
 yet retired schedule refers to it; readers fall back to SQL (`watchdogs.ts` `get`/`forSession`). All normal table timestamps are UTC
 RFC3339 strings. Migration is idempotent and the baseline/Drizzle mirror match it.
 
-Migration `0047_conference_invitation_join.sql` makes conference-member
-`joined_at` nullable. New invitations reserve a seat as `state=invited` with
-`joined_at=null`; explicit join sets the timestamp and changes the state to
-`seated`. Historic non-null timestamps are preserved because past acceptance
-cannot be reconstructed reliably.
+Conference-member `joined_at` is nullable (migration 0047). An invitation reserves
+a seat as `state=invited` with `joined_at=null`; explicit join sets the timestamp
+and changes the state to `seated`.
 
 ### Agent Messaging presence feedback (migration 0048)
 
@@ -372,14 +322,14 @@ closed. The advisor host itself is the server-owned `hosts` row with `internal_r
 (migration 0077), ensured at API boot.
 
 - **advisor_sessions** — `id` CHAR(36) PRIMARY KEY, `caller_address_id` CHAR(36) NOT NULL (agent_bus_addresses.id of the opener; only it may follow up or close), `client_key` VARCHAR(150) NOT NULL UNIQUE (`<caller>:<client_message_id>`, makes opening idempotent), `daemon_session_id` CHAR(36) NOT NULL UNIQUE (host_daemon_sessions.id; no foreign key, queries never join across the two collations), `host_id` BIGINT UNSIGNED NOT NULL FK → hosts.id (CASCADE), `kind` VARCHAR(24) NOT NULL (`verify|tier_check|classify|general`), `conversation_id` CHAR(36) NULL (set by the first delivered answer), `status` VARCHAR(16) NOT NULL (`starting|open|closed|failed`), `verdict_enc` LONGTEXT NULL (secretbox JSON of the last valid verdict), `close_reason` VARCHAR(24) NULL (`done|idle|stopped|error`), `turns` INT UNSIGNED NOT NULL DEFAULT 0, `created_at` VARCHAR(100) NOT NULL, `updated_at` VARCHAR(100) NOT NULL, `closed_at` VARCHAR(100) NULL; index (`caller_address_id`, `status`).
-## Android remote conversations (0.4.10)
+## Android remote conversations
 
 See [Android companion](android-companion.md#hosts) for the device-bearer host/start contract and logical Portal conversation projection. Migration 0052 adds `host_daemon_portal_bindings`, `companion_daemon_follows` and encrypted `host_daemon_operations.portal_content_enc`; it preserves existing sessions and permits safe retries. Remote conversations are owned by the paired administrator and retain real Portal events across native launches.
 
 - **host_daemon_portal_bindings** — `portal_session_id` CHAR(36) PRIMARY KEY FK → agent_sessions.id (CASCADE), `daemon_session_id` CHAR(36) NOT NULL FK → host_daemon_sessions.id (CASCADE). Links each native Portal launch to its durable daemon conversation.
 - **companion_daemon_follows** — `device_id` CHAR(36) NOT NULL FK → companion_devices.id (CASCADE), `daemon_session_id` CHAR(36) NOT NULL FK → host_daemon_sessions.id (CASCADE). Composite primary key; persists the device subscription before the first launch binds.
 
-Migration 0065 aligns `host_daemon_sessions` (whole table) and the three columns that reference it (`host_daemon_portal_bindings.daemon_session_id`, `companion_daemon_follows.daemon_session_id`, `host_daemon_operations.session_id`) with the charset/collation of `agent_sessions.id`, read from `information_schema`. Daemon and Portal session IDs meet in one statement (`agent_chat_attachments.session_id` holds either; 0058 already aligned it with `agent_sessions.id`), so installations whose older tables use `utf8mb4_unicode_ci` under a `utf8mb4_0900_ai_ci` database default failed the attachment purge. The three foreign keys are dropped, the columns converted and the keys re-added under their previous names (ON DELETE CASCADE); every step is guarded, so a fresh single-collation install is unchanged and a replay finishes a partial run.
+`host_daemon_sessions` and the three columns that reference it (`host_daemon_portal_bindings.daemon_session_id`, `companion_daemon_follows.daemon_session_id`, `host_daemon_operations.session_id`) share the charset/collation of `agent_sessions.id` (migration 0065), because daemon and Portal session IDs meet in one statement (`agent_chat_attachments.session_id` holds either).
 
 ## Insecure session renewal fence (0053)
 
@@ -443,9 +393,9 @@ authentication, current presence, claim ownership or evidence of completed work.
 
 See [Session scopes, rooms and resource claims](agent-coordination.md) for the
 automatic host/project check-in, room APIs, claim lifecycle, engine parity, grouped
-agent graph, migration 0078 and rollout/rollback contract. cxx 0.9.103 introduces
-`agent_context_get/update`, `agent_room_list/read/send` (since 2026-11-20 `agent_room_send` is a compatibility alias of `agent_chat_send` and `agent_room_read` returns membership and claim events only), and
-`resource_claim_acquire/status/release` on the session-bound cxx-agent MCP server.
+agent graph, migration 0078 and rollout/rollback contract. The session-bound cxx-agent MCP server provides
+`agent_context_get/update`, `agent_room_list/read/send` (`agent_room_send` is a compatibility alias of `agent_chat_send`; `agent_room_read` returns membership and claim events only), and
+`resource_claim_acquire/status/release`.
 The feature starts disabled and never grants permission for the reserved action.
 
 
@@ -458,7 +408,7 @@ oldest delivered event and guarded retention pages per room. Startup uses the ex
 delivery index, reads at most 500 metadata rows per page and refills after disposal. The durable
 session cursor and event ID support reconnect and replies into cold history.
 
-- **agent_scope_events** — scope coordination protocol 1 (`id` CHAR(36) NOT NULL, `scope_id` CHAR(36) NOT NULL, `sequence` BIGINT UNSIGNED NOT NULL, `kind` VARCHAR(32) NOT NULL, `actor` VARCHAR(191) NOT NULL, `request_id` CHAR(36) NOT NULL, `body_enc` LONGTEXT NOT NULL, `dispatched` TINYINT NOT NULL DEFAULT 0, `created_at` VARCHAR(100) NOT NULL). Since 2026-11-20 it holds membership (`presence`) and `claim` events only; scope chat is written to `agent_room_events` and historic `chat` rows here stay readable through the merged room-chat read. Migration 0187 adds `idx_scope_event_pending (dispatched, created_at)` here and `idx_resource_claim_state (state, expires_at)` on `agent_resource_claims`; both were declared in `schema.ts` before any migration created them. See [lifecycle and access contracts](agent-coordination.md).
+- **agent_scope_events** — scope coordination protocol 1 (`id` CHAR(36) NOT NULL, `scope_id` CHAR(36) NOT NULL, `sequence` BIGINT UNSIGNED NOT NULL, `kind` VARCHAR(32) NOT NULL, `actor` VARCHAR(191) NOT NULL, `request_id` CHAR(36) NOT NULL, `body_enc` LONGTEXT NOT NULL, `dispatched` TINYINT NOT NULL DEFAULT 0, `created_at` VARCHAR(100) NOT NULL). It holds membership (`presence`) and `claim` events only; scope chat is written to `agent_room_events` and historic `chat` rows here stay readable through the merged room-chat read. Migration 0187 adds `idx_scope_event_pending (dispatched, created_at)` here and `idx_resource_claim_state (state, expires_at)` on `agent_resource_claims`; both were declared in `schema.ts` before any migration created them. See [lifecycle and access contracts](agent-coordination.md).
 
 - **agent_scope_members** — scope coordination protocol 1 (`id` CHAR(36) NOT NULL, `scope_id` CHAR(36) NOT NULL, `session_id` CHAR(36) NOT NULL, `generation` INT UNSIGNED NOT NULL, `protocol` INT UNSIGNED NOT NULL DEFAULT 0, `context_hash` CHAR(64) NOT NULL DEFAULT '', `state` VARCHAR(16) NOT NULL, `joined_at` VARCHAR(100) NOT NULL, `updated_at` VARCHAR(100) NOT NULL). See [lifecycle and access contracts](agent-coordination.md).
 
@@ -477,18 +427,6 @@ session cursor and event ID support reconnect and replies into cold history.
 - **agent_room_deliveries** — recipient snapshot for explicit answer requests (`event_id` CHAR(36) NOT NULL, `address_id` CHAR(36) NOT NULL, `message_id` CHAR(36) NULL, `reason` VARCHAR(80) NULL). Unique event/address. Delivery bodies are transport copies; only the event is a shared contribution.
 
 An operator conference records its real admin owner in `owner_admin_id`; the reserved Server address is only its transport identity. Existing agent chairs retain native protocol ownership. Attachments use the canonical room UUID in their existing conversation column, with room membership and unpublished-draft ownership checked at the route boundary. Source-room deletion removes orphan room contributions and attachments through maintenance.
-
-## Agent roles (migration 0081, dropped by 0184)
-
-Agent roles were removed on 2026-12-11. Release 1 (cxx 0.9.243) removed every
-reader and writer. Migration `0184_drop_agent_roles.sql` then dropped the seven
-tables `agent_roles`, `agent_role_versions`, `agent_role_blobs`,
-`agent_role_version_files`, `agent_role_assignments`, `agent_role_proposals`
-and `agent_role_proposal_events`, plus the `roles_enabled` versions row, in a
-second deploy. Production held 0 rows in all seven tables when they were
-dropped, and the switch row had never been written. A fresh install still
-creates the tables from the frozen baseline and 0081, and 0184 removes them
-again.
 
 ## Workflows (migrations 0083, 0085)
 
@@ -522,7 +460,7 @@ Migration `0088_git_merge_reported_outcome.sql` adds nullable report fields to
 recorded after a lease expired or was withdrawn; it never reactivates the lease.
 Identical report retries are silent, conflicting reports return a conflict.
 
-Generic MCP access telemetry was removed by migration `0092_remove_mcp_access_logs.sql`; it atomically renames the old table to fence legacy writers, transfers existing `secret.read` audit rows into `admin_events`, then drops the retired table. Interrupted migrations resume from that stable table without duplicating imported audits. The retired `log_retention_*` settings are deleted because no worker ever implemented them. Ordinary resource reads do not write API access logs; mutation history and protocol event stores remain.
+Ordinary resource reads write no API access log; `secret.read` audits go to `admin_events`, and mutation history and protocol event stores remain.
 
 ## Control-plane ownership and durable execution (0093–0101)
 
@@ -572,7 +510,7 @@ ended sessions of those addresses. Only live bus work (`queued`, `leased`,
 work states, dependencies, reboot handoffs) keep every session
 of an address.
 Grok quota storage is one current snapshot per account and is not historical data.
-Quota pace (`api/src/services/quota-pace.ts`, 2026-11-28) adds no table and no
+Quota pace (`api/src/services/quota-pace.ts`) adds no table and no
 column: it reads the cold `claude_usage_snapshots` and `chatgpt_usage_snapshots`
 rows of the last 24 h plus the newest row before that (by
 `idx_*_usage_account_fetched`) and keeps its result in owner RAM only. When
@@ -588,7 +526,7 @@ Conference admission uses this lookup to resolve room-question deadlines; the
 index avoids correlated history scans. The migration is idempotent and uses
 `ALGORITHM=INPLACE, LOCK=NONE`; no rows or payloads are rewritten.
 
-## External task supervision (cxx 0.9.139)
+## External task supervision
 
 See [Fleet task supervisor](agent-supervisor.md) for the disabled-by-default fleet
 switch, `agent_work_state`, durable dependencies and bounded same-session recovery.
@@ -660,4 +598,4 @@ is 4. `schema.ts` and the bootstrap baseline include the same schema.
 
 - **kimi_usage_snapshots** — latest per-account Kimi quota and plan metadata: `account_id` BIGINT UNSIGNED PRIMARY KEY, `plan_name` VARCHAR(128) NULL, `plan_fetched_at` VARCHAR(100) NULL, `plan_error_code` VARCHAR(48) NULL, `five_hour_used_percent` DOUBLE NULL, `five_hour_resets_at` VARCHAR(100) NULL, `weekly_used_percent` DOUBLE NULL, `weekly_resets_at` VARCHAR(100) NULL, `month_total_used_percent` DOUBLE NULL, `month_total_resets_at` VARCHAR(100) NULL, `month_code_used_percent` DOUBLE NULL, `month_code_resets_at` VARCHAR(100) NULL, `extra_usage_json` TEXT NULL, `fetched_at` VARCHAR(100) NULL, `checked_at` VARCHAR(100) NOT NULL, `error_code` VARCHAR(48) NULL. Failed requests retain the last successful reading and record a sanitized error; optional provider windows stay NULL. Migration `0130_kimi_engine.sql`.
 
-Migration 0135 marks legacy open `agent_chat_notices` resolved. The original event cursor and encrypted message body remain available within normal conversation retention. New highlights live in the ordinary message payload as `important: true`.
+Highlights live in the ordinary message payload as `important: true`; `agent_chat_notices` rows are only the explicit Needs you records above.
