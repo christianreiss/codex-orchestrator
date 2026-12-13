@@ -5,6 +5,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	engines "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/engine"
 )
 
 // staleOwnerLongAfter is how long an owner may trail the installed cxx before
@@ -117,11 +119,8 @@ func staleOwner(status map[string]any, version string, now time.Time) (map[strin
 }
 
 func knownEngine(engine string) bool {
-	switch engine {
-	case "codex", "claude", "grok", "kimi":
-		return true
-	}
-	return false
+	_, ok := engines.Lookup(engine)
+	return ok
 }
 
 // roughDuration renders an age in its two largest units.

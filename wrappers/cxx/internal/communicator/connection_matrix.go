@@ -1,5 +1,7 @@
 package communicator
 
+import engines "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/engine"
+
 // ConnectionMatrix counts attachments, not agents. A native launch can own
 // several columns. State columns are unknown without a negotiated authority.
 type ConnectionMatrix struct {
@@ -23,12 +25,10 @@ type leaseClass struct {
 }
 
 func matrixEngine(engine string) string {
-	switch engine {
-	case "codex", "claude", "grok", "kimi", "shared":
+	if _, ok := engines.Lookup(engine); ok || engine == "shared" {
 		return engine
-	default:
-		return "unknown"
 	}
+	return "unknown"
 }
 
 // Caller holds server.mu. Count each lease once, including multi-engine scopes.
@@ -48,9 +48,10 @@ func (s *server) classifyLeaseLocked(ids []string) leaseClass {
 }
 
 func (s *server) connectionMatrixLocked() ConnectionMatrix {
-	out := ConnectionMatrix{Rows: make([]ConnectionRow, 6)}
+	names := append(engines.Names(), "shared", "unknown")
+	out := ConnectionMatrix{Rows: make([]ConnectionRow, len(names))}
 	rows := map[string]*ConnectionRow{}
-	for i, engine := range []string{"codex", "claude", "grok", "kimi", "shared", "unknown"} {
+	for i, engine := range names {
 		out.Rows[i].Engine = engine
 		rows[engine] = &out.Rows[i]
 	}
