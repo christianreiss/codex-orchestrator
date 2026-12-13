@@ -106,42 +106,23 @@ var lifecycleIsTerminal = term.IsTerminal
 var promptIn io.Reader = os.Stdin
 var errAuthRecoveryNonInteractive = errors.New("Codex authentication refresh requires an interactive terminal")
 
-type presentedError struct{ err error }
-
 type authMaterializationError struct{ err error }
 
 func (e *authMaterializationError) Error() string { return e.err.Error() }
 func (e *authMaterializationError) Unwrap() error { return e.err }
 
-func (e *presentedError) Error() string { return e.err.Error() }
-func (e *presentedError) Unwrap() error { return e.err }
-
 // ErrorWasPresented tells the command dispatcher that the responsive card
 // already rendered this failure and a second raw line would be duplicate noise.
-func ErrorWasPresented(err error) bool {
-	var target *presentedError
-	return errors.As(err, &target)
-}
+func ErrorWasPresented(err error) bool { return launchphase.ErrorWasPresented(err) }
 
 func markPresented(err error, opts Options) error {
-	if err != nil && !opts.SkipBoot {
-		return &presentedError{err: err}
-	}
-	return err
+	return launchphase.MarkPresented(err, opts.SkipBoot)
 }
 
-func portalInvocationKind(headless bool) string {
-	if headless {
-		return "execute"
-	}
-	return "interactive"
-}
+func portalInvocationKind(headless bool) string { return launchphase.PortalInvocationKind(headless) }
 
 func portalExit(exitCode int, runErr error) (string, string) {
-	if exitCode == 0 && runErr == nil {
-		return "completed", "Agent completed"
-	}
-	return "failed", fmt.Sprintf("Agent exited with code %d", exitCode)
+	return launchphase.PortalExit(exitCode, runErr)
 }
 
 func decideAuth(resp *orchestrator.AuthRetrieveResponse, authErr error, authPath string, hostSecure bool) orchestrator.AuthDecision {
@@ -836,18 +817,10 @@ func launchArgsForAuth(args []string, auth *orchestrator.AuthRetrieveResponse) [
 }
 
 func safeLifecycleText(value string, portable bool) string {
-	if portable {
-		return ui.PlainInline(value)
-	}
-	return ui.CleanInline(value)
+	return launchphase.SafeText(value, portable)
 }
 
-func footerCaps(caps ui.Caps, minimal bool) ui.Caps {
-	if minimal {
-		return ui.MinimalCaps(caps)
-	}
-	return caps
-}
+func footerCaps(caps ui.Caps, minimal bool) ui.Caps { return launchphase.FooterCaps(caps, minimal) }
 
 // startProgress opens a stderr progress line for one foreground step. Silent,
 // --skip-boot and --minimal runs stay exactly as quiet as before, and --debug
@@ -1887,13 +1860,7 @@ func postRunAuthUploadAttempt(ctx context.Context, client *orchestrator.Client, 
 	return "uploaded", ui.ToneOK, nil
 }
 
-func markOfflineHealth(dots []ui.HealthDot) {
-	for i := range dots {
-		if dots[i].Name == "api" || dots[i].Name == "auth" {
-			dots[i].Tone = ui.ToneWarn
-		}
-	}
-}
+func markOfflineHealth(dots []ui.HealthDot) { launchphase.MarkOfflineHealth(dots) }
 
 // concurrentNote picks the right "Concurrent" row text for the boot screen.
 // The note makes clear that only managed writes are paused; credential
@@ -1928,12 +1895,7 @@ func currentWrapperVersion(opts Options, cfg *config.Config) string {
 	return wrapperVersion(cfg)
 }
 
-func themeFromConfig(cfg *config.Config) string {
-	if cfg == nil || cfg.EngineOptions.AdminThemeHint == nil {
-		return ""
-	}
-	return *cfg.EngineOptions.AdminThemeHint
-}
+func themeFromConfig(cfg *config.Config) string { return launchphase.ThemeFromConfig(cfg) }
 
 // buildSessionCounts merges the wrapper-side local count (this host's
 // concurrent cdx processes, walked from /proc) with the fleet aggregates the
