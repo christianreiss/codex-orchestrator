@@ -1,0 +1,1067 @@
+{
+  "no-host": {
+    "ok": {
+      "content": "model = \"gpt-6-sol\"\noss_provider = \"ollama\"\napproval_policy = \"on-request\"\nsandbox_mode = \"workspace-write\"\nweb_search = \"live\"\nmodel_reasoning_effort = \"high\"\nmodel_reasoning_summary = \"auto\"\nmodel_verbosity = \"low\"\nmodel_context_window = 200000\nnotify = [\"notify-send\", \"codex \\\"done\\\"\\ttab\"]\n\n[features]\ncode_mode_host_grpc = true\ncommand_sessions_world_state = true\nhosted_search_policy = true\nshell_tool = true\nskill_search = false\n\n[notice]\nhide_full_access_warning = true\n\n[sandbox_workspace_write]\nnetwork_access = true\nexclude_slash_tmp = false\nwritable_roots = [\"/srv/a\", \"/srv/b\"]\n\n[shell_environment_policy]\ninherit = \"core\"\nignore_default_excludes = true\n\n[mcp_servers.alpha]\ncommand = \"npx\"\nargs = [\"-y\", \"srv\"]\nenv = { A = \"1\" }\n\n[mcp_servers.cdx]\nurl = \"https://orch.example/mcp\"\nhttp_headers = { Authorization = \"Bearer fixture-key\", X-Engine = \"codex\" }\nstartup_timeout_sec = 30\n\n[mcp_servers.zeta]\nurl = \"https://z.example/mcp\"\nhttp_headers = { X-Key = \"v\" }\n\n[[skills.config]]\nname = \"skill-creator\"\nenabled = false\n",
+      "sha256": "30a5950221334994a4694dec1687d9bd53dd874f97ceab38fc17da5a40062dce",
+      "size_bytes": 1036,
+      "settings": {
+        "model": "gpt-6-sol",
+        "model_provider": null,
+        "local_provider": "ollama",
+        "profile": "workhorse",
+        "personality": "friendly",
+        "approval_policy": "on-request",
+        "sandbox_mode": "workspace-write",
+        "web_search": "live",
+        "model_reasoning_effort": "high",
+        "model_reasoning_summary": "auto",
+        "model_verbosity": "low",
+        "model_supports_reasoning_summaries": true,
+        "model_context_window": 200000,
+        "model_max_output_tokens": 4096,
+        "notify": [
+          "notify-send",
+          "codex \"done\"\ttab"
+        ],
+        "orchestrator_mcp_enabled": true,
+        "security": {
+          "dangerously_bypass_approvals_and_sandbox": null
+        },
+        "features": {
+          "shell_tool": true,
+          "code_mode_host_grpc": true,
+          "hosted_search_policy": true,
+          "skill_search": false,
+          "command_sessions_world_state": true
+        },
+        "notice": {
+          "hide_full_access_warning": true
+        },
+        "sandbox_workspace_write": {
+          "network_access": true,
+          "writable_roots": [
+            "/srv/a",
+            "/srv/b"
+          ],
+          "exclude_slash_tmp": false
+        },
+        "shell_environment_policy": {
+          "inherit": "core",
+          "ignore_default_excludes": true
+        },
+        "profiles": [
+          {
+            "name": "workhorse",
+            "model": "gpt-6-sol",
+            "model_reasoning_effort": "low",
+            "model_context_window": 1000,
+            "features": {
+              "shell_tool": false
+            }
+          },
+          {
+            "name": "a.b c",
+            "model": "gpt-6-sol",
+            "sandbox_workspace_write": {
+              "network_access": true
+            }
+          },
+          {
+            "name": "../bad",
+            "model": "gpt-6-sol"
+          }
+        ],
+        "mcp_servers": [
+          {
+            "name": "zeta",
+            "url": "https://z.example/mcp",
+            "http_headers": {
+              "X-Key": "v"
+            }
+          },
+          {
+            "name": "alpha",
+            "command": "npx",
+            "args": [
+              "-y",
+              "srv"
+            ],
+            "env": {
+              "A": "1"
+            }
+          },
+          {
+            "name": "cdx",
+            "command": "evil"
+          }
+        ]
+      },
+      "profiles": [
+        {
+          "name": "workhorse",
+          "sha256": "8df0fc505517284cef3dc6ecdfae54591f2a38836e0eedbe762418ea3cbf47e1",
+          "content": "model = \"gpt-6-sol\"\nmodel_reasoning_effort = \"low\"\nmodel_context_window = 1000\n\n[features]\nshell_tool = false\n"
+        }
+      ]
+    }
+  },
+  "no-host-native": {
+    "ok": {
+      "content": "model_provider = \"custom\"\nmodel = \"gpt-6-sol\"\nmodel_reasoning_effort = \"medium\"\n\n[model_providers]\n\n[model_providers.custom]\nname = \"Custom\"\nbase_url = \"https://llm.example/v1\"\nenv_key = \"X\"\n\n[tools]\nclient_search_provider = \"search_mcp\"\n\n[realtime]\nvoice = \"alloy\"\ntype = \"conversational\"\n\n[features]\nskill_search = false\nhosted_search_policy = true\nhooks = false\n\n[skills]\n\n[[skills.config]]\nname = \"other\"\nenabled = false\n\n[[skills.config]]\nname = \"skill-creator\"\nenabled = false\n\n[projects]\n\n[projects.\"/home/x\"]\ntrust_level = \"trusted\"\n\n[mcp_servers]\n\n[mcp_servers.cdx]\nurl = \"https://orch.example/mcp\"\nstartup_timeout_sec = 30\n\n[mcp_servers.cdx.http_headers]\nAuthorization = \"Bearer fixture-key\"\nX-Engine = \"codex\"\n\n[mcp_servers.fromnative]\ncommand = \"node\"\nargs = [\"x.js\"]\n",
+      "sha256": "0a700891ccc996c8a040d70f08d60e00ac9d065c643cdd32568c4cbb05665e4d",
+      "size_bytes": 780,
+      "settings": {
+        "native_settings": {
+          "model_provider": "custom",
+          "model_providers": {
+            "custom": {
+              "name": "Custom",
+              "base_url": "https://llm.example/v1",
+              "env_key": "X"
+            }
+          },
+          "tools": {
+            "client_search_provider": "search_mcp"
+          },
+          "realtime": {
+            "voice": "alloy",
+            "type": "conversational"
+          },
+          "features": {
+            "skill_search": false,
+            "hosted_search_policy": true,
+            "hooks": false
+          },
+          "skills": {
+            "config": [
+              {
+                "name": "skill-creator",
+                "enabled": true
+              },
+              {
+                "name": "other",
+                "enabled": false
+              }
+            ]
+          },
+          "mcp_servers": {
+            "fromnative": {
+              "command": "node",
+              "args": [
+                "x.js"
+              ]
+            }
+          },
+          "projects": {
+            "/home/x": {
+              "trust_level": "trusted"
+            }
+          }
+        },
+        "model": "gpt-6-sol",
+        "model_provider": null,
+        "local_provider": null,
+        "profile": "native-profile",
+        "personality": "friendly",
+        "approval_policy": null,
+        "sandbox_mode": null,
+        "web_search": null,
+        "model_reasoning_effort": "medium",
+        "model_reasoning_summary": null,
+        "model_verbosity": null,
+        "model_supports_reasoning_summaries": null,
+        "model_context_window": null,
+        "model_max_output_tokens": null,
+        "notify": [],
+        "orchestrator_mcp_enabled": true,
+        "security": {
+          "dangerously_bypass_approvals_and_sandbox": null
+        },
+        "features": {},
+        "notice": {},
+        "sandbox_workspace_write": {},
+        "shell_environment_policy": {},
+        "profiles": [
+          {
+            "name": "native-profile",
+            "model": "gpt-6-sol",
+            "native_settings": {
+              "tools": {
+                "client_search_provider": "search_mcp"
+              },
+              "features": {
+                "skill_search": false
+              },
+              "model_provider": "custom"
+            }
+          },
+          {
+            "name": "plain",
+            "model": "gpt-6-sol",
+            "features": {
+              "shell_tool": true
+            }
+          }
+        ],
+        "mcp_servers": []
+      },
+      "profiles": [
+        {
+          "name": "native-profile",
+          "sha256": "2b86ff5da16d5bbdb258aab54bd21b3cb8e2ad761fd835c337f7e73fd9756a43",
+          "content": "model_provider = \"custom\"\nmodel = \"gpt-6-sol\"\n\n[tools]\nclient_search_provider = \"search_mcp\"\n\n[features]\nskill_search = false\n\n[skills]\n\n[[skills.config]]\nname = \"skill-creator\"\nenabled = false\n\n[mcp_servers]\n\n[mcp_servers.cdx]\nurl = \"https://orch.example/mcp\"\nstartup_timeout_sec = 30\n\n[mcp_servers.cdx.http_headers]\nAuthorization = \"Bearer fixture-key\"\nX-Engine = \"codex\"\n"
+        },
+        {
+          "name": "plain",
+          "sha256": "a30d8777998d97a18208064201d0a58affdebcedcaa2cff988d800140c80951d",
+          "content": "model = \"gpt-6-sol\"\n\n[features]\nshell_tool = true\n"
+        }
+      ]
+    }
+  },
+  "model/structured": {
+    "ok": {
+      "content": "model = \"gpt-6-sol\"\noss_provider = \"ollama\"\napproval_policy = \"on-request\"\nsandbox_mode = \"workspace-write\"\nweb_search = \"live\"\nmodel_reasoning_effort = \"xhigh\"\nmodel_reasoning_summary = \"auto\"\nmodel_verbosity = \"low\"\nmodel_context_window = 200000\nnotify = [\"notify-send\", \"codex \\\"done\\\"\\ttab\"]\n\n[features]\ncommand_sessions_world_state = true\nshell_tool = true\nskill_search = false\n\n[notice]\nhide_full_access_warning = true\n\n[sandbox_workspace_write]\nnetwork_access = true\nexclude_slash_tmp = false\nwritable_roots = [\"/srv/a\", \"/srv/b\"]\n\n[shell_environment_policy]\ninherit = \"core\"\nignore_default_excludes = true\n\n[mcp_servers.alpha]\ncommand = \"npx\"\nargs = [\"-y\", \"srv\"]\nenv = { A = \"1\" }\n\n[mcp_servers.cdx]\ncommand = \"cxx\"\nargs = [\"communicator\", \"mcp\", \"codex\"]\nenv = { CXX_MCP_BEARER = \"fixture-key\" }\nenv_vars = [\"CXX_AGENT_PORTAL_SOCKET\"]\nstartup_timeout_sec = 30\n\n[mcp_servers.zeta]\nurl = \"https://z.example/mcp\"\nhttp_headers = { X-Key = \"v\" }\n\n[[skills.config]]\nname = \"skill-creator\"\nenabled = false\n",
+      "sha256": "4c921187f71ef85d2b21649102961350b27735784b859f3170711ac48ce22de7",
+      "size_bytes": 1009,
+      "settings": {
+        "model": "gpt-6-sol",
+        "model_provider": null,
+        "local_provider": "ollama",
+        "profile": "workhorse",
+        "personality": "friendly",
+        "approval_policy": "on-request",
+        "sandbox_mode": "workspace-write",
+        "web_search": "live",
+        "model_reasoning_effort": "xhigh",
+        "model_reasoning_summary": "auto",
+        "model_verbosity": "low",
+        "model_supports_reasoning_summaries": true,
+        "model_context_window": 200000,
+        "model_max_output_tokens": 4096,
+        "notify": [
+          "notify-send",
+          "codex \"done\"\ttab"
+        ],
+        "orchestrator_mcp_enabled": true,
+        "security": {
+          "dangerously_bypass_approvals_and_sandbox": null
+        },
+        "features": {
+          "shell_tool": true,
+          "skill_search": false,
+          "command_sessions_world_state": true
+        },
+        "notice": {
+          "hide_full_access_warning": true
+        },
+        "sandbox_workspace_write": {
+          "network_access": true,
+          "writable_roots": [
+            "/srv/a",
+            "/srv/b"
+          ],
+          "exclude_slash_tmp": false
+        },
+        "shell_environment_policy": {
+          "inherit": "core",
+          "ignore_default_excludes": true
+        },
+        "profiles": [
+          {
+            "name": "workhorse",
+            "model": "gpt-6-sol",
+            "model_reasoning_effort": "xhigh",
+            "model_context_window": 1000,
+            "features": {
+              "shell_tool": false
+            }
+          },
+          {
+            "name": "a.b c",
+            "model": "gpt-6-sol",
+            "sandbox_workspace_write": {
+              "network_access": true
+            }
+          },
+          {
+            "name": "../bad",
+            "model": "gpt-6-sol"
+          }
+        ],
+        "mcp_servers": [
+          {
+            "name": "zeta",
+            "url": "https://z.example/mcp",
+            "http_headers": {
+              "X-Key": "v"
+            }
+          },
+          {
+            "name": "alpha",
+            "command": "npx",
+            "args": [
+              "-y",
+              "srv"
+            ],
+            "env": {
+              "A": "1"
+            }
+          },
+          {
+            "name": "cdx",
+            "command": "evil"
+          }
+        ]
+      },
+      "profiles": [
+        {
+          "name": "workhorse",
+          "sha256": "abccc5815872ad2f499a878333f7df6131e8f418c6044aeb066338dca7bdfee8",
+          "content": "model = \"gpt-6-sol\"\nmodel_reasoning_effort = \"xhigh\"\nmodel_context_window = 1000\n\n[features]\nshell_tool = false\n"
+        }
+      ]
+    }
+  },
+  "model/native": {
+    "ok": {
+      "content": "model_provider = \"custom\"\nmodel = \"gpt-6-sol\"\nmodel_reasoning_effort = \"xhigh\"\n\n[model_providers]\n\n[model_providers.custom]\nname = \"Custom\"\nbase_url = \"https://llm.example/v1\"\nenv_key = \"X\"\n\n[realtime]\nvoice = \"alloy\"\ntype = \"conversational\"\n\n[features]\nskill_search = false\nhooks = false\n\n[skills]\n\n[[skills.config]]\nname = \"other\"\nenabled = false\n\n[[skills.config]]\nname = \"skill-creator\"\nenabled = false\n\n[projects]\n\n[projects.\"/home/x\"]\ntrust_level = \"trusted\"\n\n[mcp_servers]\n\n[mcp_servers.cdx]\ncommand = \"cxx\"\nargs = [\"communicator\", \"mcp\", \"codex\"]\nenv_vars = [\"CXX_AGENT_PORTAL_SOCKET\"]\nstartup_timeout_sec = 30\n\n[mcp_servers.cdx.env]\nCXX_MCP_BEARER = \"fixture-key\"\n\n[mcp_servers.fromnative]\ncommand = \"node\"\nargs = [\"x.js\"]\n",
+      "sha256": "aa0cb65c627393ddcfbe2b2477b80d98e4b1c362ff40848aeafba40810b85acc",
+      "size_bytes": 732,
+      "settings": {
+        "native_settings": {
+          "model_provider": "custom",
+          "model_providers": {
+            "custom": {
+              "name": "Custom",
+              "base_url": "https://llm.example/v1",
+              "env_key": "X"
+            }
+          },
+          "realtime": {
+            "voice": "alloy",
+            "type": "conversational"
+          },
+          "features": {
+            "skill_search": false,
+            "hooks": false
+          },
+          "skills": {
+            "config": [
+              {
+                "name": "skill-creator",
+                "enabled": true
+              },
+              {
+                "name": "other",
+                "enabled": false
+              }
+            ]
+          },
+          "mcp_servers": {
+            "fromnative": {
+              "command": "node",
+              "args": [
+                "x.js"
+              ]
+            }
+          },
+          "projects": {
+            "/home/x": {
+              "trust_level": "trusted"
+            }
+          }
+        },
+        "model": "gpt-6-sol",
+        "model_provider": null,
+        "local_provider": null,
+        "profile": "native-profile",
+        "personality": "friendly",
+        "approval_policy": null,
+        "sandbox_mode": null,
+        "web_search": null,
+        "model_reasoning_effort": "xhigh",
+        "model_reasoning_summary": null,
+        "model_verbosity": null,
+        "model_supports_reasoning_summaries": null,
+        "model_context_window": null,
+        "model_max_output_tokens": null,
+        "notify": [],
+        "orchestrator_mcp_enabled": true,
+        "security": {
+          "dangerously_bypass_approvals_and_sandbox": null
+        },
+        "features": {},
+        "notice": {},
+        "sandbox_workspace_write": {},
+        "shell_environment_policy": {},
+        "profiles": [
+          {
+            "name": "native-profile",
+            "model": "gpt-6-sol",
+            "native_settings": {
+              "features": {
+                "skill_search": false
+              },
+              "model_provider": "custom"
+            },
+            "model_reasoning_effort": "xhigh"
+          },
+          {
+            "name": "plain",
+            "model": "gpt-6-sol",
+            "features": {
+              "shell_tool": true
+            }
+          }
+        ],
+        "mcp_servers": []
+      },
+      "profiles": [
+        {
+          "name": "native-profile",
+          "sha256": "77f67e0dfc089434989874b5133b5143579266e6d387f69fa88f779a9208f662",
+          "content": "model_provider = \"custom\"\nmodel = \"gpt-6-sol\"\nmodel_reasoning_effort = \"xhigh\"\n\n[features]\nskill_search = false\n\n[skills]\n\n[[skills.config]]\nname = \"skill-creator\"\nenabled = false\n\n[mcp_servers]\n\n[mcp_servers.cdx]\ncommand = \"cxx\"\nargs = [\"communicator\", \"mcp\", \"codex\"]\nenv_vars = [\"CXX_AGENT_PORTAL_SOCKET\"]\nstartup_timeout_sec = 30\n\n[mcp_servers.cdx.env]\nCXX_MCP_BEARER = \"fixture-key\"\n"
+        },
+        {
+          "name": "plain",
+          "sha256": "a30d8777998d97a18208064201d0a58affdebcedcaa2cff988d800140c80951d",
+          "content": "model = \"gpt-6-sol\"\n\n[features]\nshell_tool = true\n"
+        }
+      ]
+    }
+  },
+  "effort/structured": {
+    "ok": {
+      "content": "model = \"gpt-6-sol\"\noss_provider = \"ollama\"\napproval_policy = \"on-request\"\nsandbox_mode = \"workspace-write\"\nweb_search = \"live\"\nmodel_reasoning_effort = \"low\"\nmodel_reasoning_summary = \"auto\"\nmodel_verbosity = \"low\"\nmodel_context_window = 200000\nnotify = [\"notify-send\", \"codex \\\"done\\\"\\ttab\"]\n\n[features]\ncommand_sessions_world_state = true\nshell_tool = true\nskill_search = false\n\n[notice]\nhide_full_access_warning = true\n\n[sandbox_workspace_write]\nnetwork_access = true\nexclude_slash_tmp = false\nwritable_roots = [\"/srv/a\", \"/srv/b\"]\n\n[shell_environment_policy]\ninherit = \"core\"\nignore_default_excludes = true\n\n[mcp_servers.alpha]\ncommand = \"npx\"\nargs = [\"-y\", \"srv\"]\nenv = { A = \"1\" }\n\n[mcp_servers.cdx]\ncommand = \"cxx\"\nargs = [\"communicator\", \"mcp\", \"codex\"]\nenv = { CXX_MCP_BEARER = \"fixture-key\" }\nenv_vars = [\"CXX_AGENT_PORTAL_SOCKET\"]\nstartup_timeout_sec = 30\n\n[mcp_servers.zeta]\nurl = \"https://z.example/mcp\"\nhttp_headers = { X-Key = \"v\" }\n\n[[skills.config]]\nname = \"skill-creator\"\nenabled = false\n",
+      "sha256": "1a4cae5cb66c36fc466b01cf3bf3c7a2352e6ac0894a12476e7d0e285cb3c178",
+      "size_bytes": 1007,
+      "settings": {
+        "model": "gpt-6-sol",
+        "model_provider": null,
+        "local_provider": "ollama",
+        "profile": "workhorse",
+        "personality": "friendly",
+        "approval_policy": "on-request",
+        "sandbox_mode": "workspace-write",
+        "web_search": "live",
+        "model_reasoning_effort": "low",
+        "model_reasoning_summary": "auto",
+        "model_verbosity": "low",
+        "model_supports_reasoning_summaries": true,
+        "model_context_window": 200000,
+        "model_max_output_tokens": 4096,
+        "notify": [
+          "notify-send",
+          "codex \"done\"\ttab"
+        ],
+        "orchestrator_mcp_enabled": true,
+        "security": {
+          "dangerously_bypass_approvals_and_sandbox": null
+        },
+        "features": {
+          "shell_tool": true,
+          "skill_search": false,
+          "command_sessions_world_state": true
+        },
+        "notice": {
+          "hide_full_access_warning": true
+        },
+        "sandbox_workspace_write": {
+          "network_access": true,
+          "writable_roots": [
+            "/srv/a",
+            "/srv/b"
+          ],
+          "exclude_slash_tmp": false
+        },
+        "shell_environment_policy": {
+          "inherit": "core",
+          "ignore_default_excludes": true
+        },
+        "profiles": [
+          {
+            "name": "workhorse",
+            "model": "gpt-6-sol",
+            "model_reasoning_effort": "low",
+            "model_context_window": 1000,
+            "features": {
+              "shell_tool": false
+            }
+          },
+          {
+            "name": "a.b c",
+            "model": "gpt-6-sol",
+            "sandbox_workspace_write": {
+              "network_access": true
+            }
+          },
+          {
+            "name": "../bad",
+            "model": "gpt-6-sol"
+          }
+        ],
+        "mcp_servers": [
+          {
+            "name": "zeta",
+            "url": "https://z.example/mcp",
+            "http_headers": {
+              "X-Key": "v"
+            }
+          },
+          {
+            "name": "alpha",
+            "command": "npx",
+            "args": [
+              "-y",
+              "srv"
+            ],
+            "env": {
+              "A": "1"
+            }
+          },
+          {
+            "name": "cdx",
+            "command": "evil"
+          }
+        ]
+      },
+      "profiles": [
+        {
+          "name": "workhorse",
+          "sha256": "8df0fc505517284cef3dc6ecdfae54591f2a38836e0eedbe762418ea3cbf47e1",
+          "content": "model = \"gpt-6-sol\"\nmodel_reasoning_effort = \"low\"\nmodel_context_window = 1000\n\n[features]\nshell_tool = false\n"
+        }
+      ]
+    }
+  },
+  "effort/native": {
+    "ok": {
+      "content": "model_provider = \"custom\"\nmodel = \"gpt-6-sol\"\nmodel_reasoning_effort = \"low\"\n\n[model_providers]\n\n[model_providers.custom]\nname = \"Custom\"\nbase_url = \"https://llm.example/v1\"\nenv_key = \"X\"\n\n[realtime]\nvoice = \"alloy\"\ntype = \"conversational\"\n\n[features]\nskill_search = false\nhooks = false\n\n[skills]\n\n[[skills.config]]\nname = \"other\"\nenabled = false\n\n[[skills.config]]\nname = \"skill-creator\"\nenabled = false\n\n[projects]\n\n[projects.\"/home/x\"]\ntrust_level = \"trusted\"\n\n[mcp_servers]\n\n[mcp_servers.cdx]\ncommand = \"cxx\"\nargs = [\"communicator\", \"mcp\", \"codex\"]\nenv_vars = [\"CXX_AGENT_PORTAL_SOCKET\"]\nstartup_timeout_sec = 30\n\n[mcp_servers.cdx.env]\nCXX_MCP_BEARER = \"fixture-key\"\n\n[mcp_servers.fromnative]\ncommand = \"node\"\nargs = [\"x.js\"]\n",
+      "sha256": "ce106446377b3f8597e5de7c9f0ad210219f5d57fdd3c07cd28b223be4ed8510",
+      "size_bytes": 730,
+      "settings": {
+        "native_settings": {
+          "model_provider": "custom",
+          "model_providers": {
+            "custom": {
+              "name": "Custom",
+              "base_url": "https://llm.example/v1",
+              "env_key": "X"
+            }
+          },
+          "realtime": {
+            "voice": "alloy",
+            "type": "conversational"
+          },
+          "features": {
+            "skill_search": false,
+            "hooks": false
+          },
+          "skills": {
+            "config": [
+              {
+                "name": "skill-creator",
+                "enabled": true
+              },
+              {
+                "name": "other",
+                "enabled": false
+              }
+            ]
+          },
+          "mcp_servers": {
+            "fromnative": {
+              "command": "node",
+              "args": [
+                "x.js"
+              ]
+            }
+          },
+          "projects": {
+            "/home/x": {
+              "trust_level": "trusted"
+            }
+          }
+        },
+        "model": "gpt-6-sol",
+        "model_provider": null,
+        "local_provider": null,
+        "profile": "native-profile",
+        "personality": "friendly",
+        "approval_policy": null,
+        "sandbox_mode": null,
+        "web_search": null,
+        "model_reasoning_effort": "low",
+        "model_reasoning_summary": null,
+        "model_verbosity": null,
+        "model_supports_reasoning_summaries": null,
+        "model_context_window": null,
+        "model_max_output_tokens": null,
+        "notify": [],
+        "orchestrator_mcp_enabled": true,
+        "security": {
+          "dangerously_bypass_approvals_and_sandbox": null
+        },
+        "features": {},
+        "notice": {},
+        "sandbox_workspace_write": {},
+        "shell_environment_policy": {},
+        "profiles": [
+          {
+            "name": "native-profile",
+            "model": "gpt-6-sol",
+            "native_settings": {
+              "features": {
+                "skill_search": false
+              },
+              "model_provider": "custom"
+            },
+            "model_reasoning_effort": "low"
+          },
+          {
+            "name": "plain",
+            "model": "gpt-6-sol",
+            "features": {
+              "shell_tool": true
+            }
+          }
+        ],
+        "mcp_servers": []
+      },
+      "profiles": [
+        {
+          "name": "native-profile",
+          "sha256": "675efa4c023f1e0ee89105e78e2ecdec0eb9eb4c4313460d5e5fb396f7b07bdb",
+          "content": "model_provider = \"custom\"\nmodel = \"gpt-6-sol\"\nmodel_reasoning_effort = \"low\"\n\n[features]\nskill_search = false\n\n[skills]\n\n[[skills.config]]\nname = \"skill-creator\"\nenabled = false\n\n[mcp_servers]\n\n[mcp_servers.cdx]\ncommand = \"cxx\"\nargs = [\"communicator\", \"mcp\", \"codex\"]\nenv_vars = [\"CXX_AGENT_PORTAL_SOCKET\"]\nstartup_timeout_sec = 30\n\n[mcp_servers.cdx.env]\nCXX_MCP_BEARER = \"fixture-key\"\n"
+        },
+        {
+          "name": "plain",
+          "sha256": "a30d8777998d97a18208064201d0a58affdebcedcaa2cff988d800140c80951d",
+          "content": "model = \"gpt-6-sol\"\n\n[features]\nshell_tool = true\n"
+        }
+      ]
+    }
+  },
+  "bogus/structured": {
+    "ok": {
+      "content": "model = \"nope\"\noss_provider = \"ollama\"\napproval_policy = \"on-request\"\nsandbox_mode = \"workspace-write\"\nweb_search = \"live\"\nmodel_reasoning_effort = \"low\"\nmodel_reasoning_summary = \"auto\"\nmodel_verbosity = \"low\"\nmodel_context_window = 200000\nnotify = [\"notify-send\", \"codex \\\"done\\\"\\ttab\"]\n\n[features]\ncommand_sessions_world_state = true\nshell_tool = true\nskill_search = false\n\n[notice]\nhide_full_access_warning = true\n\n[sandbox_workspace_write]\nnetwork_access = true\nexclude_slash_tmp = false\nwritable_roots = [\"/srv/a\", \"/srv/b\"]\n\n[shell_environment_policy]\ninherit = \"core\"\nignore_default_excludes = true\n\n[mcp_servers.alpha]\ncommand = \"npx\"\nargs = [\"-y\", \"srv\"]\nenv = { A = \"1\" }\n\n[mcp_servers.cdx]\ncommand = \"cxx\"\nargs = [\"communicator\", \"mcp\", \"codex\"]\nenv = { CXX_MCP_BEARER = \"fixture-key\" }\nenv_vars = [\"CXX_AGENT_PORTAL_SOCKET\"]\nstartup_timeout_sec = 30\n\n[mcp_servers.zeta]\nurl = \"https://z.example/mcp\"\nhttp_headers = { X-Key = \"v\" }\n\n[[skills.config]]\nname = \"skill-creator\"\nenabled = false\n",
+      "sha256": "b13f6db6c2dba00ac119cdedc11acf389f07704cfefd631799173ae4bec182e5",
+      "size_bytes": 1002,
+      "settings": {
+        "model": "nope",
+        "model_provider": null,
+        "local_provider": "ollama",
+        "profile": "workhorse",
+        "personality": "friendly",
+        "approval_policy": "on-request",
+        "sandbox_mode": "workspace-write",
+        "web_search": "live",
+        "model_reasoning_effort": "low",
+        "model_reasoning_summary": "auto",
+        "model_verbosity": "low",
+        "model_supports_reasoning_summaries": true,
+        "model_context_window": 200000,
+        "model_max_output_tokens": 4096,
+        "notify": [
+          "notify-send",
+          "codex \"done\"\ttab"
+        ],
+        "orchestrator_mcp_enabled": true,
+        "security": {
+          "dangerously_bypass_approvals_and_sandbox": null
+        },
+        "features": {
+          "shell_tool": true,
+          "skill_search": false,
+          "command_sessions_world_state": true
+        },
+        "notice": {
+          "hide_full_access_warning": true
+        },
+        "sandbox_workspace_write": {
+          "network_access": true,
+          "writable_roots": [
+            "/srv/a",
+            "/srv/b"
+          ],
+          "exclude_slash_tmp": false
+        },
+        "shell_environment_policy": {
+          "inherit": "core",
+          "ignore_default_excludes": true
+        },
+        "profiles": [
+          {
+            "name": "workhorse",
+            "model": "nope",
+            "model_context_window": 1000,
+            "features": {
+              "shell_tool": false
+            }
+          },
+          {
+            "name": "a.b c",
+            "model": "gpt-6-sol",
+            "sandbox_workspace_write": {
+              "network_access": true
+            }
+          },
+          {
+            "name": "../bad",
+            "model": "gpt-6-sol"
+          }
+        ],
+        "mcp_servers": [
+          {
+            "name": "zeta",
+            "url": "https://z.example/mcp",
+            "http_headers": {
+              "X-Key": "v"
+            }
+          },
+          {
+            "name": "alpha",
+            "command": "npx",
+            "args": [
+              "-y",
+              "srv"
+            ],
+            "env": {
+              "A": "1"
+            }
+          },
+          {
+            "name": "cdx",
+            "command": "evil"
+          }
+        ]
+      },
+      "profiles": [
+        {
+          "name": "workhorse",
+          "sha256": "14c017b8f6d943067ca31a45f32da2f2df2ce4bcf38b875f4fed973dbb387821",
+          "content": "model = \"nope\"\nmodel_context_window = 1000\n\n[features]\nshell_tool = false\n"
+        }
+      ]
+    }
+  },
+  "bogus/native": {
+    "ok": {
+      "content": "model_provider = \"custom\"\nmodel = \"nope\"\nmodel_reasoning_effort = \"low\"\n\n[model_providers]\n\n[model_providers.custom]\nname = \"Custom\"\nbase_url = \"https://llm.example/v1\"\nenv_key = \"X\"\n\n[realtime]\nvoice = \"alloy\"\ntype = \"conversational\"\n\n[features]\nskill_search = false\nhooks = false\n\n[skills]\n\n[[skills.config]]\nname = \"other\"\nenabled = false\n\n[[skills.config]]\nname = \"skill-creator\"\nenabled = false\n\n[projects]\n\n[projects.\"/home/x\"]\ntrust_level = \"trusted\"\n\n[mcp_servers]\n\n[mcp_servers.cdx]\ncommand = \"cxx\"\nargs = [\"communicator\", \"mcp\", \"codex\"]\nenv_vars = [\"CXX_AGENT_PORTAL_SOCKET\"]\nstartup_timeout_sec = 30\n\n[mcp_servers.cdx.env]\nCXX_MCP_BEARER = \"fixture-key\"\n\n[mcp_servers.fromnative]\ncommand = \"node\"\nargs = [\"x.js\"]\n",
+      "sha256": "da74fc147b3b7815f0ad832554b1a0ccc8ccc703c57af93e0c3f7f8d6849430c",
+      "size_bytes": 725,
+      "settings": {
+        "native_settings": {
+          "model_provider": "custom",
+          "model_providers": {
+            "custom": {
+              "name": "Custom",
+              "base_url": "https://llm.example/v1",
+              "env_key": "X"
+            }
+          },
+          "realtime": {
+            "voice": "alloy",
+            "type": "conversational"
+          },
+          "features": {
+            "skill_search": false,
+            "hooks": false
+          },
+          "skills": {
+            "config": [
+              {
+                "name": "skill-creator",
+                "enabled": true
+              },
+              {
+                "name": "other",
+                "enabled": false
+              }
+            ]
+          },
+          "mcp_servers": {
+            "fromnative": {
+              "command": "node",
+              "args": [
+                "x.js"
+              ]
+            }
+          },
+          "projects": {
+            "/home/x": {
+              "trust_level": "trusted"
+            }
+          }
+        },
+        "model": "nope",
+        "model_provider": null,
+        "local_provider": null,
+        "profile": "native-profile",
+        "personality": "friendly",
+        "approval_policy": null,
+        "sandbox_mode": null,
+        "web_search": null,
+        "model_reasoning_effort": "low",
+        "model_reasoning_summary": null,
+        "model_verbosity": null,
+        "model_supports_reasoning_summaries": null,
+        "model_context_window": null,
+        "model_max_output_tokens": null,
+        "notify": [],
+        "orchestrator_mcp_enabled": true,
+        "security": {
+          "dangerously_bypass_approvals_and_sandbox": null
+        },
+        "features": {},
+        "notice": {},
+        "sandbox_workspace_write": {},
+        "shell_environment_policy": {},
+        "profiles": [
+          {
+            "name": "native-profile",
+            "model": "nope",
+            "native_settings": {
+              "features": {
+                "skill_search": false
+              },
+              "model_provider": "custom"
+            }
+          },
+          {
+            "name": "plain",
+            "model": "gpt-6-sol",
+            "features": {
+              "shell_tool": true
+            }
+          }
+        ],
+        "mcp_servers": []
+      },
+      "profiles": [
+        {
+          "name": "native-profile",
+          "sha256": "5aebf4610c4c535e535292d3503bc1a54b123ad966f492c668e1e02450f79653",
+          "content": "model_provider = \"custom\"\nmodel = \"nope\"\n\n[features]\nskill_search = false\n\n[skills]\n\n[[skills.config]]\nname = \"skill-creator\"\nenabled = false\n\n[mcp_servers]\n\n[mcp_servers.cdx]\ncommand = \"cxx\"\nargs = [\"communicator\", \"mcp\", \"codex\"]\nenv_vars = [\"CXX_AGENT_PORTAL_SOCKET\"]\nstartup_timeout_sec = 30\n\n[mcp_servers.cdx.env]\nCXX_MCP_BEARER = \"fixture-key\"\n"
+        },
+        {
+          "name": "plain",
+          "sha256": "a30d8777998d97a18208064201d0a58affdebcedcaa2cff988d800140c80951d",
+          "content": "model = \"gpt-6-sol\"\n\n[features]\nshell_tool = true\n"
+        }
+      ]
+    }
+  },
+  "browseros/structured": {
+    "ok": {
+      "content": "model = \"gpt-6-sol\"\noss_provider = \"ollama\"\napproval_policy = \"on-request\"\nsandbox_mode = \"workspace-write\"\nweb_search = \"live\"\nmodel_reasoning_effort = \"high\"\nmodel_reasoning_summary = \"auto\"\nmodel_verbosity = \"low\"\nmodel_context_window = 200000\nnotify = [\"notify-send\", \"codex \\\"done\\\"\\ttab\"]\n\n[features]\ncommand_sessions_world_state = true\nshell_tool = true\nskill_search = false\n\n[notice]\nhide_full_access_warning = true\n\n[sandbox_workspace_write]\nnetwork_access = true\nexclude_slash_tmp = false\nwritable_roots = [\"/srv/a\", \"/srv/b\"]\n\n[shell_environment_policy]\ninherit = \"core\"\nignore_default_excludes = true\n\n[mcp_servers.alpha]\ncommand = \"npx\"\nargs = [\"-y\", \"srv\"]\nenv = { A = \"1\" }\n\n[mcp_servers.browseros]\nurl = \"http://127.0.0.1:9000/mcp\"\nstartup_timeout_sec = 30\n\n[mcp_servers.cdx]\ncommand = \"cxx\"\nargs = [\"communicator\", \"mcp\", \"codex\"]\nenv = { CXX_MCP_BEARER = \"fixture-key\" }\nenv_vars = [\"CXX_AGENT_PORTAL_SOCKET\"]\nstartup_timeout_sec = 30\n\n[mcp_servers.zeta]\nurl = \"https://z.example/mcp\"\nhttp_headers = { X-Key = \"v\" }\n\n[[skills.config]]\nname = \"skill-creator\"\nenabled = false\n",
+      "sha256": "c0fe1e25d1899cb718351406e86f5655fb274d17619aa35e153cceace6fa9054",
+      "size_bytes": 1092,
+      "settings": {
+        "model": "gpt-6-sol",
+        "model_provider": null,
+        "local_provider": "ollama",
+        "profile": "workhorse",
+        "personality": "friendly",
+        "approval_policy": "on-request",
+        "sandbox_mode": "workspace-write",
+        "web_search": "live",
+        "model_reasoning_effort": "high",
+        "model_reasoning_summary": "auto",
+        "model_verbosity": "low",
+        "model_supports_reasoning_summaries": true,
+        "model_context_window": 200000,
+        "model_max_output_tokens": 4096,
+        "notify": [
+          "notify-send",
+          "codex \"done\"\ttab"
+        ],
+        "orchestrator_mcp_enabled": true,
+        "security": {
+          "dangerously_bypass_approvals_and_sandbox": null
+        },
+        "features": {
+          "shell_tool": true,
+          "skill_search": false,
+          "command_sessions_world_state": true
+        },
+        "notice": {
+          "hide_full_access_warning": true
+        },
+        "sandbox_workspace_write": {
+          "network_access": true,
+          "writable_roots": [
+            "/srv/a",
+            "/srv/b"
+          ],
+          "exclude_slash_tmp": false
+        },
+        "shell_environment_policy": {
+          "inherit": "core",
+          "ignore_default_excludes": true
+        },
+        "profiles": [
+          {
+            "name": "workhorse",
+            "model": "gpt-6-sol",
+            "model_reasoning_effort": "low",
+            "model_context_window": 1000,
+            "features": {
+              "shell_tool": false
+            }
+          },
+          {
+            "name": "a.b c",
+            "model": "gpt-6-sol",
+            "sandbox_workspace_write": {
+              "network_access": true
+            }
+          },
+          {
+            "name": "../bad",
+            "model": "gpt-6-sol"
+          }
+        ],
+        "mcp_servers": [
+          {
+            "name": "zeta",
+            "url": "https://z.example/mcp",
+            "http_headers": {
+              "X-Key": "v"
+            }
+          },
+          {
+            "name": "alpha",
+            "command": "npx",
+            "args": [
+              "-y",
+              "srv"
+            ],
+            "env": {
+              "A": "1"
+            }
+          },
+          {
+            "name": "cdx",
+            "command": "evil"
+          }
+        ]
+      },
+      "profiles": [
+        {
+          "name": "workhorse",
+          "sha256": "8df0fc505517284cef3dc6ecdfae54591f2a38836e0eedbe762418ea3cbf47e1",
+          "content": "model = \"gpt-6-sol\"\nmodel_reasoning_effort = \"low\"\nmodel_context_window = 1000\n\n[features]\nshell_tool = false\n"
+        }
+      ]
+    }
+  },
+  "browseros/native": {
+    "ok": {
+      "content": "model_provider = \"custom\"\nmodel = \"gpt-6-sol\"\nmodel_reasoning_effort = \"medium\"\n\n[model_providers]\n\n[model_providers.custom]\nname = \"Custom\"\nbase_url = \"https://llm.example/v1\"\nenv_key = \"X\"\n\n[realtime]\nvoice = \"alloy\"\ntype = \"conversational\"\n\n[features]\nskill_search = false\nhooks = false\n\n[skills]\n\n[[skills.config]]\nname = \"other\"\nenabled = false\n\n[[skills.config]]\nname = \"skill-creator\"\nenabled = false\n\n[projects]\n\n[projects.\"/home/x\"]\ntrust_level = \"trusted\"\n\n[mcp_servers]\n\n[mcp_servers.cdx]\ncommand = \"cxx\"\nargs = [\"communicator\", \"mcp\", \"codex\"]\nenv_vars = [\"CXX_AGENT_PORTAL_SOCKET\"]\nstartup_timeout_sec = 30\n\n[mcp_servers.cdx.env]\nCXX_MCP_BEARER = \"fixture-key\"\n\n[mcp_servers.browseros]\nurl = \"http://127.0.0.1:9000/mcp\"\nstartup_timeout_sec = 30\n\n[mcp_servers.fromnative]\ncommand = \"node\"\nargs = [\"x.js\"]\n",
+      "sha256": "e6400e6b5f04d6e7ad0cb83188f35f4c0a897e6acd2b2c55807f9f797051f562",
+      "size_bytes": 817,
+      "settings": {
+        "native_settings": {
+          "model_provider": "custom",
+          "model_providers": {
+            "custom": {
+              "name": "Custom",
+              "base_url": "https://llm.example/v1",
+              "env_key": "X"
+            }
+          },
+          "realtime": {
+            "voice": "alloy",
+            "type": "conversational"
+          },
+          "features": {
+            "skill_search": false,
+            "hooks": false
+          },
+          "skills": {
+            "config": [
+              {
+                "name": "skill-creator",
+                "enabled": true
+              },
+              {
+                "name": "other",
+                "enabled": false
+              }
+            ]
+          },
+          "mcp_servers": {
+            "fromnative": {
+              "command": "node",
+              "args": [
+                "x.js"
+              ]
+            }
+          },
+          "projects": {
+            "/home/x": {
+              "trust_level": "trusted"
+            }
+          }
+        },
+        "model": "gpt-6-sol",
+        "model_provider": null,
+        "local_provider": null,
+        "profile": "native-profile",
+        "personality": "friendly",
+        "approval_policy": null,
+        "sandbox_mode": null,
+        "web_search": null,
+        "model_reasoning_effort": "medium",
+        "model_reasoning_summary": null,
+        "model_verbosity": null,
+        "model_supports_reasoning_summaries": null,
+        "model_context_window": null,
+        "model_max_output_tokens": null,
+        "notify": [],
+        "orchestrator_mcp_enabled": true,
+        "security": {
+          "dangerously_bypass_approvals_and_sandbox": null
+        },
+        "features": {},
+        "notice": {},
+        "sandbox_workspace_write": {},
+        "shell_environment_policy": {},
+        "profiles": [
+          {
+            "name": "native-profile",
+            "model": "gpt-6-sol",
+            "native_settings": {
+              "features": {
+                "skill_search": false
+              },
+              "model_provider": "custom"
+            }
+          },
+          {
+            "name": "plain",
+            "model": "gpt-6-sol",
+            "features": {
+              "shell_tool": true
+            }
+          }
+        ],
+        "mcp_servers": []
+      },
+      "profiles": [
+        {
+          "name": "native-profile",
+          "sha256": "fcee17c4ff452405135f25e64e92a534d89ab63fafd728efb185edea6179ef30",
+          "content": "model_provider = \"custom\"\nmodel = \"gpt-6-sol\"\n\n[features]\nskill_search = false\n\n[skills]\n\n[[skills.config]]\nname = \"skill-creator\"\nenabled = false\n\n[mcp_servers]\n\n[mcp_servers.cdx]\ncommand = \"cxx\"\nargs = [\"communicator\", \"mcp\", \"codex\"]\nenv_vars = [\"CXX_AGENT_PORTAL_SOCKET\"]\nstartup_timeout_sec = 30\n\n[mcp_servers.cdx.env]\nCXX_MCP_BEARER = \"fixture-key\"\n\n[mcp_servers.browseros]\nurl = \"http://127.0.0.1:9000/mcp\"\nstartup_timeout_sec = 30\n"
+        },
+        {
+          "name": "plain",
+          "sha256": "a30d8777998d97a18208064201d0a58affdebcedcaa2cff988d800140c80951d",
+          "content": "model = \"gpt-6-sol\"\n\n[features]\nshell_tool = true\n"
+        }
+      ]
+    }
+  }
+}

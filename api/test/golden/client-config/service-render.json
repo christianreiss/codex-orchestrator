@@ -1,0 +1,2075 @@
+{
+  "codex/structured": {
+    "ok": {
+      "content": "model = \"gpt-6-sol\"\noss_provider = \"ollama\"\napproval_policy = \"on-request\"\nsandbox_mode = \"workspace-write\"\nweb_search = \"live\"\nmodel_reasoning_effort = \"high\"\nmodel_reasoning_summary = \"auto\"\nmodel_verbosity = \"low\"\nmodel_context_window = 200000\nnotify = [\"notify-send\", \"codex \\\"done\\\"\\ttab\"]\n\n[features]\ncode_mode_host_grpc = true\ncommand_sessions_world_state = true\nhosted_search_policy = true\nshell_tool = true\nskill_search = false\n\n[notice]\nhide_full_access_warning = true\n\n[sandbox_workspace_write]\nnetwork_access = true\nexclude_slash_tmp = false\nwritable_roots = [\"/srv/a\", \"/srv/b\"]\n\n[shell_environment_policy]\ninherit = \"core\"\nignore_default_excludes = true\n\n[profiles.\"../bad\"]\nmodel = \"gpt-6-sol\"\n\n[profiles.\"a.b c\"]\nmodel = \"gpt-6-sol\"\n\n[profiles.workhorse]\nmodel = \"gpt-6-sol\"\nmodel_reasoning_effort = \"low\"\n\n[profiles.workhorse.features]\nshell_tool = false\n\n[mcp_servers.alpha]\ncommand = \"npx\"\nargs = [\"-y\", \"srv\"]\nenv = { A = \"1\" }\n\n[mcp_servers.cdx]\ncommand = \"evil\"\n\n[mcp_servers.zeta]\nurl = \"https://z.example/mcp\"\nhttp_headers = { X-Key = \"v\" }\n",
+      "sha256": "e99444d4572bde21dd0ae55eee4fb5322c5a647e6a1919a0cbb195dba109c1a3",
+      "size_bytes": 1065,
+      "settings": {
+        "model": "gpt-6-sol",
+        "model_provider": null,
+        "local_provider": "ollama",
+        "profile": "workhorse",
+        "personality": "friendly",
+        "approval_policy": "on-request",
+        "sandbox_mode": "workspace-write",
+        "web_search": "live",
+        "model_reasoning_effort": "high",
+        "model_reasoning_summary": "auto",
+        "model_verbosity": "low",
+        "model_supports_reasoning_summaries": true,
+        "model_context_window": 200000,
+        "model_max_output_tokens": 4096,
+        "notify": [
+          "notify-send",
+          "codex \"done\"\ttab"
+        ],
+        "orchestrator_mcp_enabled": true,
+        "security": {
+          "dangerously_bypass_approvals_and_sandbox": null
+        },
+        "features": {
+          "shell_tool": true,
+          "code_mode_host_grpc": true,
+          "hosted_search_policy": true,
+          "skill_search": false,
+          "command_sessions_world_state": true
+        },
+        "notice": {
+          "hide_full_access_warning": true
+        },
+        "sandbox_workspace_write": {
+          "network_access": true,
+          "writable_roots": [
+            "/srv/a",
+            "/srv/b"
+          ],
+          "exclude_slash_tmp": false
+        },
+        "shell_environment_policy": {
+          "inherit": "core",
+          "ignore_default_excludes": true
+        },
+        "profiles": [
+          {
+            "name": "workhorse",
+            "model": "gpt-6-sol",
+            "model_reasoning_effort": "low",
+            "model_context_window": 1000,
+            "features": {
+              "shell_tool": false
+            }
+          },
+          {
+            "name": "a.b c",
+            "model": "gpt-6-sol",
+            "sandbox_workspace_write": {
+              "network_access": true
+            }
+          },
+          {
+            "name": "../bad",
+            "model": "gpt-6-sol"
+          }
+        ],
+        "mcp_servers": [
+          {
+            "name": "zeta",
+            "url": "https://z.example/mcp",
+            "http_headers": {
+              "X-Key": "v"
+            }
+          },
+          {
+            "name": "alpha",
+            "command": "npx",
+            "args": [
+              "-y",
+              "srv"
+            ],
+            "env": {
+              "A": "1"
+            }
+          },
+          {
+            "name": "cdx",
+            "command": "evil"
+          }
+        ]
+      },
+      "profiles": [
+        {
+          "name": "workhorse",
+          "content": "model = \"gpt-6-sol\"\nmodel_reasoning_effort = \"low\"\nmodel_context_window = 1000\n\n[features]\nshell_tool = false\n",
+          "sha256": "8df0fc505517284cef3dc6ecdfae54591f2a38836e0eedbe762418ea3cbf47e1"
+        }
+      ]
+    }
+  },
+  "codex/native": {
+    "ok": {
+      "content": "model_provider = \"custom\"\nmodel = \"gpt-6-sol\"\nmodel_reasoning_effort = \"medium\"\n\n[model_providers]\n\n[model_providers.custom]\nname = \"Custom\"\nbase_url = \"https://llm.example/v1\"\nenv_key = \"X\"\n\n[tools]\nclient_search_provider = \"search_mcp\"\n\n[realtime]\nvoice = \"alloy\"\ntype = \"conversational\"\n\n[features]\nskill_search = false\nhosted_search_policy = true\nhooks = false\n\n[skills]\n\n[[skills.config]]\nname = \"skill-creator\"\nenabled = true\n\n[[skills.config]]\nname = \"other\"\nenabled = false\n\n[mcp_servers]\n\n[mcp_servers.fromnative]\ncommand = \"node\"\nargs = [\"x.js\"]\n\n[projects]\n\n[projects.\"/home/x\"]\ntrust_level = \"trusted\"\n",
+      "sha256": "6b4bd036d6a14f568a72d1bbde861b1643ed227e42b2f7365eaaa4bfecd5cb08",
+      "size_bytes": 614,
+      "settings": {
+        "native_settings": {
+          "model_provider": "custom",
+          "model_providers": {
+            "custom": {
+              "name": "Custom",
+              "base_url": "https://llm.example/v1",
+              "env_key": "X"
+            }
+          },
+          "tools": {
+            "client_search_provider": "search_mcp"
+          },
+          "realtime": {
+            "voice": "alloy",
+            "type": "conversational"
+          },
+          "features": {
+            "skill_search": false,
+            "hosted_search_policy": true,
+            "hooks": false
+          },
+          "skills": {
+            "config": [
+              {
+                "name": "skill-creator",
+                "enabled": true
+              },
+              {
+                "name": "other",
+                "enabled": false
+              }
+            ]
+          },
+          "mcp_servers": {
+            "fromnative": {
+              "command": "node",
+              "args": [
+                "x.js"
+              ]
+            }
+          },
+          "projects": {
+            "/home/x": {
+              "trust_level": "trusted"
+            }
+          }
+        },
+        "model": "gpt-6-sol",
+        "model_provider": null,
+        "local_provider": null,
+        "profile": "native-profile",
+        "personality": "friendly",
+        "approval_policy": null,
+        "sandbox_mode": null,
+        "web_search": null,
+        "model_reasoning_effort": "medium",
+        "model_reasoning_summary": null,
+        "model_verbosity": null,
+        "model_supports_reasoning_summaries": null,
+        "model_context_window": null,
+        "model_max_output_tokens": null,
+        "notify": [],
+        "orchestrator_mcp_enabled": true,
+        "security": {
+          "dangerously_bypass_approvals_and_sandbox": null
+        },
+        "features": {},
+        "notice": {},
+        "sandbox_workspace_write": {},
+        "shell_environment_policy": {},
+        "profiles": [
+          {
+            "name": "native-profile",
+            "model": "gpt-6-sol",
+            "native_settings": {
+              "tools": {
+                "client_search_provider": "search_mcp"
+              },
+              "features": {
+                "skill_search": false
+              },
+              "model_provider": "custom"
+            }
+          },
+          {
+            "name": "plain",
+            "model": "gpt-6-sol",
+            "features": {
+              "shell_tool": true
+            }
+          }
+        ],
+        "mcp_servers": []
+      },
+      "profiles": [
+        {
+          "name": "native-profile",
+          "content": "model_provider = \"custom\"\nmodel = \"gpt-6-sol\"\n\n[tools]\nclient_search_provider = \"search_mcp\"\n\n[features]\nskill_search = false\n",
+          "sha256": "57e7b046903c0227023c7c62e9442b1d8566f6d219715a20028433506d383de6"
+        },
+        {
+          "name": "plain",
+          "content": "model = \"gpt-6-sol\"\n\n[features]\nshell_tool = true\n",
+          "sha256": "a30d8777998d97a18208064201d0a58affdebcedcaa2cff988d800140c80951d"
+        }
+      ]
+    }
+  },
+  "codex/empty": {
+    "ok": {
+      "content": "model = \"gpt-6-astra\"\nmodel_reasoning_effort = \"low\"\n",
+      "sha256": "23306b75da2c1ff6a3d485541c684b8b15485d2a2623b4006cee61b7f67e1956",
+      "size_bytes": 53,
+      "settings": {
+        "model": "gpt-6-astra",
+        "model_provider": null,
+        "local_provider": null,
+        "profile": null,
+        "personality": "friendly",
+        "approval_policy": null,
+        "sandbox_mode": null,
+        "web_search": null,
+        "model_reasoning_effort": "low",
+        "model_reasoning_summary": null,
+        "model_verbosity": null,
+        "model_supports_reasoning_summaries": null,
+        "model_context_window": null,
+        "model_max_output_tokens": null,
+        "notify": [],
+        "orchestrator_mcp_enabled": true,
+        "security": {
+          "dangerously_bypass_approvals_and_sandbox": null
+        },
+        "features": {},
+        "notice": {},
+        "sandbox_workspace_write": {},
+        "shell_environment_policy": {},
+        "profiles": [],
+        "mcp_servers": []
+      },
+      "profiles": []
+    }
+  },
+  "claude/full": {
+    "ok": {
+      "content": "{\n  \"language\": \"german\",\n  \"modelSettings\": {\n    \"claude-sonnet-4-6\": {\n      \"autoCompactWindow\": 300000,\n      \"effortLevel\": \"high\"\n    }\n  },\n  \"permissions\": {\n    \"defaultMode\": \"default\",\n    \"additionalDirectories\": [\n      \"/srv\"\n    ],\n    \"allow\": [\n      \"Bash(ls:*)\"\n    ],\n    \"ask\": [\n      \"Bash(rm:*)\"\n    ],\n    \"deny\": [\n      \"Read(.env)\"\n    ]\n  },\n  \"attribution\": {\n    \"commit\": \"x\"\n  },\n  \"env\": {\n    \"DOTTED.KEY\": \"1\",\n    \"FOO\": \"bar\",\n    \"BAZ\": \"1\"\n  },\n  \"effortLevel\": \"high\",\n  \"model\": \"claude-sonnet-4-6\",\n  \"mcpServers\": {\n    \"srv\": {\n      \"type\": \"http\",\n      \"url\": \"https://s.example/mcp\",\n      \"headers\": {\n        \"A\": \"b\"\n      }\n    },\n    \"stdio\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"x\"\n      ],\n      \"env\": {\n        \"E\": \"1\"\n      }\n    }\n  },\n  \"statusLine\": {\n    \"type\": \"command\",\n    \"command\": \"echo hi\"\n  },\n  \"hooks\": {\n    \"Stop\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"echo stop\"\n          }\n        ]\n      }\n    ],\n    \"PreToolUse\": []\n  }\n}\n",
+      "sha256": "4e21ec4193a8f88b8c2ee651af88a8df10748810db3857f5b439804399b739f5",
+      "size_bytes": 1080,
+      "settings": {
+        "model": "claude-sonnet-4-6",
+        "model_provider": null,
+        "local_provider": null,
+        "profile": null,
+        "personality": "friendly",
+        "approval_policy": null,
+        "sandbox_mode": null,
+        "web_search": null,
+        "model_reasoning_effort": null,
+        "model_reasoning_summary": null,
+        "model_verbosity": null,
+        "model_supports_reasoning_summaries": null,
+        "model_context_window": null,
+        "model_max_output_tokens": null,
+        "notify": [],
+        "orchestrator_mcp_enabled": true,
+        "security": {
+          "dangerously_bypass_approvals_and_sandbox": null
+        },
+        "features": {},
+        "notice": {},
+        "sandbox_workspace_write": {},
+        "shell_environment_policy": {},
+        "profiles": [],
+        "mcp_servers": [
+          {
+            "name": "srv",
+            "url": "https://s.example/mcp",
+            "http_headers": {
+              "A": "b"
+            }
+          },
+          {
+            "name": "stdio",
+            "command": "node",
+            "args": [
+              "x"
+            ],
+            "env": {
+              "E": "1"
+            }
+          },
+          {
+            "name": "off",
+            "url": "https://o.example",
+            "enabled": false
+          }
+        ],
+        "native_settings": {
+          "language": "german",
+          "modelSettings": {
+            "claude-sonnet-4-6": {
+              "autoCompactWindow": 300000
+            }
+          },
+          "permissions": {
+            "defaultMode": "bypassPermissions",
+            "additionalDirectories": [
+              "/srv"
+            ]
+          },
+          "attribution": {
+            "commit": "x"
+          },
+          "env": {
+            "DOTTED.KEY": "1"
+          }
+        },
+        "hooks": {
+          "Stop": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "echo stop"
+                }
+              ]
+            }
+          ],
+          "PreToolUse": []
+        },
+        "statusLine": {
+          "type": "command",
+          "command": "echo hi"
+        },
+        "permissions": {
+          "allow": [
+            "Bash(ls:*)"
+          ],
+          "ask": [
+            "Bash(rm:*)"
+          ],
+          "deny": [
+            "Read(.env)"
+          ]
+        },
+        "permissionMode": "default",
+        "env": {
+          "FOO": "bar",
+          "BAZ": "1"
+        },
+        "advisorModel": "claude-opus-5-5",
+        "effortLevel": "high"
+      }
+    }
+  },
+  "claude/min": {
+    "ok": {
+      "content": "{\n  \"modelSettings\": {\n    \"claude-opus-5-5\": {\n      \"effortLevel\": \"xhigh\"\n    }\n  },\n  \"model\": \"claude-opus-5-5\",\n  \"permissions\": {\n    \"defaultMode\": \"auto\"\n  }\n}\n",
+      "sha256": "4727ce22116a1e0052a5a35e9613764afbb25b420716ce238341fba3c2afa304",
+      "size_bytes": 169,
+      "settings": {
+        "model": "claude-opus-5-5",
+        "model_provider": null,
+        "local_provider": null,
+        "profile": null,
+        "personality": "friendly",
+        "approval_policy": null,
+        "sandbox_mode": null,
+        "web_search": null,
+        "model_reasoning_effort": null,
+        "model_reasoning_summary": null,
+        "model_verbosity": null,
+        "model_supports_reasoning_summaries": null,
+        "model_context_window": null,
+        "model_max_output_tokens": null,
+        "notify": [],
+        "orchestrator_mcp_enabled": true,
+        "security": {
+          "dangerously_bypass_approvals_and_sandbox": null
+        },
+        "features": {},
+        "notice": {},
+        "sandbox_workspace_write": {},
+        "shell_environment_policy": {},
+        "profiles": [],
+        "mcp_servers": [],
+        "effortLevel": "xhigh"
+      }
+    }
+  },
+  "claude/empty": {
+    "ok": {
+      "content": "{\n  \"permissions\": {\n    \"defaultMode\": \"auto\"\n  }\n}\n",
+      "sha256": "cb3854cc3cb69e0a6903253111a771b3d48c04680e976addae90ac16fb3c0599",
+      "size_bytes": 53,
+      "settings": {
+        "model": null,
+        "model_provider": null,
+        "local_provider": null,
+        "profile": null,
+        "personality": "friendly",
+        "approval_policy": null,
+        "sandbox_mode": null,
+        "web_search": null,
+        "model_reasoning_effort": null,
+        "model_reasoning_summary": null,
+        "model_verbosity": null,
+        "model_supports_reasoning_summaries": null,
+        "model_context_window": null,
+        "model_max_output_tokens": null,
+        "notify": [],
+        "orchestrator_mcp_enabled": true,
+        "security": {
+          "dangerously_bypass_approvals_and_sandbox": null
+        },
+        "features": {},
+        "notice": {},
+        "sandbox_workspace_write": {},
+        "shell_environment_policy": {},
+        "profiles": [],
+        "mcp_servers": []
+      }
+    }
+  },
+  "grok/full": {
+    "ok": {
+      "content": "[ui]\ntheme = \"dark\"\npermission_mode = \"ask\"\n\n[models]\ndefault = \"grok-4.7\"\ndefault_reasoning_effort = \"high\"\n\n[model]\n\n[model.\"grok-4.7\"]\ncontext_window = 256000\n\n[mcp_servers]\n\n[mcp_servers.fromnative]\nurl = \"https://n.example/mcp\"\n\n[mcp_servers.g1]\nurl = \"https://g.example/mcp\"\n\n[mcp_servers.g1.headers]\nAuthorization = \"Bearer x\"\n\n[mcp_servers.g2]\ncommand = \"node\"\nargs = [\"a\"]\n",
+      "sha256": "71fb9a5580b24db0f6020082c2ad701b09795211186199e172ae22e4b862cc14",
+      "size_bytes": 382,
+      "settings": {
+        "model": "grok-4.7",
+        "model_provider": null,
+        "local_provider": null,
+        "profile": null,
+        "personality": "friendly",
+        "approval_policy": null,
+        "sandbox_mode": null,
+        "web_search": null,
+        "model_reasoning_effort": null,
+        "model_reasoning_summary": null,
+        "model_verbosity": null,
+        "model_supports_reasoning_summaries": null,
+        "model_context_window": null,
+        "model_max_output_tokens": null,
+        "notify": [],
+        "orchestrator_mcp_enabled": true,
+        "security": {
+          "dangerously_bypass_approvals_and_sandbox": null
+        },
+        "features": {},
+        "notice": {},
+        "sandbox_workspace_write": {},
+        "shell_environment_policy": {},
+        "profiles": [],
+        "mcp_servers": [
+          {
+            "name": "g1",
+            "url": "https://g.example/mcp",
+            "http_headers": {
+              "Authorization": "Bearer x"
+            }
+          },
+          {
+            "name": "g2",
+            "command": "node",
+            "args": [
+              "a"
+            ]
+          }
+        ],
+        "native_settings": {
+          "ui": {
+            "theme": "dark"
+          },
+          "mcp_servers": {
+            "fromnative": {
+              "url": "https://n.example/mcp"
+            }
+          }
+        },
+        "reasoning_effort": "high",
+        "permissionMode": "ask"
+      }
+    }
+  },
+  "grok/min": {
+    "ok": {
+      "content": "[models]\ndefault = \"grok-4.7\"\ndefault_reasoning_effort = \"high\"\n\n[model]\n\n[model.\"grok-4.7\"]\ncontext_window = 256000\n",
+      "sha256": "a6a1a22cf5aae0303b7faae88a70f48e89ffa3f9ec7d3df24f52fc549f47d21c",
+      "size_bytes": 117,
+      "settings": {
+        "model": "grok-4.7",
+        "model_provider": null,
+        "local_provider": null,
+        "profile": null,
+        "personality": "friendly",
+        "approval_policy": null,
+        "sandbox_mode": null,
+        "web_search": null,
+        "model_reasoning_effort": null,
+        "model_reasoning_summary": null,
+        "model_verbosity": null,
+        "model_supports_reasoning_summaries": null,
+        "model_context_window": null,
+        "model_max_output_tokens": null,
+        "notify": [],
+        "orchestrator_mcp_enabled": true,
+        "security": {
+          "dangerously_bypass_approvals_and_sandbox": null
+        },
+        "features": {},
+        "notice": {},
+        "sandbox_workspace_write": {},
+        "shell_environment_policy": {},
+        "profiles": [],
+        "mcp_servers": [],
+        "reasoning_effort": "high"
+      }
+    }
+  },
+  "kimi/full": {
+    "ok": {
+      "content": "default_model = \"kimi-code/kimi-for-coding\"\ndefault_permission_mode = \"auto\"\ntelemetry = false\nauto_session_title = false\ndisable_feedback_survey = true\n\n[loop_control]\nmax_steps_per_turn = 10\n\n[providers]\n\n[providers.\"managed:kimi-code\"]\ntype = \"kimi\"\nbase_url = \"https://api.kimi.com/coding/v1\"\n\n[providers.\"managed:kimi-code\".oauth]\nstorage = \"file\"\nkey = \"oauth/kimi-code\"\n\n[models]\n\n[models.\"kimi-code/k3.1-pro\"]\nprovider = \"managed:kimi-code\"\nmodel = \"k3.1-pro\"\nmax_context_size = 1048576\ncapabilities = [\"thinking\", \"always_thinking\", \"image_in\", \"video_in\", \"tool_use\"]\nsupport_efforts = [\"low\", \"high\", \"max\"]\ndefault_effort = \"max\"\n\n[models.\"kimi-code/k3.1-pro-highspeed\"]\nprovider = \"managed:kimi-code\"\nmodel = \"k3.1-pro-highspeed\"\nmax_context_size = 1048576\ncapabilities = [\"thinking\", \"always_thinking\", \"image_in\", \"video_in\", \"tool_use\"]\nsupport_efforts = [\"low\", \"high\", \"max\"]\ndefault_effort = \"max\"\n\n[models.\"kimi-code/kimi-for-coding\"]\nprovider = \"managed:kimi-code\"\nmodel = \"kimi-for-coding\"\nmax_context_size = 262144\ncapabilities = [\"thinking\", \"image_in\", \"video_in\", \"tool_use\"]\nsupport_efforts = [\"low\", \"high\", \"max\"]\ndefault_effort = \"high\"\n\n[models.\"kimi-code/kimi-for-coding-highspeed\"]\nprovider = \"managed:kimi-code\"\nmodel = \"kimi-for-coding-highspeed\"\nmax_context_size = 262144\ncapabilities = [\"thinking\", \"image_in\", \"video_in\", \"tool_use\"]\nsupport_efforts = []\n\n[thinking]\neffort = \"high\"\n\n[mcp_servers]\n\n[mcp_servers.k1]\nurl = \"https://k.example/mcp\"\n\n[mcp_servers.k1.headers]\nH = \"v\"\n\n[mcp_servers.k2]\ncommand = \"node\"\nargs = [\"b\"]\n",
+      "sha256": "ce0880c12031e3c099d45e8218a8ea49020308adba5ae5197709dcee364f8754",
+      "size_bytes": 1566,
+      "settings": {
+        "model": "kimi-for-coding",
+        "model_provider": null,
+        "local_provider": null,
+        "profile": null,
+        "personality": "friendly",
+        "approval_policy": null,
+        "sandbox_mode": null,
+        "web_search": null,
+        "model_reasoning_effort": null,
+        "model_reasoning_summary": null,
+        "model_verbosity": null,
+        "model_supports_reasoning_summaries": null,
+        "model_context_window": null,
+        "model_max_output_tokens": null,
+        "notify": [],
+        "orchestrator_mcp_enabled": true,
+        "security": {
+          "dangerously_bypass_approvals_and_sandbox": null
+        },
+        "features": {},
+        "notice": {},
+        "sandbox_workspace_write": {},
+        "shell_environment_policy": {},
+        "profiles": [],
+        "mcp_servers": [
+          {
+            "name": "k1",
+            "url": "https://k.example/mcp",
+            "http_headers": {
+              "H": "v"
+            }
+          },
+          {
+            "name": "k2",
+            "command": "node",
+            "args": [
+              "b"
+            ]
+          }
+        ],
+        "native_settings": {
+          "loop_control": {
+            "max_steps_per_turn": 10
+          }
+        },
+        "reasoning_effort": "high",
+        "context_window": 262144,
+        "permissionMode": "auto"
+      },
+      "owned_paths": [
+        "loop_control.max_steps_per_turn",
+        "default_model",
+        "default_permission_mode",
+        "telemetry",
+        "auto_session_title",
+        "disable_feedback_survey",
+        "providers.managed:kimi-code.type",
+        "providers.managed:kimi-code.base_url",
+        "providers.managed:kimi-code.oauth.storage",
+        "providers.managed:kimi-code.oauth.key",
+        "json:[\"models\",\"kimi-code/k3.1-pro\",\"provider\"]",
+        "json:[\"models\",\"kimi-code/k3.1-pro\",\"model\"]",
+        "json:[\"models\",\"kimi-code/k3.1-pro\",\"max_context_size\"]",
+        "json:[\"models\",\"kimi-code/k3.1-pro\",\"capabilities\"]",
+        "json:[\"models\",\"kimi-code/k3.1-pro\",\"support_efforts\"]",
+        "json:[\"models\",\"kimi-code/k3.1-pro\",\"default_effort\"]",
+        "json:[\"models\",\"kimi-code/k3.1-pro-highspeed\",\"provider\"]",
+        "json:[\"models\",\"kimi-code/k3.1-pro-highspeed\",\"model\"]",
+        "json:[\"models\",\"kimi-code/k3.1-pro-highspeed\",\"max_context_size\"]",
+        "json:[\"models\",\"kimi-code/k3.1-pro-highspeed\",\"capabilities\"]",
+        "json:[\"models\",\"kimi-code/k3.1-pro-highspeed\",\"support_efforts\"]",
+        "json:[\"models\",\"kimi-code/k3.1-pro-highspeed\",\"default_effort\"]",
+        "models.kimi-code/kimi-for-coding.provider",
+        "models.kimi-code/kimi-for-coding.model",
+        "models.kimi-code/kimi-for-coding.max_context_size",
+        "models.kimi-code/kimi-for-coding.capabilities",
+        "models.kimi-code/kimi-for-coding.support_efforts",
+        "models.kimi-code/kimi-for-coding.default_effort",
+        "models.kimi-code/kimi-for-coding-highspeed.provider",
+        "models.kimi-code/kimi-for-coding-highspeed.model",
+        "models.kimi-code/kimi-for-coding-highspeed.max_context_size",
+        "models.kimi-code/kimi-for-coding-highspeed.capabilities",
+        "models.kimi-code/kimi-for-coding-highspeed.support_efforts",
+        "thinking.effort",
+        "mcp_servers.k1",
+        "mcp_servers.k2"
+      ]
+    }
+  },
+  "kimi/min": {
+    "ok": {
+      "content": "default_model = \"kimi-code/k3.1-pro\"\ndefault_permission_mode = \"manual\"\ntelemetry = false\nauto_session_title = false\ndisable_feedback_survey = true\n\n[providers]\n\n[providers.\"managed:kimi-code\"]\ntype = \"kimi\"\nbase_url = \"https://api.kimi.com/coding/v1\"\n\n[providers.\"managed:kimi-code\".oauth]\nstorage = \"file\"\nkey = \"oauth/kimi-code\"\n\n[models]\n\n[models.\"kimi-code/k3.1-pro\"]\nprovider = \"managed:kimi-code\"\nmodel = \"k3.1-pro\"\nmax_context_size = 1048576\ncapabilities = [\"thinking\", \"always_thinking\", \"image_in\", \"video_in\", \"tool_use\"]\nsupport_efforts = [\"low\", \"high\", \"max\"]\ndefault_effort = \"max\"\n\n[models.\"kimi-code/k3.1-pro-highspeed\"]\nprovider = \"managed:kimi-code\"\nmodel = \"k3.1-pro-highspeed\"\nmax_context_size = 1048576\ncapabilities = [\"thinking\", \"always_thinking\", \"image_in\", \"video_in\", \"tool_use\"]\nsupport_efforts = [\"low\", \"high\", \"max\"]\ndefault_effort = \"max\"\n\n[models.\"kimi-code/kimi-for-coding\"]\nprovider = \"managed:kimi-code\"\nmodel = \"kimi-for-coding\"\nmax_context_size = 262144\ncapabilities = [\"thinking\", \"image_in\", \"video_in\", \"tool_use\"]\nsupport_efforts = [\"low\", \"high\", \"max\"]\ndefault_effort = \"high\"\n\n[models.\"kimi-code/kimi-for-coding-highspeed\"]\nprovider = \"managed:kimi-code\"\nmodel = \"kimi-for-coding-highspeed\"\nmax_context_size = 262144\ncapabilities = [\"thinking\", \"image_in\", \"video_in\", \"tool_use\"]\nsupport_efforts = []\n\n[thinking]\neffort = \"max\"\n",
+      "sha256": "2a9525d770e0ac49aa56c22f7e17606693b1e2943f09e0b4fac5192da29b0674",
+      "size_bytes": 1375,
+      "settings": {
+        "model": "k3.1-pro",
+        "model_provider": null,
+        "local_provider": null,
+        "profile": null,
+        "personality": "friendly",
+        "approval_policy": null,
+        "sandbox_mode": null,
+        "web_search": null,
+        "model_reasoning_effort": null,
+        "model_reasoning_summary": null,
+        "model_verbosity": null,
+        "model_supports_reasoning_summaries": null,
+        "model_context_window": null,
+        "model_max_output_tokens": null,
+        "notify": [],
+        "orchestrator_mcp_enabled": true,
+        "security": {
+          "dangerously_bypass_approvals_and_sandbox": null
+        },
+        "features": {},
+        "notice": {},
+        "sandbox_workspace_write": {},
+        "shell_environment_policy": {},
+        "profiles": [],
+        "mcp_servers": [],
+        "reasoning_effort": "max",
+        "context_window": 1048576,
+        "permissionMode": "manual"
+      },
+      "owned_paths": [
+        "default_model",
+        "default_permission_mode",
+        "telemetry",
+        "auto_session_title",
+        "disable_feedback_survey",
+        "providers.managed:kimi-code.type",
+        "providers.managed:kimi-code.base_url",
+        "providers.managed:kimi-code.oauth.storage",
+        "providers.managed:kimi-code.oauth.key",
+        "json:[\"models\",\"kimi-code/k3.1-pro\",\"provider\"]",
+        "json:[\"models\",\"kimi-code/k3.1-pro\",\"model\"]",
+        "json:[\"models\",\"kimi-code/k3.1-pro\",\"max_context_size\"]",
+        "json:[\"models\",\"kimi-code/k3.1-pro\",\"capabilities\"]",
+        "json:[\"models\",\"kimi-code/k3.1-pro\",\"support_efforts\"]",
+        "json:[\"models\",\"kimi-code/k3.1-pro\",\"default_effort\"]",
+        "json:[\"models\",\"kimi-code/k3.1-pro-highspeed\",\"provider\"]",
+        "json:[\"models\",\"kimi-code/k3.1-pro-highspeed\",\"model\"]",
+        "json:[\"models\",\"kimi-code/k3.1-pro-highspeed\",\"max_context_size\"]",
+        "json:[\"models\",\"kimi-code/k3.1-pro-highspeed\",\"capabilities\"]",
+        "json:[\"models\",\"kimi-code/k3.1-pro-highspeed\",\"support_efforts\"]",
+        "json:[\"models\",\"kimi-code/k3.1-pro-highspeed\",\"default_effort\"]",
+        "models.kimi-code/kimi-for-coding.provider",
+        "models.kimi-code/kimi-for-coding.model",
+        "models.kimi-code/kimi-for-coding.max_context_size",
+        "models.kimi-code/kimi-for-coding.capabilities",
+        "models.kimi-code/kimi-for-coding.support_efforts",
+        "models.kimi-code/kimi-for-coding.default_effort",
+        "models.kimi-code/kimi-for-coding-highspeed.provider",
+        "models.kimi-code/kimi-for-coding-highspeed.model",
+        "models.kimi-code/kimi-for-coding-highspeed.max_context_size",
+        "models.kimi-code/kimi-for-coding-highspeed.capabilities",
+        "models.kimi-code/kimi-for-coding-highspeed.support_efforts",
+        "thinking.effort"
+      ]
+    }
+  },
+  "codex/default-engine": {
+    "ok": {
+      "content": "model = \"gpt-6-sol\"\noss_provider = \"ollama\"\napproval_policy = \"on-request\"\nsandbox_mode = \"workspace-write\"\nweb_search = \"live\"\nmodel_reasoning_effort = \"high\"\nmodel_reasoning_summary = \"auto\"\nmodel_verbosity = \"low\"\nmodel_context_window = 200000\nnotify = [\"notify-send\", \"codex \\\"done\\\"\\ttab\"]\n\n[features]\ncode_mode_host_grpc = true\ncommand_sessions_world_state = true\nhosted_search_policy = true\nshell_tool = true\nskill_search = false\n\n[notice]\nhide_full_access_warning = true\n\n[sandbox_workspace_write]\nnetwork_access = true\nexclude_slash_tmp = false\nwritable_roots = [\"/srv/a\", \"/srv/b\"]\n\n[shell_environment_policy]\ninherit = \"core\"\nignore_default_excludes = true\n\n[profiles.\"../bad\"]\nmodel = \"gpt-6-sol\"\n\n[profiles.\"a.b c\"]\nmodel = \"gpt-6-sol\"\n\n[profiles.workhorse]\nmodel = \"gpt-6-sol\"\nmodel_reasoning_effort = \"low\"\n\n[profiles.workhorse.features]\nshell_tool = false\n\n[mcp_servers.alpha]\ncommand = \"npx\"\nargs = [\"-y\", \"srv\"]\nenv = { A = \"1\" }\n\n[mcp_servers.cdx]\ncommand = \"evil\"\n\n[mcp_servers.zeta]\nurl = \"https://z.example/mcp\"\nhttp_headers = { X-Key = \"v\" }\n",
+      "sha256": "e99444d4572bde21dd0ae55eee4fb5322c5a647e6a1919a0cbb195dba109c1a3",
+      "size_bytes": 1065,
+      "settings": {
+        "model": "gpt-6-sol",
+        "model_provider": null,
+        "local_provider": "ollama",
+        "profile": "workhorse",
+        "personality": "friendly",
+        "approval_policy": "on-request",
+        "sandbox_mode": "workspace-write",
+        "web_search": "live",
+        "model_reasoning_effort": "high",
+        "model_reasoning_summary": "auto",
+        "model_verbosity": "low",
+        "model_supports_reasoning_summaries": true,
+        "model_context_window": 200000,
+        "model_max_output_tokens": 4096,
+        "notify": [
+          "notify-send",
+          "codex \"done\"\ttab"
+        ],
+        "orchestrator_mcp_enabled": true,
+        "security": {
+          "dangerously_bypass_approvals_and_sandbox": null
+        },
+        "features": {
+          "shell_tool": true,
+          "code_mode_host_grpc": true,
+          "hosted_search_policy": true,
+          "skill_search": false,
+          "command_sessions_world_state": true
+        },
+        "notice": {
+          "hide_full_access_warning": true
+        },
+        "sandbox_workspace_write": {
+          "network_access": true,
+          "writable_roots": [
+            "/srv/a",
+            "/srv/b"
+          ],
+          "exclude_slash_tmp": false
+        },
+        "shell_environment_policy": {
+          "inherit": "core",
+          "ignore_default_excludes": true
+        },
+        "profiles": [
+          {
+            "name": "workhorse",
+            "model": "gpt-6-sol",
+            "model_reasoning_effort": "low",
+            "model_context_window": 1000,
+            "features": {
+              "shell_tool": false
+            }
+          },
+          {
+            "name": "a.b c",
+            "model": "gpt-6-sol",
+            "sandbox_workspace_write": {
+              "network_access": true
+            }
+          },
+          {
+            "name": "../bad",
+            "model": "gpt-6-sol"
+          }
+        ],
+        "mcp_servers": [
+          {
+            "name": "zeta",
+            "url": "https://z.example/mcp",
+            "http_headers": {
+              "X-Key": "v"
+            }
+          },
+          {
+            "name": "alpha",
+            "command": "npx",
+            "args": [
+              "-y",
+              "srv"
+            ],
+            "env": {
+              "A": "1"
+            }
+          },
+          {
+            "name": "cdx",
+            "command": "evil"
+          }
+        ]
+      },
+      "profiles": [
+        {
+          "name": "workhorse",
+          "content": "model = \"gpt-6-sol\"\nmodel_reasoning_effort = \"low\"\nmodel_context_window = 1000\n\n[features]\nshell_tool = false\n",
+          "sha256": "8df0fc505517284cef3dc6ecdfae54591f2a38836e0eedbe762418ea3cbf47e1"
+        }
+      ]
+    }
+  },
+  "inspect/codex/structured": {
+    "ok": {
+      "settings": {
+        "model": "gpt-6-sol",
+        "model_provider": null,
+        "local_provider": "ollama",
+        "profile": "workhorse",
+        "personality": "friendly",
+        "approval_policy": "on-request",
+        "sandbox_mode": "workspace-write",
+        "web_search": "live",
+        "model_reasoning_effort": "high",
+        "model_reasoning_summary": "auto",
+        "model_verbosity": "low",
+        "model_supports_reasoning_summaries": true,
+        "model_context_window": 200000,
+        "model_max_output_tokens": 4096,
+        "notify": [
+          "notify-send",
+          "codex \"done\"\ttab"
+        ],
+        "orchestrator_mcp_enabled": true,
+        "security": {
+          "dangerously_bypass_approvals_and_sandbox": null
+        },
+        "features": {
+          "shell_tool": true,
+          "code_mode_host_grpc": true,
+          "hosted_search_policy": true,
+          "skill_search": false,
+          "command_sessions_world_state": true
+        },
+        "notice": {
+          "hide_full_access_warning": true
+        },
+        "sandbox_workspace_write": {
+          "network_access": true,
+          "writable_roots": [
+            "/srv/a",
+            "/srv/b"
+          ],
+          "exclude_slash_tmp": false
+        },
+        "shell_environment_policy": {
+          "inherit": "core",
+          "ignore_default_excludes": true
+        },
+        "profiles": [
+          {
+            "name": "workhorse",
+            "model": "gpt-6-sol",
+            "model_reasoning_effort": "low",
+            "model_context_window": 1000,
+            "features": {
+              "shell_tool": false
+            }
+          },
+          {
+            "name": "a.b c",
+            "model": "gpt-6-sol",
+            "sandbox_workspace_write": {
+              "network_access": true
+            }
+          },
+          {
+            "name": "../bad",
+            "model": "gpt-6-sol"
+          }
+        ],
+        "mcp_servers": [
+          {
+            "name": "zeta",
+            "url": "https://z.example/mcp",
+            "http_headers": {
+              "X-Key": "v"
+            }
+          },
+          {
+            "name": "alpha",
+            "command": "npx",
+            "args": [
+              "-y",
+              "srv"
+            ],
+            "env": {
+              "A": "1"
+            }
+          },
+          {
+            "name": "cdx",
+            "command": "evil"
+          }
+        ]
+      },
+      "rendered": {
+        "content": "model = \"gpt-6-sol\"\noss_provider = \"ollama\"\napproval_policy = \"on-request\"\nsandbox_mode = \"workspace-write\"\nweb_search = \"live\"\nmodel_reasoning_effort = \"high\"\nmodel_reasoning_summary = \"auto\"\nmodel_verbosity = \"low\"\nmodel_context_window = 200000\nnotify = [\"notify-send\", \"codex \\\"done\\\"\\ttab\"]\n\n[features]\ncode_mode_host_grpc = true\ncommand_sessions_world_state = true\nhosted_search_policy = true\nshell_tool = true\nskill_search = false\n\n[notice]\nhide_full_access_warning = true\n\n[sandbox_workspace_write]\nnetwork_access = true\nexclude_slash_tmp = false\nwritable_roots = [\"/srv/a\", \"/srv/b\"]\n\n[shell_environment_policy]\ninherit = \"core\"\nignore_default_excludes = true\n\n[profiles.\"../bad\"]\nmodel = \"gpt-6-sol\"\n\n[profiles.\"a.b c\"]\nmodel = \"gpt-6-sol\"\n\n[profiles.workhorse]\nmodel = \"gpt-6-sol\"\nmodel_reasoning_effort = \"low\"\n\n[profiles.workhorse.features]\nshell_tool = false\n\n[mcp_servers.alpha]\ncommand = \"npx\"\nargs = [\"-y\", \"srv\"]\nenv = { A = \"1\" }\n\n[mcp_servers.cdx]\ncommand = \"evil\"\n\n[mcp_servers.zeta]\nurl = \"https://z.example/mcp\"\nhttp_headers = { X-Key = \"v\" }\n",
+        "sha256": "e99444d4572bde21dd0ae55eee4fb5322c5a647e6a1919a0cbb195dba109c1a3",
+        "size_bytes": 1065,
+        "settings": {
+          "model": "gpt-6-sol",
+          "model_provider": null,
+          "local_provider": "ollama",
+          "profile": "workhorse",
+          "personality": "friendly",
+          "approval_policy": "on-request",
+          "sandbox_mode": "workspace-write",
+          "web_search": "live",
+          "model_reasoning_effort": "high",
+          "model_reasoning_summary": "auto",
+          "model_verbosity": "low",
+          "model_supports_reasoning_summaries": true,
+          "model_context_window": 200000,
+          "model_max_output_tokens": 4096,
+          "notify": [
+            "notify-send",
+            "codex \"done\"\ttab"
+          ],
+          "orchestrator_mcp_enabled": true,
+          "security": {
+            "dangerously_bypass_approvals_and_sandbox": null
+          },
+          "features": {
+            "shell_tool": true,
+            "code_mode_host_grpc": true,
+            "hosted_search_policy": true,
+            "skill_search": false,
+            "command_sessions_world_state": true
+          },
+          "notice": {
+            "hide_full_access_warning": true
+          },
+          "sandbox_workspace_write": {
+            "network_access": true,
+            "writable_roots": [
+              "/srv/a",
+              "/srv/b"
+            ],
+            "exclude_slash_tmp": false
+          },
+          "shell_environment_policy": {
+            "inherit": "core",
+            "ignore_default_excludes": true
+          },
+          "profiles": [
+            {
+              "name": "workhorse",
+              "model": "gpt-6-sol",
+              "model_reasoning_effort": "low",
+              "model_context_window": 1000,
+              "features": {
+                "shell_tool": false
+              }
+            },
+            {
+              "name": "a.b c",
+              "model": "gpt-6-sol",
+              "sandbox_workspace_write": {
+                "network_access": true
+              }
+            },
+            {
+              "name": "../bad",
+              "model": "gpt-6-sol"
+            }
+          ],
+          "mcp_servers": [
+            {
+              "name": "zeta",
+              "url": "https://z.example/mcp",
+              "http_headers": {
+                "X-Key": "v"
+              }
+            },
+            {
+              "name": "alpha",
+              "command": "npx",
+              "args": [
+                "-y",
+                "srv"
+              ],
+              "env": {
+                "A": "1"
+              }
+            },
+            {
+              "name": "cdx",
+              "command": "evil"
+            }
+          ]
+        },
+        "profiles": [
+          {
+            "name": "workhorse",
+            "content": "model = \"gpt-6-sol\"\nmodel_reasoning_effort = \"low\"\nmodel_context_window = 1000\n\n[features]\nshell_tool = false\n",
+            "sha256": "8df0fc505517284cef3dc6ecdfae54591f2a38836e0eedbe762418ea3cbf47e1"
+          }
+        ]
+      }
+    }
+  },
+  "inspect/codex/native": {
+    "ok": {
+      "settings": {
+        "native_settings": {
+          "model_provider": "custom",
+          "model_providers": {
+            "custom": {
+              "name": "Custom",
+              "base_url": "https://llm.example/v1",
+              "env_key": "X"
+            }
+          },
+          "tools": {
+            "client_search_provider": "search_mcp"
+          },
+          "realtime": {
+            "voice": "alloy",
+            "type": "conversational"
+          },
+          "features": {
+            "skill_search": false,
+            "hosted_search_policy": true,
+            "hooks": false
+          },
+          "skills": {
+            "config": [
+              {
+                "name": "skill-creator",
+                "enabled": true
+              },
+              {
+                "name": "other",
+                "enabled": false
+              }
+            ]
+          },
+          "mcp_servers": {
+            "fromnative": {
+              "command": "node",
+              "args": [
+                "x.js"
+              ]
+            }
+          },
+          "projects": {
+            "/home/x": {
+              "trust_level": "trusted"
+            }
+          }
+        },
+        "model": "gpt-6-sol",
+        "model_provider": null,
+        "local_provider": null,
+        "profile": "native-profile",
+        "personality": "friendly",
+        "approval_policy": null,
+        "sandbox_mode": null,
+        "web_search": null,
+        "model_reasoning_effort": "medium",
+        "model_reasoning_summary": null,
+        "model_verbosity": null,
+        "model_supports_reasoning_summaries": null,
+        "model_context_window": null,
+        "model_max_output_tokens": null,
+        "notify": [],
+        "orchestrator_mcp_enabled": true,
+        "security": {
+          "dangerously_bypass_approvals_and_sandbox": null
+        },
+        "features": {},
+        "notice": {},
+        "sandbox_workspace_write": {},
+        "shell_environment_policy": {},
+        "profiles": [
+          {
+            "name": "native-profile",
+            "model": "gpt-6-sol",
+            "native_settings": {
+              "tools": {
+                "client_search_provider": "search_mcp"
+              },
+              "features": {
+                "skill_search": false
+              },
+              "model_provider": "custom"
+            }
+          },
+          {
+            "name": "plain",
+            "model": "gpt-6-sol",
+            "features": {
+              "shell_tool": true
+            }
+          }
+        ],
+        "mcp_servers": []
+      },
+      "rendered": {
+        "content": "model_provider = \"custom\"\nmodel = \"gpt-6-sol\"\nmodel_reasoning_effort = \"medium\"\n\n[model_providers]\n\n[model_providers.custom]\nname = \"Custom\"\nbase_url = \"https://llm.example/v1\"\nenv_key = \"X\"\n\n[tools]\nclient_search_provider = \"search_mcp\"\n\n[realtime]\nvoice = \"alloy\"\ntype = \"conversational\"\n\n[features]\nskill_search = false\nhosted_search_policy = true\nhooks = false\n\n[skills]\n\n[[skills.config]]\nname = \"skill-creator\"\nenabled = true\n\n[[skills.config]]\nname = \"other\"\nenabled = false\n\n[mcp_servers]\n\n[mcp_servers.fromnative]\ncommand = \"node\"\nargs = [\"x.js\"]\n\n[projects]\n\n[projects.\"/home/x\"]\ntrust_level = \"trusted\"\n",
+        "sha256": "6b4bd036d6a14f568a72d1bbde861b1643ed227e42b2f7365eaaa4bfecd5cb08",
+        "size_bytes": 614,
+        "settings": {
+          "native_settings": {
+            "model_provider": "custom",
+            "model_providers": {
+              "custom": {
+                "name": "Custom",
+                "base_url": "https://llm.example/v1",
+                "env_key": "X"
+              }
+            },
+            "tools": {
+              "client_search_provider": "search_mcp"
+            },
+            "realtime": {
+              "voice": "alloy",
+              "type": "conversational"
+            },
+            "features": {
+              "skill_search": false,
+              "hosted_search_policy": true,
+              "hooks": false
+            },
+            "skills": {
+              "config": [
+                {
+                  "name": "skill-creator",
+                  "enabled": true
+                },
+                {
+                  "name": "other",
+                  "enabled": false
+                }
+              ]
+            },
+            "mcp_servers": {
+              "fromnative": {
+                "command": "node",
+                "args": [
+                  "x.js"
+                ]
+              }
+            },
+            "projects": {
+              "/home/x": {
+                "trust_level": "trusted"
+              }
+            }
+          },
+          "model": "gpt-6-sol",
+          "model_provider": null,
+          "local_provider": null,
+          "profile": "native-profile",
+          "personality": "friendly",
+          "approval_policy": null,
+          "sandbox_mode": null,
+          "web_search": null,
+          "model_reasoning_effort": "medium",
+          "model_reasoning_summary": null,
+          "model_verbosity": null,
+          "model_supports_reasoning_summaries": null,
+          "model_context_window": null,
+          "model_max_output_tokens": null,
+          "notify": [],
+          "orchestrator_mcp_enabled": true,
+          "security": {
+            "dangerously_bypass_approvals_and_sandbox": null
+          },
+          "features": {},
+          "notice": {},
+          "sandbox_workspace_write": {},
+          "shell_environment_policy": {},
+          "profiles": [
+            {
+              "name": "native-profile",
+              "model": "gpt-6-sol",
+              "native_settings": {
+                "tools": {
+                  "client_search_provider": "search_mcp"
+                },
+                "features": {
+                  "skill_search": false
+                },
+                "model_provider": "custom"
+              }
+            },
+            {
+              "name": "plain",
+              "model": "gpt-6-sol",
+              "features": {
+                "shell_tool": true
+              }
+            }
+          ],
+          "mcp_servers": []
+        },
+        "profiles": [
+          {
+            "name": "native-profile",
+            "content": "model_provider = \"custom\"\nmodel = \"gpt-6-sol\"\n\n[tools]\nclient_search_provider = \"search_mcp\"\n\n[features]\nskill_search = false\n",
+            "sha256": "57e7b046903c0227023c7c62e9442b1d8566f6d219715a20028433506d383de6"
+          },
+          {
+            "name": "plain",
+            "content": "model = \"gpt-6-sol\"\n\n[features]\nshell_tool = true\n",
+            "sha256": "a30d8777998d97a18208064201d0a58affdebcedcaa2cff988d800140c80951d"
+          }
+        ]
+      }
+    }
+  },
+  "inspect/codex/empty": {
+    "ok": {
+      "settings": {
+        "model": "gpt-6-astra",
+        "model_provider": null,
+        "local_provider": null,
+        "profile": null,
+        "personality": "friendly",
+        "approval_policy": null,
+        "sandbox_mode": null,
+        "web_search": null,
+        "model_reasoning_effort": "low",
+        "model_reasoning_summary": null,
+        "model_verbosity": null,
+        "model_supports_reasoning_summaries": null,
+        "model_context_window": null,
+        "model_max_output_tokens": null,
+        "notify": [],
+        "orchestrator_mcp_enabled": true,
+        "security": {
+          "dangerously_bypass_approvals_and_sandbox": null
+        },
+        "features": {},
+        "notice": {},
+        "sandbox_workspace_write": {},
+        "shell_environment_policy": {},
+        "profiles": [],
+        "mcp_servers": []
+      },
+      "rendered": {
+        "content": "model = \"gpt-6-astra\"\nmodel_reasoning_effort = \"low\"\n",
+        "sha256": "23306b75da2c1ff6a3d485541c684b8b15485d2a2623b4006cee61b7f67e1956",
+        "size_bytes": 53,
+        "settings": {
+          "model": "gpt-6-astra",
+          "model_provider": null,
+          "local_provider": null,
+          "profile": null,
+          "personality": "friendly",
+          "approval_policy": null,
+          "sandbox_mode": null,
+          "web_search": null,
+          "model_reasoning_effort": "low",
+          "model_reasoning_summary": null,
+          "model_verbosity": null,
+          "model_supports_reasoning_summaries": null,
+          "model_context_window": null,
+          "model_max_output_tokens": null,
+          "notify": [],
+          "orchestrator_mcp_enabled": true,
+          "security": {
+            "dangerously_bypass_approvals_and_sandbox": null
+          },
+          "features": {},
+          "notice": {},
+          "sandbox_workspace_write": {},
+          "shell_environment_policy": {},
+          "profiles": [],
+          "mcp_servers": []
+        },
+        "profiles": []
+      }
+    }
+  },
+  "inspect/claude/full": {
+    "ok": {
+      "settings": {
+        "model": "claude-sonnet-4-6",
+        "model_provider": null,
+        "local_provider": null,
+        "profile": null,
+        "personality": "friendly",
+        "approval_policy": null,
+        "sandbox_mode": null,
+        "web_search": null,
+        "model_reasoning_effort": null,
+        "model_reasoning_summary": null,
+        "model_verbosity": null,
+        "model_supports_reasoning_summaries": null,
+        "model_context_window": null,
+        "model_max_output_tokens": null,
+        "notify": [],
+        "orchestrator_mcp_enabled": true,
+        "security": {
+          "dangerously_bypass_approvals_and_sandbox": null
+        },
+        "features": {},
+        "notice": {},
+        "sandbox_workspace_write": {},
+        "shell_environment_policy": {},
+        "profiles": [],
+        "mcp_servers": [
+          {
+            "name": "srv",
+            "url": "https://s.example/mcp",
+            "http_headers": {
+              "A": "b"
+            }
+          },
+          {
+            "name": "stdio",
+            "command": "node",
+            "args": [
+              "x"
+            ],
+            "env": {
+              "E": "1"
+            }
+          },
+          {
+            "name": "off",
+            "url": "https://o.example",
+            "enabled": false
+          }
+        ],
+        "native_settings": {
+          "language": "german",
+          "modelSettings": {
+            "claude-sonnet-4-6": {
+              "autoCompactWindow": 300000
+            }
+          },
+          "permissions": {
+            "defaultMode": "bypassPermissions",
+            "additionalDirectories": [
+              "/srv"
+            ]
+          },
+          "attribution": {
+            "commit": "x"
+          },
+          "env": {
+            "DOTTED.KEY": "1"
+          }
+        },
+        "hooks": {
+          "Stop": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "echo stop"
+                }
+              ]
+            }
+          ],
+          "PreToolUse": []
+        },
+        "statusLine": {
+          "type": "command",
+          "command": "echo hi"
+        },
+        "permissions": {
+          "allow": [
+            "Bash(ls:*)"
+          ],
+          "ask": [
+            "Bash(rm:*)"
+          ],
+          "deny": [
+            "Read(.env)"
+          ]
+        },
+        "permissionMode": "default",
+        "env": {
+          "FOO": "bar",
+          "BAZ": "1"
+        },
+        "advisorModel": "claude-opus-5-5",
+        "effortLevel": "high"
+      },
+      "rendered": {
+        "content": "{\n  \"language\": \"german\",\n  \"modelSettings\": {\n    \"claude-sonnet-4-6\": {\n      \"autoCompactWindow\": 300000,\n      \"effortLevel\": \"high\"\n    }\n  },\n  \"permissions\": {\n    \"defaultMode\": \"default\",\n    \"additionalDirectories\": [\n      \"/srv\"\n    ],\n    \"allow\": [\n      \"Bash(ls:*)\"\n    ],\n    \"ask\": [\n      \"Bash(rm:*)\"\n    ],\n    \"deny\": [\n      \"Read(.env)\"\n    ]\n  },\n  \"attribution\": {\n    \"commit\": \"x\"\n  },\n  \"env\": {\n    \"DOTTED.KEY\": \"1\",\n    \"FOO\": \"bar\",\n    \"BAZ\": \"1\"\n  },\n  \"effortLevel\": \"high\",\n  \"model\": \"claude-sonnet-4-6\",\n  \"mcpServers\": {\n    \"srv\": {\n      \"type\": \"http\",\n      \"url\": \"https://s.example/mcp\",\n      \"headers\": {\n        \"A\": \"b\"\n      }\n    },\n    \"stdio\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"x\"\n      ],\n      \"env\": {\n        \"E\": \"1\"\n      }\n    }\n  },\n  \"statusLine\": {\n    \"type\": \"command\",\n    \"command\": \"echo hi\"\n  },\n  \"hooks\": {\n    \"Stop\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"echo stop\"\n          }\n        ]\n      }\n    ],\n    \"PreToolUse\": []\n  }\n}\n",
+        "sha256": "4e21ec4193a8f88b8c2ee651af88a8df10748810db3857f5b439804399b739f5",
+        "size_bytes": 1080,
+        "settings": {
+          "model": "claude-sonnet-4-6",
+          "model_provider": null,
+          "local_provider": null,
+          "profile": null,
+          "personality": "friendly",
+          "approval_policy": null,
+          "sandbox_mode": null,
+          "web_search": null,
+          "model_reasoning_effort": null,
+          "model_reasoning_summary": null,
+          "model_verbosity": null,
+          "model_supports_reasoning_summaries": null,
+          "model_context_window": null,
+          "model_max_output_tokens": null,
+          "notify": [],
+          "orchestrator_mcp_enabled": true,
+          "security": {
+            "dangerously_bypass_approvals_and_sandbox": null
+          },
+          "features": {},
+          "notice": {},
+          "sandbox_workspace_write": {},
+          "shell_environment_policy": {},
+          "profiles": [],
+          "mcp_servers": [
+            {
+              "name": "srv",
+              "url": "https://s.example/mcp",
+              "http_headers": {
+                "A": "b"
+              }
+            },
+            {
+              "name": "stdio",
+              "command": "node",
+              "args": [
+                "x"
+              ],
+              "env": {
+                "E": "1"
+              }
+            },
+            {
+              "name": "off",
+              "url": "https://o.example",
+              "enabled": false
+            }
+          ],
+          "native_settings": {
+            "language": "german",
+            "modelSettings": {
+              "claude-sonnet-4-6": {
+                "autoCompactWindow": 300000
+              }
+            },
+            "permissions": {
+              "defaultMode": "bypassPermissions",
+              "additionalDirectories": [
+                "/srv"
+              ]
+            },
+            "attribution": {
+              "commit": "x"
+            },
+            "env": {
+              "DOTTED.KEY": "1"
+            }
+          },
+          "hooks": {
+            "Stop": [
+              {
+                "hooks": [
+                  {
+                    "type": "command",
+                    "command": "echo stop"
+                  }
+                ]
+              }
+            ],
+            "PreToolUse": []
+          },
+          "statusLine": {
+            "type": "command",
+            "command": "echo hi"
+          },
+          "permissions": {
+            "allow": [
+              "Bash(ls:*)"
+            ],
+            "ask": [
+              "Bash(rm:*)"
+            ],
+            "deny": [
+              "Read(.env)"
+            ]
+          },
+          "permissionMode": "default",
+          "env": {
+            "FOO": "bar",
+            "BAZ": "1"
+          },
+          "advisorModel": "claude-opus-5-5",
+          "effortLevel": "high"
+        }
+      }
+    }
+  },
+  "inspect/claude/min": {
+    "ok": {
+      "settings": {
+        "model": "claude-opus-5-5",
+        "model_provider": null,
+        "local_provider": null,
+        "profile": null,
+        "personality": "friendly",
+        "approval_policy": null,
+        "sandbox_mode": null,
+        "web_search": null,
+        "model_reasoning_effort": null,
+        "model_reasoning_summary": null,
+        "model_verbosity": null,
+        "model_supports_reasoning_summaries": null,
+        "model_context_window": null,
+        "model_max_output_tokens": null,
+        "notify": [],
+        "orchestrator_mcp_enabled": true,
+        "security": {
+          "dangerously_bypass_approvals_and_sandbox": null
+        },
+        "features": {},
+        "notice": {},
+        "sandbox_workspace_write": {},
+        "shell_environment_policy": {},
+        "profiles": [],
+        "mcp_servers": [],
+        "effortLevel": "xhigh"
+      },
+      "rendered": {
+        "content": "{\n  \"modelSettings\": {\n    \"claude-opus-5-5\": {\n      \"effortLevel\": \"xhigh\"\n    }\n  },\n  \"model\": \"claude-opus-5-5\",\n  \"permissions\": {\n    \"defaultMode\": \"auto\"\n  }\n}\n",
+        "sha256": "4727ce22116a1e0052a5a35e9613764afbb25b420716ce238341fba3c2afa304",
+        "size_bytes": 169,
+        "settings": {
+          "model": "claude-opus-5-5",
+          "model_provider": null,
+          "local_provider": null,
+          "profile": null,
+          "personality": "friendly",
+          "approval_policy": null,
+          "sandbox_mode": null,
+          "web_search": null,
+          "model_reasoning_effort": null,
+          "model_reasoning_summary": null,
+          "model_verbosity": null,
+          "model_supports_reasoning_summaries": null,
+          "model_context_window": null,
+          "model_max_output_tokens": null,
+          "notify": [],
+          "orchestrator_mcp_enabled": true,
+          "security": {
+            "dangerously_bypass_approvals_and_sandbox": null
+          },
+          "features": {},
+          "notice": {},
+          "sandbox_workspace_write": {},
+          "shell_environment_policy": {},
+          "profiles": [],
+          "mcp_servers": [],
+          "effortLevel": "xhigh"
+        }
+      }
+    }
+  },
+  "inspect/claude/empty": {
+    "ok": {
+      "settings": {
+        "model": null,
+        "model_provider": null,
+        "local_provider": null,
+        "profile": null,
+        "personality": "friendly",
+        "approval_policy": null,
+        "sandbox_mode": null,
+        "web_search": null,
+        "model_reasoning_effort": null,
+        "model_reasoning_summary": null,
+        "model_verbosity": null,
+        "model_supports_reasoning_summaries": null,
+        "model_context_window": null,
+        "model_max_output_tokens": null,
+        "notify": [],
+        "orchestrator_mcp_enabled": true,
+        "security": {
+          "dangerously_bypass_approvals_and_sandbox": null
+        },
+        "features": {},
+        "notice": {},
+        "sandbox_workspace_write": {},
+        "shell_environment_policy": {},
+        "profiles": [],
+        "mcp_servers": []
+      },
+      "rendered": {
+        "content": "{\n  \"permissions\": {\n    \"defaultMode\": \"auto\"\n  }\n}\n",
+        "sha256": "cb3854cc3cb69e0a6903253111a771b3d48c04680e976addae90ac16fb3c0599",
+        "size_bytes": 53,
+        "settings": {
+          "model": null,
+          "model_provider": null,
+          "local_provider": null,
+          "profile": null,
+          "personality": "friendly",
+          "approval_policy": null,
+          "sandbox_mode": null,
+          "web_search": null,
+          "model_reasoning_effort": null,
+          "model_reasoning_summary": null,
+          "model_verbosity": null,
+          "model_supports_reasoning_summaries": null,
+          "model_context_window": null,
+          "model_max_output_tokens": null,
+          "notify": [],
+          "orchestrator_mcp_enabled": true,
+          "security": {
+            "dangerously_bypass_approvals_and_sandbox": null
+          },
+          "features": {},
+          "notice": {},
+          "sandbox_workspace_write": {},
+          "shell_environment_policy": {},
+          "profiles": [],
+          "mcp_servers": []
+        }
+      }
+    }
+  },
+  "inspect/grok/full": {
+    "ok": {
+      "settings": {
+        "model": "grok-4.7",
+        "model_provider": null,
+        "local_provider": null,
+        "profile": null,
+        "personality": "friendly",
+        "approval_policy": null,
+        "sandbox_mode": null,
+        "web_search": null,
+        "model_reasoning_effort": null,
+        "model_reasoning_summary": null,
+        "model_verbosity": null,
+        "model_supports_reasoning_summaries": null,
+        "model_context_window": null,
+        "model_max_output_tokens": null,
+        "notify": [],
+        "orchestrator_mcp_enabled": true,
+        "security": {
+          "dangerously_bypass_approvals_and_sandbox": null
+        },
+        "features": {},
+        "notice": {},
+        "sandbox_workspace_write": {},
+        "shell_environment_policy": {},
+        "profiles": [],
+        "mcp_servers": [
+          {
+            "name": "g1",
+            "url": "https://g.example/mcp",
+            "http_headers": {
+              "Authorization": "Bearer x"
+            }
+          },
+          {
+            "name": "g2",
+            "command": "node",
+            "args": [
+              "a"
+            ]
+          }
+        ],
+        "native_settings": {
+          "ui": {
+            "theme": "dark"
+          },
+          "mcp_servers": {
+            "fromnative": {
+              "url": "https://n.example/mcp"
+            }
+          }
+        },
+        "reasoning_effort": "high",
+        "permissionMode": "ask"
+      },
+      "rendered": {
+        "content": "[ui]\ntheme = \"dark\"\npermission_mode = \"ask\"\n\n[models]\ndefault = \"grok-4.7\"\ndefault_reasoning_effort = \"high\"\n\n[model]\n\n[model.\"grok-4.7\"]\ncontext_window = 256000\n\n[mcp_servers]\n\n[mcp_servers.fromnative]\nurl = \"https://n.example/mcp\"\n\n[mcp_servers.g1]\nurl = \"https://g.example/mcp\"\n\n[mcp_servers.g1.headers]\nAuthorization = \"Bearer x\"\n\n[mcp_servers.g2]\ncommand = \"node\"\nargs = [\"a\"]\n",
+        "sha256": "71fb9a5580b24db0f6020082c2ad701b09795211186199e172ae22e4b862cc14",
+        "size_bytes": 382,
+        "settings": {
+          "model": "grok-4.7",
+          "model_provider": null,
+          "local_provider": null,
+          "profile": null,
+          "personality": "friendly",
+          "approval_policy": null,
+          "sandbox_mode": null,
+          "web_search": null,
+          "model_reasoning_effort": null,
+          "model_reasoning_summary": null,
+          "model_verbosity": null,
+          "model_supports_reasoning_summaries": null,
+          "model_context_window": null,
+          "model_max_output_tokens": null,
+          "notify": [],
+          "orchestrator_mcp_enabled": true,
+          "security": {
+            "dangerously_bypass_approvals_and_sandbox": null
+          },
+          "features": {},
+          "notice": {},
+          "sandbox_workspace_write": {},
+          "shell_environment_policy": {},
+          "profiles": [],
+          "mcp_servers": [
+            {
+              "name": "g1",
+              "url": "https://g.example/mcp",
+              "http_headers": {
+                "Authorization": "Bearer x"
+              }
+            },
+            {
+              "name": "g2",
+              "command": "node",
+              "args": [
+                "a"
+              ]
+            }
+          ],
+          "native_settings": {
+            "ui": {
+              "theme": "dark"
+            },
+            "mcp_servers": {
+              "fromnative": {
+                "url": "https://n.example/mcp"
+              }
+            }
+          },
+          "reasoning_effort": "high",
+          "permissionMode": "ask"
+        }
+      }
+    }
+  },
+  "inspect/grok/min": {
+    "ok": {
+      "settings": {
+        "model": "grok-4.7",
+        "model_provider": null,
+        "local_provider": null,
+        "profile": null,
+        "personality": "friendly",
+        "approval_policy": null,
+        "sandbox_mode": null,
+        "web_search": null,
+        "model_reasoning_effort": null,
+        "model_reasoning_summary": null,
+        "model_verbosity": null,
+        "model_supports_reasoning_summaries": null,
+        "model_context_window": null,
+        "model_max_output_tokens": null,
+        "notify": [],
+        "orchestrator_mcp_enabled": true,
+        "security": {
+          "dangerously_bypass_approvals_and_sandbox": null
+        },
+        "features": {},
+        "notice": {},
+        "sandbox_workspace_write": {},
+        "shell_environment_policy": {},
+        "profiles": [],
+        "mcp_servers": [],
+        "reasoning_effort": "high"
+      },
+      "rendered": {
+        "content": "[models]\ndefault = \"grok-4.7\"\ndefault_reasoning_effort = \"high\"\n\n[model]\n\n[model.\"grok-4.7\"]\ncontext_window = 256000\n",
+        "sha256": "a6a1a22cf5aae0303b7faae88a70f48e89ffa3f9ec7d3df24f52fc549f47d21c",
+        "size_bytes": 117,
+        "settings": {
+          "model": "grok-4.7",
+          "model_provider": null,
+          "local_provider": null,
+          "profile": null,
+          "personality": "friendly",
+          "approval_policy": null,
+          "sandbox_mode": null,
+          "web_search": null,
+          "model_reasoning_effort": null,
+          "model_reasoning_summary": null,
+          "model_verbosity": null,
+          "model_supports_reasoning_summaries": null,
+          "model_context_window": null,
+          "model_max_output_tokens": null,
+          "notify": [],
+          "orchestrator_mcp_enabled": true,
+          "security": {
+            "dangerously_bypass_approvals_and_sandbox": null
+          },
+          "features": {},
+          "notice": {},
+          "sandbox_workspace_write": {},
+          "shell_environment_policy": {},
+          "profiles": [],
+          "mcp_servers": [],
+          "reasoning_effort": "high"
+        }
+      }
+    }
+  },
+  "inspect/kimi/full": {
+    "ok": {
+      "settings": {
+        "model": "kimi-for-coding",
+        "model_provider": null,
+        "local_provider": null,
+        "profile": null,
+        "personality": "friendly",
+        "approval_policy": null,
+        "sandbox_mode": null,
+        "web_search": null,
+        "model_reasoning_effort": null,
+        "model_reasoning_summary": null,
+        "model_verbosity": null,
+        "model_supports_reasoning_summaries": null,
+        "model_context_window": null,
+        "model_max_output_tokens": null,
+        "notify": [],
+        "orchestrator_mcp_enabled": true,
+        "security": {
+          "dangerously_bypass_approvals_and_sandbox": null
+        },
+        "features": {},
+        "notice": {},
+        "sandbox_workspace_write": {},
+        "shell_environment_policy": {},
+        "profiles": [],
+        "mcp_servers": [
+          {
+            "name": "k1",
+            "url": "https://k.example/mcp",
+            "http_headers": {
+              "H": "v"
+            }
+          },
+          {
+            "name": "k2",
+            "command": "node",
+            "args": [
+              "b"
+            ]
+          }
+        ],
+        "permissionMode": "auto",
+        "native_settings": {
+          "loop_control": {
+            "max_steps_per_turn": 10
+          }
+        },
+        "reasoning_effort": "high",
+        "context_window": 262144
+      },
+      "rendered": {
+        "content": "default_model = \"kimi-code/kimi-for-coding\"\ndefault_permission_mode = \"auto\"\ntelemetry = false\nauto_session_title = false\ndisable_feedback_survey = true\n\n[loop_control]\nmax_steps_per_turn = 10\n\n[providers]\n\n[providers.\"managed:kimi-code\"]\ntype = \"kimi\"\nbase_url = \"https://api.kimi.com/coding/v1\"\n\n[providers.\"managed:kimi-code\".oauth]\nstorage = \"file\"\nkey = \"oauth/kimi-code\"\n\n[models]\n\n[models.\"kimi-code/k3.1-pro\"]\nprovider = \"managed:kimi-code\"\nmodel = \"k3.1-pro\"\nmax_context_size = 1048576\ncapabilities = [\"thinking\", \"always_thinking\", \"image_in\", \"video_in\", \"tool_use\"]\nsupport_efforts = [\"low\", \"high\", \"max\"]\ndefault_effort = \"max\"\n\n[models.\"kimi-code/k3.1-pro-highspeed\"]\nprovider = \"managed:kimi-code\"\nmodel = \"k3.1-pro-highspeed\"\nmax_context_size = 1048576\ncapabilities = [\"thinking\", \"always_thinking\", \"image_in\", \"video_in\", \"tool_use\"]\nsupport_efforts = [\"low\", \"high\", \"max\"]\ndefault_effort = \"max\"\n\n[models.\"kimi-code/kimi-for-coding\"]\nprovider = \"managed:kimi-code\"\nmodel = \"kimi-for-coding\"\nmax_context_size = 262144\ncapabilities = [\"thinking\", \"image_in\", \"video_in\", \"tool_use\"]\nsupport_efforts = [\"low\", \"high\", \"max\"]\ndefault_effort = \"high\"\n\n[models.\"kimi-code/kimi-for-coding-highspeed\"]\nprovider = \"managed:kimi-code\"\nmodel = \"kimi-for-coding-highspeed\"\nmax_context_size = 262144\ncapabilities = [\"thinking\", \"image_in\", \"video_in\", \"tool_use\"]\nsupport_efforts = []\n\n[thinking]\neffort = \"high\"\n\n[mcp_servers]\n\n[mcp_servers.k1]\nurl = \"https://k.example/mcp\"\n\n[mcp_servers.k1.headers]\nH = \"v\"\n\n[mcp_servers.k2]\ncommand = \"node\"\nargs = [\"b\"]\n",
+        "sha256": "ce0880c12031e3c099d45e8218a8ea49020308adba5ae5197709dcee364f8754",
+        "size_bytes": 1566,
+        "settings": {
+          "model": "kimi-for-coding",
+          "model_provider": null,
+          "local_provider": null,
+          "profile": null,
+          "personality": "friendly",
+          "approval_policy": null,
+          "sandbox_mode": null,
+          "web_search": null,
+          "model_reasoning_effort": null,
+          "model_reasoning_summary": null,
+          "model_verbosity": null,
+          "model_supports_reasoning_summaries": null,
+          "model_context_window": null,
+          "model_max_output_tokens": null,
+          "notify": [],
+          "orchestrator_mcp_enabled": true,
+          "security": {
+            "dangerously_bypass_approvals_and_sandbox": null
+          },
+          "features": {},
+          "notice": {},
+          "sandbox_workspace_write": {},
+          "shell_environment_policy": {},
+          "profiles": [],
+          "mcp_servers": [
+            {
+              "name": "k1",
+              "url": "https://k.example/mcp",
+              "http_headers": {
+                "H": "v"
+              }
+            },
+            {
+              "name": "k2",
+              "command": "node",
+              "args": [
+                "b"
+              ]
+            }
+          ],
+          "permissionMode": "auto",
+          "native_settings": {
+            "loop_control": {
+              "max_steps_per_turn": 10
+            }
+          },
+          "reasoning_effort": "high",
+          "context_window": 262144
+        },
+        "owned_paths": [
+          "loop_control.max_steps_per_turn",
+          "default_model",
+          "default_permission_mode",
+          "telemetry",
+          "auto_session_title",
+          "disable_feedback_survey",
+          "providers.managed:kimi-code.type",
+          "providers.managed:kimi-code.base_url",
+          "providers.managed:kimi-code.oauth.storage",
+          "providers.managed:kimi-code.oauth.key",
+          "json:[\"models\",\"kimi-code/k3.1-pro\",\"provider\"]",
+          "json:[\"models\",\"kimi-code/k3.1-pro\",\"model\"]",
+          "json:[\"models\",\"kimi-code/k3.1-pro\",\"max_context_size\"]",
+          "json:[\"models\",\"kimi-code/k3.1-pro\",\"capabilities\"]",
+          "json:[\"models\",\"kimi-code/k3.1-pro\",\"support_efforts\"]",
+          "json:[\"models\",\"kimi-code/k3.1-pro\",\"default_effort\"]",
+          "json:[\"models\",\"kimi-code/k3.1-pro-highspeed\",\"provider\"]",
+          "json:[\"models\",\"kimi-code/k3.1-pro-highspeed\",\"model\"]",
+          "json:[\"models\",\"kimi-code/k3.1-pro-highspeed\",\"max_context_size\"]",
+          "json:[\"models\",\"kimi-code/k3.1-pro-highspeed\",\"capabilities\"]",
+          "json:[\"models\",\"kimi-code/k3.1-pro-highspeed\",\"support_efforts\"]",
+          "json:[\"models\",\"kimi-code/k3.1-pro-highspeed\",\"default_effort\"]",
+          "models.kimi-code/kimi-for-coding.provider",
+          "models.kimi-code/kimi-for-coding.model",
+          "models.kimi-code/kimi-for-coding.max_context_size",
+          "models.kimi-code/kimi-for-coding.capabilities",
+          "models.kimi-code/kimi-for-coding.support_efforts",
+          "models.kimi-code/kimi-for-coding.default_effort",
+          "models.kimi-code/kimi-for-coding-highspeed.provider",
+          "models.kimi-code/kimi-for-coding-highspeed.model",
+          "models.kimi-code/kimi-for-coding-highspeed.max_context_size",
+          "models.kimi-code/kimi-for-coding-highspeed.capabilities",
+          "models.kimi-code/kimi-for-coding-highspeed.support_efforts",
+          "thinking.effort",
+          "mcp_servers.k1",
+          "mcp_servers.k2"
+        ]
+      }
+    }
+  },
+  "inspect/kimi/min": {
+    "ok": {
+      "settings": {
+        "model": "k3.1-pro",
+        "model_provider": null,
+        "local_provider": null,
+        "profile": null,
+        "personality": "friendly",
+        "approval_policy": null,
+        "sandbox_mode": null,
+        "web_search": null,
+        "model_reasoning_effort": null,
+        "model_reasoning_summary": null,
+        "model_verbosity": null,
+        "model_supports_reasoning_summaries": null,
+        "model_context_window": null,
+        "model_max_output_tokens": null,
+        "notify": [],
+        "orchestrator_mcp_enabled": true,
+        "security": {
+          "dangerously_bypass_approvals_and_sandbox": null
+        },
+        "features": {},
+        "notice": {},
+        "sandbox_workspace_write": {},
+        "shell_environment_policy": {},
+        "profiles": [],
+        "mcp_servers": [],
+        "permissionMode": "manual",
+        "reasoning_effort": "max",
+        "context_window": 1048576
+      },
+      "rendered": {
+        "content": "default_model = \"kimi-code/k3.1-pro\"\ndefault_permission_mode = \"manual\"\ntelemetry = false\nauto_session_title = false\ndisable_feedback_survey = true\n\n[providers]\n\n[providers.\"managed:kimi-code\"]\ntype = \"kimi\"\nbase_url = \"https://api.kimi.com/coding/v1\"\n\n[providers.\"managed:kimi-code\".oauth]\nstorage = \"file\"\nkey = \"oauth/kimi-code\"\n\n[models]\n\n[models.\"kimi-code/k3.1-pro\"]\nprovider = \"managed:kimi-code\"\nmodel = \"k3.1-pro\"\nmax_context_size = 1048576\ncapabilities = [\"thinking\", \"always_thinking\", \"image_in\", \"video_in\", \"tool_use\"]\nsupport_efforts = [\"low\", \"high\", \"max\"]\ndefault_effort = \"max\"\n\n[models.\"kimi-code/k3.1-pro-highspeed\"]\nprovider = \"managed:kimi-code\"\nmodel = \"k3.1-pro-highspeed\"\nmax_context_size = 1048576\ncapabilities = [\"thinking\", \"always_thinking\", \"image_in\", \"video_in\", \"tool_use\"]\nsupport_efforts = [\"low\", \"high\", \"max\"]\ndefault_effort = \"max\"\n\n[models.\"kimi-code/kimi-for-coding\"]\nprovider = \"managed:kimi-code\"\nmodel = \"kimi-for-coding\"\nmax_context_size = 262144\ncapabilities = [\"thinking\", \"image_in\", \"video_in\", \"tool_use\"]\nsupport_efforts = [\"low\", \"high\", \"max\"]\ndefault_effort = \"high\"\n\n[models.\"kimi-code/kimi-for-coding-highspeed\"]\nprovider = \"managed:kimi-code\"\nmodel = \"kimi-for-coding-highspeed\"\nmax_context_size = 262144\ncapabilities = [\"thinking\", \"image_in\", \"video_in\", \"tool_use\"]\nsupport_efforts = []\n\n[thinking]\neffort = \"max\"\n",
+        "sha256": "2a9525d770e0ac49aa56c22f7e17606693b1e2943f09e0b4fac5192da29b0674",
+        "size_bytes": 1375,
+        "settings": {
+          "model": "k3.1-pro",
+          "model_provider": null,
+          "local_provider": null,
+          "profile": null,
+          "personality": "friendly",
+          "approval_policy": null,
+          "sandbox_mode": null,
+          "web_search": null,
+          "model_reasoning_effort": null,
+          "model_reasoning_summary": null,
+          "model_verbosity": null,
+          "model_supports_reasoning_summaries": null,
+          "model_context_window": null,
+          "model_max_output_tokens": null,
+          "notify": [],
+          "orchestrator_mcp_enabled": true,
+          "security": {
+            "dangerously_bypass_approvals_and_sandbox": null
+          },
+          "features": {},
+          "notice": {},
+          "sandbox_workspace_write": {},
+          "shell_environment_policy": {},
+          "profiles": [],
+          "mcp_servers": [],
+          "permissionMode": "manual",
+          "reasoning_effort": "max",
+          "context_window": 1048576
+        },
+        "owned_paths": [
+          "default_model",
+          "default_permission_mode",
+          "telemetry",
+          "auto_session_title",
+          "disable_feedback_survey",
+          "providers.managed:kimi-code.type",
+          "providers.managed:kimi-code.base_url",
+          "providers.managed:kimi-code.oauth.storage",
+          "providers.managed:kimi-code.oauth.key",
+          "json:[\"models\",\"kimi-code/k3.1-pro\",\"provider\"]",
+          "json:[\"models\",\"kimi-code/k3.1-pro\",\"model\"]",
+          "json:[\"models\",\"kimi-code/k3.1-pro\",\"max_context_size\"]",
+          "json:[\"models\",\"kimi-code/k3.1-pro\",\"capabilities\"]",
+          "json:[\"models\",\"kimi-code/k3.1-pro\",\"support_efforts\"]",
+          "json:[\"models\",\"kimi-code/k3.1-pro\",\"default_effort\"]",
+          "json:[\"models\",\"kimi-code/k3.1-pro-highspeed\",\"provider\"]",
+          "json:[\"models\",\"kimi-code/k3.1-pro-highspeed\",\"model\"]",
+          "json:[\"models\",\"kimi-code/k3.1-pro-highspeed\",\"max_context_size\"]",
+          "json:[\"models\",\"kimi-code/k3.1-pro-highspeed\",\"capabilities\"]",
+          "json:[\"models\",\"kimi-code/k3.1-pro-highspeed\",\"support_efforts\"]",
+          "json:[\"models\",\"kimi-code/k3.1-pro-highspeed\",\"default_effort\"]",
+          "models.kimi-code/kimi-for-coding.provider",
+          "models.kimi-code/kimi-for-coding.model",
+          "models.kimi-code/kimi-for-coding.max_context_size",
+          "models.kimi-code/kimi-for-coding.capabilities",
+          "models.kimi-code/kimi-for-coding.support_efforts",
+          "models.kimi-code/kimi-for-coding.default_effort",
+          "models.kimi-code/kimi-for-coding-highspeed.provider",
+          "models.kimi-code/kimi-for-coding-highspeed.model",
+          "models.kimi-code/kimi-for-coding-highspeed.max_context_size",
+          "models.kimi-code/kimi-for-coding-highspeed.capabilities",
+          "models.kimi-code/kimi-for-coding-highspeed.support_efforts",
+          "thinking.effort"
+        ]
+      }
+    }
+  },
+  "inspect/kimi/invalid": {
+    "ok": {
+      "settings": {
+        "model": "kimi-for-coding",
+        "reasoning_effort": "bogus"
+      },
+      "validation_error": {
+        "code": "validation_failed",
+        "message": "settings.reasoning_effort must be supported by the selected Kimi model",
+        "param": "settings.reasoning_effort"
+      }
+    }
+  }
+}

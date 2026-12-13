@@ -1,0 +1,26 @@
+[
+  {
+    "enabled": true,
+    "reason": "ok"
+  },
+  {
+    "enabled": false,
+    "reason": "mcp_disabled"
+  },
+  {
+    "enabled": true,
+    "reason": "ok"
+  },
+  {
+    "enabled": false,
+    "reason": "service_unavailable"
+  },
+  {
+    "enabled": false,
+    "reason": "service_unavailable"
+  },
+  {
+    "enabled": false,
+    "reason": "service_unavailable"
+  }
+]
