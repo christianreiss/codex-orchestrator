@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import bcrypt from 'bcryptjs';
-import { hash, verify } from '../../../src/security/password.js';
+import { FAILED_VERIFY_FLOOR_MS, hash, verify } from '../../../src/security/password.js';
 
 describe('password.verify', () => {
   it('verifies an argon2id hash without proposing a rehash', async () => {
@@ -50,5 +50,59 @@ describe('password.verify', () => {
   it('returns ok:false for unknown hash formats', async () => {
     expect((await verify('plain-text', 'plain-text')).ok).toBe(false);
     expect((await verify('', '')).ok).toBe(false);
+  });
+});
+
+describe('password.verify failure timing', () => {
+  /** A clock that only moves when verify waits: the checks themselves take no time on it. */
+  function fakeClock() {
+    const clock = { t: 0, sleeps: [] as number[] };
+    return {
+      clock,
+      timing: {
+        now: () => clock.t,
+        sleep: async (ms: number) => {
+          clock.sleeps.push(ms);
+          clock.t += ms;
+        },
+      },
+    };
+  }
+
+  it('lets every failed check end at the same floor, whatever the stored format', async () => {
+    const formats: Record<string, string> = {
+      argon2id: await hash('right'),
+      bcrypt: bcrypt.hashSync('right', 6),
+      phpass: '$P$BwpZDaX7tB76m7FRB4IfCwImvrI2sj0',
+      unknown: 'plain-text',
+      empty: '',
+    };
+    for (const [format, stored] of Object.entries(formats)) {
+      const { clock, timing } = fakeClock();
+      const result = await verify(stored, 'wrong', timing);
+      expect(result.ok, format).toBe(false);
+      expect(clock.t, format).toBe(FAILED_VERIFY_FLOOR_MS);
+    }
+  });
+
+  it('waits only for what the check left of the floor', async () => {
+    const clock = { t: 0, sleeps: [] as number[] };
+    const timing = {
+      // The check itself takes 20 ms on this clock.
+      now: () => (clock.t += clock.sleeps.length ? 0 : 20),
+      sleep: async (ms: number) => {
+        clock.sleeps.push(ms);
+        clock.t += ms;
+      },
+    };
+    await verify('plain-text', 'wrong', timing);
+    expect(clock.sleeps).toEqual([FAILED_VERIFY_FLOOR_MS - 20]);
+  });
+
+  it('does not delay a successful check', async () => {
+    const { clock, timing } = fakeClock();
+    const result = await verify('$P$BwpZDaX7tB76m7FRB4IfCwImvrI2sj0', 'hunter2', timing);
+    expect(result.ok).toBe(true);
+    expect(clock.sleeps).toEqual([]);
   });
 });
