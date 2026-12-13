@@ -252,7 +252,7 @@ Managed Claude starts currently refuse `daemon`, `remote-control` (and its
 (`--bg`, `--background`, `--routine`): these services require their own auth and
 child-session lifecycle integration.
 The root flags `--cloud`, `--remote` and `--environment` (Anthropic-hosted cloud sessions) and `--desktop` (hands the session to Claude Desktop) are refused as well. Native `--help` remains available (background flags refuse even with `--help`), and fleet `clx sync` still synchronizes
-managed content. See [the Claude interface](interface-clx.md#native-command-maintenance-cxx-0966)
+managed content. See [the Claude interface](interface-clx.md#native-command-maintenance)
 for the verified compatibility boundary.
 
 `resume` is additionally wrapper-owned: `cdx resume` runs through the full startup lifecycle (auth sync, boot screen, lane model) rather than bypassing it, and `cdx --resume <session>` is an alias for it — upstream `codex` has no `--resume` flag of its own.

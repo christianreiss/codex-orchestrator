@@ -71,7 +71,7 @@ remains readable until the configured retention period expires.
 
 ## Overview endpoint
 
-`GET /admin/overview` returns: host count (`totals.hosts`), the reported-install buckets under `version_distribution.install`, `last_refresh`, `avg_refresh_age_days`, version summaries for the codex, claude, and grok engines, a `chatgpt_usage` snapshot and `chatgpt_usage_summary`, and a full set of settings flags (quota thresholds, theme, retention policy, client version lock, and others).
+`GET /admin/overview` returns: host count (`totals.hosts`), the reported-install buckets under `version_distribution.install`, `last_refresh`, `avg_refresh_age_days`, version summaries for the codex, claude, grok and kimi engines, a `chatgpt_usage` snapshot and `chatgpt_usage_summary`, and a full set of settings flags (quota thresholds, theme, retention policy, client version lock, and others).
 
 ## Setup resume card
 

@@ -44,7 +44,7 @@ work remains supported and an accepted Wake keeps its original execution.
    held as `reboot_hold`. Their original IDs and claims are retained. Further
    delivery to the old session waits. Related daemon operations are also held.
 4. Persist local issuance before calling `systemctl reboot --no-block` once.
-5. At boot acquire the host lock and compare kernel boot UUIDs. On a new boot,
+5. At boot acquire the local reboot journal lock and compare kernel boot UUIDs. On a new boot,
    persist `consumed`, remove the owned cron entry and sync its directory, then
    launch under the original UID, groups, HOME and cwd. Same-boot calls do nothing.
 6. Wait at most five minutes for signed configuration/control-plane readiness,
@@ -138,7 +138,7 @@ wrapper before it can prepare this handoff.
 
 ## VM acceptance (2026-10-11)
 
-Tested on the operator's Debian 13 VM `10.2.0.204`, as `reboottest` (UID 1000)
+Tested on a Debian 13 lab VM, as `reboottest` (UID 1000)
 in `/home/reboottest/reboot-test`, with the cxx 0.9.56 candidate. Each engine
 issued a real reboot through `agent_reboot`, then automatically continued and
 exclusively wrote/fsynced its after-proof. Independent comparison confirmed the

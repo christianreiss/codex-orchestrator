@@ -1,8 +1,8 @@
 # cdx Wrapper Interface (Source of Truth)
 
-From CXX 0.9.188, the [pfSense CE Codex pilot](pfsense-codex-pilot.md) installs the FreeBSD CLI and companion under the invoking user’s private engine prefix. Native execution on the appliance requires a signed full-access posture. Codex 0.171.0 and its three dependency packages are pinned by SHA-256 and fetched from the signed host configuration’s Orchestrator URL.
+The [pfSense CE Codex pilot](pfsense-codex-pilot.md) installs the FreeBSD CLI and companion under the invoking user’s private engine prefix. Native execution on the appliance requires a signed full-access posture. Codex 0.171.0 and its three dependency packages are pinned by SHA-256 and fetched from the signed host configuration’s Orchestrator URL.
 
-From cxx 0.9.180, `cxx doctor` checks the local PATH commands without loading
+`cxx doctor` checks the local PATH commands without loading
 signed config, contacting the API or starting background services. Its report
 states that scope and points to the installed `cdx`/`clx`/`cgx`/`ckx doctor`
 (all four when none is on PATH) for API reachability, TLS trust and sync, which
@@ -17,47 +17,47 @@ running installation; custom launchers and other installations are preserved.
 The full engine doctor includes a Launchers row and suggests the local repair.
 Run `cxx codex|claude|grok|kimi doctor` for full engine diagnostics.
 
-From cxx 0.9.175, host bootstrap and shared installers check additional disk
+Host bootstrap and shared installers check additional disk
 space and inodes on every write filesystem, try safe existing engine-store
 cleanup on shortage, then recheck. Large writes share a per-user installer lock;
 existing CLI launches remain available. Capacity failure preserves an unpublished
 update's previous selected CLI and reports the path and required/available space.
 See [budgets, cleanup boundaries and concurrency](OVERVIEW.md#host-installation-space-checks).
 
-From cxx 0.9.158, alias reconciliation replaces a recognized legacy transition
-shim for the selected engine with a link to the current artifact when the sibling
-`cxx` already resolves to that artifact. This removes embedded installation-time
-keys that otherwise cause HTTP 401 after host key rotation. Custom launchers and
-other installations are preserved. A host already blocked in the old shim needs
-a one-time repair through its working `cxx` entrypoint.
+Alias reconciliation replaces a recognized legacy transition shim for the
+selected engine with a link to the current artifact when the sibling `cxx`
+already resolves to that artifact. This removes embedded installation-time keys
+that otherwise cause HTTP 401 after host key rotation. Custom launchers and other
+installations are preserved. A host whose shim already fails is repaired once
+through its working `cxx` entrypoint (`cxx doctor --fix`).
 
 Linux `cdx workload run --memory 8GiB [--wait 5m] -- command` shares the same
-cooperative per-user memory pool as `cxx`, `clx` and `cgx`. `workload status|hold|resume`
+cooperative per-user memory pool as `cxx`, `clx`, `cgx` and `ckx`. `workload status|hold|resume`
 and explicit uncertain-reservation release operate locally without native startup.
 See [job memory admission](workload-admission.md) for scope, reserve, cgroup and child-lifetime rules.
 
-From cxx 0.9.156, native startup/exit separates unique managed sessions from
+Native startup/exit separates unique managed sessions from
 transport leases and shows an engine by connection-type matrix. Pending launch
 admission recovers before required state attachment, retaining the original
-identity and safe rejection diagnostics. See [statistics and admission](communicator.md#native-session-statistics-cxx-09156).
+identity and safe rejection diagnostics. See [statistics and admission](communicator.md#native-session-statistics).
 
-From cxx 0.9.155, shared communicator sync deadlines follow the same content-owner
+Shared communicator sync deadlines follow the same content-owner
 election as execution, preventing idle scans triggered by private Grok auth
 states. Per-engine auth and watch recovery remain independent. See
-[idle sync scheduling](communicator.md#idle-sync-scheduling-cxx-09155).
+[idle sync scheduling](communicator.md#idle-sync-scheduling).
 
-From cxx 0.9.138, shared HTTP calls refuse cross-origin authenticated redirects
+Shared HTTP calls refuse cross-origin authenticated redirects
 and oversized JSON documents. Update downloads send host keys only to the exact
 orchestrator origin and reject HTTPS downgrades. A broken explicit engine config
 makes host-wide `cxx sync` fail while the other installed engines still run.
 See the [shared HTTP contract](wrapper-v2-architecture.md#shared-http-trust-and-replay-cxx-09138).
 
-From cxx 0.9.135, normal native-session startup and exit show Communicator owner
+Normal native-session startup and exit show Communicator owner
 origin/PID and current client counts, using bounded local-only observations. See
-[session statistics](communicator.md#native-session-statistics-cxx-09156) for count,
+[session statistics](communicator.md#native-session-statistics) for count,
 unknown, owner-replacement and silent-output semantics shared with clx/cgx.
 
-## Sender-selected delivery timing (cxx 0.9.134)
+## Sender-selected delivery timing
 
 Informational messaging accepts `delivery_timing: immediate | after_turn` (default
 `after_turn`). Codex uses correlated, expected-turn-guarded native steering for
@@ -67,36 +67,36 @@ loaded receiver; an installed update alone does not upgrade existing sessions.
 See [the shared timing contract](agent-messaging-timing.md) for ordering, limits,
 work-admission restrictions and truthful queued/capability receipts.
 
-## Local content cache (cxx 0.9.128)
+## Local content cache
 
-Signed protocol 3 serves valid content hits directly from communicator RAM,
+Signed `communicator_cache_protocol: 3` (baked for cxx 0.9.128 and newer) serves valid content hits directly from communicator RAM,
 without server confirmation. Public loaded Skills/config may remain available
 offline; private Knowledge/project reads require a coherent connection. Each
 new native launch still obtains live engine-specific auth/account admission.
 Auth refresh ownership is unchanged, including Grok's central sole refresher.
-Old busy owners retain their native processes and use protocol-2 compatibility.
-See the [current communicator contract](communicator.md#local-content-ram-cache-cxx-09128-protocol-3).
+A busy owner of an older build keeps its native processes and uses protocol 2.
+See the [current communicator contract](communicator.md#local-content-ram-cache-protocol-3).
 
-The protocol-2 notes below apply to older wrappers/owners.
+Hosts reporting cxx 0.9.122 to 0.9.127 get `communicator_cache_protocol: 2`, the
+[server-confirmed RAM cache](communicator.md#server-confirmed-ram-cache-protocol-2):
+every selected read obtains a fresh server confirmation, and new native launches
+require successful content/auth checks and cannot use offline credentials or skip
+those checks. Running native sessions continue.
 
-From cxx 0.9.122, signed `communicator_cache_protocol:2` enables the
-[server-confirmed RAM cache](communicator.md#server-confirmed-ram-cache-cxx-09122-protocol-2).
-Every selected read obtains a fresh server confirmation. New native launches
-require successful content/auth checks and cannot use offline credentials or
-skip those checks. Running native sessions continue; protocol-1 clients retain
-the older behavior described below.
+A client checks the owner's cache capability before dispatch. An owner without
+it keeps its active sessions while the client obtains the same fresh proof
+directly over authenticated HTTPS. Missing receipts after dispatch never trigger
+a second admission attempt; see the linked cache contract.
 
-From cxx 0.9.123, a client checks the owner's cache capability before dispatch.
-An old owner can retain active sessions while the client obtains the same fresh
-proof directly over authenticated HTTPS. Missing receipts after dispatch never
-trigger a second admission attempt; see the linked cache contract.
-
-## Workflow protocol v1 (cxx 0.9.111)
+## Workflow protocol v1
 
 The shared wrapper advertises `workflow_protocol_version: 1` and exposes the
 session-bound `agent_workflow_*` tools on `cxx-agent` for all four engines.
 Catalog reads remain on the central MCP. The managed `workflows` and `invite`
 Skills explain task claims, autonomous invitations, evaluation and report links.
+Workflow participation requires cxx 0.9.111 or newer and
+`workflow_protocol_version` 1; otherwise the server refuses with
+`workflow_wrapper_outdated`.
 Read `agent_self` and `agent_workflow_run_current` after resume before continuing
 work. A claim is tied to the current session binding; expiry requires
 reconciliation and never authorizes an automatic retry or fresh transcript.
@@ -106,7 +106,7 @@ with the same UUID and body. Completing a workflow does not replace the separate
 accepted-work `agent_task_result`. See [Workflows and shared runs](workflows.md)
 for states, collaboration, module draining and recovery.
 
-## Smart queue delivery v1 (cxx 0.9.87)
+## Smart queue delivery v1
 
 Native receivers negotiate an opt-in catch-up digest and a coordination lane
 while accepted work remains held. Send/reply accept explicit `delivery_class`,
@@ -117,8 +117,7 @@ work in `content` or forward it with `agent_send` `forward_message_id` instead. 
 Work IDs and auth/admission fences are preserved. The server flag defaults off;
 see [Smart queue](smart-queue.md) for limits, canary setup and rollback.
 
-The legacy `/go` magic-link webchat is removed. Active Clients and Android
-continue using the existing session/receiver contracts and `cxx portal` commands;
+Active Clients and Android use the existing session/receiver contracts and `cxx portal` commands;
 operator access requires a dashboard account or its paired device. Session
 settings and remote-session controls are available in Active Clients.
 
@@ -135,7 +134,7 @@ identity, size, permissions and modification time remain unchanged. Replacement
 or modification triggers a fresh probe. Script launchers and failed probes are
 never cached; model minimum-version checks remain enforced before native launch.
 
-From cxx 0.9.153, cancellation interrupts control-state socket setup, including
+Cancellation interrupts control-state socket setup, including
 the HTTP upgrade and initial snapshot. Native-control and account-worker joins
 therefore do not wait for the 15-second handshake deadline after native exit.
 Remote session finalization retains its separate four-second retry budget; this
@@ -147,7 +146,7 @@ native-instance attachment still ends with the native process; the local broker
 is closed and ordinary bridge requests are canceled before the receipt is sent.
 The remaining session attachment closes after either success or failure.
 
-From cxx 0.9.160, account release returns after the communicator's local release
+Account release returns after the communicator's local release
 journal has been durably written. The communicator retries until the server
 acknowledges; shell return proves the durable handoff, not that remote release
 has already completed. If journaling is unavailable or fails, the wrapper keeps
@@ -167,9 +166,9 @@ hang or capacity failure keep their own recovery classification.
 
 Managed AGENTS.md carries the fleet's short/long commit preference and AI attribution setting from the Git Director page, independently of Director, MCP and Skills activation. Defaults: a subject-only message and no automatic AI markers/co-authors. Long adds change/reason and relevant verification; attribution adds one `AI-Assisted-By: Codex` trailer after a blank line, also in short mode. Git author/committer and commit/push authorization remain unchanged; explicit operator instructions take precedence. The next content sync/launch refreshes the document hash; active sessions may retain previous guidance, and explicit blank generation mode suppresses managed rules. API contract: [Fleet commit preferences](interface-api.md#fleet-commit-preferences).
 
-## Native names in Android (cxx 0.9.32)
+## Native names in Android
 
-From cxx 0.9.152, native conversation switches also refresh the receiver binding.
+Native conversation switches also refresh the receiver binding.
 When the bound root unloads, the receiver accepts only a single eligible replacement
 on the same launch-private app-server socket. A heartbeat detecting a different
 root closes the old receiver connection before naming, failure observation or
@@ -177,25 +176,24 @@ delivery; reconnection fences outstanding old work and pending portal replies
 before registering the new native ID. The existing title reporter then restores
 `(Name) task` in the current TUI. A still-loaded binding wins; incomplete rosters
 and zero or multiple replacement roots are unavailable, never selected by cwd, transcript recency or
-title. This changes no Claude or Grok native identity discovery rules.
+title.
 
-From cxx 0.9.116, normal and managed-native Codex startup shows the confirmed
-name after server confirmation and before starting the native input prompt,
-including launches without an initial user message. From cxx 0.9.185 the boot
-card is printed after that confirmation and carries it as `session Name`
-(plain: `session=Name`) instead of a separate `cdx session: (Name) registered` line.
+Normal and managed-native Codex startup shows the confirmed name after server
+confirmation and before starting the native input prompt, including launches
+without an initial user message: the boot card is printed after that
+confirmation and carries it as `session Name` (plain: `session=Name`).
 Silent/skip-boot launches retain their suppressed startup output. This startup
 name is the assigned agent identity; the task title is set once a task is known.
 
-From cxx 0.9.117, the receiver also sets `(Name)` in the native status line
-before the first user message. Codex 0.163.0 reports `thread/turns/list` as
+The receiver also sets `(Name)` in the native status line before the first
+user message. Codex reports `thread/turns/list` as
 `-32600` with a thread-specific "not materialized yet" diagnostic until then;
 that exact response is an empty history, so receiver setup and naming continue
 without a synthetic prompt. Other read errors still stop receiver admission.
 
-The automatic receiver reads Codex `session_index.jsonl` entries matching the bound native ID (`thread_name`); custom `CODEX_HOME` is honored. Changes are sent as encrypted, idempotent `session_named` events on its 15-second heartbeat. Failed reports retry the original ID/payload and do not disable reception. The metadata reader does not derive titles from transcript text. On its first turn, before its first response (including question-only or do-not-act-yet turns), fleet guidance tells the AI to call the session-bound `agent_session_name` tool with a concise name in the operator’s language; its atomic set-if-missing mode preserves known native or AI names. Android 0.4.6 displays the latest name above host and working directory; the API exposes it only with transcript permission. Update the API before wrappers/APK; older builds remain compatible.
+The automatic receiver reads Codex `session_index.jsonl` entries matching the bound native ID (`thread_name`); custom `CODEX_HOME` is honored. Changes are sent as encrypted, idempotent `session_named` events on its 15-second heartbeat. Failed reports retry the original ID/payload and do not disable reception. The metadata reader does not derive titles from transcript text. On its first turn, before its first response (including question-only or do-not-act-yet turns), fleet guidance tells the AI to call the session-bound `agent_session_name` tool with a concise name in the operator’s language; its atomic set-if-missing mode preserves known native or AI names. Android displays the latest name above host and working directory; the API exposes it only with transcript permission.
 
-## Managed native starts (cxx 0.9.24)
+## Managed native starts
 
 Fleet installation, update/sync and successful managed launches prepare the native
 `codex`, `claude`, `grok` and `kimi` command names for assigned engines. Per-user scripts
@@ -213,9 +211,9 @@ shell and inspect `cxx native-entry status`. Provider binaries are not replaced.
 Native arguments use the provider grammar: `status`, `--config`, `-p` and other
 options are not interpreted as wrapper commands or profile shorthand. Use
 `cdx`, `clx`, `cgx` or explicit `cxx <engine>` for wrapper operations. Provider
-login/logout retains the existing central auth protections; native Claude/Grok
+login/logout retains the existing central auth protections; native Claude/Grok/Kimi
 install/update/upgrade is refused so the fleet pin cannot be bypassed, and
-`clx update` / `cgx update` remains the managed update path.
+`clx update` / `cgx update` / `ckx update` remains the managed update path.
 
 Native Codex utilities (`codex mcp …`, `completion`, `features`, `sandbox`,
 `debug`, `plugin`; and `apply`, `cloud` on hosts still running Codex before
@@ -231,7 +229,8 @@ full managed config (private, `0600`) because its MCP entry needs the bearer.
 
 Native and wrapper starts share account leases, auth lifecycle, session-bound
 MCP tools and one local connection runtime. Interactive delivery uses Codex App
-Server queues, Claude MCP Channels or Grok ACP. Tools-only headless runs and
+Server queues, Claude MCP Channels, Grok ACP or Kimi hooks (`kimi-hooks-v1`, at
+prompt/Stop boundaries). Tools-only headless runs and
 unsupported/custom native endpoints never advertise an inbound receiver merely
 because MCP is configured. Existing Engine/Fleet switches and native permissions
 remain authoritative; queue admission and successful work results are separate.
@@ -243,7 +242,7 @@ app-server. Codex 0.171 also accepts `--remote`/`--remote-auth-token-env` on
 `exec`, `exec resume`, `exec fork` and `exec review`; the wrapper refuses every
 `--remote` before configuration/auth work (see below), so an exec never reaches an
 unmanaged endpoint through argv. Interactive starts and TUI `resume`/`fork` retain
-their private receiver. Claude and Grok transports are unchanged.
+their private receiver.
 
 `cxx native-entry install` repairs entries from locally verified signed configs;
 `cxx native-entry remove` removes managed entries and shell blocks for rollback.
@@ -253,7 +252,7 @@ daemon install`), so privileged maintenance never leaves root-owned entries or
 shell files there. Uninstall run that way stops with the same error; run it as
 the owning user.
 
-Root in another user's home (cxx 0.9.224): when the effective user is root and
+Root in another user's home: when the effective user is root and
 `HOME` belongs to another uid, the persona runs (`cdx`/`clx`/`cgx`/`ckx`,
 `cxx <engine>`, `cxx native <engine>`, including the cron engine ticks),
 `cxx sync`, `cxx update` and the mutating `cxx agent service` actions
@@ -266,9 +265,7 @@ legacy line to run as the home's owner (on FreeBSD and macOS, whose schedule liv
 caller's crontab, it only refuses). Root paths that handle other accounts on
 purpose are unchanged: `daemon` (including `sudo env HOME=… cxx daemon
 install`), `agent service status`, `communicator`, `reboot`, `native-entry`,
-`cron install|remove` and the legacy-worker sweep from root's own home. Older
-releases (0.9.79–0.9.82) could leave root-owned 0600 files in a user's home
-this way. When the signed config or its signature is unreadable because it is
+`cron install|remove` and the legacy-worker sweep from root's own home. When the signed config or its signature is unreadable because it is
 owned by root inside the user's own config directory, the wrapper repairs it
 itself: through non-interactive `sudo -n` it runs one `find … -xdev -user 0
 -exec chown -h <uid>:<gid> {} +` over the wrapper-owned paths under `HOME` only
@@ -284,25 +281,23 @@ line never call sudo. Without sudo, or when sudo refuses, the error names the
 copy-paste repair, `sudo chown -hR "$USER:" <paths>`, instead of "check the
 permissions". Shell startup files and `~/.npm` are not repaired automatically.
 Normal later sync/update prepares them again. Uninstall removes only the selected
-engine's entry after confirmed server removal, preserving other engines. No new
-server endpoint or database migration is required.
+engine's entry after confirmed server removal, preserving other engines.
 
 
 Grok (`cgx`) is the third persona of the same `cxx` binary; its subscription
 refresh ownership and native isolation differ. See [Grok interface](interface-cgx.md).
 
 
-### Native command maintenance (cxx 0.9.66)
+### Native command maintenance
 
-The native command catalog was checked against Codex CLI **0.164.0** on
-2026-10-26 and the [official CLI reference](https://learn.chatgpt.com/docs/cli/reference).
+The native command catalog follows the [official CLI reference](https://learn.chatgpt.com/docs/cli/reference).
 `e` (exec) and `a` (apply) are reserved native aliases, including help passthrough,
 so a matching fleet profile cannot shadow them. The removed `mcp-server` command
-is no longer advertised as supported. Native command detection consumes current
+is not supported. Native command detection consumes current
 root option values, including `--add-dir` and `--remote-auth-token-env`, before
 classifying an auth command or headless run.
 
-From cxx **0.9.137**, `migrate-nfs-db` is reserved as a native command,
+`migrate-nfs-db` is reserved as a native command,
 including help and its required `--staging-dir` value. Executing it is refused
 before auth/config work: it replaces configured SQLite databases in place and
 requires every client on every host to stay stopped through cutover. A managed
@@ -325,8 +320,7 @@ UUIDs are read only from an actual resume command, including
 `exec --model MODEL resume UUID` and its `e` alias. Shared options and image
 values before a nested command retain their native cardinality.
 
-From the 2026-10-28 maintenance run (Codex 0.165.0), the nested
-`exec resume` / `exec fork` commands follow their own `-i/--image <FILE>`
+The nested `exec resume` / `exec fork` commands follow their own `-i/--image <FILE>`
 declaration (`num_args = 1`): each occurrence takes exactly one path, so
 `exec resume -i a.png UUID` resumes `UUID`. Root/TUI `resume`/`fork`, `exec`
 before the nested command and every other command keep the shared `1..` list,
@@ -335,15 +329,13 @@ so `resume -i a.png UUID` and `exec -i a.png resume UUID` still read `UUID` (and
 also covers `queue --thread/--message`, `migrate-rollouts --thread`, and the
 value options of the utility and refused commands (`sandbox`, `mcp add|login`,
 `app-server`, `exec-server`, `cloud`, `plugin add`; `cloud` only exists
-natively before 0.175); a unit test pins it to the
-0.167.0 help corpus and the complete 74-scope 0.171.0 public help tree
-(verified 2026-11-20; commit `ccf9be8cc458bd6b8336fe84d68d8893f2691a5e`, binary
-SHA-256 `b76a027d6b210f9a8da7aaf321dd235c700f0ef7a794d4a5314b9af6c134f0f0`). The
-0.169 tree added `exec-server --chatgpt-account-id`,
-`exec-server forward --connect`, `app-server proxy --sock`, generator
-`--out`/`--prettier`, and marketplace `--ref`/`--sparse` value boundaries; 0.171
-adds `exec-server [forward] --tcp-upstream-proxy <HOST:PORT>` and the exec-scope
-`--remote`/`--remote-auth-token-env` pair. Native
+natively before 0.175); a unit test pins it to the complete 74-scope 0.174.0
+public help snapshot (`testdata/codex-0.174-value-options.json`), which includes
+`exec-server --chatgpt-account-id`, `exec-server forward --connect`,
+`exec-server [forward] --tcp-upstream-proxy <HOST:PORT>`, `app-server proxy --sock`,
+generator `--out`/`--prettier`, marketplace `--ref`/`--sparse`, the exec-scope
+`--remote`/`--remote-auth-token-env` pair and `--env <ENV_ID>` on the root,
+`resume`, `fork` and `agents` scopes. Native
 `--trust` stays a boolean; the wrapper never inserts it automatically. An opt-in
 `NATIVE_CODEX_ORACLE` test compares it with a live binary. Readers do not interpret those utility commands' semantics; the
 table only keeps their values (including command- or flag-shaped ones) opaque.
@@ -360,7 +352,7 @@ argv guard can catch. This
 does not affect the wrapper-owned private app-server used by normal managed
 interactive launches; help acceptance alone is not remote lifecycle support.
 
-Codex 0.174 Cloud chats (`--cloud`, with optional `--env <ENV_ID>`, on the root,
+Codex Cloud chats (`--cloud`, with optional `--env <ENV_ID>`, on the root,
 `resume` and `fork` scopes) are refused the same way, through `cdx` and the
 native `codex` shim alike: a Cloud session runs on a Cloud target outside the
 managed auth/session lifecycle, and native refuses the wrapper's own `-c`
@@ -368,27 +360,22 @@ overrides there ("--cloud cannot enforce the local config override …") as well
 as its private `--remote` app-server. `--cloud --help` stays native, an option
 value or prompt spelled `--cloud` stays data, and `--env` alone is not a key
 (native already rejects it without `--cloud`; `mcp add --env` shares the
-spelling). Use the Codex app or an unmanaged `codex` for Cloud chats. The
-value-option help snapshot is restamped to 0.174.0
-(`testdata/codex-0.174-value-options.json`); 0.171→0.174 only added
-`--env <ENV_ID>` to the root, `resume`, `fork` and `agents` scopes.
+spelling). Use the Codex app or an unmanaged `codex` for Cloud chats.
 
-From cxx 0.9.151, `queue`, `archive`, `unarchive` and `delete` are also
-refused before signed config, auth, account leasing or session setup. Codex
-0.166.0 routes all four through `start_app_server_for_session_command`, which
-can start or reuse the independent shared daemon. The new `queue --resume`
+`queue`, `archive`, `unarchive` and `delete` are also refused before signed
+config, auth, account leasing or session setup. Codex routes all four through `start_app_server_for_session_command`, which
+can start or reuse the independent shared daemon. `queue --resume`
 additionally calls `ThreadResume`; neither that daemon nor its resumed thread
-has the wrapper's managed broker/receiver ownership. This intentionally withdraws
-these native utility entrypoints until a managed lifecycle adapter exists,
+has the wrapper's managed broker/receiver ownership. These native utility
+entrypoints stay refused until a managed lifecycle adapter exists,
 including plain queue/archive operations and explicit `--no-daemon` variants.
 `help queue`, `queue --resume --help` and the other utilities' native help remain
 available. A message such as `queue --message '--help'` is a value, not a help
 request; `--message '--resume'` does not become a resume flag. Ordinary option,
 image and prompt values named after these commands do not trigger this refusal.
 
-The `agents` overview explicitly starts the native shared daemon when no remote
-endpoint is supplied (Codex 0.163.0). Codex 0.167.0 adds `agents --no-daemon`,
-which runs the overview against an embedded app server instead; that in-process
+The `agents` overview starts the native shared daemon when no remote endpoint is
+supplied; `agents --no-daemon` runs the overview against an embedded app server instead; that in-process
 server equally bypasses the wrapper-owned private app-server, auth broker and
 receiver. A disabled receiver or failed private receiver startup would otherwise
 reach either path, so the public command is refused in every form (plain,
@@ -411,7 +398,7 @@ the original argv and its parser errors directly without starting auth work.
 
 ## Session credential resilience
 
-cxx 0.8.1 checks native changes every two seconds, uploads new usable generations,
+The wrapper checks native changes every two seconds, uploads new usable generations,
 and retrieves canonical state every 30 seconds during active sessions. Verified
 store and retrieve responses use exact-generation/logout guards; changed or
 removed native files win over in-flight responses. Failed generations retry
@@ -419,20 +406,18 @@ from five seconds to one minute, with newer generations handled immediately.
 Final upload runs before optional native updates, and wrapper updates arbitrate
 pending credentials before maintenance cleanup.
 
-From cxx 0.9.222 the communicator's pending-auth marker means only "an upload
-may have been offered" for Codex as well (`docs/communicator.md`). A pass sent an
+The communicator's pending-auth marker means only "an upload may have been
+offered", for Codex as for the other engines (`docs/communicator.md`). A pass sent an
 auth store exactly when `SessionAuthSyncResult.Offered` is true; any other pass
 reports `no_auth_candidate` and drops the marker, so a failed retrieve-only pass
-(an unverified head, a transport error on the retrieve) no longer blocks every
-later launch and post-run upload. A marker naming the current, usable generation
-that the canonical-generation ledger records as server-known (the leftovers of
-cxx 0.9.220) and a read-back that finds the server holding exactly the local
+(an unverified head, a transport error on the retrieve) does not block later
+launches and post-run uploads. A marker naming the current, usable generation
+that the canonical-generation ledger records as server-known and a read-back that finds the server holding exactly the local
 `auth.json`, verified, or adopts a verified newer head report `pending_resolved`
 and settle too. An offered store with an unknown outcome still keeps the marker.
 
-On a persistent host the background worker covers both engines, including
-Codex-only hosts with messaging disabled. From cxx 0.9.82 other hosts run no
-worker, so a native change after the last wrapper exits is uploaded at the next
+On a persistent host the background worker covers Codex and Claude, including
+Codex-only hosts with messaging disabled. Other hosts run no worker, so a native change after the last wrapper exits is uploaded at the next
 wrapper run ([host runtime policy](host-runtime-policy.md)). Downloads require an active native-child lease and existing
 usable credentials; custom `CODEX_HOME` is preserved in service/cron/MCP contexts.
 The internal `auth-upload-auto` path respects logout intent and preserves an
@@ -442,7 +427,7 @@ result. See [credential resilience](auth-resilience.md) for delivery, cancellati
 insecure cleanup, native reload semantics, and the cross-host refresh boundary.
 Fleet content changes (instructions, Skills, managed config) that a content
 pass writes while a session runs produce a per-session content-change notice at
-the same boundaries; see [Content-change notices](communicator.md#content-change-notices-cxx-0996).
+the same boundaries; see [Content-change notices](communicator.md#content-change-notices).
 Startup snapshots existing content and credential notice generations without
 waiting on the publisher lock. Only that captured baseline is suppressed; later
 content changes or credential rotations remain eligible for delivery. A busy
@@ -463,7 +448,7 @@ session delivery lock fails immediately and preserves the pending notice.
 | GET | `/wrapper/v2/bin/cxx/<os>-<arch>/v<ver>/cxx` | the common binary; ETag = SHA256 |
 
 Config, download, and cron-check calls send `X-Wrapper-Platform: <os>-<arch>`
-(`linux-amd64`, `linux-arm64`, `darwin-arm64`, or `darwin-amd64`) so the
+(`linux-amd64`, `linux-arm64`, `darwin-arm64`, `darwin-amd64` or `freebsd-amd64`) so the
 orchestrator can bake the matching `binary_url` / SHA256 for this host.
 
 ## Per-host config (typed, signed)
@@ -509,7 +494,7 @@ The config:
     "model_override": "gpt-6-astra",
     "reasoning_effort_override": "high",
     "admin_theme_hint": "auto",
-    // the bare-cxx launchpad menu; absent in configs signed before 0.9.65
+    // the bare-cxx launchpad menu
     "model_catalog": {
       "default_model": "gpt-6-astra",
       "models": [
@@ -653,14 +638,42 @@ if the upload needs to resume. See [file transfers](file-transfers.md).
 
 **Subagent Model Selection.** The independent fleet switch `subagent_model_selection_enabled` (default off; `GET`/`POST /admin/subagent-model-selection`, Settings → Agents) adds guidance to managed documents for all four engines. It asks agents to assess each permitted delegation and choose a capable stronger or lighter model, prioritize quality, and review and verify the result. The same-engine tier list contains latest enabled models of active host engines; actual launcher support and higher-level instructions govern availability and delegation. When also using the Model Class Check, a task two or more tiers above the parent may be delegated to a fitting model if permitted; otherwise the existing stop applies. Changes take effect on the next sync. This is guidance, not runtime enforcement.
 
-**Model Class Check.** The fleet switch `model_tier_check_enabled` (default on; `GET`/`POST /admin/model-tier-check`, Settings → Agents) appends a `model_tiers` section to managed AGENTS.md/CLAUDE.md/Grok AGENTS.md/Kimi AGENTS.md for Codex, Claude, Grok and Kimi. It names the host's configured model and tier (host override, then fleet config, then engine default; Claude reports none when unpinned) and a tier table of the latest, non-disabled models of the host's active engines (`activeHostEngines`, so fleet-suspended engines are never recommended). Default tiers come from the model registry through `api/src/services/model-tiers.ts` (operator ruling 2026-10-28, five tiers): 1 Haiku/Luna/Grok 4.5; 2 Terra/Grok 4.6, 4.7 and 4.7-build-fast; 3 Sonnet/Sol; 4 Opus; 5 Fable/Astra. The operator can move models between the five tiers in Settings → Agents → Model tiers (`GET`/`POST /admin/model-tiers`); those placements win in the table and the configured-model line (`docs/model-tiers.md`). An agent one tier below the task states `Underclassed: …` with a recommended model and proceeds; two or more tiers below, it delegates to a fitting model when Subagent Model Selection is enabled and delegation is permitted; otherwise it stops before starting, reports that line and finishes accepted work as `blocked` unless the operator explicitly overrides the mismatch. Classify the whole assignment before task-specific scouting or planning, by the judgment it needs rather than its keywords: read-only scouting, including “scout and prepare”, takes the tier of the decisions it feeds. All four task definitions remain visible even when a host has no model at that tier. An override must explicitly acknowledge the identified mismatch; model selection or the original task request does not count. Tier 3+ work states task tier, model tier and a reason. This is agent guidance, not runtime admission enforcement. Codex reads `agent_self.session_model.id` before model-class checks and again after a model change. A missing observation means unknown, and the configured host model remains a default. Other engines continue to prefer a concrete session model over the configured model. An unknown model never aborts. Changes apply on the next sync.
+**Model Class Check.** The fleet switch `model_tier_check_enabled` (default on;
+`GET`/`POST /admin/model-tier-check`, Settings → Agents) appends a `model_tiers`
+section to managed AGENTS.md/CLAUDE.md/Grok AGENTS.md/Kimi AGENTS.md for Codex,
+Claude, Grok and Kimi. It names the host's configured model and tier (host
+override, then fleet config, then engine default; Claude reports none when
+unpinned) and a tier table of the latest, non-disabled models of the host's
+active engines (`activeHostEngines`, so fleet-suspended engines are never
+recommended). Default tiers come from the model registry through
+`api/src/services/model-tiers.ts` (five tiers): 1 Haiku/Luna/Grok 4.5; 2
+Terra/Grok 4.6, 4.7 and 4.7-build-fast/Kimi for Coding; 3 Sonnet/Sol/K3.1 Pro; 4
+Opus; 5 Fable/Astra. The operator can move models between the five tiers in
+Settings → Agents → Model tiers (`GET`/`POST /admin/model-tiers`); those
+placements win in the table and the configured-model line
+(`docs/model-tiers.md`). An agent one tier below the task states
+`Underclassed: …` with a recommended model and proceeds; two or more tiers
+below, it delegates to a fitting model when Subagent Model Selection is enabled
+and delegation is permitted; otherwise it stops before starting, reports that
+line and finishes accepted work as `blocked` unless the operator explicitly
+overrides the mismatch. Classify the whole assignment before task-specific
+scouting or planning, by the judgment it needs rather than its keywords:
+read-only scouting, including “scout and prepare”, takes the tier of the
+decisions it feeds. All five tier rows remain visible even when a host has no
+model at that tier. An override must explicitly acknowledge the identified
+mismatch; model selection or the original task request does not count. Tier 3+
+work states task tier, model tier and a reason. This is agent guidance, not
+runtime admission enforcement. Codex reads `agent_self.session_model.id` before
+model-class checks and again after a model change. A missing observation means
+unknown, and the configured host model remains a default. Other engines continue
+to prefer a concrete session model over the configured model. An unknown model
+never aborts. Changes apply on the next sync.
 
-## Profile files (cxx 0.9.6)
+## Profile files
 
 codex-cli 0.156.1 and newer refuse `--profile <name>` while `config.toml` holds
 `[profiles.*]` ("failed to load configuration") and layer
-`$CODEX_HOME/<name>.config.toml` on top of the base config instead (confirmed on
-0.156.1, 0.157.0 and 0.158.0, 2026-09-29). For those hosts the server keeps
+`$CODEX_HOME/<name>.config.toml` on top of the base config instead. For those hosts the server keeps
 `[profiles.*]` out of the rendered `config.toml` and ships each fleet profile as a
 `profiles: [{name, sha256, content}]` entry in the `config` block of `/sync/bootstrap` (see `docs/interface-api.md`). A host
 counts as new when its last reported `client_version` is 0.156.1+ or unknown.
@@ -675,9 +688,9 @@ already sitting under a fleet profile's name is left alone rather than
 overwritten. Names outside `[A-Za-z0-9_-]{1,64}` are skipped on both sides.
 `cdx <profile>` and `cdx profile <name>` resolve through the same files.
 
-### `-c/--config` is legacy-only (codex-cli 0.175.0)
+### `-c/--config` is legacy-only
 
-Codex 0.175.0 deprecates `-c/--config` and limits it to a frozen allowlist of
+Codex 0.175.0 and newer deprecate `-c/--config` and limit it to a frozen allowlist of
 legacy keys (`codex-rs/utils/cli/src/legacy_fields.rs`, openai/codex PR #65357).
 Any other key fails with `unknown configuration field ... for -c/--config`, even
 without `--strict-config`. Every key the wrapper injects itself is on the list
@@ -687,23 +700,23 @@ without `--strict-config`. Every key the wrapper injects itself is on the list
 A user-typed `cdx -c some.other.key=…` is passed through untouched
 (`nativeargs`, `agentportal/identity_args.go`) and, for the receiver, is also
 copied onto the `codex app-server` command line (`internal/codex/receiver.go`), so
-a non-legacy key now fails the launch after the lease and auth work. Put such
+a non-legacy key fails the launch after the lease and auth work. Put such
 settings in the fleet's native config (console) or in a profile
 `$CODEX_HOME/<name>.config.toml` and start it with `-p <name>`. The wrapper does
 not pre-check the Codex version or the key.
 
-## Locally added MCP servers (cxx 0.9.224)
+## Locally added MCP servers
 
 Explicit host trust loss removes the fleet-owned MCP tables and their credentials from the active config. The wrapper uses the ownership manifest when available. Pre-manifest installations recognize both historical fleet server names, `cdx` and `codex-orchestrator`. Personal servers survive cleanup. An outage preserves the config.
 
 
-`cdx` used to replace `config.toml` wholesale, so a server added with
-`codex mcp add` or written by hand vanished on the next sync. It now writes the
-server text byte for byte and appends the user's own `[mcp_servers.<name>]`
-tables, re-encoded from the previous file under a comment that says so. The
+`cdx` writes the server text byte for byte and appends the user's own
+`[mcp_servers.<name>]` tables, re-encoded from the previous file under a comment
+that says so, so a server added with `codex mcp add` or written by hand survives
+the next sync. The
 same applies to every write of the served config: launch, `cdx sync` and the
 cron content tick. This is the Codex counterpart of clx's
-`~/.clx/state/managed-mcp.json`; Grok and Kimi already merge owned paths.
+`~/.clx/state/managed-mcp.json`; Grok and Kimi merge owned paths.
 
 - **Ownership:** `$CODEX_HOME/.cxx-managed-mcp.json` lists the `mcp_servers`
   names in the server text of the last sync (fleet list, native settings, the
@@ -712,16 +725,15 @@ cron content tick. This is the Codex counterpart of clx's
   withdrawn credential cannot survive the merge, and a server the fleet stopped
   shipping (for example BrowserOS switched off for the host) disappears. On a
   name collision the fleet wins.
-- **First sync after the upgrade** has no manifest and adopts nothing: it
-  writes the server text alone exactly as before and records ownership. Servers
-  added from then on are kept.
+- **A sync without a manifest** adopts nothing: it writes the server text alone
+  and records ownership. Servers added from then on are kept.
 - **Only MCP servers** are carried over. Other keys Codex writes itself (for
   example `[projects."<path>"] trust_level`) still follow the server text;
-  `cdx` re-adds the trust entry for the current directory at launch as before.
+  `cdx` re-adds the trust entry for the current directory at launch.
   Profiles stay in their `<name>.config.toml` sidecars.
 - **Fail safe:** when the server text or the local file does not parse, or the
   merged file does not re-parse to exactly the server's managed entries and the
-  user's entries, `cdx` writes the server text alone (the old behaviour) and
+  user's entries, `cdx` writes the server text alone and
   logs a warning naming the reason. No backup file is written.
 - **Concurrent writes:** the local file is re-read right before the rename; if
   Codex changed it meanwhile, the merge is redone from the new contents (up to
@@ -790,8 +802,8 @@ Codex CLI model and its model-dependent persistent effort. The endpoint writes
 Codex's native top-level `config.toml` keys, `model` and
 `model_reasoning_effort`, into the canonical Codex config document; this matches
 the official Codex config schema rather than introducing wrapper-only names.
-The fleet starts on `gpt-6-astra` at `low` effort (operator decision 2026-10-28; the
-native Codex 0.164.0 catalog still reports `medium` for it). Per-host and Engines
+The fleet starts on `gpt-6-astra` at `low` effort (the native catalog reports
+`medium` for it). Per-host and Engines
 editor overrides win.
 
 | Models | Persistent efforts | Default effort |
@@ -807,54 +819,46 @@ editor overrides win.
 | `gpt-6-luna` | `low`, `medium`, `high`, `xhigh`, `max` | `medium` |
 | `gpt-5.6-luna` | `low`, `medium`, `high`, `xhigh`, `max` | `medium` |
 
-GPT-5.6 Sol and GPT-5.6 Terra are deprecated (2026-11-28): the native codex-cli
-0.172.0 account catalog (fetched 2026-11-27T21:38Z) gives both an `upgrade` block with a
-named successor and `retirement_at: 2026-12-23T20:00:00Z` (`gpt-6.2-sol`,
-`gpt-6.1-terra`). They left the catalog, pickers, signed launch catalog and tier data,
-and stored selections heal to the successor, keeping a compatible effort (all six
-efforts match) or else the successor's default. GPT-5.6 Luna carries no upgrade block and
-stays. Provenance caveat: the date comes from one account's catalog and is not yet on
-the public models page. `source=upstream` gateway forwards are not rewritten. A tier
-placement in `versions.model_tier_overrides` for a removed id stays in the database but
-no longer applies.
+GPT-5.6 Sol and GPT-5.6 Terra are deprecated: the native account catalog gives
+both an `upgrade` block with a named successor and
+`retirement_at: 2026-12-23T20:00:00Z` (`gpt-6.2-sol`, `gpt-6.1-terra`). They are
+not in the catalog, pickers, signed launch catalog or tier data, and stored
+selections heal to the successor, keeping a compatible effort (all six efforts
+match) or else the successor's default. GPT-5.6 Luna carries no upgrade block and
+stays. `source=upstream` gateway forwards are not rewritten. A tier placement in
+`versions.model_tier_overrides` for a removed id stays in the database but does
+not apply.
 
-`gpt-5.4-mini` was retired upstream on 2026-08-31 and is no longer offered; a
-stored override naming it heals to `gpt-6-luna`, the current documented
-replacement. `gpt-5.4` heals to `gpt-6-sol`. Known retired selections preserve
+`gpt-5.4-mini` is retired and not offered; a stored override naming it heals to
+`gpt-6-luna`. `gpt-5.4` heals to `gpt-6-sol`. Known retired selections preserve
 a compatible effort; otherwise they use the successor's native default. `gpt-5.5`
-was retired for ChatGPT sign-in at 2026-10-14T19:00:00Z and is no longer offered
-(the bundled 0.165.0 catalog still lists it with an upgrade nudge, because API-key
-sessions keep it). Stored selections heal to `gpt-6.1-sol`, preserving a valid
+is retired for ChatGPT sign-in and not offered (native catalogs may still list it
+with an upgrade nudge, because API-key sessions keep it). Stored selections heal to `gpt-6.1-sol`, preserving a valid
 effort (otherwise using `low`). A catalog `upgrade` block alone is not a
 deprecation: the GPT-5.6 rows carry one (to GPT-6 Sol/Luna) with no retirement
 date and remain offered until official deprecation evidence exists.
 This covers fleet settings, host overrides, profile sidecars, review/subagent
 models, and memory extraction/consolidation models; unknown custom provider IDs
-remain untouched. The eight current rows and their efforts were verified against
-codex-cli 0.164.0's model cache on 2026-10-26 and the
-[official model guidance](https://learn.chatgpt.com/docs/models).
-`gpt-5.3-codex-spark` is retired: it left the catalog and
-binary, a live `codex exec -m gpt-5.3-codex-spark` is rejected ("not supported
-when using Codex with a ChatGPT account"), and its quota bucket is gone. A stored
+remain untouched. The rows and their efforts follow the native model catalog and
+the [official model guidance](https://learn.chatgpt.com/docs/models).
+`gpt-5.3-codex-spark` is retired: the provider rejects it with a ChatGPT account
+("not supported when using Codex with a ChatGPT account") and its quota bucket is
+gone. A stored
 override naming it heals to `gpt-6-astra`, preserving compatible effort or
 using its native default (`medium`).
 
-GPT-6.1 Terra is a public Codex model from CLI 0.159.0. Its 0.164.0 native
-account catalog refreshed on 2026-10-26 at 18:39:04 UTC reports `visibility=list`,
-no upgrade, default `low`, and `low|medium|high|xhigh|max|ultra`. This is the
-subscription/native backend contract; the provider API's separate default and
-effort list do not replace it. The earlier cache and bundled release omitted
-Terra, so a missing earlier cache entry is not retirement evidence. Existing
-GPT-5.6 Terra stays available; the opt-in latest-family policy resolves it to
-GPT-6.1 Terra without rewriting stored selections. Fleet default remains Astra
-at low. Native context metadata reports 500,000 default / 872,000 maximum;
+GPT-6.1 Terra is a public Codex model from CLI 0.159.0. The native account
+catalog reports `visibility=list`, no upgrade, default `low`, and
+`low|medium|high|xhigh|max|ultra`. This is the subscription/native backend
+contract; the provider API's separate default and effort list do not replace it.
+It is the only active Terra model; retired GPT-5.6 Terra selections heal to it. Native context metadata reports 500,000 default / 872,000 maximum;
 Codex owns dynamic context selection, and the fleet adds no fixed context override.
 
-### GPT-6.2 Sol and Astra client floor and per-host heal (2026-11-29)
+### GPT-6.2 Sol and Astra client floor and per-host heal
 
-`gpt-6.2-sol` and `gpt-6.2-astra` require Codex CLI **0.166.0** or newer (operator decision 2026-11-29, Astra for consistency with Sol; no retired id heals onto Astra today, and the fleet default `gpt-6-astra` has no floor;
-the bundled codex-cli 0.172.0 catalog gives the 6.2 models
-`minimal_client_version: "0.166.0"`). The floor travels in the signed launch
+`gpt-6.2-sol` and `gpt-6.2-astra` require Codex CLI **0.166.0** or newer (the
+native catalog's `minimal_client_version`; Astra follows Sol for consistency, and
+the fleet default `gpt-6-astra` has no floor). The floor travels in the signed launch
 catalog (`model_catalog.min_cli_versions`), is checked by host-scoped saves and
 strict host config delivery like GPT-6.1 Terra's, and drives the wrapper's
 "unavailable, run cdx update" message. The launch menu of a host below 0.166.0
@@ -870,8 +874,8 @@ sidecar, the native model keys (`review_model`, `agents.default_subagent_model`,
 Model Class Check reports. Efforts stay as authored for a kept id. An unreported
 Codex version counts as not proven, the same fail-closed reading as the strict
 model check, so it keeps the retired id; the host heals on the first sync after
-it reports 0.166.0 or newer. Host-blind normalization is unchanged: admin reads
-and fleet saves still heal, and a saved document then stores the successor.
+it reports 0.166.0 or newer. Admin reads and fleet saves heal host-blind, and a
+saved document then stores the successor.
 
 Consequences:
 
@@ -883,43 +887,40 @@ Consequences:
   for GPT-6.1 Terra. A fleet save heals a stored `gpt-5.6-sol` into such an
   explicit `gpt-6.2-sol`.
 
-### Sol 6.2 model support (2026-11-18)
+### Sol 6.2 model support
 
 The official [Codex model reference](https://learn.chatgpt.com/docs/models) names
-`gpt-6.2-sol`. The native Codex 0.170.0 account catalog, whose fetched timestamp
-was observed as 2026-11-18T08:30:12.965702112Z, reports `visibility=list`,
+`gpt-6.2-sol`. The native account catalog reports `visibility=list`,
 `supported_in_api=true`, no upgrade directive, native default `low` and persistent
 `low|medium|high|xhigh|max|ultra`. The active Tier 3 entry reaches admin pickers,
 `/v1/models`, signed launch menus and Model Class Check guidance through the
-registry. CLI 0.170.0 demonstrates availability, not a verified minimum version;
-no CLI floor or pin change is introduced.
+registry. Its client floor is 0.166.0 (see above).
 
 GPT-6.1 Sol and GPT-6 Sol remain active with their own defaults. Only the opt-in
-latest-family policy resolves older Sol selections (6.1, 6 and 5.6) to 6.2,
+latest-family policy resolves older Sol selections (6.1 and 6) to 6.2,
 without rewriting storage. The fleet default remains GPT-6 Astra at `low`.
 The public reference describes a 500,000-token default context while the native
 catalog advertises 872,000 maximum; Codex retains context selection. The public
-API reference and native catalog differ on audio input, so this change makes no
+API reference and native catalog differ on audio input, so the fleet makes no
 audio-capability claim. Catalog visibility does not prove every account's
 entitlement or authenticated inference acceptance.
 
-### Astra 6.3 model support (2026-12-12)
+### Astra 6.3 model support
 
-OpenAI [released GPT-6.3 Astra](https://openai.com/index/introducing-gpt-6-3-astra/)
-on 2026-12-11. The Codex 0.177.3 live account catalog, read 2026-12-12, reports
-`gpt-6.3-astra` with `visibility=list`, `supported_in_api=true` and no upgrade
+The Codex live account catalog reports
+[`gpt-6.3-astra`](https://openai.com/index/introducing-gpt-6-3-astra/) with `visibility=list`, `supported_in_api=true` and no upgrade
 directive. It is an active Tier 5 model in admin pickers, `/v1/models`, signed launch
 catalogs and model-class guidance. Codex owns context selection (272,000 tokens by
 default, 872,000 maximum); the fleet adds no fixed context override.
 
-- **Client floor 0.177.1, measured.** The bundled catalog states
-  `minimal_client_version: "0.177.0"`, but with a ChatGPT account the provider rejected
-  the model from Codex 0.175.0 and 0.177.0 ("not supported when using Codex with a
-  ChatGPT account") and answered 0.177.1 and 0.177.3. The floor works as for
-  [GPT-6.2](#gpt-62-sol-and-astra-client-floor-and-per-host-heal-2026-11-29).
-- **Runner.** The emulated gateway runs the runner's own Codex, so the pin moved to
-  0.177.3 together with this entry.
-- **Default effort `low`.** The bundled 0.177.3 catalog says `low`, the account catalog
+- **Client floor 0.177.1.** The bundled catalog states
+  `minimal_client_version: "0.177.0"`, but with a ChatGPT account the provider
+  rejects the model below 0.177.1 ("not supported when using Codex with a ChatGPT
+  account"). The floor works as for
+  [GPT-6.2](#gpt-62-sol-and-astra-client-floor-and-per-host-heal).
+- **Runner.** The emulated gateway runs the runner's own Codex, pinned to 0.177.3
+  (`runner/Dockerfile`).
+- **Default effort `low`.** The bundled catalog says `low`, the account catalog
   `medium`; the fleet follows the bundled one, as for GPT-6 Astra.
 - **`persistent` is not a fleet effort.** The native catalog lists a seventh level,
   `persistent`, for turns of up to 24 hours. It is not accepted as a stored fleet,
@@ -930,15 +931,14 @@ default, 872,000 maximum); the fleet adds no fixed context override.
   or with an unreported version then fails with update guidance until `cdx update`.
   With the policy off nothing moves; the fleet default stays GPT-6 Astra at `low`.
 
-### Astra 6.2 model support (2026-11-18)
+### Astra 6.2 model support
 
 The official [Codex model reference](https://learn.chatgpt.com/docs/models) names
-`gpt-6.2-astra`; the Codex 0.169.0 account catalog fetched at
-2026-11-18T06:34:51Z reports `visibility=list`, `supported_in_api=true`, native
-default `low` and `low|medium|high|xhigh|max|ultra`. It is a verified active
-Tier 5 model, offered by admin pickers, `/v1/models`, signed launch catalogs
-and model-class guidance. No minimum native CLI version is asserted from this
-successful observation. The native catalog advertises text/image input and a
+`gpt-6.2-astra`; the native account catalog reports `visibility=list`,
+`supported_in_api=true`, native default `low` and
+`low|medium|high|xhigh|max|ultra`. It is a verified active Tier 5 model, offered
+by admin pickers, `/v1/models`, signed launch catalogs and model-class guidance.
+Its client floor is 0.166.0 (see above). The native catalog advertises text/image input and a
 272,000-token default context; Codex owns context selection and the fleet adds
 no fixed context override.
 
@@ -970,8 +970,8 @@ server bakes effective `CODEX_HOME/config.toml`.
 | `login` | Run upstream login, then upload every successful non-status result with usable auth, even when its bytes match the pre-login file. Logout intent is superseded only after the server accepts the exact auth + marker snapshot. |
 | `login status` | Read-only upstream login probe. It never uploads credentials or acknowledges logout intent. |
 | `logout` | Wrapper-owned, pre-journaled logout. With no peer session it holds exclusive session + active-child writer leases across native logout; with any peer it records intent and defers native removal until the final session exits. |
-| `lane [normal\|clear] [--persist]` | Inspect the effective quota lane, set a persistent host preference, or clear it back to the inherited default (`/host/lane`). `--persist` is retained as a compatibility no-op; explicit selections always persist. A stored `normal` selects `gpt-6-astra`. The `spark` lane is retired (2026-09-29): `cdx lane spark` and `cdx ls` print a notice and exit 2 without a request, and a stored `spark` preference is cleared server-side (migration 0034) and launches no lane model. Clearing the preference preserves the signed fleet/per-host launch model while quota policy falls back to `normal`. An explicit per-run model/profile flag wins. |
-| `accounts [list\|add\|use]` | ChatGPT account pool (2026-11-28): `list [--json]` shows pool, quota, policy and this scope's binding; `add` signs another ChatGPT account in through native `codex login` in an isolated `CODEX_HOME` and enrolls it; `use <id\|auto>` chooses the account for the next launch. See [Account pool commands](#account-pool-commands-cdx-cgx-ckx-2026-11-28). |
+| `lane [normal\|clear] [--persist]` | Inspect the effective quota lane, set a persistent host preference, or clear it back to the inherited default (`/host/lane`). `--persist` is retained as a compatibility no-op; explicit selections always persist. A stored `normal` selects `gpt-6-astra`. The `spark` lane is retired: `cdx lane spark` and `cdx ls` print a notice and exit 2 without a request, and a stored `spark` preference is cleared server-side (migration 0034) and launches no lane model. Clearing the preference preserves the signed fleet/per-host launch model while quota policy falls back to `normal`. An explicit per-run model/profile flag wins. |
+| `accounts [list\|add\|use]` | ChatGPT account pool: `list [--json]` shows pool, quota, policy and this scope's binding; `add` signs another ChatGPT account in through native `codex login` in an isolated `CODEX_HOME` and enrolls it; `use <id\|auto>` chooses the account for the next launch. See [Account pool commands](#account-pool-commands-cdx-cgx-ckx). |
 | `ls` | Retired shorthand for the retired `spark` lane: prints a notice, exits 2 |
 | `profile <name>` | Forward `--profile <name>` to the upstream `codex` CLI |
 | `<profile-name>` | Shorthand for `cdx profile <name>` when the profile exists — as `$CODEX_HOME/<name>.config.toml` (codex-cli >= 0.156.1) or, for an older Codex, as a `[profiles.<name>]` section of `config.toml` — and the token is not a wrapper-owned or reserved-Codex subcommand |
@@ -981,12 +981,12 @@ server bakes effective `CODEX_HOME/config.toml`.
 | `--wrapper-help` | Render the wrapper-owned commands and flags without loading config; never intercepts tokens after `--` |
 | `resume [<session>] [<prompt>]` | Reopen a previous Codex session through the normal startup lifecycle. With no session id, the upstream picker is shown; `--last` continues the most recent |
 | `--resume[=<session>]` | Alias for the `resume` subcommand above — upstream `codex` has no `--resume` flag, so the wrapper re-spells it as `codex resume [session]`; a following option is not consumed as a session id |
-| `execute` / `--execute "<prompt>"` | Headless one-shot via `codex exec`; the boot screen is suppressed but auth + resource sync still run. `--execute` is the spelling that carries the prompt; the bare `execute` token dispatches the same path with an empty prompt and its own trailing arguments appended. Adds `-c approval_policy="never"` (see [Headless approval for `--execute`](#headless-approval-for---execute-codex-0174)) |
+| `execute` / `--execute "<prompt>"` | Headless one-shot via `codex exec`; the boot screen is suppressed but auth + resource sync still run. `--execute` is the spelling that carries the prompt; the bare `execute` token dispatches the same path with an empty prompt and its own trailing arguments appended. Adds `-c approval_policy="never"` (see [Headless approval for `--execute`](#headless-approval-for---execute)) |
 | `cron [install\|remove\|run]` / `--cron [install\|remove\|run]` | Forward to the host-wide `cxx cron` coordinator. It owns one optional schedule (`# cxx-managed-cron`, system fallback `/etc/cron.d/cxx-managed` on Linux; FreeBSD and macOS always use the caller's crontab), removes both historical persona schedules, validates each signed config's host/engine membership, and runs each enabled engine tick exactly once. Config wrapper metadata may legitimately differ during rolling refresh and is not a coordinator gate. The first upgraded legacy cron tick migrates itself to the one shared schedule. Privileged system install/remove discovers every actual owner represented in the standard cron spools. A strictly validated spool filename remains authoritative when the static wrapper's Go `os/user` lookup cannot resolve an NSS/SSSD-only account; config-owner/sudo/current/root safeguards remain lookup-validated. The coordinator snapshots each crontab, removes only lines ending in an exact cxx/cdx/clx managed marker (keeping one nightly `# cxx-managed-cron` line of another account's own private install: not root, not the host-wide line's cron user, a `<bin> cron run --due` command whose binary is not the reconciling one and is a regular file owned by that account, and an existing config the line points at; legacy persona markers, 15-minute lines and anything unattributable are still removed), and restores every changed crontab if cross-user or legacy-system cleanup fails; install also removes its new system entry. The Codex tick reports the upstream CLI as a normalized semantic version even when `codex --version` prints a label such as `codex-cli 0.130.0`. Explicit minimal mode stays ASCII throughout. The tick's managed sync is content-only: it converges AGENTS.md, config.toml, native Skill entries and the skills fingerprint and never requests, receives, writes or uploads credentials, so an unattended host can never open an insecure-approval request nobody is there to answer (an unsent local login is still preserved through the ungated `/auth` store call before each update). |
 | `--version` / `-V` / `--wrapper-version` / `-W` | Print version + commit + embedded pubkey status |
 | `update` / `--update` | Self-update now (verifies SHA256 before swapping), then re-exec the freshly installed binary into `sync` so managed content is written by the new code rather than the one being replaced. `cdx update` re-execs into `cdx sync`; `cxx update` uses the host update coordinator described below; after a newer wrapper is installed, it resumes the native update and content-sync phases for every currently assigned engine. The restart uses one unit of restart depth and the second pass never re-enters `update`. If the exec itself fails, the new binary is installed but content is unsynced and the wrapper says so and exits 1 |
 | `sync` | Write fleet-managed `AGENTS.md`, `config.toml`, native Skill entries, and the skills fingerprint without launching Codex and without touching the binary. Runs the same lock, FQDN guard, `POST /sync/bootstrap`, decision matrix, and skills probe an interactive run performs, then stops before the quota gate and the launch. Always headless: a host with no usable credential fails closed with the reason instead of opening a `codex login` wizard. Exit 0 only after online managed sync succeeds; exit 1 on a refused host, failed managed-file write/probe, offline fallback, or a concurrent-run pause (with the reason printed). Normal interactive cached-auth fallback is unchanged. Self-update is deliberately suppressed here, so a sync can never install and re-exec from inside itself. On an insecure host the run's own auth session still purges credentials on exit, exactly as `run` does |
-| `uninstall` / `--uninstall` | Take the effective-`CODEX_HOME` exclusive auth-maintenance lease, remove Codex-local credentials and the fleet's content ([What stays](USAGE.md#uninstall--decommission-a-host)), and request engine-scoped server deletion. An authoritative response with Claude remaining removes only `cdx` and retains `cxx`, `clx`, and the shared cron; confirmed last-engine removal deletes both aliases, `cxx`, and the cron. Offline, non-2xx, or malformed responses preserve every shared artifact. Refuses while another cdx auth session is active and on multi-user hosts without sudo. |
+| `uninstall` / `--uninstall` | Take the effective-`CODEX_HOME` exclusive auth-maintenance lease, remove Codex-local credentials and the fleet's content ([What stays](USAGE.md#uninstall--decommission-a-host)), and request engine-scoped server deletion. An authoritative response with another engine remaining removes only `cdx` and retains `cxx`, the other engines' aliases and the shared cron; confirmed last-engine removal deletes every persona alias, `cxx`, and the cron. Offline, non-2xx, or malformed responses preserve every shared artifact. Refuses while another cdx auth session is active and on multi-user hosts without sudo. |
 
 ### Wrapper-only flags
 
@@ -1012,7 +1012,7 @@ same signature check as any other untrusted payload.
 
 ### Terminal presentation
 
-From **cxx 0.8.0**, both personas use the same `internal/terminalui` renderer.
+All four personas use the same `internal/terminalui` renderer.
 Codex retains its amber identity (pink when selected by the managed theme);
 Claude uses violet. Layout, spacing, semantic state markers, help, diagnostics,
 updates, and session results share one implementation. Engine-specific controls
@@ -1031,8 +1031,8 @@ startup, and the exit footer rather than depending on terminal auto-detection.
 For upstream help passthrough, the wrapper consumes that presentation flag and
 executes Codex with only its supported help argv.
 
-From **cxx 0.9.0**, every wrapper message outside the framed screens uses one
-grammar on both engines: `<glyph> <cdx|clx> <topic>  message`, with detail
+Every wrapper message outside the framed screens uses one
+grammar on every persona: `<glyph> <cdx|clx|cgx|ckx> <topic>  message`, with detail
 lines hanging under the message. Topics are a fixed vocabulary (`auth`,
 `quota`, `sync`, `update`, `session`, `config`, `usage`, `lane`, `status`,
 `login`, `uninstall`, `auth-upload`, …). Glyphs are `✓` ok, `▲` attention,
@@ -1041,8 +1041,8 @@ lines hanging under the message. Topics are a fixed vocabulary (`auth`,
 line per record (details indented two spaces), so paths and tokens survive
 grep and copy/paste. The colour palette is authored as 24-bit design tokens and
 downsampled to the terminal's advertised depth (truecolor, 256 or 16 colours);
-whether colour is used at all is still decided only by TTY, `TERM`, `NO_COLOR`
-and `--minimal`. `--version` output is identical for `cxx`, `cdx` and `clx`
+whether colour is used at all is decided only by TTY, `TERM`, `NO_COLOR`
+and `--minimal`. `--version` output is identical for `cxx`, `cdx`, `clx`, `cgx` and `ckx`
 and stays plain text.
 
 Interactive questions (quota provider choice, “new session” confirmation,
@@ -1057,9 +1057,8 @@ launch can print a hint and continues on the requested engine. See
 [Choosing a provider](#choosing-a-provider-when-quota-is-under-pressure)
 for the shortcuts and how long each alias remembers a choice.
 
-From cxx 0.9.185 the boot card is the only startup output on every engine
-(cdx, clx, cgx, ckx). Facts that previously printed as loose lines around it
-are fields of the card: the leased provider account joins the context line,
+The boot card is the only startup output on every engine (cdx, clx, cgx, ckx).
+Startup facts are fields of the card: the leased provider account joins the context line,
 the confirmed session name sits in the header (`session Name`), a fleet
 model-policy rewrite shows the launched model followed by
 `(policy: old → new)`, and the host daemon and communicator appear as `daemon`
@@ -1071,7 +1070,7 @@ output and the communicator attachment matrix below the card; skip-boot and
 headless launches keep the policy line on stderr and print daemon problems as a
 `daemon` notice.
 
-From **cxx 0.9.234**, on a truecolor terminal (inside tmux only with its
+On a truecolor terminal (inside tmux only with its
 RGB/`Tc` feature, the launchpad's rule) the boot and status card wears the
 launchpad's nebula skin on every engine: the frame glows from the engine
 colour into the border and back along a diagonal, section rules start with
@@ -1146,11 +1145,10 @@ verification failure blocks the launch.
 
 When `/sync/bootstrap` supplies its compatibility `sessions` object, the
 `ACTIVITY` section retains its compatibility labels: `local procs` is the same-UID
-`cdx` wrapper process count. The owner server returns zero placeholders for
-`hosts 30m`, `syncs UTC day`, and `syncs UTC month`: their `agents.retrieve`
-telemetry was retired in migration 0092. These zeros do not mean the fleet is
-inactive. Older servers may still return historical sync counts or omit the block.
-Use connection-owned presence for current fleet activity.
+`cdx` wrapper process count. The server returns zero placeholders for
+`hosts 30m`, `syncs UTC day`, and `syncs UTC month` because no `agents.retrieve`
+telemetry exists (migration 0092 dropped it). These zeros do not mean the fleet is
+inactive. Use connection-owned presence for current fleet activity.
 
 Final credential uploads share a single 15-second deadline across retries. A
 verification may use the remaining budget; there is no shorter per-attempt
@@ -1199,18 +1197,18 @@ The host installer does not rely on runtime peer reconciliation for initial
 provisioning. It fetches every requested signed config first, requires identical
 wrapper version/SHA metadata, installs one `cxx` plus enabled relative aliases,
 and verifies each requested CLI explicitly. It invokes `cxx cron install` and
-`cxx cron run --minimal` once each, so dual-engine installs have one schedule
+`cxx cron run --minimal` once each, so multi-engine installs have one schedule
 and one coordinated bootstrap. The final `READY` result is fail-closed across
-both engines.
+all requested engines.
 
 Peer reconciliation runs in shared maintenance, outside foreground startup and
-exit. The coordinator fetches and verifies both signed engine configs before
+exit. The coordinator fetches and verifies every signed engine config before
 changing host membership or retiring disabled aliases/configs. It validates
 host/engine identity while allowing per-config wrapper metadata to differ during
-rolling refresh. Each enabled engine tick runs once, Codex then Claude, without
-recursive peer cron. A failed engine tick does not prevent the other tick.
+rolling refresh. Each enabled engine tick runs once, in the order Codex, Claude, Grok, Kimi, without
+recursive peer cron. A failed engine tick does not prevent the other ticks.
 
-## Fleet engine suspension (cxx 0.9.16)
+## Fleet engine suspension
 
 An engine switched off fleet-wide (Admin → Engines → Engine master switches; server contract in
 [interface-api.md → Engine master switches](interface-api.md#engine-master-switches)) is
@@ -1238,7 +1236,7 @@ launch. An explicit `--update` also updates native packages in the foreground.
 
 ### Startup update recovery
 
-From cxx 0.9.203, `cdx`, `clx`, `cgx`, `ckx` and the equivalent `cxx` entry
+`cdx`, `clx`, `cgx`, `ckx` and the equivalent `cxx` entry
 points share one recovery check. When auto-update is enabled, a launch checks
 before admission if its signed config is at least a day old or names a newer
 wrapper. A launch with a current config also checks when the communicator
@@ -1260,7 +1258,7 @@ recovery. Host approval and engine suspension are enforced during launch.
 
 ### Wrapper error messages
 
-From cxx 0.9.204, `cxx`, `cdx`, `clx`, `cgx` and `ckx` show a plain-language
+`cxx`, `cdx`, `clx`, `cgx` and `ckx` show a plain-language
 cause and the next action for common failures during launch, sync, update and
 maintenance. The diagnostics cover TLS trust and certificate validity, DNS and
 timeouts, host credentials and approval, disabled engines, provider account
@@ -1276,25 +1274,24 @@ repeating it. A diagnostic for the affected engine is available through
 ### Schedule and cooldowns
 
 One nonblocking per-user lease serializes the full coordinator, including child
-re-execs. From cxx 0.9.82 the shared schedule (`# cxx-managed-cron`,
+re-execs. The shared schedule (`# cxx-managed-cron`,
 `cxx cron run --due`) exists only when a non-suspended engine's signed config has
 `wrapper.auto_update` (the host's effective setting), and then runs once nightly
 at a stable host-derived minute between 02:00 and 04:59 local time; otherwise
 every managed maintenance line is removed and maintenance runs only when the user
-runs `cdx`/`clx`/`cgx`/`ckx`/`cxx` (the launch-time request above). Before 0.9.82 it ran
-every 15 minutes on every host. See [host runtime policy](host-runtime-policy.md).
+runs `cdx`/`clx`/`cgx`/`ckx`/`cxx` (the launch-time request above). See [host runtime policy](host-runtime-policy.md).
 Successful maintenance cools down for 15 minutes; failures become eligible after
 five minutes (on the next scheduled run or launch). A queued child that never starts becomes eligible after 30 seconds;
 a crashed coordinator releases its kernel lease and follows the retry cooldown.
 Clock corrections and malformed state cannot postpone work indefinitely.
-`cxx cron run` explicitly bypasses cooldown, while `--due` respects it. From cxx 0.9.2, when the `/auth` host `engines_list` differs from the engine set baked into the local signed config (an operator enabled or disabled an engine), the launch queues `cxx cron run --minimal` instead, bypassing the success cooldown so the peer alias and CLI are provisioned or retired immediately; the coordinator rewrites the local config, which clears the drift. The 30-second queue de-dupe and the live lease still apply. Coordinated network/engine work has a 12-minute deadline; legacy schedule
+`cxx cron run` explicitly bypasses cooldown, while `--due` respects it. When the `/auth` host `engines_list` differs from the engine set baked into the local signed config (an operator enabled or disabled an engine), the launch queues `cxx cron run --minimal` instead, bypassing the success cooldown so the peer alias and CLI are provisioned or retired immediately; the coordinator rewrites the local config, which clears the drift. The 30-second queue de-dupe and the live lease still apply. Coordinated network/engine work has a 12-minute deadline; legacy schedule
 helper commands are individually capped at 20 seconds, including during rollback. Schedule/service failures remain visible
 and do not suppress the enabled engine ticks. Auto-update off skips binary
 replacement and has no schedule; launch-time maintenance keeps content/auth sync.
-From cxx 0.9.143 a development build (version `dev`, a plain `go build`) queues no
-launch-time maintenance: the coordinator runs from the requesting binary and would
-point the user's schedule and worker unit at it (feedback 3e2df8d1). The installed
-release resumes on its next launch; `cxx cron run` remains an explicit choice.
+A development build (version `dev`, a plain `go build`) queues no launch-time
+maintenance: the coordinator runs from the requesting binary and would point the
+user's schedule and worker unit at it. The installed release resumes on its next
+launch; `cxx cron run` remains an explicit choice.
 
 Unattended Codex installs verified GitHub assets into a separate private prefix
 under `~/.cxx/engines/codex`, including its matching code-mode companion, validates
@@ -1371,22 +1368,17 @@ access JWT: a known-expired access token is launchable only when native Codex
 has a refresh token, while opaque tokens remain bounded by the normal 24-hour
 (or secure-host 7-day) cache window.
 
-**Rejected refresh: no host report (intentional delta from `clx`).** From cxx
-0.9.218 `clx` reports a canonical whose refresh the provider rejected
-(`rejected_canonical`, see `docs/interface-clx.md`), because Claude Code leaves a
-distinct on-disk state (both tokens blanked). Codex does not. Measured on
-2026-11-28 with Codex 0.172.0 (`codex exec`, a private `CODEX_HOME`, an expired
-synthetic access JWT and `CODEX_REFRESH_TOKEN_URL_OVERRIDE` pointing at a local
-stub answering 401 `refresh_token_reused`): Codex posted the refresh four times,
-printed "Your access token could not be refreshed because your refresh token was
-already used. Please log out and sign in again.", and left `auth.json`
-byte-identical (same SHA-256 before and after). Without a marker the wrapper
-could only guess from exit text, which is not a contract, so `cdx` sends no
-report. An idle Codex canonical with an expired access token is, like Claude's,
+**Rejected refresh: no host report (intentional delta from `clx`).** `clx`
+reports a canonical whose refresh the provider rejected (`rejected_canonical`, see
+`docs/interface-clx.md`), because Claude Code leaves a distinct on-disk state
+(both tokens blanked). Codex does not: after a refused refresh (401
+`refresh_token_reused`) it prints a sign-in hint and leaves `auth.json`
+byte-identical. Without a marker the wrapper could only guess from exit text,
+which is not a contract, so `cdx` sends no report. An idle Codex canonical with an expired access token is, like Claude's,
 not probed (probing would spend the shared refresh token), so it keeps its last
 `verified` verdict until a host uploads a new generation or an operator replaces
-the credentials. Since 2026-11-29 the console shows such an account as "Login not
-checked" (warning, never green) for every engine: `GET /admin/accounts` carries
+the credentials. The console shows such an account as "Login not checked"
+(warning, never green) for every engine: `GET /admin/accounts` carries
 `access_expires_at` and `login_health` for all engines.
 
 Explicit `cdx logout` records a nonce-bearing intent marker next to `auth.json`
@@ -1425,12 +1417,12 @@ participate in these leases and is the explicit coordination boundary.
 2. `flock` on `$XDG_RUNTIME_DIR/cdx.lock` (or `/tmp/cdx-<uid>.lock`) to enforce single-instance per host, then run the FQDN guard before any sync (`CODEX_ALLOW_FQDN_MISMATCH=1` is the explicit override). If the lock is held, the wrapper enters sync-paused mode for managed AGENTS/config/skills writes and wrapper/engine updates, and surfaces neutral `SYNC PAUSED` on the boot screen without hiding API/auth/runner health. It is normal contention that needs no operator action; warning colour is reserved for actionable conditions. The pause explanation appears once in SYSTEM; a distinct result/error still receives the normal footer. Auth remains active but follows the full replacement gate: materialize only verified canonical auth, preserve a newer usable local generation, require definitive-rejection authority for an older verified repair, and compare-and-swap against the request generation plus active-child lease. An absent or structurally unusable native auth file suppresses its cached digest and candidate, forcing canonical repair even during a sync-paused run; only the server's insecure-host window policy may block that repair. The explicit `--allow-concurrent-sync` escape hatch allows normal managed writes without the run lock and is visibly announced. The `cdx` lock is independent from `clx.lock`; Codex and Claude sessions must not pause each other's managed sync.
 3. Bundle sync (`POST /sync/bootstrap` with `include_auth=true`, `home`, `username`, AGENTS+config digests, and an optional `auth_candidate`) — auth + AGENTS + config in one round-trip. When a candidate is present, its auth/intent transaction remains locked across the bounded bundle request; an already committed same-generation logout omits it, while a distinct login clears old intent only after `auth_stored`/equivalent acceptance. Resource envelopes are unwrapped before local writes, so effective `CODEX_HOME/AGENTS.md` contains only the served `content` body and `CODEX_HOME/config.toml` the served body followed by the user's own MCP servers (see "Locally added MCP servers"). The `config` digest sent is the server text's digest while the file is unchanged since the last merge. There is no per-resource fallback: a 404/405/501 from the bundle endpoint is a visible, retryable sync failure like any other bundle error.
 4. Pass the bundle response through the typed decision matrix (`internal/orchestrator/auth_decide.go`). Handles `valid`, `outdated`, `updated`, `unchanged`, `missing`, `upload_required`, `disabled`, `invalid`, `insecure` (opens the in-place approval-pending box, 5 s refresh), `insecure-denied`, `concurrent`, and `offline` (uses cached `auth.json` within 24 h, or 7 d on secure hosts). Approval polling only repaints an interactive, non-dumb stderr with a measured width of at least 40 columns; other contexts fail immediately with Admin → Host Detail guidance instead of hanging or emitting cursor controls. Honours `versions.api_disabled` and `installation_id` mismatch as hard stops. A server `verification_state=failed` (the background runner worker reached ChatGPT and the canonical token did not authenticate) overrides any green digest status: the launch is refused with a re-login message and the boot-screen auth marker turns red. Startup does not wait on live runner verification; `/auth` and `/sync/bootstrap` expose the stored verdict but include canonical credential bytes only when it is `verified`. Pending/failed runner readbacks remain server-side quarantine and cannot be materialized. When ChatGPT quota metadata is available, the boot screen uses provider-duration labels, explicit unknown resets, the host-effective active lane, provider allow/limit flags, snapshot freshness, and a wrapped burn-rate projection. Current quota state can warn/block only for the active lane; projections remain advisory.
-4a. Interactive recovery: when credentials failed live verification, or are missing/upload-required with no usable recovery (including a definitively rejected candidate, and — from cxx 0.9.3 — no local `auth.json` at all), interactive `cdx run` prompts before launch, runs `codex login` on acceptance, uploads the resulting effective `CODEX_HOME/auth.json` through `/auth command=store`, and re-runs the startup auth check. Launch proceeds only after the server accepts and verifies the new credentials. Non-interactive runs (cron, `--execute`) fail closed instead of opening a login flow. An unsafe runner rotation (`runner_updated_auth_invalid`) is also a hard stop even when the old local bytes still look usable.
+4a. Interactive recovery: when credentials failed live verification, or are missing/upload-required with no usable recovery (including a definitively rejected candidate, or no local `auth.json` at all), interactive `cdx run` prompts before launch, runs `codex login` on acceptance, uploads the resulting effective `CODEX_HOME/auth.json` through `/auth command=store`, and re-runs the startup auth check. Launch proceeds only after the server accepts and verifies the new credentials. Non-interactive runs (cron, `--execute`) fail closed instead of opening a login flow. An unsafe runner rotation (`runner_updated_auth_invalid`) is also a hard stop even when the old local bytes still look usable.
    Bootstrap `candidate_credential_rejected:true` marks the exact submitted
    generation unusable even when no replacement exists. It does not authorize
    an overwrite; only `candidate_rejected_definitive:true` together with
    verified canonical bytes can do that.
-5. Skills probe (`GET /skills?engine=codex`) — fingerprints the response using the complete bundle digest, so a source-owned support-file change is visible even when `SKILL.md` is unchanged. A successful unchanged probe is green, a changed fingerprint gets the updated marker, and request/cache-write failures warn instead of being presented as healthy. The config marker applies the same checked/updated/failed/skipped contract to the combined AGENTS/config write. When managed MCP was injected, that config also disables the built-in `skill-creator` by exact name. Skills themselves are served via MCP `resource_read skill://<slug>` and support files via `resource_read skill://<slug>/<path>`. Under `~/.agents/skills`, only entries listed in the Codex ownership manifest are reconciled. The root and unmanaged Skill and prompt directories are preserved. (Until cxx 0.9.189 a per-version bash-era cleanup removed them on the first sync after every wrapper update.)
+5. Skills probe (`GET /skills?engine=codex`) — fingerprints the response using the complete bundle digest, so a source-owned support-file change is visible even when `SKILL.md` is unchanged. A successful unchanged probe is green, a changed fingerprint gets the updated marker, and request/cache-write failures warn instead of being presented as healthy. The config marker applies the same checked/updated/failed/skipped contract to the combined AGENTS/config write. When managed MCP was injected, that config also disables the built-in `skill-creator` by exact name. Skills themselves are served via MCP `resource_read skill://<slug>` and support files via `resource_read skill://<slug>/<path>`. Under `~/.agents/skills`, only entries listed in the Codex ownership manifest are reconciled. The root and unmanaged Skill and prompt directories are preserved.
 6. Queue background maintenance if due; continue with the installed engine.
    No wrapper download/re-exec, native installer, or peer update runs inline.
    Version target metadata in the boot summary remains informational. The final
@@ -1450,7 +1442,7 @@ participate in these leases and is the explicit coordination boundary.
    writeback, marker, or insecure-purge failure makes an otherwise successful
    wrapper invocation non-zero instead of hiding behind the Codex exit status.
 
-### Emergency mode (cxx 0.9.141)
+### Emergency mode
 
 `cxx emergency codex [--] [native arguments]` is the escape hatch for a broken
 Orchestrator or wrapper sync. It replaces the process with the plain native
@@ -1459,8 +1451,8 @@ sync, quota check, lease, auth session, communicator, receiver, skills or MCP
 injection. cxx passes native arguments through and reads the `cdx-codex-bin`
 path cache without writing to disk.
 
-- **Invocation:** use `cdx emergency [--] [native arguments]` from cxx 0.9.184
-  or `cxx emergency codex [--] [native arguments]`. Both dispatch before
+- **Invocation:** use `cdx emergency [--] [native arguments]` or
+  `cxx emergency codex [--] [native arguments]`. Both dispatch before
   communicator setup and native-entry reconciliation. The managed `codex` PATH
   shim continues to use the normal native entrypoint.
 - **Gate:** the Ed25519-verified `cdx.json` must say `host.secure=true`. A
@@ -1492,33 +1484,33 @@ engine-specific binary resolution and login requirements.
 - `schema_version != 1` → `unsupported schema_version`; exit 2.
 - `engine != "codex"` → `engine "..." not supported by this binary`; exit 2.
 - More than one wrapper action in a single invocation (for example `--update --uninstall`, or `--status` beside a wrapper-owned subcommand) → `conflicting wrapper actions: ...`; exit 2.
-- Upstream `codex` CLI not found for `run`/`resume`/`exec`/`execute`/`profile` → cxx 0.9.3+ asks `/cron/check` for the target version and installs it in the foreground behind a progress line (skipped when the server answers `disable`); only if that fails is the `cdx cron run` repair hint printed; exit 127.
+- Upstream `codex` CLI not found for `run`/`resume`/`exec`/`execute`/`profile` → the wrapper asks `/cron/check` for the target version and installs it in the foreground behind a progress line (skipped when the server answers `disable`); only if that fails is the `cdx cron run` repair hint printed; exit 127.
 - `CODEX_WRAPPER_RESTART_DEPTH` above 2 after self-update re-execs → `restart depth N exceeded cap 2 - refusing to continue`; exit 70.
 - Lock held by another PID with invalid local auth → "Active cdx run detected and local auth.json is invalid or absent."; exit 1.
 - `versions.api_disabled=true` → "Auth API disabled by administrator."; exit 1.
-- `/auth` `403 engine_disabled` → "Codex is disabled fleet-wide by the administrator." (`scope:"fleet"`) or "Codex is disabled for this host by the administrator." (host scope); exit 1. See [Fleet engine suspension](#fleet-engine-suspension-cxx-0916).
+- `/auth` `403 engine_disabled` → "Codex is disabled fleet-wide by the administrator." (`scope:"fleet"`) or "Codex is disabled for this host by the administrator." (host scope); exit 1. See [Fleet engine suspension](#fleet-engine-suspension).
 - API kill-switch (`versions.api_disabled=true`) blocks startup before auth/config writes.
 - `installation_id` mismatch → "Installation ID mismatch; refusing to sync."; exit 1.
 - Reverse DNS mismatches are reported from `/auth` as a host/IP policy denial so operators can fix DNS instead of rotating credentials.
-- Static IP-binding mismatch (`ip_mismatch`) from `/sync/bootstrap` is a hard policy denial, not an API outage. `cdx` says the current IP is not bound and directs operators to **Admin → Host Detail → Release IP binding** for the controlled IP move (from cxx 0.9.239 every wrapper's error panel names the source address the server saw and points to roaming for hosts whose address changes by design); it never launches from cached auth for this condition.
+- Static IP-binding mismatch (`ip_mismatch`) from `/sync/bootstrap` is a hard policy denial, not an API outage. `cdx` says the current IP is not bound and directs operators to **Admin → Host Detail → Release IP binding** for the controlled IP move (every wrapper's error panel names the source address the server saw and points to roaming for hosts whose address changes by design); it never launches from cached auth for this condition.
 - Auth status `invalid` → "Invalid API key; download a fresh wrapper or rotate the key."; exit 1.
 - Auth status `insecure` → approval pending; the wrapper keeps the in-place polling box open until approved or denied.
 - Auth status `insecure-denied` → "Insecure host approval denied; re-run or open the host window."; exit 1.
 - Auth status `offline` and cached auth older than 24 h (or 7 d on secure hosts) → "API offline and cached auth.json older than allowed window."; exit 1.
 - Host-name mismatch without an explicit override → exit 1 with both host identities, `hostname` / `hostname -f` checks and guidance to correct the machine name or use its registered configuration. Maintenance diagnostics keep the full repair command; the explicit advanced override still exists but is not the normal repair.
-- `quota_hard_fail` + ChatGPT quota over limit → "Quota blocked; refusing to launch unless QUOTA_HARD_FAIL=0."; exit 1. Since 2026-12-04 `/auth` sends `quota_limit_percent` per account: the fleet limit less the account's quota reserve (`provider_accounts.reserve_percent`), never below 50, so a ChatGPT account whose web chat shares the quota stops that many points earlier (docs/interface-api.md → *Account quota reserve*). The wrapper needs no change.
+- `quota_hard_fail` + ChatGPT quota over limit → "Quota blocked; refusing to launch unless QUOTA_HARD_FAIL=0."; exit 1. `/auth` sends `quota_limit_percent` per account: the fleet limit less the account's quota reserve (`provider_accounts.reserve_percent`), never below 50, so a ChatGPT account whose web chat shares the quota stops that many points earlier (docs/interface-api.md → *Account quota reserve*).
 - Headless callers (`--skip-boot`, `--execute`) get the `QuotaWarn` text on stderr even when the boot screen is suppressed.
 
-## Bare `cxx` launchpad (cxx 0.9.65)
+## Bare `cxx` launchpad
 
 `cxx` with no arguments on an attended terminal (stdin, stdout and stderr are
 TTYs, `TERM` is not `dumb`) opens a full-screen picker instead of printing usage.
-Everywhere else (pipes, scripts, CI, no installed engine config) it keeps the old
-behaviour: usage on stderr, exit 2.
+Everywhere else (pipes, scripts, CI, no installed engine config) it prints usage
+on stderr and exits 2.
 
-- **Obsidian presentation (cxx 0.9.70).** Unicode terminals at 76 columns by
+- **Obsidian presentation.** Unicode terminals at 76 columns by
   23 rows or larger show dark engine cards and directional connecting paths.
-  From cxx 0.9.233 the compass draws no cursor: every card carries the key that
+  The compass draws no cursor: every card carries the key that
   opens it (`←`, `→`, `↓`, `↑`; words in ASCII), and only the engine that
   `enter`, `c` and `r` start carries `↵` (dimmed when that engine cannot
   start). With at most two engines and enough height, each card hangs a faint
@@ -1542,7 +1534,7 @@ behaviour: usage on stderr, exit 2.
   launch and cancellation, is handled immediately. `CXX_REDUCED_MOTION=1`
   disables all selector animation without changing the layout. This variable is
   local to the selector and is not part of the signed config or launch arguments.
-- **Nebula presentation (cxx 0.9.233).** When the colour profile Bubble Tea
+- **Nebula presentation.** When the colour profile Bubble Tea
   detects is truecolor (24-bit; inside tmux only with its RGB/`Tc` feature) and
   the terminal has at least 76 by 23 cells, the picker draws no boxes. Each
   engine is a soft cloud in its colour, painted in half-block pixels over the
@@ -1577,7 +1569,7 @@ behaviour: usage on stderr, exit 2.
   part of the fleet and is left out entirely (invoking its persona directly still
   explains the suspension); a Codex/Claude engine whose native CLI is missing is
   shown greyed out with the reason and cannot be launched.
-- **Weekly usage (cxx 0.9.68).** The main compass shows a compact `week N% used`
+- **Weekly usage.** The main compass shows a compact `week N% used`
   notice under each engine; the single-engine grid shows it below the title.
   It reads observations cached during verified `/auth` or `/sync/bootstrap`
   account sync. Codex selects the weekly window by duration, not primary/secondary
@@ -1590,7 +1582,7 @@ behaviour: usage on stderr, exit 2.
   timestamps only. A new account lease may select a different account at launch;
   this notice is advisory and leaves existing quota enforcement unchanged.
 - **Model and effort.** Picking an engine animates a path into that engine's
-  grid (the nebula pans instead, see above). From wrapper 0.9.68, the card grid
+  grid (the nebula pans instead, see above). The card grid
   grows outward in the selected compass direction:
   the left grid and its effort branch extend left, the right grid extends right,
   and the bottom grid opens below a vertical stem. Labels remain readable and
@@ -1609,13 +1601,41 @@ behaviour: usage on stderr, exit 2.
   override, then the native settings (`config.toml`, `settings.json`, Grok
   `config.toml`), then the catalog default. So `cxx` followed by `enter` relaunches
   the last combination.
-- **Fleet default (0.9.183).** The visible `d` action saves the highlighted model and effort together through `POST /host/model-defaults/:engine`, without starting a session or closing the picker. Every active host may save its assigned, enabled engines, including non-VIP hosts. Existing host overrides and remembered cursor choices retain precedence. `d` is a key chip in the actions row beside `enter`, `c`, `r` and `q`, shown only in a model/effort grid of an engine with models; it dims while a save is in flight (label `saving…`) or when the server predates the endpoint. When the compass opens, the picker reads every enabled engine's default asynchronously with one concurrent `GET /host/model-defaults/:engine` per engine (there is no batch read), under the existing 8-second timeout. Run cancels any GET still in flight when the picker exits, so input and launching never wait for it. Each compass card shows its default once the reply arrives and stays blank until then; a failure is silent on the compass. Entering a grid whose default is known or still loading sends no second request; after an older-server reply the grid shows the update notice once, and after any other failure it asks again. A grid opened directly (single engine) loads its own default. The model card then names it (`★ fleet default  model · effort`, or `loading…`/`unavailable`/`unknown`), marks the default model's row with `★` wherever the cursor is, and marks the default effort with `★` while that model is highlighted. A card too narrow for the words keeps `★ model · effort`, and the navigation row then explains the star. Minimal/ASCII output uses `*`. Saving disables duplicate actions and navigation until its result arrives; quitting warns that an in-flight save is unconfirmed. Session-only efforts (Claude `max`) cannot be persisted. An ambiguous POST failure causes exactly one readback, never an automatic second POST. Success reports the server's effective model and effort, including any latest-family policy replacement. Offline or older servers leave ordinary launching available; no mouse support is added.
+- **Fleet default.** The visible `d` action saves the highlighted model and
+  effort together through `POST /host/model-defaults/:engine`, without
+  starting a session or closing the picker. Every active host may save its
+  assigned, enabled engines, including non-VIP hosts. Existing host overrides
+  and remembered cursor choices retain precedence. `d` is a key chip in the
+  actions row beside `enter`, `c`, `r` and `q`, shown only in a model/effort
+  grid of an engine with models; it dims while a save is in flight (label
+  `saving…`) or when the server predates the endpoint. When the compass opens,
+  the picker reads every enabled engine's default asynchronously with one
+  concurrent `GET /host/model-defaults/:engine` per engine (there is no batch
+  read), under the existing 8-second timeout. Run cancels any GET still in
+  flight when the picker exits, so input and launching never wait for it. Each
+  compass card shows its default once the reply arrives and stays blank until
+  then; a failure is silent on the compass. Entering a grid whose default is
+  known or still loading sends no second request; after an older-server reply
+  the grid shows the update notice once, and after any other failure it asks
+  again. A grid opened directly (single engine) loads its own default. The
+  model card then names it (`★ fleet default  model · effort`, or
+  `loading…`/`unavailable`/`unknown`), marks the default model's row with `★`
+  wherever the cursor is, and marks the default effort with `★` while that
+  model is highlighted. A card too narrow for the words keeps
+  `★ model · effort`, and the navigation row then explains the star.
+  Minimal/ASCII output uses `*`. Saving disables duplicate actions and
+  navigation until its result arrives; quitting warns that an in-flight save
+  is unconfirmed. Session-only efforts (Claude `max`) cannot be persisted. An
+  ambiguous POST failure causes exactly one readback, never an automatic
+  second POST. Success reports the server's effective model and effort,
+  including any latest-family policy replacement. Offline or older servers
+  leave ordinary launching available; no mouse support is added.
 - **Menu source.** The menu comes from `engine_options.model_catalog` in the
   signed config. Models are ordered by capability tier (strongest first), keeping
   catalog order within a tier and placing unranked models last. The selected model
   and effort are unchanged. It mirrors `GET /admin/model-defaults/:engine` `catalog`, plus
   Claude's session-only `max` (`session_efforts`) on models that reach `xhigh`.
-  A config signed before the field existed offers only the configured model
+  A config without `model_catalog` offers only the configured model
   with that engine's generic efforts. Menu construction and ordinary launches need no network call; the optional fleet-default action uses the host API.
 - **Unverified models.** `model_catalog.live_catalog_models` (additive) lists
   registry models whose provider id is not yet verified (`gpt-6.1-luna` today).
@@ -1627,7 +1647,8 @@ behaviour: usage on stderr, exit 2.
   from signed data; the wrapper's built-in floors remain only for configs that
   predate the map.
 - **Launch.** The launch goes through the managed native path
-  (`cxx native <engine> -- …`; Grok through `cgx run …` to keep its boot card).
+  (`cxx native <engine> -- …`; Grok and Kimi through `cgx run …` / `ckx run …` to
+  keep their boot card; Kimi's effort travels in `CKX_LAUNCH_EFFORT`).
   Auth, sync, skills, receiver and hard quota enforcement all still apply. The
   launchpad choice wins over `model_override` the same way an explicit
   `--model` does, and the quota engine-switch prompt is skipped because the
@@ -1638,6 +1659,7 @@ behaviour: usage on stderr, exit 2.
 | Codex | `-m M --config model_reasoning_effort=E` | `… resume --last` | `… resume` |
 | Claude | `--model M --effort E` | `… --continue` | `… --resume` |
 | Grok | `--model M --reasoning-effort E` | `… --continue` | — |
+| Kimi | `-m M` | `… -c` | `… -S` |
 
   Codex gets `-m` at the root because `codex resume` has no `-m` of its own; root
   options apply to the resume subcommand too.
@@ -1655,25 +1677,24 @@ launch, which carries `↵`.
 2. Add it to `wrappers/cxx/internal/config/config.go` (and its `validate()` checks).
 3. Have `api/src/services/wrapper-config.ts` populate it.
 4. Wire it through the binary wherever it changes behaviour.
-5. Bump `wrappers/cxx/cmd/cxx`'s `Version` via `-ldflags`.
-6. CI publishes the new binary; existing hosts pick it up via `--update`.
+5. Bump `VERSION` in `wrappers/Makefile` (linked into `cmd/cxx` as `main.Version`).
+6. `scripts/deploy.sh` builds, verifies and publishes the new binary; existing hosts pick it up via `--update`.
 
 ## Agent Messaging lifecycle
 
-Cxx 0.9.25 retains caller retry IDs for sends, requests and call joins; a request
+The wrapper retains caller retry IDs for sends, requests and call joins; a request
 whose wait fails returns the saved send receipt and directs `agent_wait` without
 resending. Automatic `agent_listen` is a single release/health check followed by
 yield, while manual fallback may long-poll. Background result storage keeps the
-accepted lease alive. See [delivery reliability](interface-api.md#delivery-reliability-cxx-0926).
+accepted lease alive. See [delivery reliability](interface-api.md#delivery-reliability).
 
-From cxx 0.9.20, the same MCP server adds `agent_group_list`,
-`agent_group_create`, `agent_group_members`, `agent_subscribe`,
-`agent_unsubscribe`, `agent_subscriptions` and `agent_publish` (plus
-`agent_group_delete` from cxx 0.9.91). Groups and
+The same MCP server serves `agent_group_list`, `agent_group_create`,
+`agent_group_members`, `agent_group_delete`, `agent_subscribe`,
+`agent_unsubscribe`, `agent_subscriptions` and `agent_publish`. Groups and
 single-agent feeds require explicit subscriptions; private traffic is never
 copied. Publications use the same native queue, lease and completion rules as
 direct messages, and need no acknowledgement reply. API and retry contracts:
-[Scoped publications](interface-api.md#scoped-publications-migration-0041-cxx-0920).
+[Scoped publications](interface-api.md#scoped-publications).
 
 Agent Messaging is a separate, default-off bridge between Codex, Claude, Grok and Kimi. It
 requires the global switch — the only switch — an active host, and the target
@@ -1681,8 +1702,8 @@ engine to remain enabled. An **insecure** host is eligible too, but only while
 its allowed window (`insecure_enabled_until`) is open; outside it the server
 refuses with `agent_messaging_insecure_window_closed`. The signed
 `agent_messaging.enabled` value is the wrapper's local gate. The retired
-`host.agent_messaging_enabled` mirror is no longer served (cxx <= 0.7.7 needed it,
-and the wrapper still decodes it from older signed configs). When enabled, managed Codex config contains the
+`host.agent_messaging_enabled` mirror is not served; the wrapper still decodes it
+from older signed configs. When enabled, managed Codex config contains the
 stdio MCP server `cxx-agent` (`cxx agent mcp`) with the direct/conference tools:
 `agent_list`, `agent_send`, `agent_request`, `agent_wait`, `agent_reply`,
 `agent_message_get`, `agent_cancel`,
@@ -1715,7 +1736,7 @@ wrapper lifecycle as `codex --skip-boot run exec resume --json
 blocks existing work until an operator grants a one-use ordinary-work fresh start;
 schedules never fall back to a fresh session. Only one native writer may use
 an address/thread at a time. The worker renews accepted deliveries while the
-native run is alive and captures only bounded output tails. From cxx 0.9.82, `cxx agent service install|start|restart`
+native run is alive and captures only bounded output tails. `cxx agent service install|start|restart`
 installs or starts the worker unit (`cxx-agent.service` / LaunchAgent) only on a
 persistent host; on any other host it disables, stops and removes an existing
 unit (install without a unit does nothing), and when persistence cannot be
@@ -1724,11 +1745,11 @@ the server refuses with `agent_messaging_relay_not_persistent` exits 0 and is no
 restarted; so does one whose signed config stays unreadable or expired for 5
 minutes. Run as root, `install` also retires other accounts' legacy workers and
 their `cxx-agent.service` where the server says they may not run one (see
-[host runtime policy](host-runtime-policy.md)). From cxx 0.9.143 the automatic
-ensure (maintenance and `cxx update`) of a development build (a plain `go build`,
-version `dev`; every bakery or `make` build carries MAJOR.MINOR.PATCH) leaves the
-unit unchanged and prints a note: it neither installs, repoints nor retires it, so a
-scratch build cannot point the user's worker at a throwaway path (feedback 3e2df8d1).
+[host runtime policy](host-runtime-policy.md)). The automatic ensure (maintenance
+and `cxx update`) of a development build (a plain `go build`, version `dev`; every
+bakery or `make` build carries MAJOR.MINOR.PATCH) leaves the unit unchanged and
+prints a note: it neither installs, repoints nor retires it, so a scratch build
+cannot point the user's worker at a throwaway path.
 An explicit `cxx agent service install` still installs from any build.
 
 Delivery is FIFO per target and at-least-once until native execution starts.
@@ -1766,22 +1787,21 @@ inside the worker's own service (its cgroup path contains the segment
 it only starts it, leaves `~/.cxx/agent/service-deployment` unrecorded (and drops a
 recorded one when it rewrote the unit), and prints a note, so the next install from
 outside the worker (an interactive launch's maintenance, `cxx update`, the nightly
-cron line) performs the restart. Before this, a delivery's own maintenance restarted
-the unit, systemd killed the whole cgroup and the installer with it before the
-marker was written, and every later delivery repeated the kill (feedback 4ecdca3a).
-The relay delivery path (per-user worker and the host daemon's peer relay) therefore
+cron line) performs the restart; otherwise systemd would kill the whole cgroup,
+the installer with it, before the marker is written. The relay delivery path (per-user worker and the host daemon's peer relay) therefore
 starts its native children with `CXX_BACKGROUND_MAINTENANCE=0` (all four engines),
 and sends a delivery's terminal ack even after SIGTERM has cancelled its context
-(bounded to 5 s), so a stopped worker no longer leaves the message `accepted` for its
+(bounded to 5 s), so a stopped worker does not leave the message `accepted` for its
 successor to wait out. A worker keeps running its old image until such an outside
 install; with auto-update off and no launch by that user outside the worker, that
 lasts until `cxx agent service restart` or the next `cxx update`. A confirmed last-engine
 uninstall removes the shared service, while partial or unconfirmed uninstall
-leaves it intact. `CDX_CONFIG_PATH` and `CLX_CONFIG_PATH` are copied into the
-managed service definition when set so non-default signed config paths survive
-background startup.
+leaves it intact. `CDX_CONFIG_PATH`, `CLX_CONFIG_PATH`, `CGX_CONFIG_PATH`,
+`CKX_CONFIG_PATH`, `CODEX_HOME`, `GROK_HOME` and `KIMI_CODE_HOME` are copied into
+the managed service definition when set so non-default signed config paths and
+native homes survive background startup.
 
-## Agent portal lifecycle (cxx 0.8.3)
+## Agent portal lifecycle
 
 When the persistent portal master switch is on, an interactive Codex root run
 or a human-started `--execute`/resume registers through
@@ -1814,8 +1834,8 @@ socket. This keeps the portal bridge bearer out of the child environment and
 command line; it is not isolation from other processes running as the same Unix
 user. The commands expose no PTY,
 approval handling, hidden reasoning, or raw tool output. The managed `#afk`
-Skill cooperatively keeps the existing root turn polling. Since cxx 0.8.4 it
-enters the `wait` loop directly without publishing an attention notice: opening
+Skill cooperatively keeps the existing root turn polling. It enters the `wait`
+loop directly without publishing an attention notice: opening
 the relay means the agent is available, not that the user is needed. Status goes
 through `say`, `notify` is reserved for an action the user must take, and
 `resolve` withdraws a notice that no longer applies. Everything it publishes
@@ -1836,7 +1856,7 @@ an open relay and shows stale connections without claiming work has stopped.
 
 ## Choosing a provider when quota is under pressure
 
-All four aliases participate from cxx 0.9.229. An interactive start reuses
+All four aliases participate. An interactive start reuses
 that alias’s choice for today when daily remembering and ask mode are enabled.
 Without a saved choice, the wrapper checks the current engine’s account pool.
 If it is under pressure, it compares fresh readings for eligible engines on
@@ -1851,8 +1871,8 @@ alias that asked until local midnight. For example, choosing Kimi in `cgx`
 affects subsequent interactive `cgx` starts. The user’s other aliases keep
 their own choices. Storage is private and atomic, under
 `~/.config/codex-orchestrator/quota-choices/<URL-sha256>-<engine>.json`.
-Existing per-alias files from 0.9.228 still work. Earlier shared files have
-no recorded origin and are ignored.
+Older per-alias files still work; the older shared file has no recorded origin
+and is ignored.
 
 A switch releases the original lease before starting a fresh session in the
 same directory. Any prompt, launch options or resume ID require confirmation
@@ -1865,13 +1885,12 @@ Headless starts and hint mode can display advice. Only interactive ask mode
 applies a stored choice. The target runs its usual auth and quota checks.
 See the [API quota recommendation](interface-api.md#provider-quota-recommendation).
 
-## Automatic reception (cxx 0.8.10)
+## Automatic reception
 
 For interactive launches with signed `agent_messaging.receiver_enabled`, the wrapper
 starts `cxx agent mcp --auto`. This grant is baked when the host/engine is active and
 either the peer bus or operator portal is enabled; their server-side switches remain
-independent. Existing headless workers and explicit manual listeners retain their own
-paths. Already-running older wrappers need a new launch to gain the native adapter.
+independent. Headless workers and explicit manual listeners keep their own paths.
 
 The receiver owns one generation and native conversation identity. It checks the
 native connection silently every 15 seconds; a 45-second lapse invalidates readiness,
@@ -1881,30 +1900,29 @@ never enqueue verification messages or require a model acknowledgment. “Listen
 means transport availability, not proof that the model will respond or a task succeeded.
 
 Ordinary deliveries are serialized across both sources. Peer requests use
-`agent_reply(message_id, content)` when an answer is needed. From cxx 0.9.19,
-the native receiver treats a received reply as informational by default. Questions,
+`agent_reply(message_id, content)` when an answer is needed. The native
+receiver treats a received reply as informational by default. Questions,
 requested work and substantive active-call turns can still be answered; a closing
 acknowledgement completes through `agent_listen` once and yield, without another
 peer message. Never acknowledge an acknowledgement. This is model guidance,
-not server-side content filtering; running receiver processes require a wrapper
-update and session restart. Operator requests use
+not server-side content filtering. Operator requests use
 `agent_receiver_reply(message_id, content, summary?)`; the first successful reply
 finishes the instruction, so interim acknowledgements go to `agent_portal_say`. Supply a one-sentence summary
 of at most 160 characters for mobile cards and push; the full result remains in
-`content`. Omitting it remains compatible with older callers. Durable acceptance precedes native
+`content`; it is optional. Durable acceptance precedes native
 submission, so uncertain submission is not automatically replayed as fresh work.
 
-From cxx 0.9.29, `cxx agent send|request|reply` accept an optional
+`cxx agent send|request|reply` accept an optional
 `--client-message-id <uuid>`; uncertain sends report the generated retry ID.
 Retry with the same routing and content. A request whose send committed but
 whose wait failed returns `sent`, `wait_error` and recovery guidance; continue
 with `cxx agent wait` instead of sending the work again. One-shot
 `cxx agent listen` consumes only informational messages and leaves work queued
-for native MCP or a persistent worker, preserving FIFO. Its API requires the
-new `informational_only` claim field, so deploy the API before wrapper 0.9.29.
+for native MCP or a persistent worker, preserving FIFO; it claims with
+`informational_only`.
 The native MCP receiver continues to accept, renew and finish work normally.
 
-From cxx 0.9.26, a transport reconnect in the same MCP process preserves the
+A transport reconnect in the same MCP process preserves the
 outstanding peer/Portal delivery and its reply correlation for the same native
 identity; peer leases keep renewing and content is never submitted twice.
 Process loss or accepted lease expiry still yields an ambiguous peer outcome.
@@ -1917,26 +1935,26 @@ requested task itself succeeded.
 
 A peer delivery stays held, and blocks the next one, until the model is done with it.
 `agent_reply` releases it, as does `agent_listen` (which in automatic mode never
-claims). From cxx 0.9.27, `agent_conf_join` and `agent_conf_say` release only the
+claims). `agent_conf_join` and `agent_conf_say` release only the
 matching room's informational delivery; they preserve held tasks and other rooms'
 messages. Report a work outcome through `agent_task_result` or `agent_reply` with
 `task_result`; a progress update does not finish it. Automatic listen requires a
 peer source as well as healthy transport, and returns `receiver_unavailable`
 with `peer_source_unavailable` when only Portal is enabled.
 
-From cxx 0.9.64 the automatic receiver also releases a read informational
+The automatic receiver also releases a read informational
 delivery when the model ends its turn without `agent_reply` or `agent_listen`.
 Codex and Grok submit only while the thread is idle, so the next busy spell is the
 turn that consumes the message; once the thread has then stayed idle for ten
 seconds, the receiver completes held informational deliveries submitted before
 that spell, exactly as `agent_listen` would, and claims the next message.
-Without this, a model that answered with `agent_send` and stopped left every
-later message and schedule wake queued until a human typed. Accepted work and
+This keeps a model that answered with `agent_send` and stopped from leaving every
+later message and schedule wake queued until a human types. Accepted work and
 open Portal instructions are never released this way. Claude uses its
 `Stop`/`UserPromptSubmit` hooks for the same release (see `interface-clx.md`).
 
-From cxx 0.9.8 the automatic `agent_listen` reports the receiver's real state
-instead of a fixed string: `status: "automatic"` with `receiver.state: "ready"` and
+The automatic `agent_listen` reports the receiver's real state:
+`status: "automatic"` with `receiver.state: "ready"` and
 the current `claim_gate` (`open`, `held_delivery`, `portal_pending`, or
 `thread_<status>` for a busy Codex thread; anything but `open` only delays delivery
 and is the normal state of a working agent; a non-`open` gate also carries a
@@ -1946,7 +1964,7 @@ heartbeat is older than 45 seconds. The model must not yield expecting a deliver
 that case, and must tell the user instead. The receiver's own connection state is
 local; `agent_listen` makes no server call for it.
 
-From cxx 0.9.234 an unavailable receiver also says why and since when, from
+An unavailable receiver also says why and since when, from
 the MCP process's own state: `receiver.reason` is `reconnecting` (it was ready and
 its connection dropped), `heartbeat_stale` (connected, but no successful health
 cycle for 45 seconds) or `not_registered` (never ready in this process), next to
@@ -1963,11 +1981,11 @@ delivery, should tell the user and call `agent_listen` once more at the next nat
 break, and must not use `cxx agent listen` yet. Only an older or unknown outage gets
 the manual-path advice below.
 
-From cxx 0.9.118, negotiated claim-gate snapshots also reach `agent_list` through
+Negotiated claim-gate snapshots also reach `agent_list` through
 the existing native-health heartbeat. A ready peer can report `thread_active`
 while deliveries wait at zero attempts for its turn to end. Gate age is sampled
 at `claim_gate_observed_at`; stale evidence is omitted and idle-only native
-scheduling is unchanged. See [receiver telemetry](interface-api.md#automatic-receiver-protocol-0810).
+scheduling is unchanged. See [receiver telemetry](interface-api.md#automatic-receiver-protocol).
 
 Native permission settings are preserved. Real message replies remain subject to
 the model's tool permissions; no remote permission approval capability is advertised.
@@ -1980,10 +1998,11 @@ Reconnect receiver invalidates the current generation and asks the connected ada
 to reconnect silently; stale heartbeats cannot revive it. Explicit portal leave keeps
 that source closed until reopened, without closing peer reception.
 
-Update the server before wrappers: old wrappers work with probe-free server claims.
-New wrappers refuse an old server's probe without injecting it into the conversation.
-The legacy server acknowledgment endpoint accepts matching previously delivered
-receipts without renewing health; new wrappers no longer expose `agent_receiver_ack`.
+Server claims carry no probe; a wrapper refuses a probe without injecting it into
+the conversation. The server acknowledgment endpoint
+(`POST /host/agent-sessions/:id/receiver/ack`) accepts matching previously
+delivered receipts without renewing health; the wrapper exposes no
+`agent_receiver_ack` tool.
 
 Codex keeps its native TUI attached to one wrapper-owned app-server on a protected
 Unix socket. The socket carries WebSocket JSON-RPC; the adapter submits
@@ -1995,22 +2014,19 @@ not acquire this local adapter. The installed CLI must support the app-server Un
 listener, remote TUI and experimental thread queue API; unsupported clients remain
 not listening. These native APIs are experimental.
 
-From cxx 0.9.92 every command the wrapper renders into native configuration (the `cxx-agent` MCP server, lifecycle hooks) names the resolved common `cxx` executable, never the `cdx` alias: the native CLI spawns it with argv[0] equal to that path, cxx selects its persona from the basename, and macOS `os.Executable` keeps the invoked alias symlink. A legacy regular `cdx` binary without a `cxx` sibling keeps its own path.
+Every command the wrapper renders into native configuration (the `cxx-agent` MCP server, lifecycle hooks) names the resolved common `cxx` executable, never the `cdx` alias: the native CLI spawns it with argv[0] equal to that path, cxx selects its persona from the basename, and macOS `os.Executable` keeps the invoked alias symlink. A legacy regular `cdx` binary without a `cxx` sibling keeps its own path.
 
 Before each queue admission, and for failure observation, the adapter reads only the
 newest turn (`thread/turns/list`, `limit: 1`, `sortDirection: "desc"`,
-`itemsView: "notLoaded"`). Before the first cxx release after 0.9.90 it read the
-newest turn with `thread/read` and `includeTurns: true`, which returns the whole
-rollout. A long session went past the 8 MiB frame limit (a 118-turn session
-answered with 8.6 MB on Codex 0.163). A fresh thread with no persisted turn
-answered `-32601`. In both cases every claimed message ended
-`native_submission_uncertain`, was never submitted to the model, and the receiver
-reconnected (feedback df5c9be9). `-32601` "not supported yet" now counts as an
+`itemsView: "notLoaded"`), because `thread/read` with `includeTurns: true`
+returns the whole rollout and a long session exceeds the 8 MiB frame limit,
+which would end every claimed message `native_submission_uncertain` unsubmitted.
+`-32601` "not supported yet" (a fresh thread with no persisted turn) counts as an
 empty history. A Codex build without `thread/turns/list` (`-32600` "unknown
 variant" or any other `-32601`) falls back to the full read. Any other read error
-still blocks admission.
+blocks admission.
 
-### Capacity auto-continue (cxx 0.9.140)
+### Capacity auto-continue
 
 Codex sessions sporadically end a turn with `Selected model is at capacity. Please
 try a different model.` The turn is `failed`, the TUI goes idle and nothing resumes it.
@@ -2029,24 +2045,56 @@ never starts a turn itself. The signed file is re-read on every use.
   receiver tick, so the first continue lands about 15-30 seconds after the failure.
 - **Guards:** fires only while the failed turn is still the newest one (the user has not
   typed anything), the thread is `idle` or `systemError`, and the toggle is on.
-  From cxx 0.9.148, `systemError` is accepted because Codex 0.166.0 leaves a
-  provider-failed thread in that terminal state; the original `idle`-only check
-  prevented the continuation despite detecting the capacity error. Active,
+  `systemError` is accepted because Codex leaves a provider-failed thread in that
+  terminal state. Active,
   unloaded and unknown states remain blocked.
 - **Watchdog:** while retrying, a live watchdog gets progress pings only, so the server does
-  not terminate/resume the child underneath. On exhaustion `failure=capacity` is reported as before.
+  not terminate/resume the child underneath. On exhaustion `failure=capacity` is reported.
 - **Scope:** interactive Codex launches with a receiver only (TTY, `--remote` not supplied).
-  Headless `cdx execute` and the persistent worker keep their own capacity handling. Claude
-  and Grok are intentionally unchanged.
+  Headless `cdx execute` and the persistent worker keep their own capacity handling. It is
+  Codex-only.
 
-## Multiple provider accounts (cxx 0.9.7)
+## Multiple provider accounts
 
-A launch reserves one verified account from this engine's pool before starting the native child. The wrapper persists identifiers only in `.cxx-account-<server-hash>.json` beside the native credential file (0600), and scopes subsequent auth/bootstrap requests to that account. Since cxx 0.9.250 this also holds for a client built without its own pool (sync, uninstall, maintenance): `/auth` and `/sync/bootstrap` with auth carry the bound `account_id` from the scope's binding file, as clx already did, so the server never answers for its default account instead. Credentials stay in the normal native file and retain its CAS/logout/security protections. Account switching uses strict generation CAS and requires an idle native child lease; overlapping invocations with the same host/engine/auth-directory scope share their live account. Timed leases heartbeat every 90 seconds and expire after five minutes if a wrapper disappears; normal exit releases the reservation. Content-only sync and maintenance never rebalance accounts. Older servers omit `account_pool` and retain the existing single-account path. Existing secure-host offline fallback and insecure purge/logout behavior remain in force.
+A launch reserves one verified account from this engine's pool before starting
+the native child. The wrapper persists identifiers only in
+`.cxx-account-<server-hash>.json` beside the native credential file (0600), and
+scopes subsequent auth/bootstrap requests to that account. This also holds for a
+client built without its own pool (sync, uninstall, maintenance): `/auth` and
+`/sync/bootstrap` with auth carry the bound `account_id` from the scope's
+binding file, so the server never answers for its default account instead.
+Credentials stay in the normal native file and retain its CAS/logout/security
+protections. Account switching uses strict generation CAS and requires an idle
+native child lease; overlapping invocations with the same
+host/engine/auth-directory scope share their live account. Timed leases
+heartbeat every 90 seconds and expire after five minutes if a wrapper
+disappears; normal exit releases the reservation. Content-only sync and
+maintenance never rebalance accounts. A reply without `account_pool` keeps the
+single-account path. Secure-host offline fallback and insecure purge/logout
+behavior apply unchanged.
 
-Quota gating reads the selected account; with more than one account, advice and the quota warnings also weigh the rest of the pool (see *Pools on the card, `status` and `doctor`* below). The startup account label identifies the selection. A missing compatible account fails with an engine-specific error; Claude accounts do not supply Codex and ChatGPT accounts do not supply Claude. Manage pools through **Fleet → Accounts**; assignments are automatic. Since 2026-11-28 a host upload never enrolls a new identity (operator decision, Claude-style rule): a secure host gets 409 `account_enroll_required` and an insecure one 403 `account_enroll_insecure_host`, and `/sync/bootstrap` serves the launch its assigned account instead; another ChatGPT account is added with `cdx accounts add` (explicit `enroll: true`), the admin console or a seed command. The identity is the ChatGPT workspace seat, `account_id` plus `chatgpt_user_id` (accounts keyed by `account_id` alone are upgraded once, never split); a removed seat stays removed (409 `account_removed`) until enrolled again on purpose. A new login for the same identity retains its existing account, including after migration. Opaque tokens reuse the sole or assigned account. Additional opaque accounts require explicit Add account or an untargeted seed command; unassigned opaque uploads into a multiple-account pool require an account assignment.
+Quota gating reads the selected account; with more than one account, advice and
+the quota warnings also weigh the rest of the pool (see *Pools on the card,
+`status` and `doctor`* below). The startup account label identifies the
+selection. A missing compatible account fails with an engine-specific error;
+Claude accounts do not supply Codex and ChatGPT accounts do not supply Claude.
+Manage pools through **Fleet → Accounts**; assignments are automatic. A host
+upload never enrolls a new identity: a secure host gets 409
+`account_enroll_required` and an insecure one 403
+`account_enroll_insecure_host`, and `/sync/bootstrap` serves the launch its
+assigned account instead; another ChatGPT account is added with
+`cdx accounts add` (explicit `enroll: true`), the admin console or a seed
+command. The identity is the ChatGPT workspace seat, `account_id` plus
+`chatgpt_user_id` (accounts keyed by `account_id` alone are upgraded once, never
+split); a removed seat stays removed (409 `account_removed`) until enrolled
+again on purpose. A new login for the same identity retains its existing
+account, including after migration. Opaque tokens reuse the sole or assigned
+account. Additional opaque accounts require explicit Add account or an
+untargeted seed command; unassigned opaque uploads into a multiple-account pool
+require an account assignment.
 
 
-A launch-time account assignment never replaces a local ChatGPT login the server has not stored (2026-11-28, the
+A launch-time account assignment never replaces a local ChatGPT login the server has not stored (the
 cdx mirror of the clx guard in `interface-clx.md`). The leased head is written over `auth.json` only when
 the file is missing, logged out or not a usable login, is a generation the wrapper materialized from or
 acknowledged as verified canonical auth, holds the assigned head's own token pair, or this launch's
@@ -2061,7 +2109,7 @@ upload pending: …`; `auth.json` is left untouched and Codex is not started. Th
 retries the upload, and `cdx login` replaces the login. This holds whether the lease names another
 account or the bound one: an older head must not replace a newer native rotation.
 
-### Account pool commands (cdx, cgx, ckx; 2026-11-28)
+### Account pool commands (cdx, cgx, ckx)
 
 `cdx`, `cgx` and `ckx` share the `clx accounts` grammar and table (`internal/accountscli`):
 
@@ -2088,48 +2136,47 @@ scope cannot switch live, `account_status` adds `next_launch_account` and `accou
 next_launch_account_label, note}` after recording the choice. An interactive `cdx` launch states
 `switch_modes: ["restart"]` once its switch supervisor and app-server run (see *Live switching by
 restart* below); `cgx` and `ckx` launches state theirs the same way, only once their supervisor runs
-(`interface-cgx.md`, `interface-ckx.md`). The server still moves a running scope only while
-`account_live_switch_<engine>` is on (default on since 2026-11-30; only a stored `0` turns it off) and every live lease of the scope shares a mode
-(`interface-api.md` → *Live switching gate*). Being on is not proof the provider accepts the
-move: it was not tested with two real accounts by the operator, the other installations verify it
+(`interface-cgx.md`, `interface-ckx.md`). The server moves a running scope only while
+`account_live_switch_<engine>` is on (default on; only a stored `0` turns it off) and every
+live lease of the scope shares a mode (`interface-api.md` → *Live switching gate*). Being on
+is not proof the provider accepts the move
 (`docs/reports/multi-account-engines.md#implementation-state-2026-11-28`).
 
-Restating modes (server 2026-11-29, sent from cxx 0.9.223): when a lease, heartbeat or commit answer carries
+Restating modes: when a lease, heartbeat or commit answer carries
 `modes_restate: true`, a launch that arms or clears its modes later sends `POST /auth/sessions/modes
 {engine, session_id, switch_modes}` instead of a repeat `POST /auth/sessions`. The route changes only
 `switch_modes` (no `last_selected_at` bump, no admission, no Grok/Kimi projection refresh or release); 404
 means the lease is gone (re-reserve it with the heartbeat). A launch that will arm later sends
 `switch_modes_pending: true` (and no `switch_modes`) at acquire, so its scope's other launches can still
-be switched for the 5 minutes it takes to arm. An older server has no route (404 `Route not found`): fall
-back to the repeat acquire. See `interface-api.md` → *Restating switch modes*.
-cxx 0.9.223 sends `switch_modes_pending: true` from every launch with a switch capability (a Codex receiver
+be switched for the 5 minutes it takes to arm. A server without the route (404 `Route not found`) gets
+the repeat acquire instead. See `interface-api.md` → *Restating switch modes*.
+The wrapper sends `switch_modes_pending: true` from every launch with a switch capability (a Codex receiver
 launch, Grok under its private leader, Kimi) until it arms, also on the heartbeat's re-reservation of a
-reaped lease; an older server ignores the key. A launch that ends up arming nothing (no supervisor, or the
+reaped lease; a server that does not know the key ignores it. A launch that ends up arming nothing (no supervisor, or the
 Codex app-server did not attach within 2 minutes) clears its pending lease at once with an empty
 `/auth/sessions/modes` statement. Claude sends neither: its scopes always switch live.
 
-### Live switching by restart (cdx, 2026-11-28)
+### Live switching by restart (cdx)
 
 A running Codex caches `auth.json` in memory and refuses to reload another ChatGPT `account_id`, so
 `cdx` moves a scope to another account by restarting its app-server, never in place. Nothing of this
-runs unless the fleet setting `account_live_switch_codex` is on (default on since 2026-11-30; a stored `0` turns it off; see *Live switching gate*
+runs unless the fleet setting `account_live_switch_codex` is on (default on; a stored `0` turns it off; see *Live switching gate*
 in `interface-api.md`) and every lease of the scope advertises a mode.
 
 - **Who advertises.** Only an attended, interactive TUI launch whose wrapper owns the app-server
   (`agent_messaging.receiver_enabled`, stdin and stdout on a terminal, no `--remote`, and no Codex
   subcommand other than `resume`/`fork`) starts the supervisor, and its lease states
-  `switch_modes: ["restart"]` once the wrapper-owned app-server has attached (cxx 0.9.222: the
+  `switch_modes: ["restart"]` once the wrapper-owned app-server has attached (the
   acquire itself carries no modes; the statement repeats the acquire with the same session id and
   account, waits at most two minutes for the app-server and is retried by the heartbeat). A launch
   whose app-server never came up (no portal broker, or the receiver failed to start, so the TUI runs
   direct) claims nothing. `exec`, `review`, `login`, `mcp`, headless and `--remote` launches advertise nothing, so
-  a scope with one of them running keeps its account until the next launch, as before. Such a launch
+  a scope with one of them running keeps its account until the next launch. Such a launch
   starts its app-server with `-c features.cli_resume_account_check=false`, so a thread started on
   another account may be resumed after the restart. The TUI (attached with `--remote`) is expected to
-  reconnect to the restarted app-server on the same socket and resume its thread (codex 0.172 ships a
-  reconnect path); that has not been observed with a live TUI yet and is the first check before the
-  setting is turned on. Checked against native codex 0.172: the app-server accepts the pin, is gone
-  from the socket inside the down window and answers again after the restart.
+  reconnect to the restarted app-server on the same socket and resume its thread (Codex ships a
+  reconnect path); that has not been observed with a live TUI yet. The app-server accepts the pin,
+  is gone from the socket inside the down window and answers again after the restart.
 - **Urgent only.** Restart-only scopes get only urgent directives from the server (account used up,
   paused, removed or needing a login, or an explicit `cdx accounts use`, `account_switch` or admin
   request). The wrapper also drops every non-urgent directive itself, including every directive of a
@@ -2147,30 +2194,28 @@ in `interface-api.md`) and every lease of the scope advertises a mode.
   after the flush (a native rotation, a sibling's write) is a CAS miss: no restart, the supervisor
   flushes again. A retry that finds the committed head already in `auth.json` never stops the
   app-server a second time.
-- **Admission window (cxx 0.9.222).** The `--remote` TUI starts turns on the app-server socket
-  itself, not through the fence, and the app-server protocol (codex 0.172) has no call that stops it
+- **Admission window.** The `--remote` TUI starts turns on the app-server socket
+  itself, not through the fence, and the app-server protocol has no call that stops it
   admitting turns. So the last idle check (own app-server: `thread/loaded/list` + `thread/read`;
   siblings: their session markers) runs inside the restart, under the backend lock, after the fence and
   the CAS pre-check and immediately before the stop; a turn found there aborts the switch without
-  stopping or writing anything, and the supervisor waits for the next idle point. Before, the check ran
-  before the fence, and a turn started while the fence was being acquired was killed by the restart.
+  stopping or writing anything, and the supervisor waits for the next idle point.
   What remains: a turn the TUI starts after that check's last answer and before the stop signal (the
   length of the check's own socket reads, normally milliseconds) is still killed; the TUI reconnects
   and resumes the thread, and that one message has to be sent again. A sibling's marker is up to 5 s
   old (it publishes every 5 s), so a sibling turn that started within that time is not seen; it is not
   killed (only this launch's app-server restarts), but it runs on the old account in memory until its
   own next idle restart.
-- **Done only when the backend is back (cxx 0.9.222).** A written `auth.json` is only "credentials
+- **Done only when the backend is back.** A written `auth.json` is only "credentials
   installed". The switch is done, its repair flag cleared and the ACCOUNT/1 notice published only once
   the restarted app-server runs and answers on its socket and, if it had a thread loaded before the
   stop, holds a loaded thread again (the TUI reconnected and resumed it). This is the strongest signal
-  the wrapper can observe: it cannot see the TUI itself. Checked against codex 0.172: a fresh
-  app-server lists no loaded thread. Not yet observed with a live TUI: that its reconnect resumes the
+  the wrapper can observe: it cannot see the TUI itself. A fresh app-server lists no loaded
+  thread. Not yet observed with a live TUI: that its reconnect resumes the
   thread at once rather than at the next turn; if it waits, the switch is confirmed only after that
   turn starts. The check waits up to 20 s for the reconnect. Until it passes the repair flag stays set and nothing
   claims the thread resumed; every heartbeat starts a down app-server again and the supervisor asks
-  again (`accountpool.SuccessorGate`). Before, a switch whose app-server failed to start was reported
-  and announced as restarted and resumed. On the first confirmation the wrapper reports the adoption
+  again (`accountpool.SuccessorGate`). On the first confirmation the wrapper reports the adoption
   (`POST /auth/sessions/adopted`, evidence `reattach`, with the committed account and binding
   generation); a server without that route is not asked again, a failed report is repeated at the
   next beat.
@@ -2179,7 +2224,7 @@ in `interface-api.md`) and every lease of the scope advertises a mode.
   (also atomically) just before; a crash in between leaves a ledger entry for server-issued
   credentials, which only marks that content as known canonical. The binding file and the repair flag
   are separate steps the repair flag covers.
-- **Refused commits (cxx 0.9.221).** A commit refused with 409
+- **Refused commits.** A commit refused with 409
   `account_switch_target_unavailable` (also when the target's login is not
   proven right now: the server withdraws the request and says
   `withdrawn: target_unproven`), `account_switch_target_unproven` (the code
@@ -2188,9 +2233,7 @@ in `interface-api.md`) and every lease of the scope advertises a mode.
   drops the directive: the launch keeps its account and does not retry; an
   unchanged repeat of the same request (same `requested_at`) is not armed
   again for five minutes; a request issued again arms at once.
-  Before, the Codex client's error carried no machine code, so no refusal was
-  recognised and every one was retried every 15 s.
-  Since cxx 0.9.222 an `account_switch_unsupported_engine` refusal is held for
+  An `account_switch_unsupported_engine` refusal is held for
   one minute only when the launch itself has armed switch modes: the server
   answers it when the scope's modes intersect to nothing, which a sibling that
   has not armed yet causes (a Codex launch until its app-server attaches, at
@@ -2214,7 +2257,7 @@ in `interface-api.md`) and every lease of the scope advertises a mode.
   started again after a restart does not report the old limit. `rateLimitExceeded`,
   `serverOverloaded`, spend limits and the message text alone are not a quota signal. Codex's reset time
   is not parsed; the server uses its default window.
-- **Report until acknowledged (cxx 0.9.222).** The receiver keeps each failure report with its
+- **Report until acknowledged.** The receiver keeps each failure report with its
   observation id (from the native turn id) and sends it again every 15 s beat until the broker
   answers 2xx, also after a newer turn replaced the failed one. `lastWatchdogTurn` advances only on
   that answer; a separate marker keeps the local consequences (abandoning held work, the
@@ -2227,8 +2270,8 @@ in `interface-api.md`) and every lease of the scope advertises a mode.
 Wire contract: `docs/interface-api.md` → *Account drain* and *Quota stops*.
 
 - **Drain.** A Codex account can be drained to a weekly target, at most `quota_limit_percent`
-  (Codex refuses launches above it). Drains steer new launches. Every drain pulls (2026-11-30; `pull`
-  is no longer a choice): with `account_live_switch_codex` on (the default) a drain sends its moves (onto
+  (Codex refuses launches above it). Drains steer new launches. Every drain pulls (a start ignores `pull`, and every drain
+  reports `pull: true`): with `account_live_switch_codex` on (the default) a drain sends its moves (onto
   the drained account, and back off it at the target or after a stop) as urgent, so a restart-only `cdx`
   scope restarts its app-server at an idle point to follow them; with it off (stored `0`) nothing running
   switches and the drain steers launches only. While the drain runs, `/auth` reports
@@ -2244,20 +2287,20 @@ Wire contract: `docs/interface-api.md` → *Account drain* and *Quota stops*.
   one ([interface-cgx.md](interface-cgx.md), quota producer); Kimi Code reports its 429 refusal
   and gets them, a live Kimi session shown with its `ckx resume` command
   ([interface-ckx.md](interface-ckx.md), account switching).
-- **Failure classes (codex 0.172).** The receiver classifies a failed turn by its structured
+- **Failure classes.** The receiver classifies a failed turn by its structured
   `codexErrorInfo` first: `usageLimitExceeded` and `rateLimitExceeded` are capacity (not retried
   at once), `serverOverloaded`, `flexUnavailable` and `policyCapacityUnavailable` transient
   capacity, and `apiKeySpendLimitExceeded`, `projectSpendLimitExceeded`,
   `organizationSpendLimitExceeded` and `sessionBudgetExceeded` blocked (a spend cap
   or credit balance waits for a person, not a reset). `unauthorized` (the provider rejected the
-  login, 401) is `auth` from cxx 0.9.223 when this receiver connection saw the turn fail, and is
+  login, 401) is `auth` when this receiver connection saw the turn fail, and is
   reported even when no watchdog protects the session; the broker sends it as `blocked` to a
   server without `failure_account_v1`. The old account's failed turn that a receiver started
   again after a switch finds first stays `blocked`. Only an error without one of these variants
-  falls back to text: "spend cap", "spend limit" and "out of credits" (the 0.172 texts) are
+  falls back to text: "spend cap", "spend limit" and "out of credits" are
   blocked; "at capacity", "overloaded", "rate_limit", "usage limit" and "quota limit" are capacity.
 
-### Pools on the card, `status` and `doctor` (cxx 0.9.209)
+### Pools on the card, `status` and `doctor`
 
 With more than one Codex account, `quota_pool` drives these surfaces the same
 way as for clx (see `docs/interface-clx.md` → *Pools on the card, `status`,
@@ -2273,11 +2316,11 @@ by restart*), so the differences are:
   run stays on the bound account.
 - An emulated-budget "pause" suggestion is kept.
 - `cdx status` reads `GET /auth/accounts?engine=codex` for the binding view.
-- `cdx doctor` adds the `Accounts` row. There is no `cdx accounts add`, so the
-  no-usable-account hint points to the Accounts page only.
+- `cdx doctor` adds the `Accounts` row; its no-usable-account hint points to the
+  Accounts page only.
 - The card of an unbound scope names the account the next launch would use
   (`next launch`).
-- From cxx 0.9.219 a server that computes quota pace adds a dim
+- A server that computes quota pace adds a dim
   `Pace: <line>` under the account rows, `pace | verdict=… | <line>` in the
   minimal form and `; pace <verdict>` on the doctor `Accounts` row (advisory,
   no severity change). See `docs/interface-clx.md` → *Quota pace*. Codex pace
@@ -2298,11 +2341,21 @@ fail with `provider_error`; `cdx login` plus upload stays available. See
 
 ## Wake / Cron and explicit persistent recovery
 
-The shared `wake-cron` Skill and `schedule_*` MCP tools support scheduled prompts and explicitly requested persistent native-session recovery. cxx 0.9.21 uses the per-user background worker, original cwd and engine-specific native resume adapter; from cxx 0.9.82 that worker runs only on a persistent host, and the API refuses persistent schedules for agents elsewhere (`schedule_host_not_persistent`, see [host runtime policy](host-runtime-policy.md)). A missing native transcript blocks recovery, without a fresh-session fallback. Linux supervision may terminate only its own child after a configured progress timeout and fresh policy/binding checks; active child tools and open operator prompts are protected. See [scheduling contract](interface-api.md#agent-wake--cron-schedules).
+The shared `wake-cron` Skill and `schedule_*` MCP tools support scheduled
+prompts and explicitly requested persistent native-session recovery. Wakes use
+the per-user background worker, original cwd and engine-specific native resume
+adapter; that worker runs only on a persistent host, and the API refuses
+persistent schedules for agents elsewhere (`schedule_host_not_persistent`, see
+[host runtime policy](host-runtime-policy.md)). A missing native transcript
+blocks recovery, without a fresh-session fallback. Linux supervision may
+terminate only its own child after a configured progress timeout and fresh
+policy/binding checks; active child tools and open operator prompts are
+protected. See [scheduling
+contract](interface-api.md#agent-wake--cron-schedules).
 
 ### Work outcomes and recovery (execution contract v2)
 
-Wrapper 0.9.22 advertises `execution_contract_version: 2`. Newly queued requests,
+The wrapper advertises `execution_contract_version: 2`. Queued requests,
 conference TASK dispatches and wakes wait for a compatible adapter; informational
 traffic and already accepted legacy executions remain compatible. The worker and
 live/listen adapters confirm durable acceptance before exposing work. Missing native
@@ -2369,10 +2422,10 @@ If the name belongs to another agent by then, the resume keeps its UUID, address
 history, continues under a fresh name and is told so. Names remain
 reusable after 24 hours, so keep UUIDs for durable references. Existing renamed
 identities restore their earliest surviving name on their next native resume.
-From cxx 0.9.37, messaging-enabled launches require a confirmed name before
+Messaging-enabled launches require a confirmed name before
 starting the native provider. Registration advertises `launch_identity_version: 1`;
 an exhausted pool returns `agent_name_pool_exhausted` and rolls back allocation.
-Older wrappers can still receive `name: null`; names are never duplicated.
+A registration without that capability can receive `name: null`; names are never duplicated.
 Legacy records remain unnamed until launch registration.
 
 `cxx agent translate Claudia` prints the canonical UUID;
@@ -2391,10 +2444,9 @@ historical assignment. Manual aliases cannot claim pool names; pre-existing
 alias collisions keep the affected name out of allocation.
 
 
-### Confirmed launch identity (cxx 0.9.37)
+### Confirmed launch identity
 
-From cxx 0.9.118, an unconfirmed registration reports its HTTP failure status
-instead of implying that the server returned an unnamed registration. Server
+An unconfirmed registration reports its HTTP failure status. Server
 response bodies are excluded from this diagnostic; the identity gate is unchanged.
 The one exception is a 4xx refusal whose code is on the wrapper's known list
 (`agent_messaging_address_busy`, `agent_messaging_binding_stale`, ...): the refusal then names the server's
@@ -2411,7 +2463,7 @@ The response contains `identity_version: 1`, `name`, `uuid`, `address`,
 `session_id`, nullable `native_session_id`, `engine`, `binding_generation`,
 `previous_names` for this address and nullable `task_title` for the current binding.
 MCP exposes the same read-only lookup as `agent_self` without arguments.
-Since cxx 0.9.186, the Codex MCP response also includes `session_model` for the
+The Codex MCP response also includes `session_model` for the
 bound native thread. When Codex exposes the in-progress turn and its rollout
 metadata, the result includes the native model `id`, optional
 `reasoning_effort`, `source: "codex_turn_context"` and `turn_id`. Otherwise,
@@ -2421,12 +2473,12 @@ resumes. Missing observations return `null`, including launches without the
 managed app-server socket. This is client metadata for the bound thread.
 Independent subagents sharing its MCP binding see the bound thread's model.
 Ended, expired, disabled or stale bindings cannot read another launch's identity.
-Update the API before installing wrapper 0.9.37; a missing endpoint, API outage,
-empty name or mismatched confirmation refuses the native launch. Signed
-messaging-disabled local launches retain their previous behavior.
+A missing endpoint, API outage, empty name or mismatched confirmation refuses the
+native launch. Messaging-disabled launches confirm no name.
 
 The confirmed name and launch ID are passed per launch through Codex
-`developer_instructions`, Claude `--append-system-prompt`, or Grok `--rules`.
+`developer_instructions`, Claude `--append-system-prompt`, Grok `--rules`, or the
+`cxx:launch-identity` block of Kimi's private per-launch `AGENTS.md`.
 Existing developer/append instructions are preserved; shared AGENTS/config files
 never contain a launch identity. Claude resumes use `--system-prompt-snapshot off`
 so the prior launch's stored identity is not replayed as the current system prompt.
@@ -2447,9 +2499,9 @@ reception. Headless or receiver-disabled launches retain server/Android labels
 and model context, without a guarantee of native title synchronization.
 
 
-## Native memory reminders (cxx 0.9.35)
+## Native memory reminders
 
-From cxx 0.9.154, malformed markers in an enabled reminder produce a warning
+Malformed markers in an enabled reminder produce a warning
 and leave the entire affected file unchanged; the remaining sync proceeds.
 Cleanup and file-access failures remain errors.
 
@@ -2459,11 +2511,11 @@ Managed sync preserves existing notes and native memory settings. A generated
 summary can replace the reminder between runs; the next managed sync restores it.
 
 The additive bootstrap contract, marker ownership, cleanup and failure behavior are
-documented in [interface-api.md](interface-api.md#native-memory-reminders-cxx-0935).
+documented in [interface-api.md](interface-api.md#native-memory-reminders).
 
-## Watchdog — cxx 0.9.36
+## Watchdog
 
-From cxx 0.9.45, a clean exit or user interrupt carries `user_stop` in the
+A clean exit or user interrupt carries `user_stop` in the
 retried session-finish receipt. The server atomically stops the bound Watchdog
 and pending internal recovery, while preserving accepted work and ordinary
 Wake/Cron schedules. Worker completion retains its durable task-outcome contract.
@@ -2483,16 +2535,17 @@ or deadline ends future recovery; expiry leaves accepted work running. Active to
 open user questions and fresh authorization fence local termination. Three missed
 keep-alives suspend termination and reconnect. Agent Messaging in Admin controls the
 same records; Portal status is read-only. See `docs/interface-api.md` for the wire contract.
-From cxx 0.9.230 plain progress (`watchdog/activity` without a failure) is reported at most every 30 seconds per session; failure reports are immediate. From cxx 0.9.232 a plain report the server refused or did not answer waits for the next 30-second window instead of being resent on every 5-second poll.
+Plain progress (`watchdog/activity` without a failure) is reported at most every 30
+seconds per session; failure reports are immediate. A plain report the server refused or did not answer waits for the next 30-second window instead of being resent on every 5-second poll.
 
 Codex native receiver inspects failed/interrupted turn status independently of the
 model; structured provider errors trigger recovery and interruptions disable it.
 The stream and progress supervisor remain wrapper-owned while the model is unavailable.
 
-### Host update output (cxx 0.9.40)
+### Host update output
 
-`cxx update [--minimal]` first refreshes the signed host engine assignments
-(wrapper 0.9.68), adding configs and aliases for newly assigned engines and
+`cxx update [--minimal]` first refreshes the signed host engine assignments,
+adding configs and aliases for newly assigned engines and
 removing them for engines explicitly unassigned by the server. It then checks
 the shared wrapper once, updating and restarting it first when needed. Native Codex, Claude, Grok and Kimi checks and installations run in
 parallel (at most four engine workers); credential guards remain sequential,
@@ -2538,11 +2591,11 @@ continue their own sync. They report “up to date” when an authenticated `/au
 response supplied the matching target. When live metadata is unavailable, the
 signed configuration remains an eligible update source. A matching cached target
 shows the installed version with “live target unconfirmed”.
-`cgx update` already skips equal wrapper versions.
+`cgx update` and `ckx update` skip equal wrapper versions too.
 
 ### Peer discovery and send diagnostics
 
-From cxx 0.9.59, `agent_list` also accepts `scope: fleet|directory|project`
+`agent_list` also accepts `scope: fleet|directory|project`
 (default `fleet`). Directory matches canonical cwd on this host; project adds
 Git subdirectories, linked worktrees and clones sharing normalized origin across
 hosts. Registration automatically captures session workspace facts, independently
@@ -2550,7 +2603,7 @@ of Git Director. Non-Git or legacy sessions use directory matching; inspect
 `effective_scope` and `coverage.limited` for missing metadata. Results add task
 titles and match reasons while retaining presence and pagination.
 
-From cxx 0.9.86, identity confirmation and advisory peer discovery run in
+Identity confirmation and advisory peer discovery run in
 parallel through the registered bridge. Identity confirmation still gates native
 exec; discovery retains its two-second bound and unavailable result.
 
@@ -2561,8 +2614,7 @@ does not block launch. Peer titles are quoted data, not instructions. Refresh
 with `agent_list(scope:"project", online:true)` or
 `cxx agent list --scope project --online`; page with `--limit` and `--offset`.
 
-Outside a managed lifecycle (an ops or root shell), `cxx agent list` no longer
-fails with "available only inside a managed cdx/clx/cgx lifecycle": it reads
+Outside a managed lifecycle (an ops or root shell), `cxx agent list` reads
 this host's signed config and calls `POST /host/agent-messaging/list` with the
 host key, printing a read-only host-scope inventory (`scope: "host"`) with
 presence, resumable session ids and live/accepted work counts. `--scope host`
@@ -2575,12 +2627,12 @@ every searched path (under `sudo`, HOME/XDG_CONFIG_HOME select the install).
 `host_config_available` and a `hint` pointing at the host inventory; the other
 session-only commands' refusal carries the same hint.
 
-From wrapper 0.9.39, `agent_list` excludes your own agent and accepts `name`
+`agent_list` excludes your own agent and accepts `name`
 (a literal case-insensitive substring of name, alias or address), `limit` (1–50,
 default 50) and `offset` (default 0). If `truncated` is true, pass `next_offset`
 as `offset` for the next page; `total` counts filtered peers. Live ranking can
 change between pages. `online: true` returns only live peers. Messaging
-`client_message_id` values must be UUIDs. Permanent request rejections no longer
+`client_message_id` values must be UUIDs. Permanent request rejections do not
 recommend retrying the unchanged payload; uncertain transport/server failures
 and HTTP 408/429 retain the original-UUID retry hint.
 
@@ -2591,7 +2643,7 @@ applies before paging and, like `--host`, narrows the population `coverage`
 describes; an unknown fqdn returns `total: 0`. Outside a managed lifecycle
 `--fqdn` is refused like `--host`.
 
-### Recipient status and return notices (cxx 0.9.41)
+### Recipient status and return notices
 
 `agent_send`, `agent_request` (inside its send receipt), and `agent_reply`
 report `recipient_presence`, `observed_at` and `delivery_hint`. `queued` means
@@ -2615,7 +2667,7 @@ Installation requires root. `cxx update`, wrapper sync/cron and managed
 Codex/Claude/Grok/Kimi launches reconcile an enabled service before native execution;
 unprivileged runs report `sudo cxx daemon install` when the system unit is absent.
 Installing the unit, or changing its account, stays an explicit
-`sudo cxx daemon install`. From cxx 0.9.252 an unprivileged run updates an
+`sudo cxx daemon install`. An unprivileged run updates an
 installed service whose private binary differs from the current wrapper, or whose
 restart is still pending, through `sudo -n <wrapper> daemon reconcile --update-only
 --sha256 <digest>` (only for a root-owned wrapper in a root-owned directory); where
@@ -2624,7 +2676,7 @@ version. Staging and restart are separate: copy, unit and `daemon-reload` happen
 once, the restart only while the daemon runs no operation or peer delivery
 (`docs/communicator.md` → *Host daemon updates*). Matching binaries stay silent. Accepted
 daemon operations and peer deliveries do not reconcile their parent service.
-From cxx 0.9.48, successful service reconciliation prints an enabled/start
+Successful service reconciliation prints an enabled/start
 confirmation; this confirms systemd startup, while connection health is shown
 in `cxx daemon status` and the WebUI. The daemon WebSocket uses the same IPv4
 preference and CA trust as relay HTTP calls, with a cancellable 35-second
@@ -2643,13 +2695,13 @@ at most ten minutes. Only one turn writes a native transcript at once. Idle
 sessions close after 60 minutes, pending questions after 24 hours; host
 settings override both. Heartbeats do not count as activity. Explicit resume
 requires the same existing native transcript. Automatic recovery is separate.
-From cxx 0.9.47, a daemon resume child recognizes the writer lock held by its
+A daemon resume child recognizes the writer lock held by its
 parent for that exact native ID. Other wrappers and native identity changes
 still acquire their own lock. A Codex receiver carries the thread ID on every
 registration attempt, so while a headless delivery turn holds that writer lock
 its registration is refused with `native_session_busy` and retried until the
 turn ends; it then binds the thread and takes over its address, and the relay
-finds the lock held and defers. (Claude and Grok report the transcript once
+finds the lock held and defers. (Claude, Grok and Kimi report the transcript once
 through the SessionStart hook; there the broker keeps a refused report pending
 for the receiver's identity polls.)
 
@@ -2665,8 +2717,7 @@ SIGTERM and ten seconds later by SIGKILL to the owned process group. Offline
 stops stay pending until the host reports exit. Host disable rejects new work,
 drains accepted turns, closes idle sessions and stops the optional daemon.
 
-Fleet Advisor tools (cxx 0.9.98; `engine`/`model` from 0.9.100: two different trees were both
-versioned 0.9.99): `advisor_ask` (`question`, `kind`
+Fleet Advisor tools: `advisor_ask` (`question`, `kind`
 verify|tier_check|classify|general, optional `transfer_ids`, optional `engine`/`model`
 (default: strongest available; see `advisor_status`), optional
 `advisor_session_id` for a follow-up, stable UUID `client_message_id`),
@@ -2693,7 +2744,7 @@ installation gets five minutes before becoming red. Browser disconnection
 never leaves a stale green indicator. Tooltip/text exposes reason, last contact
 and occupied/max slots. Engine readiness dots retain their separate meaning.
 
-### Portal message receipts (cxx 0.9.43)
+### Portal message receipts
 
 `agent_receiver_status(message_id, status)` records an explicit AI report for an
 owned operator delivery: `read` confirms reading, `working` confirms handling has
@@ -2703,10 +2754,10 @@ and do not release the delivery; `agent_receiver_reply` sends the correlated ans
 and finishes the instruction. A second reply or status call on an answered
 instruction is refused as already answered; see [Agent chat](agent-chat.md#finishing-an-instruction).
 Web Chat and Android distinguish queued, delivered, read, working and replied.
-Ongoing work requires a fresh matching active turn; older wrappers still show delivery
-and correlated replies without inventing read receipts.
+Ongoing work requires a fresh matching active turn; a wrapper without receipts shows
+delivery and correlated replies without inventing read receipts.
 
-## Shared receiver ownership (cxx 0.9.44)
+## Shared receiver ownership
 
 Native subagents can inherit the same launch MCP configuration. All automatic
 MCP instances of that launch elect one receiver owner through a private Unix
@@ -2726,7 +2777,7 @@ or a model reply.
 
 ### Daemon permission mode
 
-From cxx 0.9.146 the daemon `hello` carries `permission_mode_version: 1`.
+The daemon `hello` carries `permission_mode_version: 1`.
 Each offered operation may carry `permission_mode`; the server never offers a `plan`
 operation to a daemon without the capability. Codex has no plan permission
 mode: the server rejects `plan` for Codex sessions with 422
@@ -2736,7 +2787,7 @@ and the wrapper never adds a permission flag to a Codex `exec` argv.
 ### Daemon working directory
 
 Remote starts use an explicitly supplied `cwd`, then the host daemon's configured
-`default_cwd`. When both are empty or omitted, wrapper 0.9.51 resolves the home
+`default_cwd`. When both are empty or omitted, the wrapper resolves the home
 of the daemon service user on that host. The systemd service also starts in that
 user's home. Explicit paths must remain absolute and exist on the remote host;
 an invalid explicit path fails rather than falling back. Registration retains
@@ -2773,13 +2824,61 @@ kept alive merely because the daemon is online.
 
 `cdx housekeeping status`, `cdx housekeeping run --dry-run`, and `cdx housekeeping run` inspect or remove local native sessions using the centrally signed/current effective policy. `--json` returns structured results; `--engine` selects an engine when using `cxx`. `cdx housekeeping pin UUID` and `unpin UUID` manage local protection. Automatic upkeep uses the existing cxx coordinator, at most daily after success; active engines retry on later maintenance ticks.
 
-Default: enabled, 30 days inactivity, 5 GiB session files per engine/local user, with budget removal only after 7 days. Parent/subagent bundles share their newest activity and protection. Native pins, open goals/queued work, incomplete metadata and fleet resume/wake/recovery bindings are retained. A fleet address keeps its last native session only while work can still resume it (a wake, watchdog, open work or dependency, reboot, unsettled message, open quota stop, or a daemon session that still takes deliveries, which every standing agent does) or while the address was seen within the policy's `retention_days`; after that the session is idle like any other. Work sent later to that address is settled dead by the host (`native_transcript_missing`, `schedule_transcript_missing` for a wake), never started as a fresh session. Unknown database versions or schemas and unavailable protection skip deletion; a refused protection call reports the server's verdict (e.g. `housekeeping inspect: HTTP 401 ip_mismatch (API key not allowed from this IP; refused over ipv4 from 203.0.113.7)`; the address is the one the server saw, from cxx 0.9.239), not a bare status. An unknown native database layout is reported as `skipped (unsupported_native_database: <file>/<table>: missing <columns>)` in cron.log and to the central housekeeping report, and does not fail the maintenance run; an older Codex database left beside its newer supported version (e.g. `logs_1.sqlite` next to `logs_2.sqlite`) is ignored and never modified. A Codex database cxx does not know blocks the cleanup only while it may hold session data: a newer version of a known one, a table or column named after threads, sessions, rollouts or conversations, or the id of an existing session in any value. The desktop app's `.codex-global-state.sqlite` is read for pinned threads and queued follow-ups and never written. Transcripts that Codex has compressed (`rollout-*.jsonl.zst`) are dated, counted and removed like plain ones. Supported current native layouts are Codex state_5/thread_history_1/goals_1/queue_1/logs_2/memories_1/memories_v2_1/turn_metadata_1 SQLite databases, Claude project transcripts/subagent artifacts/session indexes, and Grok native session directories plus external-content FTS search. General logs, provider auth/config and project memory files are not removed.
+Default: enabled, 30 days inactivity, 5 GiB session files per engine/local user,
+with budget removal only after 7 days. Parent/subagent bundles share their
+newest activity and protection. Native pins, open goals/queued work, incomplete
+metadata and fleet resume/wake/recovery bindings are retained. A fleet address
+keeps its last native session only while work can still resume it (a wake,
+watchdog, open work or dependency, reboot, unsettled message, open quota stop,
+or a daemon session that still takes deliveries, which every standing agent
+does) or while the address was seen within the policy's `retention_days`; after
+that the session is idle like any other. Work sent later to that address is
+settled dead by the host (`native_transcript_missing`,
+`schedule_transcript_missing` for a wake), never started as a fresh session.
+Unknown database versions or schemas and unavailable protection skip deletion; a
+refused protection call reports the server's verdict (e.g.
+`housekeeping inspect: HTTP 401 ip_mismatch (API key not allowed from this IP; refused over ipv4 from 203.0.113.7)`;
+the address is the one the server saw), not a bare status. An unknown native
+database layout is reported as
+`skipped (unsupported_native_database: <file>/<table>: missing <columns>)` in
+cron.log and to the central housekeeping report, and does not fail the
+maintenance run; an older Codex database left beside its newer supported version
+(e.g. `logs_1.sqlite` next to `logs_2.sqlite`) is ignored and never modified. A
+Codex database cxx does not know blocks the cleanup only while it may hold
+session data: a newer version of a known one, a table or column named after
+threads, sessions, rollouts or conversations, or the id of an existing session
+in any value. The desktop app's `.codex-global-state.sqlite` is read for pinned
+threads and queued follow-ups and never written. Transcripts that Codex has
+compressed (`rollout-*.jsonl.zst`) are dated, counted and removed like plain
+ones. Supported current native layouts are Codex
+state_5/thread_history_1/goals_1/queue_1/logs_2/memories_1/memories_v2_1/turn_metadata_1
+SQLite databases, Claude project transcripts/subagent artifacts/session indexes,
+Grok native session directories plus external-content FTS search, and Kimi
+`sessions/<project>/<uuid>/` directories (`state.json` version 2) with their
+`session_index.jsonl` lines (see `docs/interface-ckx.md` → Session
+housekeeping). General logs, provider auth/config and project memory files are
+not removed.
 
-Removal uses an exclusive native-home guard and a host/engine reservation. A journal under the original native home's `.cxx-housekeeping` records quarantine paths and session IDs. Recovery resumes this cleanup, never native work; run `cdx housekeeping run` to finish it. From cxx 0.9.247 a native process that starts while the quarantined files are being deleted no longer interrupts the removal or its recovery, a bare version query (`--version`, `-V`, `-v`) does not count as a running native process, and a launch refused with `session_housekeeping_busy` names the recovery command. Before that phase (files still moving, indexes being cleaned) a running native process still defers the cleanup. Reservations do not expire automatically while native data may be inconsistent. The budget can remain exceeded by protected or young sessions; results state this instead of removing them. A `skipped` line names who defers it (`held by pid N <cmd>` for a held fence, `pid N <exe> <subcommand> up <age>` for `native_process_active`); see `docs/interface-cgx.md` → Session housekeeping. The orphan reaper (`cxx housekeeping reap`) is Grok-only: Codex starts no detached native leader and keeps no per-session private runtime.
+Removal uses an exclusive native-home guard and a host/engine reservation. A
+journal under the original native home's `.cxx-housekeeping` records quarantine
+paths and session IDs. Recovery resumes this cleanup, never native work; run
+`cdx housekeeping run` to finish it. A native process that starts while the
+quarantined files are being deleted does not interrupt the removal or its
+recovery, a bare version query (`--version`, `-V`, `-v`) does not count as a
+running native process, and a launch refused with `session_housekeeping_busy`
+names the recovery command. Before that phase (files still moving, indexes being
+cleaned) a running native process still defers the cleanup. Reservations do not
+expire automatically while native data may be inconsistent. The budget can
+remain exceeded by protected or young sessions; results state this instead of
+removing them. A `skipped` line names who defers it (`held by pid N <cmd>` for a
+held fence, `pid N <exe> <subcommand> up <age>` for `native_process_active`);
+see `docs/interface-cgx.md` → Session housekeeping. The orphan reaper
+(`cxx housekeeping reap`) is Grok-only: Codex starts no detached native leader
+and keeps no per-session private runtime.
 
 Output and `--json` name what keeps the space (`held`: reason, sessions, bytes). While no run completes, `.cxx-housekeeping/skips.json` keeps the date of the last completed one: after 7 days every line says `no completed run since <date>`, `--json` carries `skipped_since`, and cxx sends the reason to the server once a day or when it changes (shown under Settings → Retention after 7 days; without `detail`). Codex needs an idle engine, because all its sessions share databases that are rewritten and compacted; the first maintenance tick without a Codex process runs the cleanup.
 
-## Planned reboot resume (cxx 0.9.54)
+## Planned reboot resume
 
 Read the shared code-managed `reboot-safe` Skill before preparing a reboot. Its
 procedure includes recovery exclusion, exact transcript continuation and ownership
@@ -2792,40 +2891,40 @@ one Linux host reboot and resume the exact Codex native transcript once.
 root/passwordless sudo and active cron. Consumption precedes cron removal and
 native startup; no native retry or fresh session fallback. Accepted work retains
 its original IDs. Watchdog/persistent Wake recovery conflicts are rejected.
-From cxx 0.9.56, an early-boot IP-binding mismatch waits within the five-minute
+An early-boot IP-binding mismatch waits within the five-minute
 readiness deadline for the bound network route; native startup is still one-use.
-From cxx 0.9.64, an installed tmux in the original user's restored PATH runs the
+An installed tmux in the original user's restored PATH runs the
 continuation as a detached interactive session. `cxx reboot status --id UUID`
 reports `execution_mode`, `tmux_session` and the `attach_command` (including its
 request-specific `-L` socket label). The initial checkpoint is submitted once;
-detach preserves the running CLI. Without tmux the existing headless path remains.
+detach preserves the running CLI. Without tmux the continuation runs headless.
 Startup failure never retries native execution. Interactive work results require
 explicit receipts; terminal output and exit zero are not task-success evidence.
 
 See [the full reboot contract](reboot-resume.md) for state, failures and recovery.
 ## System Spawn and daemon deadlines
 
-Server MCP exposes `host_spawn_prepare` / `host_spawn_status` to provision new systems from active VIP hosts when the fleet System Spawn switch is on. See [System Spawn](interface-api.md#system-spawn-new-system-provisioning) for setup and retry contracts. All engines use the same installer and optional system daemon. Wrapper 0.9.53 records timed daemon deadlines locally, fences new work after expiry and drains accepted work/results before exiting; reconnects and reboots do not renew the deadline. Provisioning itself never launches an agent task.
+Server MCP exposes `host_spawn_prepare` / `host_spawn_status` to provision new systems from active VIP hosts when the fleet System Spawn switch is on. See [System Spawn](interface-api.md#system-spawn-new-system-provisioning) for setup and retry contracts. All engines use the same installer and optional system daemon. The wrapper records timed daemon deadlines locally, fences new work after expiry and drains accepted work/results before exiting; reconnects and reboots do not renew the deadline. Provisioning itself never launches an agent task.
 
-Wrapper 0.9.55 renders the optional Linux daemon service with `WorkingDirectory=~`, so systemd resolves the configured service user's home directly (including homes containing spaces).
+The optional Linux daemon service is rendered with `WorkingDirectory=~`, so systemd resolves the configured service user's home directly (including homes containing spaces).
 
-## Rich operator agent chat (cxx 0.9.57)
+## Rich operator agent chat
 
 All four engines share five local MCP tools in managed lifecycles: `agent_portal_say`, `agent_portal_ask`, `agent_portal_resolve`, `agent_attachment_upload` and `agent_attachment_get`. Reply tools also accept `attachments`, `reply_to`, `severity` and `notice_id`. The scope is the existing operator agent conversation; see [Agent chat](agent-chat.md).
 
 Use `agent_portal_say` for proactive messages and `agent_receiver_reply` for an operator instruction. Both accept `important: true` to highlight the message red in chronological order. Follow preferences, unread counts and delivery behave like any other reply. Use `agent_portal_ask` for a question with answer controls.
 
-`cxx portal ask --question "Deploy this release?" --summary "Choose the release" --answer-mode buttons --choices '[{"label":"Approve","value":"approve"},{"label":"Cancel","value":"cancel"}]'` creates a normal question. Use `--answer-mode text` or `both` for free text. `--attachments '["UUID"]'` accepts already sealed attachments. `cxx portal notify --severity blocker --notice-id UUID --summary "Waiting for the release decision"` sends a red inline message. `cxx portal resolve --notice-id UUID --summary "Release reviewed"` clears only that notice. MCP operations require stable caller-generated event/prompt/notice/upload UUIDs retained on retries. The CLI retains its existing invocation behavior.
+`cxx portal ask --question "Deploy this release?" --summary "Choose the release" --answer-mode buttons --choices '[{"label":"Approve","value":"approve"},{"label":"Cancel","value":"cancel"}]'` creates a normal question. Use `--answer-mode text` or `both` for free text. `--attachments '["UUID"]'` accepts already sealed attachments. `cxx portal notify --severity blocker --notice-id UUID --summary "Waiting for the release decision"` sends a red inline message. `cxx portal resolve --notice-id UUID --summary "Release reviewed"` clears only that notice. MCP operations require stable caller-generated event/prompt/notice/upload UUIDs retained on retries.
 
-`agent_attachment_get` returns a protected local path plus metadata/processing state. Read original images with native image tools; fetch `transcript.json` for local ASR and `frame-NN.jpg` for video inspection. Originals survive preparation failure. Update the wrapper and start/resume a managed lifecycle to load the new tool catalog; existing running older wrappers continue with their old catalog.
+`agent_attachment_get` returns a protected local path plus metadata/processing state. Read original images with native image tools; fetch `transcript.json` for local ASR and `frame-NN.jpg` for video inspection. Originals survive preparation failure. A managed lifecycle loads the tool catalog when it starts or resumes.
 
-### Native chat activity (cxx 0.9.60)
+### Native chat activity
 
 Codex uses a second passive app-server connection, reading the exact bound thread with `includeTurns:false` every two seconds. `idle` maps to Idle; `active` maps to Working, with `waitingOnApproval` and `waitingOnUserInput` mapping to Waiting. Unknown/unloaded states and failed reads map to Unknown. The observer never starts turns or responds to approval requests.
 
-Activity reporting requires an automatic receiver and the server `activity_v1` capability. Disabled/unsupported adapters remain Unknown. Transitions are reported immediately after observation and refreshed every 15 seconds; network failures do not stop reception or the engine. Evidence expires after 45 seconds. Activity is independent of transport readiness, portal delivery receipts and watchdog/work outcomes. Upgrade the API first; see `interface-api.md` for the additive contract.
+Activity reporting requires an automatic receiver and the server `activity_v1` capability. Disabled/unsupported adapters remain Unknown. Transitions are reported immediately after observation and refreshed every 15 seconds; network failures do not stop reception or the engine. Evidence expires after 45 seconds. Activity is independent of transport readiness, portal delivery receipts and watchdog/work outcomes. See `interface-api.md` for the contract.
 
-## Sync and cleanup recovery (cxx 0.9.61)
+## Sync and cleanup recovery
 
 Housekeeping launch guards are inherited by native children, including help and
 Codex's app-server, so wrapper SIGKILL does not free an active child's fence.
@@ -2869,14 +2968,14 @@ or extra final-response paragraph. Disabled/unavailable feedback leaves useful
 findings pending without bypassing the setting or delaying the original result;
 reflection does not authorize fixes or deployments. The manifest is published via
 `skill_store` (review copy: `docs/skills/fleet-reflect.SKILL.md`); the automatic trigger
-requires the API change and the host's next instructions sync. This is agent guidance,
+reaches a host with its next instructions sync. This is agent guidance,
 not a runtime completion hook or a background schedule.
 
 The independent central inbox provides `feedback_submit`, `feedback_list`, `feedback_get`, `feedback_claim` and `feedback_update` across Codex, Claude, Grok and Kimi. The fleet switch `feedback_enabled` defaults off, hides tools during discovery and blocks calls while disabled. Enable it under Feedback in the WebUI (`/admin/feedback/state`); managed AGENTS.md/CLAUDE.md/Grok AGENTS.md/Kimi AGENTS.md dynamically gain the workflow on the next sync only when usable managed MCP configuration exists. Disabling removes that section on sync without changing canonical authored rules or deleting reports.
 
 Claims are exclusive, token-fenced and renewable for 30 minutes. Updates check the item version and append history. Resolved requires a fix reference and verification evidence; deployment is recorded separately. Host/engine attribution is authenticated; optional agent UUIDs are descriptive. Admin routes use `feedback.read`/`feedback.manage`. No agent is started and no merge or deployment is implied. See [MCP workflow](MCP.md#orchestrator-feedback-workflow) for request/response contracts.
 
-## Automatic repository delivery (cxx 0.9.62)
+## Automatic repository delivery
 
 With Git Director enabled, agents check `git_list` then
 `agent_list(scope:"checkout", online:true)` before edits. Checkout scope counts
@@ -2891,62 +2990,56 @@ This is agent-executed guidance shared by all four engines, adopted on the next
 sync/launch, not wrapper-enforced automation. See
 [Automatic repository delivery](interface-api.md#automatic-repository-delivery).
 
-## Headless approval for `--execute` (Codex 0.174)
+## Headless approval for `--execute`
 
-Through 0.173, `codex exec` forced `approval_policy = never` itself unless the
-resolved reviewer was `auto_review` (`build_exec_config`, `exec/src/lib.rs`).
-0.174.0 dropped that (#63515): exec now runs with the configured policy, which
-the fleet posture sets to `on-request` at levels 0–3, and still answers every
-approval request itself. Probed with the real 0.174.0 and 0.172.0 binaries, a
-throwaway `CODEX_HOME`, a local mock Responses server and a stub stdio MCP
-server (no credentials):
+From Codex 0.174, `exec` runs with the configured approval policy, which the
+fleet posture sets to `on-request` at levels 0–3, and answers every approval
+request itself (`build_exec_config`, `exec/src/lib.rs`). Through 0.173, `exec`
+forces `approval_policy = never` itself unless the resolved reviewer is
+`auto_review`. On 0.174 and newer, with and without an explicit `never`, a
+headless exec behaves like this:
 
-| Request in a headless exec | 0.172 | 0.174, configured `on-request` | 0.174 + `-c approval_policy="never"` |
-| --- | --- | --- | --- |
-| Sandbox escalation (`require_escalated`) | refused: "you cannot ask for escalated permissions if the approval policy is Never" | refused: "approval request failed" | same as 0.172 |
-| MCP tool without read-only/non-destructive annotations | denied: "requires approval, but approval policy is never" | "cancelled: interactive approval is unavailable in exec mode" | same as 0.172 |
-| MCP tool with `readOnlyHint` | runs | runs | runs |
-| stderr | — | WARNING that exec rejects approval requests | — |
+| Request in a headless exec | configured `on-request` | `-c approval_policy="never"` |
+| --- | --- | --- |
+| Sandbox escalation (`require_escalated`) | refused: "approval request failed" | refused: "you cannot ask for escalated permissions if the approval policy is Never" |
+| MCP tool without read-only/non-destructive annotations | "cancelled: interactive approval is unavailable in exec mode" | denied: "requires approval, but approval policy is never" |
+| MCP tool with `readOnlyHint` | runs | runs |
+| stderr | WARNING that exec rejects approval requests | — |
 
 The wrapper's own `--execute` therefore adds `-c approval_policy="never"` after
-`exec`, with or without a terminal and with or without an agent session, so
-0.174 behaves as 0.172 did. It does not touch `sandbox_mode`, and no MCP tool
-that needs approval runs under either policy. It is skipped when the caller
-chose a policy (`-c approval_policy=…`, `-a`,
-`--dangerously-bypass-approvals-and-sandbox`/`--yolo`,
+`exec`, with or without a terminal and with or without an agent session. It does
+not touch `sandbox_mode`, and no MCP tool that needs approval runs under either
+policy. It is skipped when the caller chose a policy (`-c approval_policy=…`,
+`-a`, `--dangerously-bypass-approvals-and-sandbox`/`--yolo`,
 `--approve-for-me`/`--not-so-yolo`) or when the effective reviewer is
 `auto_review` (explicit `-c approvals_reviewer`, else the selected profile
-sidecar, else root `config.toml`): like 0.172, Guardian then reviews requests
-under the configured policy. When the override is added, the broker's
-unattended granular policy is left out, so a launch carries one
-`approval_policy`. A user-typed `cdx exec …` keeps native 0.174 behaviour, and
-unattended peer deliveries keep the broker's granular policy (on 0.174 it also
-refuses escalations and cancels approval-needing MCP calls).
+sidecar, else root `config.toml`): Guardian then reviews requests under the
+configured policy. When the override is added, the broker's unattended granular
+policy is left out, so a launch carries one `approval_policy`. A user-typed
+`cdx exec …` keeps native behaviour, and unattended peer deliveries keep the
+broker's granular policy (under which native exec also refuses escalations and
+cancels approval-needing MCP calls).
 
-0.174 saves an explicit `approval_policy` with the thread: a later
-`codex exec resume` of a `--execute` thread inherits `never` (probed). Whether
-an interactive `cdx resume` of such a thread inherits it was not verified; it
-cannot widen the sandbox either way.
+Codex saves an explicit `approval_policy` with the thread: a later
+`codex exec resume` of a `--execute` thread inherits `never`. Whether an
+interactive `cdx resume` of such a thread inherits it is unverified; it cannot
+widen the sandbox either way.
 
 The fleet's own MCP servers (`cxx-agent`, the orchestrator `/mcp`) publish no
 tool annotations, so their tools need approval and are refused in any headless
-exec at posture levels 0–3, on 0.172 and 0.174 alike (probed with a stub
-server). Per `mcp_permission_prompt_is_auto_approved` only level 4
-(`danger-full-access` with `never`) runs them unprompted. Changing that is an
-authorization decision (tool annotations or `default_tools_approval_mode`), not
-part of this compatibility fix.
+exec at posture levels 0–3. Per `mcp_permission_prompt_is_auto_approved` only
+level 4 (`danger-full-access` with `never`) runs them unprompted. Changing that is
+an authorization decision (tool annotations or `default_tools_approval_mode`),
+not part of this wrapper behaviour.
 
 ## Native configuration maintenance (Codex 0.175.0)
 
-### Codex 0.175 scope update (2026-12-09)
-
-The Engines native-settings editor now validates the published 0.175.0 schema
+The Engines native-settings editor validates the published 0.175.0 schema
 (`rust-v0.175.0`, commit `e238de1bcd1053af0d24da373a37391f5dd4df63`, SHA-256
 `c6db7d663e2e77eccd378c0415e48b4c6de88ce8ac450654c04539313e57f8a6`) plus the same
 three retained definitions as for 0.174 (`realtime.voice`,
 `tools.client_search_provider`, `features.hosted_search_policy`). Bundled SHA-256
-`921bebf584b2470d5088885f9f17a761186155ff12fde9f9a11a343859f28c28`. Upstream
-0.175 removes nothing and the feature registry retires nothing.
+`921bebf584b2470d5088885f9f17a761186155ff12fde9f9a11a343859f28c28`.
 
 New in 0.175, requiring an **observed** 0.175.0 host in root settings and every
 profile sidecar (structured profile `features` included), even when false:
@@ -2972,15 +3065,10 @@ Vertex AI identity (by ID or by `name`). With `gateway_oauth` using Bearer
 (`requires_gateway_origin`, `gateway_oauth.rs`). The built-in `openai` override
 still accepts only `model_catalog_url`. Errors name the field, never the URL.
 
-Upstream description-only changes without a fleet action: `approvals_reviewer`
-now says eligible OpenAI sessions default to `auto_review`, and the Guardian V2
-`async_classifier_conversation_token_limit` and `multi_agent_v2.disable_direct_message`
-texts were reworded.
-
 The opt-in oracle in `codex-native-175.test.ts` (`CODEX_NATIVE_TEST_BIN`) loads
 the rendered root and profile through the real 0.175 loader and checks that it
 refuses the same `usage_url` forms. Two rules 0.175 relaxed outside the
-schema are version-gated rather than refused (CDX-6, resolved 2026-12-09):
+schema are version-gated rather than refused:
 
 - **Keybindings.** 0.175 accepts any single visible Unicode key (not a control,
   `White_Space`, `-` or a Format/Cf character; `KeybindingSpec::is_literal_character`
@@ -2990,31 +3078,24 @@ schema are version-gated rather than refused (CDX-6, resolved 2026-12-09):
   refused at render. Controls, whitespace and Cf characters stay refused.
 - **Guardian elastic budgets.** 0.175 dropped `max_section_entry_tokens <= 9000`
   (`EntryExceedsDeliveryLimit` in `codex-rs/guardian-context/src/budget.rs`). A cap
-  above 9000 on a side whose `<side>_elastic_budgeting` is true now validates and
+  above 9000 on a side whose `<side>_elastic_budgeting` is true validates and
   needs an observed 0.175.0 host; the other elastic rules are unchanged.
 
 The native oracles are version-aware: against a binary older than 0.175 they expect
 those two forms to be refused, against 0.175 accepted.
 
 Source: [versioned schema](https://github.com/openai/codex/blob/rust-v0.175.0/codex-rs/core/config.schema.json),
-[feature registry](https://github.com/openai/codex/blob/rust-v0.175.0/codex-rs/features/src/lib.rs),
-audited 2026-12-09.
+[feature registry](https://github.com/openai/codex/blob/rust-v0.175.0/codex-rs/features/src/lib.rs).
 
 ## Native configuration maintenance (Codex 0.174.0)
 
-### Codex 0.173 and 0.174 scope update (2026-12-04)
-
-The Engines native-settings editor now validates the published 0.174.0 schema
-(`rust-v0.174.0`, commit `2d42293d1d32079068f1e4ed8aa70fdbf146ec01`, SHA-256
-`f12be375858cf1f3ec0681e6a3ef3bb651c85169aeafabf4a465f5515e768016`) plus three
-definitions upstream dropped: `realtime.voice` (removed in 0.174),
-`tools.client_search_provider` and `features.hosted_search_policy` (both removed
-in 0.173). Hosts on older releases still honour them, so stored values stay
-valid; unlike earlier removals, upstream did not keep them in its schema. The
-bundled file is therefore no longer byte-identical to upstream (SHA-256
-`378f1f9e5040fb18da22e25d777a5c04edf316767e4d9c80d9a5557656866797`). How the
-render treats these keys for newer hosts is described in the per-host omission
-section below.
+The bundled schema keeps three definitions upstream dropped: `realtime.voice`
+(removed in 0.174), `tools.client_search_provider` and
+`features.hosted_search_policy` (both removed in 0.173). Hosts on older releases
+still honour them, so stored values stay valid; upstream did not keep them in its
+schema, so the bundled file is not byte-identical to upstream. How the render
+treats these keys for newer hosts is described in the per-host omission section
+below.
 
 New fields require an **observed** host version, in root settings and in every
 profile sidecar, even when false or empty. An older host or one that reports no
@@ -3056,16 +3137,15 @@ structured root and profile features), never gated:
 Native write-back: when a Cloud environment is picked, the TUI writes
 `tui.default_cloud_environments` into `config.toml`. Sync keeps only the user's
 own `[mcp_servers.*]` tables, so the next sync drops it, like
-`[projects] trust_level`. (Where 0.174's `/config` reasoning-summary choice is
-persisted was not verified.) Defaults that changed upstream without a fleet action:
+`[projects] trust_level`. Upstream defaults the fleet leaves alone:
 `mcp_connection_sharing` is on from 0.173; `concurrent_reasoning_summaries`,
 `gateway_setup_wizard`, `gcp_setup_wizard` and `mcp_shared_repl_cwd` are on from
-0.174; and `tui.collapse_turn_details` now defaults to `true`.
+0.174; and `tui.collapse_turn_details` defaults to `true`.
 
 ### Removed paths omitted per host (Codex 0.173.0 and 0.174.0)
 
 Five paths stop having any effect, while older hosts still honour them. They
-follow the 2026-11-29 `code_mode_host_grpc` decision: input stays accepted, the
+follow the `code_mode_host_grpc` rule: input stays accepted, the
 fleet document keeps the value, and only the per-host render omits the path from
 root settings, `native_settings` and every profile (structured `[profiles.*]`
 tables and sidecars) for a host whose **observed** Codex has removed it. A table
@@ -3085,26 +3165,17 @@ are never interpreted; an unreported version omits nothing.
 ("unknown configuration field"); the three 0.174 removals still load strictly.
 Without the omission a strict launch on a 0.173+ host would fail at config load.
 `skill_search = false` on a 0.173 host still renders, because 0.173 honours it.
-No data migration.
 
 Source: [versioned schema](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/core/config.schema.json),
-[feature registry](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/features/src/lib.rs),
-audited 2026-12-04. The opt-in oracle in `codex-native-174.test.ts`
+[feature registry](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/features/src/lib.rs).
+The opt-in oracle in `codex-native-174.test.ts`
 (`CODEX_NATIVE_TEST_BIN`) loads the rendered root and profile, the helper-grant
 cases and the retained keys through the real 0.174 loader.
 
 ## Native configuration maintenance (Codex 0.172.0)
 
-### Codex 0.172 scope update (2026-11-28)
-
-The Engines native-settings editor now validates the exact published 0.172.0
-schema (`rust-v0.172.0`, commit `3d86e43b075adeba2193ec5c22ac92f55afd82e6`,
-SHA-256 `52fb96b1ff79a51bf9ce31695a4a22d4e80f57591d91bad5747b657f4e612bac`,
-106 root fields). The 0.171 to 0.172 diff only adds fields, so no data migration
-is needed and every 0.171 path still validates. The `code_mode_host_grpc` feature
-retirement from `codex features list` is tracked separately.
-
-New fields require an **observed** 0.172.0 host, in root settings and in every
+The `code_mode_host_grpc` retirement is handled per host (see the Codex 0.166.0
+section). New 0.172 fields require an **observed** 0.172.0 host, in root settings and in every
 profile sidecar, even when false or empty. A 0.171 host or one that reports no
 version is refused at render/sync time with the existing error; older fields keep
 their earlier floors.
@@ -3145,25 +3216,14 @@ hosts until corrected:
   schema leaves permission profiles open, so this rule is checked explicitly.
 
 Source: [versioned schema](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/core/config.schema.json)
-and [config resolver](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/core/src/config/mod.rs),
-audited 2026-11-28. Both rules were confirmed by probing the 0.171.0 and 0.172.0
-binaries with a throwaway home directory. The opt-in oracle in
+and [config resolver](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/core/src/config/mod.rs).
+The opt-in oracle in
 `codex-native-172.test.ts` (`CODEX_NATIVE_TEST_BIN`) loads the same case table
 and the rendered root and profile through the real 0.172 loader.
 
 ## Native configuration maintenance (Codex 0.171.0)
 
-### Codex 0.171 scope update (2026-11-20)
-
-The Engines native-settings editor now validates the exact published 0.171.0
-schema (`rust-v0.171.0`, commit `ccf9be8cc458bd6b8336fe84d68d8893f2691a5e`,
-SHA-256 `025625b51c9c7f51f87d89c5b5ec8a47acb6e4fe90737b95880fc1b3f9e52fdd`,
-106 root fields; the 0.170.0 schema is SHA-256
-`424ede5c2e3d9183a92d0a1c361139bf3664b2ee95d03d730063463fe865dec5`). Nothing
-was removed from the schema between 0.169 and 0.171, so no data migration is
-needed; the retired-feature rejections of 0.169 are unchanged.
-
-New fields conditionally require an **observed** host version, in root settings
+These fields conditionally require an **observed** host version, in root settings
 and in every profile sidecar, even when false or empty. A host reporting an
 earlier or no version is refused at render/sync time; existing fields keep their
 earlier floors.
@@ -3189,11 +3249,10 @@ earlier floors.
 
 `features.rollout_budget` follows `resolve_rollout_budget_config`
 (`codex-rs/core/src/config/mod.rs`, `rust-v0.171.0`): the allowance is either
-`limit_tokens` or the new `limit_budget`; setting both is rejected even while the
+`limit_tokens` or `limit_budget`; setting both is rejected even while the
 feature is disabled, an enabled budget needs one of them, and
 `reminder_at_remaining_tokens` stays required. `otel.headers_helper` names a
 command that the native host runs; validation and rendering never execute it.
-Parser probes establish syntax/config-load compatibility only.
 
 Guardian elastic budgets follow `resolve_elastic_budget` (core config) and
 `ElasticBudgetConfig` (`codex-rs/guardian-context/src/budget.rs`). Native Codex
@@ -3213,36 +3272,27 @@ must be nonempty and nonblank; on every other section, async included, only `[]`
 passes once budgeting is on. The section minimums must sum to exactly 128000,
 counting native defaults for omitted sections (`transcript_messages` 5000,
 `transcript_tools` 1000, `transcript_selected_exec_results` 0, every other 900).
-The sync rules are identical in 0.170 and 0.171. Root settings, each profile
+Root settings, each profile
 sidecar and the merged render document are checked; a saved budget that violates
 them stays readable with an editable `validation_error`, is never rewritten, and
 is not rendered for hosts until corrected. Source:
-[budget rules](https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/guardian-context/src/budget.rs),
-confirmed by throwaway-home probes of the 0.170.0 and 0.171.0 binaries.
+[budget rules](https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/guardian-context/src/budget.rs).
 
-Source: [versioned schema](https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/core/config.schema.json),
-audited 2026-11-20. The configuration reference moved to
-`https://learn.chatgpt.com/docs/config-file/config-reference`; it lags the schema
-for the newest keys, so the schema stays authoritative.
+Source: [versioned schema](https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/core/config.schema.json).
+The [configuration reference](https://learn.chatgpt.com/docs/config-file/config-reference)
+lags the schema for the newest keys, so the schema stays authoritative.
 
 ## Native configuration maintenance (Codex 0.169.0)
 
-The previous 0.169.0 audit validated the exact published 0.169.0 schema
-(`rust-v0.169.0`, commit `d32063f96c2dff1dc96af839b3952abb6acfeda4`,
-SHA-256 `f515f420927460250181097af8dc72b80a6be4f01f4324a0efef816e46cc9c86`).
-The 103 root fields and complete nested definitions are retained; existing
-settings keep their earlier version requirements.
-
-New 0.168 controls require 0.168 only when authored, including explicit false,
+Existing settings keep their earlier version requirements. New 0.168 controls require 0.168 only when authored, including explicit false,
 empty maps and profile-only values: OSC 777 notifications, sidebar width (1–99),
 pane/host keybindings, `tools.client_search_provider` (`standalone|search_mcp`),
 Guardian synchronous elastic budgeting/section limits and the nine new feature
 switches. New 0.169 controls require 0.169: completed-turn collapse, sidebar tab
 keybindings, Gateway OAuth device authorization, gateway credential export and
 five feature switches. `incremental_tools_legacy` and
-`incremental_tools_legacy_gcp` use a conservative 0.169 floor because they appeared
-briefly in 0.167 patch releases, disappeared in 0.168, then returned in 0.169.
-No optional mode is enabled by adding support.
+`incremental_tools_legacy_gcp` use a conservative 0.169 floor because they are
+missing from 0.168. No optional mode is enabled by this support.
 
 Gateway `credential_export` is an alternative to the OAuth settings object,
 with a required string `command`, optional string `args` array and positive
@@ -3266,19 +3316,14 @@ legacy default-on behavior. Structured feature precedence is preserved.
 Retiring `multi_agent` never switches on the distinct
 `multi_agent_v2` mode. Existing explicit values of that mode are preserved.
 
-Source: [versioned schema](https://github.com/openai/codex/blob/rust-v0.169.0/codex-rs/core/config.schema.json)
-and real 0.169.0 `features list`/rendered-config probes, audited 2026-11-17.
-Parser probes establish syntax/config-load compatibility, not authenticated
-inference, endpoint reachability or execution of credential helpers.
+Source: [versioned schema](https://github.com/openai/codex/blob/rust-v0.169.0/codex-rs/core/config.schema.json).
+Config-load compatibility does not establish authenticated inference, endpoint
+reachability or execution of credential helpers.
 
 ## Native configuration maintenance (Codex 0.167.0)
 
-The previous 0.167.0 audit established the root/profile baseline from the
-published 0.167.0 schema (release `rust-v0.167.0`, commit
-`086ccc833bc9cf01024ad2dd6af7dbd421b6bf9a`, audited 2026-11-06, SHA-256
-`66ed795352d32f2464778acd2e332b7fafe644246d540cdceec4663c56cfbc16`).
-`codex features list` at that audit added seven keys and removed none. The
-current 0.169 retirements above supersede that historical feature status. The following additions conditionally require an **observed**
+The 0.169 retirements above take precedence over this section. The following
+additions conditionally require an **observed**
 native CLI 0.167.0; existing settings keep their earlier floors. Explicit false,
 empty maps or profile-only values count as configured; provider, plugin and
 connector IDs stay opaque, so map names containing these words are not gated.
@@ -3286,7 +3331,7 @@ connector IDs stay opaque, so map names containing these words are not gated.
 - Features: `apps_early_resource_discovery`, `code_mode_host_output_truncation`,
   `incremental_exec_tools`, `interrupt_on_cancel`, `tui_extensions_statusline`
   (all under development) and `suppress_model_change_announcements`,
-  `gcp_setup_wizard` (stable). All default to false; none is enabled by this update.
+  `gcp_setup_wizard` (stable). All default to false; the fleet enables none of them.
 - `otel.log_sse_deltas` (native default true; false keeps errors, completion
   events and metrics).
 - Custom provider `capabilities.cyber_access_programs` (whether the provider
@@ -3322,7 +3367,7 @@ native ability to use a separate provider catalog.
 These checks cover root settings and each self-contained profile sidecar. Invalid
 historical JSON is retained with an editable `validation_error`; no endpoint is
 guessed and no credential definition is silently deleted. Existing valid values
-and literal provider IDs roundtrip unchanged. Source, fetched 2026-11-17:
+and literal provider IDs roundtrip unchanged. Sources:
 [native gateway rules](https://github.com/openai/codex/blob/rust-v0.169.0/codex-rs/model-provider-info/src/gateway_oauth.rs),
 [endpoint rules](https://github.com/openai/codex/blob/rust-v0.169.0/codex-rs/http-client/src/lib.rs).
 
@@ -3341,9 +3386,7 @@ The insecure-host cleanup removes only `auth.json` (with its wrapper lock and
 intent files); these OAuth files are not purged.
 Prefer the keyring default on shared or insecure hosts.
 
-Sources: [versioned schema](https://github.com/openai/codex/blob/rust-v0.167.0/codex-rs/core/config.schema.json),
-`codex features list` and config-load probes of the 0.166.0 and 0.167.0 binaries
-with a throwaway `CODEX_HOME`.
+Source: [versioned schema](https://github.com/openai/codex/blob/rust-v0.167.0/codex-rs/core/config.schema.json).
 
 ## Native configuration maintenance (Codex 0.166.0)
 
@@ -3355,15 +3398,13 @@ Stored normalization and migration 0121 remove only these exact feature paths,
 preserving Guardian siblings, literal map names and historical TOML/hash snapshots.
 See the [versioned native feature registry](https://github.com/openai/codex/blob/rust-v0.166.0/codex-rs/features/src/lib.rs).
 
-### 2026-11-29: `features.code_mode_host_grpc` omitted per host (Codex 0.172.0+)
+### `features.code_mode_host_grpc` omitted per host
 
 Codex 0.172.0 moves `code_mode_host_grpc` from stable (default on) to removed:
-`codex features list` reports `removed false` whatever the configured value, and
 an explicit `true`/`false` in root or profile `config.toml` loads silently and
-does nothing. 0.163.0–0.171.x still honour it (verified with the 0.171.0 binary:
-an explicit `false` turns the default `true` off). Operator decision 2026-11-29:
-the retirement applies only to hosts on 0.172 or newer; 0.163–0.171 hosts keep
-their explicit opt-out.
+does nothing. 0.163.0–0.171.x still honour it (an explicit `false` turns the
+default `true` off), so the retirement applies only to hosts on 0.172 or newer;
+0.163–0.171 hosts keep their explicit opt-out.
 
 The key stays a normal 0.163-gated feature: root and profile input, structured
 and native, is accepted (the 0.172.0 schema still types it as a boolean), and
@@ -3372,20 +3413,16 @@ whose **observed** Codex is 0.172.0 or newer, `features.code_mode_host_grpc` is
 omitted from root `features`, `native_settings.features` and every profile
 (structured `[profiles.*]` tables and sidecars); a table that only held it is
 dropped. Below 0.172.0 it renders unchanged. An unreported version is not proof
-of 0.172, so nothing is omitted, and the existing 0.163 gate refuses that render
-with update guidance, as before. The table of removed paths is
+of 0.172, so nothing is omitted, and the 0.163 gate refuses that render
+with update guidance. The table of removed paths is
 `CODEX_REMOVED_PATH_VERSIONS` (defined in `api/src/services/client-config/codex.ts`,
 re-exported by `api/src/services/client-config.ts`); the 0.173 and
-0.174 removals use it too (see the Codex 0.174.0 section).
+0.174 removals use it too (see the Codex 0.174.0 section). Fleet documents are
+shared, so a version-blind retirement or data migration would also remove the
+opt-out from 0.163–0.171 hosts.
 
-The version-blind retirement drafted on 2026-11-28 (input rejection, stored-read
-strip, data migration 0157) was withdrawn before it reached main: because fleet
-documents are shared, it would have removed the opt-out from 0.163–0.171 hosts
-too, and a data migration cannot be undone by a later per-host gate.
+### Codex 0.166.0 additions
 
-The previous 0.166.0 audit established the root/profile baseline from the
-published 0.166.0 schema (audited 2026-11-01, SHA-256
-`211bec2282459fcd70e4905af948721177b6ec7a03e0df84cd8b7c131006a6ca`).
 The following additions conditionally require an **observed** native CLI 0.166.0;
 existing settings keep their earlier floors. Explicit false, empty or profile-only
 values count as configured; arbitrary map names containing these words do not.
@@ -3413,8 +3450,8 @@ values count as configured; arbitrary map names containing these words do not.
 and third hosts, without user information. Other OpenAI provider fields are
 rejected because native Codex would ignore them; custom provider IDs retain their
 own catalog routing. The reserved `ollama` and `lmstudio` IDs remain rejected.
-This updates the older 0.165 provider restrictions below. Existing host overrides,
-posture, managed MCP and the fleet updater retain their existing ownership.
+This refines the 0.165 provider restrictions below. Host overrides, posture,
+managed MCP and the fleet updater keep their ownership.
 
 All `tui.keymap.<context>.<action>` values are checked against the native
 `KeybindingsSpec` grammar before preview/render/store, including profile sidecars.
@@ -3443,20 +3480,16 @@ Sources: [versioned schema](https://github.com/openai/codex/blob/rust-v0.166.0/c
 
 ## Native configuration maintenance (Codex 0.165.0)
 
-Audited on 2026-10-28 against release `rust-v0.165.0`, commit
-`360319d8dee62d87e2d59fc0c21805d79519cfed`. The vendored
-[schema](https://raw.githubusercontent.com/openai/codex/rust-v0.165.0/codex-rs/core/config.schema.json)
-is byte-identical to the hosted official schema, SHA-256
-`bc14a890a74c7f9a4eb83d772550fe8813c7f389f44c1f18499f0ce24a8e4a60`.
-Root keys and removed/deprecated feature switches are unchanged from 0.164.0
-(`codex features list` on 0.165.0, diffed against `CODEX_RETIRED_FEATURE_KEYS`).
-The Engines JSON and profile editors accept the new feature switches
+Source: the
+[0.165.0 schema](https://raw.githubusercontent.com/openai/codex/rust-v0.165.0/codex-rs/core/config.schema.json);
+removed/deprecated feature switches are listed in `CODEX_RETIRED_FEATURE_KEYS`.
+The Engines JSON and profile editors accept the feature switches
 `guardianv3` (boolean or `{ enabled }`), `guardian_recorded_items`,
 `tui_multi_backend` (all under development, default off) and
 `prediction_preserve_parent_tools` (stable, default on), plus
 `auto_review.timeout_ms` (Guardian review budget; native default 90,000, `0`
 waits without a deadline). Configuring any of them, including false/0, or
-selecting the new built-in Vertex provider with `model_provider = "gcp"` raises
+selecting the built-in Vertex provider with `model_provider = "gcp"` raises
 the host native floor to 0.165.0 at root or profile level. The fleet enables
 none of them implicitly and manages no GCP credentials; Vertex authentication
 remains host-local (gcloud or a provider `auth` command), like Amazon Bedrock.
@@ -3479,26 +3512,17 @@ As natively, a field set to its default (`name = ""`, `wire_api = "responses"`
 or a false capability flag) is not an override. Errors name the field, never its
 value. The `model_providers.gcp` map key itself is not version-gated: map names
 stay opaque, and its 0.165.0 field limits apply for every client version because
-the fleet targets the latest stable release. On 0.164.0 such an entry was an
-ordinary custom provider; one with other fields now fails validation instead of
-breaking 0.165 hosts at load. A saved document that violates these rules stays
+the fleet targets the latest stable release, so an entry with other fields fails
+validation instead of breaking 0.165 hosts at load. A saved document that violates these rules stays
 readable in the admin editor with a `validation_error` and blocks host rendering
 for that engine until it is corrected; it is not rewritten or dropped (no
 migration). Other provider runtime rules (credential source conflicts, AWS
 command constraints) remain native checks.
 
-The parser regression ran the rendered root and profile documents through the
-managed 0.165.0 binary in a disposable `CODEX_HOME` (`features list` and
-`--profile <name> mcp list`) without login, inference or session changes; the reserved-ID,
-Bedrock, GCP and `aws` cases above reproduce the native accept/reject results.
-
 ## Native configuration maintenance (Codex 0.164.0)
 
-Audited on 2026-10-26 against release `rust-v0.164.0`, commit
-`6aaac694803004a63c6f393d153c96d22521a6b9`. The vendored schema was then
-[the 0.164.0 schema](https://raw.githubusercontent.com/openai/codex/rust-v0.164.0/codex-rs/core/config.schema.json),
-SHA-256 `ea611ee3f12a6df314b3e49585015ec6e2ebc7c3f072ccbf63c21306a4cdb5dc`.
-The existing Engines JSON editor and profile editor support the new TUI presets
+Source: [the 0.164.0 schema](https://raw.githubusercontent.com/openai/codex/rust-v0.164.0/codex-rs/core/config.schema.json).
+The Engines JSON editor and profile editor support the TUI presets
 and `open_presets` binding, model-request hooks, remote-plugin provisioning
 metadata, EMA OAuth authentication methods and IdP secrets, MITM v2 fields,
 and current feature switches including structured `runtime_agent_instances`.
@@ -3510,9 +3534,8 @@ not a claim of integrated fleet authentication. The 0.164.0 source's
 is an OpenAI-client adapter (Bearer plus `x-openai-agent-assertion`, or
 `Authorization: AgentAssertion`), explicitly excluded from third-party endpoints.
 It is separate from the orchestrator's paired MCP session/bridge headers. The
-released core/app-server source does not demonstrate a consumer of that adapter;
-this audit proves configuration preservation and parsing, not provider runtime
-auth operation, registration or entitlement. No fleet auth setting is changed.
+fleet preserves and parses this configuration; that proves no provider runtime
+auth operation, registration or entitlement, and no fleet auth setting depends on it.
 
 The API also enforces native rules that the emitted JSON schema only describes:
 preset slots are single digits and input is limited to 8,000 UTF-8 bytes;
@@ -3555,8 +3578,7 @@ Migration `0109` removes exactly the now-removed `realtime_conversation`,
 root/profile structured/native settings object. Other engines, sibling settings,
 profile order, literal dotted names and historical body/hash snapshots survive.
 New authoring rejects those flags; the next revision-checked save updates body
-and hash together. The native parser was exercised with disposable homes, without
-login, inference or active-session changes.
+and hash together.
 
 ## Native configuration maintenance (Codex 0.163.0)
 
@@ -3570,9 +3592,7 @@ fleet renders **no implicit value**: Codex rust-v0.163.0 registers
 `FeatureSpec { id: Feature::AsyncCompaction, key: "async_compaction", … }`;
 `codex features list` on 0.163.0 reports `async_compaction  under development  false`).
 Missing configuration therefore keeps the native default (off) on every client
-version. (A short-lived 2026-10-16 build rendered an implicit `true` for 0.163.0+
-clients; that default was withdrawn the same day without touching stored values.)
-Explicit native or structured values still require 0.163.0, including an explicit false.
+version. Explicit native or structured values still require 0.163.0, including an explicit false.
 
 The switch writes the canonical `native_settings.features.async_compaction`
 value, retaining object thresholds and independent settings; an existing legacy
@@ -3587,8 +3607,7 @@ injected into individual profiles. Existing sessions are not restarted by the sw
 
 `POST /admin/config/render` and `/admin/config/store` accept the optional
 `settings.native_settings` JSON object. It uses the official native config
-schema, currently vendored from the 0.165.0 release as documented above.
-The preceding 0.163.0 audit established the retained authoring architecture.
+schema, vendored from the 0.175.0 release as documented above.
 The JSON schema covers native root settings and nested settings including agents,
 apps, hooks, browser/desktop controls, history, service tiers, providers, MCP
 transport/tool configuration, and structured feature options. Schema-defined
@@ -3601,8 +3620,8 @@ compaction options, new code-mode/credential/connector/output/subagent feature
 switches, `multi_agent_v2.disable_native_tools` and `preserve_fork_prefix`, plugin
 `_default.enabled`, the global leader key, clearing selection after copy,
 Windows `allow_mxc`, government-cloud notice visibility and expanded realtime
-voices. The schema reference in the editor identifies 0.165.0. These options remain supported alongside 0.164.0 and 0.165.0 additions; the current
-async-compaction default remains native and opt-in as described above.
+voices, alongside the later additions above; the async-compaction default
+stays native and opt-in as described above.
 
 The API rejects invalid types, unknown schema properties, unsafe object keys,
 and removed/deprecated native keys with HTTP 422 and a field path. It does not
@@ -3635,7 +3654,7 @@ posture, model, managed MCP and skill policy overrides also apply to these layer
 `profile`/`profiles` keys cannot be reintroduced through native settings.
 
 Legacy structured `on-failure` migrates to `on-request`; posture also stops
-emitting `on-failure`. Root `personality` is no longer emitted. Removed and
+emitting `on-failure`. Root `personality` is not emitted. Removed and
 deprecated feature switches are dropped when reading historical structured
 settings; new structured input rejects them. Legacy boolean web-search and hook
 aliases migrate to canonical settings. Native authoring requires canonical keys.
@@ -3659,30 +3678,30 @@ See [native configuration scopes](NATIVE_CONFIG_SCOPES.md) for the exact central
 authoring boundary, native version requirements and the Codex profile editor.
 
 
-## Shared CoCo communicator (cxx 0.9.72)
+## Shared CoCo communicator
 
 The optional signed `orchestrator.communicator_protocol: 1` capability routes managed
 CoCo traffic through a per-user Unix socket and one multiplexed server WebSocket.
 Provider traffic, session identities and account/refresh ownership retain their existing
 contracts. See [communicator protocol, lifecycle and rollout](communicator.md).
 
-From cxx 0.9.78, the verified config is bound before command dispatch, including
+The verified config is bound before command dispatch, including
 after expiry recovery or custom `--config` selection. Commands outside the native
 lifecycle, such as `status` and auth helpers, therefore also use the communicator.
 
-From cxx 0.9.74, managed MCP errors preserve the original request ID and bounded
+Managed MCP errors preserve the original request ID and bounded
 `code`, `http_status` and `outcome_unknown` data. Unknown or invalid replies require
 result verification before retrying with the original work identifiers. The stdio
 adapter never replays a call. A local `503 communicator_unavailable` supplies
 `retryable: true` when the request provably never reached the control channel.
-From cxx 0.9.220 that error also names the cause and, when the owner reports it, since
+That error also names the cause and, when the owner reports it, since
 when (`cause`, `handshake_http_status`, `disconnected_since`, `last_attempt_at`,
 `failed_attempts`; for example a handshake refused with HTTP 502 during a server
 deploy), from validated values and fixed wording only (`docs/communicator.md`).
 For approved idempotent content reads, the adapter also supplies a retry hint
 after a gateway failure. Retry an individual read if it was part of a batch.
 
-Pending release: every request carries `X-Cxx-Api` (the binary's integer protocol level,
+Every request carries `X-Cxx-Api` (the binary's integer protocol level,
 independent of the release number). When the server declares `api_version` (S) and
 `min_api` (M), the communicator's updater acts on them; absent fields change nothing:
 
@@ -3694,17 +3713,17 @@ independent of the release number). When the server declares `api_version` (S) a
 
 `cxx communicator status` shows the `api` block; `doctor` fails on `api.state: backoff`, and
 the cdx doctor's API row shows the declared levels from `/versions`. See
-[API level and server minimum](communicator.md#api-level-and-server-minimum-pending-release).
+[API level and server minimum](communicator.md#api-level-and-server-minimum).
 
 
 ### Communicator sync ownership
 
-From cxx 0.9.73, signed `orchestrator.communicator_sync_protocol: 1` enables
+Signed `orchestrator.communicator_sync_protocol: 1` enables
 central scheduling of finite startup/content operations and active-session auth
 convergence. Enable `CXX_COMMUNICATOR_SYNC_ENABLED` alongside the existing transport
 flag. Native login, account assignment, refresh ownership and session lifetimes
-retain their engine-specific contracts. Broad session-lifetime sync pauses are
-replaced by short native-home fences; local credential changes and server auth
+retain their engine-specific contracts. Short native-home fences take the place of
+broad session-lifetime sync pauses; local credential changes and server auth
 invalidations converge through the existing validated writers. Local materialization
 is reported separately from native adoption. Signed rollback drains auth work and
 hands polling back to the existing wrapper without restarting the native CLI.
@@ -3714,15 +3733,15 @@ generation through the session writer; concurrent login, rotation and logout win
 Equal, older or unverified heads remain unresolved. Successful recovery reports
 adoption and then clears the matching pending marker, never an upload acknowledgement.
 
-See [Communicator ownership and rollout](communicator.md#central-sync-ownership-cxx-0973).
+See [Communicator ownership and rollout](communicator.md#central-sync-ownership).
 
 ### Explicit interrupted-upload recovery
 
 `cdx auth-reconcile` inspects the bound account and pending/local generations without upload, startup sync or a new provider lease. `cdx auth-reconcile --accept-server` deliberately adopts verified same-account server credentials on a secure host after saving an exact private local backup. Native changes, logout, active children and changed marker bytes remain protected. Inactive expired session IDs are omitted for account-scoped readback; unverified, absent or changed bindings stay fenced. The result is server adoption, never an acknowledgement of the interrupted upload. See [the recovery contract](communicator.md) for limitations and backup handling.
 
-## Native process stop (cxx 0.9.85)
+## Native process stop
 
-Managed native launches expose a launch-scoped stop capability only after their owned child starts. Live Topology can request TERM followed by KILL after five seconds. The wrapper signals only its own child or owned process group, never an inherited terminal process group, and reports exit only after Wait. The same channel works during a model turn. Old servers disable this optional polling with 404; old wrappers offer no native capability. See [native control endpoints](interface-api.md#live-topology-endpoints) for identity, recovery and receipt semantics.
+Managed native launches expose a launch-scoped stop capability only after their owned child starts. Live Topology can request TERM followed by KILL after five seconds. The wrapper signals only its own child or owned process group, never an inherited terminal process group, and reports exit only after Wait. The same channel works during a model turn. A server without the endpoint answers 404, which turns the polling off. See [native control endpoints](interface-api.md#live-topology-endpoints) for identity, recovery and receipt semantics.
 
 
 ## Current model policy
@@ -3745,7 +3764,7 @@ Manual model disables apply to successors; no older-generation fallback is used.
 The signed `engine_options.model_policy` contains `engine`, `latest_only`,
 `latest_models`, `replacements` and optional `disabled_models`; the accompanying
 `model_catalog` lists current available launch choices. Enforcement requires
-cxx 0.9.94 or newer and the next successful configuration sync. Offline starts
+cxx 0.9.94 or newer and starts with the next successful configuration sync. Offline starts
 use the last valid signed configuration. Running sessions, their native model
 changes and direct provider binaries outside managed entrypoints are unchanged.
 
@@ -3756,7 +3775,7 @@ closes the relay; there is no preceding close-heartbeat request. An explicit
 needs no warning. Other conflicts and transport failures remain errors. Error
 codes are read from both top-level and nested API envelopes.
 
-### macOS background worker domain (cxx 0.9.102)
+### macOS background worker domain
 
 The shared cxx worker installs new LaunchAgents in `user/<uid>` with `LimitLoadToSessionType` including `Background` and `Aqua`. This permits SSH-only operation without a GUI login. An existing loaded GUI job is retained for upgrades, status and removal; an existing user-domain job takes precedence. Routine ensures do not kill an unchanged running job. Changed deployments wait up to 15 seconds for bootout to deregister the previous job before bootstrap.
 
@@ -3764,21 +3783,23 @@ The shared cxx worker installs new LaunchAgents in `user/<uid>` with `LimitLoadT
 
 See [Session scopes, rooms and resource claims](agent-coordination.md) for the
 automatic host/project check-in, room APIs, claim lifecycle, engine parity, grouped
-agent graph, migration 0078 and rollout/rollback contract. cxx 0.9.103 introduces
-`agent_context_get/update`, `agent_room_list/read/send` (since 2026-11-20 `agent_room_send` is a compatibility alias of `agent_chat_send` and `agent_room_read` returns membership and claim events only), and
-`resource_claim_acquire/status/release` on the session-bound cxx-agent MCP server.
+agent graph, migration 0078 and rollout/rollback contract. The session-bound
+cxx-agent MCP server serves `agent_context_get/update`, `agent_room_list/read/send`
+(`agent_room_send` is a compatibility alias of `agent_chat_send`, and
+`agent_room_read` returns membership and claim events only) and
+`resource_claim_acquire/status/release`.
 The feature starts disabled and never grants permission for the reserved action.
 
-### Shared room chat (cxx 0.9.104)
+### Shared room chat
 
 `agent_chat_list`, `agent_chat_read` and `agent_chat_send` expose the same member-authorized shared groups, conferences and project/host conversations for all four engines. Keep `client_request_id` stable on retries; `reply_to` is the shared event UUID. Agent contributions do not wake peers. Only explicit operator recipient requests start answer rounds. Room file upload/get accepts `room_id`; unsent uploads remain author-private. See [Shared conversations](agent-chat.md#shared-conversations-in-agents--chats) for lifecycle, permission and delivery semantics.
 
-## Peer backlog presentations (cxx 0.9.110)
+## Peer backlog presentations
 
 Receivers advertise `capabilities.peer_batch_v1: true` alongside `queue_delivery_v1`.
 With `CXX_PEER_BATCH_V1_ENABLED=true` (default), this negotiates full-content batching
-independently of the opt-in preview digest flag and its host allowlist. Older receivers
-retain their previous behavior. Set the new flag to `false` and recreate the API to
+independently of the opt-in preview digest flag and its host allowlist. A receiver
+that does not advertise it keeps individual delivery. Set the flag to `false` and recreate the API to
 roll back this presentation policy.
 
 When at least two untouched non-work messages wait and the oldest is at least 60 seconds
@@ -3809,15 +3830,25 @@ priority and FIFO position use the earliest original at that priority's dispatch
 are `batched` then `digested` on presentation acceptance, with no fabricated completion
 or delivery attempts; `agent_message_get` and `agent_digest_get` retain full audit access.
 Unpresented canceled/expired presentations or policy rollback restore eligible originals;
-accepted or uncertain presentations never replay them. A receiver already running an
-older wrapper must reconnect with cxx 0.9.110 to negotiate this behavior. Browser/OS
+accepted or uncertain presentations never replay them. Browser/OS
 notification totals remain client-specific; the bound is on peer continuation deliveries.
 
-## Account quota lifecycle (cxx 0.9.112)
+## Account quota lifecycle
 
-`quota_get` on cxx-agent reports the current lifecycle's bound provider account, short/long usage, reset, freshness and effective quota policy. Check before heavy workloads and large delegations. Start a new managed lifecycle through the updated wrapper to supply the verified provider lease binding; older sessions return unavailable. Engine defaults and complete account overrides configure warnings and short/long auto-resume independently. PayG/unlimited suppresses quota actions, including existing startup blocks. A quota warning only requests a checkpoint. Confirmed quota interruptions use existing Watchdog recovery for the same native transcript on persistent hosts, with bounded retries and no fresh-session fallback. Native subagent restoration depends on the native parent's resume implementation; no independent helpers are spawned. See [API contract](interface-api.md#account-quota-warnings-and-reset-recovery-cxx-09112).
+`quota_get` on cxx-agent reports the current lifecycle's bound provider account,
+short/long usage, reset, freshness and effective quota policy. Check before
+heavy workloads and large delegations. A lifecycle without a verified provider
+lease binding returns unavailable. Engine defaults and complete account
+overrides configure warnings and short/long auto-resume independently.
+PayG/unlimited suppresses quota actions, including existing startup blocks. A
+quota warning only requests a checkpoint. Confirmed quota interruptions use
+existing Watchdog recovery for the same native transcript on persistent hosts,
+with bounded retries and no fresh-session fallback. Native subagent restoration
+depends on the native parent's resume implementation; no independent helpers are
+spawned. See [API
+contract](interface-api.md#account-quota-warnings-and-reset-recovery-cxx-09112).
 
-## Workflow clarification (cxx 0.9.114)
+## Workflow clarification
 
 cdx advertises `workflow_protocol_version: 2` through the shared native bridge.
 New runs remain pending for freely defined input questions and optional follow-ups.
@@ -3837,7 +3868,7 @@ completes informational deliveries only; it cannot accept work or repair automat
 reception. Preserve original message IDs, do not resend queued messages, and
 restore automatic reception before opening or joining calls. While the automatic
 receiver is attached the server refuses the manual bind with `receiver_owned`;
-from cxx 0.9.234 `cxx agent listen` then says that the automatic receiver is active
+`cxx agent listen` then says that the automatic receiver is active
 and that `agent_listen` is the way to receive (still exit status 1, since nothing
 was read).
 
@@ -3868,12 +3899,29 @@ binding only; reconnect/rebind requires a fresh snapshot. Merge completion may b
 reported with `git_release(request_id: "<request>", worktree_path: "<path>", outcome: "merged", target_head_sha: "<sha>")`, labelled
 `agent_reported` rather than server-verified. Full contract: [Git Director](interface-api.md).
 
-## cxx 0.9.124 coordination and suspend recovery
+## Coordination and suspend recovery
 
 All engines expose `agent_git_remote` and support `remote` FQDN/service resources as documented in [scope coordination](agent-coordination.md). The host BrowserOS toggle injects its local `http://127.0.0.1:9000/mcp` entry independently of fleet credentials for Codex, Claude, Grok and Kimi.
 
-A new wrapper advertises `suspend_recovery_version:1`. For interactive sessions only, the server leaves an expired bridge nonterminal for up to 24 hours since its last heartbeat. Authentication and receives still refuse the expired bridge; active claims become uncertain normally. The intact supervising wrapper may re-register with its original host authentication and session credential, subject to current engine, address and binding checks. It never transfers a foreign binding or extends a mutation claim. A session the server closed as abandoned while its process lived (status `failed`, no close request, no reboot handoff, `interactive` or `execute`) answers bridge calls with `agent_session_finished` plus `ended_reason: "abandoned"`, `recovery: "reregister"`; from cxx 0.9.166 the wrapper re-registers with its original session credential and the server resumes that same lifecycle, address and name (a name lost after quarantine follows the rename rule above). A wrapper whose state stream keeps failing for 30 seconds probes over HTTP to learn this. Receive-plane binds (`cxx agent listen`, receivers) no longer drop `suspend_recovery_version`. Explicit finishes, operator closes and finished headless delivery turns stay terminal.
-## Provider grant compatibility (cxx 0.9.127)
+The wrapper advertises `suspend_recovery_version:1`. For interactive sessions
+only, the server leaves an expired bridge nonterminal for up to 24 hours since
+its last heartbeat. Authentication and receives still refuse the expired bridge;
+active claims become uncertain normally. The intact supervising wrapper may
+re-register with its original host authentication and session credential,
+subject to current engine, address and binding checks. It never transfers a
+foreign binding or extends a mutation claim. A session the server closed as
+abandoned while its process lived (status `failed`, no close request, no reboot
+handoff, `interactive` or `execute`) answers bridge calls with
+`agent_session_finished` plus `ended_reason: "abandoned"`,
+`recovery: "reregister"`; the wrapper re-registers with its original session
+credential and the server resumes that same lifecycle, address and name (a name
+lost after quarantine follows the rename rule above). A wrapper whose state
+stream keeps failing for 30 seconds probes over HTTP to learn this.
+Receive-plane binds (`cxx agent listen`, receivers) carry
+`suspend_recovery_version` too. Explicit finishes, operator closes and finished
+headless delivery turns stay terminal.
+
+## Provider grant compatibility
 
 Signed connection-state configurations explicitly request connection ownership
 when reserving a provider account. Legacy configurations retain renewable timed
@@ -3882,12 +3930,12 @@ rules shared by all four engines.
 
 ### Native identity for fleet MCP
 
-Managed Codex configuration allowlists `CXX_AGENT_PORTAL_SOCKET` through the fleet `cdx` MCP entry’s `env_vars`. The `cxx-agent` entry receives its private socket through launch overrides. Codex filters inherited subprocess environments, so relying on inheritance loses the native session identity and causes `git_director_owner_required`. The broker supplies the session credentials; bridge tokens stay out of model configuration. Existing launches need their fleet MCP adapter reloaded with the broker socket, or a normal managed session restart, to adopt the corrected environment.
+Managed Codex configuration allowlists `CXX_AGENT_PORTAL_SOCKET` through the fleet `cdx` MCP entry’s `env_vars`. The `cxx-agent` entry receives its private socket through launch overrides. Codex filters inherited subprocess environments, so relying on inheritance loses the native session identity and causes `git_director_owner_required`. The broker supplies the session credentials; bridge tokens stay out of model configuration.
 
-With cxx 0.9.131, native claim/Git continuation follows the completed exact-transcript proof in `interface-api.md` (Explicit native lock continuation). Connection claims have no TTL; unknown outcomes cannot be renewed, Git merge grants are absolute, and resumed Git registrations require new merge permission.
+Native claim/Git continuation follows the completed exact-transcript proof in `interface-api.md` (Explicit native lock continuation). Connection claims have no TTL; unknown outcomes cannot be renewed, Git merge grants are absolute, and resumed Git registrations require new merge permission.
 
 
-### Communication acceptance reconciliation (cxx 0.9.133)
+### Communication acceptance reconciliation
 
 If the server may have accepted a delivery but its acknowledgement response is
 lost, the receiver retains the original message and claim identity across an
@@ -3904,9 +3952,8 @@ UUID instead of creating a second publication.
 
 ### GPT-6.1 Luna (unverified, live-catalog gated)
 
-Registered 2026-10-29 on an operator report. The id `gpt-6.1-luna` follows the
-6.1 Sol/Terra pattern but is not yet verified: the codex-cli 0.165.0 account
-catalog fetched 2026-10-29T06:47Z and the 0.165.0 binary do not list it. Efforts
+The id `gpt-6.1-luna` follows the 6.1 Sol/Terra pattern but is not verified: no
+observed account catalog or bundled catalog lists it. Efforts
 and default copy GPT-6 Luna; no CLI floor is claimed. Until verified it is
 accepted for explicit fleet, host and profile authoring, but it is not a
 latest-family target (latest-only keeps `gpt-6-luna`), not in `/v1/models`, not
@@ -3917,13 +3964,13 @@ native catalog lists it. Verification is one registry edit (drop
 
 ### GPT-6.1 Terra native availability
 
-`gpt-6.1-terra` requires Codex CLI **0.159.0** or newer ([OpenAI models reference](https://learn.chatgpt.com/docs/models), checked 2026-10-26). Native catalog entries optionally carry `min_cli_version`; absent fields remain compatible and introduce no minimum for other/custom IDs. This requirement is separate from gateway API capabilities, runner pins and the fleet-wide Codex 0.125.0 floor.
+`gpt-6.1-terra` requires Codex CLI **0.159.0** or newer ([OpenAI models reference](https://learn.chatgpt.com/docs/models)). Native catalog entries optionally carry `min_cli_version`; absent fields remain compatible and introduce no minimum for other/custom IDs. This requirement is separate from gateway API capabilities, runner pins and the fleet-wide Codex 0.125.0 floor.
 
-Fleet authoring remains possible before host provisioning. Strict host config delivery checks effective root/profile models after host overrides and latest-family mapping against the reported installed version. Explicit Terra overrides reject old or unreported versions with upgrade guidance. Signed bootstrap/config baking remains available and omits incompatible catalog choices while preserving the configured selection. Older wrappers do not provide the new explicit-argv guard and should be upgraded for that coverage.
+Fleet authoring remains possible before host provisioning. Strict host config delivery checks effective root/profile models after host overrides and latest-family mapping against the reported installed version. Explicit Terra overrides reject old or unreported versions with upgrade guidance. Signed bootstrap/config baking remains available and omits incompatible catalog choices while preserving the configured selection.
 
-cxx 0.9.137 checks the actual installed native version for launchpad and managed Codex model/profile selections, including older signed catalogs without the optional field. An unavailable configured/default selection stays visible and cannot silently fall back. Installation, update, cron version reporting, sync-only recovery, help and diagnostics remain available. Model changes inside an already running native TUI remain owned by Codex.
+The wrapper checks the actual installed native version for launchpad and managed Codex model/profile selections, including older signed catalogs without the optional field. An unavailable configured/default selection stays visible and cannot silently fall back. Installation, update, cron version reporting, sync-only recovery, help and diagnostics remain available. Model changes inside an already running native TUI remain owned by Codex.
 
-## External task supervision (cxx 0.9.139)
+## External task supervision
 
 Peer `supervisor_model` metadata is labeled `supervisor_model_scope: "launch_configuration"`;
 it does not track native `/model` switches (Codex, Claude, Grok and Kimi).
@@ -3941,21 +3988,20 @@ retry backoff and an armed reboot handoff are retried with the same
 `message_id` and `claim_id`. Terminal reasons (expired, canceled, wrong kind,
 already accepted) say so instead. An older server sends no reason and the
 generic "not currently claimable" text stays.
-The same contract applies to Claude and Grok.
 
 See [Fleet task supervisor](agent-supervisor.md) for the disabled-by-default fleet
 switch, `agent_work_state`, durable dependencies and bounded same-session recovery.
 Applies equally to Codex, Claude, Grok and Kimi; native resume stays engine-specific.
 
-### Resource claim reconnect waiting (cxx 0.9.147)
+### Resource claim reconnect waiting
 
 The shared MCP client waits up to two minutes (acquire: within its 25-second
 call budget) for the broker's explicit pre-dispatch
 `503 native_attachment_unavailable` rejection of claim operations, retaining
-request IDs and respecting cancellation. From cxx 0.9.234 an acquire still refused
+request IDs and respecting cancellation. An acquire still refused
 at the deadline returns `retryable: true`, `not_sent: true` and its
-`client_request_id`, not `claim_outcome_unknown`. No generic mutation replay
-is added. Existing MCP processes require an updated client to adopt the change.
+`client_request_id`, not `claim_outcome_unknown`. There is no generic mutation
+replay.
 See [claim reconnect waiting](agent-coordination.md#claim-reconnect-waiting-cxx-09147).
 
 ### Local durable project files and bootstrap reconciliation
@@ -3982,7 +4028,7 @@ Output (`--json` or text) is metadata only: project, stored name, absolute outpu
 path, size and SHA-256. It is read-only on the server, so a failed attempt can simply
 be repeated.
 
-### Local secret store from a file or stdin (cxx 0.9.210)
+### Local secret store from a file or stdin
 
 `cxx secret store SLUG --file PATH` or `COMMAND | cxx secret store SLUG --stdin`
 (also `cdx`/`clx`/`cgx`/`ckx secret store`) saves a fleet credential without its
@@ -4001,7 +4047,7 @@ none (a digest of a chosen password is offline-crackable). Server diagnostics ar
 bounded and any echo of the value is redacted. Because storing an identical value
 again reports `unchanged`, an uncertain outcome may be retried with the same command.
 
-### Local command with fleet secrets in its environment (cxx 0.9.220)
+### Local command with fleet secrets in its environment
 
 `cxx secret exec --env NAME=SLUG [--env NAME=SLUG]... -- COMMAND [ARGS...]` (also
 `cdx`/`clx`/`cgx`/`ckx secret exec`) runs a local command with fleet credentials in
@@ -4051,7 +4097,7 @@ Idempotent session `/finish` receipts may retry a communicator unknown-outcome o
 within the existing shutdown budget; native execution and other writes are not replayed.
 
 
-## Optional emulated short quota (cxx 0.9.150)
+## Optional emulated short quota
 
 Providers → Usage limits offers an engine-specific emulation switch, 5h/8h fixed
 windows, pause/continue advice or hard stop, and a separate server-resume switch.
@@ -4063,7 +4109,7 @@ server observation freshness. Hard stop is enforced by server admission, includi
 VIP hosts, while current turns finish. Server resume offers only held follow-up
 work in the original native session, using the existing receiver/relay. With resume
 off use Retry held work in delivery history. See the
-[API contract](interface-api.md#emulated-short-quotas-cxx-09150) for settings,
+[API contract](interface-api.md#emulated-short-quotas) for settings,
 failure behavior and exact-session safeguards.
 
 
@@ -4074,15 +4120,15 @@ local recall retention, engine adapters and deployment acceptance. Policy and
 observed adapter readiness are separate; changes apply to new launches.
 
 
-## Safe command discovery and operation feedback (cxx 0.9.172)
+## Safe command discovery and operation feedback
 
 Wrapper-owned command help (`-h`/`--help`, including nested command groups) returns success before configuration, authentication, service or privilege checks. Argument-free actions reject unexpected positional arguments; a help request never authorizes an uninstall, logout or portal relay closure. Native engine help retains its existing passthrough grammar. Housekeeping pin/unpin rejects the unsupported `--dry-run` combination before changing protection and returns structured receipts with `--json`; suspended Grok reaping also preserves JSON output. Empty model catalogs remain visible as unavailable, and compact launchers retain the active recovery notice.
 
-## Installer and maintenance error reporting (cxx 0.9.175)
+## Installer and maintenance error reporting
 
-The installer distinguishes **engine maintenance** (CLI updates and configuration sync) from native CLI **availability**. An available CLI may accompany `INCOMPLETE` maintenance. Host-name failures identify the machine and configured host, explain how to check/correct the identity, and preserve full repair commands in minimal or redirected logs. The host identity guard still blocks mismatched hosts. See [installer diagnostics](OVERVIEW.md#installer-and-maintenance-diagnostics-cxx-09175) for recovery and conditional retry hints.
+The installer distinguishes **engine maintenance** (CLI updates and configuration sync) from native CLI **availability**. An available CLI may accompany `INCOMPLETE` maintenance. Host-name failures identify the machine and configured host, explain how to check/correct the identity, and preserve full repair commands in minimal or redirected logs. The host identity guard still blocks mismatched hosts. See [installer diagnostics](OVERVIEW.md#installer-and-maintenance-diagnostics) for recovery and conditional retry hints.
 
-Persona links (cxx 0.9.222): after an engine change the assignment refresh adds the `cdx`/`clx`/`cgx`/`ckx` links of newly assigned engines and removes those of retired ones (only links that resolve to this cxx) in every directory that holds them; an unwritable directory is reported as a "Persona links" doctor warning with the repair commands. See [communicator.md → Persona links](communicator.md#persona-links-cxx-09222).
+Persona links: after an engine change the assignment refresh adds the `cdx`/`clx`/`cgx`/`ckx` links of newly assigned engines and removes those of retired ones (only links that resolve to this cxx) in every directory that holds them; an unwritable directory is reported as a "Persona links" doctor warning with the repair commands. See [communicator.md → Persona links](communicator.md#persona-links).
 
 ## Fourth-engine contract: Kimi Code
 
@@ -4099,8 +4145,6 @@ lifecycle, launch identity, scoped credential and inference-only gateway agent.
 
 ## Linux libc preference
 
-From cxx 0.9.177:
-
 Codex background installation prefers the official GNU CLI and code-mode-host
 release assets when available and runnable, falling back to the musl pair.
 Same-version musl installations are eligible for replacement.
@@ -4116,10 +4160,10 @@ Local status/update output reports the selected variant and reason.
 `GET /admin/speech-input` reads the global default and all four engine overrides.
 `POST /admin/speech-input/:target` accepts `{ "enabled": true|false }` for `global`; engine targets also accept `null` to inherit. Global defaults to on. Engine overrides win. Settings require settings.read/settings.manage. Changes apply after sync to new launches and never begin recording.
 
-Claude 2.1.92+ projects `voice.enabled` while preserving other voice settings; it requires a Claude.ai account and a local microphone. Grok 1.0.75+ projects `ui.voice_keybind_enabled`; disabling the shortcut does not disable `/voice`. Codex supports `/voice` conversations but has no verified central toggle in 0.167.2; removed flags are not written. Kimi has no verified native speech support. Unsupported control is reported separately from requested policy.
+Claude 2.1.92+ projects `voice.enabled` while preserving other voice settings; it requires a Claude.ai account and a local microphone. Grok 1.0.75+ projects `ui.voice_keybind_enabled`; disabling the shortcut does not disable `/voice`. Codex supports `/voice` conversations but has no central toggle; removed flags are not written. Kimi has no verified native speech support. Unsupported control is reported separately from requested policy.
 
 
-## Complete Codex packages and Voice (cxx 0.9.181+)
+## Complete Codex packages and Voice
 
 The managed background installer selects the exact official
 `codex-package-<target>.tar.gz` from the requested release, preserving

@@ -1,6 +1,6 @@
 # Host runtime policy: what may run on a host, and when
 
-Status: authoritative operator decision (Chris, 2026-10-14). Applies from cxx
+Status: authoritative operator decision (2026-10-14). Applies from cxx
 0.9.82 and the matching API. Code that contradicts this document is a bug.
 
 ## The rule

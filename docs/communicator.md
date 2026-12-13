@@ -1,6 +1,6 @@
 # CoCo Communicator
 
-## Idle sync scheduling (cxx 0.9.155)
+## Idle sync scheduling
 
 The sync timer and dispatcher use one deterministic plan: deduplicate leases by
 native source, retain each private Grok broker's auth state, and select one
@@ -9,20 +9,17 @@ wake the scheduler; every broker retains its own auth deadline. Removing a lease
 elects the next live content owner. This prevents an unused private state's zero
 content deadline from repeatedly scanning Codex, Claude, Grok and Kimi files while idle.
 File-watch fallback, initial-content grace, retry deadlines and draining fences
-retain their existing behavior. The fix applies to the loaded communicator,
-not merely the installed binary; preserve live sessions and accepted work when
-coordinating its retirement or supported handoff.
+are unaffected.
 
-## Native session statistics (cxx 0.9.156; compact from 0.9.185)
+## Native session statistics
 
-From cxx 0.9.185 the startup boot card carries the communicator state itself: a
+The startup boot card carries the communicator state itself: a
 `communicator` health dot under SYSTEM and one ACTIVITY line such as
 `communicator running · pid 1234 · 3 sessions · 8 leases (codex 2, claude 1)`
 (plain form: `communicator | running | pid 1234 | …`). Exit prints the same
-compact line. The attachment matrix below is shown only with `--debug`/`--verbose`.
-
-Before 0.9.185, normal cdx/clx/cgx/ckx startup and exit displays printed a Communicator line
-with the matrix, also for `cxx codex`, `cxx claude`, `cxx grok`, `cxx kimi` and managed native entrypoints:
+compact line. With `--debug`/`--verbose`, startup and exit (also for `cxx codex`,
+`cxx claude`, `cxx grok`, `cxx kimi` and managed native entrypoints) add the
+attachment matrix:
 
 ```text
 cdx communicator: start: already running | pid=1234 | sessions=3 | leases=8
@@ -62,16 +59,15 @@ is taken before the wrapper process exits, so its own leases may still be includ
 Each sample reads only the existing local status endpoint with a 200 ms total
 budget. It does not start/stop an owner, join a lease, extend idle lifetime or
 contact the API. Failed samples report unknown counts; absent configuration says
-`not configured`. Older owners retain their known lease count, with unknown
-managed sessions when unavailable and no fabricated matrix. The local status JSON
+`not configured`. An owner without the matrix reports its lease count, unknown
+managed sessions and no matrix. The local status JSON
 adds `connection_matrix: {state_available, rows}`; rows carry `engine`, `lease`,
 `auth`, `provider`, `session`, `receiver` and `other`. The legacy status wire field
 `sessions` still counts transport leases. Heartbeat/API metadata is unchanged.
 Silent/skip-boot behavior remains silent; sync/status, helper and machine-protocol
-commands do not gain session-statistic banners. Installing a new binary alone
-does not upgrade the loaded owner; preserve active sessions during any handoff.
+commands do not gain session-statistic banners.
 
-## Pending launch admission (cxx 0.9.156)
+## Pending launch admission
 
 The identity gate recovers a pending registration before waiting for control
 state, under a 15-second gate budget and an eight-second recovery attempt limit.
@@ -85,7 +81,7 @@ text are excluded. Known provider-binding rejections are identified explicitly.
 This improves recovery/diagnostics; it does not weaken account binding checks or
 promise that an unavailable/overloaded API can admit a launch.
 
-## Sender timing (cxx 0.9.134)
+## Sender timing
 
 Messaging senders can select `delivery_timing: immediate | after_turn` for
 information; default after-turn delivery waits for a native boundary. Explicit
@@ -102,11 +98,11 @@ local broker. A lost response retains uncertain outcome/timing without retry.
 See [the complete timing contract](agent-messaging-timing.md), including expected
 turn fencing, Grok interjection admission, older loaded processes and receipts.
 
-cxx 0.9.72 introduces one local communicator per OS user and orchestrator base URL.
+There is one local communicator per OS user and orchestrator base URL.
 It is started lazily by a managed request and shared by Codex, Claude, Grok and Kimi.
 Provider inference still uses each native client's original network path.
 
-cxx 0.9.132 applies connection-owned receiver sources before deriving Portal
+Connection-owned receiver sources apply before deriving Portal
 gates and claim budgets. Disabling Portal clears its local pending gate so an
 enabled peer source can continue; enabling another source checks its existing
 queue in the same state revision. Directory Remove/Rename events invalidate
@@ -138,14 +134,13 @@ retry registers. The new worker then sends what the predecessor had finished
 but not delivered, from the journal under `~/.cxx/receipts`. The refusal names `relay_id`, `generation` and
 `settles_after`. Work held by a receiving session (`session:` lease owner)
 settles the same way with `session_holder_lost` once that session ended or was
-detached past the grace (cxx/API 0.9.163).
+detached past the grace.
 
 A relay whose owner state stream stays unavailable for one minute, or whose
 claim is refused with 401/403, `agent_messaging_relay_detached` or
-`agent_messaging_lease_lost`, returns from its state loop and registers again
-(cxx 0.9.163). Before, it redialled the revoked registration forever.
+`agent_messaging_lease_lost`, returns from its state loop and registers again.
 
-cxx 0.9.130 advertises `cache.native_scope_protocol:1` and preserves the paired
+Owners advertise `cache.native_scope_protocol:1` and preserve the paired
 `X-Agent-Session-Id` / `X-Agent-Bridge-Token` through cache proofs and scope keys.
 Clients route native reads through the existing direct proof bridge before
 dispatch when an older owner lacks that capability. Expanded shared-memory and
@@ -157,19 +152,18 @@ Native-scoped MCP reads obtain a fresh server identity decision for every read.
 Protocol 3 remains a compatible fresh-reply carrier for existing clients, but
 neither side grants local response reuse from a host-only content grant. This
 preserves bridge expiry, binding and revocation checks. Host-only local content
-hits retain their existing behavior; owner-mode authorization remains RAM-based.
+hits retain their existing behavior; authorization remains RAM-based.
 
 For high local `cxx` CPU, inspect the command as well as the executable name:
 `__cxx-grok-private-reaper` is a Grok private-directory cleanup helper, separate
-from `communicator serve`. cxx 0.9.129 replaces its Linux 100 ms process scans
-with kernel process-exit waits; an existing helper needs to exit before the
-new implementation applies. Stopping only a verified helper preserves its
+from `communicator serve`. On Linux it waits for process exits through the kernel
+instead of scanning. Stopping only a verified helper preserves its
 private directory and does not stop the native client or communicator.
 
-cxx 0.9.127 sends `ownership_mode: "connection"` when signed configuration
-requires a provider attachment. Older configurations retain timed provider
-grants. Ordinary HTTP request frames omit unset `stream_id`; the API also
-accepts the empty field emitted by cxx 0.9.125.
+cxx sends `ownership_mode: "connection"` when signed configuration requires a
+provider attachment; configurations without that requirement keep timed provider
+grants. Ordinary HTTP request frames omit unset `stream_id`; the API also accepts
+an empty field.
 Server response authorization permits ordinary extensions of an already
 admitted insecure-host window, while still rejecting shorter or closed windows
 and changed host credentials or IP policy.
@@ -178,10 +172,7 @@ An insecure host's window gates state topics (session, relay, receiver, daemon)
 and each tunneled route's own policy, never the transport itself: the socket is
 admitted and kept on key, status, IP/DNS policy and host expiry alone
 (`StreamAuthorization.transport()`), so `/cron/*` can update an insecure host
-with no window open. Between 2026-10-24 and 2026-11-04 the socket was closed
-silently on a closed window; cxx up to 0.9.123 then answered every cron call
-with a local 503 and never updated, which left about 50 insecure hosts on
-0.9.123 without claim proof.
+with no window open.
 
 ## Staged verification and persistent targets
 
@@ -208,7 +199,7 @@ and service health. Preserve existing native sessions and accepted work; restart
 only the coordinated background services. Then remove staged executables. These
 commands are recovery steps, not permission to enable services on another host.
 
-## Host daemon updates (cxx 0.9.252)
+## Host daemon updates
 
 The system daemon (`cxx-daemon.service`) runs a root-owned private copy of the
 wrapper, `/usr/local/lib/cxx-daemon/cxx`, so a wrapper the daemon account can
@@ -225,27 +216,26 @@ operation and no peer delivery running. The unit's `KillMode=control-group`
 ends every process of the service, so a restart while busy would kill daemon
 work.
 
-- A daemon from 0.9.252 checks every minute, and whenever an operation ends,
+- A self-restarting daemon checks every minute, and whenever an operation ends,
   whether the deployment marker differs from the one it started with. It
   reacts to the marker, not to the replaced binary, because the marker follows
   `daemon-reload` and a restart for it starts binary and unit together. When it
-  is idle it exits non-zero, and the unit's `Restart=on-failure` (in
-  every unit cxx has written, 0.9.251 included; the unit text is unchanged)
-  starts the staged binary. It records its PID in `~/.cxx/daemon/self-restart`
+  is idle it exits non-zero, and the unit's `Restart=on-failure` starts the
+  staged binary. It records its PID in `~/.cxx/daemon/self-restart`
   so reconciles leave the restart to it. Exits are counted per staged marker
   and starting marker in `~/.cxx/daemon/update-restart`, which a process
   starting at the target removes; after three exits that keep coming back at
   the same marker the daemon stops trying and says so. Restaging A, B, A, B
   restarts each time. A manual `cxx daemon run` never restarts itself.
-- An older daemon cannot restart itself. A reconcile restarts it only when its
+- A daemon without self-restart cannot restart itself. A reconcile restarts it only when its
   state directory shows it idle: no operation journal without a result and no
   peer receipt that is not ready. Otherwise it writes
   `/usr/local/lib/cxx-daemon/restart-pending` and a later sync, cron or launch
   asks again.
   - A journal without a result last written before the running process started
-    (`/proc/<pid>/stat`) was left by an earlier process: nothing runs it, and a
-    0.9.251 daemon resolves it as "unknown" only once it reaches the server, so
-    it does not hold the restart. Journals of the running process always count,
+    (`/proc/<pid>/stat`) was left by an earlier process: nothing runs it, and the
+    daemon resolves it as "unknown" only once it reaches the server, so it does
+    not hold the restart. Journals of the running process always count,
     however old: they are its running operations. Peer receipts need no bound,
     because every daemon start marks the earlier ones ready. When the start
     time cannot be read, every unfinished journal counts.
@@ -256,9 +246,8 @@ work.
     (timeout, SIGKILL, OOM, a killed sudo session) would leave it frozen with
     nobody to continue it. What remains is the moment between the second read
     and systemd's stop signal: an operation or peer delivery an old daemon
-    accepts in those milliseconds is ended by the restart. It applies only to
-    daemons from 0.9.251 or older, so once per host, on the first rollout; a
-    daemon from 0.9.252 decides about its own restart under its work lock.
+    accepts in those milliseconds is ended by the restart. A self-restarting
+    daemon decides about its own restart under its work lock instead.
 - A stopped service is started at once by root (sync, cron, launch, install).
   An escalated update never starts a stopped service or enables a disabled
   one; it stages the files and the service runs them when the operator starts
@@ -295,13 +284,12 @@ more than five seconds leaves the work to the one holding it.
 
 A restart also ends a communicator owner that the daemon itself started (only
 when no owner was running for its account), since it runs in the same control
-group; the next managed call starts a new one. That is unchanged from every
-earlier daemon restart, and the idle gate does not wait for that owner's other
-clients.
+group; the next managed call starts a new one. The idle gate does not wait for
+that owner's other clients.
 
-## Warm-cache launches (cxx 0.9.81)
+## Warm-cache launches
 
-### Local content RAM cache (cxx 0.9.128, protocol 3)
+### Local content RAM cache (protocol 3)
 
 Signed configs select protocol 3 for reported cxx >=0.9.128, protocol 2 for
 0.9.122–0.9.127, and protocol 1 for older releases. The new client checks the
@@ -329,7 +317,7 @@ and resource bytes share the existing 64 MiB / 256-scope budget; no disk cache o
 second database is introduced. Owner status exposes `local_hits` alongside the
 existing cache counters. Protocol 2 below remains a compatibility contract.
 
-Owner-mode signed configs also select `communicator_state_protocol:1`; the API
+Signed configs with the communicator enabled also select `communicator_state_protocol:1`; the API
 honors actual authenticated attachments when an old cached config omitted the
 capability declaration. It still refuses detached or wrong-generation execution.
 
@@ -341,7 +329,7 @@ offer the control-state protocol this cxx needs; update the server". Heartbeats,
 and timed provider leases are the mode of a host whose signed config has no communicator.
 Ordinary tunnelled requests, downloads and self-update do not need control state.
 
-### Server-confirmed RAM cache (cxx 0.9.122, protocol 2)
+### Server-confirmed RAM cache (protocol 2)
 
 Signed configs for reported cxx 0.9.122–0.9.127 select
 `orchestrator.communicator_cache_protocol: 2`; older callers keep protocol 1.
@@ -350,8 +338,7 @@ The protocol-1 description below applies only to those older callers.
 Protocol 2 never treats `primed`, a connected socket, a push UUID or a TTL as
 permission to serve bytes. Each selected content/auth/Skill read sends
 `POST /sync/cache` with a fresh UUID and its known resource revisions. The server
-runs the original authorization and read paths, using the authoritative owner RAM snapshot. The legacy unowned test adapter
-uses a repeatable-read database snapshot; production reads open no transaction. Credential
+runs the original authorization and read paths, using the authoritative owner RAM snapshot, and open no transaction. Credential
 exchange and account admission retain their existing transactions and refresh
 owners, outside the content snapshot. A bootstrap carries its auth candidate
 only once; failure to deliver the subsequent result is an unknown outcome.
@@ -384,11 +371,11 @@ replace the cache from a newer request. `/_comm/status.cache` reports protocol,
 bytes, entries, hits, misses and confirmations without resource bodies.
 
 New protocol-2 native launches refuse failed or skipped content/auth checks,
-including the former offline-credential fallback. Existing native processes
+including any offline-credential fallback. Existing native processes
 are not terminated. An older owner cannot silently satisfy protocol 2: clients
 require the owner's confirmation header on successful selected reads.
 
-From cxx 0.9.123, clients inspect `/_comm/status.cache.protocol` before sending
+Clients inspect `/_comm/status.cache.protocol` before sending
 a selected request. If the owner cannot advertise protocol 2, the client obtains
 the same correlated proof directly over authenticated HTTPS and reconstructs
 the reply with the same hash and expiry checks. This temporary path has its own
@@ -397,8 +384,7 @@ native sessions until its normal safe retirement. Writes outside the selected
 read set continue through that owner with their original bodies. Non-rewindable
 request bodies are classified before dispatch too. A missing receipt after an
 application request has already been dispatched is still refused and never
-replayed through the direct path. On 0.9.122, an old owner instead needs the
-existing owner-update lifecycle before a protocol-2 launch can succeed.
+replayed through the direct path.
 
 A reachable
 HTTPS server may still confirm a read during a WebSocket outage; an unreachable
@@ -409,8 +395,7 @@ not a promise that no change can occur after the snapshot.
 
 Warm-cache launches have no switch of their own: whenever the transport and
 central sync are on, the signed config carries
-`orchestrator.communicator_cache_protocol: 1`. (`CXX_COMMUNICATOR_CACHE_ENABLED`
-was removed on 2026-10-14; a leftover line in `.env` is ignored.) A launch
+`orchestrator.communicator_cache_protocol: 1`. A launch
 loads only what it cannot start without; everything else follows from the
 owner. A running owner is current
 by construction: pushed invalidations, reconnect resyncs and the five-minute
@@ -429,9 +414,7 @@ after that invalidation. Invalidations re-run content only for scopes with a
 live lease, so a scope nobody is attached to stays unprimed until the next
 launch or explicit sync performs a full exchange. Explicit `cdx sync` /
 `clx sync` (and the post-update pass) never ask: like `cgx sync`, they always
-run a content exchange. (Fixed 2026-10-17; earlier owners kept a scope primed
-for their whole lifetime, so a host without a live session of an engine kept
-pre-deploy content until `CXX_COMMUNICATOR_SYNC=1 cdx sync`.)
+run a content exchange.
 - **Primed:** cdx/clx run an auth-only bootstrap (`skip_content`, sent as
   `include_content:false`) and apply no content; cgx sends no content exchange
   at all.
@@ -442,21 +425,21 @@ Insecure hosts never use the cache, because their rendered config embeds an
 MCP bearer that expires on a timer, not on an event. `status` shows `primed`
 per scope.
 
-Content and credential work now use separate scope gates and worker locks
+Content and credential work use separate scope gates and worker locks
 (`sync-<scope>.lock`, `auth-<scope>.lock`). An auth-only bootstrap holds only
 the auth lock, so it never waits behind a background content pass. Full
 auth-bearing bootstraps and `auth` operations take both, in content-then-auth
-order. Grok brokers sharing a home now schedule a single content pass.
+order. Grok brokers sharing a home schedule a single content pass.
 
 The server half keeps "always current" true: every input to the content
-renderers emits an event the invalidation filter accepts. This release adds
-the missing `agents.stored` when serve mode returns to `latest`, and a
-content-relevant `host.updated` when `/cron/report` changes a host's stored
+renderers emits an event the invalidation filter accepts, including
+`agents.stored` when serve mode returns to `latest` and a content-relevant
+`host.updated` when `/cron/report` changes a host's stored
 CLI version. Routine reports stay excluded so they cannot loop.
 
-## Launch round trips (cxx 0.9.86)
+## Launch round trips
 
-Each cdx/clx launch still obtains a fresh auth/usage snapshot and a verified
+Each cdx/clx launch obtains a fresh auth/usage snapshot and a verified
 account lease. When the lease confirms the same account and canonical digest
 as that launch's valid, verified snapshot, the wrapper reuses the snapshot and
 applies quota controls from the newer lease. A changed account or digest,
@@ -479,7 +462,7 @@ Identity confirmation and advisory peer discovery run concurrently after bridge
 registration. Confirmation still gates native exec and an unavailable discovery
 still produces an explicit unavailable snapshot.
 
-## Push-triggered updater (cxx 0.9.81)
+## Push-triggered updater
 
 `CXX_COMMUNICATOR_UPDATE_ENABLED=true` adds the signed
 `orchestrator.communicator_update_protocol: 1` (requires transport). The
@@ -525,7 +508,7 @@ deferred.
 `waiting_for_quiet` (with an `agents` count), `applying`, `applied`,
 `requires_root` or `failed`. `doctor` fails on `failed`.
 
-## API level and server minimum (pending release)
+## API level and server minimum
 
 Every cxx binary carries a compile-time protocol level, `communicator.APIVersion`
 (currently `1`). It is an integer independent of the cxx release number and rises only
@@ -535,7 +518,7 @@ signed-config refresh, artifact downloads, the communicator's WebSocket upgrade 
 direct reads, the agent daemon, portal, transfers, housekeeping). The `hello` frame carries
 it as `api_version`.
 
-Since 2026-12-12 the server ignores unknown fields in `hello`, `capabilities`, `heartbeat`
+The server ignores unknown fields in `hello`, `capabilities`, `heartbeat`
 (including its scope and auth objects), `terminate_ack`, request envelopes and `state_*`
 frames with their volatile updates. Known fields are still checked, and a wrong value or a
 failed authorization still closes the connection.
@@ -588,7 +571,7 @@ still reports `api`, and the scheduled cron update path is unchanged.
 
 Enable `CXX_COMMUNICATOR_ENABLED=true` in the API environment and recreate the API.
 The signed wrapper config then includes `orchestrator.communicator_protocol: 1`.
-Old wrappers ignore this optional field. Managed MCP rendering changes to
+Wrappers that do not know this optional field ignore it. Managed MCP rendering changes to
 `cxx communicator mcp <engine>` only once that engine reports a cxx release
 version of 0.9.71 or newer. The reported string has to match a bakery release
 (optional leading `v`, optional prerelease or build). A date-versioned shell
@@ -599,9 +582,8 @@ remain intact. With the capability off, the stdio adapter uses the ordinary HTTP
 MCP endpoint.
 
 Every config-backed engine command binds its verified selected config before
-creating control clients, including commands outside the native lifecycle.
-From cxx 0.9.78 this also covers Codex and Claude after expired-config recovery
-or custom `--config` selection; Grok already binds at that boundary. The one
+creating control clients, including commands outside the native lifecycle,
+after expired-config recovery and with a custom `--config` selection. The one
 signed-config repair read can run before an owner exists, but subsequent auth
 and control requests use the communicator whenever the recovered config enables it.
 
@@ -631,22 +613,22 @@ always prints at least one line: an owner that cannot be reached, answers non-20
 returns no JSON gets `"running":false` with `"error"`, the searched `"runtime_dir"` and its
 `"runtime_dir_source"` (`XDG_RUNTIME_DIR`, `logind` or `tmp`); with the `tmp` fallback (for
 example `sudo` without `XDG_RUNTIME_DIR` and no `/run/user/<uid>`) a `"hint"` names the
-`XDG_RUNTIME_DIR` to retry with. From cxx 0.9.107, when the owner's `version` is a release older
+`XDG_RUNTIME_DIR` to retry with. When the owner's `version` is a release older
 than the `cxx` running `status`/`doctor`, its line also carries `"stale_owner":
 {"current_version", "remedy"}`: allow native
 sessions and finite work to finish so the replaced-executable quiet gate below
 can retire it. If an older owner remains, coordinate its restart only after
 verifying there are no native sessions or in-flight work across the whole owner.
 A version mismatch alone does not establish that stopping it is safe. This is a warning; it does not make
-`doctor` fail. From cxx 0.9.222 an on-demand owner hands itself over (see "Owner
-handover" below), so its `stale_owner` remedy says so and carries `handover_due_by`
-instead of asking to end sessions; only an owner whose handover is suppressed
-(`handover_suppressed` with the reason) keeps the old remedy and warning. From cxx 0.9.220, `stale_owner` of an on-demand owner that reports
+`doctor` fail. An on-demand owner hands itself over (see "Owner handover" below),
+so its `stale_owner` remedy says so and carries `handover_due_by` instead of asking
+to end sessions; only an owner whose handover is suppressed (`handover_suppressed`
+with the reason) keeps the end-sessions remedy and warning. `stale_owner` of an
+on-demand owner that reports
 `executable_replaced` also says how long it has been stale: `since` (RFC 3339),
 `since_source`, `stale_seconds` and `stale_for` (for example `1d 7h`). `since_source`
 is `owner` when the owner reports `executable_replaced_at` itself, and
-`installed_binary_mtime` otherwise: an owner that predates that field is exactly the
-one that cannot be asked for it, so status uses the modification time of the `cxx`
+`installed_binary_mtime` otherwise: for an owner that does not report the field, status uses the modification time of the `cxx`
 running it (the newest install) as a lower bound, and the text says "at least". Without
 a readable or plausible time the four fields are omitted; nothing is estimated for an
 owner whose executable was not replaced. `retire_blocked_by.native_sessions`
@@ -658,7 +640,7 @@ sentence on stderr as `communicator: warning: …`; stdout stays one JSON line p
 and the exit status is unchanged, because the owner keeps working. The host's Operations tab shows
 live server connections and their users, versions and sync timestamps.
 
-From cxx 0.9.220 an owner's status also carries `started_at` (process start). While
+An owner's status also carries `started_at` (process start). While
 the control connection is down it carries `disconnected_since`, `last_attempt_at` and
 `failed_attempts` beside `last_error`; they disappear with the next connection.
 
@@ -676,8 +658,8 @@ shown, bounded to 400 printable characters on one line, in the error a managed c
 prints. Socket mode is 0600. A filesystem lock elects
 one owner; only that owner removes a stale socket. No TCP listener is exposed.
 
-Each server (and each deep scope) gets its own `cxx-comm-<hash>` directory. From cxx
-0.9.143, resolving a socket also sweeps that runtime root at most once an hour (a
+Each server (and each deep scope) gets its own `cxx-comm-<hash>` directory. Resolving
+a socket also sweeps that runtime root at most once an hour (a
 `.cxx-comm-sweep` stamp; one stat otherwise; at most 256 candidates a pass): a
 directory is removed only when it is private and this user's, unchanged for an hour,
 holds nothing but lock files, sockets and logs, every lock in it (`owner.lock`,
@@ -685,8 +667,7 @@ holds nothing but lock files, sockets and logs, every lock in it (`owner.lock`,
 those locks while it renames the directory to `.cxx-comm-reap-*` and then deletes it;
 the next user re-creates the directory. A lock acquisition that opened a file the sweep
 then unlinked notices that the path names a different file and opens it again, so two
-holders never split one lock (feedback 3e2df8d1: 558 abandoned directories, about 70 a
-day). Every process also sweeps the short root `/tmp/cxx-<uid>`, which deep scopes
+holders never split one lock. Every process also sweeps the short root `/tmp/cxx-<uid>`, which deep scopes
 use. Go test binaries never sweep automatically.
 Each process holds a local streaming lease; a surviving client restarts a crashed
 owner. The last lease starts a five-minute idle period, after which the owner
@@ -697,8 +678,7 @@ A long-running client (a session's supervising wrapper and its agent broker, a
 dial fails, the same way it first did (live owner record, then the runtime root above).
 When a replacement owner binds in a different root, for example after `/run/user/<uid>`
 appears or after a self-update moves an owner from `/tmp/cxx-<uid>`, the client follows
-it on its next call. It also waits for an owner it starts itself at that fresh path. A
-session started on 0.9.90 or earlier still keeps its original path and needs a restart.
+it on its next call. It also waits for an owner it starts itself at that fresh path.
 
 Because a lease (agent worker, host daemon, native launch) blocks that idle exit,
 an on-demand owner also watches its own executable. When any `cxx update` (cron,
@@ -708,74 +688,58 @@ sync worker or scope pass is in flight and no native agent runs for the OS user
 (the updater's quiet gate, probed at most every 30 s), the owner closes admission,
 drains in-flight work for up to the terminate bound and exits. Lease holders redial
 and start the installed binary; a request refused while draining is a definitive
-"not sent". From cxx 0.9.220 a
-replaced owner that has to wait also reports `executable_replaced_at` (when it first
+"not sent". A replaced owner that has to wait also reports `executable_replaced_at` (when it first
 saw the replacement, to the five-second supervise tick) and, after a failed quiet
 probe, `retire_blocked_by: {"native_sessions": [engines], "checked_at"}` with the
 engines `agentquiet.Busy` listed.
 
 The quiet gate is per OS user, not per owner: `agentquiet.Busy` probes the
-`.cxx-housekeeping.lock` of all four engines, plus `.cgx-sessions.lock` for Grok. On a workstation where some managed
-Codex or Claude session is always running, a replaced on-demand owner therefore never
-retires; it keeps serving its clients and starts its workers from the installed path,
-that is from the newer binary (observed 2026-10-28 on biest.eulie.de: a 0.9.127 owner,
-three days old, `executable_replaced: true` with five leased sessions, while a running
-`clx` session held the Claude lock). This is deliberate and unchanged: retiring under live sessions would force
-them onto a newer binary mid-session. Orchestrator feedback a9762f0e (2026-11-27, a
-0.9.209 owner outliving the 0.9.213 and 0.9.215 installs under a permanent `clx` and
-`cdx`) asked for a handoff while sessions run. It was declined: an owner exit drops
-every state stream, lease and receiver attachment of sessions that an older `cxx`
-started and hands them to a newer owner. That recovery is covered by tests against a
-simulated API only, and the report of a live session that stopped taking calls after
-such a disruption (feedback 86c4ccc0) is still unexplained. The gate therefore stays,
-and the wait is made visible instead: `stale_owner` says how long, and after an hour
-`status` and `doctor` warn (see above). Remedy: let those sessions end; the owner then
-retires by itself within about a minute.
+`.cxx-housekeeping.lock` of all four engines, plus `.cgx-sessions.lock` for Grok.
+On a host where some managed session is always running, that gate alone would
+never let a replaced owner retire, so an on-demand owner hands over instead.
 
-**Owner handover (cxx 0.9.222).** The wait above did not hold up: on biest.eulie.de
-(2026-11-29) a 0.9.215 owner kept serving auth sync, provider leases, their state
-streams and the account-switch routes for hours under 0.9.220 installed, so fixes that
-lived in the owner never ran. A replaced on-demand owner now hands over while native
-sessions run. 30 s after it first saw the replacement it waits only for a quiet moment
-of its own work (no request, shared call, sync worker, scope pass or accepted remote
+**Owner handover.** A replaced on-demand owner hands over while native sessions
+run. 30 s after it first saw the replacement it waits only for a quiet moment of
+its own work (no request, shared call, sync worker, scope pass or accepted remote
 execution in flight) and then closes admission, drains and exits as above. Past a
-10-minute bound it hands over anyway, with the existing bounded terminate drain. The
-clients recover exactly as after a crash, a console terminate or the below-minimum
-`RetireNow`. Lease and state clients redial every 1–5 s, and `DialState` starts the
-installed binary. The server keeps a connection-owned provider lease for 5 minutes
-without an attachment and accepts the re-attach from any owner of the same host.
-Receivers reconnect with a fresh epoch. A launch whose first provider attachment falls
-into the drain retries it for up to 10 s instead of failing with "provider owner
-attachment required". A live or bounded handover happens at most once per installed
-binary and owner namespace. It is recorded (mode 0600) in `~/.cxx/owner-handover/`
-before the owner stops. A successor that still reads as replaced against the same
-install keeps the fully quiet gate, so a handover that did not take effect cannot loop.
-An unreadable or unwritable record keeps that gate too. `status` reports
-`handover_due_by`, or `handover_suppressed` with the reason. The owner lock still
-elects a single owner. This reverses the decision on feedback a9762f0e above. The
-recovery path it relies on is the one every crash already takes, and the alternative
-was owners that never retire. The targeted terminate from the console stops
-the owner at once and is safe only after verifying that there are no native sessions or
-in-flight work across the whole owner. Grok sessions
-hold the housekeeping lock only while cgx sets up the private runtime
-(`grok.NewRuntime` releases it); their lifetime lease is `~/.grok/.cgx-sessions.lock`
-(shared, duplicated into the native child). Before this was fixed the gate did not
-probe it and reported Grok as quiet under a running session (orchestrator feedback
-a7f31331); `agentquiet.Busy` now also takes an exclusive, non-creating probe of that
-lease (`sessionguard.GrokSessionActive`) and lists `grok` while it is held. `cgx login`
+10-minute bound it hands over anyway, with the existing bounded terminate drain.
+The clients recover exactly as after a crash, a console terminate or the
+below-minimum `RetireNow`. Lease and state clients redial every 1–5 s, and
+`DialState` starts the installed binary. The server keeps a connection-owned
+provider lease for 5 minutes without an attachment and accepts the re-attach from
+any owner of the same host. Receivers reconnect with a fresh epoch. A launch whose
+first provider attachment falls into the drain retries it for up to 10 s instead
+of failing with "provider owner attachment required". A live or bounded handover
+happens at most once per installed binary and owner namespace. It is recorded
+(mode 0600) in `~/.cxx/owner-handover/` before the owner stops. A successor that
+still reads as replaced against the same install keeps the fully quiet gate, so a
+handover that did not take effect cannot loop. An unreadable or unwritable record
+keeps that gate too; such an owner keeps serving its clients and starts its
+workers from the installed path, `stale_owner` says how long it has waited, and
+after an hour `status` and `doctor` warn. `status` reports `handover_due_by`, or
+`handover_suppressed` with the reason. The owner lock still elects a single owner.
+The targeted terminate from the console stops the owner at once and is safe only
+after verifying that there are no native sessions or in-flight work across the
+whole owner.
+
+Grok sessions hold the housekeeping lock only while cgx sets up the private
+runtime (`grok.NewRuntime` releases it); their lifetime lease is
+`~/.grok/.cgx-sessions.lock` (shared, duplicated into the native child).
+`agentquiet.Busy` takes an exclusive, non-creating probe of that lease
+(`sessionguard.GrokSessionActive`) and lists `grok` while it is held. `cgx login`
 holds the same lease while it runs and therefore also counts as busy. Only a held
 flock counts: a leftover lease file of any age, a runtime directory or a dead
-session never blocks the gate. Orphaned Grok leaders hold neither lock after a clean
-cgx exit (cgx unlocks the shared open file description) and never close the gate;
-they are removed by the Grok orphan reaper (`docs/interface-cgx.md` → Orphan
-reaper), which runs from the maintenance tick and is not itself deferred by the
-gate. A wrapper killed without unlocking leaves the lease held for as long as a
-child that inherited it lives: that is a live holder by design, and it clears when
-the process exits. The gate cannot import the reaper's process-identity checks
-(`internal/grokreap` depends on `agentquiet` through `internal/grok`), so it
-deliberately decides by the lock alone.
+session never blocks the gate. Orphaned Grok leaders hold neither lock after a
+clean cgx exit (cgx unlocks the shared open file description) and never close the
+gate; they are removed by the Grok orphan reaper (`docs/interface-cgx.md` →
+Orphan reaper), which runs from the maintenance tick and is not itself deferred by
+the gate. A wrapper killed without unlocking leaves the lease held for as long as
+a child that inherited it lives: that is a live holder by design, and it clears
+when the process exits. The gate cannot import the reaper's process-identity
+checks (`internal/grokreap` depends on `agentquiet` through `internal/grok`), so
+it deliberately decides by the lock alone.
 
-From cxx 0.9.77, reconnect and owner replacement are independent of the engine
+Reconnect and owner replacement are independent of the engine
 whose config first started the owner. If that file is missing, invalid, suspended
 or disables the transport, another signed config from active sync scopes or the
 user's Codex/Claude/Grok/Kimi config paths can supply transport policy. Candidates must
@@ -785,14 +749,7 @@ files and foreign configs do not.
 
 A symlinked, missing or non-0700 logind directory is never trusted. An explicit
 custom `XDG_RUNTIME_DIR` is a deliberately separate namespace (isolated tests,
-containers) with its own owner and fences. Upgrading from a release before 0.9.75 does
-not move an existing owner: a `/tmp/cxx-<uid>` owner started by an older Codex
-MCP adapter keeps serving the processes already attached to it. Owners before
-0.9.75 also never exit when idle, so that stray owner outlives its last client.
-After installing 0.9.75, end or restart the Codex sessions started before the
-update, then stop the leftover owner: `ss -xlp | grep "/tmp/cxx-$(id -u)/cxx-comm"`
-names its PID, and with no clients attached it holds no work. Afterwards only the
-`/run/user/<uid>` socket should remain listening.
+containers) with its own owner and fences.
 
 ## Data and auth ownership
 
@@ -823,14 +780,14 @@ retries, scheduled content passes) send `X-Cxx-Unattended: 1` from the worker,
 since no caller waits on them. On an insecure host with a closed window the
 server answers such a request `423 insecure_pending` without opening an approval
 request; launches and explicit syncs stay attended and still open one
-(since cxx 0.9.167).
+
 It invokes the existing headless sync machinery with concurrent sync explicitly
 enabled, preserving each scope's environment and signed config path. Scope
 registrations are removed when their last client lease closes. Files update
 atomically using the existing writers. Native settings that are only read at
 startup become effective on the next launch.
 
-### Content-change notices (cxx 0.9.96)
+### Content-change notices
 
 A running model loaded its instructions and Skill list at startup, so a pushed
 content pass alone never reaches it. Every `bootstrap`, `content` and `skills`
@@ -847,7 +804,7 @@ When any digest moved, the worker publishes one opaque generation under
 `~/.cache/codex-orchestrator/content-notices/<engine>-<scope>` (the
 `authnotice` mechanism, without content). Host maintenance removes the
 per-session files of either mailbox a week after that session's last notice;
-a notice itself expires after a day. Claude content passes now also refresh
+a notice itself expires after a day. Claude content passes also refresh
 the `/skills` fingerprint, because MCP-served Skills leave no file behind.
 `~/.claude.json` is not digested: Claude Code rewrites it on its own.
 
@@ -874,20 +831,20 @@ They converge at the next launch or nightly `cxx cron run --due`.
 `GET /host/communicator/connect` upgrades to WebSocket protocol 1, authenticated
 with the host key and the existing IP policy. Every frame still performs fresh
 authorization. Its host row, API kill switch and inherited reverse-DNS default
-come from one database admission snapshot; the latter is evaluated at that
-snapshot rather than after any IP-binding write. Compiled query plans retain no
-credentials or result rows, and the 15-second connection recheck remains active.
+come from the owner's in-memory state; the latter is evaluated at that
+state rather than after any IP-binding write. The 15-second connection recheck
+remains active.
 A `hello` identifies protocol,
 username and cxx version. UUID-correlated `request`/response frames preserve HTTP
 method, relative path, permitted headers, status and base64 body. Account lease
 acquisition and heartbeat/release (`/auth/sessions` and its two lifecycle routes),
 the account pool read `GET /auth/accounts` and the live switch routes
-`/auth/sessions/switch-request`, `/auth/sessions/switch` and (cxx 0.9.216)
+`/auth/sessions/switch-request`, `/auth/sessions/switch` and
 `/auth/sessions/pause` use the same transport and retain their engine/session
 identities. The snapshot of a lease's `provider` state stream carries
 `pause: {round, deadline, ready}` (`null` outside a pause round): the server's
 request to that one session to hold itself for an account switch
-(`docs/interface-clx.md` → Pause, switch, resume). From cxx 0.9.222 a Claude switch is
+(`docs/interface-clx.md` → Pause, switch, resume). A Claude switch is
 normally written mid-turn without any hold (`docs/interface-clx.md` → Mid-turn switch), and it
 sends nothing new through the owner either. Its fallback, a forced boundary (`docs/interface-clx.md` → Forced boundaries), is local: it uses only the hook gate files and
 `force.lock` in the scope's marker directory and sends nothing new through the owner; a
@@ -902,8 +859,8 @@ The server also refuses, before dispatch, every route the owner sends over its o
 stream (wrapper artifacts under `/wrapper/v2/bin/`, `/wrapper/v2/download*`,
 `/wrapper/download*`, any `/download` or `/attachments/` path, watchdog and connect
 paths) on every equivalent path form, so the router never buffers a binary or attachment
-for a control frame. One frame is answered rather than refused: cxx 0.9.71–0.9.74 owners
-route only paths containing `/download` or `/attachments/` (or ending in `/stream`) to HTTPS,
+for a control frame. One frame is answered rather than refused: owners from cxx 0.9.71 to
+0.9.74 route only paths containing `/download` or `/attachments/` (or ending in `/stream`) to HTTPS,
 so their self-update `GET /wrapper/v2/bin/cxx/{os-arch}/v{version}/cxx` arrives
 as a frame, and those owners have no fallback for a refusal. The server answers exactly that
 `GET` (no query, strict segments) with a 307 to the relative
@@ -922,15 +879,15 @@ that request only and the socket stays open: `502 communicator_response_too_larg
 repeatable read, `409 communicator_outcome_unknown` for anything that may have changed
 state, since the operation has already run. The same rule covers a fault after the
 request was handed to the router (a write is reported as unknown, never as a retryable
-5xx) and topology bookkeeping can no longer replace the reply of a request that already
-ran. From cxx 0.9.75 the local owner retries an idempotent read once on its HTTPS transfer.
+5xx) and topology bookkeeping cannot replace the reply of a request that already
+ran. The local owner retries an idempotent read once on its HTTPS transfer.
 POST bootstrap qualifies only with explicit `include_auth:false`, no auth candidate
 and no session admission. Completed operations that cannot safely be repeated,
 including auth stores and MCP calls, return `409 communicator_outcome_unknown`
 to prevent existing client retry loops from replaying them. The local allow-list strips
 trailing slashes the same way the API router does.
 
-From cxx 0.9.78, the MCP stdio adapter accepts a correlated response only when
+The MCP stdio adapter accepts a correlated response only when
 exactly one of `result` and `error` is present. A lone `result: null` is valid.
 An error must be an object with an integer `code` and a string `message`;
 null errors, missing fields, and contradictory envelopes return the existing unknown-outcome error with the
@@ -979,7 +936,7 @@ use separate HTTPS transfers owned by the communicator. Cron checks and sync
 status use the shared control connection. Signed wrapper config
 refresh also remains available over HTTPS for capability rollback.
 
-From cxx 0.9.74, independent HTTPS transfers and signed fallback enforce the
+Independent HTTPS transfers and signed fallback enforce the
 same managed route inventory and host-key binding as control frames. Watchdog
 streams remain supported. Cookies, forwarding headers and caller replacement
 host keys are removed; engine and session credentials are retained. Large MCP
@@ -999,20 +956,17 @@ update probe that names that release, also goes over direct HTTPS when no owner 
 started or reached, or when the owner answers `503 communicator_unavailable` (control
 channel down or refused); repeating it is harmless, and its body is replayed only when
 the request can rebuild it. A credential verdict (`401`/`403` with
-`X-Cxx-Communicator-Refusal`) is returned as is. Without this a server that refused the
-channel turned every nightly update into a local 503 (2026-10-24 to 2026-11-04, ~50
-insecure hosts on cxx 0.9.123); wrappers before this release keep that behaviour, so the
-server must keep the transport open for every wrapper version in the fleet.
+`X-Cxx-Communicator-Refusal`) is returned as is. Older wrappers lack this fallback, so
+the server keeps the transport open for every wrapper version in the fleet.
 
-`POST /claude/banked-resets/report` (cxx 0.9.226) is newer than owners that keep
-running an old binary while the user's native sessions run. Such an owner refuses
-it locally with a plain `403 communicator route forbidden` (no
-`X-Cxx-Communicator-Refusal`), which proves nothing reached the server, and since
-cxx 0.9.227 the wrapper then sends that one idempotent report over direct HTTPS. A
+`POST /claude/banked-resets/report` is newer than owners that keep running an old
+binary while the user's native sessions run. Such an owner refuses it locally with a
+plain `403 communicator route forbidden` (no `X-Cxx-Communicator-Refusal`), which
+proves nothing reached the server, and the wrapper then sends that one idempotent report over direct HTTPS. A
 server 403 (a JSON verdict such as `host_*` or `engine_disabled`) and every other
 path keep the owner's answer.
 
-From cxx 0.9.203, startup recovery fetches the signed config and verified wrapper
+Startup recovery fetches the signed config and verified wrapper
 download directly from the HTTPS origin, even if a local owner is running.
 Expired config renewal and maintenance assignment discovery use the same direct
 config route. The foreground recovery probe goes directly to `/cron/check`
@@ -1020,7 +974,7 @@ with `probe: true`. This keeps the update channel independent of the owner and
 surfaces its underlying TLS error when unavailable. See
 [startup update recovery](interface-cdx.md#startup-update-recovery).
 
-From cxx 0.9.204, an error generated during strict cache admission may carry
+An error generated during strict cache admission may carry
 an optional `error.cause` with a fixed connectivity category, such as
 `tls_unknown_authority`. The wrapper uses it for the terminal diagnostic.
 The HTTP status and `error.code` still control retry and admission, including
@@ -1032,7 +986,7 @@ WebSocket library and records the server's own verdict in `last_error` (for exam
 IP)`), and local `503 communicator_unavailable` replies carry that text in `message`, so a
 wrapper prints the same actionable diagnosis it would over direct HTTPS (an IP binding
 to release, a revoked key, the capability switched off) instead of "API offline".
-From cxx 0.9.220 a `503 communicator_unavailable` for a request that never reached the
+A `503 communicator_unavailable` for a request that never reached the
 control channel also carries a top-level `connection` object beside `error`:
 `cause` (`handshake_rejected`, `handshake_timeout`, `connection_lost`, `owner_stopping`,
 `communicator_disabled`, or one of the connection causes above such as
@@ -1043,7 +997,7 @@ recognized), `handshake_http_status` (only for `handshake_rejected`),
 unknown outcome (409) never carries it.
 The connection dial, like every wrapper call to the orchestrator, tries IPv4 first and then
 IPv6 alone. Under a deadline (the owner's 20-second dial) the IPv4 attempt gets at most half
-of it, so an A lookup that hangs for an AAAA-only orchestrator name no longer starves the
+of it, so an A lookup that hangs for an AAAA-only orchestrator name cannot starve the
 IPv6 attempt: `cause` and `last_error` name that attempt's failing layer (for example
 `timeout` on a broken IPv6 route) instead of `dns_lookup_failed` with
 `lookup <host>: i/o timeout`. When the IPv6 attempt finds no address, the IPv4 failure is
@@ -1054,7 +1008,7 @@ A refusal that is a verdict on the host's own credentials keeps its status: `401
 `403 host_<status>` are returned for a request that never reached the control channel with the
 server's own status and body, as direct HTTPS answered every route. The wrappers' clients return a
 4xx at once (no retry) and classify it as a verdict (a Grok session whose refresh gets a `401`
-ends, exactly as before the communicator); a `503` they retry for about a second and bridge with
+ends, as over direct HTTPS); a `503` they retry for about a second and bridge with
 cached auth. Everything that is the channel being unavailable stays the retryable
 `503 communicator_unavailable`: `403 communicator_disabled`, the `api_disabled` kill switch, 5xx,
 a timeout, a dropped connection. The verdict describes only the last connection attempt; the next
@@ -1095,17 +1049,14 @@ work outcomes keep their existing retry contracts. A failed connection alone
 never enables transport downgrade: HTTPS fallback requires a verified signed
 config disabling the capability. Native clients survive connection/owner loss.
 
-From cxx 0.9.74, the MCP stdio adapter retains this distinction in JSON-RPC
+The MCP stdio adapter retains this distinction in JSON-RPC
 error data (`code`, `http_status`, `outcome_unknown`) and keeps the original request
 ID. Unknown outcomes instruct the caller to verify the result before retrying with
 the original idempotency or claim identifiers. Incomplete or miscorrelated replies
-also return a correlated unknown-outcome error. From cxx 0.9.91 the data also carries
-`retryable`. A local `503 communicator_unavailable` sets it to true for a request
+also return a correlated unknown-outcome error. The data also carries `retryable`. A local `503 communicator_unavailable` sets it to true for a request
 that never reached the control channel and says the request was not sent.
-From cxx 0.9.220 that answer also says why and since when, so a caller can tell a
-deploy's 502 from a lasting outage and decide between waiting and isolating
-(feedback 34e0c74b: three `git_join` calls answered only "reconnecting" for minutes
-while the handshake was refused with HTTP 502). The established sentence is followed
+That answer also says why and since when, so a caller (for example of `git_join`) can
+tell a deploy's 502 from a lasting outage and decide between waiting and isolating. The established sentence is followed
 by, for example, "Cause: the orchestrator currently answers the communicator handshake
 with HTTP 502 (its API is restarting or not reachable behind its proxy, as during a
 deploy); disconnected since 2026-11-28T16:06:02Z, last attempt 2026-11-28T16:09:58Z,
@@ -1116,29 +1067,28 @@ status` shows the current state." and the data gains `cause`,
 unchanged. The adapter forwards only the owner's `connection` values after validating
 each (an allowlisted cause, a status from 100 to 599, RFC 3339 timestamps, a bounded
 counter) and writes the sentence from fixed wording; the owner's `message` is never
-shown to the model. An owner older than 0.9.220 sends no `connection` object: the
-adapter then recognizes the owner's fixed phrases at the start of `message`
+shown to the model. When an owner sends no `connection` object, the
+adapter recognizes the owner's fixed phrases at the start of `message`
 (including the three status digits of a refused handshake), so the cause is named
 there too, without timing. An outage it cannot classify keeps the plain sentence.
 A gateway failure (HTTP 502, 503 or 504) also sets it for the existing MCP
 content-read allowlist, including `skill_list`, `skill_retrieve` and `skill://`
 resource reads. For a mixed batch, this hint applies to the individual read.
-From cxx 0.9.234 the same read hint covers HTTP 401 `agent_bridge_expired`: in a
+The same read hint covers HTTP 401 `agent_bridge_expired`: in a
 receiver session the native broker renews the expired bridge credential for the
 next call, so exactly one call fails while its neighbours succeed. A write keeps
 `retryable: false`, because the bridge proof is also checked after a mutation
-committed. Every other refusal now names the validated status and code in the
+committed. Every other refusal names the validated status and code in the
 message, for example "CoCo request rejected (HTTP 403, communicator_request_failed)."
-(`communicator_request_failed` means the upstream sent no valid code), instead of
-the fixed "CoCo communicator unavailable or request rejected": native clients show
-only the message, not `error.data` (feedback 1d99901b). The read hint names them too.
+(`communicator_request_failed` means the upstream sent no valid code), because native
+clients show only the message, not `error.data`. The read hint names them too.
 Every tool takes the same `POST /mcp` path, so a short redial window can fail one
 call while neighbouring calls succeed. The caller decides whether to retry.
 The server serves at most 128 request frames at once per control connection and
 refuses one more with HTTP 429 `communicator_busy` before authorization and
 dispatch. That happens mostly right after a reconnect, when every request that
 waited for the connection is sent at once beside the receivers' delivery
-long-polls. From cxx 0.9.234 the refusal carries a JSON body with that code and
+long-polls. The refusal carries a JSON body with that code and
 `Retry-After: 1`. An owner rebuilds both from the frame's `error` field when an
 older server sent an empty body, so every local consumer sees the code. The
 adapter then sets `retryable: true` for any request, read or write, keeps
@@ -1146,7 +1096,7 @@ adapter then sets `retryable: true` for any request, read or write, keeps
 `retry_after_seconds` (the server's delta-seconds `Retry-After`, bounded to
 1–60, default 1). The native session broker passes that one header through.
 A 429 without that code keeps `retryable: false`. Bounded `claims/status`
-renewal retries also cover the busy refusal (feedback 13757944).
+renewal retries also cover the busy refusal.
 Error conversion omits upstream bodies and credentials. The adapter performs no
 automatic replay.
 An oversized reply rejected after dispatch also carries `outcome_unknown: true`:
@@ -1230,7 +1180,7 @@ socket finish as `communicator_outcome_unknown`, and no session is stopped or
 replayed. Sessions are stopped through their own contracts: cooperative close
 (`POST /admin/agent-sessions/{id}/close`), ending the server-side record
 (`…/close/force`, which does not signal the process) and, only for sessions a host
-daemon launched, a daemon stop (`POST /admin/daemon-sessions/{id}/stop`). Managed native launches from cxx 0.9.85 also support the identity-bound native stop (`POST /admin/agent-sessions/{id}/stop`) described below.
+daemon launched, a daemon stop (`POST /admin/daemon-sessions/{id}/stop`). Managed native launches also support the identity-bound native stop (`POST /admin/agent-sessions/{id}/stop`) described below.
 `POST /admin/communicators/{id}/terminate` asks the owner *process* to stop, for an owner that
 announced the capability above, and says only what the server observed: `acknowledged_closed`
 (the addressed process acknowledged, then its connection closed), `acknowledged` (acknowledged,
@@ -1257,8 +1207,7 @@ The communicator has an integer API level of its own, separate from the cxx
 release number. The server states two integers, named exactly `api_version`
 (the level it speaks) and `min_api` (the effective minimum), at the top level of
 the unauthenticated `GET /versions`, the `ready` frame of
-the control socket and its `pong` and `heartbeat` replies. Absent fields mean an
-older server and are harmless. Wire shape and operator control are in
+the control socket and its `pong` and `heartbeat` replies. Absent fields are harmless. Wire shape and operator control are in
 `docs/interface-api.md` (Communicator API level).
 
 A client compares its own built-in level with what it reads:
@@ -1283,14 +1232,14 @@ the change publishes `settings.changed`, which already sends connected
 communicators a policy invalidation (and the payload-free `update_available`
 trigger when push updates are enabled).
 
-## Emergency bypass (cxx 0.9.141)
+## Emergency bypass
 
 `cxx emergency <engine>` never touches the communicator. It is intercepted
 before `communicator.Configure`, takes no sync job, lease, auth session or
 housekeeping gate, and replaces the process with the native CLI, so a wedged
 communicator, journal or lease cannot block it. It is available only on hosts
 whose verified signed config says `host.secure=true`. See
-[Emergency mode](interface-cdx.md#emergency-mode-cxx-09141).
+[Emergency mode](interface-cdx.md#emergency-mode).
 
 ## Rollout and checks
 
@@ -1311,7 +1260,7 @@ routing, identical-read coalescing, unknown write outcomes, signed engine
 selection, and six real MCP processes across all four engines reconnecting after
 both remote disconnect and local owner crash.
 
-## Persona links (cxx 0.9.222)
+## Persona links
 
 The authoritative assignment refresh (cron run, maintenance forced by engine drift,
 including a launch refused with host-scope `engine_disabled`, and `cxx update`)
@@ -1324,10 +1273,9 @@ resolving to this cxx. Foreign files, other targets, and suspended or unprobed e
 never touched. A directory the process cannot write is skipped silently at runtime (no
 sudo). `cxx doctor` (from the newest signed config on disk, no API) and the engine
 doctors report the remaining drift as a "Persona links" warning with the repair
-commands. Windows has no persona links. (2026-11-29: lab.uggs.io kept a stale `cdx` and
-got no `clx` after its engines changed from Codex to Claude.)
+commands. Windows has no persona links.
 
-## Central sync ownership (cxx 0.9.73)
+## Central sync ownership
 
 `CXX_COMMUNICATOR_SYNC_ENABLED=true`, together with the transport flag, adds the
 signed `orchestrator.communicator_sync_protocol: 1` capability. Roll out the
@@ -1337,11 +1285,13 @@ replaced with the new communicator; native sessions are not restarted. Older wra
 Startup bootstrap, explicit sync, skill probes and pushed content converge through
 finite `communicator-worker` operations. These reuse the existing per-engine
 writers without entering persona startup, installers, cron or service setup.
+Workers run with `CXX_COMMUNICATOR_SYNC=1`, so they never register a sync scope
+of their own.
 Content refresh also fetches and verifies the signed wrapper configuration over
 the shared transport and persists it under the existing config lock. The
 worker holds a short native-home fence; identical concurrent content operations
 share their result, while different homes and engines can progress independently.
-The broad session-lifetime content gate no longer applies to managed sync.
+Managed sync takes no session-lifetime content gate.
 `--allow-concurrent-sync` remains accepted for legacy compatibility.
 
 Each active auth scope registers its existing account and session identifiers.
@@ -1372,9 +1322,8 @@ An account-targeted `auth_changed` frame resynchronizes every auth scope of the
 engine that a registered job names with that account, or that has not reported an
 account yet. A native home shares one credentials file and one scope across all of
 its leases. A lease registered before a live switch still names the previous
-account and may be the job the scheduler elected. Before cxx 0.9.215 that stale job
-alone decided the match, so the push for the account every session was now bound to
-was dropped. The worker now reports the account it actually synchronized
+account and may be the job the scheduler elected, so the worker reports the account
+it actually synchronized
 (`account_id` in the sync result, resolved from the current binding) and the scope
 shows that account.
 
@@ -1401,27 +1350,22 @@ verifying that the credential kept is the intended one for the account, without 
 credentials. There is no force-clear command. A stale marker with a differing server head still
 needs that operator decision; the clearer message is not automatic recovery.
 
-From cxx 0.9.221 the marker means only what it says: an upload that may have been
-offered. The worker still writes it before every auth-capable pass, but removes it after
+The marker means only what it says: an upload that may have been offered. The worker still writes it before every auth-capable pass, but removes it after
 a pass whose result carries `no_auth_candidate` (the persona proved that nothing was
-offered for that generation), whatever the outcome; until then an error without an HTTP
-status counted as an unknown upload even on a retrieve-only exchange, and the marker
-outlived every later pass. Claude sets the flag for a session sync that stayed a
+offered for that generation), whatever the outcome. Claude sets the flag for a session sync that stayed a
 retrieve, and for every pass over Claude Code's dead-token clear, which is never a
 candidate: a marker naming that clear skips the read-back and runs the heal, and the
-in-process gates ignore it (see `docs/interface-clx.md`). From cxx 0.9.222 Codex sets the
-flag too: a pass sent an auth store exactly when `SessionAuthSyncResult.Offered` is true,
+in-process gates ignore it (see `docs/interface-clx.md`). Codex sets the flag too: a pass sent an auth store exactly when `SessionAuthSyncResult.Offered` is true,
 so a retrieve-only pass that failed (an unverified head, a transport error on the
 retrieve) settles its marker instead of blocking every later launch and post-run upload.
 A pass that failed before any network call (FQDN guard, client, path, foreign account
 directory) reports it for Codex and Claude.
 
-Also from cxx 0.9.222 a marker that names the current, still usable generation which the
+A marker that names the current, still usable generation which the
 server already held (Codex: the canonical-generation ledger; Claude: `generation.json`
-bound to a canonical digest) records no upload that could lose a credential. Markers
-that cxx 0.9.220 left behind over usable credentials are exactly these. The worker runs
+bound to a canonical digest) records no upload that could lose a credential. The worker runs
 such a pass as a regular one and reports `pending_resolved`, and the in-process gates
-(session sync, idle and post-run upload, non-managed bootstrap) no longer refuse over
+(session sync, idle and post-run upload, non-managed bootstrap) do not refuse over
 it. A read-back that finds the server holding exactly the local credentials, verified,
 or that adopts a verified newer head, also reports `pending_resolved` (with
 `no_auth_candidate`), so it settles even when the acknowledgement is held (logout
@@ -1507,7 +1451,7 @@ fixtures use isolated HOME and runtime directories.
 
 ### First-sync capabilities
 
-Starting with cxx 0.9.79, Codex, Claude, Grok and Kimi HTTP clients send
+Codex, Claude, Grok and Kimi HTTP clients send
 `X-Wrapper-Version` from the running binary, including finite workers. The API
 uses it only for the selected engine's config-rendering capabilities, so a fresh
 installation can receive the stdio MCP adapter before its first version report.
@@ -1515,7 +1459,7 @@ The signed config's target version does not stand in for the running version.
 Older clients without the header retain the stored-version behavior; old and
 non-release callers still fail the existing communicator version gate.
 
-## Topology workspace and native stops (0.9.85)
+## Topology workspace and native stops
 
 The topology inspector opens technical fields on demand. Chat and Spawn reuse the Clients workspace; filters and collapsing change only presentation and never infer a parent. Color represents connection health.
 
@@ -1524,7 +1468,7 @@ Native-session process stop is a separate session-bridge protocol, not a communi
 
 ### Coordinated owner cutover: active legacy processes
 
-From cxx 0.9.126, relay registration advertises `control_state_protocol: 1`
+Relay registration advertises `control_state_protocol: 1`
 when the signed communicator configuration enables it. Such relays require the
 state stream and do not fall back to HTTP polling when the local endpoint fails.
 Older detached relays can make authenticated empty waits, without discovering
@@ -1573,7 +1517,7 @@ The shared protocol applies equally to Codex, Claude, Grok, and Kimi; transport
 liveness does not prove task progress or successful execution.
 
 
-### Communication acknowledgement ambiguity (0.9.133)
+### Communication acknowledgement ambiguity
 
 Peer acceptance and native exposure are separate phases. Unconfirmed acceptance
 remains tracked under its original claim during reconnect; informational auto
@@ -1584,15 +1528,13 @@ background SQL loop is introduced; reconciliation runs only for pending admissio
 Process loss retains the server's unknown/ambiguous outcome rather than inventing
 completion or resubmitting the work.
 
-## Resource claim reconnect waiting (cxx 0.9.147)
+## Resource claim reconnect waiting
 
 The MCP claim client bridges a temporary native-attachment reconnect gap by
 retrying only the private broker's explicit pre-dispatch rejection, for at most
-two minutes and for acquire within its 25-second call budget. From cxx 0.9.234 an
-acquire still refused when that budget ends, and an `agent_list` refused before
+two minutes and for acquire within its 25-second call budget. An acquire still refused when that budget ends, and an `agent_list` refused before
 dispatch, return a typed `retryable`/`not_sent` error with the validated outage
-fields; the broker keeps the owner's `connection` object for it. From cxx 0.9.240
-`quota_get` does the same, so a quota read during an API restart says it was not
+fields; the broker keeps the owner's `connection` object for it. `quota_get` does the same, so a quota read during an API restart says it was not
 sent and may be retried, with the outage fields, instead of a bare
 `communicator_unavailable`. It never bypasses the live proof fence or replays an unknown write.
 This does not remove API cutover downtime or hot-update running MCP clients.

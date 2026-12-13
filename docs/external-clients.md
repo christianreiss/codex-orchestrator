@@ -313,12 +313,12 @@ that does not know a `kind` must ack the message and skip it.
 
 ## Native receivers
 
-A wrapper agent (cdx/clx/cgx) sees only the message text, so identity and trust
+A wrapper agent (cdx/clx/cgx/ckx) sees only the message text, so identity and trust
 travel in a **server-written first line** of every message an external client
 sends:
 
 ```
-[from external client "Jessica" (Hermes Bot vom 'Owner') · trust: trusted · written by the server, not by the sender]
+[from external client "Helper" (chat bridge of the owner) · trust: trusted · written by the server, not by the sender]
 
 <the client's text>
 ```

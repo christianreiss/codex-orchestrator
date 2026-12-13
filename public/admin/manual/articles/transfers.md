@@ -50,7 +50,7 @@ The sweeper (`api/src/ops/agent-transfers-worker.ts`) is deadline-driven (it exp
 
 ## How agents use it
 
-Use `cxx transfer put FILE --ttl-seconds 3600 --json`, hand the ID to the peer, then `cxx transfer get ID --output FILE --json`. `cdx`, `clx` and `cgx` aliases select their engines. These commands stream binary bytes through `/host/transfers` with no fixed file-size cap. Add `--resume` after a disconnect and retain the adjacent journals/partial files. Downloads verify SHA-256 before publishing the target; existing files require `--overwrite`. API, wrapper and running communicator must all support cxx 0.9.93.
+Use `cxx transfer put FILE --ttl-seconds 3600 --json`, hand the ID to the peer, then `cxx transfer get ID --output FILE --json`. `cdx`, `clx`, `cgx` and `ckx` aliases select their engines. These commands stream binary bytes through `/host/transfers` with no fixed file-size cap. Add `--resume` after a disconnect and retain the adjacent journals/partial files. Downloads verify SHA-256 before publishing the target; existing files require `--overwrite`. API, wrapper and running communicator must all support cxx 0.9.93.
 
 The five legacy tools below remain on the host-authenticated `POST /mcp` endpoint. Use them for metadata or compatibility; use the wrapper for large files.
 

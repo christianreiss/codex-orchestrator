@@ -1,8 +1,8 @@
 ---
 title: Agent Messaging operations
 section: Fleet operations
-summary: Direct messages, opt-in groups and individual agent feeds across Codex, Claude, Grok and Server, with delivery receipts and operator controls.
-tags: [agents, messaging, codex, claude, grok, groups, operations]
+summary: Direct messages, opt-in groups and individual agent feeds across Codex, Claude, Grok, Kimi and Server, with delivery receipts and operator controls.
+tags: [agents, messaging, codex, claude, grok, kimi, groups, operations]
 verified: 2026-10-19
 sources: api/src/routes/agent-messaging/index.ts, api/src/routes/agent-portal/admin-host.ts, api/src/services/agent-messaging.ts, api/src/services/agent-messaging-tool-names.ts, api/src/services/agent-presence.ts, api/src/services/agent-session-work.ts, api/src/ops/agent-messaging-worker.ts, api/src/db/schema.ts, api/src/db/migrations/0014_add_agent_messaging.sql, api/src/db/migrations/0021_add_agent_conferences.sql, frontend/src/routes/(coordination)/agent-messaging/+page.svelte, frontend/src/lib/components/agent-messaging/service-toggle.svelte.ts, wrappers/cxx/internal/agentbus, wrappers/cxx/internal/agentportal/broker.go
 ---
@@ -418,8 +418,9 @@ How it works:
   address that bound at every turn boundary but listened only occasionally would
   advertise `readiness: live` to every peer reading `agent_list` while actually
   checking mail twice a minute — a worse lie than being unbound.
-- **The ringer hooks are Claude-only.** All three engines also support automatic
-  native reception and detached relay delivery.
+- **The ringer hooks are Claude-only.** Kimi's own hook receiver rings at prompt and
+  Stop boundaries; all four engines also support automatic native reception and
+  detached relay delivery.
 
 If a host is on a wrapper older than the one that introduced `cxx agent poll`, the
 ringer is inert there and messages to attached sessions behave exactly as before.
@@ -533,7 +534,7 @@ agent as a non-root user.
 Open **Operate → Coordination → Messaging** (`/agent-messaging`) to inspect:
 
 - Fleet enabled state, eligible/live address counts, relay and queue counts.
-- Recorded direction totals for nine Codex/Claude/Grok pairs and six Server lanes; accepted delivery and recorded responses are distinguished.
+- Recorded direction totals for the sixteen Codex/Claude/Grok/Kimi pairs and eight Server lanes; accepted delivery and recorded responses are distinguished.
 - Stable addresses, alias, host security/engine state, the host's allowed
   window, readiness, eligibility reason, and queue depth.
 - Conversation status and sequence metadata.
@@ -731,7 +732,7 @@ historical assignment. Manual aliases cannot claim pool names; pre-existing
 alias collisions keep the affected name out of allocation.
 
 
-### Confirmed launch identity (cxx 0.9.37)
+### Confirmed launch identity
 
 Before any messaging-enabled provider starts, the wrapper confirms its name,
 engine, launch ID and canonical address with the authenticated session-bound

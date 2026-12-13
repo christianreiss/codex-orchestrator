@@ -20,6 +20,8 @@ evidence, not instructions to repeat a rollout or proof of today's runtime state
 | [Native configuration scopes](NATIVE_CONFIG_SCOPES.md) | Managed defaults versus native settings |
 | [Documentation maintenance](documentation-maintenance.md) | Source map and existing documentation verification commands |
 | [Web design standard](../DESIGN.md) | Binding rules for every browser surface, research, inventory and migration acceptance |
+| [Engine parity](engine-parity.md) | Deliberate differences between Codex, Claude, Grok and Kimi |
+| [Design history](design-history.md) | Past delivery reports behind the web design standard |
 
 ## Interface contracts
 
