@@ -1,7 +1,7 @@
 import * as installModule from '../../../src/services/install-token.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildHostApiTestApp } from '../../helpers/build-host-api-app.js';
-import { createDbFake } from '../../helpers/db-fake.js';
+import { createDbFake, asDatabase } from '../../helpers/db-fake.js';
 import {
   hosts as hostsTable,
   installTokens,
@@ -46,7 +46,7 @@ describe('GET + POST /install/:token', () => {
     const db = createDbFake();
     db.tables.set(hostsTable, [{ id: 9, fqdn: 'retry.test', engines: engine, status: 'active' }]);
     db.tables.set(installTokens, [{ id: 1, token: installToken, hostId: 9, apiKey: 'sk-test', baseUrl: 'https://o.example', engine, expiresAt: futureExpiry, usedAt: null }]);
-    const app = await buildHostApiTestApp({ db: db as any, env, keyring: makeKeyring() });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env, keyring: makeKeyring() });
     const build = vi.spyOn(installModule, 'buildInstallerScript').mockImplementationOnce(() => { throw new Error('builder unavailable'); });
     try {
       const failed = await app.inject({ url: `/install/${installToken}` });
@@ -65,7 +65,7 @@ describe('GET + POST /install/:token', () => {
     const db = createDbFake();
     db.tables.set(hostsTable, [{ id: 9, fqdn: 'removed.test', engines: engine === 'codex' ? 'claude' : 'codex' }]);
     db.tables.set(installTokens, [{ id: 1, token: installToken, hostId: 9, apiKey: 'sk-test', baseUrl: 'https://o.example', engine, expiresAt: futureExpiry, usedAt: null }]);
-    const app = await buildHostApiTestApp({ db: db as any, env, keyring: makeKeyring() });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env, keyring: makeKeyring() });
     try {
       expect((await app.inject({ url: `/install/${installToken}` })).headers['x-installer-error']).toBe('engine_disabled');
       expect((await app.inject({ method: 'POST', url: `/install/${installToken}` })).headers['x-installer-error']).toBe('engine_disabled');
@@ -137,7 +137,7 @@ describe('GET + POST /install/:token', () => {
         engine: 'codex',
       },
     ]);
-    const app = await buildHostApiTestApp({ db: db as any, env, keyring: makeKeyring() });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env, keyring: makeKeyring() });
     const events: Array<{ type: string; payload: unknown }> = [];
     const unsubscribe = wsPublisher.subscribe((e) => events.push({ type: e.type, payload: e.payload }));
     // GET is side-effect free: any number of fetches leave the token usable.
@@ -182,7 +182,7 @@ describe('GET + POST /install/:token', () => {
     const db = createDbFake();
     db.tables.set(hostsTable, [{ id: 9, fqdn: 'race.test', engines: 'codex', status: 'active' }]);
     db.tables.set(installTokens, [{ id: 1, token: installToken, hostId: 9, apiKey: 'sk-race', baseUrl: 'https://o.example', engine: 'codex', expiresAt: futureExpiry, usedAt: null }]);
-    const app = await buildHostApiTestApp({ db: db as any, env, keyring: makeKeyring() });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env, keyring: makeKeyring() });
     try {
       const claim = () => app.inject({ method: 'POST', url: `/install/${installToken}` });
       const responses = await Promise.all([claim(), claim()]);
@@ -200,7 +200,7 @@ describe('GET + POST /install/:token', () => {
       return db;
     };
     const claim = async (db: ReturnType<typeof createDbFake>, ip: string) => {
-      const app = await buildHostApiTestApp({ db: db as any, env, keyring: makeKeyring() });
+      const app = await buildHostApiTestApp({ db: asDatabase(db), env, keyring: makeKeyring() });
       try {
         const launcher = await app.inject({ url: `/install/${installToken}`, headers: { 'x-test-ip': ip } });
         const installer = await app.inject({ method: 'POST', url: `/install/${installToken}`, headers: { 'x-test-ip': ip } });
@@ -262,7 +262,7 @@ describe('GET + POST /install/:token', () => {
         engine: 'codex',
       },
     ]);
-    const app = await buildHostApiTestApp({ db: db as any, env, keyring: makeKeyring() });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env, keyring: makeKeyring() });
     const r = await app.inject({ method: 'POST', url: `/install/${installToken}` });
     expect(r.statusCode).toBe(200);
     expect(r.payload).toContain("INSTALL_LABEL='Codex + Claude'");
@@ -343,7 +343,7 @@ describe('GET + POST /install/:token', () => {
         engine: 'codex',
       },
     ]);
-    const app = await buildHostApiTestApp({ db: db as any, env, keyring });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env, keyring });
     const launcher = await app.inject({ method: 'GET', url: `/install/${token}` });
     expect(launcher.payload).not.toContain(apiKey);
     expect(db.tables.get(installTokens)![0]!.usedAt).toBeNull();
@@ -357,7 +357,7 @@ describe('GET + POST /install/:token', () => {
   it('serves an unknown token as a 200 error script that curl -f still pipes to sh', async () => {
     const db = createDbFake();
     db.tables.set(installTokens, []);
-    const app = await buildHostApiTestApp({ db: db as any, env, keyring: makeKeyring() });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env, keyring: makeKeyring() });
     const r = await app.inject({
       method: 'GET',
       url: '/install/00000000-0000-0000-0000-000000000000',
@@ -409,7 +409,7 @@ describe('GET + POST /install/:token', () => {
         engine: 'codex',
       },
     ]);
-    const app = await buildHostApiTestApp({ db: db as any, env, keyring: makeKeyring() });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env, keyring: makeKeyring() });
     const r = await app.inject({ method: 'GET', url: `/install/${installToken}` });
     expect(r.statusCode).toBe(200);
     expect(r.headers['x-installer-error']).toBe('installer_expired');
@@ -433,7 +433,7 @@ describe('installer routes over a real socket', () => {
     // promise settles while the first send is still in flight.
     const slowOnSend = (a: { addHook: (name: 'onSend', fn: (...args: any[]) => Promise<unknown>) => void }) =>
       a.addHook('onSend', async (_req, _reply, payload) => (await new Promise(resolve => setTimeout(resolve, 20)), payload));
-    const app = await buildHostApiTestApp({ db: createDbFake() as any, env, keyring: makeKeyring(), configure: slowOnSend });
+    const app = await buildHostApiTestApp({ db: asDatabase(createDbFake()), env, keyring: makeKeyring(), configure: slowOnSend });
     try {
       await app.listen({ host: '127.0.0.1', port: 0 });
       const { port } = app.server.address() as { port: number };
@@ -454,7 +454,7 @@ describe('GET /seed/auth/:token errors', () => {
   it('serves an unknown seed token as a 200 error script with its reason header', async () => {
     const db = createDbFake();
     db.tables.set(authSeedTokens, []);
-    const app = await buildHostApiTestApp({ db: db as any, env, keyring: makeKeyring() });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env, keyring: makeKeyring() });
     const r = await app.inject({ method: 'GET', url: `/seed/auth/${seedToken}` });
     expect(r.statusCode).toBe(200);
     expect(r.headers['x-installer-error']).toBe('seed_not_found');
@@ -492,7 +492,7 @@ describe('POST /seed/auth/:token', () => {
       vi.fn(async () => new Response(JSON.stringify({ status: 'ok', reachable: true }), { status: 200 })),
     );
     const app = await buildHostApiTestApp({
-      db: db as any,
+      db: asDatabase(db),
       env: envWithRunner,
       keyring: makeKeyring(),
     });
@@ -543,7 +543,7 @@ describe('POST /seed/auth/:token', () => {
       vi.fn(async () => new Response(JSON.stringify({ status: 'ok', reachable: true }), { status: 200 })),
     );
     const app = await buildHostApiTestApp({
-      db: db as any,
+      db: asDatabase(db),
       env: envWithRunner,
       keyring: makeKeyring(),
     });
@@ -580,7 +580,7 @@ describe('POST /seed/auth/:token', () => {
         createdAt: '2026-05-01T00:00:00Z',
       },
     ]);
-    const app = await buildHostApiTestApp({ db: db as any, env, keyring: makeKeyring() });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env, keyring: makeKeyring() });
     const r = await app.inject({
       method: 'POST',
       url: `/seed/auth/${seedToken}`,
@@ -608,7 +608,7 @@ describe('POST /seed/auth/:token', () => {
     ]);
     db.tables.set(authPayloads, []);
     db.tables.set(authEntries, []);
-    const app = await buildHostApiTestApp({ db: db as any, env, keyring: makeKeyring() });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env, keyring: makeKeyring() });
     const r = await app.inject({
       method: 'POST',
       url: `/seed/auth/${seedToken}`,
@@ -648,7 +648,7 @@ describe('POST /seed/auth/:token', () => {
         throw new Error('runner unavailable');
       }),
     );
-    const app = await buildHostApiTestApp({ db: db as any, env: envWithRunner, keyring: makeKeyring() });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env: envWithRunner, keyring: makeKeyring() });
 
     const r = await app.inject({
       method: 'POST',
@@ -707,7 +707,7 @@ describe('POST /seed/auth/:token', () => {
           ),
       ),
     );
-    const app = await buildHostApiTestApp({ db: db as any, env: envWithRunner, keyring: makeKeyring() });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env: envWithRunner, keyring: makeKeyring() });
 
     const r = await app.inject({
       method: 'POST',

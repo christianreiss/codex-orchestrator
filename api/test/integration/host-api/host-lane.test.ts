@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildHostApiTestApp } from '../../helpers/build-host-api-app.js';
-import { createDbFake } from '../../helpers/db-fake.js';
+import { createDbFake, asDatabase } from '../../helpers/db-fake.js';
 import { hosts as hostsTable, versions as versionsTable, hostUsers } from '../../../src/db/schema.js';
 import { Keyring } from '../../../src/security/keyring.js';
 import { hashApiKey } from '../../../src/util/api-key-helpers.js';
@@ -116,7 +116,7 @@ describe('GET /host/lane', () => {
   it('returns lane_preference + effective_lane', async () => {
     const db = createDbFake();
     setupHost(db);
-    const app = await buildHostApiTestApp({ db: db as any, env, keyring: makeKeyring() });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env, keyring: makeKeyring() });
     const r = await app.inject({
       method: 'GET',
       url: '/host/lane',
@@ -137,7 +137,7 @@ describe('GET /host/lane', () => {
   it('returns 401 without API key', async () => {
     const db = createDbFake();
     setupHost(db);
-    const app = await buildHostApiTestApp({ db: db as any, env, keyring: makeKeyring() });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env, keyring: makeKeyring() });
     const r = await app.inject({ method: 'GET', url: '/host/lane' });
     expect(r.statusCode).toBe(401);
     await app.close();
@@ -148,7 +148,7 @@ describe('POST /host/lane', () => {
   it('updates lane_preference and returns effective_lane', async () => {
     const db = createDbFake();
     setupHost(db);
-    const app = await buildHostApiTestApp({ db: db as any, env, keyring: makeKeyring() });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env, keyring: makeKeyring() });
     const r = await app.inject({
       method: 'POST',
       url: '/host/lane',
@@ -166,7 +166,7 @@ describe('POST /host/lane', () => {
   it('rejects an unknown lane string', async () => {
     const db = createDbFake();
     setupHost(db);
-    const app = await buildHostApiTestApp({ db: db as any, env, keyring: makeKeyring() });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env, keyring: makeKeyring() });
     const r = await app.inject({
       method: 'POST',
       url: '/host/lane',
@@ -180,7 +180,7 @@ describe('POST /host/lane', () => {
   it('clears the lane preference when given null', async () => {
     const db = createDbFake();
     setupHost(db);
-    const app = await buildHostApiTestApp({ db: db as any, env, keyring: makeKeyring() });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env, keyring: makeKeyring() });
     const r = await app.inject({
       method: 'POST',
       url: '/host/lane',

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildHostApiTestApp } from '../../helpers/build-host-api-app.js';
-import { createDbFake } from '../../helpers/db-fake.js';
+import { createDbFake, asDatabase } from '../../helpers/db-fake.js';
 import { createHash } from 'node:crypto';
 import {
   hosts as hostsTable,
@@ -100,7 +100,7 @@ describe('POST /sync/bootstrap claude_artifacts bundle', () => {
     const apiKey = 'sk-claude-artifacts';
     const db = baseTables(apiKey, 'claude');
     seedArtifacts(db);
-    const app = await buildHostApiTestApp({ db: db as any, env, keyring: makeKeyring() });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env, keyring: makeKeyring() });
     const r = await app.inject({
       method: 'POST',
       url: '/sync/bootstrap',
@@ -129,7 +129,7 @@ describe('POST /sync/bootstrap claude_artifacts bundle', () => {
     db.tables.set(clientConfigDocuments, [
       { id: 5, engine: 'claude', slug: 'main', body: '{}', sha256: 'x', settings, createdAt: 't', updatedAt: 't' },
     ]);
-    const app = await buildHostApiTestApp({ db: db as any, env, keyring: makeKeyring() });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env, keyring: makeKeyring() });
     const r = await app.inject({
       method: 'POST',
       url: '/sync/bootstrap',
@@ -158,7 +158,7 @@ describe('POST /sync/bootstrap claude_artifacts bundle', () => {
     db.tables.set(clientConfigDocuments, [
       { id: 7, engine: 'codex', slug: 'main', body: '', sha256: 'x', settings: { model: 'gpt-6-sol' }, createdAt: 't', updatedAt: 't' },
     ]);
-    const app = await buildHostApiTestApp({ db: db as any, env, keyring: makeKeyring() });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env, keyring: makeKeyring() });
     const r = await app.inject({
       method: 'POST',
       url: '/sync/bootstrap',
@@ -186,7 +186,7 @@ describe('POST /sync/bootstrap claude_artifacts bundle', () => {
     db.tables.set(clientConfigDocuments, [
       { id: 6, engine: 'claude', slug: 'main', body: '{}', sha256: 'x', settings: { model: 'claude-sonnet-4-6' }, createdAt: 't', updatedAt: 't' },
     ]);
-    const app = await buildHostApiTestApp({ db: db as any, env, keyring: makeKeyring() });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env, keyring: makeKeyring() });
     const r = await app.inject({
       method: 'POST',
       url: '/sync/bootstrap',
@@ -203,7 +203,7 @@ describe('POST /sync/bootstrap claude_artifacts bundle', () => {
     const apiKey = 'sk-codex-noartifacts';
     const db = baseTables(apiKey, 'codex');
     seedArtifacts(db);
-    const app = await buildHostApiTestApp({ db: db as any, env, keyring: makeKeyring() });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env, keyring: makeKeyring() });
     const r = await app.inject({
       method: 'POST',
       url: '/sync/bootstrap',

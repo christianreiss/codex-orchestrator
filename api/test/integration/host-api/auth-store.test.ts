@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from '../../../src/db/client.js';
 import { buildHostApiTestApp } from '../../helpers/build-host-api-app.js';
-import { createDbFake } from '../../helpers/db-fake.js';
+import { createDbFake, asDatabase } from '../../helpers/db-fake.js';
 import {
   authCanonicalHeads,
   authEntries,
@@ -123,7 +123,7 @@ describe('POST /auth command=store', () => {
       vi.fn(async () => new Response(JSON.stringify({ status: 'ok', reachable: true }), { status: 200 })),
     );
     const app = await buildHostApiTestApp({
-      db: db as any,
+      db: asDatabase(db),
       env: envWithRunner,
       keyring: makeKeyring(),
     });
@@ -156,7 +156,7 @@ describe('POST /auth command=store', () => {
   it('rejects payloads with no usable auth tokens', async () => {
     const apiKey = 'sk-store-poem';
     const db = seedDb(apiKey);
-    const app = await buildHostApiTestApp({ db: db as any, env: baseEnv, keyring: makeKeyring() });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env: baseEnv, keyring: makeKeyring() });
 
     const r = await app.inject({
       method: 'POST',
@@ -199,7 +199,7 @@ describe('POST /auth command=store', () => {
           }),
       ),
     );
-    const app = await buildHostApiTestApp({ db: db as any, env, keyring: makeKeyring() });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env, keyring: makeKeyring() });
 
     const r = await app.inject({
       method: 'POST',
@@ -239,7 +239,7 @@ describe('POST /auth command=store', () => {
         throw new Error('connect ECONNREFUSED');
       }),
     );
-    const app = await buildHostApiTestApp({ db: db as any, env, keyring: makeKeyring() });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env, keyring: makeKeyring() });
 
     const r = await app.inject({
       method: 'POST',
@@ -271,7 +271,7 @@ describe('DELETE /auth uninstall scope', () => {
     const apiKey = `sk-last-${engine}`; const db = seedDb(apiKey);
     db.tables.set(hostsTable, [hostRow(apiKey, { engines: engine })]);
     db.tables.set(installTokens, [{ id: 1, hostId: 1, engine, tokenEnc: 'encrypted-token', apiKeyEnc: 'encrypted-key' }]);
-    const app = await buildHostApiTestApp({ db: db as any, env: baseEnv, keyring: makeKeyring() });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env: baseEnv, keyring: makeKeyring() });
     try {
       expect((await app.inject({ method: 'DELETE', url: `/auth?force=1&engine=${engine}`, headers: { authorization: `Bearer ${apiKey}` } })).statusCode).toBe(200);
       expect(db.tables.get(hostsTable)).toEqual([]);
@@ -307,7 +307,7 @@ describe('DELETE /auth uninstall scope', () => {
       { hostId: 1, engine: 'codex', payloadId: 10, digest: 'codex-digest' },
       { hostId: 1, engine: 'claude', payloadId: 11, digest: 'claude-digest' },
     ]);
-    const app = await buildHostApiTestApp({ db: db as any, env: baseEnv, keyring: makeKeyring() });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env: baseEnv, keyring: makeKeyring() });
 
     const r = await app.inject({
       method: 'DELETE',
@@ -362,7 +362,7 @@ describe('DELETE /auth uninstall scope', () => {
       }),
     ]);
     db.tables.set(installTokens, [{ id: 8, hostId: 1, engine: 'codex', token: 'pending-codex-installer' }]);
-    const app = await buildHostApiTestApp({ db: db as any, env: baseEnv, keyring: makeKeyring() });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env: baseEnv, keyring: makeKeyring() });
 
     const r = await app.inject({
       method: 'DELETE',
@@ -389,7 +389,7 @@ describe('DELETE /auth uninstall scope', () => {
   it('retains legacy whole-host deletion and writes an FK-independent audit row', async () => {
     const apiKey = 'sk-delete-whole-host';
     const db = seedDb(apiKey);
-    const app = await buildHostApiTestApp({ db: db as any, env: baseEnv, keyring: makeKeyring() });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env: baseEnv, keyring: makeKeyring() });
 
     const r = await app.inject({
       method: 'DELETE',
@@ -456,7 +456,7 @@ describe('POST /auth command=retrieve quota lane shaping', () => {
         throw new Error('runner unavailable');
       }),
     );
-    const app = await buildHostApiTestApp({ db: db as any, env: envWithRunner, keyring });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env: envWithRunner, keyring });
     const localStamp = '2026-07-17T09:00:00Z';
     const localDigest = 'b'.repeat(64);
 
@@ -562,7 +562,7 @@ describe('POST /auth command=retrieve quota lane shaping', () => {
   it('reports unavailable telemetry when no snapshot exists', async () => {
     const apiKey = 'sk-retrieve-no-quota';
     const db = seedDb(apiKey);
-    const app = await buildHostApiTestApp({ db: db as any, env: baseEnv, keyring: makeKeyring() });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env: baseEnv, keyring: makeKeyring() });
     const r = await app.inject({
       method: 'POST',
       url: '/auth',
@@ -593,7 +593,7 @@ describe('POST /auth command=retrieve quota lane shaping', () => {
     // with the rest of that generation's compatibility bundle.
     const apiKey = 'sk-retrieve-legacy-usage-alias';
     const db = seedDb(apiKey);
-    const app = await buildHostApiTestApp({ db: db as any, env: baseEnv, keyring: makeKeyring() });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env: baseEnv, keyring: makeKeyring() });
     try {
       const retrieve = (wrapperVersion: string) =>
         app.inject({
@@ -630,7 +630,7 @@ describe('POST /auth command=retrieve quota lane shaping', () => {
         },
       };
     }) as typeof db.select;
-    const app = await buildHostApiTestApp({ db: db as any, env: baseEnv, keyring: makeKeyring() });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env: baseEnv, keyring: makeKeyring() });
     const r = await app.inject({
       method: 'POST',
       url: '/auth',
@@ -670,7 +670,7 @@ describe('POST /auth command=retrieve quota lane shaping', () => {
         createdAt: '2026-07-15T12:00:00Z',
       },
     ]);
-    const app = await buildHostApiTestApp({ db: db as any, env: baseEnv, keyring: makeKeyring() });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env: baseEnv, keyring: makeKeyring() });
 
     const r = await app.inject({
       method: 'POST',
@@ -735,7 +735,7 @@ describe('POST /auth command=retrieve quota lane shaping', () => {
         throw new Error('connect ECONNREFUSED');
       }),
     );
-    const app = await buildHostApiTestApp({ db: db as any, env: envWithRunner, keyring });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env: envWithRunner, keyring });
 
     const r = await app.inject({
       method: 'POST',
@@ -774,7 +774,7 @@ describe('Grok metadata-only probes', () => {
     const leasable = vi.spyOn(ProviderAccountsService.prototype, 'countLeasable').mockResolvedValue(0);
     const fetch = vi.fn(async () => { throw new Error('metadata probe must not call provider'); });
     vi.stubGlobal('fetch', fetch);
-    const app = await buildHostApiTestApp({ db: db as any, env: baseEnv, keyring: makeKeyring() });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env: baseEnv, keyring: makeKeyring() });
     try {
       const response = await app.inject({ method: 'POST', url: '/auth', headers: { authorization: `Bearer ${apiKey}` }, payload: { engine: 'grok', command: 'retrieve', metadata_only: true } });
       expect(response.statusCode).toBe(200);
@@ -794,7 +794,7 @@ describe('Grok metadata-only probes', () => {
     const leasable = vi.spyOn(ProviderAccountsService.prototype, 'countLeasable').mockResolvedValueOnce(2).mockResolvedValueOnce(0);
     const fetch = vi.fn(async () => { throw new Error('metadata probe must not call provider'); });
     vi.stubGlobal('fetch', fetch);
-    const app = await buildHostApiTestApp({ db: db as any, env: baseEnv, keyring: makeKeyring() });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env: baseEnv, keyring: makeKeyring() });
     try {
       const probe = async () => (await app.inject({ method: 'POST', url: '/auth', headers: { authorization: `Bearer ${apiKey}` }, payload: { engine: 'grok', command: 'retrieve', metadata_only: true } })).json();
       const body = await probe();
