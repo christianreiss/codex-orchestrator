@@ -1456,9 +1456,9 @@ export class GitDirectorService {
       return this.requestWire(decision.request, { replayed: true });
     }
 
-    // The judge runs OUTSIDE the row lock. A model call can take seconds, and
-    // holding a clone-wide lock across it would serialize every unrelated
-    // request on the same repo behind one inference.
+    // The judge runs OUTSIDE the owner command. A model call can take seconds, and
+    // holding the command across it would serialize every unrelated request
+    // behind one inference.
     let judged: JudgeVerdict | null = null;
     let model: string | null = null;
     if (decision.brief) {
@@ -1517,7 +1517,7 @@ export class GitDirectorService {
         return this.requestWire(existing, { replayed: true }, tx);
       }
 
-      // Re-read under the lock: the holder may have released while the judge ran.
+      // Re-read inside the command: the holder may have released while the judge ran.
       const holderRow = await this.liveLeaseForClone(tx, clone.id, targetBranch, now2);
       const queued = await this.queuedForClone(tx, clone.id, targetBranch, now2, updateRequestId);
       const holderWorktree = holderRow

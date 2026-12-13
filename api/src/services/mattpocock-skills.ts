@@ -133,8 +133,9 @@ interface GitTreeResponse {
 // stripping a byte sequence that was already verified against the Git blob.
 const utf8Decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
-// Avoid needless in-process lock contention before taking the durable
-// `versions` row lock. The database lock is the actual cross-process boundary.
+// Run source operations one at a time in this process, so a second one does not
+// queue behind the first inside an owner command. The owner command is the
+// actual serialisation boundary for the stored state.
 let sourceOperationTail: Promise<void> = Promise.resolve();
 
 async function sourceExclusive<T>(operation: () => Promise<T>): Promise<T> {

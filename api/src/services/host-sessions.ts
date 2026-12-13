@@ -1,10 +1,10 @@
 /**
- * Fleet-wide managed-wrapper sync activity derived from the `logs` table.
+ * The `sessions:{now,today,month}` compatibility counters of the sync answers.
  *
- * `agents.retrieve` is emitted by bootstrap and the standalone agents route,
- * so it is a sync-attempt signal, not proof that an engine process launched.
- * The API keeps the historical `sessions` response key for compatibility, but
- * wrappers label these counters as recent hosts / UTC syncs.
+ * They are always zero now: the activity they once counted from the `logs`
+ * table is read from connection-owned presence instead. The key stays because
+ * installed wrappers still read it for their boot-screen activity block
+ * (`docs/interface-api.md`, Sync).
  *
  * Read-only and idempotent — safe to call on every bootstrap request.
  */

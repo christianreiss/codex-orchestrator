@@ -151,7 +151,7 @@ export class SlopJobsService {
   /**
    * Slop tables are cold, but after hydration the public pool handle refuses
    * writes: every write runs inside an owner command's transaction (same rule
-   * as external-clients/write.ts). Without an owner, use an explicit SQL transaction.
+   * as external-clients/write.ts).
    */
   private async write<T>(operation: (tx: PersistenceTransaction) => Promise<T>): Promise<T> {
     const runtime = ownerRuntimeFor(this.ctx.db);

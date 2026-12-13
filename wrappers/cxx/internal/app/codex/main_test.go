@@ -115,8 +115,9 @@ func TestHelpChildLeasesBlockMutationsAndServicePendingPurge(t *testing.T) {
 	_ = maintenance.Release()
 }
 
-// TestIsHelpPassthrough covers the legacy contract from
-// fe70ac3:docs/interface-cdx.md §"Help passthrough":
+// TestIsHelpPassthrough covers the help passthrough contract (the current text
+// is docs/interface-cdx.md, "Native command maintenance"; the full legacy
+// wording is fe70ac3:docs/interface-cdx.md, "Help passthrough"):
 //
 //   - top-level `--help` / `-h` / `help`
 //   - reserved-subcommand followed by `--help` or `-h`

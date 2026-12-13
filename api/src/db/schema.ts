@@ -2,10 +2,10 @@ import { sql } from 'drizzle-orm';
 
 import type { WorkflowPreparation } from '../services/workflows/contract.js';
 /**
- * Drizzle schema mirror of the cumulative MySQL schema produced by the legacy
- * PHP migrations under ../src/Migrations/. Every column, index, FK, and default
- * matches the production schema 1:1 so this code can read existing rows
- * verbatim.
+ * Drizzle schema mirror of the cumulative MySQL schema produced by the SQL
+ * migrations under ./migrations/ (the baseline is ./baseline/schema.sql). Every
+ * column, index, FK, and default matches the production schema 1:1 so this code
+ * can read existing rows verbatim.
  *
  * Timestamps are stored as VARCHAR(100) ISO 8601 strings everywhere except:
  *   - hosts.insecure_enabled_until / insecure_grace_until (real DATETIME)
@@ -872,9 +872,8 @@ export const coordProjectEvents = mysqlTable(
  * `migrations/0026_add_project_board.sql`, which is the source of truth for
  * this table's DDL and carries the reasoning.
  *
- * `next_card_number` allocates the per-project card number under the same
- * `coord_projects` row lock the event-seq allocator takes, so it can neither
- * skip nor collide.
+ * `next_card_number` allocates the per-project card number inside the same owner
+ * command that takes the event seq, so it can neither skip nor collide.
  */
 export const coordProjectBoards = mysqlTable(
   'coord_project_boards',
@@ -2082,8 +2081,8 @@ export const gitWorktrees = mysqlTable(
  * A merge request and, once granted, the lease itself. There is deliberately no
  * separate lease table: the live lease on (clone_id, target_branch) is the row
  * with `verdict='allow'`, `completedAt` NULL and `leaseExpiresAt` in the future.
- * MySQL has no partial unique index, so exclusivity is held by a
- * `SELECT … FOR UPDATE` transaction on the clone row.
+ * MySQL has no partial unique index, so exclusivity is held by the owner's one-at-a-time
+ * commands (`lockClaimGate` asserts it), not by a row lock.
  *
  * `uq_git_merge_requests_client` is the retry guard — MCP calls get retried, and
  * without it a retry mints a phantom second contender.

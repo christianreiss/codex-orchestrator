@@ -23,7 +23,7 @@ import { sha256Hex } from '../security/hash.js';
  * - `displayName`, `description`, `engine`: `undefined` keeps the stored
  *   value, `null` clears it. Callers map blank strings to `null`.
  * - Storing over a soft-deleted row revives it, even with identical content.
- * - Source-owned rows are refused, on the plain path under the row lock.
+ * - Source-owned rows are refused inside the store's owner command.
  * - `files` (support files beside SKILL.md, in `skill_files`): `undefined`
  *   keeps the stored set, an array replaces the whole set (empty clears it).
  *   `bundle_sha256` is recomputed on every store from the manifest and the

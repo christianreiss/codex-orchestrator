@@ -10,7 +10,7 @@
   import { hostOverridesQuery } from "#lib/api/settings.ts";
   import RtkPolicyRow from "./RtkPolicyRow.svelte";
   import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
-  // On a host, `engines` are the ones that host runs: the others are not listed (UX-05), and the
+  // On a host, `engines` are the ones that host runs: the others are not listed (a host shows only what it runs), and the
   // whole block collapses to one summary line, since inheriting the fleet default is the normal case.
   let { hostId, engines }: { hostId?: string; engines?: readonly string[] } = $props();
   const targetHost = untrack(() => hostId);

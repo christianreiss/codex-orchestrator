@@ -187,9 +187,8 @@ if (engine === ENGINE_KIMI) {
       out.kimi_skills = await skillsService.bundle(engine, readSkillDigests(payload));
     }
 
-    // Fleet-wide managed-sync activity for the cdx/clx boot-screen activity
-    // block. The response key remains `sessions` for compatibility; wrappers
-    // label the counters as recent hosts / UTC syncs rather than launches.
+    // The `sessions` compatibility counters for the wrappers' boot-screen
+    // activity block. They are always zero (see `HostSessionsService.fleetCounts`).
     out.sessions = await sessionsService.fleetCounts();
 
     out.reasons = uniqueNonEmpty(out.reasons);

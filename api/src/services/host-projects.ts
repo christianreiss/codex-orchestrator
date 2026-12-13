@@ -90,7 +90,7 @@ interface FileReadWindow {
 }
 
 /**
- * A transaction handle, in the shape `_recordEventTx` needs. Same narrowing
+ * A transaction handle in the narrow shape the board and audit writers take. Same narrowing
  * `GitDirectorDb` uses in `git-director.ts`: `db.transaction` hands its callback
  * an object that carries the query builders but not `transaction` itself, and
  * spelling that out here is what lets a caller pass either the pool or its own
@@ -1025,7 +1025,7 @@ export class HostProjectsService {
    * It is constructed here rather than injected so that no construction site or
    * test has to learn that todos moved: `new HostProjectsService(db)` still
    * means the same thing. `this` escaping into it is deliberate and safe — the
-   * board only calls back into `requireProject` and `_recordEventTx`, and never
+   * board only calls back into `requireProject`, and never
    * during construction.
    *
    * It DOES carry a settings service, despite `project_todo_*` not being gated

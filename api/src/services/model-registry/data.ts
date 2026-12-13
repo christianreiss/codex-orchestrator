@@ -190,8 +190,8 @@ export const GROK_MODELS = [
 export const GROK_DEFAULT_MODEL = 'grok-4.7';
 
 /**
- * Kimi Code model contract, verified 2026-11-17, re-verified 2026-11-28 (six ids, efforts and
- * capabilities unchanged) against the official model table:
+ * Kimi Code model contract, verified 2026-11-17, re-verified 2026-11-28 (efforts and
+ * capabilities unchanged; the catalog now holds four ids, see below) against the official model table:
  * https://www.kimi.com/code/docs/en/kimi-code/models.html
  * Only Pro requires thinking; Coding Highspeed has thinking but no adjustable
  * effort. Fleet defaults/tier assignments are policy, independent of provider

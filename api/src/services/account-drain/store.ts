@@ -208,9 +208,8 @@ export interface DrainWrite {
 
 /**
  * Decides and writes changes to several drains of one engine as one step:
- * `decide` sees every stored drain of the engine as it is inside the command
- * (owner) or under a lock on the engine's accounts (no owner), so two
- * concurrent starts cannot both leave a drain active. `decide` may throw to
+ * `decide` sees every stored drain of the engine as it is inside the owner
+ * command, so two concurrent starts cannot both leave a drain active. `decide` may throw to
  * refuse; nothing is written then.
  */
 export async function mutateEngineDrains<T>(

@@ -243,7 +243,7 @@ const PROMPTS: Record<NeedsYouId, string> = {
 };
 export interface NeedsYouStarter {
   id: NeedsYouId;
-  /** The Overview's own sentence, so the two read the same (UX-30). */
+  /** The Overview's own sentence, so the two read the same (DESIGN.md, Overview: "Needs you"). */
   label: string;
   detail?: string;
   prompt: string;

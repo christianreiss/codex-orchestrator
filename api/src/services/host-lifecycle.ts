@@ -63,7 +63,7 @@ function pruneReason(
   return null;
 }
 
-/** Recheck under the host lock so a successful concurrent contact wins. */
+/** Recheck inside each `host.prune` owner command so a successful concurrent contact wins. */
 export async function pruneHosts(
   db: Database,
   settings = new SettingsService(db),

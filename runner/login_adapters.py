@@ -355,7 +355,7 @@ class UnavailableAdapter(LoginAdapter):
 
     Their device flows may need a TTY or keypress (design decision 8), and
     their stdout shape has never been recorded, so they stay off until a
-    recorded fixture and an attended login exist (AGENTS.md, Engine parity).
+    recorded fixture and an attended login exist (docs/engine-parity.md).
     """
 
     available = False

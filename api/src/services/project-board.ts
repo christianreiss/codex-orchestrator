@@ -33,23 +33,20 @@ const boardPrincipals = new WeakMap<OwnerMutationContext,NativePrincipal>();
  * this table rather than a restriction on the agent — nothing stops it working,
  * it just will not be able to tell everyone else that the card is its own.
  *
- * THE TRANSACTION INVARIANT, which is not optional:
+ * THE COMMAND INVARIANT, which is not optional. Every card operation is one
+ * owner command (`withBoard`), and the owner runtime runs commands one at a
+ * time, so that serialisation is what makes a claim exclusive:
  *
- *   1. `SELECT latest_event_seq FROM coord_projects … FOR UPDATE`
- *   2. `SELECT … FROM coord_project_cards … FOR UPDATE`
- *   3. decide — on refusal, return HERE, consuming no seq and writing no event
- *   4. mutate the card, bump the seq, insert the event
- *   5. commit, and only then publish
+ *   1. read the project, board and card from the owner snapshot
+ *   2. decide — on refusal, return HERE, consuming no seq and writing no event
+ *   3. mutate the card on the command's draft, stage the event (`stageProjectEvent`
+ *      takes the project's next seq)
+ *   4. commit, and only then publish
  *
- * Step 1 is both the event-seq allocator and the per-project mutex; MySQL has no
- * partial unique index, so a row lock is what makes a claim exclusive, the same
- * choice `git_merge_requests` makes. Step 3 matters more than it looks: writing
- * an event for a refused claim would mean a polling agent floods the project's
- * change log with its own rejections. And every event here goes through
- * `HostProjectsService._recordEventTx` rather than its `recordEvent`, because
- * that one opens its own transaction and would block on a different pool
- * connection until `innodb_lock_wait_timeout` — 50 seconds, intermittent, under
- * exactly the contention this feature exists for.
+ * Step 2 matters more than it looks: writing an event for a refused claim would
+ * mean a polling agent floods the project's change log with its own rejections.
+ * Every event here is staged inside the running command; a nested command is
+ * refused by the runtime.
  *
  * Card movements are not stored here. Every create, move, claim, release and
  * reclaim is a `coord_project_events` row with `entity_type = 'card'`, so board
@@ -798,8 +795,8 @@ export class ProjectBoardService {
   // ── the mutation frame ────────────────────────────────────────────────────
 
   /**
-   * Run one card operation under the invariant this file's header states: lock
-   * the project row, provision the board, then decide. Everything the operation
+   * Run one card operation under the invariant this file's header states: one
+   * owner command, the board provisioned, then decide. Everything the operation
    * wants published is collected and flushed AFTER the commit, because a
    * subscriber that reacts to an event by reading the row must not be able to
    * read it before it exists.
@@ -825,9 +822,8 @@ export class ProjectBoardService {
   }
 
   /**
-   * Record a card event inside the caller's transaction and queue the two
-   * publishes that go with it. Never use `HostProjectsService.recordEvent` here
-   * — see this file's header.
+   * Stage a card event in the running owner command and queue the two publishes
+   * that go with it; they are flushed after the commit (see `withBoard`).
    */
   private async emit(
     ctx: BoardContext,
@@ -1020,12 +1016,11 @@ export class ProjectBoardService {
     const boards: Record<string, unknown>[] = [];
     for (const each of slugs) {
       try {
-        // A named project gets the full frame because
-        // the caller is about to act on it. The fleet-wide listing does NOT: this
-        // is the tool every agent calls first in every session, and taking a
-        // write transaction and a `FOR UPDATE` on every project in the fleet to
-        // answer "what is there" would make the cheapest call the most expensive
-        // one.
+        // A named project gets the command frame (read-only here) because the
+        // caller is about to act on it. The fleet-wide listing does NOT: this is
+        // the tool every agent calls first in every session, and provisioning every
+        // project's board to answer "what is there" would make the cheapest call
+        // the most expensive one.
         boards.push(
           slug
             ? await this.withBoard(each, actor, (ctx) => this.renderBoard(ctx, filters),true)

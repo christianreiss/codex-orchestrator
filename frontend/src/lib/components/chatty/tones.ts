@@ -1,6 +1,6 @@
 /**
- * One severity icon per tone across the whole Chatty panel (DESIGN.md, Chatty
- * phase C): starters, notices, receipts, change cards and errors pick their
+ * One severity icon per tone across the whole Chatty panel (DESIGN.md, Chatty,
+ * "One icon per tone"): starters, notices, receipts, change cards and errors pick their
  * glyph here, so the same shape always means the same thing (VIS-4).
  */
 import Check from "@lucide/svelte/icons/check";

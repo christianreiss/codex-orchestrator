@@ -425,11 +425,11 @@ export class SharedMemoriesService {
   /**
    * Correct one fact in a document without re-sending the body. Applies an
    * exact, unique string replacement server-side and stores the result through
-   * `write`, so the row lock, expected-digest check, size limit, revision bump
+   * `write`, so the owner command, expected-digest check, size limit, revision bump
    * (with the prior body kept for undo) and audit entry are exactly those of a
    * whole-body write. `expected_sha256` is required: it is checked against the
-   * live body here, and then handed to `write`, which re-checks it under the
-   * lock — an edit that lands between the two is a conflict, never a lost update.
+   * live body here, and then handed to `write`, which re-checks it inside its
+   * command — an edit that lands between the two is a conflict, never a lost update.
    *
    * `old_text`/`new_text` come as a pair and may both be left out. Optional
    * `title`, `summary` and `tags` replace those labels in the same revision;
