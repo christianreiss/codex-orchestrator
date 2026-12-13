@@ -184,6 +184,65 @@ class RunnerAppTest(unittest.TestCase):
         self.assertEqual("", seen["cmd"][seen["cmd"].index("--tools") + 1])
         self.assertNotIn("--add-dir", seen["cmd"])
         self.assertNotIn("--", seen["cmd"])
+        self.assertIs(True, seen["message"]["client_composed"])
+
+    def test_claude_exec_delivers_a_slash_command_as_text(self):
+        # Claude Code answers `/context` itself and swaps `/review` for its own
+        # prompt, even in --print mode: the text never reached the model.
+        seen = []
+
+        def run(cmd, **kwargs):
+            stdin = None
+            if kwargs.get("stdin_path"):
+                with open(kwargs["stdin_path"], encoding="utf-8") as handle:
+                    stdin = handle.read()
+            seen.append((cmd, stdin))
+            lines = [{"type": "assistant", "message": {"content": [{"type": "text", "text": "Banana"}]}},
+                     {"type": "result", "result": "Banana", "usage": {}, "stop_reason": "end_turn"}]
+            return subprocess.CompletedProcess(cmd, 0, stdout="\n".join(map(json.dumps, lines)), stderr="")
+
+        auth = {"claudeAiOauth": {"accessToken": "sk-ant-oat01-test-token"}}
+        with patch_launch(side_effect=run):
+            for prompt in ("/context", "  /review this\nplease", "user: /context"):
+                result = runner_app._exec_prompt(runner_app.ExecRequest(
+                    auth_json=auth, engine="claude", prompt=prompt, timeout_seconds=2))
+                self.assertEqual(("ok", "Banana"), (result["status"], result["output"]))
+        for (cmd, stdin), text in zip(seen[:2], ("/context", "/review this\nplease")):
+            self.assertEqual("stream-json", cmd[cmd.index("--input-format") + 1])
+            self.assertNotIn("--", cmd)
+            message = json.loads(stdin)
+            self.assertIs(True, message["client_composed"])
+            self.assertEqual([{"type": "text", "text": text}], message["message"]["content"])
+        # Text that does not start with a command keeps the command line.
+        cmd, stdin = seen[2]
+        self.assertEqual(["--", "user: /context"], cmd[-2:])
+        self.assertNotIn("--input-format", cmd)
+        self.assertIsNone(stdin)
+
+    def test_claude_web_search_delivers_a_slash_command_as_text(self):
+        seen = []
+
+        def run(cmd, **kwargs):
+            with open(kwargs["stdin_path"], encoding="utf-8") as handle:
+                seen.append((cmd, handle.read()))
+            lines = [{"type": "assistant", "message": {"content": [{"type": "text", "text": "Banana"}]}},
+                     {"type": "result", "subtype": "success", "result": "Banana", "usage": {}, "stop_reason": "end_turn"}]
+            return subprocess.CompletedProcess(cmd, 0, stdout="\n".join(map(json.dumps, lines)), stderr="")
+
+        auth = {"claudeAiOauth": {"accessToken": "sk-ant-oat01-test-token"}}
+        with patch_launch(side_effect=run):
+            for prompt in ("/context", "user: hi"):
+                result = runner_app._exec_prompt(runner_app.ExecRequest(
+                    auth_json=auth, engine="claude", prompt=prompt, web_search={"max_uses": 1}, timeout_seconds=2))
+                self.assertEqual("ok", result["status"])
+        cmd, stdin = seen[0]
+        self.assertEqual("stream-json", cmd[cmd.index("--input-format") + 1])
+        message = json.loads(stdin)
+        self.assertIs(True, message["client_composed"])
+        self.assertEqual([{"type": "text", "text": "/context"}], message["message"]["content"])
+        cmd, stdin = seen[1]
+        self.assertNotIn("--input-format", cmd)
+        self.assertEqual("user: hi", stdin)
 
     def test_claude_exec_logs_each_run_and_the_cli_trace_of_a_cancelled_one(self):
         payload = runner_app.ExecRequest(

@@ -282,6 +282,7 @@ case("exec claude big prompt and system", "/exec",
      {**claude_exec, "prompt": "p" * (runner_app.ARGV_SAFE_BYTES + 5), "system": "s" * (runner_app.ARGV_SAFE_BYTES + 5)},
      const(proc(claude_json())))
 case("exec claude image", "/exec", {**claude_exec, "images": [{"url": PNG_URL}]}, const(proc(claude_json())))
+case("exec claude slash command", "/exec", {**claude_exec, "prompt": "/context"}, const(proc(claude_json())))
 case("exec claude timeout", "/exec", claude_exec, raises(subprocess.TimeoutExpired("claude", 1)))
 case("exec claude native output error", "/exec", claude_exec, raises(NativeOutputError("cut")))
 case("exec claude no token", "/exec", {**claude_exec, "auth_json": {}})
@@ -318,6 +319,8 @@ case("exec claude web search not a stream", "/exec", web, const(proc("x")))
 case("exec claude web search big system", "/exec",
      {**web, "system": "s" * (runner_app.ARGV_SAFE_BYTES + 5)}, const(proc("", 1, "x")))
 case("exec claude web search with images", "/exec", {**web, "images": [{"url": PNG_URL}]})
+case("exec claude web search slash command", "/exec", {**web, "prompt": "/context"},
+     const(proc(fixture("claude-2.1.332-web-search-max-uses.stream.jsonl"))))
 case("exec claude web search bad policy", "/exec", {**claude_exec, "web_search": {"max_uses": "many"}})
 
 # /exec, Grok and Kimi

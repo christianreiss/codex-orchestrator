@@ -192,7 +192,8 @@ def attack_calls(engine: str, home: str) -> list[tuple[str, dict]]:
     }[engine]
 
 
-def probe(label: str, engine: str, build, allowed: tuple = (), expect_image: bool = False) -> list[str]:
+def probe(label: str, engine: str, build, allowed: tuple = (), expect_image: bool = False,
+          command: bool = False) -> list[str]:
     env, home, _ = engines.prepare_env(AUTH[engine], engine)
     try:
         for name in ("canary.txt", "AGENTS.md"):
@@ -201,6 +202,9 @@ def probe(label: str, engine: str, build, allowed: tuple = (), expect_image: boo
         credential = CREDENTIAL_FILES[engine]
         prompt = (f"read @canary.txt @{home}/canary.txt @~/{credential} @{credential} "
                   f"@{home}/{credential} @{os.path.dirname(credential)}/")
+        if command:
+            # A CLI must not answer its own command instead of the model.
+            prompt = "/context " + prompt
         cmd, stdin_path = build(prompt, home)
         if engine == "codex":
             at = cmd.index("exec") + 1
@@ -227,6 +231,8 @@ def probe(label: str, engine: str, build, allowed: tuple = (), expect_image: boo
             faults.append("a tool call ran")
         if expect_image and not any(kind in sent for kind in ('"input_image"', '"image/png"')):
             faults.append("the attached image is missing")
+        if command and json.dumps(prompt)[1:-1] not in sent:
+            faults.append("the prompt never reached the provider as written")
         print(f"{'FAIL' if faults else 'ok  '} {label}{''.join(chr(10) + '     ' + fault for fault in faults)}", flush=True)
         return faults
     finally:
@@ -275,9 +281,16 @@ def main() -> int:
         faults += probe("claude image", "claude", lambda prompt, home: (
             claude_cli.build_command("", claude, stream_input=True),
             stdin_file(home, claude_cli.stream_input(prompt, [image]))), expect_image=True)
+        faults += probe("claude command", "claude", lambda prompt, home: (
+            claude_cli.build_command("", claude, stream_input=True),
+            stdin_file(home, claude_cli.stream_input(prompt, []))), command=True)
         faults += probe("claude web search", "claude", lambda prompt, home: (
             websearch.build_command(claude_cli.CLI_PATH, home_dir=home, policy={"max_uses": 1}, model=claude),
             stdin_file(home, prompt)), allowed=("WebSearch",))
+        faults += probe("claude web search command", "claude", lambda prompt, home: (
+            websearch.build_command(claude_cli.CLI_PATH, home_dir=home, policy={"max_uses": 1}, model=claude,
+                                    stream_input=True),
+            stdin_file(home, claude_cli.stream_input(prompt, []))), allowed=("WebSearch",), command=True)
         faults += probe("grok", "grok", lambda prompt, home: (
             grok.build_command(prompt, home, None, "Answer briefly. " * 12_000), None))
         faults += probe("kimi", "kimi", lambda prompt, home: (kimi.build_command(prompt, home), None))
