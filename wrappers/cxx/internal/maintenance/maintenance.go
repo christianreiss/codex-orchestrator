@@ -297,17 +297,13 @@ func childEnv(engine, source string, env []string) ([]string, error) {
 		key = d.ConfigEnv
 	}
 	trim, absolute := pathVariables()
-	drop := map[string]bool{
-		key: true, "CXX_CRON_ENGINE_ONLY": true, "CXX_CRON_COORDINATED": true,
-		"CODEX_WRAPPER_RESTART_DEPTH": true, "CLAUDE_WRAPPER_RESTART_DEPTH": true,
-		"CODEX_WRAPPER_RESTARTED": true, "CLAUDE_WRAPPER_RESTARTED": true,
-		"CODEX_ORCH_PEER_SPAWN":    true,
-		"CDX_AUTH_SESSION_HANDOFF": true, "CLX_AUTH_SESSION_HANDOFF": true,
-	}
+	// The child is new work: it keeps none of the one-shot hand-offs of the
+	// process that queued it, and sets its own config key below.
+	drop := map[string]bool{key: true, "CODEX_ORCH_PEER_SPAWN": true}
 	result := make([]string, 0, len(env)+1)
 	for _, item := range env {
 		name, value, ok := strings.Cut(item, "=")
-		if !ok || drop[name] {
+		if !ok || drop[name] || engines.IsHandOffMarker(name) {
 			continue
 		}
 		// Match each resolver's whitespace semantics before changing directory.
