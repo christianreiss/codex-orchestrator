@@ -34,7 +34,7 @@
       type="button"
       aria-label={label}
       class={cn(
-        "inline-flex min-h-6 max-w-full cursor-help items-center rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
+        "inline-flex min-h-6 max-w-full cursor-help items-center rounded-md text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
         className,
       )}
       onpointerdown={(event: PointerEvent) => { touch = event.pointerType !== "mouse"; }}

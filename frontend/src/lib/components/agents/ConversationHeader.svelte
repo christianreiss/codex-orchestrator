@@ -47,7 +47,7 @@
     <span class="text-caption font-medium {toneClass}" data-agent-state={stateCode}>{word}</span>
   </div>
   <DropdownMenu.Root>
-    <DropdownMenu.Trigger aria-label="More" class="ml-auto inline-flex h-9 w-9 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11 pointer-coarse:w-11">
+    <DropdownMenu.Trigger aria-label="More" class="ml-auto inline-flex h-9 w-9 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11 pointer-coarse:w-11">
       <EllipsisIcon class="h-4 w-4" />
     </DropdownMenu.Trigger>
     <DropdownMenu.Content align="end" class="w-52">

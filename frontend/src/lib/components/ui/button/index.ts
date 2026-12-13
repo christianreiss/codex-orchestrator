@@ -1,9 +1,9 @@
-import { typographyMergeConfig } from "$lib/utils/cn";
+import { tv } from "$lib/utils/cn";
 import Root from "./button.svelte";
-import { tv, type VariantProps } from "tailwind-variants";
+import type { VariantProps } from "tailwind-variants/lite";
 
 export const buttonVariants = tv({
-  base: "inline-flex items-center justify-center gap-2 max-w-full whitespace-normal rounded text-sm font-medium ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50",
+  base: "inline-flex items-center justify-center gap-2 max-w-full whitespace-normal rounded text-sm font-medium ring-offset-background transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50",
   variants: {
     variant: {
       default: "bg-primary text-primary-foreground hover:bg-primary/90",
@@ -24,7 +24,7 @@ export const buttonVariants = tv({
     variant: "default",
     size: "default",
   },
-}, { twMergeConfig: typographyMergeConfig });
+});
 
 export type ButtonVariant = VariantProps<typeof buttonVariants>["variant"];
 export type ButtonSize = VariantProps<typeof buttonVariants>["size"];

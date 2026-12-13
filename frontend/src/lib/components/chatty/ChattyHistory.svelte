@@ -181,7 +181,7 @@
 <div class="chatty-history grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)] overflow-hidden rounded-md border bg-card lg:grid-cols-[16rem_minmax(0,1fr)]">
   <section class="min-h-0 min-w-0 flex-col lg:flex lg:border-r {conversationOpen ? 'hidden' : 'flex'}" aria-labelledby="chatty-directory-heading">
     <div class="flex h-12 shrink-0 items-center gap-2 border-b px-3">
-      <h2 bind:this={directoryHeading} id="chatty-directory-heading" tabindex="-1" class="flex-1 rounded text-body-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Conversations</h2>
+      <h2 bind:this={directoryHeading} id="chatty-directory-heading" tabindex="-1" class="flex-1 rounded text-body-sm font-medium focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">Conversations</h2>
       <p class="sr-only" role="status">{deleted}</p>
       <Button variant="outline" class="chatty-element" onclick={() => void newChat()}><SquarePen size={16} aria-hidden="true" />New chat</Button>
     </div>
@@ -197,7 +197,7 @@
       {:else}
         {#if list.isError}
           <p class="flex flex-wrap items-center gap-x-2 px-2 pt-2 text-caption text-muted-foreground" role="status">Chatty couldn't refresh this list.
-            <button type="button" class="chatty-element rounded text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onclick={() => void list.refetch()}>Retry</button></p>
+            <button type="button" class="chatty-element rounded text-primary underline-offset-4 hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring" onclick={() => void list.refetch()}>Retry</button></p>
         {/if}
         {#if !conversations.some((c) => !c.current)}
           <p class="px-2 pt-3 text-body-sm text-muted-foreground">Earlier conversations appear here after New chat.</p>
@@ -229,7 +229,7 @@
     </div>
     {#if deletable}
       <div class="border-t px-3 py-2">
-        <button type="button" class="chatty-element rounded text-body-sm text-destructive underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onclick={() => { failure = null; deleteAllOpen = true; }}>Delete all conversations…</button>
+        <button type="button" class="chatty-element rounded text-body-sm text-destructive underline-offset-4 hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring" onclick={() => { failure = null; deleteAllOpen = true; }}>Delete all conversations…</button>
       </div>
     {/if}
   </section>
@@ -237,7 +237,7 @@
   <section class="min-h-0 min-w-0 flex-col lg:flex {conversationOpen ? 'flex' : 'hidden'}" aria-label={showingCurrent ? "Current conversation" : "Archived conversation"}>
     {#if conversationOpen}
       <div class="border-b px-2 py-1 lg:hidden">
-        <a href={`${base}/assistant`} class="chatty-back chatty-element inline-flex items-center gap-1.5 rounded px-2 py-1.5 text-body-sm text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        <a href={`${base}/assistant`} class="chatty-back chatty-element inline-flex items-center gap-1.5 rounded px-2 py-1.5 text-body-sm text-primary underline-offset-4 hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           onclick={(e) => { if (!isPlainClick(e)) return; e.preventDefault(); void goto(`${base}/assistant`, { noScroll: true }).then(async () => { await tick(); directoryHeading?.focus(); }); }}><ArrowLeft size={16} aria-hidden="true" />All conversations</a>
       </div>
     {/if}
@@ -270,7 +270,7 @@
           </header>
           <p class="mt-3 flex items-start gap-2 rounded border bg-muted px-3 py-2 text-body-sm" role="note">
             <Archive size={16} class="mt-0.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-            <span class="min-w-0">Read-only archive: links still open, nothing can be sent or approved. To carry on, <button type="button" class="font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onclick={() => void newChat()}>start a new chat</button>.</span>
+            <span class="min-w-0">Read-only archive: links still open, nothing can be sent or approved. To carry on, <button type="button" class="font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring" onclick={() => void newChat()}>start a new chat</button>.</span>
           </p>
           <div class="mt-2" bind:this={archiveEl}>
             {#if hasOlder}

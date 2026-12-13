@@ -98,7 +98,7 @@
 
 {#snippet heading(title: string, href: string, label: string)}
   <h3 class="text-body">
-    <a {href} class="group inline-flex min-h-6 items-center gap-1 rounded font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring" aria-label={label}>
+    <a {href} class="group inline-flex min-h-6 items-center gap-1 rounded font-medium text-muted-foreground outline-hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring" aria-label={label}>
       {title}<ChevronRight class="h-4 w-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
     </a>
   </h3>
@@ -142,7 +142,7 @@
         {:else}
           <p class="text-body-sm">{h.online} online{#if h.total - h.online > 0}<span class="text-muted-foreground">{" · "}{h.total - h.online} offline</span>{/if}</p>
           {#if h.attention > 0}
-            <a href={`${base}/hosts?status=attention`} class="w-fit rounded text-body-sm font-medium text-warning underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring" data-testid="health-attention">{plural(h.attention, "needs", "need")} attention</a>
+            <a href={`${base}/hosts?status=attention`} class="w-fit rounded text-body-sm font-medium text-warning underline-offset-2 outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-ring" data-testid="health-attention">{plural(h.attention, "needs", "need")} attention</a>
           {:else}
             <p class="text-body-sm text-muted-foreground">None need attention</p>
           {/if}

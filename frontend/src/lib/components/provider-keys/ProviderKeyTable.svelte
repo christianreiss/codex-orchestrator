@@ -166,7 +166,7 @@
           <Table.Cell class={cn("min-w-40", canManage && "max-sm:pr-12")}>
             <div class="flex items-start gap-1">
               <div class="min-w-0">
-                <div class="break-words font-medium [overflow-wrap:anywhere]">
+                <div class="font-medium [overflow-wrap:anywhere]">
                   {entry.label}
                   {#if entry.id === provider.current_key_id}<Badge class="ml-1 align-middle">In use</Badge>{/if}
                   {#if entry.id === provider.preferred_key_id}<Badge variant={preferredLeads ? "info" : "outline"} class="ml-1 align-middle" title={preferredLeads ? (entry.credit ? "Used first while its credit lasts." : "Used first.") : "Chosen to be used first; the normal order applies while it cannot be used."}>{preferredLeads ? "Preferred" : "Preferred, on hold"}</Badge>{/if}
@@ -177,7 +177,7 @@
               <!-- After the name in the DOM, so the row's accessible name starts with the key; shown first. -->
               <button
                 type="button"
-                class="order-first -ml-1 mt-px inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                class="order-first -ml-1 mt-px inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                 aria-expanded={open}
                 aria-controls={open ? detailId : undefined}
                 aria-label={`Details for ${entry.label}`}

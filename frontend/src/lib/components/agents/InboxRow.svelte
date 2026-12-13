@@ -80,7 +80,7 @@
     <button
       type="button"
       id={controlId}
-      class="flex min-h-12 w-full items-start gap-3 rounded-md px-3 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      class="flex min-h-12 w-full items-start gap-3 rounded-md px-3 py-2 text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       aria-current={selected ? "true" : undefined}
       aria-controls={controls}
       onclick={onopen}
@@ -131,7 +131,7 @@
           {#if choices.length}
             <div class="flex flex-wrap gap-2" role="group" aria-label={`Answer ${name}`}>
               {#each choices as choice (choice.value)}
-                <button type="button" disabled={busy} class="min-h-9 rounded-md border border-input bg-card px-3 text-body-sm font-medium hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 pointer-coarse:min-h-11" onclick={() => onanswer?.(choice)}>{choice.label}</button>
+                <button type="button" disabled={busy} class="min-h-9 rounded-md border border-input bg-card px-3 text-body-sm font-medium hover:bg-muted focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 pointer-coarse:min-h-11" onclick={() => onanswer?.(choice)}>{choice.label}</button>
               {/each}
             </div>
           {:else if blockedAnswer}

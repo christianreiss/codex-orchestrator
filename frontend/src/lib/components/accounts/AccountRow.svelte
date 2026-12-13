@@ -156,7 +156,7 @@
       <!-- After the name in the DOM, so the row's accessible name starts with the account; shown first. -->
       <button
         type="button"
-        class="order-first -ml-1 mt-px inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        class="order-first -ml-1 mt-px inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
         aria-expanded={expanded}
         aria-controls={expanded ? detailId : undefined}
         aria-label={`Details for ${name}`}

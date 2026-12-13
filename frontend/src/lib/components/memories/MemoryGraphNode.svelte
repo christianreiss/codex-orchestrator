@@ -76,7 +76,7 @@
   {#if isMemory}
     <button
       type="button"
-      class="absolute inset-0 z-10 cursor-pointer rounded-md bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+      class="absolute inset-0 z-10 cursor-pointer rounded-md bg-transparent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
       aria-label={`Open ${node.scope ?? ""} memory ${data.displayKey}`.trim()}
       onclick={(event) => {
         event.stopPropagation();

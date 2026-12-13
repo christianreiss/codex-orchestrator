@@ -23,7 +23,7 @@
       type="button"
       title={option.hint}
       aria-pressed={value === option.value}
-      class="min-h-8 rounded px-3 text-body-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-sm aria-pressed:ring-1 aria-pressed:ring-border"
+      class="min-h-8 rounded px-3 text-body-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-xs aria-pressed:ring-1 aria-pressed:ring-border"
       onclick={() => onChange(option.value)}
     >{option.label}</button>
   {/each}

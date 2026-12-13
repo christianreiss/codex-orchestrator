@@ -59,7 +59,7 @@
       <Section id="security" title="Security" description="Manage how you sign in to this console.">
         <div class="space-y-8">
           <details class="group border-b pb-5">
-            <summary class="min-h-11 cursor-pointer content-center rounded-sm text-body font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">Change password</summary>
+            <summary class="min-h-11 cursor-pointer content-center rounded-sm text-body font-medium focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-ring">Change password</summary>
             <div class="pt-4"><PasswordForm /></div>
           </details>
           <div>

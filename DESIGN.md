@@ -175,7 +175,7 @@ Alignment is left; only empty states and single-task authentication center.
 - Pink theme family (`bright-pink`, `auto-pink`): dropped from the theme picker in 2026-05. A second color family would compete with the status colors; stored preferences still normalize to light/system (`stores/theme.ts`).
 - Cream/terracotta “warm operator console” (2026-08: Paper/Ink themes, terracotta accents, serif headings): replaced by this neutral palette. The design guidelines list `#F4F1EA` / `#D97757` as a common generated-UI default; the unused fallback `utils/theme-colors.ts` was deleted on 2026-11-05 and `npm run slop` flags both values.
 
-**VIS-1 — Shared implementation [A/V; P].** Reuse [page primitives](frontend/src/lib/components/page/index.ts), shared `ui/` controls and [semantic tokens](frontend/src/lib/styles/tokens.css). [Tailwind configuration](frontend/tailwind.config.ts) maps implementation utilities. Do not introduce page-local colors, radii, type scales or shadow systems. A missing shared capability belongs in the shared layer during step 2.
+**VIS-1 — Shared implementation [A/V; P].** Reuse [page primitives](frontend/src/lib/components/page/index.ts), shared `ui/` controls and [semantic tokens](frontend/src/lib/styles/tokens.css). The `@theme` block in [app.css](frontend/src/app.css) maps implementation utilities onto them. Do not introduce page-local colors, radii, type scales or shadow systems. A missing shared capability belongs in the shared layer during step 2.
 
 ### Typography (target scale)
 

@@ -279,7 +279,7 @@
             type="button"
             aria-pressed={vendor === option.value}
             class={cn(
-              "h-8 rounded-md px-2.5 text-caption transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "h-8 rounded-md px-2.5 text-caption transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
               vendor === option.value ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
             )}
             onclick={() => (vendor = option.value)}

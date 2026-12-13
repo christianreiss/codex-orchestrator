@@ -22,9 +22,9 @@
           aria-current={active === type.id ? "page" : undefined}
           title={type.canonical ? `${type.label} (${type.canonical})` : undefined}
           class={cn(
-            "inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-body-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            "inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-body-sm transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
             active === type.id
-              ? "bg-background font-medium text-foreground shadow-sm"
+              ? "bg-background font-medium text-foreground shadow-xs"
               : "text-muted-foreground hover:text-foreground",
           )}
         >

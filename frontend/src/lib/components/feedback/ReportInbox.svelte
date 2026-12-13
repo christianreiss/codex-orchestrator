@@ -42,7 +42,7 @@
         <li>
           <button
             type="button"
-            class={cn("block w-full px-3 py-2 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", selectedId === row.id && "bg-muted")}
+            class={cn("block w-full px-3 py-2 text-left transition-colors hover:bg-muted/50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", selectedId === row.id && "bg-muted")}
             aria-pressed={selectedId === row.id}
             onclick={() => onSelect(row.id)}
           >

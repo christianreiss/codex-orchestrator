@@ -6,6 +6,6 @@
   let { class: className, children, ...rest }: Props = $props();
 </script>
 
-<tfoot class={cn("border-t bg-muted/50 font-medium [&>tr]:last:border-b-0", className)} {...rest}>
+<tfoot class={cn("border-t bg-muted/50 font-medium last:[&>tr]:border-b-0", className)} {...rest}>
   {@render children?.()}
 </tfoot>

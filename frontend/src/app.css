@@ -1,6 +1,157 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+/* Scan src only, as the Tailwind 3 `content` setting did. */
+@import "tailwindcss" source(".");
+@import "tw-animate-css";
+
+/* The console toggles `.dark` on <html> through ModeWatcher. */
+@custom-variant dark (&:is(.dark *));
+/* Tailwind 3 applied hover on every device; Tailwind 4 only where the primary
+   pointer can hover, which would hide hover-revealed controls after a tap. */
+@custom-variant hover (&:hover);
+
+/* Utilities map onto the semantic tokens in lib/styles/tokens.css. `inline`
+   makes each utility read the token itself and `reference` keeps these keys
+   out of :root: several token names (--radius, --radius-sm, --shadow-pop) are
+   also Tailwind theme names, and tokens.css stays their only definition. */
+@theme inline reference {
+  --radius: var(--radius-sm);
+  --radius-sm: var(--radius-sm);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: var(--radius);
+  --radius-2xl: var(--radius);
+
+  --color-background: hsl(var(--background));
+  --color-foreground: hsl(var(--foreground));
+  --color-card: hsl(var(--card));
+  --color-card-foreground: hsl(var(--card-foreground));
+  --color-popover: hsl(var(--popover));
+  --color-popover-foreground: hsl(var(--popover-foreground));
+  --color-primary: hsl(var(--primary));
+  --color-primary-foreground: hsl(var(--primary-foreground));
+  --color-secondary: hsl(var(--secondary));
+  --color-secondary-foreground: hsl(var(--secondary-foreground));
+  --color-muted: hsl(var(--muted));
+  --color-muted-foreground: hsl(var(--muted-foreground));
+  --color-accent: hsl(var(--accent));
+  --color-accent-foreground: hsl(var(--accent-foreground));
+  --color-destructive: hsl(var(--destructive));
+  --color-destructive-foreground: hsl(var(--destructive-foreground));
+  --color-destructive-muted: hsl(var(--destructive-muted));
+  --color-destructive-muted-foreground: hsl(var(--destructive-muted-foreground));
+  --color-success: hsl(var(--success));
+  --color-success-foreground: hsl(var(--success-foreground));
+  --color-success-muted: hsl(var(--success-muted));
+  --color-success-muted-foreground: hsl(var(--success-muted-foreground));
+  --color-warning: hsl(var(--warning));
+  --color-warning-foreground: hsl(var(--warning-foreground));
+  --color-warning-muted: hsl(var(--warning-muted));
+  --color-warning-muted-foreground: hsl(var(--warning-muted-foreground));
+  --color-info: hsl(var(--info));
+  --color-info-foreground: hsl(var(--info-foreground));
+  --color-info-muted: hsl(var(--info-muted));
+  --color-info-muted-foreground: hsl(var(--info-muted-foreground));
+  --color-persona-codex: hsl(var(--persona-codex));
+  --color-persona-claude: hsl(var(--persona-claude));
+  --color-persona-grok: hsl(var(--persona-grok));
+  --color-persona-kimi: hsl(var(--persona-kimi));
+  --color-persona-foreground: hsl(var(--persona-foreground));
+  --color-border: hsl(var(--border));
+  --color-input: hsl(var(--input));
+  --color-ring: hsl(var(--ring));
+  --color-sidebar: hsl(var(--sidebar-bg));
+  --color-sidebar-fg: hsl(var(--sidebar-fg));
+  --color-sidebar-active: hsl(var(--sidebar-active));
+
+  --font-sans: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: Inter, ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --text-overline: 0.75rem;
+  --text-overline--line-height: 1;
+  --text-overline--letter-spacing: 0.08em;
+  --text-overline--font-weight: 600;
+  --text-caption: 0.75rem;
+  --text-caption--line-height: 1.4;
+  --text-caption--font-weight: 500;
+  --text-body-sm: 0.8125rem;
+  --text-body-sm--line-height: 1.5;
+  --text-body: 0.875rem;
+  --text-body--line-height: 1.5;
+  --text-body-lg: 1rem;
+  --text-body-lg--line-height: 1.6;
+  --text-h2: 1rem;
+  --text-h2--line-height: 1.3;
+  --text-h2--font-weight: 600;
+  --text-h1: 1.25rem;
+  --text-h1--line-height: 1.3;
+  --text-h1--font-weight: 600;
+
+  --shadow-hairline: var(--shadow);
+  --shadow-pop: var(--shadow-pop);
+  --ease-operator: var(--ease);
+  --animate-accordion-down: accordion-down 0.2s ease-out;
+  --animate-accordion-up: accordion-up 0.2s ease-out;
+  --animate-caret-blink: caret-blink 1.25s ease-out infinite;
+
+  @keyframes accordion-down {
+    from { height: 0; }
+    to { height: var(--bits-accordion-content-height); }
+  }
+  @keyframes accordion-up {
+    from { height: var(--bits-accordion-content-height); }
+    to { height: 0; }
+  }
+  @keyframes caret-blink {
+    0%, 70%, 100% { opacity: 1; }
+    20%, 50% { opacity: 0; }
+  }
+}
+
+/* `duration-operator`: Tailwind 4 has no theme namespace for durations. */
+@utility duration-operator {
+  --tw-duration: var(--dur);
+  transition-duration: var(--dur);
+}
+
+/* Tailwind 3 spacing and dividers: Tailwind 4 moved the gap and the rule to
+   the end of every child but the last. That drops the gap after an inline
+   first child (a label before its input) and leaves one before a hidden last
+   child, so the console keeps the Tailwind 3 rule: on every visible child
+   after the first. The reset of the Tailwind 4 rule weighs one type selector
+   (`:not(tw-v3)`), enough to beat it and too little to beat a child's own
+   margin or border utility. */
+@utility space-y-* {
+  :where(& > :not(:last-child)):not(tw-v3) { margin-block-start: 0; margin-block-end: 0; }
+  & > :not([hidden]) ~ :not([hidden]) { margin-top: calc(var(--spacing) * --value(number)); margin-bottom: 0; }
+}
+@utility space-x-* {
+  :where(& > :not(:last-child)):not(tw-v3) { margin-inline-start: 0; margin-inline-end: 0; }
+  & > :not([hidden]) ~ :not([hidden]) { margin-right: 0; margin-left: calc(var(--spacing) * --value(number)); }
+}
+@utility divide-y {
+  :where(& > :not(:last-child)):not(tw-v3) { border-top-width: 0; border-bottom-width: 0; }
+  & > :not([hidden]) ~ :not([hidden]) { border-top-width: 1px; border-bottom-width: 0; border-style: solid; }
+}
+@utility divide-y-* {
+  :where(& > :not(:last-child)):not(tw-v3) { border-top-width: 0; border-bottom-width: 0; }
+  & > :not([hidden]) ~ :not([hidden]) { border-top-width: calc(--value(integer) * 1px); border-bottom-width: 0; }
+}
+@utility divide-x {
+  :where(& > :not(:last-child)):not(tw-v3) { border-left-width: 0; border-right-width: 0; }
+  & > :not([hidden]) ~ :not([hidden]) { border-right-width: 0; border-left-width: 1px; border-style: solid; }
+}
+
+/* Tailwind 3 Preflight values that Tailwind 4 changed, kept so the console
+   looks and behaves as before: the default border and placeholder colours,
+   the pointer cursor on buttons, and the 1px browser padding of table cells
+   (Tailwind 4 resets every element's padding). */
+@layer base {
+  *, ::after, ::before, ::backdrop, ::file-selector-button { border-color: #e5e7eb; }
+  input::placeholder, textarea::placeholder { opacity: 1; color: #9ca3af; }
+  button, [role="button"] { cursor: pointer; }
+  :disabled { cursor: default; }
+  th, td { padding: 1px; }
+}
 
 @font-face {
   font-family: "Inter"; /* slop-ok: @font-face of the chosen UI font (DESIGN.md §4) */
@@ -45,7 +196,7 @@
 }
 
 @layer components {
-  .skip-link { @apply fixed left-3 top-3 z-[100] -translate-y-20 rounded-md bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground focus:translate-y-0 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2; }
+  .skip-link { @apply fixed left-3 top-3 z-[100] -translate-y-20 rounded-md bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground focus:translate-y-0 focus:outline-hidden focus:ring-2 focus:ring-ring focus:ring-offset-2; }
   .sidebar-surface {
     --foreground: 215 20% 92%;
     --card: 222 35% 15%;
@@ -83,6 +234,15 @@
     background: hsl(var(--background));
     padding-bottom: calc(5rem + env(safe-area-inset-bottom, 0px));
   }
+  .keyboard-key { @apply inline-flex min-w-5 items-center justify-center rounded border bg-background px-1 py-0.5 font-mono text-caption leading-none text-muted-foreground; }
+  .section-label { @apply text-caption font-semibold uppercase tracking-[0.08em] text-muted-foreground; } /* slop-ok: the one shared label recipe */
+}
+
+/* Tailwind 3 emitted no cascade layers, so these rules competed with
+   utilities by specificity and source order. The utilities layer keeps that,
+   which matters for the selectors below that outweigh a utility on the same
+   element (the tab bar list carries its own padding). */
+@layer utilities {
   .app-main > div:has(.chat-workspace) { height: 100%; }
   /* With large text the pinned Agents workspace would leave the list and the
      composer no height: below 36rem (rem, so it grows with the text) the page
@@ -91,30 +251,34 @@
   /* Below md the Chatty launcher (52px, right .5rem) docks into the tab bar's
      band, which leaves room for it instead of stacking it above the bar. */
   body:has(.chatty-launcher) .mobile-tabbar > ul { padding-right: 4rem; }
-  .keyboard-key { @apply inline-flex min-w-5 items-center justify-center rounded border bg-background px-1 py-0.5 font-mono text-caption leading-none text-muted-foreground; }
-  .section-label { @apply text-caption font-semibold uppercase tracking-[0.08em] text-muted-foreground; } /* slop-ok: the one shared label recipe */
-}
 
-@media (min-width: 768px) {
-  /* Only the Chatty launcher remains (bottom 1.25rem + 52px), plus 1rem. */
-  .app-main { padding-bottom: 1.5rem; scroll-padding-bottom: 1.5rem; }
-  body:has(.chatty-launcher) .app-main { padding-bottom: 5.5rem; scroll-padding-bottom: 5.5rem; }
-}
+  @media (min-width: 768px) {
+    /* Only the Chatty launcher remains (bottom 1.25rem + 52px), plus 1rem. */
+    .app-main { padding-bottom: 1.5rem; scroll-padding-bottom: 1.5rem; }
+    body:has(.chatty-launcher) .app-main { padding-bottom: 5.5rem; scroll-padding-bottom: 5.5rem; }
+  }
 
-/* Below lg the agents inspector is a fixed bottom card (bottom 4.5rem, max 55dvh). */
-@media not all and (min-width: 1024px) {
-  .app-main:has([data-docked-inspector]:not(.hidden)) {
-    scroll-padding-bottom: calc(4.5rem + 55dvh + env(safe-area-inset-bottom, 0px));
+  /* Below lg the agents inspector is a fixed bottom card (bottom 4.5rem, max 55dvh). */
+  @media not all and (min-width: 1024px) {
+    .app-main:has([data-docked-inspector]:not(.hidden)) {
+      scroll-padding-bottom: calc(4.5rem + 55dvh + env(safe-area-inset-bottom, 0px));
+    }
+  }
+
+  * { scrollbar-width: thin; scrollbar-color: hsl(var(--muted-foreground) / .35) transparent; }
+  *::-webkit-scrollbar { width: 10px; height: 10px; }
+  *::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 999px; background-clip: padding-box; background-color: hsl(var(--muted-foreground) / .32); }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { scroll-behavior: auto !important; animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
   }
 }
 
-* { scrollbar-width: thin; scrollbar-color: hsl(var(--muted-foreground) / .35) transparent; }
-*::-webkit-scrollbar { width: 10px; height: 10px; }
-*::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 999px; background-clip: padding-box; background-color: hsl(var(--muted-foreground) / .32); }
-
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
-}
+/* svelte-sonner styles toasts in unlayered CSS, which outranks every layer,
+   so this rule stays unlayered too. It weighs (0,2,1): above the library's
+   [data-sonner-toast][data-styled] defaults and below its (0,3,0) rich
+   colours, which is how the Tailwind 3 group-[.toaster]: classes resolved. */
+.toaster li.toast { @apply rounded-lg border-border bg-background text-foreground shadow-pop; }
 
 /* DESIGN.md: reflow must preserve content, and coarse pointers are independent of width. */
 @layer base {
@@ -122,11 +286,13 @@
   textarea { font-size: 1rem; line-height: 1.6; }
   summary { overflow-wrap: anywhere; }
 }
-.auth-scroll { scroll-padding-block: 2rem; padding-bottom: max(2rem, env(safe-area-inset-bottom)); }
-@media (any-pointer: coarse) {
-  .sidebar-surface { min-width: 4rem; }
-  button, [role="button"], [role="tab"], [role="combobox"], summary,
-  a.inline-flex, a.flex { min-height: 44px !important; min-width: 44px !important; }
-  input:not([type="checkbox"]):not([type="radio"]), select, textarea { min-height: 44px !important; font-size: 16px !important; }
-  th, td { height: 48px; }
+@layer utilities {
+  .auth-scroll { scroll-padding-block: 2rem; padding-bottom: max(2rem, env(safe-area-inset-bottom)); }
+  @media (any-pointer: coarse) {
+    .sidebar-surface { min-width: 4rem; }
+    button, [role="button"], [role="tab"], [role="combobox"], summary,
+    a.inline-flex, a.flex { min-height: 44px !important; min-width: 44px !important; }
+    input:not([type="checkbox"]):not([type="radio"]), select, textarea { min-height: 44px !important; font-size: 16px !important; }
+    th, td { height: 48px; }
+  }
 }

@@ -15,7 +15,7 @@
     <a
       href={`${base}/hosts`}
       data-testid="host-override-badge"
-      class="rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      class="rounded-md focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
       aria-label={`${count} ${count === 1 ? "host" : "hosts"} ${count === 1 ? `has its own ${noun}` : `have their own ${noun}s`}. Open Hosts.`}
     >
       <Badge variant="warning">{count} {count === 1 ? "host overrides" : "hosts override"}</Badge>

@@ -123,7 +123,7 @@
           <label class="relative min-w-0 cursor-pointer">
             <input type="radio" name={`${stableEngine}-quick-model`} value={entry.model} checked={model === entry.model}
               onchange={(event) => chooseModel(entry.model, event.currentTarget)} class="peer sr-only" />
-            <span class="flex min-h-9 items-center justify-between gap-2 rounded-md px-3 py-1.5 text-body-sm font-medium text-muted-foreground transition-colors peer-checked:bg-background peer-checked:text-foreground peer-checked:shadow-sm peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring peer-disabled:cursor-wait peer-disabled:opacity-60">
+            <span class="flex min-h-9 items-center justify-between gap-2 rounded-md px-3 py-1.5 text-body-sm font-medium text-muted-foreground transition-colors peer-checked:bg-background peer-checked:text-foreground peer-checked:shadow-xs peer-focus-visible:outline-solid peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring peer-disabled:cursor-wait peer-disabled:opacity-60">
               <span class="min-w-0 break-words">{labels.find((item) => item.value === entry.model)?.label ?? entry.model}</span>
               <Check class={`h-4 w-4 shrink-0 ${model === entry.model ? "opacity-100" : "opacity-0"}`} aria-hidden="true" />
             </span>
@@ -140,7 +140,7 @@
             <label class="relative min-w-0 cursor-pointer">
               <input type="radio" name={`${stableEngine}-quick-effort`} {value} checked={effort === value}
                 onchange={(event) => void save({ model, reasoning_effort: value }, event.currentTarget)} class="peer sr-only" />
-              <span class="flex min-h-9 flex-col items-center justify-center rounded-md px-1 py-1 text-body-sm font-medium text-muted-foreground transition-colors peer-checked:bg-background peer-checked:text-foreground peer-checked:shadow-sm peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring peer-disabled:cursor-wait peer-disabled:opacity-60">
+              <span class="flex min-h-9 flex-col items-center justify-center rounded-md px-1 py-1 text-body-sm font-medium text-muted-foreground transition-colors peer-checked:bg-background peer-checked:text-foreground peer-checked:shadow-xs peer-focus-visible:outline-solid peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring peer-disabled:cursor-wait peer-disabled:opacity-60">
                 {REASONING_EFFORT_OPTIONS.find((item) => item.value === value)?.label ?? value}
                 {#if value === selected.default_effort}<span class="text-caption font-normal">Default</span>{/if}
               </span>
@@ -160,7 +160,7 @@
             <label class="relative min-w-0 cursor-pointer">
               <input type="radio" name={`${stableEngine}-quick-context`} {value} checked={contextWindow === value}
                 onchange={(event) => void save({ model, reasoning_effort: effort, context_window: value }, event.currentTarget)} class="peer sr-only" />
-              <span class="flex min-h-9 flex-col items-center justify-center rounded-md px-3 py-1 text-body-sm font-medium text-muted-foreground transition-colors peer-checked:bg-background peer-checked:text-foreground peer-checked:shadow-sm peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring peer-disabled:cursor-wait peer-disabled:opacity-60">
+              <span class="flex min-h-9 flex-col items-center justify-center rounded-md px-3 py-1 text-body-sm font-medium text-muted-foreground transition-colors peer-checked:bg-background peer-checked:text-foreground peer-checked:shadow-xs peer-focus-visible:outline-solid peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring peer-disabled:cursor-wait peer-disabled:opacity-60">
                 {value / 1_000}k tokens
                 {#if value === selected.default_context_window}<span class="text-caption font-normal">Default</span>{/if}
               </span>

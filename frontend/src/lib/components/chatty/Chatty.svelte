@@ -472,7 +472,7 @@
       <header class="flex h-12 shrink-0 items-center gap-2 border-b px-3">
         <ChattyMascot size={28} {pose} />
         <div class="min-w-0 flex-1">
-          <h2 bind:this={heading} tabindex="-1" class="rounded-sm text-body font-semibold leading-tight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{dock.slot ? "Current conversation" : "Chatty"}</h2>
+          <h2 bind:this={heading} tabindex="-1" class="rounded-sm text-body font-semibold leading-tight focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">{dock.slot ? "Current conversation" : "Chatty"}</h2>
           <p class="truncate text-caption leading-tight {requestState(active, pendingExpired)?.tone === 'attention' ? 'text-primary' : 'text-muted-foreground'}" aria-live="polite">{caption}</p>
         </div>
         {#if !dock.phone && !dock.slot}

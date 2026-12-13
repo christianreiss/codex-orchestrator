@@ -87,7 +87,7 @@
 
   // Every top-bar control shares one geometry: 36 px high, 16 px glyph, 4 px
   // corners. Status chips differ only by tone (DESIGN.md §4, shell layout).
-  const chip = "inline-flex h-9 shrink-0 items-center gap-1.5 rounded border px-2 text-body-sm font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring";
+  const chip = "inline-flex h-9 shrink-0 items-center gap-1.5 rounded border px-2 text-body-sm font-medium outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring";
   const tones = {
     info: "border-info/30 bg-info-muted text-info-muted-foreground hover:border-info/60",
     warning: "border-warning/30 bg-warning-muted text-warning-muted-foreground hover:border-warning/60",
@@ -104,7 +104,7 @@
         {/if}
         <li class="inline break-words">
           {#if crumb.route}
-            <a href={`${base}${crumb.route}`} class="rounded-sm text-muted-foreground underline underline-offset-4 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{crumb.label}</a>
+            <a href={`${base}${crumb.route}`} class="rounded-sm text-muted-foreground underline underline-offset-4 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">{crumb.label}</a>
           {:else}
             <span class="font-semibold text-foreground" aria-current="page" title={crumb.label}>{crumb.label}</span>
           {/if}
@@ -148,7 +148,7 @@
       </a>
     {/if}
     <!-- Rightmost and always present, so it never moves when a chip appears. -->
-    <button type="button" class="hidden h-9 w-72 shrink-0 items-center gap-2 whitespace-nowrap rounded border border-input bg-background px-3 text-body-sm text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring xl:flex" onclick={() => commandPalette.open()} aria-keyshortcuts="Control+K Meta+K"><Search class="h-4 w-4 shrink-0" aria-hidden="true" /><span class="min-w-0 flex-1 truncate text-left">Search fleet &amp; commands</span><kbd class="keyboard-key shrink-0">{modifierKey} K</kbd></button>
+    <button type="button" class="hidden h-9 w-72 shrink-0 items-center gap-2 whitespace-nowrap rounded border border-input bg-background px-3 text-body-sm text-muted-foreground outline-hidden transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring xl:flex" onclick={() => commandPalette.open()} aria-keyshortcuts="Control+K Meta+K"><Search class="h-4 w-4 shrink-0" aria-hidden="true" /><span class="min-w-0 flex-1 truncate text-left">Search fleet &amp; commands</span><kbd class="keyboard-key shrink-0">{modifierKey} K</kbd></button>
     <Button variant="outline" size="icon" class="shrink-0 text-muted-foreground xl:hidden" onclick={() => commandPalette.open()} aria-label="Open command palette"><Search class="h-4 w-4" aria-hidden="true" /></Button>
   </div>
   {#if appearance.failed}

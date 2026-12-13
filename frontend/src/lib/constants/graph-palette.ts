@@ -4,7 +4,7 @@
  * chart (one hue per provider account, at the end of this file).
  *
  * This is intentionally separate from the semantic success/warning/info/
- * destructive design tokens in tailwind.config.ts — those carry meaning
+ * destructive design tokens in lib/styles/tokens.css — those carry meaning
  * ("this is a warning"), while these hues exist only to give otherwise
  * unrelated graph categories strong, stable visual separation so the
  * relationship map and its legend stay legible at a glance.

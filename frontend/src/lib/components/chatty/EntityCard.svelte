@@ -68,7 +68,7 @@
     <p class="flex min-w-0 flex-wrap gap-x-3 text-caption text-muted-foreground">
       {#if card.updated}<span class="whitespace-nowrap">{card.updated.label} {@render when(card.updated.at)}</span>{/if}<span class="whitespace-nowrap">As of {@render when(asOf)}</span>
     </p>
-    <a class="chatty-element ml-auto inline-flex items-center rounded text-body-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    <a class="chatty-element ml-auto inline-flex items-center rounded text-body-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
       href={`${base}${card.path}`} onclick={(e) => onNavigate(e, card.path)}>{card.link_label}</a>
   </footer>
 </article>

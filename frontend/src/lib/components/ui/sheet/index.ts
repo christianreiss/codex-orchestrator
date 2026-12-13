@@ -1,6 +1,6 @@
-import { typographyMergeConfig } from "$lib/utils/cn";
+import { tv } from "$lib/utils/cn";
 import { Dialog as SheetPrimitive } from "bits-ui";
-import { tv, type VariantProps } from "tailwind-variants";
+import type { VariantProps } from "tailwind-variants/lite";
 import Overlay from "./sheet-overlay.svelte";
 import Content from "./sheet-content.svelte";
 import Header from "./sheet-header.svelte";
@@ -26,7 +26,7 @@ export const sheetVariants = tv({
     },
   },
   defaultVariants: { side: "right" },
-}, { twMergeConfig: typographyMergeConfig });
+});
 
 export type SheetSide = VariantProps<typeof sheetVariants>["side"];
 

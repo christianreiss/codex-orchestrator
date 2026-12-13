@@ -87,7 +87,7 @@
   </MessageFrame>
 {:else}
   <!-- Chatty's side sits inside its turn's MessageFrame (Chatty.svelte), which carries the name row. -->
-  <div id={`chatty-event-${event.id}`} tabindex="-1" class="chatty-reply my-2 min-w-0 text-body-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+  <div id={`chatty-event-${event.id}`} tabindex="-1" class="chatty-reply my-2 min-w-0 text-body-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
     <div class="chatty-prose min-w-0 text-body"><MarkdownBody text={event.body.text ?? ""} /></div>
 
     {#if event.kind === "question" && asking && (event.body.options ?? []).length}

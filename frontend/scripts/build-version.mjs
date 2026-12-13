@@ -2,15 +2,14 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// Include the inputs to Vite, SvelteKit, PostCSS and Tailwind. Tailwind
-// scans every matching file under src, including TypeScript test sources.
+// Include the inputs to Vite, SvelteKit and Tailwind. Tailwind reads its
+// configuration from src/app.css and scans every file under src, including
+// TypeScript test sources.
 const configFiles = [
   "package.json",
   "package-lock.json",
-  "postcss.config.js",
   "scripts/build-version.mjs",
   "svelte.config.js",
-  "tailwind.config.ts",
   "tsconfig.json",
   "vite.config.ts",
 ];

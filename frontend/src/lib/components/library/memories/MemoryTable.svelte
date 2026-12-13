@@ -37,7 +37,7 @@
   {#snippet row(item)}
     <Table.Row>
       <Table.Cell class="min-w-60 max-w-80">
-        <button type="button" class="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={`Inspect ${displayMemoryKey(item)}`} onclick={() => state.selectNode(item)}>
+        <button type="button" class="block w-full text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring" aria-label={`Inspect ${displayMemoryKey(item)}`} onclick={() => state.selectNode(item)}>
           <span class="block truncate font-mono text-body-sm font-semibold hover:underline">{displayMemoryKey(item)}</span>
           <span class="block truncate text-body-sm text-muted-foreground">{item.summary || item.preview || "No summary"}</span>
         </button>

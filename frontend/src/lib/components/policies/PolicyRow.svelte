@@ -49,7 +49,7 @@
   {@render children?.()}
   {#if details || term}
     <details class="mt-1 text-body-sm text-muted-foreground">
-      <summary class="w-fit cursor-pointer rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">More</summary>
+      <summary class="w-fit cursor-pointer rounded-md focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">More</summary>
       {#if term}<p class="mt-1">Also known as <span class="font-medium text-foreground">{term}</span>.</p>{/if}
       {#if details}<p class="mt-1 max-w-2xl leading-relaxed">{details}</p>{/if}
     </details>

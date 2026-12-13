@@ -88,7 +88,7 @@
         <li>
           <a
             href={`${base}${row.href}`}
-            class="flex items-center gap-3 px-3 py-2.5 text-body outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            class="flex items-center gap-3 px-3 py-2.5 text-body outline-hidden transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             data-tone={row.tone}
           >
             {#if row.tone === "info"}

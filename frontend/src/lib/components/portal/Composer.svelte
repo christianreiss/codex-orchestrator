@@ -89,7 +89,7 @@
         onkeydown={onKeydown}
         class="max-h-40 [field-sizing:content] min-h-9 w-full resize-none rounded border border-input
                bg-background py-1.5 px-3 text-body-sm leading-6 transition
-               ring-offset-background placeholder:text-muted-foreground outline-none focus-visible:border-ring focus-visible:ring-2
+               ring-offset-background placeholder:text-muted-foreground outline-hidden focus-visible:border-ring focus-visible:ring-2
                focus-visible:ring-ring focus-visible:ring-offset-2"
       ></textarea>
       <Button type="submit" size="sm" disabled={sending || (!draft.trim() && !hasAttachments) || Boolean(blockedReason)}>{sending ? "Sending…" : sendLabel}</Button>

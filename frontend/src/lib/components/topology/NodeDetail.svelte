@@ -312,7 +312,7 @@
         <ul class="space-y-1">
           {#each children as child (child.id)}
             <li>
-              <button type="button" class="flex w-full items-center gap-2 rounded-md border px-2 py-1.5 text-left text-body-sm hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onclick={() => onselect(child.id)}>
+              <button type="button" class="flex w-full items-center gap-2 rounded-md border px-2 py-1.5 text-left text-body-sm hover:bg-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring" onclick={() => onselect(child.id)}>
                 {#if isEngine(child.engine)}<EngineAvatar engine={child.engine} presence={child.presence as Presence} size="xs" />{/if}
                 <span class="min-w-0 flex-1 truncate font-medium">{child.name}</span>
                 <span class="text-caption text-muted-foreground">{child.association.state === "stale" ? `quiet ${ageLabel(child.association.age_s)}` : child.presence}</span>

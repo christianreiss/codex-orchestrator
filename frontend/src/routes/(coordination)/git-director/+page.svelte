@@ -140,7 +140,7 @@
           <!-- The first-cell button stays the keyboard path; a click anywhere else on the row opens the same detail. -->
           <Table.Row class="cursor-pointer" onclick={(event: MouseEvent) => { if (!(event.target as HTMLElement).closest("a,button")) show(item); }}>
             <Table.Cell class="max-w-[28rem]">
-              <button type="button" class="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onclick={() => show(item)}>
+              <button type="button" class="block w-full text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring" onclick={() => show(item)}>
                 {#if item.kind === "worktree"}
                   <span class="block font-medium">{item.worktree.username}{item.worktree.engine ? ` · ${item.worktree.engine}` : ""}</span>
                   <span class="line-clamp-2 break-words text-body-sm text-muted-foreground" title={item.worktree.task ?? undefined}>{item.worktree.task ?? "No task declared"}</span>

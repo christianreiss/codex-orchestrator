@@ -105,7 +105,7 @@
                     <button
                       {...props}
                       type="button"
-                      class="inline-flex min-h-6 shrink-0 items-center rounded px-1 text-caption text-muted-foreground underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      class="inline-flex min-h-6 shrink-0 items-center rounded px-1 text-caption text-muted-foreground underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                       aria-label={`Show all ${warnings.length} warnings for ${host.fqdn}`}
                     >+{warnings.length - 1} more</button>
                   {/snippet}

@@ -1,4 +1,5 @@
 import { sveltekit } from "@sveltejs/kit/vite";
+import tailwindcss from "@tailwindcss/vite";
 import { defineConfig, searchForWorkspaceRoot, type ProxyOptions } from "vite";
 import type { IncomingMessage } from "node:http";
 
@@ -42,7 +43,7 @@ const adminProxy: ProxyOptions = {
 };
 
 export default defineConfig({
-  plugins: [sveltekit()],
+  plugins: [tailwindcss(), sveltekit()],
   server: {
     port: 5173,
     strictPort: false,

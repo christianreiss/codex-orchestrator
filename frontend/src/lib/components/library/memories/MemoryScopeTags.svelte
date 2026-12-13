@@ -8,7 +8,7 @@
 
   const visibleTags = $derived(state.facets.tags.slice(0, 18));
   const extraSelected = $derived(state.selectedTags.filter((selected) => !state.facets.tags.some((tag) => tag.value === selected)));
-  const tagChip = "rounded-md border px-2 py-0.5 text-caption transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  const tagChip = "rounded-md border px-2 py-0.5 text-caption transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring";
 </script>
 
 <div class="space-y-2">

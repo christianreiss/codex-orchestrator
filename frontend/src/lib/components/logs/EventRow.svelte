@@ -28,7 +28,7 @@
   <Table.Cell class="w-8 pr-0">
     <button
       type="button"
-      class="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      class="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
       aria-expanded={expanded}
       aria-label={label}
     >

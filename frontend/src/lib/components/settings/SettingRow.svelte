@@ -78,7 +78,7 @@
     {/if}
     {#if errorMsg}
       <p class="mt-1 flex items-center gap-1 text-xs text-destructive">
-        <TriangleAlert class="h-3 w-3 flex-shrink-0" />
+        <TriangleAlert class="h-3 w-3 shrink-0" />
         {errorMsg}
       </p>
     {/if}

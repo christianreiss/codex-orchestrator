@@ -64,7 +64,7 @@
           <li class="grid grid-cols-[1fr_auto] items-center gap-x-2 gap-y-0.5 py-2" data-endpoint={row.surface}>
             <button
               type="button"
-              class="w-fit rounded-md text-left text-body font-medium underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              class="w-fit rounded-md text-left text-body font-medium underline-offset-4 hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               aria-label={`Show ${surfaceLabel(row.surface)} keys`}
               onclick={() => { onSelect(surfaceKeys(row.surface)); open = false; }}
             >{surfaceLabel(row.surface)}</button>

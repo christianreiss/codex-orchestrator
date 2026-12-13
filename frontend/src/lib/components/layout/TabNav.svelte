@@ -87,7 +87,7 @@
   <a
     href={item.href}
     class={cn(
-      "-mb-px inline-flex h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap border-b-2 px-3 text-body font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+      "-mb-px inline-flex h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap border-b-2 px-3 text-body font-medium transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
       active
         ? "border-primary text-foreground"
         : "border-transparent text-muted-foreground hover:border-border hover:text-foreground",
