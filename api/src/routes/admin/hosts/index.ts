@@ -6,10 +6,11 @@
  * event via the in-process publisher. The service layer (`host-management`
  * and `insecure-window-admin`) owns the actual DB work.
  */
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { RouteContext } from '../../index.js';
 import { ValidationError } from '../../../http/errors.js';
+import { parseZod } from '../parse.js';
 import { makeAdminEventsWriter } from '../../../services/admin-events-writer.js';
 import {
   HostManagementService,
@@ -239,16 +240,6 @@ function hostToWire(h: Omit<Host, 'apiKey' | 'apiKeyEnc'>): Record<string, unkno
     claude_last_refresh: h.claudeLastRefresh,
     updated_at: h.updatedAt,
   };
-}
-
-function parseZod<T extends z.ZodTypeAny>(schema: T, body: unknown): z.infer<T> {
-  const parsed = schema.safeParse(body ?? {});
-  if (!parsed.success) {
-    const first = parsed.error.issues[0];
-    const param = first && first.path[0] !== undefined ? String(first.path[0]) : undefined;
-    throw new ValidationError(first?.message ?? 'Invalid request', { param });
-  }
-  return parsed.data;
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -708,57 +699,31 @@ export async function registerAdminHostsRoutes(
     },
   });
 
-  // ─── #22 POST /admin/hosts/:id/codex-version ───
-  app.route({
-    method: 'POST',
-    url: '/admin/hosts/:id/codex-version',
-    preHandler: [app.requireAdmin],
-    handler: async (req) => {
+  // ─── #22/#23 POST /admin/hosts/:id/{codex,claude,grok,kimi}-version ───
+  // `selection` (or the engine's own `*_client_version_override` field) names a
+  // version; blank, null, "global", "fleet" or "default" clears the pin.
+  const versionOverride = (engine: Engine) => {
+    const field = (engine === ENGINE_CODEX ? 'client_version_override' : `${engine}_client_version_override`) as
+      | 'client_version_override'
+      | 'claude_client_version_override'
+      | 'grok_client_version_override'
+      | 'kimi_client_version_override';
+    return async (req: FastifyRequest) => {
       const id = parseId((req.params as { id: string }).id);
       const body = parseZod(versionSelectionSchema, req.body);
-      const raw = (body.selection ?? body.client_version_override ?? null) as string | null;
-      const sel = typeof raw === 'string' ? raw.trim() : null;
+      const raw = body.selection ?? body[field] ?? null;
+      const selection = typeof raw === 'string' ? raw.trim() : null;
       const isGlobal =
-        sel === null || sel === '' || ['global', 'fleet', 'default'].includes(sel.toLowerCase());
-      const host = await hostService.setCodexVersionOverride(id, isGlobal ? null : sel);
-      return { host: hostToWire(host) };
-    },
-  });
-
-  // ─── #23 POST /admin/hosts/:id/claude-version ───
-  app.route({
-    method: 'POST',
-    url: '/admin/hosts/:id/claude-version',
-    preHandler: [app.requireAdmin],
-    handler: async (req) => {
-      const id = parseId((req.params as { id: string }).id);
-      const body = parseZod(versionSelectionSchema, req.body);
-      const raw = (body.selection ?? body.claude_client_version_override ?? null) as string | null;
-      const sel = typeof raw === 'string' ? raw.trim() : null;
-      const isGlobal =
-        sel === null || sel === '' || ['global', 'fleet', 'default'].includes(sel.toLowerCase());
-      const host = await hostService.setClaudeVersionOverride(id, isGlobal ? null : sel);
-      return { host: hostToWire(host) };
-    },
-  });
+        selection === null || selection === '' || ['global', 'fleet', 'default'].includes(selection.toLowerCase());
+      return { host: hostToWire(await hostService.setVersionOverride(id, engine, isGlobal ? null : selection)) };
+    };
+  };
+  app.post('/admin/hosts/:id/codex-version', { preHandler: [app.requireAdmin] }, versionOverride(ENGINE_CODEX));
+  app.post('/admin/hosts/:id/claude-version', { preHandler: [app.requireAdmin] }, versionOverride(ENGINE_CLAUDE));
+  app.post('/admin/hosts/:id/grok-version', { preHandler: app.requireAdmin }, versionOverride(ENGINE_GROK));
+  app.post('/admin/hosts/:id/kimi-version', { preHandler: app.requireAdmin }, versionOverride(ENGINE_KIMI));
 
   // ─── #24 POST /admin/hosts/:id/agents-version ───
-  app.post('/admin/hosts/:id/grok-version', { preHandler: app.requireAdmin }, async req => {
-    const id = parseId((req.params as { id: string }).id);
-    const body = parseZod(versionSelectionSchema, req.body);
-    const raw = body.selection ?? body.grok_client_version_override ?? null;
-    const selection = typeof raw === 'string' ? raw.trim() : null;
-    const global = selection === null || selection === '' || ['global', 'fleet', 'default'].includes(selection.toLowerCase());
-    return { host: hostToWire(await hostService.setGrokVersionOverride(id, global ? null : selection)) };
-  });
-  app.post('/admin/hosts/:id/kimi-version', { preHandler: app.requireAdmin }, async req => {
-    const id = parseId((req.params as { id: string }).id);
-    const body = parseZod(versionSelectionSchema, req.body);
-    const raw = body.selection ?? body.kimi_client_version_override ?? null;
-    const selection = typeof raw === 'string' ? raw.trim() : null;
-    const global = selection === null || selection === '' || ['global', 'fleet', 'default'].includes(selection.toLowerCase());
-    return { host: hostToWire(await hostService.setKimiVersionOverride(id, global ? null : selection)) };
-  });
   app.route({
     method: 'POST',
     url: '/admin/hosts/:id/agents-version',
