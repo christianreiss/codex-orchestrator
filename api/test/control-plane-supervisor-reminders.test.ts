@@ -7,6 +7,7 @@ import { stageQueuedMessage, stageServerAddress } from '../src/control-plane/sta
 import { newQueuedMessage } from '../src/services/agent-messaging/views.js';
 import { agentBusConversations, agentBusMessages } from '../src/db/schema.js';
 import { decrypt } from '../src/security/secret-box.js';
+import { stageOwnedTaskResult } from '../src/services/agent-messaging/owned-delivery.js';
 
 // Feedback 19e9f896: one session received "Agent … is waiting for your handoff"
 // and "No task progress has been observed for ten minutes" one to three seconds
@@ -489,6 +490,38 @@ describe('work that can no longer take a result', () => {
     await f.service.tick();
     expect(about(f, request)).toHaveLength(1);
     expect(edge(f, request)?.status).toBe('waiting');
+  });
+
+  // Only the relay's late receipt revives ambiguous work; a session-held result is refused for good.
+  it.each(['session_holder_lost', 'reboot_handoff_expired'])('treats %s work as refused', async (code) => {
+    const f = fixture(),
+      request = await workRequest(f, 0, 1);
+    await f.service.tick();
+    await refuse(f, request, code);
+    at(601);
+    await f.service.tick();
+    expect(about(f, request)[0]!.text).toContain('can no longer take a result');
+  });
+
+  it('rests on the result path refusing such work', async () => {
+    const f = fixture(),
+      request = await workRequest(f, 0, 1);
+    await patch(f, 'agentBusMessages', request, { claimId: randomUUID(), leaseOwner: `session:${f.agents[1]!.id}` });
+    await refuse(f, request, 'session_holder_lost');
+    await expect(
+      mutateOwnerState(f.owner, {
+        kind: 'test.result',
+        payload: { request },
+        prepare: (ctx) =>
+          stageOwnedTaskResult(
+            ctx,
+            ctx.draft.table('agentBusMessages').get(request)!,
+            { status: 'succeeded', summary: 'done' },
+            f.keyring,
+            new Date().toISOString(),
+          ) as never,
+      }),
+    ).rejects.toMatchObject({ code: 'agent_task_result_not_accepted' });
   });
 
   it('keeps asking for the result while a vanished relay process may still report it', async () => {
