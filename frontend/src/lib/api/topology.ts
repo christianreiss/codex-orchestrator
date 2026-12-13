@@ -12,6 +12,7 @@
 import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
 import { get } from "svelte/store";
 import { api } from "./client";
+import { expectTopology } from "./answer-shape.ts";
 import { authStore } from "../stores/auth";
 import { createSessionWriter } from "./session-write";
 
@@ -66,7 +67,7 @@ export const topologyKeys = {
 export function topologyQuery() {
   return createQuery<Topology>(() => ({
     queryKey: topologyKeys.all,
-    queryFn: ({ signal }) => api.get<Topology>("/admin/topology", { signal }),
+    queryFn: ({ signal }) => api.get<unknown>("/admin/topology", { signal }).then(expectTopology<Topology>),
     // Owner transitions refresh the graph; reconnect resnapshots every active view.
     // Keep the last tree on screen while a refetch is in flight or has failed.
     placeholderData: (previous) => previous,

@@ -2,6 +2,7 @@
   import { createQuery, createMutation, useQueryClient } from "@tanstack/svelte-query";
   import StateBlock from "#lib/components/page/StateBlock.svelte";
   import { api } from "#lib/api/client.ts";
+  import { expectSpeechInput } from "#lib/api/answer-shape.ts";
   import { authStore } from "#lib/stores/auth.ts";
   import { Section } from "#lib/components/page/index.ts";
   import * as Select from "#lib/components/ui/select/index.ts";
@@ -13,8 +14,8 @@
   const fleet = useFleetEngines();
   const engines = $derived($fleet.enabled);
   const qc = useQueryClient();
-  const query = createQuery(() => ({ queryKey: ["settings", "speech-input"], queryFn: () => api.get<Policies>("/admin/speech-input") }));
-  const save = createMutation(() => ({ mutationFn: ({ target, enabled }: { target: string; enabled: boolean | null }) => api.post<Policies>(`/admin/speech-input/${target}`, { enabled }), onSuccess: () => qc.invalidateQueries({ queryKey: ["settings", "speech-input"] }) }));
+  const query = createQuery(() => ({ queryKey: ["settings", "speech-input"], queryFn: () => api.get<unknown>("/admin/speech-input").then(expectSpeechInput<Policies>) }));
+  const save = createMutation(() => ({ mutationFn: ({ target, enabled }: { target: string; enabled: boolean | null }) => api.post<unknown>(`/admin/speech-input/${target}`, { enabled }).then(expectSpeechInput<Policies>), onSuccess: () => qc.invalidateQueries({ queryKey: ["settings", "speech-input"] }) }));
   const disabled = $derived(!$authStore.can("settings.manage") || save.isPending || query.isError);
   async function change(target: string, value: string) { try { await save.mutateAsync({ target, enabled: value === "inherit" ? null : value === "on" }); } catch { /* Inline error retains the current policy. */ } }
 </script>
@@ -26,6 +27,8 @@
     <div class="divide-y border-y">
       {#each ["global", ...engines] as target}
         {@const policy = query.data.engines[target === "global" ? "codex" : target]}
+        <!-- An engine the answer does not report has no row; the global row's Codex entry is checked on load. -->
+        {#if policy}
         {@const value = target === "global" ? (policy.global ? "on" : "off") : policy.override === null ? "inherit" : policy.override ? "on" : "off"}
         <div class="flex flex-wrap items-center justify-between gap-3 py-3">
           <div><h3 id={`speech-${target}`} class="text-body font-semibold">{target === "global" ? "Global default" : engineLabel(target)}</h3>
@@ -36,6 +39,7 @@
             <Select.Content>{#if target !== "global"}<Select.Item value="inherit">Inherit</Select.Item>{/if}<Select.Item value="on">On</Select.Item><Select.Item value="off">Off</Select.Item></Select.Content>
           </Select.Root>
         </div>
+        {/if}
       {/each}
     </div>
   {/if}

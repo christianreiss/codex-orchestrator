@@ -8,6 +8,7 @@ import { get } from "svelte/store";
 import type { Engine } from "#lib/portal/types.ts";
 import { authStore } from "../stores/auth";
 import { api } from "./client";
+import { expectDaemonHosts } from "./answer-shape.ts";
 import { createSessionWriter } from "./session-write";
 export interface DaemonSettings {
   enabled: boolean;
@@ -74,7 +75,7 @@ export function hostDaemonsQuery(enabled: () => boolean = () => true) {
   return createQuery(() => ({
     enabled: enabled(),
     queryKey: ["host-daemons"],
-    queryFn: () => api.get<{ hosts: DaemonHost[] }>("/admin/host-daemons"),
+    queryFn: () => api.get<unknown>("/admin/host-daemons").then(expectDaemonHosts),
 
   }));
 }

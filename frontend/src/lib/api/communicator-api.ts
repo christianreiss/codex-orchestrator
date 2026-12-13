@@ -1,5 +1,6 @@
 import { createQuery } from "@tanstack/svelte-query";
 import { api } from "./client";
+import { expectCommunicatorApi } from "./answer-shape.ts";
 
 /** Communicator API level (api/src/services/communicator-api-version.ts). */
 
@@ -27,6 +28,6 @@ export const communicatorApiQueryKey = ["communicator-api-version"] as const;
 export function communicatorApiQuery() {
   return createQuery<CommunicatorApiState>(() => ({
     queryKey: communicatorApiQueryKey,
-    queryFn: () => api.get<CommunicatorApiState>("/admin/communicator/api-version"),
+    queryFn: () => api.get<unknown>("/admin/communicator/api-version").then(expectCommunicatorApi),
   }));
 }
