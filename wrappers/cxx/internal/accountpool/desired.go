@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	engines "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/engine"
 )
 
 // DesiredAccount is the account a user or agent chose for the next launch of
@@ -41,11 +43,8 @@ var desiredDir = func() (string, error) {
 }
 
 func validDesiredEngine(engine string) bool {
-	switch engine {
-	case "codex", "claude", "grok", "kimi":
-		return true
-	}
-	return false
+	_, ok := engines.Lookup(engine)
+	return ok
 }
 
 func serverKey(baseURL string) string {

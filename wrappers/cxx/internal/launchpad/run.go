@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/colorprofile"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
+	engines "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/engine"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/terminalui"
 )
 
@@ -67,13 +68,8 @@ func Receipt(s Selection, utf8 bool) string {
 }
 
 func personaPrefix(engine string) string {
-	switch engine {
-	case config.EngineClaude:
-		return "clx"
-	case config.EngineGrok:
-		return "cgx"
-	case config.EngineKimi:
-		return "ckx"
+	if d, ok := engines.Lookup(engine); ok {
+		return d.Wrapper
 	}
 	return "cdx"
 }
