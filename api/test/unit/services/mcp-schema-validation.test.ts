@@ -93,6 +93,7 @@ describe('validateAgainstSchema: one bad value per declared keyword', () => {
     ['nested required', object({ mode: { type: 'string' } }, { required: ['mode'] }), {}, "'field.mode' is required"],
     ['nested type', object({ minutes: { type: 'integer', minimum: 1 } }), { minutes: 0 }, "'field.minutes' must be at least 1"],
     ['nested additionalProperties', object({ a: { type: 'string' } }, { additionalProperties: false }), { b: 1 }, "'field.b' is not allowed"],
+    ['additionalProperties schema', object({}, { additionalProperties: { type: 'string' } }), { 'a.txt': 'x', 'b.txt': 3 }, "'field.b.txt' must be a string, not 3"],
   ];
   it.each(cases)('%s', (_keyword, property, bad, message) => {
     expect(validateAgainstSchema(object({ field: property }), { field: bad })).toBe(message);
@@ -230,6 +231,26 @@ describe('schema keyword inventory', () => {
     for (const tool of TOOLS) keywords(tool.inputSchema, used, tool.name);
     const known = new Set<string>([...ENFORCED_KEYWORDS, ...ANNOTATION_KEYWORDS]);
     expect([...used].filter(([keyword]) => !known.has(keyword)).map(([keyword, where]) => `${keyword} (${where})`)).toEqual([]);
+  });
+
+  /**
+   * Shapes the validator would misread: a tuple `items` is skipped, and enum
+   * members are compared as strings. `additionalProperties` may be a boolean
+   * or a schema; both are enforced.
+   */
+  it('uses only keyword shapes the validator reads', () => {
+    const odd: string[] = [];
+    const visit = (schema: Schema, where: string): void => {
+      const extra = schema['additionalProperties'];
+      if (extra !== undefined && typeof extra !== 'boolean' && (extra === null || typeof extra !== 'object' || Array.isArray(extra))) odd.push(`${where} additionalProperties`);
+      if (Array.isArray(schema['items'])) odd.push(`${where} items tuple`);
+      if (Array.isArray(schema['enum']) && schema['enum'].some((member) => typeof member !== 'string')) odd.push(`${where} non-string enum`);
+      for (const [name, property] of Object.entries((schema['properties'] ?? {}) as Record<string, Schema>)) visit(property, `${where}.${name}`);
+      if (schema['items'] && typeof schema['items'] === 'object' && !Array.isArray(schema['items'])) visit(schema['items'] as Schema, `${where}[]`);
+      if (extra && typeof extra === 'object') visit(extra as Schema, `${where}{}`);
+    };
+    for (const tool of TOOLS) visit(tool.inputSchema, tool.name);
+    expect(odd).toEqual([]);
   });
 
   it('uses only JSON Schema type names', () => {

@@ -44,9 +44,10 @@ const TYPE_NAMES = ['string', 'integer', 'number', 'boolean', 'array', 'object',
  * Validate `args` against a tool's `inputSchema`. Returns a message naming the
  * first offending field, or null when `args` satisfies the schema.
  *
- * Checked in this order: missing required fields, undeclared fields on a closed
- * schema, then every declared field the caller sent, recursing into nested
- * objects and array items. Field paths read `daemon.mode` and `tags[2]`.
+ * Checked in this order: missing required fields, undeclared fields (refused
+ * by `additionalProperties: false`, typed by an `additionalProperties` schema),
+ * then every declared field the caller sent, recursing into nested objects and
+ * array items. Field paths read `daemon.mode` and `tags[2]`.
  *
  * Three leniencies are deliberate and older than this validator:
  * - A required string may not be empty unless it declares `minLength: 0` or is
@@ -84,11 +85,16 @@ function objectViolation(path: string, schema: Schema, value: Record<string, unk
       return quote(join(path, key)) + ' is required';
     }
   }
-  if (schema['additionalProperties'] === false) {
+  const additional = schema['additionalProperties'];
+  if (additional === false || isPlainObject(additional)) {
     for (const key of Object.keys(value)) {
-      if (!Object.prototype.hasOwnProperty.call(properties, key)) {
-        return quote(join(path, key)) + ' is not allowed';
-      }
+      if (Object.prototype.hasOwnProperty.call(properties, key)) continue;
+      // `false` closes the object; a schema types every undeclared key, as
+      // `skill_store.files` does for its path-to-body map.
+      if (additional === false) return quote(join(path, key)) + ' is not allowed';
+      if (value[key] === undefined) continue;
+      const error = valueViolation(join(path, key), additional, value[key]);
+      if (error) return error;
     }
   }
   for (const [key, property] of Object.entries(properties)) {
