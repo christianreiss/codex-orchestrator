@@ -518,7 +518,7 @@ describe("server read after a reset", () => {
 });
 
 describe("Login in use (operator report 2026-11-30)", () => {
-  // The clock now: enginePools and entryRank judge with Date.now().
+  // The clock now: enginePools judges with Date.now().
   const now = Date.now();
   const at = (minutes: number) => new Date(now + minutes * 60_000).toISOString();
   const sessions = (...hosts: number[]) => hosts.map((host_id, i) => ({ id: `s${i}`, host_id, expires_at: at(5) }));
