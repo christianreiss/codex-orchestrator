@@ -1,11 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Host } from '../../../src/db/schema.js';
-import { McpToolsRegistry, type ToolDeps } from '../../../src/services/mcp-tools.js';
+import { forgetObservedSchemaViolations, McpToolsRegistry, type ToolDeps } from '../../../src/services/mcp-tools.js';
 import {
   ANNOTATION_KEYWORDS,
+  checkArguments,
   ENFORCED_KEYWORDS,
   isKnownTypeName,
+  legacyViolation,
+  schemaViolation,
   validateAgainstSchema,
+  withoutAbsentNulls,
 } from '../../../src/services/mcp-tools/schema-validation.js';
 
 /**
@@ -50,7 +54,6 @@ describe('validateAgainstSchema: one bad value per declared type', () => {
     ['nullable string', { type: ['string', 'null'] }, 0, "'field' must be a string or null, not 0"],
     ['nullable integer', { type: ['integer', 'null'] }, '3', "'field' must be an integer or null, not a string"],
     ['nullable array', { type: ['array', 'null'] }, {}, "'field' must be an array or null, not an object"],
-    ['optional integer given null', { type: 'integer' }, null, "'field' must be an integer, not null"],
     ['scalar union', { type: ['string', 'number', 'boolean', 'null'] }, [], "'field' must be a string or a number or a boolean or null, not an array"],
   ];
   it.each(cases)('%s', (_label, property, bad, message) => {
@@ -124,6 +127,90 @@ describe('validateAgainstSchema: deliberate leniencies', () => {
 
   it('accepts null where the type declares it', () => {
     expect(validateAgainstSchema(object({ at: { type: ['string', 'null'] } }), { at: null })).toBeNull();
+  });
+
+  it.each([
+    ['string', { type: 'string' }],
+    ['integer', { type: 'integer', minimum: 1 }],
+    ['boolean', { type: 'boolean' }],
+    ['array', { type: 'array', items: { type: 'string' } }],
+    ['enum', { type: 'string', enum: ['a', 'b'] }],
+    ['nested object', { type: 'object', properties: { x: { type: 'string' } }, required: ['x'] }],
+  ])('counts null on an optional %s as absent, on open and closed schemas', (_label, property) => {
+    expect(validateAgainstSchema(object({ field: property }), { field: null })).toBeNull();
+    expect(validateAgainstSchema(object({ field: property }, { additionalProperties: false }), { field: null })).toBeNull();
+    expect(legacyViolation(object({ field: property }, { additionalProperties: false }), { field: null })).toBeNull();
+  });
+
+  it('counts null as absent in nested objects and for an additionalProperties schema', () => {
+    const nested = object({ daemon: object({ mode: { type: 'string' } }) });
+    expect(validateAgainstSchema(nested, { daemon: { mode: null } })).toBeNull();
+    expect(validateAgainstSchema(object({}, { additionalProperties: { type: 'string' } }), { extra: null })).toBeNull();
+  });
+
+  it('still refuses null as an array item, which is no optional field', () => {
+    expect(validateAgainstSchema(object({ tags: { type: 'array', items: { type: 'string' } } }), { tags: ['a', null] })).toBe("'tags[1]' must be a string, not null");
+  });
+
+  it('drops the absent nulls before the handler sees them, and keeps the ones the type declares', () => {
+    const schema = object({ a: { type: 'string' }, b: { type: ['string', 'null'] }, c: { type: 'string' } }, { required: ['c'] });
+    expect(withoutAbsentNulls(schema, { a: null, b: null, c: null })).toEqual({ b: null, c: null });
+    const untouched = { a: 'x' };
+    expect(withoutAbsentNulls(schema, untouched)).toBe(untouched);
+  });
+});
+
+/**
+ * Without MCP_SCHEMA_ENFORCE, only what the older validator refused still
+ * refuses, word for word; a stricter violation is reported as observed and the
+ * call goes ahead.
+ */
+describe('checkArguments: observe and enforce', () => {
+  const required = (property: Schema) => object({ field: property }, { required: ['field'] });
+  const closed = (property: Schema) => object({ field: property }, { additionalProperties: false });
+  const legacyRefusals: Array<[label: string, schema: Schema, args: Record<string, unknown>, message: string]> = [
+    ['missing required field', required({ type: 'string' }), {}, "'field' is required"],
+    ['empty required string', required({ type: 'string' }), { field: '' }, "'field' is required"],
+    ['required null', required({ type: 'string' }), { field: null }, "'field' is required"],
+    ['required number that is no number', required({ type: 'integer' }), { field: 'five' }, "'field' must be a number"],
+    ['undeclared field on a closed schema', closed({ type: 'string' }), { other: 1 }, "'other' is not allowed"],
+    ['non-string for a string on a closed schema', closed({ type: 'string' }), { field: 5 }, "'field' must be a string"],
+    ['enum miss on a closed schema', closed({ type: 'string', enum: ['a', 'b'] }), { field: 'c' }, "'field' must be one of: a, b"],
+  ];
+  it.each(legacyRefusals)('observe mode still refuses: %s', (_label, schema, args, message) => {
+    expect(checkArguments(schema, args)).toEqual({ refusal: message, observed: null });
+  });
+
+  const newChecks: Array<[label: string, schema: Schema, args: Record<string, unknown>, keyword: string, valueType: string]> = [
+    ['numeric string for a required integer', required({ type: 'integer' }), { field: '5' }, 'type', 'string'],
+    ['string for an optional integer', object({ field: { type: 'integer' } }), { field: '5' }, 'type', 'string'],
+    ['non-string on an open schema', object({ field: { type: 'string' } }), { field: 5 }, 'type', 'integer'],
+    ['boolean as a string', closed({ type: 'boolean' }), { field: 'false' }, 'type', 'string'],
+    ['below the minimum', object({ field: { type: 'integer', minimum: 1 } }), { field: 0 }, 'minimum', 'integer'],
+    ['over maxLength', object({ field: { type: 'string', maxLength: 2 } }), { field: 'abc' }, 'maxLength', 'string'],
+    ['pattern miss', object({ field: { type: 'string', pattern: '^a' } }), { field: 'b' }, 'pattern', 'string'],
+    ['too many items', object({ field: { type: 'array', maxItems: 1 } }), { field: [1, 2] }, 'maxItems', 'array'],
+    ['enum miss on an open schema', object({ field: { type: 'string', enum: ['a'] } }), { field: 'b' }, 'enum', 'string'],
+    ['nested type', object({ field: object({ inner: { type: 'string' } }) }), { field: { inner: 1 } }, 'type', 'integer'],
+  ];
+  it.each(newChecks)('observe mode accepts and reports: %s', (_label, schema, args, keyword, valueType) => {
+    const check = checkArguments(schema, args);
+    expect(check.refusal).toBeNull();
+    expect(check.observed).toMatchObject({ keyword, valueType });
+    expect(check.observed?.path).toMatch(/^field/);
+  });
+  it.each(newChecks)('enforce mode refuses: %s', (_label, schema, args) => {
+    const check = checkArguments(schema, args, { enforce: true });
+    expect(check).toEqual({ refusal: schemaViolation(schema, args)?.message, observed: null });
+    expect(check.refusal).toMatch(/^'field/);
+  });
+
+  it('observe mode reports nothing for valid arguments', () => {
+    expect(checkArguments(required({ type: 'integer' }), { field: 5 })).toEqual({ refusal: null, observed: null });
+  });
+
+  it('keeps every legacy refusal in enforce mode as well', () => {
+    for (const [, schema, args] of legacyRefusals) expect(checkArguments(schema, args, { enforce: true }).refusal).not.toBeNull();
   });
 });
 
@@ -261,19 +348,68 @@ describe('schema keyword inventory', () => {
 });
 
 describe('McpToolsRegistry.dispatch', () => {
-  it('refuses a numeric string with an Invalid params error naming the field, before the handler runs', async () => {
-    const search = vi.fn(async () => ({ memories: [] }));
-    const registry = new McpToolsRegistry({ memories: { search }, projects: {}, skills: {} } as unknown as ToolDeps);
-    const result = await registry.dispatch('memory_search', { query: 'q', limit: '5' }, { id: 1 } as unknown as Host);
+  const HOST = { id: 1 } as unknown as Host;
+  const setup = (enforceSchema?: boolean) => {
+    forgetObservedSchemaViolations();
+    const search = vi.fn(async (_args: Record<string, unknown>) => ({ memories: [] }));
+    const log = { warn: vi.fn() };
+    const registry = new McpToolsRegistry({ memories: { search }, projects: {}, skills: {} } as unknown as ToolDeps, { enforceSchema, log });
+    return { search, log, registry };
+  };
+
+  it('with MCP_SCHEMA_ENFORCE refuses a numeric string with an Invalid params error naming the field, before the handler runs', async () => {
+    const { search, log, registry } = setup(true);
+    const result = await registry.dispatch('memory_search', { query: 'q', limit: '5' }, HOST);
     expect(result).toEqual({ isError: true, content: [{ type: 'text', text: "Invalid params: 'limit' must be an integer, not a string" }] });
+    expect(search).not.toHaveBeenCalled();
+    expect(log.warn).not.toHaveBeenCalled();
+  });
+
+  it('by default accepts the numeric string as before and logs the violation once, without the value', async () => {
+    const { search, log, registry } = setup();
+    const secret = '5';
+    for (let i = 0; i < 3; i++) {
+      expect(await registry.dispatch('memory_search', { query: 'q', limit: secret }, HOST)).toMatchObject({ isError: false });
+    }
+    expect(search).toHaveBeenCalledTimes(3);
+    expect(search.mock.calls[0]![0]).toMatchObject({ limit: secret });
+    expect(log.warn).toHaveBeenCalledOnce();
+    const [fields, message] = log.warn.mock.calls[0]!;
+    expect(fields).toEqual({ tool: 'memory_search', field: 'limit', keyword: 'type', valueType: 'string' });
+    expect(message).toMatch(/MCP_SCHEMA_ENFORCE/);
+    expect(JSON.stringify(log.warn.mock.calls)).not.toContain(`"${secret}"`);
+  });
+
+  it('logs a different field of the same tool separately, and the same field and keyword once', async () => {
+    const { log, registry } = setup();
+    await registry.dispatch('memory_search', { query: 'q', limit: '5' }, HOST);
+    await registry.dispatch('memory_search', { query: 'q', limit: 1.5 }, HOST);
+    await registry.dispatch('memory_search', { query: 'q', tags: 'a,b' }, HOST);
+    expect(log.warn.mock.calls.map(([fields]) => fields)).toEqual([
+      { tool: 'memory_search', field: 'limit', keyword: 'type', valueType: 'string' },
+      { tool: 'memory_search', field: 'tags', keyword: 'type', valueType: 'string' },
+    ]);
+  });
+
+  it.each([false, true])('refuses what the older validator refused, enforce=%s', async (enforceSchema) => {
+    const { search, registry } = setup(enforceSchema);
+    expect(await registry.dispatch('memory_search', { limit: 5 }, HOST)).toEqual({ isError: true, content: [{ type: 'text', text: "Invalid params: 'query' is required" }] });
     expect(search).not.toHaveBeenCalled();
   });
 
+  it.each([false, true])('drops an optional null before the handler runs, enforce=%s', async (enforceSchema) => {
+    const { search, log, registry } = setup(enforceSchema);
+    expect(await registry.dispatch('memory_search', { query: 'q', limit: null }, HOST)).toMatchObject({ isError: false });
+    expect(search).toHaveBeenCalledOnce();
+    expect(search.mock.calls[0]![0]).toEqual({ query: 'q' });
+    expect(log.warn).not.toHaveBeenCalled();
+  });
+
   it('still runs the handler for valid arguments', async () => {
-    const search = vi.fn(async () => ({ memories: [] }));
-    const registry = new McpToolsRegistry({ memories: { search }, projects: {}, skills: {} } as unknown as ToolDeps);
-    const result = await registry.dispatch('memory_search', { query: 'q', limit: 5 }, { id: 1 } as unknown as Host);
+    const { search, log, registry } = setup(true);
+    const result = await registry.dispatch('memory_search', { query: 'q', limit: 5 }, HOST);
     expect(result).toMatchObject({ isError: false });
     expect(search).toHaveBeenCalledOnce();
+    expect(log.warn).not.toHaveBeenCalled();
   });
 });

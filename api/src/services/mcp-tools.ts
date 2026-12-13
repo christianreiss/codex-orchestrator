@@ -9,7 +9,7 @@ import type { WorkflowsService } from './workflows.js';
 import type { FeedbackService } from './feedback.js';
 import type { AgentMessagingService } from './agent-messaging.js';
 import type { RegistrationInput, ToolHandler } from './mcp-tools/shared.js';
-import { validateAgainstSchema } from './mcp-tools/schema-validation.js';
+import { checkArguments, withoutAbsentNulls, type SchemaViolation } from './mcp-tools/schema-validation.js';
 import { feedbackTools } from './mcp-tools/feedback.js';
 import { hostSpawnTools } from './mcp-tools/host-spawn.js';
 import { memoryTools } from './mcp-tools/memories.js';
@@ -133,10 +133,32 @@ interface ToolEntry {
   capability: Capability;
 }
 
+/**
+ * How strictly arguments are checked against the advertised schemas. With
+ * `enforceSchema` (env `MCP_SCHEMA_ENFORCE`) every keyword refuses; without it
+ * only the checks that refused before the full validator existed do, and a
+ * stricter violation is logged to `log` at warn level and the call goes ahead.
+ */
+export interface SchemaCheckOptions {
+  enforceSchema?: boolean;
+  log?: Pick<FastifyBaseLogger, 'warn'>;
+}
+
+/**
+ * Violations already logged in this process, keyed by tool, field and keyword,
+ * so a caller that repeats the same mistake on every call logs it once.
+ */
+const observedViolations = new Set<string>();
+
+/** Forget which violations were logged; for tests that count warnings. */
+export function forgetObservedSchemaViolations(): void {
+  observedViolations.clear();
+}
+
 export class McpToolsRegistry {
   private entries: Map<string, ToolEntry>;
 
-  constructor(private readonly deps: ToolDeps) {
+  constructor(private readonly deps: ToolDeps, private readonly schemaCheck: SchemaCheckOptions = {}) {
     this.entries = buildEntries(deps);
   }
 
@@ -190,15 +212,16 @@ export class McpToolsRegistry {
     if (!entry || !canAccess(capability, entry.capability)) {
       return wrapContent('Method not found: ' + name, true);
     }
-    const argsObj = normalizeArgs(normalized, args);
-    const validationError = validateAgainstSchema(
-      entry.definition.inputSchema,
-      argsObj,
-      normalized === 'project_file_upsert' && normalizeFileEncoding(argsObj['encoding']) === 'base64' ? 'content' : undefined,
-    );
-    if (validationError) {
-      return wrapContent('Invalid params: ' + validationError, true);
+    const schema = entry.definition.inputSchema;
+    const argsObj = withoutAbsentNulls(schema, normalizeArgs(normalized, args));
+    const check = checkArguments(schema, argsObj, {
+      emptyStringField: normalized === 'project_file_upsert' && normalizeFileEncoding(argsObj['encoding']) === 'base64' ? 'content' : undefined,
+      enforce: this.schemaCheck.enforceSchema === true,
+    });
+    if (check.refusal) {
+      return wrapContent('Invalid params: ' + check.refusal, true);
     }
+    if (check.observed) this.observe(normalized, check.observed);
     try {
       const result = await entry.handler(argsObj, host, engine);
       return wrapContent(result);
@@ -206,6 +229,17 @@ export class McpToolsRegistry {
       const error = callerError(err, { tool: normalized, hostId: host.id }, trace);
       return { ...wrapContent({ error }, true), structuredContent: { error } };
     }
+  }
+
+  /** Log a violation the schema check only observed, once per tool, field and keyword. Never the value. */
+  private observe(tool: string, violation: SchemaViolation): void {
+    const key = [tool, violation.path, violation.keyword].join('\u0000');
+    if (observedViolations.has(key)) return;
+    observedViolations.add(key);
+    this.schemaCheck.log?.warn(
+      { tool, field: violation.path, keyword: violation.keyword, valueType: violation.valueType },
+      'MCP arguments miss the advertised schema; accepted because MCP_SCHEMA_ENFORCE is off',
+    );
   }
 
   normalizeName(name: string): string {

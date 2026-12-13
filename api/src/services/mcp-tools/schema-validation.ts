@@ -41,8 +41,81 @@ export const ANNOTATION_KEYWORDS = ['description', 'default', 'format', 'title',
 const TYPE_NAMES = ['string', 'integer', 'number', 'boolean', 'array', 'object', 'null'] as const;
 
 /**
- * Validate `args` against a tool's `inputSchema`. Returns a message naming the
- * first offending field, or null when `args` satisfies the schema.
+ * One way the arguments miss the schema. `path` names the field (`daemon.mode`,
+ * `tags[2]`), `keyword` the schema keyword it violates, and `valueType` the
+ * JSON type of what the caller sent (`missing` when nothing was sent). Only
+ * `message` is meant for the caller; the rest is what the log may record,
+ * because none of it carries the value itself.
+ */
+export interface SchemaViolation {
+  path: string;
+  keyword: string;
+  valueType: string;
+  message: string;
+}
+
+/** What `checkArguments` decided: the message to refuse with, and a violation it only observed. */
+export interface ArgumentCheck {
+  refusal: string | null;
+  observed: SchemaViolation | null;
+}
+
+/**
+ * The check the registry runs before every handler.
+ *
+ * With `enforce`, every keyword the schema advertises refuses (`schemaViolation`).
+ * Without it, which is the default, only what the validator refused before the
+ * full check existed still refuses (`legacyViolation`), with its old message;
+ * anything stricter is returned as `observed`, for the caller to log, and the
+ * call goes ahead.
+ */
+export function checkArguments(
+  schema: Record<string, unknown>,
+  args: Record<string, unknown>,
+  options: { emptyStringField?: string; enforce?: boolean } = {},
+): ArgumentCheck {
+  const full = schemaViolation(schema, args, options.emptyStringField);
+  if (options.enforce) return { refusal: full?.message ?? null, observed: null };
+  const legacy = legacyViolation(schema, args, options.emptyStringField);
+  if (legacy) return { refusal: legacy, observed: null };
+  return { refusal: null, observed: full };
+}
+
+/**
+ * Drop the top-level fields an agent sent as `null` that count as absent (see
+ * `nullCountsAsAbsent`), so the handler sees them as unset rather than as a
+ * value its schema never offered.
+ */
+export function withoutAbsentNulls(schema: Record<string, unknown>, args: Record<string, unknown>): Record<string, unknown> {
+  const required = requiredKeys(schema);
+  const properties = declaredProperties(schema);
+  const additional = schema['additionalProperties'];
+  let out: Record<string, unknown> | null = null;
+  for (const [key, value] of Object.entries(args)) {
+    if (value !== null || required.includes(key)) continue;
+    const property = Object.prototype.hasOwnProperty.call(properties, key) ? properties[key] : isPlainObject(additional) ? additional : undefined;
+    if (!property || !nullCountsAsAbsent(property)) continue;
+    out ??= { ...args };
+    delete out[key];
+  }
+  return out ?? args;
+}
+
+/**
+ * Validate `args` against a tool's `inputSchema`, every keyword enforced.
+ * Returns a message naming the first offending field, or null when `args`
+ * satisfies the schema.
+ */
+export function validateAgainstSchema(
+  schema: Record<string, unknown>,
+  args: Record<string, unknown>,
+  emptyStringField?: string,
+): string | null {
+  return schemaViolation(schema, args, emptyStringField)?.message ?? null;
+}
+
+/**
+ * The first violation of any keyword the schema advertises, or null.
  *
  * Checked in this order: missing required fields, undeclared fields (refused
  * by `additionalProperties: false`, typed by an `additionalProperties` schema),
@@ -56,73 +129,121 @@ const TYPE_NAMES = ['string', 'integer', 'number', 'boolean', 'array', 'object',
  * - An `enum` whose members are all lowercase matches case-insensitively and
  *   ignores surrounding whitespace, because the services fold before comparing.
  * - An explicit `null` counts as missing for a required field. For an optional
- *   field it is a value like any other, so it is refused unless the field's
- *   type includes `null`.
+ *   field it counts as absent unless the field's type includes `null`, because
+ *   agents routinely send `null` for a parameter they mean to leave out.
  */
-export function validateAgainstSchema(
+export function schemaViolation(
+  schema: Record<string, unknown>,
+  args: Record<string, unknown>,
+  emptyStringField?: string,
+): SchemaViolation | null {
+  return objectViolation('', schema, args, emptyStringField);
+}
+
+/**
+ * What the validator refused before every keyword was enforced, with the
+ * messages it used: a missing required field, a required number that is not
+ * numeric (a numeric string passed), and on a closed schema an undeclared
+ * field, a non-string for a declared string, and a value outside a declared
+ * enum. Nested objects, arrays, bounds and patterns were not checked. The one
+ * change since: an optional `null` counts as absent here too.
+ */
+export function legacyViolation(
   schema: Record<string, unknown>,
   args: Record<string, unknown>,
   emptyStringField?: string,
 ): string | null {
-  return objectViolation('', schema, args, emptyStringField);
+  const required = requiredKeys(schema);
+  const properties = declaredProperties(schema);
+  for (const key of required) {
+    const value = args[key];
+    const mayBeEmpty = value === '' && (properties[key]?.['minLength'] === 0 || key === emptyStringField);
+    if (value === undefined || value === null || (value === '' && !mayBeEmpty)) {
+      return quote(key) + ' is required';
+    }
+    const propType = properties[key]?.['type'];
+    if ((propType === 'integer' || propType === 'number') && !isFiniteNumeric(value)) {
+      return quote(key) + ' must be a number';
+    }
+  }
+  if (schema['additionalProperties'] === false) {
+    for (const key of Object.keys(args)) {
+      if (!Object.prototype.hasOwnProperty.call(properties, key)) return quote(key) + ' is not allowed';
+    }
+    for (const [key, property] of Object.entries(properties)) {
+      const value = args[key];
+      if (value === undefined || !isPlainObject(property)) continue;
+      if (value === null && !required.includes(key) && nullCountsAsAbsent(property)) continue;
+      if (property['type'] === 'string' && typeof value !== 'string') return quote(key) + ' must be a string';
+      const enumError = enumViolation(key, property, value);
+      if (enumError) return enumError.message;
+    }
+  }
+  return null;
 }
 
-function objectViolation(path: string, schema: Schema, value: Record<string, unknown>, emptyStringField?: string): string | null {
-  const required = Array.isArray(schema['required']) ? (schema['required'] as unknown[]) : [];
-  const properties = isPlainObject(schema['properties']) ? (schema['properties'] as Record<string, Schema>) : {};
+function objectViolation(path: string, schema: Schema, value: Record<string, unknown>, emptyStringField?: string): SchemaViolation | null {
+  const required = requiredKeys(schema);
+  const properties = declaredProperties(schema);
   // Missing-required is checked BEFORE undeclared-argument, and the order is
   // load-bearing. `normalizeArgs` turns a bare scalar it cannot place into
   // `{value: scalar}`, so on a closed schema the other order answers
   // `'value' is not allowed` — true, and useless. `'slug' is required` tells the
   // caller what to do.
   for (const key of required) {
-    if (typeof key !== 'string') continue;
     const field = value[key];
     // An explicit `minLength: 0` marks a required string that may be empty
     // (for example, new_text can delete the selected memory text).
     const mayBeEmpty = field === '' && (properties[key]?.['minLength'] === 0 || key === emptyStringField);
     if (field === undefined || field === null || (field === '' && !mayBeEmpty)) {
-      return quote(join(path, key)) + ' is required';
+      const at = join(path, key);
+      return { path: at, keyword: 'required', valueType: jsonType(field), message: quote(at) + ' is required' };
     }
   }
   const additional = schema['additionalProperties'];
   if (additional === false || isPlainObject(additional)) {
     for (const key of Object.keys(value)) {
       if (Object.prototype.hasOwnProperty.call(properties, key)) continue;
+      const at = join(path, key);
       // `false` closes the object; a schema types every undeclared key, as
       // `skill_store.files` does for its path-to-body map.
-      if (additional === false) return quote(join(path, key)) + ' is not allowed';
-      if (value[key] === undefined) continue;
-      const error = valueViolation(join(path, key), additional, value[key]);
+      if (additional === false) {
+        return { path: at, keyword: 'additionalProperties', valueType: jsonType(value[key]), message: quote(at) + ' is not allowed' };
+      }
+      const field = value[key];
+      if (field === undefined || (field === null && nullCountsAsAbsent(additional))) continue;
+      const error = valueViolation(at, additional, field);
       if (error) return error;
     }
   }
   for (const [key, property] of Object.entries(properties)) {
     const field = value[key];
     if (field === undefined || !isPlainObject(property)) continue;
+    if (field === null && !required.includes(key) && nullCountsAsAbsent(property)) continue;
     const error = valueViolation(join(path, key), property, field);
     if (error) return error;
   }
   return null;
 }
 
-function valueViolation(path: string, schema: Schema, value: unknown): string | null {
+function valueViolation(path: string, schema: Schema, value: unknown): SchemaViolation | null {
+  const fail = (keyword: string, message: string): SchemaViolation => ({ path, keyword, valueType: jsonType(value), message });
   const types = declaredTypes(schema['type']);
   if (types && !types.some((type) => matchesType(type, value))) {
-    return `${quote(path)} must be ${types.map(typeLabel).join(' or ')}, not ${describe(value)}`;
+    return fail('type', `${quote(path)} must be ${types.map(typeLabel).join(' or ')}, not ${describe(value)}`);
   }
   const enumError = enumViolation(path, schema, value);
   if (enumError) return enumError;
 
   if (typeof value === 'number') {
     const minimum = numberKeyword(schema, 'minimum');
-    if (minimum !== null && value < minimum) return `${quote(path)} must be at least ${minimum}`;
+    if (minimum !== null && value < minimum) return fail('minimum', `${quote(path)} must be at least ${minimum}`);
     const maximum = numberKeyword(schema, 'maximum');
-    if (maximum !== null && value > maximum) return `${quote(path)} must be at most ${maximum}`;
+    if (maximum !== null && value > maximum) return fail('maximum', `${quote(path)} must be at most ${maximum}`);
     const above = numberKeyword(schema, 'exclusiveMinimum');
-    if (above !== null && value <= above) return `${quote(path)} must be greater than ${above}`;
+    if (above !== null && value <= above) return fail('exclusiveMinimum', `${quote(path)} must be greater than ${above}`);
     const below = numberKeyword(schema, 'exclusiveMaximum');
-    if (below !== null && value >= below) return `${quote(path)} must be less than ${below}`;
+    if (below !== null && value >= below) return fail('exclusiveMaximum', `${quote(path)} must be less than ${below}`);
   }
 
   if (typeof value === 'string') {
@@ -130,26 +251,26 @@ function valueViolation(path: string, schema: Schema, value: unknown): string | 
     const length = [...value].length;
     const minLength = numberKeyword(schema, 'minLength');
     if (minLength !== null && length < minLength) {
-      return `${quote(path)} must be at least ${minLength} character${minLength === 1 ? '' : 's'} long`;
+      return fail('minLength', `${quote(path)} must be at least ${minLength} character${minLength === 1 ? '' : 's'} long`);
     }
     const maxLength = numberKeyword(schema, 'maxLength');
     if (maxLength !== null && length > maxLength) {
-      return `${quote(path)} must be at most ${maxLength} character${maxLength === 1 ? '' : 's'} long`;
+      return fail('maxLength', `${quote(path)} must be at most ${maxLength} character${maxLength === 1 ? '' : 's'} long`);
     }
     const pattern = schema['pattern'];
     if (typeof pattern === 'string' && !new RegExp(pattern, 'u').test(value)) {
-      return `${quote(path)} must match the pattern ${pattern}`;
+      return fail('pattern', `${quote(path)} must match the pattern ${pattern}`);
     }
   }
 
   if (Array.isArray(value)) {
     const minItems = numberKeyword(schema, 'minItems');
     if (minItems !== null && value.length < minItems) {
-      return `${quote(path)} must have at least ${minItems} item${minItems === 1 ? '' : 's'}`;
+      return fail('minItems', `${quote(path)} must have at least ${minItems} item${minItems === 1 ? '' : 's'}`);
     }
     const maxItems = numberKeyword(schema, 'maxItems');
     if (maxItems !== null && value.length > maxItems) {
-      return `${quote(path)} must have at most ${maxItems} item${maxItems === 1 ? '' : 's'}`;
+      return fail('maxItems', `${quote(path)} must have at most ${maxItems} item${maxItems === 1 ? '' : 's'}`);
     }
     const items = schema['items'];
     if (isPlainObject(items)) {
@@ -175,14 +296,46 @@ function valueViolation(path: string, schema: Schema, value: unknown): string | 
  * `normalizeProjectBoardRole` does the same for roles. A strict check here
  * would start rejecting `"Bug"` and `"Plan"`, which work today.
  */
-function enumViolation(key: string, property: { enum?: unknown }, value: unknown): string | null {
+function enumViolation(path: string, property: { enum?: unknown }, value: unknown): SchemaViolation | null {
   const allowed = property.enum;
   if (!Array.isArray(allowed) || allowed.length === 0) return null;
   const members = allowed.map((entry) => String(entry));
   const foldable = members.every((member) => member === member.toLowerCase());
   const candidate = typeof value === 'string' && foldable ? value.trim().toLowerCase() : value;
   if (members.some((member) => member === candidate)) return null;
-  return "'" + key + "' must be one of: " + members.join(', ');
+  return { path, keyword: 'enum', valueType: jsonType(value), message: quote(path) + ' must be one of: ' + members.join(', ') };
+}
+
+/**
+ * Whether an optional field sent as `null` counts as absent: unless its type
+ * includes `null`, where `null` is a value the tool reads.
+ */
+function nullCountsAsAbsent(property: Schema): boolean {
+  return !(declaredTypes(property['type']) ?? []).includes('null');
+}
+
+function requiredKeys(schema: Schema): string[] {
+  return Array.isArray(schema['required']) ? (schema['required'] as unknown[]).filter((key): key is string => typeof key === 'string') : [];
+}
+
+function declaredProperties(schema: Schema): Record<string, Schema> {
+  return isPlainObject(schema['properties']) ? (schema['properties'] as Record<string, Schema>) : {};
+}
+
+/** The JSON type of a value, for a log line that must not carry the value. */
+function jsonType(value: unknown): string {
+  if (value === undefined) return 'missing';
+  if (value === null) return 'null';
+  if (Array.isArray(value)) return 'array';
+  if (typeof value === 'number') return Number.isInteger(value) ? 'integer' : 'number';
+  return typeof value;
+}
+
+/** A finite number, or a string that reads as one: what a required number used to accept. */
+function isFiniteNumeric(value: unknown): boolean {
+  if (typeof value === 'number') return Number.isFinite(value);
+  if (typeof value === 'string' && value.trim() !== '') return Number.isFinite(Number(value));
+  return false;
 }
 
 function declaredTypes(type: unknown): string[] | null {

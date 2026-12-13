@@ -155,6 +155,7 @@ These are the variables consumed by `api/src/env.ts`. The file is parsed with Zo
 
 - `MCP_OPERATOR_TOKEN`, `MCP_FS_ROOT` — MCP operator bearer + filesystem tool root; the `fs_*` tools register only when `MCP_FS_ROOT` resolves to an existing directory (see [mcp](/admin/manual/mcp)).
 - `MCP_FS_MAX_READ_BYTES` (default 1 MiB), `MCP_FS_MAX_LIST_ENTRIES` (default `1000`), `MCP_FS_MAX_SEARCH_HITS` (default `200`) — per-call caps for those tools.
+- `MCP_SCHEMA_ENFORCE` — bool, default `false`. Off, tool arguments that miss a tool's advertised input schema in a way the older checks allowed are accepted and logged once (tool, field, keyword, value type; never the value). On, every advertised schema keyword refuses with `Invalid params`.
 
 ### Mailer
 
