@@ -371,11 +371,13 @@ See [Codex 0.174 maintenance](interface-cdx.md#native-configuration-maintenance-
 
 ### Codex 0.177 scope update (2026-12-13)
 
-Shared user defaults now cover the 0.177.4 schema. The new feature switches,
-`features.multi_agent_v2.expose_spawn_agent_environment_ids`, the chat scroll and
-vim-normal keymap actions and `mcp_oauth_credentials_store = "disabled"` need an
-observed 0.176.0 host; `features.defer_current_time_tool`, the three further
-vim-normal actions and the OTel exporter kind `"gateway"` need 0.177.0. Details
+Shared user defaults now cover the 0.177.4 schema. Eleven new feature switches,
+`features.multi_agent_v2.expose_spawn_agent_environment_ids`, the chat scroll
+keymap actions `tui.keymap.chat.scroll_up` and `scroll_down` and
+`mcp_oauth_credentials_store = "disabled"` need an observed 0.176.0 host;
+`features.defer_current_time_tool`, the three vim-normal keymap actions
+(`delete_char_backward`, `paste_before`, `substitute_line`) and the OTel exporter
+kind `"gateway"` need 0.177.0. Details
 and the exact key list: [Codex 0.177.4 maintenance](interface-cdx.md#native-configuration-maintenance-codex-01774).
 
 ### Codex 0.175 scope update (2026-12-09)

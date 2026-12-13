@@ -4,7 +4,7 @@
 
 - **Engines:**
   - The runner image runs Claude Code 2.1.346, Grok Build 1.0.112 and Kimi Code 2.10.0. Codex stays at 0.177.3; 0.177.4 changed only its terminal UI. The Claude refresh request was re-checked offline against a local mock and is unchanged.
-  - Codex native settings accept the 0.176 and 0.177 options: eleven feature switches, the chat scroll and vim-normal keymap actions, MCP OAuth storage `disabled` and the OTel `gateway` exporter. Hosts on an older Codex are refused with the minimum version (0.176.0 or 0.177.0).
+  - Codex native settings accept the 0.176 and 0.177 options: twelve feature switches (eleven from 0.176, `defer_current_time_tool` from 0.177), the chat scroll keymap actions (0.176) and three vim-normal keymap actions (0.177), MCP OAuth storage `disabled` and the OTel `gateway` exporter. Hosts on an older Codex are refused with the minimum version (0.176.0 or 0.177.0).
   - Claude native settings accept `precomputeCompactionEnabled`, `sandbox.credentials.preset` (2.1.341 and later) and `sandbox.allowNewRepositories` (2.1.346 and later). `customHeadersHelper` is refused with a reason, and four managed-only keys are refused as managed-only instead of unknown.
   - Grok native settings accept `features.saved_cloud_turns`, `features.collapsed_shortcuts_footer` and `features.cursor_project_policy` (1.0.111 and later). The team-policy keys and `sandbox.profiles` are refused with a reason instead of "unknown setting".
   - Kimi settings refuse the search keys that 2.10.0 removed. A stored value is dropped at the next save and never written, so it no longer makes Kimi model and effort changes fail. Kimi housekeeping also handles the new session index `database/session-index-v5.sqlite`.
