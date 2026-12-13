@@ -105,4 +105,22 @@ describe('presence edges that flip nothing', () => {
     r.detach();
     expect(flips).toEqual([true, true, true]);
   });
+
+  it('dropping the native instance of a session is a flip while a plain connection stays', () => {
+    const presence = new ConnectionPresence(vi.fn()),
+      session = randomUUID();
+    const flips: boolean[] = [];
+    presence.subscribe((change) => flips.push(presence.flipsConnected(change)), { metadata: true });
+    const scope = { topic: 'session' as const, session_id: session, binding_generation: 1 };
+    const on = (connectionId: string, native_instance_id?: string) =>
+      presence.attach({ connectionId, hostId: 1, username: 'u', scope: native_instance_id ? { ...scope, native_instance_id } : scope });
+    // The portal state feed carries no instance id, the native control feed does.
+    on('state');
+    const native = on('control', 'inst');
+    // A second connection of the same instance (an external client's next poll) is still no flip.
+    const again = on('control-2', 'inst');
+    again.detach();
+    native.detach();
+    expect(flips).toEqual([true, true, false, false, true]);
+  });
 });

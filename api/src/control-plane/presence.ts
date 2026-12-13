@@ -68,14 +68,18 @@ export class ConnectionPresence {
   /**
    * Whether an attach or detach changed who is connected. A connection that joins an
    * already connected session or daemon, or leaves one that stays connected, did not.
-   * Other topics (and every metadata change) are reported as a flip.
+   * Other topics (and every metadata change) are reported as a flip. Session
+   * connections count per native instance: a claim's proof is the attachment of
+   * its exact instance, so losing that one is a flip even while a connection
+   * without an instance id (the portal state feed) stays.
    */
   flipsConnected(change: PresenceChange): boolean {
     if (change.kind === 'metadata') return true;
     const { scope } = change.attachment;
     let remaining: number;
     if (scope.topic === 'session' && scope.session_id && scope.binding_generation !== undefined)
-      remaining = this.session(scope.session_id, scope.binding_generation, 'session').length;
+      remaining = this.session(scope.session_id, scope.binding_generation, 'session').filter((other) =>
+        other.scope.native_instance_id === scope.native_instance_id).length;
     else if (scope.topic === 'daemon' && scope.native_instance_id)
       remaining = this.all().filter((other) =>
         other.hostId === change.attachment.hostId && other.scope.topic === 'daemon' && other.scope.native_instance_id === scope.native_instance_id).length;

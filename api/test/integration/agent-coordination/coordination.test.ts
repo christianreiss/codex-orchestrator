@@ -1000,6 +1000,49 @@ describe.skipIf(!handle)('scope coordination with real MySQL transactions', { ti
     expect((await service.claims.release(a.id, a.token, { claim_id: claim.id, outcome: 'completed', reason: 'ended before restart' })).state)
       .toBe('released');
   });
+  it('wakes the route tick when the native feed drops while a plain session feed stays attached', async () => {
+    const a = await register('claude');
+    const claim = await service.claims.acquire(a.id, a.token, {
+      purpose: 'held by the native feed',
+      resources: [{ kind: 'service', host_id: host.id, service: `feeds-${suffix}` }],
+      client_request_id: randomUUID(),
+    });
+    expect(claim.state).toBe('active');
+    // The wrapper's portal state feed attaches to the same session without an instance id.
+    const session = owner.runtime.state.snapshot().sessions.get(a.id)!;
+    const plain = owner.presence.attach({
+      connectionId: randomUUID(), hostId: session.hostId, username: session.username,
+      scope: { topic: 'session', session_id: a.id, binding_generation: session.bindingGeneration },
+    });
+    // Count finished ticks of the route's own coordination service.
+    let ticks = 0;
+    const tick = AgentCoordination.prototype.tick;
+    const spy = vi.spyOn(AgentCoordination.prototype, 'tick').mockImplementation(async function (this: AgentCoordination) {
+      try {
+        return await tick.call(this);
+      } finally {
+        ticks++;
+      }
+    });
+    const app = await buildRouteApp();
+    registerCoordinationRoutes(app, { db: owner.db, env, keyring }, bus);
+    const stored = () => owner.runtime.state.snapshot().claims.get(claim.id)?.state;
+    try {
+      // Let the route's first tick settle, then make sure nothing else is still on its way.
+      await vi.waitFor(() => expect(ticks).toBeGreaterThan(0), { timeout: 10_000 });
+      const settled = ticks;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      expect(ticks).toBe(settled);
+      expect(stored()).toBe('active');
+      // Only the instance-bearing feed drops: the claim has no proof left, and no tick was called by hand.
+      a.native.detach();
+      await vi.waitFor(() => expect(stored()).toBe('uncertain'), { timeout: 5_000 });
+    } finally {
+      plain.detach();
+      await app.close();
+      spy.mockRestore();
+    }
+  });
   it('feature off rejects new work but permits releasing claims', async () => {
     const a = await register('codex');
     const claim = await service.claims.acquire(a.id, a.token, {
