@@ -530,7 +530,7 @@ const LOGIN_STATUS: Record<string, { label: string; tone: CardTone }> = {
   rejected: { label: 'Sign-in needed', tone: 'danger' },
 };
 async function accountCard(c: ToolContext, id: number): Promise<CardData | null> {
-  const row = (await new ProviderAccountsService(c.db, c.keyring).list(undefined, { maintenance: false })).find((a) => a.id === id);
+  const row = (await new ProviderAccountsService(c.db, c.keyring).list()).find((a) => a.id === id);
   if (!row || row.state === 'removing') return null;
   const usage = (row.usage ?? {}) as Record<string, unknown>;
   const meter = (label: string, percent: unknown, resets: unknown) =>

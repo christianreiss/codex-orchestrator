@@ -16,7 +16,8 @@ import { buildEnginePace } from '../../../src/services/quota-pace.js';
 import * as paceInputs from '../../../src/services/quota-pace/inputs.js';
 import { resetPaceCache, writeEnginePace } from '../../../src/services/quota-pace/cache.js';
 
-// Pass-through spies: the console listing must still decrypt and drain, the companion one never.
+// Pass-through spies: the console listing must still decrypt, the companion one never;
+// no listing drains (the provider drain worker retires removing accounts).
 vi.mock('../../../src/security/secret-box.js', async (original) => {
   const actual = await original<typeof import('../../../src/security/secret-box.js')>();
   return { ...actual, decrypt: vi.fn(actual.decrypt) };
@@ -108,6 +109,9 @@ afterEach(async () => {
 describe('console GET /admin/accounts', () => {
   it('keeps its full output (the default listing still reads the credential bodies)', async () => {
     owner = memoryOwner(seed());
+    // The drain worker's pass, which retires the removing account before any listing.
+    await drainOwnedProviders(owner.owner);
+    vi.mocked(drainOwnedProviders).mockClear();
     app = await buildRouteApp();
     await registerAdminAccountsRoutes(app, {
       db: owner.db,
@@ -124,7 +128,8 @@ describe('console GET /admin/accounts', () => {
     expect(body).toMatchSnapshot();
     // The spies see the console path, so their silence below means something.
     expect(decrypt).toHaveBeenCalled();
-    expect(drainOwnedProviders).toHaveBeenCalled();
+    // A read never writes: the listing no longer runs the drain.
+    expect(drainOwnedProviders).not.toHaveBeenCalled();
   });
 
   it('lists the same with explicit defaults', async () => {
@@ -133,7 +138,7 @@ describe('console GET /admin/accounts', () => {
     const implicit = await service.list();
     owner.close();
     owner = memoryOwner(seed());
-    const explicit = await new ProviderAccountsService(owner.db, testKeyring()).list(undefined, { maintenance: true, decryptBodies: true });
+    const explicit = await new ProviderAccountsService(owner.db, testKeyring()).list(undefined, { decryptBodies: true });
     expect(explicit).toEqual(implicit);
   });
 });
@@ -142,7 +147,7 @@ describe('credential-free listing', () => {
   it('never decrypts or drains, and keeps every other field', async () => {
     owner = memoryOwner(seed());
     const drain = vi.spyOn(ProviderAccountsService.prototype, 'drainRemoved');
-    const free = await new ProviderAccountsService(owner.db, testKeyring()).list(undefined, { maintenance: false, decryptBodies: false });
+    const free = await new ProviderAccountsService(owner.db, testKeyring()).list(undefined, { decryptBodies: false });
     expect(drain).not.toHaveBeenCalled();
     expect(drainOwnedProviders).not.toHaveBeenCalled();
     expect(decrypt).not.toHaveBeenCalled();

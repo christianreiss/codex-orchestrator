@@ -597,18 +597,19 @@ export class ProviderAccountsService {
    * old a verification may be for `login_health: ok` without a proof (the
    * route passes the verification worker's longest re-check interval + grace).
    *
-   * `maintenance: false` skips the `drainRemoved()` pass (no writes), and
+   * A listing never writes: removing accounts are retired by the write paths
+   * (`update`, `release`, `acquire`) and the provider drain worker.
+   *
    * `decryptBodies: false` never reads a credential body (companion
    * `GET /companion/v1/accounts`). What only a body can answer then falls
    * back to metadata: no Claude plan name, the Codex e-mail only from the
    * `provider_email` column, and a Claude/Codex head without credential kind
    * or access expiry counts as an OAuth login of unknown expiry, so it reads
-   * `login_health: unchecked`, never `ok`. Both default to `true`, which is
+   * `login_health: unchecked`, never `ok`. It defaults to `true`, which is
    * the console's listing unchanged.
    */
-  async list(engine?: Engine, options: { loginCheckMaxAgeMs?: number; maintenance?: boolean; decryptBodies?: boolean; includeLoginEmail?: boolean } = {}) {
+  async list(engine?: Engine, options: { loginCheckMaxAgeMs?: number; decryptBodies?: boolean; includeLoginEmail?: boolean } = {}) {
     const decryptBodies = options.decryptBodies !== false;
-    if (options.maintenance !== false) await this.drainRemoved();
     const nowMs = Date.now();
     const owner=ownerRuntimeFor(this.db); owner.assertOwner();
     const accountTable = owner.state.snapshot().accounts;

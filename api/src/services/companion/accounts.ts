@@ -122,7 +122,7 @@ export async function companionAccounts(ctx: RouteContext) {
   const nowMs = Date.now();
   const now = new Date(nowMs).toISOString();
   const enabled = await readFleetEngineState(ctx.db);
-  const listed = (await new ProviderAccountsService(ctx.db, ctx.keyring).list(undefined, { maintenance: false, decryptBodies: false })).filter(
+  const listed = (await new ProviderAccountsService(ctx.db, ctx.keyring).list(undefined, { decryptBodies: false })).filter(
     (account) => account.state !== 'removed' && enabled[account.engine as Engine],
   );
   const rows = (await withAccountDrains(ctx.db, await withPoolPositions(ctx.db, listed, nowMs), nowMs)) as unknown as AccountRow[];

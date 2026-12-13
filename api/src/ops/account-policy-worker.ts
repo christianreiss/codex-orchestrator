@@ -2,13 +2,13 @@ import type { FastifyInstance } from 'fastify';
 import type { Database } from '../db/client.js';
 import type { Env } from '../env.js';
 import type { Keyring } from '../security/keyring.js';
-import { startOwnerWorker } from './owner-worker.js';
+import { startOwnerWorker, type OwnerWorkObligation } from './owner-worker.js';
 import { dependencyRevision } from './schedule-obligations.js';
 import { AccountSwitchService } from '../services/account-switch.js';
 import { liveSwitchEnginesFrom } from '../services/account-policy.js';
 import { requireOwnerRuntime } from '../control-plane/state/runtime.js';
 import type { OwnerStateSnapshot } from '../control-plane/state/store.js';
-import { isLiveLease, ownedAccountProof, ownedAccountUsable, ownedRefreshState, reapAbandonedProviders } from '../control-plane/streams/provider-leases.js';
+import { drainOwnedProviders, isLiveLease, ownedAccountProof, ownedAccountUsable, ownedRefreshState, reapAbandonedProviders } from '../control-plane/streams/provider-leases.js';
 import { anyOwnedDrain } from '../services/account-drain/store.js';
 import { accountProverFor, type AccountProver } from '../services/account-live-proof.js';
 import { ACCESS_PROOF_MARGIN_MS, PROOF_MAX_AGE_MS } from '../services/account-proof.js';
@@ -83,6 +83,49 @@ export function accountPolicyObligations(snapshot: OwnerStateSnapshot, now: numb
 }
 
 /**
+ * The drain worker's obligation (exported for tests): removing accounts that
+ * no lease holds any more are retired (`drainOwnedProviders`). Due at once
+ * when an account has no lease left, at the last expiry when only timed
+ * leases remain; a connection lease first ends by release or the reaper.
+ * Expired timed leases of other accounts are left to the readers, which skip
+ * them, and to retention.
+ */
+export function providerDrainObligations(snapshot: OwnerStateSnapshot, _now: number): OwnerWorkObligation[] {
+  const ids: number[] = [];
+  let dueAt = Infinity;
+  for (const account of snapshot.accounts.all()) {
+    if (account.state !== 'removing') continue;
+    let last = 0;
+    for (const lease of snapshot.table('providerAccountSessions').by('accountId', account.id)) {
+      const expires = lease.ownershipMode === 'connection' ? NaN : Date.parse(lease.expiresAt);
+      last = Math.max(last, expires);
+    }
+    // NaN: a connection lease, or a timed one whose expiry cannot be read (never expired).
+    if (Number.isNaN(last)) continue;
+    ids.push(account.id);
+    dueAt = Math.min(dueAt, last);
+  }
+  return ids.length ? [{ key: 'provider-drain', dueAt, revision: ids.sort((a, b) => a - b).join(',') }] : [];
+}
+
+/**
+ * Retires removing accounts once their leases are gone, wherever they went:
+ * a release or an account update drains at once, this covers a timed lease
+ * that ran out, the reaper and owner recovery. Listings never write.
+ */
+function startProviderDrainWorker(app: FastifyInstance, db: Database): void {
+  startOwnerWorker(app, db, {
+    name: 'provider-drain',
+    tables: ['providerAccounts', 'providerAccountSessions'],
+    select: providerDrainObligations,
+    async run() {
+      await drainOwnedProviders(requireOwnerRuntime(db));
+    },
+    error: (error) => app.log.warn({ err: error }, 'provider account drain failed'),
+  });
+}
+
+/**
  * Pre-verification (decision 4): live-proves usable accounts of every pool
  * whose proof is about to lapse or has lapsed, so a move or launch finds a
  * fresh one. Rate-limited per account (`PREVERIFY_GAP_MS`, failures and
@@ -134,6 +177,7 @@ export function startAccountPolicyWorker(app: FastifyInstance, env: Env, db: Dat
   const prover = accountProverFor({ db, keyring, env });
   const switches = new AccountSwitchService(db, keyring, { prover });
   const attempts = new Map<number, number>();
+  startProviderDrainWorker(app, db);
   startOwnerWorker(app, db, {
     name: 'account-policy',
     tables: TABLES,
