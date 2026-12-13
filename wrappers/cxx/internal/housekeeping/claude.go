@@ -321,7 +321,7 @@ func (a *aside) settle(ctx context.Context, o Options, policy Policy, r *Result)
 
 func (a *aside) move(root string) error {
 	for _, s := range a.Sessions {
-		for _, part := range s.parts() {
+		for _, part := range usableClaudeParts(root, s.parts()) {
 			from, to := filepath.Join(root, part), filepath.Join(a.quarantine(root), part)
 			if _, err := os.Lstat(from); os.IsNotExist(err) {
 				continue
@@ -348,7 +348,7 @@ func (a *aside) unchanged(root string, s asideSession) (bool, error) {
 		want[f.Path] = f
 	}
 	same := true
-	for _, part := range s.parts() {
+	for _, part := range usableClaudeParts(root, s.parts()) {
 		if _, err := os.Lstat(filepath.Join(root, part)); err == nil {
 			return false, nil
 		} else if !os.IsNotExist(err) {

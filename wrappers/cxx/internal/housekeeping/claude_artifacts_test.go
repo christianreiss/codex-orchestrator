@@ -127,3 +127,67 @@ func TestClaudeArtifactsComeBackWithTheSession(t *testing.T) {
 	}
 	noLeftovers(t, root)
 }
+
+// An extra of one session that is a link or not a regular file keeps only
+// that session; the run goes on for the others.
+func TestClaudeUnsafeArtifactKeepsOnlyItsSession(t *testing.T) {
+	outside := fileAt(t, t.TempDir(), "secret", 40)
+	for name, link := range map[string]string{
+		"link inside the edit backups": "file-history/" + idOld + "/3f2a@v3",
+		"debug log is a link":          "debug/" + idOld + ".txt",
+		"todo list is a link":          "todos/" + idOld + "-agent-" + idChild + ".json",
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			for _, id := range []string{idOld, idOther} {
+				claudeSession(t, root, id, 40)
+				claudeExtras(t, root, id, 40)
+			}
+			_ = os.Remove(filepath.Join(root, link))
+			if err := os.Symlink(outside, filepath.Join(root, link)); err != nil {
+				t.Fatal(err)
+			}
+			r, err := Run(context.Background(), claudeOpts(root, testServer(), func() liveSessions { return open() }))
+			if err != nil || r.Outcome != "completed" || r.Deleted != 1 || len(r.IDs) != 1 || r.IDs[0] != idOther {
+				t.Fatalf("%+v %v", r, err)
+			}
+			held := false
+			for _, h := range r.Held {
+				held = held || h.Reason == "unsafe_native_artifact" && h.Sessions == 1
+			}
+			if !held {
+				t.Fatalf("the session is not held for its unsafe artifact: %+v", r.Held)
+			}
+			exists(t, filepath.Join(root, "projects/p", idOld+".jsonl"), true)
+			exists(t, filepath.Join(root, "projects/p", idOther+".jsonl"), false)
+			exists(t, outside, true)
+			noLeftovers(t, root)
+		})
+	}
+}
+
+// A per-session folder that is itself a link (debug, todos) is left alone:
+// the sessions are cleaned, the files behind the link stay.
+func TestClaudeLinkedArtifactFolderIsLeftAlone(t *testing.T) {
+	root := t.TempDir()
+	claudeSession(t, root, idOld, 40)
+	claudeExtras(t, root, idOld, 40)
+	elsewhere := t.TempDir()
+	for _, dir := range []string{"debug", "todos"} {
+		if err := os.Rename(filepath.Join(root, dir), filepath.Join(elsewhere, dir)); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(elsewhere, dir), filepath.Join(root, dir)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r, err := Run(context.Background(), claudeOpts(root, testServer(), func() liveSessions { return open() }))
+	if err != nil || r.Outcome != "completed" || r.Deleted != 1 {
+		t.Fatalf("%+v %v", r, err)
+	}
+	exists(t, filepath.Join(root, "projects/p", idOld+".jsonl"), false)
+	exists(t, filepath.Join(root, "file-history", idOld), false)
+	exists(t, filepath.Join(elsewhere, "debug", idOld+".txt"), true)
+	exists(t, filepath.Join(elsewhere, "todos", idOld+"-agent-"+idOld+".json"), true)
+	noLeftovers(t, root)
+}
