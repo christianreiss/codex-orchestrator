@@ -65,6 +65,23 @@ export class ConnectionPresence {
       if (count === (connected ? 1 : 0)) listener(id, generation);
     });
   }
+  /**
+   * Whether an attach or detach changed who is connected. A connection that joins an
+   * already connected session or daemon, or leaves one that stays connected, did not.
+   * Other topics (and every metadata change) are reported as a flip.
+   */
+  flipsConnected(change: PresenceChange): boolean {
+    if (change.kind === 'metadata') return true;
+    const { scope } = change.attachment;
+    let remaining: number;
+    if (scope.topic === 'session' && scope.session_id && scope.binding_generation !== undefined)
+      remaining = this.session(scope.session_id, scope.binding_generation, 'session').length;
+    else if (scope.topic === 'daemon' && scope.native_instance_id)
+      remaining = this.all().filter((other) =>
+        other.hostId === change.attachment.hostId && other.scope.topic === 'daemon' && other.scope.native_instance_id === scope.native_instance_id).length;
+    else return true;
+    return remaining === (change.connected ? 1 : 0);
+  }
   hasSession(sessionId: string, generation: number): boolean {
     return this.session(sessionId, generation, 'session').length > 0;
   }

@@ -76,3 +76,33 @@ describe('connection-owned presence', () => {
     expect(changed).toHaveBeenCalledTimes(4);
   });
 });
+
+describe('presence edges that flip nothing', () => {
+  it('a second connection of a connected session or daemon and dropping one of two are not flips', () => {
+    const presence = new ConnectionPresence(vi.fn()),
+      session = randomUUID();
+    const flips: boolean[] = [];
+    presence.subscribe((change) => flips.push(presence.flipsConnected(change)), { metadata: true });
+    const on = (connectionId: string, scope: Parameters<ConnectionPresence['attach']>[0]['scope']) =>
+      presence.attach({ connectionId, hostId: 1, username: 'u', scope });
+    const sessionScope = { topic: 'session' as const, session_id: session, binding_generation: 1 };
+    const first = on('a', sessionScope);
+    const second = on('b', sessionScope);
+    first.detach();
+    second.detach();
+    expect(flips).toEqual([true, false, false, true]);
+    flips.length = 0;
+    const daemon = { topic: 'daemon' as const, native_instance_id: 'inst' };
+    const d1 = on('c', daemon);
+    const d2 = on('d', daemon);
+    d2.detach();
+    d1.detach();
+    expect(flips).toEqual([true, false, false, true]);
+    flips.length = 0;
+    // A receiver or relay edge is always reported: the tick reads them per generation.
+    const r = on('e', { topic: 'receiver', session_id: session, binding_generation: 1, receiver_generation: 'g' });
+    on('f', { topic: 'receiver', session_id: session, binding_generation: 1, receiver_generation: 'h' });
+    r.detach();
+    expect(flips).toEqual([true, true, true]);
+  });
+});
