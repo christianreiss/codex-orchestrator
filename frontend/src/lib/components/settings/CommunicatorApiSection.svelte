@@ -1,6 +1,7 @@
 <script lang="ts">
   import { formatDateTime } from "$lib/utils/format";
   import { StateBlock } from "$lib/components/page";
+  import { Table } from "$lib/components/ui/table";
   import SectionCard from "$lib/components/engines/SettingGroup.svelte";
   import { communicatorApiQuery, type ApiLevelCounts } from "$lib/api/communicator-api";
 
@@ -48,8 +49,7 @@
         </dd>
       </div>
     </dl>
-    <div class="overflow-x-auto" role="region" aria-label="Communicator API level counts" tabindex="0">
-      <table class="w-full text-body-sm">
+    <Table regionLabel="Communicator API level counts" class="caption-top text-body-sm">
         <caption class="pb-1 text-left text-caption text-muted-foreground">
           Clients that stated their level in the last 6 hours (counted by this API process since it started; a restart refills them within one poll).
         </caption>
@@ -75,8 +75,7 @@
             </tr>
           {/each}
         </tbody>
-      </table>
-    </div>
+    </Table>
     <p class="text-caption text-muted-foreground">
       Below current includes below minimum. Hosts running builds that predate the API level report nothing and are listed separately.
     </p>
