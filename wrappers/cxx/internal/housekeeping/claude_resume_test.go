@@ -121,3 +121,33 @@ func TestClaudeResumeWaitsForADecidedDeletion(t *testing.T) {
 		t.Fatal("the resume did not continue after the deletion")
 	}
 }
+
+// A deletion that never ends (a frozen run) does not hang the launch: the
+// wait honours the context and is bounded like the wait for a set-aside session.
+func TestClaudeResumeWaitIsBounded(t *testing.T) {
+	root := t.TempDir()
+	if err := ensureRealDir(root, filepath.Dir(resumeLockPath(root, idOld))); err != nil {
+		t.Fatal(err)
+	}
+	fence, err := ipc.TryAcquireExclusivePath(resumeLockPath(root, idOld))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fence.Release()
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if _, err := HoldClaudeResume(ctx, root, []string{"--resume", idOld}); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err %v", err)
+	}
+	if time.Since(start) > 3*time.Second {
+		t.Fatal("the launch waited past its context")
+	}
+	defer func(limit time.Duration) { resumeWaitLimit = limit }(resumeWaitLimit)
+	resumeWaitLimit = 300 * time.Millisecond
+	release, err := HoldClaudeResume(context.Background(), root, []string{"--resume", idOld})
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
+}

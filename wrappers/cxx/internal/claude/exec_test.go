@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/ipc"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/testhome"
 )
 
@@ -189,5 +190,47 @@ func TestIsWrapperSelf(t *testing.T) {
 			}
 			break
 		}
+	}
+}
+
+// A clx launch that resumes a session waits while housekeeping holds that
+// session's fence for its deletion, before it reads any credential.
+func TestRunCaptureWaitsForAHousekeepingDeletionOfItsSession(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	bin := filepath.Join(t.TempDir(), "claude")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CLX_CLAUDE_BIN", bin)
+	const id = "11111111-1111-4111-8111-111111111111"
+	fencePath := filepath.Join(home, ".claude", ".cxx-housekeeping", "resume", id+".lock")
+	fence, err := ipc.TryAcquireExclusivePath(fencePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reached := make(chan struct{})
+	acquire := func() (*authChildLease, error) {
+		close(reached)
+		return acquireAuthChildShared()
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, _, runErr := runCaptureWithHeldAuthLeaseUsing(context.Background(), &config.Config{}, []string{"--resume", id}, nil, nil, acquire)
+		done <- runErr
+	}()
+	select {
+	case <-reached:
+		t.Fatal("the resume went ahead while housekeeping held its session's fence")
+	case <-time.After(300 * time.Millisecond):
+	}
+	_ = fence.Release()
+	select {
+	case <-reached:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the resume did not continue after the deletion")
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
 	}
 }

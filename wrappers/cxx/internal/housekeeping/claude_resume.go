@@ -29,8 +29,10 @@ func resumeLockPath(root, id string) string {
 }
 
 // HoldClaudeResume takes the fence of every session the Claude arguments
-// resume (--resume, -r, --session-id) and waits while one of them is set
-// aside by a housekeeping run. The returned release ends the hold; call it
+// resume (--resume, -r, --session-id), waiting while a run deletes one, and
+// then waits while one of them is set aside by a housekeeping run; both waits
+// together end at resumeWaitLimit or with ctx. --continue names no session
+// and is not fenced. The returned release ends the hold; call it
 // when the native process has ended. A launch that names no session returns
 // at once.
 func HoldClaudeResume(ctx context.Context, root string, args []string) (func(), error) {
@@ -49,17 +51,32 @@ func HoldClaudeResume(ctx context.Context, root string, args []string) (func(), 
 	if err := ensureRealDir(root, filepath.Dir(resumeLockPath(root, ids[0]))); err != nil {
 		return release, err
 	}
-	for _, id := range ids {
-		lock, err := ipc.AcquireSharedPath(resumeLockPath(root, id))
-		if err != nil {
-			release()
-			return func() {}, err
-		}
-		held = append(held, lock)
-	}
+	// Both waits share one bound: a run that never finishes (a frozen
+	// process) must not hang the launch. Past it the launch goes ahead
+	// without the fence it could not get, as it did before fences existed.
 	deadline := time.Now().Add(resumeWaitLimit)
+	for _, id := range ids {
+		for {
+			lock, err := ipc.TryAcquireSharedPath(resumeLockPath(root, id))
+			if err == nil {
+				held = append(held, lock)
+				break
+			}
+			if !errors.Is(err, ipc.ErrHeld) {
+				release()
+				return func() {}, err
+			}
+			if !time.Now().Before(deadline) {
+				break
+			}
+			if err = pause(ctx, min(200*time.Millisecond, time.Until(deadline))); err != nil {
+				release()
+				return func() {}, err
+			}
+		}
+	}
 	for setAside(root, ids) && time.Now().Before(deadline) {
-		if err := pause(ctx, 200*time.Millisecond); err != nil {
+		if err := pause(ctx, min(200*time.Millisecond, time.Until(deadline))); err != nil {
 			release()
 			return func() {}, err
 		}
