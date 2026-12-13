@@ -32,12 +32,20 @@ export async function runBootChecks(env: Env, db: Database): Promise<void> {
   if (unnumbered)
     throw new Error('This database holds logins from a release before 2026-07-20. Start release v0.9.191 once, then update again.');
 
-  if (env.STATIC_ROOT) {
-    if (!existsSync(env.STATIC_ROOT) || !statSync(env.STATIC_ROOT).isDirectory()) {
-      // Non-fatal: log and continue; static plugin will surface 404s.
-      console.warn(`[boot] STATIC_ROOT not found or not a directory: ${env.STATIC_ROOT}`);
-    }
-  }
+  // Non-fatal: log and continue; the static plugin surfaces 404s.
+  const problem = consoleBuildProblem(env.STATIC_ROOT);
+  if (problem) console.warn(`[boot] ${problem}`);
+}
+
+/** A checkout always has the static root, because git tracks the manual and the error
+ * page assets in it. Only the built console brings index.html. */
+function consoleBuildProblem(root: string | undefined): string | null {
+  if (!root) return null;
+  if (!existsSync(root) || !statSync(root).isDirectory()) return `STATIC_ROOT not found or not a directory: ${root}`;
+  const index = join(root, 'index.html');
+  if (!existsSync(index))
+    return `no console build: ${index} is missing, so /admin will not load. Build it with "npm run build" in frontend/, or run the Docker image, which builds it.`;
+  return null;
 }
 
 /** What this process start observed, recorded as owner commands before it serves requests. */
