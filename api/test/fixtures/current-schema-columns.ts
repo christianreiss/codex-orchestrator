@@ -325,7 +325,7 @@ export function currentSchemaColumns(): Map<string, Set<string>> {
   const retired = readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0197_drop_retired_schema.sql'), 'utf8');
   const retiredTables = [...retired.matchAll(/^DROP TABLE IF EXISTS ([a-z_]+);/gm)].map((m) => m[1]!);
   const retiredColumns = [...retired.matchAll(/^CALL drop_retired_column\('([a-z_]+)', '([a-z_]+)'\);/gm)].map((m) => [m[1]!, m[2]!] as const);
-  if (retiredTables.join() !== 'shared_memory_chunks,dashboard_graph_quota_snapshots' || retiredColumns.length !== 14)
+  if (retiredTables.join() !== 'shared_memory_chunks,dashboard_graph_quota_snapshots' || retiredColumns.length !== 13)
     throw new Error('Migration 0197 retired schema inventory changed; cannot project the bootstrap schema');
   for (const table of retiredTables) tables.delete(table);
   for (const [table, column] of retiredColumns) tables.get(table)!.delete(column);

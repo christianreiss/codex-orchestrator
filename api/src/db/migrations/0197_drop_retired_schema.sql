@@ -3,8 +3,11 @@
 -- dashboard_graph_quota_snapshots and shared_memory_chunks lost their last
 -- reader when knowledge search and the quota graph moved into the owner's
 -- memory. The columns below belonged to removed features: the ChatGPT usage
--- detail fields, the Chatty summary, timed claim and coordinator leases, and the
--- chunk index flag. Their data was derived or expired; nothing reads it.
+-- detail fields, timed claim and coordinator leases, and the chunk index flag.
+-- Their data was derived or expired; nothing reads it.
+--
+-- chatty_sessions.summary_enc stays one more release: the previous release
+-- still clears it during retention, so dropping it now would break a rollback.
 --
 -- coord_project_cards.source_todo_id and coord_project_boards.claim_ttl_seconds
 -- stay: migration 0026 inserts into them, and every migration must remain
@@ -40,7 +43,6 @@ CALL drop_retired_column('chatgpt_usage_snapshots', 'credit_balance');
 CALL drop_retired_column('chatgpt_usage_snapshots', 'has_credits');
 CALL drop_retired_column('chatgpt_usage_snapshots', 'raw');
 CALL drop_retired_column('chatgpt_usage_snapshots', 'unlimited');
-CALL drop_retired_column('chatty_sessions', 'summary_enc');
 CALL drop_retired_column('coord_project_cards', 'claim_expires_at');
 CALL drop_retired_column('coord_project_cards', 'claim_ownership_mode');
 CALL drop_retired_column('shared_memories', 'chunk_index_pending');
