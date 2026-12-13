@@ -49,8 +49,12 @@ export type QuotaStopResumeMode = 'continue' | 'resume' | 'manual';
 
 const LIVE_STATES: readonly string[] = ['open', 'recovering'];
 const WATCHDOG_LIVE: readonly string[] = ['watching', 'recovering', 'capacity_wait'];
+/**
+ * A schedule run still under way (`ACTIVE_RUNS` in schedules/owner.ts, kept here
+ * because that module imports this one). Any other status ends the run: a run
+ * settles with its delivery's terminal status too (`ambiguous`, `expired`, …).
+ */
 const RUN_PENDING: readonly string[] = ['waiting', 'queued', 'leased', 'accepted', 'recovering', 'capacity_wait'];
-const RUN_TERMINAL: readonly string[] = ['completed', 'blocked', 'dead', 'canceled'];
 /** An open stop nobody resumed is no longer listed as needing the operator after this. */
 export const QUOTA_STOP_OPEN_MS = 7 * 86_400_000;
 /** A closed stop (resumed, dismissed, superseded, expired) is deleted this long after it closed. */
@@ -209,10 +213,10 @@ function settle(state: Tables, stop: QuotaStop, now: number): { state: QuotaStop
       const runs = [...state.table('agentScheduleRuns').by('scheduleId', stop.scheduleId)].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
       const schedule = state.table('agentSchedules').get(stop.scheduleId);
       const run = runs[0];
-      if (run && !RUN_TERMINAL.includes(run.status)) return null;
+      if (run && RUN_PENDING.includes(run.status)) return null;
       if (!run && schedule?.enabled && !schedule.deletedAt) return null;
       if (run?.status === 'completed') return { state: 'resumed' };
-      return { state: 'open', lastError: run?.lastError ?? schedule?.pauseReason ?? 'recovery_ended' };
+      return { state: 'open', lastError: run?.lastError ?? schedule?.pauseReason ?? run?.status ?? 'recovery_ended' };
     }
     return { state: 'open', lastError: 'recovery_ended' };
   }

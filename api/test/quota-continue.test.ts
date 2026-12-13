@@ -1009,6 +1009,41 @@ describe('sessions stopped at a usage limit', () => {
     expect(stops(done)[0]).toMatchObject({ state: 'resumed', openKey: null });
   });
 
+  it('puts a stop back to open when its resume run ends without a result (feedback 429b210f)', async () => {
+    const { resumeQuotaStop, reconcileQuotaStops } = await import('../src/services/quota-stops.js');
+    /** An ended session resumed through the resident daemon: its persistent one-shot run waits for the reset. */
+    async function resumed() {
+      const home = await stopped({ noDaemon: false, quotaPolicy: { short_auto_resume: false } });
+      await patch(home.f, 'agentSessions', home.a.id, { endedAt: home.f.now });
+      const scheduleId = (await resumeQuotaStop(home.f.db, home.f.keyring, resumeDeps(home.f), home.stop().id, { expected_version: 1, client_request_id: randomUUID() }, 'admin:1')).stop.schedule_id!;
+      await tickOwnedSchedules(home.f.db, home.f.keyring, soon());
+      const run = home.f.state.snapshot().table('agentScheduleRuns').by('scheduleId', scheduleId)[0]!;
+      return { ...home, run };
+    }
+    // Still waiting for room: the recovery runs on.
+    const waiting = await resumed();
+    expect(waiting.run.status).toBe('capacity_wait');
+    await reconcileQuotaStops(waiting.f.db);
+    expect(waiting.stop()).toMatchObject({ state: 'recovering' });
+    // A run settled with its delivery's terminal status (schedules/owner.ts) ends the recovery.
+    for (const status of ['ambiguous', 'expired', 'digested', 'superseded', 'dead', 'canceled', 'blocked']) {
+      const ended = await resumed();
+      await patch(ended.f, 'agentScheduleRuns', ended.run.id, { status, lastError: status === 'ambiguous' ? 'native_outcome_ambiguous' : null });
+      await reconcileQuotaStops(ended.f.db);
+      expect(ended.stop(), status).toMatchObject({
+        state: 'open',
+        lastError: status === 'ambiguous' ? 'native_outcome_ambiguous' : status,
+        scheduleId: null,
+        resumeMode: null,
+      });
+    }
+    // A completed one: resumed.
+    const done = await resumed();
+    await patch(done.f, 'agentScheduleRuns', done.run.id, { status: 'completed' });
+    await reconcileQuotaStops(done.f.db);
+    expect(done.stop()).toMatchObject({ state: 'resumed', openKey: null });
+  });
+
   it('deletes closed stops 30 days after they closed and keeps open ones', async () => {
     const { pruneQuotaStops, reconcileQuotaStops, dismissQuotaStop, QUOTA_STOP_RETENTION_MS } = await import('../src/services/quota-stops.js');
     const closed = await stopped();
