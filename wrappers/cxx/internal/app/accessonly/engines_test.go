@@ -3,6 +3,7 @@ package accessonly_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -295,6 +296,52 @@ func TestEnginesStartupAuth(t *testing.T) {
 			plain := &config.Config{Host: config.Host{EnginesList: []string{e.name}}}
 			if accessonly.EngineDrift(e.name, plain, &accessonly.StartupHost{EnginesList: []string{e.name}}) || !accessonly.EngineDrift(e.name, plain, &accessonly.StartupHost{Engines: "codex," + e.name}) || !accessonly.EngineDrift(e.name, suspended, nil) {
 				t.Fatal("engine drift")
+			}
+		})
+	}
+}
+
+type fakeLeaseRuntime struct{ applied, initialized int }
+
+func (f *fakeLeaseRuntime) Apply(json.RawMessage, int64) error { f.applied++; return nil }
+func (f *fakeLeaseRuntime) Initialize(context.Context, ...*accountpool.LeaseResponse) error {
+	f.initialized++
+	return nil
+}
+func (f *fakeLeaseRuntime) StartAuthBroker(context.Context) error { return nil }
+
+func TestEnginesStartLease(t *testing.T) {
+	for _, e := range engines {
+		t.Run(e.name, func(t *testing.T) {
+			isolate(t, e.homeEnv)
+			var sessions string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				raw, _ := io.ReadAll(r.Body)
+				if r.URL.Path == "/auth/sessions" {
+					sessions = string(raw)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusConflict)
+				_, _ = w.Write([]byte(`{"status":"error","code":"no_account_available","message":"no account"}`))
+			}))
+			defer srv.Close()
+			pool := accountpool.Load(e.name, filepath.Join(t.TempDir(), "auth.json"), srv.URL)
+			client := &orchestrator.Client{BaseURL: srv.URL, HTTP: srv.Client(), Pool: pool}
+			rt := &fakeLeaseRuntime{}
+			label := e.core.Label()
+
+			pool.Capable = false
+			release, lease, code, err := accessonly.StartLease(context.Background(), label, &config.Config{}, client, pool, rt, nil, true)
+			release()
+			if lease != nil || code != 1 || err == nil || err.Error() != label+" account lease unavailable" {
+				t.Fatalf("lease without pool: %v %d %v", lease, code, err)
+			}
+
+			pool.Capable = true
+			release, lease, code, err = accessonly.StartLease(context.Background(), label, &config.Config{}, client, pool, rt, nil, true)
+			release()
+			if lease != nil || code != 1 || err == nil || !strings.Contains(sessions, `"engine":"`+e.name+`"`) || rt.applied != 0 || rt.initialized != 0 {
+				t.Fatalf("refused lease: %v %d %v body %s rt %+v", lease, code, err, sessions, rt)
 			}
 		})
 	}
