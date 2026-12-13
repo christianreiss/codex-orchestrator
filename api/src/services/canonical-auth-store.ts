@@ -118,6 +118,29 @@ export interface StoreAuthCandidateResult {
   candidate_rejected_definitive?: boolean;
 }
 
+/**
+ * Every member of `StoreAuthCandidateResult`, for contract tests that compare
+ * it with what a client declares. The compiler keeps it complete: a member
+ * missing here or listed without being in the interface fails `tsc`.
+ */
+export const STORE_AUTH_CANDIDATE_RESULT_FIELDS = Object.keys({
+  account_id: true,
+  account_created: true,
+  account_label: true,
+  status: true,
+  auth: true,
+  canonical_last_refresh: true,
+  canonical_digest: true,
+  verification_state: true,
+  pending_payload_id: true,
+  runner_applied: true,
+  runner_skipped_reason: true,
+  engine: true,
+  canonical_generation: true,
+  candidate_result: true,
+  candidate_rejected_definitive: true,
+} satisfies Record<keyof StoreAuthCandidateResult, true>) as ReadonlyArray<keyof StoreAuthCandidateResult>;
+
 export interface EnsureServedVerificationInput {
   accountId?: number;
   engine: Engine;

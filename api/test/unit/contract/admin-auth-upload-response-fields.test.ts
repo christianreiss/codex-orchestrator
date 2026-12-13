@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { STORE_AUTH_CANDIDATE_RESULT_FIELDS } from '../../../src/services/canonical-auth-store.js';
 
 /**
  * `UploadAuthResponse` is what the admin UI believes `POST /admin/auth/upload`
@@ -9,9 +10,11 @@ import { resolve } from 'node:path';
  * never existed. Both invite a consumer to branch on data that never arrives.
  *
  * The route returns the members of `StoreAuthCandidateResult` plus the literal
- * keys it adds itself. The frontend file sits outside the api tsconfig, so all
- * three sides are read as text: a member with no counterpart fails here rather
- * than becoming dead UI logic.
+ * keys it adds itself. The store's members come from
+ * `STORE_AUTH_CANDIDATE_RESULT_FIELDS`, which the compiler keeps equal to the
+ * interface; the frontend file sits outside the api tsconfig and the route's
+ * literal keys are not a type, so those two are read as text. A member with no
+ * counterpart fails here rather than becoming dead UI logic.
  */
 
 const CLIENT_FILE = 'frontend/src/lib/api/auth.ts';
@@ -80,7 +83,7 @@ const uploadResponseEntries = (): { spreads: string[]; keys: string[] } => {
 };
 
 const CLIENT_MEMBERS = interfaceMembers(CLIENT_FILE, 'UploadAuthResponse');
-const STORE_MEMBERS = interfaceMembers(STORE_FILE, 'StoreAuthCandidateResult');
+const STORE_MEMBERS: readonly string[] = STORE_AUTH_CANDIDATE_RESULT_FIELDS;
 const RESPONSE = uploadResponseEntries();
 
 describe('admin auth upload response fields', () => {
