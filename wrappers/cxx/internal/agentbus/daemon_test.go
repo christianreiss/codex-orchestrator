@@ -256,7 +256,8 @@ func TestConfiguredDaemonReconciliation(t *testing.T) {
 }
 
 func TestUnprivilegedDaemonPendingNamesMissingUnit(t *testing.T) {
-	if err := unprivilegedDaemonPending(filepath.Join(t.TempDir(), "missing")); err == nil || !strings.Contains(err.Error(), "sudo cxx daemon install") {
+	newFakeDaemonHost(t)
+	if err := unprivilegedDaemonReconcile(io.Discard); err == nil || !strings.Contains(err.Error(), "sudo cxx daemon install") {
 		t.Fatal(err)
 	}
 }
@@ -321,6 +322,10 @@ func TestConfiguredDaemonStatusCapturesInsteadOfPrinting(t *testing.T) {
 			fmt.Fprintln(w, "host daemon: cxx-daemon.service enabled · restarted (connection: cxx daemon status)")
 			return nil
 		}, HostDaemonStatus{Shown: true, OK: true, Restarted: true}, "restarted"},
+		{"staged", func(w, _ io.Writer) error {
+			fmt.Fprintln(w, "host daemon: cxx-daemon.service enabled · update staged; the daemon restarts itself when idle")
+			return nil
+		}, HostDaemonStatus{Shown: true, OK: true}, "update staged"},
 		{"failed", func(io.Writer, io.Writer) error { return errors.New("installation pending") }, HostDaemonStatus{Shown: true, Problem: "host daemon: installation pending"}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

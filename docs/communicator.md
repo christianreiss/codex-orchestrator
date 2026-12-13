@@ -208,6 +208,73 @@ and service health. Preserve existing native sessions and accepted work; restart
 only the coordinated background services. Then remove staged executables. These
 commands are recovery steps, not permission to enable services on another host.
 
+## Host daemon updates (cxx 0.9.252)
+
+The system daemon (`cxx-daemon.service`) runs a root-owned private copy of the
+wrapper, `/usr/local/lib/cxx-daemon/cxx`, so a wrapper the daemon account can
+write never becomes the code of a root service. A wrapper update reaches that
+copy in two separate steps.
+
+**Staging** may happen at any time: the private copy, the unit and
+`systemctl daemon-reload`, then the world-readable deployment marker
+`/usr/local/lib/cxx-daemon/deployment` (binary digest plus unit). Every file is
+replaced by an atomic rename, so a running daemon keeps executing its old inode.
+
+**Activation** is the restart, and it waits until the daemon is idle: no
+operation and no peer delivery running. The unit's `KillMode=control-group`
+ends every process of the service, so a restart while busy would kill daemon
+work.
+
+- A daemon from 0.9.252 checks every minute, and whenever an operation ends,
+  whether the deployment marker differs from the one it started with. It
+  reacts to the marker, not to the replaced binary, because the marker follows
+  `daemon-reload` and a restart for it starts binary and unit together. When it
+  is idle it exits non-zero, and the unit's `Restart=on-failure` (in
+  every unit cxx has written, 0.9.251 included; the unit text is unchanged)
+  starts the staged binary. It records its PID in `~/.cxx/daemon/self-restart`
+  so reconciles leave the restart to it, and it exits at most once per staged
+  target. A manual `cxx daemon run` never restarts itself.
+- An older daemon cannot restart itself. A reconcile restarts it only when its
+  state directory shows it idle: no operation journal without a result and no
+  peer receipt that is not ready. Otherwise it writes
+  `/usr/local/lib/cxx-daemon/restart-pending` and the next sync, cron or launch
+  asks again. The check and the restart are not atomic: an old daemon that
+  accepts work in the moment between them loses it. This applies once, to the
+  upgrade from 0.9.251 or older.
+- A stopped service is started at once.
+- Until it restarts, a busy daemon keeps its old image, but the operations it
+  starts run the staged wrapper: the child is started from the private path,
+  which already names the new binary.
+- A pending restart is recorded before the first file changes and removed only
+  once the service runs the staged deployment, or a daemon that restarts itself
+  has it, so a pass that fails half way is retried by the next sync, cron or
+  launch.
+
+**Who stages.** A root-run sync, cron or launch (and `sudo cxx daemon install`)
+stages directly. An unprivileged run whose wrapper differs from the private copy,
+or that finds a pending restart, runs
+`sudo -n <wrapper> daemon reconcile --update-only --sha256 <digest>`, the same
+non-interactive escalation the wrapper updater uses for root-owned paths. The
+root side copies only bytes matching that digest, refreshes only an installed
+unit and refuses a changed daemon account: installing the service or changing
+its account stays an explicit `sudo cxx daemon install`. It escalates only a
+root-owned wrapper in a root-owned directory. Where `sudo -n` needs a password,
+refuses the command or is missing, the launch card names the reason once per
+pending wrapper version (`~/.cxx/daemon-update.json`); an escalated update that
+sudo allowed but that failed is shown each time and retried after an hour.
+A narrow sudoers rule is enough:
+`<user> ALL=(root) NOPASSWD: /usr/local/bin/cxx daemon reconcile *`.
+
+Concurrent reconciles (cron and an interactive launch, root and an escalated
+user) serialize on the layout lock of the private copy; a reconcile that waits
+more than five seconds leaves the work to the one holding it.
+
+A restart also ends a communicator owner that the daemon itself started (only
+when no owner was running for its account), since it runs in the same control
+group; the next managed call starts a new one. That is unchanged from every
+earlier daemon restart, and the idle gate does not wait for that owner's other
+clients.
+
 ## Warm-cache launches (cxx 0.9.81)
 
 ### Local content RAM cache (cxx 0.9.128, protocol 3)

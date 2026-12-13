@@ -83,7 +83,7 @@
   </form>
   <details class="border-t pt-3 text-body-sm text-muted-foreground">
     <summary class="cursor-pointer">Installation & access</summary>
-    <p class="mt-2 leading-relaxed">Remote starts require fleet Agent Messaging and host access. Keeping the communicator running alone permits communication and sync. Running and waiting sessions renew an open access window until their deadline. After rollout, a root-run cxx update, wrapper sync or engine start reconciles the service; unprivileged hosts show installation pending. The existing <code>sudo cxx daemon install</code> command remains supported.</p>
+    <p class="mt-2 leading-relaxed">Remote starts require fleet Agent Messaging and host access. Keeping the communicator running alone permits communication and sync. Running and waiting sessions renew an open access window until their deadline. The first installation is <code>sudo cxx daemon install</code>. After that, a cxx update, wrapper sync or engine start updates the service (on unprivileged hosts through passwordless <code>sudo -n</code>) and restarts it only once no remote start or delivery is running. Where sudo needs a password, the launch card on the host says so once per version.</p>
     {#if query.data?.spawn}<p class="mt-2 break-all">Provisioned by VIP host {query.data.spawn.sourceHostId} · {query.data.spawn.operationId}</p>{/if}
   </details>
 </section>

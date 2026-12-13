@@ -5940,8 +5940,16 @@ required. `cxx daemon install|status|start|stop|uninstall|run` manages a separat
 `cxx-daemon.service`; its account defaults to root and may be an existing user.
 Installation requires root. `cxx update`, wrapper sync/cron and managed
 Codex/Claude/Grok/Kimi launches reconcile an enabled service before native execution;
-unprivileged runs report `sudo cxx daemon install` as the pending step only while the
-system unit is absent (from cxx 0.9.67; an installed unit stays silent). Accepted
+unprivileged runs report `sudo cxx daemon install` when the system unit is absent.
+Installing the unit, or changing its account, stays an explicit
+`sudo cxx daemon install`. From cxx 0.9.252 an unprivileged run updates an
+installed service whose private binary differs from the current wrapper, or whose
+restart is still pending, through `sudo -n <wrapper> daemon reconcile --update-only
+--sha256 <digest>` (only for a root-owned wrapper in a root-owned directory); where
+sudo needs a password or refuses, the notice says why and appears once per pending
+version. Staging and restart are separate: copy, unit and `daemon-reload` happen at
+once, the restart only while the daemon runs no operation or peer delivery
+(`docs/communicator.md` → *Host daemon updates*). Matching binaries stay silent. Accepted
 daemon operations and peer deliveries do not reconcile their parent service.
 Agent Messaging uses the fleet switch and the current host access policy; the
 retired per-host messaging flag is ignored. The account must have usable
