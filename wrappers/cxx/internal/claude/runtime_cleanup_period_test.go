@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 )
@@ -58,17 +59,41 @@ func TestApplyRuntimeCleanupPeriodLeavesClaudeCleanupWithoutHousekeeping(t *test
 }
 
 func TestFleetCleansClaudeSessions(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	now := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
+	on := &config.SessionHousekeepingPolicy{Enabled: true, RetentionDays: 30}
+	lastRun := func(at time.Time) {
+		dir := filepath.Join(home, ".claude", ".cxx-housekeeping")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := json.Marshal(map[string]any{"last_run": at})
+		if err := os.WriteFile(filepath.Join(dir, "state.json"), raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, tc := range []struct {
+		name string
 		cfg  *config.Config
+		last time.Time
 		want bool
 	}{
-		{nil, false},
-		{&config.Config{}, false},
-		{&config.Config{SessionHousekeeping: &config.SessionHousekeepingPolicy{Enabled: false, RetentionDays: 30}}, false},
-		{&config.Config{SessionHousekeeping: &config.SessionHousekeepingPolicy{Enabled: true, RetentionDays: 30}}, true},
+		{"no config", nil, now, false},
+		{"no policy", &config.Config{}, now, false},
+		{"policy off", &config.Config{SessionHousekeeping: &config.SessionHousekeepingPolicy{RetentionDays: 30}}, now, false},
+		// Enabled is not "runs": until a run completes, Claude Code's own cleanup stays.
+		{"never completed", &config.Config{SessionHousekeeping: on}, time.Time{}, false},
+		{"completed recently", &config.Config{SessionHousekeeping: on}, now.Add(-36 * time.Hour), true},
+		// Stalled for a week (macOS/BSD defer it while any Claude runs, a host without cron never runs it).
+		{"stalled", &config.Config{SessionHousekeeping: on}, now.Add(-8 * 24 * time.Hour), false},
 	} {
-		if got := fleetCleansSessions(tc.cfg); got != tc.want {
-			t.Fatalf("fleetCleansSessions(%+v) = %v, want %v", tc.cfg, got, tc.want)
+		_ = os.RemoveAll(filepath.Join(home, ".claude"))
+		if !tc.last.IsZero() {
+			lastRun(tc.last)
+		}
+		if got := fleetCleansSessions(tc.cfg, now); got != tc.want {
+			t.Fatalf("%s: fleetCleansSessions = %v, want %v", tc.name, got, tc.want)
 		}
 	}
 }

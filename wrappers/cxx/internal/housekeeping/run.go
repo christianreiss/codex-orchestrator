@@ -493,6 +493,14 @@ func complete(ctx context.Context, o Options, r Result) (Result, error) {
 	}
 	return r, o.Server.Report(ctx, r)
 }
+
+// CompletedWithin reports whether a housekeeping run for the native home at
+// root completed less than d before now.
+func CompletedWithin(root string, now time.Time, d time.Duration) bool {
+	last := lastRun(root)
+	return !last.IsZero() && now.Sub(last) < d
+}
+
 func lastRun(root string) time.Time {
 	var state struct {
 		LastRun time.Time `json:"last_run"`

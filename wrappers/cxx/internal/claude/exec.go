@@ -11,10 +11,12 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"golang.org/x/term"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/housekeeping"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/modelpolicy"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/nativeentry"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/nativeprocess"
@@ -263,7 +265,7 @@ func runCaptureWithHeldAuthLeaseUsing(
 		// Without it Claude Code asks before a session continues on another account.
 		fmt.Fprintf(os.Stderr, "clx: %v; Claude Code may ask before continuing on another account\n", err)
 	}
-	if err := applyRuntimeCleanupPeriod(runtimeSettings, fleetCleansSessions(cfg)); err != nil {
+	if err := applyRuntimeCleanupPeriod(runtimeSettings, fleetCleansSessions(cfg, time.Now())); err != nil {
 		// Without it Claude Code may delete sessions housekeeping protects after 30 days.
 		fmt.Fprintf(os.Stderr, "clx: %v; Claude Code's own 30-day session cleanup stays on\n", err)
 	}
@@ -376,9 +378,23 @@ func (r *ringBuffer) Bytes() []byte {
 	return out
 }
 
-// fleetCleansSessions reports whether the signed config turns fleet session
-// housekeeping on for this engine. A config from a server that sends no
-// policy leaves Claude Code's cleanup alone.
-func fleetCleansSessions(cfg *config.Config) bool {
-	return cfg != nil && cfg.SessionHousekeeping != nil && cfg.SessionHousekeeping.Enabled
+// housekeepingFresh is how recently a fleet housekeeping run must have
+// completed for clx to switch Claude Code's own cleanup off: the age at which
+// the fleet already calls housekeeping stalled. A run is due daily.
+const housekeepingFresh = 7 * 24 * time.Hour
+
+// fleetCleansSessions reports whether fleet session housekeeping cleans this
+// Claude home: the signed policy turns it on and a run completed within
+// housekeepingFresh. Enabled alone is not enough: on macOS and BSD any running
+// Claude defers it, and a host without maintenance runs never runs it. Until
+// a run completes, and while runs stall, Claude Code's own cleanup stays.
+func fleetCleansSessions(cfg *config.Config, now time.Time) bool {
+	if cfg == nil || cfg.SessionHousekeeping == nil || !cfg.SessionHousekeeping.Enabled {
+		return false
+	}
+	root, err := sessionguard.Root(config.EngineClaude)
+	if err != nil {
+		return false
+	}
+	return housekeeping.CompletedWithin(root, now, housekeepingFresh)
 }
