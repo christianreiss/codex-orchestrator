@@ -35,13 +35,13 @@ docker build -t codex-auth-runner -f runner/Dockerfile runner
 The image bundles:
 
 - Kimi Code 2.9.1 from the official versioned binary manifest, with SHA-256 verification and a version assertion (`install-kimi.sh`, amd64/arm64).
-- Grok Build 1.0.106 from the official `@xai-official/grok-linux-{x64,arm64}` native package, installed by `install-grok.mjs` using Node's built-in Brotli decoder.
+- Grok Build 1.0.112 from the official `@xai-official/grok-linux-{x64,arm64}` native package, installed by `install-grok.mjs` using Node's built-in Brotli decoder.
 
 - The Codex CLI (default `rust-v0.177.3`, musl builds; see `CODEX_TAG` in `runner/Dockerfile`). The pin has to stay in step with the fleet's codex target so probes and gateway requests run the same model catalog as real hosts. Confirmed on 2026-10-15: 0.154.0 rejects `gpt-6.1-sol` with ChatGPT credentials; 0.162.1 completes the same prompt with the same refresh-stripped credentials. Confirmed on 2026-12-12: 0.175.0 and 0.177.0 reject `gpt-6.3-astra`; 0.177.1 and 0.177.3 answer it. Override via build args `CODEX_TAG`, `CODEX_VERSION`, `CODEX_ASSET_AMD64`, `CODEX_ASSET_ARM64`, `CODEX_SHA256_AMD64`, `CODEX_SHA256_ARM64`. Supported `TARGETARCH` values are `amd64` and `arm64`.
 - Node.js 22.24.0 plus `@anthropic-ai/claude-code@2.1.337` (installed globally), so `/verify-claude` and the Claude `exec` path work without extra setup.
 
-Codex and Node archives are checked against pinned SHA256 digests. Claude Code is installed from npm by exact version, and the binary npm places behind `claude` must then match the pinned SHA-256 of the glibc platform package's native binary for the build architecture (`CLAUDE_CODE_SHA256_AMD64` / `CLAUDE_CODE_SHA256_ARM64`); this check runs after npm's postinstall, so it fails a substituted binary rather than preventing the install script from running. The official Grok native package is pinned to 1.0.106 with separate Linux amd64/arm64 sha512 integrity digests, verified against the exact
-platform dependencies of `@xai-official/grok@1.0.106` on 2026-12-09 (both digests also checked by hashing the downloaded packages), and only `package/bin/grok.br` is decoded; npm lifecycle scripts are never run. All four CLIs must report the expected version after installation; a missing, unreadable, or mismatched binary fails the build. There is no `|| true`. The base image is pinned by multi-arch index digest — `scripts/update-base-images.sh` refreshes that pin and the Node/Codex checksums together.
+Codex and Node archives are checked against pinned SHA256 digests. Claude Code is installed from npm by exact version, and the binary npm places behind `claude` must then match the pinned SHA-256 of the glibc platform package's native binary for the build architecture (`CLAUDE_CODE_SHA256_AMD64` / `CLAUDE_CODE_SHA256_ARM64`); this check runs after npm's postinstall, so it fails a substituted binary rather than preventing the install script from running. The official Grok native package is pinned to 1.0.112 with separate Linux amd64/arm64 sha512 integrity digests, verified against the exact
+platform dependencies of `@xai-official/grok@1.0.112` on 2026-12-13 (both digests also checked by hashing the downloaded packages), and only `package/bin/grok.br` is decoded; npm lifecycle scripts are never run. All four CLIs must report the expected version after installation; a missing, unreadable, or mismatched binary fails the build. There is no `|| true`. The base image is pinned by multi-arch index digest — `scripts/update-base-images.sh` refreshes that pin and the Node/Codex checksums together.
 
 These are runner execution pins, separate from host minimum-version and private-install fallback policies. Verified 2026-12-12: Codex 0.177.3 (latest GitHub release, published 2026-12-11T23:26:08Z, tag commit `58a34cdec07973026e933ce8ee6d436df11d22b9`; the two musl release asset digests in `runner/Dockerfile` were verified by hashing the real downloads and match GitHub's published digests; 0.175.0 is the fallback pin if 0.177.3 has to be held back, but it cannot serve `gpt-6.3-astra`: amd64 `9ed2110b4f0a2792faa7ee5a6bec2c56c14204470affbdef0f03c4c184299c42`, arm64 `c0a23098ae235cb4336e04fe86a19dc0ffc81bcbcc07f7c1cc5e39dc88e11bad`); on 2026-12-09 Claude 2.1.337 is npm `latest` (published 2026-12-04; `next` is 2.1.340 and is not used; vendor `stable` is 2.1.332; main package integrity `sha512-JuH7xI6IzMtpOGblBFQMN9kAWw9WHT5HV8qkg2ITNAjV/57NdLyGASQAfm01lNDl5tnRcP1DHnB+m+sVmQ4GCw==`; the two native binary digests in `runner/Dockerfile` were verified by hashing the binaries of the real `claude-code-linux-x64` / `claude-code-linux-arm64` 2.1.337 packages); on 2026-12-09 Grok 1.0.106 is npm `latest` and the `x.ai/cli/stable` pointer (verified against `@xai-official/grok@1.0.106`; alpha 1.0.109 is not used). Local channel labels do not change the distributed version.
 
@@ -140,8 +140,8 @@ Returns what the image actually carries, probed once at import:
     "grok": {
       "available": true,
       "binary": "/usr/local/bin/grok",
-      "version": "1.0.106",
-      "expected_version": "1.0.106",
+      "version": "1.0.112",
+      "expected_version": "1.0.112",
       "version_matches": true,
       "detail": "ready"
     },
