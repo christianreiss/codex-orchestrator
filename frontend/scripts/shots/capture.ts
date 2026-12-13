@@ -1,0 +1,272 @@
+/**
+ * Console capture matrix: every route x state variant x theme x width, against
+ * the demo fleet only (no orchestrator, database or real data).
+ *
+ *   npm run shots -- --out /some/dir                  # everything
+ *   npm run shots -- --only dashboard --widths 1440   # a subset (substring of route or variant id)
+ *   npm run shots -- --no-build                       # reuse build/ from an earlier run
+ *
+ * Options: --out DIR, --only TEXT[,TEXT], --widths 390,768,1440, --themes light,dark,
+ * --concurrency N, --viewport-only (do not grow the window to the page), --no-build.
+ *
+ * Output: <out>/<route>/<variant>-<theme>-<width>.png, <out>/index.html with one
+ * contact sheet per width and theme (sheet-<width>-<theme>.html), report.md and
+ * report.json (unmocked API calls, answers served by the e2e fixtures instead of
+ * the demo fleet, states not reached, page errors, overflow).
+ *
+ * Answers come from the README demo fleet (../readme-shots/fixtures.ts), then from
+ * the e2e fixtures (../../e2e/admin-fixtures.ts); a read neither knows is answered
+ * {status:"ok"} and listed, never fatal. The clock is fixed at the fleet's demo time.
+ */
+import { createServer, preview } from "vite";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium, type BrowserContext } from "@playwright/test";
+import { ownerStream } from "../../e2e/owner-stream.ts";
+import { adminFixture, DEMO_TIME } from "../readme-shots/fixtures.ts";
+import { HOLD, NOT_REACHED, routes, SIGNED_OUT, unauthenticated, variantsFor, type Reply, type Variant } from "./states.ts";
+
+const FRONTEND = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const HEIGHTS: Record<number, number> = { 320: 844, 390: 844, 768: 1024, 1440: 900, 1920: 1080 };
+const MAX_HEIGHT = 2600;
+
+function arg(name: string, fallback?: string): string | undefined {
+  const i = process.argv.indexOf(`--${name}`);
+  return i < 0 ? fallback : process.argv[i + 1];
+}
+const flag = (name: string) => process.argv.includes(`--${name}`);
+
+const OUT = resolve(arg("out", join(tmpdir(), "console-shots"))!);
+const WIDTHS = arg("widths", "390,768,1440")!.split(",").map(Number);
+const THEMES = arg("themes", "light,dark")!.split(",") as ("light" | "dark")[];
+const ONLY = arg("only")?.split(",") ?? [];
+const CONCURRENCY = Number(arg("concurrency", "8"));
+
+interface Shot { route: string; variant: Variant; url: string; signedOut: boolean }
+interface Result {
+  route: string; state: string; theme: string; width: number; file: string; height: number;
+  unmocked: string[]; fallback: string[]; errors: string[]; overflow: number; h1: number; reached: boolean | null; failed?: string;
+}
+
+const slug = (route: string) => route.replace(/^\/admin\/?/, "").replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "") || "root";
+
+function plan(): Shot[] {
+  const base: Variant = { id: "default" };
+  const shots: Shot[] = [];
+  for (const route of routes()) {
+    for (const variant of [base, ...variantsFor(route)]) {
+      if (ONLY.length && !ONLY.some((t) => route.includes(t) || variant.id.includes(t))) continue;
+      shots.push({ route, variant, url: variant.url ?? route, signedOut: variant.signedOut ?? SIGNED_OUT.has(route) });
+    }
+  }
+  return shots;
+}
+
+/* ---------- answers ---------- */
+
+type Fixture = (pathname: string) => Record<string, unknown>;
+
+async function loadE2eFixture(): Promise<Fixture> {
+  // The e2e fixtures import without file extensions, so they go through Vite's module loader.
+  const vite = await createServer({ root: FRONTEND, configFile: false, logLevel: "error", appType: "custom", server: { middlewareMode: true }, optimizeDeps: { noDiscovery: true } });
+  const module = (await vite.ssrLoadModule("/e2e/admin-fixtures.ts")) as { fixture: Fixture };
+  return module.fixture;
+}
+
+function layered(e2e: Fixture, pathname: string, search: URLSearchParams): { body: unknown; layer: "demo" | "e2e" | "none" } {
+  const demo = adminFixture(pathname, search);
+  if (demo !== undefined) return { body: demo, layer: "demo" };
+  const fallback = e2e(pathname.replace(/\/admin\/engines\/active$/, "/admin/engines/state"));
+  const empty = Object.keys(fallback).length === 1 && fallback.status === "ok";
+  return empty ? { body: fallback, layer: "none" } : { body: fallback, layer: "e2e" };
+}
+
+/* ---------- one capture ---------- */
+
+async function capture(context: BrowserContext, origin: string, e2e: Fixture, shot: Shot, theme: string, width: number): Promise<Result> {
+  const file = join(slug(shot.route), `${shot.variant.id}-${theme}-${width}.png`);
+  const result: Result = { route: shot.route, state: shot.variant.id, theme, width, file, height: HEIGHTS[width] ?? 900, unmocked: [], fallback: [], errors: [], overflow: 0, h1: 0, reached: null };
+  const page = await context.newPage();
+  try {
+    await page.setViewportSize({ width, height: result.height });
+    page.on("pageerror", (error) => result.errors.push(error.message));
+    await page.addInitScript(() => {
+      class DemoEventSource extends EventTarget {
+        readyState = 1;
+        constructor(_url: string) {
+          super();
+          setTimeout(() => this.dispatchEvent(new Event("open")), 0);
+        }
+        close() { this.readyState = 2; }
+      }
+      Object.defineProperty(window, "EventSource", { value: DemoEventSource });
+    });
+    await page.route("**/admin/**", async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (url.pathname === "/admin/agent-sessions/events") return route.fulfill({ contentType: "text/event-stream", body: "retry: 60000\nevent: heartbeat\ndata: {}\n\n" });
+      if (!request.headers().accept?.includes("application/json")) return route.continue();
+      const method = request.method();
+      const base = () => layered(e2e, url.pathname, url.searchParams).body;
+      let reply: Reply | typeof HOLD | undefined;
+      if (shot.signedOut && url.pathname === "/admin/auth/status") reply = unauthenticated;
+      reply ??= shot.variant.respond?.(url.pathname, method, url.searchParams, base);
+      if (reply === HOLD) {
+        await new Promise<void>((done) => page.once("close", () => done()));
+        return route.abort().catch(() => {});
+      }
+      if (!reply) {
+        if (method !== "GET") reply = { body: { status: "ok" } };
+        else {
+          const found = layered(e2e, url.pathname, url.searchParams);
+          if (found.layer === "none") result.unmocked.push(url.pathname);
+          if (found.layer === "e2e") result.fallback.push(url.pathname);
+          reply = { body: found.body };
+        }
+      }
+      return route.fulfill({ status: reply.status ?? 200, contentType: "application/json", body: JSON.stringify(reply.body) });
+    });
+    await page.routeWebSocket("**/admin/ws", ownerStream);
+
+    await page.goto(`${origin}${shot.url}`, { waitUntil: "domcontentloaded" });
+    if (shot.variant.id === "loading") await page.waitForTimeout(1500);
+    else {
+      await page.waitForLoadState("networkidle", { timeout: 2000 }).catch(() => {});
+      await page.locator("h1, h2").first().waitFor({ timeout: 8000 }).catch(() => {});
+      await page.waitForTimeout(500);
+    }
+    await shot.variant.act?.(page);
+    if (shot.variant.reached) result.reached = await shot.variant.reached(page).catch(() => false);
+    await page.evaluate((localOrigin) => {
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) node.textContent = node.textContent!.replaceAll(localOrigin, "https://orchestrator.example.net");
+    }, origin);
+    await page.addStyleTag({ content: "[data-sonner-toaster], vite-error-overlay { display: none !important; }" });
+    const measured = await page.evaluate(() => {
+      const main = document.querySelector("main");
+      return { overflow: main ? main.scrollWidth - main.clientWidth : 0, grow: main ? main.scrollHeight - main.clientHeight : 0, h1: document.querySelectorAll("h1").length };
+    });
+    result.overflow = measured.overflow;
+    result.h1 = measured.h1;
+    if (!flag("viewport-only") && measured.grow > 0) {
+      result.height = Math.min(result.height + measured.grow, MAX_HEIGHT);
+      await page.setViewportSize({ width, height: result.height });
+      await page.waitForTimeout(250);
+    }
+    mkdirSync(dirname(join(OUT, file)), { recursive: true });
+    await page.screenshot({ path: join(OUT, file), animations: "disabled" });
+  } catch (error) {
+    result.failed = error instanceof Error ? error.message.split("\n")[0] : String(error);
+  } finally {
+    await page.close({ runBeforeUnload: false }).catch(() => {});
+  }
+  result.unmocked = [...new Set(result.unmocked)];
+  result.fallback = [...new Set(result.fallback)];
+  return result;
+}
+
+/* ---------- sheets and report ---------- */
+
+const esc = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+
+function flags(r: Result): string {
+  const marks = [
+    r.failed ? `failed: ${r.failed}` : "", r.unmocked.length ? `${r.unmocked.length} unmocked` : "", r.errors.length ? `${r.errors.length} page errors` : "",
+    r.overflow > 2 ? `overflow ${r.overflow}px` : "", r.h1 !== 1 && !r.failed ? `${r.h1} h1` : "", r.reached === false ? "state not reached" : "",
+  ].filter(Boolean);
+  return marks.length ? `<span class="warn">${esc(marks.join(" · "))}</span>` : "";
+}
+
+function sheet(results: Result[], width: number, theme: string): string {
+  const cards = results
+    .filter((r) => r.width === width && r.theme === theme)
+    .sort((a, b) => a.route.localeCompare(b.route) || a.state.localeCompare(b.state))
+    .map((r) => `<figure><a href="${r.file}"><img loading="lazy" src="${r.file}" alt="${esc(r.route)} ${esc(r.state)}"></a><figcaption><b>${esc(r.route)}</b> · ${esc(r.state)} ${flags(r)}</figcaption></figure>`)
+    .join("\n");
+  const column = width >= 1440 ? 640 : width >= 768 ? 380 : 220;
+  return `<!doctype html><meta charset="utf-8"><title>Console ${width}px ${theme}</title><style>
+body{font:13px/1.4 system-ui,sans-serif;margin:16px;background:#e5e7eb;color:#111}
+h1{font-size:16px}.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(${column}px,1fr));align-items:start}
+figure{margin:0;background:#fff;padding:8px;border-radius:6px}img{width:100%;height:auto;display:block;border:1px solid #cbd5e1}
+figcaption{margin-top:6px;word-break:break-word}.warn{color:#b91c1c}</style>
+<h1>Console at ${width}px, ${theme} (${results.filter((r) => r.width === width && r.theme === theme).length} captures) <a href="index.html">all sheets</a></h1><div class="grid">${cards}</div>`;
+}
+
+function writeOutputs(results: Result[]): void {
+  const links: string[] = [];
+  for (const width of WIDTHS) {
+    for (const theme of THEMES) {
+      writeFileSync(join(OUT, `sheet-${width}-${theme}.html`), sheet(results, width, theme));
+      links.push(`<li><a href="sheet-${width}-${theme}.html">${width}px ${theme}</a></li>`);
+    }
+  }
+  writeFileSync(join(OUT, "index.html"), `<!doctype html><meta charset="utf-8"><title>Console captures</title><h1>Console captures</h1><ul>${links.join("")}</ul><p><a href="report.md">report.md</a></p>`);
+  writeFileSync(join(OUT, "report.json"), JSON.stringify(results, null, 1));
+
+  const group = (pick: (r: Result) => string[]) => {
+    const map = new Map<string, Set<string>>();
+    for (const r of results) for (const key of pick(r)) (map.get(key) ?? map.set(key, new Set()).get(key)!).add(`${r.route} [${r.state}]`);
+    return [...map].sort(([a], [b]) => a.localeCompare(b)).map(([key, on]) => `- \`${key}\` (${on.size} screens): ${[...on].slice(0, 4).join("; ")}${on.size > 4 ? "; ..." : ""}`);
+  };
+  const once = (rows: Result[]) => [...new Set(rows.map((r) => `${r.route} [${r.state}]`))].sort().map((x) => `- ${x}`);
+  const notReached = once(results.filter((r) => r.reached === false));
+  const failed = results.filter((r) => r.failed);
+  const lines = [
+    `# Console capture report`, "",
+    `${results.length} captures, ${new Set(results.map((r) => r.route)).size} routes, widths ${WIDTHS.join("/")}, themes ${THEMES.join("/")}. Clock fixed at ${DEMO_TIME}.`, "",
+    `## Unmocked API calls (neither the demo fleet nor the e2e fixtures answer; served {status:"ok"})`, "", ...(group((r) => r.unmocked).length ? group((r) => r.unmocked) : ["- none"]), "",
+    `## Answered by the e2e fixtures (not the demo fleet; thin or differently named data)`, "", ...group((r) => r.fallback), "",
+    `## States declared but not reached`, "", ...(notReached.length ? notReached : ["- none"]), "",
+    `## States this pass did not build`, "", ...NOT_REACHED.map((x) => `- ${x}`), "",
+    `## Page errors`, "", ...(once(results.filter((r) => r.errors.length)).length ? once(results.filter((r) => r.errors.length)) : ["- none"]), "",
+    `## Horizontal overflow (main wider than the window by more than 2 px)`, "", ...(once(results.filter((r) => r.overflow > 2)).length ? once(results.filter((r) => r.overflow > 2)) : ["- none"]), "",
+    `## Not exactly one h1 (outside loading/error states this is a finding)`, "", ...(once(results.filter((r) => r.h1 !== 1 && !r.failed && !["loading", "error-500", "denied-403"].includes(r.state))).slice(0, 80)), "",
+    `## Capture failures`, "", ...(failed.length ? failed.map((r) => `- ${r.file}: ${r.failed}`) : ["- none"]), "",
+  ];
+  writeFileSync(join(OUT, "report.md"), lines.join("\n"));
+}
+
+/* ---------- main ---------- */
+
+mkdirSync(OUT, { recursive: true });
+const shots = plan();
+if (!shots.length) throw new Error("No capture matches --only");
+if (!flag("no-build")) {
+  const build = spawnSync("npm", ["run", "build"], { cwd: FRONTEND, stdio: ["ignore", "ignore", "inherit"] });
+  if (build.status !== 0) throw new Error("npm run build failed");
+}
+const e2e = await loadE2eFixture();
+const server = await preview({ root: FRONTEND, logLevel: "silent", preview: { host: "127.0.0.1", port: 0, strictPort: false, open: false } });
+const address = server.httpServer.address();
+if (!address || typeof address === "string") throw new Error("preview has no TCP port");
+const origin = `http://127.0.0.1:${address.port}`;
+const browser = await chromium.launch();
+const results: Result[] = [];
+const total = shots.length * WIDTHS.length * THEMES.length;
+console.error(`${shots.length} states x ${WIDTHS.length} widths x ${THEMES.length} themes = ${total} captures -> ${OUT}`);
+try {
+  for (const theme of THEMES) {
+    for (const width of WIDTHS) {
+      const context = await browser.newContext({ viewport: { width, height: HEIGHTS[width] ?? 900 }, colorScheme: theme, reducedMotion: "reduce", locale: "en-GB", timezoneId: "Europe/Berlin" });
+      await context.clock.setFixedTime(new Date(DEMO_TIME));
+      await context.addInitScript((value) => localStorage.setItem("codex.theme", value), theme);
+      const queue = [...shots];
+      await Promise.all(Array.from({ length: CONCURRENCY }, async () => {
+        for (let shot = queue.shift(); shot; shot = queue.shift()) {
+          results.push(await capture(context, origin, e2e, shot, theme, width));
+          if (results.length % 50 === 0) console.error(`  ${results.length}/${total}`);
+        }
+      }));
+      await context.close();
+    }
+  }
+} finally {
+  await browser.close();
+  await new Promise((done) => server.httpServer.close(done));
+}
+writeOutputs(results);
+console.error(`wrote ${results.length} captures, ${results.filter((r) => r.failed).length} failed. Open ${join(OUT, "index.html")}`);
+process.exit(0);

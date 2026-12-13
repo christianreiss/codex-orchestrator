@@ -1,0 +1,235 @@
+/**
+ * What the console matrix captures: the route list, the state variants and the
+ * demo answers that make a variant. Everything here is neutral demo data
+ * (example.net, Ada-style names, the fixed clock of the README fleet).
+ */
+import { readFileSync } from "node:fs";
+import type { Page } from "@playwright/test";
+import { adminFixture, DEMO_TIME, setupStatus } from "../readme-shots/fixtures.ts";
+
+export const HOLD = Symbol("hold");
+export interface Reply { status?: number; body: unknown }
+/** `base()` answers the demo fleet's own reading, for a variant that changes one field of it. */
+export type Respond = (path: string, method: string, search: URLSearchParams, base: () => unknown) => Reply | typeof HOLD | undefined;
+
+export interface Variant {
+  id: string;
+  /** Base routes it applies to; without it the variant is generic (every route not excluded). */
+  only?: string[];
+  except?: string[];
+  /** Replaces the route's URL (deep link to a step, a token, ...). */
+  url?: string;
+  signedOut?: boolean;
+  respond?: Respond;
+  /** Drive the page after it loaded. */
+  act?: (page: Page) => Promise<void>;
+  /** A claim about the screen; a false answer lands in the report as "state not reached". */
+  reached?: (page: Page) => Promise<boolean>;
+}
+
+const NOW = Date.parse(DEMO_TIME);
+const ago = (s: number) => new Date(NOW - s * 1000).toISOString();
+const ahead = (s: number) => new Date(NOW + s * 1000).toISOString();
+
+/** Every route of the design sweep (e2e/design-routes.json) plus its own variants and a few demo-fleet deep links. */
+export function routes(): string[] {
+  const listed = (JSON.parse(readFileSync("e2e/design-routes.json", "utf8")) as { path: string }[]).map((r) => r.path);
+  const variants = [
+    "/admin/library?type=commands", "/admin/library?type=output-styles", "/admin/library?type=memories",
+    "/admin/library/subagents/design-fixture", "/admin/library/commands/design-fixture", "/admin/library/output-styles/design-fixture",
+    "/admin/agents?view=graph", "/admin/agent-messaging?view=addresses", "/admin/agent-messaging?view=groups",
+    "/admin/agent-messaging?view=conferences", "/admin/agent-messaging?view=deliveries",
+    // The demo fleet is richer than the e2e fixtures here.
+    "/admin/accounts?engine=claude", "/admin/projects/checkout-v2/board",
+  ];
+  return [...new Set([...listed, ...variants])].sort();
+}
+
+/** Signed-out surfaces: signed in, /admin/login would forward to Overview. */
+export const SIGNED_OUT = new Set(["/admin/login", "/admin/password/reset"]);
+/** Answers the shell needs whatever state a page is in. */
+const SHELL = new Set(["/admin/auth/status", "/admin/theme", "/admin/ws/info", "/admin/setup/status"]);
+const STATIC_ROUTES = ["/admin/login", "/admin/password/reset", "/admin/setup", "/admin/manual", "/admin/manual/accounts", "/admin"];
+
+const failing = (status: number, body: Record<string, unknown>): Respond => (path, method) =>
+  method === "GET" && !SHELL.has(path) && !path.startsWith("/admin/manual") ? { status, body: { status: "error", ...body } } : undefined;
+
+export const unauthenticated: Reply = { body: { authenticated: false, enforced: true, user: null, roles: [], capabilities: [] } };
+
+function loginReady(methods: string[], extra?: Respond): Respond {
+  return (path, method, search, base) => {
+    if (path === "/admin/auth/login/method") return { body: { methods } };
+    return extra?.(path, method, search, base);
+  };
+}
+
+async function toPassword(page: Page) {
+  await page.locator("#username").fill("ada");
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.locator("#password").waitFor({ timeout: 5000 });
+}
+
+/** The Overview's signal list, as the e2e "lists what needs you" spec builds it, on the demo clock. */
+function manySignals(): Respond {
+  const base = adminFixture("/admin/agent-sessions", new URLSearchParams()) as { sessions: Record<string, unknown>[] };
+  const asking = {
+    ...base.sessions[0], liveness: "live", read_only: false,
+    pending_prompt: { id: "p1", version: 1, question: "Merge now?", options: [], created_at: ago(120) },
+    needs_operator: { kind: "question", since: ago(120), summary: "Merge now?", prompt_id: "p1", prompt_version: 1, answer_mode: "both", choices: [] },
+  };
+  const usage = (short: number, weekly: number, resets: number) => ({ fetched_at: null, stale: false, short_used_percent: short, short_resets_at: null, weekly_used_percent: weekly, weekly_resets_at: ahead(resets) });
+  const account = (id: number, engine: string, patch: Record<string, unknown>) => ({
+    id, engine, label: `${engine}-${id}`, state: "enabled", verification_state: "verified", verification_reason: null, refresh_state: "idle",
+    verification_checked_at: null, generation: 1, sessions: [], usage: usage(10, 10, 70 * 3600), ...patch,
+  });
+  const banked = ahead(8 * 86_400 + 45_000);
+  const grant = (key: string, ends: string) => ({ grant_key: key.repeat(64), label: "One full limit reset", kind: "weekly", state: "usable", resets_total: 1, resets_left: 1, starts_at: null, ends_at: ends, clears: ["seven_day"], percent_used: {}, paused: false, usable_now: true, use_requires_limit: false, unavailable_reason: null, advice: null });
+  return (path) => {
+    switch (path) {
+      case "/admin/insecure-approvals/pending":
+        return { body: { requests: [{ id: 7, host_id: 1, fqdn: "build-01.example.net", status: "pending", live: true, requested_at: ago(60), expires_at: ahead(600) }] } };
+      case "/admin/hosts/insecure":
+        return { body: { count: 1, active: 1, domains: [], domains_active: 0, fleet_window: { open: false, until: null, opened_at: null }, hosts: [{ id: 2, fqdn: "build-02.example.net", active: true, insecure_enabled_until: ahead(600), secure: false }] } };
+      case "/admin/agent-sessions":
+        return { body: { ...base, sessions: [asking] } };
+      case "/admin/runner":
+        return { body: { runner: { configured: true, ready: true, url: "http://runner.example.net", detail: "", engines: { codex: { state: "fail" }, claude: { state: "ok" } } } } };
+      case "/admin/feedback/summary":
+        return { body: { open: 3, in_progress: 1, blocked: 0 } };
+      case "/admin/accounts":
+        return { body: { accounts: [
+          account(1, "codex", { refresh_state: "login_required" }),
+          account(2, "claude", { usage: usage(92, 40, 20 * 3600) }),
+          account(3, "claude", { sessions: [{ id: "s1", host_id: 2, expires_at: "2099-01-01T00:00:00Z" }], banked_resets: { checked_at: ago(0), eligible_at: null, source: "host", eligible: true, ineligible_reason: null, cooldown_until: null, available: 2, usable: 2, used: 0, next_expiry_at: banked, likely_new_grant: null, grants: [grant("a", banked), grant("b", ahead(40 * 86_400))] } }),
+          account(4, "grok", { usage: { fetched_at: null, stale: false, short_used_percent: null, short_resets_at: null, weekly_used_percent: null, weekly_resets_at: null, current_window: { used_percent: 95, period: "weekly", starts_at: null, resets_at: ahead(30 * 3600), shared: true } } }),
+        ] } };
+      default:
+        return undefined;
+    }
+  };
+}
+
+const allClear: Respond = (path) => {
+  switch (path) {
+    case "/admin/agent-sessions": {
+      const base = adminFixture(path, new URLSearchParams()) as { sessions: Record<string, unknown>[] };
+      return { body: { ...base, sessions: base.sessions.map((s) => ({ ...s, pending_prompt: null, needs_operator: null })) } };
+    }
+    case "/admin/insecure-approvals/pending": return { body: { requests: [] } };
+    case "/admin/hosts/insecure": return { body: { count: 0, active: 0, domains: [], domains_active: 0, fleet_window: { open: false, until: null, opened_at: null }, hosts: [] } };
+    case "/admin/feedback/summary": return { body: { open: 0, in_progress: 0, blocked: 0 } };
+    default: return undefined;
+  }
+};
+
+/** Setup status for a fresh installation: infrastructure red, no owner. */
+function freshSetup(failed: boolean): Respond {
+  return (path) => {
+    if (path === "/admin/auth/status") return unauthenticated;
+    if (path !== "/admin/setup/status") return undefined;
+    const status = setupStatus(false);
+    if (!failed) return { body: { ...status, owner_created: false, setup_complete: false } };
+    const checks = status.checks.map((c, i) => (i === 1 ? { ...c, ok: false, detail: "3 of 64 migrations are pending." } : i === 5 ? { ...c, ok: false, detail: "The verification runner did not answer." } : c));
+    return { body: { ...status, checks, critical_complete: false, owner_created: false, setup_complete: false,
+      next_actions: [{ id: "migrations", label: "Apply the pending migrations", href: null }] } };
+  };
+}
+
+const SETUP_STEPS = ["infrastructure", "owner", "engines", "auth", "defaults", "policy", "modules", "collaboration", "host"];
+
+export const VARIANTS: Variant[] = [
+  // Generic: any page, with every non-shell read failing or held.
+  { id: "error-500", except: STATIC_ROUTES, respond: failing(500, { message: "The database did not answer in time." }) },
+  { id: "denied-403", except: STATIC_ROUTES, respond: failing(403, { message: "Forbidden", required_capability: "settings.read" }) },
+  { id: "loading", except: STATIC_ROUTES, respond: (path, method) => (method === "GET" && !SHELL.has(path) && !path.startsWith("/admin/manual") ? HOLD : undefined) },
+
+  // Sign-in phases.
+  { id: "password", only: ["/admin/login"], signedOut: true, respond: loginReady(["password"]), act: toPassword },
+  { id: "passkey", only: ["/admin/login"], signedOut: true, respond: loginReady(["passkey", "password"]), act: async (page) => {
+    await page.locator("#username").fill("ada");
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await page.getByRole("button", { name: /Authenticate with passkey/ }).waitFor({ timeout: 5000 });
+  } },
+  { id: "wrong-password", only: ["/admin/login"], signedOut: true,
+    respond: loginReady(["password"], (path, method) => (path === "/admin/auth/login" && method === "POST" ? { status: 401, body: { status: "error", message: "Invalid username or password." } } : undefined)),
+    act: async (page) => {
+      await toPassword(page);
+      await page.locator("#password").fill("not-the-password");
+      await page.getByRole("button", { name: "Sign in", exact: true }).click();
+      await page.getByRole("alert").first().waitFor({ timeout: 5000 });
+    } },
+  { id: "reset-request", only: ["/admin/login"], signedOut: true, respond: loginReady(["password"]), act: async (page) => {
+    await toPassword(page);
+    await page.getByRole("button", { name: "Forgot password?" }).click();
+    await page.getByRole("button", { name: "Send reset link" }).waitFor({ timeout: 5000 });
+  } },
+  { id: "reset-sent", only: ["/admin/login"], signedOut: true, respond: loginReady(["password"]), act: async (page) => {
+    await toPassword(page);
+    await page.getByRole("button", { name: "Forgot password?" }).click();
+    await page.getByRole("button", { name: "Send reset link" }).click();
+    await page.getByText("a reset link has been sent", { exact: false }).waitFor({ timeout: 5000 });
+  } },
+
+  // Password reset by token.
+  { id: "token-form", only: ["/admin/password/reset"], signedOut: true, url: "/admin/password/reset?token=demo-token-0001" },
+  { id: "token-expired", only: ["/admin/password/reset"], signedOut: true, url: "/admin/password/reset?token=demo-token-0001",
+    respond: (path, method) => (method === "POST" && path.includes("password/reset") ? { status: 400, body: { status: "error", message: "This reset link has expired. Request a new one." } } : undefined),
+    act: async (page) => {
+      await page.locator('input[type="password"]').first().fill("a-long-demo-passphrase");
+      await page.locator('input[type="password"]').nth(1).fill("a-long-demo-passphrase");
+      await page.getByRole("button", { name: /Reset password|Save|Set/i }).first().click();
+      await page.getByRole("alert").first().waitFor({ timeout: 5000 });
+    } },
+  { id: "token-done", only: ["/admin/password/reset"], signedOut: true, url: "/admin/password/reset?token=demo-token-0001",
+    act: async (page) => {
+      await page.locator('input[type="password"]').first().fill("a-long-demo-passphrase");
+      await page.locator('input[type="password"]').nth(1).fill("a-long-demo-passphrase");
+      await page.getByRole("button", { name: /Reset password|Save|Set/i }).first().click();
+      await page.getByText("Your password has been reset", { exact: false }).waitFor({ timeout: 5000 });
+    } },
+
+  // Setup wizard: one capture per step on a fresh installation, plus a red infrastructure check.
+  ...SETUP_STEPS.map((step): Variant => ({
+    id: `step-${step}`, only: ["/admin/setup"], url: `/admin/setup?step=${step}`,
+    signedOut: step === "infrastructure" || step === "owner", respond: freshSetup(false),
+  })),
+  { id: "infrastructure-failing", only: ["/admin/setup"], url: "/admin/setup?step=infrastructure", signedOut: true, respond: freshSetup(true) },
+
+  // Overview.
+  { id: "all-clear", only: ["/admin/dashboard"], respond: allClear,
+    reached: (page) => page.getByText("Nothing needs you right now.", { exact: true }).isVisible() },
+  // A waiting access request opens its own triage box on load; close it so the list is visible.
+  { id: "many-signals", only: ["/admin/dashboard"], respond: manySignals(),
+    act: async (page) => {
+      await page.getByRole("dialog").first().waitFor({ timeout: 3000 }).catch(() => {});
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(300);
+    },
+    reached: async (page) => (await page.getByRole("list", { name: "Waiting on you" }).getByRole("link").count()) >= 5 },
+
+  // Host detail with the host gone quiet.
+  { id: "offline", only: ["/admin/hosts/1"], respond: (path, _method, _search, base) => {
+    if (path !== "/admin/hosts/1/detail") return undefined;
+    const detail = base() as { host: Record<string, unknown> };
+    return { body: { ...detail, host: { ...detail.host, status: "offline", last_refresh: ago(3 * 86_400), claude_last_refresh: ago(3 * 86_400) } } };
+  } },
+];
+
+/** Known holes: states this first pass did not build. Listed in the report verbatim. */
+export const NOT_REACHED = [
+  "Login: a refused address (429), the locked-out account, the autofocus passkey wait.",
+  "Setup: per-step failure variants beyond infrastructure; engines/auth steps with a partly authenticated engine.",
+  "Host detail: IP mismatch, install pending, daemon error, communicator panel and install-command dialog variants (only the offline status is built).",
+  "Hosts list: attention variants side by side (offline, IP mismatch, daemon error).",
+  "Agents list with every state word at once (Busy, Paused, Sleeping, Offline, Ended); StopAgentDialog phases; start-agent sheet.",
+  "Project documents, reports, changelog, slop and activity: no rich demo data, they render the e2e fleet-console fixtures.",
+  "Dashboard onboarding notice and capacity notice.",
+  "Per-tab error/denied states on tab-backed pages (accounts, settings, people, api-keys): the generic variants fail every read of the page together.",
+  "Overlays without a route: command palette, search, shortcuts, mobile Menu sheet, Chatty dock modes, insecure-approvals popup, confirm dialogs, toasts.",
+  "Transfers, accounts with drain/pay-as-you-go/login-attention rows: thin or e2e-only data.",
+  "Widths 320 and 1920 (DESIGN section 9 names them); pass --widths to add them.",
+];
+
+export function variantsFor(route: string): Variant[] {
+  return VARIANTS.filter((v) => (v.only ? v.only.includes(route) : !v.except?.includes(route)));
+}
