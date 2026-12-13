@@ -379,8 +379,21 @@ export function workingSetPredicate(name: OwnedTableName): SQL | undefined {
       );
     case 'agentRoomEvents':
       return undefined; // Small history metadata supplies RAM-only retention decisions; bodies stay cold.
-    case 'agentRoomDeliveries':
-      return sql`EXISTS (SELECT 1 FROM agent_bus_messages m WHERE BINARY m.id=BINARY ${schema.agentRoomDeliveries.messageId} AND (m.status IN ('queued','leased','accepted','reboot_hold','batched','ambiguous') OR m.task_result_status='unknown')) OR EXISTS (SELECT 1 FROM agent_room_events e JOIN agent_bus_conferences c ON BINARY c.id = BINARY e.room_id JOIN agent_bus_messages m ON BINARY m.id = BINARY ${schema.agentRoomDeliveries.messageId} WHERE BINARY e.id = BINARY ${schema.agentRoomDeliveries.eventId} AND c.status <> 'adjourned' AND m.sender_address_id = '00000000-0000-4000-8000-000000000001' AND m.status NOT IN ('completed','dead','expired','canceled','ambiguous'))`;
+    case 'agentRoomDeliveries': {
+      // Each id set is materialized once and probed per delivery. Correlated on a cast id, the
+      // same conditions scanned every bus message once per delivery. A delivery is kept for a
+      // live or result-uncertain message, or for the server's unsettled message into a
+      // conference that is not adjourned.
+      const d = schema.agentRoomDeliveries;
+      const once = (ids: SQL) => sql`IN (SELECT /*+ SUBQUERY(MATERIALIZATION) */ ${ids})`;
+      return sql`(${d.messageId} IS NOT NULL AND BINARY ${d.messageId} ${once(sql`BINARY m.id FROM agent_bus_messages m
+          WHERE m.status IN ('queued','leased','accepted','reboot_hold','batched','ambiguous') OR m.task_result_status='unknown'`)})
+        OR (BINARY ${d.eventId} ${once(sql`BINARY e.id FROM agent_room_events e
+            JOIN agent_bus_conferences c ON BINARY c.id = BINARY e.room_id WHERE c.status <> 'adjourned'`)}
+          AND ${d.messageId} IS NOT NULL AND BINARY ${d.messageId} ${once(sql`BINARY m.id FROM agent_bus_messages m
+            WHERE m.sender_address_id = '00000000-0000-4000-8000-000000000001'
+              AND m.status NOT IN ('completed','dead','expired','canceled','ambiguous')`)})`;
+    }
     case 'chatgptUsageSnapshots':
       // Rank each account (including NULL) once per required ordering, rather
       // than re-scanning its entire history for every candidate snapshot.

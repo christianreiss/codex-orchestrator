@@ -40,7 +40,8 @@ async function dependentScans(connection: PoolConnection, statement: { sql: stri
 
 /**
  * The cost of owner start must not grow with history times live rows (N-82): the retention head
- * of every scope came from a subquery per scope over agent_scope_events.
+ * of every scope came from a subquery per scope over agent_scope_events, and every room delivery
+ * scanned the bus messages.
  */
 describe.skipIf(!handle)('owner start query plans', () => {
   afterAll(async () => {
@@ -56,6 +57,20 @@ describe.skipIf(!handle)('owner start query plans', () => {
       );
       expect(statements.length).toBeGreaterThan(0);
       for (const statement of statements) expect(await dependentScans(connection, statement)).toEqual([]);
+    } finally {
+      connection.release();
+    }
+  });
+
+  it('reads the room delivery working set without a scan of bus messages per delivery', async () => {
+    await runMigrations(handle!.pool, { appliedBy: 'owner-plan-test' });
+    const connection = await handle!.pool.getConnection();
+    try {
+      const statements = (await hydrationStatements(connection)).filter((statement) =>
+        statement.sql.includes('from `agent_room_deliveries`'),
+      );
+      expect(statements).toHaveLength(1);
+      expect(await dependentScans(connection, statements[0]!)).toEqual([]);
     } finally {
       connection.release();
     }
