@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { modelPolicyQuery } from '$lib/api/model-policy';
+  import { modelPolicyQuery } from '#lib/api/model-policy.ts';
   import { filterModelOptions, modelOptionsEngine } from './policy';
-  import * as Select from "$lib/components/ui/select";
-  import { Input } from "$lib/components/ui/input";
-  import type { ModelOption } from "$lib/constants/models";
+  import * as Select from "#lib/components/ui/select/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import type { ModelOption } from "#lib/constants/models.ts";
 
   type Props = {
     /** Selected model id (bindable). */

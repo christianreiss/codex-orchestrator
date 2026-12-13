@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { Section } from "$lib/components/page";
-  import SessionHousekeeping from "$lib/components/policies/SessionHousekeeping.svelte";
-  import ServerRetention from "$lib/components/policies/ServerRetention.svelte";
+  import { Section } from "#lib/components/page/index.ts";
+  import SessionHousekeeping from "#lib/components/policies/SessionHousekeeping.svelte";
+  import ServerRetention from "#lib/components/policies/ServerRetention.svelte";
 </script>
 
 <!-- The destructive action (server retention: preview, then run) comes last. -->

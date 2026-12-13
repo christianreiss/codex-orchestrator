@@ -5,26 +5,26 @@
    * gateway keys. A menu choice applies at once; only a move from the
    * subscription onto a provider key bills a provider account, so that asks first.
    */
-  import { base } from "$app/paths";
+  import { resolve } from "$app/paths";
   import { createMutation, useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
-  import * as Table from "$lib/components/ui/table";
-  import { DataTable } from "$lib/components/page";
-  import * as Select from "$lib/components/ui/select";
-  import { Switch } from "$lib/components/ui/switch";
-  import { Badge } from "$lib/components/ui/badge";
-  import { Button } from "$lib/components/ui/button";
-  import { CopyButton } from "$lib/components/ui/copy-button";
-  import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
-  import { apiSurfaceMutation, apiSurfacesQuery, apiSurfacesQueryKey } from "$lib/api/settings";
-  import { providerKeysApi, providerKeysQuery, providerKeysQueryKey } from "$lib/api/provider-keys";
-  import type { ApiBackendEngine, ApiFallback, ApiKeyEngine, ApiSurfaceId, ApiSurfaceRow } from "$lib/api/types";
-  import { ApiError, api } from "$lib/api/client";
-  import { useFleetEngines, fleetDisabledTitle } from "$lib/engines/fleet-engines";
-  import { loadFailure } from "$lib/api/access-denied";
-  import { authStore } from "$lib/stores/auth";
-  import { missingCapabilityReason } from "$lib/auth/capabilities";
-  import { keyErrorText } from "$lib/components/provider-keys/provider-key-model";
+  import * as Table from "#lib/components/ui/table/index.ts";
+  import { DataTable } from "#lib/components/page/index.ts";
+  import * as Select from "#lib/components/ui/select/index.ts";
+  import { Switch } from "#lib/components/ui/switch/index.ts";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { CopyButton } from "#lib/components/ui/copy-button/index.ts";
+  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
+  import { apiSurfaceMutation, apiSurfacesQuery, apiSurfacesQueryKey } from "#lib/api/settings.ts";
+  import { providerKeysApi, providerKeysQuery, providerKeysQueryKey } from "#lib/api/provider-keys.ts";
+  import type { ApiBackendEngine, ApiFallback, ApiKeyEngine, ApiSurfaceId, ApiSurfaceRow } from "#lib/api/types.ts";
+  import { ApiError, api } from "#lib/api/client.ts";
+  import { useFleetEngines, fleetDisabledTitle } from "#lib/engines/fleet-engines.ts";
+  import { loadFailure } from "#lib/api/access-denied.ts";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { missingCapabilityReason } from "#lib/auth/capabilities.ts";
+  import { keyErrorText } from "#lib/components/provider-keys/provider-key-model.ts";
   import { providerKeysPath } from "./tabs";
   import BackendMenu from "./BackendMenu.svelte";
   import {
@@ -65,7 +65,7 @@
   const answerFor = (row: ApiSurfaceRow): Answer => answerOf(row.source, row.fallback);
   const providerName = (row: ApiSurfaceRow) => row.provider_label ?? "the provider";
   const usableKeys = (row: ApiSurfaceRow) => row.provider_keys?.usable ?? 0;
-  const providerKeysHref = (row: ApiSurfaceRow) => `${base}${providerKeysPath(row.provider)}`;
+  const providerKeysHref = (row: ApiSurfaceRow) => resolve(providerKeysPath(row.provider).slice(1));
 
   let target = $state<{ row: ApiSurfaceRow; choice: BackendChoice } | null>(null);
   let confirmOpen = $state(false);
@@ -312,7 +312,7 @@
       <span class="font-medium text-foreground">Subscription</span>: a subscription account of the default engine answers through the runner, within the model policy. Gateway keys with an assigned engine keep it when the default changes. Limits follow the engine: Grok refuses streaming and images, Codex reports no token usage, and a model id native to the API that the engine does not serve runs on the engine's default model.
     </p>
     <p>
-      <span class="font-medium text-foreground">Provider API key</span>: the request goes unchanged to the API's own provider (OpenAI for /v1, Anthropic for /anthropic/v1, xAI for /grok/v1, Moonshot AI for /kimi/v1) with that provider's keys under its tab here, such as <a class="text-primary underline-offset-2 hover:underline" href={`${base}${providerKeysPath("openai")}`}>OpenAI keys</a> (keys with monthly credit left first, soonest reset first; when a key fails, the next one takes over; a chosen key goes first, ahead of credit keys, and the rest follow in that order), and is billed to that provider account. The default engine and the model policy do not apply. The API's own engine switch under Engines still does (Codex for /v1, Claude for /anthropic/v1, and so on); without a usable key the API answers 503.
+      <span class="font-medium text-foreground">Provider API key</span>: the request goes unchanged to the API's own provider (OpenAI for /v1, Anthropic for /anthropic/v1, xAI for /grok/v1, Moonshot AI for /kimi/v1) with that provider's keys under its tab here, such as <a class="text-primary underline-offset-2 hover:underline" href={resolve(providerKeysPath("openai").slice(1))}>OpenAI keys</a> (keys with monthly credit left first, soonest reset first; when a key fails, the next one takes over; a chosen key goes first, ahead of credit keys, and the rest follow in that order), and is billed to that provider account. The default engine and the model policy do not apply. The API's own engine switch under Engines still does (Codex for /v1, Claude for /anthropic/v1, and so on); without a usable key the API answers 503.
     </p>
     <p>
       <span class="font-medium text-foreground">If no key can answer → Use the subscription</span>: like Provider API key, but when no provider key could take the request (none usable, all cooling down after a 429, all refused with 401, 403 or 429, none reachable, or the provider's engine switched off) the subscription answers instead, with the default engine and the model policy, and spends subscription quota. It runs the provider's model where the engine's catalog has it, otherwise the engine's default model, and the response names the model that ran. Nothing falls back once the provider has answered (5xx and 529 included), after a timeout or a lost connection, for embeddings, or when the subscription route would refuse the request (streaming /responses, tools on /anthropic/v1). Where the default engine is the provider's own engine (Codex on /v1), switching that engine off stops both.

@@ -16,23 +16,23 @@
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
   import ExternalLink from "@lucide/svelte/icons/external-link";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
-  import { Alert, AlertDescription, AlertTitle } from "$lib/components/ui/alert";
-  import { Button } from "$lib/components/ui/button";
-  import { CopyButton } from "$lib/components/ui/copy-button";
-  import { FormField } from "$lib/components/ui/form-field";
-  import { Input } from "$lib/components/ui/input";
-  import * as Collapsible from "$lib/components/ui/collapsible";
-  import Timestamp from "$lib/components/page/Timestamp.svelte";
-  import { ApiError } from "$lib/api/client";
-  import type { AuthEngine } from "$lib/api/auth";
-  import { loginKeys, loginsApi, type LoginAttempt, type LoginOverview } from "$lib/api/logins";
-  import { engineLabel } from "$lib/constants/engines";
-  import { missingCapabilityReason } from "$lib/auth/capabilities";
-  import { authStore } from "$lib/stores/auth";
+  import { Alert, AlertDescription, AlertTitle } from "#lib/components/ui/alert/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { CopyButton } from "#lib/components/ui/copy-button/index.ts";
+  import { FormField } from "#lib/components/ui/form-field/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import * as Collapsible from "#lib/components/ui/collapsible/index.ts";
+  import Timestamp from "#lib/components/page/Timestamp.svelte";
+  import { ApiError } from "#lib/api/client.ts";
+  import type { AuthEngine } from "#lib/api/auth.ts";
+  import { loginKeys, loginsApi, type LoginAttempt, type LoginOverview } from "#lib/api/logins.ts";
+  import { engineLabel } from "#lib/constants/engines.ts";
+  import { missingCapabilityReason } from "#lib/auth/capabilities.ts";
+  import { authStore } from "#lib/stores/auth.ts";
   import {
     endedNotice, failureView, loginCapability, loginHintFor, openAttemptFor, providerName, startRefusal, unavailableNotice,
     type LoginNotice, type LoginTarget,
-  } from "$lib/components/accounts/login-flow";
+  } from "#lib/components/accounts/login-flow.ts";
 
   type Props = {
     engine: AuthEngine;
@@ -216,7 +216,7 @@
 {#snippet transcript(lines: string[])}
   {#if lines.length}
     <Collapsible.Root>
-      <Collapsible.Trigger class="group -ml-2 flex min-h-9 items-center gap-1.5 rounded-md px-2 text-body-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      <Collapsible.Trigger class="group -ml-2 flex min-h-9 items-center gap-1.5 rounded-md px-2 text-body-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
         <ChevronRight class="h-4 w-4 transition-transform group-data-[state=open]:rotate-90" aria-hidden="true" />
         Login output
       </Collapsible.Trigger>

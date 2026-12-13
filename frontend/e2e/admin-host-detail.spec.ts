@@ -1,4 +1,5 @@
 import { ownerStream } from "./owner-stream";
+import { fixture as adminFixture, SECTION_FIXTURES } from './admin-fixtures';
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
@@ -40,7 +41,7 @@ async function fixture(page: Page, overrides = false, manage = true, singleEngin
     if (path === '/admin/hosts/1/engines' && req.method() === 'POST') { writes.push({ path, value: req.postDataJSON() }); return json({ host }); }
     if (path === '/admin/host-daemons') return json({ hosts: [daemon] });
     if (path === '/admin/insecure-approvals/pending') return json({ requests: [] });
-    return json({});
+    return json(SECTION_FIXTURES.has(path) ? adminFixture(path) : {});
   });
   return { writes, host };
 }

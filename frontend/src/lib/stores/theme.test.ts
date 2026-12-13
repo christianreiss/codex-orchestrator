@@ -7,9 +7,9 @@ const MODE = "stub:theme-mode";
 const ACCOUNT = "stub:theme-account";
 registerHooks({
   resolve(specifier, context, nextResolve) {
-    if (specifier === "$app/environment") return { url: ENV, shortCircuit: true };
+    if (specifier === "$app/env") return { url: ENV, shortCircuit: true };
     if (specifier === "mode-watcher") return { url: MODE, shortCircuit: true };
-    if (specifier === "$lib/api/account") return { url: ACCOUNT, shortCircuit: true };
+    if (specifier === "#lib/api/account.ts") return { url: ACCOUNT, shortCircuit: true };
     return nextResolve(specifier, context);
   },
   load(url, context, nextLoad) {

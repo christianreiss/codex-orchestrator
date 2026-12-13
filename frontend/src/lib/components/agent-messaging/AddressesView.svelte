@@ -2,16 +2,16 @@
   /** Every agent address: who can be messaged, whether they are listening, and watchdog recovery. */
   import { toast } from "svelte-sonner";
   import Bot from "@lucide/svelte/icons/bot";
-  import { Badge } from "$lib/components/ui/badge";
-  import { Button } from "$lib/components/ui/button";
-  import { CopyButton } from "$lib/components/ui/copy-button";
-  import { Switch } from "$lib/components/ui/switch";
-  import * as Table from "$lib/components/ui/table";
-  import { DataTable } from "$lib/components/page";
-  import { authStore } from "$lib/stores/auth";
-  import Timestamp from "$lib/components/page/Timestamp.svelte";
-  import { cn } from "$lib/utils/cn";
-  import { ENGINE_META, engineLabel, isEngine } from "$lib/constants/engines";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { CopyButton } from "#lib/components/ui/copy-button/index.ts";
+  import { Switch } from "#lib/components/ui/switch/index.ts";
+  import * as Table from "#lib/components/ui/table/index.ts";
+  import { DataTable } from "#lib/components/page/index.ts";
+  import { authStore } from "#lib/stores/auth.ts";
+  import Timestamp from "#lib/components/page/Timestamp.svelte";
+  import { cn } from "#lib/utils/cn.ts";
+  import { ENGINE_META, engineLabel, isEngine } from "#lib/constants/engines.ts";
   import {
     agentAddressAliasMutation,
     agentAddressEnabledMutation,
@@ -19,7 +19,7 @@
     agentAddressToggleDisabled,
     agentMessagingAddressesQuery,
     type AgentAdminAddress,
-  } from "$lib/api/agentMessaging";
+  } from "#lib/api/agentMessaging.ts";
   import ReasonDialog from "./ReasonDialog.svelte";
   import WatchdogPanel from "./WatchdogPanel.svelte";
   import { routeLabel } from "./messaging-labels";

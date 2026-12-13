@@ -4,17 +4,17 @@
    * shows (Chats, Graph), one engine filter serves both, and one "Start agent"
    * opens the Start agent sheet in either view.
    */
-  import { engineLabel } from "$lib/constants/engines";
-  import { useFleetEngines } from "$lib/engines/fleet-engines";
+  import { engineLabel } from "#lib/constants/engines.ts";
+  import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
   import { useQueryClient } from "@tanstack/svelte-query";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import Plus from "@lucide/svelte/icons/plus";
-  import { Toolbar } from "$lib/components/page";
-  import SegmentedControl from "$lib/components/page/SegmentedControl.svelte";
-  import { Button } from "$lib/components/ui/button";
-  import { SimpleSelect } from "$lib/components/ui/select";
-  import { authStore } from "$lib/stores/auth";
-  import { agentSessionKeys } from "$lib/api/agentSessions";
+  import { Toolbar } from "#lib/components/page/index.ts";
+  import SegmentedControl from "#lib/components/page/SegmentedControl.svelte";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { SimpleSelect } from "#lib/components/ui/select/index.ts";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { agentSessionKeys } from "#lib/api/agentSessions.ts";
   import type { AgentsView } from "./agents-view.svelte";
 
   let { agents }: { agents: AgentsView } = $props();

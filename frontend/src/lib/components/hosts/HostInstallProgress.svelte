@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { formatDateTime } from "$lib/utils/format";
-  import Timestamp from "$lib/components/page/Timestamp.svelte";
+  import { formatDateTime } from "#lib/utils/format.ts";
+  import Timestamp from "#lib/components/page/Timestamp.svelte";
   /**
    * What happens after a host is registered: the installer command, and a
    * live three-step timeline of the install actually landing.
@@ -21,18 +21,18 @@
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import KeyRound from "@lucide/svelte/icons/key-round";
-  import { Alert, AlertDescription, AlertTitle } from "$lib/components/ui/alert";
-  import { Button } from "$lib/components/ui/button";
-  import { ReadonlyCodeBlock } from "$lib/components/ui/code-block";
+  import { Alert, AlertDescription, AlertTitle } from "#lib/components/ui/alert/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { ReadonlyCodeBlock } from "#lib/components/ui/code-block/index.ts";
   import SeedAuthDialog from "./SeedAuthDialog.svelte";
-  import { createMintInstallerMutation, hostDetailQuery, hostEngines } from "$lib/api/hosts";
-  import { setupStatusQuery } from "$lib/api/setup";
-  import { autoCopyText } from "$lib/utils/clipboard";
-  import { cn } from "$lib/utils/cn";
-  import { engineLabel } from "$lib/constants/engines";
-  import { useFleetEngines } from "$lib/engines/fleet-engines";
-  import type { AuthEngine } from "$lib/api/auth";
-  import type { HostDetail, InstallerInfo } from "$lib/api/types";
+  import { createMintInstallerMutation, hostDetailQuery, hostEngines } from "#lib/api/hosts.ts";
+  import { setupStatusQuery } from "#lib/api/setup.ts";
+  import { autoCopyText } from "#lib/utils/clipboard.ts";
+  import { cn } from "#lib/utils/cn.ts";
+  import { engineLabel } from "#lib/constants/engines.ts";
+  import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
+  import type { AuthEngine } from "#lib/api/auth.ts";
+  import type { HostDetail, InstallerInfo } from "#lib/api/types.ts";
 
   type Props = {
     hostId: number;

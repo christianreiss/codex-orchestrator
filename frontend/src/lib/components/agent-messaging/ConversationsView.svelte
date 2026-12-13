@@ -1,18 +1,18 @@
 <script lang="ts">
-  import Timestamp from "$lib/components/page/Timestamp.svelte";
+  import Timestamp from "#lib/components/page/Timestamp.svelte";
   /** The default Messages view: who is talking to whom, newest first. */
   import { createQuery } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
-  import { Badge } from "$lib/components/ui/badge";
-  import { Button } from "$lib/components/ui/button";
-  import { CopyButton } from "$lib/components/ui/copy-button";
-  import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
-  import * as Table from "$lib/components/ui/table";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { CopyButton } from "#lib/components/ui/copy-button/index.ts";
+  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
+  import * as Table from "#lib/components/ui/table/index.ts";
   import MessageSquare from "@lucide/svelte/icons/message-square";
-  import { DataTable, ListDetail, StateBlock } from "$lib/components/page";
-  import { authStore } from "$lib/stores/auth";
-  import { agentConversationCancelMutation, agentMessagingConversationsQuery, agentMessagingTranscriptQuery } from "$lib/api/agentMessaging";
-  import type { AgentConversation } from "$lib/api/agentMessaging";
+  import { DataTable, ListDetail, StateBlock } from "#lib/components/page/index.ts";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { agentConversationCancelMutation, agentMessagingConversationsQuery, agentMessagingTranscriptQuery } from "#lib/api/agentMessaging.ts";
+  import type { AgentConversation } from "#lib/api/agentMessaging.ts";
   import MessageThread from "./MessageThread.svelte";
   import { routeLabel } from "./messaging-labels";
   import type { MessagingFilters } from "./messaging-filters.svelte";

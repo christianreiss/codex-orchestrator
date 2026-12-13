@@ -6,12 +6,12 @@ import { after, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import type { CommandGroup, CommandSource } from "./commands";
-import type { QuickHost, QuickProject, QuickSkill, QuickUser } from "$lib/api/quicksearch";
+import type { QuickHost, QuickProject, QuickSkill, QuickUser } from "#lib/api/quicksearch.ts";
 
 // `commands.ts` reaches for icons, SvelteKit virtual modules and the stores its
 // `run()` handlers drive — none of which node can resolve or load on its own.
 // Only the registry itself is under test here, so every one of them is answered
-// with a stub; `$lib/nav` and `$lib/api/quicksearch` stay real, because the id
+// with a stub; `#lib/nav.ts` and `#lib/api/quicksearch.ts` stay real, because the id
 // uniqueness invariant and the cache keys are exactly what we want to check.
 const LUCIDE_STUB = "stub:lucide";
 const NAVIGATION_STUB = "stub:app-navigation";
@@ -75,7 +75,7 @@ const ICON_NAMES = [
 const STUB_SOURCES: Record<string, string> = {
   [LUCIDE_STUB]: ICON_NAMES.map((name) => `export const ${name} = "icon:${name}";`).join("\n"),
   [NAVIGATION_STUB]: `export function goto() {}`,
-  [PATHS_STUB]: `export const base = "";`,
+  [PATHS_STUB]: `export const resolve = (path) => "/" + path;`,
   [THEME_STUB]: `export function setTheme() {}`,
   [SIGN_OUT_STUB]: `export async function signOut() {}`,
   [PALETTE_STUB]: `export const commandPalette = { close() {} };`,
@@ -85,13 +85,10 @@ const STUBBED_SPECIFIERS: Record<string, string> = {
   "@lucide/svelte": LUCIDE_STUB,
   "$app/navigation": NAVIGATION_STUB,
   "$app/paths": PATHS_STUB,
-  "$lib/stores/theme": THEME_STUB,
-  "$lib/auth/sign-out": SIGN_OUT_STUB,
-  "$lib/stores/command-palette": PALETTE_STUB,
+  "#lib/stores/theme.ts": THEME_STUB,
+  "#lib/auth/sign-out.ts": SIGN_OUT_STUB,
+  "#lib/stores/command-palette.ts": PALETTE_STUB,
 };
-
-/** `$lib` is two directories up from this file. */
-const LIB_DIR = new URL("../../", import.meta.url);
 
 registerHooks({
   resolve(specifier, context, nextResolve) {
@@ -101,10 +98,6 @@ registerHooks({
     // one query-core defines — behind an entry point full of `.svelte` files.
     if (specifier === "@tanstack/svelte-query") {
       return nextResolve("@tanstack/query-core", context);
-    }
-    if (specifier.startsWith("$lib/")) {
-      const url = new URL(`${specifier.slice("$lib/".length)}.ts`, LIB_DIR);
-      return { url: url.href, shortCircuit: true };
     }
     // Relative imports in `src` are written the way the bundler resolves them,
     // without the extension node insists on.
@@ -128,13 +121,13 @@ registerHooks({
 const queryModule: string = "@tanstack/svelte-query";
 const { QueryClient } = (await import(queryModule)) as typeof import("@tanstack/svelte-query");
 
-const quicksearchModule: string = "$lib/api/quicksearch";
+const quicksearchModule: string = "#lib/api/quicksearch.ts";
 const { quickSearchKeys } = (await import(
   quicksearchModule
-)) as typeof import("$lib/api/quicksearch");
+)) as typeof import("#lib/api/quicksearch.ts");
 
-const navModule: string = "$lib/nav";
-const { NAV } = (await import(navModule)) as typeof import("$lib/nav");
+const navModule: string = "#lib/nav.ts";
+const { NAV } = (await import(navModule)) as typeof import("#lib/nav.ts");
 
 const commandsModule: string = "./commands.ts";
 const { COMMAND_GROUPS, DEEP_NAV, STATIC_COMMANDS, buildDynamicSources, buildRecentCommands, forFleet, groupOrder } =

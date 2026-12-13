@@ -5,8 +5,8 @@
 </script>
 
 <script lang="ts">
-  import { formatDateTime } from "$lib/utils/format";
-  import { ENGINE_META, engineLabel } from "$lib/constants/engines";
+  import { formatDateTime } from "#lib/utils/format.ts";
+  import { ENGINE_META, engineLabel } from "#lib/constants/engines.ts";
   /**
    * Canonical provider-auth seeding, without any container chrome.
    *
@@ -31,28 +31,28 @@
    *    so up front beats three identical failures.
    */
   import { untrack } from "svelte";
-  import * as Tabs from "$lib/components/ui/tabs";
-  import { RadioGroup, RadioGroupItem } from "$lib/components/ui/radio-group";
-  import { ChoiceCard } from "$lib/components/ui/choice-card";
-  import { ReadonlyCodeBlock } from "$lib/components/ui/code-block";
-  import { Alert, AlertDescription, AlertTitle } from "$lib/components/ui/alert";
-  import { Button } from "$lib/components/ui/button";
-  import { Input } from "$lib/components/ui/input";
-  import { Label } from "$lib/components/ui/label";
-  import { Textarea } from "$lib/components/ui/textarea";
+  import * as Tabs from "#lib/components/ui/tabs/index.ts";
+  import { RadioGroup, RadioGroupItem } from "#lib/components/ui/radio-group/index.ts";
+  import { ChoiceCard } from "#lib/components/ui/choice-card/index.ts";
+  import { ReadonlyCodeBlock } from "#lib/components/ui/code-block/index.ts";
+  import { Alert, AlertDescription, AlertTitle } from "#lib/components/ui/alert/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Label } from "#lib/components/ui/label/index.ts";
+  import { Textarea } from "#lib/components/ui/textarea/index.ts";
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
   import {
     createSeedCommandMutation,
     createUploadAuthMutation,
     type AuthEngine,
-  } from "$lib/api/auth";
-  import { invalidateSetup } from "$lib/api/setup";
-  import { autoCopyText } from "$lib/utils/clipboard";
-  import { useFleetEngines, fleetDisabledTitle } from "$lib/engines/fleet-engines";
-  import { authStore } from "$lib/stores/auth";
-  import { loginKeys, loginsApi, type LoginAttempt, type LoginOverview } from "$lib/api/logins";
-  import { loginCapability, signInSupported } from "$lib/components/accounts/login-flow";
+  } from "#lib/api/auth.ts";
+  import { invalidateSetup } from "#lib/api/setup.ts";
+  import { autoCopyText } from "#lib/utils/clipboard.ts";
+  import { useFleetEngines, fleetDisabledTitle } from "#lib/engines/fleet-engines.ts";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { loginKeys, loginsApi, type LoginAttempt, type LoginOverview } from "#lib/api/logins.ts";
+  import { loginCapability, signInSupported } from "#lib/components/accounts/login-flow.ts";
   import ProviderLoginFlow from "./ProviderLoginFlow.svelte";
 
   type Props = {

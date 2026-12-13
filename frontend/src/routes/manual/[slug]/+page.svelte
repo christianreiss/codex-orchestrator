@@ -1,11 +1,11 @@
 <script lang="ts">
   import { page } from "$app/state";
-  import { base } from "$app/paths";
+  import { resolve } from "$app/paths";
   import { createQuery } from "@tanstack/svelte-query";
-  import { PageShell } from "$lib/components/page";
-  import ManualSidebar from "$lib/components/manual/ManualSidebar.svelte";
-  import ArticleView from "$lib/components/manual/ArticleView.svelte";
-  import { fetchManifest } from "$lib/api/manual";
+  import { PageShell } from "#lib/components/page/index.ts";
+  import ManualSidebar from "#lib/components/manual/ManualSidebar.svelte";
+  import ArticleView from "#lib/components/manual/ArticleView.svelte";
+  import { fetchManifest } from "#lib/api/manual.ts";
 
   const slug = $derived(page.params.slug ?? "");
 
@@ -30,7 +30,7 @@
           <p class="text-body-sm text-muted-foreground">
             No article in the manifest matches the slug <code class="rounded-md bg-muted px-1.5 py-0.5">{slug}</code>.
           </p>
-          <a href={`${base}/manual`} class="mt-2 inline-flex text-body-sm font-medium text-primary hover:underline">Back to the manual</a>
+          <a href={resolve("manual")} class="mt-2 inline-flex text-body-sm font-medium text-primary hover:underline">Back to the manual</a>
         </div>
       {:else}
         <ArticleView {slug} {summary} />

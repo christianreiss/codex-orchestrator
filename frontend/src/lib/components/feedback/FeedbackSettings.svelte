@@ -1,14 +1,14 @@
 <script lang="ts">
-  import { SimpleSelect } from "$lib/components/ui/select";
-  import { Input } from "$lib/components/ui/input";
+  import { SimpleSelect } from "#lib/components/ui/select/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
   import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
-  import { Button } from '$lib/components/ui/button';
-  import { FormField } from '$lib/components/ui/form-field';
-  import { Checkbox } from "$lib/components/ui/checkbox";
-  import { StateBlock } from '$lib/components/page';
-  import { feedbackApi, feedbackKeys, type FeedbackConfiguration } from '$lib/api/feedback';
-  import { engineLabel, isEngine, type Engine } from '$lib/constants/engines';
-  import { useFleetEngines } from '$lib/engines/fleet-engines';
+  import { Button } from '#lib/components/ui/button/index.ts';
+  import { FormField } from '#lib/components/ui/form-field/index.ts';
+  import { Checkbox } from "#lib/components/ui/checkbox/index.ts";
+  import { StateBlock } from '#lib/components/page/index.ts';
+  import { feedbackApi, feedbackKeys, type FeedbackConfiguration } from '#lib/api/feedback.ts';
+  import { engineLabel, isEngine, type Engine } from '#lib/constants/engines.ts';
+  import { useFleetEngines } from '#lib/engines/fleet-engines.ts';
 
   let { canManage, reportingEnabled }: { canManage: boolean; reportingEnabled: boolean } = $props();
   const client = useQueryClient();

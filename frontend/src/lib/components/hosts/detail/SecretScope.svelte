@@ -5,16 +5,16 @@
    * narrow (or widen) what a running host can reach.
    */
   import { untrack } from "svelte";
-  import StateBlock from "$lib/components/page/StateBlock.svelte";
+  import StateBlock from "#lib/components/page/StateBlock.svelte";
   import { useQueryClient } from "@tanstack/svelte-query";
-  import { DraftGuard, SaveState, Section } from "$lib/components/page";
-  import { Button } from "$lib/components/ui/button";
-  import { FormField } from "$lib/components/ui/form-field";
-  import { Label } from "$lib/components/ui/label";
-  import { RadioGroup, RadioGroupItem } from "$lib/components/ui/radio-group";
-  import { Textarea } from "$lib/components/ui/textarea";
-  import { createHostSecretScopeMutation, hostSecretScopeQuery, parseSecretScopeDraft } from "$lib/api/hosts";
-  import { authStore } from "$lib/stores/auth";
+  import { DraftGuard, SaveState, Section } from "#lib/components/page/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { FormField } from "#lib/components/ui/form-field/index.ts";
+  import { Label } from "#lib/components/ui/label/index.ts";
+  import { RadioGroup, RadioGroupItem } from "#lib/components/ui/radio-group/index.ts";
+  import { Textarea } from "#lib/components/ui/textarea/index.ts";
+  import { createHostSecretScopeMutation, hostSecretScopeQuery, parseSecretScopeDraft } from "#lib/api/hosts.ts";
+  import { authStore } from "#lib/stores/auth.ts";
 
   type Props = { id: string };
   let { id }: Props = $props();

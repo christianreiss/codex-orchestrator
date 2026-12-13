@@ -7,8 +7,8 @@
    * toast feedback, since these toggles gate an entire page's data.
    */
   import type { Snippet } from "svelte";
-  import { Label } from "$lib/components/ui/label";
-  import { Switch } from "$lib/components/ui/switch";
+  import { Label } from "#lib/components/ui/label/index.ts";
+  import { Switch } from "#lib/components/ui/switch/index.ts";
 
   type Props = {
     id: string;

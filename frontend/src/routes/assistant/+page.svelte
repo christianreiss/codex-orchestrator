@@ -4,12 +4,12 @@
    * Not /admin/chatty, which is the API (NAV-1). Settings stay on
    * /admin/settings#chatty; this page owns none.
    */
-  import { base } from "$app/paths";
+  import { resolve } from "$app/paths";
   import { createQuery } from "@tanstack/svelte-query";
-  import { authStore } from "$lib/stores/auth";
-  import { CHATTY_HISTORY, chattyKeys, fetchChattyStatus } from "$lib/api/chatty";
-  import { PageShell, StateBlock } from "$lib/components/page";
-  import ChattyHistory from "$lib/components/chatty/ChattyHistory.svelte";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { CHATTY_HISTORY, chattyKeys, fetchChattyStatus } from "#lib/api/chatty.ts";
+  import { PageShell, StateBlock } from "#lib/components/page/index.ts";
+  import ChattyHistory from "#lib/components/chatty/ChattyHistory.svelte";
   import { page } from "$app/state";
 
   const can = $derived($authStore.can("chatty.use"));
@@ -27,7 +27,7 @@
     <StateBlock state="error" message="Chatty's status could not be read." cause={status.error} onRetry={() => void status.refetch()} />
   {:else if !status.data?.visible}
     <StateBlock state="disabled" message="Chatty is turned off" description="Your past conversations are kept while Chatty is off.">
-      {#snippet action()}{#if $authStore.can("chatty.manage")}<a class="text-body-sm text-primary underline-offset-4 hover:underline" href={`${base}/settings#chatty`}>Chatty settings</a>{/if}{/snippet}
+      {#snippet action()}{#if $authStore.can("chatty.manage")}<a class="text-body-sm text-primary underline-offset-4 hover:underline" href={resolve("settings#chatty")}>Chatty settings</a>{/if}{/snippet}
     </StateBlock>
   {:else}
     <ChattyHistory />

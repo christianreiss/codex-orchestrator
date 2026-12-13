@@ -1,7 +1,7 @@
 <script lang="ts">
   import { createQuery } from '@tanstack/svelte-query';
-  import { api } from '$lib/api/client';
-  import { attachmentBase, attachmentUrl, type ChatFile } from '$lib/portal/chat-files';
+  import { api } from '#lib/api/client.ts';
+  import { attachmentBase, attachmentUrl, type ChatFile } from '#lib/portal/chat-files.ts';
   let { session, ids }: { session: string; ids: string[] } = $props();
   let expanded = $state<string | null>(null);
   const query = createQuery(() => ({

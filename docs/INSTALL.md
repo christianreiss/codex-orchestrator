@@ -29,6 +29,9 @@ wrapper exposed through the `cdx` / `clx` / `cgx` / `ckx` aliases.
   GitHub releases, Node from nodejs.org, and `@anthropic-ai/claude-code` plus
   the official `@xai-official/grok-linux-{x64,arm64}` Grok package from npm. An
   air-gapped install needs a mirror for all of them.
+- A current browser for the admin console: Safari 16.4, Chrome or Edge 111,
+  Firefox 128, or newer. The console's styles (Tailwind CSS 4) use cascade
+  layers, `color-mix()` and `@property`, which older browsers lack.
 - TLS termination for public deployments, either:
   - your own reverse proxy or ingress that terminates TLS and forwards accurate
     `X-Forwarded-*` headers (`--tls none`), or

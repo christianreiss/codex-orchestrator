@@ -1,6 +1,6 @@
 import { api } from "./client";
-import type { UploadItem } from "$lib/portal/chat-files";
-import type { ReactionSummary } from "$lib/portal/room-annotations";
+import type { UploadItem } from "#lib/portal/chat-files.ts";
+import type { ReactionSummary } from "#lib/portal/room-annotations.ts";
 export interface RoomMember {
   id: string;
   name: string;

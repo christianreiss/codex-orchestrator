@@ -1,9 +1,10 @@
 import { expect, test } from '@playwright/test';
+import { fixture as adminFixture, SECTION_FIXTURES } from './admin-fixtures';
 test('speech defaults and native limitations', async ({ page }) => {
   await page.route('**/admin/**', route => {
     if (!route.request().headers().accept?.includes('application/json')) return route.continue();
     const path = new URL(route.request().url()).pathname;
-    let body: unknown = {};
+    let body: unknown = SECTION_FIXTURES.has(path) ? adminFixture(path) : {};
     if(path === '/admin/auth/status') body={authenticated:true,enforced:true,user:{id:1,username:'operator',roles:['owner']},capabilities:['admin.read','settings.read','settings.manage']};
     if(path === '/admin/setup/status') body={setup_complete:true,critical_complete:true,checks:[],next_actions:[],wizard:{completed_at:'2026-11-12T00:00:00Z'}};
     if(path === '/admin/ws/info') body={enabled:false};

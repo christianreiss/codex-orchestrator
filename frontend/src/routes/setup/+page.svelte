@@ -18,24 +18,24 @@
   import { onMount } from "svelte";
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
-  import { base } from "$app/paths";
+  import { resolve } from "$app/paths";
   import { useQueryClient } from "@tanstack/svelte-query";
-  import { Alert, AlertDescription, AlertTitle } from "$lib/components/ui/alert";
-  import { Button } from "$lib/components/ui/button";
-  import { ApiError } from "$lib/api/client";
-  import { AuthShell } from "$lib/components/page";
-  import { STEP_LABELS, stepMeta } from "$lib/components/setup/step-meta";
-  import WizardShell from "$lib/components/setup/WizardShell.svelte";
-  import type { WizardStepMeta } from "$lib/components/setup/WizardShell.svelte";
-  import InfrastructureStep from "$lib/components/setup/InfrastructureStep.svelte";
-  import OwnerStep from "$lib/components/setup/OwnerStep.svelte";
-  import EnginesStep from "$lib/components/setup/EnginesStep.svelte";
-  import AuthStep from "$lib/components/setup/AuthStep.svelte";
-  import DefaultsStep from "$lib/components/setup/DefaultsStep.svelte";
-  import PolicyStep from "$lib/components/setup/PolicyStep.svelte";
-  import ModulesStep from "$lib/components/setup/ModulesStep.svelte";
-  import CollaborationStep from "$lib/components/setup/CollaborationStep.svelte";
-  import HostStep from "$lib/components/setup/HostStep.svelte";
+  import { Alert, AlertDescription, AlertTitle } from "#lib/components/ui/alert/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { ApiError } from "#lib/api/client.ts";
+  import { AuthShell } from "#lib/components/page/index.ts";
+  import { STEP_LABELS, stepMeta } from "#lib/components/setup/step-meta.ts";
+  import WizardShell from "#lib/components/setup/WizardShell.svelte";
+  import type { WizardStepMeta } from "#lib/components/setup/WizardShell.svelte";
+  import InfrastructureStep from "#lib/components/setup/InfrastructureStep.svelte";
+  import OwnerStep from "#lib/components/setup/OwnerStep.svelte";
+  import EnginesStep from "#lib/components/setup/EnginesStep.svelte";
+  import AuthStep from "#lib/components/setup/AuthStep.svelte";
+  import DefaultsStep from "#lib/components/setup/DefaultsStep.svelte";
+  import PolicyStep from "#lib/components/setup/PolicyStep.svelte";
+  import ModulesStep from "#lib/components/setup/ModulesStep.svelte";
+  import CollaborationStep from "#lib/components/setup/CollaborationStep.svelte";
+  import HostStep from "#lib/components/setup/HostStep.svelte";
   import {
     SETUP_STEPS,
     createSetupWizardMutation,
@@ -45,7 +45,7 @@
     type SetupStatus,
     type SetupStep,
     type SetupWizardUpdate,
-  } from "$lib/api/setup";
+  } from "#lib/api/setup.ts";
 
   const qc = useQueryClient();
   const status = setupStatusQuery();
@@ -118,7 +118,7 @@
     hydrated = true;
     const fromUrl = page.url.searchParams.get("step");
     if (data.owner_created && data.hosts?.total > 0 && !isSetupStep(fromUrl)) {
-      void goto(`${base}/dashboard`, { replaceState: true });
+      void goto(resolve("dashboard"), { replace: true });
       return;
     }
     const wizard = data.wizard;
@@ -139,14 +139,14 @@
   // is handled here: the status endpoint answers 401 once an owner exists.
   $effect(() => {
     if (unauthorized) {
-      void goto(`${base}/login?next=${encodeURIComponent("/setup")}`, { replaceState: true });
+      void goto(resolve(`login?next=${encodeURIComponent("/setup")}`), { replace: true });
     }
   });
 
   function syncUrl(step: SetupStep): void {
-    const url = new URL(page.url);
+    const url = new URL(page.url.href);
     url.searchParams.set("step", step);
-    void goto(url, { replaceState: true, keepFocus: true, noScroll: true });
+    void goto(url, { replace: true, reset: false });
   }
 
   function record(update: SetupWizardUpdate): void {
@@ -175,10 +175,10 @@
     finishing = true;
     try {
       await wizardMutation.mutateAsync({ ...progress(current), completed: true });
-      await goto(`${base}/dashboard`);
+      await goto(resolve("dashboard"));
     } catch {
       // Recording completion is bookkeeping; never trap the operator here.
-      await goto(`${base}/dashboard`);
+      await goto(resolve("dashboard"));
     } finally {
       finishing = false;
     }

@@ -1,6 +1,6 @@
 <script lang="ts">
-  import DraftGuard from "$lib/components/page/DraftGuard.svelte";
-  import SaveState from "$lib/components/page/SaveState.svelte";
+  import DraftGuard from "#lib/components/page/DraftGuard.svelte";
+  import SaveState from "#lib/components/page/SaveState.svelte";
   /**
    * "About" for a project: title, name, description and the roster, edited in
    * place. AI-Assist drafts both from the project's content. The full project
@@ -12,16 +12,16 @@
   import Save from "@lucide/svelte/icons/save";
   import Sparkles from "@lucide/svelte/icons/sparkles";
   import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
-  import * as Sheet from "$lib/components/ui/sheet";
-  import { Button } from "$lib/components/ui/button";
-  import { Input } from "$lib/components/ui/input";
-  import { Label } from "$lib/components/ui/label";
-  import { Textarea } from "$lib/components/ui/textarea";
-  import { Badge } from "$lib/components/ui/badge";
-  import { Section, StateBlock } from "$lib/components/page";
-  import { ApiError } from "$lib/api/client";
-  import { assistProject, fetchProject, projectKeys, updateAbout, updateRoster } from "$lib/api/projects";
-  import type { ProjectDetailResponse } from "$lib/api/types";
+  import * as Sheet from "#lib/components/ui/sheet/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Label } from "#lib/components/ui/label/index.ts";
+  import { Textarea } from "#lib/components/ui/textarea/index.ts";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
+  import { Section, StateBlock } from "#lib/components/page/index.ts";
+  import { ApiError } from "#lib/api/client.ts";
+  import { assistProject, fetchProject, projectKeys, updateAbout, updateRoster } from "#lib/api/projects.ts";
+  import type { ProjectDetailResponse } from "#lib/api/types.ts";
 
   type Props = { slug: string; open: boolean };
   let { slug, open = $bindable() }: Props = $props();

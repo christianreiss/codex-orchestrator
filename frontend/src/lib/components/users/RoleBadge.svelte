@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Badge, type BadgeVariant } from "$lib/components/ui/badge";
+  import { Badge, type BadgeVariant } from "#lib/components/ui/badge/index.ts";
 
   type Props = {
     role: string | null | undefined;

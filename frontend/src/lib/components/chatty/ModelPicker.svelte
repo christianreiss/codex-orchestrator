@@ -6,10 +6,10 @@
    * is active, as the server requires.
    */
   import { reasonText } from "./presentation";
-  import * as Popover from "$lib/components/ui/popover";
-  import { engineLabel, isEngine } from "$lib/constants/engines";
-  import EngineAvatar from "$lib/components/portal/EngineAvatar.svelte";
-  import type { ChattyStatus, Engine, Selection } from "$lib/api/chatty";
+  import * as Popover from "#lib/components/ui/popover/index.ts";
+  import { engineLabel, isEngine } from "#lib/constants/engines.ts";
+  import EngineAvatar from "#lib/components/portal/EngineAvatar.svelte";
+  import type { ChattyStatus, Engine, Selection } from "#lib/api/chatty.ts";
   import Check from "@lucide/svelte/icons/check";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
   import Route from "@lucide/svelte/icons/route";
@@ -30,7 +30,7 @@
 <Popover.Root bind:open>
   <Popover.Trigger disabled={locked} aria-label={`Who answers: ${label}${locked ? " (locked while Chatty works)" : ""}`}
     title={locked ? "Locked while Chatty works" : "Choose who answers"}
-    class="chatty-element inline-flex min-h-8 min-w-0 max-w-[14rem] items-center gap-1.5 rounded px-2 text-body-sm text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60">
+    class="chatty-element inline-flex min-h-8 min-w-0 max-w-[14rem] items-center gap-1.5 rounded px-2 text-body-sm text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60">
     {#if selection?.engine && isEngine(selection.engine)}<EngineAvatar engine={selection.engine} size="xs" />{:else}<Route size={16} class="shrink-0" aria-hidden="true" />{/if}
     <!-- Locked while Chatty works: only the glyph, never a clipped stub of the label (the name stays in aria-label). -->
     {#if !locked}<span class="min-w-0 truncate">{label}</span>

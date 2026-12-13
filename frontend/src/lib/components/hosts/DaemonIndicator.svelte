@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { formatDateTime } from "$lib/utils/format";
+  import { formatDateTime } from "#lib/utils/format.ts";
  import { onMount } from 'svelte';
- import type { DaemonHost } from '$lib/api/hostDaemons';
- import { wsStatus } from '$lib/stores/ws-status';
+ import type { DaemonHost } from '#lib/api/hostDaemons.ts';
+ import { wsStatus } from '#lib/stores/ws-status.ts';
  let { host }: {host:DaemonHost|undefined}=$props();
  let now=$state(Date.now());
  onMount(()=>{const timer=setInterval(()=>now=Date.now(),5000);return()=>clearInterval(timer)});

@@ -1,18 +1,18 @@
 <script lang="ts">
   import type { Snapshot } from "./$types";
-  import Timestamp from "$lib/components/page/Timestamp.svelte";
+  import Timestamp from "#lib/components/page/Timestamp.svelte";
   import { page } from "$app/state";
   import { createQuery } from "@tanstack/svelte-query";
   import History from "@lucide/svelte/icons/history";
-  import { DataTable, EventFeed } from "$lib/components/page";
-  import { Badge } from "$lib/components/ui/badge";
-  import * as Table from "$lib/components/ui/table";
-  import EventRow from "$lib/components/logs/EventRow.svelte";
-  import JsonExpando from "$lib/components/logs/JsonExpando.svelte";
-  import { pageCountFor, paginate } from "$lib/components/logs/event-model";
-  import { ApiError } from "$lib/api/client";
-  import { fetchChanges, projectKeys } from "$lib/api/projects";
-  import type { ProjectChange } from "$lib/api/types";
+  import { DataTable, EventFeed } from "#lib/components/page/index.ts";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
+  import * as Table from "#lib/components/ui/table/index.ts";
+  import EventRow from "#lib/components/logs/EventRow.svelte";
+  import JsonExpando from "#lib/components/logs/JsonExpando.svelte";
+  import { pageCountFor, paginate } from "#lib/components/logs/event-model.ts";
+  import { ApiError } from "#lib/api/client.ts";
+  import { fetchChanges, projectKeys } from "#lib/api/projects.ts";
+  import type { ProjectChange } from "#lib/api/types.ts";
 
   const PAGE_SIZE = 25;
   const slug = $derived(page.params.slug ?? "");

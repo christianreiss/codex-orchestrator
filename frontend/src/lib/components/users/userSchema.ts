@@ -5,13 +5,13 @@
  * client-side mirror: they catch obvious mistakes before submit and give
  * inline feedback. The server's response is still treated as authoritative.
  *
- * The password rules come from `$lib/constants/password`, which the account
+ * The password rules come from `#lib/constants/password.ts`, which the account
  * page's change form shares, so neither surface can reject what the other
  * accepts.
  */
 import { z } from "zod";
-import { USER_ROLES, type UserRole } from "$lib/api/types";
-import { PASSWORD_POLICY_TEXT, isValidPassword, passwordSchema } from "$lib/constants/password";
+import { USER_ROLES, type UserRole } from "#lib/api/types.ts";
+import { PASSWORD_POLICY_TEXT, isValidPassword, passwordSchema } from "#lib/constants/password.ts";
 
 const USERNAME_PATTERN = /^[a-z0-9._-]{3,64}$/;
 

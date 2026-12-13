@@ -1,5 +1,5 @@
-import type { ScopeRoom, ResourceClaim } from '$lib/api/coordination';
-import type { TopologyAgent } from '$lib/api/topology';
+import type { ScopeRoom, ResourceClaim } from '#lib/api/coordination.ts';
+import type { TopologyAgent } from '#lib/api/topology.ts';
 export function scopeGroups(agents: TopologyAgent[], rooms: ScopeRoom[], claims: ResourceClaim[], grouping: 'project' | 'host') {
   const grouped = new Map<string, { id: string; title: string; room: ScopeRoom | null; agents: TopologyAgent[]; conflicts: number }>();
   for (const agent of [...agents].sort((a, b) => a.id.localeCompare(b.id))) {

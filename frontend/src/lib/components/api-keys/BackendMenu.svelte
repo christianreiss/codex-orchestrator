@@ -6,11 +6,11 @@
    * asks first only where billing a provider account starts (INT-4). The
    * fallback group appears only on a provider choice.
    */
-  import * as DropdownMenu from "$lib/components/ui/dropdown-menu";
-  import { Button } from "$lib/components/ui/button";
+  import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
-  import type { ApiBackendEngine, ApiFallback } from "$lib/api/types";
+  import type { ApiBackendEngine, ApiFallback } from "#lib/api/types.ts";
   import { choiceLabel, choiceValue, parseChoiceValue, type BackendChoice, type MenuProviderKey } from "./gateway-model";
 
   type EngineOption = { engine: ApiBackendEngine; label: string; disabled?: boolean; reason?: string };

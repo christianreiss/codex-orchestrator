@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import type { ManualArticleSummary } from "$lib/api/types";
+import type { ManualArticleSummary } from "#lib/api/types.ts";
 
 // `node --test` strips types but resolves specifiers verbatim, so the runtime
 // import needs the ".ts" extension that TypeScript rejects on a static import;

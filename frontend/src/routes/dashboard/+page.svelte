@@ -7,29 +7,29 @@
    */
   import { tick, untrack } from "svelte";
   import { goto } from "$app/navigation";
-  import { base } from "$app/paths";
+  import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import { useQueryClient } from "@tanstack/svelte-query";
-  import { PageShell, Section, StateBlock, Timestamp } from "$lib/components/page";
-  import { Button } from "$lib/components/ui/button";
-  import { accountsKeys, accountsQuery } from "$lib/api/accounts";
-  import { createRunnerStateQuery } from "$lib/api/runner";
-  import { overviewQuery } from "$lib/api/overview";
-  import { hostsKeys } from "$lib/api/hosts";
-  import { agentSessionKeys } from "$lib/api/agentSessions";
-  import CapacityNotice from "$lib/components/dashboard/CapacityNotice.svelte";
-  import OnboardingNotice from "$lib/components/dashboard/OnboardingNotice.svelte";
-  import NeedsYou from "$lib/components/dashboard/NeedsYou.svelte";
-  import FleetHealth from "$lib/components/dashboard/FleetHealth.svelte";
-  import EngineQuota from "$lib/components/dashboard/EngineQuota.svelte";
-  import EngineTable from "$lib/components/dashboard/EngineTable.svelte";
-  import RunnerStatus from "$lib/components/dashboard/RunnerStatus.svelte";
+  import { PageShell, Section, StateBlock, Timestamp } from "#lib/components/page/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { accountsKeys, accountsQuery } from "#lib/api/accounts.ts";
+  import { createRunnerStateQuery } from "#lib/api/runner.ts";
+  import { overviewQuery } from "#lib/api/overview.ts";
+  import { hostsKeys } from "#lib/api/hosts.ts";
+  import { agentSessionKeys } from "#lib/api/agentSessions.ts";
+  import CapacityNotice from "#lib/components/dashboard/CapacityNotice.svelte";
+  import OnboardingNotice from "#lib/components/dashboard/OnboardingNotice.svelte";
+  import NeedsYou from "#lib/components/dashboard/NeedsYou.svelte";
+  import FleetHealth from "#lib/components/dashboard/FleetHealth.svelte";
+  import EngineQuota from "#lib/components/dashboard/EngineQuota.svelte";
+  import EngineTable from "#lib/components/dashboard/EngineTable.svelte";
+  import RunnerStatus from "#lib/components/dashboard/RunnerStatus.svelte";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import Plus from "@lucide/svelte/icons/plus";
-  import { loadFailure } from "$lib/api/access-denied";
-  import { engineActiveQuery } from "$lib/api/settings";
-  import { useFleetEngines } from "$lib/engines/fleet-engines";
-  import { scrollToAnchor } from "$lib/utils/anchor";
+  import { loadFailure } from "#lib/api/access-denied.ts";
+  import { engineActiveQuery } from "#lib/api/settings.ts";
+  import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
+  import { scrollToAnchor } from "#lib/utils/anchor.ts";
 
   const qc = useQueryClient();
   // Same key as the fleet store, so Refresh re-reads which engines belong to the fleet.
@@ -68,10 +68,10 @@
     const target = LEGACY_TABS[page.url.searchParams.get("tab") ?? ""];
     if (!target) return;
     untrack(() => {
-      const params = new URLSearchParams(page.url.searchParams);
+      const params = new URLSearchParams(page.url.search);
       params.delete("tab");
       const query = params.toString();
-      void goto(`${query ? `?${query}` : page.url.pathname}#${target}`, { replaceState: true, noScroll: true, keepFocus: true }).then(async () => {
+      void goto(`${query ? `?${query}` : page.url.pathname}#${target}`, { replace: true, reset: false }).then(async () => {
         await tick();
         // Sections above the target load after the first paint and push it down: scroll again once settled.
         scrollToAnchor(target);
@@ -93,7 +93,7 @@
     <Button variant="outline" onclick={refresh} disabled={refreshing}>
       <RefreshCw class="h-4 w-4 {refreshing ? 'animate-spin' : ''}" /> Refresh
     </Button>
-    <Button href={`${base}/hosts?dialog=new-host`}><Plus class="h-4 w-4" /> Add host</Button>
+    <Button href={resolve("hosts?dialog=new-host")}><Plus class="h-4 w-4" /> Add host</Button>
   {/snippet}
 
   <div class="flex flex-col gap-8">
@@ -110,12 +110,12 @@
     {#if allDisabled}
       <Section id="usage" title="Engines">
         <StateBlock state="disabled" message="All engines are disabled fleet-wide" description="Quota, login verification and engine installs appear for switched-on engines. Retained accounts remain available in Accounts.">
-          {#snippet action()}<Button variant="outline" href={`${base}/engines`}>Configure engines</Button>{/snippet}
+          {#snippet action()}<Button variant="outline" href={resolve("engines")}>Configure engines</Button>{/snippet}
         </StateBlock>
       </Section>
     {:else}
       <Section id="usage" title="Quota by engine" description="Each engine's accounts judged as one pool, its next reset and whether the current pace fits. Every account is listed in Accounts.">
-        {#snippet actions()}<Button size="sm" variant="outline" href={`${base}/accounts`}>Open Accounts</Button>{/snippet}
+        {#snippet actions()}<Button size="sm" variant="outline" href={resolve("accounts")}>Open Accounts</Button>{/snippet}
         <EngineQuota
           accounts={accountRows}
           loading={accounts.isPending}
@@ -130,7 +130,7 @@
         </Section>
 
         <Section id="engines" title="Engine installs" description="Hosts reporting each CLI, and the latest release.">
-          {#snippet actions()}<Button size="sm" variant="outline" href={`${base}/engines`}>Configure engines</Button>{/snippet}
+          {#snippet actions()}<Button size="sm" variant="outline" href={resolve("engines")}>Configure engines</Button>{/snippet}
           {#if overview.isError}
             <div class="mb-2">
               <StateBlock

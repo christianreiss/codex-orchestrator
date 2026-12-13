@@ -1,32 +1,30 @@
 <script lang="ts">
-  import "$lib/styles/tokens.css";
-  import "$lib/styles/md-prose.css";
+  import "#lib/styles/tokens.css";
+  import "#lib/styles/md-prose.css";
   import "../app.css";
   import { onMount } from "svelte";
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
-  import { base } from "$app/paths";
-  import { browser } from "$app/environment";
+  import { resolve } from "$app/paths";
+  import { base } from "#lib/utils/base-path.ts";
+  import { browser } from "$app/env";
   import { QueryClient, QueryClientProvider } from "@tanstack/svelte-query";
-  import { accessDenied } from "$lib/api/access-denied";
+  import { accessDenied } from "#lib/api/access-denied.ts";
   import { toast } from "svelte-sonner";
   import { ModeWatcher } from "mode-watcher";
-  import AppShell from "$lib/components/layout/AppShell.svelte";
-  import CommandPalette from "$lib/components/command-palette/CommandPalette.svelte";
-  import SearchModal from "$lib/components/search-modal/SearchModal.svelte";
-  import { AuthShell } from "$lib/components/page";
-  import { Button } from "$lib/components/ui/button";
-  import Toaster from "$lib/components/feedback/Toaster.svelte";
-  import { commandPalette } from "$lib/stores/command-palette";
-  import { searchModal } from "$lib/stores/search-modal";
-  import { bindGlobalShortcuts } from "$lib/utils/shortcuts";
-  import { authActions, authStore } from "$lib/stores/auth";
-  import { hydrateTheme } from "$lib/stores/theme";
-  import { createWsClient, type WsClientHandle } from "$lib/ws/client";
-  import { sessionMayHaveChanged, wireWsToQueryClient } from "$lib/ws/events";
-  import { setWsStatus } from "$lib/stores/ws-status";
-  import InsecureApprovalsAutoPopup from "$lib/components/hosts/InsecureApprovalsAutoPopup.svelte";
-  import { setupStatusOptions } from "$lib/api/setup";
+  // Not from the page barrel, which would add every page component to the sign-in download.
+  import AuthShell from "#lib/components/page/AuthShell.svelte";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import Toaster from "#lib/components/feedback/Toaster.svelte";
+  import { commandPalette } from "#lib/stores/command-palette.ts";
+  import { searchModal } from "#lib/stores/search-modal.ts";
+  import { bindGlobalShortcuts } from "#lib/utils/shortcuts.ts";
+  import { authActions, authStore } from "#lib/stores/auth.ts";
+  import { hydrateTheme } from "#lib/stores/theme.ts";
+  import { createWsClient, type WsClientHandle } from "#lib/ws/client.ts";
+  import { sessionMayHaveChanged, wireWsToQueryClient } from "#lib/ws/events.ts";
+  import { setWsStatus } from "#lib/stores/ws-status.ts";
+  import { setupStatusOptions } from "#lib/api/setup.ts";
 
   let { children } = $props();
 
@@ -38,6 +36,23 @@
   const standalone = $derived(STANDALONE.some((p) => path === p || path.startsWith(p + "/")));
 
   // PageShell/AuthShell own titles, including resolved object names.
+
+  // The signed-in shell is its own chunk, so the sign-in screens stay small.
+  // A console page starts loading it at once, beside the session check; a
+  // standalone screen only once someone is signed in.
+  type SignedIn = typeof import("#lib/components/layout/signed-in.ts");
+  let shell = $state.raw<SignedIn | null>(null);
+  let shellFailed = $state(false);
+  let shellRequest: Promise<void> | null = null;
+  function loadShell(): void {
+    shellRequest ??= import("#lib/components/layout/signed-in.ts").then(
+      (module) => { shell = module; shellFailed = false; },
+      () => { shellRequest = null; shellFailed = true; },
+    );
+  }
+  const initialPath = page.url.pathname.replace(base, "") || "/";
+  if (browser && !STANDALONE.some((p) => initialPath === p || initialPath.startsWith(p + "/"))) loadShell();
+  $effect(() => { if (auth.authenticated) loadShell(); });
 
   function createQueryClient() {
     return new QueryClient({
@@ -73,7 +88,7 @@
   }
 
   function openNewHostSheet(): void {
-    void goto(`${base}/hosts?dialog=new-host`);
+    void goto(resolve("hosts?dialog=new-host"));
     window.dispatchEvent(new CustomEvent("codex:open-new-host"));
   }
 
@@ -121,10 +136,10 @@
         setupError = null;
       }
       if (!state.enforced && currentPath !== "/setup") {
-        void goto(`${base}/setup`, { replaceState: true });
+        void goto(resolve("setup"), { replace: true });
       } else if (!state.loading && state.enforced && !state.authenticated && !isStandalone) {
         const connectorReturn = currentPath === "/connectors" && window.location.search ? `?next=${encodeURIComponent(currentPath + window.location.search)}` : "";
-        void goto(`${base}/login${connectorReturn}`, { replaceState: true });
+        void goto(resolve(`login${connectorReturn}`), { replace: true });
       } else if (!state.loading && state.authenticated && !isStandalone && actorId !== null && !checkingSetup && !setupRedirected(actorId)) {
         // Check first-run setup in the background: infrastructure probes must
         // not hold up authenticated pages. Remember successful checks once per
@@ -140,7 +155,7 @@
             const established = status.owner_created && status.hosts?.total > 0;
             markSetupRedirected(actorId);
             if (!wizard.completed_at && !wizard.dismissed_at && open && !established) {
-              void goto(`${base}/setup`, { replaceState: true });
+              void goto(resolve("setup"), { replace: true });
             }
           })
           .catch((err) => {
@@ -150,24 +165,8 @@
       }
     });
 
-    let unbindPrivateShortcuts: (() => void) | undefined;
-    const unwatchShortcuts = authStore.subscribe(state => {
-      if (state.authenticated && !unbindPrivateShortcuts) {
-        unbindPrivateShortcuts = bindGlobalShortcuts({
-          "/": () => searchModal.open(),
-          Escape: () => commandPalette.close(),
-          "?": () => window.dispatchEvent(new CustomEvent("codex:open-shortcuts")),
-          n: () => openNewHostSheet(),
-          c: () => window.dispatchEvent(new CustomEvent("codex:toggle-chatty")),
-        });
-      } else if (!state.authenticated) {
-        unbindPrivateShortcuts?.();
-        unbindPrivateShortcuts = undefined;
-      }
-    });
-
     const cmdK = (event: KeyboardEvent) => {
-      if (auth.authenticated && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+      if (auth.authenticated && shell && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         commandPalette.toggle();
       }
@@ -183,11 +182,23 @@
       window.removeEventListener("keydown", cmdK);
       window.removeEventListener("codex:session-recheck", recheck);
       document.removeEventListener("visibilitychange", onVisible);
-      unwatchShortcuts();
-      unbindPrivateShortcuts?.();
       stopSessionStream?.();
       unsubscribeAuth();
     };
+  });
+
+  // The private shortcuts open parts of the shell (the shortcuts list lives in
+  // the palette, Chatty in the shell), so they exist only once it has loaded:
+  // a key pressed then always lands.
+  $effect(() => {
+    if (!auth.authenticated || !shell) return;
+    return bindGlobalShortcuts({
+      "/": () => searchModal.open(),
+      Escape: () => commandPalette.close(),
+      "?": () => window.dispatchEvent(new CustomEvent("codex:open-shortcuts")),
+      n: () => openNewHostSheet(),
+      c: () => window.dispatchEvent(new CustomEvent("codex:toggle-chatty")),
+    });
   });
 </script>
 
@@ -201,23 +212,27 @@
       </AuthShell>
     {:else if standalone}
       {@render children?.()}
-    {:else if auth.loading || !auth.enforced || !auth.authenticated}
-      <!-- Settling the session, or the gate above is already sending us to /setup or /login. -->
+    {:else if shellFailed && auth.authenticated}
+      <AuthShell title="Console unavailable" description="The console could not be downloaded from this server. Check the connection, then retry.">
+        <Button onclick={() => { shellFailed = false; loadShell(); }}>Retry</Button>
+      </AuthShell>
+    {:else if auth.loading || !auth.enforced || !auth.authenticated || !shell}
+      <!-- Settling the session or loading the shell, or the gate above is already sending us to /setup or /login. -->
       <div class="flex h-full w-full items-center justify-center text-body-sm text-muted-foreground" role="status">
-        {auth.loading ? "Loading…" : "Redirecting…"}
+        {auth.loading || (auth.enforced && auth.authenticated) ? "Loading…" : "Redirecting…"}
       </div>
     {:else}
-      <AppShell>
+      <shell.AppShell>
         {#if setupError}<div role="alert" class="m-4 text-body-sm text-destructive">Setup status unavailable: {setupError}. Your current page and drafts are retained. <Button size="sm" variant="outline" onclick={() => void authActions.recheck()}>Retry setup check</Button></div>{/if}
         {@render children?.()}
-      </AppShell>
+      </shell.AppShell>
       {#if auth.authenticated && wsHandle}
-        <InsecureApprovalsAutoPopup events={wsHandle.events} />
+        <shell.InsecureApprovalsAutoPopup events={wsHandle.events} />
       {/if}
     {/if}
-    {#if auth.authenticated && !auth.unreachable}
-      <SearchModal />
-      <CommandPalette />
+    {#if auth.authenticated && !auth.unreachable && shell}
+      <shell.SearchModal />
+      <shell.CommandPalette />
     {/if}
     <Toaster />
   </QueryClientProvider>

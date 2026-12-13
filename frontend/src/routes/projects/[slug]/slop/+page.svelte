@@ -7,13 +7,13 @@
   import { page } from "$app/state";
   import { createQuery } from "@tanstack/svelte-query";
   import ScanSearch from "@lucide/svelte/icons/scan-search";
-  import { DataTable, StateBlock } from "$lib/components/page";
-  import Timestamp from "$lib/components/page/Timestamp.svelte";
-  import { Badge, type BadgeVariant } from "$lib/components/ui/badge";
-  import * as Table from "$lib/components/ui/table";
-  import { Button } from "$lib/components/ui/button";
-  import { ApiError } from "$lib/api/client";
-  import { fetchSlopJob, fetchSlopJobs, projectKeys, type SlopJobSummary, type SlopRunSummary } from "$lib/api/projects";
+  import { DataTable, StateBlock } from "#lib/components/page/index.ts";
+  import Timestamp from "#lib/components/page/Timestamp.svelte";
+  import { Badge, type BadgeVariant } from "#lib/components/ui/badge/index.ts";
+  import * as Table from "#lib/components/ui/table/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { ApiError } from "#lib/api/client.ts";
+  import { fetchSlopJob, fetchSlopJobs, projectKeys, type SlopJobSummary, type SlopRunSummary } from "#lib/api/projects.ts";
 
   const slug = $derived(page.params.slug ?? "");
   let open = $state<string | null>(null);

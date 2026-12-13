@@ -13,7 +13,7 @@
    * composer's single live line. The draft belongs to the panel's state owner.
    */
   import { tick } from "svelte";
-  import type { ChattyStatus, Engine, Selection } from "$lib/api/chatty";
+  import type { ChattyStatus, Engine, Selection } from "#lib/api/chatty.ts";
   import { isLocalCommand, parseSlash, slashMatches, SLASH_COMMANDS, type SlashCommand } from "./slash";
   import { activeMentions, insertMention, mentionMatches, mentionToken, removeMention, MAX_MENTIONS, MENTION_KIND_LABEL, type MentionCandidate } from "./mentions";
   import ModelPicker from "./ModelPicker.svelte";
@@ -248,7 +248,7 @@
       rows="1" maxlength="16000" aria-label="Message to Chatty" aria-autocomplete="list" aria-controls={options.length ? listId : undefined} aria-activedescendant={activeId}
       aria-describedby={`${uid}-keys`}
       placeholder={answering ? "Answer Chatty…" : "Ask Chatty…"}
-      class="chatty-field block w-full min-w-0 resize-none bg-transparent px-3 py-2 placeholder:text-muted-foreground focus-visible:outline-none"></textarea><!-- slop-ok: the surrounding composer box shows focus-within -->
+      class="chatty-field block w-full min-w-0 resize-none bg-transparent px-3 py-2 placeholder:text-muted-foreground focus-visible:outline-hidden"></textarea><!-- slop-ok: the surrounding composer box shows focus-within -->
     <div class="flex min-w-0 items-center justify-between gap-2 px-1 pb-1">
       <ModelPicker {engines} {selection} locked={selectionLocked} {onSelect} />
       <div class="flex items-center gap-1.5">

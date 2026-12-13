@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Engine } from "../../constants/engines";
-  import StateBlock from "$lib/components/page/StateBlock.svelte";
+  import StateBlock from "#lib/components/page/StateBlock.svelte";
   /**
    * The Agents list (PLAN §1.1): Current shows Needs you, Working and Ready;
    * Recent shows offline and ended conversations and inactive rooms. Sleeping
@@ -12,21 +12,21 @@
   import PlusIcon from "@lucide/svelte/icons/plus";
   import SearchIcon from "@lucide/svelte/icons/search";
   import BotIcon from "@lucide/svelte/icons/bot";
-  import { matchingRooms, type ChatRoom } from "$lib/api/roomChats";
-  import type { AgentSessionRow } from "$lib/api/agentSessions";
-  import SegmentedControl from "$lib/components/page/SegmentedControl.svelte";
-  import { Input } from "$lib/components/ui/input";
-  import { Button } from "$lib/components/ui/button";
-  import { authStore } from "$lib/stores/auth";
-  import { matchingAgents } from "$lib/agents/directory";
+  import { matchingRooms, type ChatRoom } from "#lib/api/roomChats.ts";
+  import type { AgentSessionRow } from "#lib/api/agentSessions.ts";
+  import SegmentedControl from "#lib/components/page/SegmentedControl.svelte";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { matchingAgents } from "#lib/agents/directory.ts";
   import InboxRow from "./InboxRow.svelte";
   import InboxSection from "./InboxSection.svelte";
   import type { ListFilter } from "./inbox-text";
-  import { buildInbox, type AgentNeed, type AgentRow, type FailedSendInfo, type InboxEntry, type InlineChoice } from "$lib/agents/inbox";
-  import { agentState, workingSince } from "$lib/agents/liveness";
-  import type { DaemonLink } from "$lib/agents/daemon";
-  import { roomWorkingMembers } from "$lib/agents/room-delivery";
-  import { term } from "$lib/agents/vocabulary";
+  import { buildInbox, type AgentNeed, type AgentRow, type FailedSendInfo, type InboxEntry, type InlineChoice } from "#lib/agents/inbox.ts";
+  import { agentState, workingSince } from "#lib/agents/liveness.ts";
+  import type { DaemonLink } from "#lib/agents/daemon.ts";
+  import { roomWorkingMembers } from "#lib/agents/room-delivery.ts";
+  import { term } from "#lib/agents/vocabulary.ts";
 
   /** An inline answer in flight or refused, for one prompt: a newer question never shows an older failure. */
   type Answer = { prompt: string | undefined; state: "sending" } | { prompt: string | undefined; state: "failed"; message: string };

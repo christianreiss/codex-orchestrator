@@ -8,9 +8,9 @@
    * the tooltip says so; used up is said in words, not by colour alone (VIS-4).
    * A key without a credit shows no bar.
    */
-  import type { ProviderKeyCredit } from "$lib/api/types";
-  import { InfoTip } from "$lib/components/ui/tooltip";
-  import { cn } from "$lib/utils/cn";
+  import type { ProviderKeyCredit } from "#lib/api/types.ts";
+  import { InfoTip } from "#lib/components/ui/tooltip/index.ts";
+  import { cn } from "#lib/utils/cn.ts";
   import { creditBar, creditCalibrationNotes, formatCents } from "./provider-key-model";
 
   type Props = { credit: ProviderKeyCredit | null | undefined; keyName: string };
@@ -27,7 +27,7 @@
   {#if !credit || !bar}
     <span class="text-body-sm text-muted-foreground">No monthly credit</span>
   {:else}
-    <InfoTip class="w-full">
+    <InfoTip class="w-full" label={`Monthly credit of ${keyName}: ${figure} ${bar.label}`}>
       <span class="grid w-full gap-0.5">
         <span class="sr-only">Monthly credit of {keyName}:</span>
         <span class="relative h-5 min-w-0 overflow-hidden rounded bg-muted-foreground/15">

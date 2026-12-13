@@ -5,13 +5,13 @@
    * buttons (expanding into the inline change card), live entity cards,
    * follow-up suggestions and sources. Model IDs live in Details, not in the header.
    */
-  import { base } from "$app/paths";
-  import type { ChattyElement, ChattyEvent } from "$lib/api/chatty";
-  import { engineLabel, isEngine } from "$lib/constants/engines";
-  import MessageFrame from "$lib/components/portal/MessageFrame.svelte";
-  import MarkdownBody from "$lib/components/portal/MarkdownBody.svelte";
-  import { Button } from "$lib/components/ui/button";
-  import { CopyButton } from "$lib/components/ui/copy-button";
+  import { resolve } from "$app/paths";
+  import type { ChattyElement, ChattyEvent } from "#lib/api/chatty.ts";
+  import { engineLabel, isEngine } from "#lib/constants/engines.ts";
+  import MessageFrame from "#lib/components/portal/MessageFrame.svelte";
+  import MarkdownBody from "#lib/components/portal/MarkdownBody.svelte";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { CopyButton } from "#lib/components/ui/copy-button/index.ts";
   import { tick } from "svelte";
   import { chattyPath, entityCard, type EntityCardData } from "./elements";
   import type { ProposalCards } from "./proposals.svelte";
@@ -87,7 +87,7 @@
   </MessageFrame>
 {:else}
   <!-- Chatty's side sits inside its turn's MessageFrame (Chatty.svelte), which carries the name row. -->
-  <div id={`chatty-event-${event.id}`} tabindex="-1" class="chatty-reply my-2 min-w-0 text-body-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+  <div id={`chatty-event-${event.id}`} tabindex="-1" class="chatty-reply my-2 min-w-0 text-body-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
     <div class="chatty-prose min-w-0 text-body"><MarkdownBody text={event.body.text ?? ""} /></div>
 
     {#if event.kind === "question" && asking && (event.body.options ?? []).length}
@@ -105,7 +105,7 @@
       <div class="mt-3 flex flex-wrap gap-2" role="group" aria-label="Links from Chatty's answer">
         {#each links as link (link.path)}
           {@const Icon = linkIcons[link.kind] ?? ArrowRight}
-          <Button href={`${base}${link.path}`} variant="outline" size="sm" class="chatty-element max-w-full justify-start text-left" onclick={(e: MouseEvent) => onNavigate(e, link.path)}>
+          <Button href={resolve(link.path.slice(1))} variant="outline" size="sm" class="chatty-element max-w-full justify-start text-left" onclick={(e: MouseEvent) => onNavigate(e, link.path)}>
             <Icon size={16} aria-hidden="true" class="shrink-0" /><span class="min-w-0 break-words">{link.label}</span>
           </Button>
         {/each}
@@ -118,7 +118,7 @@
           {@const Icon = riskIcons[action.risk]}
           {@const path = action.risk === "safe" ? actionPath(action) : null}
           {#if path}
-            <Button href={`${base}${path}`} variant="outline" size="sm" data-chatty-action class="chatty-element max-w-full justify-start text-left" onclick={(e: MouseEvent) => runAction(e, action)}>
+            <Button href={resolve(path.slice(1))} variant="outline" size="sm" data-chatty-action class="chatty-element max-w-full justify-start text-left" onclick={(e: MouseEvent) => runAction(e, action)}>
               <Icon size={16} aria-hidden="true" class="shrink-0" /><span class="min-w-0 break-words">{action.label}</span>
             </Button>
           {:else}

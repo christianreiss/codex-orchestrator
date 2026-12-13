@@ -8,12 +8,12 @@
    */
   import { createMutation } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
-  import { skillsApi } from "$lib/api/skills";
-  import { ApiError } from "$lib/api/client";
-  import { Button } from "$lib/components/ui/button";
-  import { Textarea } from "$lib/components/ui/textarea";
-  import * as Dialog from "$lib/components/ui/dialog";
-  import { cn } from "$lib/utils/cn";
+  import { skillsApi } from "#lib/api/skills.ts";
+  import { ApiError } from "#lib/api/client.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Textarea } from "#lib/components/ui/textarea/index.ts";
+  import * as Dialog from "#lib/components/ui/dialog/index.ts";
+  import { cn } from "#lib/utils/cn.ts";
 
   type SkillDraft = { slug: string; manifest: string; displayName: string; description: string };
   type Props = {

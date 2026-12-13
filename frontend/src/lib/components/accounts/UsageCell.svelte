@@ -10,9 +10,9 @@
    * with a quota reserve gets a tick at 100 - reserve: from there on the quota is the operator's.
    */
   import { readingAge, untilPrecise, usageLevel, type UsageCell } from "./account-state";
-  import { InfoTip } from "$lib/components/ui/tooltip";
-  import Timestamp from "$lib/components/page/Timestamp.svelte";
-  import { cn } from "$lib/utils/cn";
+  import { InfoTip } from "#lib/components/ui/tooltip/index.ts";
+  import Timestamp from "#lib/components/page/Timestamp.svelte";
+  import { cn } from "#lib/utils/cn.ts";
 
   type Props = {
     cell: UsageCell | null;

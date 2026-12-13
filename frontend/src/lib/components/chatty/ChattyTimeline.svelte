@@ -6,10 +6,10 @@
    * renders an archived one read-only (no sending, retrying or deciding; a
    * card that was still open shows as closed because no request is active).
    */
-  import type { ChattyActive, ChattyEvent } from "$lib/api/chatty";
-  import { engineLabel, isEngine } from "$lib/constants/engines";
-  import MessageFrame from "$lib/components/portal/MessageFrame.svelte";
-  import { Button } from "$lib/components/ui/button";
+  import type { ChattyActive, ChattyEvent } from "#lib/api/chatty.ts";
+  import { engineLabel, isEngine } from "#lib/constants/engines.ts";
+  import MessageFrame from "#lib/components/portal/MessageFrame.svelte";
+  import { Button } from "#lib/components/ui/button/index.ts";
   import { latestAnswerId } from "./elements";
   import { cardStateOf, isLive, phaseOf, previewOf, retryText, timeline, turnMeta, turns } from "./presentation";
   import type { ProposalCards } from "./proposals.svelte";

@@ -1,6 +1,6 @@
 <script lang="ts">
   /** A filter select ("All statuses" + options) on the shared Select. */
-  import { SimpleSelect } from "$lib/components/ui/select";
+  import { SimpleSelect } from "#lib/components/ui/select/index.ts";
   import { sentence } from "./report-model";
 
   type Props = { label: string; value: string; options: readonly string[]; allLabel: string };

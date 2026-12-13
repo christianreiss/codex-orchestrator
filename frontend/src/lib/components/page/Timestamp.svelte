@@ -5,8 +5,8 @@
    * instead. `live` re-renders the relative text every 30 s (freshness lines). `compact` writes the
    * relative time in the short words of quota captions ("in 2 d 5 h", "27 h ago").
    */
-  import { formatDateTime, relativeTime, toDate } from "$lib/utils/format";
-  import { cn } from "$lib/utils/cn";
+  import { formatDateTime, relativeTime, toDate } from "#lib/utils/format.ts";
+  import { cn } from "#lib/utils/cn.ts";
   type Props = {
     value: Date | string | number | null | undefined;
     fallback?: string;

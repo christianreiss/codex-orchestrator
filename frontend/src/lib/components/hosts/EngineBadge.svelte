@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { engineLabel } from "$lib/constants/engines";
-  import { cn } from "$lib/utils/cn";
+  import { engineLabel } from "#lib/constants/engines.ts";
+  import { cn } from "#lib/utils/cn.ts";
   import Sparkles from "@lucide/svelte/icons/sparkles";
   import Cpu from "@lucide/svelte/icons/cpu";
   import KeyRound from "@lucide/svelte/icons/key-round";

@@ -8,11 +8,11 @@
    * sentence sit in the item's tooltip. An account that lists nothing says why in two or three words
    * (unknown is never none, INT-6).
    */
-  import { InfoTip } from "$lib/components/ui/tooltip";
-  import Timestamp from "$lib/components/page/Timestamp.svelte";
-  import type { ProviderAccount } from "$lib/api/accounts";
-  import { formatDateTime, formatRange } from "$lib/utils/format";
-  import { cn } from "$lib/utils/cn";
+  import { InfoTip } from "#lib/components/ui/tooltip/index.ts";
+  import Timestamp from "#lib/components/page/Timestamp.svelte";
+  import type { ProviderAccount } from "#lib/api/accounts.ts";
+  import { formatDateTime, formatRange } from "#lib/utils/format.ts";
+  import { cn } from "#lib/utils/cn.ts";
   import { BANKED_EXPIRY_WARN_MS, bankedEmpty, bankedGroups, bankedStaleRead, bankedVerdict, corridorTrack, kindDetail, kindName } from "./account-state";
 
   type Props = { account: ProviderAccount; accountName: string };

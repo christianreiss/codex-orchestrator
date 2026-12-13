@@ -552,6 +552,11 @@ test("a key's monthly credit: bar, reset order, no pointer, and a correction", a
   await expect(page.locator("#provider-anthropic")).toContainText("Requests go to Max plan, then Team org, then Pay as you go.");
   await expect(rowOf(page, "Max plan")).toContainText("In use");
   await expect(rowOf(page, "Team org")).toContainText("$143 of $200 left · resets 20 Dec");
+  // The meter's name carries what it shows and that the figure is this server's estimate.
+  await expect(rowOf(page, "Team org").getByRole("button", {
+    name: "Monthly credit of Team org: 72% $143 of $200 left · resets 20 Dec (00:00 UTC), an estimate by this server",
+    exact: true,
+  })).toBeVisible();
   await expect(rowOf(page, "Pay as you go")).toContainText("No monthly credit");
 
   // A key with a credit is used in reset order: it cannot be moved, only chosen to go first.

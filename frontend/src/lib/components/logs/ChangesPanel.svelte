@@ -2,13 +2,13 @@
   /** Admin changes: the audit trail of what operators and the system altered. */
   import { createQuery } from "@tanstack/svelte-query";
   import Activity from "@lucide/svelte/icons/activity";
-  import { DataTable, EventFeed } from "$lib/components/page";
-  import * as Table from "$lib/components/ui/table";
-  import { SimpleSelect } from "$lib/components/ui/select";
-  import { CopyButton } from "$lib/components/ui/copy-button";
-  import { eventLogsQuery, hostsForLogsQuery, buildHostLabelMap } from "$lib/api/logs";
-  import type { AdminAuditLogRow } from "$lib/api/types";
-  import { relativeTime } from "$lib/utils/format";
+  import { DataTable, EventFeed } from "#lib/components/page/index.ts";
+  import * as Table from "#lib/components/ui/table/index.ts";
+  import { SimpleSelect } from "#lib/components/ui/select/index.ts";
+  import { CopyButton } from "#lib/components/ui/copy-button/index.ts";
+  import { eventLogsQuery, hostsForLogsQuery, buildHostLabelMap } from "#lib/api/logs.ts";
+  import type { AdminAuditLogRow } from "#lib/api/types.ts";
+  import { relativeTime } from "#lib/utils/format.ts";
   import type { ActivityFilters } from "./activity-filters.svelte";
   import ActivityFilterBar from "./ActivityFilterBar.svelte";
   import EventRow from "./EventRow.svelte";

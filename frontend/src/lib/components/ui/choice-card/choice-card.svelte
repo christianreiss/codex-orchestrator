@@ -8,7 +8,7 @@
    * the state; arrow keys select radio choices within their group.
    */
   import type { Snippet } from "svelte";
-  import { cn } from "$lib/utils/cn";
+  import { cn } from "#lib/utils/cn.ts";
 
   type Props = {
     title: string;
@@ -59,7 +59,7 @@
   onclick={() => !disabled && onSelect()}
   onkeydown={keydown}
   class={cn(
-    "flex w-full flex-col items-start gap-0.5 rounded-lg border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
+    "flex w-full flex-col items-start gap-0.5 rounded-lg border text-left transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
     size === "sm" ? "p-2.5" : "p-4",
     checked ? "border-primary bg-primary/5" : "border-input hover:bg-muted/50",
     className,

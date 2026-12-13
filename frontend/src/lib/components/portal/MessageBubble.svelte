@@ -1,8 +1,8 @@
 <script lang="ts">
-  import type { EventRow } from "$lib/portal/types";
-  import { eventText } from "$lib/portal/grouping";
-  import DeliveryLine from "$lib/components/agents/DeliveryLine.svelte";
-  import type { DeliveryStatus } from "$lib/agents/delivery";
+  import type { EventRow } from "#lib/portal/types.ts";
+  import { eventText } from "#lib/portal/grouping.ts";
+  import DeliveryLine from "#lib/components/agents/DeliveryLine.svelte";
+  import type { DeliveryStatus } from "#lib/agents/delivery.ts";
   import AttachmentList from "./AttachmentList.svelte";
   import MessageFrame from "./MessageFrame.svelte";
   import MessageContent from "./MessageContent.svelte";

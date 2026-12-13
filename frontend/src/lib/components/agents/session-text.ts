@@ -1,4 +1,4 @@
-import type { AgentSessionRow } from "$lib/api/agentSessions";
+import type { AgentSessionRow } from "#lib/api/agentSessions.ts";
 
 /** The name an operator knows the agent by. */
 export function agentName(row: AgentSessionRow) {

@@ -6,8 +6,8 @@
    * skips TLS verification, so the likely cause is already in view.
    */
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
-  import { hostStatusKind } from "$lib/api/hosts";
-  import type { HostDetail } from "$lib/api/types";
+  import { hostStatusKind } from "#lib/api/hosts.ts";
+  import type { HostDetail } from "#lib/api/types.ts";
   import NetworkSettings from "./NetworkSettings.svelte";
 
   type Props = { host: HostDetail; id: string };

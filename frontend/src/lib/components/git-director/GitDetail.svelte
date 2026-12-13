@@ -1,9 +1,9 @@
 <script lang="ts">
-  import Timestamp from "$lib/components/page/Timestamp.svelte";
+  import Timestamp from "#lib/components/page/Timestamp.svelte";
   /** Sheet body for one worktree, merge request or released registration. */
-  import { Badge } from "$lib/components/ui/badge";
-  import { Button } from "$lib/components/ui/button";
-  import type { GitCloneRow } from "$lib/api/gitDirector";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import type { GitCloneRow } from "#lib/api/gitDirector.ts";
   import { repoName, verdictVariant, type GitSelection } from "./git-rows";
 
   type Props = {

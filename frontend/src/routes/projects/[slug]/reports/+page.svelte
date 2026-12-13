@@ -1,22 +1,22 @@
 <script lang="ts">
-  import { UrlFilters } from "$lib/utils/url-filters.svelte";
+  import { UrlFilters } from "#lib/utils/url-filters.svelte.ts";
   import type { Snapshot } from "./$types";
-  import Timestamp from "$lib/components/page/Timestamp.svelte";
+  import Timestamp from "#lib/components/page/Timestamp.svelte";
   import { page } from "$app/state";
   import { createQuery, createMutation, useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
   import Plus from "@lucide/svelte/icons/plus";
-  import { ListDetail, Toolbar } from "$lib/components/page";
-  import { Badge, type BadgeVariant } from "$lib/components/ui/badge";
-  import { Button } from "$lib/components/ui/button";
-  import FilterSelect from "$lib/components/feedback/FilterSelect.svelte";
-  import NewProjectReportDialog from "$lib/components/feedback/NewProjectReportDialog.svelte";
-  import ReportInbox from "$lib/components/feedback/ReportInbox.svelte";
-  import type { ReportRow } from "$lib/components/feedback/report-model";
-  import { SimpleSelect } from "$lib/components/ui/select";
-  import { ApiError } from "$lib/api/client";
-  import { fetchFeedback, projectKeys, updateFeedback } from "$lib/api/projects";
-  import type { ProjectFeedback, ProjectFeedbackStatus, ProjectFeedbackType } from "$lib/api/types";
+  import { ListDetail, Toolbar } from "#lib/components/page/index.ts";
+  import { Badge, type BadgeVariant } from "#lib/components/ui/badge/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import FilterSelect from "#lib/components/feedback/FilterSelect.svelte";
+  import NewProjectReportDialog from "#lib/components/feedback/NewProjectReportDialog.svelte";
+  import ReportInbox from "#lib/components/feedback/ReportInbox.svelte";
+  import type { ReportRow } from "#lib/components/feedback/report-model.ts";
+  import { SimpleSelect } from "#lib/components/ui/select/index.ts";
+  import { ApiError } from "#lib/api/client.ts";
+  import { fetchFeedback, projectKeys, updateFeedback } from "#lib/api/projects.ts";
+  import type { ProjectFeedback, ProjectFeedbackStatus, ProjectFeedbackType } from "#lib/api/types.ts";
 
   const qc = useQueryClient();
   const slug = $derived(page.params.slug ?? "");

@@ -2,7 +2,7 @@
   import type { Engine } from "../../../constants/engines";
   /** Advanced: per-host exceptions (model / version / agents document overrides). Blank inherits the fleet default. */
   import { useQueryClient } from "@tanstack/svelte-query";
-  import { Button } from "$lib/components/ui/button";
+  import { Button } from "#lib/components/ui/button/index.ts";
   import {
     createAgentsVersionMutation,
     createClaudeVersionMutation,
@@ -11,18 +11,18 @@
     createKimiVersionMutation,
     createModelOverrideMutation,
     hostEngines,
-  } from "$lib/api/hosts";
-  import { modelDefaultsQuery } from "$lib/api/settings";
-  import { modelPolicyQuery } from "$lib/api/model-policy";
-  import { filterModelOptions } from "$lib/components/ui/model-select/policy";
-  import { blockedModelsNote, withCliFloor } from "$lib/utils/cli-version";
-  import { CLAUDE_MODEL_OPTIONS, CODEX_MODELS, DEFAULT_MODELS, GROK_MODEL_OPTIONS, KIMI_MODEL_OPTIONS, MODEL_EFFORTS, MODEL_MIN_CLI_VERSIONS, REASONING_EFFORT_OPTIONS } from "$lib/constants/models";
-  import type { HostDetailResponse } from "$lib/api/types";
+  } from "#lib/api/hosts.ts";
+  import { modelDefaultsQuery } from "#lib/api/settings.ts";
+  import { modelPolicyQuery } from "#lib/api/model-policy.ts";
+  import { filterModelOptions } from "#lib/components/ui/model-select/policy.ts";
+  import { blockedModelsNote, withCliFloor } from "#lib/utils/cli-version.ts";
+  import { CLAUDE_MODEL_OPTIONS, CODEX_MODELS, DEFAULT_MODELS, GROK_MODEL_OPTIONS, KIMI_MODEL_OPTIONS, MODEL_EFFORTS, MODEL_MIN_CLI_VERSIONS, REASONING_EFFORT_OPTIONS } from "#lib/constants/models.ts";
+  import type { HostDetailResponse } from "#lib/api/types.ts";
   import EnginePanel from "../EnginePanel.svelte";
   import InputDialog from "../InputDialog.svelte";
   import OverridePopover from "../OverridePopover.svelte";
   import { runQuiet } from "./actions";
-  import { useFleetEngines } from "$lib/engines/fleet-engines";
+  import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
 
   type Props = { host: HostDetailResponse["host"]; overview: HostDetailResponse["overview"] | undefined; id: string };
   let { host, overview, id }: Props = $props();

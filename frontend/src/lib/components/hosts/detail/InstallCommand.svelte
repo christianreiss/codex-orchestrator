@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { formatDateTime } from "$lib/utils/format";
-  import { Textarea } from "$lib/components/ui/textarea";
+  import { formatDateTime } from "#lib/utils/format.ts";
+  import { Textarea } from "#lib/components/ui/textarea/index.ts";
   /**
    * "Get install command" (mint installer): the header's one primary action and the
    * Fix for most problems. Exposes `mint()` so the Needs-attention list can trigger it.
@@ -13,20 +13,20 @@
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import { useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
-  import { Button } from "$lib/components/ui/button";
-  import * as Dialog from "$lib/components/ui/dialog";
-  import { Input } from "$lib/components/ui/input";
-  import { Label } from "$lib/components/ui/label";
-  import { CopyButton } from "$lib/components/ui/copy-button";
-  import { Alert, AlertDescription, AlertTitle } from "$lib/components/ui/alert";
-  import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import * as Dialog from "#lib/components/ui/dialog/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Label } from "#lib/components/ui/label/index.ts";
+  import { CopyButton } from "#lib/components/ui/copy-button/index.ts";
+  import { Alert, AlertDescription, AlertTitle } from "#lib/components/ui/alert/index.ts";
+  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
   import {
     createMintInstallerMutation,
     createReleaseIpBindingMutation,
     createRoamingToggleMutation,
-  } from "$lib/api/hosts";
-  import { autoCopyText } from "$lib/utils/clipboard";
-  import type { HostDetail, InstallerInfo } from "$lib/api/types";
+  } from "#lib/api/hosts.ts";
+  import { autoCopyText } from "#lib/utils/clipboard.ts";
+  import type { HostDetail, InstallerInfo } from "#lib/api/types.ts";
   import ToggleRow from "../ToggleRow.svelte";
   import { run, runQuiet } from "./actions";
 

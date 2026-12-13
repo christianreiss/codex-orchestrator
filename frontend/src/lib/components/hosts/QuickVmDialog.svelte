@@ -1,19 +1,19 @@
 <script lang="ts">
   import type { Engine } from "../../constants/engines";
-  import { formatDateTime } from "$lib/utils/format";
-  import * as Dialog from "$lib/components/ui/dialog";
-  import { Button } from "$lib/components/ui/button";
+  import { formatDateTime } from "#lib/utils/format.ts";
+  import * as Dialog from "#lib/components/ui/dialog/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
   import Cpu from "@lucide/svelte/icons/cpu";
   import Sparkles from "@lucide/svelte/icons/sparkles";
   import Layers from "@lucide/svelte/icons/layers";
   import Zap from "@lucide/svelte/icons/zap";
   import { toast } from "svelte-sonner";
-  import { createQuickRegisterMutation } from "$lib/api/hosts";
-  import { ReadonlyCodeBlock } from "$lib/components/ui/code-block";
-  import { autoCopyText } from "$lib/utils/clipboard";
-  import type { HostRegisterResponse } from "$lib/api/types";
-  import { useFleetEngines } from "$lib/engines/fleet-engines";
-  import { engineLabel } from "$lib/constants/engines";
+  import { createQuickRegisterMutation } from "#lib/api/hosts.ts";
+  import { ReadonlyCodeBlock } from "#lib/components/ui/code-block/index.ts";
+  import { autoCopyText } from "#lib/utils/clipboard.ts";
+  import type { HostRegisterResponse } from "#lib/api/types.ts";
+  import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
+  import { engineLabel } from "#lib/constants/engines.ts";
 
   type Props = {
     open: boolean;

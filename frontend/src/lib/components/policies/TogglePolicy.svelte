@@ -1,14 +1,14 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { authStore } from "$lib/stores/auth";
-  import { Switch } from "$lib/components/ui/switch";
-  import { Button } from "$lib/components/ui/button";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { Switch } from "#lib/components/ui/switch/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
   import PolicyRow from "./PolicyRow.svelte";
   import { autoUpdateQuery, autoUpdateMutation, reverseDnsQuery, reverseDnsMutation,
     apiKeysInChatQuery, apiKeysInChatMutation, modelTierCheckQuery, modelTierCheckMutation,
     subagentModelSelectionQuery, subagentModelSelectionMutation,
     insecureApprovalQuery, insecureApprovalMutation, hostSpawnQuery, hostSpawnMutation, hostOverridesQuery,
-    claudeAccountDialogQuery, claudeAccountDialogMutation } from "$lib/api/settings";
+    claudeAccountDialogQuery, claudeAccountDialogMutation } from "#lib/api/settings.ts";
 
   // Plain label + one line of help; the canonical name that docs and the CLI use is in `policy-terms.ts`.
   const policies = {

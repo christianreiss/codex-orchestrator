@@ -1,5 +1,5 @@
 /** One list for a project's notes and files, with a kind filter and search. */
-import type { ProjectFileMetadata, ProjectNote } from "$lib/api/types";
+import type { ProjectFileMetadata, ProjectNote } from "#lib/api/types.ts";
 
 export type KindFilter = "all" | "notes" | "files";
 

@@ -1,4 +1,5 @@
 import {expect,test,type Page} from '@playwright/test';
+import { fixture as adminFixture, SECTION_FIXTURES } from './admin-fixtures';
 import AxeBuilder from '@axe-core/playwright';
 const target='agent:11111111-1111-4111-8111-111111111111';
 async function fixture(page:Page,manage=true,ambiguous=false) {
@@ -15,7 +16,7 @@ async function fixture(page:Page,manage=true,ambiguous=false) {
   if(path==='/admin/agent-supervisor/pause'){paused=true;return json(view());}
   if(path==='/admin/agent-messaging/scopes/state')return json({enabled:false});
   if(path==='/admin/overview')return json({inactivity_window_days:30});
-  return json({});
+  return json(SECTION_FIXTURES.has(path) ? adminFixture(path) : {});
  });
  return {writes:()=>writes};
 }

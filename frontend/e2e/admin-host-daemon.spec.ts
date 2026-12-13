@@ -1,4 +1,5 @@
 import { ownerStream } from "./owner-stream";
+import { fixture as adminFixture, SECTION_FIXTURES } from "./admin-fixtures";
 import { test, expect } from "@playwright/test";
 test("daemon indicators are separate, enabled-only, and update live", async ({
   page,
@@ -67,7 +68,7 @@ test("daemon indicators are separate, enabled-only, and update live", async ({
       });
     if (path === "/admin/insecure-approvals/pending")
       return json({ requests: [] });
-    return json({});
+    return json(SECTION_FIXTURES.has(path) ? adminFixture(path) : {});
   });
   await page.goto("/admin/hosts");
   await expect(page.getByText("daemon-1.test", {exact:true}).first()).toBeVisible({timeout:20_000});
@@ -125,7 +126,7 @@ test('closed-window daemon remains online and can be opened from host details', 
     }
     if(path==='/admin/engines/state') return json({engines:['codex','claude','grok','kimi'].map(engine=>({engine,enabled:true}))});
     if(path==='/admin/insecure-approvals/pending') return json({requests:[]});
-    return json({});
+    return json(SECTION_FIXTURES.has(path) ? adminFixture(path) : {});
   });
   await page.goto('/admin/hosts/1');
   await page.getByTestId('host-advanced').locator(':scope > summary').click();

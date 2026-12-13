@@ -1,6 +1,6 @@
 <script lang="ts">
   /** A `Table.Head` whose label is a sort toggle button — the header pattern lifted from UsersTable. */
-  import * as Table from "$lib/components/ui/table";
+  import * as Table from "#lib/components/ui/table/index.ts";
   import ArrowUp from "@lucide/svelte/icons/arrow-up";
   import ArrowDown from "@lucide/svelte/icons/arrow-down";
   import ChevronsUpDown from "@lucide/svelte/icons/chevrons-up-down";

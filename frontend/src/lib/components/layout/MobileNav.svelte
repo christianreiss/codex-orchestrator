@@ -1,17 +1,18 @@
 <script lang="ts">
   import { page } from "$app/state";
-  import { base } from "$app/paths";
+  import { resolve } from "$app/paths";
+  import { base } from "#lib/utils/base-path.ts";
   import { ACCOUNT_LINKS } from "./account-links";
-  import { MOBILE_NAV_OVERFLOW, MOBILE_NAV_PRIMARY, NAV_FOOTER, NAV_SECTIONS, isActive } from "$lib/nav";
-  import { useFleetEngines, fleetDisabledTitle } from "$lib/engines/fleet-engines";
-  import { engineLabel } from "$lib/constants/engines";
-  import { cn } from "$lib/utils/cn";
-  import { authStore } from "$lib/stores/auth";
-  import { signOut } from "$lib/auth/sign-out";
-  import * as Sheet from "$lib/components/ui/sheet";
+  import { MOBILE_NAV_OVERFLOW, MOBILE_NAV_PRIMARY, NAV_FOOTER, NAV_SECTIONS, isActive } from "#lib/nav.ts";
+  import { useFleetEngines, fleetDisabledTitle } from "#lib/engines/fleet-engines.ts";
+  import { engineLabel } from "#lib/constants/engines.ts";
+  import { cn } from "#lib/utils/cn.ts";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { signOut } from "#lib/auth/sign-out.ts";
+  import * as Sheet from "#lib/components/ui/sheet/index.ts";
   import InsecureApprovalsNavAlert from "./InsecureApprovalsNavAlert.svelte";
   import AgentsNavBadge from "./AgentsNavBadge.svelte";
-  import { insecureApprovalsPendingQuery } from "$lib/api/overview";
+  import { insecureApprovalsPendingQuery } from "#lib/api/overview.ts";
   import Menu from "@lucide/svelte/icons/menu";
   import LogOut from "@lucide/svelte/icons/log-out";
   import Keyboard from "@lucide/svelte/icons/keyboard";
@@ -47,13 +48,13 @@
       {@const Icon = item.icon}
       {@const active = isActive(item, path)}
       <li>
-        <a href={`${base}${item.route}`} class={cn("relative flex h-full min-w-0 flex-col items-center justify-center gap-1 rounded-md text-caption transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", active ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground")} aria-current={active ? "page" : undefined}>
+        <a href={resolve(item.route.slice(1))} class={cn("relative flex h-full min-w-0 flex-col items-center justify-center gap-1 rounded-md text-caption transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring", active ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground")} aria-current={active ? "page" : undefined}>
           <Icon class="h-5 w-5" /> <span class="max-w-full truncate">{item.label}</span>{#if item.id === "agents"}<AgentsNavBadge variant="tab" />{/if}
         </a>
       </li>
     {/each}
     <li>
-      <button type="button" class={cn("flex h-full w-full flex-col items-center justify-center gap-1 rounded-md text-caption transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", menuActive ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground")} onclick={() => (menuOpen = true)} aria-label={approvalsAlert ? "Open navigation menu (insecure approvals need attention)" : "Open navigation menu"} aria-expanded={menuOpen} aria-current={menuActive ? "true" : undefined}>
+      <button type="button" class={cn("flex h-full w-full flex-col items-center justify-center gap-1 rounded-md text-caption transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring", menuActive ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground")} onclick={() => (menuOpen = true)} aria-label={approvalsAlert ? "Open navigation menu (insecure approvals need attention)" : "Open navigation menu"} aria-expanded={menuOpen} aria-current={menuActive ? "true" : undefined}>
         <span class="relative"><Menu class="h-5 w-5" />{#if approvalsAlert}<span class="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-warning ring-2 ring-card" aria-hidden="true"></span>{/if}</span> <span>Menu</span>
       </button>
     </li>
@@ -76,7 +77,7 @@
                   {#each hub.menuItems as item (item.id)}
                     {@const Icon = item.icon}
                     {@const active = isActive(item, path)}
-                    <li><a href={`${base}${item.route}`} class={cn("flex min-h-12 items-center gap-3 rounded-md border px-3 py-2 text-body focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", active ? "border-primary/30 bg-primary/10 text-primary" : "bg-card hover:bg-muted")} onclick={() => (menuOpen = false)} aria-current={active ? "page" : undefined}><Icon class="h-4 w-4 shrink-0" /><span class="min-w-0"><span class="block font-medium">{item.label}</span><span class="block text-body-sm text-muted-foreground">{item.description}{#if item.engine && !$fleet.isEnabled(item.engine)}<span class="block font-medium">{fleetDisabledTitle(engineLabel(item.engine))}</span>{/if}</span></span></a></li>
+                    <li><a href={resolve(item.route.slice(1))} class={cn("flex min-h-12 items-center gap-3 rounded-md border px-3 py-2 text-body focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring", active ? "border-primary/30 bg-primary/10 text-primary" : "bg-card hover:bg-muted")} onclick={() => (menuOpen = false)} aria-current={active ? "page" : undefined}><Icon class="h-4 w-4 shrink-0" /><span class="min-w-0"><span class="block font-medium">{item.label}</span><span class="block text-body-sm text-muted-foreground">{item.description}{#if item.engine && !$fleet.isEnabled(item.engine)}<span class="block font-medium">{fleetDisabledTitle(engineLabel(item.engine))}</span>{/if}</span></span></a></li>
                   {/each}
                 </ul>
               </div>
@@ -84,7 +85,7 @@
           </div>
         </section>
       {/each}
-      <button type="button" class="flex h-9 w-full items-center gap-3 rounded-md border bg-card px-3 text-body outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring" onclick={() => { menuOpen = false; window.dispatchEvent(new CustomEvent("codex:open-shortcuts")); }}>
+      <button type="button" class="flex h-9 w-full items-center gap-3 rounded-md border bg-card px-3 text-body outline-hidden hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring" onclick={() => { menuOpen = false; window.dispatchEvent(new CustomEvent("codex:open-shortcuts")); }}>
         <Keyboard class="h-4 w-4" /> Keyboard shortcuts <kbd class="keyboard-key ml-auto">?</kbd>
       </button>
       {#if auth.authenticated && auth.user}
@@ -92,9 +93,9 @@
           <p class="mb-1 px-1 text-body-sm text-muted-foreground">{auth.user.name ?? auth.user.username}</p>
           <div class="grid grid-cols-2 gap-2">
             {#each ACCOUNT_LINKS as link (link.hash)}
-              <a href={`${base}/account${link.hash}`} class="flex h-9 items-center justify-center rounded-md border bg-card px-2 text-body-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring" onclick={() => (menuOpen = false)}>{link.label}</a>
+              <a href={resolve(`account${link.hash}`)} class="flex h-9 items-center justify-center rounded-md border bg-card px-2 text-body-sm outline-hidden hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring" onclick={() => (menuOpen = false)}>{link.label}</a>
             {/each}
-            <button type="button" class="flex h-9 items-center justify-center gap-2 rounded-md border bg-card px-2 text-body-sm text-destructive outline-none hover:bg-destructive-muted focus-visible:ring-2 focus-visible:ring-ring" onclick={signOutFromMenu}><LogOut class="h-3.5 w-3.5" />Sign out</button>
+            <button type="button" class="flex h-9 items-center justify-center gap-2 rounded-md border bg-card px-2 text-body-sm text-destructive outline-hidden hover:bg-destructive-muted focus-visible:ring-2 focus-visible:ring-ring" onclick={signOutFromMenu}><LogOut class="h-3.5 w-3.5" />Sign out</button>
           </div>
         </section>
       {/if}

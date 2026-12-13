@@ -7,13 +7,13 @@
    * coordination and the agent supervisor.
    */
   import { untrack, type Snippet } from "svelte";
-  import { hasFocus, restoreFocus } from "$lib/utils/restore-focus";
+  import { hasFocus, restoreFocus } from "#lib/utils/restore-focus.ts";
   import { createMutation, useQueryClient, type CreateQueryResult } from "@tanstack/svelte-query";
-  import { authStore } from "$lib/stores/auth";
-  import type { Capability } from "$lib/auth/capabilities";
-  import { Section, SaveState, StateBlock } from "$lib/components/page";
-  import { Switch } from "$lib/components/ui/switch";
-  import { Button } from "$lib/components/ui/button";
+  import { authStore } from "#lib/stores/auth.ts";
+  import type { Capability } from "#lib/auth/capabilities.ts";
+  import { Section, SaveState, StateBlock } from "#lib/components/page/index.ts";
+  import { Switch } from "#lib/components/ui/switch/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
 
   type Props = {
     id: string;

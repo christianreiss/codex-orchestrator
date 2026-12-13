@@ -1,16 +1,16 @@
 <script lang="ts">
-  import * as Popover from "$lib/components/ui/popover";
-  import { Button } from "$lib/components/ui/button";
-  import { Checkbox } from "$lib/components/ui/checkbox";
-  import ChatUploads from "$lib/components/portal/ChatUploads.svelte";
-  import { roomSendImmediate, type ChatRoom, type RoomDraft, type RoomEvent } from "$lib/api/roomChats";
+  import * as Popover from "#lib/components/ui/popover/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Checkbox } from "#lib/components/ui/checkbox/index.ts";
+  import ChatUploads from "#lib/components/portal/ChatUploads.svelte";
+  import { roomSendImmediate, type ChatRoom, type RoomDraft, type RoomEvent } from "#lib/api/roomChats.ts";
   import {
     NOBODY_ADDRESSED_ONLINE,
     ROOM_MEMBER_LABELS,
     nobodyAddressedOnline,
     roomPersonName,
     type RoomMemberState,
-  } from "$lib/agents/room-delivery";
+  } from "#lib/agents/room-delivery.ts";
 
   let {
     id,

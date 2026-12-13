@@ -1,6 +1,6 @@
 <script lang="ts">
   import { DropdownMenu as DropdownMenuPrimitive } from "bits-ui";
-  import { cn } from "$lib/utils/cn";
+  import { cn } from "#lib/utils/cn.ts";
 
   type Props = DropdownMenuPrimitive.GroupHeadingProps & { inset?: boolean };
   let { class: className, inset, ...rest }: Props = $props();

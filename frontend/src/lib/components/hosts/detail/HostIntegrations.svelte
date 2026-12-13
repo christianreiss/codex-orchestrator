@@ -1,13 +1,13 @@
 <script lang="ts">
   /** Advanced: priority, usage limits, update behaviour and integrations. */
   import { useQueryClient } from "@tanstack/svelte-query";
-  import { wrapperCanaryMutation } from "$lib/api/wrapper-rollout";
+  import { wrapperCanaryMutation } from "#lib/api/wrapper-rollout.ts";
   import {
     createAutoUpdateToggleMutation,
     createBrowserOsMcpToggleMutation,
     createVipToggleMutation,
-  } from "$lib/api/hosts";
-  import type { HostDetail } from "$lib/api/types";
+  } from "#lib/api/hosts.ts";
+  import type { HostDetail } from "#lib/api/types.ts";
   import ToggleRow from "../ToggleRow.svelte";
   import { runQuiet } from "./actions";
 

@@ -8,9 +8,9 @@
    * commit button: "Register host" while a hostname is typed, "Finish" once
    * the command is shown or when the operator leaves the field empty.
    */
-  import HostRegisterForm from "$lib/components/hosts/HostRegisterForm.svelte";
-  import HostInstallProgress from "$lib/components/hosts/HostInstallProgress.svelte";
-  import type { HostRegisterResponse } from "$lib/api/types";
+  import HostRegisterForm from "#lib/components/hosts/HostRegisterForm.svelte";
+  import HostInstallProgress from "#lib/components/hosts/HostInstallProgress.svelte";
+  import type { HostRegisterResponse } from "#lib/api/types.ts";
 
   type Props = {
     defaultEngines: Engine[];

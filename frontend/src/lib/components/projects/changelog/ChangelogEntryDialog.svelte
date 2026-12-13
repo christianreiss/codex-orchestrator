@@ -3,23 +3,23 @@
    * Create or edit one changelog entry as the operator. The operator may edit
    * every entry, including ones agents wrote; every save stays in Activity.
    */
-  import DraftGuard from "$lib/components/page/DraftGuard.svelte";
+  import DraftGuard from "#lib/components/page/DraftGuard.svelte";
   import { toast } from "svelte-sonner";
   import { createMutation, useQueryClient } from "@tanstack/svelte-query";
-  import * as Dialog from "$lib/components/ui/dialog";
-  import { Button } from "$lib/components/ui/button";
-  import { Input } from "$lib/components/ui/input";
-  import { Label } from "$lib/components/ui/label";
-  import { Textarea } from "$lib/components/ui/textarea";
-  import { SimpleSelect } from "$lib/components/ui/select";
-  import { ApiError } from "$lib/api/client";
+  import * as Dialog from "#lib/components/ui/dialog/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Label } from "#lib/components/ui/label/index.ts";
+  import { Textarea } from "#lib/components/ui/textarea/index.ts";
+  import { SimpleSelect } from "#lib/components/ui/select/index.ts";
+  import { ApiError } from "#lib/api/client.ts";
   import {
     CHANGELOG_KINDS,
     createChangelogEntry,
     projectKeys,
     updateChangelogEntry,
     type ChangelogEntry,
-  } from "$lib/api/projects";
+  } from "#lib/api/projects.ts";
 
   type Props = {
     open: boolean;

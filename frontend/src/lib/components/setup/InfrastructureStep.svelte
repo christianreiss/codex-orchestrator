@@ -5,9 +5,9 @@
    */
   import CircleCheck from "@lucide/svelte/icons/circle-check";
   import CircleX from "@lucide/svelte/icons/circle-x";
-  import { Alert, AlertDescription, AlertTitle } from "$lib/components/ui/alert";
-  import { Button } from "$lib/components/ui/button";
-  import type { SetupCheck } from "$lib/api/setup";
+  import { Alert, AlertDescription, AlertTitle } from "#lib/components/ui/alert/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import type { SetupCheck } from "#lib/api/setup.ts";
 
   let { checks, warnings, checking, paused, refreshError, onRecheck }: {
     checks: SetupCheck[];

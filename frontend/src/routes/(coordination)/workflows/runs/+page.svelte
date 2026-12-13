@@ -1,18 +1,18 @@
 <script lang="ts">
   import { createQuery, keepPreviousData } from "@tanstack/svelte-query";
   import { untrack } from "svelte";
-  import { base } from "$app/paths";
-  import { workflowsApi, workflowRunKeys, workflowKeys } from "$lib/api/workflows";
-  import { agentMessagingAddressesQuery } from "$lib/api/agentMessaging";
-  import { authStore } from "$lib/stores/auth";
-  import { UrlFilters } from "$lib/utils/url-filters.svelte";
-  import { PageShell, Toolbar, DataTable, StateBlock, Timestamp } from "$lib/components/page";
-  import { Button } from "$lib/components/ui/button";
-  import { SimpleSelect } from "$lib/components/ui/select";
-  import * as Table from "$lib/components/ui/table";
-  import WorkflowStatus from "$lib/components/workflows/WorkflowStatus.svelte";
-  import { statusLabel } from "$lib/components/workflows/helpers";
-  import { engineLabel } from "$lib/constants/engines";
+  import { resolve } from "$app/paths";
+  import { workflowsApi, workflowRunKeys, workflowKeys } from "#lib/api/workflows.ts";
+  import { agentMessagingAddressesQuery } from "#lib/api/agentMessaging.ts";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { UrlFilters } from "#lib/utils/url-filters.svelte.ts";
+  import { PageShell, Toolbar, DataTable, StateBlock, Timestamp } from "#lib/components/page/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { SimpleSelect } from "#lib/components/ui/select/index.ts";
+  import * as Table from "#lib/components/ui/table/index.ts";
+  import WorkflowStatus from "#lib/components/workflows/WorkflowStatus.svelte";
+  import { statusLabel } from "#lib/components/workflows/helpers.ts";
+  import { engineLabel } from "#lib/constants/engines.ts";
   const canRead = $derived($authStore.can("workflows.read"));
   // `cursor` rides along in the URL so Back from a run restores the page; any other filter resets it.
   const filterState = new UrlFilters({ search: "", workflow_id: "", status: "", outcome: "", agent_address_id: "", evaluation: "", cursor: "" });
@@ -31,7 +31,7 @@
   const only = (value: string, options: { value: string; label: string }[]) => (value && !options.some((o) => o.value === value) ? [...options, { value, label: value }] : options);
 </script>
 <PageShell title="Workflow runs" description="Follow active work, resolve uncertainty and inspect completed reports." width="wide">
-  {#snippet actions()}<Button href={`${base}/workflows`} variant="outline">Workflow catalog</Button>{/snippet}
+  {#snippet actions()}<Button href={resolve("workflows")} variant="outline">Workflow catalog</Button>{/snippet}
   {#if !canRead}<StateBlock state="denied" message="Workflow access required" capability="workflows.read" />{:else}
     {#if list.data?.enabled === false}<p class="rounded-md border bg-muted p-3 text-body-sm">Workflows are disabled. Existing runs may finish and be evaluated; their reports remain available.</p>{/if}
     <Toolbar bind:search={filterState.values.search} searchPlaceholder="Find runs" count={list.data ? `${list.data.items.length} on this page` : undefined} filtersActive={filterState.active} onClearFilters={() => filterState.clear()}>
@@ -45,7 +45,7 @@
     </Toolbar>
     <DataTable items={list.data?.items} loading={list.isFetching} error={list.error} onRetry={() => list.refetch()} caption="Workflow runs" emptyTitle="No runs prepared" emptyDescription="Choose a workflow to prepare its first run." filtered={filterState.active} onClearFilters={() => filterState.clear()}>
       {#snippet head()}<Table.Head>Run</Table.Head><Table.Head>Progress</Table.Head><Table.Head>Outcome</Table.Head><Table.Head>Evaluation</Table.Head><Table.Head>Updated</Table.Head>{/snippet}
-      {#snippet row(run)}<Table.Row><Table.Cell><a class="font-medium underline underline-offset-4" href={`${base}/workflows/runs/${run.run_id}`}>{run.title}</a><p class="mt-1 text-body-sm text-muted-foreground">{run.workflow_slug ?? run.workflow_id} · v{run.workflow_version}</p></Table.Cell><Table.Cell><WorkflowStatus value={run.status} />{#if run.status === "pending" && run.preparation}<p class="mt-1 text-body-sm text-muted-foreground">{run.preparation.phase === "clarifying" ? "Questions to clarify" : run.preparation.phase === "awaiting_confirmation" ? "Awaiting confirmation" : "Ready to execute"}</p>{/if}</Table.Cell><Table.Cell>{#if run.outcome}<WorkflowStatus value={run.outcome} />{:else}<span class="text-body-sm text-muted-foreground">Work not finished</span>{/if}</Table.Cell><Table.Cell>{statusLabel(run.evaluation?.status ?? (run.status === "evaluating" ? "pending" : "not_due"))}</Table.Cell><Table.Cell><Timestamp value={run.updated_at} /></Table.Cell></Table.Row>{/snippet}
+      {#snippet row(run)}<Table.Row><Table.Cell><a class="font-medium underline underline-offset-4" href={resolve(`workflows/runs/${run.run_id}`)}>{run.title}</a><p class="mt-1 text-body-sm text-muted-foreground">{run.workflow_slug ?? run.workflow_id} · v{run.workflow_version}</p></Table.Cell><Table.Cell><WorkflowStatus value={run.status} />{#if run.status === "pending" && run.preparation}<p class="mt-1 text-body-sm text-muted-foreground">{run.preparation.phase === "clarifying" ? "Questions to clarify" : run.preparation.phase === "awaiting_confirmation" ? "Awaiting confirmation" : "Ready to execute"}</p>{/if}</Table.Cell><Table.Cell>{#if run.outcome}<WorkflowStatus value={run.outcome} />{:else}<span class="text-body-sm text-muted-foreground">Work not finished</span>{/if}</Table.Cell><Table.Cell>{statusLabel(run.evaluation?.status ?? (run.status === "evaluating" ? "pending" : "not_due"))}</Table.Cell><Table.Cell><Timestamp value={run.updated_at} /></Table.Cell></Table.Row>{/snippet}
     </DataTable>
     <div class="flex gap-2">{#if filterState.values.cursor}<Button variant="outline" onclick={() => (filterState.values.cursor = "")}>First page</Button>{/if}{#if list.data?.next_cursor != null}<Button variant="outline" onclick={() => (filterState.values.cursor = String(list.data!.next_cursor))}>Next page</Button>{/if}</div>
   {/if}

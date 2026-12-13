@@ -1,20 +1,20 @@
 <script lang="ts">
-  import { UrlFilters } from "$lib/utils/url-filters.svelte";
-  import Timestamp from "$lib/components/page/Timestamp.svelte";
+  import { UrlFilters } from "#lib/utils/url-filters.svelte.ts";
+  import Timestamp from "#lib/components/page/Timestamp.svelte";
   import { toast } from "svelte-sonner";
   import Download from "@lucide/svelte/icons/download";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import Copy from "@lucide/svelte/icons/copy";
   import FileUp from "@lucide/svelte/icons/file-up";
-  import { authStore } from "$lib/stores/auth";
-  import { DataTable, PageShell, StateBlock, Toolbar } from "$lib/components/page";
-  import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
-  import TransferLimitsSection from "$lib/components/transfers/TransferLimitsSection.svelte";
-  import TransferAuditSheet from "$lib/components/transfers/TransferAuditSheet.svelte";
-  import RowActions, { type RowAction } from "$lib/components/data-table/RowActions.svelte";
-  import * as Table from "$lib/components/ui/table";
-  import { Badge } from "$lib/components/ui/badge";
-  import { formatMib } from "$lib/utils/format";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { DataTable, PageShell, StateBlock, Toolbar } from "#lib/components/page/index.ts";
+  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
+  import TransferLimitsSection from "#lib/components/transfers/TransferLimitsSection.svelte";
+  import TransferAuditSheet from "#lib/components/transfers/TransferAuditSheet.svelte";
+  import RowActions, { type RowAction } from "#lib/components/data-table/RowActions.svelte";
+  import * as Table from "#lib/components/ui/table/index.ts";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
+  import { formatMib } from "#lib/utils/format.ts";
   import {
     transferDeleteMutation,
     transferDownloadMutation,
@@ -23,7 +23,7 @@
     transferStateQuery,
     transferStatusLabel,
     type TransferRow,
-  } from "$lib/api/transfers";
+  } from "#lib/api/transfers.ts";
 
   const stateQuery = transferStateQuery();
   const listQuery = transferListQuery();

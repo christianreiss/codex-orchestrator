@@ -11,7 +11,7 @@
    * operator chose. Risk is communicated by the level's label and description.
    */
   import { Slider as SliderPrimitive } from "bits-ui";
-  import { cn } from "$lib/utils/cn";
+  import { cn } from "#lib/utils/cn.ts";
 
   type Props = {
     value: number;
@@ -59,6 +59,6 @@
   <SliderPrimitive.Thumb
     index={0}
     aria-label={ariaLabel}
-    class="block size-4 rounded-full border border-primary/50 bg-background shadow-none ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50"
+    class="block size-4 rounded-full border border-primary/50 bg-background shadow-none ring-offset-background transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50"
   />
 </SliderPrimitive.Root>

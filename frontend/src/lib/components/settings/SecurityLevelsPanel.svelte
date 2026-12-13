@@ -11,17 +11,17 @@
    * The derived column therefore always names its governing axis, and marks a
    * step `prose only` where the neighbouring level produces the same config.
    */
-  import { Badge } from "$lib/components/ui/badge";
-  import { Label } from "$lib/components/ui/label";
-  import { Slider } from "$lib/components/ui/slider";
-  import * as Card from "$lib/components/ui/card";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
+  import { Label } from "#lib/components/ui/label/index.ts";
+  import { Slider } from "#lib/components/ui/slider/index.ts";
+  import * as Card from "#lib/components/ui/card/index.ts";
   import {
     axesModifiedFrom,
     matchingPreset,
     type SecurityAxisId,
     type SecurityLevelCatalog,
     type SecurityLevels,
-  } from "$lib/api/agentPolicyProfiles";
+  } from "#lib/api/agentPolicyProfiles.ts";
 
   type Props = {
     catalog: SecurityLevelCatalog | null;

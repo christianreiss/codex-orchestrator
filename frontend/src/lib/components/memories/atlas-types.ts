@@ -1,5 +1,5 @@
 import type { Node } from "@xyflow/svelte";
-import type { MemoryGraphNode } from "$lib/api/memories";
+import type { MemoryGraphNode } from "#lib/api/memories.ts";
 
 export interface AtlasNodeData extends Record<string, unknown> {
   memory: MemoryGraphNode;

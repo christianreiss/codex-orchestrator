@@ -3,9 +3,9 @@
    * The Library's type filter: one segmented strip of links, shared by the
    * list and the agent-rules screen so the whole hub reads as one page.
    */
-  import { base } from "$app/paths";
-  import { cn } from "$lib/utils/cn";
-  import { useFleetEngines } from "$lib/engines/fleet-engines";
+  import { resolve } from "$app/paths";
+  import { cn } from "#lib/utils/cn.ts";
+  import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
   import { CLAUDE_ONLY_NOTE, libraryListHref, libraryTypeMeta, offeredLibraryTypes, type LibraryTypeId } from "./library-types";
 
   let { active }: { active: LibraryTypeId } = $props();
@@ -18,13 +18,13 @@
     {#each types as type (type.id)}
       <li>
         <a
-          href={`${base}${libraryListHref(type.id)}`}
+          href={resolve(libraryListHref(type.id).slice(1))}
           aria-current={active === type.id ? "page" : undefined}
           title={type.canonical ? `${type.label} (${type.canonical})` : undefined}
           class={cn(
-            "inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-body-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            "inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-body-sm transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
             active === type.id
-              ? "bg-background font-medium text-foreground shadow-sm"
+              ? "bg-background font-medium text-foreground shadow-xs"
               : "text-muted-foreground hover:text-foreground",
           )}
         >

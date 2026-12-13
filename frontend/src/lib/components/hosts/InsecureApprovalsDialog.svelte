@@ -8,15 +8,15 @@
 </script>
 
 <script lang="ts">
-  import { StateBlock } from "$lib/components/page";
-  import * as Dialog from "$lib/components/ui/dialog";
-  import * as Tabs from "$lib/components/ui/tabs";
-  import { Button } from "$lib/components/ui/button";
-  import { CopyButton } from "$lib/components/ui/copy-button";
-  import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
+  import { StateBlock } from "#lib/components/page/index.ts";
+  import * as Dialog from "#lib/components/ui/dialog/index.ts";
+  import * as Tabs from "#lib/components/ui/tabs/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { CopyButton } from "#lib/components/ui/copy-button/index.ts";
+  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
   import { useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
-  import { browser } from "$app/environment";
+  import { browser } from "$app/env";
   import {
     insecureKeys,
     insecureSummaryQuery,
@@ -31,8 +31,8 @@
     createRevokeDomainMutation,
     createOpenFleetWindowMutation,
     createCloseFleetWindowMutation,
-  } from "$lib/api/insecure";
-  import { ApiError } from "$lib/api/client";
+  } from "#lib/api/insecure.ts";
+  import { ApiError } from "#lib/api/client.ts";
   import InsecureCountdown from "./InsecureCountdown.svelte";
   import FleetInsecureWindowCard from "./FleetInsecureWindowCard.svelte";
   import InsecureWindowPopover from "./InsecureWindowPopover.svelte";
@@ -45,8 +45,8 @@
   import { untrack } from "svelte";
   import { slide } from "svelte/transition";
   import type { Readable } from "svelte/store";
-  import type { WsEvent } from "$lib/ws/client";
-  import type { InsecureApprovalRequest } from "$lib/api/types";
+  import type { WsEvent } from "#lib/ws/client.ts";
+  import type { InsecureApprovalRequest } from "#lib/api/types.ts";
   import {
     resolutions,
     markResolved,
@@ -55,7 +55,7 @@
     deniedOutcome,
     OUTCOME_LABELS,
     type ResolutionOutcome,
-  } from "$lib/stores/insecure-resolutions";
+  } from "#lib/stores/insecure-resolutions.ts";
 
   type Props = {
     open: boolean;

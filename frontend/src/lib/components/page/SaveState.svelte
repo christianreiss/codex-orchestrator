@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ApiError } from "$lib/api/client";
+  import { ApiError } from "#lib/api/client.ts";
   let { pending = false, error = null, dirty = false, saved = false }: {
     pending?: boolean; error?: unknown; dirty?: boolean; saved?: boolean;
   } = $props();

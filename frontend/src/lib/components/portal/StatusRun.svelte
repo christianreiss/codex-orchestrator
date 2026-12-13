@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { EventRow } from "$lib/portal/types";
+  import type { EventRow } from "#lib/portal/types.ts";
   import StatusLine from "./StatusLine.svelte";
 
   // Collapsing these runs is what physically stops progress chatter from
@@ -16,7 +16,7 @@
     <button
       type="button"
       class="rounded-md px-2 py-0.5 text-caption text-muted-foreground transition hover:text-foreground
-             focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+             focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
       onclick={() => (open = false)}
     >Hide {events.length} status updates</button>
   </div>
@@ -25,7 +25,7 @@
     <button
       type="button"
       class="rounded-md px-2 py-0.5 text-caption text-muted-foreground transition hover:text-foreground
-             focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+             focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
       onclick={() => (open = true)}
       aria-expanded="false"
     >⋯ {events.length} status updates</button>

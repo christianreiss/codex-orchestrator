@@ -6,26 +6,26 @@
    */
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { goto } from "$app/navigation";
-  import { base } from "$app/paths";
+  import { resolve } from "$app/paths";
   import { toast } from "svelte-sonner";
   import Save from "@lucide/svelte/icons/save";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import Trash2 from "@lucide/svelte/icons/trash-2";
-  import { ApiError } from "$lib/api/client";
-  import type { ArtifactStorePayload, ArtifactView } from "$lib/api/types";
-  import { CLAUDE_MODELS, INHERIT_MODEL, SUBAGENT_COLORS } from "$lib/constants/models";
-  import { asString, asStringArray } from "$lib/utils/artifact";
-  import { DocumentEditor, PageShell, StateBlock } from "$lib/components/page";
-  import { Badge } from "$lib/components/ui/badge";
-  import { Button } from "$lib/components/ui/button";
-  import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
-  import { FormField } from "$lib/components/ui/form-field";
-  import { Input } from "$lib/components/ui/input";
-  import { ModelSelect } from "$lib/components/ui/model-select";
-  import * as Select from "$lib/components/ui/select";
-  import { Textarea } from "$lib/components/ui/textarea";
-  import RepeatableList from "$lib/components/authoring/RepeatableList.svelte";
-  import MdPreview from "$lib/components/authoring/MdPreview.svelte";
+  import { ApiError } from "#lib/api/client.ts";
+  import type { ArtifactStorePayload, ArtifactView } from "#lib/api/types.ts";
+  import { CLAUDE_MODELS, INHERIT_MODEL, SUBAGENT_COLORS } from "#lib/constants/models.ts";
+  import { asString, asStringArray } from "#lib/utils/artifact.ts";
+  import { DocumentEditor, PageShell, StateBlock } from "#lib/components/page/index.ts";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
+  import { FormField } from "#lib/components/ui/form-field/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { ModelSelect } from "#lib/components/ui/model-select/index.ts";
+  import * as Select from "#lib/components/ui/select/index.ts";
+  import { Textarea } from "#lib/components/ui/textarea/index.ts";
+  import RepeatableList from "#lib/components/authoring/RepeatableList.svelte";
+  import MdPreview from "#lib/components/authoring/MdPreview.svelte";
   import { ARTIFACT_APIS, DOC_LISTS, libraryListHref, type ArtifactTypeId } from "./library-types";
 
   let { type, slug }: { type: ArtifactTypeId; slug: string } = $props();
@@ -33,7 +33,7 @@
   const qc = useQueryClient();
   const cfg = $derived(ARTIFACT_APIS[type]);
   const singular = $derived(DOC_LISTS[type].singular);
-  const listHref = $derived(`${base}${libraryListHref(type)}`);
+  const listHref = $derived(resolve(libraryListHref(type).slice(1)));
 
   const query = createQuery<ArtifactView>(
     () => ({ queryKey: cfg.keys.detail(slug), queryFn: () => cfg.api.get(slug) }),

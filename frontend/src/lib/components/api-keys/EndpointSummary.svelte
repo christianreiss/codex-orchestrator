@@ -4,12 +4,12 @@
    * off the key list's toolbar. Reference information, not the page's data.
    */
   import Globe from "@lucide/svelte/icons/globe";
-  import * as Popover from "$lib/components/ui/popover";
-  import { Button } from "$lib/components/ui/button";
-  import { CopyButton } from "$lib/components/ui/copy-button";
-  import { Skeleton } from "$lib/components/ui/skeleton";
-  import { apiStateQuery, apiSurfacesQuery, engineStateQuery } from "$lib/api/settings";
-  import type { ApiBackendEngine, ApiKeyEngine } from "$lib/api/types";
+  import * as Popover from "#lib/components/ui/popover/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { CopyButton } from "#lib/components/ui/copy-button/index.ts";
+  import { Skeleton } from "#lib/components/ui/skeleton/index.ts";
+  import { apiStateQuery, apiSurfacesQuery, engineStateQuery } from "#lib/api/settings.ts";
+  import type { ApiBackendEngine, ApiKeyEngine } from "#lib/api/types.ts";
   import { answeredByLabel, surfaceKeys, surfaceLabel, surfaceStatus } from "./gateway-model";
   import { BACKEND_LABEL } from "./connection";
 
@@ -64,7 +64,7 @@
           <li class="grid grid-cols-[1fr_auto] items-center gap-x-2 gap-y-0.5 py-2" data-endpoint={row.surface}>
             <button
               type="button"
-              class="w-fit rounded-md text-left text-body font-medium underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              class="w-fit rounded-md text-left text-body font-medium underline-offset-4 hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               aria-label={`Show ${surfaceLabel(row.surface)} keys`}
               onclick={() => { onSelect(surfaceKeys(row.surface)); open = false; }}
             >{surfaceLabel(row.surface)}</button>

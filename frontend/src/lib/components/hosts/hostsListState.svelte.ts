@@ -11,8 +11,8 @@ import {
   hostStatusKind,
   hostStatusLabel,
   type HostFilterId,
-} from "$lib/api/hosts";
-import type { HostListItem } from "$lib/api/types";
+} from "#lib/api/hosts.ts";
+import type { HostListItem } from "#lib/api/types.ts";
 import { attentionCount, hostAttention, type AttentionItem } from "./hostAttention";
 
 export type StatusFilter = "all" | "online" | "offline" | "attention";
@@ -156,11 +156,11 @@ export class HostsListState {
   });
 
   #patch(change: (url: URL) => void): void {
-    const url = new URL(page.url);
+    const url = new URL(page.url.href);
     change(url);
     // A legacy `filter` param is folded into status/flag the first time anything changes.
     url.searchParams.delete("filter");
-    void goto(url, { replaceState: true, keepFocus: true, noScroll: true });
+    void goto(url, { replace: true, reset: false });
   }
 
   setStatus(value: StatusFilter): void {

@@ -1,17 +1,17 @@
 <script lang="ts">
   import PhonePairingProgress from "./PhonePairingProgress.svelte";
-  import { wsStatus } from "$lib/stores/ws-status";
-  import Timestamp from "$lib/components/page/Timestamp.svelte";
+  import { wsStatus } from "#lib/stores/ws-status.ts";
+  import Timestamp from "#lib/components/page/Timestamp.svelte";
   /** Pair and revoke Android and KDE Plasma companions for the signed-in user. */
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
-  import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
-  import { Badge } from "$lib/components/ui/badge";
+  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
   import QRCode from "qrcode";
   import { toast } from "svelte-sonner";
-  import { api } from "$lib/api/client";
-  import { Button } from "$lib/components/ui/button";
-  import * as Dialog from "$lib/components/ui/dialog";
-  import { StateBlock } from "$lib/components/page";
+  import { api } from "#lib/api/client.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import * as Dialog from "#lib/components/ui/dialog/index.ts";
+  import { StateBlock } from "#lib/components/page/index.ts";
 
   type Device = { id: string; name: string; created_at: string; last_seen_at: string; revoked_at: string | null };
   const qc = useQueryClient();

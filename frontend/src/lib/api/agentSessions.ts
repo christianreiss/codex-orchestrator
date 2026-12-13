@@ -10,8 +10,8 @@ import { get } from "svelte/store";
 import { api } from "./client";
 import { authStore } from "../stores/auth";
 import { createSessionWriter } from "./session-write";
-import type { Agent, EventRow, PresenceTimings } from "$lib/portal/types";
-import type { DeliveryView, LastOperatorMessage, LivenessCode, MessageDelivery, NeedsOperator } from "$lib/agents/types";
+import type { Agent, EventRow, PresenceTimings } from "#lib/portal/types.ts";
+import type { DeliveryView, LastOperatorMessage, LivenessCode, MessageDelivery, NeedsOperator } from "#lib/agents/types.ts";
 
 /** What the Git Director and Agent Messaging know about a session's work. */
 export interface SessionWork {

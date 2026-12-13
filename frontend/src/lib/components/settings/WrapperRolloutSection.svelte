@@ -1,19 +1,19 @@
 <script lang="ts">
-  import { hasFocus, restoreFocus } from "$lib/utils/restore-focus";
-  import { formatDateTime } from "$lib/utils/format";
-  import { Section, StateBlock } from "$lib/components/page";
-  import { authStore } from "$lib/stores/auth";
-  import { Badge } from "$lib/components/ui/badge";
-  import { Button } from "$lib/components/ui/button";
-  import { Switch } from "$lib/components/ui/switch";
-  import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
+  import { hasFocus, restoreFocus } from "#lib/utils/restore-focus.ts";
+  import { formatDateTime } from "#lib/utils/format.ts";
+  import { Section, StateBlock } from "#lib/components/page/index.ts";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Switch } from "#lib/components/ui/switch/index.ts";
+  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
   import {
     wrapperRolloutActionMutation,
     wrapperRolloutEnabledMutation,
     wrapperRolloutQuery,
     type RolloutAction,
     type RolloutStatus,
-  } from "$lib/api/wrapper-rollout";
+  } from "#lib/api/wrapper-rollout.ts";
 
   const query = wrapperRolloutQuery();
   const action = wrapperRolloutActionMutation();

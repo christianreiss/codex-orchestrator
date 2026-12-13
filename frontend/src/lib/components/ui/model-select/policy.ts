@@ -1,6 +1,6 @@
-import type { ModelOption } from '$lib/constants/models';
-import type { Engine } from '$lib/constants/engines';
-import type { ModelPolicy } from '$lib/api/model-policy';
+import type { ModelOption } from '#lib/constants/models.ts';
+import type { Engine } from '#lib/constants/engines.ts';
+import type { ModelPolicy } from '#lib/api/model-policy.ts';
 export function modelOptionsEngine(options: ModelOption[]): Engine | null {
   if (options.some(option => option.value.startsWith('gpt-'))) return 'codex';
   if (options.some(option => option.value.startsWith('claude-'))) return 'claude';

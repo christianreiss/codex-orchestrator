@@ -1,7 +1,7 @@
 <script lang="ts">
   /** A titled block on the page surface. No card, no border: sections are separated by space and a heading. */
   import type { Snippet } from "svelte";
-  import { cn } from "$lib/utils/cn";
+  import { cn } from "#lib/utils/cn.ts";
 
   type Props = {
     title: string;

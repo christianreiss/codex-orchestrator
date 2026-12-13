@@ -8,11 +8,11 @@
    * that will be written, how many pending requests it clears, and whether the
    * allow ever lapses.
    */
-  import * as Popover from "$lib/components/ui/popover";
-  import { Button } from "$lib/components/ui/button";
-  import { Input } from "$lib/components/ui/input";
-  import { Checkbox } from "$lib/components/ui/checkbox";
-  import { Label } from "$lib/components/ui/label";
+  import * as Popover from "#lib/components/ui/popover/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Checkbox } from "#lib/components/ui/checkbox/index.ts";
+  import { Label } from "#lib/components/ui/label/index.ts";
   import Globe from "@lucide/svelte/icons/globe";
 
   type Props = {

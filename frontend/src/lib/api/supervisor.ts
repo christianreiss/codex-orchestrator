@@ -1,5 +1,5 @@
 import { createQuery, createMutation, useQueryClient } from '@tanstack/svelte-query';
-import { authStore } from '$lib/stores/auth';
+import { authStore } from '#lib/stores/auth.ts';
 import { fromStore } from 'svelte/store';
 import { apiFetch } from './client';
 export interface SupervisorWork {

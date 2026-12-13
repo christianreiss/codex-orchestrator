@@ -5,7 +5,7 @@ import type {
   GitStaleWorktreeRow,
   GitVerdict,
   GitWorktreeRow,
-} from "$lib/api/gitDirector";
+} from "#lib/api/gitDirector.ts";
 
 export type GitView = "merges" | "worktrees" | "history" | "settings";
 export const GIT_VIEWS: readonly GitView[] = ["merges", "worktrees", "history", "settings"];

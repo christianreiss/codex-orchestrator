@@ -1,12 +1,12 @@
 <script lang="ts">
   import { createMutation, useQueryClient } from "@tanstack/svelte-query";
-  import { workflowsApi, workflowRunKeys, type WorkflowRun } from "$lib/api/workflows";
-  import { ApiError } from "$lib/api/client";
-  import { Section, SaveState } from "$lib/components/page";
-  import { Button } from "$lib/components/ui/button";
-  import { Textarea } from "$lib/components/ui/textarea";
-  import { Input } from "$lib/components/ui/input";
-  import { FormField } from "$lib/components/ui/form-field";
+  import { workflowsApi, workflowRunKeys, type WorkflowRun } from "#lib/api/workflows.ts";
+  import { ApiError } from "#lib/api/client.ts";
+  import { Section, SaveState } from "#lib/components/page/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Textarea } from "#lib/components/ui/textarea/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { FormField } from "#lib/components/ui/form-field/index.ts";
   let { run, allowed = false }: { run: WorkflowRun; allowed?: boolean } = $props();
   let reason = $state(""), target = $state(""), pending = $state<{ fingerprint: string; id: string } | null>(null), saved = $state(false);
   const client = useQueryClient();

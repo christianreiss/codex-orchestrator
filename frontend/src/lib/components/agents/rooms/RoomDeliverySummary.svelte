@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ROOM_RECIPIENT_LABELS, roomAskText, type RoomAsk, type RoomRecipientState } from "$lib/agents/room-delivery";
+  import { ROOM_RECIPIENT_LABELS, roomAskText, type RoomAsk, type RoomRecipientState } from "#lib/agents/room-delivery.ts";
 
   /** How far one own room message got: "2 of 3 answered · 1 working", expandable per recipient. */
   let { ask }: { ask: RoomAsk } = $props();

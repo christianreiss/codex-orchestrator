@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { api, ApiError } from "$lib/api/client";
-  import Timestamp from "$lib/components/page/Timestamp.svelte";
+  import { api, ApiError } from "#lib/api/client.ts";
+  import Timestamp from "#lib/components/page/Timestamp.svelte";
   /**
    * The delivery log: every message as a chat bubble with its decoded text and
    * time (one audited read per load, `agent_messaging.reveal_content`), the
@@ -11,13 +11,13 @@
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { page } from "$app/state";
   import { goto } from "$app/navigation";
-  import { base } from "$app/paths";
+  import { resolve } from "$app/paths";
   import { toast } from "svelte-sonner";
-  import { Button } from "$lib/components/ui/button";
-  import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
-  import { StateBlock } from "$lib/components/page";
-  import { authStore } from "$lib/stores/auth";
-  import { formatBytes } from "$lib/utils/format";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
+  import { StateBlock } from "#lib/components/page/index.ts";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { formatBytes } from "#lib/utils/format.ts";
   import {
     agentMessageRedriveMutation,
     agentMessagingKeys,
@@ -25,7 +25,7 @@
     agentMessagingTranscriptQuery,
     approveAgentFreshStart,
     type AgentMessageMetadata,
-  } from "$lib/api/agentMessaging";
+  } from "#lib/api/agentMessaging.ts";
   import MessageThread from "./MessageThread.svelte";
   import ReasonDialog from "./ReasonDialog.svelte";
   import type { MessagingFilters } from "./messaging-filters.svelte";
@@ -63,9 +63,9 @@
   let freshUncertain = $state(false);
 
   function clearMessageLink() {
-    const url = new URL(page.url);
+    const url = new URL(page.url.href);
     url.searchParams.delete("message_id");
-    void goto(url, { replaceState: true, keepFocus: true, noScroll: true });
+    void goto(url, { replace: true, reset: false });
   }
 
   async function redriveMessage(item: AgentMessageMetadata) {
@@ -100,7 +100,7 @@
     canMutate && m.work_kind && m.kind !== "schedule" && m.last_error_code === "native_transcript_missing" && (m.status === "dead" || m.status === "ambiguous");
   const canRedrive = (m: AgentMessageMetadata) =>
     canMutate && m.kind !== "schedule" && m.kind !== "presence_notice" && (m.status === "dead" || m.status === "ambiguous");
-  const retained = (id: string) => `${base}/agent-messaging?view=deliveries&message_id=${id}`;
+  const retained = (id: string) => resolve(`agent-messaging?view=deliveries&message_id=${id}`);
 </script>
 
 {#snippet plumbing(message: AgentMessageMetadata)}

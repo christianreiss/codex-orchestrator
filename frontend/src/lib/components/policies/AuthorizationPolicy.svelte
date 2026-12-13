@@ -1,11 +1,11 @@
 <script lang="ts">
-  import { SimpleSelect } from "$lib/components/ui/select";
-  import { formatDateTime } from "$lib/utils/format";
-  import { authorizationQuery, authorizationMutation } from "$lib/api/settings";
-  import { authStore } from "$lib/stores/auth";
-  import { Button } from "$lib/components/ui/button";
-  import * as Table from "$lib/components/ui/table";
-  import { DataTable } from "$lib/components/page";
+  import { SimpleSelect } from "#lib/components/ui/select/index.ts";
+  import { formatDateTime } from "#lib/utils/format.ts";
+  import { authorizationQuery, authorizationMutation } from "#lib/api/settings.ts";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import * as Table from "#lib/components/ui/table/index.ts";
+  import { DataTable } from "#lib/components/page/index.ts";
   import PolicyRow from "./PolicyRow.svelte";
   const query = authorizationQuery();
   const mutation = authorizationMutation();

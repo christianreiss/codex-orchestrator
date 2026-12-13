@@ -1,20 +1,20 @@
 <script lang="ts">
   import { goto } from "$app/navigation";
-  import { base } from "$app/paths";
+  import { resolve } from "$app/paths";
   import Server from "@lucide/svelte/icons/server";
   import Plus from "@lucide/svelte/icons/plus";
   import ShieldAlert from "@lucide/svelte/icons/shield-alert";
-  import { DataTable, StateBlock } from "$lib/components/page";
-  import * as Table from "$lib/components/ui/table";
-  import { Button } from "$lib/components/ui/button";
-  import { CopyButton } from "$lib/components/ui/copy-button";
-  import * as Popover from "$lib/components/ui/popover";
-  import { cn } from "$lib/utils/cn";
-  import SortableHead from "$lib/components/data-table/SortableHead.svelte";
-  import { hostDaemonsQuery } from "$lib/api/hostDaemons";
-  import { hostLastSeen, hostStatusKind, isInsecureWindowActive } from "$lib/api/hosts";
-  import { accessDenied, errorText } from "$lib/api/access-denied";
-  import Timestamp from "$lib/components/page/Timestamp.svelte";
+  import { DataTable, StateBlock } from "#lib/components/page/index.ts";
+  import * as Table from "#lib/components/ui/table/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { CopyButton } from "#lib/components/ui/copy-button/index.ts";
+  import * as Popover from "#lib/components/ui/popover/index.ts";
+  import { cn } from "#lib/utils/cn.ts";
+  import SortableHead from "#lib/components/data-table/SortableHead.svelte";
+  import { hostDaemonsQuery } from "#lib/api/hostDaemons.ts";
+  import { hostLastSeen, hostStatusKind, isInsecureWindowActive } from "#lib/api/hosts.ts";
+  import { accessDenied, errorText } from "#lib/api/access-denied.ts";
+  import Timestamp from "#lib/components/page/Timestamp.svelte";
   import DaemonIndicator from "./DaemonIndicator.svelte";
   import EngineChips from "./EngineChips.svelte";
   import InsecureCountdown from "./InsecureCountdown.svelte";
@@ -46,7 +46,7 @@
   function open(event: MouseEvent, id: number): void {
     // Real links and buttons inside the row keep their own behaviour.
     if ((event.target as HTMLElement).closest("a,button")) return;
-    void goto(`${base}/hosts/${id}`);
+    void goto(resolve(`hosts/${id}`));
   }
 </script>
 
@@ -80,7 +80,7 @@
     <Table.Row class="cursor-pointer" onclick={(event: MouseEvent) => open(event, host.id)} data-host-id={host.id}>
       <Table.Cell class="w-1/4 max-w-[18rem] lg:min-w-48">
         <span class="flex items-start gap-1">
-          <a href={`${base}/hosts/${host.id}`} aria-label={host.fqdn} class="block min-w-0 whitespace-normal font-mono font-medium [overflow-wrap:anywhere] hover:underline">{#each host.fqdn.split(".") as label, i}{#if i > 0}.<wbr />{/if}{label}{/each}</a>
+          <a href={resolve(`hosts/${host.id}`)} aria-label={host.fqdn} class="block min-w-0 whitespace-normal font-mono font-medium [overflow-wrap:anywhere] hover:underline">{#each host.fqdn.split(".") as label, i}{#if i > 0}.<wbr />{/if}{label}{/each}</a>
           <CopyButton value={host.fqdn} variant="ghost" size="icon" class="h-7 w-7 shrink-0" aria-label={`Copy FQDN ${host.fqdn}`} toastMessage="FQDN copied" />
         </span>
         <span class="block truncate font-mono text-caption text-muted-foreground">{host.ip4 ?? host.ip6 ?? "no address"}</span>
@@ -105,7 +105,7 @@
                     <button
                       {...props}
                       type="button"
-                      class="inline-flex min-h-6 shrink-0 items-center rounded px-1 text-caption text-muted-foreground underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      class="inline-flex min-h-6 shrink-0 items-center rounded px-1 text-caption text-muted-foreground underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                       aria-label={`Show all ${warnings.length} warnings for ${host.fqdn}`}
                     >+{warnings.length - 1} more</button>
                   {/snippet}
@@ -163,7 +163,7 @@
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0">
               <span class="flex items-start gap-1">
-                <a href={`${base}/hosts/${host.id}`} class="block min-w-0 whitespace-normal font-mono font-medium [overflow-wrap:anywhere] hover:underline">{host.fqdn}</a>
+                <a href={resolve(`hosts/${host.id}`)} class="block min-w-0 whitespace-normal font-mono font-medium [overflow-wrap:anywhere] hover:underline">{host.fqdn}</a>
                 <CopyButton value={host.fqdn} variant="ghost" size="icon" class="h-7 w-7 shrink-0" aria-label={`Copy FQDN ${host.fqdn}`} toastMessage="FQDN copied" />
               </span>
               <span class="block truncate font-mono text-caption text-muted-foreground">{host.ip4 ?? host.ip6 ?? "no address"}</span>

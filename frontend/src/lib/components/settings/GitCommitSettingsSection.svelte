@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { SimpleSelect } from "$lib/components/ui/select";
+  import { SimpleSelect } from "#lib/components/ui/select/index.ts";
   import { toast } from "svelte-sonner";
-  import { authStore } from "$lib/stores/auth";
-  import { gitCommitSettingsMutation, gitCommitSettingsQuery } from "$lib/api/gitDirector";
-  import { Section } from "$lib/components/page";
-  import { Label } from "$lib/components/ui/label";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { gitCommitSettingsMutation, gitCommitSettingsQuery } from "#lib/api/gitDirector.ts";
+  import { Section } from "#lib/components/page/index.ts";
+  import { Label } from "#lib/components/ui/label/index.ts";
   import SaveIndicator from "./SaveIndicator.svelte";
   import SwitchRow from "./SwitchRow.svelte";
 

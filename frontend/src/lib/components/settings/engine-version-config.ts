@@ -1,5 +1,5 @@
-import type { CodexVersionsCheckResult, CodexVersionsSummary } from "$lib/api/types";
-import type { VersionEngine } from "$lib/api/settings";
+import type { CodexVersionsCheckResult, CodexVersionsSummary } from "#lib/api/types.ts";
+import type { VersionEngine } from "#lib/api/settings.ts";
 
 /**
  * What differs between the four engine version sections: copy, example, and

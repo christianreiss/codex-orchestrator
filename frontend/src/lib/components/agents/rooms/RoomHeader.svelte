@@ -2,9 +2,9 @@
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import Users from "@lucide/svelte/icons/users";
   import Info from "@lucide/svelte/icons/info";
-  import { Button } from "$lib/components/ui/button";
-  import type { ChatRoom } from "$lib/api/roomChats";
-  import { isLiveRoomStatus, roomCountsText, type RoomCounts } from "$lib/agents/room-delivery";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import type { ChatRoom } from "#lib/api/roomChats.ts";
+  import { isLiveRoomStatus, roomCountsText, type RoomCounts } from "#lib/agents/room-delivery.ts";
 
   let {
     room,

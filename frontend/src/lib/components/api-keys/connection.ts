@@ -1,4 +1,4 @@
-import type { ApiKeyEngine } from "$lib/api/types";
+import type { ApiKeyEngine } from "#lib/api/types.ts";
 
 export const FORMAT_LABEL: Record<ApiKeyEngine, string> = {
   openai: "OpenAI-compatible", claude: "Anthropic-compatible", grok: "Grok (OpenAI-compatible)", kimi: "Kimi Code (OpenAI-compatible)",

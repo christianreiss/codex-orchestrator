@@ -8,19 +8,19 @@
   import { untrack } from "svelte";
   import { useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
-  import * as Dialog from "$lib/components/ui/dialog";
-  import { Button } from "$lib/components/ui/button";
-  import { Input } from "$lib/components/ui/input";
-  import { Label } from "$lib/components/ui/label";
-  import { FormField } from "$lib/components/ui/form-field";
-  import { SimpleSelect } from "$lib/components/ui/select";
-  import DraftGuard from "$lib/components/page/DraftGuard.svelte";
-  import { ApiError } from "$lib/api/client";
-  import { keysApi, keyQueryKeys } from "$lib/api/keys";
-  import { apiSurfacesQueryKey } from "$lib/api/settings";
-  import { providerKeysQuery } from "$lib/api/provider-keys";
-  import type { AdminApiKey, ApiBackendEngine, ApiKeyEngine, ApiSurfaceRow, UpdateApiKeyPayload } from "$lib/api/types";
-  import { useFleetEngines } from "$lib/engines/fleet-engines";
+  import * as Dialog from "#lib/components/ui/dialog/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Label } from "#lib/components/ui/label/index.ts";
+  import { FormField } from "#lib/components/ui/form-field/index.ts";
+  import { SimpleSelect } from "#lib/components/ui/select/index.ts";
+  import DraftGuard from "#lib/components/page/DraftGuard.svelte";
+  import { ApiError } from "#lib/api/client.ts";
+  import { keysApi, keyQueryKeys } from "#lib/api/keys.ts";
+  import { apiSurfacesQueryKey } from "#lib/api/settings.ts";
+  import { providerKeysQuery } from "#lib/api/provider-keys.ts";
+  import type { AdminApiKey, ApiBackendEngine, ApiKeyEngine, ApiSurfaceRow, UpdateApiKeyPayload } from "#lib/api/types.ts";
+  import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
   import { BACKEND_LABEL } from "./connection";
   import {
     ANSWER_LABEL, ANSWER_OPTIONS, answerOf, effectiveRoute, isAnswer, keyApiLabel, menuProviderKeys, routeOf, routingErrorText, usesProvider, usesSubscription,

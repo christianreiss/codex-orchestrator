@@ -1,8 +1,8 @@
 /** Neutral light, dark, and system theme state with legacy preference migration. */
 import { writable } from "svelte/store";
-import { browser } from "$app/environment";
+import { browser } from "$app/env";
 import { setMode } from "mode-watcher";
-import { getTheme } from "$lib/api/account";
+import { getTheme } from "#lib/api/account.ts";
 
 export type ThemeChoice = "light" | "dark" | "system";
 const STORAGE_KEY = "codex.theme";

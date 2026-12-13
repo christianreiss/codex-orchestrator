@@ -5,7 +5,7 @@
    * enclosing `Section` provides the page-level heading.
    */
   import type { Snippet } from "svelte";
-  import SaveIndicator from "$lib/components/settings/SaveIndicator.svelte";
+  import SaveIndicator from "#lib/components/settings/SaveIndicator.svelte";
 
   type Props = {
     id?: string;

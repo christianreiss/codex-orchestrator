@@ -1,15 +1,15 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import StateBlock from "$lib/components/page/StateBlock.svelte";
+  import StateBlock from "#lib/components/page/StateBlock.svelte";
   import { createQuery } from "@tanstack/svelte-query";
-  import { api } from "$lib/api/client";
-  import { RTK_ENGINES, type RtkPolicies } from "$lib/api/rtk";
-  import { authStore } from "$lib/stores/auth";
-  import { Section } from "$lib/components/page";
+  import { api } from "#lib/api/client.ts";
+  import { RTK_ENGINES, type RtkPolicies } from "#lib/api/rtk.ts";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { Section } from "#lib/components/page/index.ts";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
-  import { hostOverridesQuery } from "$lib/api/settings";
+  import { hostOverridesQuery } from "#lib/api/settings.ts";
   import RtkPolicyRow from "./RtkPolicyRow.svelte";
-  import { useFleetEngines } from "$lib/engines/fleet-engines";
+  import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
   // On a host, `engines` are the ones that host runs: the others are not listed (UX-05), and the
   // whole block collapses to one summary line, since inheriting the fleet default is the normal case.
   let { hostId, engines }: { hostId?: string; engines?: readonly string[] } = $props();

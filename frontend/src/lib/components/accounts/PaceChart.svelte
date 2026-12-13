@@ -8,12 +8,12 @@
    * hover, the keyboard readout and the table (`pace-chart.ts`).
    */
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
-  import * as Collapsible from "$lib/components/ui/collapsible";
-  import { Timestamp } from "$lib/components/page";
-  import * as Table from "$lib/components/ui/table";
-  import type { PaceChart } from "$lib/api/accounts";
-  import { accountSeriesColor } from "$lib/constants/graph-palette";
-  import { formatDateTime } from "$lib/utils/format";
+  import * as Collapsible from "#lib/components/ui/collapsible/index.ts";
+  import { Timestamp } from "#lib/components/page/index.ts";
+  import * as Table from "#lib/components/ui/table/index.ts";
+  import type { PaceChart } from "#lib/api/accounts.ts";
+  import { accountSeriesColor } from "#lib/constants/graph-palette.ts";
+  import { formatDateTime } from "#lib/utils/format.ts";
   import { EXCLUSION_WORDS } from "./pace";
   import {
     PERCENT_TICKS, chartFrame, chartHasLines, chartHasUnobserved, currentValue, dayStep, dayTicks, drySpans, endLabels, linePaths, readout, resetMarks, resetRows,
@@ -123,7 +123,7 @@
       <!-- The chart is one time slider for keyboards and screen readers: arrow keys move the readout. -->
       <p class="sr-only" id={`pace-chart-desc-${chart.engine}`}>{description}</p>
       <div
-        class="rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+        class="rounded-md focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
         role="slider"
         tabindex="0"
         aria-label={`${engineName} quota chart: time`}
@@ -313,7 +313,7 @@
     </p>
 
     <Collapsible.Root class="min-w-0">
-      <Collapsible.Trigger class="group -ml-2 flex min-h-9 items-center gap-1.5 rounded-md px-2 text-body-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      <Collapsible.Trigger class="group -ml-2 flex min-h-9 items-center gap-1.5 rounded-md px-2 text-body-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
         <ChevronRight class="h-4 w-4 transition-transform group-data-[state=open]:rotate-90" aria-hidden="true" />
         Resets as a table
       </Collapsible.Trigger>

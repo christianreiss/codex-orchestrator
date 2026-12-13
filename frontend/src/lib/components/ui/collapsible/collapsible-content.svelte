@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Collapsible as CollapsiblePrimitive } from "bits-ui";
-  import { cn } from "$lib/utils/cn";
+  import { cn } from "#lib/utils/cn.ts";
 
   type Props = CollapsiblePrimitive.ContentProps;
   let { class: className, ...rest }: Props = $props();

@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { HTMLAnchorAttributes, HTMLButtonAttributes } from "svelte/elements";
   import type { Snippet } from "svelte";
-  import { cn } from "$lib/utils/cn";
+  import { cn } from "#lib/utils/cn.ts";
   import { buttonVariants, type ButtonSize, type ButtonVariant } from "./index";
 
   type BaseProps = {

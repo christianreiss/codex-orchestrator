@@ -4,24 +4,24 @@
    * (`slug` + `cardId`, compact) or every project (no `slug`). Search ranks by
    * relevance; otherwise "Load older" pages back with before_id.
    */
-  import { base } from "$app/paths";
-  import { Input } from "$lib/components/ui/input";
+  import { resolve } from "$app/paths";
+  import { Input } from "#lib/components/ui/input/index.ts";
   import { createInfiniteQuery, createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
   import ScrollText from "@lucide/svelte/icons/scroll-text";
   import Plus from "@lucide/svelte/icons/plus";
   import Pencil from "@lucide/svelte/icons/pencil";
   import Trash2 from "@lucide/svelte/icons/trash-2";
-  import { DataTable, Toolbar } from "$lib/components/page";
-  import Timestamp from "$lib/components/page/Timestamp.svelte";
-  import { Badge } from "$lib/components/ui/badge";
-  import { Button } from "$lib/components/ui/button";
-  import { SimpleSelect } from "$lib/components/ui/select";
-  import * as Table from "$lib/components/ui/table";
-  import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
-  import EventRow from "$lib/components/logs/EventRow.svelte";
-  import RenderedMarkdown from "$lib/components/authoring/RenderedMarkdown.svelte";
-  import { ApiError } from "$lib/api/client";
+  import { DataTable, Toolbar } from "#lib/components/page/index.ts";
+  import Timestamp from "#lib/components/page/Timestamp.svelte";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { SimpleSelect } from "#lib/components/ui/select/index.ts";
+  import * as Table from "#lib/components/ui/table/index.ts";
+  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
+  import EventRow from "#lib/components/logs/EventRow.svelte";
+  import RenderedMarkdown from "#lib/components/authoring/RenderedMarkdown.svelte";
+  import { ApiError } from "#lib/api/client.ts";
   import {
     CHANGELOG_KINDS,
     deleteChangelogEntry,
@@ -31,7 +31,7 @@
     projectKeys,
     type ChangelogEntry,
     type ChangelogListResponse,
-  } from "$lib/api/projects";
+  } from "#lib/api/projects.ts";
   import ChangelogEntryDialog from "./ChangelogEntryDialog.svelte";
 
   type Props = {
@@ -91,7 +91,7 @@
     return complete ? { text: "Card removed", known: false } : { text: id.slice(0, 8), known: true };
   };
   const cardHref = (project: string, id: string) =>
-    `${base}/projects/${encodeURIComponent(project)}/board?card=${encodeURIComponent(id)}`;
+    resolve(`projects/${encodeURIComponent(project)}/board?card=${encodeURIComponent(id)}`);
 
   let open = $state<number | null>(null);
   let dialogOpen = $state(false);
@@ -177,7 +177,7 @@
           </div>
         </Table.Cell>
         {#if fleet}
-          <Table.Cell><a class="text-body-sm underline-offset-2 hover:underline" href={`${base}/projects/${encodeURIComponent(entry.project)}/changelog`}>{entry.project}</a></Table.Cell>
+          <Table.Cell><a class="text-body-sm underline-offset-2 hover:underline" href={resolve(`projects/${encodeURIComponent(entry.project)}/changelog`)}>{entry.project}</a></Table.Cell>
         {/if}
         {#if !compact}
           <Table.Cell class="text-body-sm">

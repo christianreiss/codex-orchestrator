@@ -5,7 +5,7 @@
  * No Svelte, no DOM, no clock reads — callers pass `now` — so the rules are
  * testable and the page stays a thin shell.
  */
-import type { Topology, TopologyAgent, TopologyCommunicator, TopologyDisconnect } from "$lib/api/topology";
+import type { Topology, TopologyAgent, TopologyCommunicator, TopologyDisconnect } from "#lib/api/topology.ts";
 
 /** How long a node that has left stays on screen, faded, before it is dropped. */
 export const GHOST_TTL_MS = 12_000;
@@ -130,6 +130,18 @@ export function ageLabel(seconds: number | null): string {
   const minutes = Math.round(seconds / 60);
   if (minutes < 90) return `${minutes} min ago`;
   return `${Math.round(minutes / 60)} h ago`;
+}
+
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+/**
+ * A canvas label cut to `max` characters, ending in an ellipsis when cut. It counts what a
+ * reader sees as one character (an emoji is one), never leaves half of one, and drops a space
+ * before the ellipsis, so the visible text stays a prefix of the node's accessible name.
+ */
+export function truncate(text: string, max: number): string {
+  const parts = Array.from(graphemes.segment(text), (part) => part.segment);
+  return parts.length > max ? `${parts.slice(0, max - 1).join("").trimEnd()}…` : text;
 }
 
 /** A node on the canvas: live, or lingering after it left. */

@@ -9,16 +9,16 @@
    */
   import { tick, untrack } from "svelte";
   import { goto } from "$app/navigation";
-  import { base } from "$app/paths";
+  import { resolve } from "$app/paths";
   import { page } from "$app/state";
-  import { PageShell } from "$lib/components/page";
-  import * as Tabs from "$lib/components/ui/tabs";
-  import type { ApiKeyEngine } from "$lib/api/types";
-  import GatewayKeysPanel from "$lib/components/api-keys/GatewayKeysPanel.svelte";
-  import RoutingPanel from "$lib/components/api-keys/RoutingPanel.svelte";
-  import ProviderKeysPanel from "$lib/components/provider-keys/ProviderKeysPanel.svelte";
-  import { useFleetEngines } from "$lib/engines/fleet-engines";
-  import { followHash } from "$lib/utils/follow-hash.svelte";
+  import { PageShell } from "#lib/components/page/index.ts";
+  import * as Tabs from "#lib/components/ui/tabs/index.ts";
+  import type { ApiKeyEngine } from "#lib/api/types.ts";
+  import GatewayKeysPanel from "#lib/components/api-keys/GatewayKeysPanel.svelte";
+  import RoutingPanel from "#lib/components/api-keys/RoutingPanel.svelte";
+  import ProviderKeysPanel from "#lib/components/provider-keys/ProviderKeysPanel.svelte";
+  import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
+  import { followHash } from "#lib/utils/follow-hash.svelte.ts";
   import {
     API_KEYS_TAB_LABEL,
     LEGACY_PROVIDER_TAB,
@@ -29,7 +29,7 @@
     isApiKeysTab,
     resolveApiKeysTab,
     type ApiKeysTab,
-  } from "$lib/components/api-keys/tabs";
+  } from "#lib/components/api-keys/tabs.ts";
 
   const fleet = useFleetEngines();
   const shownProviders = $derived(PROVIDER_TABS.filter((tab) => $fleet.isEnabled(PROVIDER_TAB_ENGINE[tab])));
@@ -42,7 +42,7 @@
   $effect(() => {
     if (requested !== LEGACY_PROVIDER_TAB) return;
     const target = current;
-    untrack(() => void goto(tabHref(target, page.url.hash), { replaceState: true, noScroll: true, keepFocus: true }));
+    untrack(() => void goto(tabHref(target, page.url.hash), { replace: true, reset: false }));
   });
 
   // A tab mounts on first visit and then stays, so a draft or filter in one tab survives a look at
@@ -52,22 +52,22 @@
 
   let vendor = $state<ApiKeyEngine | "all">("all");
 
-  const tabHref = (tab: ApiKeysTab, hash = "") => `${base}/api-keys${apiKeysTabSearch(page.url.searchParams, tab)}${hash}`;
+  const tabHref = (tab: ApiKeysTab, hash = "") => resolve(`api-keys${apiKeysTabSearch(new URLSearchParams(page.url.search), tab)}${hash}`);
 
   function selectTab(tab: string) {
     if (!isApiKeysTab(tab) || tab === current) return;
     // A new history entry, so Back returns to the previous tab.
-    void goto(tabHref(tab), { noScroll: true, keepFocus: true });
+    void goto(tabHref(tab), { reset: false });
   }
 
   function showKeys(next: ApiKeyEngine) {
     vendor = next;
-    void goto(tabHref("keys"), { noScroll: true }).then(() => tick()).then(() => document.getElementById("api-keys")?.scrollIntoView({ block: "start" }));
+    void goto(tabHref("keys"), { reset: false }).then(() => tick()).then(() => document.getElementById("api-keys")?.scrollIntoView({ block: "start" }));
   }
 
   followHash(async (hash) => {
     const tab = apiKeysTabForHash(hash);
-    if (tab && tab !== current) await goto(tabHref(tab, hash), { replaceState: true, noScroll: true, keepFocus: true });
+    if (tab && tab !== current) await goto(tabHref(tab, hash), { replace: true, reset: false });
   });
 </script>
 

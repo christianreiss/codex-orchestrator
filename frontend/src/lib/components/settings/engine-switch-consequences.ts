@@ -7,7 +7,7 @@
  * is the one place the consequences of the switch are written down.
  *
  * Import-free on purpose: labels and commands come in as strings, so the test
- * needs neither the `$lib` alias nor the engine constants.
+ * needs neither the `#lib` alias nor the engine constants.
  */
 
 export interface EngineSwitchContext {

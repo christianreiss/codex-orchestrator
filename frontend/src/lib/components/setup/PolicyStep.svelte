@@ -13,13 +13,13 @@
    */
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
-  import { Badge } from "$lib/components/ui/badge";
-  import { Label } from "$lib/components/ui/label";
-  import { Textarea } from "$lib/components/ui/textarea";
-  import { Alert, AlertDescription, AlertTitle } from "$lib/components/ui/alert";
-  import { agentsApi } from "$lib/api/agents";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
+  import { Label } from "#lib/components/ui/label/index.ts";
+  import { Textarea } from "#lib/components/ui/textarea/index.ts";
+  import { Alert, AlertDescription, AlertTitle } from "#lib/components/ui/alert/index.ts";
+  import { agentsApi } from "#lib/api/agents.ts";
   import StepQueryState from "./StepQueryState.svelte";
-  import type { AgentPolicyComposition } from "$lib/api/types";
+  import type { AgentPolicyComposition } from "#lib/api/types.ts";
 
   const qc = useQueryClient();
 

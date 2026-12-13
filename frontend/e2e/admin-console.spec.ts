@@ -1966,6 +1966,18 @@ for (const mode of ["triage", "manage"] as const) {
   });
 }
 
+test("the fleet-wide access chip reads as separate words", async ({ page }) => {
+  const until = new Date(Date.now() + 600_000).toISOString();
+  await installFixtures(page, (path) => path === "/admin/hosts/insecure"
+    ? { count: 0, active: 0, domains: [], domains_active: 0, fleet_window: { open: true, until, opened_at: new Date().toISOString() }, hosts: [] }
+    : undefined);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/admin/dashboard");
+  await expect(page.getByRole("banner").getByRole("link", { name: /^Fleet open \(temporary access\) \d+m \d{2}s$/ })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole("banner").getByRole("link", { name: "Fleet open (temporary access)", exact: true })).toBeVisible();
+});
+
 test("temporary access is counted on every route and its link opens the panel on a direct load", async ({ page }) => {
   const until = new Date(Date.now() + 600_000).toISOString();
   await installFixtures(page, (path) => path === "/admin/hosts/insecure"

@@ -12,16 +12,16 @@
   import { tick, untrack } from "svelte";
   import { page } from "$app/state";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
-  import { cn } from "$lib/utils/cn";
-  import { Section, StateBlock, Timestamp } from "$lib/components/page";
-  import { Badge } from "$lib/components/ui/badge";
-  import { InfoTip } from "$lib/components/ui/tooltip";
-  import { Button } from "$lib/components/ui/button";
-  import * as Collapsible from "$lib/components/ui/collapsible";
-  import { paceChartQuery, paceQuery, type PaceVerdict } from "$lib/api/accounts";
+  import { cn } from "#lib/utils/cn.ts";
+  import { Section, StateBlock, Timestamp } from "#lib/components/page/index.ts";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
+  import { InfoTip } from "#lib/components/ui/tooltip/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import * as Collapsible from "#lib/components/ui/collapsible/index.ts";
+  import { paceChartQuery, paceQuery, type PaceVerdict } from "#lib/api/accounts.ts";
   import PaceChart from "./PaceChart.svelte";
-  import { engineLabel, type Engine } from "$lib/constants/engines";
-  import { loadFailure } from "$lib/api/access-denied";
+  import { engineLabel, type Engine } from "#lib/constants/engines.ts";
+  import { loadFailure } from "#lib/api/access-denied.ts";
   import {
     VERDICTS, REASON_WORDS, agedReadings, bandLabel, bandRangeText, basisText, ceilingText, excludedRows, floorText,
     paceBandGeometry, paceEngines, rateText, roomNowText, strategyText, verdictAnnouncement, wasteRows, wasteTotalText,
@@ -77,7 +77,7 @@
   /** The policy form follows the engine tab, so a link for another engine switches to its tab. */
   function policyHref(engine: Engine): string {
     if (engine === policyEngine) return "#account-policy";
-    const params = new URLSearchParams(page.url.searchParams);
+    const params = new URLSearchParams(page.url.search);
     params.set("engine", engine);
     return `?${params.toString()}#account-policy`;
   }
@@ -180,7 +180,7 @@
         {/if}
 
         <Collapsible.Root>
-          <Collapsible.Trigger class="group -ml-2 flex min-h-9 items-center gap-1.5 rounded-md px-2 text-body-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <Collapsible.Trigger class="group -ml-2 flex min-h-9 items-center gap-1.5 rounded-md px-2 text-body-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
             <ChevronRight class="h-4 w-4 transition-transform group-data-[state=open]:rotate-90" aria-hidden="true" />
             Pace details
           </Collapsible.Trigger>
@@ -294,7 +294,7 @@
             </dl>
 
             <Collapsible.Root>
-              <Collapsible.Trigger class="group -ml-2 flex min-h-9 items-center gap-1.5 rounded-md px-2 text-body-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <Collapsible.Trigger class="group -ml-2 flex min-h-9 items-center gap-1.5 rounded-md px-2 text-body-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
                 <ChevronRight class="h-4 w-4 transition-transform group-data-[state=open]:rotate-90" aria-hidden="true" />
                 How this is calculated
               </Collapsible.Trigger>

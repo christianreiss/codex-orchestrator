@@ -1,15 +1,15 @@
 <script lang="ts">
-  import DraftGuard from "$lib/components/page/DraftGuard.svelte";
+  import DraftGuard from "#lib/components/page/DraftGuard.svelte";
   /** Create or edit one timed wake-up. Persistent recovery lives under Recovery and resume limits. */
   import { toast } from "svelte-sonner";
-  import { Button } from "$lib/components/ui/button";
-  import { Input } from "$lib/components/ui/input";
-  import { Label } from "$lib/components/ui/label";
-  import { Textarea } from "$lib/components/ui/textarea";
-  import { SimpleSelect } from "$lib/components/ui/select";
-  import { Checkbox } from "$lib/components/ui/checkbox";
-  import type { AgentAddress } from "$lib/api/agentMessaging";
-  import type { Schedule } from "$lib/api/schedules";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Label } from "#lib/components/ui/label/index.ts";
+  import { Textarea } from "#lib/components/ui/textarea/index.ts";
+  import { SimpleSelect } from "#lib/components/ui/select/index.ts";
+  import { Checkbox } from "#lib/components/ui/checkbox/index.ts";
+  import type { AgentAddress } from "#lib/api/agentMessaging.ts";
+  import type { Schedule } from "#lib/api/schedules.ts";
   import AgentSelect from "./AgentSelect.svelte";
 
   type Props = {

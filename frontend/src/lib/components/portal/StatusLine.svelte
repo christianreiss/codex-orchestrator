@@ -1,6 +1,6 @@
 <script lang="ts">
-  import type { EventRow } from "$lib/portal/types";
-  import { eventText } from "$lib/portal/grouping";
+  import type { EventRow } from "#lib/portal/types.ts";
+  import { eventText } from "#lib/portal/grouping.ts";
 
   // Deliberately recessive: no border, no background, no bubble. Status events
   // are context, not content.

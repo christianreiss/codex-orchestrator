@@ -1,14 +1,14 @@
 <script lang="ts">
   import { toast } from "svelte-sonner";
-  import { Button } from "$lib/components/ui/button";
-  import { Input } from "$lib/components/ui/input";
-  import { FormField } from "$lib/components/ui/form-field";
-  import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
-  import { Alert, AlertDescription } from "$lib/components/ui/alert";
-  import { ApiError } from "$lib/api/client";
-  import { changePassword, requestPasswordReset } from "$lib/api/account";
-  import { authStore } from "$lib/stores/auth";
-  import { PASSWORD_RULES, passwordSchema } from "$lib/constants/password";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { FormField } from "#lib/components/ui/form-field/index.ts";
+  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
+  import { Alert, AlertDescription } from "#lib/components/ui/alert/index.ts";
+  import { ApiError } from "#lib/api/client.ts";
+  import { changePassword, requestPasswordReset } from "#lib/api/account.ts";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { PASSWORD_RULES, passwordSchema } from "#lib/constants/password.ts";
   import Check from "@lucide/svelte/icons/check";
   import X from "@lucide/svelte/icons/x";
 

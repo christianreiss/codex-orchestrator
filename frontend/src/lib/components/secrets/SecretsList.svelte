@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { UrlFilters } from "$lib/utils/url-filters.svelte";
+  import { UrlFilters } from "#lib/utils/url-filters.svelte.ts";
   /** The secrets table: search, one primary action, reveal / edit / revoke per row. */
   import { createQuery, createMutation, useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
@@ -9,22 +9,22 @@
   import KeyRound from "@lucide/svelte/icons/key-round";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import Plus from "@lucide/svelte/icons/plus";
-  import * as Table from "$lib/components/ui/table";
-  import * as Dialog from "$lib/components/ui/dialog";
-  import { Button } from "$lib/components/ui/button";
-  import { Badge } from "$lib/components/ui/badge";
-  import { Alert, AlertDescription, AlertTitle } from "$lib/components/ui/alert";
-  import { CopyButton } from "$lib/components/ui/copy-button";
-  import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
-  import { Toolbar, DataTable } from "$lib/components/page";
-  import SortableHead from "$lib/components/data-table/SortableHead.svelte";
-  import RowActions from "$lib/components/data-table/RowActions.svelte";
-  import { secretsApi, secretQueryKeys, agentUsage, ownerLabel } from "$lib/api/secrets";
-  import type { AdminSecret, AdminSecretRevealResponse } from "$lib/api/types";
-  import { relativeTime } from "$lib/utils/format";
-  import { authStore } from "$lib/stores/auth";
-  import { missingCapabilityReason } from "$lib/auth/capabilities";
-  import { loadFailure } from "$lib/api/access-denied";
+  import * as Table from "#lib/components/ui/table/index.ts";
+  import * as Dialog from "#lib/components/ui/dialog/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
+  import { Alert, AlertDescription, AlertTitle } from "#lib/components/ui/alert/index.ts";
+  import { CopyButton } from "#lib/components/ui/copy-button/index.ts";
+  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
+  import { Toolbar, DataTable } from "#lib/components/page/index.ts";
+  import SortableHead from "#lib/components/data-table/SortableHead.svelte";
+  import RowActions from "#lib/components/data-table/RowActions.svelte";
+  import { secretsApi, secretQueryKeys, agentUsage, ownerLabel } from "#lib/api/secrets.ts";
+  import type { AdminSecret, AdminSecretRevealResponse } from "#lib/api/types.ts";
+  import { relativeTime } from "#lib/utils/format.ts";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { missingCapabilityReason } from "#lib/auth/capabilities.ts";
+  import { loadFailure } from "#lib/api/access-denied.ts";
 
   type Props = { onEdit?: (secret: AdminSecret) => void; onCreate?: () => void };
   let { onEdit, onCreate }: Props = $props();

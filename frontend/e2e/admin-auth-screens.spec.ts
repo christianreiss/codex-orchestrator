@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { installFixtures } from "./admin-fixtures";
 
 /** The signed-out screens share one frame: login, password reset, CLI approval, setup. */
 async function signedOut(page: Page, methods = ["password"]) {
@@ -25,6 +26,52 @@ test("the front door forwards to the overview, or to sign-in when signed out", a
   await expect(page).toHaveURL(/\/admin\/login$/);
   await expect(page.getByRole("heading", { name: "Sign in", level: 1 })).toBeVisible();
   await expect(page.getByText("Redirecting…")).toHaveCount(0);
+});
+
+test("the sign-in page downloads none of the signed-in console", async ({ page }) => {
+  await signedOut(page);
+  const scripts: Promise<string>[] = [];
+  page.on("response", (response) => {
+    if (new URL(response.url()).pathname.endsWith(".js")) scripts.push(response.text());
+  });
+  await page.goto("/admin/login");
+  await expect(page.getByRole("heading", { name: "Sign in", level: 1 })).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  const bodies = await Promise.all(scripts);
+  expect(bodies.length).toBeGreaterThan(0);
+  // One string each from the shell, Chatty, the command palette and the search modal.
+  for (const marker of ["Skip to content", "Open Chatty", "Search fleet or run a command", "Search hosts, projects, skills, users"]) {
+    expect(bodies.some((body) => body.includes(marker)), marker).toBe(false);
+  }
+});
+
+test("a console page whose shell does not load says so and loads it on retry", async ({ page }) => {
+  await installFixtures(page);
+  let refuse = true;
+  await page.route("**/admin/_app/immutable/**/*.js", async (route) => {
+    const response = await route.fetch();
+    if (refuse && (await response.text()).includes("Skip to content")) return route.abort();
+    return route.fulfill({ response });
+  });
+  await page.goto("/admin/dashboard");
+  await expect(page.getByRole("heading", { name: "Console unavailable", level: 1 })).toBeVisible();
+  refuse = false;
+  await page.getByRole("button", { name: "Retry" }).click();
+  await expect(page.getByRole("link", { name: "Skip to content" })).toBeAttached();
+  await expect(page.getByRole("heading", { name: "Console unavailable" })).toHaveCount(0);
+});
+
+test("a console left open does not poll for a new release", async ({ page }) => {
+  await page.clock.install();
+  await installFixtures(page);
+  const checks: string[] = [];
+  page.on("request", (request) => { if (new URL(request.url()).pathname.endsWith("/_app/version.json")) checks.push(request.url()); });
+  await page.goto("/admin/dashboard");
+  await expect(page.getByRole("link", { name: "Skip to content" })).toBeAttached();
+  const before = checks.length;
+  // SvelteKit 3 checks every hour unless version.pollInterval is 0.
+  await page.clock.runFor("03:00:00");
+  expect(checks.length).toBe(before);
 });
 
 test("sign-in walks username, then password, with the reset path one click away", async ({ page }) => {

@@ -1,11 +1,11 @@
 <script lang="ts">
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
-  import StateBlock from "$lib/components/page/StateBlock.svelte";
+  import StateBlock from "#lib/components/page/StateBlock.svelte";
   import { toast } from "svelte-sonner";
-  import { api } from "$lib/api/client";
-  import { Switch } from "$lib/components/ui/switch";
-  import PolicyRow from "$lib/components/policies/PolicyRow.svelte";
-  import { agentSessionKeys } from "$lib/api/agentSessions";
+  import { api } from "#lib/api/client.ts";
+  import { Switch } from "#lib/components/ui/switch/index.ts";
+  import PolicyRow from "#lib/components/policies/PolicyRow.svelte";
+  import { agentSessionKeys } from "#lib/api/agentSessions.ts";
 
   const client = useQueryClient();
   const stateQuery = createQuery(() => ({

@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { Section } from "$lib/components/page";
-  import TogglePolicy from "$lib/components/policies/TogglePolicy.svelte";
-  import CleanupPolicy from "$lib/components/policies/CleanupPolicy.svelte";
+  import { Section } from "#lib/components/page/index.ts";
+  import TogglePolicy from "#lib/components/policies/TogglePolicy.svelte";
+  import CleanupPolicy from "#lib/components/policies/CleanupPolicy.svelte";
 </script>
 
 <Section id="hosts" title="Hosts" description="How managed hosts update, identify themselves and get access. A badge shows when individual hosts override a setting.">

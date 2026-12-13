@@ -1,6 +1,6 @@
-import { typographyMergeConfig } from "$lib/utils/cn";
+import { tv } from "#lib/utils/cn.ts";
 import Root from "./EmptyState.svelte";
-import { tv, type VariantProps } from "tailwind-variants";
+import type { VariantProps } from "tailwind-variants/lite";
 
 export const emptyStateVariants = tv({
   base: "flex flex-col items-center justify-center text-center",
@@ -11,7 +11,7 @@ export const emptyStateVariants = tv({
     },
   },
   defaultVariants: { size: "default" },
-}, { twMergeConfig: typographyMergeConfig });
+});
 
 export type EmptyStateSize = VariantProps<typeof emptyStateVariants>["size"];
 export { Root, Root as EmptyState };

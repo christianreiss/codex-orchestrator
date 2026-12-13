@@ -5,14 +5,14 @@
  */
 import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
 import { toast } from "svelte-sonner";
-import { addressFormApi, responseVerbosityApi, type AddressFormOption, type ResponseVerbosityLevelOption } from "$lib/api/agents";
-import { ApiError } from "$lib/api/client";
+import { addressFormApi, responseVerbosityApi, type AddressFormOption, type ResponseVerbosityLevelOption } from "#lib/api/agents.ts";
+import { ApiError } from "#lib/api/client.ts";
 import {
   agentPolicyProfilesApi,
   type AgentPolicyProfile,
   type SecurityLevelCatalog,
   type SecurityLevels,
-} from "$lib/api/agentPolicyProfiles";
+} from "#lib/api/agentPolicyProfiles.ts";
 
 export class RulesPostureState {
   private qc = useQueryClient();

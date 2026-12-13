@@ -15,16 +15,16 @@ import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-qu
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
 import { toast } from "svelte-sonner";
-import { ApiError } from "$lib/api/client";
+import { ApiError } from "#lib/api/client.ts";
 import {
   memoriesApi,
   memoriesKeys,
   type MemoryGraphNode,
   type MemoryRecord,
   type MemoryScope,
-} from "$lib/api/memories";
-import { authStore } from "$lib/stores/auth";
-import { useFleetEngines } from "$lib/engines/fleet-engines";
+} from "#lib/api/memories.ts";
+import { authStore } from "#lib/stores/auth.ts";
+import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
 
 export type LayerId = "tags" | "provenance";
 export const ALL_SCOPES: MemoryScope[] = ["shared", "project", "host"];
@@ -225,9 +225,9 @@ export class MemoriesState {
 
   // ---- URL mutations ----
   updateUrl(change: (url: URL) => void): void {
-    const url = new URL(page.url);
+    const url = new URL(page.url.href);
     change(url);
-    void goto(url, { replaceState: true, keepFocus: true, noScroll: true });
+    void goto(url, { replace: true, reset: false });
   }
 
   toggleScope(scope: MemoryScope): void {

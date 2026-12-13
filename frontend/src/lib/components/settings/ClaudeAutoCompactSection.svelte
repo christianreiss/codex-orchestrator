@@ -4,13 +4,13 @@
    * --settings overlay, which outranks user and project settings
    * (docs/interface-clx.md, "Auto-compact").
    */
-  import { authStore } from "$lib/stores/auth";
-  import { ChoiceCard } from "$lib/components/ui/choice-card";
-  import { SimpleSelect } from "$lib/components/ui/select";
-  import { Button } from "$lib/components/ui/button";
-  import { SaveState, StateBlock } from "$lib/components/page";
-  import { CLAUDE_MODEL_OPTIONS } from "$lib/constants/models";
-  import { claudeAutoCompactQuery, claudeAutoCompactMutation, type ClaudeAutoCompactValue } from "$lib/api/settings";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { ChoiceCard } from "#lib/components/ui/choice-card/index.ts";
+  import { SimpleSelect } from "#lib/components/ui/select/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { SaveState, StateBlock } from "#lib/components/page/index.ts";
+  import { CLAUDE_MODEL_OPTIONS } from "#lib/constants/models.ts";
+  import { claudeAutoCompactQuery, claudeAutoCompactMutation, type ClaudeAutoCompactValue } from "#lib/api/settings.ts";
 
   const MODES = [
     { value: "auto", label: "Auto for every model", explanation: "Each model compacts at the window Claude Code tunes for it, whatever a user or project set." },

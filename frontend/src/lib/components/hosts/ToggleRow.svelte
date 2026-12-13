@@ -4,7 +4,7 @@
    * a brief check flashes instead, and the caller's `onchange` surfaces errors.
    * `note` is the muted line under the label (plain explanation, canonical term).
    */
-  import { Switch } from "$lib/components/ui/switch";
+  import { Switch } from "#lib/components/ui/switch/index.ts";
   import Check from "@lucide/svelte/icons/check";
 
   type Props = {

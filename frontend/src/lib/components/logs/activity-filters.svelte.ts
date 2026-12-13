@@ -50,6 +50,6 @@ export class ActivityFilters {
     put("host", this.host, "all");
     put("window", this.window, "all");
     put("prefix", this.action, "");
-    if (url.search !== current.search) void goto(url, { replaceState: true, keepFocus: true, noScroll: true });
+    if (url.search !== current.search) void goto(url, { replace: true, reset: false });
   }
 }

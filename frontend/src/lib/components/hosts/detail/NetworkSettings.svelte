@@ -1,15 +1,15 @@
 <script lang="ts">
   /** Advanced: network and IP binding. */
   import { useQueryClient } from "@tanstack/svelte-query";
-  import { Button } from "$lib/components/ui/button";
-  import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
   import {
     createCurlInsecureToggleMutation,
     createReleaseIpBindingMutation,
     createReverseDnsMutation,
     createRoamingToggleMutation,
-  } from "$lib/api/hosts";
-  import type { HostDetail } from "$lib/api/types";
+  } from "#lib/api/hosts.ts";
+  import type { HostDetail } from "#lib/api/types.ts";
   import ToggleRow from "../ToggleRow.svelte";
   import { run, runQuiet } from "./actions";
 

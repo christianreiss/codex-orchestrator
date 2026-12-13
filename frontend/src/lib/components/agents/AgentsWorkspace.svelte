@@ -1,27 +1,27 @@
 <script lang="ts">
   import type { Engine } from "../../constants/engines";
-  import StateBlock from "$lib/components/page/StateBlock.svelte";
+  import StateBlock from "#lib/components/page/StateBlock.svelte";
   import { createInfiniteQuery } from '@tanstack/svelte-query';
   import { goto } from '$app/navigation';
-  import RoomConversation from '$lib/components/portal/RoomConversation.svelte';
-  import NewRoom from '$lib/components/portal/NewRoom.svelte';
-  import MessageSearch from '$lib/components/portal/MessageSearch.svelte';
-  import { roomOptions, emptyRoomDraft, type RoomDraft } from '$lib/api/roomChats';
-  import DraftGuard from "$lib/components/page/DraftGuard.svelte";
+  import RoomConversation from '#lib/components/portal/RoomConversation.svelte';
+  import NewRoom from '#lib/components/portal/NewRoom.svelte';
+  import MessageSearch from '#lib/components/portal/MessageSearch.svelte';
+  import { roomOptions, emptyRoomDraft, type RoomDraft } from '#lib/api/roomChats.ts';
+  import DraftGuard from "#lib/components/page/DraftGuard.svelte";
   import { tick } from "svelte";
-  import { base } from "$app/paths";
+  import { resolve } from "$app/paths";
   import BotIcon from "@lucide/svelte/icons/bot";
   import PowerOffIcon from "@lucide/svelte/icons/power-off";
   import { page } from "$app/state";
-  import { Button } from "$lib/components/ui/button";
-  import { EmptyState } from "$lib/components/ui/empty-state";
-  import { Skeleton } from "$lib/components/ui/skeleton";
-  import { authStore } from "$lib/stores/auth";
-  import { formatTime } from "$lib/utils/format";
-  import { wsStatus } from "$lib/stores/ws-status";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { EmptyState } from "#lib/components/ui/empty-state/index.ts";
+  import { Skeleton } from "#lib/components/ui/skeleton/index.ts";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { formatTime } from "#lib/utils/format.ts";
+  import { wsStatus } from "#lib/stores/ws-status.ts";
   import AgentDirectory from "./AgentDirectory.svelte";
   import type { ListFilter } from "./inbox-text";
-  import { countNeedsOperator } from "$lib/agents/inbox";
+  import { countNeedsOperator } from "#lib/agents/inbox.ts";
   import DirectConversation from "./DirectConversation.svelte";
   import type { ConversationHost } from "./conversation-host.svelte";
 
@@ -43,9 +43,9 @@
   // Current/Recent is a filter on the list, kept in the URL (INT-1, NAV-4).
   const list = $derived<ListFilter>(page.url.searchParams.get('list') === 'recent' ? 'recent' : 'current');
   async function setList(value: ListFilter) {
-    const url = new URL(page.url);
+    const url = new URL(page.url.href);
     if (value === 'recent') url.searchParams.set('list', 'recent'); else url.searchParams.delete('list');
-    await goto(url, { keepFocus: true, noScroll: true });
+    await goto(url, { reset: false });
   }
   const canReadRooms = $derived($authStore.can('agent_messaging.read'));
   // Current reads the server's live view (rooms with an online member); Recent its history view.
@@ -66,9 +66,9 @@
   let roomDrafts = $state<Record<string,RoomDraft>>({});
   async function selectRoom(id: string | null) {
     const previousRoom = selectedRoom;
-    const url = new URL(page.url); url.searchParams.delete('session'); url.searchParams.delete('remote');
+    const url = new URL(page.url.href); url.searchParams.delete('session'); url.searchParams.delete('remote');
     if(id) url.searchParams.set('room',id); else url.searchParams.delete('room');
-    await goto(url,{keepFocus:true,noScroll:true});
+    await goto(url,{ reset: false });
     if(!id) await tick().then(()=>(document.getElementById(`room-${previousRoom}`) ?? document.getElementById('shared-room-heading'))?.focus({preventScroll:true}));
   }
   let detailHeading = $state<HTMLHeadingElement | null>(null);
@@ -91,10 +91,10 @@
     // Every selection is a history entry, so Back and reload keep it (NAV-4).
     const { key, value } = linkFor(id);
     if (page.url.searchParams.get(key) !== value) {
-      const url = new URL(page.url);
+      const url = new URL(page.url.href);
       for (const name of ['room', 'session', 'remote']) url.searchParams.delete(name);
       url.searchParams.set(key, value);
-      await goto(url, { keepFocus: true, noScroll: true });
+      await goto(url, { reset: false });
     }
     conversationState.resetScroll();
     await tick();
@@ -104,8 +104,8 @@
   async function closeDetail() {
     const id = selected?.id ?? null;
     if (page.url.searchParams.has('session') || page.url.searchParams.has('remote')) {
-      const url = new URL(page.url); url.searchParams.delete('session'); url.searchParams.delete('remote');
-      await goto(url, { keepFocus: true, noScroll: true });
+      const url = new URL(page.url.href); url.searchParams.delete('session'); url.searchParams.delete('remote');
+      await goto(url, { reset: false });
     }
     await tick();
     if (id) document.getElementById(`client-${id}`)?.focus();
@@ -134,7 +134,7 @@
   {/if}
   {#if !enabled && !roomData?.enabled}
     <EmptyState icon={PowerOffIcon} title="Agent sessions are off" description="Session registration is paused. Enable agent sessions in Fleet → Policies to record new sessions." />
-    {#if canManage}<a class="text-body-sm text-primary underline" href={`${base}/settings#agents`}>Agent session settings</a>{/if}
+    {#if canManage}<a class="text-body-sm text-primary underline" href={resolve("settings#agents")}>Agent session settings</a>{/if}
   {:else if rows.length === 0 && !$authStore.can("agent_messaging.read")}
     <EmptyState icon={BotIcon} title="No conversations yet" description="A conversation appears when an agent registers its session. Agents that cannot reach the server appear after reconnecting." />
   {:else}

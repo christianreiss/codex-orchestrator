@@ -43,7 +43,7 @@ import {
   Workflow,
 } from "@lucide/svelte";
 import type { Component } from "svelte";
-import type { Engine } from "$lib/constants/engines";
+import type { Engine } from "#lib/constants/engines.ts";
 
 export type HubId =
   | "overview"

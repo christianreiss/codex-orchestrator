@@ -1,8 +1,11 @@
 <script lang="ts">
   import { page } from "$app/state";
-  import { base } from "$app/paths";
-  import { PageShell, StateBlock } from "$lib/components/page";
-  import { Button } from "$lib/components/ui/button";
+  import { resolve } from "$app/paths";
+  import { base } from "#lib/utils/base-path.ts";
+  // Not from the page barrel: the error page loads with the sign-in screens.
+  import PageShell from "#lib/components/page/PageShell.svelte";
+  import StateBlock from "#lib/components/page/StateBlock.svelte";
+  import { Button } from "#lib/components/ui/button/index.ts";
   const missing = $derived(page.status === 404);
   let retrying = false;
 
@@ -27,5 +30,5 @@
   {#if !missing}
     <StateBlock state="error" message={page.error?.message ?? "This page could not be loaded."} onRetry={retryPage} />
   {/if}
-  <Button variant="outline" href={`${base}/dashboard`}>Return to Overview</Button>
+  <Button variant="outline" href={resolve("dashboard")}>Return to Overview</Button>
 </PageShell>

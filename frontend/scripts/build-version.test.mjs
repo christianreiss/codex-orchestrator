@@ -8,8 +8,8 @@ import { buildVersion } from "./build-version.mjs";
 test("release detection is reproducible and follows source, configuration, dependencies and assets", (t) => {
   const files = [
     "src/routes/+page.svelte", "src/app.css", "static/favicon.svg",
-    "package.json", "package-lock.json", "postcss.config.js", "scripts/build-version.mjs",
-    "svelte.config.js", "tailwind.config.ts", "tsconfig.json", "vite.config.ts",
+    "package.json", "package-lock.json", "scripts/build-version.mjs",
+    "tsconfig.json", "vite.config.ts",
   ];
   function createFixture(paths) {
     const root = mkdtempSync(join(tmpdir(), "admin-build-version-"));
@@ -41,7 +41,7 @@ test("release detection follows the API file the console bundles", (t) => {
   const root = join(base, "frontend");
   mkdirSync(join(root, "src"), { recursive: true });
   mkdirSync(join(root, "static"), { recursive: true });
-  for (const path of ["src/app.css", "package.json", "package-lock.json", "postcss.config.js", "scripts/build-version.mjs", "svelte.config.js", "tailwind.config.ts", "tsconfig.json", "vite.config.ts"]) {
+  for (const path of ["src/app.css", "package.json", "package-lock.json", "scripts/build-version.mjs", "tsconfig.json", "vite.config.ts"]) {
     mkdirSync(dirname(join(root, path)), { recursive: true });
     writeFileSync(join(root, path), path);
   }

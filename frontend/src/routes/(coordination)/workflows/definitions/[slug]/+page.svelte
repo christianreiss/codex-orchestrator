@@ -1,24 +1,24 @@
 <script lang="ts">
   import { createQuery, createInfiniteQuery, createMutation, useQueryClient } from "@tanstack/svelte-query";
-  import { page } from "$app/stores";
+  import { page } from "$app/state";
   import { goto } from "$app/navigation";
-  import { base } from "$app/paths";
-  import { authStore } from "$lib/stores/auth";
-  import { workflowsApi, workflowKeys } from "$lib/api/workflows";
-  import { PageShell, StateBlock, Section, Timestamp, SaveState } from "$lib/components/page";
-  import { Button } from "$lib/components/ui/button";
-  import { SimpleSelect } from "$lib/components/ui/select";
-  import { Textarea } from "$lib/components/ui/textarea";
-  import { FormField } from "$lib/components/ui/form-field";
-  import WorkflowEditor from "$lib/components/workflows/WorkflowEditor.svelte";
-  import WorkflowRunForm from "$lib/components/workflows/WorkflowRunForm.svelte";
-  import WorkflowMarkdown from "$lib/components/workflows/WorkflowMarkdown.svelte";
-  import WorkflowAvailability from "$lib/components/workflows/WorkflowAvailability.svelte";
-  import WorkflowStatus from "$lib/components/workflows/WorkflowStatus.svelte";
-  import WorkflowVersionDiff from "$lib/components/workflows/WorkflowVersionDiff.svelte";
-  import { safeWorkflowUrl } from "$lib/components/workflows/helpers";
+  import { resolve } from "$app/paths";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { workflowsApi, workflowKeys } from "#lib/api/workflows.ts";
+  import { PageShell, StateBlock, Section, Timestamp, SaveState } from "#lib/components/page/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { SimpleSelect } from "#lib/components/ui/select/index.ts";
+  import { Textarea } from "#lib/components/ui/textarea/index.ts";
+  import { FormField } from "#lib/components/ui/form-field/index.ts";
+  import WorkflowEditor from "#lib/components/workflows/WorkflowEditor.svelte";
+  import WorkflowRunForm from "#lib/components/workflows/WorkflowRunForm.svelte";
+  import WorkflowMarkdown from "#lib/components/workflows/WorkflowMarkdown.svelte";
+  import WorkflowAvailability from "#lib/components/workflows/WorkflowAvailability.svelte";
+  import WorkflowStatus from "#lib/components/workflows/WorkflowStatus.svelte";
+  import WorkflowVersionDiff from "#lib/components/workflows/WorkflowVersionDiff.svelte";
+  import { safeWorkflowUrl } from "#lib/components/workflows/helpers.ts";
   const canRead = $derived($authStore.can("workflows.read")), canManage = $derived($authStore.can("workflows.manage")), canRun = $derived($authStore.can("workflows.run"));
-  const slug = $derived($page.params.slug ?? ""), selected = $derived(Number($page.url.searchParams.get("version")) || undefined), mode = $derived($page.url.searchParams.get("mode") ?? "view");
+  const slug = $derived(page.params.slug ?? ""), selected = $derived(Number(page.url.searchParams.get("version")) || undefined), mode = $derived(page.url.searchParams.get("mode") ?? "view");
   const current = createQuery(() => ({ queryKey: workflowKeys.definition(slug), queryFn: () => workflowsApi.get(slug), enabled: canRead }));
   const historical = createQuery(() => ({ queryKey: workflowKeys.definition(slug, selected), queryFn: () => workflowsApi.get(slug, selected), enabled: canRead && !!selected }));
   const versions = createInfiniteQuery(() => ({ queryKey: workflowKeys.versions(slug), queryFn: ({ pageParam }: { pageParam: string | undefined }) => workflowsApi.versions(slug, pageParam), initialPageParam: undefined as string | undefined, getNextPageParam: (last: { next_cursor: string | number | null }) => last.next_cursor == null ? undefined : String(last.next_cursor), enabled: canRead }));
@@ -30,10 +30,10 @@
     const body = { client_request_id: request!.id, expected_workflow_version: d.version, reason };
     return action === "revert" ? workflowsApi.revert(d.workflow_id, { ...body, version: selected! }) : workflowsApi.archive(d.workflow_id, { ...body, expected_control_version: d.control_version }, action === "restore");
   }, onSuccess: async () => { request = null; reason = ""; await client.invalidateQueries({ queryKey: workflowKeys.all }); await setView({ version: "", mode: "view" }); } }));
-  function setView(values: Record<string, string>) { const url = new URL($page.url); for (const [k,v] of Object.entries(values)) v ? url.searchParams.set(k,v) : url.searchParams.delete(k); return goto(url.pathname + url.search, { noScroll: true, keepFocus: true }); }
+  function setView(values: Record<string, string>) { const url = new URL(page.url.href); for (const [k,v] of Object.entries(values)) v ? url.searchParams.set(k,v) : url.searchParams.delete(k); return goto(url.pathname + url.search, { reset: false }); }
 </script>
 <PageShell title={shown?.document.title ?? "Workflow definition"} description={shown?.document.summary} width={mode === "edit" ? "narrow" : "default"}>
-  {#snippet actions()}{#if shown}<Button href={`${base}/workflows/runs?workflow_id=${shown.workflow_id}`} variant="outline">Workflow runs</Button>{#if canRun && current.data?.enabled && current.data.status === "active"}<Button onclick={() => setView({ mode: mode === "run" ? "view" : "run" })}>{mode === "run" ? "View definition" : "New run"}</Button>{/if}{/if}{/snippet}
+  {#snippet actions()}{#if shown}<Button href={resolve(`workflows/runs?workflow_id=${shown.workflow_id}`)} variant="outline">Workflow runs</Button>{#if canRun && current.data?.enabled && current.data.status === "active"}<Button onclick={() => setView({ mode: mode === "run" ? "view" : "run" })}>{mode === "run" ? "View definition" : "New run"}</Button>{/if}{/if}{/snippet}
   {#if !canRead}<StateBlock state="denied" message="Workflow access required" capability="workflows.read" />{:else if current.isPending || (selected && historical.isPending)}<StateBlock state="loading" />{:else if current.isError || (selected && historical.isError)}<StateBlock state="error" cause={current.error} message={shown ? "Refresh failed. Showing previously loaded definition; it may be stale." : current.error?.message ?? historical.error?.message ?? "Could not load workflow."} onRetry={() => { void current.refetch(); if (selected) void historical.refetch(); }} />{/if}
   {#if shown}
     <WorkflowAvailability />
@@ -43,7 +43,7 @@
       <Section title="Tasks"><ol class="divide-y">{#each shown.document.tasks as task, i (task.id)}<li class="py-4 first:pt-0"><h3 class="text-body font-semibold">{i + 1}. {task.title}</h3><div class="mt-2"><WorkflowMarkdown text={task.instructions} /></div><p class="mt-2 text-body-sm text-muted-foreground">{task.depends_on.length ? `After: ${task.depends_on.map(id => shown!.document.tasks.find(t => t.id === id)?.title ?? id).join(", ")}` : "Independent task"}</p>{#if task.execution_hint}<p class="mt-1 text-body-sm">Access: {task.execution_hint}</p>{/if}<details class="mt-2 text-body-sm"><summary class="cursor-pointer py-1">Acceptance criteria and knowledge</summary><ul class="list-inside list-disc">{#each task.acceptance_criteria as c}<li>{c}</li>{/each}</ul>{#each task.knowledge_ids as id}<p>{shown.document.knowledge.find(k => k.id === id)?.title ?? id}</p>{/each}</details></li>{/each}</ol></Section>
       <Section title="Knowledge">{#if !shown.document.knowledge.length}<p class="text-body-sm text-muted-foreground">No knowledge sources required.</p>{/if}{#each shown.document.knowledge as source}<details class="border-b py-3"><summary class="cursor-pointer text-body font-medium">{source.title}{#if source.required_check}<span class="ml-2 text-body-sm font-normal">Applicable receipt required</span>{/if}</summary><div class="mt-2">{#if source.required_check}<p class="mb-2 text-body-sm">Required applicability: {source.required_check.applicability}. Each claiming agent must record its own source receipt before linked tasks start.</p>{/if}{#if source.reference}{#if safeWorkflowUrl(source.reference.uri)}<a class="break-all text-body underline" href={safeWorkflowUrl(source.reference.uri)!} rel="noopener noreferrer" target="_blank">{source.reference.uri}</a>{:else}<code class="break-all text-body-sm">{source.reference.uri}</code>{/if}{#if source.reference.read_hint}<p class="mt-2 text-body-sm">{source.reference.read_hint}</p>{/if}{:else}<WorkflowMarkdown text={source.inline ?? ""} />{/if}</div></details>{/each}</Section>
     {/if}
-    {#if mode !== "edit"}<Section title="Versions and changes"><div class="space-y-3"><label class="block text-body font-medium" for="workflow-version">View published version</label><SimpleSelect id="workflow-version" value={String(selected ?? "")} onValueChange={value => setView({ version: value, mode: "view" })} options={[{ value: "", label: `Current head · ${current.data?.version}` }, ...(versions.data?.pages.flatMap(p => p.items) ?? []).map(version => ({ value: String(version.version), label: `Version ${version.version} · ${version.reason}` }))]} />{#if versions.hasNextPage}<Button variant="outline" size="sm" disabled={versions.isFetchingNextPage} onclick={() => versions.fetchNextPage()}>More versions</Button>{/if}{#if versions.isError}<StateBlock state="error" message="Could not load version history." onRetry={() => versions.refetch()} />{/if}<p class="text-body-sm">{shown.reason}</p><WorkflowVersionDiff diff={shown.diff ?? versions.data?.pages.flatMap(p => p.items).find(v => v.version === shown!.version)?.diff} />{#if shown.source_run_id}<a class="text-body-sm underline" href={`${base}/workflows/runs/${shown.source_run_id}`}>Evaluation that published this version</a>{/if}<details class="text-body-sm"><summary class="cursor-pointer">Version digest</summary><code class="break-all">{shown.sha256}</code></details></div></Section>
+    {#if mode !== "edit"}<Section title="Versions and changes"><div class="space-y-3"><label class="block text-body font-medium" for="workflow-version">View published version</label><SimpleSelect id="workflow-version" value={String(selected ?? "")} onValueChange={value => setView({ version: value, mode: "view" })} options={[{ value: "", label: `Current head · ${current.data?.version}` }, ...(versions.data?.pages.flatMap(p => p.items) ?? []).map(version => ({ value: String(version.version), label: `Version ${version.version} · ${version.reason}` }))]} />{#if versions.hasNextPage}<Button variant="outline" size="sm" disabled={versions.isFetchingNextPage} onclick={() => versions.fetchNextPage()}>More versions</Button>{/if}{#if versions.isError}<StateBlock state="error" message="Could not load version history." onRetry={() => versions.refetch()} />{/if}<p class="text-body-sm">{shown.reason}</p><WorkflowVersionDiff diff={shown.diff ?? versions.data?.pages.flatMap(p => p.items).find(v => v.version === shown!.version)?.diff} />{#if shown.source_run_id}<a class="text-body-sm underline" href={resolve(`workflows/runs/${shown.source_run_id}`)}>Evaluation that published this version</a>{/if}<details class="text-body-sm"><summary class="cursor-pointer">Version digest</summary><code class="break-all">{shown.sha256}</code></details></div></Section>
       {#if canManage && current.data}<Section title="Version management" danger description="History is preserved. Restoring an older version publishes a new version; archiving blocks new runs."><FormField id="workflow-management-reason" label="Reason" required><Textarea id="workflow-management-reason" bind:value={reason} /></FormField><div class="mt-3 flex flex-wrap gap-2">{#if selected && selected !== current.data.version}<Button variant="outline" disabled={!reason.trim() || change.isPending} onclick={() => change.mutate("revert")}>Restore version {selected} as new version</Button>{/if}<Button variant="outline" disabled={!reason.trim() || change.isPending} onclick={() => change.mutate(current.data!.status === "archived" ? "restore" : "archive")}>{current.data.status === "archived" ? "Unarchive workflow" : "Archive workflow"}</Button></div>{#if change.error}<SaveState error={change.error} />{/if}</Section>{/if}
     {/if}
   {/if}

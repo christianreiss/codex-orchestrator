@@ -3,20 +3,20 @@
 </script>
 
 <script lang="ts">
-  import DraftGuard from "$lib/components/page/DraftGuard.svelte";
+  import DraftGuard from "#lib/components/page/DraftGuard.svelte";
   /**
    * A labeled row showing an effective value plus where it came from (host
    * override vs fleet default), with an inline popover editor — the
    * "effective value + source" interaction rule, and the inline-popover
    * replacement for what used to be a full modal per field.
    */
-  import { modelPolicyQuery } from '$lib/api/model-policy';
-  import { filterModelOptions, modelOptionsEngine } from '$lib/components/ui/model-select/policy';
-  import * as Popover from "$lib/components/ui/popover";
-  import { Button } from "$lib/components/ui/button";
-  import { Input } from "$lib/components/ui/input";
-  import * as Select from "$lib/components/ui/select";
-  import { Label } from "$lib/components/ui/label";
+  import { modelPolicyQuery } from '#lib/api/model-policy.ts';
+  import { filterModelOptions, modelOptionsEngine } from '#lib/components/ui/model-select/policy.ts';
+  import * as Popover from "#lib/components/ui/popover/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import * as Select from "#lib/components/ui/select/index.ts";
+  import { Label } from "#lib/components/ui/label/index.ts";
   import Pencil from "@lucide/svelte/icons/pencil";
 
   type Option = { value: string; label: string; disabled?: boolean };

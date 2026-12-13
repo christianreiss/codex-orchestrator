@@ -1,13 +1,13 @@
 <script lang="ts">
   import { createMutation, useQueryClient } from "@tanstack/svelte-query";
-  import { api } from "$lib/api/client";
-  import { engineLabel } from "$lib/constants/engines";
-  import { rtkReadiness, type RtkEngine, type RtkPolicy } from "$lib/api/rtk";
-  import { Button } from "$lib/components/ui/button";
-  import { Switch } from "$lib/components/ui/switch";
-  import * as Select from "$lib/components/ui/select";
-  import Timestamp from "$lib/components/page/Timestamp.svelte";
-  import HostOverrideBadge from "$lib/components/policies/HostOverrideBadge.svelte";
+  import { api } from "#lib/api/client.ts";
+  import { engineLabel } from "#lib/constants/engines.ts";
+  import { rtkReadiness, type RtkEngine, type RtkPolicy } from "#lib/api/rtk.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Switch } from "#lib/components/ui/switch/index.ts";
+  import * as Select from "#lib/components/ui/select/index.ts";
+  import Timestamp from "#lib/components/page/Timestamp.svelte";
+  import HostOverrideBadge from "#lib/components/policies/HostOverrideBadge.svelte";
   let { engine, policy, hostId, canManage, stale = false, overrideCount }: { engine: RtkEngine; policy: RtkPolicy; hostId?: string; canManage: boolean; stale?: boolean; overrideCount?: number | null } = $props();
   const qc = useQueryClient();
   const uid = $props.id();

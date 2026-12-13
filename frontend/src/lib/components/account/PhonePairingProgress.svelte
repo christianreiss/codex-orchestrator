@@ -2,8 +2,8 @@
   import Check from "@lucide/svelte/icons/check";
   import Circle from "@lucide/svelte/icons/circle";
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
-  import Timestamp from "$lib/components/page/Timestamp.svelte";
-  import { cn } from "$lib/utils/cn";
+  import Timestamp from "#lib/components/page/Timestamp.svelte";
+  import { cn } from "#lib/utils/cn.ts";
 
   let { generatedAt, pairedDevice, expired, busy, failed }: {
     generatedAt: string | null;

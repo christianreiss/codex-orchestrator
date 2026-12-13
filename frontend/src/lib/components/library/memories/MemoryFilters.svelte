@@ -1,9 +1,9 @@
 <script lang="ts">
   /** Host, project and engine selects for the Toolbar. Flat toolbar content, no card. */
   import FilterX from "@lucide/svelte/icons/filter-x";
-  import { Button } from "$lib/components/ui/button";
-  import * as Select from "$lib/components/ui/select";
-  import { engineLabel } from "$lib/constants/engines";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import * as Select from "#lib/components/ui/select/index.ts";
+  import { engineLabel } from "#lib/constants/engines.ts";
   import { ALL, type MemoriesState } from "./memories-state.svelte";
 
   let { state }: { state: MemoriesState } = $props();

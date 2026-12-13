@@ -1,6 +1,6 @@
 <script lang="ts" module>
-  import type { ProviderAccount } from "$lib/api/accounts";
-  import type { Engine } from "$lib/constants/engines";
+  import type { ProviderAccount } from "#lib/api/accounts.ts";
+  import type { Engine } from "#lib/constants/engines.ts";
   export type AccountDialog =
     | { kind: "add"; signIn?: boolean; engine?: Engine }
     | { kind: "replace" | "renew" | "rename" | "remove" | "pause" | "quota" | "drain" | "stopDrain"; account: ProviderAccount };
@@ -8,20 +8,20 @@
 
 <script lang="ts">
   /** Every account dialog in one place: rename, add / replace credentials and renew a login (SeedAuthPanel), remove. */
-  import QuotaPolicyEditor from "$lib/components/settings/QuotaPolicyEditor.svelte";
-  import * as Dialog from "$lib/components/ui/dialog";
-  import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
-  import { Button } from "$lib/components/ui/button";
-  import { Input } from "$lib/components/ui/input";
-  import { Label } from "$lib/components/ui/label";
-  import { Checkbox } from "$lib/components/ui/checkbox";
-  import SeedAuthPanel from "$lib/components/setup/SeedAuthPanel.svelte";
-  import { ENGINE_META } from "$lib/constants/engines";
-  import { FormField } from "$lib/components/ui/form-field";
-  import Timestamp from "$lib/components/page/Timestamp.svelte";
+  import QuotaPolicyEditor from "#lib/components/settings/QuotaPolicyEditor.svelte";
+  import * as Dialog from "#lib/components/ui/dialog/index.ts";
+  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Label } from "#lib/components/ui/label/index.ts";
+  import { Checkbox } from "#lib/components/ui/checkbox/index.ts";
+  import SeedAuthPanel from "#lib/components/setup/SeedAuthPanel.svelte";
+  import { ENGINE_META } from "#lib/constants/engines.ts";
+  import { FormField } from "#lib/components/ui/form-field/index.ts";
+  import Timestamp from "#lib/components/page/Timestamp.svelte";
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
-  import { accountsApi, accountsKeys } from "$lib/api/accounts";
-  import { authStore } from "$lib/stores/auth";
+  import { accountsApi, accountsKeys } from "#lib/api/accounts.ts";
+  import { authStore } from "#lib/stores/auth.ts";
   import { configuredReserve, displayName, drainMovesRunning, isDraining, runningDrainElsewhere, signInName } from "./account-state";
 
   type Props = {

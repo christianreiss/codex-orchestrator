@@ -5,7 +5,7 @@ import {
   type CreateMutationOptions,
 } from "@tanstack/svelte-query";
 import { api } from "./client";
-import { downloadFile } from "$lib/utils/download";
+import { downloadFile } from "#lib/utils/download.ts";
 
 /** `uploading` while a chunked put is open, `live` once sealed, then retired. */
 export type TransferStatus = "uploading" | "live" | "expired" | "deleted";

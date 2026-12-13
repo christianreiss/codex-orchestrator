@@ -4,7 +4,7 @@
    * the host carries per-host exceptions, so an unusual setup is never hidden.
    */
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
-  import type { HostDetailResponse } from "$lib/api/types";
+  import type { HostDetailResponse } from "#lib/api/types.ts";
   import CommunicatorPanel from "../CommunicatorPanel.svelte";
   import DaemonPanel from "../DaemonPanel.svelte";
   import HostExceptions from "./HostExceptions.svelte";

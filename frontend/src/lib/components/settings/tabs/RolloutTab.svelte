@@ -1,6 +1,6 @@
 <script lang="ts">
   import SpeechInputSettings from "../SpeechInputSettings.svelte";
-  import { Section } from "$lib/components/page";
+  import { Section } from "#lib/components/page/index.ts";
   import WrapperRolloutSection from "../WrapperRolloutSection.svelte";
   import CommunicatorApiSection from "../CommunicatorApiSection.svelte";
   import RtkSettings from "../RtkSettings.svelte";

@@ -1,11 +1,11 @@
 <script lang="ts">
   /** Engines on this host: on/off and the version each one runs. */
   import { useQueryClient } from "@tanstack/svelte-query";
-  import { Section } from "$lib/components/page";
-  import { ENGINE_META } from "$lib/constants/engines";
-  import { useFleetEngines } from "$lib/engines/fleet-engines";
-  import { createHostEnginesMutation, hostEngines } from "$lib/api/hosts";
-  import type { HostDetail, HostEngine } from "$lib/api/types";
+  import { Section } from "#lib/components/page/index.ts";
+  import { ENGINE_META } from "#lib/constants/engines.ts";
+  import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
+  import { createHostEnginesMutation, hostEngines } from "#lib/api/hosts.ts";
+  import type { HostDetail, HostEngine } from "#lib/api/types.ts";
   import ToggleRow from "../ToggleRow.svelte";
   import { runQuiet } from "./actions";
 

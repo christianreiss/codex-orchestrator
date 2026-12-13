@@ -2,14 +2,14 @@
   /** The "New …" form for any named Library document. Opens the editor on success. */
   import { createMutation, useQueryClient } from "@tanstack/svelte-query";
   import { goto } from "$app/navigation";
-  import { base } from "$app/paths";
+  import { resolve } from "$app/paths";
   import { toast } from "svelte-sonner";
-  import { ApiError } from "$lib/api/client";
-  import { Button } from "$lib/components/ui/button";
-  import { Input } from "$lib/components/ui/input";
-  import { Textarea } from "$lib/components/ui/textarea";
-  import { FormField } from "$lib/components/ui/form-field";
-  import * as Sheet from "$lib/components/ui/sheet";
+  import { ApiError } from "#lib/api/client.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Textarea } from "#lib/components/ui/textarea/index.ts";
+  import { FormField } from "#lib/components/ui/form-field/index.ts";
+  import * as Sheet from "#lib/components/ui/sheet/index.ts";
   import { libraryDocHref, type CreateInput, type DocListConfig } from "./library-types";
 
   let { open = $bindable(), config }: { open: boolean; config: DocListConfig } = $props();
@@ -26,7 +26,7 @@
       void qc.invalidateQueries({ queryKey: [...config.invalidateKey] });
       open = false;
       slug = name = description = "";
-      void goto(`${base}${libraryDocHref(config.id, data.slug ?? input.slug)}`);
+      void goto(resolve(libraryDocHref(config.id, data.slug ?? input.slug).slice(1)));
     },
     onError: (err: unknown) => toast.error(err instanceof ApiError ? err.message : `Failed to create ${config.singular}`),
   }));

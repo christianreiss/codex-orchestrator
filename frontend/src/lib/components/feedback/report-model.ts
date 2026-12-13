@@ -1,6 +1,6 @@
 /** Wording and presentation shared by the global Reports inbox and a project's Reports tab. */
-import type { BadgeVariant } from "$lib/components/ui/badge";
-import type { FeedbackItem } from "$lib/api/feedback";
+import type { BadgeVariant } from "#lib/components/ui/badge/index.ts";
+import type { FeedbackItem } from "#lib/api/feedback.ts";
 
 /** One row of an inbox, whatever kind of report it is. */
 export type ReportRow = {

@@ -2,8 +2,8 @@
   /** Persistent fallback for actions whose toast disappears. No request payload is retained. */
   import { onMount, tick } from "svelte";
   import { useQueryClient } from "@tanstack/svelte-query";
-  import { ApiError } from "$lib/api/client";
-  import { Button } from "$lib/components/ui/button";
+  import { ApiError } from "#lib/api/client.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
   let { modal = false }: { modal?: boolean } = $props();
   const client = useQueryClient();
   let failures = $state<Array<{ id: number; message: string; uncertain: boolean }>>([]);

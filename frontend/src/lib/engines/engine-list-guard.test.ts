@@ -26,7 +26,7 @@ describe("engine list guard", () => {
   };
 
   const RULES: { name: string; pattern: RegExp }[] = [
-    { name: "imports ENGINES", pattern: /import\s*\{[^}]*\bENGINES\b[^}]*\}\s*from\s*["']\$lib\/constants\/engines["']/ },
+    { name: "imports ENGINES", pattern: /import\s*\{[^}]*\bENGINES\b[^}]*\}\s*from\s*["']#lib\/constants\/engines\.ts["']/ },
     {
       name: "literal four-engine list",
       pattern: /\[\s*["']codex["']\s*,\s*["']claude["']\s*,\s*["']grok["']\s*,\s*["']kimi["']\s*\]/,

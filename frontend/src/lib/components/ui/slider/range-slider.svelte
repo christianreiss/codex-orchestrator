@@ -10,7 +10,7 @@
    * thumbs keep a 36 px hit area inside a 20 px dot (ACC-3).
    */
   import { Slider as SliderPrimitive } from "bits-ui";
-  import { cn } from "$lib/utils/cn";
+  import { cn } from "#lib/utils/cn.ts";
 
   type Props = {
     value: [number, number];
@@ -54,7 +54,7 @@
         {index}
         aria-label={labels[index]}
         aria-valuetext={format(value[index]!)}
-        class="relative block size-5 rounded-full border-2 border-primary bg-background ring-offset-background transition-colors before:absolute before:-inset-2 before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 data-[disabled]:pointer-events-none"
+        class="relative block size-5 rounded-full border-2 border-primary bg-background ring-offset-background transition-colors before:absolute before:-inset-2 before:content-[''] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 data-[disabled]:pointer-events-none"
       />
     {/each}
   </SliderPrimitive.Root>

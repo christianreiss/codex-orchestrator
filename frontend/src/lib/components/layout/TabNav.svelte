@@ -2,12 +2,12 @@
   import type { Component } from "svelte";
   import type { HTMLAttributes } from "svelte/elements";
   import { page } from "$app/state";
-  import { base } from "$app/paths";
-  import { cn } from "$lib/utils/cn";
-  import { Badge } from "$lib/components/ui/badge";
+  import { base } from "#lib/utils/base-path.ts";
+  import { cn } from "#lib/utils/cn.ts";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
 
   export type TabNavItem = {
-    /** Must be base-inclusive (e.g. `${base}/settings`), same contract as Button's `href`. */
+    /** Must be base-inclusive (e.g. resolve("settings")), same contract as Button's `href`. */
     href: string;
     label: string;
     icon?: Component;
@@ -87,7 +87,7 @@
   <a
     href={item.href}
     class={cn(
-      "-mb-px inline-flex h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap border-b-2 px-3 text-body font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+      "-mb-px inline-flex h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap border-b-2 px-3 text-body font-medium transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
       active
         ? "border-primary text-foreground"
         : "border-transparent text-muted-foreground hover:border-border hover:text-foreground",

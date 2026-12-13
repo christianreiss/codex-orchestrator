@@ -42,10 +42,10 @@ describe("renderMarkdown heading ids", () => {
   });
 
   it("strips punctuation and accents", () => {
-    // `&` reaches the renderer as marked's escaped `&amp;`, and slugify keeps
-    // the surviving letters of the entity — hence the "amp" segment.
+    // Since marked 15 a text token carries `&` itself rather than `&amp;`, so
+    // the id no longer has an "amp" segment.
     const { html } = renderMarkdown("## Créer un rôle: quotas & limits!\n");
-    assert.deepEqual(headingIds(html), ["creer-un-role-quotas-amp-limits"]);
+    assert.deepEqual(headingIds(html), ["creer-un-role-quotas-limits"]);
   });
 
   it("falls back to 'section' for a title slugify empties", () => {
@@ -93,6 +93,12 @@ describe("renderMarkdown toc", () => {
     const { toc } = renderMarkdown("## Hello **World**\n");
     assert.deepEqual(toc, [{ id: "hello-world", text: "Hello World", level: 2 }]);
   });
+
+  it("reports ampersands and quotes as text, not entities", () => {
+    // The table of contents prints this text as is; "&amp;" would show literally.
+    const { toc } = renderMarkdown('## Quotas & "limits"\n');
+    assert.equal(toc[0].text, 'Quotas & "limits"');
+  });
 });
 
 describe("renderMarkdown heading anchors", () => {
@@ -111,6 +117,11 @@ describe("renderMarkdown heading anchors", () => {
     assert.ok(html.includes('aria-label="Link to See the &quot;docs&quot;"'));
     assert.ok(!html.includes('aria-label="Link to See the "'));
     assert.equal(toc[0].text, 'See the "docs"');
+  });
+
+  it("escapes ampersands and angle brackets in the aria-label", () => {
+    const { html } = renderMarkdown("## A < B & C > D\n");
+    assert.ok(html.includes('aria-label="Link to A &lt; B &amp; C &gt; D"'));
   });
 
   it("keeps the anchor href in step with a de-duplicated id", () => {

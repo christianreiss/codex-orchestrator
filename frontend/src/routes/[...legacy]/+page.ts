@@ -1,6 +1,7 @@
 import { error, redirect } from "@sveltejs/kit";
-import { base } from "$app/paths";
-import { legacyTarget } from "$lib/legacy-admin-routes";
+import { resolve } from "$app/paths";
+import { base } from "#lib/utils/base-path.ts";
+import { legacyTarget } from "#lib/legacy-admin-routes.ts";
 import type { PageLoad } from "./$types";
 
 /** Retired URLs redirect here; anything else is a real 404. */
@@ -10,6 +11,6 @@ export const load: PageLoad = ({ url }) => {
   let hash = "";
   try { hash = url.hash; } catch { hash = typeof location === "undefined" ? "" : location.hash; }
   const target = legacyTarget(path, url.searchParams, hash);
-  if (target) redirect(308, `${base}${target}`);
+  if (target) redirect(308, resolve(target.slice(1)));
   error(404, "Page not found");
 };

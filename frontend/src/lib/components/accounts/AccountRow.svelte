@@ -10,17 +10,17 @@
    * windows side by side.
    */
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
-  import * as Table from "$lib/components/ui/table";
-  import RowActions, { type RowAction } from "$lib/components/data-table/RowActions.svelte";
-  import { Button } from "$lib/components/ui/button";
-  import { Badge } from "$lib/components/ui/badge";
-  import { InfoTip } from "$lib/components/ui/tooltip";
-  import { ENGINE_META } from "$lib/constants/engines";
-  import { fleetDisabledTitle } from "$lib/engines/fleet-engines";
-  import type { ProviderAccount } from "$lib/api/accounts";
-  import { paceQuery } from "$lib/api/accounts";
-  import Timestamp from "$lib/components/page/Timestamp.svelte";
-  import { cn } from "$lib/utils/cn";
+  import * as Table from "#lib/components/ui/table/index.ts";
+  import RowActions, { type RowAction } from "#lib/components/data-table/RowActions.svelte";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
+  import { InfoTip } from "#lib/components/ui/tooltip/index.ts";
+  import { ENGINE_META } from "#lib/constants/engines.ts";
+  import { fleetDisabledTitle } from "#lib/engines/fleet-engines.ts";
+  import type { ProviderAccount } from "#lib/api/accounts.ts";
+  import { paceQuery } from "#lib/api/accounts.ts";
+  import Timestamp from "#lib/components/page/Timestamp.svelte";
+  import { cn } from "#lib/utils/cn.ts";
   import UsageCell from "./UsageCell.svelte";
   import AccountDetail from "./AccountDetail.svelte";
   import {
@@ -29,7 +29,7 @@
     isNearQuota,
   } from "./account-state";
   import { accountMark } from "./pace";
-  import type { LoginAttemptSummary } from "$lib/api/logins";
+  import type { LoginAttemptSummary } from "#lib/api/logins.ts";
 
   type Props = {
     account: ProviderAccount;
@@ -156,7 +156,7 @@
       <!-- After the name in the DOM, so the row's accessible name starts with the account; shown first. -->
       <button
         type="button"
-        class="order-first -ml-1 mt-px inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        class="order-first -ml-1 mt-px inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
         aria-expanded={expanded}
         aria-controls={expanded ? detailId : undefined}
         aria-label={`Details for ${name}`}

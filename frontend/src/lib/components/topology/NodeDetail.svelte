@@ -1,15 +1,15 @@
 <script lang="ts">
-  import { formatDateTime } from "$lib/utils/format";
+  import { formatDateTime } from "#lib/utils/format.ts";
   import { createQuery } from "@tanstack/svelte-query";
-  import { api } from "$lib/api/client";
-  import { Badge } from "$lib/components/ui/badge";
-  import { hostWrapperTarget, isWrapperBehind, wrapperRolloutQuery } from "$lib/api/wrapper-rollout";
-  import { Button } from "$lib/components/ui/button";
-  import CopyButton from "$lib/components/ui/copy-button/copy-button.svelte";
-  import EngineAvatar from "$lib/components/portal/EngineAvatar.svelte";
-  import { authStore } from "$lib/stores/auth";
-  import { engineLabel, isEngine } from "$lib/constants/engines";
-  import { forceCloseMutation, requestCloseMutation } from "$lib/api/agentSessions";
+  import { api } from "#lib/api/client.ts";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
+  import { hostWrapperTarget, isWrapperBehind, wrapperRolloutQuery } from "#lib/api/wrapper-rollout.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import CopyButton from "#lib/components/ui/copy-button/copy-button.svelte";
+  import EngineAvatar from "#lib/components/portal/EngineAvatar.svelte";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { engineLabel, isEngine } from "#lib/constants/engines.ts";
+  import { forceCloseMutation, requestCloseMutation } from "#lib/api/agentSessions.ts";
   import {
     disconnectCommunicatorMutation,
     stopDaemonSessionMutation,
@@ -19,11 +19,11 @@
     type TopologyAgent,
     type TopologyCommunicator,
     type TopologyDisconnect,
-  } from "$lib/api/topology";
-  import { actionReason, ageLabel, communicatorLabel, shortId, type ActionPhase, type GraphItem } from "$lib/topology/model";
+  } from "#lib/api/topology.ts";
+  import { actionReason, ageLabel, communicatorLabel, shortId, type ActionPhase, type GraphItem } from "#lib/topology/model.ts";
   import SupervisorStatus from "./SupervisorStatus.svelte";
   import ConfirmAction from "./ConfirmAction.svelte";
-  import type { Presence } from "$lib/portal/types";
+  import type { Presence } from "#lib/portal/types.ts";
 
   type Props = {
     snapshot: Topology | undefined;
@@ -312,7 +312,7 @@
         <ul class="space-y-1">
           {#each children as child (child.id)}
             <li>
-              <button type="button" class="flex w-full items-center gap-2 rounded-md border px-2 py-1.5 text-left text-body-sm hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onclick={() => onselect(child.id)}>
+              <button type="button" class="flex w-full items-center gap-2 rounded-md border px-2 py-1.5 text-left text-body-sm hover:bg-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring" onclick={() => onselect(child.id)}>
                 {#if isEngine(child.engine)}<EngineAvatar engine={child.engine} presence={child.presence as Presence} size="xs" />{/if}
                 <span class="min-w-0 flex-1 truncate font-medium">{child.name}</span>
                 <span class="text-caption text-muted-foreground">{child.association.state === "stale" ? `quiet ${ageLabel(child.association.age_s)}` : child.presence}</span>

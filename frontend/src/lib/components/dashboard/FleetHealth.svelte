@@ -15,23 +15,23 @@
    *
    * Every query here is one the owning page or Needs you already runs, under the same key.
    */
-  import { base } from "$app/paths";
+  import { resolve } from "$app/paths";
   import { createQuery } from "@tanstack/svelte-query";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
-  import { Button } from "$lib/components/ui/button";
-  import { Skeleton } from "$lib/components/ui/skeleton";
-  import { Timestamp } from "$lib/components/page";
-  import { authStore } from "$lib/stores/auth";
-  import { useFleetEngines } from "$lib/engines/fleet-engines";
-  import { hostsListQueryOptions, hostStatusKind } from "$lib/api/hosts";
-  import type { HostsListResponse } from "$lib/api/types";
-  import { insecureApprovalsPendingQuery } from "$lib/api/overview";
-  import { agentSessionsQueryOptions, type AgentSessionsResponse } from "$lib/api/agentSessions";
-  import { accountsQuery } from "$lib/api/accounts";
-  import { createRunnerStateQuery } from "$lib/api/runner";
-  import { attentionCount, hostAttention } from "$lib/components/hosts/hostAttention";
-  import { enginePools } from "$lib/components/accounts/account-state";
-  import { countNeedsOperator } from "$lib/agents/inbox";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Skeleton } from "#lib/components/ui/skeleton/index.ts";
+  import { Timestamp } from "#lib/components/page/index.ts";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
+  import { hostsListQueryOptions, hostStatusKind } from "#lib/api/hosts.ts";
+  import type { HostsListResponse } from "#lib/api/types.ts";
+  import { insecureApprovalsPendingQuery } from "#lib/api/overview.ts";
+  import { agentSessionsQueryOptions, type AgentSessionsResponse } from "#lib/api/agentSessions.ts";
+  import { accountsQuery } from "#lib/api/accounts.ts";
+  import { createRunnerStateQuery } from "#lib/api/runner.ts";
+  import { attentionCount, hostAttention } from "#lib/components/hosts/hostAttention.ts";
+  import { enginePools } from "#lib/components/accounts/account-state.ts";
+  import { countNeedsOperator } from "#lib/agents/inbox.ts";
   import { accountCounts, agentCounts, runnerSummary } from "./overview";
 
   const auth = $derived($authStore);
@@ -98,7 +98,7 @@
 
 {#snippet heading(title: string, href: string, label: string)}
   <h3 class="text-body">
-    <a {href} class="group inline-flex min-h-6 items-center gap-1 rounded font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring" aria-label={label}>
+    <a {href} class="group inline-flex min-h-6 items-center gap-1 rounded font-medium text-muted-foreground outline-hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring" aria-label={label}>
       {title}<ChevronRight class="h-4 w-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
     </a>
   </h3>
@@ -131,7 +131,7 @@
 <ul class="grid grid-cols-1 gap-px overflow-hidden rounded-lg border bg-border min-[360px]:grid-cols-2 lg:auto-cols-fr lg:grid-flow-col lg:grid-cols-none min-[360px]:max-lg:[&>li:last-child:nth-child(odd)]:col-span-2" aria-label="Fleet at a glance" data-testid="fleet-health">
   {#if canHosts}
     <li class="flex min-w-0 flex-col gap-1 bg-card px-3 py-3 sm:px-4" data-testid="health-hosts">
-      {@render heading("Hosts", `${base}/hosts`, "Hosts")}
+      {@render heading("Hosts", resolve("hosts"), "Hosts")}
       {#if hostCell.status === "pending"}{@render placeholder()}
       {:else if hostCell.status === "error"}{@render failed("hosts", hostCell.retry)}
       {:else}
@@ -142,7 +142,7 @@
         {:else}
           <p class="text-body-sm">{h.online} online{#if h.total - h.online > 0}<span class="text-muted-foreground">{" · "}{h.total - h.online} offline</span>{/if}</p>
           {#if h.attention > 0}
-            <a href={`${base}/hosts?status=attention`} class="w-fit rounded text-body-sm font-medium text-warning underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring" data-testid="health-attention">{plural(h.attention, "needs", "need")} attention</a>
+            <a href={resolve("hosts?status=attention")} class="w-fit rounded text-body-sm font-medium text-warning underline-offset-2 outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-ring" data-testid="health-attention">{plural(h.attention, "needs", "need")} attention</a>
           {:else}
             <p class="text-body-sm text-muted-foreground">None need attention</p>
           {/if}
@@ -154,12 +154,12 @@
 
   {#if canAgents}
     <li class="flex min-w-0 flex-col gap-1 bg-card px-3 py-3 sm:px-4" data-testid="health-agents">
-      {@render heading("Agents", `${base}/agents`, "Agents")}
+      {@render heading("Agents", resolve("agents"), "Agents")}
       {#if agentCell.status === "pending"}{@render placeholder()}
       {:else if agentCell.status === "error"}{@render failed("agent sessions", agentCell.retry)}
       {:else if agentCell.value.off}
         <p class="text-body-sm text-muted-foreground">Agent sessions are off</p>
-        <a href={`${base}/settings#agent-sessions`} class="w-fit text-body-sm text-primary underline-offset-2 hover:underline">Agent session settings</a>
+        <a href={resolve("settings#agent-sessions")} class="w-fit text-body-sm text-primary underline-offset-2 hover:underline">Agent session settings</a>
       {:else}
         {@const a = agentCell.value}
         {@render figure(a.live, "live")}
@@ -176,7 +176,7 @@
 
   {#if canAccounts}
     <li class="flex min-w-0 flex-col gap-1 bg-card px-3 py-3 sm:px-4" data-testid="health-accounts">
-      {@render heading("Accounts", `${base}/accounts`, "Accounts")}
+      {@render heading("Accounts", resolve("accounts"), "Accounts")}
       {#if accountCell.status === "pending"}{@render placeholder()}
       {:else if accountCell.status === "error"}{@render failed("accounts", accountCell.retry)}
       {:else}
@@ -196,7 +196,7 @@
   {#if canRunner}
     <li class="flex min-w-0 flex-col gap-1 bg-card px-3 py-3 sm:px-4" data-testid="health-runner">
       <!-- With every engine off the page has no verification section: the heading goes to Engines. -->
-      {@render heading("Login verification", $fleet.known && !$fleet.enabled.length ? `${base}/engines` : "#runner", "Login verification details")}
+      {@render heading("Login verification", $fleet.known && !$fleet.enabled.length ? resolve("engines") : "#runner", "Login verification details")}
       {#if runnerCell.status === "pending"}{@render placeholder()}
       {:else if runnerCell.status === "error"}{@render failed("the verification runner", runnerCell.retry)}
       {:else}

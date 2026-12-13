@@ -1,18 +1,18 @@
 <script lang="ts">
-  import DraftGuard from "$lib/components/page/DraftGuard.svelte";
-  import StateBlock from "$lib/components/page/StateBlock.svelte";
-  import { Textarea } from "$lib/components/ui/textarea";
-  import { modelPolicyQuery } from '$lib/api/model-policy';
-  import { filterModelOptions } from '$lib/components/ui/model-select/policy';
+  import DraftGuard from "#lib/components/page/DraftGuard.svelte";
+  import StateBlock from "#lib/components/page/StateBlock.svelte";
+  import { Textarea } from "#lib/components/ui/textarea/index.ts";
+  import { modelPolicyQuery } from '#lib/api/model-policy.ts';
+  import { filterModelOptions } from '#lib/components/ui/model-select/policy.ts';
   import { untrack } from "svelte";
   import { createQuery, createMutation, useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
-  import { Button } from "$lib/components/ui/button";
-  import { authStore } from "$lib/stores/auth";
-  import { ENGINE_META, type Engine } from "$lib/constants/engines";
-  import { CODEX_MODELS, REASONING_EFFORT_OPTIONS } from "$lib/constants/models";
-  import { nativeSettingsApi, nativeSettingsKeys, type EngineConfig } from "$lib/api/nativeSettings";
-  import { claudeSettingsKeys } from "$lib/api/claudeSettings";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { ENGINE_META, type Engine } from "#lib/constants/engines.ts";
+  import { CODEX_MODELS, REASONING_EFFORT_OPTIONS } from "#lib/constants/models.ts";
+  import { nativeSettingsApi, nativeSettingsKeys, type EngineConfig } from "#lib/api/nativeSettings.ts";
+  import { claudeSettingsKeys } from "#lib/api/claudeSettings.ts";
   import { mergeNativeSettings, nativeSettingsOf, parseNativeSettings, sameSettings, editableProfilesOf, parseNativeProfiles, mergeNativeProfiles } from "./config-edit";
 
   let { engine, profiles = false }: { engine: Engine; profiles?: boolean } = $props();

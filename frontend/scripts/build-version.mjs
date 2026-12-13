@@ -2,15 +2,13 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// Include the inputs to Vite, SvelteKit, PostCSS and Tailwind. Tailwind
-// scans every matching file under src, including TypeScript test sources.
+// Include the inputs to Vite, SvelteKit and Tailwind. Tailwind reads its
+// configuration from src/app.css and scans every file under src, including
+// TypeScript test sources.
 const configFiles = [
   "package.json",
   "package-lock.json",
-  "postcss.config.js",
   "scripts/build-version.mjs",
-  "svelte.config.js",
-  "tailwind.config.ts",
   "tsconfig.json",
   "vite.config.ts",
 ];
@@ -19,9 +17,11 @@ const configFiles = [
 // console build; the file must exist, or the build fails on the import anyway.
 const sharedFiles = ["../api/src/services/account-view.ts"];
 
+/** @param {string} root */
 export function buildVersion(root) {
   const hash = createHash("sha256");
   const files = [...configFiles, ...sharedFiles.filter((path) => existsSync(join(root, path)))];
+  /** @param {string} directory */
   function collect(directory) {
     for (const entry of readdirSync(join(root, directory), { withFileTypes: true })) {
       const path = directory + "/" + entry.name;

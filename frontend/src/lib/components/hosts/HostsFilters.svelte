@@ -2,9 +2,9 @@
   /** The one status filter (segmented) and the less common attribute filters behind "More filters". */
   import SlidersHorizontal from "@lucide/svelte/icons/sliders-horizontal";
   import Check from "@lucide/svelte/icons/check";
-  import * as DropdownMenu from "$lib/components/ui/dropdown-menu";
-  import { Button } from "$lib/components/ui/button";
-  import { cn } from "$lib/utils/cn";
+  import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { cn } from "#lib/utils/cn.ts";
   import { FLAG_OPTIONS, STATUS_OPTIONS, type HostsListState } from "./hostsListState.svelte";
 
   let { state: list }: { state: HostsListState } = $props();
@@ -19,7 +19,7 @@
       type="button"
       aria-pressed={active}
       class={cn(
-        "inline-flex min-h-9 min-w-0 items-center justify-center gap-1.5 border-input px-3 py-1 text-body-sm max-sm:flex-wrap max-sm:rounded-md max-sm:border max-sm:px-2 sm:shrink-0 sm:whitespace-nowrap sm:border-r transition-colors sm:last:border-r-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+        "inline-flex min-h-9 min-w-0 items-center justify-center gap-1.5 border-input px-3 py-1 text-body-sm max-sm:flex-wrap max-sm:rounded-md max-sm:border max-sm:px-2 sm:shrink-0 sm:whitespace-nowrap sm:border-r transition-colors sm:last:border-r-0 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
         active ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
       )}
       onclick={() => list.setStatus(option.id)}

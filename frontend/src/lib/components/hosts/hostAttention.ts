@@ -16,10 +16,10 @@ import {
   hostEngines,
   hostHasRequiredAuth,
   isInsecureWindowActive,
-} from "$lib/api/hosts";
-import { engineLabel } from "$lib/constants/engines";
-import type { HostDetail, HostEngine, HostEngineReadinessReason, HostListItem } from "$lib/api/types";
-import { formatDateTime, relativeTime } from "$lib/utils/format";
+} from "#lib/api/hosts.ts";
+import { engineLabel } from "#lib/constants/engines.ts";
+import type { HostDetail, HostEngine, HostEngineReadinessReason, HostListItem } from "#lib/api/types.ts";
+import { formatDateTime, relativeTime } from "#lib/utils/format.ts";
 
 /** What the Fix button does. The component owning the page wires each kind. */
 export type AttentionFixKind = "install" | "review-access" | "close-window" | "engines-page";

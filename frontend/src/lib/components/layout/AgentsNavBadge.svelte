@@ -10,9 +10,9 @@
    * is the phone tab bar's count on the icon, its words in the link name.
    */
   import { createQuery } from "@tanstack/svelte-query";
-  import { agentSessionsQueryOptions, type AgentSessionsResponse } from "$lib/api/agentSessions";
-  import { countNeedsOperator } from "$lib/agents/inbox";
-  import { authStore } from "$lib/stores/auth";
+  import { agentSessionsQueryOptions, type AgentSessionsResponse } from "#lib/api/agentSessions.ts";
+  import { countNeedsOperator } from "#lib/agents/inbox.ts";
+  import { authStore } from "#lib/stores/auth.ts";
 
   let { variant = "rail" }: { variant?: "rail" | "tab" } = $props();
 

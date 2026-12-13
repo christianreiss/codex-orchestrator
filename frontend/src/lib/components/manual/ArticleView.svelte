@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { StateBlock } from "$lib/components/page";
-  import { fetchArticle } from "$lib/api/manual";
+  import { StateBlock } from "#lib/components/page/index.ts";
+  import { fetchArticle } from "#lib/api/manual.ts";
   import { renderMarkdown, type TocEntry } from "./markdown";
   import { copyCodeBlocks } from "./copyCodeBlocks";
-  import type { ManualArticleSummary } from "$lib/api/types";
+  import type { ManualArticleSummary } from "#lib/api/types.ts";
 
   type Props = {
     slug: string;

@@ -7,8 +7,8 @@
    * `divide-y`) instead of each carrying its own border.
    */
   import type { Snippet } from "svelte";
-  import { Switch } from "$lib/components/ui/switch";
-  import { Label } from "$lib/components/ui/label";
+  import { Switch } from "#lib/components/ui/switch/index.ts";
+  import { Label } from "#lib/components/ui/label/index.ts";
   import Check from "@lucide/svelte/icons/check";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
 
@@ -78,7 +78,7 @@
     {/if}
     {#if errorMsg}
       <p class="mt-1 flex items-center gap-1 text-xs text-destructive">
-        <TriangleAlert class="h-3 w-3 flex-shrink-0" />
+        <TriangleAlert class="h-3 w-3 shrink-0" />
         {errorMsg}
       </p>
     {/if}

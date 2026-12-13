@@ -7,7 +7,7 @@
    * that finished carries a check mark and the last line says what is
    * happening now: the step in progress while a tool runs, otherwise the phase.
    */
-  import type { ChattyPhase } from "$lib/api/chatty";
+  import type { ChattyPhase } from "#lib/api/chatty.ts";
   import type { ActivityStep } from "./presentation";
   import { runSummary } from "./presentation";
   import Check from "@lucide/svelte/icons/check";
@@ -43,7 +43,7 @@
       <span class="min-w-0 break-words">{ongoing}</span>
     </p>
   {:else}
-    <button type="button" class="chatty-element inline-flex max-w-full items-center gap-1.5 rounded px-1 py-0.5 text-left text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    <button type="button" class="chatty-element inline-flex max-w-full items-center gap-1.5 rounded px-1 py-0.5 text-left text-muted-foreground hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
       aria-expanded={open} onclick={() => (open = !open)}>
       <ChevronRight size={16} class="shrink-0 transition-transform {open ? 'rotate-90' : ''}" aria-hidden="true" />
       <span class="min-w-0 break-words">{runSummary(steps)}</span>

@@ -1,11 +1,11 @@
 <script lang="ts">
   /** The report list: one compact button per report, with loading, error and empty states. */
   import type { Snippet } from "svelte";
-  import { Button } from "$lib/components/ui/button";
-  import { Badge } from "$lib/components/ui/badge";
-  import { StateBlock } from "$lib/components/page";
-  import Timestamp from "$lib/components/page/Timestamp.svelte";
-  import { cn } from "$lib/utils/cn";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
+  import { StateBlock } from "#lib/components/page/index.ts";
+  import Timestamp from "#lib/components/page/Timestamp.svelte";
+  import { cn } from "#lib/utils/cn.ts";
   import type { ReportRow } from "./report-model";
 
   type Props = {
@@ -42,7 +42,7 @@
         <li>
           <button
             type="button"
-            class={cn("block w-full px-3 py-2 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", selectedId === row.id && "bg-muted")}
+            class={cn("block w-full px-3 py-2 text-left transition-colors hover:bg-muted/50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", selectedId === row.id && "bg-muted")}
             aria-pressed={selectedId === row.id}
             onclick={() => onSelect(row.id)}
           >

@@ -11,20 +11,20 @@
    * shows a dash. A polite region announces only a verdict change.
    */
   import { untrack } from "svelte";
-  import { base } from "$app/paths";
-  import * as Table from "$lib/components/ui/table";
-  import { Badge } from "$lib/components/ui/badge";
-  import { Button } from "$lib/components/ui/button";
-  import { Skeleton } from "$lib/components/ui/skeleton";
-  import { DataTable, StateBlock, Timestamp } from "$lib/components/page";
-  import { ENGINE_META, engineLabel, type Engine } from "$lib/constants/engines";
-  import { paceQuery, type PaceVerdict, type ProviderAccount } from "$lib/api/accounts";
-  import { loadFailure } from "$lib/api/access-denied";
-  import { useFleetEngines } from "$lib/engines/fleet-engines";
-  import { periodElapsedPercent } from "$lib/utils/format";
-  import { cn } from "$lib/utils/cn";
-  import { enginePools, type EnginePool } from "$lib/components/accounts/account-state";
-  import { VERDICTS, paceEngines, verdictAnnouncement } from "$lib/components/accounts/pace";
+  import { resolve } from "$app/paths";
+  import * as Table from "#lib/components/ui/table/index.ts";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Skeleton } from "#lib/components/ui/skeleton/index.ts";
+  import { DataTable, StateBlock, Timestamp } from "#lib/components/page/index.ts";
+  import { ENGINE_META, engineLabel, type Engine } from "#lib/constants/engines.ts";
+  import { paceQuery, type PaceVerdict, type ProviderAccount } from "#lib/api/accounts.ts";
+  import { loadFailure } from "#lib/api/access-denied.ts";
+  import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
+  import { periodElapsedPercent } from "#lib/utils/format.ts";
+  import { cn } from "#lib/utils/cn.ts";
+  import { enginePools, type EnginePool } from "#lib/components/accounts/account-state.ts";
+  import { VERDICTS, paceEngines, verdictAnnouncement } from "#lib/components/accounts/pace.ts";
   import UsageMeter from "./UsageMeter.svelte";
   import {
     coverageText, engineLogins, engineNextReset, engineReading, engineSessions, engineWindows, extraWindowsText, noUsageText, paceDetail,
@@ -93,7 +93,7 @@
   emptyTitle="No accounts for switched-on engines"
   emptyDescription="Add a login for a switched-on engine in Accounts."
 >
-  {#snippet emptyAction()}<Button variant="outline" href={`${base}/accounts`}>Go to Accounts</Button>{/snippet}
+  {#snippet emptyAction()}<Button variant="outline" href={resolve("accounts")}>Go to Accounts</Button>{/snippet}
   {#snippet head()}
     <Table.Head>Engine</Table.Head>
     <Table.Head>Logins</Table.Head>
@@ -151,7 +151,7 @@
        (engine | logins, the two bars, next reset | pace); on a phone only the bars share a line. -->
   <Table.Row data-testid="engine-quota" data-engine={entry.engine} class="max-xl:!grid max-xl:grid-cols-2 max-xl:gap-x-4">
     <Table.Cell class="align-top max-sm:col-span-2">
-      <a href={`${base}/accounts?engine=${entry.engine}`} class="inline-flex items-center gap-2 font-medium hover:underline">
+      <a href={resolve(`accounts?engine=${entry.engine}`)} class="inline-flex items-center gap-2 font-medium hover:underline">
         <span class={cn("h-2 w-2 shrink-0 rounded-full", meta.color)} aria-hidden="true"></span>{meta.label}
       </a>
       <p class="mt-0.5 text-body-sm text-muted-foreground xl:whitespace-nowrap" data-testid="engine-accounts">
@@ -168,7 +168,7 @@
           <span class="whitespace-nowrap text-body">{logins.text}</span>
         {/if}
       {:else}
-        <a href={`${base}/accounts?engine=${entry.engine}`} class="whitespace-nowrap text-body-sm text-primary underline-offset-2 hover:underline">Add an account<span class="sr-only"> for {meta.label}</span></a>
+        <a href={resolve(`accounts?engine=${entry.engine}`)} class="whitespace-nowrap text-body-sm text-primary underline-offset-2 hover:underline">Add an account<span class="sr-only"> for {meta.label}</span></a>
       {/if}
     </Table.Cell>
     {#if pool}
@@ -209,7 +209,7 @@
         {@const verdict = VERDICTS[p.verdict] ?? VERDICTS.unknown}
         {@const detail = paceDetail(p, verdict.label)}
         <span class="text-caption text-muted-foreground xl:hidden">Pace: </span>
-        <a href={`${base}/accounts?engine=${entry.engine}#pace-${entry.engine}`} class={cn("text-body font-medium underline-offset-2 hover:underline", VERDICT_TONE[p.verdict] ?? VERDICT_TONE.unknown)}>{verdict.label}<span class="sr-only">, quota pace details for {meta.label} in Accounts</span></a>
+        <a href={resolve(`accounts?engine=${entry.engine}#pace-${entry.engine}`)} class={cn("text-body font-medium underline-offset-2 hover:underline", VERDICT_TONE[p.verdict] ?? VERDICT_TONE.unknown)}>{verdict.label}<span class="sr-only">, quota pace details for {meta.label} in Accounts</span></a>
         {#if detail}<p class="mt-0.5 text-caption text-muted-foreground">{detail}</p>{/if}
       {:else if pace.isPending && pool}
         <Skeleton class="h-4 w-20" />

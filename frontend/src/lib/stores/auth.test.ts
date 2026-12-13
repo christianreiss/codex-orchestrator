@@ -3,7 +3,7 @@ import { registerHooks } from "node:module";
 import { describe, it } from "node:test";
 import { get } from "svelte/store";
 
-// `auth.ts` imports the SvelteKit virtual module `$app/environment` and the
+// `auth.ts` imports the SvelteKit virtual module `$app/env` and the
 // real API client, neither of which node can resolve on its own; answering
 // both with stubs keeps `browser` false (so the module-scope hydration never
 // fires) and lets each test decide what `/admin/auth/status` returns.
@@ -25,7 +25,7 @@ export const api = { get: (path) => stub.get(path) };
 
 registerHooks({
   resolve(specifier, context, nextResolve) {
-    if (specifier === "$app/environment") return { url: ENV_STUB, shortCircuit: true };
+    if (specifier === "$app/env") return { url: ENV_STUB, shortCircuit: true };
     if (specifier === "../api/client") return { url: CLIENT_STUB, shortCircuit: true };
     // The store's remaining relative imports are real modules written the way
     // the bundler resolves them — extensionless. Node needs the extension.

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { after, before, beforeEach, describe, it } from "node:test";
 
-// `recent-commands.ts` imports the SvelteKit virtual module `$app/environment`,
+// `recent-commands.ts` imports the SvelteKit virtual module `$app/env`,
 // which node cannot resolve on its own; answering it with a stub keeps
 // `browser` true (so every storage path actually runs) and lets the
 // server-side case flip it back off.
@@ -18,7 +18,7 @@ export function setBrowser(value) {
 
 registerHooks({
   resolve(specifier, context, nextResolve) {
-    if (specifier === "$app/environment") return { url: ENV_STUB, shortCircuit: true };
+    if (specifier === "$app/env") return { url: ENV_STUB, shortCircuit: true };
     return nextResolve(specifier, context);
   },
   load(url, context, nextLoad) {

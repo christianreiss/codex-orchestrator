@@ -1,7 +1,7 @@
 import { goto } from "$app/navigation";
-import { base } from "$app/paths";
+import { resolve } from "$app/paths";
 import { toast } from "svelte-sonner";
-import { authActions } from "$lib/stores/auth";
+import { authActions } from "#lib/stores/auth.ts";
 
 export async function signOut(): Promise<void> {
   try {
@@ -12,5 +12,5 @@ export async function signOut(): Promise<void> {
     });
     return;
   }
-  await goto(`${base}/login`);
+  await goto(resolve("login"));
 }

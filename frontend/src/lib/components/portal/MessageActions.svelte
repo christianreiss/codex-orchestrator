@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import * as Popover from "$lib/components/ui/popover";
+  import * as Popover from "#lib/components/ui/popover/index.ts";
   let { text, children }: { text: string; children?: Snippet } = $props();
   let status = $state("");
   async function copy() {

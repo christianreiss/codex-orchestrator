@@ -1,4 +1,5 @@
 import { chooseOption } from "./select-option";
+import { fixture as adminFixture, SECTION_FIXTURES } from "./admin-fixtures";
 import { withServerFields } from "./agent-server-fields";
 import { ownerStream } from "./owner-stream";
 import { expect, test, type Page } from "@playwright/test";
@@ -217,7 +218,7 @@ async function fixture(page: Page) {
     }
     if (path === "/admin/agent-messaging/chats/create")
       return json({ room_id: GROUP });
-    return json({});
+    return json(SECTION_FIXTURES.has(path) ? adminFixture(path) : {});
   });
   return {
     update: async () => {

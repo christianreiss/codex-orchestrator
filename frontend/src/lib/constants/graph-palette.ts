@@ -4,7 +4,7 @@
  * chart (one hue per provider account, at the end of this file).
  *
  * This is intentionally separate from the semantic success/warning/info/
- * destructive design tokens in tailwind.config.ts — those carry meaning
+ * destructive design tokens in lib/styles/tokens.css — those carry meaning
  * ("this is a warning"), while these hues exist only to give otherwise
  * unrelated graph categories strong, stable visual separation so the
  * relationship map and its legend stay legible at a glance.
@@ -21,7 +21,7 @@
  * `--background` and `--card` tokens. lib/styles/tokens.contrast.test.ts
  * reads this file and enforces that floor.
  */
-import type { MemoryGraphEdgeType, MemoryScope } from "$lib/api/memories";
+import type { MemoryGraphEdgeType, MemoryScope } from "#lib/api/memories.ts";
 
 // Base hues, named for the category that "owns" them. Several categories
 // intentionally share a hue (e.g. the "in_project" edge and the "project"

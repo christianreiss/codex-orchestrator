@@ -1,15 +1,15 @@
 <script lang="ts">
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
-  import { PageShell } from "$lib/components/page";
-  import { authStore } from "$lib/stores/auth";
-  import * as Tabs from "$lib/components/ui/tabs";
-  import { SETTINGS_GROUPS, SETTINGS_GROUP_LABEL, isSettingsGroup, settingsGroupForHash, type SettingsGroup } from "$lib/components/settings/settings-anchors";
-  import HostsTab from "$lib/components/settings/tabs/HostsTab.svelte";
-  import AgentsTab from "$lib/components/settings/tabs/AgentsTab.svelte";
-  import RolloutTab from "$lib/components/settings/tabs/RolloutTab.svelte";
-  import RetentionTab from "$lib/components/settings/tabs/RetentionTab.svelte";
-  import { followHash } from "$lib/utils/follow-hash.svelte";
+  import { PageShell } from "#lib/components/page/index.ts";
+  import { authStore } from "#lib/stores/auth.ts";
+  import * as Tabs from "#lib/components/ui/tabs/index.ts";
+  import { SETTINGS_GROUPS, SETTINGS_GROUP_LABEL, isSettingsGroup, settingsGroupForHash, type SettingsGroup } from "#lib/components/settings/settings-anchors.ts";
+  import HostsTab from "#lib/components/settings/tabs/HostsTab.svelte";
+  import AgentsTab from "#lib/components/settings/tabs/AgentsTab.svelte";
+  import RolloutTab from "#lib/components/settings/tabs/RolloutTab.svelte";
+  import RetentionTab from "#lib/components/settings/tabs/RetentionTab.svelte";
+  import { followHash } from "#lib/utils/follow-hash.svelte.ts";
 
   const canManage = $derived($authStore.can("settings.manage"));
 
@@ -24,12 +24,12 @@
 
   function selectGroup(group: string) {
     if (!isSettingsGroup(group)) return;
-    void goto(`?group=${group}`, { replaceState: true, noScroll: true, keepFocus: true });
+    void goto(`?group=${group}`, { replace: true, reset: false });
   }
 
   followHash(async (hash) => {
     const group = settingsGroupForHash(hash);
-    if (group && group !== current) await goto(`?group=${group}${hash}`, { replaceState: true, noScroll: true, keepFocus: true });
+    if (group && group !== current) await goto(`?group=${group}${hash}`, { replace: true, reset: false });
   });
 </script>
 

@@ -3,9 +3,9 @@
   import Brain from "@lucide/svelte/icons/brain";
   import GitBranch from "@lucide/svelte/icons/git-branch";
   import Tags from "@lucide/svelte/icons/tags";
-  import { StateBlock } from "$lib/components/page";
-  import MemoryGraph from "$lib/components/memories/MemoryGraph.svelte";
-  import { Button } from "$lib/components/ui/button";
+  import { StateBlock } from "#lib/components/page/index.ts";
+  import MemoryGraph from "#lib/components/memories/MemoryGraph.svelte";
+  import { Button } from "#lib/components/ui/button/index.ts";
   import type { MemoriesState } from "./memories-state.svelte";
 
   let { state }: { state: MemoriesState } = $props();

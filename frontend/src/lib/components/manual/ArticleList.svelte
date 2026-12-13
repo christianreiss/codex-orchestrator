@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { base } from "$app/paths";
-  import { cn } from "$lib/utils/cn";
-  import type { ManualArticleSummary } from "$lib/api/types";
+  import { resolve } from "$app/paths";
+  import { cn } from "#lib/utils/cn.ts";
+  import type { ManualArticleSummary } from "#lib/api/types.ts";
 
   type Props = {
     articles: ManualArticleSummary[];
@@ -52,7 +52,7 @@
             {@const active = article.slug === activeSlug}
             <li>
               <a
-                href={`${base}/manual/${article.slug}`}
+                href={resolve(`manual/${article.slug}`)}
                 class={cn(
                   "block rounded-md px-2.5 py-1.5 text-body transition-colors",
                   active

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
-  import { engineLabel } from "$lib/constants/engines";
+  import { engineLabel } from "#lib/constants/engines.ts";
   import Activity from "@lucide/svelte/icons/activity";
   import Braces from "@lucide/svelte/icons/braces";
   import Clock3 from "@lucide/svelte/icons/clock-3";
@@ -11,25 +11,25 @@
   import Plus from "@lucide/svelte/icons/plus";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import Undo2 from "@lucide/svelte/icons/undo-2";
-  import { ApiError } from "$lib/api/client";
-  import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
+  import { ApiError } from "#lib/api/client.ts";
+  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
   import {
     memoriesApi,
     memoriesKeys,
     type MemoryGraphNode,
     type MemoryRecord,
     type MemoryScope,
-  } from "$lib/api/memories";
-  import { copyTextToClipboard } from "$lib/utils/clipboard";
-  import { relativeTime } from "$lib/utils/format";
+  } from "#lib/api/memories.ts";
+  import { copyTextToClipboard } from "#lib/utils/clipboard.ts";
+  import { relativeTime } from "#lib/utils/format.ts";
   import { formatCharacters } from "./atlas-types";
-  import { Badge } from "$lib/components/ui/badge";
-  import { Button } from "$lib/components/ui/button";
-  import { CopyButton } from "$lib/components/ui/copy-button";
-  import { StateBlock } from "$lib/components/page";
-  import * as Sheet from "$lib/components/ui/sheet";
-  import { Skeleton } from "$lib/components/ui/skeleton";
-  import * as Tabs from "$lib/components/ui/tabs";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { CopyButton } from "#lib/components/ui/copy-button/index.ts";
+  import { StateBlock } from "#lib/components/page/index.ts";
+  import * as Sheet from "#lib/components/ui/sheet/index.ts";
+  import { Skeleton } from "#lib/components/ui/skeleton/index.ts";
+  import * as Tabs from "#lib/components/ui/tabs/index.ts";
 
   type InspectorTab = "overview" | "content" | "metadata" | "activity";
 

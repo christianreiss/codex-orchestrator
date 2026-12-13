@@ -1,6 +1,6 @@
 <script lang="ts">
-  import Timestamp from "$lib/components/page/Timestamp.svelte";
-  import StateBlock from "$lib/components/page/StateBlock.svelte";
+  import Timestamp from "#lib/components/page/Timestamp.svelte";
+  import StateBlock from "#lib/components/page/StateBlock.svelte";
   /**
    * The audit trail for one transfer.
    *
@@ -9,16 +9,16 @@
    * notified of an upload — so the only account anyone can give of who has a
    * copy is this list.
    */
-  import * as Sheet from "$lib/components/ui/sheet";
-  import { CopyButton } from "$lib/components/ui/copy-button";
-  import { Badge } from "$lib/components/ui/badge";
-  import { Skeleton } from "$lib/components/ui/skeleton";
-  import { formatMib } from "$lib/utils/format";
+  import * as Sheet from "#lib/components/ui/sheet/index.ts";
+  import { CopyButton } from "#lib/components/ui/copy-button/index.ts";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
+  import { Skeleton } from "#lib/components/ui/skeleton/index.ts";
+  import { formatMib } from "#lib/utils/format.ts";
   import {
     transferActionLabel,
     transferEventsQuery,
     type TransferRow,
-  } from "$lib/api/transfers";
+  } from "#lib/api/transfers.ts";
 
   type Props = { row: TransferRow | null; onOpenChange: (open: boolean) => void };
   let { row, onOpenChange }: Props = $props();

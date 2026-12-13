@@ -5,25 +5,25 @@
    * the same key, so this adds no polling and no event listener of its own:
    * the shared live-update invalidations keep it current.
    */
-  import { base } from "$app/paths";
+  import { resolve } from "$app/paths";
   import { createQuery } from "@tanstack/svelte-query";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import CircleCheck from "@lucide/svelte/icons/circle-check";
   import Info from "@lucide/svelte/icons/info";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
-  import { Section, Timestamp } from "$lib/components/page";
-  import { Button } from "$lib/components/ui/button";
-  import { authStore } from "$lib/stores/auth";
-  import { useFleetEngines } from "$lib/engines/fleet-engines";
-  import { insecureApprovalsPendingQuery } from "$lib/api/overview";
-  import { insecureSummaryQuery } from "$lib/api/insecure";
-  import { agentSessionsQueryOptions, type AgentSessionsResponse } from "$lib/api/agentSessions";
-  import { accountsQuery } from "$lib/api/accounts";
-  import { quotaStopsQuery } from "$lib/api/quota-stops";
-  import { createRunnerStateQuery } from "$lib/api/runner";
+  import { Section, Timestamp } from "#lib/components/page/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
+  import { insecureApprovalsPendingQuery } from "#lib/api/overview.ts";
+  import { insecureSummaryQuery } from "#lib/api/insecure.ts";
+  import { agentSessionsQueryOptions, type AgentSessionsResponse } from "#lib/api/agentSessions.ts";
+  import { accountsQuery } from "#lib/api/accounts.ts";
+  import { quotaStopsQuery } from "#lib/api/quota-stops.ts";
+  import { createRunnerStateQuery } from "#lib/api/runner.ts";
   import { accessSignal, accountsSignal, agentsSignal, resetsSignal, runnerSignal } from "./needs-you-signals";
   import { needsYou, type NeedsYouId, type Source } from "./needs-you";
-  import { cn } from "$lib/utils/cn";
+  import { cn } from "#lib/utils/cn.ts";
 
   const auth = $derived($authStore);
   const fleet = useFleetEngines();
@@ -87,8 +87,8 @@
       {#each list.rows as row (row.id)}
         <li>
           <a
-            href={`${base}${row.href}`}
-            class="flex items-center gap-3 px-3 py-2.5 text-body outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            href={resolve(row.href.slice(1))}
+            class="flex items-center gap-3 px-3 py-2.5 text-body outline-hidden transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             data-tone={row.tone}
           >
             {#if row.tone === "info"}

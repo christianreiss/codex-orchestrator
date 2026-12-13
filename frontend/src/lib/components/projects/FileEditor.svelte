@@ -6,16 +6,16 @@
   import { onMount } from "svelte";
   import { createMutation, useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
-  import DraftGuard from "$lib/components/page/DraftGuard.svelte";
-  import SaveState from "$lib/components/page/SaveState.svelte";
+  import DraftGuard from "#lib/components/page/DraftGuard.svelte";
+  import SaveState from "#lib/components/page/SaveState.svelte";
   import Save from "@lucide/svelte/icons/save";
-  import { Button } from "$lib/components/ui/button";
-  import { Input } from "$lib/components/ui/input";
-  import { Label } from "$lib/components/ui/label";
-  import { Textarea } from "$lib/components/ui/textarea";
-  import { ApiError } from "$lib/api/client";
-  import { fetchFile, projectKeys, upsertFile, type FilePayload } from "$lib/api/projects";
-  import type { ProjectFileMetadata } from "$lib/api/types";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Label } from "#lib/components/ui/label/index.ts";
+  import { Textarea } from "#lib/components/ui/textarea/index.ts";
+  import { ApiError } from "#lib/api/client.ts";
+  import { fetchFile, projectKeys, upsertFile, type FilePayload } from "#lib/api/projects.ts";
+  import type { ProjectFileMetadata } from "#lib/api/types.ts";
 
   type Props = { slug: string; file: ProjectFileMetadata | null; onDone: () => void; dirty?: boolean };
   let { slug, file, onDone, dirty = $bindable(false) }: Props = $props();

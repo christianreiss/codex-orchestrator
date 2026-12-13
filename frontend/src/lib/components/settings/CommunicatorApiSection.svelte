@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { formatDateTime } from "$lib/utils/format";
-  import { StateBlock } from "$lib/components/page";
-  import { Table } from "$lib/components/ui/table";
-  import SectionCard from "$lib/components/engines/SettingGroup.svelte";
-  import { communicatorApiQuery, type ApiLevelCounts } from "$lib/api/communicator-api";
+  import { formatDateTime } from "#lib/utils/format.ts";
+  import { StateBlock } from "#lib/components/page/index.ts";
+  import { Table } from "#lib/components/ui/table/index.ts";
+  import SectionCard from "#lib/components/engines/SettingGroup.svelte";
+  import { communicatorApiQuery, type ApiLevelCounts } from "#lib/api/communicator-api.ts";
 
   type Props = { headingLevel?: 2 | 3 };
   let { headingLevel = 3 }: Props = $props();

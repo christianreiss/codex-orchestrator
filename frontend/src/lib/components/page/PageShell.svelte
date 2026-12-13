@@ -1,13 +1,13 @@
 <script lang="ts">
-  import MutationNotice from "$lib/components/feedback/MutationNotice.svelte";
+  import MutationNotice from "#lib/components/feedback/MutationNotice.svelte";
   /**
    * The one page frame. Title row (name, one-line purpose, actions), optional
    * module switch, then content. Order rule for everything below it:
    * data first, actions second, settings behind a gear, destructive last.
    */
   import type { Snippet } from "svelte";
-  import { cn } from "$lib/utils/cn";
-  import { Switch } from "$lib/components/ui/switch";
+  import { cn } from "#lib/utils/cn.ts";
+  import { Switch } from "#lib/components/ui/switch/index.ts";
 
   type Props = {
     title: string;
@@ -34,7 +34,7 @@
 <div class={cn("flex min-w-0 w-full flex-col gap-4", maxWidth[width], className)}>
   <header class="flex flex-col items-stretch justify-between gap-3 md:flex-row md:items-start">
     <div class="min-w-0 flex-1">
-      <h1 class={cn("break-words text-h1 [overflow-wrap:anywhere]", monoTitle && "font-mono")}>{title}</h1>
+      <h1 class={cn("text-h1 [overflow-wrap:anywhere]", monoTitle && "font-mono")}>{title}</h1>
       {#if description}<p class="mt-0.5 max-w-2xl text-body-sm text-muted-foreground">{description}</p>{/if}
     </div>
     <div class="flex min-w-0 flex-wrap items-center gap-2 md:max-w-[60%] md:justify-end">

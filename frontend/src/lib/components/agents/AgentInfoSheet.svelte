@@ -1,15 +1,15 @@
 <script lang="ts">
-  import * as Sheet from "$lib/components/ui/sheet";
-  import { Button } from "$lib/components/ui/button";
-  import { CopyButton } from "$lib/components/ui/copy-button";
-  import { formatDateTime } from "$lib/utils/format";
-  import { shortAge } from "$lib/portal/browser";
-  import { Label } from "$lib/components/ui/label";
-  import { Switch } from "$lib/components/ui/switch";
-  import { reconnectReceiverMutation, type AgentSessionRow } from "$lib/api/agentSessions";
-  import { daemonStandingMutation } from "$lib/api/hostDaemons";
-  import type { DaemonLink } from "$lib/agents/daemon";
-  import type { ClientFeedState } from "$lib/portal/client-events";
+  import * as Sheet from "#lib/components/ui/sheet/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { CopyButton } from "#lib/components/ui/copy-button/index.ts";
+  import { formatDateTime } from "#lib/utils/format.ts";
+  import { shortAge } from "#lib/portal/browser.ts";
+  import { Label } from "#lib/components/ui/label/index.ts";
+  import { Switch } from "#lib/components/ui/switch/index.ts";
+  import { reconnectReceiverMutation, type AgentSessionRow } from "#lib/api/agentSessions.ts";
+  import { daemonStandingMutation } from "#lib/api/hostDaemons.ts";
+  import type { DaemonLink } from "#lib/agents/daemon.ts";
+  import type { ClientFeedState } from "#lib/portal/client-events.ts";
   import { sessionPreview } from "./session-text";
 
   /**

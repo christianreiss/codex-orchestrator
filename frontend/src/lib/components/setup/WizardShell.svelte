@@ -11,10 +11,10 @@
    * never shifts another's marks.
    */
   import type { Snippet } from "svelte";
-  import { Button } from "$lib/components/ui/button";
-  import { AuthShell } from "$lib/components/page";
-  import { Stepper } from "$lib/components/ui/stepper";
-  import type { SetupStep } from "$lib/api/setup";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { AuthShell } from "#lib/components/page/index.ts";
+  import { Stepper } from "#lib/components/ui/stepper/index.ts";
+  import type { SetupStep } from "#lib/api/setup.ts";
 
   export interface WizardStepMeta {
     id: SetupStep;

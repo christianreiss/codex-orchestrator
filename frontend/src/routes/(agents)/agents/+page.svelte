@@ -1,17 +1,17 @@
 <script lang="ts">
   import { page } from "$app/state";
   import { goto } from "$app/navigation";
-  import { PageShell, StatStrip } from "$lib/components/page";
-  import AgentsWorkspace from "$lib/components/agents/AgentsWorkspace.svelte";
-  import StartAgentSheet from "$lib/components/agents/StartAgentSheet.svelte";
-  import { createConversationHost } from "$lib/components/agents/conversation-host.svelte";
-  import AgentInspector from "$lib/components/topology/AgentInspector.svelte";
-  import AgentsToolbar from "$lib/components/topology/AgentsToolbar.svelte";
-  import GraphView from "$lib/components/topology/GraphView.svelte";
-  import { createAgentsView } from "$lib/components/topology/agents-view.svelte";
-  import { agentsDeepLink } from "$lib/legacy-admin-routes";
-  import { wsStatus } from "$lib/stores/ws-status";
-  import { cn } from "$lib/utils/cn";
+  import { PageShell, StatStrip } from "#lib/components/page/index.ts";
+  import AgentsWorkspace from "#lib/components/agents/AgentsWorkspace.svelte";
+  import StartAgentSheet from "#lib/components/agents/StartAgentSheet.svelte";
+  import { createConversationHost } from "#lib/components/agents/conversation-host.svelte.ts";
+  import AgentInspector from "#lib/components/topology/AgentInspector.svelte";
+  import AgentsToolbar from "#lib/components/topology/AgentsToolbar.svelte";
+  import GraphView from "#lib/components/topology/GraphView.svelte";
+  import { createAgentsView } from "#lib/components/topology/agents-view.svelte.ts";
+  import { agentsDeepLink } from "#lib/legacy-admin-routes.ts";
+  import { wsStatus } from "#lib/stores/ws-status.ts";
+  import { cn } from "#lib/utils/cn.ts";
 
   const agents = createAgentsView();
   // One conversation host for both views: the Chats selection is the URL, the Graph's is its drawer.
@@ -33,21 +33,21 @@
   // Links to the retired Remote sessions view (`?view=remote`, `?host=<id>`,
   // `/clients?view=remote`) land on the list or open Start agent for the host.
   $effect(() => {
-    const link = agentsDeepLink(page.url.searchParams);
+    const link = agentsDeepLink(new URLSearchParams(page.url.search));
     if (!link) return;
-    const url = new URL(page.url);
+    const url = new URL(page.url.href);
     url.search = link.search.toString();
-    void goto(url, { replaceState: true, keepFocus: true, noScroll: true });
+    void goto(url, { replace: true, reset: false });
     if (link.startHost !== null && host.canRemoteManage) agents.startAgent(link.startHost);
   });
   /** A started session opens as its row: Chats addresses it by its daemon session, the Graph drawer by id. */
   function started(id: string) {
     host.refresh();
     if (agents.view === "graph") { agents.chatId = id; agents.chatOpen = true; return; }
-    const url = new URL(page.url);
+    const url = new URL(page.url.href);
     for (const key of ["room", "session", "list"]) url.searchParams.delete(key);
     url.searchParams.set("remote", id);
-    void goto(url, { keepFocus: true, noScroll: true });
+    void goto(url, { reset: false });
   }
 </script>
 

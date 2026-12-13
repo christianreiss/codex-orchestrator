@@ -1,9 +1,9 @@
 <script lang="ts">
   /** Read-only look at one stored version before deciding to restore it. */
-  import { relativeTime, formatBytes } from "$lib/utils/format";
-  import { Button } from "$lib/components/ui/button";
-  import { Textarea } from "$lib/components/ui/textarea";
-  import * as Dialog from "$lib/components/ui/dialog";
+  import { relativeTime, formatBytes } from "#lib/utils/format.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Textarea } from "#lib/components/ui/textarea/index.ts";
+  import * as Dialog from "#lib/components/ui/dialog/index.ts";
   import type { RulesHistoryState } from "./rules-history.svelte";
 
   let { history }: { history: RulesHistoryState } = $props();

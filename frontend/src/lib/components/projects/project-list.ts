@@ -1,5 +1,5 @@
 /** Search, archive scoping and sorting for the Projects list. */
-import type { ProjectSummary } from "$lib/api/types";
+import type { ProjectSummary } from "#lib/api/types.ts";
 
 export type ProjectSort = "updated" | "title" | "activity";
 

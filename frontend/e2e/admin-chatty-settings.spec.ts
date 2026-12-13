@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { fixture as adminFixture, SECTION_FIXTURES } from './admin-fixtures';
 
 async function fixture(page: Page, opts: { manage?: boolean; fail?: boolean } = {}) {
   const manage = opts.manage ?? true;
@@ -20,7 +21,7 @@ async function fixture(page: Page, opts: { manage?: boolean; fail?: boolean } = 
       }
       return json(settings);
     }
-    return json({});
+    return json(SECTION_FIXTURES.has(path) ? adminFixture(path) : {});
   });
   return { settings, puts };
 }

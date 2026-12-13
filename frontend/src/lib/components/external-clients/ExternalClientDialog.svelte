@@ -1,18 +1,18 @@
 <script lang="ts">
   /** Create or edit one external client: name, one-line description, trust level, project view, enabled. */
-  import * as Dialog from "$lib/components/ui/dialog";
-  import { Input } from "$lib/components/ui/input";
-  import { Button } from "$lib/components/ui/button";
-  import { FormField } from "$lib/components/ui/form-field";
-  import { SimpleSelect } from "$lib/components/ui/select";
-  import { Checkbox } from "$lib/components/ui/checkbox";
+  import * as Dialog from "#lib/components/ui/dialog/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { FormField } from "#lib/components/ui/form-field/index.ts";
+  import { SimpleSelect } from "#lib/components/ui/select/index.ts";
+  import { Checkbox } from "#lib/components/ui/checkbox/index.ts";
   import {
     EXTERNAL_TRUST_HELP,
     EXTERNAL_TRUST_LEVELS,
     type ExternalClient,
     type ExternalClientInput,
     type ExternalTrust,
-  } from "$lib/api/externalClients";
+  } from "#lib/api/externalClients.ts";
 
   type Props = {
     open: boolean;

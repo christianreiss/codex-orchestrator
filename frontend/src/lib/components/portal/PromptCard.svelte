@@ -1,8 +1,8 @@
 <script lang="ts">
   /** A question the agent asked, as it stands in the timeline. Answers go through the decision bar. */
-  import type { EventRow } from "$lib/portal/types";
-  import { eventText } from "$lib/portal/grouping";
-  import { clockTime } from "$lib/portal/browser";
+  import type { EventRow } from "#lib/portal/types.ts";
+  import { eventText } from "#lib/portal/grouping.ts";
+  import { clockTime } from "#lib/portal/browser.ts";
 
   let { event }: { event: EventRow } = $props();
 </script>

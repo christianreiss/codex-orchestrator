@@ -7,12 +7,12 @@
    * server-built copy; raw request data sits only under "Technical details".
    */
   import { tick } from "svelte";
-  import { base } from "$app/paths";
-  import { formatDateTime, formatTime } from "$lib/utils/format";
-  import type { ChattyPreview } from "$lib/api/chatty";
+  import { resolve } from "$app/paths";
+  import { formatDateTime, formatTime } from "#lib/utils/format.ts";
+  import type { ChattyPreview } from "#lib/api/chatty.ts";
   import type { ProposalCardState } from "./proposals.svelte";
-  import { Button } from "$lib/components/ui/button";
-  import { ReadonlyCodeBlock } from "$lib/components/ui/code-block";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { ReadonlyCodeBlock } from "#lib/components/ui/code-block/index.ts";
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
   import Check from "@lucide/svelte/icons/check";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
@@ -102,7 +102,7 @@
     if (!raw || !/^\/[A-Za-z0-9]/.test(raw)) return null;
     return raw.startsWith("/admin/") ? raw.slice("/admin".length) : raw;
   });
-  const href = $derived(path ? `${base}${path}` : null);
+  const href = $derived(path ? resolve(path.slice(1)) : null);
   function open(event: MouseEvent) { if (path) onNavigate?.(event, path); }
   /** Server receipt lines are self-describing ("Not carried out: <title>", reason); drop the one that repeats the heading. */
   function outcomeText(lead: string, fallback: string) {
@@ -113,7 +113,7 @@
 </script>
 
 <section bind:this={section} id={domId} tabindex="-1" aria-labelledby={`${domId}-title`} onfocusin={() => (focusInside = true)} onfocusout={(e) => { if (!section?.contains(e.relatedTarget as Node | null)) focusInside = false; }}
-  class="chatty-card my-3 min-w-0 rounded-lg border bg-card p-3 text-body focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring {live && danger ? 'border-destructive' : live ? 'border-primary/50' : ''}"><!-- slop-ok: focus-visible:ring-2 replaces the outline on the card section -->
+  class="chatty-card my-3 min-w-0 rounded-lg border bg-card p-3 text-body focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring {live && danger ? 'border-destructive' : live ? 'border-primary/50' : ''}"><!-- slop-ok: focus-visible:ring-2 replaces the outline on the card section -->
   <header class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-caption">
     {#if live && danger}<DangerIcon size={16} class="shrink-0 text-destructive" aria-hidden="true" />{:else}<FilePen size={16} class="shrink-0 text-muted-foreground" aria-hidden="true" />{/if}
     <span class="min-w-0 flex-1 font-medium {live && danger ? 'text-destructive' : live ? 'text-primary' : 'text-muted-foreground'}">{caption}</span>
@@ -123,7 +123,7 @@
   {#if preview.target}
     <p class="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 text-body-sm text-muted-foreground">
       <span class="min-w-0 break-all">{preview.target.label} · <span class="text-foreground">{preview.target.name}</span></span>
-      {#if href}<a class="inline-flex items-center gap-1 text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" href={href} onclick={open} aria-label={`Open ${preview.target.label.toLowerCase()} ${preview.target.name}`}>Open</a>{/if}
+      {#if href}<a class="inline-flex items-center gap-1 text-primary underline-offset-4 hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring" href={href} onclick={open} aria-label={`Open ${preview.target.label.toLowerCase()} ${preview.target.name}`}>Open</a>{/if}
     </p>
   {/if}
 
@@ -149,7 +149,7 @@
         <label for={`${domId}-confirm`} class="block text-body-sm">Type <span class="break-all font-mono font-medium">{preview.confirm_text}</span> to confirm</label>
         <input id={`${domId}-confirm`} bind:value={typed} autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" disabled={busy}
           aria-describedby={typedOk ? undefined : `${domId}-lock`}
-          class="chatty-input w-full min-w-0 rounded border border-input bg-background px-3 py-1.5 font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
+          class="chatty-input w-full min-w-0 rounded border border-input bg-background px-3 py-1.5 font-mono focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring" />
         {#if !typedOk}<p id={`${domId}-lock`} class="text-caption text-muted-foreground">The button unlocks when the name matches.</p>{/if}
       </div>
     {/if}
@@ -157,7 +157,7 @@
       <form class="mt-3 space-y-2" onsubmit={(e) => { e.preventDefault(); onReject?.(reason.trim()); }}>
         <label for={`${domId}-note`} class="block text-body-sm">Anything Chatty should do instead? <span class="text-muted-foreground">(optional)</span></label>
         <input id={`${domId}-note`} bind:this={noteInput} bind:value={reason} onkeydown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); void back(); } }} maxlength="500" disabled={busy} placeholder="For example: only on web02"
-          class="chatty-input w-full min-w-0 rounded border border-input bg-background px-3 py-1.5 placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
+          class="chatty-input w-full min-w-0 rounded border border-input bg-background px-3 py-1.5 placeholder:text-muted-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring" />
         <div class="chatty-card-actions flex flex-wrap gap-2">
           <Button type="submit" variant="outline" disabled={busy} class="chatty-element">Leave it unchanged</Button>
           <Button type="button" variant="ghost" disabled={busy} class="chatty-element" onclick={() => void back()}>Back</Button>
@@ -197,7 +197,7 @@
   {/if}
 
   {#if finished && hasDetail}
-    <button type="button" class="chatty-element mt-2 inline-flex items-center gap-1 rounded px-1 py-0.5 text-body-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    <button type="button" class="chatty-element mt-2 inline-flex items-center gap-1 rounded px-1 py-0.5 text-body-sm text-muted-foreground hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
       aria-expanded={showChange} onclick={() => (showChange = !showChange)}>
       <ChevronRight size={16} class="shrink-0 transition-transform {showChange ? 'rotate-90' : ''}" aria-hidden="true" />{showChange ? "Hide the change" : "Show the change"}
     </button>

@@ -6,7 +6,7 @@
  * in `api-keys/gateway-model.ts`.
  *
  * Import-free at runtime (type imports are erased) so `node --test` loads it
- * without the `$lib` alias or svelte-query.
+ * without the `#lib` alias or svelte-query.
  */
 import type { ProviderKey, ProviderKeyCredit, ProviderKeyProvider, ProviderKeyVerificationState } from "../../api/types";
 
@@ -116,7 +116,7 @@ export type CreditTone = "primary" | "warning" | "destructive";
 /**
  * A key's monthly credit as a bar: full when nothing is spent, empty when it
  * is used up. `text` is the visible line ("$143 of $200 left · resets 12 Dec"),
- * `label` the accessible value text. Under a tenth left is a warning; used up,
+ * `label` the accessible value text: the visible words, then whose figure it is. Under a tenth left is a warning; used up,
  * by the estimate or because the provider refused, is destructive and said in
  * words (VIS-4).
  */
@@ -134,7 +134,7 @@ export function creditBar(credit: ProviderKeyCredit): { percentLeft: number; ton
     percentLeft,
     tone,
     text,
-    label: `${state ? `${state}: ` : ""}${formatCents(left)} of ${amountText} left, an estimate by this server${reset ? `; resets ${reset} (00:00 UTC)` : ""}`,
+    label: `${state ? `${state} · ` : ""}${text}${reset ? " (00:00 UTC)" : ""}, an estimate by this server`,
     state,
   };
 }

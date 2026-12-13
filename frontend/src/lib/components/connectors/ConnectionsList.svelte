@@ -1,11 +1,11 @@
 <script lang="ts">
   import { createMutation, useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
-  import { api } from "$lib/api/client";
-  import { connectorConnections } from "$lib/api/connectors";
-  import { Section, StateBlock } from "$lib/components/page";
-  import Timestamp from "$lib/components/page/Timestamp.svelte";
-  import { Button } from "$lib/components/ui/button";
+  import { api } from "#lib/api/client.ts";
+  import { connectorConnections } from "#lib/api/connectors.ts";
+  import { Section, StateBlock } from "#lib/components/page/index.ts";
+  import Timestamp from "#lib/components/page/Timestamp.svelte";
+  import { Button } from "#lib/components/ui/button/index.ts";
   /** The account's authorized chat app connections, each revocable. */
   const connections = connectorConnections(),
     client = useQueryClient();

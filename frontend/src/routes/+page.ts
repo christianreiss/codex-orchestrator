@@ -1,5 +1,5 @@
 import { redirect } from "@sveltejs/kit";
-import { base } from "$app/paths";
+import { resolve } from "$app/paths";
 import type { PageLoad } from "./$types";
 
 /**
@@ -12,5 +12,5 @@ import type { PageLoad } from "./$types";
  * on to `/setup` from `/dashboard`, and a signed-out one to `/login`.
  */
 export const load: PageLoad = () => {
-  redirect(307, `${base}/dashboard`);
+  redirect(307, resolve("dashboard"));
 };

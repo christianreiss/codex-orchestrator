@@ -2,7 +2,7 @@
   /** Where you are in the loaded window, and the controls to move through it. */
   import ChevronLeft from "@lucide/svelte/icons/chevron-left";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
-  import { Button } from "$lib/components/ui/button";
+  import { Button } from "#lib/components/ui/button/index.ts";
   import { GRAPH_LIMIT, GRAPH_RENDER_LIMIT, PAGE_SIZE, type MemoriesState } from "./memories-state.svelte";
 
   let { state }: { state: MemoriesState } = $props();

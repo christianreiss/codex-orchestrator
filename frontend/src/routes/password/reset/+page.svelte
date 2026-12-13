@@ -1,13 +1,14 @@
 <script lang="ts">
   import { page } from "$app/state";
-  import { base } from "$app/paths";
-  import { Button } from "$lib/components/ui/button";
-  import { Input } from "$lib/components/ui/input";
-  import { AuthShell } from "$lib/components/page";
-  import { FormField } from "$lib/components/ui/form-field";
-  import { Alert, AlertDescription } from "$lib/components/ui/alert";
-  import { ApiError } from "$lib/api/client";
-  import { resetPassword } from "$lib/api/account";
+  import { resolve } from "$app/paths";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  // Not from the page barrel, which would add every page component to the sign-in download.
+  import AuthShell from "#lib/components/page/AuthShell.svelte";
+  import { FormField } from "#lib/components/ui/form-field/index.ts";
+  import { Alert, AlertDescription } from "#lib/components/ui/alert/index.ts";
+  import { ApiError } from "#lib/api/client.ts";
+  import { resetPassword } from "#lib/api/account.ts";
 
   const token = $derived(page.url.searchParams.get("token")?.trim() ?? "");
   let newPassword = $state("");
@@ -55,10 +56,10 @@
 
     {#if complete}
       <Alert><AlertDescription>Your password has been reset. You can now sign in.</AlertDescription></Alert>
-      <Button href={`${base}/login`} class="w-full">Return to sign in</Button>
+      <Button href={resolve("login")} class="w-full">Return to sign in</Button>
     {:else if !token}
       <Alert variant="destructive"><AlertDescription>This reset link is missing its token. Request a new password reset link from the sign-in page.</AlertDescription></Alert>
-      <Button href={`${base}/login`} class="w-full">Return to sign in</Button>
+      <Button href={resolve("login")} class="w-full">Return to sign in</Button>
     {:else}
       <form class="space-y-4" onsubmit={(event) => { event.preventDefault(); void submit(); }}>
         <FormField id="new-password" label="New password" hint="Use at least 12 characters.">
@@ -71,7 +72,7 @@
           {submitting ? "Resetting…" : "Reset password"}
         </Button>
       </form>
-      <Button variant="link" class="w-full" href={`${base}/login`}>Back to sign in</Button>
+      <Button variant="link" class="w-full" href={resolve("login")}>Back to sign in</Button>
     {/if}
   </div>
 

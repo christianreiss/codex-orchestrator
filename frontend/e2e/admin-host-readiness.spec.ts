@@ -1,4 +1,5 @@
 import { ownerStream } from "./owner-stream";
+import { fixture as adminFixture, SECTION_FIXTURES } from './admin-fixtures';
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 const engines = ['codex', 'claude', 'grok', 'kimi'];
@@ -34,7 +35,7 @@ async function fixture(page: Page, shared: ReturnType<typeof state>) {
     if (path === '/admin/engines/state') return json({ engines: engines.map(engine => ({ engine, enabled: !shared.suspended.includes(engine) })) });
     if (path === '/admin/insecure-approvals/pending') return json({ requests: [] });
     if (path === '/admin/insecure-window') return json({ enabled_until: null });
-    return json({});
+    return json(SECTION_FIXTURES.has(path) ? adminFixture(path) : {});
   });
   return async (type: string) => { await expect.poll(() => Boolean(emit)).toBe(true); emit!(JSON.stringify({ type, payload: {}, ts: new Date().toISOString() })); };
 }

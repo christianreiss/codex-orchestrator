@@ -7,12 +7,12 @@
    */
   import type { Snippet } from "svelte";
   import { tick } from "svelte";
-  import type { AgentMessageMetadata } from "$lib/api/agentMessaging";
-  import DaySeparator from "$lib/components/portal/DaySeparator.svelte";
-  import MessageContent from "$lib/components/portal/MessageContent.svelte";
-  import { dayKey, dayLabel } from "$lib/portal/grouping";
-  import { cn } from "$lib/utils/cn";
-  import { formatDateTime, formatTime } from "$lib/utils/format";
+  import type { AgentMessageMetadata } from "#lib/api/agentMessaging.ts";
+  import DaySeparator from "#lib/components/portal/DaySeparator.svelte";
+  import MessageContent from "#lib/components/portal/MessageContent.svelte";
+  import { dayKey, dayLabel } from "#lib/portal/grouping.ts";
+  import { cn } from "#lib/utils/cn.ts";
+  import { formatDateTime, formatTime } from "#lib/utils/format.ts";
   import { routeLabel } from "./messaging-labels";
 
   let {
@@ -111,7 +111,7 @@
     role="region"
     aria-label={label}
     tabindex="0"
-    class={cn("overflow-y-auto overscroll-contain pr-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", className)}
+    class={cn("overflow-y-auto overscroll-contain pr-1 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", className)}
   >
     {@render thread()}
   </div>

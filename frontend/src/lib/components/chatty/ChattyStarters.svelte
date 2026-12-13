@@ -11,7 +11,7 @@
    * Needs-you rows: those are one query for every page.
    */
   import { createQuery } from "@tanstack/svelte-query";
-  import { chattyKeys, fetchChattyStarters, type ChattyStarters } from "$lib/api/chatty";
+  import { chattyKeys, fetchChattyStarters, type ChattyStarters } from "#lib/api/chatty.ts";
   import ChattyMascot, { type MascotPose } from "./ChattyMascot.svelte";
   import MessageSquarePlus from "@lucide/svelte/icons/message-square-plus";
   import ArrowRight from "@lucide/svelte/icons/arrow-right";

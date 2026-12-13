@@ -5,9 +5,9 @@
    * `SortableHead` from `data-table/` inside `head` for sortable columns.
    */
   import type { Component, Snippet } from "svelte";
-  import * as Table from "$lib/components/ui/table";
+  import * as Table from "#lib/components/ui/table/index.ts";
   import StateBlock from "./StateBlock.svelte";
-  import { accessDenied, errorText } from "$lib/api/access-denied";
+  import { accessDenied, errorText } from "#lib/api/access-denied.ts";
 
   type Props = {
     items: T[] | undefined;

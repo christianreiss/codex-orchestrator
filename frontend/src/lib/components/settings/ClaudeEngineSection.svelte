@@ -2,13 +2,13 @@
   /** `3` when shown inside a titled section (API keys → Routing). */
   let { headingLevel = 2 }: { headingLevel?: 2 | 3 } = $props();
   import { toast } from "svelte-sonner";
-  import { Button } from "$lib/components/ui/button";
-  import { Input } from "$lib/components/ui/input";
-  import { Label } from "$lib/components/ui/label";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Label } from "#lib/components/ui/label/index.ts";
   import SectionCard from "./SectionCard.svelte";
-  import { ModelSelect } from "$lib/components/ui/model-select";
-  import { CLAUDE_MODEL_OPTIONS, DEFAULT_MODELS } from "$lib/constants/models";
-  import { claudeSettingsMutation, claudeSettingsQuery } from "$lib/api/settings";
+  import { ModelSelect } from "#lib/components/ui/model-select/index.ts";
+  import { CLAUDE_MODEL_OPTIONS, DEFAULT_MODELS } from "#lib/constants/models.ts";
+  import { claudeSettingsMutation, claudeSettingsQuery } from "#lib/api/settings.ts";
 
   let lastSavedAt = $state<Date | null>(null);
 

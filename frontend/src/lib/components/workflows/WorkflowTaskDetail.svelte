@@ -1,8 +1,8 @@
 <script lang="ts">
   import { createInfiniteQuery } from "@tanstack/svelte-query";
-  import { workflowsApi, workflowRunKeys } from "$lib/api/workflows";
-  import { StateBlock, Timestamp } from "$lib/components/page";
-  import { Button } from "$lib/components/ui/button";
+  import { workflowsApi, workflowRunKeys } from "#lib/api/workflows.ts";
+  import { StateBlock, Timestamp } from "#lib/components/page/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
   import WorkflowMarkdown from "./WorkflowMarkdown.svelte";
   import WorkflowFacts from "./WorkflowFacts.svelte";
   import WorkflowStatus from "./WorkflowStatus.svelte";

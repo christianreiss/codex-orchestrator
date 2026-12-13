@@ -1,8 +1,8 @@
 <script lang="ts">
   import type { HTMLAttributes } from "svelte/elements";
-  import { Label } from "$lib/components/ui/label";
-  import { CopyButton } from "$lib/components/ui/copy-button";
-  import { cn } from "$lib/utils/cn";
+  import { Label } from "#lib/components/ui/label/index.ts";
+  import { CopyButton } from "#lib/components/ui/copy-button/index.ts";
+  import { cn } from "#lib/utils/cn.ts";
 
   type Props = Omit<HTMLAttributes<HTMLDivElement>, "id"> & {
     value: string;

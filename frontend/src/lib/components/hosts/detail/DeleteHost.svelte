@@ -1,14 +1,14 @@
 <script lang="ts">
   /** Delete host: last on the page, in its own danger section. */
   import { goto } from "$app/navigation";
-  import { base } from "$app/paths";
+  import { resolve } from "$app/paths";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import { useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
-  import { Section } from "$lib/components/page";
-  import { Button } from "$lib/components/ui/button";
-  import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
-  import { createDeleteHostMutation } from "$lib/api/hosts";
+  import { Section } from "#lib/components/page/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
+  import { createDeleteHostMutation } from "#lib/api/hosts.ts";
 
   type Props = { id: string; fqdn: string };
   let { id, fqdn }: Props = $props();
@@ -23,7 +23,7 @@
       await mutation.mutateAsync({ id });
       open = false;
       toast.success(`Host ${fqdn} deleted`);
-      void goto(`${base}/hosts`);
+      void goto(resolve("hosts"));
     } catch (err) {
       // Shown in the dialog beside the action, not only as a toast; the page stays on the host.
       error = `Could not delete ${fqdn}: ${(err instanceof Error && err.message) || "the server returned no reason"}.`;

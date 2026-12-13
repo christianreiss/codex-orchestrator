@@ -16,4 +16,4 @@
     <span class="whitespace-pre-wrap">{item == null || item === "" ? "Not recorded" : typeof item === "boolean" ? (item ? "Yes" : "No") : String(item)}</span>
   {/if}
 {/snippet}
-<div class="min-w-0 break-words text-body [overflow-wrap:anywhere]">{@render readable(value)}</div>
+<div class="min-w-0 text-body [overflow-wrap:anywhere]">{@render readable(value)}</div>

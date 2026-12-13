@@ -1,8 +1,8 @@
 <script lang="ts">
   /** Read view of one wake-up: its prompt and the latest executions. */
-  import { Button } from "$lib/components/ui/button";
-  import { StateBlock } from "$lib/components/page";
-  import type { ScheduleDetail } from "$lib/api/schedules";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { StateBlock } from "#lib/components/page/index.ts";
+  import type { ScheduleDetail } from "#lib/api/schedules.ts";
 
   type Props = {
     detail: ScheduleDetail | undefined;

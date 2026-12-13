@@ -1,8 +1,8 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import AttachmentList from "$lib/components/portal/AttachmentList.svelte";
-  import { Button } from "$lib/components/ui/button";
-  import type { AgentSessionRow } from "$lib/api/agentSessions";
+  import AttachmentList from "#lib/components/portal/AttachmentList.svelte";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import type { AgentSessionRow } from "#lib/api/agentSessions.ts";
 
   /**
    * The decision bar over the composer while the agent waits on the operator

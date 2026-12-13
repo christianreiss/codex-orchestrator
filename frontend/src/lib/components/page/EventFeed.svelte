@@ -1,7 +1,7 @@
 <script lang="ts">
   /** Filters on top, rows below, a pager at the bottom. For append-only histories. */
   import type { Snippet } from "svelte";
-  import { Button } from "$lib/components/ui/button";
+  import { Button } from "#lib/components/ui/button/index.ts";
 
   type Props = {
     filters?: Snippet;

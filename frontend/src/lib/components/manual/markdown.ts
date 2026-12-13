@@ -56,7 +56,8 @@ export function renderMarkdown(source: string): RenderedArticle {
       toc.push({ id, text: plain, level: depth });
     }
     depth = Math.max(2, depth); // The article shell owns the only page h1.
-    const safePlain = plain.replace(/"/g, "&quot;");
+    // Text tokens carry raw characters (marked 15+), so the attribute escapes them itself.
+    const safePlain = plain.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
     return `<h${depth} id="${id}"><a class="anchor" href="#${id}" aria-label="Link to ${safePlain}"></a>${text}</h${depth}>\n`;
   };
 

@@ -6,12 +6,12 @@
    * what the per-file cap is spent against. The server refuses an incoherent set.
    */
   import { toast } from "svelte-sonner";
-  import { Input } from "$lib/components/ui/input";
-  import { Label } from "$lib/components/ui/label";
-  import { Button } from "$lib/components/ui/button";
-  import { DraftGuard, Section } from "$lib/components/page";
-  import { formatMib } from "$lib/utils/format";
-  import { formatDuration, transferLimitsMutation, type TransferState } from "$lib/api/transfers";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Label } from "#lib/components/ui/label/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { DraftGuard, Section } from "#lib/components/page/index.ts";
+  import { formatMib } from "#lib/utils/format.ts";
+  import { formatDuration, transferLimitsMutation, type TransferState } from "#lib/api/transfers.ts";
 
   // Named `moduleState`, not `state`: a local called `state` shadows the `$state` rune.
   type Props = { moduleState: TransferState | undefined; canManage: boolean };

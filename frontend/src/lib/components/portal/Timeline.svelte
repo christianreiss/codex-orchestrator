@@ -1,13 +1,13 @@
 <script lang="ts">
   import ArrowDownIcon from "@lucide/svelte/icons/arrow-down";
   import MessageSquareDashedIcon from "@lucide/svelte/icons/message-square-dashed";
-  import { buildTimeline, visibleTimeline, eventText } from "$lib/portal/grouping";
-  import type { TimelineSource } from "$lib/portal/types";
-  import type { AgentSessionRow } from "$lib/api/agentSessions";
-  import { agentName } from "$lib/components/agents/session-text";
-  import { deliveryIndex, mergeDelivery, type DeliveryStatus } from "$lib/agents/delivery";
-  import type { MessageDelivery } from "$lib/agents/types";
-  import { prefersReducedMotion } from "$lib/portal/browser";
+  import { buildTimeline, visibleTimeline, eventText } from "#lib/portal/grouping.ts";
+  import type { TimelineSource } from "#lib/portal/types.ts";
+  import type { AgentSessionRow } from "#lib/api/agentSessions.ts";
+  import { agentName } from "#lib/components/agents/session-text.ts";
+  import { deliveryIndex, mergeDelivery, type DeliveryStatus } from "#lib/agents/delivery.ts";
+  import type { MessageDelivery } from "#lib/agents/types.ts";
+  import { prefersReducedMotion } from "#lib/portal/browser.ts";
   import DaySeparator from "./DaySeparator.svelte";
   import TimeSeparator from "./TimeSeparator.svelte";
   import LifecycleRule from "./LifecycleRule.svelte";
@@ -61,7 +61,7 @@
   <div
     bind:this={scroller}
     onscroll={onScroll}
-    class="h-full overflow-y-auto overscroll-contain px-3 pb-3 pt-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-5"
+    class="h-full overflow-y-auto overscroll-contain px-3 pb-3 pt-1 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-5"
     tabindex="0"
     role="region"
     aria-label="Session timeline"
@@ -120,7 +120,7 @@
       type="button"
       class="absolute bottom-4 left-1/2 -translate-x-1/2 rounded-full border border-border bg-card px-3 py-1.5
              text-caption font-medium shadow-pop transition hover:bg-muted
-             focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+             focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
       onclick={() => scrollToBottom(true)}
     >
       {portal.missed > 0 ? `${portal.missed} new` : "Latest"}

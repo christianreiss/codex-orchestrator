@@ -1,10 +1,10 @@
 <script lang="ts">
-  import EngineAvatar from "$lib/components/portal/EngineAvatar.svelte";
-  import { Badge } from "$lib/components/ui/badge";
-  import { hostWrapperTarget, isWrapperBehind, wrapperRolloutQuery } from "$lib/api/wrapper-rollout";
-  import { isEngine } from "$lib/constants/engines";
-  import { ageLabel, communicatorLabel, matchesQuery, type GraphModel } from "$lib/topology/model";
-  import type { Presence } from "$lib/portal/types";
+  import EngineAvatar from "#lib/components/portal/EngineAvatar.svelte";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
+  import { hostWrapperTarget, isWrapperBehind, wrapperRolloutQuery } from "#lib/api/wrapper-rollout.ts";
+  import { isEngine } from "#lib/constants/engines.ts";
+  import { ageLabel, communicatorLabel, matchesQuery, type GraphModel } from "#lib/topology/model.ts";
+  import type { Presence } from "#lib/portal/types.ts";
 
   type Props = { model: GraphModel; selectedId: string | null; query?: string; onselect: (id: string | null) => void };
   let { model, selectedId, query = "", onselect }: Props = $props();
@@ -31,7 +31,7 @@
     <li>
       <button
         type="button"
-        class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-body-sm hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-body-sm hover:bg-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
         class:bg-accent={selectedId === item.node.id}
         aria-pressed={selectedId === item.node.id}
         onclick={() => onselect(selectedId === item.node.id ? null : item.node.id)}
@@ -53,7 +53,7 @@
       <section class="rounded-md border bg-card" aria-label="Communicator {communicatorLabel(item.node)}">
         <button
           type="button"
-          class="flex w-full flex-wrap items-center gap-2 rounded-t-lg px-3 py-2 text-left hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          class="flex w-full flex-wrap items-center gap-2 rounded-t-lg px-3 py-2 text-left hover:bg-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           class:bg-accent={selectedId === item.node.id}
           aria-pressed={selectedId === item.node.id}
           onclick={() => onselect(selectedId === item.node.id ? null : item.node.id)}

@@ -6,7 +6,7 @@
  *
  * Recipient states and their words come from the shared vocabulary
  * (docs/contracts/agent-states.json: `room_recipient`, `room_raw_status`).
- * No `$lib` or Svelte imports, so `node --test` can load it.
+ * No `#lib` or Svelte imports, so `node --test` can load it.
  */
 import type { RoomRecipientState } from "./types";
 import { ROOM_RAW_STATUS, VOCABULARY } from "./vocabulary";

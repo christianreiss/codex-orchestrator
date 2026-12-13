@@ -1,10 +1,10 @@
 <script lang="ts">
-  import * as Dialog from "$lib/components/ui/dialog";
-  import { Button } from "$lib/components/ui/button";
-  import { Input } from "$lib/components/ui/input";
-  import { Label } from "$lib/components/ui/label";
-  import { ModelSelect } from "$lib/components/ui/model-select";
-  import type { ModelOption } from "$lib/constants/models";
+  import * as Dialog from "#lib/components/ui/dialog/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Label } from "#lib/components/ui/label/index.ts";
+  import { ModelSelect } from "#lib/components/ui/model-select/index.ts";
+  import type { ModelOption } from "#lib/constants/models.ts";
 
   type Props = {
     open: boolean;

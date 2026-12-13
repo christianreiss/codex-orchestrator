@@ -1,14 +1,14 @@
 <script lang="ts">
   /** The memory inventory: one dense row per memory; the key opens the inspector. */
   import Brain from "@lucide/svelte/icons/brain";
-  import { relativeTime } from "$lib/utils/format";
-  import { DataTable } from "$lib/components/page";
-  import { Badge } from "$lib/components/ui/badge";
-  import * as Table from "$lib/components/ui/table";
-  import { displayMemoryKey, formatCharacters } from "$lib/components/memories/atlas-types";
+  import { relativeTime } from "#lib/utils/format.ts";
+  import { DataTable } from "#lib/components/page/index.ts";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
+  import * as Table from "#lib/components/ui/table/index.ts";
+  import { displayMemoryKey, formatCharacters } from "#lib/components/memories/atlas-types.ts";
   import type { MemoriesState } from "./memories-state.svelte";
-  import { engineLabel } from "$lib/constants/engines";
-  import { loadFailure } from "$lib/api/access-denied";
+  import { engineLabel } from "#lib/constants/engines.ts";
+  import { loadFailure } from "#lib/api/access-denied.ts";
 
   let { state }: { state: MemoriesState } = $props();
   const error = $derived(state.query.isError ? loadFailure(state.query.error) : null);
@@ -37,7 +37,7 @@
   {#snippet row(item)}
     <Table.Row>
       <Table.Cell class="min-w-60 max-w-80">
-        <button type="button" class="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={`Inspect ${displayMemoryKey(item)}`} onclick={() => state.selectNode(item)}>
+        <button type="button" class="block w-full text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring" aria-label={`Inspect ${displayMemoryKey(item)}`} onclick={() => state.selectNode(item)}>
           <span class="block truncate font-mono text-body-sm font-semibold hover:underline">{displayMemoryKey(item)}</span>
           <span class="block truncate text-body-sm text-muted-foreground">{item.summary || item.preview || "No summary"}</span>
         </button>

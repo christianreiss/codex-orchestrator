@@ -3,11 +3,11 @@
   import { toast } from "svelte-sonner";
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { mode } from "mode-watcher";
-  import { Label } from "$lib/components/ui/label";
-  import { RadioGroup, RadioGroupItem } from "$lib/components/ui/radio-group";
-  import { ApiError } from "$lib/api/client";
-  import { accountKeys, getTheme, setTheme as persistTheme } from "$lib/api/account";
-  import { normalizeThemeChoice, setTheme as setLocalTheme, themeStore, type ThemeChoice } from "$lib/stores/theme";
+  import { Label } from "#lib/components/ui/label/index.ts";
+  import { RadioGroup, RadioGroupItem } from "#lib/components/ui/radio-group/index.ts";
+  import { ApiError } from "#lib/api/client.ts";
+  import { accountKeys, getTheme, setTheme as persistTheme } from "#lib/api/account.ts";
+  import { normalizeThemeChoice, setTheme as setLocalTheme, themeStore, type ThemeChoice } from "#lib/stores/theme.ts";
   import Sun from "@lucide/svelte/icons/sun";
   import Moon from "@lucide/svelte/icons/moon";
   import Monitor from "@lucide/svelte/icons/monitor";

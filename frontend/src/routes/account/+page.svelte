@@ -2,13 +2,13 @@
   import { tick } from "svelte";
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
-  import { PageShell, Section } from "$lib/components/page";
-  import * as Tabs from "$lib/components/ui/tabs";
-  import ProfileSection from "$lib/components/account/ProfileSection.svelte";
-  import PasswordForm from "$lib/components/account/PasswordForm.svelte";
-  import PasskeyList from "$lib/components/account/PasskeyList.svelte";
-  import ThemePicker from "$lib/components/account/ThemePicker.svelte";
-  import DeviceList from "$lib/components/account/DeviceList.svelte";
+  import { PageShell, Section } from "#lib/components/page/index.ts";
+  import * as Tabs from "#lib/components/ui/tabs/index.ts";
+  import ProfileSection from "#lib/components/account/ProfileSection.svelte";
+  import PasswordForm from "#lib/components/account/PasswordForm.svelte";
+  import PasskeyList from "#lib/components/account/PasskeyList.svelte";
+  import ThemePicker from "#lib/components/account/ThemePicker.svelte";
+  import DeviceList from "#lib/components/account/DeviceList.svelte";
 
   const tabs = [
     { value: "profile", label: "Profile" },
@@ -35,7 +35,7 @@
   });
   function selectTab(value: string) {
     if (value === current || !tabs.some((tab) => tab.value === value)) return;
-    void goto(`${page.url.pathname}${page.url.search}#${value}`, { noScroll: true, keepFocus: true });
+    void goto(`${page.url.pathname}${page.url.search}#${value}`, { reset: false });
   }
 </script>
 
@@ -59,7 +59,7 @@
       <Section id="security" title="Security" description="Manage how you sign in to this console.">
         <div class="space-y-8">
           <details class="group border-b pb-5">
-            <summary class="min-h-11 cursor-pointer content-center rounded-sm text-body font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">Change password</summary>
+            <summary class="min-h-11 cursor-pointer content-center rounded-sm text-body font-medium focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-ring">Change password</summary>
             <div class="pt-4"><PasswordForm /></div>
           </details>
           <div>

@@ -1,20 +1,20 @@
 <script lang="ts">
-  import { formatDateTime } from "$lib/utils/format";
+  import { formatDateTime } from "#lib/utils/format.ts";
   import { createMutation, useQueryClient } from "@tanstack/svelte-query";
   import { untrack } from "svelte";
   import { toast } from "svelte-sonner";
   import KeyRound from "@lucide/svelte/icons/key-round";
-  import * as Dialog from "$lib/components/ui/dialog";
-  import * as Select from "$lib/components/ui/select";
-  import { SimpleSelect } from "$lib/components/ui/select";
-  import { Button } from "$lib/components/ui/button";
-  import { Input } from "$lib/components/ui/input";
-  import { Label } from "$lib/components/ui/label";
-  import { Switch } from "$lib/components/ui/switch";
-  import { CopyButton } from "$lib/components/ui/copy-button";
-  import { keysApi, keyQueryKeys } from "$lib/api/keys";
-  import { apiSurfacesQuery, apiStateQuery, engineStateQuery, apiSurfacesQueryKey } from "$lib/api/settings";
-  import type { AdminApiKeyCreated, ApiKeyEngine, ApiBackendEngine, ApiSurfaceRow, CreateApiKeyPayload } from "$lib/api/types";
+  import * as Dialog from "#lib/components/ui/dialog/index.ts";
+  import * as Select from "#lib/components/ui/select/index.ts";
+  import { SimpleSelect } from "#lib/components/ui/select/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Label } from "#lib/components/ui/label/index.ts";
+  import { Switch } from "#lib/components/ui/switch/index.ts";
+  import { CopyButton } from "#lib/components/ui/copy-button/index.ts";
+  import { keysApi, keyQueryKeys } from "#lib/api/keys.ts";
+  import { apiSurfacesQuery, apiStateQuery, engineStateQuery, apiSurfacesQueryKey } from "#lib/api/settings.ts";
+  import type { AdminApiKeyCreated, ApiKeyEngine, ApiBackendEngine, ApiSurfaceRow, CreateApiKeyPayload } from "#lib/api/types.ts";
   import { FORMAT_LABEL, BACKEND_LABEL, connectionUrls, curlExample } from "./connection";
   import { ANSWER_LABEL, ANSWER_OPTIONS, answerOf, isAnswer, keySurface, routeOf, surfaceStatus, usesSubscription, type Answer } from "./gateway-model";
 

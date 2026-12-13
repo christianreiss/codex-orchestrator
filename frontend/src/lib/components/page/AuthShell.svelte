@@ -1,9 +1,9 @@
 <script lang="ts">
-  import MutationNotice from "$lib/components/feedback/MutationNotice.svelte";
-  import BrandMark from "$lib/components/brand/BrandMark.svelte";
+  import MutationNotice from "#lib/components/feedback/MutationNotice.svelte";
+  import BrandMark from "#lib/components/brand/BrandMark.svelte";
   /** The frame for every signed-out or first-run screen: login, reset, CLI approval, setup. */
   import type { Snippet } from "svelte";
-  import { cn } from "$lib/utils/cn";
+  import { cn } from "#lib/utils/cn.ts";
 
   type Props = {
     title: string;

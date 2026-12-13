@@ -3,7 +3,7 @@
  * `authStore` and an `authActions` API.
  */
 import { get, writable, type Readable } from "svelte/store";
-import { browser } from "$app/environment";
+import { browser } from "$app/env";
 import { api, ApiError } from "../api/client";
 import type { AuthStatus, User } from "../api/types";
 import {
