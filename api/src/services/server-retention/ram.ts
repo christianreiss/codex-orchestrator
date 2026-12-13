@@ -14,7 +14,10 @@ const settledUncertain = (m: { status: string; taskResultStatus: string | null }
   m.status === 'ambiguous' || m.taskResultStatus === 'unknown';
 const heldBusMessage = (m: { status: string; taskResultStatus: string | null }) =>
   liveBusPending.has(m.status) || settledUncertain(m);
-const portalPending = new Set(['queued', 'leased', 'accepted', 'reboot_hold', 'ambiguous']);
+// Operator (portal) messages that can still move. `accepted` is final: the
+// bridge took the instruction, and once its session ended nothing completes
+// it, so it must not keep that session and its history for ever.
+const portalPending = new Set(['queued', 'leased', 'reboot_hold', 'ambiguous']);
 const liveWatchdogs = new Set(['watching', 'recovering', 'capacity_wait']);
 const liveReboots = new Set(['prepared', 'armed', 'resuming']);
 const heldByRelay = new Set(['leased', 'accepted', 'reboot_hold']);

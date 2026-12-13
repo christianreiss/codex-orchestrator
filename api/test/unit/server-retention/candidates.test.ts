@@ -128,6 +128,43 @@ describe('owner history candidates', () => {
     expect(hasOwnerHistoryWork(state, 'portal', cutoff, now, presence)).toBe(true);
   });
 
+  describe('operator (portal) messages of ended sessions', () => {
+    const fixture = (status: string) => {
+      const [ended, live, scope] = [randomUUID(), randomUUID(), randomUUID()];
+      const state = snapshot({
+        agentSessions: [
+          { id: ended, endedAt: old, expiresAt: old, heartbeatAt: old, agentBusAddressId: null, bindingGeneration: 1 },
+          { id: live, endedAt: null, expiresAt: null, heartbeatAt: now, agentBusAddressId: null, bindingGeneration: 1 },
+        ],
+        agentMessages: [
+          { id: 1, messageId: randomUUID(), sessionId: ended, status },
+          { id: 2, messageId: randomUUID(), sessionId: live, status },
+        ],
+        agentScopes: [{ id: scope, oldestDispatchedAt: old }],
+        agentScopeMembers: [{ id: randomUUID(), scopeId: scope, sessionId: ended }],
+      });
+      return { state, ended, scope };
+    };
+
+    // The bridge accepted the message: final. Nothing completes it once its session ended.
+    it('lets an ended session go once its message was accepted', () => {
+      const { state, ended, scope } = fixture('accepted');
+      const candidates = ownerHistoryCandidates(state, cutoff, now, presence, false);
+      expect(candidates.portal().map((s) => s.id)).toEqual([ended]);
+      expect(candidates.facts.protectedSessions.has(ended)).toBe(false);
+      expect(candidates.facts.protectedScopes.has(scope)).toBe(false);
+      expect(hasOwnerHistoryWork(state, 'portal', cutoff, now, presence)).toBe(true);
+    });
+
+    it.each(['queued', 'leased', 'reboot_hold'])('keeps an ended session while its message is %s', (status) => {
+      const { state, ended, scope } = fixture(status);
+      const candidates = ownerHistoryCandidates(state, cutoff, now, presence, false);
+      expect(candidates.portal()).toEqual([]);
+      expect(candidates.facts.protectedSessions.has(ended)).toBe(true);
+      expect(candidates.facts.protectedScopes.has(scope)).toBe(true);
+    });
+  });
+
   describe('settled-uncertain bus messages', () => {
     const session = (id: string, addressId: string) => ({
       id,
