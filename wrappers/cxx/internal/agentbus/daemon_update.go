@@ -65,7 +65,24 @@ var (
 	// daemonUpdateCheckEvery is how often a running daemon compares itself
 	// with the staged binary and unit.
 	daemonUpdateCheckEvery = time.Minute
+	// daemonDeferredRetry spaces out escalations while an older daemon is
+	// too busy to restart; each one costs sudo, a config fetch and a reload.
+	daemonDeferredRetry = 15 * time.Minute
+	// daemonStateCount counts running work in a daemon state directory.
+	daemonStateCount     = daemonStateBusy
+	daemonProcessStarted = func(pid int) (time.Time, error) { return processStart(daemonProcRoot, pid) }
 )
+
+// daemonDeferredExit is the status of an escalated update that staged the
+// files but left the restart to a later pass because the daemon was busy
+// (EX_TEMPFAIL). sudo passes it through unchanged.
+const daemonDeferredExit = 75
+
+var errDaemonRestartDeferred = errors.New("the restart waits until the daemon is idle")
+
+// daemonRestartAttempts bounds how often a daemon exits for one staged marker
+// without ever starting at it.
+const daemonRestartAttempts = 3
 
 func daemonInstalledBinary() string    { return filepath.Join(daemonInstallDir, "cxx") }
 func daemonDeploymentMarker() string   { return filepath.Join(daemonInstallDir, "deployment") }
@@ -158,6 +175,9 @@ func installHostDaemon(mode daemonMode, expectSHA string, stdout, stderr io.Writ
 	if err != nil {
 		if mode != daemonModeInstall && lockCtx.Err() != nil {
 			fmt.Fprintln(stdout, "host daemon: another reconcile is updating "+daemonServiceUnit)
+			if mode == daemonModeUpdate {
+				return errDaemonRestartDeferred
+			}
 			return nil
 		}
 		return err
@@ -180,6 +200,7 @@ func installHostDaemon(mode daemonMode, expectSHA string, stdout, stderr io.Writ
 		pending:   daemonRestartPendingPath(),
 		procRoot:  daemonProcRoot,
 		stateDir:  filepath.Join(stateHome, ".cxx", "daemon"),
+		update:    mode == daemonModeUpdate,
 	}
 	pid, err := daemonMainPID()
 	if err != nil {
@@ -189,7 +210,11 @@ func installHostDaemon(mode daemonMode, expectSHA string, stdout, stderr io.Writ
 	if err != nil {
 		return err
 	}
-	return d.activate(pid, id, changed, stdout, stderr)
+	deferred, err := d.activate(pid, id, changed, stdout, stderr)
+	if err == nil && deferred && mode == daemonModeUpdate {
+		return errDaemonRestartDeferred
+	}
+	return err
 }
 
 // installedDaemonUser is the User= of the installed unit, or "" without one.
@@ -226,6 +251,9 @@ func daemonUpdateAllowed(unitPath, username string) error {
 
 type daemonDeployment struct {
 	installed, unitPath, marker, pending, procRoot, stateDir string
+	// update is an escalated refresh: it may stage and restart a running
+	// daemon, but never starts a stopped one or enables a disabled one.
+	update bool
 }
 
 // stage writes what changed and records the deployment that systemd now has
@@ -260,8 +288,10 @@ func (d daemonDeployment) stage(pid int, body []byte, digest string, unit []byte
 	if err := daemonSystemctl(stdout, stderr, "daemon-reload"); err != nil {
 		return false, "", err
 	}
-	if err := daemonSystemctl(stdout, stderr, "enable", daemonServiceUnit); err != nil {
-		return false, "", err
+	if !d.update {
+		if err := daemonSystemctl(stdout, stderr, "enable", daemonServiceUnit); err != nil {
+			return false, "", err
+		}
 	}
 	id := serviceDeploymentID(digest, unit)
 	if readDaemonMarker(d.marker) != id {
@@ -274,16 +304,26 @@ func (d daemonDeployment) stage(pid int, body []byte, digest string, unit []byte
 
 // activate starts a stopped daemon at once and restarts a running one only
 // when it is stale and idle. A stale busy daemon keeps running; a restart
-// pending marker (world-readable) lets the next unprivileged reconcile ask
-// again.
-func (d daemonDeployment) activate(pid int, id string, changed bool, stdout, stderr io.Writer) error {
-	started := func() error {
+// pending marker (world-readable) lets a later unprivileged reconcile ask
+// again. deferred reports that case.
+func (d daemonDeployment) activate(pid int, id string, changed bool, stdout, stderr io.Writer) (bool, error) {
+	started := func() (bool, error) {
+		if d.update {
+			// An escalated update leaves the service's state to the operator.
+			_ = os.Remove(d.pending)
+			if pid <= 0 {
+				fmt.Fprintf(stdout, "host daemon: %s update staged; the service is stopped and runs it when started\n", daemonServiceUnit)
+			} else {
+				fmt.Fprintf(stdout, "host daemon: %s is current\n", daemonServiceUnit)
+			}
+			return false, nil
+		}
 		if err := daemonSystemctl(stdout, stderr, "start", daemonServiceUnit); err != nil {
-			return err
+			return false, err
 		}
 		_ = os.Remove(d.pending)
 		fmt.Fprintf(stdout, "host daemon: %s enabled · started (connection: cxx daemon status)\n", daemonServiceUnit)
-		return nil
+		return false, nil
 	}
 	if pid <= 0 {
 		return started()
@@ -295,37 +335,109 @@ func (d daemonDeployment) activate(pid int, id string, changed bool, stdout, std
 		}
 		_ = os.Remove(d.pending)
 		fmt.Fprintf(stdout, "host daemon: %s enabled · update staged; the daemon restarts itself when idle\n", daemonServiceUnit)
-		return nil
+		return false, nil
 	}
 	if !changed && exeCurrent && readDaemonPendingPID(d.pending) != pid {
 		return started()
 	}
-	// An older daemon cannot restart itself. Its journals are its status.
-	busy, err := daemonStateBusy(d.stateDir)
+	// An older daemon cannot restart itself. Its journals are its status;
+	// journals older than the process were left by an earlier one.
+	since, err := daemonProcessStarted(pid)
+	if err != nil {
+		since = time.Time{} // unknown: every unfinished journal counts
+	}
+	busy, err := daemonStateCount(d.stateDir, since)
 	if err == nil && busy == 0 {
-		if err := daemonSystemctl(stdout, stderr, "restart", daemonServiceUnit); err != nil {
-			return err
+		restarted, err := d.restartIdle(since, stdout, stderr)
+		if err != nil || restarted {
+			return false, err
 		}
-		_ = os.Remove(d.pending)
-		fmt.Fprintf(stdout, "host daemon: %s enabled · restarted (connection: cxx daemon status)\n", daemonServiceUnit)
-		return nil
+		busy = 1 // work arrived during the final check
 	}
 	if err := writePublicFile(d.pending, []byte(strconv.Itoa(pid)+"\n")); err != nil {
-		return err
+		return false, err
 	}
 	reason := fmt.Sprintf("operations running: %d", busy)
 	if err != nil {
 		reason = "its state is unreadable"
 	}
 	fmt.Fprintf(stdout, "host daemon: %s enabled · update staged; restart waits until the daemon is idle (%s)\n", daemonServiceUnit, reason)
-	return nil
+	return true, nil
+}
+
+// restartIdle reads the old daemon's state once more right before the
+// restart and restarts only if it is still idle. The process is deliberately
+// not paused: a reconcile that died while it was paused would leave the
+// daemon frozen with nobody to continue it. What remains is the moment
+// between this read and systemd's stop signal.
+func (d daemonDeployment) restartIdle(since time.Time, stdout, stderr io.Writer) (bool, error) {
+	if busy, err := daemonStateCount(d.stateDir, since); err != nil || busy != 0 {
+		return false, nil
+	}
+	if err := daemonSystemctl(stdout, stderr, "restart", daemonServiceUnit); err != nil {
+		return false, err
+	}
+	_ = os.Remove(d.pending)
+	fmt.Fprintf(stdout, "host daemon: %s enabled · restarted (connection: cxx daemon status)\n", daemonServiceUnit)
+	return true, nil
+}
+
+// processStart reads when pid started from /proc: field 22 of
+// /proc/<pid>/stat in clock ticks since boot, plus btime from /proc/stat.
+func processStart(procRoot string, pid int) (time.Time, error) {
+	stat, err := os.ReadFile(filepath.Join(procRoot, strconv.Itoa(pid), "stat"))
+	if err != nil {
+		return time.Time{}, err
+	}
+	boot, err := os.ReadFile(filepath.Join(procRoot, "stat"))
+	if err != nil {
+		return time.Time{}, err
+	}
+	return parseProcessStart(stat, boot)
+}
+
+// Linux reports process times in USER_HZ, which is 100 on every architecture
+// cxx ships for.
+const userHZ = 100
+
+func parseProcessStart(stat, procStat []byte) (time.Time, error) {
+	text := string(stat)
+	end := strings.LastIndexByte(text, ')')
+	if end < 0 {
+		return time.Time{}, errors.New("malformed process stat")
+	}
+	fields := strings.Fields(text[end+1:])
+	// fields[0] is field 3 (state); starttime is field 22.
+	if len(fields) < 20 {
+		return time.Time{}, errors.New("malformed process stat")
+	}
+	ticks, err := strconv.ParseInt(fields[19], 10, 64)
+	if err != nil {
+		return time.Time{}, err
+	}
+	for _, line := range strings.Split(string(procStat), "\n") {
+		if value, ok := strings.CutPrefix(line, "btime "); ok {
+			boot, err := strconv.ParseInt(strings.TrimSpace(value), 10, 64)
+			if err != nil {
+				return time.Time{}, err
+			}
+			return time.Unix(boot, 0).Add(time.Duration(ticks) * time.Second / userHZ), nil
+		}
+	}
+	return time.Time{}, errors.New("no boot time in /proc/stat")
 }
 
 // daemonStateBusy counts work in a daemon's state directory: an operation
 // journal without a result, or a peer receipt not yet ready. Both formats are
 // unchanged since 0.9.251, so they also describe a daemon that predates
 // self-restart.
-func daemonStateBusy(dir string) (int, error) {
+//
+// A journal without a result whose last write precedes since (the running
+// process's start) belongs to an earlier process: nothing runs it, and
+// 0.9.251 resolves it as "unknown" only after it reaches the server, so it
+// must not hold the restart. Peer receipts need no such bound, because every
+// daemon start marks the earlier ones ready.
+func daemonStateBusy(dir string, since time.Time) (int, error) {
 	if _, err := os.Stat(dir); errors.Is(err, os.ErrNotExist) {
 		return 0, nil
 	}
@@ -337,6 +449,11 @@ func daemonStateBusy(dir string) (int, error) {
 	for _, path := range journals {
 		if filepath.Base(path) == "deadline.json" {
 			continue
+		}
+		if !since.IsZero() {
+			if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() && info.ModTime().Before(since.Add(-2*time.Second)) {
+				continue
+			}
 		}
 		body, err := readDaemonStateFile(path)
 		if errors.Is(err, os.ErrNotExist) {
@@ -486,10 +603,13 @@ func unprivilegedDaemonReconcile(stdout io.Writer) error {
 	}
 	notice := loadDaemonNotice()
 	if notice.SHA256 == candidate {
+		if notice.Deferred && time.Since(notice.At) < daemonDeferredRetry {
+			return nil // staged; the daemon was busy a moment ago
+		}
 		if notice.Blocked {
 			return nil // already shown for this version
 		}
-		if time.Since(notice.At) < daemonEscalationRetry {
+		if !notice.Deferred && time.Since(notice.At) < daemonEscalationRetry {
 			return errors.New(notice.Message)
 		}
 	}
@@ -501,6 +621,12 @@ func unprivilegedDaemonReconcile(stdout io.Writer) error {
 		if err == nil {
 			_, _ = stdout.Write(out)
 			clearDaemonNotice()
+			return nil
+		}
+		var status interface{ ExitCode() int }
+		if errors.As(err, &status) && status.ExitCode() == daemonDeferredExit {
+			_, _ = stdout.Write(out)
+			saveDaemonNotice(daemonNotice{SHA256: candidate, Deferred: true, At: time.Now()})
 			return nil
 		}
 		reason, blocked = sudoFailureReason(out, err)
@@ -560,10 +686,11 @@ func sudoFailureReason(out []byte, err error) (string, bool) {
 }
 
 type daemonNotice struct {
-	SHA256  string    `json:"sha256"`
-	Blocked bool      `json:"blocked"`
-	Message string    `json:"message"`
-	At      time.Time `json:"at"`
+	SHA256   string    `json:"sha256"`
+	Blocked  bool      `json:"blocked"`
+	Deferred bool      `json:"deferred,omitempty"`
+	Message  string    `json:"message"`
+	At       time.Time `json:"at"`
 }
 
 func daemonNoticePath() (string, error) {
@@ -631,6 +758,9 @@ func newDaemonSelfUpdate(stateDir string, stderr io.Writer) *daemonSelfUpdate {
 		return u
 	}
 	u.started = readDaemonMarker(u.marker)
+	if guard, ok := u.readGuard(); ok && guard.Target == u.started {
+		_ = os.Remove(u.guard) // the restart reached its target
+	}
 	body, _ := json.Marshal(daemonSelfRestartRecord{PID: os.Getpid(), Deployment: u.started})
 	if err := writeProtectedFile(filepath.Join(stateDir, "self-restart"), body); err != nil {
 		// Without the record a reconcile treats this daemon as an older one
@@ -640,9 +770,26 @@ func newDaemonSelfUpdate(stateDir string, stderr io.Writer) *daemonSelfUpdate {
 	return u
 }
 
-// due returns the staged target this daemon should restart onto. A target
-// gets one exit: should the restart not take (the definition systemd runs
-// differs from the marker), the daemon keeps running instead of looping.
+// daemonRestartGuard records exits for one staged marker from one starting
+// marker. A process that starts at the target removes it.
+type daemonRestartGuard struct {
+	Target   string `json:"target"`
+	Started  string `json:"started"`
+	Attempts int    `json:"attempts"`
+}
+
+func (u *daemonSelfUpdate) readGuard() (daemonRestartGuard, bool) {
+	var guard daemonRestartGuard
+	body, err := os.ReadFile(u.guard)
+	if err != nil || json.Unmarshal(body, &guard) != nil {
+		return daemonRestartGuard{}, false
+	}
+	return guard, true
+}
+
+// due returns the staged marker this daemon should restart onto. Should
+// restarts for it keep coming back at the same starting marker, the daemon
+// stops after daemonRestartAttempts instead of looping.
 func (u *daemonSelfUpdate) due() (string, bool) {
 	if u == nil || !u.eligible {
 		return "", false
@@ -654,15 +801,28 @@ func (u *daemonSelfUpdate) due() (string, bool) {
 	if marker == "" || marker == u.started {
 		return "", false
 	}
-	target := marker
-	if previous, err := os.ReadFile(u.guard); err == nil && bytes.Equal(previous, []byte(target)) {
-		if u.warned != target {
-			u.warned = target
+	if guard, ok := u.readGuard(); ok && guard.Target == marker && guard.Started == u.started && guard.Attempts >= daemonRestartAttempts {
+		if u.warned != marker {
+			u.warned = marker
 			fmt.Fprintln(u.stderr, "host daemon: a restart did not reach the staged update; run 'sudo cxx daemon install'")
 		}
 		return "", false
 	}
-	return target, true
+	return marker, true
+}
+
+// recordExit counts this exit in the guard before the daemon ends.
+func (u *daemonSelfUpdate) recordExit(target string) error {
+	guard, ok := u.readGuard()
+	if !ok || guard.Target != target || guard.Started != u.started {
+		guard = daemonRestartGuard{Target: target, Started: u.started}
+	}
+	guard.Attempts++
+	body, err := json.Marshal(guard)
+	if err != nil {
+		return err
+	}
+	return writeProtectedFile(u.guard, body)
 }
 
 // drainForUpdate ends the daemon for a staged update only while no operation
@@ -680,7 +840,7 @@ func drainForUpdate(u *daemonSelfUpdate, mu *sync.Mutex, active map[string]conte
 	if len(active) != 0 {
 		return false
 	}
-	if err := writeProtectedFile(u.guard, []byte(target)); err != nil {
+	if err := u.recordExit(target); err != nil {
 		fmt.Fprintln(u.stderr, "daemon update restart:", err)
 		return false
 	}

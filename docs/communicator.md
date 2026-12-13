@@ -232,16 +232,37 @@ work.
   is idle it exits non-zero, and the unit's `Restart=on-failure` (in
   every unit cxx has written, 0.9.251 included; the unit text is unchanged)
   starts the staged binary. It records its PID in `~/.cxx/daemon/self-restart`
-  so reconciles leave the restart to it, and it exits at most once per staged
-  target. A manual `cxx daemon run` never restarts itself.
+  so reconciles leave the restart to it. Exits are counted per staged marker
+  and starting marker in `~/.cxx/daemon/update-restart`, which a process
+  starting at the target removes; after three exits that keep coming back at
+  the same marker the daemon stops trying and says so. Restaging A, B, A, B
+  restarts each time. A manual `cxx daemon run` never restarts itself.
 - An older daemon cannot restart itself. A reconcile restarts it only when its
   state directory shows it idle: no operation journal without a result and no
   peer receipt that is not ready. Otherwise it writes
-  `/usr/local/lib/cxx-daemon/restart-pending` and the next sync, cron or launch
-  asks again. The check and the restart are not atomic: an old daemon that
-  accepts work in the moment between them loses it. This applies once, to the
-  upgrade from 0.9.251 or older.
-- A stopped service is started at once.
+  `/usr/local/lib/cxx-daemon/restart-pending` and a later sync, cron or launch
+  asks again.
+  - A journal without a result last written before the running process started
+    (`/proc/<pid>/stat`) was left by an earlier process: nothing runs it, and a
+    0.9.251 daemon resolves it as "unknown" only once it reaches the server, so
+    it does not hold the restart. Journals of the running process always count,
+    however old: they are its running operations. Peer receipts need no bound,
+    because every daemon start marks the earlier ones ready. When the start
+    time cannot be read, every unfinished journal counts.
+  - The state is read twice: once to decide, and again right before
+    `systemctl restart`, so work accepted while the update was being staged
+    and checked is not killed. The daemon is deliberately not paused for the
+    check (for example with SIGSTOP): a reconcile that died in between
+    (timeout, SIGKILL, OOM, a killed sudo session) would leave it frozen with
+    nobody to continue it. What remains is the moment between the second read
+    and systemd's stop signal: an operation or peer delivery an old daemon
+    accepts in those milliseconds is ended by the restart. It applies only to
+    daemons from 0.9.251 or older, so once per host, on the first rollout; a
+    daemon from 0.9.252 decides about its own restart under its work lock.
+- A stopped service is started at once by root (sync, cron, launch, install).
+  An escalated update never starts a stopped service or enables a disabled
+  one; it stages the files and the service runs them when the operator starts
+  it.
 - Until it restarts, a busy daemon keeps its old image, but the operations it
   starts run the staged wrapper: the child is started from the private path,
   which already names the new binary.
@@ -262,6 +283,9 @@ root-owned wrapper in a root-owned directory. Where `sudo -n` needs a password,
 refuses the command or is missing, the launch card names the reason once per
 pending wrapper version (`~/.cxx/daemon-update.json`); an escalated update that
 sudo allowed but that failed is shown each time and retried after an hour.
+When it staged the files but an older daemon was busy, it exits 75; the launch
+shows that once and escalates again only after 15 minutes, instead of paying
+for sudo, a root config fetch and `daemon-reload` on every launch.
 A narrow sudoers rule is enough:
 `<user> ALL=(root) NOPASSWD: /usr/local/bin/cxx daemon reconcile *`.
 
