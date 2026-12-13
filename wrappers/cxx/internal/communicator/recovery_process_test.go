@@ -106,7 +106,7 @@ func TestRecoveredAndCustomConfigsRouteEveryEngineStatus(t *testing.T) {
 					}
 				}
 				args := []string{engine}
-				env := []string{"PATH=" + binDir + ":/usr/bin:/bin", "HOME=" + root, "XDG_CONFIG_HOME=" + root, "XDG_RUNTIME_DIR=" + root, "CODEX_HOME=" + filepath.Join(root, "codex"), "CLAUDE_CONFIG_DIR=" + filepath.Join(root, "claude"), "CGX_HOME=" + filepath.Join(root, "grok")}
+				env := []string{"PATH=" + binDir + ":/usr/bin:/bin", "TMPDIR=" + os.TempDir(), "CXX_LAYOUT_LOCK_DIR=" + os.Getenv("CXX_LAYOUT_LOCK_DIR"), "HOME=" + root, "XDG_CONFIG_HOME=" + root, "XDG_RUNTIME_DIR=" + root, "CODEX_HOME=" + filepath.Join(root, "codex"), "CLAUDE_CONFIG_DIR=" + filepath.Join(root, "claude"), "CGX_HOME=" + filepath.Join(root, "grok")}
 				for _, e := range []string{"codex", "claude", "grok", "kimi"} {
 					p := filepath.Join(root, e+"-absent.json")
 					if e == engine && mode == "expired-default" {
