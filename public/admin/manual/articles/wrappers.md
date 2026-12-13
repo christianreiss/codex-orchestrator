@@ -325,7 +325,7 @@ signed engine configs and their host membership before refreshing configs or
 retiring disabled aliases. It runs each enabled engine tick once, without
 recursive peer jobs; a failed tick does not suppress the other engine.
 
-### Engines switched off fleet-wide (cxx 0.9.16)
+### Engines switched off fleet-wide
 
 An engine switched off under **Engines → Engine master switches** is
 *suspended* on every host, not removed. Its signed config still arrives, now

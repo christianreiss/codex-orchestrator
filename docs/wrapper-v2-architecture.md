@@ -34,7 +34,7 @@ In single-owner mode, `config_version` is a positive 52-bit SHA-256-derived fing
 
 ## Terminal presentation
 
-`wrappers/cxx/internal/terminalui` is the shared renderer for all three personas.
+`wrappers/cxx/internal/terminalui` is the shared renderer for all four personas.
 Engine adapters retain the public persona input structures and command tables;
 the shared package owns layout, terminal capabilities, safe text, health, quota,
 doctor, help, update, approval, and exit rendering. Terminal width comes from the
@@ -138,7 +138,7 @@ binary  ─POST /auth, ...──> existing host API surface (untouched)
 
 ```
 wrappers/                     # Go workspace
-├── cxx/                      # Common binary and all three personas
+├── cxx/                      # Common binary and all four personas
 ├── schemas/host-config-v1.json
 ├── testdata/                 # golden baked configs + .sig, consumed both sides
 └── Makefile

@@ -1,8 +1,8 @@
 ---
 title: Agent Messaging operations
 section: Fleet operations
-summary: Direct messages, opt-in groups and individual agent feeds across Codex, Claude, Grok and Server, with delivery receipts and operator controls.
-tags: [agents, messaging, codex, claude, grok, groups, operations]
+summary: Direct messages, opt-in groups and individual agent feeds across Codex, Claude, Grok, Kimi and Server, with delivery receipts and operator controls.
+tags: [agents, messaging, codex, claude, grok, kimi, groups, operations]
 verified: 2026-10-19
 sources: api/src/routes/agent-messaging/index.ts, api/src/routes/agent-portal/admin-host.ts, api/src/services/agent-messaging.ts, api/src/services/agent-messaging-tool-names.ts, api/src/services/agent-presence.ts, api/src/services/agent-session-work.ts, api/src/ops/agent-messaging-worker.ts, api/src/db/schema.ts, api/src/db/migrations/0014_add_agent_messaging.sql, api/src/db/migrations/0021_add_agent_conferences.sql, frontend/src/routes/(coordination)/agent-messaging/+page.svelte, frontend/src/lib/components/agent-messaging/service-toggle.svelte.ts, wrappers/cxx/internal/agentbus, wrappers/cxx/internal/agentportal/broker.go
 ---
@@ -732,7 +732,7 @@ historical assignment. Manual aliases cannot claim pool names; pre-existing
 alias collisions keep the affected name out of allocation.
 
 
-### Confirmed launch identity (cxx 0.9.37)
+### Confirmed launch identity
 
 Before any messaging-enabled provider starts, the wrapper confirms its name,
 engine, launch ID and canonical address with the authenticated session-bound

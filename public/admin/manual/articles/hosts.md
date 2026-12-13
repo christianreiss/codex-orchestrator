@@ -26,7 +26,7 @@ The **More filters** menu holds attribute filters that can be combined with each
 - **Untrusted hosts** (`insecure`) — hosts where `secure = false`.
 - **Not signed in yet** (`unprovisioned`) — hosts missing the required canonical auth digest for their configured engine(s) (`hostHasRequiredAuth()` returns false). Usually a host that registered but never completed its first sync — but a host whose auth was cleared also lands here until it re-syncs.
 
-A debounced search box (**Search hosts**; it matches hostname, host id, IP address, Codex/Claude/Grok version including overrides, and status) sits above the table. The table columns are **Name**, **Status**, **Needs attention**, **Engines**, and **Last contact**; Name, Needs attention, and Last contact sort. Filtering is entirely client-side, and the status, attribute, search, and sort choices are kept in the URL.
+A debounced search box (**Search hosts**; it matches hostname, host id, IP address, Codex/Claude/Grok/Kimi version including overrides, and status) sits above the table. The table columns are **Name**, **Status**, **Needs attention**, **Engines**, and **Last contact**; Name, Needs attention, and Last contact sort. Filtering is entirely client-side, and the status, attribute, search, and sort choices are kept in the URL.
 
 > Note: `GET /admin/hosts/insecure` is a separate endpoint used exclusively by the temporary-access (insecure access) approvals panel — it is not the backing query for the Untrusted hosts filter.
 
@@ -89,7 +89,7 @@ An offline host and an open temporary-access window are warnings too, so the lis
 
 Below that, two sections sit side by side.
 
-**Engines** has an on/off switch per engine (Codex, Claude, Grok) with its installed version and any pin as a note (`POST /admin/hosts/{id}/engines`). A switch is disabled when it is the host's only remaining engine. An engine switched off fleet-wide (**Engines → Engine master switches**) cannot be added to a host — here, in the new-host form or Quick VM — and the server refuses it with `409 engine_disabled`; a host that already carries it keeps it, badged as disabled fleet-wide, and its wrapper refuses to launch that engine until it is switched back on. Changes apply on the host's next `cdx` / `clx` / `cgx` run or scheduled maintenance tick.
+**Engines** has an on/off switch per engine (Codex, Claude, Grok, Kimi) with its installed version and any pin as a note (`POST /admin/hosts/{id}/engines`). A switch is disabled when it is the host's only remaining engine. An engine switched off fleet-wide (**Engines → Engine master switches**) cannot be added to a host — here, in the new-host form or Quick VM — and the server refuses it with `409 engine_disabled`; a host that already carries it keeps it, badged as disabled fleet-wide, and its wrapper refuses to launch that engine until it is switched back on. Changes apply on the host's next `cdx` / `clx` / `cgx` / `ckx` run or scheduled maintenance tick.
 
 **Access** has the **Trusted host** switch (`secure`: a trusted host may fetch credentials at any time; an untrusted one only while temporary access is open). For an untrusted host or while a window is open, a **Temporary access** row (the insecure window) shows whether it is open or closed, with a countdown, **Extend** and **Close now** while open, or **Open temporary access** otherwise (each asks for a duration).
 
