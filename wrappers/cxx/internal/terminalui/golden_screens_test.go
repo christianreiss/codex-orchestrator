@@ -176,10 +176,10 @@ func TestGoldenWrapperHelp(t *testing.T) {
 	}
 }
 
-// verdictFirstEnforced flips the verdict-first contract from "report" to
-// "fail". Today's boot card puts the verdict on line 2 but the first next step
-// (the result line) at the bottom; the redesign sets this to true.
-const verdictFirstEnforced = false
+// verdictFirstEnforced makes the verdict-first contract fail instead of skip:
+// the card opens with its verdict word and the first next step within three
+// lines (docs/terminal-design.md, criterion 1 of the phase 6 review).
+const verdictFirstEnforced = true
 
 // assertVerdictFirst checks that the verdict word and the first next step
 // both appear within the first three lines of the card. It returns the

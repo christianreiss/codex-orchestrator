@@ -2,7 +2,7 @@
 │ CDX                                                           WRAPPER HELP │
 │ Fleet-managed Codex launcher and sync wrapper.                             │
 │                                                                            │
-│ COMMANDS ───────────────────────────────────────────────────────────────── │
+│ Commands ───────────────────────────────────────────────────────────────── │
 │ cdx login                        Sign in to a Codex account and upload it  │
 │                                  to the fleet; accounts add signs in more. │
 │ cdx [run] [args...]              Sync managed state, then launch Codex.    │
@@ -28,7 +28,7 @@
 │ cdx --uninstall                  Remove wrapper and managed engine state.  │
 │ cdx cron [install|remove|run]    Manage the background update schedule.    │
 │                                                                            │
-│ GLOBAL FLAGS ───────────────────────────────────────────────────────────── │
+│ Global flags ───────────────────────────────────────────────────────────── │
 │ --wrapper-help                   Show wrapper commands and flags.          │
 │ -h, --help                       Show upstream Codex help.                 │
 │ -V, -W, --version, --wrapper-version                                       │
@@ -50,6 +50,6 @@
 │ --allow-concurrent-sync          Allow managed writes during a session.    │
 │ --config <path>                  Read a signed wrapper configuration.      │
 │                                                                            │
-│ HELP ROUTING ───────────────────────────────────────────────────────────── │
+│ Help routing ───────────────────────────────────────────────────────────── │
 │ --help opens Codex help; --wrapper-help opens this wrapper surface.        │
 ╰────────────────────────────────────────────────────────────────────────────╯

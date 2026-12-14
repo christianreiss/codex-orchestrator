@@ -53,13 +53,13 @@ var (
 func engineRGB(engine string) rgb {
 	switch engine {
 	case config.EngineClaude:
-		return hexRGB(terminalui.HexViolet)
+		return hexRGB(terminalui.HexClaude)
 	case config.EngineGrok:
-		return hexRGB(terminalui.HexGreen)
+		return hexRGB(terminalui.HexGrok)
 	case config.EngineKimi:
-		return hexRGB(terminalui.HexAmber)
+		return hexRGB(terminalui.HexKimi)
 	}
-	return hexRGB(terminalui.HexOrange)
+	return hexRGB(terminalui.HexCodex)
 }
 
 // hash2 is a deterministic hash of a cell; the same sky and the same mist

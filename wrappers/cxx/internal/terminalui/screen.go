@@ -48,6 +48,11 @@ type ScreenInput struct {
 	QuotaBlock  string
 	SessionRows []SessionRow
 
+	// NeedsYou lists what waits for the operator on this host: an access
+	// request, a sign-in. The card adds what it can tell from the checks
+	// (needsYou); callers add what only they know.
+	NeedsYou []NeedItem
+
 	ResultLabel string
 	ResultTone  Tone
 	// ActionPath is a file the result tells the user to repair. It is printed
@@ -133,102 +138,216 @@ func printBootScreen(w io.Writer, in ScreenInput, caps Caps) {
 		return
 	}
 
-	resultTone := in.ResultTone
-	if resultTone == "" {
-		resultTone = ToneOK
-	}
+	// The card reads in the console's order (docs/terminal-design.md): the
+	// verdict with its first next step, what needs you, quota, activity, and
+	// the system last, folded into one line while nothing is wrong.
+	resultTone := verdictTone(in)
+	needs := needsYou(in)
 	c := newNebulaFrame(w, caps)
 	c.animate = in.Animate
-	accent := caps.BannerColor()
 	reset := caps.Palette.Reset
-	brand := accent + strings.ToUpper(in.Prefix) + reset + caps.Palette.Dim + "  /  " + reset + caps.Palette.Bold + strings.ToUpper(in.EngineName) + reset
+	brand := caps.BannerColor() + strings.ToUpper(in.Prefix) + reset + caps.Palette.Dim + "  /  " + reset + caps.Palette.Bold + strings.ToUpper(in.EngineName) + reset
 	if c.neb != nil {
-		brand = paintBold(c.neb.hot, strings.ToUpper(in.Prefix)) + paint(c.neb.accent.Mix(c.neb.muted, 0.4), "  /  ") + paintBold(c.neb.text, strings.ToUpper(in.EngineName))
+		brand = paintBold(c.neb.accent, strings.ToUpper(in.Prefix)) + paint(c.neb.muted, "  /  ") + paintBold(c.neb.text, strings.ToUpper(in.EngineName))
 	}
-	outcome := strings.ToUpper(toneWord(resultTone))
-	if in.BypassPermissions && resultTone != ToneFail {
-		resultTone = ToneWarn
-		outcome = strings.ToUpper(toneWord(resultTone))
-	}
+	outcome := styleTone(caps, resultTone, toneSymbol(caps, resultTone, false)+" "+verdictWord(resultTone))
 	if in.Concurrent && resultTone != ToneFail {
-		outcome = "SYNC PAUSED"
-	} else {
-		outcome = styleTone(caps, resultTone, caps.BannerSym.DotOK+" "+outcome)
+		outcome = styleTone(caps, ToneDim, "Sync paused")
 	}
 
 	c.top()
 	c.line(joinSides(brand, outcome, c.inner, caps))
-	subtitle := caps.Palette.Dim + "CODEX ORCHESTRATOR" + reset
-	sessionText := ""
-	if session := CleanInline(in.Launch.Session); session != "" {
-		sessionText = caps.Palette.Dim + "session " + reset + caps.Palette.Bold + session + reset
-		if c.neb != nil {
-			sessionText = paint(c.neb.muted, "session ") + paintBold(c.neb.hot, session)
-		}
-	}
-	if c.neb != nil {
-		// Spaced when it fits beside the session, plain otherwise.
-		subtitle = c.neb.title("CODEX ORCHESTRATOR", false)
-		if 35+2+VisibleWidth(sessionText) <= c.inner {
-			subtitle = c.neb.title("CODEX ORCHESTRATOR", true)
-		}
-	}
-	if sessionText != "" {
-		c.line(joinSides(subtitle, sessionText, c.inner, caps))
-	} else {
-		c.line(subtitle)
-	}
-	c.line("")
-	model := CleanInline(in.Model)
-	if model != "" {
-		if in.Effort != "" {
-			model += "/" + CleanInline(in.Effort)
-		}
-		lines := WrapText(model, c.inner)
-		policy := policyNote(in)
-		for i, line := range lines {
-			text := caps.Palette.Bold + line + reset
-			if c.neb != nil {
-				text = c.neb.model(line)
+	renderToneTextLimited(c, resultTone, verdictSentence(in, resultTone, needs), 3)
+	if meta := packSeparatedPieces(contextPieces(in), c.inner, richSeparator(caps)); len(meta) > 0 {
+		c.line("")
+		for _, line := range meta {
+			for _, wrapped := range WrapText(line, c.inner) {
+				if c.neb != nil {
+					c.line(c.neb.meta(wrapped))
+					continue
+				}
+				c.line(caps.Palette.Dim + wrapped + reset)
 			}
-			if i == len(lines)-1 && policy != "" && VisibleWidth(line)+2+VisibleWidth(policy) <= c.inner {
-				text += "  " + caps.Palette.Dim + policy + reset
-				policy = ""
-			}
-			c.line(text)
 		}
-		if policy != "" {
-			renderToneText(c, ToneDim, policy)
-		}
-	} else if in.Effort != "" {
-		c.line(caps.Palette.Bold + "effort " + CleanInline(in.Effort) + reset)
 	}
-	context := in
-	context.Model, context.Effort = "", ""
-	meta := renderContext(context)
-	if len(meta) == 0 && model == "" {
-		meta = []string{"managed " + in.EngineName + " session"}
+	if policy := policyNote(in); policy != "" {
+		renderToneText(c, ToneDim, policy)
 	}
-	for _, line := range packSeparatedPieces(meta, c.inner, richSeparator(caps)) {
-		for _, wrapped := range WrapText(line, c.inner) {
-			if c.neb != nil {
-				c.line(c.neb.meta(wrapped))
-				continue
+
+	if len(needs) > 0 {
+		c.divider("Needs you")
+		renderNeeds(c, needs)
+	}
+
+	if len(in.QuotaRows) > 0 || len(in.QuotaAccounts) > 0 || in.QuotaNote != "" || !in.QuotaPace.Empty() || in.QuotaWarn != "" || in.QuotaBlock != "" {
+		c.divider("Quota")
+		for _, row := range in.QuotaRows {
+			for _, line := range formatQuotaLines(caps, row, c.inner) {
+				c.line(line)
 			}
-			c.line(caps.Palette.Dim + wrapped + reset)
+		}
+		for _, line := range formatAccountLines(caps, in.QuotaAccounts, c.inner) {
+			c.line(line)
+		}
+		if in.QuotaNote != "" {
+			renderToneText(c, ToneDim, in.QuotaNote)
+		}
+		if !in.QuotaPace.Empty() {
+			renderToneText(c, ToneDim, "Pace: "+in.QuotaPace.Line)
+		}
+		if in.QuotaWarn != "" {
+			renderToneText(c, ToneWarn, in.QuotaWarn)
+		}
+		if in.QuotaBlock != "" {
+			renderToneText(c, ToneFail, in.QuotaBlock)
 		}
 	}
 
-	c.divider("system")
+	if len(in.SessionRows) > 0 {
+		c.divider("Activity")
+		pieces := make([]string, 0, len(in.SessionRows))
+		for _, row := range in.SessionRows {
+			pieces = append(pieces,
+				caps.Palette.Dim+activityLabel(row.Label)+reset+" "+caps.Palette.Bold+GroupedInt(row.Count)+reset,
+			)
+		}
+		for _, line := range packPieces(pieces, c.inner, 4) {
+			c.line(line)
+		}
+	}
+	if comm := CleanInline(in.Launch.Communicator); comm != "" {
+		if len(in.SessionRows) == 0 {
+			c.divider("Activity")
+		}
+		for _, line := range WrapText("communicator "+comm, c.inner) {
+			c.line(caps.Palette.Dim + line + reset)
+		}
+	}
+
+	renderSystem(c, in)
+	c.bottom()
+	if path := CleanInline(in.ActionPath); path != "" {
+		fmt.Fprintln(w, "Path: "+path)
+	}
+}
+
+// verdictTone is the card's overall tone: the caller's result, raised to a
+// warning by bypassed permissions.
+func verdictTone(in ScreenInput) Tone {
+	tone := in.ResultTone
+	if tone == "" {
+		tone = ToneOK
+	}
+	if in.BypassPermissions && tone != ToneFail {
+		tone = ToneWarn
+	}
+	return tone
+}
+
+// verdictSentence is the one sentence under the title: what the card found
+// and the first next step. A caller's result label is that sentence; without
+// one (a launch problem blanked it) the first thing that needs the operator
+// stands in, then the bare verdict.
+func verdictSentence(in ScreenInput, tone Tone, needs []NeedItem) string {
+	if label := CleanInline(in.ResultLabel); label != "" {
+		return label
+	}
+	if len(needs) > 0 {
+		return needs[0].sentence()
+	}
+	switch tone {
+	case ToneWarn:
+		return "Needs attention."
+	case ToneFail:
+		return "Blocked."
+	}
+	return "Ready to launch."
+}
+
+// contextPieces are the dim facts under the verdict: model, host, lane,
+// account and the fleet session.
+func contextPieces(in ScreenInput) []string {
+	parts := renderContext(in)
+	if session := CleanInline(in.Launch.Session); session != "" {
+		parts = append(parts, "session "+session)
+	}
+	if len(parts) == 0 {
+		parts = []string{"managed " + in.EngineName + " session"}
+	}
+	return parts
+}
+
+// activityLabel spells the session counters out for the card. --minimal keeps
+// the short keys, which log parsers read.
+func activityLabel(label string) string {
+	switch label = CleanInline(label); label {
+	case "local procs":
+		return "running here"
+	case "hosts 30m":
+		return "hosts in the last 30 min"
+	case "syncs UTC day":
+		return "syncs today (UTC)"
+	case "syncs UTC month":
+		return "syncs this month (UTC)"
+	}
+	return label
+}
+
+// renderNeeds lists the items that wait for the operator, the first next step
+// first, each with its tone glyph and its command when it has one.
+func renderNeeds(c card, items []NeedItem) {
+	for _, item := range items {
+		lead := toneSymbol(c.caps, item.tone(), false) + " "
+		text := item.sentence()
+		available := max(1, c.inner-VisibleWidth(lead))
+		for j, line := range WrapText(text, available) {
+			if j == 0 {
+				c.line(styleTone(c.caps, item.tone(), lead) + line)
+			} else {
+				c.line(strings.Repeat(" ", VisibleWidth(lead)) + line)
+			}
+		}
+	}
+}
+
+// renderSystem folds the version and health dots into one line while nothing
+// is wrong, and spells every dot out otherwise.
+func renderSystem(c card, in ScreenInput) {
+	caps := c.caps
 	versions := []string{
 		versionPiece(caps, in.EngineName, in.EngineVersion, in.EngineTarget, in.EngineTone),
 		versionPiece(caps, "wrapper", in.WrapperVersion, in.WrapperTarget, in.WrapperTone),
 	}
 	health := make([]string, 0, len(in.Dots))
+	named, updated := 0, []string{}
 	for _, dot := range in.Dots {
 		if dot.Name != "" {
 			health = append(health, buildDot(caps, dot))
+			named++
+			if dot.Updated {
+				updated = append(updated, CleanInline(dot.Name))
+			}
 		}
+	}
+	c.divider("System")
+	if systemQuiet(in) {
+		parts := []string{}
+		if named > 0 {
+			parts = append(parts, fmt.Sprintf("%d checks passed", named))
+		}
+		if len(updated) > 0 {
+			parts = append(parts, strings.Join(updated, ", ")+" updated")
+		}
+		parts = append(parts, CleanInline(in.EngineName)+" "+strOr(CleanInline(in.EngineVersion), "—"), "wrapper "+strOr(CleanInline(in.WrapperVersion), "—"))
+		line := styleTone(caps, ToneOK, toneSymbol(caps, ToneOK, false)) + " "
+		for i, packed := range packSeparatedPieces(parts, c.inner-2, richSeparator(caps)) {
+			if i == 0 {
+				c.line(line + packed)
+			} else {
+				c.line("  " + packed)
+			}
+		}
+		return
 	}
 	// On wide terminals align versions and health in two visual columns.
 	// At narrower widths every item remains visible in a stacked layout.
@@ -263,74 +382,28 @@ func printBootScreen(w io.Writer, in ScreenInput, caps Caps) {
 			c.line(line)
 		}
 	}
-	if in.Concurrent {
+	if in.Concurrent && !concurrentResultAlreadyShown(in) {
 		renderPlainText(c, strOr(in.ConcurrentNote, "Managed content sync paused; auth freshness remains active."))
 	}
+}
 
-	if len(in.QuotaRows) > 0 || len(in.QuotaAccounts) > 0 || in.QuotaNote != "" || !in.QuotaPace.Empty() || in.QuotaWarn != "" || in.QuotaBlock != "" {
-		c.divider("quota")
-		for _, row := range in.QuotaRows {
-			for _, line := range formatQuotaLines(caps, row, c.inner) {
-				c.line(line)
-			}
-		}
-		for _, line := range formatAccountLines(caps, in.QuotaAccounts, c.inner) {
-			c.line(line)
-		}
-		if in.QuotaNote != "" {
-			renderToneText(c, ToneDim, in.QuotaNote)
-		}
-		if !in.QuotaPace.Empty() {
-			renderToneText(c, ToneDim, "Pace: "+in.QuotaPace.Line)
-		}
-		if in.QuotaWarn != "" {
-			renderToneText(c, ToneWarn, in.QuotaWarn)
-		}
-		if in.QuotaBlock != "" {
-			renderToneText(c, ToneFail, in.QuotaBlock)
+// systemQuiet reports that nothing in the system needs a look: every check,
+// both versions and the sync are fine.
+func systemQuiet(in ScreenInput) bool {
+	if in.Concurrent {
+		return false
+	}
+	for _, tone := range []Tone{in.EngineTone, in.WrapperTone} {
+		if tone != "" && tone != ToneOK {
+			return false
 		}
 	}
-
-	if len(in.SessionRows) > 0 {
-		c.divider("activity")
-		pieces := make([]string, 0, len(in.SessionRows))
-		for _, row := range in.SessionRows {
-			pieces = append(pieces,
-				caps.Palette.Dim+CleanInline(row.Label)+reset+" "+caps.Palette.Bold+GroupedInt(row.Count)+reset,
-			)
-		}
-		for _, line := range packPieces(pieces, c.inner, 4) {
-			c.line(line)
+	for _, dot := range in.Dots {
+		if dot.Name != "" && dot.Tone != ToneOK && dot.Tone != "" {
+			return false
 		}
 	}
-	if comm := CleanInline(in.Launch.Communicator); comm != "" {
-		if len(in.SessionRows) == 0 {
-			c.divider("activity")
-		}
-		for _, line := range WrapText("communicator "+comm, c.inner) {
-			c.line(caps.Palette.Dim + line + reset)
-		}
-	}
-
-	if in.BypassPermissions {
-		c.divider("security")
-		renderToneText(c, ToneWarn, "Bypass permissions active for this run.")
-	}
-
-	showResult := !concurrentResultAlreadyShown(in)
-	if showResult || len(in.Launch.Problems) > 0 {
-		c.divider("")
-	}
-	for _, problem := range in.Launch.Problems {
-		renderToneTextLimited(c, ToneWarn, problem, 2)
-	}
-	if showResult && (strings.TrimSpace(in.ResultLabel) != "" || len(in.Launch.Problems) == 0) {
-		renderToneTextLimited(c, resultTone, in.ResultLabel, 3)
-	}
-	c.bottom()
-	if path := CleanInline(in.ActionPath); path != "" {
-		fmt.Fprintln(w, "Path: "+path)
-	}
+	return true
 }
 
 // concurrentResultAlreadyShown avoids repeating the exact pause explanation in
@@ -358,9 +431,9 @@ func renderContext(in ScreenInput) []string {
 		parts = append(parts, CleanInline(in.HostFQDN))
 	}
 	if in.Insecure {
-		parts = append(parts, "insecure host")
+		parts = append(parts, "needs approval")
 	} else if in.HostFQDN != "" {
-		parts = append(parts, "secure")
+		parts = append(parts, "trusted host")
 	}
 	if in.Lane != "" {
 		parts = append(parts, CleanInline(in.Lane)+" lane")
@@ -444,9 +517,9 @@ func renderToneTextLimited(c card, tone Tone, text string, maxLines int) {
 // colour is never the only signal.
 func renderNebulaAlert(c card, tone Tone, text string, maxLines int) {
 	n := c.neb
-	stripe, ink := n.amber, n.warm.Mix(n.amber, 0.45)
+	stripe, ink := n.warn, n.warn
 	if tone == ToneFail {
-		stripe, ink = n.red, n.white.Mix(n.red, 0.55)
+		stripe, ink = n.fail, n.fail
 	}
 	symbol := toneSymbol(c.caps, tone, false)
 	prefixWidth := 2 + VisibleWidth(symbol) + 1
@@ -523,14 +596,16 @@ func printMinimalScreen(w io.Writer, in ScreenInput, caps Caps) {
 	}
 	printPlainLine(w, caps, in.Prefix+" | "+strings.Join(fields, " | "))
 
-	if len(in.Dots) > 0 {
-		health := make([]string, 0, len(in.Dots))
-		for _, dot := range in.Dots {
-			if dot.Name != "" {
-				health = append(health, PlainInline(dot.Name)+"="+healthWord(dot))
-			}
+	// The verdict and its first next step come right after the header, then
+	// what needs the operator, quota and activity; the checks close the output.
+	if in.ResultLabel != "" {
+		printPlainLineLimited(w, caps, "result | "+PlainInline(in.ResultLabel), 3)
+	}
+	for _, item := range needsYou(in) {
+		if isLaunchProblemNeed(in, item) {
+			continue // already printed as its own warning record below
 		}
-		printPlainLine(w, caps, "health | "+strings.Join(health, " | "))
+		printPlainLineLimited(w, caps, "needs you | "+PlainInline(item.sentence()), 2)
 	}
 	for _, row := range in.QuotaRows {
 		reset := ""
@@ -572,6 +647,15 @@ func printMinimalScreen(w io.Writer, in ScreenInput, caps Caps) {
 	if comm := PlainInline(in.Launch.Communicator); comm != "" {
 		printPlainLine(w, caps, "communicator | "+comm)
 	}
+	if len(in.Dots) > 0 {
+		health := make([]string, 0, len(in.Dots))
+		for _, dot := range in.Dots {
+			if dot.Name != "" {
+				health = append(health, PlainInline(dot.Name)+"="+healthWord(dot))
+			}
+		}
+		printPlainLine(w, caps, "health | "+strings.Join(health, " | "))
+	}
 	for _, problem := range in.Launch.Problems {
 		printPlainLineLimited(w, caps, "warning | "+PlainInline(problem), 2)
 	}
@@ -587,12 +671,24 @@ func printMinimalScreen(w io.Writer, in ScreenInput, caps Caps) {
 	if in.QuotaBlock != "" {
 		printPlainLine(w, caps, "blocked | "+PlainInline(in.QuotaBlock))
 	}
-	if in.ResultLabel != "" {
-		printPlainLineLimited(w, caps, "result | "+PlainInline(in.ResultLabel), 3)
-	}
 	if path := PlainInline(in.ActionPath); path != "" {
 		printPlainLine(w, caps, "path | "+path)
 	}
+}
+
+// isLaunchProblemNeed and the bypass item are already records of their own
+// ("warning | ..."), so "needs you" lists only the rest.
+func isLaunchProblemNeed(in ScreenInput, item NeedItem) bool {
+	text := PlainInline(item.Text)
+	if item.Command != "" {
+		return false
+	}
+	for _, problem := range in.Launch.Problems {
+		if PlainInline(problem) == text {
+			return true
+		}
+	}
+	return in.BypassPermissions && text == "Bypass permissions are on for this run"
 }
 
 func minimalVersion(current, target string) string {

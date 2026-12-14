@@ -2,7 +2,7 @@
 │ CLX                                                           WRAPPER HELP │
 │ Fleet-managed Claude launcher and sync wrapper.                            │
 │                                                                            │
-│ COMMANDS ───────────────────────────────────────────────────────────────── │
+│ Commands ───────────────────────────────────────────────────────────────── │
 │ clx login                        Sign in to a Claude account and upload it │
 │                                  to the fleet; accounts add signs in more. │
 │ clx [run] [args...]              Sync managed state, then launch Claude.   │
@@ -25,7 +25,7 @@
 │ clx --uninstall                  Remove wrapper and managed engine state.  │
 │ clx cron [install|remove|run]    Manage the background update schedule.    │
 │                                                                            │
-│ GLOBAL FLAGS ───────────────────────────────────────────────────────────── │
+│ Global flags ───────────────────────────────────────────────────────────── │
 │ --wrapper-help                   Show wrapper commands and flags.          │
 │ -h, --help                       Show upstream Claude help.                │
 │ -V, -W, --version, --wrapper-version                                       │
@@ -49,6 +49,6 @@
 │ --allow-concurrent-sync          Allow managed writes during a session.    │
 │ --config <path>                  Read a signed wrapper configuration.      │
 │                                                                            │
-│ HELP ROUTING ───────────────────────────────────────────────────────────── │
+│ Help routing ───────────────────────────────────────────────────────────── │
 │ --help opens Claude help; --wrapper-help opens this wrapper surface.       │
 ╰────────────────────────────────────────────────────────────────────────────╯

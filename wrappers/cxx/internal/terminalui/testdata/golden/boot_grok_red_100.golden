@@ -1,23 +1,26 @@
 ╭──────────────────────────────────────────────────────────────────────────────────────────╮
-│ CGX  /  GROK                                                                   ● BLOCKED │
-│ C O D E X   O R C H E S T R A T O R                                                      │
+│ CGX  /  GROK                                                                   × Blocked │
+│ ▌ × Authentication was rejected. Restore credentials before launching.                   │
 │                                                                                          │
-│ gpt-6-astra/high                                                                         │
-│ ws01.example.net · secure · 1.3K calls                                                   │
+│ ws01.example.net · trusted host · gpt-6-astra/high · 1.3K calls                          │
 │                                                                                          │
-│ ▪ SYSTEM ─────────────────────────────────────────────────────────────────────────────── │
-│ ✓ grok 0.144.1                                × api   × auth   ✓ runner   ✓ agents ↑     │
-│ ✓ wrapper 0.8.0                               ! config   ✓ skills                        │
+│ Needs you ────────────────────────────────────────────────────────────────────────────── │
+│ × Sign in again: run cgx login                                                           │
+│ × The orchestrator is not reachable: run cgx doctor                                      │
+│ × Use another account or wait for the reset: run cgx accounts                            │
+│ ! Managed config is out of date: run cgx sync                                            │
 │                                                                                          │
-│ ▪ QUOTA ──────────────────────────────────────────────────────────────────────────────── │
+│ Quota ────────────────────────────────────────────────────────────────────────────────── │
 │ 5h          100%  ██████████████████████┃███████████████████  reset 2h 18m               │
 │ weekly       64%  ████████████████████┃█████▉───────────────  reset 4 days               │
 │ ● #1  ada    5h 100%  7d 97%  in use                                                     │
 │   #2  grace  no reading       unverified                                                 │
 │ ▌ × Every account in the pool has reached its 5h limit.                                  │
 │                                                                                          │
-│ ▪ ACTIVITY ───────────────────────────────────────────────────────────────────────────── │
-│ local procs 1    hosts 30m 8                                                             │
+│ Activity ─────────────────────────────────────────────────────────────────────────────── │
+│ running here 1    hosts in the last 30 min 8                                             │
 │                                                                                          │
-│ ▌ × Authentication was rejected. Restore credentials before launching.                   │
+│ System ───────────────────────────────────────────────────────────────────────────────── │
+│ ✓ grok 0.144.1                                × api   × auth   ✓ runner   ✓ agents ↑     │
+│ ✓ wrapper 0.8.0                               ! config   ✓ skills                        │
 ╰──────────────────────────────────────────────────────────────────────────────────────────╯

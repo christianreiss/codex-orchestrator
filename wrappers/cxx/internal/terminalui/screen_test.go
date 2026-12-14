@@ -83,7 +83,7 @@ func TestMinimalRecordsAreNeverWrapped(t *testing.T) {
 	in.ResultLabel = strings.Repeat("the result keeps going ", 8) + "until it ends."
 	var out bytes.Buffer
 	printMinimalScreen(&out, in, MinimalCaps(Caps{IsTTY: true, UTF8: true, Columns: 40}))
-	keys := []string{"clx |", "health |", "quota |", "account |", "activity |", "blocked |", "result |"}
+	keys := []string{"clx |", "result |", "needs you |", "health |", "quota |", "account |", "activity |", "blocked |", "result |"}
 	for _, line := range strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n") {
 		ok := false
 		for _, k := range keys {

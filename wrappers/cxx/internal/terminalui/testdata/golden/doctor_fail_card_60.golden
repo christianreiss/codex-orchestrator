@@ -3,7 +3,7 @@
 │ 3 passed  ·  1 warning  ·  2 failed                    │
 │ × 2 checks failed; the launch will not start.          │
 │                                                        │
-│ CHECKS ─────────────────────────────────────────────── │
+│ Checks ─────────────────────────────────────────────── │
 │ ✓ CONFIG    signature verified; engine codex           │
 │ ✓ CLIENT    codex 0.144.1                              │
 │ ✓ API       reachable in 42ms                          │
@@ -12,7 +12,7 @@
 │ × AUTH      credentials rejected by the server         │
 │ × CRON      no shared cxx schedule installed           │
 │                                                        │
-│ GUIDANCE ───────────────────────────────────────────── │
+│ Guidance ───────────────────────────────────────────── │
 │ 1  Run `cdx sync` to apply the managed settings, then  │
 │    retry `cdx doctor`.                                 │
 │ 2  Run `cdx auth-upload` once the server is reachable. │

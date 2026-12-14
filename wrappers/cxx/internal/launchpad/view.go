@@ -48,7 +48,7 @@ func (p *picker) accent(engine string) string {
 	case config.EngineClaude:
 		return p.caps.Palette.Violet
 	case config.EngineGrok:
-		return p.caps.Palette.Green
+		return p.caps.Palette.Cyan
 	case config.EngineKimi:
 		return p.caps.Palette.Amber
 	}

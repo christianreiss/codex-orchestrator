@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strings"
 	"time"
 
 	"golang.org/x/term"
@@ -220,7 +219,7 @@ func drawApprovalBox(w io.Writer, caps Caps, d approvalBoxData) {
 	}
 	meta := fmt.Sprintf("%d checks  |  elapsed %s  |  %s", d.Checks, durationShort(elapsed), d.LastCheck.Format("15:04:05"))
 	c.top()
-	c.line(joinSides(caps.BannerColor()+"HOST APPROVAL"+caps.Palette.Reset, styleTone(caps, tone, strings.ToUpper(toneWord(tone))), c.inner, caps))
+	c.line(joinSides(caps.BannerColor()+"Access request"+caps.Palette.Reset, styleTone(caps, tone, verdictWord(tone)), c.inner, caps))
 	c.line(approvalWhere(c.inner))
 	c.line(styleTone(caps, tone, truncateVisible(detail, c.inner)))
 	c.line(caps.Palette.Dim + truncateVisible(meta, c.inner) + caps.Palette.Reset)

@@ -19,7 +19,7 @@ func TestEngineIdentityChangesOnlyAccentAndPrefix(t *testing.T) {
 		printBootScreen(&codex, in, caps)
 		in.Prefix = "clx"
 		printBootScreen(&claude, in, caps)
-		if got, want := strings.ReplaceAll(StripANSI(codex.String()), "CDX", "CLX"), StripANSI(claude.String()); got != want {
+		if got, want := strings.ReplaceAll(strings.ReplaceAll(StripANSI(codex.String()), "CDX", "CLX"), "cdx", "clx"), StripANSI(claude.String()); got != want {
 			t.Fatalf("engine-specific layout drift for %s:\n%s\n%s", tone, got, want)
 		}
 		if !strings.Contains(codex.String(), caps.Palette.Orange) || !strings.Contains(claude.String(), caps.Palette.Violet) {
@@ -49,7 +49,7 @@ func TestStaleQuotaIsDimAndExplicitInBothOutputModes(t *testing.T) {
 func TestConcurrentFailureRemainsBlocked(t *testing.T) {
 	var out bytes.Buffer
 	printBootScreen(&out, ScreenInput{Concurrent: true, ResultTone: ToneFail, ResultLabel: "Authentication was rejected."}, screenCaps(80))
-	if !strings.Contains(out.String(), "BLOCKED") || strings.Contains(out.String(), "SYNC PAUSED") {
+	if !strings.Contains(out.String(), "Blocked") || strings.Contains(out.String(), "Sync paused") {
 		t.Fatalf("concurrent marker hid refusal: %s", out.String())
 	}
 }
@@ -175,10 +175,10 @@ func TestSectionDividerIsALabelledRuleAndOutcomeHasABullet(t *testing.T) {
 	var out bytes.Buffer
 	printBootScreen(&out, ScreenInput{Prefix: "cdx", EngineName: "codex", ResultTone: ToneOK, ResultLabel: "Ready.", Dots: []HealthDot{{Name: "api", Tone: ToneOK}}}, caps)
 	plain := StripANSI(out.String())
-	if !strings.Contains(plain, "SYSTEM "+strings.Repeat(caps.BannerSym.BoxH, 3)) {
+	if !strings.Contains(plain, "System "+strings.Repeat(caps.BannerSym.BoxH, 3)) {
 		t.Fatalf("section label is not followed by a rule:\n%s", plain)
 	}
-	if !strings.Contains(plain, caps.BannerSym.DotOK+" READY") {
+	if !strings.Contains(plain, caps.BannerSym.IconOK+" Ready") {
 		t.Fatalf("outcome lost its status bullet:\n%s", plain)
 	}
 }

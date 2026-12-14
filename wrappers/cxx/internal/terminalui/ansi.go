@@ -21,6 +21,9 @@ import (
 )
 
 // Theme governs the banner colour. The hint comes from the baked config.
+// The names are historic; the colour is the engine persona: ThemeOrange is
+// Codex (teal), ThemeViolet Claude, ThemeCyan Grok (olive), ThemeAmber Kimi
+// (magenta). ThemePink is the admin's opt-in override of the Codex colour.
 type Theme int
 
 const (
@@ -224,6 +227,18 @@ const (
 	hexMuted   = "#8B90A5"
 )
 
+// Persona tokens: the one identity colour of each engine, shared with the
+// console and the phone app (docs/terminal-design.md). The card draws them
+// on its own dark canvas, so only the dark-theme value is ever shown. They
+// stay at least ΔE2000 15 away from every status token, from the muted ink
+// and from each other; palette_contrast_test.go holds the numbers.
+const (
+	hexPersonaCodex  = "#2CC4CF" // teal
+	hexPersonaClaude = "#B48EF0" // violet
+	hexPersonaGrok   = "#C4C84A" // olive
+	hexPersonaKimi   = "#E879C0" // magenta
+)
+
 // Status tokens, converted from the console's dark theme
 // (frontend/src/lib/styles/tokens.css) so the terminal and the console say
 // "warning" in the same colour. They are drawn on the card canvas, which is
@@ -245,10 +260,10 @@ const (
 	HexCanvas = "#0B0E14"
 	HexText   = "#E5E9F0"
 	HexBorder = "#485367"
-	HexOrange = hexOrange
-	HexViolet = hexViolet
-	HexGreen  = hexGreen
-	HexAmber  = hexAmber
+	HexCodex  = hexPersonaCodex
+	HexClaude = hexPersonaClaude
+	HexGrok   = hexPersonaGrok
+	HexKimi   = hexPersonaKimi
 )
 
 // tmuxProfile asks tmux whether it forwards RGB; replaceable in tests. It
@@ -296,11 +311,11 @@ func richPalette(p colorprofile.Profile) Palette {
 		Reset:     "\033[0m",
 		Green:     fg(hexGreen),
 		Yellow:    fg(hexYellow),
-		Orange:    fg(hexOrange),
+		Orange:    fg(hexPersonaCodex),
 		Pink:      fg(hexPink),
-		Violet:    fg(hexViolet),
-		Cyan:      fg(hexCyan),
-		Amber:     fg(hexAmber),
+		Violet:    fg(hexPersonaClaude),
+		Cyan:      fg(hexPersonaGrok),
+		Amber:     fg(hexPersonaKimi),
 		Blue:      fg(hexBlue),
 		Magenta:   fg(hexMagenta),
 		Red:       fg(hexRed),
@@ -312,11 +327,15 @@ func richPalette(p colorprofile.Profile) Palette {
 	}
 }
 
-// ansi16Palette names the 16-colour slots directly. Converting the 24-bit
-// tokens picks the nearest slot of xterm's default table, which turned the
-// card text and the muted grey into blues that are unreadable on the black
-// canvas. The terminal's theme decides the exact colours of these slots;
-// bright slots on black are the readable pairing in common themes.
+// ansi16Palette names the 16-colour slots directly. Only three of the four
+// persona colours fit beside the status colours at 4.5:1 on black (Codex
+// cyan, Claude bright magenta, Grok olive); Kimi falls back to the text
+// colour, so its prefix and the word on the card carry the identity.
+// Converting the 24-bit tokens picks the nearest slot of xterm's default
+// table, which turned the card text and the muted grey into blues that are
+// unreadable on the black canvas. The terminal's theme decides the exact
+// colours of these slots; bright slots on black are the readable pairing in
+// common themes.
 func ansi16Palette() Palette {
 	sgr := func(n string) string { return "\033[" + n + "m" }
 	return Palette{
@@ -324,8 +343,8 @@ func ansi16Palette() Palette {
 		Surface: sgr("40"), SurfaceActive: sgr("44"),
 		Text: sgr("97"), Border: sgr("90"),
 		Bold: "\033[1m", Dim: sgr("37"), Reset: "\033[0m",
-		Green: sgr("92"), Yellow: sgr("93"), Orange: sgr("91"), Pink: sgr("95"),
-		Violet: sgr("95"), Cyan: sgr("96"), Amber: sgr("93"), Blue: sgr("94"),
+		Green: sgr("92"), Yellow: sgr("93"), Orange: sgr("36"), Pink: sgr("95"),
+		Violet: sgr("95"), Cyan: sgr("33"), Amber: sgr("97"), Blue: sgr("94"),
 		Magenta: sgr("95"), Red: sgr("91"),
 		OK: sgr("92"), Warn: sgr("93"), Fail: sgr("91"), Info: sgr("96"),
 		ClearLine: "\033[K",

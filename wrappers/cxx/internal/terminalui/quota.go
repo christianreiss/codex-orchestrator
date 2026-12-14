@@ -75,7 +75,7 @@ func formatQuotaLines(caps Caps, row QuotaRow, width int) []string {
 		caps.Palette.Fail = caps.Palette.Dim
 		caps.Palette.Bold = ""
 	}
-	pctCol := tonePalette(caps, tone)
+	pctCol := consequencePalette(caps, tone)
 	resetTxt := ""
 	if row.ResetAfter > 0 {
 		resetTxt = "  reset " + ResetInText(row.ResetAfter)
@@ -85,7 +85,7 @@ func formatQuotaLines(caps Caps, row QuotaRow, width int) []string {
 	barWidth := min(42, max(1, width-labelWidth-VisibleWidth(pct)-VisibleWidth(resetTxt)-4))
 	var bar string
 	if neb := newNebula(caps); neb != nil {
-		spec := nebulaBarSpec{Used: row.Used, Width: barWidth, Elapsed: -1, Projected: row.Projected, Tone: row.ProjectionTone, AtLimit: tone == ToneFail, Stale: row.Stale}
+		spec := nebulaBarSpec{Used: row.Used, Width: barWidth, Elapsed: -1, Projected: row.Projected, Tone: row.ProjectionTone, Level: tone, AtLimit: tone == ToneFail, Stale: row.Stale}
 		if elapsed, ok := row.elapsedFraction(); ok {
 			spec.Elapsed = elapsed
 		}
@@ -168,7 +168,7 @@ func buildBar(caps Caps, pct, width, warnAt, blockAt int) string {
 		filled = width
 	}
 	tone := classifyPct(pct, warnAt, blockAt)
-	col := tonePalette(caps, tone)
+	col := consequencePalette(caps, tone)
 	return col + strings.Repeat(caps.BannerSym.BarFill, filled) + caps.Palette.Reset +
 		caps.Palette.Dim + strings.Repeat(caps.BannerSym.BarEmpty, width-filled) + caps.Palette.Reset
 }
@@ -202,7 +202,7 @@ func buildPacedBar(caps Caps, pct, width int, elapsed float64, atLimit bool) str
 	if atLimit {
 		appendCells(filled, caps.BannerSym.BarFill, tonePalette(caps, ToneFail))
 	} else {
-		appendCells(min(target, filled), caps.BannerSym.BarFill, tonePalette(caps, ToneOK))
+		appendCells(min(target, filled), caps.BannerSym.BarFill, consequencePalette(caps, ToneOK))
 		appendCells(filled, caps.BannerSym.BarFill, tonePalette(caps, ToneWarn))
 	}
 	appendCells(width, caps.BannerSym.BarEmpty, caps.Palette.Dim)
@@ -268,6 +268,16 @@ func classifyPct(pct, warn, block int) Tone {
 		return ToneWarn
 	}
 	return ToneOK
+}
+
+// consequencePalette colours a quota figure by what it means for the
+// operator: room left is the primary (info) blue, never the success green, a
+// hot window is the warning colour, the limit the failure colour.
+func consequencePalette(caps Caps, tone Tone) string {
+	if tone == ToneOK && caps.Palette.Info != "" {
+		return caps.Palette.Info + caps.Palette.Bold
+	}
+	return tonePalette(caps, tone)
 }
 
 func tonePalette(caps Caps, tone Tone) string {

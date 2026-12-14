@@ -82,13 +82,13 @@ func (c card) bottom() {
 // shadeFrame writes the buffered rows inside a glowing frame.
 func (c card) shadeFrame() {
 	g := c.caps.BannerSym
-	fmt.Fprintln(c.w, onCanvas(c.caps, c.neb.edge(g.BoxTL, g.BoxH, g.BoxTR, c.width, true)))
+	fmt.Fprintln(c.w, onCanvas(c.caps, c.neb.edge(g.BoxTL, g.BoxH, g.BoxTR, c.width)))
 	rows := *c.rows
-	for y, content := range rows {
-		left, right := c.neb.sides(y, len(rows))
+	for _, content := range rows {
+		left, right := c.neb.sides()
 		fmt.Fprintln(c.w, onCanvas(c.caps, paint(left, g.BoxV)+" "+content+" "+paint(right, g.BoxV)))
 	}
-	fmt.Fprintln(c.w, onCanvas(c.caps, c.neb.edge(g.BoxBL, g.BoxH, g.BoxBR, c.width, false)))
+	fmt.Fprintln(c.w, onCanvas(c.caps, c.neb.edge(g.BoxBL, g.BoxH, g.BoxBR, c.width)))
 }
 
 func (c card) edge(left, right string) {
@@ -101,7 +101,19 @@ func (c card) edge(left, right string) {
 	fmt.Fprintln(c.w, onCanvas(c.caps, c.caps.BannerColor()+left+strings.Repeat(c.caps.BannerSym.BoxH, accentWidth)+r+p+strings.Repeat(c.caps.BannerSym.BoxH, c.width-2-accentWidth)+right+r))
 }
 
+// sectionLabel is a section name in sentence case: "Needs you", "Quota".
+func sectionLabel(label string) string {
+	label = CleanInline(label)
+	if label == "" {
+		return ""
+	}
+	r := []rune(label)
+	r[0] = unicode.ToUpper(r[0])
+	return string(r)
+}
+
 func (c card) divider(label string) {
+	label = sectionLabel(label)
 	c.line("")
 	if c.neb != nil && strings.TrimSpace(label) != "" {
 		c.line(c.neb.divider(label, c.inner, c.caps))
@@ -109,7 +121,7 @@ func (c card) divider(label string) {
 	}
 	if strings.TrimSpace(label) != "" {
 		// A labelled rule: the section name, then a quiet line to the edge.
-		label = TruncateText(strings.ToUpper(CleanInline(label)), c.inner-2, c.caps)
+		label = TruncateText(CleanInline(label), c.inner-2, c.caps)
 		rule := strings.Repeat(c.caps.BannerSym.BoxH, c.inner-VisibleWidth(label)-1)
 		ruleColor := c.caps.Palette.Border
 		if ruleColor == "" {
@@ -127,7 +139,8 @@ func (c card) line(content string) {
 	}
 	p := c.caps.Palette.Dim
 	r := c.caps.Palette.Reset
-	fmt.Fprintln(c.w, onCanvas(c.caps, p+c.caps.BannerSym.BoxV+r+" "+content+" "+p+c.caps.BannerSym.BoxV+r))
+	// The persona rule on the left, the quiet border on the right.
+	fmt.Fprintln(c.w, onCanvas(c.caps, c.caps.BannerColor()+c.caps.BannerSym.BoxV+r+" "+content+" "+p+c.caps.BannerSym.BoxV+r))
 }
 
 func fitStyled(s string, width int, caps Caps) string {
@@ -429,6 +442,23 @@ func toneSymbol(caps Caps, tone Tone, updated bool) string {
 	}
 }
 
+// verdictWord is the sentence-case word a card shows for a verdict. The words
+// are the ones the console uses for a session or host that needs the operator.
+func verdictWord(tone Tone) string {
+	switch tone {
+	case ToneWarn:
+		return "Needs attention"
+	case ToneFail:
+		return "Blocked"
+	case ToneDim:
+		return "Unknown"
+	default:
+		return "Ready"
+	}
+}
+
+// toneWord is the stable machine token of a verdict: the status= value of
+// --minimal and piped output. It never changes with the display words.
 func toneWord(tone Tone) string {
 	switch tone {
 	case ToneWarn:
