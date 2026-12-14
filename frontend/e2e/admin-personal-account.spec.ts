@@ -134,3 +134,29 @@ test('failed device revocation preserves the device and a visible failure', asyn
   await expect(page.getByRole('button', { name: 'Revoke Personal phone', exact: true })).toBeVisible();
   await expect(page.getByText('Paired', { exact: true })).toHaveCount(0);
 });
+
+test('passkeys come first and say that they turn password sign-in off (D-4)', async ({ page }) => {
+  let passkeys = [{ id: 1, name: 'Operator laptop', created_at: '2026-07-30T08:00:00Z', last_used_at: null }];
+  await installFixtures(page, (path) => (path === '/admin/passkeys' ? { passkeys } : undefined));
+  await page.goto('/admin/account#security');
+  const security = page.locator('#security');
+  const passkeysHeading = security.getByRole('heading', { name: 'Passkeys', level: 3 });
+  const changePassword = security.locator('summary').filter({ hasText: 'Change password' });
+  await expect(passkeysHeading).toBeVisible();
+  const [keysTop, passwordTop] = [(await passkeysHeading.boundingBox())!.y, (await changePassword.boundingBox())!.y];
+  expect(keysTop).toBeLessThan(passwordTop);
+  const note = page.getByTestId('password-off-note');
+  await expect(note).toHaveText('Password sign-in is off while you have a passkey. Removing your last passkey turns it back on.');
+  // The form stays: the password is needed again after the last passkey goes.
+  await changePassword.click();
+  await expect(page.getByLabel('Current password', { exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Actions for Operator laptop' }).click();
+  await page.getByRole('menuitem', { name: 'Remove' }).click();
+  const confirm = page.getByRole('dialog', { name: 'Remove passkey?' });
+  await expect(confirm).toContainText('It is your last passkey, so you will sign in with your password again.');
+  await page.route('**/admin/passkeys/1', route => { passkeys = []; return route.fulfill({ json: { status: 'ok', data: {} } }); });
+  await confirm.getByRole('button', { name: 'Remove passkey' }).click();
+  await expect(page.getByText('No passkeys registered', { exact: true })).toBeVisible();
+  await expect(note).toHaveCount(0);
+});

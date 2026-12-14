@@ -14,7 +14,7 @@ Passkeys (WebAuthn) are the preferred way to sign in. Password auth exists but i
 Signed-in admins manage their credentials on one **Account** page (`/account`, in the sidebar footer; the old `/account/password`, `/account/passkeys`, `/account/theme` and `/account/devices` pages are now sections of it). It has four sections:
 
 - **Profile**
-- **Security** (`/account#security`) — **Password** (change password and request a password reset email) and **Passkeys** (register and manage WebAuthn credentials)
+- **Security** (`/account#security`) — **Passkeys** first (register and manage WebAuthn credentials), then **Change password** (and the reset-email link when the server can send mail). While you have a passkey, a sentence above the password form says: "Password sign-in is off while you have a passkey. Removing your last passkey turns it back on." The form stays, because you need the password again once the last passkey is gone.
 - **Appearance** (`/account#appearance`) — theme settings
 - **Companion devices** (`/account#devices`)
 
@@ -26,7 +26,7 @@ The user menu links straight to `#security`, `#appearance`, and `#devices`. The 
 2. The server delegates to `AdminPasskeyService.beginRegistration` (`api/src/services/admin-passkey.ts`), which stores a challenge in `admin_webauthn_challenges` and returns `PublicKeyCredentialCreationOptions`.
 3. The browser runs the WebAuthn ceremony and POSTs the attestation to `POST /admin/auth/passkey/register`.
 4. `AdminPasskeyService.completeRegistration` verifies the attestation, stores the credential in `admin_passkeys`, and returns the new row.
-5. The browser immediately prompts the user to name the new passkey via a PasskeyNameDialog; if the dialog is cancelled the passkey persists unnamed.
+5. The browser immediately prompts the user to name the new passkey via a PasskeyNameDialog; if the dialog is cancelled the passkey persists unnamed. For the first passkey the confirmation says that password sign-in is now off for the account.
 
 If WebAuthn is not supported by the browser, the page shows a warning alert and the **Add passkey** button is unavailable.
 
@@ -46,7 +46,7 @@ If the user has *any* registered passkey, the correct password is refused with H
 The Passkeys block of the Account page's Security section (`/account#security`) renders a table of registered passkeys with the columns **Name**, **Created**, and **Last used**, plus a per-row actions menu. Created and Last used display relative time with an absolute timestamp tooltip (Last used reads *Never* for an unused passkey).
 
 - **Rename** in the row menu opens an inline input in the Name cell with save and cancel buttons.
-- **Remove** in the row menu opens a confirmation dialog before calling `DELETE /admin/passkeys/{id}`.
+- **Remove** in the row menu opens a confirmation dialog before calling `DELETE /admin/passkeys/{id}`. For your last passkey the dialog adds that you will sign in with your password again.
 
 When no passkeys are registered, an empty state reading *No passkeys registered* is shown in place of the table; **Add passkey** stays available above it.
 

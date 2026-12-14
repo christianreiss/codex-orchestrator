@@ -49,11 +49,12 @@
     try {
       const options = await passkeyRegisterOptions();
       const attestation = await registerPasskey(options);
+      const first = (passkeysQuery.data?.length ?? 0) === 0;
       const result = await passkeyRegister({ response: attestation });
       pendingPasskey = result.passkey;
       nameDialogOpen = true;
       void qc.invalidateQueries({ queryKey: accountKeys.passkeys });
-      toast.success("Passkey registered. Give it a name.");
+      toast.success(first ? "Passkey registered. Password sign-in is now off for your account." : "Passkey registered. Give it a name.");
     } catch (err) {
       actionError = err instanceof Error ? err.message : "Could not update passkeys.";
       if (err instanceof ApiError) toast.error(err.message);
@@ -128,6 +129,8 @@
     if (!deleteOpen) deleteTarget = null;
   });
 
+  const lastPasskey = $derived(deleteTarget !== null && (passkeysQuery.data?.length ?? 0) === 1);
+
   async function confirmDelete() {
     if (!deleteTarget) return;
     actionError = "";
@@ -162,7 +165,7 @@
   {#if actionError}<p role="alert" class="text-body-sm text-destructive">{actionError}</p>{/if}
   <div class="flex flex-wrap items-start justify-between gap-2">
     <p class="max-w-xl text-body-sm text-muted-foreground">
-      Sign in without a password using a hardware key or device biometrics. Once you have a passkey, you must sign in with it.
+      Sign in with a hardware key or device biometrics instead of a password.
     </p>
     <Button size="sm" variant="outline" onclick={startRegistration} disabled={registering || !webauthnSupported}>
       <Fingerprint class="h-4 w-4" />{registering ? "Registering…" : "Add passkey"}
@@ -248,7 +251,7 @@
 <ConfirmDialog
   bind:open={deleteOpen}
   title="Remove passkey?"
-  description={`${deleteTarget?.name || "This passkey"} will be revoked and can no longer be used to sign in. This cannot be undone.`}
+  description={`${deleteTarget?.name || "This passkey"} will be revoked and can no longer be used to sign in. This cannot be undone.${lastPasskey ? " It is your last passkey, so you will sign in with your password again." : ""}`}
   confirmLabel="Remove passkey"
   destructive
   busy={deleteSubmitting}

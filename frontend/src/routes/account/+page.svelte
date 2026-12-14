@@ -9,6 +9,13 @@
   import PasskeyList from "#lib/components/account/PasskeyList.svelte";
   import ThemePicker from "#lib/components/account/ThemePicker.svelte";
   import DeviceList from "#lib/components/account/DeviceList.svelte";
+  import { createQuery } from "@tanstack/svelte-query";
+  import { accountKeys, listPasskeys } from "#lib/api/account.ts";
+  import type { Passkey } from "#lib/api/types.ts";
+
+  // The server refuses password sign-in while the account has a passkey (D-4); say so beside the password form.
+  const passkeys = createQuery<Passkey[]>(() => ({ queryKey: accountKeys.passkeys, queryFn: () => listPasskeys() }));
+  const passwordOff = $derived((passkeys.data?.length ?? 0) > 0);
 
   const tabs = [
     { value: "profile", label: "Profile" },
@@ -58,13 +65,18 @@
     <Tabs.Content value="security" class={current !== "security" ? "hidden" : ""} inert={current !== "security"}>
       <Section id="security" title="Security" description="Manage how you sign in to this console.">
         <div class="space-y-8">
-          <details class="group border-b pb-5">
-            <summary class="min-h-11 cursor-pointer content-center rounded-sm text-body font-medium focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-ring">Change password</summary>
-            <div class="pt-4"><PasswordForm /></div>
-          </details>
-          <div>
+          <div class="border-b pb-5">
             <h3 class="mb-2 text-body font-medium">Passkeys</h3>
             <PasskeyList />
+          </div>
+          <div>
+            {#if passwordOff}
+              <p class="mb-1 max-w-xl text-body-sm text-muted-foreground" data-testid="password-off-note">Password sign-in is off while you have a passkey. Removing your last passkey turns it back on.</p>
+            {/if}
+            <details class="group">
+              <summary class="min-h-11 cursor-pointer content-center rounded-sm text-body font-medium focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-ring">Change password</summary>
+              <div class="pt-4"><PasswordForm /></div>
+            </details>
           </div>
         </div>
       </Section>
