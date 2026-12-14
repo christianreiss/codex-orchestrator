@@ -135,9 +135,10 @@ One screen for direct chats and rooms.
   and a new notice from the same agent is handled independently.
 - **Decision bar:** while a question is pending, a bar above the composer shows it with its choices
   (48 dp) and "Type answer". Plan sessions show "Approve plan" there. The composer keeps its whole height
-  first; the bar takes at most 40 % of what the keyboard leaves and scrolls its question inside. In a short
-  window (a tablet in landscape at large text with the keyboard up) the "Question" label moves into the
-  question's first line, so the question still shows beside its choices.
+  first; the bar takes at most 40 % of what the keyboard leaves and scrolls its question inside. When that
+  leaves no room for the heading and one whole line of the question beside the choices (large text with the
+  keyboard up, on a phone or a tablet in landscape), the "Question" label moves into the question's first
+  line, so at least one line of the question always shows.
 - **Composer:** `+` (Photos via the Photo Picker, Camera, File), the text field (up to 6 lines), and mic or
   send. The field is never disabled for transport reasons: offline sends queue. Sending is off only for
   ended, read-only or offline conversations and without `agent_portal.manage`; the footer says why and

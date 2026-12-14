@@ -93,6 +93,8 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -218,18 +220,25 @@ internal fun DecisionBar(decision: DecisionUi, vm: ConversationViewModel, answer
         // "Type an answer" and the plan button stay pinned below it, so they are on screen with a long question and
         // the keyboard open (FR-34). The pinned part is measured first and takes what it needs of the cap.
         BoxWithConstraints {
-        // A short window (a tablet in landscape at large text with the keyboard up, where the composer keeps its
-        // whole height first) has no room for the heading on its own line: the label moves into the question's
-        // first line and the padding shrinks, so the question still shows beside its choices.
+        // A short window (the composer keeps its whole height first; a phone or tablet at large text with the
+        // keyboard up) may leave no room for the heading on its own line and one whole line of the question: then
+        // the label moves into the question's first line and the padding shrinks, so the question still shows
+        // beside its choices. The pinned part (choices, toggle, "Type answer", plan) is measured, as it wraps at
+        // large text; it is the same in both forms, so the choice does not flip back and forth.
         val headingLabel = stringResource(R.string.chat_decision_heading)
+        var columnPx by remember(decision.promptId) { mutableIntStateOf(0) }
+        var questionPx by remember(decision.promptId) { mutableIntStateOf(0) }
+        val pinned = with(density) { (columnPx - questionPx).coerceAtLeast(0).toDp() }
         val full = with(density) {
-            Space.s4 * 2 + MaterialTheme.typography.sectionHeader.lineHeight.toDp() + MaterialTheme.typography.bodyLarge.lineHeight.toDp() * 2 + Space.s2 * 2 + Size.TouchMin
+            Space.s4 * 2 + MaterialTheme.typography.sectionHeader.lineHeight.toDp() + Space.s2 + MaterialTheme.typography.bodyLarge.lineHeight.toDp() + pinned
         }
         val compact = decision.question.isNotBlank() && maxHeight < full
-        Column(Modifier.padding(horizontal = Space.s4, vertical = if (compact) Space.s2 else Space.s4).testTag(if (compact) "decision-compact" else "decision-full"),
+        Column(Modifier.padding(horizontal = Space.s4, vertical = if (compact) Space.s2 else Space.s4).onSizeChanged { columnPx = it.height }
+            .testTag(if (compact) "decision-compact" else "decision-full"),
             verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             if (decision.promptId.isNotBlank()) {
-                Column(Modifier.weight(1f, fill = false).scrollFades(scroll, tone.container).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+                Column(Modifier.weight(1f, fill = false).onSizeChanged { questionPx = it.height }.scrollFades(scroll, tone.container).verticalScroll(scroll),
+                    verticalArrangement = Arrangement.spacedBy(Space.s2)) {
                     if (!compact) Text(headingLabel, Modifier.semantics { heading() }, style = MaterialTheme.typography.sectionHeader)
                     if (decision.question.isNotBlank()) {
                         val text = if (!compact) AnnotatedString(decision.question) else buildAnnotatedString {

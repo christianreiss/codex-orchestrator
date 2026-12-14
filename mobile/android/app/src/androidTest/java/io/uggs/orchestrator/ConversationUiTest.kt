@@ -3,6 +3,7 @@ package io.uggs.orchestrator
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -442,7 +443,12 @@ class ConversationUiTest {
         }
         // Typing folds the question to its first two lines, from its first word, with the way back in (AN7 R1-23).
         compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("decision-toggle") and hasText(string(R.string.chat_show_question), substring = true)).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNode(hasText("Step 1: check", substring = true) and hasAnyAncestor(hasTestTag("decision-bar")), useUnmergedTree = true).assertIsDisplayed()
+        val questionNode = compose.onNode(hasText("Step 1: check", substring = true) and hasAnyAncestor(hasTestTag("decision-bar")), useUnmergedTree = true)
+        questionNode.assertIsDisplayed()
+        // At least one whole line of it, not a sliver under the fade (phone at font 2 showed half a line).
+        val line = with(androidx.compose.ui.unit.Density(context)) { 24.sp.toPx() }
+        val shown = questionNode.fetchSemanticsNode().boundsInRoot.height
+        Assert.assertTrue("the question shows $shown px, one line is $line px", shown >= line - 2f)
         compose.screenshot("decision-long-keyboard")
         // Opened again while typing, it stays within its share and scrolls inside.
         compose.onNodeWithTag("decision-toggle").performClick()
