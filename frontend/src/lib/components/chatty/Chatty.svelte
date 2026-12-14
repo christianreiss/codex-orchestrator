@@ -605,7 +605,7 @@
   }
   /* Phone (< 768 px): full-screen modal sheet above the tab bar; the shell behind it is inert. */
   @media (max-width: 767px) {
-    .chatty-launcher { bottom: calc(.375rem + env(safe-area-inset-bottom)); right: .5rem; z-index: 41; }
+    .chatty-launcher { bottom: calc(6px + env(safe-area-inset-bottom)); right: 8px; z-index: 41; } /* px like its size, so large text cannot push it onto the last tab */
     .chatty-dock, .chatty-dock.wide { inset: 0; z-index: 60; width: auto; border: 0; border-radius: 0; box-shadow: none; padding-bottom: env(safe-area-inset-bottom); }
   }
   /* On the Chatty page the panel fills the page's conversation column: no shadow, no animation, never modal; the

@@ -250,7 +250,8 @@
   .app-main > div:has(.agents-chat) { min-height: 36rem; }
   /* Below md the Chatty launcher (52px, right .5rem) docks into the tab bar's
      band, which leaves room for it instead of stacking it above the bar. */
-  body:has(.chatty-launcher) .mobile-tabbar > ul { padding-right: 4rem; }
+  /* px, like the launcher: in rem, 200 % text would double the gap and squeeze the tabs under 44 px. */
+  body:has(.chatty-launcher) .mobile-tabbar > ul { padding-right: 64px; }
 
   @media (min-width: 768px) {
     /* Only the Chatty launcher remains (bottom 1.25rem + 52px), plus 1rem. */
@@ -285,6 +286,10 @@
   :focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
   textarea { font-size: 1rem; line-height: 1.6; }
   summary { overflow-wrap: anywhere; }
+  /* A path or identifier in prose ("AGENTS.md/CLAUDE.md", "~/.codex/auth.json") breaks instead of pushing the
+     page sideways at 320 px / 200 % text (ACC-4). break-word, unlike anywhere, leaves min-content sizes alone,
+     so only a word that would overflow its box changes. */
+  body { overflow-wrap: break-word; }
 }
 @layer utilities {
   .auth-scroll { scroll-padding-block: 2rem; padding-bottom: max(2rem, env(safe-area-inset-bottom)); }

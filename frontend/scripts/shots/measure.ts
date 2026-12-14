@@ -98,7 +98,9 @@ export async function measurePage(page: Page, route: string, width: number, text
         for (let up = el.parentElement; up && up !== main; up = up.parentElement) if (scrolls(up)) return false;
         return true;
       });
-      sideways.offenders = past.filter((el) => !past.some((other) => other !== el && el.contains(other))).slice(0, 6).map((el) => {
+      const outer = new Set<Element>();
+      for (const el of past) for (let up = el.parentElement; up && up !== main && !outer.has(up); up = up.parentElement) outer.add(up);
+      sideways.offenders = past.filter((el) => !outer.has(el)).slice(0, 6).map((el) => {
         const r = el.getBoundingClientRect();
         const cls = typeof el.className === "string" ? el.className.split(/\s+/).slice(0, 4).join(".") : "";
         return `${el.tagName.toLowerCase()}${cls ? `.${cls}` : ""} right=${round(r.right)} w=${round(r.width)} "${(el.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 32)}"`;

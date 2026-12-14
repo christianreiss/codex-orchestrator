@@ -202,7 +202,8 @@
     </Section>
 
     {#if !allDisabled}
-      <div class="grid gap-8 xl:grid-cols-2">
+      <!-- grid-cols-1 is minmax(0, 1fr): an implicit auto track would grow to the tables' width and scroll the page at 320 px / 200 % text (ACC-4). -->
+      <div class="grid grid-cols-1 gap-8 xl:grid-cols-2">
         <Section id="runner" title="Credential check" description="The runner checks a credential with the provider before it is stored.">
           <RunnerStatus />
         </Section>

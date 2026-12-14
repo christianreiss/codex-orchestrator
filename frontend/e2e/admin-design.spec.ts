@@ -203,6 +203,64 @@ test("touch hit areas preserve recognizable switch and checkbox shapes", async (
   await context.close();
 });
 
+// ACC-4 at its hardest: a 320 px phone with text at 200 % (root font size doubled, as a text-size
+// setting does to rem) and a coarse pointer. No page may scroll sideways; the shell keeps one top-bar
+// row and an icon-only tab bar of 44 px targets.
+test("every page reflows at 320 px with 200 % text", async ({ browser }) => {
+  test.setTimeout(300_000);
+  const context = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 320, height: 844 } });
+  const page = await context.newPage();
+  await installFixtures(page);
+  await page.addInitScript(() => {
+    document.addEventListener("DOMContentLoaded", () => {
+      const style = document.createElement("style");
+      style.textContent = "html { font-size: 200% !important; }";
+      document.head.append(style);
+    });
+  });
+  for (const path of [...routes.map((r) => r.path), ...variants]) {
+    if (SIGNED_OUT_PATHS.has(path)) continue;
+    await test.step(path, async () => {
+      await page.goto(path);
+      await expect.soft(page.locator("h1")).toHaveCount(1, { timeout: 10_000 });
+      await expect.soft.poll(() => page.evaluate(() => {
+        const main = document.querySelector("main");
+        const root = document.documentElement;
+        return Math.max(main ? main.scrollWidth - main.clientWidth : 0, root.scrollWidth - root.clientWidth);
+      }), { message: `${path}: page scrolls sideways at 320 px / 200 %`, timeout: 3000 }).toBeLessThanOrEqual(2);
+    });
+  }
+  await page.goto("/admin/dashboard");
+  await expect(page.locator("h1")).toHaveCount(1);
+  const header = page.locator("header").first();
+  const control = await header.getByRole("button", { name: "Open command palette" }).boundingBox();
+  const bar = await header.boundingBox();
+  // One row: the bar is no taller than its tallest control plus its padding.
+  expect(bar!.height).toBeLessThanOrEqual(control!.height + 2 * 16 + 2);
+  const navigation = page.getByRole("navigation", { name: "Mobile primary navigation" });
+  await expect(navigation.getByRole("link", { name: "Overview", exact: true })).toBeVisible();
+  for (const target of [...await navigation.getByRole("link").all(), navigation.getByRole("button", { name: /Open navigation menu/ })]) {
+    const box = await target.boundingBox();
+    expect(box!.width, await target.innerText()).toBeGreaterThanOrEqual(44);
+    expect(box!.height).toBeGreaterThanOrEqual(44);
+    // Icon only: the label is its name, not visible text that would truncate.
+    expect(await target.evaluate((el) => [...el.querySelectorAll("span")].every((span) => span.getBoundingClientRect().width <= 1 || !span.textContent?.trim() || getComputedStyle(span).position === "absolute"))).toBe(true);
+  }
+  expect(await navigation.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  // A figure ("4 of 4") stays one unit: it never breaks between its words.
+  const figures = page.locator('[data-testid="figure"]');
+  expect(await figures.count()).toBeGreaterThan(0);
+  for (const figure of await figures.all()) {
+    const lines = await figure.evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top))).size;
+    });
+    expect(lines, await figure.innerText()).toBe(1);
+  }
+  await context.close();
+});
+
 test("list context survives a detail roundtrip and Back", async ({ page }) => {
   await page.goto("/admin/projects");
   const search = page.getByRole("textbox", { name: "Search projects" });

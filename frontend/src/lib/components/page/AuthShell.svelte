@@ -17,12 +17,12 @@
 
 <svelte:head><title>{title} · Codex Orchestrator</title></svelte:head>
 
-<main class="auth-scroll flex h-dvh flex-col overflow-y-auto bg-background px-4 py-8 md:px-6">
+<main class="auth-scroll flex h-dvh flex-col overflow-y-auto bg-background px-[min(1rem,5vw)] py-8 md:px-6">
   <div class={cn("mx-auto my-auto w-full shrink-0 space-y-6", width === "sm" ? "max-w-sm" : "max-w-4xl")}>
     <div class="flex items-center justify-center gap-2 text-body-sm font-medium text-muted-foreground" aria-label="Codex Orchestrator">
       <BrandMark class="h-5 w-5 shrink-0" /> Codex Orchestrator
     </div>
-    <section aria-labelledby="auth-heading" class="space-y-6 rounded-md border bg-card p-4 sm:p-6">
+    <section aria-labelledby="auth-heading" class="space-y-6 rounded-md border bg-card p-[min(1rem,5vw)] sm:p-6">
       <header class="space-y-2">
         <h1 id="auth-heading" class="break-words text-h1">{title}</h1>
         {#if description}<p class="text-body-sm text-muted-foreground">{description}</p>{/if}
