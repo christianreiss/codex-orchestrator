@@ -77,7 +77,7 @@
   const status = $derived.by(() => {
     if (mutation.isPending) return "saving" as const;
     if (mutation.isError) return "error" as const;
-    if (mutation.isSuccess) return "saved" as const;
+    if (mutation.isSuccess && !dirty) return "saved" as const;
     return "idle" as const;
   });
 </script>
@@ -86,12 +86,13 @@
 <SectionCard
   id="quotas"
   title="Quotas"
-  description="Quota enforcement and provider recommendations at wrapper startup."
+  description="Quota limits for the fleet and provider recommendations at wrapper startup."
   {status}
-  savedAt={lastSavedAt}
+  savedAt={dirty ? null : lastSavedAt}
   error={mutation.error?.message}
   {headingLevel}
 >
+  {#if dirty}<p role="status" class="text-body-sm text-muted-foreground">Unsaved changes</p>{/if}
   <div class="grid gap-3 sm:grid-cols-2">
     <div class="grid gap-1.5">
       <Label for="quota-mode">Enforcement mode</Label>
@@ -104,6 +105,7 @@
           <Select.Item value="soft" label="Soft">Soft (allow with warning)</Select.Item>
         </Select.Content>
       </Select.Root>
+      <p class="text-body-sm text-muted-foreground">Hard: refuses Codex launches and server-side requests over the limit; Claude, Grok and Kimi hosts warn. Soft: everything launches and warns. VIP hosts only warn.</p>
     </div>
 
     <div class="grid gap-1.5">
@@ -115,10 +117,11 @@
         max={100}
         bind:value={limitPercent}
       />
+      <p class="text-body-sm text-muted-foreground">The fleet limit: warn or refuse once a quota window is this full. Each account's quota reserve lowers it, never below 50.</p>
     </div>
 
     <div class="grid gap-1.5">
-      <Label for="quota-week-partition">Week partition</Label>
+      <Label for="quota-week-partition">Week partition (Codex only)</Label>
       <Select.Root
         type="single"
         value={weekPartition}
@@ -135,6 +138,7 @@
           <Select.Item value="7" label="7-day">7-day</Select.Item>
         </Select.Content>
       </Select.Root>
+      <p class="text-body-sm text-muted-foreground">Splits the weekly allowance into 5 or 7 daily slices and shows a daily bar in cdx.</p>
     </div>
   </div>
 
@@ -176,7 +180,7 @@
   </div>
 
   <div class="pt-2">
-    <Button size="sm" onclick={save} disabled={query.isPending || query.isError || mutation.isPending}>{mutation.isPending ? "Saving…" : "Save quotas"}</Button>
+    <Button size="sm" onclick={save} disabled={query.isPending || query.isError || mutation.isPending || !dirty}>{mutation.isPending ? "Saving…" : "Save quotas"}</Button>
   </div>
 </SectionCard>
 

@@ -10,14 +10,13 @@
   import { Button } from "#lib/components/ui/button/index.ts";
   import { resolve } from "$app/paths";
   import { Section } from "#lib/components/page/index.ts";
-  import { Badge } from "#lib/components/ui/badge/index.ts";
   import { accountsQuery } from "#lib/api/accounts.ts";
   import { ENGINE_META, type Engine } from "#lib/constants/engines.ts";
-  import { useFleetEngines, FLEET_DISABLED_TAG } from "#lib/engines/fleet-engines.ts";
+  import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
   import { fleetEngineView } from "#lib/engines/fleet-state.ts";
   import { engineStateQuery } from "#lib/api/settings.ts";
   import type { EngineStateRow } from "#lib/api/types.ts";
-  import { enginePools, nearQuotaCounted, needsAttention, NEAR_QUOTA_PERCENT } from "#lib/components/accounts/account-state.ts";
+  import { needsAttention } from "#lib/components/accounts/account-state.ts";
   import QuickModelDefaults from "#lib/components/settings/QuickModelDefaults.svelte";
   import ModelPolicySection from "#lib/components/settings/ModelPolicySection.svelte";
   import EngineVersionSection from "#lib/components/settings/EngineVersionSection.svelte";
@@ -44,28 +43,19 @@
   const stateQuery = engineStateQuery();
   const row = $derived(fleetEngineView<EngineStateRow>(stateQuery.data).row(engine));
   const mine = $derived((accounts.data?.accounts ?? []).filter((account) => account.engine === engine));
-  // Pool-aware: with several usable accounts, near quota only when none has headroom.
-  const pool = $derived(enginePools(mine)[0] ?? null);
-  const near = $derived(nearQuotaCounted(mine).length);
-  const coveredHigh = $derived(pool && pool.pooled && !pool.nearQuota ? pool.high.length : 0);
   const broken = $derived(mine.filter(needsAttention).length);
 </script>
 
 <Section id="{engine}-defaults" title={meta.label} description={`Fleet defaults for managed ${meta.command} clients. Per-host exceptions take precedence.`}>
-  {#snippet actions()}
-    <Badge variant={off ? "warning" : "success"}>{off ? FLEET_DISABLED_TAG : "Active"}</Badge>
-  {/snippet}
-
   <div class="divide-y">
     <p class="flex flex-wrap items-center gap-x-3 gap-y-1 pb-2 text-body-sm text-muted-foreground">
       {#if row}<span>{row.assigned_hosts} {row.assigned_hosts === 1 ? "host" : "hosts"}</span>{/if}
       <span>{mine.length} {mine.length === 1 ? "account" : "accounts"}</span>
-      {#if near}<span class="text-warning-muted-foreground">{near} near quota</span>{/if}
-      {#if coveredHigh}<span>{coveredHigh} at {NEAR_QUOTA_PERCENT}% or more, others have headroom</span>{/if}
-      {#if broken}<span class="text-destructive">{broken} need attention</span>{/if}
-      <a class="text-primary underline-offset-2 hover:underline" href={resolve("accounts")}>Accounts</a>
+      <!-- Near quota waits on a reset, not on a person, so it is not counted here; Accounts owns the usage picture. -->
+      {#if broken}<a class="text-destructive underline-offset-2 hover:underline" href={resolve(`accounts?engine=${engine}`)}>{broken} {broken === 1 ? "sign-in needs" : "sign-ins need"} you</a>{/if}
+      <a class="text-primary underline-offset-2 hover:underline" href={resolve(`accounts?engine=${engine}`)}>Accounts</a>
       {#if off}
-        <span class="basis-full text-warning-muted-foreground" role="status">Off for the whole fleet. These settings stay editable and apply when it is turned back on.</span>
+        <span class="basis-full" role="status">Off fleet-wide; these settings apply when it is turned back on.</span>
       {/if}
     </p>
 

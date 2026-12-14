@@ -4,7 +4,6 @@
   import { resolve } from "$app/paths";
   import { PageShell } from "#lib/components/page/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
-  import { Badge } from "#lib/components/ui/badge/index.ts";
   import * as Tabs from "#lib/components/ui/tabs/index.ts";
   import ArrowUpRight from "@lucide/svelte/icons/arrow-up-right";
   import EngineMasterSwitches from "#lib/components/settings/EngineMasterSwitches.svelte";
@@ -59,7 +58,7 @@
           <Tabs.Trigger value={engine} class="shrink-0 gap-2">
             <span class="h-2 w-2 shrink-0 rounded-full {ENGINE_META[engine].color}" aria-hidden="true"></span>
             {ENGINE_META[engine].label}
-            {#if $fleet.known && !$fleet.isEnabled(engine)}<Badge variant="warning">Off</Badge>{/if}
+            {#if $fleet.known && !$fleet.isEnabled(engine)}<span class="text-caption font-normal text-muted-foreground">Off</span>{/if}
           </Tabs.Trigger>
         {/each}
       </Tabs.List>

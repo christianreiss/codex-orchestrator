@@ -621,3 +621,34 @@ test('the endpoint summary judges each API by its answer', async ({ page }) => {
   // No Anthropic key, but the subscription answers instead.
   await expect(page.locator('[data-endpoint="anthropic"]')).toContainText('Enabled, subscription answers');
 });
+
+test('read-only roles get disabled controls that name the missing capability', async ({ page }) => {
+  await fixture(page, { sources: {}, keys: { openai: [KEY] }, capabilities: CAPABILITIES.filter(c => c !== 'keys.manage' && c !== 'settings.manage') });
+  await page.goto('/admin/api-keys');
+  await expect(page.getByRole('button', { name: 'New key' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'New key' })).toHaveAttribute('title', /keys\.manage/);
+  const active = page.getByRole('switch', { name: 'Active: CI' });
+  await expect(active).toBeDisabled();
+  await expect(active).toHaveAttribute('title', /keys\.manage/);
+  await page.getByRole('button', { name: 'Actions for CI', exact: true }).click();
+  await expect(page.getByRole('menuitem', { name: 'Revoke key' })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await page.goto('/admin/api-keys?tab=routing#exposed-apis');
+  await expect(page.getByRole('switch', { name: 'Enable /v1' })).toBeDisabled();
+  await expect(page.getByRole('combobox', { name: 'Backend for /v1' })).toBeDisabled();
+  await expect(page.getByRole('switch', { name: 'Disable all API traffic' })).toBeDisabled();
+  await expect(page.locator('#api-state')).toContainText('settings.manage');
+});
+
+test('an engine the operator switched off does not light the Endpoints dot, a missing provider key does', async ({ page }) => {
+  await fixture(page, { disabledEngine: 'grok' });
+  await page.goto('/admin/api-keys');
+  await page.getByRole('button', { name: 'API endpoints', exact: true }).click();
+  await expect(page.locator('[data-endpoint="openai"]')).toContainText('Default engine off');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'API endpoints' }).locator('.bg-warning')).toHaveCount(0);
+
+  await fixture(page, { sources: { grok: 'upstream' } });
+  await page.goto('/admin/api-keys');
+  await expect(page.getByRole('button', { name: 'API endpoints' }).locator('.bg-warning')).toHaveCount(1);
+});

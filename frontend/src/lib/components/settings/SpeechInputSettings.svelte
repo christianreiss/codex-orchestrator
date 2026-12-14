@@ -30,14 +30,21 @@
         <!-- An engine the answer does not report has no row; the global row's Codex entry is checked on load. -->
         {#if policy}
         {@const value = target === "global" ? (policy.global ? "on" : "off") : policy.override === null ? "inherit" : policy.override ? "on" : "off"}
+        <!-- A setting that nothing reads for this engine is explained, not offered. -->
+        {@const settable = target === "global" || (policy.supported && policy.control !== "unavailable")}
         <div class="flex flex-wrap items-center justify-between gap-3 py-3">
           <div><h3 id={`speech-${target}`} class="text-body font-semibold">{target === "global" ? "Global default" : engineLabel(target)}</h3>
-            {#if target !== "global"}<p class="text-body-sm text-muted-foreground">Requested: {policy.enabled ? "On" : "Off"}. {target === "kimi" ? "Native speech input is not supported." : target === "codex" ? "Voice conversation via /voice; central enable/disable is unavailable in this CLI version." : target === "grok" ? "Controls the dictation shortcut; /voice remains available when off." : "Dictation via /voice hold. Requires a Claude.ai account and local microphone."}</p>{/if}
+            {#if target === "global"}<p class="text-body-sm text-muted-foreground">Applies to Claude and Grok.</p>
+            {:else if !policy.supported}<p class="text-body-sm text-muted-foreground">Not supported by {engineLabel(target)}.</p>
+            {:else if policy.control === "unavailable"}<p class="text-body-sm text-muted-foreground">Cannot be set centrally in this CLI version.{target === "codex" ? " Voice conversation stays available through /voice." : ""}</p>
+            {:else}<p class="text-body-sm text-muted-foreground">Requested: {policy.enabled ? "On" : "Off"}. {target === "grok" ? "Controls the dictation shortcut; /voice remains available when off." : "Dictation via /voice hold. Requires a Claude.ai account and local microphone."}</p>{/if}
           </div>
+          {#if settable}
           <Select.Root type="single" {value} {disabled} onValueChange={(v) => { if (v) void change(target, v); }}>
             <Select.Trigger class="w-40" aria-labelledby={`speech-${target}`}>{value === "inherit" ? "Inherit" : value === "on" ? "On" : "Off"}</Select.Trigger>
             <Select.Content>{#if target !== "global"}<Select.Item value="inherit">Inherit</Select.Item>{/if}<Select.Item value="on">On</Select.Item><Select.Item value="off">Off</Select.Item></Select.Content>
           </Select.Root>
+          {/if}
         </div>
         {/if}
       {/each}

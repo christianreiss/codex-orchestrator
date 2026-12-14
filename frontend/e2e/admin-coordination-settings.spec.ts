@@ -41,14 +41,15 @@ test('coordination has one discoverable editable home, immediate confirmation an
   await toggle.click();
   await expect(area).toContainText('Saving… Waiting for server confirmation.');
   await expect(toggle).toBeDisabled();
-  await expect(area).toContainText('Effective state: Disabled');
+  await expect(toggle).not.toBeChecked();
+  await expect(area).not.toContainText('Effective state');
   release();
   await expect(area).toContainText('Saved. Confirmed by the server.');
   await expect(toggle).toBeChecked();
   expect(shared.writes).toEqual([true]);
   await page.reload();
   await expect(toggle).toBeChecked();
-  await expect(area).toContainText('Effective state: Enabled');
+  await expect(area).not.toContainText('Effective state');
   await page.keyboard.press('Control+k');
   await page.getByPlaceholder('Search fleet or run a command…').fill('resource claims');
   await expect(page.getByRole('option', { name: /Settings \/ Agent coordination/ })).toBeVisible();
@@ -71,7 +72,7 @@ test('rejected saves retain the request and check state before retrying', async 
   await expect(toggle).toBeEnabled(); await toggle.click();
   await expect(area.getByRole('alert')).toContainText('Save response unavailable');
   await expect(area).toContainText('Requested state: Enabled');
-  await expect(area).toContainText('Effective state: Disabled');
+  await expect(area).not.toContainText('Effective state');
   await expect(toggle).not.toBeChecked();
   await expect(toggle).toBeDisabled();
   shared.fail = 'none';

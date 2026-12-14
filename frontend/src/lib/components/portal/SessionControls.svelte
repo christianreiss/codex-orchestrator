@@ -6,6 +6,10 @@
   import { Switch } from "#lib/components/ui/switch/index.ts";
   import PolicyRow from "#lib/components/policies/PolicyRow.svelte";
   import { agentSessionKeys } from "#lib/api/agentSessions.ts";
+  import { resolve } from "$app/paths";
+  import { authStore } from "#lib/stores/auth.ts";
+
+  const canReadMessaging = $derived($authStore.can("agent_messaging.read"));
 
   const client = useQueryClient();
   const stateQuery = createQuery(() => ({
@@ -40,6 +44,7 @@
   {#if stateQuery.isError}
     <StateBlock state="error" cause={stateQuery.error} message={`Could not load the agent sessions setting: ${stateQuery.error.message}`} onRetry={() => stateQuery.refetch()} retryLabel="Retry agent sessions setting" />
   {:else if stateQuery.data}
-    <p class="text-body-sm text-muted-foreground">{stateQuery.data.active_sessions ?? 0} active · {stateQuery.data.queued_messages ?? 0} queued · {stateQuery.data.dead_messages ?? 0} failed deliveries</p>
+    {@const failed = stateQuery.data.dead_messages ?? 0}
+    <p class="text-body-sm text-muted-foreground" data-testid="agent-sessions-counts">{stateQuery.data.active_sessions ?? 0} active · {stateQuery.data.queued_messages ?? 0} queued · {#if failed > 0 && canReadMessaging}<a class="text-primary underline-offset-2 hover:underline" href={resolve("agent-messaging?view=deliveries&message_status=dead")}>{failed} failed {failed === 1 ? "delivery" : "deliveries"}</a>{:else}{failed} failed deliveries{/if}</p>
   {/if}
 </PolicyRow>

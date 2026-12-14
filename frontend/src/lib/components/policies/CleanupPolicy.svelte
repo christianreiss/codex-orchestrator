@@ -22,8 +22,9 @@
   const signature = (data: Values) => JSON.stringify(extract(data));
   const dirty = $derived(baseline !== null && JSON.stringify(draft) !== baseline);
   const conflict = $derived(dirty && !!query.data && signature(query.data) !== baseline);
+  // An untouched field (including a value the server did not report) shows no error.
   const errors = $derived(Object.fromEntries(fields.map(({ key }) => [key,
-    !Number.isInteger(draft[key]) || Number(draft[key]) < 0 || Number(draft[key]) > 60
+    !dirty ? "" : !Number.isInteger(draft[key]) || Number(draft[key]) < 0 || Number(draft[key]) > 60
       ? `Enter a whole number from 0 to 60.` : ""
   ])));
   const valid = $derived(Object.values(errors).every((error) => !error));

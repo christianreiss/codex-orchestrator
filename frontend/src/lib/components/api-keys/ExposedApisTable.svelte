@@ -237,12 +237,20 @@
               >No usable {providerName(row)} key</Badge>
             </a>
           {:else if provider && !$fleet.isEnabled(gate)}
-            <Badge
-              variant="warning"
-              title={answer === "upstream"
-                ? `The ${backendLabel(gate)} master switch also gates the ${providerName(row)} key path, so ${row.base_path} answers 503 until it is turned back on.`
-                : `The ${backendLabel(gate)} master switch also gates the ${providerName(row)} key path; the subscription answers ${row.base_path} while its default engine is on.`}
-            >{backendLabel(gate)} off</Badge>
+            <!-- Warning only where the API answers 503 because of it; otherwise the operator's own choice, plain text. -->
+            {#if answer === "upstream"}
+              <a href={resolve("engines")} class="rounded-md">
+                <Badge
+                  variant="warning"
+                  title={`The ${backendLabel(gate)} master switch also gates the ${providerName(row)} key path, so ${row.base_path} answers 503 until it is turned back on.`}
+                >{backendLabel(gate)} off · Turn on under Engines</Badge>
+              </a>
+            {:else}
+              <span
+                class="text-caption text-muted-foreground"
+                title={`The ${backendLabel(gate)} master switch also gates the ${providerName(row)} key path; the subscription answers ${row.base_path} while its default engine is on.`}
+              >{backendLabel(gate)} off</span>
+            {/if}
           {/if}
         </div>
         {#if provider}<p class="mt-1 text-caption text-muted-foreground">{providerName(row)}, {usableKeys(row)} usable {usableKeys(row) === 1 ? "key" : "keys"}{#if row.provider_key_id}, pinned key first{/if}</p>{/if}
@@ -251,8 +259,8 @@
       <Table.Cell>
         <p class="text-caption text-muted-foreground sm:hidden">Default engine</p>
         <div class="flex items-center gap-2">
-          <span title={answer === "upstream" ? `Not used while ${row.base_path} is answered by a provider API key: it is forwarded to ${providerName(row)}.` : undefined}>
-            <Select.Root type="single" value={row.backend} onValueChange={(v) => setBackend(row, v)} disabled={mutation.isPending || answer === "upstream"}>
+          <span title={!canSetBackend ? missingCapabilityReason("settings.manage") : answer === "upstream" ? `Not used while ${row.base_path} is answered by a provider API key: it is forwarded to ${providerName(row)}.` : undefined}>
+            <Select.Root type="single" value={row.backend} onValueChange={(v) => setBackend(row, v)} disabled={mutation.isPending || answer === "upstream" || !canSetBackend}>
               <Select.Trigger id={`api-backend-${row.surface}`} class="w-32" aria-label={`Backend for ${row.base_path}`}>
                 {backendLabel(row.backend)}
               </Select.Trigger>
@@ -277,10 +285,19 @@
             <Badge variant="info" title={`Native backend: ${backendLabel(row.identity_backend)}`}>rerouted</Badge>
           {/if}
           {#if answer !== "upstream" && !$fleet.isEnabled(row.backend)}
-            <Badge
-              variant="warning"
-              title={`${backendLabel(row.backend)} is disabled fleet-wide, so the subscription cannot answer ${row.base_path} until it is turned back on or rerouted.`}
-            >backend off</Badge>
+            {#if answer === "emulated"}
+              <a href={resolve("engines")} class="rounded-md">
+                <Badge
+                  variant="warning"
+                  title={`${backendLabel(row.backend)} is disabled fleet-wide, so the subscription cannot answer ${row.base_path} until it is turned back on or rerouted.`}
+                >backend off · Turn on under Engines</Badge>
+              </a>
+            {:else}
+              <span
+                class="text-caption text-muted-foreground"
+                title={`${backendLabel(row.backend)} is disabled fleet-wide, so the subscription cannot answer ${row.base_path} while it stays off.`}
+              >backend off</span>
+            {/if}
           {/if}
         </div>
         {#if answer === "upstream"}
@@ -291,12 +308,14 @@
       </Table.Cell>
       <Table.Cell class="text-center max-sm:text-left">
         <span class="mr-2 align-middle text-caption text-muted-foreground sm:hidden" aria-hidden="true">Enabled</span>
-        <Switch checked={!row.disabled} onCheckedChange={(v) => setEnabled(row, v)} disabled={mutation.isPending} aria-label={`Enable ${row.base_path}`} />
+        <span title={canSetBackend ? undefined : missingCapabilityReason("settings.manage")}>
+          <Switch checked={!row.disabled} onCheckedChange={(v) => setEnabled(row, v)} disabled={mutation.isPending || !canSetBackend} aria-label={`Enable ${row.base_path}`} />
+        </span>
       </Table.Cell>
       <Table.Cell class="text-right max-sm:text-left">
         <span class="text-caption text-muted-foreground sm:hidden">Gateway keys:</span>
         <Button variant="link" size="sm" class="tabular-nums max-sm:px-1" onclick={() => onShowKeys?.(surfaceKeys(row.surface))}>
-          {row.key_count} active
+          {row.key_count} {row.key_count === 1 ? "key" : "keys"} in use
         </Button>
       </Table.Cell>
     </Table.Row>

@@ -1826,12 +1826,19 @@ test("quota advice settings save centrally and survive reload", async ({ page })
   const quotas = page.locator("#quotas");
   await expect(page.getByLabel("Maximum measurement age (minutes)")).toHaveValue("30");
   await expect(page.locator("#quota-week-partition")).toContainText("Off");
+  await expect(quotas.getByRole("button", { name: "Save quotas", exact: true })).toBeDisabled();
+  await expect(quotas).not.toContainText("Unsaved changes");
+  await expect(quotas).toContainText("Claude, Grok and Kimi hosts warn");
+  await expect(quotas.getByText("Week partition (Codex only)")).toBeVisible();
   await page.locator("#quota-advice-mode").click();
   await page.getByRole("option", { name: "Hint only", exact: true }).click();
   await page.getByLabel("High usage (%)", { exact: true }).fill("90");
   await page.getByLabel("Maximum measurement age (minutes)").fill("15");
   await page.getByRole("switch", { name: "Allow remembering the provider until local midnight" }).click();
+  await expect(quotas).toContainText("Unsaved changes");
   await quotas.getByRole("button", { name: "Save quotas", exact: true }).click();
+  await expect(quotas).not.toContainText("Unsaved changes");
+  await expect(quotas.getByRole("button", { name: "Save quotas", exact: true })).toBeDisabled();
   await expect.poll(() => writes.length).toBe(1);
   expect(stored).toEqual({ hard_fail: true, limit_percent: 95, week_partition: "off", advice: {
     mode: "hint", high_usage_percent: 90, projected_usage_percent: 100,
@@ -2119,7 +2126,11 @@ test("engine master switch confirms both edges and reverts on cancel", async ({ 
   expect(writes[0]).toEqual({ path: "/admin/engines/grok/state", body: { enabled: false } });
   await expect(grok).not.toBeChecked();
   await engineTab(page, "Grok");
-  await expect(page.locator("#grok-defaults").getByText("Disabled fleet-wide", { exact: true })).toBeVisible();
+  await expect(page.locator("#grok-defaults").getByText("Off fleet-wide; these settings apply when it is turned back on.")).toBeVisible();
+  // Off is said once, in plain text: no warning badge, and no green "Active" on an engine that is on.
+  await expect(page.locator("#grok-defaults").getByText("Disabled fleet-wide")).toHaveCount(0);
+  await expect(page.locator("#engine-state").getByTestId("engine-off-grok")).toBeVisible();
+  await expect(page.locator("#grok-defaults").getByRole("link", { name: "Accounts", exact: true })).toHaveAttribute("href", /accounts\?engine=grok$/);
 
   // Enabling confirms too.
   await grok.click();
@@ -2128,6 +2139,7 @@ test("engine master switch confirms both edges and reverts on cancel", async ({ 
   await expect.poll(() => writes.length).toBe(2);
   expect(writes[1]).toEqual({ path: "/admin/engines/grok/state", body: { enabled: true } });
   await expect(grok).toBeChecked();
+  await expect(page.locator("#grok-defaults").getByText("Active", { exact: true })).toHaveCount(0);
 });
 
 test("host engine switches support all seven combinations and preserve one enabled engine", async ({ page }) => {

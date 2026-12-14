@@ -11,7 +11,6 @@
   import { useQueryClient } from "@tanstack/svelte-query";
   import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
   import { Alert, AlertDescription, AlertTitle } from "#lib/components/ui/alert/index.ts";
-  import { Badge } from "#lib/components/ui/badge/index.ts";
   import { authStore } from "#lib/stores/auth.ts";
   import {
     apiSurfacesQuery,
@@ -150,7 +149,7 @@
             <span class="h-2 w-2 shrink-0 rounded-full {ENGINE_META[engine].color}" aria-hidden="true"></span>
             <Label for="engine-switch-{engine}" class="text-body font-medium">{label(engine)}</Label>
             <code class="text-caption text-muted-foreground">{ENGINE_META[engine].command}</code>
-            {#if !on}<Badge variant="warning">Off</Badge>{/if}
+            {#if !on}<span class="text-caption text-muted-foreground" data-testid="engine-off-{engine}">Off</span>{/if}
           </div>
           <p class="mt-0.5 truncate text-caption font-normal text-muted-foreground" title={describe(engine)}>{short(engine)}</p>
         </div>

@@ -35,7 +35,8 @@
       return { row, url: `${origin}${row.base_path}`, status, title };
     });
   });
-  const anyOff = $derived(rows.some((entry) => entry.status.tone === "off" || entry.status.tone === "degraded"));
+  // The dot marks only what the operator has to fix; a switched-off API or engine is their own choice.
+  const anyOff = $derived(rows.some((entry) => entry.status.needsAction));
 </script>
 
 <Popover.Root bind:open>
@@ -69,7 +70,7 @@
               onclick={() => { onSelect(surfaceKeys(row.surface)); open = false; }}
             >{surfaceLabel(row.surface)}</button>
             <span class="flex items-center gap-1.5 text-caption text-muted-foreground" {title}>
-              <span aria-hidden="true" class="h-1.5 w-1.5 rounded-full {status.tone === 'ok' ? 'bg-success' : status.tone === 'unknown' ? 'bg-muted-foreground' : 'bg-warning'}"></span>
+              <span aria-hidden="true" class="h-1.5 w-1.5 rounded-full {status.tone === 'ok' ? 'bg-success' : status.needsAction ? 'bg-warning' : 'bg-muted-foreground'}"></span>
               {status.label}
             </span>
             <code class="min-w-0 break-all font-mono text-caption text-muted-foreground">{url}</code>
