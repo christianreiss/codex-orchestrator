@@ -1,0 +1,185 @@
+/**
+ * D-2: a change that widens trust or ends running work asks once; cancelling
+ * leaves the control as it was, and the way back is one click.
+ */
+import { expect, test, type Page } from "@playwright/test";
+import { fixture, installFixtures, pick } from "./admin-fixtures";
+
+type Write = { path: string; method: string; body: unknown };
+
+async function serve(page: Page, state: Record<string, unknown>, writes: Write[]) {
+  await installFixtures(page, (path, body) => {
+    if (body != null) writes.push({ path, method: "POST", body });
+    return state[path] as Record<string, unknown> | undefined;
+  });
+}
+
+test("API traffic: Off asks once and says the console stops; the open tab turns it back on in one click", async ({ page }) => {
+  const writes: Write[] = [];
+  const state: Record<string, unknown> = { "/admin/api/state": { disabled: false } };
+  await installFixtures(page, (path, body) => {
+    if (path === "/admin/api/state" && body != null) {
+      writes.push({ path, method: "POST", body });
+      state[path] = { disabled: (body as { disabled: boolean }).disabled };
+    }
+    return state[path] as Record<string, unknown> | undefined;
+  });
+  await page.goto("/admin/api-keys#configuration");
+  const traffic = page.getByRole("switch", { name: "API traffic: On" });
+  await expect(traffic).toBeChecked();
+  await traffic.click();
+  const ask = page.getByRole("dialog", { name: "Turn off all API traffic?" });
+  await expect(ask).toContainText("This console and sign-in stop too.");
+  await expect(ask).toContainText("Keep this tab open");
+  await ask.getByRole("button", { name: "Cancel" }).click();
+  await expect(traffic).toBeChecked();
+  expect(writes).toEqual([]);
+
+  await traffic.click();
+  await ask.getByRole("button", { name: "Turn off API traffic" }).click();
+  await expect.poll(() => writes.map((w) => w.body)).toEqual([{ disabled: true }]);
+  // Now every route but the switch's own answers 503, as the server's kill switch does.
+  await page.route("**/admin/**", (route) =>
+    new URL(route.request().url()).pathname === "/admin/api/state" || !route.request().headers().accept?.includes("application/json")
+      ? route.fallback()
+      : route.fulfill({ status: 503, json: { status: "error", code: "api_disabled", message: "API disabled by administrator" } }));
+  const off = page.getByRole("switch", { name: "API traffic: Off" });
+  await expect(off).not.toBeChecked();
+  await off.click();
+  await expect(ask).toHaveCount(0);
+  await expect.poll(() => writes.map((w) => w.body)).toEqual([{ disabled: true }, { disabled: false }]);
+  await expect(page.getByRole("switch", { name: "API traffic: On" })).toBeChecked();
+});
+
+test("trusting a host asks once; taking trust away is one click", async ({ page }) => {
+  const detail = fixture("/admin/hosts/1/detail") as { host: Record<string, unknown>; overview: unknown };
+  let secure = false;
+  const writes: unknown[] = [];
+  await installFixtures(page, (path, body) => {
+    if (path === "/admin/hosts/1/secure") {
+      writes.push(body);
+      secure = (body as { secure: boolean }).secure;
+      return { host: { ...detail.host, secure } };
+    }
+    if (path === "/admin/hosts/1/detail") return { ...detail, host: { ...detail.host, secure } };
+  });
+  await page.goto("/admin/hosts/1");
+  await page.getByTestId("host-settings").locator(":scope > summary").click();
+  const trusted = page.getByRole("switch", { name: "Trusted host", exact: true });
+  await expect(trusted).not.toBeChecked();
+  await trusted.click();
+  const ask = page.getByRole("dialog", { name: "Trust console.example.test?" });
+  await expect(ask).toContainText("may fetch the fleet's credentials at any time");
+  await ask.getByRole("button", { name: "Cancel" }).click();
+  await expect(trusted).not.toBeChecked();
+  expect(writes).toEqual([]);
+  await trusted.click();
+  await ask.getByRole("button", { name: "Trust host" }).click();
+  await expect.poll(() => writes).toEqual([{ secure: true }]);
+  await expect(trusted).toBeChecked();
+  await trusted.click();
+  await expect(ask).toHaveCount(0);
+  await expect.poll(() => writes).toEqual([{ secure: true }, { secure: false }]);
+});
+
+test("role checks back to compatible is one click", async ({ page }) => {
+  const writes: Write[] = [];
+  await serve(page, { "/admin/authorization": { mode: "strict", updated_at: null, would_deny: [] } }, writes);
+  await page.goto("/admin/settings?group=agents");
+  await pick(page, page.getByRole("combobox", { name: "Role checks mode" }), /^Compatible/);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect.poll(() => writes.filter((w) => w.path === "/admin/authorization").map((w) => w.body)).toEqual([{ mode: "compatible" }]);
+});
+
+test("raising an external client to operator asks once; lowering it saves directly", async ({ page }) => {
+  const client = (trust: string) => ({ id: "a", name: "bot-a", description: "", trust, enabled: true, key_prefix: "ka", project_repository_key: null, address: null, last_poll_at: null, created_at: "2026-10-01T00:00:00Z", updated_at: "2026-10-01T00:00:00Z" });
+  let trust = "trusted";
+  const patches: unknown[] = [];
+  await installFixtures(page, (path) => (path === "/admin/external-clients" ? { clients: [client(trust)] } : undefined));
+  await page.route("**/admin/external-clients/a", (route) => {
+    if (route.request().method() !== "PATCH") return route.fallback();
+    const body = route.request().postDataJSON() as { trust: string };
+    patches.push(body.trust);
+    trust = body.trust;
+    return route.fulfill({ json: { status: "ok", data: { client: client(trust) } } });
+  });
+  await page.goto("/admin/external-clients");
+  const edit = async () => {
+    await page.getByRole("button", { name: "Actions for bot-a" }).click();
+    await page.getByRole("menuitem", { name: "Edit" }).click();
+  };
+  await edit();
+  await pick(page, page.getByLabel("Trust level"), "operator");
+  await page.getByRole("button", { name: "Save client" }).click();
+  const ask = page.getByRole("dialog", { name: "Give bot-a operator trust?" });
+  await expect(ask).toContainText("like instructions from their own human user");
+  await ask.getByRole("button", { name: "Cancel" }).click();
+  expect(patches).toEqual([]);
+  await page.getByRole("button", { name: "Save client" }).click();
+  await ask.getByRole("button", { name: "Give operator trust" }).click();
+  await expect.poll(() => patches).toEqual(["operator"]);
+
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await edit();
+  await pick(page, page.getByLabel("Trust level"), "peer");
+  await page.getByRole("button", { name: "Save client" }).click();
+  await expect(ask).toHaveCount(0);
+  await expect.poll(() => patches).toEqual(["operator", "peer"]);
+});
+
+test("turning the secrets store off asks once; on is one click", async ({ page }) => {
+  let state = { enabled: true, count: 3, updated_at: null };
+  const writes: unknown[] = [];
+  await installFixtures(page, (path, body) => {
+    if (path === "/admin/secrets/state" && body != null) {
+      writes.push(body);
+      state = { ...state, enabled: (body as { enabled: boolean }).enabled };
+    }
+    if (path === "/admin/secrets/state") return state;
+    if (path === "/admin/secrets") return { secrets: [] };
+  });
+  await page.goto("/admin/secrets");
+  const store = page.getByRole("switch", { name: "Fleet secrets store" });
+  await expect(store).toBeChecked();
+  await store.click();
+  const ask = page.getByRole("dialog", { name: "Turn off the secrets store?" });
+  await expect(ask).toContainText("agent work that needs a stored credential fails");
+  await ask.getByRole("button", { name: "Cancel" }).click();
+  await expect(store).toBeChecked();
+  expect(writes).toEqual([]);
+  await store.click();
+  await ask.getByRole("button", { name: "Turn off secrets store" }).click();
+  await expect.poll(() => writes).toEqual([{ enabled: false }]);
+  await expect(store).not.toBeChecked();
+  await store.click();
+  await expect(ask).toHaveCount(0);
+  await expect.poll(() => writes).toEqual([{ enabled: false }, { enabled: true }]);
+});
+
+test("turning agent sessions off asks once with the queued count; on is one click", async ({ page }) => {
+  let state = { enabled: true, active_sessions: 2, queued_messages: 3, dead_messages: 0 };
+  const writes: unknown[] = [];
+  await installFixtures(page, (path, body) => {
+    if (path === "/admin/agent-portal/state" && body != null) {
+      writes.push(body);
+      state = { ...state, enabled: (body as { enabled: boolean }).enabled };
+    }
+    if (path === "/admin/agent-portal/state") return state;
+  });
+  await page.goto("/admin/settings#agent-sessions");
+  const sessions = page.getByRole("switch", { name: "Agent sessions", exact: true });
+  await expect(sessions).toBeChecked();
+  await sessions.click();
+  const ask = page.getByRole("dialog", { name: "Turn off agent sessions?" });
+  await expect(ask).toContainText("3 queued inputs are cancelled and console relays to active sessions end at once.");
+  await ask.getByRole("button", { name: "Cancel" }).click();
+  await expect(sessions).toBeChecked();
+  expect(writes).toEqual([]);
+  await sessions.click();
+  await ask.getByRole("button", { name: "Turn off agent sessions" }).click();
+  await expect.poll(() => writes).toEqual([{ enabled: false }]);
+  await expect(sessions).not.toBeChecked();
+  await sessions.click();
+  await expect(ask).toHaveCount(0);
+  await expect.poll(() => writes).toEqual([{ enabled: false }, { enabled: true }]);
+});

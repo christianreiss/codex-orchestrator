@@ -6,6 +6,7 @@
   import { FormField } from "#lib/components/ui/form-field/index.ts";
   import { SimpleSelect } from "#lib/components/ui/select/index.ts";
   import { Checkbox } from "#lib/components/ui/checkbox/index.ts";
+  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
   import {
     EXTERNAL_TRUST_HELP,
     EXTERNAL_TRUST_LEVELS,
@@ -42,6 +43,16 @@
     clearProject = false;
   });
 
+  // Raising a client to operator trust asks once (D-2); every other level, and lowering it, saves directly.
+  let operatorAsk = $state(false);
+  function submit(): void {
+    if (trust === "operator" && client?.trust !== "operator") {
+      operatorAsk = true;
+      return;
+    }
+    onSubmit(input());
+  }
+
   function input(): ExternalClientInput {
     const remote = projectRemote.trim();
     const base: ExternalClientInput = { name, description, trust, enabled };
@@ -53,7 +64,7 @@
 
 <Dialog.Root {open} onOpenChange={(next) => { if (!next) onClose(); }}>
   <Dialog.Content>
-    <form class="grid gap-3" onsubmit={(event) => { event.preventDefault(); onSubmit(input()); }}>
+    <form class="grid gap-3" onsubmit={(event) => { event.preventDefault(); submit(); }}>
       <Dialog.Header>
         <Dialog.Title>{client ? `Edit ${client.name}` : "New external client"}</Dialog.Title>
         <Dialog.Description>
@@ -95,3 +106,11 @@
     </form>
   </Dialog.Content>
 </Dialog.Root>
+
+<ConfirmDialog
+  bind:open={operatorAsk}
+  title={`Give ${name.trim() || "this client"} operator trust?`}
+  description="Agents then treat its messages like instructions from their own human user, the highest trust level. Lowering the level later is one save."
+  confirmLabel="Give operator trust"
+  onConfirm={() => { operatorAsk = false; onSubmit(input()); }}
+/>

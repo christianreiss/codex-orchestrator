@@ -89,7 +89,7 @@ The backend decides whose subscription, model catalog and limits apply; the API 
 
 **Subscription defaults** — the Claude proxy defaults and the **Grok API gateway** and **Kimi Code API gateway** controls (gateway default model and per-model switches), which apply on every API a subscription engine answers, a fallback included.
 
-**All API traffic** — the master switch for all API traffic (`/admin/api/state`), at the bottom of the tab.
+**All API traffic** — the master switch for all API traffic (`/admin/api/state`), at the bottom of the tab. It reads **API traffic: On** or **API traffic: Off**. Turning it off asks once: every route then answers 503, this console and sign-in included; only the switch's own route stays reachable for a session that is already signed in. Keep the tab open: the switch still works there and turns traffic back on in one click. A reload, a new tab or a new sign-in gets an error page until then.
 
 ### Provider key tabs
 

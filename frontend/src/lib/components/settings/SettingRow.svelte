@@ -11,6 +11,7 @@
   import { Switch } from "#lib/components/ui/switch/index.ts";
   import { Label } from "#lib/components/ui/label/index.ts";
   import Check from "@lucide/svelte/icons/check";
+  import { isConfirmCancelled } from "#lib/components/ui/confirm-gate.svelte.ts";
 
   type Props = {
     /** Anchor id — must match the old section's id so existing deep links resolve. */
@@ -23,6 +24,11 @@
     disabled?: boolean;
     bordered?: boolean;
     info?: Snippet;
+    /**
+     * The switch shows `checked` only and never moves ahead of it: for a
+     * change that asks first (D-2), a cancelled question leaves it as it was.
+     */
+    controlled?: boolean;
     onCheckedChange: (value: boolean) => Promise<unknown>;
   };
   let {
@@ -34,6 +40,7 @@
     disabled = false,
     bordered = true,
     info,
+    controlled = false,
     onCheckedChange,
   }: Props = $props();
 
@@ -55,6 +62,7 @@
         saved = false;
       }, 1600);
     } catch (err) {
+      if (isConfirmCancelled(err)) return;
       errorMsg = err instanceof Error ? err.message : "Save failed";
     } finally {
       busy = false;
@@ -87,12 +95,22 @@
     {#if saved}
       <Check class="h-3.5 w-3.5 text-success" aria-hidden="true" />
     {/if}
-    <Switch
-      id={resolvedToggleId}
-      {checked}
-      disabled={disabled || busy}
-      onCheckedChange={(v) => void handleChange(Boolean(v))}
-      aria-label={label}
-    />
+    {#if controlled}
+      <Switch
+        id={resolvedToggleId}
+        bind:checked={() => checked, () => {}}
+        disabled={disabled || busy}
+        onCheckedChange={(v) => void handleChange(Boolean(v))}
+        aria-label={label}
+      />
+    {:else}
+      <Switch
+        id={resolvedToggleId}
+        {checked}
+        disabled={disabled || busy}
+        onCheckedChange={(v) => void handleChange(Boolean(v))}
+        aria-label={label}
+      />
+    {/if}
   </div>
 </div>

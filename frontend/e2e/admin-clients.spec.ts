@@ -503,6 +503,7 @@ test("session settings live in Policies and disabled clients link there", async 
   const toggle = page.getByRole("switch", { name: "Agent sessions", exact: true });
   await expect(toggle).toBeVisible();
   await toggle.click();
+  await page.getByRole("dialog", { name: "Turn off agent sessions?" }).getByRole("button", { name: "Turn off agent sessions" }).click();
   await expect(toggle).not.toBeChecked();
   expect(state.enabled).toBe(false);
   await page.goto("/admin/agents");

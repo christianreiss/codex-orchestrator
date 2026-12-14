@@ -13,6 +13,8 @@
   import InsecureWindowPopover from "../InsecureWindowPopover.svelte";
   import ToggleRow from "../ToggleRow.svelte";
   import { run, runQuiet } from "./actions";
+  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
+  import { ConfirmGate } from "#lib/components/ui/confirm-gate.svelte.ts";
 
   type Props = { host: HostDetail; id: string };
   let { host, id }: Props = $props();
@@ -27,6 +29,11 @@
   // While the fleet window is open the server refuses to close one host ("close it first"), so the page says so instead.
   const fleetWindow = insecureSummaryQuery();
   const fleetUntil = $derived(fleetWindow.data?.fleet_window?.open ? fleetWindow.data.fleet_window.until : null);
+  // Trusting a host widens what it may fetch, so it asks once (D-2); taking trust away is one click.
+  const trustGate = new ConfirmGate<true>();
+  function setTrusted(value: boolean): Promise<void> {
+    return value ? trustGate.ask(true) : runQuiet(secure.mutateAsync({ id, value: false }));
+  }
   function reviewAccess(): void {
     window.dispatchEvent(new CustomEvent("codex:open-insecure-approvals"));
   }
@@ -39,7 +46,8 @@
     note="Secure: may fetch credentials at any time. An untrusted host can only do so while its access is open."
     checked={host.secure}
     disabled={!canTrust}
-    onchange={(v) => runQuiet(secure.mutateAsync({ id, value: v }))}
+    controlled
+    onchange={setTrusted}
   />
   {#if canTrust && !canOpen}<ReadOnlyNote capability="hosts.activate_insecure" />{/if}
   {#if windowOpen || host.secure === false}
@@ -82,3 +90,15 @@
     </div>
   {/if}
 </Section>
+
+<ConfirmDialog
+  bind:open={trustGate.open}
+  title={`Trust ${host.fqdn}?`}
+  description="A trusted host may fetch the fleet's credentials at any time, without an open access window, and keeps them on disk between runs. Taking trust away again is one click."
+  confirmLabel="Trust host"
+  busyLabel="Saving…"
+  busy={trustGate.busy}
+  error={trustGate.error}
+  onConfirm={() => trustGate.confirm(() => secure.mutateAsync({ id, value: true }), "Could not trust the host")}
+  onClose={() => trustGate.cancel()}
+/>

@@ -54,7 +54,7 @@ provider binaries are outside this policy.
 
 #### API state
 
-`GET /admin/api/state`, `POST /admin/api/state` — global API kill-switch (the **All API traffic** control under **Access → API keys → Routing**). The GET is not gated by the kill-switch itself, so the current state is always readable.
+`GET /admin/api/state`, `POST /admin/api/state` — global API kill-switch (the **API traffic: On/Off** switch under **Access → API keys → Routing**; turning it off asks first, because the console and sign-in stop too). The GET is not gated by the kill-switch itself, so the current state is always readable.
 
 #### Auto-update
 

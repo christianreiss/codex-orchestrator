@@ -2540,7 +2540,7 @@ test("Access keeps keys visible, copies endpoints and preserves the vendor filte
   await page.goto("/admin/api-keys");
   await expect(page.getByRole("heading", { name: "API keys", exact: true })).toBeInViewport();
   await expect(page.getByRole("textbox", { name: "Search keys by name or prefix" })).toBeVisible();
-  await expect(page.getByRole("switch", { name: "Disable all API traffic" })).not.toBeVisible();
+  await expect(page.getByRole("switch", { name: /^API traffic/ })).not.toBeVisible();
   await expect(page.getByRole("combobox", { name: "Backend for /v1", exact: true })).not.toBeVisible();
   await page.getByRole("button", { name: "API endpoints", exact: true }).click();
   await page.getByRole("button", { name: "Copy /anthropic/v1 URL", exact: true }).click();
@@ -2659,7 +2659,8 @@ test("Access configuration saves routing and backend defaults and supports keybo
   await expect.poll(() => writes).toContainEqual({ path: "/admin/claude/settings", body: { default_model: "claude-sonnet-5", max_tokens: 4096 } });
   await page.locator("#grok-engine").getByRole("button", { name: "Save gateway default" }).click();
   await expect.poll(() => writes).toContainEqual({ path: "/admin/grok/settings", body: { default_model: "grok-4.6" } });
-  await page.getByRole("switch", { name: "Disable all API traffic" }).click();
+  await page.getByRole("switch", { name: "API traffic: On" }).click();
+  await page.getByRole("dialog", { name: "Turn off all API traffic?" }).getByRole("button", { name: "Turn off API traffic" }).click();
   await expect.poll(() => writes).toContainEqual({ path: "/admin/api/state", body: { disabled: true } });
   // Arrow keys move between the tabs and select them.
   await page.getByRole("tab", { name: "Routing", exact: true }).focus();

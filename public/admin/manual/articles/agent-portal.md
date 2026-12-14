@@ -34,7 +34,7 @@ may have arrived (open the conversation to edit, retry or discard it).
 
 The agent session settings (**Settings → Agents → Agent sessions**, `/settings#agent-sessions`) control the existing shared master
 switch and show queue health. The switch is seeded off and requires
-`PUBLIC_BASE_URL`; disabling it cancels pending operator input and closes relays.
+`PUBLIC_BASE_URL`; disabling it cancels pending operator input and closes relays, so turning it off asks once and names the queued count. Turning it on is one click.
 It does not stop the native local CLI. Setup calls this module **Agent sessions**.
 
 ## Remote sessions
