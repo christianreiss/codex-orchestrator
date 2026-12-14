@@ -57,11 +57,7 @@ async function fixtures(page: Page, manage = true) {
 async function open(page: Page, ready = CODEX) {
   await page.goto("/admin/agents");
   await expect(page.getByRole("heading", { name: "Agents", exact: true, level: 1 })).toBeVisible({ timeout: 15_000 });
-  // The list opens on Needs you when something waits (AGT-1); a row that is not waiting is under Agents.
-  const row = page.locator(`#client-${ready}`);
-  await expect(row.or(page.getByRole("tab", { name: /^Needs you/, selected: true })).first()).toBeVisible();
-  if (!(await row.isVisible())) await page.getByRole("tab", { name: /^Agents/ }).click();
-  await expect(row).toBeVisible();
+  await expect(page.locator(`#client-${ready}`)).toBeVisible();
 }
 async function stream(page: Page, type: string, data?: string) {
   await page.evaluate(({ type, data }) => {
@@ -172,8 +168,6 @@ test("Current sorts live agents into Working and Ready; offline and ended ones w
   await expect(page.getByRole("list", { name: /^Needs you/ })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: test.info().outputPath("active-clients-compact-mobile.png"), fullPage: true });
-  // On a phone the Current/Recent filter waits behind "Search and filter conversations".
-  await page.getByRole("button", { name: "Search and filter conversations" }).click();
   await page.getByRole("group", { name: "Show conversations" }).getByRole("button", { name: "Recent", exact: true }).click();
   const recent = page.getByRole("list", { name: /^Recent \d+$/ });
   await expect(recent.locator("#client-offline")).toContainText("Offline");
@@ -348,7 +342,7 @@ for (const engine of ["codex", "claude"] as const) {
       { cursor: 1, session_id: target.id, type: "attention", source: "engine", payload: { summary: "Local acknowledgment needed" }, created_at: raised },
       { cursor: 2, session_id: target.id, type: "waiting_input", source: "engine", payload: { prompt_id: question, prompt_version: 3, question: "Keep this question open?", options: ["Answer current question"] }, created_at: raised },
     ];
-    await open(page, target.id); await page.locator(`#client-${target.id}`).click();
+    await open(page); await page.locator(`#client-${target.id}`).click();
     const banner = page.getByRole("region", { name: "Question", exact: true });
     await expect(banner).toBeVisible();
     await expect(banner).toContainText("Local acknowledgment needed");
@@ -466,8 +460,8 @@ for (const width of [1440, 390]) {
     await expect(page.locator(`#client-${CLAUDE} [data-agent-state="working"]`)).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await page.screenshot({ path: test.info().outputPath(`active-clients-cards-${width}.png`), fullPage: true });
-    // Phones keep search behind one control above the list.
-    if (width < 1024) await page.getByRole("button", { name: "Search and filter conversations" }).click();
+    // Below lg search sits behind one control in the list header.
+    if (width < 1024) await page.getByRole("button", { name: "Find and filter conversations" }).click();
     await page.getByLabel("Find a conversation").fill("Vivienne Verified codex");
     await expect(page.locator(`#client-${CODEX}`)).toBeVisible();
     await expect(page.locator(`#client-${CLAUDE}`)).toHaveCount(0);
@@ -511,7 +505,8 @@ test("session settings live in Policies and disabled clients link there", async 
 });
 
 test("questions with an answer mode lead Needs you and answer inline with stable values",async({page})=>{
-  await page.setViewportSize({ width: 1440, height: 1000 });
+  // Below lg nothing opens by itself, so the row keeps its inline answer (from lg the first Needs-you conversation opens).
+  await page.setViewportSize({ width: 900, height: 1000 });
   const state=await fixtures(page);state.sessions[0].pending_prompt={id:CODEX,version:1,question:'Deploy this change?',answer_mode:'buttons',choices:[{label:'Approve deployment',value:'approve'}],options:[],created_at:new Date().toISOString()};
   await open(page);
   const needs=page.getByRole('list',{name:/^Needs you 1$/});

@@ -20,7 +20,7 @@
   import { formatTime } from "#lib/utils/format.ts";
   import { wsStatus } from "#lib/stores/ws-status.ts";
   import AgentDirectory from "./AgentDirectory.svelte";
-  import { AGENT_TABS, type AgentTab, type ListFilter } from "./inbox-text";
+  import type { ListFilter } from "./inbox-text";
   import type { ListFacts } from "./agents-verdict";
   import { countNeedsOperator } from "#lib/agents/inbox.ts";
   import DirectConversation from "./DirectConversation.svelte";
@@ -49,13 +49,6 @@
     const url = new URL(page.url.href);
     if (value === 'recent') url.searchParams.set('list', 'recent'); else url.searchParams.delete('list');
     await goto(url, { reset: false });
-  }
-  // The list's tab (AGT-1), in the URL so Back and links keep it; no parameter means the default.
-  const tab = $derived<AgentTab | null>(AGENT_TABS.find((value) => value === page.url.searchParams.get('tab')) ?? null);
-  async function setTab(value: AgentTab) {
-    const url = new URL(page.url.href);
-    url.searchParams.set('tab', value);
-    await goto(url, { replace: true, reset: false });
   }
   const canReadRooms = $derived($authStore.can('agent_messaging.read'));
   // Current reads the server's live view (rooms with an online member); Recent its history view.
@@ -124,6 +117,27 @@
     if (id) document.getElementById(`client-${id}`)?.focus();
   }
   const needCount = $derived(countNeedsOperator(sessions.data?.sessions ?? []));
+
+  /*
+   * AGT-10, from lg (1024 px): when the page opens with nothing selected, the first Needs-you
+   * agent opens beside the list. It replaces the history entry, keeps focus and scroll where they
+   * are, and is decided once per visit: closing the conversation never reopens it.
+   */
+  let autoOpenSettled = false;
+  const SELECTION = ['session', 'remote', 'room'];
+  function autoOpen(id: string) {
+    if (autoOpenSettled) return;
+    autoOpenSettled = true;
+    if (SELECTION.some((key) => page.url.searchParams.has(key))) return;
+    if (!window.matchMedia('(min-width: 1024px)').matches) return;
+    const { key, value } = linkFor(id);
+    const url = new URL(page.url.href);
+    url.searchParams.set(key, value);
+    void goto(url, { replace: true, reset: false });
+  }
+  // A first read with nothing waiting settles it too, so a question arriving later never pulls the view.
+  $effect(() => { if (sessions.data && needCount === 0) autoOpenSettled = true; });
+  $effect(() => { if (SELECTION.some((key) => page.url.searchParams.has(key))) autoOpenSettled = true; });
 </script>
 <DraftGuard preserveOnSamePath dirty={conversationState.dirty || Object.values(roomDrafts).some((draft) => draft.text.trim().length > 0 || draft.uploads.length > 0)} />
 
@@ -163,8 +177,6 @@
         sessionsUnavailable={sessions.isError && !sessions.data}
         {list}
         onlist={setList}
-        {tab}
-        ontab={setTab}
         bind:search
         bind:engine
         now={host.now}
@@ -181,6 +193,7 @@
         onmorerooms={() => list === 'recent' ? historyRooms.fetchNextPage() : liveRooms.fetchNextPage()}
         onsearchmessages={() => messageSearchOpen = true}
         onnewroom={() => newRoomOpen = true}
+        onautoopen={autoOpen}
         {onstart}
       />
 

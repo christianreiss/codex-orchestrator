@@ -104,7 +104,6 @@ test("one switch picks Chats or Graph, one engine filter, one Start agent", asyn
   await toggle.click();
   await expect(page).not.toHaveURL(/view=graph/);
   await expect(page.getByRole("button", { name: "Show graph", exact: true })).toHaveAttribute("aria-pressed", "false");
-  await page.getByRole("tab", { name: /^Agents/ }).click();
   await expect(page.locator(`#client-${NATIVE}`)).toBeVisible();
   await expect(page.getByLabel("Engine", { exact: true })).toHaveCount(1);
   await chooseOption(page.getByLabel("Engine", { exact: true }), "Claude");
