@@ -122,8 +122,10 @@
   }
   // The badge's rule over the server's rows (AGENTS-05): nothing while agent sessions are off.
   const needCount = $derived(enabled ? countNeedsOperator(sessions.data?.sessions ?? []) : 0);
-  // The ones the list shows under its search and engine filter.
-  const shownNeeds = $derived(enabled ? matchingAgents(rows, search, engine).filter(needsOperatorListed).length : 0);
+  // The ones the list shows under its search and engine filter. Unfiltered, the pane never blames a filter
+  // (an earlier run folded into its daemon conversation is counted by the badge but not listed apart).
+  const narrowed = $derived(Boolean(search.trim()) || engine !== "all");
+  const shownNeeds = $derived(!enabled ? 0 : narrowed ? matchingAgents(rows, search, engine).filter(needsOperatorListed).length : needCount);
 
   /*
    * AGT-10, from lg (1024 px): when the page opens with nothing selected, the first Needs-you

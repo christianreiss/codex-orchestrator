@@ -115,7 +115,8 @@
             {stateWord}{" · "}<span class="font-medium text-foreground">{term("marker", "continue")}</span>{" on "}{hostShort(entry.daemon.host?.fqdn ?? agent?.host)}
           {:else if entry.type === "agent" && entry.openQuestion}
             <!-- Muted: the server refuses an answer now, and the question rejoins Needs you when the agent returns (C1, AGENTS-11). -->
-            <span class="font-medium">{term("marker", "open_question", { length: "long", values: { agent: name } })}</span>{" · "}{stateWord}
+            <!-- "answer when <agent> returns" only where it has gone (Offline, Ended); a row that still works or sleeps says the short marker. -->
+            <span class="font-medium">{term("marker", "open_question", dim ? { length: "long", values: { agent: name } } : {})}</span>{" · "}{working}
           {:else if state === "ready"}
             {#if lastYou || preview}<span class="sr-only">{`${stateWord} · `}</span>{/if}{#if lastYou}{`You · ${lastYou}`}{:else}{preview || stateWord}{/if}
           {:else}
