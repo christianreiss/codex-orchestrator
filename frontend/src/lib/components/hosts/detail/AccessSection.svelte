@@ -94,7 +94,7 @@
 <ConfirmDialog
   bind:open={trustGate.open}
   title={`Trust ${host.fqdn}?`}
-  description="A trusted host may fetch the fleet's credentials at any time, without an open access window, and keeps them on disk between runs. Taking trust away again is one click."
+  description="A trusted host may fetch the fleet's credentials at any time, without open access, and keeps them on disk between runs. Taking trust away again is one click."
   confirmLabel="Trust host"
   busyLabel="Saving…"
   busy={trustGate.busy}
