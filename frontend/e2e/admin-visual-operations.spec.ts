@@ -10,6 +10,8 @@ for (const width of [320, 390, 1440]) {
     await installFixtures(page);
     for (const [path, role, name, item] of [["/admin/hosts", "group", "Show hosts", "button"], ["/admin/accounts", "tablist", "Engines", "[role=tab]"]] as const) {
       await page.goto(path);
+      // Phones keep the host filters behind one control in the title row.
+      if (path === "/admin/hosts" && width < 640) await page.getByRole("button", { name: "Search and filter hosts" }).click();
       const group = page.getByRole(role, { name, exact: true });
       await expect(group).toBeVisible();
       await expect.poll(() => group.evaluate((element, item) => {

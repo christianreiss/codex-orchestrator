@@ -41,8 +41,24 @@
     reflow?: boolean | "xl";
     /** Header stays in view inside a height-capped scroll region (default). Off for tables whose rows expand in place. */
     sticky?: boolean;
+    /**
+     * Row groups: `items` arrive sorted by group; a header row (`th scope="colgroup"`, the
+     * label and its count) starts each group. `columns` is the table's column count.
+     */
+    group?: (item: T) => { id: string; label: string };
+    columns?: number;
   };
-  let { items, loading = false, error = null, onRetry, head, row, key, emptyTitle = "Nothing here yet", emptyDescription, emptyIcon, emptyAction, filtered = false, onClearFilters, caption, reflow = false, sticky = true }: Props = $props();
+  let { items, loading = false, error = null, onRetry, head, row, key, emptyTitle = "Nothing here yet", emptyDescription, emptyIcon, emptyAction, filtered = false, onClearFilters, caption, reflow = false, sticky = true, group, columns = 1 }: Props = $props();
+  const groupCounts = $derived.by(() => {
+    const counts = new Map<string, number>();
+    if (group) for (const item of items ?? []) { const id = group(item).id; counts.set(id, (counts.get(id) ?? 0) + 1); }
+    return counts;
+  });
+  const startsGroup = (index: number): { id: string; label: string } | null => {
+    if (!group || !items) return null;
+    const current = group(items[index]!);
+    return index === 0 || group(items[index - 1]!).id !== current.id ? current : null;
+  };
 
   const denial = $derived(accessDenied(error));
   const message = $derived(errorText(error));
@@ -68,6 +84,12 @@
       <Table.Header><Table.Row>{@render head()}</Table.Row></Table.Header>
       <Table.Body>
         {#each items as item, index (key ? key(item) : index)}
+          {@const start = startsGroup(index)}
+          {#if start}
+            <Table.Row class="bg-muted/60 hover:bg-muted/60" data-group={start.id}>
+              <Table.Head colspan={columns} scope="colgroup" class="h-8 text-body-sm font-semibold text-foreground">{start.label} <span class="ml-1 font-normal tabular-nums text-muted-foreground">{groupCounts.get(start.id)}</span></Table.Head>
+            </Table.Row>
+          {/if}
           {@render row(item, index)}
         {/each}
       </Table.Body>

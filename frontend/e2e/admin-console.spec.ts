@@ -1162,11 +1162,11 @@ test("operator tables use the full workspace and the mobile menu retains all rou
   await expect(dialog).toHaveCount(0);
 });
 
-test("hosts list leads with a one-line fleet strip and a compact table", async ({ page }) => {
+test("hosts list leads with one verdict sentence and a compact table", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/admin/hosts");
   await expect(page.getByRole("heading", { name: "Hosts", level: 1 })).toBeVisible();
-  await expect(page.getByText("need attention", { exact: true })).toBeVisible();
+  await expect(page.getByTestId("verdict")).toContainText(/ online$/);
   await expect(page.getByRole("button", { name: "Add host", exact: true })).toBeVisible();
 
   const hostRow = page.getByRole("row").filter({ hasText: "console.example.test" });
@@ -1179,9 +1179,12 @@ test("hosts list leads with a one-line fleet strip and a compact table", async (
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload();
-  // Under 640 px each host is a card instead of a table row.
+  // Under 640 px each host is a card instead of a table row; search and filters wait behind one control.
   const hostCard = page.getByRole("listitem").filter({ hasText: "console.example.test" });
   await expect(hostCard).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Search hosts" })).toBeHidden();
+  await page.getByRole("button", { name: "Search and filter hosts" }).click();
+  await expect(page.getByRole("textbox", { name: "Search hosts" })).toBeVisible();
   await expect(hostCard).toContainText("192.0.2.20");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });

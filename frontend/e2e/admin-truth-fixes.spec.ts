@@ -38,7 +38,12 @@ test("Hosts: a never-contacted host is Not installed yet and does not count as n
   await expect(row("fresh.example.test")).toContainText("Not installed yet");
   await expect(row("fresh.example.test")).not.toContainText("Offline");
   await expect(row("gone.example.test")).toContainText("Offline");
-  await expect(row("gone.example.test")).toContainText("Offline, last contact");
+  // Said once: the status pill and Last contact carry it, not a third "Offline, last contact" line (FR-31).
+  await expect(row("gone.example.test")).not.toContainText("Offline, last contact");
+  await expect(row("gone.example.test")).toContainText("3 hours ago");
+  // Grouped by state: the never-contacted host sits under Not installed yet, never under Offline.
+  const groups = await page.locator("tbody tr[data-group]").evaluateAll((rows) => rows.map((row) => row.textContent?.replace(/\s+/g, " ").trim()));
+  expect(groups).toEqual(["Offline 1", "Not installed yet 1", "Online 1"]);
   const chips = page.getByRole("group", { name: "Show hosts" });
   // Offline still means "not online", so the chips add up; only the seen-and-gone host needs attention.
   await expect(chips.getByRole("button", { name: /^All hosts/ })).toContainText("3");

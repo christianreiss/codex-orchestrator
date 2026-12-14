@@ -4,9 +4,11 @@
 
   type Props = {
     until: string | null | undefined;
+    /** Words before the time inside the chip ("Open"), so the countdown never stands unlabelled. */
+    label?: string;
     class?: string;
   };
-  let { until, class: className }: Props = $props();
+  let { until, label, class: className }: Props = $props();
 
   let now = $state(Date.now());
   let interval: ReturnType<typeof setInterval> | null = null;
@@ -47,7 +49,7 @@
       className,
     )}
   >
-    {display}
+    {#if label}<span class="font-sans">{label}</span>{/if}{display}
   </span>
 {:else}
   <span class={cn("text-muted-foreground", className)}>—</span>

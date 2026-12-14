@@ -2,7 +2,12 @@
   import { onMount } from "svelte";
   import { page } from "$app/state";
   import { goto } from "$app/navigation";
-  import { PageShell, StatStrip, Toolbar, type Stat } from "#lib/components/page/index.ts";
+  import SlidersHorizontal from "@lucide/svelte/icons/sliders-horizontal";
+  import { PageShell, Toolbar } from "#lib/components/page/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { hostsVerdict } from "#lib/components/hosts/hosts-verdict.ts";
+  import { accessDenied } from "#lib/api/access-denied.ts";
+  import { cn } from "#lib/utils/cn.ts";
   import { hostsListQuery } from "#lib/api/hosts.ts";
   import { insecureApprovalsQuery } from "#lib/api/insecure.ts";
   import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
@@ -32,14 +37,20 @@
     () => $fleet.disabled,
   );
 
-  const stats = $derived.by<Stat[]>(() => {
-    const { total, online, attention } = list.counts;
-    return [
-      { label: total === 1 ? "host" : "hosts", value: total },
-      { label: "online", value: online, tone: "success" },
-      { label: "need attention", value: attention, tone: attention > 0 ? "warning" : "default" },
-    ];
-  });
+  // One sentence in place of the count strip (VRD-1), from the same counts as the groups below.
+  const verdict = $derived(
+    hosts.data !== undefined
+      ? hostsVerdict({ status: "ok", counts: list.counts })
+      : hosts.isError
+        ? hostsVerdict({ status: accessDenied(hosts.error) ? "denied" : "error" })
+        : hostsVerdict({ status: "pending" }),
+  );
+
+  // Phones keep search, filters and the order behind one control in the title row, so the first
+  // host is in the first screen. A link that arrives narrowed opens it.
+  const narrowed = $derived(list.search !== "" || list.status !== "all" || list.flags.length > 0 || !list.grouped);
+  let filtersOpen = $state(false);
+  onMount(() => { if (narrowed) filtersOpen = true; });
 
   // --- sheets and dialogs -------------------------------------------------
   let addOpen = $state(false);
@@ -76,17 +87,20 @@
   });
 </script>
 
-<PageShell title="Hosts" description="Every machine, and what needs doing on it." width="wide">
+<PageShell title="Hosts" {verdict} width="wide" inlineActions>
   {#snippet actions()}
+    <Button variant="outline" class="w-11 px-0 sm:hidden" aria-label="Search and filter hosts" aria-expanded={filtersOpen} aria-controls="host-filters" onclick={() => (filtersOpen = !filtersOpen)}>
+      <span class="relative"><SlidersHorizontal class="h-4 w-4" />{#if narrowed}<span class="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-primary" aria-hidden="true"></span>{/if}</span>
+      {#if narrowed}<span class="sr-only">(active)</span>{/if}
+    </Button>
     <HostsActions onAdd={() => (addOpen = true)} onQuickVm={() => (quickOpen = true)} onReviewAccess={reviewAccess} />
   {/snippet}
-  {#snippet subheader()}
-    {#if !hosts.isLoading && !hosts.isError}<StatStrip items={stats} />{/if}
-  {/snippet}
 
-  <Toolbar bind:search={list.search} searchPlaceholder="Search hosts" count={list.filtered ? `${list.rows.length} of ${list.counts.total}` : undefined}>
-    {#snippet filters()}<HostsFilters state={list} loaded={hosts.data !== undefined} />{/snippet}
-  </Toolbar>
+  <div id="host-filters" class={cn(!filtersOpen && "max-sm:hidden")}>
+    <Toolbar bind:search={list.search} searchPlaceholder="Search hosts" count={list.filtered ? `${list.rows.length} of ${list.counts.total}` : undefined}>
+      {#snippet filters()}<HostsFilters state={list} loaded={hosts.data !== undefined} />{/snippet}
+    </Toolbar>
+  </div>
 
   <HostsTable
     state={list}

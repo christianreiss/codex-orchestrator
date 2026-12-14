@@ -23,12 +23,14 @@
     actions?: Snippet;
     /** Stat strip, tabs or filters that belong to the header block. */
     subheader?: Snippet;
+    /** Keep the actions beside the title on phones too (compact icon actions), instead of a row below it. */
+    inlineActions?: boolean;
     /** The title is an identifier (FQDN, slug): set it in the monospace face. */
     monoTitle?: boolean;
     children?: Snippet;
     class?: string;
   };
-  let { title, description, verdict = null, width = "default", toggle, actions, subheader, monoTitle = false, children, class: className }: Props = $props();
+  let { title, description, verdict = null, width = "default", toggle, actions, subheader, inlineActions = false, monoTitle = false, children, class: className }: Props = $props();
 
   const maxWidth = { narrow: "max-w-3xl", default: "max-w-6xl", wide: "max-w-none" } as const;
 </script>
@@ -36,11 +38,11 @@
 <svelte:head><title>{title} · Codex Orchestrator</title></svelte:head>
 
 <div class={cn("flex min-w-0 w-full flex-col gap-4", maxWidth[width], className)}>
-  <header class="flex flex-col items-stretch justify-between gap-3 md:flex-row md:items-start">
-    <div class="min-w-0 flex-1">
-      <h1 class={cn("text-h1 [overflow-wrap:anywhere]", monoTitle && "font-mono")}>{title}</h1>
-      {#if verdict}<VerdictLine {verdict} class="mt-1 max-w-3xl" />
-      {:else if description}<p class="mt-0.5 max-w-2xl text-body-sm text-muted-foreground">{description}</p>{/if}
+  <header class={cn("flex justify-between gap-3", inlineActions ? "flex-row flex-wrap items-start max-md:gap-y-1" : "flex-col items-stretch md:flex-row md:items-start")}>
+    <div class={cn("min-w-0 flex-1", inlineActions && "max-md:contents")}>
+      <h1 class={cn("text-h1 [overflow-wrap:anywhere]", monoTitle && "font-mono", inlineActions && "max-md:min-h-11 max-md:flex-1 max-md:content-center")}>{title}</h1>
+      {#if verdict}<VerdictLine {verdict} class={cn("mt-1 max-w-3xl", inlineActions && "max-md:order-last max-md:mt-0 max-md:w-full")} />
+      {:else if description}<p class={cn("mt-0.5 max-w-2xl text-body-sm text-muted-foreground", inlineActions && "max-md:order-last max-md:mt-0 max-md:w-full")}>{description}</p>{/if}
     </div>
     <div class="flex min-w-0 flex-wrap items-center gap-2 md:max-w-[60%] md:justify-end">
       {#if toggle}
