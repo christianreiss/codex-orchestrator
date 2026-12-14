@@ -267,7 +267,7 @@ func TestBuildBarFillRoundsAndClamps(t *testing.T) {
 func TestQuotaCompareLinesAlignAndFit(t *testing.T) {
 	caps := richTestCaps(100)
 	rows := []QuotaCompare{
-		{Label: "OpenAI (cdx)", Used: 94, Window: 168 * time.Hour, Age: 12*time.Minute + time.Second},
+		{Label: "Codex (cdx)", Used: 94, Window: 168 * time.Hour, Age: 12*time.Minute + time.Second},
 		{Label: "Claude (clx)", Used: 35, Window: 168 * time.Hour, ResetIn: 3*time.Hour + 5*time.Minute, Projected: 120, Age: 91 * time.Second},
 	}
 	lines := QuotaCompareLines(caps, rows, 90)

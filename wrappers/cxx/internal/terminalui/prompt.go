@@ -46,7 +46,7 @@ type Option struct {
 // Select asks for one option. Rich terminals get an arrow-key menu; every
 // other destination gets a single line prompt on the same reader:
 //
-//	[1] Keep OpenAI (cdx)  [2] Switch to Claude (clx)  [q] Cancel (Enter: 1):
+//	[1] Keep Codex (cdx)  [2] Switch to Claude (clx)  [q] Cancel (Enter: 1):
 //
 // In line mode Enter picks def, a listed key picks that option and anything
 // else (including EOF) cancels, so an ambiguous answer never switches.

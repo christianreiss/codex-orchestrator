@@ -91,7 +91,7 @@ func TestFullPoolStillRecommendsAndListsTheAccounts(t *testing.T) {
 		t.Fatalf("%+v %v", got, err)
 	}
 	text := out.String()
-	for _, want := range []string{"Recommend OpenAI (cdx)", "Claude (clx) pool:", "#1 email@example-company.example 5h 12% 7d 87% (in use)", "#8 firstname.lastname@acme.example 5h 40% 7d 99%"} {
+	for _, want := range []string{"Recommend Codex (cdx)", "Claude (clx) pool:", "#1 email@example-company.example 5h 12% 7d 87% (in use)", "#8 firstname.lastname@acme.example 5h 40% 7d 99%"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q in:\n%s", want, text)
 		}
@@ -125,7 +125,7 @@ func TestSingleAccountPoolKeepsTheExistingComparison(t *testing.T) {
 	if _, err := u.Choose(context.Background(), c, "claude", false); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "Recommend OpenAI (cdx)") || strings.Contains(out.String(), "pool:") {
+	if !strings.Contains(out.String(), "Recommend Codex (cdx)") || strings.Contains(out.String(), "pool:") {
 		t.Fatalf("single account must keep the old advice:\n%s", out)
 	}
 }

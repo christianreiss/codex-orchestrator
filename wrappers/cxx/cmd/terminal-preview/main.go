@@ -270,9 +270,9 @@ func preview(engine, scene string, minimal bool) {
 		}
 		other, otherName := "Claude (clx)", "claude"
 		if engine == "claude" {
-			other, otherName = "OpenAI (cdx)", "codex"
+			other, otherName = "Codex (cdx)", "codex"
 		}
-		self := "OpenAI (cdx)"
+		self := "Codex (cdx)"
 		if engine == "claude" {
 			self = "Claude (clx)"
 		}
@@ -292,8 +292,8 @@ func preview(engine, scene string, minimal bool) {
 			return "Switch to " + name
 		}
 		answer, err := cdx.Select(ctx, caps, os.Stdin, os.Stdout, q, []cdx.Option{
-			{Key: "1", Label: verb("OpenAI (cdx)")}, {Key: "2", Label: verb("Claude (clx)")},
-			{Key: "3", Label: verb("OpenAI (cdx)") + ", remember today"}, {Key: "4", Label: verb("Claude (clx)") + ", remember today"},
+			{Key: "1", Label: verb("Codex (cdx)")}, {Key: "2", Label: verb("Claude (clx)")},
+			{Key: "3", Label: verb("Codex (cdx)") + ", remember today"}, {Key: "4", Label: verb("Claude (clx)") + ", remember today"},
 		}, map[bool]string{true: "2", false: "1"}[engine == "claude"])
 		if err != nil {
 			fmt.Fprintln(os.Stdout)

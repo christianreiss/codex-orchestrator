@@ -333,7 +333,7 @@ type QuotaCompare struct {
 
 // QuotaCompareLines renders aligned bar rows for comparing providers:
 //
-//	OpenAI (cdx)  ━━━━━━━━━━━━━━━━━━━─  94%  7d window · reset unknown · 12m ago
+//	Codex (cdx)  ━━━━━━━━━━━━━━━━━━━─  94%  7d window · reset unknown · 12m ago
 //	Claude (clx)  ━━━━━━━─────────────  35%  7d window · reset unknown · 1m ago
 //
 // The bar shrinks to fit width; metadata that still does not fit moves to an

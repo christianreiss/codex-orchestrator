@@ -31,7 +31,7 @@ const (
 // message column:
 //
 //	✓ cdx sync    Codex updated 0.144.0 → 0.144.1
-//	▲ clx quota   Recommend OpenAI (cdx)
+//	▲ clx quota   Recommend Codex (cdx)
 //	              5h window: 97% used; resets in 1h12m
 //
 // Plain destinations (pipes, logs, TERM=dumb, --minimal) keep the historical
