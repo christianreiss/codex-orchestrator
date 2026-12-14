@@ -43,7 +43,7 @@
     <div class="flex flex-wrap items-center gap-3 rounded-md bg-muted/40 px-3 py-2 text-body">
       <span>{query.data.access.allowed ? `Access until ${formatDateTime(query.data.access.enabled_until!)}` : 'Access closed'}</span>
       {#if !query.data.access.allowed && $authStore.can('hosts.activate_insecure')}
-        <Button variant="outline" size="sm" disabled={enableAccess.isPending} onclick={openAccess}>Open access</Button>
+        <Button variant="outline" size="sm" disabled={enableAccess.isPending} onclick={openAccess}>Open access for remote starts</Button>
       {/if}
       {#if enableAccess.error}<p role="alert" class="text-destructive">{enableAccess.error.message}</p>{/if}
     </div>
