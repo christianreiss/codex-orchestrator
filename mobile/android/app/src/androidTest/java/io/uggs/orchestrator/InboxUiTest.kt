@@ -390,11 +390,13 @@ class InboxUiTest {
         tab("agents")
         waitFor("inbox-nothing-needs-you")
         Assert.assertEquals(0, inboxBadgeCount())
-        // The all-clear takes its own row above the sections, never squeezed beside the first section's title.
+        // The all-clear closes the first section header inside its bounds (on its baseline), or at large text takes
+        // its own row above it; it never hangs off the header's line.
         val clear = compose.onNodeWithTag("inbox-nothing-needs-you", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val header = compose.onAllNodes(SemanticsMatcher("a section header") { it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("section:") == true })
             .fetchSemanticsNodes().minBy { it.boundsInRoot.top }.boundsInRoot
-        Assert.assertTrue("all-clear $clear above the first header $header", clear.bottom <= header.top + 1f)
+        val inside = clear.top >= header.top - 1f && clear.bottom <= header.bottom + 1f
+        Assert.assertTrue("all-clear $clear within or above the first header $header", inside || clear.bottom <= header.top + 1f)
         agent.put("needs_operator", JSONObject().put("kind", "question").put("summary", "Go ahead?"))
         changed()
         waitFor("agent:$session")

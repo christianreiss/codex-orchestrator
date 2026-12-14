@@ -18,8 +18,8 @@ no longer apply anywhere.
 
    *Amendment, overhaul phase 6 (Direction A, GOV-1): this replaces "Rooms and pending requests have their own
    tabs". The Pending tab is gone; what was in it is the Needs you section, so a user sees what needs them
-   above the fold on the screen they open on. When nothing waits, "Nothing needs you" takes that place on its own
-   row, never squeezed beside a section title. An access request is answered on its row with the console's verb:
+   above the fold on the screen they open on. When nothing waits, "Nothing needs you" closes the first section's
+   title on the same baseline (on its own row above it at large text), so the phone keeps its nine rows. An access request is answered on its row with the console's verb:
    "Allow for 1 hour" (the approval sheet's default; the shared default waits for FR-04), "Deny" and "Other
    duration…", which opens the sheet.*
 2. **Live contacts.** List live and sleeping agents. Earlier conversations remain reachable through

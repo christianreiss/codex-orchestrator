@@ -145,7 +145,7 @@ fun InboxEntry(session: SessionGraph, nav: AppNavigator, selectedKey: String?, c
         }
     }
 
-    val list = items(state, tab)
+    val list = items(state, tab, inlineAllClear = !Layout.largeText)
     val loading = tab in state.loadingTabs && list.isEmpty()
     val showStart = canStart && tab == InboxTab.Agents && (loading || list.isNotEmpty())
     val startPending = state.startPending
@@ -269,9 +269,12 @@ private sealed interface Item {
     data class Needs(val item: NeedsYouItem) : Item { override val key get() = item.key }
     data class Starting(val start: PendingStartInfo) : Item { override val key get() = "starting:${start.clientMessageId}" }
     data class Row(val entry: InboxRowEntry) : Item { override val key get() = entry.key }
-    /** A section title of the Chats list ("Needs you 2"). */
-    data class Header(val section: ChatSectionKind, val count: Int) : Item { override val key get() = "section:${section.name}" }
-    /** "Nothing needs you" on its own row where Needs you would be: the list opens with what needs the operator, or says nothing does. */
+    /**
+     * A section title of the Chats list ("Needs you 2"). [allClear]: "Nothing needs you" closes this first header, on
+     * the header's baseline, where Needs you would otherwise be; the list opens with what needs the user either way.
+     */
+    data class Header(val section: ChatSectionKind, val count: Int, val allClear: Boolean = false) : Item { override val key get() = "section:${section.name}" }
+    /** "Nothing needs you" on its own row, where a header has no room for it (large text). */
     data object AllClear : Item { override val key get() = "all-clear" }
 }
 
@@ -290,7 +293,7 @@ enum class ChatSectionKind(@androidx.annotation.StringRes val title: Int, val to
 private fun allClear(state: InboxUiState): Boolean = state.linkLive && !state.portalDisabled && Capability.PORTAL_READ in state.capabilities &&
     state.model.needsYou.isEmpty() && state.starting.isEmpty() && state.ownLines.isEmpty() && state.errors.none { it.scope != InboxScope.Rooms }
 
-private fun items(state: InboxUiState, tab: InboxTab): List<Item> = buildList {
+private fun items(state: InboxUiState, tab: InboxTab, inlineAllClear: Boolean = true): List<Item> = buildList {
     state.errors.filter { when (tab) {
         InboxTab.Agents -> it.scope != InboxScope.Rooms
         InboxTab.Rooms -> it.scope == InboxScope.Rooms
@@ -304,12 +307,13 @@ private fun items(state: InboxUiState, tab: InboxTab): List<Item> = buildList {
             state.model.needsYou.forEach { add(Item.Needs(it)) }
             val sections = state.model.sections
             val clear = allClear(state) && sections.isNotEmpty()
-            // Its own row, never squeezed beside the first section's title and count.
-            if (clear) add(Item.AllClear)
+            if (clear && !inlineAllClear) add(Item.AllClear)
+            var first = needs == 0
             ChatSection.entries.forEach { section ->
                 val rows = sections[section].orEmpty()
                 if (rows.isEmpty()) return@forEach
-                add(Item.Header(ChatSectionKind.valueOf(section.name), rows.size))
+                add(Item.Header(ChatSectionKind.valueOf(section.name), rows.size, allClear = clear && inlineAllClear && first))
+                first = false
                 rows.forEach { add(Item.Row(it)) }
             }
         }
@@ -368,6 +372,7 @@ private fun InboxContent(
                 SectionHeader(
                     stringResource(item.section.title), Modifier.animateItem().testTag("section:${item.section.name.lowercase()}"),
                     count = item.count, tone = item.section.tone,
+                    action = if (item.allClear) ({ NothingNeedsYou() }) else null,
                 )
                 return@items
             }

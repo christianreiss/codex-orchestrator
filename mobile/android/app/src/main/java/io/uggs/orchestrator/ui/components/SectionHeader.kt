@@ -9,7 +9,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -28,12 +27,13 @@ fun SectionHeader(title: String, modifier: Modifier = Modifier, count: Int? = nu
     Surface(modifier.fillMaxWidth().semantics { heading() }, color = MaterialTheme.colorScheme.surface) {
         Row(
             Modifier.heightIn(min = 36.dp).padding(start = Space.s4, end = Space.s2, top = Space.s3, bottom = Space.s1),
-            verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Space.s2),
         ) {
-            Text(title, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.sectionHeader, color = color)
-            if (count != null || countLabel != null) Text(countLabel ?: count.toString(), style = MaterialTheme.typography.sectionHeader.tabular, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (action != null) { Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End) { action() } }
+            // Title, count and a trailing word share the first baseline, so a status word with its glyph never sits
+            // off the title's line (the "Nothing needs you" beside the first section of Chats).
+            Text(title, Modifier.weight(1f, fill = false).alignByBaseline(), style = MaterialTheme.typography.sectionHeader, color = color)
+            if (count != null || countLabel != null) Text(countLabel ?: count.toString(), Modifier.alignByBaseline(), style = MaterialTheme.typography.sectionHeader.tabular, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (action != null) { Row(Modifier.weight(1f).alignByBaseline(), horizontalArrangement = Arrangement.End) { action() } }
         }
     }
 }

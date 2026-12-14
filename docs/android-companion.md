@@ -91,8 +91,9 @@ At large text, Retry sits under the sentence.
   an agent that needs you is listed only under Needs you. The row shows the agent's engine logo on its
   persona tint with the presence mark (the same avatar as the chat header), name and task, time, unread count
   and a preview. Tapping the row opens the chat. A section with no rows has no header. When nothing needs you
-  and the list is current, "Nothing needs you" takes the first row, above the sections; it is not shown while
-  the link is down, after a failed read, or while a message, start or request waits.
+  and the list is current, the first section title ends in "Nothing needs you", on the title's baseline (at
+  large text on its own row above it); it is not shown while the link is down, after a failed read, or while a
+  message, start or request waits.
 - **Rooms** lists active project, host and group rooms by recent activity. Each row shows the room name,
   the online member count and the latest event.
 - **Needs you** (the first section of Agents; there is no separate tab) lists approvals, questions,
