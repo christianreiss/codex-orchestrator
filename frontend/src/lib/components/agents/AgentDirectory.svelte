@@ -9,7 +9,9 @@
    * component lays them out and handles inline answers. One header row holds the
    * Current/Recent filter and the list's actions; search and the engine filter
    * sit under it from lg and behind one "Search and filter" control below lg, so
-   * the first row starts near the top on a phone.
+   * the first row starts near the top on a phone. On a phone the row keeps one search entry point
+   * (the find control; "Search messages" moves into its panel) and one "+" (a menu with Start agent
+   * and New conversation, while the page's own Start agent button steps aside), review 2 P2-16.
    */
   import { tick } from "svelte";
   import PlusIcon from "@lucide/svelte/icons/plus";
@@ -25,6 +27,7 @@
   import SegmentedControl from "#lib/components/page/SegmentedControl.svelte";
   import { Input } from "#lib/components/ui/input/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
+  import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.ts";
   import { authStore } from "#lib/stores/auth.ts";
   import { matchingAgents } from "#lib/agents/directory.ts";
   import InboxRow from "./InboxRow.svelte";
@@ -165,8 +168,24 @@
     ]} />
     <!-- Search, New and the filter control stay together at the row's end when a narrow directory wraps the header. -->
     <div class="ml-auto flex items-center">
-      {#if $authStore.can("agent_messaging.reveal_content")}<Button variant="ghost" size="icon" class="pointer-coarse:size-11" aria-label="Search messages" title="Search messages" aria-haspopup="dialog" onclick={onsearchmessages}><SearchIcon class="h-4 w-4" /></Button>{/if}
-      {#if $authStore.can("agent_messaging.manage")}<Button variant="ghost" size="icon" class="pointer-coarse:size-11" aria-label="New conversation" title="New conversation: a room or conference" onclick={onnewroom}><PlusIcon class="h-4 w-4" /></Button>{/if}
+      {#if $authStore.can("agent_messaging.reveal_content")}<Button variant="ghost" size="icon" class="max-sm:hidden pointer-coarse:size-11" aria-label="Search messages" title="Search messages" aria-haspopup="dialog" onclick={onsearchmessages}><SearchIcon class="h-4 w-4" /></Button>{/if}
+      {#if $authStore.can("agent_messaging.manage")}<Button variant="ghost" size="icon" class={cn("pointer-coarse:size-11", onstart && "max-sm:hidden")} aria-label="New conversation" title="New conversation: a room or conference" onclick={onnewroom}><PlusIcon class="h-4 w-4" /></Button>{/if}
+      {#if onstart}
+        <!-- On a phone the page's Start agent steps aside: one "+" for both ways to start (P2-16). -->
+        <div class="sm:hidden">
+          <DropdownMenu.Root>
+            <DropdownMenu.Trigger>
+              {#snippet child({ props })}
+                <Button {...props} variant="ghost" size="icon" class="pointer-coarse:size-11" aria-label="Start an agent or a conversation"><PlusIcon class="h-4 w-4" /></Button>
+              {/snippet}
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Content align="end">
+              <DropdownMenu.Item onSelect={onstart}>Start agent</DropdownMenu.Item>
+              {#if $authStore.can("agent_messaging.manage")}<DropdownMenu.Item onSelect={onnewroom}>New conversation</DropdownMenu.Item>{/if}
+            </DropdownMenu.Content>
+          </DropdownMenu.Root>
+        </div>
+      {/if}
       <Button variant="ghost" size="icon" class="lg:hidden pointer-coarse:size-11" aria-label="Find and filter conversations" aria-expanded={filtersOpen || narrowed} aria-controls="conversation-filters" onclick={() => (filtersOpen = !filtersOpen)}>
         <span class="relative"><SlidersHorizontal class="h-4 w-4" />{#if narrowed}<span class="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-primary" aria-hidden="true"></span>{/if}</span>
       </Button>
@@ -174,6 +193,7 @@
   </div>
   <div id="conversation-filters" class={cn("flex flex-wrap items-center gap-2 px-2 pt-2", !(filtersOpen || narrowed) && "max-lg:hidden")}>
     <Input bind:value={search} aria-label="Find a conversation" placeholder="Find a conversation" class="min-w-40 flex-1" />
+    {#if $authStore.can("agent_messaging.reveal_content")}<Button variant="outline" size="sm" class="sm:hidden pointer-coarse:min-h-11" aria-haspopup="dialog" onclick={onsearchmessages}><SearchIcon class="h-4 w-4" /> Search messages</Button>{/if}
     {#if $fleet.enabled.length > 1}
       <SimpleSelect aria-label="Engine" id="client-engine" value={engine} onValueChange={(value) => (engine = value as typeof engine)} options={[{ value: "all", label: "All engines" }, ...$fleet.enabled.map((item) => ({ value: item, label: engineLabel(item) }))]} />
     {/if}

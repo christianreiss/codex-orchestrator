@@ -998,6 +998,15 @@ export async function installFixtures(page: Page, override?: FixtureOverride): P
 
 type PaceExample = Record<string, unknown> & { engine: string; verdict: string; accounts: Array<Record<string, unknown> & { account_id: number; label: string; mark_text: string; long: Record<string, unknown> }>; excluded: Array<{ account_id: number; label: string; reason: string }>; text: Record<string, string> };
 
+/** One healthy account per engine at 10 %: the Overview judges pace only for an engine with an account (P2-7). */
+export function oneAccountPerEngine(engines: readonly string[] = ["codex", "claude", "grok", "kimi"]): Record<string, unknown>[] {
+  return engines.map((engine, i) => ({
+    id: 100 + i, engine, label: `${engine}-main`, state: "enabled", verification_state: "verified", verification_reason: null, refresh_state: "idle",
+    verification_checked_at: null, generation: 1, sessions: [],
+    usage: { fetched_at: null, stale: false, short_used_percent: 10, short_resets_at: null, weekly_used_percent: 10, weekly_resets_at: null },
+  }));
+}
+
 /**
  * Quota pace payloads computed by the server's `buildEnginePace` (worked examples: room, on_course,
  * hot and an unknown pool with no counted account). `labels` renames accounts everywhere,

@@ -4,7 +4,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { ModelDefaultsValue } from "../src/lib/api/types";
 import { CAPABILITIES } from "../src/lib/auth/capabilities";
 
-import { user, RENDERED_AGENTS_CONTENT, BUILDER_STATE, SECURITY_LEVELS_STANDARD, SECURITY_CATALOG, PROVENANCE_DOC, PROVENANCE_ENTRIES, BUILDER_CATALOG, CANONICAL_DESTINATIONS, fixture, FixtureOverride, installFixtures, paceExample } from "./admin-fixtures";
+import { user, RENDERED_AGENTS_CONTENT, BUILDER_STATE, SECURITY_LEVELS_STANDARD, SECURITY_CATALOG, PROVENANCE_DOC, PROVENANCE_ENTRIES, BUILDER_CATALOG, CANONICAL_DESTINATIONS, fixture, FixtureOverride, installFixtures, oneAccountPerEngine, paceExample } from "./admin-fixtures";
 
 async function expectNoSeriousAxeFindings(page: Page): Promise<void> {
   const results = await new AxeBuilder({ page }).analyze();
@@ -683,6 +683,10 @@ test("Overview lists what needs you, counted like the owning pages and linked to
   await expect(grokQuota).toContainText("Near quota");
   await expect(grokQuota.getByTestId("engine-quota-words")).toHaveAttribute("data-warns", "false");
   await expect(grokQuota.getByTestId("engine-quota-words")).toHaveClass(/text-muted-foreground/);
+  // An engine with no account has no pace to judge: Kimi says "No account" and no pace verdict (P2-7).
+  const kimiQuota = page.getByRole("table", { name: "Quota by engine" }).locator('tr[data-engine="kimi"]');
+  await expect(kimiQuota.getByTestId("engine-accounts")).toHaveText("No account");
+  await expect(kimiQuota.getByTestId("engine-pace")).not.toContainText(/Room to spare|On course|Too hot|expire unused/);
   // The verdict does not raise it either: no quota part takes the warning tone.
   for (const part of await page.getByTestId("verdict").getByTestId("verdict-part").all()) {
     if (/Grok/.test(await part.innerText())) await expect(part).toHaveAttribute("data-tone", "muted");
@@ -826,7 +830,9 @@ test("Overview shows each engine's quota pace, links to Accounts and keeps it ou
       text: { headline: "Usage unavailable", sentence: "Usage unavailable: no usage rate yet.", line: "Usage unavailable: no usage rate yet", statusline: "pool ?", right_now: "5 h: no counted account." } },
     kimi: paceExample("on_course", { engine: "kimi" }),
   };
-  await installFixtures(page, (path) => path === "/admin/accounts/pace" ? { computed_at: "2026-11-28T12:00:00.000Z", engines } : undefined);
+  // Each engine has an account: an engine without one shows no pace (P2-7).
+  await installFixtures(page, (path) => path === "/admin/accounts/pace" ? { computed_at: "2026-11-28T12:00:00.000Z", engines }
+    : path === "/admin/accounts" ? { accounts: oneAccountPerEngine() } : undefined);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   const pace = (engine: string) => page.getByRole("table", { name: "Quota by engine" }).locator(`tr[data-engine="${engine}"]`).getByTestId("engine-pace");
@@ -863,6 +869,7 @@ test("Overview shows each engine's quota pace, links to Accounts and keeps it ou
 
 test("Overview quota pace says it could not load and recovers on Retry", async ({ page }) => {
   let fail = true;
+  await page.route("**/admin/accounts", (route) => route.fulfill({ json: { accounts: oneAccountPerEngine(["claude"]) } }));
   await page.route("**/admin/accounts/pace", (route) => fail
     ? route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ status: "error", message: "Pace cache unavailable" }) })
     : route.fulfill({ contentType: "application/json", body: JSON.stringify({ computed_at: "2026-11-28T12:00:00.000Z", engines: { claude: paceExample("room") } }) }));
@@ -1511,7 +1518,9 @@ test("host detail leads with status and what to do, settings and Advanced collap
   await page.goBack();
   await expect(page.getByRole("heading", { name: "console.example.test", level: 1 })).toBeVisible();
   await expect(page.getByRole("tab")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Get install command" })).toBeVisible();
+  // Not installed yet: one install action, in Needs attention; the header does not repeat it (P2-2).
+  await expect(page.getByRole("button", { name: "Get install command" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Show install command/ })).toBeVisible();
   // A status strip, then one "Needs attention" list, then every setting folded under a summary of values.
   await expect(page.getByRole("definition").filter({ hasText: "Not installed yet" })).toBeVisible();
   const headings = await page.locator("main").getByRole("heading", { level: 2 }).allTextContents();
@@ -1963,9 +1972,12 @@ test("control usage preserves missing windows and bounds over-limit meter semant
 test("the credential check is disabled for a role without auth.manage, and names the capability", async ({ page }) => {
   await installFixtures(page, (path) => path === "/admin/auth/status" ? { ...fixture(path), capabilities: ["admin.read", "settings.read", "auth.read_metadata"] } : controlFixture(path));
   await page.goto("/admin/dashboard");
-  const run = page.getByRole("button", { name: "Run credential check of the Codex runner" });
+  const run = page.getByRole("button", { name: "Run credential check for every engine" });
   await expect(run).toBeDisabled();
   await expect(run).toHaveAttribute("title", "Read only. Changing this needs auth.manage.");
+  await page.getByRole("button", { name: "More for the Codex credential check" }).click();
+  await expect(page.getByRole("menuitem", { name: "Check Codex now" })).toHaveAttribute("data-disabled", "");
+  await page.keyboard.press("Escape");
 });
 
 for (const engine of ["codex", "claude", "grok", "kimi"] as const) {
@@ -1982,12 +1994,20 @@ for (const engine of ["codex", "claude", "grok", "kimi"] as const) {
       await route.fulfill({ contentType: "application/json", body: JSON.stringify({ status: "fail", engine, reason: `${label} credential rejected` }) });
     });
     await page.goto("/admin/dashboard");
-    await page.getByRole("button", { name: `Run credential check of the ${label} runner` }).click();
-    await expect(page.getByRole("list", { name: "Credential check by engine" }).getByRole("listitem").filter({ hasText: label })).toContainText("Checking…");
-    await expect(page.getByRole("button", { name: `Run credential check of the ${other} runner` })).toBeDisabled();
+    // One fleet button for the section; a single engine is checked from its row's menu (P2-4).
+    const runner = page.locator("section#runner");
+    await expect(runner.getByRole("button", { name: "Run credential check for every engine" })).toHaveCount(1);
+    await expect(runner.getByRole("button", { name: /^Run credential check of/ })).toHaveCount(0);
+    await page.getByRole("button", { name: `More for the ${label} credential check` }).click();
+    await page.getByRole("menuitem", { name: `Check ${label} now` }).click();
+    await expect(page.getByRole("list", { name: "Credential check by engine" }).getByRole("listitem").filter({ hasText: label })).toContainText("Running");
+    await expect(page.getByRole("button", { name: "Checking credentials" })).toBeDisabled();
+    await page.getByRole("button", { name: `More for the ${other} credential check` }).click();
+    await expect(page.getByRole("menuitem", { name: `Check ${other} now` })).toHaveAttribute("data-disabled", "");
+    await page.keyboard.press("Escape");
     release();
     await expect(page.getByText(`${label} credential rejected`, { exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: `Run credential check of the ${other} runner` })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Run credential check for every engine" })).toBeEnabled();
   });
 }
 

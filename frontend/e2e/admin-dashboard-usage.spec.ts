@@ -239,7 +239,7 @@ for (const engine of ENGINES) test(`disabled ${engine} is absent from every Over
   await expect(page.locator("section#engines").getByRole("link", { name: "Configure engines", exact: true })).toHaveAttribute("href", "/admin/engines");
   const verification = page.getByRole("list", { name: "Credential check by engine" });
   await expect(verification.getByRole("listitem")).toHaveCount(3);
-  await expect(verification.getByRole("button", { name: `Run credential check of the ${ENGINE_META[engine].label} runner`, exact: true })).toHaveCount(0);
+  await expect(verification.getByRole("button", { name: `More for the ${ENGINE_META[engine].label} credential check`, exact: true })).toHaveCount(0);
   if (engine === "grok") {
     await page.locator("section#engines").screenshot({ path: info.outputPath("disabled-grok-engines-390-light.png") });
     await page.locator("section#runner").screenshot({ path: info.outputPath("disabled-grok-runner-390-light.png") });
@@ -293,7 +293,7 @@ test("all engines disabled has one management path and no operational rows", asy
   const section = page.locator("section#usage");
   await expect(section.getByRole("heading", { name: "All engines are disabled fleet-wide" })).toBeVisible();
   await expect(page.getByRole("main").getByRole("table")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /Run credential check of the .* runner/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Run credential check|More for the .* credential check/ })).toHaveCount(0);
   await expect(section.getByRole("link", { name: "Configure engines", exact: true })).toHaveAttribute("href", "/admin/engines");
   await section.screenshot({ path: info.outputPath("all-disabled.png") });
   await info.attach("all-disabled-accessibility", { body: await section.ariaSnapshot(), contentType: "text/plain" });

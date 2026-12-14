@@ -148,7 +148,8 @@
 {#snippet engineRow(entry: Row)}
   {@const meta = ENGINE_META[entry.engine]}
   {@const pool = entry.pool}
-  {@const p = paced.get(entry.engine)}
+  <!-- No account, no pace: a verdict about an empty pool says nothing (review 2, P2-7). -->
+  {@const p = pool ? paced.get(entry.engine) : undefined}
   <!-- Below 1280 px six columns do not fit beside the sidebar: the row is a block of two columns
        (engine | sign-ins, the two bars, next reset | pace); on a phone only the bars share a line. -->
   <Table.Row data-testid="engine-quota" data-engine={entry.engine} class="max-xl:!grid max-xl:grid-cols-2 max-xl:gap-x-4">

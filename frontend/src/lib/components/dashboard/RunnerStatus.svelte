@@ -2,8 +2,10 @@
   /**
    * The credential check (the runner sidecar that checks a stored credential with the provider
    * before it is stored) as the Overview's reference list: one line per switched-on engine with
-   * its state, when it was checked ("Checked 15 min ago", "Not checked yet") and a manual "Run
-   * credential check". An account's own sign-in state is a different thing and lives in Accounts. The fleet band above already says whether the runner
+   * its state and when it was checked ("Checked 15 min ago", "Not checked yet"). One fleet action,
+   * "Run credential check", checks every switched-on engine in turn; a single engine is checked from
+   * its row's menu ("Check Codex now"), so the section has one button, not one per engine (review 2,
+   * P2-4). An account's own sign-in state is a different thing and lives in Accounts. The fleet band above already says whether the runner
    * is ready and how many engines verify, so a ready runner has no status strip and a healthy line
    * repeats nothing: "OK" is plain text, the last success is named only when it is not the last
    * check, and a badge appears only for a failure or a running check. A runner that cannot verify
@@ -19,6 +21,8 @@
   import { Badge } from "#lib/components/ui/badge/index.ts";
   import { StateBlock, Timestamp } from "#lib/components/page/index.ts";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
+  import MoreHorizontal from "@lucide/svelte/icons/ellipsis";
+  import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.ts";
   import {
     createRunnerStateQuery,
     createRunCodexRunnerMutation,
@@ -37,7 +41,7 @@
 
   type BadgeVariant = "danger" | "warning" | "secondary";
 
-  const state = createRunnerStateQuery();
+  const runnerQuery = createRunnerStateQuery();
   const runCodex = createRunCodexRunnerMutation();
   const runClaude = createRunClaudeRunnerMutation();
   const runGrok = createRunGrokRunnerMutation();
@@ -45,7 +49,7 @@
   // The server refuses runner verification for a fleet-disabled engine (409).
   const fleet = useFleetEngines();
 
-  const runner = $derived<RunnerStatus | null>(state.data?.runner ?? null);
+  const runner = $derived<RunnerStatus | null>(runnerQuery.data?.runner ?? null);
   const anyRunning = $derived($fleet.enabled.some((engine) => pending(engine)));
 
   // Only a runner that cannot verify is called out. Without a runner URL that is the installation's
@@ -90,46 +94,70 @@
     return Number.isFinite(gap) && gap < 60_000 ? null : ok;
   }
 
+  function report(engine: Engine, data: RunnerRunResult): void {
+    const label = ENGINE_META[engine].label;
+    if (data.status === "ok") toast.success(`${label} credential check ok`);
+    else toast.error(data.reason || data.detail || `${label} credential check failed`);
+  }
+
   function run(engine: Engine) {
     const label = ENGINE_META[engine].label;
     mutationFor(engine).mutate(undefined, {
-      onSuccess: (data: RunnerRunResult) =>
-        data.status === "ok"
-          ? toast.success(`${label} credential check ok`)
-          : toast.error(data.reason || data.detail || `${label} credential check failed`),
+      onSuccess: (data: RunnerRunResult) => report(engine, data),
       onError: (err: Error) => toast.error(err.message || `${label} credential check could not start`),
     });
+  }
+
+  /** The fleet action: every switched-on engine, one after the other (the runner checks one at a time). */
+  let runningAll = $state(false);
+  async function runAll(): Promise<void> {
+    runningAll = true;
+    try {
+      for (const engine of [...$fleet.enabled]) {
+        try { report(engine, await mutationFor(engine).mutateAsync(undefined)); }
+        catch (err) { toast.error((err as Error).message || `${ENGINE_META[engine].label} credential check could not start`); }
+      }
+    } finally { runningAll = false; }
   }
 
   // The check route needs auth.manage; without it the button is off and says why.
   const canRun = $derived($authStore.can("auth.manage"));
   const disabledRun = (engine: Engine) =>
-    !canRun || anyRunning || !runner?.ready || state.isError || state.isPending || !$fleet.isEnabled(engine);
+    !canRun || anyRunning || runningAll || !runner?.ready || runnerQuery.isError || runnerQuery.isPending || !$fleet.isEnabled(engine);
+  const disabledAll = $derived(!canRun || anyRunning || runningAll || !runner?.ready || runnerQuery.isError || runnerQuery.isPending);
 </script>
 
 {#if $fleet.enabled.length === 0}
   <StateBlock state="disabled" message="All engines are disabled fleet-wide" description="Enable an engine to run a credential check.">
     {#snippet action()}<Button variant="outline" href={resolve("engines")}>Configure engines</Button>{/snippet}
   </StateBlock>
-{:else if state.isPending}
+{:else if runnerQuery.isPending}
   <StateBlock state="loading" rows={3} />
-{:else if state.isError && !runner}
-  <StateBlock state="error" cause={state.error} message={`Could not load runner state: ${state.error?.message || "the server returned no reason"}`} onRetry={() => state.refetch()} />
+{:else if runnerQuery.isError && !runner}
+  <StateBlock state="error" cause={runnerQuery.error} message={`Could not load runner state: ${runnerQuery.error?.message || "the server returned no reason"}`} onRetry={() => runnerQuery.refetch()} />
 {:else if !runner}
   <StateBlock state="empty" message="No runner status reported" />
 {:else}
+  <div class="mb-2 flex justify-end">
+    <Button size="sm" variant="outline" class="pointer-coarse:min-h-11" onclick={runAll} disabled={disabledAll}
+      title={canRun ? "Checks each switched-on engine's credential with the provider, one after the other" : readOnlyReason("auth.manage")}
+      aria-label={runningAll || anyRunning ? "Checking credentials" : "Run credential check for every engine"}>
+      {#if runningAll || anyRunning}<Loader2 class="h-4 w-4 animate-spin" />{/if}
+      {runningAll || anyRunning ? "Checking…" : "Run credential check"}
+    </Button>
+  </div>
   <div class="rounded-md border">
-    {#if down || state.isError}
+    {#if down || runnerQuery.isError}
       <div class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b px-3 py-2" data-testid="runner-state">
         {#if down}<Badge variant={down.variant}>{down.label}</Badge>{/if}
-        {#if state.isError}
-          <Badge variant="warning" title={state.error?.message ?? "Runner status may be stale"}>Stale</Badge>
+        {#if runnerQuery.isError}
+          <Badge variant="warning" title={runnerQuery.error?.message ?? "Runner status may be stale"}>Stale</Badge>
         {/if}
         <span class="min-w-0 flex-1 basis-48 break-words text-body-sm text-muted-foreground">
           {#if down}New credentials cannot be stored; credentials already checked keep serving.{#if runner.detail}{" "}{runner.detail}.{/if}{:else}Showing the last runner state.{/if}
         </span>
-        {#if state.isError}
-          <Button size="sm" variant="outline" onclick={() => state.refetch()} disabled={state.isFetching}>Retry runner state</Button>
+        {#if runnerQuery.isError}
+          <Button size="sm" variant="outline" onclick={() => runnerQuery.refetch()} disabled={runnerQuery.isFetching}>Retry runner state</Button>
         {/if}
       </div>
     {/if}
@@ -156,18 +184,23 @@
           <span class="min-w-0 flex-1 text-body-sm text-muted-foreground max-sm:order-last max-sm:basis-full">
             {#if token === "ok" || token === "fail"}{#if checked}Checked <Timestamp value={checked} compact />{:else}Time not recorded{/if}{/if}{#if success}{token === "ok" || token === "fail" ? " · last" : "Last"} success <Timestamp value={success} compact />{:else if token === "fail" && !status?.last_ok}{" · no success recorded"}{/if}
           </span>
-          <Button
-            size="sm"
-            variant="outline"
-            class="max-sm:ml-auto"
-            onclick={() => run(engine)}
-            disabled={disabledRun(engine)}
-            title={canRun ? undefined : readOnlyReason("auth.manage")}
-            aria-label={pending(engine) ? `Checking the ${ENGINE_META[engine].label} credential` : `Run credential check of the ${ENGINE_META[engine].label} runner`}
-          >
-            {#if pending(engine)}<Loader2 class="h-4 w-4 animate-spin" />{/if}
-            {pending(engine) ? "Checking…" : "Run credential check"}
-          </Button>
+          <!-- One engine is checked from its row's menu; the section's one button checks them all (P2-4). -->
+          <DropdownMenu.Root>
+            <DropdownMenu.Trigger>
+              {#snippet child({ props })}
+                <Button {...props} variant="ghost" size="icon" class="h-8 w-8 shrink-0 max-sm:ml-auto pointer-coarse:size-11"
+                  aria-label={`More for the ${ENGINE_META[engine].label} credential check`}>
+                  <MoreHorizontal class="size-4" />
+                </Button>
+              {/snippet}
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Content align="end">
+              <DropdownMenu.Item onSelect={() => run(engine)} disabled={disabledRun(engine)}
+                title={canRun ? undefined : readOnlyReason("auth.manage")}>
+                Check {ENGINE_META[engine].label} now
+              </DropdownMenu.Item>
+            </DropdownMenu.Content>
+          </DropdownMenu.Root>
           <!-- The server names the failing account and the provider's reason; the time is beside "Checked". -->
           {#if status?.last_error && token === "fail"}
             <p class="w-full break-words text-body-sm text-destructive max-sm:order-last">{status.last_error}</p>

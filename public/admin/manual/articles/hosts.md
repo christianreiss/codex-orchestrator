@@ -77,7 +77,7 @@ Visiting `/hosts/[id]` (click a row) loads the detail view. Page data is fetched
 
 ### Header and status
 
-The page title is the hostname. The header's install button reads **Get install command** (previously *Mint installer*) and is the page's primary action while the host is *Not installed yet*; for a host that was seen it is a plain **Reinstall…** button. Either one generates a one-time installer via `POST /admin/hosts/{id}/installer` and shows the URL and command with copy buttons; **Create a new one** replaces it. The current **Skip TLS check** (`curl_insecure`) value is included so the copied command reflects the visible setting. Under the title a status pill shows the connection state (Online / Offline, see *Online status*) next to **Last contact**, from `last_contact_at`, the latest successful authenticated host request.
+The page title is the hostname. While the host is *Not installed yet*, the install command is the one button in **Needs attention**, **Show install command**; the header has no second one. For a host that was seen the header has a plain **Reinstall…** button. Either one generates a one-time installer via `POST /admin/hosts/{id}/installer` and shows the URL and command with copy buttons; **Create a new one** replaces it. The current **Skip TLS check** (`curl_insecure`) value is included so the copied command reflects the visible setting. Under the title a status pill shows the connection state (Online / Offline, see *Online status*) next to **Last contact**, from `last_contact_at`, the latest successful authenticated host request.
 
 ### Needs attention block
 
@@ -131,7 +131,7 @@ Every mutation names a capability. Deleting a host, toggling its engines, flippi
 | Toggle engine (codex/claude/grok/kimi) | `POST /admin/hosts/{id}/engines` |
 | Toggle BrowserOS MCP | `POST /admin/hosts/{id}/browseros-mcp` |
 | Toggle curl-insecure probe | `POST /admin/hosts/{id}/curl-insecure` |
-| Mint installer (Get install command) | `POST /admin/hosts/{id}/installer` |
+| Mint installer (Show install command, Reinstall…) | `POST /admin/hosts/{id}/installer` |
 
 ## The insecure approval queue
 

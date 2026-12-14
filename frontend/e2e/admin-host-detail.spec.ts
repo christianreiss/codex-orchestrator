@@ -155,10 +155,11 @@ test('a host that was never installed reads "Not installed yet", not Offline, an
   await expect(item).toBeVisible();
   // One next step, not a second line about credentials the install will deliver.
   await expect(page.getByRole('switch', { name: 'Codex engine', exact: true }).locator('xpath=ancestor::div[contains(@class,"border-b")][1]')).not.toContainText('No credentials yet');
-  // Not installed yet: Needs attention holds the one filled call to action ("Show install command");
-  // the header names the same command without competing with it (HOSTS-21, NAV-3).
-  await expect(page.getByRole('button', { name: 'Get install command' })).not.toHaveClass(/bg-primary/);
+  // Not installed yet: Needs attention holds the one install action ("Show install command"); the
+  // header does not repeat it (HOSTS-21, NAV-3, review 2 P2-2).
+  await expect(page.getByRole('button', { name: 'Get install command' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Reinstall…' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /install command/i })).toHaveCount(1);
   await item.getByRole('button', { name: /^Show install command/ }).click();
   await expect(page.getByRole('dialog')).toContainText('Install command');
   expect(writes.some(w => w.path === '/admin/hosts/1/installer')).toBe(true);
