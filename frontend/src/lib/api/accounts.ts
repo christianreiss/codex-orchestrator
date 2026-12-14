@@ -261,6 +261,8 @@ export interface AccountPolicy {
   pause: "off" | "on";
   pause_after_seconds: number;
   pause_hold_seconds: number;
+  /** Reset-aware: an account whose proven weekly reset is this many hours away is used up to `hard_ceiling`; 0 off. Absent on an older server. */
+  use_up_before_reset_hours?: number;
   /**
    * Auto-drain: the server drains an account to 100 % in the 24 h before its weekly reset (Claude only,
    * under the automatic policy; always false elsewhere). Absent on an older server.
@@ -268,7 +270,7 @@ export interface AccountPolicy {
   auto_drain?: boolean;
 }
 export type AccountPolicyChanges = Partial<
-  Pick<AccountPolicy, "mode" | "strategy" | "spread" | "soft_ceiling" | "hard_ceiling" | "min_dwell_minutes" | "pause" | "pause_after_seconds" | "pause_hold_seconds" | "auto_drain">
+  Pick<AccountPolicy, "mode" | "strategy" | "spread" | "soft_ceiling" | "hard_ceiling" | "min_dwell_minutes" | "pause" | "pause_after_seconds" | "pause_hold_seconds" | "use_up_before_reset_hours" | "auto_drain">
 >;
 
 /** One live scope: every session of one user on one host shares this binding. */

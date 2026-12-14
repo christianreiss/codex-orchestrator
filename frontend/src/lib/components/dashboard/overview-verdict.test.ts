@@ -56,11 +56,12 @@ describe("Overview verdict", () => {
       { label: "Kimi Code", verdict: "hot", noRoom: true },
       { label: "Claude", verdict: "hot", noRoom: false },
       { label: "Codex", verdict: "on_course", noRoom: true, atLimit: true, pooled: true },
+      { label: "Spare", verdict: "tight", noRoom: false },
     ] } });
-    assert.deepEqual(verdict.parts.slice(0, 4).map((part) => part.text), ["Codex has no room left", "Kimi Code runs out before the reset", "Grok near quota", "Claude pace too hot"]);
-    // One tone source (quotaWarns, quota_colour, C1): only no room at all or a forecast that runs out
-    // before the reset warns; near quota that lasts until the reset and a hot pace settle by themselves.
-    assert.deepEqual(verdict.parts.slice(0, 4).map((part) => part.tone), ["warning", "warning", "muted", "muted"]);
+    assert.deepEqual(verdict.parts.slice(0, 5).map((part) => part.text), ["Codex has no room left", "Kimi Code runs out before the reset", "Claude pace too hot", "Grok near quota", "Spare pace tight"]);
+    // One tone source (quota_colour, C1, D-17): no room at all, a forecast that runs out before the
+    // reset and a Too hot pace warn; near quota that lasts until the reset and a Tight pace do not.
+    assert.deepEqual(verdict.parts.slice(0, 5).map((part) => part.tone), ["warning", "warning", "warning", "muted", "muted"]);
   });
   it("keeps a single account at 95 % that lasts until the reset out of the warning tone (review 2, P1-1)", () => {
     for (const verdict of ["on_course", "room", "unknown", null] as const) {

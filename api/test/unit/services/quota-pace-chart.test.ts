@@ -208,7 +208,7 @@ describe('quota pace chart: the operator pool of 30.11.', () => {
     for (const a of chart.accounts)
       for (const r of a.resets.filter((x) => x.when === 'future' && Date.parse(x.at) <= horizon && !pace.waste.by_account.some((w) => w.account_id === a.account_id && w.at === x.at)))
         expect(r.expiring_points).toBe(0);
-    expect(pace.verdict).toBe('hot');
+    expect(pace.verdict).toBe('tight');
     expect(chart.dry[0]).toMatchObject({ from: pace.dry[0]!.from, until: pace.dry[0]!.until, beyond_horizon: false });
   });
 

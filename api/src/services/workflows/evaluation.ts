@@ -17,6 +17,53 @@ import {
   type Run,
   type Session,
 } from './store.js';
+/**
+ * Closes a run whose evaluation is final: pending invitations are revoked, the
+ * communication group is closed read-only, and the run completes with its frozen
+ * report. Shared by a finalized evaluation and by a run canceled before it ever
+ * started (D-21), which has nothing to evaluate.
+ */
+export async function completeRun(
+  ctx: Session,
+  run: Run,
+  list: Awaited<ReturnType<typeof tasks>>,
+  collaboration: WorkflowCollaboration | undefined,
+  evaluation: { version: number; decision: string; reason: string; applied_version: number | null },
+) {
+  for(const invitation of workflowState().table('workflowRunInvitations').by('runId',run.id)??[])if(invitation.status==='pending')patchWorkflowRow('workflowRunInvitations',invitation.id,{status:'revoked',updatedAt:ctx.now});
+  await ctx.tx
+    .update(workflowRunInvitations)
+    .set({ status: 'revoked', updatedAt: ctx.now })
+    .where(and(eq(workflowRunInvitations.runId, run.id), eq(workflowRunInvitations.status, 'pending')));
+  await syncGroup(ctx, run, collaboration, true);
+  await patchRun(ctx, run, {
+    status: 'completed',
+    completedAt: ctx.now,
+    report: {
+      report_schema_version: 1,
+      run_id: run.id,
+      workflow_id: run.workflowId,
+      workflow_version: run.workflowVersion,
+      workflow_sha256: run.workflowSha256,
+      outcome: run.outcome,
+      summary: run.summary,
+      preparation: run.preparation ?? null,
+      inputs: run.inputs,
+      results: run.results,
+      criteria: run.criteria,
+      open_items: run.openItems,
+      tasks: list.map((t) => ({
+        task_id: t.taskId,
+        status: t.status,
+        attempt_no: t.attemptNo,
+        skip_reason: t.skipReason,
+      })),
+      evaluation,
+      completed_at: ctx.now,
+    },
+  });
+}
+
 export async function evaluateRun(
   ctx: Session,
   run: Run,
@@ -87,12 +134,6 @@ export async function evaluateRun(
         draft.reason = `Already included: ${draft.reason}`;
       }
     }
-    for(const invitation of workflowState().table('workflowRunInvitations').by('runId',run.id)??[])if(invitation.status==='pending')patchWorkflowRow('workflowRunInvitations',invitation.id,{status:'revoked',updatedAt:ctx.now});
-    await ctx.tx
-      .update(workflowRunInvitations)
-      .set({ status: 'revoked', updatedAt: ctx.now })
-      .where(and(eq(workflowRunInvitations.runId, run.id), eq(workflowRunInvitations.status, 'pending')));
-    await syncGroup(ctx, run, collaboration, true);
     await workflowPatch(ctx.tx,'workflowRunEvaluations',run.id,{
         status: 'final',
         version: nextVersion,
@@ -102,37 +143,7 @@ export async function evaluateRun(
         finalizedAt: ctx.now,
         updatedAt: ctx.now,
       });
-    await patchRun(ctx, run, {
-      status: 'completed',
-      completedAt: ctx.now,
-      report: {
-        report_schema_version: 1,
-        run_id: run.id,
-        workflow_id: run.workflowId,
-        workflow_version: run.workflowVersion,
-        workflow_sha256: run.workflowSha256,
-        outcome: run.outcome,
-        summary: run.summary,
-        preparation: run.preparation ?? null,
-        inputs: run.inputs,
-        results: run.results,
-        criteria: run.criteria,
-        open_items: run.openItems,
-        tasks: list.map((t) => ({
-          task_id: t.taskId,
-          status: t.status,
-          attempt_no: t.attemptNo,
-          skip_reason: t.skipReason,
-        })),
-        evaluation: {
-          version: nextVersion,
-          decision: draft.decision,
-          reason: draft.reason,
-          applied_version: appliedVersion,
-        },
-        completed_at: ctx.now,
-      },
-    });
+    await completeRun(ctx, run, list, collaboration, { version: nextVersion, decision: draft.decision, reason: draft.reason, applied_version: appliedVersion });
   } else
     await workflowPatch(ctx.tx,'workflowRunEvaluations',run.id,{ status: 'draft', version: nextVersion, draft, actor: { ...ctx.actor }, updatedAt: ctx.now });
   await event(ctx, run, `evaluation.${input.action}`, {

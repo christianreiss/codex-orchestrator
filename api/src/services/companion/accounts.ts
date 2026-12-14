@@ -33,8 +33,11 @@ import {
   type UsageCell,
 } from '../account-view.js';
 
-/** `pace.verdict` as the companion names it. */
-const PACE_VERDICT = { room: 'room', on_course: 'on_course', hot: 'too_hot', unknown: 'no_data' } as const;
+/**
+ * `pace.verdict` as the companion names it. Tight (a dry span after an account has refilled) keeps
+ * the companion's `too_hot` until the app knows the word: the app already shows that one neutral.
+ */
+const PACE_VERDICT = { room: 'room', on_course: 'on_course', tight: 'too_hot', hot: 'too_hot', unknown: 'no_data' } as const;
 
 const shortName = (fqdn: string | null | undefined, id: number) => (fqdn ? fqdn.split('.')[0] || fqdn : `#${id}`);
 const passed = (iso: string | null, now: number) => {

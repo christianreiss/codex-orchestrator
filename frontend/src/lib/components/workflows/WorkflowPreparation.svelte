@@ -9,12 +9,16 @@
   import { FormField } from "#lib/components/ui/form-field/index.ts";
   import WorkflowRunForm from "./WorkflowRunForm.svelte";
   import WorkflowMarkdown from "./WorkflowMarkdown.svelte";
-  import { displayValue, preparationErrors } from "./helpers";
+  import { canceledBeforeExecution, displayValue, preparationErrors } from "./helpers";
   let { run, allowed = false }: { run: WorkflowRun; allowed?: boolean } = $props();
   const client = useQueryClient();
   const preparation = $derived(run.preparation!);
   const summary = $derived(preparation.summary);
   const stage = $derived(["completed", "evaluating"].includes(run.status) ? 3 : run.status !== "pending" || preparation.confirmation ? 2 : preparation.phase === "awaiting_confirmation" ? 1 : 0);
+  // Canceled before execution (D-21): only the steps it really took are ticked; the rest were skipped.
+  const neverRan = $derived(canceledBeforeExecution(run));
+  const reached = $derived(preparation.confirmation ? 2 : preparation.phase === "awaiting_confirmation" ? 1 : 0);
+  const skipped = (i: number) => neverRan && i < stage && i >= reached;
   const editable = $derived(run.status === "pending");
   const definition = $derived({ document: run.document!, workflow_id: run.workflow_id, version: run.workflow_version } as WorkflowDefinition);
   let dirty = $state(false), notes = $state("");
@@ -46,10 +50,10 @@
 <Section title={editable ? "Prepare execution" : preparation.confirmation ? "Confirmed request" : "Request clarification"}>
   <div class="max-w-3xl space-y-6">
   <ol aria-label="Workflow progress" class="grid grid-cols-2 gap-3 border-b pb-6 sm:grid-cols-4">
-    {#each ["Clarify questions", "Confirm summary", editable && preparation.confirmation ? "Ready to start" : "Execute", "Final report"] as label, i}
+    {#each ["Clarify questions", "Confirm summary", editable && preparation.confirmation ? "Ready to start" : neverRan ? "Not executed" : "Execute", "Final report"] as label, i}
       <li aria-current={stage === i ? "step" : undefined} class="flex items-center gap-2 text-body-sm">
         <span class={["flex size-8 shrink-0 items-center justify-center rounded-full border", stage === i ? "border-primary bg-primary text-primary-foreground" : "border-border bg-muted text-muted-foreground"]}>
-          {#if i < stage}<Check class="size-4" aria-hidden="true" /><span class="sr-only">Complete:</span>{:else}<span aria-hidden="true">{i + 1}</span>{/if}
+          {#if skipped(i)}<span aria-hidden="true">–</span><span class="sr-only">Skipped:</span>{:else if i < stage}<Check class="size-4" aria-hidden="true" /><span class="sr-only">Complete:</span>{:else}<span aria-hidden="true">{i + 1}</span>{/if}
         </span><span class={stage === i ? "font-semibold" : "text-muted-foreground"}>{label}</span>
       </li>
     {/each}

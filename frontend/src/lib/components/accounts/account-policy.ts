@@ -18,35 +18,37 @@ export const STRATEGY_OPTIONS: ReadonlyArray<{ value: PolicyStrategyName; label:
     value: "exhaust",
     label: "Exhaust",
     hint: "Use one account up to its limit, then the next",
-    explanation: "Account 1 is used up to the soft limit, then the next one. Only when every account is past the soft limit does work continue up to the hard limit.",
+    explanation: "Account 1 is used while it is below “Prefer below”, then the next one. Only when every account is past that does work continue, up to “Use up to”.",
   },
   {
     value: "reset_aware",
     label: "Expiring first",
     hint: "Use the account closest to its weekly reset first",
-    explanation: "The account whose weekly quota resets soonest is used first, up to the soft limit, then the next soonest; a freshly reset account comes last. Quota left over at a reset is lost, so it is spent before quota that keeps for days. An account with a 5-hour window is used as if it reset within a day while it is less than one window ahead of its weekly pace, so its 5-hour windows are not left unused.",
+    explanation: "The account whose weekly quota resets soonest is used first, while it is below “Prefer below”, then the next soonest; a freshly reset account comes last. In the last hours before its reset an account is used up to “Use up to”. Quota left over at a reset is lost, so it is spent before quota that keeps for days. An account with a 5-hour window is used as if it reset within a day while it is less than one window ahead of its weekly pace, so its 5-hour windows are not left unused.",
   },
 ];
 
 /**
  * The saved policy as short facts for the one-line summary above the policy form:
- * ["Automatic", "Expiring first", "Soft 95 % · hard 100 %", "Dwell 15 min", "Pausing off"].
+ * ["Automatic", "Expiring first", "Prefer below 95 % · use up to 100 %", "Use up 24 h before reset", "Dwell 15 min", "Pausing off"].
  * `pause` is left out on engines without pause rounds.
  */
 export function policyFacts(policy: {
   mode: string; strategy: string; soft_ceiling: number; hard_ceiling: number; min_dwell_minutes: number;
-  spread?: string; spread_points?: number; pause?: "on" | "off";
+  spread?: string; spread_points?: number; pause?: "on" | "off"; use_up_before_reset_hours?: number;
 }): string[] {
   const pausing = policy.pause === undefined ? [] : [policy.pause === "on" ? "Pausing on" : "Pausing off"];
   if (policy.mode === "manual") return ["Manual", ...pausing];
   const strategy = STRATEGY_OPTIONS.find((option) => option.value === policy.strategy);
   const limits = usesCeilings((strategy?.value ?? "balanced") as PolicyStrategyName)
-    ? `Soft ${policy.soft_ceiling} % · hard ${policy.hard_ceiling} %`
+    ? `Prefer below ${policy.soft_ceiling} % · use up to ${policy.hard_ceiling} %`
     : `Band ${({ eng: "tight", normal: "normal", locker: "loose" } as Record<string, string>)[policy.spread ?? "normal"] ?? policy.spread} (${policy.spread_points ?? SPREAD_POINTS[(policy.spread ?? "normal") as keyof typeof SPREAD_POINTS] ?? "?"} points)`;
-  return ["Automatic", strategy?.label ?? policy.strategy, limits, `Dwell ${policy.min_dwell_minutes} min`, ...pausing];
+  const hours = policy.use_up_before_reset_hours;
+  const useUp = policy.strategy === "reset_aware" && hours !== undefined ? [hours > 0 ? `Use up ${hours} h before reset` : "No use-up before reset"] : [];
+  return ["Automatic", strategy?.label ?? policy.strategy, limits, ...useUp, `Dwell ${policy.min_dwell_minutes} min`, ...pausing];
 }
 
-/** Strategies that fill accounts to the soft and hard limit; Balanced uses the band instead. */
+/** Strategies that fill accounts to "Prefer below" and "Use up to" (soft and hard ceiling); Balanced uses the band instead. */
 export const usesCeilings = (strategy: PolicyStrategyName): boolean => strategy !== "balanced";
 
 export interface PolicyDraft {
@@ -59,9 +61,11 @@ export interface PolicyDraft {
   pause?: "off" | "on";
   pause_after_seconds?: number;
   pause_hold_seconds?: number;
+  /** Reset-aware only; absent on a server before it. */
+  use_up_before_reset_hours?: number;
 }
 
-type PolicyField = "soft_ceiling" | "hard_ceiling" | "min_dwell_minutes" | "pause_after_seconds" | "pause_hold_seconds";
+type PolicyField = "soft_ceiling" | "hard_ceiling" | "min_dwell_minutes" | "pause_after_seconds" | "pause_hold_seconds" | "use_up_before_reset_hours";
 
 const whole = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value);
 
@@ -79,15 +83,17 @@ export function policyIssues(policy: PolicyDraft): Partial<Record<PolicyField, s
   if (usesCeilings(policy.strategy)) {
     if (!whole(policy.soft_ceiling) || policy.soft_ceiling < 50 || policy.soft_ceiling > 99) issues.soft_ceiling = "Enter a whole number from 50 to 99.";
     if (!whole(policy.hard_ceiling) || policy.hard_ceiling > 100) issues.hard_ceiling = "Enter a whole number up to 100.";
-    else if (!issues.soft_ceiling && policy.hard_ceiling < policy.soft_ceiling) issues.hard_ceiling = "The hard limit cannot be below the soft limit.";
+    else if (!issues.soft_ceiling && policy.hard_ceiling < policy.soft_ceiling) issues.hard_ceiling = "“Use up to” cannot be below “Prefer below”.";
   }
+  if (policy.strategy === "reset_aware" && policy.use_up_before_reset_hours !== undefined && (!whole(policy.use_up_before_reset_hours) || policy.use_up_before_reset_hours < 0 || policy.use_up_before_reset_hours > 72))
+    issues.use_up_before_reset_hours = "Enter a whole number of hours from 0 to 72.";
   if (!whole(policy.min_dwell_minutes) || policy.min_dwell_minutes < 0 || policy.min_dwell_minutes > 240) issues.min_dwell_minutes = "Enter a whole number of minutes from 0 to 240.";
   return issues;
 }
 
 /**
- * Soft and hard limit from the two thumbs of the limit slider: whole percent from 50 to 100,
- * the soft limit at most 99 (the server's bound), the hard limit never below it.
+ * "Prefer below" and "Use up to" (soft and hard ceiling) from the two thumbs of the slider: whole
+ * percent from 50 to 100, the soft ceiling at most 99 (the server's bound), the hard one never below it.
  */
 export function ceilingsFrom([low, high]: readonly [number, number]): { soft_ceiling: number; hard_ceiling: number } {
   const clamp = (value: number) => Math.min(100, Math.max(50, Math.round(Number.isFinite(value) ? value : 50)));

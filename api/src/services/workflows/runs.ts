@@ -10,6 +10,7 @@ import {
   type WorkflowActor,
 } from './contract.js';
 import { addMember, syncGroup } from './members.js';
+import { completeRun } from './evaluation.js';
 import { validateKnowledgeReceipt } from './knowledge.js';
 import {
   assertPreparationReady,
@@ -237,7 +238,7 @@ export async function runControl(
     } else {
       if (input.action === 'request_cancel' && run.status === 'pending') {
         await patchRun(ctx, run, { cancelRequested: 1 });
-        return cancelPending(ctx, run, input.reason, 'run.request_cancel');
+        return cancelPending(ctx, run, input.reason, 'run.request_cancel', collaboration);
       }
       if (!['running', 'paused', 'blocked'].includes(run.status))
         throw new ConflictError('Run control is only available during execution', 'workflow_execution_ended');
@@ -368,7 +369,12 @@ export async function finishRun(ctx: Session, run: Run, input: MutationInput<'ru
   await event(ctx, run, 'run.finished', { outcome: input.outcome, uncertain_task_ids: uncertain });
   return run;
 }
-export async function prepareCancel(ctx: Session, run: Run, input: MutationInput<'prepare_cancel'>) {
+export async function prepareCancel(
+  ctx: Session,
+  run: Run,
+  input: MutationInput<'prepare_cancel'>,
+  collaboration: WorkflowCollaboration | undefined,
+) {
   if (ctx.actor.kind !== 'admin')
     throw new ForbiddenError('Only an operator can cancel a prepared run', 'workflow_admin_required');
   expect(run.version, input.expected_run_version, 'workflow_run_version_conflict');
@@ -377,29 +383,48 @@ export async function prepareCancel(ctx: Session, run: Run, input: MutationInput
       'Only an unstarted run can be canceled here',
       'workflow_run_not_pending',
     );
-  return cancelPending(ctx, run, input.reason, 'run.prepared_cancel');
+  return cancelPending(ctx, run, input.reason, 'run.prepared_cancel', collaboration);
 }
 
-async function cancelPending(ctx: Session, run: Run, reason: string, eventType: string) {
-  const input = { reason };
+/** Why a run canceled before it ever started needs no evaluation (D-21). */
+export const CANCELED_BEFORE_EXECUTION = 'Canceled before execution';
+
+/**
+ * Cancels a run that never started (operator decision D-21): nothing ran, so
+ * there is no evidence to evaluate. The run completes at once with outcome
+ * `canceled`, a final `no_change` evaluation that says so, its tasks skipped,
+ * invitations revoked and the group closed, instead of waiting in `evaluating`
+ * for an agent that may never come.
+ */
+async function cancelPending(
+  ctx: Session,
+  run: Run,
+  reason: string,
+  eventType: string,
+  collaboration: WorkflowCollaboration | undefined,
+) {
   const doc = await pinned(run);
   for (const t of await tasks(run))
-    await patchTask(ctx, t, { status: 'skipped', skipReason: 'run_ended', reason: input.reason });
+    await patchTask(ctx, t, { status: 'skipped', skipReason: 'run_ended', reason });
   await patchRun(ctx, run, {
-    status: 'evaluating',
     outcome: 'canceled',
-    summary: input.reason,
+    summary: reason,
     criteria: doc.goal.success_criteria.map((c) => ({
       id: c.id,
       status: 'unverified',
-      reason: input.reason,
+      reason: CANCELED_BEFORE_EXECUTION,
       evidence_ids: [],
     })),
     results: {},
-    openItems: ['Evaluation by an agent is required'],
+    openItems: [],
     finishedAt: ctx.now,
   });
-  await workflowInsert(ctx.tx,'workflowRunEvaluations',{ runId: run.id, status: 'pending', createdAt: ctx.now, updatedAt: ctx.now });
-  await event(ctx, run, eventType, { reason: input.reason });
+  const draft = { findings: [], lessons: [], decision: 'no_change' as const, reason: CANCELED_BEFORE_EXECUTION };
+  await workflowInsert(ctx.tx,'workflowRunEvaluations',{
+    runId: run.id, status: 'final', version: 1, draft, appliedVersion: null, actor: { ...ctx.actor },
+    finalizedAt: ctx.now, createdAt: ctx.now, updatedAt: ctx.now,
+  });
+  await completeRun(ctx, run, await tasks(run), collaboration, { version: 1, decision: draft.decision, reason: draft.reason, applied_version: null });
+  await event(ctx, run, eventType, { reason, before_execution: true, evaluation: 'not_required' });
   return run;
 }

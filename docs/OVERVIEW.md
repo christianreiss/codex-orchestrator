@@ -252,8 +252,9 @@ worker computes it from the stored change-point history (Codex, Claude) or the
 window average (Grok, Kimi) and caches it; Overview → Provider (*Quota pace*),
 Accounts (*Quota pace* panel and per-account captions), `/auth` `quota_pool.pace`,
 `GET /auth/accounts`, `quota_get` and the Claude statusline all read that cache and
-render its server text. The verdict is Room to spare, On course, Too hot or Usage
-unavailable, with the band of rates that neither wastes nor runs dry and a rough
+render its server text. The verdict is Room to spare, On course, Tight (a dry span after an
+account has refilled), Too hot (dry within 24 h or before the next weekly reset, with its action)
+or Usage unavailable, with the band of rates that neither wastes nor runs dry and a rough
 agents figure. See `docs/interface-api.md` → *Quota pace*.
 
 Dashboard provider accounts use a shared card and quota-meter layout for ChatGPT,

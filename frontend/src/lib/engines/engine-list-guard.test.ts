@@ -23,6 +23,7 @@ describe("engine list guard", () => {
     "lib/components/setup/SeedAuthPanel.svelte": "default universe intersected with switched-on engines",
     "lib/components/settings/EngineMasterSwitches.svelte": "the switches that turn engines on again",
     "routes/(providers)/engines/+page.svelte": "the Engines management page, where switched-off engines are re-enabled or destroyed",
+    "routes/(providers)/accounts/+page.svelte": "one fixed query per engine (a reactive query list crashes on navigation); each is enabled only for engines in the fleet, and the page lists $fleet.enabled",
   };
 
   const RULES: { name: string; pattern: RegExp }[] = [

@@ -179,6 +179,8 @@ explicitly; an operator replaces a coordinator that is gone, without restarting 
    draft, read the current version, reconcile justified improvements and use a new UUID.
    Finalization publishes at most one version, freezes the report and closes run chat.
    A reasoned no_change is a complete evaluation. A crash leaves evaluation visibly open.
+   A run canceled before it ever started (request_cancel on a pending run) completes at
+   once as "canceled before execution": there is nothing to evaluate, so do not wait for one.
 5. End your user-facing answer with the returned report_url. Distinguish completed work,
    remaining uncertainty and checks actually run. If the original assignment came from
    agent_request, Conference or Wake, additionally report its bus work outcome with

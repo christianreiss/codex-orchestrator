@@ -11,7 +11,11 @@
 /** `util/engine.ts` `Engine`, written out because this file imports nothing. */
 type Engine = 'codex' | 'claude' | 'grok' | 'kimi';
 
-export type PaceVerdict = 'room' | 'on_course' | 'hot' | 'unknown';
+/**
+ * `hot`: the pool runs dry within 24 h or before the engine's next weekly reset, so the operator
+ * has to act (warning tone); `tight`: it runs dry later, after an account has refilled (neutral).
+ */
+export type PaceVerdict = 'room' | 'on_course' | 'tight' | 'hot' | 'unknown';
 export type PaceFreshness = 'fresh' | 'aged' | 'reset_passed' | 'assumed_reset' | 'unavailable';
 export type PaceMark = 'ahead' | 'behind' | 'on_pace';
 export type WindowRateBasis = 'history' | 'history_partial' | 'window_average' | null;
@@ -80,6 +84,12 @@ export interface PaceText {
   statusline: string;
   /** The 5-hour "right now" line. */
   right_now: string;
+  /**
+   * What to do about a dry forecast (`hot`, `tight`), for the always-visible line: the banked-reset
+   * advice when there is one, else the number of agents to stop, else "add an account". Null
+   * otherwise.
+   */
+  action: string | null;
 }
 
 export interface EnginePace {

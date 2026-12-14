@@ -46,6 +46,14 @@ test('engine emulation defaults off, persists independently, and explains resume
   expect(axe.violations).toEqual([]);
 });
 
+test('the fleet limit links to the per-account ceilings under Accounts, and back (D-19)', async ({ page }) => {
+  await setup(page);
+  await page.goto('/admin/limits#quotas');
+  const link = page.getByTestId('limits-account-policy-link');
+  await expect(link).toHaveAttribute('href', '/admin/accounts#account-policy');
+  await expect(page.locator('#quotas')).toContainText('"Prefer below", "Use up to"');
+});
+
 test('emulation controls reflow and remain operable in light and dark at phone width', async ({ page }) => {
   await setup(page);
   await page.setViewportSize({ width: 390, height: 844 });

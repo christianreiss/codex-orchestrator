@@ -56,7 +56,9 @@ describe('quota pace chart console fixtures', () => {
 
   it('cover the states the console shows', () => {
     const built = build();
-    expect(built.normal!.pace.verdict).toBe('hot');
+    // Dry on 06.12., days out and after Cod has refilled: Tight, not Too hot (D-17).
+    expect(built.normal!.pace.verdict).toBe('tight');
+    expect(built.normal!.pace.text.action).not.toBeNull();
     expect(built.normal!.pace.text.right_now).toBe('5 h: Private 0 %, Cod 40 % and Bay 20 % have room.');
     expect(built.room!.pace.text.right_now).toMatch(/have no 5-hour reading/);
     expect(built.no_reading!.pace.excluded).toEqual([{ account_id: 4, label: 'Spare', reason: 'no_reading' }]);

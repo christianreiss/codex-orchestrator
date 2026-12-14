@@ -23,7 +23,9 @@ describe("engine tab state", () => {
     assert.deepEqual(engineTabState(pool({ nearQuota: true, pace: "hot" }), NOW), { word: "Runs out before the reset", tone: "warning", reset: "resets in 2d" });
     assert.deepEqual(engineTabState(pool({ nearQuota: true, atLimit: true }), NOW), { word: "No account has room", tone: "warning", reset: "resets in 2d" });
     assert.deepEqual(engineTabState(pool({ nearQuota: true, atLimit: true, pooled: false, accounts: 1, usable: 1 }), NOW), { word: "At limit", tone: "warning", reset: "resets in 2d" });
-    assert.deepEqual(engineTabState(pool({ pace: "hot" }), NOW), { word: "Too hot", tone: "muted", reset: "resets in 2d" });
+    // Too hot runs dry within 24 h or before the next weekly reset (D-17): the operator acts; Tight does not yet.
+    assert.deepEqual(engineTabState(pool({ pace: "hot" }), NOW), { word: "Too hot", tone: "warning", reset: "resets in 2d" });
+    assert.deepEqual(engineTabState(pool({ pace: "tight" }), NOW), { word: "Tight", tone: "muted", reset: "resets in 2d" });
     assert.deepEqual(engineTabState(pool(), NOW), { word: "On course", tone: "muted", reset: "resets in 2d" });
   });
   it("leaves the word out while the pace is unread, and has no reset without one ahead", () => {

@@ -279,7 +279,7 @@ describe('GET /companion/v1/accounts', () => {
     const claude = (await companionAccounts(ctxOf(owner))).engines.find((e) => e.engine === 'claude')!;
     const counted = pace.accounts.find((a) => a.account_id === 1)!;
     expect(claude.pace).toEqual({
-      verdict: { room: 'room', on_course: 'on_course', hot: 'too_hot', unknown: 'no_data' }[pace.verdict],
+      verdict: { room: 'room', on_course: 'on_course', tight: 'too_hot', hot: 'too_hot', unknown: 'no_data' }[pace.verdict],
       confidence: pace.confidence, since: pace.verdict_since, with_room: pace.now.with_room, counted: pace.now.counted, computed_at: pace.computed_at,
     });
     const private1 = claude.accounts.find((a) => a.id === 1)!;

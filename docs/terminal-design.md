@@ -70,7 +70,7 @@ One word set across the console, the phone app and the terminal. The terminal us
 | Sign in | `Sign in again: run <prefix> login`, `Sign-in failed: run <prefix> doctor` | "Sign in" is the verb, "sign-in" the state. The command is `<prefix> login`. |
 | Quota windows | `5-hour`, `Weekly`, `Monthly` as row labels; `5-hour`, `weekly` in a row's detail line | The contract's `quota_window` words, never "5h window". Compact output and the account rows keep the keys `5h`, `7d`, `weekly`: they are a script interface and are not renamed. |
 | Fleet credential | `Credential check` | A console fact; the card shows none (section 1). |
-| Pace | the server's words: On course · Too hot · Room to spare | |
+| Pace | the server's words: On course · Tight · Too hot · Room to spare | |
 | Agent state | the words of `docs/contracts/agent-states.json` | See section 7. |
 | Activity counters | `running here`, `hosts in the last 30 min`, `syncs today (UTC)`, `syncs this month (UTC)` | The compact form keeps the keys `local procs`, `hosts 30m`, `syncs UTC day`, `syncs UTC month`. |
 | Checks | `Passed` · `Warning` · `Failed` | ASCII fallback `ok`, `warn`, `FAIL`. |

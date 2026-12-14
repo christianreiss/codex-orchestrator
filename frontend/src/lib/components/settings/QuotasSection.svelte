@@ -117,7 +117,7 @@
         max={100}
         bind:value={limitPercent}
       />
-      <p class="text-body-sm text-muted-foreground">The fleet limit: warn or refuse once a quota window is this full. Each account's quota reserve lowers it, never below 50.</p>
+      <p class="text-body-sm text-muted-foreground">The fleet limit: warn or refuse once a quota window is this full. Each account's quota reserve lowers it, never below 50. Which account new work goes to, and how far each is used ("Prefer below", "Use up to"), is the <a class="text-primary underline underline-offset-2" href={`${resolve("accounts")}#account-policy`} data-testid="limits-account-policy-link">distribution policy under Accounts</a>.</p>
     </div>
 
     <div class="grid gap-1.5">

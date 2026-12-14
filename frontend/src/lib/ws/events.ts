@@ -204,7 +204,8 @@ export const DEFAULT_INVALIDATIONS: WsInvalidationMap = {
   "transport.connected": [[]],
   "transport.resync": [[]],
   "agent_chat.attachment.changed": [["chat-attachments"]],
-  "agent_portal.sessions.changed": [["agent-sessions"], ["topology"], ["hosts"]],
+  // Workflow runs report whether their coordinator is attached (D-20).
+  "agent_portal.sessions.changed": [["agent-sessions"], ["topology"], ["hosts"], ["workflow-runs"]],
   "agent_session.native_stop": [["agent-sessions"], ["topology"], ["native-stop"]],
   // Hosts + overview dashboard counters
   // `setup` too: the checklist counts registered and synced hosts, and the

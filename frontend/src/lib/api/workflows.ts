@@ -46,6 +46,12 @@ export interface WorkflowRun {
   /** Why a paused or blocked run waits, from its latest pause or block. */
   last_control?: { action: "pause" | "block"; reason: string | null; actor: { kind: string | null; name: string | null; address_id: string | null }; at: string } | null;
   document?: WorkflowDocument; report?: Record<string, unknown> | null; results?: Record<string, unknown>; cancel_requested?: boolean;
+  /** D-20: whether the coordinator's exact process is attached now; null without a coordinator or once completed. Absent on an older server. */
+  coordinator_connected?: boolean | null;
+  /** D-20: what the operator has to do; `coordinator_not_connected` once the coordinator is gone past the reconnect grace. */
+  attention?: "coordinator_not_connected" | null;
+  /** D-20: when a detached coordinator will count as gone (no event says so); look again then. */
+  attention_due_at?: string | null;
 }
 export interface WorkflowEvent { id: string; sequence: number; type: string; actor: unknown; detail: unknown; created_at: string }
 export interface WorkflowPage<T> { enabled?: boolean; items: T[]; next_cursor: string | number | null }

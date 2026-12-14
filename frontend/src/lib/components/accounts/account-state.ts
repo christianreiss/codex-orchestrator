@@ -93,12 +93,19 @@ export function drainEndedNote(account: Pick<ProviderAccount, "drain">): { text:
 }
 
 /**
- * Whether a drain moves running sessions of this engine (every drain pulls
- * since 2026-11-30): Claude always switches live, any other engine once its
- * live switching is on (`liveSwitch` from `GET /admin/accounts/live-switch/:engine`;
- * unknown is off). Without it only new sessions come to the drained account.
+ * Whether running sessions of this engine switch accounts live: Claude always,
+ * any other engine once its live switching is on (`liveSwitch` from
+ * `GET /admin/accounts/live-switch/:engine`; unknown is off). Such an engine
+ * gets "Where sessions run" on Accounts (D-18).
  */
-export const drainMovesRunning = (engine: Engine, liveSwitch: boolean | null | undefined): boolean => engine === "claude" || liveSwitch === true;
+export const switchesLive = (engine: Engine, liveSwitch: boolean | null | undefined): boolean => engine === "claude" || liveSwitch === true;
+
+/**
+ * Whether a drain moves running sessions of this engine (every drain pulls
+ * since 2026-11-30): only where they switch live (`switchesLive`). Without it
+ * only new sessions come to the drained account.
+ */
+export const drainMovesRunning = switchesLive;
 
 /** Why "Drain…" cannot be used on this account, or null when it can. */
 export function drainUnavailable(account: ProviderAccount): string | null {

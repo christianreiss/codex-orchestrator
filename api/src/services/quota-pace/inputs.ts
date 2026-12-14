@@ -24,6 +24,7 @@ import { CHART_SPAN_MS, buildPaceChart } from './chart.js';
 import { paceBankedAdvice } from '../banked-resets/pace.js';
 import {
   buildEnginePace,
+  withBankedAction,
   type EnginePace,
   type PaceAccountInput,
   type PaceInput,
@@ -263,5 +264,6 @@ export async function computeEnginePace(
   const input = await collectPaceInput(db, keyring, engine, now);
   const pace = buildEnginePace(input, previous);
   const banked = engine === 'claude' ? await paceBankedAdvice(db, input, pace, now) : undefined;
-  return { ...pace, chart: buildPaceChart(input, pace), ...(banked ? { banked } : {}) };
+  const advised = withBankedAction(pace, banked?.line);
+  return { ...advised, chart: buildPaceChart(input, advised), ...(banked ? { banked } : {}) };
 }

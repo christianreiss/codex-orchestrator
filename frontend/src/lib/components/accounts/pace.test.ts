@@ -6,12 +6,14 @@ import type { EnginePace } from "../../api/accounts-pace";
 const modulePath: string = "./pace.ts";
 const pace = await import(modulePath) as typeof import("./pace");
 // Payloads computed by the server's `buildEnginePace` (worked examples A–C plus an unknown pool).
-const examples = JSON.parse(readFileSync(new URL("../../../../e2e/quota-pace-examples.json", import.meta.url), "utf8")) as Record<"room" | "on_course" | "hot" | "unknown", EnginePace>;
+const examples = JSON.parse(readFileSync(new URL("../../../../e2e/quota-pace-examples.json", import.meta.url), "utf8")) as Record<"room" | "on_course" | "tight" | "hot" | "unknown", EnginePace>;
 
 it("names every verdict in words with a matching badge tone", () => {
   assert.deepEqual(pace.VERDICTS.room, { label: "Room to spare", variant: "info" });
   assert.deepEqual(pace.VERDICTS.on_course, { label: "On course", variant: "secondary" });
-  assert.deepEqual(pace.VERDICTS.hot, { label: "Too hot", variant: "secondary" });
+  // D-17: Too hot (dry within 24 h or before the next weekly reset) warns; Tight is information.
+  assert.deepEqual(pace.VERDICTS.tight, { label: "Tight", variant: "secondary" });
+  assert.deepEqual(pace.VERDICTS.hot, { label: "Too hot", variant: "warning" });
   assert.deepEqual(pace.VERDICTS.unknown, { label: "Usage unavailable", variant: "outline" });
 });
 
