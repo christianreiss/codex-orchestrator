@@ -532,7 +532,9 @@ test.describe("Overview on a phone (coarse pointer)", () => {
     await page.goto("/admin/hosts/1");
     const crumb = page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Hosts" });
     await expect(crumb).toBeVisible();
-    expect((await crumb.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    const box = (await crumb.boundingBox())!;
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.width).toBeGreaterThanOrEqual(44);
     expect((await page.locator("a.skip-link").boundingBox())!.height).toBeGreaterThanOrEqual(44);
   });
 

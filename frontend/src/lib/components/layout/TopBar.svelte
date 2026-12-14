@@ -102,7 +102,7 @@
         {/if}
         <li class="inline break-words">
           {#if crumb.route}
-            <a href={resolve(crumb.route.slice(1))} class="rounded-sm text-muted-foreground underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center underline-offset-4 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">{crumb.label}</a>
+            <a href={resolve(crumb.route.slice(1))} class="rounded-sm text-muted-foreground underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:items-center underline-offset-4 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">{crumb.label}</a>
           {:else}
             <span class="font-semibold text-foreground" aria-current="page" title={crumb.label}>{crumb.label}</span>
           {/if}
