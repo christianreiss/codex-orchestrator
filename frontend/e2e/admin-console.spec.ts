@@ -573,7 +573,7 @@ test("Overview lists what needs you, counted like the owning pages and linked to
   });
   await page.goto("/admin/dashboard");
   const list = page.getByRole("list", { name: "Waiting on you" });
-  await expect(list.getByRole("link")).toHaveCount(6);
+  await expect(list.getByRole("link")).toHaveCount(5);
   // The soonest end is a live time with its exact instant, not a frozen phrase (INT-6).
   await expect(list.getByRole("link", { name: /banked reset/ }).locator("time")).toHaveAttribute("datetime", bankedEnd);
   const rows = await list.getByRole("link").evaluateAll((links) =>
@@ -582,7 +582,7 @@ test("Overview lists what needs you, counted like the owning pages and linked to
     // The only request is answered in place; its name still links to the access panel.
     ["build-01.example.test is asking for access", "/admin/hosts?insecure=1"],
     ["1 agent is waiting for your answer", "/admin/agents"],
-    ["Open access on 1 host", "/admin/hosts?insecure=1"],
+    // build-02's open access closes by itself: plain status on Hosts, not a row (C1).
     ["1 engine fails the credential check", "/admin/dashboard?tab=runner"],
     // Only the broken login waits on the operator: neither claude-2 at 92 % nor Grok's one account at 95 % is listed.
     ["1 account sign-in needs attention", "/admin/accounts?login=1"], // its login needs renewal
@@ -590,6 +590,7 @@ test("Overview lists what needs you, counted like the owning pages and linked to
   ]);
   await expect(list).not.toContainText("near quota");
   await expect(list).not.toContainText("feedback");
+  await expect(list).not.toContainText(/open access/i);
   // Near quota stays where quota is read: Grok's row says so in words.
   await expect(page.getByRole("table", { name: "Quota by engine" }).locator('tr[data-engine="grok"]')).toContainText("Near quota");
   // The rail's Agents hub counts the same agent as the Overview row (one rule, agents/inbox.ts).
@@ -603,8 +604,8 @@ test("Overview lists what needs you, counted like the owning pages and linked to
   await expect(tabs.getByRole("link", { name: /^Agents \(1 agent needs you\)$/ })).toBeVisible();
   await page.setViewportSize({ width: 1280, height: 720 });
   // The verdict sentence counts what the list counts; the quota table judges Claude as one pool.
-  // One per row: the request, the agent, the open access, the engine, the sign-in and the banked reset.
-  await expect(page.getByTestId("verdict-lead")).toHaveText("6 things need you");
+  // One per row: the request, the agent, the engine, the sign-in and the banked reset.
+  await expect(page.getByTestId("verdict-lead")).toHaveText("5 things need you");
   const claude = page.getByRole("table", { name: "Quota by engine" }).locator('tr[data-engine="claude"]');
   await expect(claude.getByTestId("engine-accounts")).toHaveText("2 accounts · 1 session");
   await expect(claude.getByTestId("engine-logins")).toContainText("2 of 2 OK");
@@ -2037,25 +2038,24 @@ test("the fleet-wide access chip reads as separate words", async ({ page }) => {
   await page.goto("/admin/dashboard");
   await expect(page.getByRole("banner").getByRole("link", { name: /^Open access for all hosts \d+m \d{2}s$/ })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.getByRole("banner").getByRole("link", { name: "Open access for all hosts", exact: true })).toBeVisible();
+  const chip = page.getByRole("banner").getByRole("link", { name: "Open access for all hosts", exact: true });
+  await expect(chip).toBeVisible();
+  // Plain status, not a warning (C1): no warning or danger tone.
+  await expect(chip).not.toHaveClass(/warning|destructive/);
 });
 
-test("temporary access is counted on every route and its link opens the panel on a direct load", async ({ page }) => {
+test("open access on a host is plain status: no top-bar chip; the access link opens the panel on a direct load", async ({ page }) => {
   const until = new Date(Date.now() + 600_000).toISOString();
   await installFixtures(page, (path) => path === "/admin/hosts/insecure"
     ? {
-        count: 2, active: 2, domains: [], domains_active: 0, fleet_window: { open: false, until: null, opened_at: null },
-        hosts: [
-          { id: 1, fqdn: "build-01.example.test", active: true, insecure_enabled_until: until, secure: false },
-          // Only in its grace period: the Hosts page does not count it as open either.
-          { id: 2, fqdn: "build-02.example.test", active: true, insecure_enabled_until: new Date(Date.now() - 60_000).toISOString(), secure: false },
-        ],
+        count: 1, active: 1, domains: [], domains_active: 0, fleet_window: { open: false, until: null, opened_at: null },
+        hosts: [{ id: 1, fqdn: "build-01.example.test", active: true, insecure_enabled_until: until, secure: false }],
       }
     : undefined);
-  // The badge counts the open window without the Hosts page ever being visited (the Overview says it in Needs you instead).
+  // It closes by itself, so nothing waits on the operator (C1): no chip on any route.
   await page.goto("/admin/activity");
-  const badge = page.getByRole("banner").getByRole("link", { name: "Open access on 1 host" });
-  await expect(badge).toHaveAttribute("href", "/admin/hosts?insecure=1");
+  await expect(page.getByRole("heading", { name: "Activity", level: 1 })).toBeVisible();
+  await expect(page.getByRole("banner").getByRole("link", { name: /open access/i })).toHaveCount(0);
   // A directly loaded access link opens the panel, then drops the parameter so
   // a reload does not reopen it.
   await page.goto("/admin/hosts?insecure=1");
@@ -2066,11 +2066,6 @@ test("temporary access is counted on every route and its link opens the panel on
   await page.reload();
   await expect(page.getByRole("heading", { name: "Hosts", level: 1 })).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  // The same link followed from another page lands in the panel too.
-  await page.goto("/admin/activity");
-  await badge.click();
-  await expect(page.getByRole("dialog", { name: "Open access" })).toBeVisible();
-  await expect(page).toHaveURL(/\/admin\/hosts$/);
 });
 
 

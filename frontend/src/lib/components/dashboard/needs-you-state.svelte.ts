@@ -9,14 +9,13 @@ import { fromStore } from "svelte/store";
 import { authStore } from "#lib/stores/auth.ts";
 import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
 import { insecureApprovalsPendingQuery } from "#lib/api/overview.ts";
-import { insecureSummaryQuery } from "#lib/api/insecure.ts";
 import { agentSessionsQueryOptions, type AgentSessionRow, type AgentSessionsResponse } from "#lib/api/agentSessions.ts";
 import type { InsecureApprovalsPending } from "#lib/api/overview.ts";
 import { accountsQuery } from "#lib/api/accounts.ts";
 import { quotaStopsQuery } from "#lib/api/quota-stops.ts";
 import { createRunnerStateQuery } from "#lib/api/runner.ts";
 import { ApiError } from "#lib/api/client.ts";
-import { accessSignal, accountsSignal, agentsSignal, resetsSignal, runnerSignal } from "./needs-you-signals";
+import { accountsSignal, agentsSignal, resetsSignal, runnerSignal } from "./needs-you-signals";
 import { needsYou, type NeedsYouId, type NeedsYouState, type Source } from "./needs-you";
 
 export interface NeedsYouReads {
@@ -40,7 +39,6 @@ export function createNeedsYou(): NeedsYouReads {
 
   // Same keys as the rail alert, top bar, Agents, Accounts and Runner views.
   const approvals = insecureApprovalsPendingQuery();
-  const access = insecureSummaryQuery();
   const accounts = accountsQuery();
   const runner = createRunnerStateQuery();
   // Same key as the Accounts section; quota.stops.changed keeps it current.
@@ -62,7 +60,6 @@ export function createNeedsYou(): NeedsYouReads {
       agents: sessions.data?.enabled === false
         ? { status: "hidden" }
         : read(canReadAgents, sessions, (data) => agentsSignal(data.sessions ?? [])),
-      access: read(canReadHosts, access, (data) => accessSignal(data.hosts ?? [], data.fleet_window)),
       runner: read(auth.can("admin.read"), runner, (data) => runnerSignal(data.runner, fleetState.enabled)),
       accounts: read(auth.can("auth.read_metadata"), accounts, (data) => accountsSignal(data.accounts ?? [], fleetState.isEnabled, auth.can("auth.login"))),
       resets: read(auth.can("auth.read_metadata"), accounts, (data) => resetsSignal(data.accounts ?? [], fleetState.isEnabled)),
@@ -78,7 +75,6 @@ export function createNeedsYou(): NeedsYouReads {
       const refetch: Record<NeedsYouId, () => unknown> = {
         approvals: () => approvals.refetch(),
         agents: () => sessions.refetch(),
-        access: () => access.refetch(),
         runner: () => runner.refetch(),
         accounts: () => accounts.refetch(),
         resets: () => accounts.refetch(),

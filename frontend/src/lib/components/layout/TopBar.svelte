@@ -3,7 +3,7 @@
   import { createQuery } from "@tanstack/svelte-query";
   import * as Tooltip from "#lib/components/ui/tooltip/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
-  import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
+  import LockOpen from "@lucide/svelte/icons/lock-open";
   import Inbox from "@lucide/svelte/icons/inbox";
   import Search from "@lucide/svelte/icons/search";
   import Pause from "@lucide/svelte/icons/pause";
@@ -16,7 +16,6 @@
   import { pageLabel } from "#lib/stores/page-label.ts";
   import { commandPalette } from "#lib/stores/command-palette.ts";
   import { insecureSummaryQuery } from "#lib/api/insecure.ts";
-  import { isInsecureWindowActive } from "#lib/api/hosts.ts";
   import { wsStatus } from "#lib/stores/ws-status.ts";
   import { feedbackApi, feedbackKeys } from "#lib/api/feedback.ts";
   import { authStore } from "#lib/stores/auth.ts";
@@ -45,20 +44,16 @@
   );
   const openReports = $derived(canReadFeedback ? (feedbackSummary.data?.open ?? 0) : 0);
 
-  // Temporary access comes from the fleet-wide summary (kept current by the
-  // `host.updated` and `insecure.*` invalidations), so the badge is right on
-  // every route and on a direct load, not only after visiting /hosts. Windows
-  // are counted with the Hosts page's own rule.
+  // Open access closes by itself, so it is plain status, never a warning (operator rule C1): a
+  // host's open access shows on Hosts only; open access for all hosts is a state of the whole
+  // fleet and keeps one neutral chip on every route, from the fleet-wide summary (kept current by
+  // the `host.updated` and `insecure.*` invalidations).
   const insecureSummary = insecureSummaryQuery();
-  const activeWindows = $derived((insecureSummary.data?.hosts ?? []).filter((host) => isInsecureWindowActive(host)).length);
-  // A fleet-wide auto-allow outranks the per-host count: it is a state of the
-  // whole fleet.
   const fleetWindowUntil = $derived.by(() => {
     const fleet = insecureSummary.data?.fleet_window;
     return fleet?.open ? (fleet.until ?? null) : null;
   });
   const path = $derived(page.url.pathname.replace(base, "") || "/");
-  const onOverview = $derived(path === "/dashboard");
   // A detail page names its object (a host's FQDN) once it has loaded.
   const breadcrumbs = $derived(getBreadcrumbs(path, $pageLabel?.path === page.url.pathname ? $pageLabel.label : undefined));
   // Connected is the normal state and takes no room; only a connection that
@@ -91,6 +86,7 @@
   // corners. Status chips differ only by tone (DESIGN.md §4, shell layout).
   const chip = "inline-flex min-h-9 pointer-coarse:min-h-11 shrink-0 items-center gap-1.5 rounded border px-2 text-body-sm font-medium outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring";
   const tones = {
+    neutral: "border-input bg-background text-foreground hover:bg-muted",
     info: "border-info/30 bg-info-muted text-info-muted-foreground hover:border-info/60",
     warning: "border-warning/30 bg-warning-muted text-warning-muted-foreground hover:border-warning/60",
     danger: "border-destructive/40 bg-destructive-muted text-destructive-muted-foreground hover:border-destructive/70",
@@ -131,13 +127,8 @@
       </Tooltip.Provider>
     {/if}
     {#if fleetWindowUntil}
-      <a href={resolve("hosts?insecure=1")} class={cn(chip, tones.danger)}>
-        <AlertTriangle class="h-4 w-4 shrink-0" aria-hidden="true" /><span class="max-sm:sr-only">Open access for all hosts</span><span class="sm:hidden" aria-hidden="true">All hosts open</span><InsecureCountdown until={fleetWindowUntil} class="hidden border-0 bg-transparent p-0 font-sans tabular-nums text-current sm:inline" />
-      </a>
-    {:else if activeWindows > 0 && !onOverview}
-      <!-- On the Overview, Needs you is the one place for open access (one fact, one place). -->
-      <a href={resolve("hosts?insecure=1")} class={cn(chip, tones.warning)} aria-label={`Open access on ${activeWindows} ${activeWindows === 1 ? "host" : "hosts"}`}>
-        <AlertTriangle class="h-4 w-4 shrink-0" aria-hidden="true" /><span class="tabular-nums">{activeWindows}</span> open access
+      <a href={resolve("hosts?insecure=1")} class={cn(chip, tones.neutral)}>
+        <LockOpen class="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="max-sm:sr-only">Open access for all hosts</span><span class="sm:hidden" aria-hidden="true">All hosts open</span><InsecureCountdown until={fleetWindowUntil} class="hidden border-0 bg-transparent p-0 font-sans tabular-nums text-current sm:inline" />
       </a>
     {/if}
     {#if openReports > 0}

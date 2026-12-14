@@ -1,7 +1,6 @@
 import type { FastifyRequest } from 'fastify';
 import type { RouteContext } from '../../index.js';
 import type { Capability } from '../../../security/capabilities.js';
-import { ownerRuntimeFor } from '../../../control-plane/state/runtime.js';
 import { readFleetEngineState } from '../../../services/engine-switch.js';
 import { InsecureWindowAdminService } from '../../../services/insecure-window-admin.js';
 import { makeAdminEventsWriter } from '../../../services/admin-events-writer.js';
@@ -14,7 +13,6 @@ import { createRunnerClient } from '../../../services/runner-client.js';
 import { listConsoleAccounts } from '../accounts/index.js';
 import { withSleepingLiveness } from '../../../services/companion/remote.js';
 import {
-  accessSignal,
   accountsSignal,
   resetsSignal,
   agentsSignal,
@@ -66,17 +64,6 @@ export function createStartersReader(ctx: RouteContext, log: FastifyRequest['log
         if (!(await portal.isEnabled())) return null; // the module is off: hidden, like the Overview
         const snapshot = await portal.listAgentsSnapshot();
         return agentsSignal(await withSleepingLiveness(ctx, snapshot.sessions));
-      }),
-      access: await read(can('hosts.read'), async () => {
-        // The same read `GET /admin/hosts/insecure` answers with (it closes a lapsed fleet window first).
-        await insecure.sweepIfLapsed();
-        const window = await insecure.fleetWindowState();
-        const owner = ownerRuntimeFor(ctx.db);
-        const rows = owner.state.snapshot().hosts.all().filter((h) => h.internalRole === null);
-        const open = rows
-          .filter((h) => h.secure !== 1)
-          .map((h) => ({ secure: false, insecure_enabled_until: h.insecureEnabledUntil ? new Date(h.insecureEnabledUntil).toISOString() : null }));
-        return accessSignal(open, { open: window.open, until: window.until ? window.until.toISOString() : null }, now);
       }),
       runner: await read(can('admin.read'), async () => runnerSignal(await runner.status(), enabled)),
       accounts: await read(can('auth.read_metadata'), async () => accountsSignal(await consoleAccounts(), enabled, can('auth.login'), now)),
