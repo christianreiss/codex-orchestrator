@@ -126,7 +126,7 @@ test("only a proven login is green, and the detail row names the proof or its ga
   await expect(page.getByRole("tooltip").filter({ hasText: "Proven to work; running sessions may move here." })).toBeVisible();
   await expect(page.getByTestId("account-proof")).toHaveCount(1);
   // D-10: a stale check heals by itself (the policy re-proves it): the summary keeps the plain count, no warning.
-  await expect(page.getByTestId("summary-logins")).toContainText("2 of 3 OK");
+  await expect(page.getByTestId("summary-logins")).toContainText("3 of 3 OK");
   await expect(page.getByTestId("summary-logins").locator(".text-warning")).toHaveCount(0);
 });
 

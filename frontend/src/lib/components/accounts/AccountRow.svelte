@@ -214,7 +214,7 @@
             <!-- The one call to action (D-11): the server's verdict when it advises spending one. -->
             {#if bankedTag.action}
               {@const act = bankedTag.action}
-              <span class="text-caption font-medium text-warning" data-testid="account-banked-action">{act.word}{#if act.until}{" · until "}<time datetime={act.until} title={formatDateTime(act.until)}>{Date.parse(act.until) - Date.now() < 86_400_000 ? formatTime(act.until) : formatDateTime(act.until)}</time>{:else if act.corridor}{" "}<span title={`${formatDateTime(act.corridor.from)} to ${formatDateTime(act.corridor.until)}`}>{formatRange(act.corridor.from, act.corridor.until)}</span>{/if}</span>
+              <span class="whitespace-normal text-caption font-medium text-warning" data-testid="account-banked-action">{act.word}{#if act.until}{" · until "}<time datetime={act.until} title={formatDateTime(act.until)}>{Date.parse(act.until) - Date.now() < 86_400_000 ? formatTime(act.until) : formatDateTime(act.until)}</time>{:else if act.corridor}{" "}<span title={`${formatDateTime(act.corridor.from)} to ${formatDateTime(act.corridor.until)}`}>{formatRange(act.corridor.from, act.corridor.until)}</span>{/if}</span>
             {/if}
             {#if bankedTag.caption}<span class="text-caption text-muted-foreground">{bankedTag.caption}</span>{/if}
           </span>
