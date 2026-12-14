@@ -60,7 +60,7 @@
     {#if preparation.phase === "clarifying"}
       <WorkflowRunForm {run} {definition} allowed={allowed && !review.isPending} {errors} bind:dirty />
     {:else}
-      <details class="mb-4"><summary class="cursor-pointer py-2 text-body font-semibold">Correct answers or add a question</summary><div class="mt-3"><WorkflowRunForm {run} {definition} allowed={allowed && !review.isPending} {errors} bind:dirty /></div></details>
+      <details class="mb-4"><summary class="cursor-pointer py-2 text-body font-semibold">{preparation.confirmation ? "Change answers (withdraws the confirmation)" : "Change answers (withdraws the summary)"}</summary><div class="mt-3"><WorkflowRunForm {run} {definition} allowed={allowed && !review.isPending} {errors} bind:dirty /></div></details>
     {/if}
   {/if}
   {#if summary}

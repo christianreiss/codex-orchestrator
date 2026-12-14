@@ -189,8 +189,12 @@ test("clarification saves incomplete answers, reviews explicit approval, retries
   await page.getByRole("button",{name:"Confirm execution summary",exact:true}).click();
   await expect(page.getByText("Ready for an agent to start execution.",{exact:false})).toBeVisible();
   const confirms=state.calls.filter(c=>c.body.action==="confirm_summary");expect(confirms).toHaveLength(2);expect(confirms[0].body).toEqual(confirms[1].body);
-  await page.getByText("Correct answers or add a question",{exact:true}).click();
+  await page.getByText("Change answers (withdraws the confirmation)",{exact:true}).click();
+  // Saving reopens clarification on the server: nothing to save until an answer changes, and the form says what saving does.
+  await expect(page.getByRole("button",{name:"Save answers",exact:true})).toBeDisabled();
+  await expect(page.getByText("Saving returns this run to clarification; you will review and confirm again.",{exact:true})).toBeVisible();
   await page.getByRole("textbox",{name:"Release name",exact:true}).fill("release-43");
+  await expect(page.getByRole("button",{name:"Save answers",exact:true})).toBeEnabled();
   await page.getByRole("button",{name:"Save answers",exact:true}).click();
   await expect(page.getByRole("button",{name:"Review execution summary",exact:true})).toBeVisible();
   await expect(page.getByRole("textbox",{name:"Additional agreements (optional)",exact:true})).toHaveValue("Use existing network");

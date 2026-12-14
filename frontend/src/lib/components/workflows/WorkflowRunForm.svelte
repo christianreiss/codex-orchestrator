@@ -26,6 +26,8 @@
     initialized = true;
   });
   const client = useQueryClient();
+  /** The run is past clarification: saving withdraws its summary or confirmation. */
+  const withdraws = $derived(!!run?.preparation && run.preparation.phase !== "clarifying");
   const save = createMutation(() => ({ mutationFn: () => {
     const fingerprint = JSON.stringify({ title, inputs, questions, expected });
     if (request?.fingerprint !== fingerprint) request = { fingerprint, id: crypto.randomUUID() };
@@ -34,7 +36,7 @@
   }, onSuccess: async result => { dirty = false; saved = true; request = null; conflictHead = null; await client.invalidateQueries({ queryKey: workflowRunKeys.all }); if (!run) await goto(resolve(`workflows/runs/${result.run_id}`)); } }));
 </script>
 <DraftGuard {dirty} />
-<form class="max-w-3xl space-y-6" oninput={() => dirty = true} onsubmit={e => { e.preventDefault(); save.mutate(); }}>
+<form class="max-w-3xl space-y-6" oninput={() => dirty = true} onsubmit={e => { e.preventDefault(); if (run && !dirty) return; save.mutate(); }}>
   <p class="text-body-sm text-muted-foreground">{run ? "Save your answers, then review the execution summary." : `Uses workflow version ${definition.version}. Save the request first, then clarify questions and confirm the summary. Preparation does not start an agent.`} Secret values belong in the Secrets Store.</p>
   <fieldset disabled={!allowed || save.isPending} class="min-w-0 space-y-4">
     <legend class="text-body font-semibold">Request</legend>
@@ -90,5 +92,7 @@
       {#if conflictHead.status === "pending"}<Button type="button" variant="outline" onclick={() => { expected = conflictHead!.version; request = null; conflictHead = null; }}>I reviewed the saved answers; keep my draft</Button>{:else}<p class="text-body-sm">This run has left preparation. Its answers can no longer be changed.</p>{/if}
     </div>{/if}
   {/if}
-  <Button type="submit" variant={run && !dirty ? "outline" : "default"} disabled={!allowed || save.isPending}>{run ? "Save answers" : "Prepare run"}</Button>
+  {#if withdraws}<p class="text-body-sm text-muted-foreground">Saving returns this run to clarification; you will review and confirm again.</p>{/if}
+  <!-- Saving an existing run always reopens clarification on the server, so an unchanged form has nothing to save. -->
+  <Button type="submit" variant={run && !dirty ? "outline" : "default"} disabled={!allowed || save.isPending || (!!run && !dirty)}>{run ? "Save answers" : "Prepare run"}</Button>
 </form>

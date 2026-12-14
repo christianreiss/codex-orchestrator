@@ -38,7 +38,9 @@ summary**. Check the goal, answers, agreements and planned tasks, then choose
 **Confirm execution summary**, or explicitly approve it in conversation.
 
 Execution waits for that confirmation. Correcting an answer requires a new review
-and confirmation. Confirmation does not launch an agent; give the continuation
+and confirmation: the disclosure reads **Change answers (withdraws the summary)**
+or **(withdraws the confirmation)**, the form says that saving returns the run to
+clarification, and **Save answers** stays disabled until an answer changes. Confirmation does not launch an agent; give the continuation
 assignment to an existing agent. This also applies to new runs from older templates
 and templates without questions. Already existing runs retain their original flow.
 The final report preserves the confirmed request and its history alongside results.
