@@ -41,7 +41,6 @@
     SETUP_STEPS,
     createProbeRunnerMutation,
     createSetupWizardMutation,
-    credentialStateOf,
     defaultEnginesOf,
     isSetupStep,
     setupStatusQuery,
@@ -114,8 +113,9 @@
             criticalComplete: data.critical_complete,
             enginesAnswered: data.wizard.engines !== null,
             credentialsVerified:
-              engines.length > 0 && engines.every((engine) => credentialStateOf(data, engine) === "verified"),
-            fleetDefaultsSaved: data.next_actions.some((a) => a.id === "fleet_defaults" && a.complete),
+              engines.length > 0 &&
+              engines.every((engine) => (data.credentials?.[engine] ?? (data.canonical_auth?.[engine] ? "verified" : "none")) === "verified"),
+            fleetDefaultsSaved: (data.next_actions ?? []).some((a) => a.id === "fleet_defaults" && a.complete),
             hostCount: data.hosts?.total ?? 0,
           })
         : null,

@@ -18,7 +18,7 @@ const cases: Array<{ name: string; paths: string[]; url: string; heading: string
   { name: "connection graph", paths: ["/admin/topology"], url: "/admin/agents?view=graph", heading: "Agents", message: /topology.*missing/i },
   { name: "model tiers", paths: ["/admin/model-tiers"], url: "/admin/settings?group=agents#model-tiers", heading: "Settings", message: /model tiers.*missing/i },
   { name: "speech input", paths: ["/admin/speech-input"], url: "/admin/settings?group=rollout#speech-input", heading: "Settings", message: /speech input.*missing/i },
-  { name: "communicator API level", paths: ["/admin/communicator/api-version"], url: "/admin/settings?group=rollout", heading: "Settings", message: /communicator API level.*missing/i },
+  { name: "communicator API level", paths: ["/admin/communicator/api-version"], url: "/admin/hosts", heading: "Hosts", message: /communicator API level.*missing/i },
   { name: "server retention", paths: ["/admin/server-retention"], url: "/admin/settings#retention", heading: "Settings", message: /server retention.*missing/i },
   { name: "host daemons in the host list", paths: ["/admin/host-daemons"], url: "/admin/hosts", heading: "Hosts", message: /console\.example\.test/ },
   { name: "delivery log", paths: ["/admin/agent-messaging/messages"], url: `/admin/agent-messaging?view=deliveries&conversation_id=${CONVERSATION}`, heading: "Messaging", message: /messages.*missing/i },

@@ -6,6 +6,7 @@
    * below the level updates by itself), so nothing here is a warning.
    */
   import { formatDateTime } from "#lib/utils/format.ts";
+  import { StateBlock } from "#lib/components/page/index.ts";
   import { Table } from "#lib/components/ui/table/index.ts";
   import { communicatorApiQuery, type ApiLevelCounts } from "#lib/api/communicator-api.ts";
 
@@ -23,7 +24,9 @@
   const hosts = $derived(levels?.clients.hosts ?? null);
 </script>
 
-{#if levels && hosts}
+{#if query.isError}
+  <StateBlock state="error" cause={query.error} message={`Host agent protocol level could not be loaded: ${query.error.message}`} onRetry={() => void query.refetch()} retryLabel="Retry protocol level" />
+{:else if levels && hosts}
   <details class="text-body-sm text-muted-foreground" id="host-agent-levels">
     <summary class="cursor-pointer">
       Host agent protocol: level {levels.api_version}, minimum {levels.min_api}

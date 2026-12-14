@@ -27,7 +27,7 @@
       title: "Navigation",
       entries: [
         { keys: [modKey, "K"], description: "Open command palette" },
-        { keys: ["/"], description: "Open command palette" },
+        { keys: ["/"], description: "Open command palette without a modifier key" },
         { keys: ["Esc"], description: "Close the active overlay" },
       ],
     },

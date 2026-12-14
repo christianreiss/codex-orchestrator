@@ -82,7 +82,7 @@
 
   {#if effective && preview.canRenderEffective}
     <div class="flex flex-wrap items-end gap-2">
-      <div class="min-w-48 flex-1 space-y-1.5">
+      <div class="min-w-0 flex-1 basis-48 space-y-1.5">
         <Label for="agents-preview-host">Host</Label>
         <!-- The host is part of the query key, so switching it re-renders in place. -->
         <Select.Root type="single" value={preview.previewHostId} onValueChange={(value) => (preview.previewHostId = value ?? "")}>
@@ -96,7 +96,7 @@
           </Select.Content>
         </Select.Root>
       </div>
-      <div class="w-32 space-y-1.5">
+      <div class="min-w-0 basis-32 space-y-1.5">
         <Label for="agents-preview-engine">Engine</Label>
         <Select.Root type="single" value={preview.previewEngine} onValueChange={(value) => { if (value) preview.previewEngine = value as typeof preview.previewEngine; }}>
           <Select.Trigger id="agents-preview-engine">{engineLabel(preview.previewEngine)}</Select.Trigger>
