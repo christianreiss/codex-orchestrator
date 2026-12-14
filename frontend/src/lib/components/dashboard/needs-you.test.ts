@@ -51,22 +51,17 @@ describe("needs you", () => {
     assert.equal(needsYou({ ...base, accounts: ok({ attention: 1, renew: null }) }).rows[0]!.href, "/accounts");
   });
 
-  it("names banked resets that expire within 10 days and carries the soonest end", () => {
-    const row = needsYou({ ...quiet, resets: ok({ expiring: 2, useNow: 1, firstExpiry: "2026-12-06T10:00:00.000Z" }) }).rows[0]!;
+  it("lists banked resets only on the server's advice, in the warning tone (D-11)", () => {
+    const row = needsYou({ ...quiet, resets: ok({ useNow: 2, inWindow: 1 }) }).rows[0]!;
     assert.deepEqual(row, {
-      id: "resets", count: 2, tone: "warning", href: "/accounts?engine=claude",
-      text: "2 banked resets expire within 10 days", detail: "1 banked reset is worth using now", until: "2026-12-06T10:00:00.000Z", untilLead: "the first",
+      id: "resets", count: 3, tone: "warning", href: "/accounts?engine=claude",
+      text: "2 banked resets are worth using now", detail: "1 banked reset is worth using in its window",
     });
-    // One reset has no "first": the sentence continues with the time alone.
-    const single = needsYou({ ...quiet, resets: ok({ expiring: 1, useNow: 0, firstExpiry: "2026-12-06T10:00:00.000Z" }) }).rows[0]!;
-    assert.equal(single.text, "1 banked reset expires within 10 days");
-    assert.equal(single.until, "2026-12-06T10:00:00.000Z");
-    assert.equal("untilLead" in single, false);
-    // Nothing expiring: the row leads with the advice and names no end.
-    const advice = needsYou({ ...quiet, resets: ok({ expiring: 0, useNow: 1, firstExpiry: null }) }).rows[0]!;
-    assert.equal(advice.text, "1 banked reset is worth using now");
-    assert.equal(advice.tone, "info");
-    assert.equal("until" in advice, false);
+    const later = needsYou({ ...quiet, resets: ok({ useNow: 0, inWindow: 2 }) }).rows[0]!;
+    assert.equal(later.text, "2 banked resets are worth using in their window");
+    assert.equal(later.tone, "warning");
+    // Nothing advised: no row, whatever expires (an unneeded reset lapses harmlessly).
+    assert.deepEqual(needsYou({ ...quiet, resets: ok({ useNow: 0, inWindow: 0 }) }).rows, []);
   });
 
   it("lists one row per signal, in order, each with a count and its owning page", () => {

@@ -637,8 +637,8 @@ test("Overview lists what needs you, counted like the owning pages and linked to
           // One banked reset ends in 8 d 12 h (inside the 10-day window), one in 40 days (not listed).
           banked_resets: { checked_at: new Date().toISOString(), eligible_at: null, source: "host", eligible: true, ineligible_reason: null, cooldown_until: null, available: 2, usable: 2, used: 0, next_expiry_at: bankedEnd, likely_new_grant: null,
             grants: [
-              { grant_key: "a".repeat(64), label: "One full limit reset", kind: "weekly", state: "usable", resets_total: 1, resets_left: 1, starts_at: null, ends_at: bankedEnd, clears: ["seven_day"], percent_used: {}, paused: false, usable_now: true, use_requires_limit: false, unavailable_reason: null, advice: null },
-              { grant_key: "b".repeat(64), label: "One full limit reset", kind: "weekly", state: "usable", resets_total: 1, resets_left: 1, starts_at: null, ends_at: new Date(Date.now() + 40 * 86_400_000).toISOString(), clears: ["seven_day"], percent_used: {}, paused: false, usable_now: true, use_requires_limit: false, unavailable_reason: null, advice: null },
+              { grant_key: "a".repeat(64), label: "One full limit reset", kind: "weekly", state: "usable", resets_total: 1, resets_left: 1, starts_at: null, ends_at: bankedEnd, clears: ["seven_day"], percent_used: {}, paused: false, usable_now: true, use_requires_limit: false, unavailable_reason: null, advice: { state: "hold", from: null, until: null, gain_hours: null, text: "Keep" } },
+              { grant_key: "b".repeat(64), label: "One full limit reset", kind: "weekly", state: "usable", resets_total: 1, resets_left: 1, starts_at: null, ends_at: new Date(Date.now() + 40 * 86_400_000).toISOString(), clears: ["seven_day"], percent_used: {}, paused: false, usable_now: true, use_requires_limit: false, unavailable_reason: null, advice: { state: "use_now", from: null, until: null, gain_hours: null, text: "Use now" } },
             ] } }),
         // Grok's only account is at 95 %: full, but it waits on its reset, not on the operator.
         account(4, "grok", { usage: { fetched_at: null, stale: false, short_used_percent: null, short_resets_at: null, weekly_used_percent: null, weekly_resets_at: null,
@@ -653,8 +653,6 @@ test("Overview lists what needs you, counted like the owning pages and linked to
   await page.goto("/admin/dashboard");
   const list = page.getByRole("list", { name: "Needs you" });
   await expect(list.getByRole("link")).toHaveCount(5);
-  // The soonest end is a live time with its exact instant, not a frozen phrase (INT-6).
-  await expect(list.getByRole("link", { name: /banked reset/ }).locator("time")).toHaveAttribute("datetime", bankedEnd);
   const rows = await list.getByRole("link").evaluateAll((links) =>
     links.map((link) => [link.textContent?.replace(/\s+/g, " ").trim(), link.getAttribute("href")]));
   expect(rows).toEqual([
@@ -665,7 +663,8 @@ test("Overview lists what needs you, counted like the owning pages and linked to
     ["1 engine fails the credential check", "/admin/dashboard#runner"],
     // Only the broken login waits on the operator: neither claude-2 at 92 % nor Grok's one account at 95 % is listed.
     ["1 account sign-in needs attention", "/admin/accounts?login=1"], // its login needs renewal
-    ["1 banked reset expires within 10 days, in 8 d 12 h", "/admin/accounts?engine=claude"],
+    // Only the server's advice counts (D-11): the reset ending in 8 days is advised to keep, the later one to use now.
+    ["1 banked reset is worth using now", "/admin/accounts?engine=claude"],
   ]);
   await expect(list).not.toContainText("near quota");
   await expect(list).not.toContainText("feedback");

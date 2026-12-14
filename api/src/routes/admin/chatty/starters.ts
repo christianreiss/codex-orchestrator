@@ -69,7 +69,7 @@ export function createStartersReader(ctx: RouteContext, log: FastifyRequest['log
       }),
       runner: await read(can('admin.read'), async () => runnerSignal(await runner.status(), enabled)),
       accounts: await read(can('auth.read_metadata'), async () => accountsSignal(await consoleAccounts(), enabled, can('auth.login'), now)),
-      resets: await read(can('auth.read_metadata'), async () => resetsSignal(await consoleAccounts(), enabled, now)),
+      resets: await read(can('auth.read_metadata'), async () => resetsSignal(await consoleAccounts(), enabled)),
       stops: await read(can('agent_messaging.read'), async () => (await listQuotaStops(ctx.db, { all: false })).actionable_count),
     };
     const state = needsYou(sources);

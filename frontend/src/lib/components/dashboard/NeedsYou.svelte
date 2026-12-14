@@ -135,7 +135,7 @@
             {:else if row.tone === "info"}<TONE_ICON.info class="h-4 w-4 shrink-0 text-info" aria-hidden="true" data-glyph="info" />
             {:else}<TONE_ICON.warning class="h-4 w-4 shrink-0 text-warning" aria-hidden="true" data-glyph="warning" />{/if}
             <span class="min-w-0 flex-1">
-              <span class="block">{row.text}{#if row.until}, {#if row.untilLead}{row.untilLead}{" "}{/if}<Timestamp value={row.until} compact live />{/if}</span>
+              <span class="block">{row.text}</span>
               {#if row.detail}<span class="block text-body-sm text-muted-foreground">{row.detail}</span>{/if}
             </span>
             <ChevronRight class="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />

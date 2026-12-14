@@ -24,7 +24,7 @@ describe('Chatty starters: the Overview Needs-you rules on the server', () => {
     const agents = agentsSignal(fixture.agents.sessions);
     const runner = runnerSignal(fixture.runner, fixture.enabled_engines);
     const accounts = accountsSignal(fixture.accounts, fixture.enabled_engines, fixture.can_login, now);
-    const resets = resetsSignal(fixture.accounts, fixture.enabled_engines, now);
+    const resets = resetsSignal(fixture.accounts, fixture.enabled_engines);
     expect({ agents, runner, accounts, resets }).toEqual({
       agents: fixture.expected.agents,
       runner: fixture.expected.runner,
@@ -75,14 +75,18 @@ describe('Chatty starters: the Overview Needs-you rules on the server', () => {
     expect(accountsSignal([fixture.accounts[3]], ['claude'], false, now).renew).toBeNull();
   });
 
-  it('does not list an account for being near quota, and lists banked resets from 10 days before they end', () => {
+  it('does not list an account for being near quota, and counts banked resets only on the advice to use them', () => {
     // codex 1 is at 90 % and the only codex account: full, but nobody is waited on.
     const full = accountsSignal([fixture.accounts[0]], ['codex'], true, now);
     expect(full).toEqual({ attention: 0, renew: null, engine: null });
     expect(needsYou({ ...emptyInput(), accounts: ok(full) })).toEqual({ rows: [], failed: [], calm: true });
-    const grant = (ends_at: string) => [{ engine: 'claude', banked_resets: { grants: [{ state: 'usable', resets_left: 1, ends_at }] } }];
-    expect(resetsSignal(grant('2026-12-09T14:00:00.000Z'), ['claude'], now)).toMatchObject({ expiring: 1, firstExpiry: '2026-12-09T14:00:00.000Z' });
-    expect(resetsSignal(grant('2026-12-09T14:00:00.001Z'), ['claude'], now)).toMatchObject({ expiring: 0, firstExpiry: null });
+    const grant = (advice?: string) => [{ engine: 'claude', banked_resets: { grants: [{ state: 'usable', resets_left: 1, ends_at: '2026-11-30T14:00:00.000Z', ...(advice ? { advice: { state: advice } } : {}) }] } }];
+    // Ending tomorrow is no task by itself (D-11): only use_now and window count.
+    expect(resetsSignal(grant(), ['claude'])).toEqual({ useNow: 0, inWindow: 0 });
+    expect(resetsSignal(grant('hold'), ['claude'])).toEqual({ useNow: 0, inWindow: 0 });
+    expect(resetsSignal(grant('expires_unused'), ['claude'])).toEqual({ useNow: 0, inWindow: 0 });
+    expect(resetsSignal(grant('use_now'), ['claude'])).toEqual({ useNow: 1, inWindow: 0 });
+    expect(resetsSignal(grant('window'), ['claude'])).toEqual({ useNow: 0, inWindow: 1 });
   });
 
   it('never lists an account for its quota reserve', () => {

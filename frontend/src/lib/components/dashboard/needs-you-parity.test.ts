@@ -30,7 +30,7 @@ describe("Needs you parity fixture", () => {
     const agents = agentsSignal(fixture.agents.sessions);
     const runner = runnerSignal(fixture.runner, enabled);
     const accounts = accountsSignal(fixture.accounts, (engine: string) => enabled.includes(engine), fixture.can_login);
-    const resets = resetsSignal(fixture.accounts, (engine: string) => enabled.includes(engine), now);
+    const resets = resetsSignal(fixture.accounts, (engine: string) => enabled.includes(engine));
     assert.deepEqual({ agents, runner, accounts, resets }, {
       agents: fixture.expected.agents, runner: fixture.expected.runner, accounts: fixture.expected.accounts, resets: fixture.expected.resets,
     });

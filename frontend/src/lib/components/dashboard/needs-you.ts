@@ -47,10 +47,10 @@ export interface NeedsYouInput {
    */
   accounts: Source<{ attention: number; renew?: number | null; engine?: string | null }>;
   /**
-   * Claude banked resets of switched-on engines: expiring within 10 days (`firstExpiry`: the soonest
-   * of those ends), and worth using now. Absent: hidden.
+   * Claude banked resets of switched-on engines the server advises spending: now (`useNow`) or in
+   * a recommended window (`inWindow`). Absent: hidden.
    */
-  resets?: Source<{ expiring: number; useNow: number; firstExpiry?: string | null }>;
+  resets?: Source<{ useNow: number; inWindow: number }>;
   /** Sessions stopped at a usage limit that wait for a resume or "Mark handled" (open quota stops). Absent: hidden. */
   stops?: Source<number>;
 }
@@ -64,10 +64,6 @@ export interface NeedsYouRow {
   text: string;
   /** Secondary detail, e.g. the other parts of a combined row. */
   detail?: string;
-  /** An instant the sentence continues with ("…, the first in 1 d 20 h"): the soonest banked reset to expire. */
-  until?: string;
-  /** Words before that instant: "the first" when several resets expire, absent for a single one ("…, in 8 d 12 h"). */
-  untilLead?: string;
   /** Route inside the console, without the base path. */
   href: string;
   tone: NeedsYouTone;
@@ -135,17 +131,15 @@ function row(id: NeedsYouId, input: NeedsYouInput): NeedsYouRow | null {
     case "resets": {
       const source = input.resets ?? HIDDEN;
       if (source.status !== "ok") return null;
-      const { expiring, useNow, firstExpiry = null } = source.value;
-      if (expiring <= 0 && useNow <= 0) return null;
-      const soon = expiring > 0 && `${expiring} banked ${plural(expiring, "reset expires", "resets expire")} within 10 days`;
+      const { useNow, inWindow } = source.value;
+      if (useNow <= 0 && inWindow <= 0) return null;
       const now = useNow > 0 && `${useNow} banked ${plural(useNow, "reset is", "resets are")} worth using now`;
-      const parts = [soon, now].filter((p): p is string => !!p);
-      const href = "/accounts?engine=claude";
+      const later = inWindow > 0 && `${inWindow} banked ${plural(inWindow, "reset is", "resets are")} worth using in ${plural(inWindow, "its", "their")} window`;
+      const parts = [now, later].filter((p): p is string => !!p);
       return {
-        id, count: Math.max(expiring, useNow), tone: expiring > 0 ? "warning" : "info", href,
+        id, count: useNow + inWindow, tone: "warning", href: "/accounts?engine=claude",
         text: parts[0]!,
         ...(parts.length > 1 ? { detail: parts.slice(1).join(" · ") } : {}),
-        ...(soon && firstExpiry ? { until: firstExpiry, ...(expiring > 1 ? { untilLead: "the first" } : {}) } : {}),
       };
     }
     case "stops": {

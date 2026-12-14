@@ -11,7 +11,7 @@ import type { ProviderAccount } from "../../api/accounts";
 import type { AgentSessionRow } from "../../api/agentSessions";
 import type { RunnerStatus } from "../../api/runner";
 import { ENGINES, type Engine } from "../../constants/engines";
-import { BANKED_EXPIRY_WARN_MS, liveGrants, loginNeedsRenewal, needsAttention } from "../accounts/account-state";
+import { liveGrants, loginNeedsRenewal, needsAttention } from "../accounts/account-state";
 import { countNeedsOperator } from "../../agents/inbox";
 import { failedRunnerEngines } from "./runner-state";
 
@@ -29,24 +29,23 @@ export function accountsSignal(accounts: readonly ProviderAccount[], isEnabled: 
   return { attention: listed.length, renew, engine };
 }
 
-/** Claude banked resets of switched-on engines: resets expiring within 10 days (and the soonest of those ends), and resets the server advises using now. */
-export function resetsSignal(accounts: readonly ProviderAccount[], isEnabled: (engine: Engine) => boolean, now = Date.now()) {
-  let expiring = 0;
+/**
+ * Claude banked resets of switched-on engines the server advises spending: `useNow` (advice
+ * `use_now`) and `inWindow` (advice `window`, a recommended corridor). Counted in resets, not
+ * grants, as Accounts counts them (OVERVIEW-14). An expiry alone is not counted: a reset the pool
+ * does not need lapses harmlessly (operator decision D-11, 2026-12-14).
+ */
+export function resetsSignal(accounts: readonly ProviderAccount[], isEnabled: (engine: Engine) => boolean) {
   let useNow = 0;
-  let first = Infinity;
+  let inWindow = 0;
   for (const account of accounts) {
     if (!isEnabled(account.engine)) continue;
     for (const grant of liveGrants(account.banked_resets)) {
-      const end = grant.ends_at ? Date.parse(grant.ends_at) : NaN;
-      if (Number.isFinite(end) && end > now && end - now <= BANKED_EXPIRY_WARN_MS) {
-        expiring += grant.resets_left;
-        first = Math.min(first, end);
-      }
-      // Resets, not grants: one grant can hold several, and Accounts counts resets (OVERVIEW-14).
       if (grant.advice?.state === "use_now") useNow += grant.resets_left;
+      else if (grant.advice?.state === "window") inWindow += grant.resets_left;
     }
   }
-  return { expiring, useNow, firstExpiry: Number.isFinite(first) ? new Date(first).toISOString() : null };
+  return { useNow, inWindow };
 }
 
 /** Listed agents (live or sleeping) whose server `needs_operator` is set. */

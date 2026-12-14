@@ -22,8 +22,8 @@ export interface NeedsYouInput {
   /** Accounts whose login needs attention; near quota is not counted (owner decision 2026-12-04). */
   /** `engine`: the first listed engine in Accounts tab order, the tab the row opens. */
   accounts: Source<{ attention: number; renew?: number | null; engine?: string | null }>;
-  /** Claude banked resets of switched-on engines: expiring within 10 days (`firstExpiry`: the soonest end), and worth using now. Absent: hidden. */
-  resets?: Source<{ expiring: number; useNow: number; firstExpiry?: string | null }>;
+  /** Claude banked resets of switched-on engines the server advises spending: now, or in a recommended window. Absent: hidden. */
+  resets?: Source<{ useNow: number; inWindow: number }>;
   stops: Source<number>;
 }
 export type NeedsYouTone = 'danger' | 'warning' | 'info';
@@ -32,10 +32,6 @@ export interface NeedsYouRow {
   count: number;
   text: string;
   detail?: string;
-  /** The soonest banked reset to expire; the Overview continues its sentence with it ("…, the first in 1 d 20 h"). */
-  until?: string;
-  /** "the first" when several resets expire; absent for a single one. */
-  untilLead?: string;
   href: string;
   tone: NeedsYouTone;
 }
@@ -90,17 +86,15 @@ function row(id: NeedsYouId, input: NeedsYouInput): NeedsYouRow | null {
     case 'resets': {
       const s = input.resets ?? HIDDEN;
       if (s.status !== 'ok') return null;
-      const { expiring, useNow, firstExpiry = null } = s.value;
-      if (expiring <= 0 && useNow <= 0) return null;
-      const soon = expiring > 0 && `${expiring} banked ${plural(expiring, 'reset expires', 'resets expire')} within 10 days`;
+      const { useNow, inWindow } = s.value;
+      if (useNow <= 0 && inWindow <= 0) return null;
       const now = useNow > 0 && `${useNow} banked ${plural(useNow, 'reset is', 'resets are')} worth using now`;
-      const parts = [soon, now].filter((p): p is string => !!p);
-      const href = '/accounts?engine=claude';
+      const later = inWindow > 0 && `${inWindow} banked ${plural(inWindow, 'reset is', 'resets are')} worth using in ${plural(inWindow, 'its', 'their')} window`;
+      const parts = [now, later].filter((p): p is string => !!p);
       return {
-        id, count: Math.max(expiring, useNow), tone: expiring > 0 ? 'warning' : 'info', href,
+        id, count: useNow + inWindow, tone: 'warning', href: '/accounts?engine=claude',
         text: parts[0]!,
         ...(parts.length > 1 ? { detail: parts.slice(1).join(' · ') } : {}),
-        ...(soon && firstExpiry ? { until: firstExpiry, ...(expiring > 1 ? { untilLead: 'the first' } : {}) } : {}),
       };
     }
     case 'stops': {
@@ -162,27 +156,25 @@ export function accountsSignal(rows: readonly unknown[], enabledEngines: readonl
   return { attention: listed.length, renew, engine };
 }
 
-/** A banked reset this close to its end is listed: 10 days (frontend account-state.ts `BANKED_EXPIRY_WARN_MS`). */
-export const BANKED_EXPIRY_WARN_MS = 10 * 86_400_000;
-/** Claude banked resets over `GET /admin/accounts` rows of switched-on engines (needs-you-signals.ts `resetsSignal`). */
-export function resetsSignal(rows: readonly unknown[], enabledEngines: readonly string[], now: number) {
-  let expiring = 0;
+/**
+ * Claude banked resets over `GET /admin/accounts` rows of switched-on engines (needs-you-signals.ts
+ * `resetsSignal`): resets the server advises spending now (`use_now`) or in a window (`window`).
+ * An expiry alone is not counted (operator decision D-11, 2026-12-14).
+ */
+export function resetsSignal(rows: readonly unknown[], enabledEngines: readonly string[]) {
   let useNow = 0;
-  let first = Infinity;
+  let inWindow = 0;
   for (const a of rows.map(obj).filter((a) => enabledEngines.includes(String(a.engine)))) {
     const grants = Array.isArray(obj(a.banked_resets).grants) ? (obj(a.banked_resets).grants as unknown[]).map(obj) : [];
     for (const g of grants) {
       const left = typeof g.resets_left === 'number' ? g.resets_left : 0;
       if (left <= 0 || !['usable', 'held', 'pending'].includes(String(g.state))) continue;
-      const end = typeof g.ends_at === 'string' ? Date.parse(g.ends_at) : NaN;
-      if (Number.isFinite(end) && end > now && end - now <= BANKED_EXPIRY_WARN_MS) {
-        expiring += left;
-        first = Math.min(first, end);
-      }
-      if (obj(g.advice).state === 'use_now') useNow += left;
+      const advice = obj(g.advice).state;
+      if (advice === 'use_now') useNow += left;
+      else if (advice === 'window') inWindow += left;
     }
   }
-  return { expiring, useNow, firstExpiry: Number.isFinite(first) ? new Date(first).toISOString() : null };
+  return { useNow, inWindow };
 }
 
 // ── Agents (frontend lib/agents/inbox.ts `countNeedsOperator`) ─────────────
@@ -224,7 +216,7 @@ const PROMPTS: Record<NeedsYouId, string> = {
   agents: 'Which agents need me, and for what?',
   runner: 'Why does the credential check fail, and how do I fix it?',
   accounts: 'Which account sign-ins need attention, and what should I do about it?',
-  resets: 'Which Claude accounts hold banked resets, when do they expire, and when should I use them?',
+  resets: 'Which Claude banked resets are worth using now or in their window, and how do I use them?',
   stops: 'Which sessions stopped at a usage limit, and can they resume?',
 };
 export interface NeedsYouStarter {
