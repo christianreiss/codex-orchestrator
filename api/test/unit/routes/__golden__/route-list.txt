@@ -800,6 +800,7 @@ POST /admin/server-retention/preview
 POST /admin/server-retention/run
 POST /admin/session-housekeeping/:engine
 POST /admin/setup/owner
+POST /admin/setup/runner-health
 POST /admin/setup/wizard
 POST /admin/skill-sources/mattpocock
 POST /admin/skill-sources/mattpocock/refresh

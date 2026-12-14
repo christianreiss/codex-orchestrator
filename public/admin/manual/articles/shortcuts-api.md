@@ -140,7 +140,7 @@ The route list lives in the repository documentation: `docs/interface-api.md` na
 
 All `/admin/*` JSON endpoints require an authenticated admin session and name a capability in `api/src/security/route-capabilities.ts`; the public admin routes (login, password reset, the static bundle) are listed there with their reason. See [Roles and capabilities](/admin/manual/roles).
 
-`/healthz` is a pure unauthenticated liveness probe. `/readyz` is unauthenticated but returns `503` with secret-free per-check detail until migrations, the runner, encrypted signer, wrapper matrix, and Public Base URL are ready.
+`/healthz` is a pure unauthenticated liveness probe. `/readyz` is unauthenticated but returns `503` with secret-free per-check detail until migrations, the runner, encrypted signer, wrapper matrix, and Public Base URL are ready. The runner check is the auth runner's own health, never a stored credential's verdict, so an expired login does not make `/readyz` fail.
 
 ### OpenAI- and Anthropic-compatible APIs
 

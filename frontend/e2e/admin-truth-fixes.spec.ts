@@ -205,7 +205,9 @@ test("Setup credentials: one description, a visible-label hint, plain badge and 
   expect(await main.getByText("One credential per engine", { exact: false }).count()).toBe(1);
   // The hint names no button the user cannot see yet.
   await expect(main).not.toContainText("press Save and continue");
-  await expect(main.getByText("Not added yet", { exact: true })).toBeVisible();
+  // FR-24's wording; "Not added yet" also covered stored credentials that were pending or failed (SETUP-06).
+  await expect(main.getByText("Not connected yet", { exact: true })).toBeVisible();
+  await expect(main).not.toContainText("Not added yet");
   await expect(main).not.toContainText("Not seeded");
   await main.getByRole("tab", { name: "Upload", exact: true }).click();
   // Codex defaults to the subscription session, not an API key.

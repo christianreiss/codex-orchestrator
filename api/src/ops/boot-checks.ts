@@ -6,8 +6,8 @@ import { and, isNull, lt, sql } from 'drizzle-orm';
 import { authCanonicalHeads, authPayloads, claudeArtifacts, versions as versionsTable } from '../db/schema.js';
 import { mutateOwnerState, requireOwnerRuntime } from '../control-plane/state/runtime.js';
 import { nowIso } from '../util/timestamp.js';
-import { ENGINES, type Engine } from '../util/engine.js';
-import { writeRunnerTelemetry } from '../services/runner-telemetry.js';
+import { ENGINES } from '../util/engine.js';
+import { probeRunnerHealth } from '../services/runner-health.js';
 import { createWrapperBinRegistry, wrapperBinaryUrl, type BinaryBuild } from '../services/wrapper-bin-registry.js';
 import { readRolloutEnabled, rolloutSettingsFromEnv, startRolloutOnPublish } from '../services/wrapper-rollout.js';
 
@@ -50,7 +50,8 @@ function consoleBuildProblem(root: string | undefined): string | null {
 
 /** What this process start observed, recorded as owner commands before it serves requests. */
 export async function recordBootObservations(env: Env, db: Database): Promise<void> {
-  await refreshRunnerHealth(env, db);
+  // Runner health only; credential verdicts are the verification worker's (SETUP-01).
+  await probeRunnerHealth(env, db);
   await refreshWrapperVersions(env, db);
 }
 
@@ -108,71 +109,4 @@ async function publishWrapperBuild(db: Database, build: BinaryBuild, url: string
       return null;
     },
   });
-}
-
-async function refreshRunnerHealth(env: Env, db: Database): Promise<void> {
-  if (!env.AUTH_RUNNER_URL) return;
-
-  const checkedAt = nowIso();
-  const healthUrl = env.AUTH_RUNNER_URL.replace(/\/verify(?:\?.*)?$/, '/health');
-  const timeoutMs = Math.max(1000, (env.AUTH_RUNNER_TIMEOUT ?? 8) * 1000);
-
-  try {
-    const res = await fetch(healthUrl, { signal: AbortSignal.timeout(timeoutMs) });
-    const body = (await res.json().catch(() => null)) as RunnerHealthResponse | null;
-
-    for (const engine of ENGINES) {
-      await writeRunnerState(db, engine, runnerEngineState(res.ok, body, engine), checkedAt);
-    }
-  } catch {
-    for (const engine of ENGINES) {
-      await writeRunnerState(db, engine, 'fail', checkedAt);
-    }
-  }
-}
-
-interface RunnerHealthEngine {
-  available?: boolean;
-  version?: string | null;
-  expected_version?: string | null;
-  version_matches?: boolean;
-}
-
-interface RunnerHealthResponse {
-  status?: string;
-  required_engines?: string[];
-  engines?: Partial<Record<Engine, RunnerHealthEngine>>;
-  problems?: string[];
-}
-
-/**
- * One engine's verdict from a `/health` body.
- *
- * Deliberately per-engine rather than gated on the top-level `status`: the
- * runner reports `degraded` when *any* required engine is broken, and reading
- * that as "every engine failed" marks a perfectly healthy Codex runner dead
- * because its Claude CLI drifted. `version_matches` counts as a failure for the
- * engine it belongs to — a CLI that is not the one the image was verified with
- * cannot be trusted to say whether a credential is valid.
- */
-function runnerEngineState(
-  ok: boolean,
-  body: RunnerHealthResponse | null,
-  engine: Engine,
-): 'ok' | 'fail' {
-  if (!ok || !body) return 'fail';
-  const state = body.engines?.[engine];
-  if (!state) return 'fail';
-  if (state.available === false) return 'fail';
-  if (state.version_matches === false) return 'fail';
-  return 'ok';
-}
-
-async function writeRunnerState(
-  db: Database,
-  engine: Engine,
-  state: 'ok' | 'fail',
-  checkedAt: string,
-): Promise<void> {
-  await writeRunnerTelemetry(db, engine, state, checkedAt);
 }

@@ -43,7 +43,7 @@
 
 The public routes above answer 429 `too_many_attempts` with `Retry-After` when an address is over its limit ([Security](SECURITY.md)).
 
-Setup bootstrap uses `GET /admin/setup/status` (public only while there are no users, then session-gated) and `POST /admin/setup/owner` (atomic fixed-owner claim plus immediate login). Concurrent or later unauthenticated claims are rejected. `GET`/`POST /admin/setup/wizard` follow the same visibility rule and carry only first-run wizard position and completion — no credential material. Because the owner claim issues the session inline, the wizard never bounces a brand-new operator through `/admin/login`.
+Setup bootstrap uses `GET /admin/setup/status` (public only while there are no users, then session-gated) and `POST /admin/setup/owner` (atomic fixed-owner claim plus immediate login). Concurrent or later unauthenticated claims are rejected. `GET`/`POST /admin/setup/wizard` follow the same visibility rule and carry only first-run wizard position and completion — no credential material. `POST /admin/setup/runner-health` follows it too; it re-probes the auth runner's health and sends no credential. Because the owner claim issues the session inline, the wizard never bounces a brand-new operator through `/admin/login`.
 
 ## Passkeys
 - Registration is available to authenticated admins through the dashboard and stores multiple passkeys per user.

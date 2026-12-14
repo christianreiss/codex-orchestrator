@@ -113,6 +113,7 @@ describe('bootstrap-classified routes', () => {
       'GET /admin/setup/status',
       'GET /admin/setup/wizard',
       'POST /admin/setup/owner',
+      'POST /admin/setup/runner-health',
       'POST /admin/setup/wizard',
       'POST /admin/users',
     ]);

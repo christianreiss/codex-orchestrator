@@ -100,9 +100,13 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-async function setupCodexAuth(db: DbFake | Database): Promise<boolean> {
+async function setupStatus(db: DbFake | Database) {
   const env = { MIGRATIONS_DIR: dir, DATA_ROOT: dir, PUBLIC_BASE_URL: 'https://o.example' } as Env;
-  return (await new SetupStatusService(db as unknown as Database, env, keyring).status()).canonical_auth.codex;
+  return new SetupStatusService(db as unknown as Database, env, keyring).status();
+}
+
+async function setupCodexAuth(db: DbFake | Database): Promise<boolean> {
+  return (await setupStatus(db)).canonical_auth.codex;
 }
 
 describe('admin auth surfaces describe the account pool (API-AUTH-02)', () => {
@@ -184,6 +188,8 @@ describe('credential check verdict over the account pool (OVERVIEW-05)', () => {
       last_error: 'Codex credential of ChatGPT 1 failed its check: expired',
     });
     expect(status.state).toBe('fail');
+    // SETUP-06: the setup step says the credential failed, not that none was added.
+    expect((await setupStatus(db)).credentials.codex).toBe('failed');
   });
 
   // Case B: the head failed, another enabled account is verified and serving.
@@ -198,6 +204,7 @@ describe('credential check verdict over the account pool (OVERVIEW-05)', () => {
       last_error: null,
     });
     expect(status.state).toBe('ok');
+    expect((await setupStatus(db)).credentials.codex).toBe('verified');
   });
 
   it('keeps an engine with a credential waiting for its first check idle, not failed', async () => {
@@ -210,6 +217,12 @@ describe('credential check verdict over the account pool (OVERVIEW-05)', () => {
       ]),
     );
     expect((await runner(db, undefined, FAIL_TELEMETRY).status()).engines?.codex).toMatchObject({ state: 'idle' });
+    expect((await setupStatus(db)).credentials.codex).toBe('pending');
+  });
+
+  it('reports no stored credential when the only one belongs to a paused account', async () => {
+    const db = pool({ state: 'paused', verification: 'verified' }, false);
+    expect(await setupStatus(db)).toMatchObject({ canonical_auth: { codex: false }, credentials: { codex: 'none' } });
   });
 });
 

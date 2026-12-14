@@ -62,7 +62,7 @@
     /** Engines offered. One entry hides the engine picker entirely. */
     allowedEngines?: AuthEngine[];
     defaultEngine?: AuthEngine;
-    /** Set false when the readiness check says the auth runner is down. */
+    /** Set false when the auth runner's last health probe failed for this engine. */
     runnerHealthy?: boolean;
     /** Rendered under the tabs; the dialog passes its footer buttons here. */
     footer?: import("svelte").Snippet<[{ busy: boolean; submit: () => Promise<void> }]>;
@@ -326,13 +326,15 @@
   </Alert>
 {/if}
 
+<!-- The runner's own health for this engine, never a stored credential's verdict (SETUP-01). -->
 {#if !runnerHealthy}
   <Alert variant="destructive" class="mb-4">
-    <AlertTitle>The auth runner is not reachable</AlertTitle>
+    <AlertTitle>The auth runner cannot check {engineLabel(engine)} credentials</AlertTitle>
     <AlertDescription>
-      Every credential is verified against a live runner probe before it is stored, so
-      uploads will fail with a 503 until it is healthy. Check
-      <code class="text-body-sm">docker compose logs auth-runner</code>.
+      Every credential is checked with the provider through the auth runner before it is stored,
+      so a new one cannot be stored until the runner is healthy. Check
+      <code class="text-body-sm">docker compose logs auth-runner</code>, then choose Check again on
+      the Infrastructure step.
     </AlertDescription>
   </Alert>
 {/if}

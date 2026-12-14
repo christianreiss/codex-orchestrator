@@ -11,13 +11,19 @@ import {
 import { createWrapperSigningKeyService } from './wrapper-signing-key.js';
 import { parseEnginesInput } from './host-management.js';
 import { createSetupWizardService, type SetupWizardState } from './setup-wizard.js';
-import { ENGINE_CODEX, ENGINE_LABELS, type Engine } from '../util/engine.js';
+import { ENGINE_CODEX, ENGINE_LABELS, ENGINES, type Engine } from '../util/engine.js';
 import { ALL_ENGINES_ENABLED, readFleetEngineState } from './engine-switch.js';
 import { engineDisabled } from './engine-switch/flags.js';
 import { ownerStateWarnings, type OwnerStateWarning } from '../control-plane/state/limits.js';
 import { serverRetentionPolicy } from './server-retention/policy.js';
 import { ownerRuntimeFor, type OwnerRuntime } from '../control-plane/state/runtime.js';
-import { createRunnerValidationService, enabledProviderAccountIds, resolvePooledCanonicalPayload } from './runner-validation.js';
+import {
+  createRunnerValidationService,
+  enabledProviderAccountIds,
+  resolveEngineCredentialVerdict,
+  type EngineCredentialState,
+} from './runner-validation.js';
+import { probeRunnerHealth, readRunnerHealth, type RunnerHealthState } from './runner-health.js';
 
 // The deployed migration files cannot change during one owner epoch. A new
 // process hydrates and verifies its own bundle before admitting traffic.
@@ -28,6 +34,8 @@ function migrationFiles(db: Database, directory: string | undefined) {
   if(!files){files=loadMigrations(directory);ownerMigrationFiles.set(owner,files);files.catch(()=>ownerMigrationFiles.delete(owner));}
   return files;
 }
+
+const RUNNER_REPROBE_MS = 15_000;
 
 export interface SetupCheck {
   id: string;
@@ -49,6 +57,18 @@ export interface SetupStatus {
    */
   default_engines: Engine[];
   canonical_auth: Record<Engine, boolean>;
+  /**
+   * Each engine's stored credentials (SETUP-06): `verified` is what
+   * `canonical_auth` reports as true; `pending` waits for its first check;
+   * `failed` needs a new sign-in; `none` was never added.
+   */
+  credentials: Record<Engine, EngineCredentialState>;
+  /**
+   * Whether the auth runner can check each engine's credentials, from its last
+   * `/health` probe (SETUP-01): `unconfigured` without a runner URL and shared
+   * secret, `null` before the first probe. Never a credential's verdict.
+   */
+  runner_health: Record<Engine, RunnerHealthState | 'unconfigured' | null>;
   hosts: { total: number; synced: number };
   public_base_url: string | null;
   warnings: string[];
@@ -78,7 +98,23 @@ export class SetupStatusService {
 
   async readiness(): Promise<Pick<SetupStatus, 'critical_complete' | 'checks'>> {
     ownerRuntimeFor(this.db).assertOwner();
-    return this.criticalChecks(await this.databaseCheck());
+    const readiness = await this.criticalChecks(await this.databaseCheck());
+    this.reprobeUnhealthyRunner(readiness.checks);
+    return readiness;
+  }
+
+  /**
+   * `/readyz` answers from the stored health and never waits for the runner.
+   * While the runner check fails, it starts one background `/health` probe at
+   * most every RUNNER_REPROBE_MS, so a repaired runner clears on a later poll
+   * (the installer's verify step retries) without an API restart.
+   */
+  private reprobeUnhealthyRunner(checks: SetupCheck[]): void {
+    if (!this.runnerConfigured() || checks.find((check) => check.id === 'runner')?.ok !== false) return;
+    const snapshot = ownerRuntimeFor(this.db).state.snapshot();
+    const newest = Math.max(0, ...ENGINES.map((engine) => Date.parse(readRunnerHealth(snapshot, engine).checkedAt ?? '') || 0));
+    if (Date.now() - newest < RUNNER_REPROBE_MS) return;
+    probeRunnerHealth(this.env, this.db).catch(() => undefined);
   }
 
   private async criticalChecks(database: SetupCheck): Promise<Pick<SetupStatus, 'critical_complete' | 'checks' | 'public_base_url'>> {
@@ -121,10 +157,10 @@ export class SetupStatusService {
       await Promise.all([
         this.criticalChecks(database),
         whenDb(() => Promise.resolve(owner.state.snapshot().table('adminUsers').all().map(row=>({id:row.id}))), []),
-        whenDb(() => this.hasCanonicalAuth('codex'), false),
-        whenDb(() => this.hasCanonicalAuth('claude'), false),
-        whenDb(() => this.hasCanonicalAuth('grok'), false),
-        whenDb(() => this.hasCanonicalAuth('kimi'), false),
+        whenDb(() => this.credentialState('codex'), 'none' as const),
+        whenDb(() => this.credentialState('claude'), 'none' as const),
+        whenDb(() => this.credentialState('grok'), 'none' as const),
+        whenDb(() => this.credentialState('kimi'), 'none' as const),
         whenDb(
           () => Promise.resolve(owner.state.snapshot().hosts.all().filter(row => !row.internalRole).map(row => ({id:row.id,codex:row.lastRefresh,claude:row.claudeLastRefresh,grok:row.grokLastRefresh,kimi:row.kimiLastRefresh}))),
           [],
@@ -158,7 +194,7 @@ export class SetupStatusService {
     const nextActions = [
       ...defaultEngines.filter((engine) => fleet[engine]).map((engine) => ({
         id: `auth_${engine}`,
-        complete: ({ codex: codexAuth, claude: claudeAuth, grok: grokAuth, kimi: kimiAuth })[engine],
+        complete: ({ codex: codexAuth, claude: claudeAuth, grok: grokAuth, kimi: kimiAuth })[engine] === 'verified',
         label: `Seed canonical ${ENGINE_LABELS[engine]} authentication`,
         // The wizard's auth step, not /admin/api-keys — that page manages proxy
         // bearer keys and has never had any canonical-auth UI, so this link
@@ -189,7 +225,14 @@ export class SetupStatusService {
       checks: [...checks, capacityCheck(owner, capacity)],
       configured_engines: configuredEngines,
       default_engines: defaultEngines,
-      canonical_auth: { codex: codexAuth, claude: claudeAuth, grok: grokAuth, kimi: kimiAuth },
+      canonical_auth: {
+        codex: codexAuth === 'verified',
+        claude: claudeAuth === 'verified',
+        grok: grokAuth === 'verified',
+        kimi: kimiAuth === 'verified',
+      },
+      credentials: { codex: codexAuth, claude: claudeAuth, grok: grokAuth, kimi: kimiAuth },
+      runner_health: this.runnerHealth(),
       hosts: { total: hostRows.length, synced: syncedHosts },
       public_base_url: publicBaseUrl,
       warnings,
@@ -236,17 +279,57 @@ export class SetupStatusService {
     }
   }
 
+  /**
+   * Probe the auth runner's `/health` now ("Check again" on the Infrastructure
+   * step), then report. Only the runner's health is probed; no credential is
+   * sent or verified.
+   */
+  async probeRunner(requestOrigin?: string | null): Promise<SetupStatus> {
+    await probeRunnerHealth(this.env, this.db);
+    return this.status(requestOrigin);
+  }
+
+  private runnerConfigured(): boolean {
+    return Boolean(this.env.AUTH_RUNNER_URL?.trim() && this.env.AUTH_RUNNER_SHARED_SECRET);
+  }
+
+  private runnerHealth(): SetupStatus['runner_health'] {
+    const owner = ownerRuntimeFor(this.db);
+    owner.assertOwner();
+    const snapshot = owner.state.snapshot();
+    const configured = this.runnerConfigured();
+    const read = (engine: Engine) => (configured ? readRunnerHealth(snapshot, engine).state : 'unconfigured');
+    return { codex: read('codex'), claude: read('claude'), grok: read('grok'), kimi: read('kimi') };
+  }
+
+  /**
+   * The runner's health for the engines this fleet runs (the wizard's answer,
+   * else DEFAULT_HOST_ENGINES), never a credential's verdict: an expired login
+   * is fixed by signing in again, not on the host (SETUP-01).
+   */
   private async runnerCheck(): Promise<SetupCheck> {
-    const raw = this.env.AUTH_RUNNER_URL?.trim();
-    if (!raw || !this.env.AUTH_RUNNER_SHARED_SECRET) {
+    if (!this.runnerConfigured()) {
       return { id: 'runner', label: 'Auth runner', ok: false, critical: true, detail: 'runner URL or shared secret missing' };
     }
     const owner = ownerRuntimeFor(this.db);
     owner.assertOwner();
     const snapshot = owner.state.snapshot();
-    const engines = parseEnginesInput(this.env.DEFAULT_HOST_ENGINES,[ENGINE_CODEX]).filter(engine => !engineDisabled(snapshot, engine));
-    const ok = engines.every(engine => snapshot.setting(engine === 'codex' ? 'runner_state' : `runner_state_${engine}`) === 'ok');
-    return { id:'runner',label:'Auth runner',ok,critical:true,detail:ok ? 'last observed health is healthy' : 'runner health is missing or failed' };
+    const wizard = await createSetupWizardService(this.db).get().catch(() => null);
+    const configured = parseEnginesInput(this.env.DEFAULT_HOST_ENGINES, [ENGINE_CODEX]);
+    const chosen = wizard?.engines && wizard.engines.length > 0 ? wizard.engines : configured;
+    const engines = chosen.filter((engine) => !engineDisabled(snapshot, engine));
+    const health = engines.map((engine) => ({ engine, ...readRunnerHealth(snapshot, engine) }));
+    const unhealthy = health.filter((entry) => entry.state !== 'ok');
+    if (unhealthy.length === 0) {
+      return { id: 'runner', label: 'Auth runner', ok: true, critical: true, detail: engines.length > 0 ? `healthy for ${labels(engines)}` : 'healthy' };
+    }
+    const unprobed = unhealthy.every((entry) => entry.state === null);
+    return {
+      id: 'runner', label: 'Auth runner', ok: false, critical: true,
+      detail: unprobed
+        ? 'health not checked yet'
+        : `cannot check ${labels(unhealthy.map((entry) => entry.engine))} credentials`,
+    };
   }
 
   private async signerCheck(): Promise<SetupCheck> {
@@ -286,17 +369,22 @@ export class SetupStatusService {
   }
 
   /**
-   * The same pool view as the Dashboard runner badge
-   * (`resolvePooledCanonicalPayload`): a verified head, or a verified payload
-   * on any enabled provider account. The head alone is not engine state
-   * (API-AUTH-02): it stays on its first account, so it went on reporting a
-   * paused account as ready and missed healthy ones.
+   * The same pool view as the Dashboard credential check
+   * (`resolveEngineCredentialVerdict`): the head and every enabled provider
+   * account. The head alone is not engine state (API-AUTH-02): it stays on its
+   * first account, so it went on reporting a paused account as ready and
+   * missed healthy ones.
    */
-  private async hasCanonicalAuth(engine: Engine): Promise<boolean> {
+  private async credentialState(engine: Engine): Promise<EngineCredentialState> {
     const validation = createRunnerValidationService({ db: this.db, keyring: this.keyring });
-    const row = await resolvePooledCanonicalPayload(validation, engine, await enabledProviderAccountIds(this.db, engine));
-    return row?.engine === engine && row.verificationState === 'verified';
+    const verdict = await resolveEngineCredentialVerdict(validation, engine, await enabledProviderAccountIds(this.db, engine));
+    if (verdict.state === 'verified' && verdict.row?.engine !== engine) return 'none';
+    return verdict.state;
   }
+}
+
+function labels(engines: readonly Engine[]): string {
+  return engines.map((engine) => ENGINE_LABELS[engine]).join(', ');
 }
 
 /** Never critical: a full store still serves reads, updates and deletions. */

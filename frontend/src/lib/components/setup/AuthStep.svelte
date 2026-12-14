@@ -15,15 +15,15 @@
   import { Badge } from "#lib/components/ui/badge/index.ts";
   import SeedAuthPanel from "./SeedAuthPanel.svelte";
   import type { AuthEngine } from "#lib/api/auth.ts";
+  import { credentialStateOf, runnerHealthyFor, type CredentialState, type SetupStatus } from "#lib/api/setup.ts";
   import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
 
   type Props = {
     engines: AuthEngine[];
-    canonical: { codex: boolean; claude: boolean; grok?: boolean; kimi?: boolean };
-    runnerHealthy: boolean;
+    status: SetupStatus;
   };
 
-  let { engines: chosen, canonical, runnerHealthy }: Props = $props();
+  let { engines: chosen, status }: Props = $props();
 
   // Seeding a fleet-disabled engine is refused by the server, so only engines
   // still on get a panel; the rest are named below instead.
@@ -55,7 +55,17 @@
   }
 
   const label = (engine: AuthEngine) => engineLabel(engine);
-  const verified = (engine: AuthEngine) => Boolean(canonical[engine]);
+  const stateOf = (engine: AuthEngine): CredentialState => credentialStateOf(status, engine);
+  // The runner's health for this engine only, never a credential's verdict (SETUP-01).
+  const runnerHealthy = (engine: AuthEngine): boolean => runnerHealthyFor(status, engine);
+
+  /** One badge per stored-credential state (SETUP-06); only a failure needs the operator. */
+  const BADGES: Record<CredentialState, { label: string; variant: "success" | "outline" | "secondary" | "danger" }> = {
+    verified: { label: "Verified", variant: "success" },
+    pending: { label: "Waiting for check", variant: "secondary" },
+    failed: { label: "Sign-in failed", variant: "danger" },
+    none: { label: "Not connected yet", variant: "outline" },
+  };
 </script>
 
 {#if skipped.length > 0}
@@ -84,17 +94,14 @@
     </p>
 
     {#each engines as engine (engine)}
-      <section class="rounded-md border p-4">
+      {@const state = stateOf(engine)}
+      <section class="rounded-md border p-4" data-testid="setup-auth-{engine}">
         <header class="mb-3 flex items-center justify-between gap-2">
           <h3 class="text-body font-medium">{label(engine)}</h3>
-          {#if verified(engine)}
-            <Badge variant="success">Verified</Badge>
-          {:else}
-            <Badge variant="outline">Not added yet</Badge>
-          {/if}
+          <Badge variant={BADGES[state].variant}>{BADGES[state].label}</Badge>
         </header>
 
-        {#if verified(engine)}
+        {#if state === "verified"}
           <p class="text-body text-muted-foreground">
             A verified canonical credential is already stored. Upload again only to replace
             it.
@@ -108,17 +115,29 @@
                 bind:this={panels[engine]}
                 allowedEngines={[engine]}
                 defaultEngine={engine}
-                {runnerHealthy}
+                runnerHealthy={runnerHealthy(engine)}
                 hideActions
               />
             </div>
           </details>
         {:else}
+          {#if state === "pending"}
+            <p class="mb-3 text-body text-muted-foreground">
+              A {label(engine)} credential is stored and waits for its check with the provider. Nothing
+              to do unless you want to replace it.
+            </p>
+          {:else if state === "failed"}
+            <p class="mb-3 text-body text-muted-foreground">
+              The stored {label(engine)} credential failed its check with the provider, usually because
+              the login expired or was revoked. Sign in again to replace it.
+            </p>
+          {/if}
           <SeedAuthPanel
             bind:this={panels[engine]}
             allowedEngines={[engine]}
             defaultEngine={engine}
-            {runnerHealthy}
+            runnerHealthy={runnerHealthy(engine)}
+            preferSignIn={state === "failed"}
             hideActions
           />
         {/if}

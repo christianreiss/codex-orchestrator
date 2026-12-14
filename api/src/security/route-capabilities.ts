@@ -169,6 +169,7 @@ export const ROUTE_CAPABILITIES: Readonly<Record<string, RouteGuard>> = {
   'POST /admin/setup/owner': bootstrap('users.manage', 'claims the first owner account'),
   'GET /admin/setup/wizard': bootstrap('settings.read', 'reads wizard progress before login'),
   'POST /admin/setup/wizard': bootstrap('settings.manage', 'advances the wizard before login'),
+  'POST /admin/setup/runner-health': bootstrap('settings.read', 're-probes the auth runner for the setup checks before login'),
 
   // ── Hosts ────────────────────────────────────────────────────────────────
   'GET /admin/hosts': cap('hosts.read'),
