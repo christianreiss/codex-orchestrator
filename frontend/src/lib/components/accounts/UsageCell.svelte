@@ -59,7 +59,10 @@
   // A stale reading is the last known one, not a block: it keeps "resets in".
   const atLimit = $derived(windowFull(used) && !stale && !allowed);
   const age = $derived(stale && used !== null ? readingAge(staleSince) : "");
-  const caption = $derived([cell?.label, early ? "reset early" : "", atLimit ? "" : reset].filter(Boolean).join(" · "));
+  // The window's own name ("Period" for Grok) wins over the column's word; on phones it is the label above the bar.
+  const windowWord = $derived(cell?.label || column);
+  const rest = $derived([early ? "reset early" : "", atLimit ? "" : reset].filter(Boolean).join(" · "));
+  const caption = $derived([cell?.label, rest].filter(Boolean).join(" · "));
   const limitText = $derived(atLimit ? ["At limit", reset.replace(/^resets in /, "back in ")].filter(Boolean).join(" · ") : "");
   const staleCaption = $derived(stale && used !== null ? (age ? `read ${age}` : "last known") : "");
   const tip = $derived(stale || notes.length > 0 || reserve > 0);
@@ -69,7 +72,7 @@
 {#snippet body()}
   <span class="grid w-full gap-0.5">
     <!-- On phones the column header is hidden: the window keeps its long word ("5-hour", "Weekly"), the Overview's (C-10). -->
-    <span class="text-caption text-muted-foreground sm:hidden" aria-hidden="true" data-testid="usage-window">{column}</span>
+    <span class="text-caption text-muted-foreground sm:hidden" aria-hidden="true" data-testid="usage-window">{windowWord}</span>
     <span class="flex items-center gap-2">
       {#if used === null}
         <span class="flex-1 text-body-sm text-muted-foreground"><span aria-hidden="true">—</span><span class="sr-only">No reading</span></span>
@@ -92,7 +95,7 @@
       {/if}
     </span>
     {#if caption || staleCaption || limitText}
-      <span class="text-caption text-muted-foreground">{caption}{#if limitText}{#if caption}{" · "}{/if}<span class={cn(!calm && "font-medium text-destructive")} data-testid="usage-limit">{limitText}</span>{/if}{#if (caption || limitText) && staleCaption}{" · "}{/if}{#if staleCaption}<span data-testid="usage-stale">{staleCaption}</span>{/if}</span>
+      <span class="text-caption text-muted-foreground">{#if cell?.label}<span class="max-sm:hidden">{cell.label}{#if rest || limitText || staleCaption}{" · "}{/if}</span>{/if}{rest}{#if limitText}{#if rest}{" · "}{/if}<span class={cn(!calm && "font-medium text-destructive")} data-testid="usage-limit">{limitText}</span>{/if}{#if (rest || limitText) && staleCaption}{" · "}{/if}{#if staleCaption}<span data-testid="usage-stale">{staleCaption}</span>{/if}</span>
     {/if}
   </span>
 {/snippet}

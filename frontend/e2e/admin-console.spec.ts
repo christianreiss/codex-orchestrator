@@ -874,15 +874,15 @@ test("Overview shows each engine's quota pace, links to Accounts and keeps it ou
 
 test("Overview: a near-quota engine on course explains it once; a stale pace is a polite muted note with Retry", async ({ page }) => {
   let fail = false;
-  const near = oneAccountPerEngine(["kimi"]).map((account) => ({ ...account, usage: { fetched_at: new Date().toISOString(), stale: false, short_used_percent: 20, short_resets_at: new Date(Date.now() + 3_600_000).toISOString(), weekly_used_percent: 96, weekly_resets_at: new Date(Date.now() + 86_400_000).toISOString() } }));
+  const near = oneAccountPerEngine(["claude"]).map((account) => ({ ...account, usage: { fetched_at: new Date().toISOString(), stale: false, short_used_percent: 20, short_resets_at: new Date(Date.now() + 3_600_000).toISOString(), weekly_used_percent: 96, weekly_resets_at: new Date(Date.now() + 86_400_000).toISOString() } }));
   await page.route("**/admin/accounts", (route) => route.fulfill({ json: { accounts: near } }));
   await page.route("**/admin/accounts/pace", (route) => fail
     ? route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ status: "error", message: "Pace cache unavailable" }) })
-    : route.fulfill({ contentType: "application/json", body: JSON.stringify({ computed_at: "2026-11-28T12:00:00.000Z", engines: { kimi: paceExample("on_course", { engine: "kimi" }) } }) }));
+    : route.fulfill({ contentType: "application/json", body: JSON.stringify({ computed_at: "2026-11-28T12:00:00.000Z", engines: { claude: paceExample("on_course", { engine: "claude" }) } }) }));
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto("/admin/dashboard");
   const section = page.locator("section#usage");
-  const row = section.locator('tr[data-engine="kimi"]');
+  const row = section.locator('tr[data-engine="claude"]');
   await expect(row.getByTestId("engine-pace")).toContainText("On course", { timeout: 15_000 });
   // The fact by the bars ("Near quota") and one explanation under the pace, never a third line (C-4).
   await expect(row.getByTestId("engine-quota-words")).toHaveText("Near quota");
@@ -1847,6 +1847,8 @@ test("Grok usage on Accounts retains unknown state and supports dark mode", asyn
   await expect(row.getByRole("meter", { name: "Period usage" })).toHaveAttribute("aria-valuenow", "75");
   await expect(row).toContainText("reset time unavailable");
   await expect(row).not.toContainText("Weekly");
+  // On a phone the window's own name is the label above the bar, said once (C-10).
+  await expect(row.getByTestId("usage-window")).toHaveText(["5-hour", "Period"]);
   await expectNoSeriousAxeFindings(page);
 });
 
