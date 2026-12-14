@@ -133,7 +133,8 @@ private fun AccessCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? = n
 
 @Composable
 private fun AccessGlyph() {
-    val colors = StatusTone.Warning.colors()
+    // An open window closes by itself: a neutral lock, never a warning (operator rule C1).
+    val colors = StatusTone.Neutral.colors()
     Surface(Modifier.size(Size.AvatarRow), shape = AppShape.Pill, color = colors.container, contentColor = colors.onContainer) {
         Box(contentAlignment = Alignment.Center) { Icon(AppIcons.Lock, null, Modifier.size(Size.IconSmall)) }
     }

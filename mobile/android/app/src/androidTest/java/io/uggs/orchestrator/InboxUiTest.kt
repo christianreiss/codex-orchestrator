@@ -390,13 +390,9 @@ class InboxUiTest {
         tab("agents")
         waitFor("inbox-nothing-needs-you")
         Assert.assertEquals(0, inboxBadgeCount())
-        // The all-clear closes the first section header inside its bounds (on its baseline), or at large text takes
-        // its own row above it; it never hangs off the header's line.
-        val clear = compose.onNodeWithTag("inbox-nothing-needs-you", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        val header = compose.onAllNodes(SemanticsMatcher("a section header") { it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("section:") == true })
-            .fetchSemanticsNodes().minBy { it.boundsInRoot.top }.boundsInRoot
-        val inside = clear.top >= header.top - 1f && clear.bottom <= header.bottom + 1f
-        Assert.assertTrue("all-clear $clear within or above the first header $header", inside || clear.bottom <= header.top + 1f)
+        // Ready is the only section, so it has no header: "Nothing needs you" is said in the app bar (or, at large
+        // text, on its own row above the list), and the rows start right under the tabs.
+        Assert.assertFalse("no section header over a lone Ready section", compose.exists("section:ready"))
         agent.put("needs_operator", JSONObject().put("kind", "question").put("summary", "Go ahead?"))
         changed()
         waitFor("agent:$session")
@@ -550,6 +546,20 @@ class InboxUiTest {
         compose.gone("section:working")
         compose.gone("inbox-nothing-needs-you")
         Assert.assertEquals("one row for the agent, under Needs you", 1, compose.onAllNodes(hasTestTag("agent:work")).fetchSemanticsNodes().size)
+    }
+
+    @Test fun aTabletOpensTheFirstNeedsYouChatOnceInsteadOfSelectAChat() {
+        InboxFleet.question(fleet.agent(session), "Ship it?", "Yes", "Later")
+        start()
+        waitFor("agent:$session")
+        org.junit.Assume.assumeTrue("two-pane windows only", compose.exists("pane-list"))
+        waitFor("screen-conversation")
+        Assert.assertFalse("no empty detail pane beside a waiting item", compose.exists("conversation-placeholder"))
+        // Once per visit: closing the chat does not open it again.
+        scenario!!.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        waitFor("conversation-placeholder")
+        compose.waitForIdle()
+        Assert.assertFalse(compose.exists("screen-conversation"))
     }
 
     @Test fun anAskingAgentCountsAsOnlineButARequestAloneDoesNot() {

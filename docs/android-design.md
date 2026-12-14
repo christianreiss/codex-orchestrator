@@ -117,14 +117,14 @@ The only source of state colour in screens; literal colours are not allowed.
 
 | Tone | Glyph | Colour | Used for |
 |---|---|---|---|
-| `Ok` | check circle | status.ok | Ready, OK, Active |
+| `Ok` | check circle | status.ok | A finished, proven good result (Unlimited, a healthy pool, Allowed); never a normal state such as Ready |
 | `Attention` | "!" (`AppIcons.Attention`) | status.attention | Needs you: questions, approvals, sign-ins; the same "!" as the console and the terminal |
-| `Warning` | warning | status.warning | Busy |
+| `Warning` | warning | status.warning | Something the operator may have to act on and that does not fix itself (partial engines, a closed window, a rate limit); never Busy, an open access window or near quota |
 | `Error` | error | error | failures, not sent, a sign-in or no usable account (Quotas) |
 | `Idle` | bedtime | status.idle | Sleeping, paused |
 | `Working` | clock / pulsing ring | primary on primaryContainer | Working |
 | `Info` | — | primary on **secondaryContainer** | quiet facts (quieter than errors in dark) |
-| `Neutral` | — | onSurfaceVariant on surfaceContainerHigh | everything else, including what resolves by itself: an offline host, a hot pace, near quota, a cooldown |
+| `Neutral` | — | onSurfaceVariant on surfaceContainerHigh | everything else, including the normal state (Ready, Nothing needs you) and what resolves by itself: Busy, an offline host, an open access window, a hot pace, near quota, a cooldown. Host avatars use this one neutral tone |
 
 **Operator rule C1:** a warning colour, a count or a highlight exists only when the operator must act. What
 repairs or resolves itself (offline, an open access window, a hot pace, near quota, a cooldown) is a plain
@@ -132,10 +132,10 @@ status word: neutral tone, no chip, no banner, no badge. The "i" glyph (`AppIcon
 only, never for Needs you.
 
 Presence marks on avatars: Working = pulsing primary ring (alpha 0.6–1.0, 2 s; static with animations
-off), Ready = green dot, Busy = amber outline, Sleeping = hollow idle dot, Offline/Ended = dimmed avatar.
+off), Ready = green dot, Busy = muted outline, Sleeping = hollow idle dot, Offline/Ended = dimmed avatar.
 `docs/contracts/agent-states.json` now gives Busy and the "Open question" marker the muted tone
 (operator rule C1: held messages go out when the turn ends), and the web console follows it; the app
-still shows Busy in the warning tone until it is aligned. "Not sent" is a delivery word, not a Needs
+now shows Busy in the neutral tone too. "Not sent" is a delivery word, not a Needs
 you kind, in the contract (`needs_kind.not_sent` was removed; the app never read it).
 
 ## Type (`Type.kt`)

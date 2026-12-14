@@ -53,12 +53,12 @@ fun stateWord(state: AgentState): String = stringResource(when (state) {
 
 fun stateTone(state: AgentState): StatusTone = when (state) {
     AgentState.Working -> StatusTone.Working
-    AgentState.Ready -> StatusTone.Ok
-    AgentState.Busy -> StatusTone.Warning
+    // Ready and Busy are plain words (operator rule C1): neither asks the operator to do anything.
+    AgentState.Ready, AgentState.Busy -> StatusTone.Neutral
     AgentState.Sleeping, AgentState.Offline, AgentState.Ended -> StatusTone.Idle
 }
 
-/** The avatar mark of a state (pulsing ring, dot, amber outline, hollow dot, dimmed). */
+/** The avatar mark of a state (pulsing ring, dot, muted outline, hollow dot, dimmed). */
 fun presenceOf(state: AgentState): Presence = when (state) {
     AgentState.Working -> Presence.Working
     AgentState.Ready -> Presence.Ready

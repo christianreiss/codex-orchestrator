@@ -79,7 +79,7 @@ fun ColumnScope.HostDetailContent(detail: HostDetailModel, state: HostsUiState, 
     var confirmStop by rememberSaveable { mutableStateOf<String?>(null) }
 
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s3)) {
-        HostAvatar(hostRowStatusTone(row))
+        HostAvatar()
         Column(Modifier.weight(1f)) {
             Text(row.shortName, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (row.fqdn != null && row.fqdn != row.shortName) Text(row.fqdn, style = MaterialTheme.typography.bodyMedium,

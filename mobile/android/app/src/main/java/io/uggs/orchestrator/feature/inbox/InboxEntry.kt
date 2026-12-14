@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -25,6 +26,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -87,10 +89,12 @@ import java.util.Date
 /**
  * Agent chats, rooms and open items. [selectedKey] is the conversation open in
  * the detail pane of a two-pane window (null on phones and when none is open); the list highlights it.
- * [canStart] shows "Start agent": the FAB, or an app bar action at large text.
+ * [canStart] shows "Start agent": the FAB, or an app bar action at large text. [autoOpenFirst] (the list pane of a
+ * two-pane window): while no chat is open, the first Needs-you chat opens in the detail pane, once per visit (console
+ * AGT-10), instead of "Select a chat" beside a waiting item. Leaving the Inbox ends the visit.
  */
 @Composable
-fun InboxEntry(session: SessionGraph, nav: AppNavigator, selectedKey: String?, canStart: Boolean, modifier: Modifier = Modifier) {
+fun InboxEntry(session: SessionGraph, nav: AppNavigator, selectedKey: String?, canStart: Boolean, modifier: Modifier = Modifier, autoOpenFirst: Boolean = false) {
     val context = LocalContext.current
     val ledger = remember(context) { (context.applicationContext as? OrchestratorApp)?.graph?.unread }
     // The activity's ViewModelStore (InboxScope) holds one Inbox per pairing for both places it is composed.
@@ -117,6 +121,20 @@ fun InboxEntry(session: SessionGraph, nav: AppNavigator, selectedKey: String?, c
     }
     val scope = rememberCoroutineScope()
     val currentNav by rememberUpdatedState(nav)
+    var autoOpened by rememberSaveable { mutableStateOf(false) }
+    val firstNeedsKey = state.model.needsYou.firstNotNullOfOrNull { item ->
+        when (item) {
+            is NeedsYouItem.Agent -> item.agent.id
+            is NeedsYouItem.FailedSend -> item.conversation
+            else -> null
+        }
+    }
+    LaunchedEffect(autoOpenFirst, selectedKey, firstNeedsKey) {
+        if (autoOpenFirst && !autoOpened && selectedKey == null && firstNeedsKey != null) {
+            autoOpened = true
+            currentNav.openConversation(firstNeedsKey)
+        }
+    }
     val problems = problemTexts()
     val resources = androidx.compose.ui.platform.LocalResources.current
     val discarded = stringResource(R.string.inbox_discarded)
@@ -146,6 +164,8 @@ fun InboxEntry(session: SessionGraph, nav: AppNavigator, selectedKey: String?, c
     }
 
     val list = items(state, tab, inlineAllClear = !Layout.largeText)
+    // Ready as the only section drops its header (a whole row of the list); the all-clear moves into the bar.
+    val clearInBar = tab == InboxTab.Agents && !Layout.largeText && readyOnly(state) && allClear(state)
     val loading = tab in state.loadingTabs && list.isEmpty()
     val showStart = canStart && tab == InboxTab.Agents && (loading || list.isNotEmpty())
     val startPending = state.startPending
@@ -162,6 +182,13 @@ fun InboxEntry(session: SessionGraph, nav: AppNavigator, selectedKey: String?, c
     val startInBar = Layout.largeText
     AppScaffold(
         stringResource(R.string.nav_inbox), modifier.testTag("screen-inbox"),
+        titleContent = if (clearInBar) ({
+            Column {
+                Text(stringResource(R.string.nav_inbox), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge)
+                Text(stringResource(R.string.inbox_nothing_needs_you), Modifier.testTag("inbox-nothing-needs-you"), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }) else null,
         actions = {
             if (showStart && startInBar) {
                 IconButton(onStart, Modifier.testTag("start-agent")) { Icon(if (startPending) AppIcons.Clock else AppIcons.Add, startLabel) }
@@ -293,6 +320,11 @@ enum class ChatSectionKind(@androidx.annotation.StringRes val title: Int, val to
 private fun allClear(state: InboxUiState): Boolean = state.linkLive && !state.portalDisabled && Capability.PORTAL_READ in state.capabilities &&
     state.model.needsYou.isEmpty() && state.starting.isEmpty() && state.ownLines.isEmpty() && state.errors.none { it.scope != InboxScope.Rooms }
 
+/** Nothing needs the user, nothing starts, and Ready is the only section: its header says nothing the rows do not. */
+private fun readyOnly(state: InboxUiState): Boolean =
+    state.starting.isEmpty() && state.model.needsYou.isEmpty() &&
+        state.model.sections.filterValues { it.isNotEmpty() }.keys.singleOrNull() == ChatSection.Ready
+
 private fun items(state: InboxUiState, tab: InboxTab, inlineAllClear: Boolean = true): List<Item> = buildList {
     state.errors.filter { when (tab) {
         InboxTab.Agents -> it.scope != InboxScope.Rooms
@@ -307,11 +339,14 @@ private fun items(state: InboxUiState, tab: InboxTab, inlineAllClear: Boolean = 
             state.model.needsYou.forEach { add(Item.Needs(it)) }
             val sections = state.model.sections
             val clear = allClear(state) && sections.isNotEmpty()
+            // Ready alone: no header. "Nothing needs you" is the bar's subtitle, or its own row at large text.
+            val headless = readyOnly(state)
             if (clear && !inlineAllClear) add(Item.AllClear)
             var first = needs == 0
             ChatSection.entries.forEach { section ->
                 val rows = sections[section].orEmpty()
                 if (rows.isEmpty()) return@forEach
+                if (headless) { rows.forEach { add(Item.Row(it)) }; return@forEach }
                 add(Item.Header(ChatSectionKind.valueOf(section.name), rows.size, allClear = clear && inlineAllClear && first))
                 first = false
                 rows.forEach { add(Item.Row(it)) }
@@ -462,10 +497,10 @@ private fun ItemContent(
     }
 }
 
-/** The all-clear: a green tick and the words, tagged for tests. */
+/** The all-clear: plain words, no tick (operator rule C1: the normal state is not highlighted), tagged for tests. */
 @Composable
 private fun NothingNeedsYou(modifier: Modifier = Modifier) {
-    StatusWord(stringResource(R.string.inbox_nothing_needs_you), StatusTone.Ok, modifier.testTag("inbox-nothing-needs-you"), icon = AppIcons.Ok)
+    StatusWord(stringResource(R.string.inbox_nothing_needs_you), StatusTone.Neutral, modifier.testTag("inbox-nothing-needs-you"), icon = null)
 }
 
 /** The portal is disabled on the server. */
