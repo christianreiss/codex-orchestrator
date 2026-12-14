@@ -39,6 +39,11 @@
   // server refuses regardless: this keeps a viewer from filling in a form that
   // was never going to be accepted.
   const canManage = $derived($authStore.can("users.manage"));
+  // Owner rows belong to owners: the server answers 403 owner_required to
+  // anyone else who changes or deletes one, or grants Owner while an active
+  // owner exists. Hide what it would refuse.
+  const actorIsOwner = $derived(String($authStore.user?.access_level ?? "").toLowerCase() === "owner");
+  const OWNER_ONLY = "Only an owner can change an owner";
 
   const usersQuery = createUsersQuery();
   const createMut = createUserCreateMutation();
@@ -60,6 +65,9 @@
 
   const users = $derived((usersQuery.data ?? []) as AdminUser[]);
   const hasOwner = $derived(users.some((u) => u.active && String(u.access_level ?? "").toLowerCase() === "owner"));
+  /** Owner is offered to an owner, and to an admin only on a loaded roster without an active owner. */
+  const canGrantOwner = $derived(actorIsOwner || (usersQuery.isSuccess && !hasOwner));
+  const ownerLocked = (u: AdminUser) => !actorIsOwner && String(u.access_level ?? "").toLowerCase() === "owner";
   const displayName = (u: AdminUser) => (u.name?.trim() || u.username || "").toLowerCase();
 
   function onSort(key: SortKey) {
@@ -114,8 +122,8 @@
     if (usersQuery.isLoading || handledUserParam === requestedId) return;
     handledUserParam = requestedId;
     const target = users.find((user) => String(user.id) === requestedId);
-    if (target) { openEdit(target); return; }
-    toast.error("User not found");
+    if (target && !ownerLocked(target)) { openEdit(target); return; }
+    toast.error(target ? OWNER_ONLY : "User not found");
     clearUserParam();
   });
 
@@ -214,7 +222,7 @@
             <div class="flex items-center gap-2">
               <Switch
                 checked={user.active}
-                disabled={!canManage || pendingActiveIds.has(user.id)}
+                disabled={!canManage || ownerLocked(user) || pendingActiveIds.has(user.id)}
                 onCheckedChange={(next) => handleToggleActive(user, Boolean(next))}
                 aria-label={`${user.active ? "Deactivate" : "Activate"} ${user.username}`}
               />
@@ -229,7 +237,9 @@
             {/if}
           </Table.Cell>
           <Table.Cell class="text-right">
-            {#if canManage}
+            {#if canManage && ownerLocked(user)}
+              <span class="text-caption text-muted-foreground">Owner only<span class="sr-only">: {OWNER_ONLY.toLowerCase()}</span></span>
+            {:else if canManage}
               <RowActions
                 label={`Actions for ${user.username}`}
                 actions={[
@@ -252,6 +262,7 @@
   onOpenChange={(o) => { formOpen = o; if (!o) clearUserParam(); }}
   mode={formMode}
   initial={editTarget}
+  {canGrantOwner}
   submitting={createMut.isPending || updateMut.isPending}
   serverError={formError}
   onSubmit={handleFormSubmit}

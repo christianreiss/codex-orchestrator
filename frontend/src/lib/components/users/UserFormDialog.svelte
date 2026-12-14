@@ -30,10 +30,12 @@
     initial?: AdminUser | null;
     submitting?: boolean;
     serverError?: string | null;
+    /** Whether the caller may grant Owner; the server refuses it otherwise. An owner subject keeps it. */
+    canGrantOwner?: boolean;
     onSubmit: (payload: AdminUserPayload) => void | Promise<void>;
   };
 
-  let { open, onOpenChange, mode, initial, submitting = false, serverError = null, onSubmit }: Props = $props();
+  let { open, onOpenChange, mode, initial, submitting = false, serverError = null, canGrantOwner = true, onSubmit }: Props = $props();
 
   const isEdit = $derived(mode === "edit");
 
@@ -143,6 +145,10 @@
     await onSubmit(data);
   }
 
+  const roleOptions = $derived(
+    ROLE_OPTIONS.filter((r) => r.value !== "owner" || canGrantOwner || seedRole(initial?.access_level) === "owner"),
+  );
+
   const selectedRoleLabel = $derived(
     ROLE_OPTIONS.find((r) => r.value === access_level)?.label ?? "Pick a role",
   );
@@ -215,7 +221,7 @@
                 <span>{selectedRoleLabel}</span>
               </Select.Trigger>
               <Select.Content>
-                {#each ROLE_OPTIONS as opt (opt.value)}
+                {#each roleOptions as opt (opt.value)}
                   <Select.Item value={opt.value} label={opt.label}>{opt.label}</Select.Item>
                 {/each}
               </Select.Content>
