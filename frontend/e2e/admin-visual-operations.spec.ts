@@ -77,14 +77,14 @@ test("account totals distinguish unavailable data from a confirmed empty pool", 
   await expect(page.getByRole("status", { name: "Loading", exact: true }).first()).toBeVisible();
   await expect(summary).toHaveCount(0);
   release();
-  await expect(page.getByText("Account backend unavailable", { exact: true })).toBeVisible();
+  await expect(page.getByText("Could not load accounts: Account backend unavailable", { exact: true })).toBeVisible();
   await expect(summary).toHaveCount(0);
   await expect(empty).toHaveCount(0);
   await page.unroute("**/admin/accounts");
   await page.getByRole("button", { name: "Retry", exact: true }).click();
   // A confirmed empty pool is said once, by the table; there is nothing to sum up above it.
   await expect(empty).toBeVisible();
-  await expect(page.getByText("Account backend unavailable", { exact: true })).toHaveCount(0);
+  await expect(page.getByText(/Account backend unavailable/)).toHaveCount(0);
   await expect(summary).toHaveCount(0);
 });
 
