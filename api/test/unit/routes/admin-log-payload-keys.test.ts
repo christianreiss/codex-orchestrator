@@ -10,7 +10,8 @@
  * than restating them, which would drift the same way) and checks them against
  * what the injected routes actually emit.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { DashboardStatsService } from '../../../src/services/dashboard-stats.js';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -50,14 +51,22 @@ async function logsOf(url: string): Promise<Array<Record<string, unknown>>> {
   const mock = createMockDb();
   const ctx = { db: mock.db, env: {} as never, keyring: {} as never } as RouteContext;
   await registerAdminOverviewRoutes(app, ctx);
-  mock.insertRow('hosts', { id: 4, fqdn: 'host01.example.org' });
-  mock.insertRow('logs', {
-    id: 1,
-    host_id: 4,
-    action: 'admin.host.insecure_disable',
-    details: '{"fqdn":"host01.example.org"}',
-    created_at: '2026-07-28T10:00:00.000Z',
-    engine: 'codex',
+  // The SQL filters need a real database (see admin-logs-search.test.ts); this
+  // suite only checks how the route shapes the rows the service hands back.
+  vi.spyOn(DashboardStatsService.prototype, 'searchLogs').mockResolvedValue({
+    rows: [
+      {
+        id: 1,
+        hostId: 4,
+        action: 'admin.host.insecure_disable',
+        details: '{"fqdn":"host01.example.org"}',
+        createdAt: '2026-07-28T10:00:00.000Z',
+        engine: 'codex',
+      },
+    ],
+    total: 1,
+    actionGroups: [{ value: 'admin', count: 1 }],
+    oldestAt: '2026-07-28T10:00:00.000Z',
   });
 
   const response = await app.inject({ method: 'GET', url });

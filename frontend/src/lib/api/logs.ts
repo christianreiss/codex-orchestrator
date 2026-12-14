@@ -20,17 +20,56 @@ function buildQuery(params: Record<string, string | number | null | undefined>):
   return s ? `?${s}` : "";
 }
 
+/** One page of the audit trail, as the server matched it against the whole log. */
+export interface ChangesPage {
+  rows: AdminAuditLogRow[];
+  /** Rows matching the filters, across the whole log. */
+  total: number;
+  /** Action groups under every filter except the action itself. */
+  actionGroups: Array<{ value: string; count: number }>;
+  /** Timestamp of the oldest entry the log still holds. */
+  oldestAt: string | null;
+}
+
+export interface ChangesFilter {
+  q: string;
+  host: string;
+  window: string;
+  prefix: string;
+  page: number;
+  pageSize: number;
+}
+
 /**
- * Query builder for the admin audit-trail log feed.
- * Endpoint: `GET /admin/logs?limit=`
+ * Query builder for the admin audit-trail log feed. The server filters and
+ * pages, so a window or a search covers the whole log.
+ * Endpoint: `GET /admin/logs?limit=&offset=&q=&host=&window=&prefix=`
  */
-export function eventLogsQuery(limit = 200): CreateQueryOptions<AdminAuditLogRow[], Error> {
-  const qs = buildQuery({ limit });
+export function changesQuery(filter: ChangesFilter): CreateQueryOptions<ChangesPage, Error> {
+  const qs = buildQuery({
+    limit: filter.pageSize,
+    offset: Math.max(0, filter.page - 1) * filter.pageSize,
+    q: filter.q,
+    host: filter.host === "all" ? "" : filter.host,
+    window: filter.window === "all" ? "" : filter.window,
+    prefix: filter.prefix,
+  });
   return {
-    queryKey: ["logs", "events", { limit }],
+    queryKey: ["logs", "events", qs],
     queryFn: async () => {
-      const data = await api.get<{ logs: AdminAuditLogRow[] }>(`/admin/logs${qs}`);
-      return Array.isArray(data?.logs) ? data.logs : [];
+      const data = await api.get<{
+        logs?: AdminAuditLogRow[];
+        total?: number;
+        action_groups?: Array<{ value: string; count: number }>;
+        oldest_at?: string | null;
+      }>(`/admin/logs${qs}`);
+      const rows = Array.isArray(data?.logs) ? data.logs : [];
+      return {
+        rows,
+        total: typeof data?.total === "number" ? data.total : rows.length,
+        actionGroups: Array.isArray(data?.action_groups) ? data.action_groups : [],
+        oldestAt: data?.oldest_at ?? null,
+      };
     },
   };
 }

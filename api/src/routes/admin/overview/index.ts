@@ -744,12 +744,22 @@ kimi_version_stale: isClientVersionStale(kimiAvailable?.fetched_at),
   app.get('/admin/logs', { preHandler: [adminSpa, app.requireAdmin] }, async (req) => {
     const q = req.query as Record<string, unknown>;
     const limit = Math.max(1, Math.min(500, intQuery(q.limit, 50)));
-    const rows = await dashboard.recentLogs(limit);
+    const str = (value: unknown): string => (typeof value === 'string' ? value : '');
+    // Filters run in SQL, so a window or a search covers the whole log rather
+    // than the newest rows only; `total` and `action_groups` describe that match.
+    const found = await dashboard.searchLogs({
+      q: str(q.q),
+      host: str(q.host),
+      window: str(q.window),
+      prefix: str(q.prefix),
+      limit,
+      offset: Math.max(0, intQuery(q.offset, 0)),
+    });
     // Drizzle hands back camelCase column keys; `AdminAuditLogRow` and the
     // events view read snake_case, so shape the rows here rather than in the
     // service (whose other caller reads the row keys directly).
     return ok({
-      logs: rows.map((row) => ({
+      logs: found.rows.map((row) => ({
         id: row.id,
         host_id: row.hostId,
         action: row.action,
@@ -757,6 +767,9 @@ kimi_version_stale: isClientVersionStale(kimiAvailable?.fetched_at),
         created_at: row.createdAt,
         engine: row.engine,
       })),
+      total: found.total,
+      action_groups: found.actionGroups,
+      oldest_at: found.oldestAt,
     });
   });
 

@@ -1,5 +1,5 @@
 /**
- * Pure helpers behind the Activity feed: time windows, filtering of admin and system changes, action grouping and paging.
+ * Pure helpers behind the Activity feed: time windows, payload shaping and paging. Filtering runs on the server.
  * No Svelte, no network, so they are unit-testable.
  */
 import type { AdminAuditLogRow } from "#lib/api/types.ts";
@@ -23,37 +23,6 @@ export function parseWindow(value: string | null): TimeWindow {
 export function parseHost(value: string | null): string {
   if (value === "all" || value === "system") return value;
   return value !== null && /^\d+$/.test(value) ? value : "all";
-}
-
-/** Earliest accepted timestamp for a window, or 0 when unbounded. */
-export function windowCutoff(window: TimeWindow, now = Date.now()): number {
-  const found = TIME_WINDOWS.find((w) => w.value === window);
-  return found && found.ms > 0 ? now - found.ms : 0;
-}
-
-function inWindow(createdAt: string | null | undefined, cutoff: number): boolean {
-  if (cutoff <= 0 || !createdAt) return true;
-  const ts = Date.parse(createdAt);
-  return !Number.isFinite(ts) || ts >= cutoff;
-}
-
-/** First segment of an action or tool name: "host.pruned" -> "host", "project_card_move" -> "project". */
-export function actionGroup(value: string, separators: RegExp = /[.:/]/): string {
-  const first = value.split(separators)[0];
-  return first || value;
-}
-
-/** Distinct groups with their row counts, most frequent first, then alphabetical. */
-export function actionGroups(values: string[], separators?: RegExp): Array<{ value: string; count: number }> {
-  const counts = new Map<string, number>();
-  for (const value of values) {
-    if (!value) continue;
-    const group = actionGroup(value, separators);
-    counts.set(group, (counts.get(group) ?? 0) + 1);
-  }
-  return [...counts.entries()]
-    .map(([value, count]) => ({ value, count }))
-    .sort((a, b) => b.count - a.count || a.value.localeCompare(b.value));
 }
 
 export function parseMaybe(value: unknown): unknown {
@@ -90,32 +59,6 @@ export function changePayload(row: AdminAuditLogRow): Record<string, unknown> {
     details: parseMaybe(row.details),
     created_at: row.created_at ?? null,
   };
-}
-
-export type ChangeFilter = { q: string; host: string; window: TimeWindow; action: string };
-
-export function filterChanges(
-  rows: AdminAuditLogRow[],
-  filter: ChangeFilter,
-  hostLabel: (row: AdminAuditLogRow) => string,
-  now = Date.now(),
-): AdminAuditLogRow[] {
-  const needle = filter.q.trim().toLowerCase();
-  const prefix = filter.action.trim().toLowerCase();
-  const cutoff = windowCutoff(filter.window, now);
-  return rows.filter((row) => {
-    const hasHost = row.host_id !== null && row.host_id !== undefined;
-    if (filter.host === "system" && hasHost) return false;
-    if (filter.host !== "all" && filter.host !== "system" && String(row.host_id ?? "") !== filter.host) return false;
-    if (prefix !== "" && !row.action.toLowerCase().startsWith(prefix)) return false;
-    if (!inWindow(row.created_at, cutoff)) return false;
-    if (needle === "") return true;
-    return (
-      row.action.toLowerCase().includes(needle) ||
-      hostLabel(row).toLowerCase().includes(needle) ||
-      detailsToString(row.details).toLowerCase().includes(needle)
-    );
-  });
 }
 
 export function pageCountFor(total: number, size = PAGE_SIZE): number {
