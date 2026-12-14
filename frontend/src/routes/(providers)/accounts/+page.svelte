@@ -1,6 +1,6 @@
 <script lang="ts">
   import { DangerIcon, WarningIcon } from "#lib/verdict/tone-icons.ts";
-  import { createMutation, createQueries, createQuery, useQueryClient } from "@tanstack/svelte-query";
+  import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
   import { toast } from "svelte-sonner";
@@ -9,13 +9,13 @@
   import * as Table from "#lib/components/ui/table/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { hostsListQuery } from "#lib/api/hosts.ts";
-  import { accountsApi, accountsKeys, accountsQuery, paceQuery, type ProviderAccount } from "#lib/api/accounts.ts";
+  import { accountsApi, accountsKeys, accountsQuery, paceQuery, type AccountScope, type ProviderAccount } from "#lib/api/accounts.ts";
   import { accessDenied, loadFailure } from "#lib/api/access-denied.ts";
   import { paceEngines } from "#lib/components/accounts/pace.ts";
   import { accountsVerdict, engineTabState, type PoolFacts } from "#lib/components/accounts/accounts-verdict.ts";
   import { cn } from "#lib/utils/cn.ts";
   import { authStore } from "#lib/stores/auth.ts";
-  import { ENGINE_META, isEngine, type Engine } from "#lib/constants/engines.ts";
+  import { ENGINES, ENGINE_META, isEngine, type Engine } from "#lib/constants/engines.ts";
   import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
   import AccountRow from "#lib/components/accounts/AccountRow.svelte";
   import AccountSummary from "#lib/components/accounts/AccountSummary.svelte";
@@ -92,19 +92,19 @@
   });
   // "Where sessions run" for every engine that switches live (D-18): Claude always, the others while
   // their live switching is on. Elsewhere the account changes at the next launch, so there is nothing to show.
-  const switchable = $derived($fleet.enabled.filter((engine) => engine !== "claude"));
-  const liveReads = createQueries(() => ({
-    queries: switchable.map((engine) => ({ queryKey: accountsKeys.liveSwitch(engine), queryFn: () => accountsApi.liveSwitch(engine) })),
-  }));
-  const liveEngines = $derived($fleet.enabled.filter((engine) => switchesLive(engine, liveReads[(switchable as Engine[]).indexOf(engine)]?.data?.live_switch)));
+  // One query per engine, never a reactive query list: a list that grows from another query's
+  // answer is rebuilt during a derived read, which Svelte refuses on client-side navigation.
+  const liveReads = Object.fromEntries(ENGINES.filter((engine) => engine !== "claude").map((engine) => [engine, createQuery(() => ({
+    queryKey: accountsKeys.liveSwitch(engine), queryFn: () => accountsApi.liveSwitch(engine), enabled: $fleet.isEnabled(engine),
+  }))])) as Partial<Record<Engine, { data?: { live_switch?: boolean } }>>;
+  const liveEngines = $derived($fleet.enabled.filter((engine) => switchesLive(engine, liveReads[engine]?.data?.live_switch)));
   // Scopes stuck for want of a proven account count with their engine's sign-ins: the operator has to act on them too.
-  const scopeReads = createQueries(() => ({
-    queries: liveEngines.map((engine) => ({ queryKey: accountsKeys.scopes(engine), queryFn: () => accountsApi.scopes(engine) })),
-  }));
+  const scopeReads = Object.fromEntries(ENGINES.map((engine) => [engine, createQuery(() => ({
+    queryKey: accountsKeys.scopes(engine), queryFn: () => accountsApi.scopes(engine), enabled: liveEngines.includes(engine),
+  }))])) as Partial<Record<Engine, { data?: AccountScope[] }>>;
   const stuckScopes = (engine: Engine): number => {
-    const index = liveEngines.indexOf(engine);
-    if (index < 0) return 0;
-    return stuckScopeCount(scopeReads[index]?.data, (id) => { const account = accounts.find((a) => a.id === id); return !account || needsAttention(account); });
+    if (!liveEngines.includes(engine)) return 0;
+    return stuckScopeCount(scopeReads[engine]?.data, (id) => { const account = accounts.find((a) => a.id === id); return !account || needsAttention(account); });
   };
   const facts = (engine: Engine): PoolFacts => {
     const entry = poolsByEngine.get(engine);
