@@ -2056,9 +2056,9 @@ All four engine config GET/store routes share the revision contract: `revision` 
     cleanup retries after failure or restart. Already admitted downloads retain
     their open descriptor until completion or disconnect. The row and its events
     remain as the audit trail.
-- Live agent sessions (`agent_portal.*`) serve Active Clients and Android.
+- Live agent sessions (`agent_portal.*`) serve the console Agents page and Android.
   Dashboard access uses the admin session and its current role capabilities.
-  Web Active Clients defaults to Active: ongoing sessions, including offline
+  The console Agents page defaults to Active: ongoing sessions, including offline
   chats, plus unresolved classified notices. Online selects fresh heartbeats;
   needs-you chats are highlighted and activity is shown by labelled avatar icons.
   Retained ended conversations remain readable through session links.
@@ -2066,7 +2066,7 @@ All four engine config GET/store routes share the revision contract: `revision` 
   `AGENT_PORTAL_RETENTION_HOURS` after termination (default 24); presence changes
   do not delete history or make an unavailable receiver writable.
   - `GET /admin/agent-sessions` — `{enabled, generated_at, timings, sessions:[…]}`.
-    Active Clients cards show the launch name (session name, messaging alias or short session ID when absent), current `cwd`, derived status, bundled Codex/Claude/Grok/Kimi logo and summary. Names and summaries are searchable; full paths remain available on hover. Transcript-authorized callers also receive `preview:{summary,cursor,created_at}` or null, using the same 160-character, prompt/attention-first summary projection as the companion; other callers receive no preview text.
+    Agents page cards show the launch name (session name, messaging alias or short session ID when absent), current `cwd`, derived status, bundled Codex/Claude/Grok/Kimi logo and summary. Names and summaries are searchable; full paths remain available on hover. Transcript-authorized callers also receive `preview:{summary,cursor,created_at}` or null, using the same 160-character, prompt/attention-first summary projection as the companion; other callers receive no preview text.
     `generated_at` is the server instant used for the entire presence snapshot.
     `timings` includes `heartbeat_fresh_seconds`, `relay_fresh_seconds`,
     `working_fresh_seconds` (ten relay windows), and `retention_hours`. Each
@@ -3364,7 +3364,7 @@ without SQL idle checks, heartbeat checkpoints or periodic sweeps.
 
 ## Agent sessions
 
-Active Clients and paired Android devices provide operator chat. Shared `agent_portal.*`
+The console Agents page and paired Android devices provide operator chat. Shared `agent_portal.*`
 capabilities, the saved switch and wrapper/Android contracts remain unchanged.
 `/admin/agents` lists daemon (remote) sessions as ordinary rows of the one Agents list; there is no separate Remote sessions view.
 Remote start/continue/stop reuse the existing daemon endpoints; `/admin/agents?remote=<id>`
@@ -6611,7 +6611,7 @@ specific to receiver launches.
 Kimi reboot journals validate native ids as `session_<UUID>` and preserve the
 prefix through the one-use handoff; other engines retain UUID native ids.
 
-Active Clients session rows include nullable `reboot` with `request_id`, `state`,
+Agents page session rows include nullable `reboot` with `request_id`, `state`,
 `old_session_id`, `new_session_id`. Planned work is `reboot_hold` until transfer;
 it blocks later FIFO delivery and never falls into normal lease-loss redelivery.
 Unclaimed handoffs expire after 24 hours. Finished transport without an explicit

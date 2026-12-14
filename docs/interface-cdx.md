@@ -117,9 +117,9 @@ work in `content` or forward it with `agent_send` `forward_message_id` instead. 
 Work IDs and auth/admission fences are preserved. The server flag defaults off;
 see [Smart queue](smart-queue.md) for limits, canary setup and rollback.
 
-Active Clients and Android use the existing session/receiver contracts and `cxx portal` commands;
+The console Agents page and Android use the existing session/receiver contracts and `cxx portal` commands;
 operator access requires a dashboard account or its paired device. Session
-settings and remote-session controls are available in Active Clients.
+settings and remote-session controls are available in the console Agents page.
 
 ## BrowserOS availability
 
@@ -1494,7 +1494,7 @@ engine-specific binary resolution and login requirements.
 ## Refusal modes
 
 - Missing or tampered signature → `config signature invalid`; exit 2 without launching `codex`. An unverifiable config is never used to seed a refetch.
-- Expired config whose automatic refresh also failed → `config expired at ...: re-run the host installer to reseed <path>; automatic refresh failed: ...`; exit 2. Re-run this host's installer from Admin → Host Detail; nothing on the server needs repairing.
+- Expired config whose automatic refresh also failed → `config expired at ...: re-run the host installer to reseed <path>; automatic refresh failed: ...`; exit 2. Re-run this host's installer from the host's page in the console (Hosts, then the host); nothing on the server needs repairing.
 - Unreadable signed config during `status`/`doctor` → structured blocked report
   with sanitized, bounded path/cause text; exit 1. Other commands print a
   concise sanitized config failure and exit 2.
@@ -1856,7 +1856,7 @@ loop directly without publishing an attention notice: opening
 the relay means the agent is available, not that the user is needed. Status goes
 through `say`, `notify` is reserved for an action the user must take, and
 `resolve` withdraws a notice that no longer applies. Everything it publishes
-lands in Active Clients; paired Android companions may receive FCM alerts with the event's short summary
+lands in the console Agents page; paired Android companions may receive FCM alerts with the event's short summary
 for ordinary questions and replies in followed conversations, plus explicit classified notices (see `docs/android-companion.md`). It cannot wake a Codex process or
 model turn that has already stopped; `relay_ready` becomes false when fresh
 polling ceases.
@@ -1868,7 +1868,7 @@ backoff. Permanent authorization or session failures stop recovery; a revoked
 or unknown bridge is never blindly recreated. Recognized expiry/binding renewal
 still rechecks current host and engine eligibility. Shutdown cancels normal
 requests before finalization, and a failed final report cannot restart the local
-session. The admin Active Clients page distinguishes fresh wrapper contact from
+session. The console Agents page distinguishes fresh wrapper contact from
 an open relay and shows stale connections without claiming work has stopped.
 
 ## Choosing a provider when quota is under pressure

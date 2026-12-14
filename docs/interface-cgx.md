@@ -107,8 +107,8 @@ Work IDs and auth/admission fences are preserved. The server flag defaults off;
 see [Smart queue](smart-queue.md) for limits, canary setup and rollback.
 
 Operator access to agent sessions requires a dashboard account or its paired
-Android device (Active Clients, `cxx portal` commands); session settings and
-remote-session controls are in Active Clients.
+Android device (the console Agents page, `cxx portal` commands); session settings and
+remote-session controls are in the console Agents page.
 
 ## Native shutdown
 

@@ -114,10 +114,10 @@ work in `content` or forward it with `agent_send` `forward_message_id` instead. 
 Work IDs and auth/admission fences are preserved. The server flag defaults off;
 see [Smart queue](smart-queue.md) for limits, canary setup and rollback.
 
-Active Clients and Android use the existing session/receiver contracts and
+The console Agents page and Android use the existing session/receiver contracts and
 `cxx portal` commands;
 operator access requires a dashboard account or its paired device. Session
-settings and remote-session controls are available in Active Clients.
+settings and remote-session controls are available in the console Agents page.
 
 ## Native shutdown
 
@@ -2032,7 +2032,7 @@ unconfirmed uninstall leaves it intact. Managed units preserve non-default
 
 ## Agent portal lifecycle
 
-Claude has parity with Codex for the agent portal (Active Clients and the paired
+Claude has parity with Codex for the agent portal (the console Agents page and the paired
 Android app). When the persistent
 master switch is on, interactive and human-started execute/resume root sessions
 register with the host API key before launch. The wrapper retains the
@@ -2063,7 +2063,7 @@ loop directly without publishing an attention notice (opening the relay means
 the agent is available, not that the user is needed), uses `say` for status,
 reserves `notify` for an action the user must take, and withdraws a stale notice
 with `resolve`. Attention and lifecycle notices are
-recorded in the portal, which the operator reads in Active Clients. Paired Android companions may also receive FCM alerts with the event's short summary
+recorded in the portal, which the operator reads in the console Agents page. Paired Android companions may also receive FCM alerts with the event's short summary
 for ordinary questions and replies in followed conversations, plus explicit classified notices (see `docs/android-companion.md`). It cannot wake a
 Claude process or model turn that has already stopped, and `relay_ready` ages
 false when active polling ceases. The relay, socket capability, and environment
@@ -2077,7 +2077,7 @@ backoff. Permanent authorization or session failures stop recovery; a revoked
 or unknown bridge is never blindly recreated. Recognized expiry/binding renewal
 still rechecks current host and engine eligibility. Shutdown cancels normal
 requests before finalization, and a failed final report cannot restart the local
-session. The admin Active Clients page distinguishes fresh wrapper contact from
+session. The console Agents page distinguishes fresh wrapper contact from
 an open relay and shows stale connections without claiming work has stopped.
 
 ## Choosing a provider when quota is under pressure

@@ -327,7 +327,7 @@ trigger a refetch.
 disabled), the wrapper hard-fails with the operator instruction first and the
 cause second, because the rendered failure is truncated: `re-run the host
 installer to reseed <path>; automatic refresh failed: …`. The procedure is to
-re-run this host's installer from Admin → Host Detail, which writes a freshly
+re-run this host's installer from the host's page in the console (Hosts, then the host), which writes a freshly
 signed config and its `.sig`. Nothing on the server needs repairing — the
 bakery re-bakes on demand.
 
@@ -472,7 +472,7 @@ image as `dist/rotate-signing-key.js` beside `dist/setup-signing-key.js`.
    the new primary fingerprint, and the installed binary together with its
    freshly fetched config and signature before releasing normal host updates.
    A host with a mismatched binary and sidecar can be reinstalled from
-   Admin → Host Detail after the published artifacts and primary agree.
+   the host's page in the console after the published artifacts and primary agree.
 
 To abandon the rotation before the final switch, drain and stop the owner,
 retire the added key, restart the owner and verify the original fingerprint.
