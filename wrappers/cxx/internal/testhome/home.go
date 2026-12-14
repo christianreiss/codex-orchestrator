@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // SocketDir returns a private directory short enough for Unix socket addresses,
@@ -18,12 +19,34 @@ func SocketDir(t testing.TB) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		if err := os.RemoveAll(dir); err != nil {
-			t.Error(err)
-		}
-	})
+	t.Cleanup(func() { removeSettled(t, dir) })
 	return dir
+}
+
+// removeSettled removes dir and retries for a short while when it is not empty
+// yet: a detached helper the test killed may still be closing its files there.
+// If entries remain after that, it names them, since a helper that keeps
+// writing after its test ended is a leak worth finding.
+func removeSettled(t testing.TB, dir string) {
+	t.Helper()
+	var err error
+	for deadline := time.Now().Add(3 * time.Second); ; {
+		if err = os.RemoveAll(dir); err == nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	var left []string
+	_ = filepath.WalkDir(dir, func(path string, _ os.DirEntry, _ error) error {
+		if rel, relErr := filepath.Rel(dir, path); relErr == nil && rel != "." {
+			left = append(left, rel)
+		}
+		return nil
+	})
+	t.Errorf("%v (left: %s)", err, strings.Join(left, ", "))
 }
 
 func Isolate(t testing.TB) {
