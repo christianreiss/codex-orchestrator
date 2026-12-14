@@ -126,10 +126,11 @@ test("Credential check: a verdict always carries its age, and nothing reads OK b
   await expect(lines.filter({ hasText: "Kimi Code" })).toContainText("Not checked yet");
   await expect(page.locator("section#runner")).not.toContainText("Never checked");
   await expect(page.locator("main")).not.toContainText(/login verification/i);
-  // The fleet strip agrees with the lines: one of four checked OK, and the newest check is dated.
+  // The fleet strip agrees with the lines: one of the two checked engines passes, the two never
+  // checked are named, and the newest check is dated (C-1).
   const cell = page.getByTestId("health-runner");
-  await expect(cell.getByTestId("figure")).toHaveText("1 of 4");
-  await expect(cell).toContainText("engines pass the credential check");
+  await expect(cell.getByTestId("figure")).toHaveText("1 of 2");
+  await expect(cell).toContainText("checked engines pass the credential check · 2 not checked yet");
   await expect(cell.getByTestId("since")).toContainText("checked 15 min ago");
   await expect(cell).not.toContainText("No check recorded");
 });
@@ -137,14 +138,19 @@ test("Credential check: a verdict always carries its age, and nothing reads OK b
 test("Credential check strip says not checked yet when nothing was checked", async ({ page }) => {
   await overview(page, runnerOf({ codex: { state: "idle" }, claude: { state: "idle" }, grok: { state: "idle" }, kimi: { state: "idle" } }));
   const cell = page.getByTestId("health-runner");
-  await expect(cell.getByTestId("since")).toHaveText(" · not checked yet");
+  // No verdict, no figure: the state in words, said once (never "0 of 0" or "0 of 4").
+  await expect(cell.getByTestId("state-word")).toHaveText("Not checked yet");
+  await expect(cell.getByTestId("figure")).toHaveCount(0);
+  await expect(cell.getByTestId("since")).toHaveCount(0);
   await expect(cell).not.toContainText("No check recorded");
 });
 
 test("Credential check strip never calls a verdict without a time not checked", async ({ page }) => {
   await overview(page, runnerOf({ codex: { state: "fail" }, claude: { state: "idle" }, grok: { state: "idle" }, kimi: { state: "idle" } }));
   const cell = page.getByTestId("health-runner");
-  await expect(cell.getByTestId("figure")).toHaveText("0 of 4");
+  // One failed and three never checked: only the checked engine is counted (C-1).
+  await expect(cell.getByTestId("figure")).toHaveText("0 of 1");
+  await expect(cell).toContainText("checked engine passes the credential check · 3 not checked yet");
   await expect(cell.getByTestId("since")).toHaveText(" · time not recorded");
 });
 

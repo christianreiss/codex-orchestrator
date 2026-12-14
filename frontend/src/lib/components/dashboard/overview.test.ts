@@ -138,6 +138,16 @@ describe("fleet tier", () => {
     assert.equal(overview.runnerSummary(null, ["codex"]).state, "none");
   });
 
+  it("counts only checked engines in the credential-check figure and names the rest (C-1)", () => {
+    // One failed, three never checked: not "0 of 4".
+    assert.deepEqual(overview.credentialFigure({ ok: 0, failed: 1, of: 4 }), { value: "0 of 1", label: "checked engine passes the credential check · 3 not checked yet", unchecked: 3 });
+    assert.deepEqual(overview.credentialFigure({ ok: 1, failed: 1, of: 4 }), { value: "1 of 2", label: "checked engines pass the credential check · 2 not checked yet", unchecked: 2 });
+    assert.deepEqual(overview.credentialFigure({ ok: 3, failed: 1, of: 4 }), { value: "3 of 4", label: "engines pass the credential check", unchecked: 0 });
+    // Nothing checked has no figure at all, never "0 of 0".
+    assert.deepEqual(overview.credentialFigure({ ok: 0, failed: 0, of: 4 }), { word: "Not checked yet", label: "credential check", unchecked: 4 });
+    assert.deepEqual(overview.credentialFigure({ ok: 0, failed: 0, of: 0 }), { word: "Nothing to check", label: "credential check", unchecked: 0 });
+  });
+
   it("counts accounts, usable ones, login problems and paused ones", () => {
     const pools = enginePools([
       account(1, "codex"), account(2, "claude", {}, { state: "paused" }), account(3, "claude", {}, { refresh_state: "login_required", login_health: "rejected" }),

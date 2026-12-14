@@ -177,6 +177,19 @@ export interface RunnerSummary {
   checkedAt: string | null;
 }
 
+/**
+ * The Fleet strip's credential-check figure. Only checked engines are counted: an engine that was
+ * never checked has no verdict and is named beside the figure, never folded into "0 of 4" (C-1).
+ */
+export function credentialFigure(r: Pick<RunnerSummary, "ok" | "failed" | "of">): { value?: string; word?: string; label: string; unchecked: number } {
+  const checked = r.ok + r.failed;
+  const unchecked = Math.max(0, r.of - checked);
+  if (r.of === 0) return { word: "Nothing to check", label: "credential check", unchecked };
+  if (checked === 0) return { word: "Not checked yet", label: "credential check", unchecked };
+  if (unchecked === 0) return { value: `${r.ok} of ${r.of}`, label: "engines pass the credential check", unchecked };
+  return { value: `${r.ok} of ${checked}`, label: `checked ${checked === 1 ? "engine passes" : "engines pass"} the credential check · ${unchecked} not checked yet`, unchecked };
+}
+
 export function runnerSummary(runner: RunnerStatus | null, engines: readonly Engine[]): RunnerSummary {
   const tokens = engines.map((engine) => runnerToken(runner, engine));
   const checks = engines
