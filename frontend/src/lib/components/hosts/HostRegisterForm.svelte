@@ -18,6 +18,11 @@
     { id: "daemon", key: "9", label: "Remote sessions (Linux service)", desc: "Start agent sessions from the console" },
   ];
 
+  /** How a typed hostname is compared with the registered ones. */
+  export function hostnameKey(value: string): string {
+    return value.trim().toLowerCase().replace(/\.$/, "");
+  }
+
   export const HOST_ENGINE_OPTIONS: { id: HostFormEngine; key: string; label: string; desc: string }[] = [
     { id: "codex", key: "5", label: "Codex", desc: "OpenAI Codex CLI (cdx)" },
     { id: "claude", key: "6", label: "Claude", desc: "Claude Code (clx)" },
@@ -44,7 +49,8 @@
   import { Label } from "#lib/components/ui/label/index.ts";
   import { FormField } from "#lib/components/ui/form-field/index.ts";
   import { ChoiceCard } from "#lib/components/ui/choice-card/index.ts";
-  import { createRegisterHostMutation } from "#lib/api/hosts.ts";
+  import { resolve } from "$app/paths";
+  import { createRegisterHostMutation, hostsListQuery } from "#lib/api/hosts.ts";
   import { hostSpawnQuery } from "#lib/api/settings.ts";
   import { VIP_SPAWN_NOTE } from "./vip";
   import { invalidateSetup } from "#lib/api/setup.ts";
@@ -79,6 +85,10 @@
   // An engine switched off fleet-wide is not part of the fleet: it gets no
   // card and cannot be added to a host (the server answers 409 anyway).
   const fleet = useFleetEngines();
+  // Registering a hostname that already exists replaces that host's key and
+  // options. The form looks it up in the host list (the Hosts page has it
+  // loaded already) and says so before anything is sent.
+  const hostList = hostsListQuery();
   const spawn = hostSpawnQuery();
 
   const schema = z.object({
@@ -102,6 +112,14 @@
     engines = usable.length > 0 ? [...usable] : $fleet.enabled.slice(0, 1);
   });
 
+  /** The registered host the typed hostname names, if any. */
+  const existing = $derived.by(() => {
+    const key = hostnameKey(fqdn);
+    if (!key) return null;
+    const match = (hostList.data?.hosts ?? []).find((host) => hostnameKey(host.fqdn ?? "") === key);
+    return match ? { id: match.id, fqdn: match.fqdn ?? fqdn.trim() } : null;
+  });
+
   /** The selection that would be registered: never a fleet-disabled engine. */
   const selectedEngines = $derived(engines.filter((engine) => $fleet.isEnabled(engine)));
 
@@ -112,6 +130,11 @@
   /** A hostname was typed; submitting would register something. */
   export function hasPendingInput(): boolean {
     return fqdn.trim() !== "";
+  }
+
+  /** The already registered host this form would replace, or null for a new one. */
+  export function existingHost(): { id: number | string; fqdn: string } | null {
+    return existing;
   }
 
   export function selectedOptions(): HostOption[] {
@@ -197,10 +220,20 @@
         autocomplete="off"
         disabled={submitting}
         aria-invalid={f.invalid}
-        aria-describedby={f.describedBy}
+        aria-describedby={[f.describedBy, existing ? `${idPrefix}-fqdn-existing` : null].filter(Boolean).join(" ") || undefined}
       />
     {/snippet}
   </FormField>
+  {#if existing}
+    <div id="{idPrefix}-fqdn-existing" role="status" class="rounded-md border border-warning/40 bg-warning-muted p-3 text-body-sm text-warning-muted-foreground">
+      <p>
+        <span class="font-mono">{existing.fqdn}</span> is already registered. Registering it again gives it a new key (the
+        installed host stops working until the new install command runs), cancels its queued agent work and replaces its
+        options with the ones below.
+      </p>
+      <a class="mt-1 inline-flex min-h-9 items-center font-medium underline underline-offset-4" href={resolve(`hosts/${existing.id}`)}>Open host</a>
+    </div>
+  {/if}
 
   <div class="space-y-2">
     <Label id="{idPrefix}-options-label">Options</Label>
@@ -256,7 +289,7 @@
         <Button variant="ghost" type="button" onclick={onCancel}>Cancel</Button>
       {/if}
       <Button type="submit" disabled={submitting}>
-        {submitting ? "Registering…" : "Register host"}
+        {submitting ? "Registering…" : existing ? "Replace key and reinstall" : "Register host"}
       </Button>
     </div>
   {/if}

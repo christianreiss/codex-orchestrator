@@ -2481,6 +2481,60 @@ test("new host Kimi key 8 and daemon key 9 stay independent and reset", async ({
 });
 
 
+test("registering a hostname that already exists warns, links the host, relabels submit and asks for the name before deleting", async ({ page }) => {
+  // Registering an existing FQDN rotates its key and replaces its options (D-3 decides whether it should).
+  const registrations: Record<string, unknown>[] = [];
+  const deletes: string[] = [];
+  const detail = fixture("/admin/hosts/1/detail") as { host: Record<string, unknown> };
+  await installFixtures(page, (path, body) => {
+    if (path === "/admin/hosts/register") {
+      registrations.push(body as Record<string, unknown>);
+      return { host: detail.host, installer: { command: "printf 'fake installer'", expires_at: new Date(Date.now() + 3_600_000).toISOString() } };
+    }
+  });
+  await page.route("**/admin/hosts/1", (route) => {
+    if (route.request().method() !== "DELETE") return route.fallback();
+    deletes.push(route.request().url());
+    return route.fulfill({ json: { status: "ok", data: { deleted: true } } });
+  });
+  await page.goto("/admin/hosts?dialog=new-host");
+  const name = page.getByLabel("Hostname (FQDN)");
+  await name.fill("new.example.test");
+  await expect(page.getByText("is already registered", { exact: false })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Register host", exact: true })).toBeVisible();
+  await name.fill(" Console.Example.Test ");
+  await expect(page.getByText("is already registered. Registering it again gives it a new key", { exact: false })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open host", exact: true })).toHaveAttribute("href", "/admin/hosts/1");
+  await expect(name).toHaveAttribute("aria-describedby", /fqdn-existing/);
+  await page.getByRole("button", { name: "Replace key and reinstall", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Host key replaced", exact: true })).toBeVisible();
+  expect(registrations).toHaveLength(1);
+  await page.getByRole("button", { name: "Delete host", exact: true }).click();
+  const confirm = page.getByRole("dialog", { name: "Delete console.example.test?" });
+  await expect(confirm).toContainText("Deletes the existing host and everything configured on it");
+  const go = confirm.getByRole("button", { name: "Delete host", exact: true });
+  await expect(go).toBeDisabled();
+  await confirm.getByRole("textbox").fill("console.example.test");
+  await expect(go).toBeEnabled();
+  await go.click();
+  await expect.poll(() => deletes.length).toBe(1);
+});
+
+test("a new hostname asks for its name before the result view deletes it", async ({ page }) => {
+  const detail = fixture("/admin/hosts/1/detail") as { host: Record<string, unknown> };
+  await installFixtures(page, (path) => {
+    if (path === "/admin/hosts/register") return { host: { ...detail.host, fqdn: "fresh.example.test" }, installer: { command: "printf 'fake installer'", expires_at: new Date(Date.now() + 3_600_000).toISOString() } };
+  });
+  await page.goto("/admin/hosts?dialog=new-host");
+  await page.getByLabel("Hostname (FQDN)").fill("fresh.example.test");
+  await page.getByRole("button", { name: "Register host", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Host registered", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Delete host", exact: true }).click();
+  const confirm = page.getByRole("dialog", { name: "Delete fresh.example.test?" });
+  await expect(confirm).toContainText("Removes the registration you just created");
+  await expect(confirm.getByRole("button", { name: "Delete host", exact: true })).toBeDisabled();
+});
+
 test("setup host registration offers the same optional persistent daemon", async ({ page }) => {
   let registered: unknown;
   const detail = fixture("/admin/hosts/1/detail") as { host: Record<string, unknown> };

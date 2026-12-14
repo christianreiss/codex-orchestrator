@@ -57,6 +57,8 @@ Full registration inputs (`POST /admin/hosts/register`):
 
 In the *New host* sheet these appear as **Hostname (FQDN)**, an **Options** group (**Trusted**, **Skip TLS verification**, **Temporary**, **Priority host (VIP)**, **Remote sessions (Linux service)**), and an **Engines** group (one card per engine that is switched on). One line under the engines says which keys toggle the options.
 
+**Registering a hostname that already exists** replaces that host rather than adding a second one: it gets a new key (the installed host stops working until the new install command runs on it), its queued agent work is cancelled and its options are replaced with the ones in the form. The sheet and the setup wizard notice the name as you type (case and surrounding spaces do not matter), show a warning with an **Open host** link, and the submit button reads **Replace key and reinstall** instead of **Register host**. After submitting, the result view is titled *Host key replaced*. Its **Delete host** button deletes the existing host and everything configured on it, so it asks you to type the hostname first, as it does for a host you just added.
+
 Quick registration inputs (`POST /admin/hosts/quick-register`): `engines` and `duration_minutes` only.
 
 Both responses contain an install URL. Until the host completes its first sync it appears under the *Not signed in yet* filter (More filters).

@@ -19,6 +19,8 @@ export interface StepMetaContext {
   collabLabel?: string;
   /** A hostname is typed and not yet registered. */
   hostHasInput: boolean;
+  /** The typed hostname is already registered: Next replaces its key. */
+  hostReplaces?: boolean;
 }
 
 export interface StepMeta {
@@ -72,7 +74,7 @@ export function stepMeta(step: SetupStep, ctx: StepMetaContext): StepMeta {
         title: "Register your first host",
         description: "Optional. The console works without one.",
         skippable: false,
-        nextLabel: ctx.hostHasInput ? "Register host" : "Finish",
+        nextLabel: ctx.hostHasInput ? (ctx.hostReplaces ? "Replace key and reinstall" : "Register host") : "Finish",
       };
   }
 }
