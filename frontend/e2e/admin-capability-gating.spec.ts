@@ -16,6 +16,8 @@ async function as(page: Page, capabilities: string[]) {
     else if (path === "/admin/projects/state") data = { enabled: true };
     else if (path === "/admin/projects") data = { projects: [] };
     else if (path === "/admin/feedback/state") data = { enabled: true };
+    // The key lists are arrays; an object here crashes the keys table whenever it renders before the assertions finish.
+    else if (/^\/admin\/(openai|claude|grok|kimi)\/keys$/.test(path)) data = [];
     await route.fulfill({ json: { status: "ok", data } });
   });
 }
