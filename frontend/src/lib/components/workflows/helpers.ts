@@ -1,5 +1,78 @@
 import type { WorkflowDocument } from "../../api/workflows";
 export const statusLabel = (value: string | null | undefined) => value ? value.replaceAll("_", " ").replace(/^./, c => c.toUpperCase()) : "Not recorded";
+/** Mirrors the server's `WORKFLOW_LIMITS` and field limits (api/src/services/workflows/contract.ts). */
+export const WORKFLOW_LIMITS = { tasks: 200, knowledge: 100, inputs: 64, criteria: 100, options: 100, name: 255, textBytes: 64 * 1024, documentBytes: 512 * 1024, uri: 2048 } as const;
+/** The server's create rule (`api/src/services/workflows/contract.ts`), which the wrapper's tool schema repeats. */
+export const WORKFLOW_SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/;
+const bytes = (value: string) => new TextEncoder().encode(value).length;
+/** True when `value` is an http(s) URL with a host, as the server insists. */
+function webUriParses(value: string) { try { return Boolean(new URL(value).hostname); } catch { return false; } }
+/** One item per line: a trailing or empty line is not an item. */
+export const nonBlankLines = (items: string[]) => items.filter(line => line.trim() !== "");
+/** Drops blank lines from the line-per-item fields before the draft is checked or sent. */
+export function dropBlankLines(document: WorkflowDocument) {
+  for (const task of document.tasks) task.acceptance_criteria = nonBlankLines(task.acceptance_criteria);
+  for (const input of document.inputs) if (input.options) input.options = nonBlankLines(input.options);
+}
+export function formatDuration(seconds: number) {
+  const total = Math.max(0, Math.floor(seconds)), h = Math.floor(total / 3600), m = Math.floor((total % 3600) / 60), s = total % 60;
+  return h ? `${h} h ${m} min` : m ? `${m} min ${s} sec` : `${s} sec`;
+}
+/** The run list's evaluation column, from the evaluation row the server reports (null: none yet). */
+export function evaluationLabel(evaluation: { status?: string } | null | undefined, runStatus: string) {
+  if (evaluation?.status === "final") return "Finalized";
+  if (evaluation?.status === "draft") return "Draft saved";
+  if (evaluation?.status === "pending" || runStatus === "evaluating") return "Awaiting evaluation";
+  return "Not due yet";
+}
+const issueLabel = (seg: string[]) => {
+  const n = Number(seg[1]) + 1;
+  if (seg[0] === "tasks" && seg.length > 2) return `Task ${n} ${seg[2].replaceAll("_", " ")}`;
+  if (seg[0] === "inputs" && seg.length > 2) return `Input ${n} ${seg[2]}`;
+  if (seg[0] === "knowledge" && seg.length > 2) return `Source ${n} ${seg.slice(2).join(" ").replaceAll("_", " ")}`;
+  return seg.join(" ").replaceAll("_", " ");
+};
+/**
+ * Maps the server's "document.<path>: <message>; …" validation message onto the editor's field ids,
+ * so each correction sits beside its field. Issues without a field stay in the save error.
+ */
+export function mapServerIssues(message: string, document: WorkflowDocument): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const part of message.split("; ")) {
+    const match = /^([A-Za-z0-9_.-]+): (.+)$/.exec(part);
+    if (!match) continue;
+    const [, path, text] = match, seg = path.split(".");
+    let key: string | undefined;
+    if (seg[0] === "slug" || seg[0] === "reason") key = seg[0];
+    else if (seg[0] === "document") {
+      const [, area, index, field] = seg, i = Number(index);
+      if (area === "title" || area === "summary") key = area;
+      else if (area === "goal") key = field === "statement" || index === "statement" ? "goal" : "criteria";
+      else if (area === "tasks") key = document.tasks[i] ? `task-${document.tasks[i].id}` : "tasks";
+      else if (area === "inputs") key = `input-${field === "label" ? "label" : field === "options" ? "options" : field === "default" ? "default" : "key"}-${i}`;
+      else if (area === "knowledge") key = `source-${field === "reference" ? "uri" : field === "required_check" ? "applicability" : "title"}-${i}`;
+      if (key && !out[key]) out[key] = `${statusLabel(issueLabel(seg.slice(1)))}: ${text}`;
+      continue;
+    }
+    if (key && !out[key]) out[key] = `${statusLabel(seg[0])}: ${text}`;
+  }
+  return out;
+}
+/** What to tell the operator when a run control or recovery is refused. */
+export function controlErrorText(code: string | undefined, message: string) {
+  const advice = (() => {
+    switch (code) {
+      case "workflow_run_version_conflict": return "The run changed while you were looking at it. Reload the run, review it and repeat the control.";
+      case "agent_messaging_binding_stale": return "That agent is not connected now. Pick a connected agent.";
+      case "workflow_wrapper_outdated": return "That agent needs a cxx update before it can take part in workflows. Pick another agent or update it.";
+      case "workflow_binding_changed": return "That agent started a new session since you picked it. Reload the run and pick it again.";
+      case "workflow_member_has_claims": return "An earlier process of that agent is still connected and holds a task claim. Wait until it disconnects, or pick another agent.";
+      case "workflow_target_unavailable": return "That agent cannot receive the message right now. Pick a connected agent.";
+      default: return "";
+    }
+  })();
+  return advice ? `${message.replace(/\.$/, "")}. ${advice}` : message;
+}
 export function safeWorkflowUrl(value: unknown): string | null {
   if (typeof value !== "string") return null;
   if (/^\/admin(?:\/|\?|$)/.test(value)) return value;
@@ -16,10 +89,19 @@ export function moveTask(document: WorkflowDocument, index: number, delta: numbe
 }
 export function validateDraft(document: WorkflowDocument): Record<string, string> {
   const errors: Record<string, string> = {};
+  const L = WORKFLOW_LIMITS;
   if (!document.title.trim()) errors.title = "Enter a workflow title.";
+  else if (document.title.length > L.name) errors.title = `Keep the title within ${L.name} characters.`;
+  if (bytes(document.summary) > L.textBytes) errors.summary = "Keep the summary within 64 KiB.";
   if (!document.goal.statement.trim()) errors.goal = "Describe the one goal this workflow achieves.";
+  else if (bytes(document.goal.statement) > L.textBytes) errors.goal = "Keep the goal within 64 KiB.";
   if (!document.goal.success_criteria.length || document.goal.success_criteria.some(c => !c.text.trim())) errors.criteria = "Describe at least one verifiable success criterion.";
+  else if (document.goal.success_criteria.length > L.criteria) errors.criteria = `Use at most ${L.criteria} success criteria.`;
+  else if (document.goal.success_criteria.some(c => bytes(c.text) > L.textBytes)) errors.criteria = "Keep each success criterion within 64 KiB.";
   if (!document.tasks.length) errors.tasks = "Add at least one task.";
+  else if (document.tasks.length > L.tasks) errors.tasks = `Use at most ${L.tasks} tasks.`;
+  if (document.inputs.length > L.inputs) errors.inputs = `Use at most ${L.inputs} questions.`;
+  if (document.knowledge.length > L.knowledge) errors.knowledge = `Use at most ${L.knowledge} knowledge sources.`;
   const ids = new Set(document.tasks.map(t => t.id));
   if (ids.size !== document.tasks.length) errors.tasks = "Task IDs must be unique.";
   const visiting = new Set<string>(), visited = new Set<string>();
@@ -31,13 +113,25 @@ export function validateDraft(document: WorkflowDocument): Record<string, string
     visiting.delete(id); visited.add(id); return true;
   };
   if (document.tasks.some(t => !walk(t.id))) errors.tasks = "Dependencies must refer to existing tasks and cannot form a cycle.";
-  for (const task of document.tasks) if (!task.title.trim() || !task.instructions.trim() || (!task.acceptance_criteria.length || task.acceptance_criteria.some(c => !c.trim()))) errors[`task-${task.id}`] = "Enter a title, instructions and at least one acceptance criterion.";
+  for (const task of document.tasks) {
+    const problems: string[] = [];
+    if (!task.title.trim()) problems.push("Enter a title.");
+    else if (task.title.length > L.name) problems.push(`Keep the title within ${L.name} characters.`);
+    if (!task.instructions.trim()) problems.push("Enter instructions.");
+    else if (bytes(task.instructions) > L.textBytes) problems.push("Keep the instructions within 64 KiB.");
+    if (!task.acceptance_criteria.length || task.acceptance_criteria.some(c => !c.trim())) problems.push("Enter at least one acceptance criterion, without empty lines.");
+    else if (task.acceptance_criteria.length > L.criteria) problems.push(`Use at most ${L.criteria} acceptance criteria.`);
+    else if (task.acceptance_criteria.some(c => bytes(c) > L.textBytes)) problems.push("Keep each acceptance criterion within 64 KiB.");
+    if (problems.length) errors[`task-${task.id}`] = `Task “${(task.title.trim() || task.id).slice(0, 40)}”: ${problems.join(" ")}`;
+  }
   const keys = new Set<string>();
   document.inputs.forEach((input, i) => {
     if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(input.key) || keys.has(input.key)) errors[`input-key-${i}`] = "Input keys must be unique identifiers (up to 64 letters, digits, underscores or hyphens).";
     keys.add(input.key);
     if (!input.label.trim()) errors[`input-label-${i}`] = "Enter a label for this input.";
+    else if (input.label.length > L.name) errors[`input-label-${i}`] = `Keep the question within ${L.name} characters.`;
     if (input.type === "enum" && (!input.options?.length || input.options.some(o => !o.trim()))) errors[`input-options-${i}`] = "Enter one nonempty choice per line.";
+    else if (input.type === "enum" && (input.options?.length ?? 0) > L.options) errors[`input-options-${i}`] = `Use at most ${L.options} choices.`;
     if (input.default !== undefined && (input.type === "enum" ? !input.options?.includes(String(input.default)) : typeof input.default !== input.type)) errors[`input-default-${i}`] = "The default must match the input type and its choices.";
   });
   const knowledgeIds = new Set<string>();
@@ -46,8 +140,12 @@ export function validateDraft(document: WorkflowDocument): Record<string, string
     knowledgeIds.add(source.id);
     if (source.required_check && !source.required_check.applicability.trim()) errors[`source-applicability-${i}`] = "Describe the scope and operating system this source must apply to.";
     if (!source.title.trim()) errors[`source-title-${i}`] = "Enter a knowledge source title.";
-    if (source.reference && (!/^(shared:\/\/[^\s]+|project:\/\/[^\s]+\/(memory|files)\/[^\s]+|skill:\/\/[^\s]+|https?:\/\/[^\s]+)$/.test(source.reference.uri) || /[\u0000-\u0020]/.test(source.reference.uri))) errors[`source-uri-${i}`] = "Use shared://, project:// with memory/files, skill://, https:// or http://. Host-local memory references are unavailable to other agents.";
+    else if (source.title.length > L.name) errors[`source-title-${i}`] = `Keep the title within ${L.name} characters.`;
+    if (source.reference && source.reference.uri.length > L.uri) errors[`source-uri-${i}`] = `Keep the URI within ${L.uri} characters.`;
+    else if (source.reference && /^https?:/.test(source.reference.uri) && !webUriParses(source.reference.uri)) errors[`source-uri-${i}`] = "Enter a complete http:// or https:// address with a host name.";
+    else if (source.reference && (!/^(shared:\/\/[^\s]+|project:\/\/[^\s]+\/(memory|files)\/[^\s]+|skill:\/\/[^\s]+|https?:\/\/[^\s]+)$/.test(source.reference.uri) || /[\u0000-\u0020]/.test(source.reference.uri))) errors[`source-uri-${i}`] = "Use shared://, project:// with memory/files, skill://, https:// or http://. Host-local memory references are unavailable to other agents.";
   });
+  if (!Object.keys(errors).length && bytes(JSON.stringify(document)) > L.documentBytes) errors.document = "The workflow is larger than 512 KiB. Shorten the instructions or notes.";
   return errors;
 }
 

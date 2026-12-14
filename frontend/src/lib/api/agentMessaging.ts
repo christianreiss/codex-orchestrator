@@ -256,9 +256,10 @@ export function agentMessagingStateQuery() {
   }));
 }
 
-export function agentMessagingAddressesQuery() {
+export function agentMessagingAddressesQuery(enabled: () => boolean = () => true) {
   return createQuery<{ addresses: AgentAdminAddress[] }>(() => ({
     queryKey: agentMessagingKeys.addresses,
+    enabled: enabled(),
     queryFn: () => api.get<{ addresses: AgentAdminAddress[] }>("/admin/agent-messaging/addresses"),
   }));
 }
