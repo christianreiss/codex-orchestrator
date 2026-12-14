@@ -31,13 +31,15 @@
   --info-foreground: 0 0% 100%;
   --info-muted: 214 75% 94%;
   --info-muted-foreground: 217 74% 30%;
-  /* Small white labels on engine avatars require a contrast ratio of at least 4.5:1. */
-  --persona-codex: 201 90% 38%;
+  /* Engine identity, the canonical set in docs/contracts/status-terms.json (Codex teal, Claude
+     violet, Grok olive, Kimi magenta). Each clears 3:1 on both canvases, CIEDE2000 >= 15 from every
+     status colour, the quiet ink and each other (tokens.contrast.test.ts), and 4.5:1 with the
+     persona foreground that engine avatars write on it. */
+  --persona-codex: 185 81% 29%;
   --persona-claude: 272 55% 46%;
-  --persona-grok: 160 55% 28%;
-  --persona-kimi: 32 90% 30%;
-  /* Text on a persona fill (engine avatars, graph engine codes). Persona fills do
-     not change with the theme, so neither does this; only :root declares it. */
+  --persona-grok: 58 100% 21%;
+  --persona-kimi: 321 55% 41%;
+  /* Text on a persona fill (engine avatars, graph engine codes). */
   --persona-foreground: 0 0% 100%;
   --border: 214 20% 85%;
   --input: 215 20% 45%;
@@ -84,6 +86,12 @@
   --info-foreground: 222 47% 9%;
   --info-muted: 217 40% 18%;
   --info-muted-foreground: 213 94% 78%;
+  /* Dark personas are lighter, so the text on them is the canvas ink, not white. */
+  --persona-codex: 184 65% 49%;
+  --persona-claude: 265 82% 74%;
+  --persona-grok: 62 53% 54%;
+  --persona-kimi: 322 71% 69%;
+  --persona-foreground: 222 47% 9%;
   --border: 222 22% 24%;
   --input: 215 20% 58%;
   --ring: 213 94% 68%;
