@@ -180,7 +180,6 @@
       "GET /admin/projects/:slug/slop-jobs/:id",
       "GET /admin/projects/:slug/files/:id",
       "GET /admin/projects/:slug/summary",
-      "GET /admin/projects/feedback",
       "GET /admin/projects/state",
       "GET /admin/response-verbosity",
       "GET /admin/reverse-dns",

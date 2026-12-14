@@ -27,7 +27,7 @@ Admin surface in `api/src/routes/admin/projects/index.ts` (all gated by `require
 - `DELETE /admin/projects/{slug}` — hard delete with cascade.
 - `GET /admin/projects/{slug}` — full state including notes, todos, files, feedback counts, and feedback list.
 
-The list page renders one row per project: the title, with the slug and (when set) a one-line description beneath it, and when it was last updated. It carries no open-work column, because the list endpoint returns no per-project counts. The "New project" button (disabled when the module is off) opens a `NewProjectDialog`. Each row has a delete action that requires confirmation.
+The list page renders one row per project: the title, with the slug and (when set) a one-line description beneath it, and when it was last updated. An **Open reports** column shows the project's open bugs, issues and features (`open_reports` on each list row) only when there are any, and links to that project's **Reports** tab; notes and test results are never counted. The "New project" button (disabled when the module is off) opens a `NewProjectDialog`. Each row has a delete action that requires confirmation.
 
 Projects can be closed. **Archive project** in the detail page's *More* menu (or `project_archive` over MCP, or `POST /admin/projects/{slug}/archive`) sets `coord_projects.archived_at`; **Reopen project** clears it. An archived project drops out of `project_list` for hosts and out of the MCP resource catalogue, and the console's project list hides it behind a *Show archived* toggle — but it stays fully readable and writable by slug, because a finished migration is exactly the thing somebody comes back to read. Its slug also stays taken. Deleting a project is still the separate, irreversible action.
 
@@ -39,7 +39,7 @@ Host-facing surface: agents reach projects only through MCP (`project_*` tools a
 
 The `/projects/[slug]` pages share a header fed by a lean project summary. The header shows the project `title` (from `about.title`) with the description (or the slug when it differs) as a subtitle, an **Archived** badge when applicable, and the actions **Projects** (back), **About**, and **More** (**Archive project** / **Reopen project**, **Delete project** with a confirm dialog).
 
-A tab nav (`ProjectTabsNav`) routes to **Board**, **Documents**, **Reports**, **Changelog** (`/projects/{slug}/changelog`), and **Design review** (agents' slop review jobs, `/projects/{slug}/slop`); the raw event stream is **Event log (advanced)** in the project's **More** menu; badges carry the open-card count (`counts.open_todos`), the notes plus files count, and the open reports count. The project root URL opens the board. The older `/projects/{slug}/todos`, `/notes`, `/files`, and `/feedback` URLs redirect to the board, the Documents tab (`?kind=notes` or `?kind=files`), and the Reports tab.
+A tab nav (`ProjectTabsNav`) routes to **Board**, **Documents**, **Reports**, **Changelog** (`/projects/{slug}/changelog`), and **Design review** (agents' slop review jobs, `/projects/{slug}/slop`); the raw event stream is **Event log (advanced)** in the project's **More** menu; only **Reports** carries a badge: the open bugs, issues and features (`counts.open_reports`; a report without a status counts as open), never notes or test results. The project root URL opens the board. The older `/projects/{slug}/todos`, `/notes`, `/files`, and `/feedback` URLs redirect to the board, the Documents tab (`?kind=notes` or `?kind=files`), and the Reports tab.
 
 ## Identity: about and roster
 
@@ -111,7 +111,6 @@ A low-friction queue where agents can drop observations or flagged issues. Valid
 
 - `GET /admin/projects/{slug}/feedback` — per-project feedback.
 - `POST /admin/projects/{slug}/feedback` — create. Body: `{ type, title, body }`.
-- `GET /admin/projects/feedback` — fleet-wide aggregate for triage.
 
 The **Reports** tab (this project's feedback) lists items newest-first with search and status and type filters (Feature / Bug / Issue / Test / Note), and opens an item for its detail. The `coord_project_feedback` table also has a `status` column (default `'open'`).
 

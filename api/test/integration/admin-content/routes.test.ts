@@ -142,6 +142,14 @@ describe('admin-content routes registration', () => {
     await app.close();
   });
 
+  it('has no cross-project report listing: /admin/projects/feedback is just a project slug', async () => {
+    const app = await buildApp({ withAdmin: true });
+    const r = await app.inject({ method: 'GET', url: '/admin/projects/feedback' });
+    expect(r.statusCode).toBe(404);
+    expect(JSON.parse(r.payload)).toMatchObject({ code: 'project_not_found' });
+    await app.close();
+  });
+
   it('returns the projects state with default enabled=false', async () => {
     const app = await buildApp({ withAdmin: true });
     const r = await app.inject({ method: 'GET', url: '/admin/projects/state' });

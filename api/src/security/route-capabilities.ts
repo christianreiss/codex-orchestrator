@@ -465,7 +465,6 @@ export const ROUTE_CAPABILITIES: Readonly<Record<string, RouteGuard>> = {
   // ── Projects ─────────────────────────────────────────────────────────────
   'GET /admin/projects': cap('projects.read'),
   'GET /admin/projects/state': cap('projects.read'),
-  'GET /admin/projects/feedback': cap('projects.read'),
   'GET /admin/projects/:slug': cap('projects.read'),
   'GET /admin/projects/:slug/changes': cap('projects.read'),
   'GET /admin/projects/:slug/slop-jobs': cap('projects.read'),

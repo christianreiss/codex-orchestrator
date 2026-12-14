@@ -7,16 +7,18 @@ const BASE = "/admin/projects/fleet-console";
 const run = { run_id: "r1", seq: 1, mode: "quick", status: "failed", exit_code: 1, findings: 2, counts: { P0: 1, P1: 1, P2: 0 }, errors: 1, verdict: null, slop_version: "1.0", error: "scanner crashed", created_at: "2026-08-01T08:00:00Z", completed_at: null };
 const job = (id: string, title: string) => ({ job_id: `${id}-0000-0000`, title, status: "open", description_rev: 1, has_description: false, runs: 1, created_by: "agent", created_at: "2026-08-01T08:00:00Z", updated_at: "2026-08-01T08:00:00Z", last_activity_at: "2026-08-01T08:00:00Z", expires_at: "2026-08-02T08:00:00Z", files: 1, revisions: 1, latest_run: run });
 
-test("only open reports earn a tab count; Board and Documents carry none", async ({ page }) => {
+test("only open bugs, issues and features earn a tab count; Board and Documents carry none", async ({ page }) => {
   await installFixtures(page, (path) => {
     if (path === `${BASE}/summary`) {
-      return { project: { slug: "fleet-console", about: { title: "Fleet console" }, latest_seq: 4, created_at: "2026-08-01T08:00:00Z", updated_at: "2026-08-01T08:00:00Z", counts: { notes: 2, open_todos: 5, done_todos: 1, files: 3, feedback: 2 }, feedback_by_type: { status_open: 2 } } };
+      // Three reports are open, but one is a note: only the bug and the feature need a decision (D-16).
+      return { project: { slug: "fleet-console", about: { title: "Fleet console" }, latest_seq: 4, created_at: "2026-08-01T08:00:00Z", updated_at: "2026-08-01T08:00:00Z", counts: { notes: 2, open_todos: 5, done_todos: 1, files: 3, feedback: 3, open_reports: 2 }, feedback_by_type: { bug: 1, feature: 1, note: 1, status_open: 3 } } };
     }
     return undefined;
   });
   await page.goto(`${BASE}/documents`);
   const tabs = page.getByRole("navigation", { name: "Project sections" });
   await expect(tabs.getByRole("link", { name: /^Reports/ })).toContainText("2");
+  await expect(tabs.getByRole("link", { name: /^Reports/ })).not.toContainText("3");
   await expect(tabs.getByRole("link", { name: /^Board/ })).toHaveText("Board");
   await expect(tabs.getByRole("link", { name: /^Documents/ })).toHaveText("Documents");
   // The selected tab names the section; the repeated heading is for screen readers only.
@@ -66,6 +68,23 @@ test("design review details open under their own row, severities are text and Ex
   const severity = page.getByText("P0", { exact: true }).last();
   await expect(severity).toBeVisible();
   await expect(severity).not.toHaveClass(/danger|destructive/);
+});
+
+test("the Projects list counts open reports per project, only above zero, linking to its Reports tab", async ({ page }) => {
+  await installFixtures(page, (path) => (path === "/admin/projects"
+    ? { projects: [
+        { slug: "fleet-console", title: "Fleet console", description: "", updated_at: "2026-08-01T08:00:00Z", latest_seq: 4, open_reports: 2 },
+        { slug: "quiet-one", title: "Quiet one", description: "", updated_at: "2026-08-01T07:00:00Z", latest_seq: 1, open_reports: 0 },
+      ] }
+    : undefined));
+  await page.goto("/admin/projects");
+  const table = page.getByRole("table", { name: "Projects" });
+  await expect(table.getByRole("columnheader", { name: "Open reports" })).toBeVisible();
+  const count = table.getByRole("link", { name: "2 open reports in Fleet console", exact: true });
+  await expect(count).toHaveText("2");
+  await expect(table.getByRole("row").filter({ hasText: "Quiet one" }).getByRole("link", { name: /open report/ })).toHaveCount(0);
+  await count.click();
+  await expect(page).toHaveURL(/\/admin\/projects\/fleet-console\/reports$/);
 });
 
 test("the Projects list is not dimmed when coordination is off; it says so", async ({ page }) => {

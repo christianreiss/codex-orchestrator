@@ -63,8 +63,9 @@
   const about = $derived((project?.about ?? {}) as Record<string, unknown>);
   const title = $derived(typeof about.title === "string" && about.title ? about.title : slug);
   const blurb = $derived(typeof about.description === "string" ? about.description : "");
-  // Only a count the operator has to act on earns a tab badge: open reports.
-  const counts = $derived({ reports: project?.feedback_by_type?.status_open ?? undefined });
+  // Only a count the operator has to act on earns a tab badge: open bugs, issues and features
+  // (D-16); notes and test results are read, never counted.
+  const counts = $derived({ reports: project?.counts?.open_reports ?? undefined });
   const tab = $derived(page.url.pathname.split("/").at(-1) ?? "");
   const offModule = $derived(tab === "board" ? "board" : tab === "slop" ? "slop" : tab === "changelog" ? "changelog" : null);
 </script>

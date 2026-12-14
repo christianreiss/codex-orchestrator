@@ -86,6 +86,18 @@ export function normalizeOptionalString(value: unknown): string | null {
   return projectOptionalText(value);
 }
 
+/** Report types someone has to decide on; notes and test results are read, never counted. */
+const DECIDABLE_REPORT_TYPES: ReadonlySet<string> = new Set(['bug', 'issue', 'feature']);
+
+/**
+ * The one definition of an open project report the console counts (the Reports tab badge and
+ * the projects list): an open bug, issue or feature. A missing status counts as open, as the
+ * console's Reports tab reads it.
+ */
+export function isOpenProjectReport(row: { type: string; status: string | null }): boolean {
+  return (row.status ?? 'open') === 'open' && DECIDABLE_REPORT_TYPES.has(row.type);
+}
+
 function buildSummary(project: typeof coordProjects.$inferSelect): ProjectSummary {
   const about = (project.aboutJson && typeof project.aboutJson === 'object' && !Array.isArray(project.aboutJson))
     ? (project.aboutJson as Record<string, unknown>)
@@ -164,8 +176,18 @@ export class ProjectsService {
     const owner=ownerRuntimeFor(this.db);await mutateOwnerState(owner,{kind:'projects.enabled',payload:{enabled},prepare:ctx=>{const row={name:PROJECTS_ENABLED_FLAG,version:enabled?'1':'0',updatedAt:nowIso()};ctx.draft.upsert('versions',row);ctx.write(async tx=>tx.insert(versions).values(row).onDuplicateKeyUpdate({set:{version:row.version,updatedAt:row.updatedAt}}));adminAudit(ctx,'projects.enabled',{enabled});return null;}});wsPublisher.publish('settings.changed',{kind:'projects_module',enabled});return this.adminState();
   }
 
-  async list(): Promise<{ projects: ProjectSummary[] }> {
-    const state=this.snapshot();return {projects:[...state.table('coordProjects').all()].sort((a,b)=>a.slug.localeCompare(b.slug)).map(buildSummary)};
+  /** Every project, each with `open_reports` (see `isOpenProjectReport`) for the console's list. */
+  async list(): Promise<{ projects: Array<ProjectSummary & { open_reports: number }> }> {
+    const state = this.snapshot();
+    const openReports = new Map<number, number>();
+    for (const row of state.table('coordProjectFeedback').all()) {
+      if (isOpenProjectReport(row)) openReports.set(row.projectId, (openReports.get(row.projectId) ?? 0) + 1);
+    }
+    return {
+      projects: [...state.table('coordProjects').all()]
+        .sort((a, b) => a.slug.localeCompare(b.slug))
+        .map((project) => ({ ...buildSummary(project), open_reports: openReports.get(project.id) ?? 0 })),
+    };
   }
 
   private async requireProject(rawSlug: string): Promise<typeof coordProjects.$inferSelect> {
@@ -311,6 +333,7 @@ export class ProjectsService {
           files_bytes: fileRows.reduce((sum, f) => sum + Number(f.bytes ?? 0), 0),
           feedback: feedbackRows.length,
           memories: memoryRows.length,
+          open_reports: feedbackRows.filter(isOpenProjectReport).length,
         },
         feedback_by_type: { ...byType, ...Object.fromEntries(Object.entries(byStatus).map(([k, v]) => [`status_${k}`, v])) },
       },
