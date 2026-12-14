@@ -11,7 +11,12 @@ import { describe, expect, it } from 'vitest';
  * next boot hydration (2026-11-20: daemon operations, feedback configuration
  * and purge, and admin toasts did). Nothing else may insert the row.
  */
-const OWNED_HELPER = { 'src/control-plane/state/admin.ts': 1 };
+const OWNED_HELPER = {
+  'src/control-plane/state/admin.ts': 1,
+  // Offline tool: it holds the owner lock while the API is stopped, so there is no
+  // running head to leave behind; the next boot hydrates it from the log (D-1).
+  'src/ops/reset-owner-password.ts': 1,
+};
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 
