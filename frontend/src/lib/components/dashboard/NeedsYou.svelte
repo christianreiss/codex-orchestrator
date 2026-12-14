@@ -152,7 +152,7 @@
       <Button size="sm" variant="outline" onclick={retry}>Retry</Button>
     </p>
   {:else if list.calm}
-    <p class="flex items-center gap-2 text-body text-muted-foreground"><TONE_ICON.success class="h-4 w-4 text-success" aria-hidden="true" data-glyph="tick" /> Nothing needs you right now.</p>
+    <p class="text-body text-muted-foreground">Nothing needs you right now.</p>
   {:else if list.pending && !list.rows.length}
     <p class="text-body-sm text-muted-foreground">Checking what needs you…</p>
   {/if}
