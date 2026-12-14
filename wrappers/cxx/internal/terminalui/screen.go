@@ -54,7 +54,7 @@ type ScreenInput struct {
 	// whole on its own line after the card ("path | …" in the compact form),
 	// never ellipsized or split inside the frame, so it can be copied.
 	ActionPath string
-	Theme       string
+	Theme      string
 	// Animate asks for the warp-in entrance. Only interactive launches set
 	// it; it still needs the nebula skin, a terminal on stdin and no opt-out.
 	Animate bool
