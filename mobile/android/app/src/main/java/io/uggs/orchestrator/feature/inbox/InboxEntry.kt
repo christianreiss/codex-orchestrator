@@ -145,7 +145,7 @@ fun InboxEntry(session: SessionGraph, nav: AppNavigator, selectedKey: String?, c
         }
     }
 
-    val list = items(state, tab, inlineAllClear = !Layout.largeText)
+    val list = items(state, tab)
     val loading = tab in state.loadingTabs && list.isEmpty()
     val showStart = canStart && tab == InboxTab.Agents && (loading || list.isNotEmpty())
     val startPending = state.startPending
@@ -269,9 +269,9 @@ private sealed interface Item {
     data class Needs(val item: NeedsYouItem) : Item { override val key get() = item.key }
     data class Starting(val start: PendingStartInfo) : Item { override val key get() = "starting:${start.clientMessageId}" }
     data class Row(val entry: InboxRowEntry) : Item { override val key get() = entry.key }
-    /** A section title of the Chats list ("Needs you 2"). [allClear]: the all-clear sits at the end of this first header. */
-    data class Header(val section: ChatSectionKind, val count: Int, val allClear: Boolean = false) : Item { override val key get() = "section:${section.name}" }
-    /** "Nothing needs you" on its own row, where a header has no room for it (large text). */
+    /** A section title of the Chats list ("Needs you 2"). */
+    data class Header(val section: ChatSectionKind, val count: Int) : Item { override val key get() = "section:${section.name}" }
+    /** "Nothing needs you" on its own row where Needs you would be: the list opens with what needs the operator, or says nothing does. */
     data object AllClear : Item { override val key get() = "all-clear" }
 }
 
@@ -290,7 +290,7 @@ enum class ChatSectionKind(@androidx.annotation.StringRes val title: Int, val to
 private fun allClear(state: InboxUiState): Boolean = state.linkLive && !state.portalDisabled && Capability.PORTAL_READ in state.capabilities &&
     state.model.needsYou.isEmpty() && state.starting.isEmpty() && state.ownLines.isEmpty() && state.errors.none { it.scope != InboxScope.Rooms }
 
-private fun items(state: InboxUiState, tab: InboxTab, inlineAllClear: Boolean = true): List<Item> = buildList {
+private fun items(state: InboxUiState, tab: InboxTab): List<Item> = buildList {
     state.errors.filter { when (tab) {
         InboxTab.Agents -> it.scope != InboxScope.Rooms
         InboxTab.Rooms -> it.scope == InboxScope.Rooms
@@ -304,13 +304,12 @@ private fun items(state: InboxUiState, tab: InboxTab, inlineAllClear: Boolean = 
             state.model.needsYou.forEach { add(Item.Needs(it)) }
             val sections = state.model.sections
             val clear = allClear(state) && sections.isNotEmpty()
-            if (clear && !inlineAllClear) add(Item.AllClear)
-            var first = needs == 0
+            // Its own row, never squeezed beside the first section's title and count.
+            if (clear) add(Item.AllClear)
             ChatSection.entries.forEach { section ->
                 val rows = sections[section].orEmpty()
                 if (rows.isEmpty()) return@forEach
-                add(Item.Header(ChatSectionKind.valueOf(section.name), rows.size, allClear = clear && inlineAllClear && first))
-                first = false
+                add(Item.Header(ChatSectionKind.valueOf(section.name), rows.size))
                 rows.forEach { add(Item.Row(it)) }
             }
         }
@@ -369,7 +368,6 @@ private fun InboxContent(
                 SectionHeader(
                     stringResource(item.section.title), Modifier.animateItem().testTag("section:${item.section.name.lowercase()}"),
                     count = item.count, tone = item.section.tone,
-                    action = if (item.allClear) ({ NothingNeedsYou() }) else null,
                 )
                 return@items
             }
@@ -470,7 +468,7 @@ private fun NothingNeedsYou(modifier: Modifier = Modifier) {
 private fun PortalDisabled() {
     Surface(Modifier.fillMaxWidth().padding(vertical = Space.s1).testTag("inbox-portal-off"), shape = AppShape.Card, color = MaterialTheme.colorScheme.surfaceContainerLow) {
         Row(Modifier.heightIn(min = Size.TouchMin).padding(horizontal = Space.s3), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
-            Icon(AppIcons.Attention, null, Modifier.size(Size.IconSmall), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(AppIcons.Info, null, Modifier.size(Size.IconSmall), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(stringResource(R.string.inbox_portal_disabled), Modifier.weight(1f).padding(vertical = Space.s2),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

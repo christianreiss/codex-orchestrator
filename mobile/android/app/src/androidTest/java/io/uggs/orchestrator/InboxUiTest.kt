@@ -3,6 +3,7 @@ package io.uggs.orchestrator
 import android.Manifest
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.test.SemanticsMatcher
@@ -119,7 +120,7 @@ internal class InboxFleet(private val server: CompanionTestServer) {
          * session). [replyCursor]/[unread] give it unread replies.
          */
         fun agentJson(
-            id: String, launch: String? = null, task: String? = null, fqdn: String = "worker.example.org", cwd: String = "/srv/project",
+            id: String, launch: String? = null, task: String? = null, fqdn: String = "build01.example.org", cwd: String = "/srv/project",
             summary: String? = null, engine: String = "claude", state: String = "ready", replyCursor: Long? = null, unread: Int? = null,
             agoMs: Long = 60_000,
         ): JSONObject = JSONObject().apply {
@@ -264,8 +265,8 @@ class InboxUiTest {
     }
 
     @Test fun sessionNamesDistinguishChatsSharingTheSameHostAndDirectory() {
-        fleet.agents += InboxFleet.agentJson("name-review", "Claudia", "Release review", "worker.example.org", "/srv/shared", "Checks passed.")
-        fleet.agents += InboxFleet.agentJson("name-migration", "Tanja", "Database migration", "worker.example.org", "/srv/shared", "Schema prepared.", engine = "grok")
+        fleet.agents += InboxFleet.agentJson("name-review", "Claudia", "Release review", "build01.example.org", "/srv/shared", "Checks passed.")
+        fleet.agents += InboxFleet.agentJson("name-migration", "Tanja", "Database migration", "build01.example.org", "/srv/shared", "Schema prepared.", engine = "grok")
             .put("session_name", JSONObject.NULL)
         start()
         waitFor("agent:name-migration")
@@ -281,7 +282,7 @@ class InboxUiTest {
             "search-index", "payments", "docs-site", "edge-proxy")
         val names = listOf("Ada", "Bea", "Cleo", "Dora", "Eve", "Fay", "Gus", "Hana", "Ivo", "Jill")
         projects.forEachIndexed { i, project ->
-            fleet.agents += InboxFleet.agentJson("dense-$i", names[i], project, "worker-${i + 1}.production.example.org",
+            fleet.agents += InboxFleet.agentJson("dense-$i", names[i], project, "app-${i + 1}.production.example.org",
                 "/srv/$project", "Latest result for $project.", listOf("codex", "claude", "grok", "kimi")[i % 4], agoMs = 120_000L + i * 60_000)
         }
         start()
@@ -389,6 +390,11 @@ class InboxUiTest {
         tab("agents")
         waitFor("inbox-nothing-needs-you")
         Assert.assertEquals(0, inboxBadgeCount())
+        // The all-clear takes its own row above the sections, never squeezed beside the first section's title.
+        val clear = compose.onNodeWithTag("inbox-nothing-needs-you", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val header = compose.onAllNodes(SemanticsMatcher("a section header") { it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("section:") == true })
+            .fetchSemanticsNodes().minBy { it.boundsInRoot.top }.boundsInRoot
+        Assert.assertTrue("all-clear $clear above the first header $header", clear.bottom <= header.top + 1f)
         agent.put("needs_operator", JSONObject().put("kind", "question").put("summary", "Go ahead?"))
         changed()
         waitFor("agent:$session")
@@ -744,7 +750,7 @@ class InboxUiTest {
         compose.screenshot("inbox-quick-sheet-stop")
         compose.onNodeWithTag("quick-stop").performScrollTo().performClick()
         compose.waitUntil(10_000) { compose.textExists(context.getString(R.string.inbox_stop_title)) }
-        Assert.assertTrue("the dialog names the agent, not only its host", compose.textExists(context.getString(R.string.inbox_stop_body, "Selma · Say hello", "worker")))
+        Assert.assertTrue("the dialog names the agent, not only its host", compose.textExists(context.getString(R.string.inbox_stop_body, "Selma · Say hello", "build01")))
         compose.screenshot("inbox-stop-dialog")
         Assert.assertTrue("nothing stops before the confirmation", server.requests.none { it.method == "POST" && it.path.contains("stop") })
     }
@@ -774,7 +780,7 @@ class InboxUiTest {
         compose.waitUntil(15_000) { compose.textExists(problem) }
         compose.onNode(confirm).assertIsEnabled()
         compose.onNode(cancel).assertIsEnabled()
-        Assert.assertTrue(compose.textExists(context.getString(R.string.inbox_stop_body, "Selma · Say hello", "worker")))
+        Assert.assertTrue(compose.textExists(context.getString(R.string.inbox_stop_body, "Selma · Say hello", "build01")))
         compose.screenshot("inbox-stop-failed")
         // Accepted: the dialog closes.
         server.on("POST", "/daemon-sessions/sleeper/stop") { """{"session_id":"sleeper","status":"stopping"}""" }

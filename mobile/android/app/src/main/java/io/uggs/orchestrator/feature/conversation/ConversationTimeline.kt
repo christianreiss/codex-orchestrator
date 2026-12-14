@@ -273,7 +273,7 @@ private fun BubbleRow(row: ConversationRow.Bubble, ui: ConversationUi, vm: Conve
                     contentColor = if (notice) MaterialTheme.colorScheme.onSurface else colors.onContainer) {
                     Column(Modifier.padding(Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
-                            Icon(if (notice) AppIcons.Attention else AppIcons.Error, null, Modifier.size(Size.IconSmall),
+                            Icon(if (notice) AppIcons.Info else AppIcons.Error, null, Modifier.size(Size.IconSmall),
                                 tint = if (notice) colors.foreground else LocalContentColor.current)
                             Text(severity, style = MaterialTheme.typography.labelLarge)
                         }

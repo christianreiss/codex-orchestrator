@@ -51,7 +51,6 @@ import io.uggs.orchestrator.ui.components.AppIcons
 import io.uggs.orchestrator.ui.components.DeliveryLabel
 import io.uggs.orchestrator.ui.components.Engine
 import io.uggs.orchestrator.ui.components.InboxRow
-import io.uggs.orchestrator.ui.components.InitialsAvatar
 import io.uggs.orchestrator.ui.components.Layout
 import io.uggs.orchestrator.ui.components.PresenceAvatar
 import io.uggs.orchestrator.ui.components.RoomAvatar
@@ -94,14 +93,12 @@ fun AgentInboxRow(row: InboxEntry.AgentRow, own: OwnLine?, selected: Boolean, no
     }
     val description = joinLine(stateWord(row.state).takeUnless { stateVisible }, row.unread.takeIf { it > 0 }?.let { unreadReplies(it) })
     val lead = agentTitleLead(agent)
-    val initial = (lead ?: agent.launchName)?.firstOrNull(Char::isLetterOrDigit)?.uppercase()
     InboxRow(
         title = agentTitleText(agent),
         titleLead = lead,
-        avatar = {
-            if (initial == null) PresenceAvatar(engine, presenceOf(row.state), contentDescription = engine.label)
-            else InitialsAvatar(initial, agent.id, presence = presenceOf(row.state), contentDescription = engine.label)
-        },
+        // One avatar per agent, as in the conversation header: the engine logo on its persona tint. Never an initial on a
+        // hashed hue, which read as a state or an engine it is not.
+        avatar = { PresenceAvatar(engine, presenceOf(row.state), contentDescription = engine.label) },
         modifier = modifier.testTag("agent:${agent.id}"),
         time = rowTime(row.lastActivity, now),
         unread = row.unread,

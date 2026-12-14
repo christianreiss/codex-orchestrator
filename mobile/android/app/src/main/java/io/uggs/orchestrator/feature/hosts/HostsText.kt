@@ -47,7 +47,7 @@ fun hostStatusIcon(status: HostStatusCode): ImageVector = when (status) {
     HostStatusCode.Offline -> AppIcons.Offline
     HostStatusCode.Problem -> AppIcons.Error
     HostStatusCode.NoRemoteStart -> AppIcons.Terminal
-    HostStatusCode.Unknown -> AppIcons.Attention
+    HostStatusCode.Unknown -> AppIcons.Info
 }
 
 /** The row's status word: "Not installed yet" for a host never contacted (console `not-installed`), else the status. */
