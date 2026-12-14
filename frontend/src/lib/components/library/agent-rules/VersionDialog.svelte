@@ -14,7 +14,9 @@
   <Dialog.Content size="wide">
     <Dialog.Header>
       <Dialog.Title>Version #{version?.id}</Dialog.Title>
-      <Dialog.Description>Read-only preview. Use "Make current" to restore this version as the new active document.</Dialog.Description>
+      <Dialog.Description>
+        Read-only preview. "Make current" restores this version as the new active document, and hosts get it on their next sync{history.serverMode === "locked" ? ": serving switches from Locked to Latest." : "."}
+      </Dialog.Description>
     </Dialog.Header>
     <div class="space-y-2">
       <div class="flex flex-wrap items-center gap-2 text-body-sm text-muted-foreground">

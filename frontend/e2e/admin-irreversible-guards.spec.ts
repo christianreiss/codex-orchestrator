@@ -66,3 +66,32 @@ test("the wipe is offered to owners only, and not when the caller is the only ac
   await expect(zone).toContainText("0 accounts would go.");
   await expect(zone.getByRole("button", { name: "Delete every other admin account…", exact: true })).toBeDisabled();
 });
+
+test("Make current says it switches serving to Latest, and the History sheet follows the server", async ({ page }) => {
+  let mode: "locked" | "latest" = "locked";
+  const reverts: unknown[] = [];
+  const versions = () => [
+    { id: 55, updated_at: "2026-08-02T08:00:00Z", size_bytes: 84, sha256: "a".repeat(64), is_latest: true, is_served: mode === "latest" },
+    { id: 54, updated_at: "2026-08-01T08:00:00Z", size_bytes: 80, sha256: "b".repeat(64), is_latest: false, is_served: mode === "locked" },
+  ];
+  await installFixtures(page, (path, body) => {
+    if (path === "/admin/agents") return { ...fixture(path), mode, served_id: mode === "locked" ? 54 : 56, active_id: mode === "locked" ? 55 : 56, versions: versions() };
+    if (path === "/admin/agents/versions/54") return { ...versions()[1], content: "## Older rules\n" };
+    if (path === "/admin/agents/revert") {
+      reverts.push(body);
+      mode = "latest";
+      return { ...fixture("/admin/agents"), mode, served_id: 56, active_id: 56, versions: versions() };
+    }
+  });
+  await page.goto("/admin/library/agent-rules");
+  await page.getByRole("button", { name: "History & publishing", exact: true }).click();
+  const serve = page.getByRole("combobox", { name: "Serve mode" });
+  await expect(serve).toHaveText("Locked at version");
+  await page.getByRole("button", { name: /#54/ }).click();
+  const dialog = page.getByRole("dialog").filter({ hasText: "Read-only preview." });
+  await expect(dialog).toContainText("serving switches from Locked to Latest.");
+  await dialog.getByRole("button", { name: "Make current", exact: true }).click();
+  await expect.poll(() => reverts).toEqual([{ version_id: 54 }]);
+  // Before the fix the sheet kept "Locked", and Apply re-locked the fleet.
+  await expect(serve).toHaveText("Latest");
+});

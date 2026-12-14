@@ -4,6 +4,7 @@
  * restoring an old version. None of it changes the draft, so none of it moves
  * the live preview.
  */
+import { untrack } from "svelte";
 import { createMutation, useQueryClient } from "@tanstack/svelte-query";
 import { toast } from "svelte-sonner";
 import { agentsApi } from "#lib/api/agents.ts";
@@ -17,7 +18,8 @@ export class RulesHistoryState {
 
   serveMode = $state<"latest" | "locked">("latest");
   serveLockedId = $state<number | null>(null);
-  private serveHydrated = false;
+  /** The serve mode the server reported last, which the selection was taken from. */
+  private serveSynced: { mode: "latest" | "locked"; id: number | null } | null = null;
   retentionInput = $state<number>(20);
   private retentionHydrated = false;
   viewingVersion = $state<AgentsVersion | null>(null);
@@ -69,6 +71,12 @@ export class RulesHistoryState {
       onError: (err: unknown) => toast.error(err instanceof ApiError ? err.message : "Failed to restore"),
     }));
 
+  /** The fleet's current serve mode, as the server last reported it. */
+  get serverMode(): "latest" | "locked" | null {
+    const mode = this.doc.data?.mode;
+    return mode === "latest" || mode === "locked" ? mode : null;
+  }
+
   get serving() {
     return this.serveStore.isPending;
   }
@@ -84,13 +92,23 @@ export class RulesHistoryState {
 
   constructor(doc: RulesDocState) {
     this.doc = doc;
+    // Follow the server's serve mode whenever it changes ("Make current"
+    // switches it to Latest, another operator may lock it), unless the
+    // operator has an unapplied selection here, which is kept.
     $effect(() => {
       const data = this.doc.data;
-      if (!this.serveHydrated && (data?.mode === "latest" || data?.mode === "locked")) {
-        this.serveMode = data.mode;
-        this.serveLockedId = data.served_id ?? data.active_id ?? null;
-        this.serveHydrated = true;
-      }
+      if (data?.mode !== "latest" && data?.mode !== "locked") return;
+      const mode: "latest" | "locked" = data.mode === "locked" ? "locked" : "latest";
+      const next = { mode, id: data.served_id ?? data.active_id ?? null };
+      untrack(() => {
+        const prev = this.serveSynced;
+        const untouched = !prev || (this.serveMode === prev.mode && this.serveLockedId === prev.id);
+        if (untouched) {
+          this.serveMode = next.mode;
+          this.serveLockedId = next.id;
+        }
+        this.serveSynced = next;
+      });
     });
     $effect(() => {
       const limit = this.doc.data?.backup_limit;
