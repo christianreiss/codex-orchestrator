@@ -19,7 +19,7 @@
   export interface WizardStepMeta {
     id: SetupStep;
     label: string;
-    done: boolean;
+    mark: "done" | "skipped" | "visited" | null;
     reachable: boolean;
   }
 

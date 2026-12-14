@@ -26,6 +26,7 @@
   <ol class="flex min-w-max items-center gap-1 text-xs">
     {#each steps as step, i (step.id)}
       {@const active = step.id === current}
+      {@const mark = active ? null : (step.mark ?? null)}
       <li class="flex items-center gap-1">
         <button
           type="button"
@@ -43,19 +44,21 @@
             class={cn(
               "flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-xs",
               active && "border-primary bg-primary text-primary-foreground",
-              step.done && !active && "border-success/40 bg-success-muted text-success-muted-foreground",
-              !step.done && !active && "border-muted-foreground/30",
+              mark === "done" && "border-success/40 bg-success-muted text-success-muted-foreground",
+              mark !== "done" && !active && "border-muted-foreground/30",
             )}
             aria-hidden="true"
           >
-            {#if step.done && !active}
+            {#if mark === "done"}
               <Check class="h-3 w-3" />
             {:else}
               {i + 1}
             {/if}
           </span>
           {step.label}
-          {#if step.done && !active}<span class="sr-only">(done)</span>{/if}
+          {#if mark === "done"}<span class="sr-only">(done)</span>{/if}
+          {#if mark === "skipped"}<span class="text-muted-foreground">(skipped)</span>{/if}
+          {#if mark === "visited"}<span class="sr-only">(visited)</span>{/if}
         </button>
         {#if i < steps.length - 1}
           <span class="text-muted-foreground/30" aria-hidden="true">—</span>

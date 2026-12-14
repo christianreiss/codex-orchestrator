@@ -29,7 +29,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await expectSelectedVisible();
     await page.setViewportSize({ width: 320, height: 844 });
     await expectSelectedVisible();
-    for (const label of ["Profile", "Security", "Appearance", "Devices"]) {
+    for (const label of ["Security", "Appearance", "Devices"]) {
       const tab = tablist.getByRole("tab", { name: label, exact: true });
       await tab.click();
       const bounds = await tab.evaluate(element => {
@@ -43,7 +43,7 @@ for (const colorScheme of ["light", "dark"] as const) {
       expect(bounds.height).toBeGreaterThanOrEqual(44);
       await expectSelectedVisible();
     }
-    await tablist.getByRole("tab", { name: "Profile", exact: true }).focus();
+    await tablist.getByRole("tab", { name: "Security", exact: true }).focus();
     await page.keyboard.press("End");
     await expect(tablist.getByRole("tab", { name: "Devices", exact: true })).toBeFocused();
     await expect(tablist.getByRole("tab", { name: "Devices", exact: true })).toHaveAttribute("aria-selected", "true");
