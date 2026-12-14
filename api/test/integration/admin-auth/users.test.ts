@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { adminSessions, adminUsers } from '../../../src/db/schema.js';
 import { buildAdminTestApp } from '../../helpers/build-admin-app.js';
 import { hash as argonHash } from '../../../src/security/password.js';
+import { CAPABILITIES, ROLE_CAPABILITIES } from '../../../src/security/capabilities.js';
 import { sha256Hex } from '../../../src/security/hash.js';
 import { administrationTools, requireTool, type ToolContext } from '../../../src/services/chatty/tools.js';
 
@@ -22,6 +23,39 @@ describe('GET /admin/users', () => {
     const body = JSON.parse(r.payload) as { users: Array<{ username: string }> };
     expect(body.users.length).toBe(1);
     expect(body.users[0]?.username).toBe('owner');
+    await app.close();
+  });
+});
+
+describe('GET /admin/users/roles', () => {
+  it('returns 401 without a session', async () => {
+    const { app } = await buildAdminTestApp();
+    const r = await app.inject({ method: 'GET', url: '/admin/users/roles' });
+    expect(r.statusCode).toBe(401);
+    await app.close();
+  });
+
+  it('describes every role from the capability table, for any signed-in role', async () => {
+    const { app, addUser, addSession } = await buildAdminTestApp();
+    const viewerId = addUser({ username: 'viewer', accessLevel: 'viewer' });
+    const cookie = addSession(viewerId);
+    const r = await app.inject({ method: 'GET', url: '/admin/users/roles', headers: { cookie } });
+    expect(r.statusCode).toBe(200);
+    const body = JSON.parse(r.payload) as {
+      roles: Array<{ id: string; label: string; description: string; capabilities: string[] }>;
+      capabilities: Array<{ id: string; area: string; label: string }>;
+    };
+    expect(body.roles.map((role) => role.id)).toEqual(['owner', 'admin', 'fleet_operator', 'trusted_user', 'viewer', 'user']);
+    for (const role of body.roles) {
+      expect(role.label.length).toBeGreaterThan(0);
+      expect(role.description.length).toBeGreaterThan(0);
+      expect(role.capabilities).toEqual([...ROLE_CAPABILITIES[role.id as keyof typeof ROLE_CAPABILITIES]]);
+    }
+    expect(body.capabilities.map((capability) => capability.id)).toEqual([...CAPABILITIES]);
+    for (const capability of body.capabilities) {
+      expect(capability.label.length, capability.id).toBeGreaterThan(0);
+      expect(capability.area, capability.id).not.toMatch(/[._]/);
+    }
     await app.close();
   });
 });

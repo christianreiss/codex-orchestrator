@@ -100,7 +100,7 @@ export function libraryDocHref(type: DocTypeId, slug: string): string {
 
 // ---- list configuration -----------------------------------------------------
 
-export type StatusBadge = { label: string; variant: "destructive" | "secondary" };
+export type StatusBadge = { label: string; variant: "secondary" };
 
 /** What the shared list shows for one document, whatever API it came from. */
 export type LibraryRow = {
@@ -138,11 +138,13 @@ export type DocListConfig = {
   load: () => Promise<LibraryRow[]>;
   create: (input: CreateInput) => Promise<{ slug: string }>;
   remove: (slug: string) => Promise<unknown>;
+  /** Brings a deleted document back by storing it again as it was saved. */
+  restore: (slug: string) => Promise<unknown>;
   deleteNote: string;
 };
 
 function skillStatus(row: SkillRow): StatusBadge | null {
-  if (row.deleted_at) return { label: "deleted", variant: "destructive" };
+  if (row.deleted_at) return { label: "deleted", variant: "secondary" };
   if (row.source_type?.trim()) {
     return { label: row.source_type.toLowerCase().includes("mattpocock") ? "Matt Pocock" : row.source_type, variant: "secondary" };
   }
@@ -161,7 +163,7 @@ function artifactRow(row: ArtifactView): LibraryRow {
     slug: row.slug,
     name: row.display_name || row.slug,
     description: row.description,
-    status: row.deleted_at ? { label: "deleted", variant: "destructive" } : null,
+    status: row.deleted_at ? { label: "deleted", variant: "secondary" } : null,
     updatedAt: row.updated_at ?? null,
     locked: false,
     deleted: !!row.deleted_at,
@@ -183,6 +185,19 @@ function artifactConfig(
     load: async () => (await api.list()).artifacts.map(artifactRow),
     create: ({ slug, description }) => api.store({ slug, description, body: "" }),
     remove: (slug) => api.delete(slug),
+    restore: async (slug) => {
+      const data = await api.get(slug);
+      const tools = (list: unknown): string[] => (Array.isArray(list) ? list.filter((item): item is string => typeof item === "string") : []);
+      const text = (value: unknown): string | undefined => (typeof value === "string" && value ? value : undefined);
+      return api.store({
+        slug,
+        description: data.description ?? "",
+        model: data.model || undefined,
+        body: data.body ?? "",
+        ...(id === "subagents" ? { color: text(data.frontmatter?.color), tools: tools(data.frontmatter?.tools) } : {}),
+        ...(id === "commands" ? { argument_hint: text(data.frontmatter?.argument_hint), allowed_tools: tools(data.frontmatter?.allowed_tools) } : {}),
+      });
+    },
     deleteNote: deleteConsequence(text.singular),
   };
 }
@@ -210,6 +225,10 @@ export const DOC_LISTS: Record<DocTypeId, DocListConfig> = {
     create: (input) =>
       skillsApi.store({ slug: input.slug, display_name: input.name, description: input.description, manifest: skillManifest(input) }),
     remove: (slug) => skillsApi.delete(slug),
+    restore: async (slug) => {
+      const data = await skillsApi.get(slug);
+      return skillsApi.store({ slug, manifest: data.manifest ?? "", display_name: data.display_name ?? undefined, description: data.description ?? undefined });
+    },
     deleteNote: deleteConsequence("skill"),
   },
   subagents: artifactConfig("subagents", subagentsApi, subagentsKeys, {

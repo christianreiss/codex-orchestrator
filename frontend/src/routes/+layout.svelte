@@ -17,7 +17,6 @@
   import { Button } from "#lib/components/ui/button/index.ts";
   import Toaster from "#lib/components/feedback/Toaster.svelte";
   import { commandPalette } from "#lib/stores/command-palette.ts";
-  import { searchModal } from "#lib/stores/search-modal.ts";
   import { bindGlobalShortcuts } from "#lib/utils/shortcuts.ts";
   import { authActions, authStore } from "#lib/stores/auth.ts";
   import { hydrateTheme } from "#lib/stores/theme.ts";
@@ -116,7 +115,6 @@
           queryClient.clear();
           queryClient = createQueryClient();
           commandPalette.close();
-          searchModal.close();
           toast.dismiss();
         }
         if (actorId !== null) {
@@ -196,7 +194,7 @@
   $effect(() => {
     if (!auth.authenticated || !shell) return;
     return bindGlobalShortcuts({
-      "/": () => searchModal.open(),
+      "/": () => commandPalette.open(),
       Escape: () => commandPalette.close(),
       "?": () => window.dispatchEvent(new CustomEvent("codex:open-shortcuts")),
       // Read at the keypress: a role that cannot register a host or use Chatty gets no shortcut for it.
@@ -235,7 +233,6 @@
       {/if}
     {/if}
     {#if auth.authenticated && !auth.unreachable && shell}
-      <shell.SearchModal />
       <shell.CommandPalette />
     {/if}
     <Toaster />

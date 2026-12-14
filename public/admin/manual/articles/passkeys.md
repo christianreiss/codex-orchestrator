@@ -3,7 +3,6 @@ title: Passkeys and passwords
 section: Admin access and identity
 order: 430
 summary: Registering and managing passkeys, passwords, and what to do when you are locked out.
-verified: 2026-12-12
 sources: api/src/services/admin-passkey.ts, api/src/services/admin-auth.ts, api/src/services/admin-password.ts, api/src/services/mailer.ts, api/src/routes/admin/auth/index.ts, api/src/db/schema.ts, api/src/security/password.ts, frontend/src/routes/account/+page.svelte, frontend/src/lib/components/account/PasswordForm.svelte, frontend/src/lib/components/account/PasskeyList.svelte, frontend/src/lib/constants/password.ts, frontend/src/lib/components/users/userSchema.ts
 ---
 
@@ -11,9 +10,8 @@ Passkeys (WebAuthn) are the preferred way to sign in. Password auth exists but i
 
 ## The account section
 
-Signed-in admins manage their credentials on one **Account** page (`/account`, in the sidebar footer; the old `/account/password`, `/account/passkeys`, `/account/theme` and `/account/devices` pages are now sections of it). It has four sections:
+Signed-in admins manage their credentials on one **Account** page (`/account`, in the sidebar footer; the old `/account/password`, `/account/passkeys`, `/account/theme` and `/account/devices` pages are now sections of it). A header above the sections shows who is signed in (name, role, username and email, read only). It has three sections:
 
-- **Profile**
 - **Security** (`/account#security`) — **Password** (change password and request a password reset email) and **Passkeys** (register and manage WebAuthn credentials)
 - **Appearance** (`/account#appearance`) — theme settings
 - **Companion devices** (`/account#devices`)

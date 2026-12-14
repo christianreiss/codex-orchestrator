@@ -4,7 +4,6 @@ section: Orientation
 order: 20
 summary: The moving parts of the orchestrator: request lifecycle, layers, the runner sidecar, wrappers, the admin websocket and the database.
 tags: [getting-started]
-verified: 2026-10-17
 sources: api/src/server.ts, api/src/routes/index.ts, api/src/routes/admin/pages/static.ts, api/src/http/plugins/capabilities.ts, api/src/security/route-capabilities.ts, api/src/ops/agent-transfers-worker.ts, api/src/services/host-auth.ts, api/src/services/host-management.ts, api/src/services/wrapper-config.ts, api/src/services/wrapper-signing-key.ts, api/src/services/runner-validation.ts, api/src/services/runner-client.ts, api/src/services/canonical-auth-store.ts, api/src/services/runner-proxy.ts, api/src/ops/auth-verification-worker.ts, api/src/ops/setup-signing-key.ts, api/src/services/mcp-server.ts, api/src/ws/server.ts, api/src/ws/publisher.ts, api/src/db/schema.ts, api/src/env.ts, bin/install.sh, docker-compose.yml, runner/app.py, wrappers/cxx
 ---
 

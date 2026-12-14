@@ -4,7 +4,6 @@ section: Admin workspace
 order: 190
 summary: Fleet commit preferences, clone and worktree registry, merge leases and verdicts, the judge, and operator overrides.
 tags: [git, merge, worktree, coordination]
-verified: 2026-10-17
 sources: api/src/services/git-commit-settings.ts, api/src/services/managed-agents-features.ts, frontend/src/lib/components/settings/GitCommitSettingsSection.svelte, api/src/routes/admin/git-director/index.ts, api/src/services/git-director.ts, api/src/services/git-director-judge.ts, api/src/services/mcp-tools.ts, api/src/security/capabilities.ts, api/src/security/route-capabilities.ts, api/src/env.ts, frontend/src/routes/(coordination)/git-director/+page.svelte, frontend/src/lib/components/git-director/GitDetail.svelte, frontend/src/lib/api/gitDirector.ts
 ---
 

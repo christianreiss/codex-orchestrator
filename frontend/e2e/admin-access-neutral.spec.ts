@@ -50,3 +50,15 @@ test("external clients: trust is neutral, and listening follows the clock", asyn
   await expect(rowOf("bot-a")).toContainText("not listening");
   await expect(rowOf("bot-a")).not.toContainText(/(?<!not )listening/);
 });
+
+test("People says in one line what each role may do and offers the matrix", async ({ page }) => {
+  await installFixtures(page);
+  await page.goto("/admin/people");
+  const section = page.locator("#roles");
+  await expect(section.getByText("Reads the console. Changes nothing except their own sign-in.")).toBeVisible();
+  await section.getByText("Show the full table").click();
+  const table = section.getByRole("table", { name: "Capabilities each role holds" });
+  const manage = table.getByRole("row", { name: /Change host settings and install commands/ });
+  await expect(manage.getByRole("cell").nth(1)).toHaveText("Yes");
+  await expect(manage.getByRole("cell").nth(2)).toHaveText("—No");
+});

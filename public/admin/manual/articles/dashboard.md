@@ -3,7 +3,6 @@ title: Dashboard
 summary: The Overview page: Needs you, the fleet band, quota by engine, credential check and engine installs, plus refresh recovery.
 section: Admin workspace
 order: 110
-verified: 2026-12-04
 sources: api/src/routes/admin/overview/index.ts, api/src/routes/admin/setup/index.ts, api/src/services/setup-status.ts, api/src/services/setup-wizard.ts, api/src/services/chatgpt-usage.ts, api/src/services/dashboard-stats.ts, api/src/services/runner-proxy.ts, api/src/services/runner-validation.ts, api/src/db/schema.ts, frontend/src/routes/dashboard/+page.svelte, frontend/src/lib/components/dashboard/NeedsYou.svelte, frontend/src/lib/components/dashboard/needs-you.ts, frontend/src/lib/components/dashboard/OnboardingNotice.svelte, frontend/src/lib/api/setup.ts, frontend/src/lib/components/dashboard/FleetStrip.svelte, frontend/src/lib/components/dashboard/EngineQuota.svelte, frontend/src/lib/components/dashboard/overview.ts, frontend/src/lib/components/dashboard/account-usage.ts, frontend/src/lib/components/accounts/account-state.ts, api/src/services/account-switch.ts, frontend/src/lib/components/dashboard/EngineTable.svelte, frontend/src/lib/components/dashboard/RunnerStatus.svelte, frontend/src/lib/nav.ts, frontend/src/lib/api/overview.ts, frontend/src/lib/api/runner.ts
 ---
 

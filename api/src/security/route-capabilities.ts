@@ -156,6 +156,8 @@ export const ROUTE_CAPABILITIES: Readonly<Record<string, RouteGuard>> = {
 
   // ── Admin users ──────────────────────────────────────────────────────────
   'GET /admin/users': cap('users.read'),
+  // The role matrix as words, for the People page; every role may read the roster.
+  'GET /admin/users/roles': cap('users.read'),
   'POST /admin/users': bootstrap(
     'users.manage',
     'creates the first owner on an installation with an empty user table',

@@ -48,7 +48,7 @@ function createRenderStore(self: RulesPreviewState) {
           queryKey: ["agents-render", self.previewHostId, self.previewEngine, self.doc.generationMode, JSON.stringify(request)],
           queryFn: () => agentsApi.renderDraft(hostId, request!.draft, self.previewEngine, request!.levels ?? undefined, request!.verbosity),
           // This feeds pixels only (unlike compose, which feeds what Save stores).
-          enabled: self.canRenderEffective && request !== null && (self.activePreviewMode === "effective" || self.renderedPreviewOpen),
+          enabled: self.canRenderEffective && request !== null && self.activePreviewMode === "effective",
           placeholderData: keepPreviousData,
           staleTime: Infinity,
           // The next keystroke retries anyway; retrying each failed key would
@@ -69,7 +69,6 @@ export class RulesPreviewState {
 
   previewHostId = $state("");
   previewEngine = $state<Engine>("codex");
-  renderedPreviewOpen = $state(false);
   previewMode = $state<PreviewMode>("effective");
   renderRequest = $state<RenderRequest | null>(null);
 
@@ -82,6 +81,10 @@ export class RulesPreviewState {
     (this.hostsStore.data?.hosts ?? []).filter((host) => hostEngines(host).some(this.previewable)),
   );
   hostsPending = $derived(this.hostsStore.isPending);
+  /** The host list failed to load: not the same as "no host is enrolled". */
+  hostsError = $derived(this.hostsStore.isError ? this.hostsStore.error : null);
+  refetchHosts = (): void => void this.hostsStore.refetch();
+  previewHostFqdn = $derived(this.previewHosts.find((host) => String(host.id) === this.previewHostId)?.fqdn ?? null);
   previewHostEngines = $derived.by<Engine[]>(() => {
     const host = this.previewHosts.find((candidate) => String(candidate.id) === this.previewHostId);
     return host ? hostEngines(host).filter(this.previewable) : [];

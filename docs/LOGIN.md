@@ -152,6 +152,7 @@ Setup bootstrap uses `GET /admin/setup/status` (public only while there are no u
 - Admin users are stored in `admin_users` with: `name`, `username` (unique), `email` (unique), `password_hash`, `access_level`, `active`, `last_login_at`, `created_at`, `updated_at`.
 - User management endpoints (all require a session; once users exist, the mutating ones additionally require `owner` or `admin`):
   - `GET /admin/users` — list admin users.
+  - `GET /admin/users/roles` — what each role may do (role table and capability labels, generated from the server's capability matrix).
   - `POST /admin/users` — create a user from the provided body.
   - `POST /admin/users/{id}` — update user by id.
   - `DELETE /admin/users/{id}` — delete user by id.

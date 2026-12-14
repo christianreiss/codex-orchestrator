@@ -8,6 +8,7 @@
   import Ellipsis from "@lucide/svelte/icons/ellipsis";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import Archive from "@lucide/svelte/icons/archive";
+  import ScrollText from "@lucide/svelte/icons/scroll-text";
   import ArchiveRestore from "@lucide/svelte/icons/archive-restore";
   import { PageShell, StateBlock } from "#lib/components/page/index.ts";
   import { Badge } from "#lib/components/ui/badge/index.ts";
@@ -23,7 +24,7 @@
   let { children } = $props();
 
   const qc = useQueryClient();
-  const section = $derived(({ board: "Board", documents: "Documents", reports: "Reports", changelog: "Changelog", slop: "Design review", activity: "Activity" } as Record<string, string>)[page.url.pathname.split("/").at(-1) ?? ""] ?? "Board");
+  const section = $derived(({ board: "Board", documents: "Documents", reports: "Reports", changelog: "Changelog", slop: "Design review", activity: "Event log" } as Record<string, string>)[page.url.pathname.split("/").at(-1) ?? ""] ?? "Board");
   const slug = $derived(page.params.slug ?? "");
 
   // The lean summary, not `fetchProject`: this query runs on every tab, and the
@@ -82,6 +83,9 @@
       <DropdownMenu.Content align="end" class="w-56">
         <DropdownMenu.Item onclick={() => archiveMutation.mutate(!archivedAt)} disabled={archiveMutation.isPending}>
           {#if archivedAt}<ArchiveRestore class="h-4 w-4" /> Reopen project{:else}<Archive class="h-4 w-4" /> Archive project{/if}
+        </DropdownMenu.Item>
+        <DropdownMenu.Item onclick={() => void goto(resolve(`projects/${encodeURIComponent(slug)}/activity`))}>
+          <ScrollText class="h-4 w-4" /> Event log (advanced)
         </DropdownMenu.Item>
         <DropdownMenu.Separator />
         <DropdownMenu.Item onclick={() => (confirmOpen = true)} class="text-destructive focus:bg-destructive-muted focus:text-destructive">

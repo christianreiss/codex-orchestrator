@@ -72,7 +72,7 @@ for (const theme of ['light', 'dark', 'system'] as const) {
     await page.goto('/admin/account');
     for (const width of [320, 390, 768, 1440, 1920]) {
       await page.setViewportSize({ width, height: width === 768 ? 1024 : width >= 1440 ? 900 : 844 });
-      for (const tab of ['Profile', 'Security', 'Appearance', 'Devices']) {
+      for (const tab of ['Security', 'Appearance', 'Devices']) {
         await page.getByRole('tab', { name: tab, exact: true }).click();
         await expect(page.getByRole('tabpanel')).toHaveCount(1);
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

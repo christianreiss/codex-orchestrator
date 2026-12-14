@@ -209,55 +209,7 @@
 {/snippet}
 
 <div class="flex h-full flex-col gap-4 overflow-y-auto" aria-live="polite">
-  {#if !node}
-    <!-- ── nothing selected: the server and the story so far ─────────────── -->
-    <section class="space-y-3">
-      <h2 class="text-body-sm font-semibold">Server</h2>
-      {#if snapshot}
-        <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-body-sm">
-          <dt class="text-muted-foreground">Endpoint</dt><dd class="break-words font-medium">{snapshot.server.label}</dd>
-          <dt class="text-muted-foreground">Uptime</dt><dd>{ageLabel(snapshot.server.uptime_s).replace(" ago", "")}</dd>
-          <dt class="text-muted-foreground">Communicators</dt><dd>{snapshot.counts.communicators}{snapshot.server.communicator_enabled ? "" : " (transport disabled)"}</dd>
-          <dt class="text-muted-foreground">Agents</dt><dd>{snapshot.counts.agents}{snapshot.server.portal_enabled ? "" : " (agent sessions disabled)"}</dd>
-          <dt class="text-muted-foreground">Via a communicator</dt><dd>{snapshot.counts.attributed}</dd>
-          {#if snapshot.counts.stale > 0}<dt class="text-muted-foreground">Link gone quiet</dt><dd>{snapshot.counts.stale}</dd>{/if}
-          <dt class="text-muted-foreground">Communicator not established</dt><dd>{snapshot.counts.unattributed}</dd>
-        </dl>
-        <p class="text-caption text-muted-foreground">
-          This is the connection set held by one API process. An agent hangs off a communicator only when the server saw that
-          session's own requests arrive over its socket. A server edge means no current parent evidence, including retained offline sessions; it does not prove a direct connection. Select a node for details and controls.
-        </p>
-      {/if}
-    </section>
-
-    {#if snapshot && snapshot.recent_disconnects.length > 0}
-      <section class="space-y-2">
-        <h2 class="text-body-sm font-semibold">Recent disconnects</h2>
-        <ul class="divide-y border-y text-body-sm">
-          {#each snapshot.recent_disconnects.slice(0, 6) as d (d.id)}
-            <li class="py-2">
-              <p class="font-medium">{communicatorLabel(d)} <span class="font-normal text-muted-foreground">· {ageLabel(Math.round((Date.now() - Date.parse(d.ended_at)) / 1000))}</span></p>
-              <p class="text-caption text-muted-foreground">
-                {d.reason === "admin_disconnect" ? `Closed by ${d.actor ?? "an administrator"}` : d.reason === "admin_terminate" ? `Process stopped by ${d.actor ?? "an administrator"}` : "Connection ended"}
-                · {@render successorNote(d, false)}
-              </p>
-            </li>
-          {/each}
-        </ul>
-      </section>
-    {/if}
-
-    <section class="space-y-2">
-      <h2 class="text-body-sm font-semibold">Legend</h2>
-      <ul class="space-y-1 text-caption text-muted-foreground">
-        <li>A communicator's ring and link show its health.</li>
-        <li><span class="legend-dot" style="border-color: hsl(var(--success))"></span> Live link · solid, flowing</li>
-        <li><span class="legend-dot" style="border-color: hsl(var(--muted-foreground)); border-style: dashed"></span> Quiet or stale · dashed grey</li>
-        <li><span class="legend-dot" style="border-color: hsl(var(--muted-foreground)); border-style: dotted"></span> Communicator not established · dotted grey</li>
-        <li>Agent fill is its engine; the ring is its presence.</li>
-      </ul>
-    </section>
-  {:else if communicator}
+  {#if communicator}
     <!-- ── a communicator ─────────────────────────────────────────────────── -->
     <section class="space-y-3">
       <header class="flex flex-wrap items-center gap-2">
@@ -546,7 +498,3 @@
     </ConfirmAction>
   {/if}
 {/if}
-
-<style>
-  .legend-dot { display: inline-block; height: 0.65rem; width: 0.65rem; margin-right: 0.35rem; border: 2px solid; border-radius: 9999px; vertical-align: -1px; }
-</style>

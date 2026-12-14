@@ -41,13 +41,13 @@
   <DataTable
     items={rows}
     loading={changesQuery.isLoading}
-    error={changesQuery.isError ? (changesQuery.error instanceof ApiError ? changesQuery.error : "Could not load activity") : null}
+    error={changesQuery.isError ? (changesQuery.error instanceof ApiError ? changesQuery.error : "Could not load the event log") : null}
     onRetry={() => void changesQuery.refetch()}
     key={(change) => change.seq}
     emptyIcon={History}
-    emptyTitle="No activity yet"
+    emptyTitle="No events yet"
     emptyDescription="Changes to this project's notes, board, files and reports are recorded here."
-    caption="Project activity"
+    caption="Project event log"
   >
     {#snippet head()}
       <Table.Head class="w-8"><span class="sr-only">Details</span></Table.Head>

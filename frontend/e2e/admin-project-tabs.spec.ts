@@ -101,3 +101,13 @@ test("project reports: an open report is louder than an acknowledged one", async
   expect(open).not.toBe(taken);
   expect(taken).not.toMatch(/bg-primary(?!\/)/);
 });
+
+test("the raw event stream is not a tab: it sits in the More menu as Event log", async ({ page }) => {
+  await installFixtures(page);
+  await page.goto(`${BASE}/documents`);
+  await expect(page.getByRole("navigation", { name: "Project sections" }).getByRole("link", { name: "Activity" })).toHaveCount(0);
+  await page.getByRole("button", { name: "More" }).click();
+  await page.getByRole("menuitem", { name: "Event log (advanced)" }).click();
+  await expect(page).toHaveURL(/\/activity$/);
+  await expect(page.locator("#project-section-heading")).toHaveText("Event log");
+});

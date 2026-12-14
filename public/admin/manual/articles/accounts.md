@@ -3,7 +3,6 @@ title: Provider accounts
 section: Fleet operations
 order: 320
 summary: Provider accounts per engine: adding and maintaining them, usage and assignments, quota pace, distribution policy and live switching.
-verified: 2026-11-29
 sources: api/src/routes/admin/accounts/index.ts, api/src/routes/auth/index.ts, api/src/services/provider-accounts.ts, api/src/services/account-selection.ts, api/src/services/pooled-auth-store.ts, wrappers/cxx/internal/accountpool/context.go, frontend/src/routes/(providers)/accounts/+page.svelte, frontend/src/lib/components/accounts/AccountPolicy.svelte, frontend/src/lib/components/accounts/AccountScopes.svelte, frontend/src/lib/components/accounts/AccountSummary.svelte, frontend/src/lib/components/accounts/account-state.ts, frontend/src/lib/components/accounts/AccountRow.svelte, frontend/src/lib/components/accounts/PacePanel.svelte, api/src/services/account-login-health.ts, api/src/services/account-switch.ts, api/src/services/account-switch/pause.ts, wrappers/cxx/internal/accountgate/gate.go
 ---
 

@@ -11,12 +11,11 @@
   import DeviceList from "#lib/components/account/DeviceList.svelte";
 
   const tabs = [
-    { value: "profile", label: "Profile" },
     { value: "security", label: "Security" },
     { value: "appearance", label: "Appearance" },
     { value: "devices", label: "Devices" },
   ];
-  const current = $derived(tabs.find((tab) => `#${tab.value}` === page.url.hash)?.value ?? "profile");
+  const current = $derived(tabs.find((tab) => `#${tab.value}` === page.url.hash)?.value ?? "security");
   let tabScroller = $state<HTMLDivElement>();
   $effect(() => {
     void current;
@@ -41,8 +40,9 @@
 
 <svelte:head><title>Account · Orchestrator</title></svelte:head>
 
-<PageShell title="Account" description="Your profile, sign-in security, appearance and paired devices." width="narrow">
-  <Tabs.Root value={current} onValueChange={selectTab} class="space-y-6">
+<PageShell title="Account" description="Your sign-in security, appearance and paired devices." width="narrow">
+  <ProfileSection />
+  <Tabs.Root value={current} onValueChange={selectTab} class="mt-6 space-y-6">
     <div bind:this={tabScroller} class="max-w-full overflow-x-auto p-1 -m-1">
       <Tabs.List aria-label="Account settings" class="w-max justify-start">
         {#each tabs as tab (tab.value)}
@@ -52,9 +52,6 @@
     </div>
 
     <!-- Keep drafts mounted across tab changes; inactive panels are hidden and inert. -->
-    <Tabs.Content value="profile" class={current !== "profile" ? "hidden" : ""} inert={current !== "profile"}>
-      <Section id="profile" title="Profile"><ProfileSection /></Section>
-    </Tabs.Content>
     <Tabs.Content value="security" class={current !== "security" ? "hidden" : ""} inert={current !== "security"}>
       <Section id="security" title="Security" description="Manage how you sign in to this console.">
         <div class="space-y-8">

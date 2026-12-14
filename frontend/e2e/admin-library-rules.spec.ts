@@ -120,7 +120,30 @@ test("the list has a Source column and shows no chip on a healthy row", async ({
   await expect(page.getByRole("columnheader", { name: /Source/ })).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole("columnheader", { name: /Status/ })).toHaveCount(0);
   await expect(page.getByText("active", { exact: true })).toHaveCount(0);
+  // Deleted documents are hidden and not counted until the toggle is on.
+  await expect(page.getByText("1 skill", { exact: true })).toBeVisible();
+  await expect(page.getByText("deleted", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Gone" })).toHaveCount(0);
+});
+
+test("Show deleted brings deleted skills back with a Restore action, and the count stays the live set", async ({ page }) => {
+  const stores: Array<Record<string, unknown>> = [];
+  const gone = { slug: "gone", display_name: "Gone", description: "Deleted", manifest: "# Gone\n", deleted_at: "2026-08-01T08:00:00Z" };
+  await installFixtures(page, (path, body) => {
+    if (path === "/admin/skills/gone") return { ...gone, sha256: "d".repeat(64), status: "ok" };
+    if (path === "/admin/skills/store") { stores.push(body as Record<string, unknown>); return { status: "updated", slug: "gone", sha256: "d".repeat(64) }; }
+    if (path === "/admin/skills") return { skills: [{ slug: "live", display_name: "Live", description: "Fine", status: "ok" }, gone] };
+  });
+  await page.goto("/admin/library");
+  await expect(page.getByText("1 skill", { exact: true })).toBeVisible({ timeout: 15_000 });
+  await page.getByLabel("Show deleted (1)").click();
+  await expect(page.getByRole("link", { name: "Gone" })).toBeVisible();
   await expect(page.getByText("deleted", { exact: true })).toHaveCount(1);
+  await expect(page.getByText("1 skill", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Actions for Gone" }).click();
+  await page.getByRole("menuitem", { name: "Restore skill" }).click();
+  await expect.poll(() => stores).toHaveLength(1);
+  expect(stores[0]).toMatchObject({ slug: "gone", manifest: "# Gone\n" });
 });
 
 test("the breadcrumb calls the type Reply styles", async ({ page }) => {
