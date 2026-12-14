@@ -82,18 +82,28 @@ At large text, Retry sits under the sentence.
 
 ## Chats
 
-- **Agents** opens by default and lists each live or sleeping direct chat once, newest conversation activity
-  first. The row shows the agent’s initial and presence mark, name and task, time, unread count and a
-  preview. A current question or blocker appears in the preview. Tapping the row opens the chat.
+- **Agents** opens by default: one list in sections, as on the console. **Needs you** comes first and holds
+  approvals, questions, blockers, explicit attention requests, failed sends, starts with unknown outcomes
+  and accounts that require sign-in (below). Under it come **Working**, **Ready** (also a busy agent, whose
+  word says "messages wait") and **Recent** (sleeping daemon chats; offline and ended chats would land
+  there too, but the list shows only live and sleeping agents, so they stay in Search › Recent). Each
+  live or sleeping direct chat is listed once, newest conversation activity first within its section, and
+  an agent that needs you is listed only under Needs you. The row shows the agent’s initial and presence
+  mark, name and task, time, unread count and a preview. Tapping the row opens the chat. A section with no
+  rows has no header. When nothing needs you and the list is current, the first header ends in "Nothing
+  needs you"; it is not shown while the link is down, after a failed read, or while a message, start or
+  request waits.
 - **Rooms** lists active project, host and group rooms by recent activity. Each row shows the room name,
   the online member count and the latest event.
-- **Pending** lists approvals, questions, blockers, explicit attention requests, failed sends, starts with
-  unknown outcomes and accounts that require sign-in. Items are ordered by severity and then oldest first.
-  Questions with up to three choices can be answered here. The tab and the Chats navigation badge show
-  the same outstanding count. An informational notice stays in its conversation. Reading a reply clears
-  its unread count. Resolving a blocker clears the pending item once the server confirms it.
+- **Needs you** (the first section of Agents; there is no separate tab) lists approvals, questions,
+  blockers, explicit attention requests, failed sends, starts with unknown outcomes and accounts that
+  require sign-in. Items are ordered by severity and then oldest first. Questions with up to three choices
+  can be answered here. The section count and the Chats navigation badge show the same outstanding count.
+  An informational notice stays in its conversation. Reading a reply clears its unread count. Resolving a
+  blocker clears the item once the server confirms it. The Agents tab is there for every device, also one
+  that may only read rooms or approve access, because Needs you also carries access requests.
 - A long press opens actions for that conversation, including Mark read, Notifications, Open host and
-  Stop where supported. The agent and room tabs follow the device’s read permissions.
+  Stop where supported. The Rooms tab follows the device’s read permission.
 - An empty agent list offers Start agent and Recent chats. Each tab keeps its scroll position and shows
   loading and retry states for the data it uses. Pull to refresh updates the underlying snapshots.
 
@@ -244,7 +254,7 @@ translates them (EN and DE). The list is read-only; the detail sheet can act on 
   - Start agent here and Open in console.
   - On phones it is a sheet; at ≥ 840 dp it is the right pane, with "Select a host" until one is chosen.
 - **Hosts badge:** the number of hosts in Needs attention (`hostsWithProblems`). Waiting access requests
-  appear in Chats › Pending.
+  appear in Chats › Needs you.
 - **Start sheet** (`feature/start`):
   - Host: startable hosts only, with their free slots. With none: "No host can start an agent right now"
     and Open Hosts.
@@ -257,11 +267,11 @@ translates them (EN and DE). The list is read-only; the detail sheet can act on 
   - Plan first, when the host and engine offer it. It needs a task.
   - Errors stay in the sheet with the inputs.
   - Any 4xx except 408 and 429 is final.
-  - A 5xx, a timeout or a lost answer becomes "No answer yet". It shows in the sheet and in Chats › Pending, with
+  - A 5xx, a timeout or a lost answer becomes "No answer yet". It shows in the sheet and in Chats › Needs you, with
     Check again (same `client_message_id`, which the server answers with the original operation) and
     Discard.
   - After a 202 the conversation opens.
-- **Approval sheet** (from Chats › Pending, a host row, the host detail or the notification):
+- **Approval sheet** (from Chats › Needs you, a host row, the host detail or the notification):
   - Host, address, engine, when it asked, and how long the host keeps waiting.
   - Duration chips 15 min / 1 h / 8 h, with 1 h selected.
   - "Allow for 1 hour" (the chosen duration spelled out) and Deny.
@@ -513,7 +523,7 @@ configuration and restart the API. The companion tables are additive, so an olde
 
 - 1.0.3 (2026-12-11) adds account actions to the Quotas sheet: drain (start, change, stop), pause and
   resume, verify, reserve and per-account quota limits, with the "Manage accounts" permission in Settings.
-- 1.0.2 (2026-12-03) opens on direct agent chats, adds Rooms and Pending and lets you resolve notices in the chat.
+- 1.0.2 (2026-12-03) opens on direct agent chats, adds Rooms and Pending and lets you resolve notices in the chat. (Pending became the Needs you section of Agents in Direction A of the overhaul.)
 - 1.0.1 (2026-12-01) displays Markdown tables in conversations with aligned, horizontally scrollable columns.
 
 - 1.0.0 (2026-11-30): rebuild on Companion API 2 (Inbox, Quotas, Hosts; live-only lists; server delivery

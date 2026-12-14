@@ -299,8 +299,10 @@ class InboxUiTest {
         // Measured for the overhaul report (criterion 3): the chat rows that sit whole inside the list, and where the first starts.
         val listBounds = compose.onNodeWithTag("inbox-list").fetchSemanticsNode().boundsInRoot
         val density = context.resources.displayMetrics.density
-        val whole = compose.onAllNodes(tagPrefix("agent:")).fetchSemanticsNodes()
-            .count { it.boundsInRoot.top >= listBounds.top - 1f && it.boundsInRoot.bottom <= listBounds.bottom + 1f }
+        val rows = compose.onAllNodes(tagPrefix("agent:")).fetchSemanticsNodes()
+        val whole = rows.count { it.boundsInRoot.top >= listBounds.top - 1f && it.boundsInRoot.bottom <= listBounds.bottom + 1f && it.boundsInRoot.height >= 56f * density }
+        android.util.Log.i("MEASURE", "inbox-dense rows " + rows.joinToString { "${it.config.getOrElseNullable(SemanticsProperties.TestTag) { null }}:${(it.boundsInRoot.top / density).toInt()}-${(it.boundsInRoot.bottom / density).toInt()}" } +
+            " listTop=${(listBounds.top / density).toInt()} listBottom=${(listBounds.bottom / density).toInt()}")
         val firstTop = (compose.onNodeWithTag("agent:$session").fetchSemanticsNode().boundsInRoot.top - listBounds.top) / density
         android.util.Log.i("MEASURE", "inbox-dense font=$font listHeightDp=${(listBounds.bottom - listBounds.top) / density} wholeRows=$whole firstRowTopDp=$firstTop")
         if (font <= 1.05f && (listBounds.bottom - listBounds.top) / density < 700f) Assert.assertTrue("a phone window keeps at least today's nine whole rows (was 9), got $whole", whole >= 9)
