@@ -32,6 +32,8 @@
     <string name="pair_trust_review_title">Trust a certificate authority?</string>
     <string name="pair_trust_save_failed">The choice could not be saved. Try again.</string>
     <string name="pair_error_refused">The server refused this pairing. Create a new code in the console.</string>
+    <string name="pair_new_scan">Scan new code</string>
+    <string name="pair_new_code_where">Get a new code in the console: Account › Companion devices › Pair companion device.</string>
     <string name="pair_error_failed">Pairing did not work. Try again.</string>
 
     <string name="pair_notifications_title">Stay in the loop</string>

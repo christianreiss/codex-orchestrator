@@ -10,6 +10,7 @@ import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -121,6 +122,80 @@ class PairingUiTest {
         Assert.assertTrue(exists("pairing-confirm"))
         Assert.assertTrue(OrchestratorApp.from(context).graph.connectionStore.load() !is StoredConnection.Paired)
         compose.screenshot("pairing-expired")
+    }
+
+    /** Pairs with a code the server refuses and waits for the error on Confirm. */
+    private fun refusedConfirm(status: Int, code: String) {
+        server.respond("POST", "/pair") { CompanionTestServer.error(status, code, "refused") }
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        waitFor("pairing-welcome")
+        compose.onNodeWithTag("pair-enter-code").performClick()
+        compose.onNodeWithTag("pair-code-field").performTextReplacement(server.pairingCode())
+        compose.onNodeWithTag("pair-continue").performClick()
+        waitFor("pairing-confirm")
+        compose.onNodeWithTag("pair-connect").performClick()
+        waitFor("pair-notice")
+    }
+
+    // FR-16: an expired, used or revoked code is not a dead end.
+    @Test fun anExpiredCodeOffersScanAndEnterInsteadOfAnotherConnect() {
+        refusedConfirm(400, "pairing_invalid")
+        waitFor("pair-new-scan")
+        compose.onNodeWithTag("pair-new-code").assertExists()
+        compose.onNodeWithTag("pair-new-where").assertExists()
+        compose.onNodeWithText(context.getString(R.string.pair_new_code_where)).assertExists()
+        Assert.assertFalse("a code that was refused is not tried again", exists("pair-connect"))
+        compose.screenshot("pairing-expired-actions")
+        compose.onNodeWithTag("pair-new-code").performClick()
+        waitFor("pair-code-field")
+        compose.onNodeWithTag("pair-continue").assertIsNotEnabled()
+        Assert.assertEquals(1, server.requests("POST", "/pair").size)
+    }
+
+    @Test fun aRevokedCodeOffersTheSameWayOut() {
+        refusedConfirm(403, "forbidden")
+        waitFor("pair-new-scan")
+        compose.onNodeWithTag("pair-new-code").assertExists()
+        compose.onNodeWithText(context.getString(R.string.pair_new_code_where)).assertExists()
+        Assert.assertFalse(exists("pair-connect"))
+    }
+
+    @Test fun aNetworkFailureKeepsConnectAndOffersNoNewCode() {
+        server.respond("POST", "/pair") { CompanionTestServer.error(500, "internal", "boom") }
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        waitFor("pairing-welcome")
+        compose.onNodeWithTag("pair-enter-code").performClick()
+        compose.onNodeWithTag("pair-code-field").performTextReplacement(server.pairingCode())
+        compose.onNodeWithTag("pair-continue").performClick()
+        waitFor("pairing-confirm")
+        compose.onNodeWithTag("pair-connect").performClick()
+        waitFor("pair-notice")
+        Assert.assertTrue(exists("pair-connect"))
+        Assert.assertFalse(exists("pair-new-scan"))
+    }
+
+    @Test fun scanNewCodeAfterAnExpiredCodeReachesConfirmWithTheFreshCode() {
+        val code = server.pairingCode()
+        server.respond("POST", "/pair") { CompanionTestServer.error(400, "pairing_invalid", "Pairing token is invalid or expired") }
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        val graph = OrchestratorApp.from(context).graph
+        val registry = object : ActivityResultRegistry() {
+            override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {
+                dispatchResult(requestCode, Activity.RESULT_OK, Intent().putExtra(Intents.Scan.RESULT, code))
+            }
+        }
+        val owner = object : ActivityResultRegistryOwner { override val activityResultRegistry = registry }
+        scenario!!.onActivity { activity ->
+            activity.setContent { CompositionLocalProvider(LocalActivityResultRegistryOwner provides owner) { AppRoot(graph, null) {} } }
+        }
+        waitFor("pairing-welcome")
+        compose.onNodeWithTag("pair-scan").performClick()
+        waitFor("pairing-confirm")
+        compose.onNodeWithTag("pair-connect").performClick()
+        waitFor("pair-new-scan")
+        compose.onNodeWithTag("pair-new-scan").performClick()
+        // The scan answers with a code again: Confirm is shown fresh, without the old error.
+        compose.waitUntil(10_000) { !exists("pair-notice") && exists("pair-connect") }
     }
 
     @Test fun textThatIsNotACodeIsExplainedAndBackReturnsToWelcome() {
