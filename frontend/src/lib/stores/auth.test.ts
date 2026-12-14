@@ -85,6 +85,7 @@ describe("refresh", () => {
       // A session we could not resolve reports the strict posture: the
       // console must never imply a fleet is more permissive than it is.
       authorizationMode: "strict",
+      passwordReset: null,
       loading: false,
       unreachable: null,
     });
@@ -107,6 +108,7 @@ describe("refresh", () => {
       // A session we could not resolve reports the strict posture: the
       // console must never imply a fleet is more permissive than it is.
       authorizationMode: "strict",
+      passwordReset: null,
       loading: false,
       unreachable: null,
     });

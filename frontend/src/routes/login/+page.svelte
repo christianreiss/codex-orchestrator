@@ -166,9 +166,17 @@
     resetRequested = false;
   }
 
+  /**
+   * Without a mail server a reset link goes nowhere, so the reset phase names
+   * the paths that work instead of pretending to send one (D-1). Unknown
+   * (`null`, an older server) keeps the email form.
+   */
+  const noEmailReset = $derived($authStore.passwordReset === "unavailable");
   const title = $derived(phase === "reset" ? "Reset password" : "Sign in");
   const description = $derived(
-    phase === "reset" ? "Request a one-time reset link for your admin account." : "Authenticate to access the admin console.",
+    phase === "reset"
+      ? noEmailReset ? "Email is not set up on this server, so no reset link can be sent." : "Request a one-time reset link for your admin account."
+      : "Authenticate to access the admin console.",
   );
 </script>
 
@@ -187,10 +195,18 @@
         if (phase === "username") void probeMethod();
         else if (phase === "password") void submitPassword();
         else if (phase === "passkey") void submitPasskey();
-        else void submitResetRequest();
+        else if (!noEmailReset) void submitResetRequest();
       }}
     >
-      {#if phase !== "passkey" || username.trim()}
+      {#if phase === "reset" && noEmailReset}
+        <div class="space-y-2 text-body-sm" data-testid="reset-without-email">
+          <p>Another owner can set a new password for you under <strong>People</strong>. That keeps your passkeys, and while you have one, password sign-in stays off.</p>
+          <p>
+            Without another owner, run <code class="font-mono">bin/install.sh reset-owner-password</code> on the server.
+            It sets a new password for an owner and removes that owner's passkeys and sessions.
+          </p>
+        </div>
+      {:else if phase !== "passkey" || username.trim()}
         <FormField id="username" label={phase === "reset" ? "Username or email" : "Username"}>
           <Input id="username" type="text" autocomplete="username" required bind:value={username} disabled={phase !== "username" && phase !== "reset"} />
         </FormField>
@@ -214,7 +230,9 @@
         </p>
       {/if}
 
-      {#if autoPasskeyActive}
+      {#if phase === "reset" && noEmailReset}
+        <!-- Nothing to submit: the paths above do not run from this page. -->
+      {:else if autoPasskeyActive}
         <div class="flex w-full items-center justify-center gap-2 rounded-md border border-input bg-muted px-4 py-2 text-body-sm text-muted-foreground">
           <Fingerprint class="h-4 w-4" /> Waiting for passkey…
         </div>
@@ -252,7 +270,4 @@
     </form>
   </div>
 
-  {#snippet footer()}
-    <p class="text-center text-body-sm text-muted-foreground">Need help? Contact your fleet administrator.</p>
-  {/snippet}
 </AuthShell>

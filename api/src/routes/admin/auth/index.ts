@@ -30,6 +30,13 @@ export async function registerAdminAuthRoutes(
   const passkeys = createAdminPasskeyService(db, env);
   const passwords = createAdminPasswordService(db, env, auth);
 
+  /**
+   * How a forgotten password can be reset. The same for every account, so
+   * answering it before sign-in tells nobody which usernames exist. Without
+   * SMTP a reset link goes nowhere: the console then names the paths that do
+   * work (another owner, or `bin/install.sh reset-owner-password` on the server).
+   */
+  const passwordReset = (): 'email' | 'unavailable' => (env.SMTP_HOST && env.SMTP_HOST.trim() !== '' ? 'email' : 'unavailable');
   const clientIp = (req: FastifyRequest): string | null => req.clientIp || null;
   const userAgent = (req: FastifyRequest): string | null => {
     const h = req.headers['user-agent'];
@@ -110,6 +117,7 @@ export async function registerAdminAuthRoutes(
       authorization_mode: mode,
       passkeys_registered: passkeysRegistered,
       passkey_login_available: anyPasskey,
+      password_reset: passwordReset(),
     });
   });
 
@@ -134,7 +142,7 @@ export async function registerAdminAuthRoutes(
   // -----------------------------------------------------------------------
   app.post('/admin/auth/login/method', { onRequest: limitRequests }, async (req: FastifyRequest) => {
     z.object({ username: z.string() }).parse((req.body ?? {}) as Record<string, unknown>);
-    return ok({ methods: await auth.loginMethods() });
+    return ok({ methods: await auth.loginMethods(), password_reset: passwordReset() });
   });
 
   // -----------------------------------------------------------------------

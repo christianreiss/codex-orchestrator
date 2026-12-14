@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -124,6 +124,24 @@ describe('fresh-install setup contract', () => {
     expect(install).toContain('printf \'        fix: %s\\n\' "$(remedy_for "$id")"');
     // owner_exists relies on the 401 after the claim, so it keeps -f.
     expect(install).toContain('fetch_url "$API_LOCAL/admin/setup/status" 1)');
+  });
+
+  it('resets an owner password offline, never over HTTP, and always restarts what it stopped', () => {
+    const body = install.slice(install.indexOf('cmd_reset_owner_password() {'), install.indexOf('\nmain() {'));
+    expect(install).toContain('reset-owner-password) cmd_reset_owner_password ;;');
+    // The API owns the accounts in memory: the tool runs with it stopped.
+    expect(body).toContain('owner_cutover_prepare');
+    expect(body).toContain('trap owner_cutover_resume_previous EXIT');
+    expect(body).toContain('compose run --rm -T api node reset-owner-password.js');
+    // stdin, not an argument or an HTTP call.
+    expect(body).toMatch(/printf '%s\\n' "\$password" \| compose run/);
+    expect(body).not.toContain('curl');
+    expect(body).not.toContain('API_LOCAL/admin');
+    // Its own entry point only: nothing the server loads imports it.
+    const source = resolve(root, 'api/src');
+    const importers = (readdirSync(source, { recursive: true }) as string[])
+      .filter((file) => file.endsWith('.ts') && /from '[./]*(ops\/)?reset-owner-password/.test(readFileSync(resolve(source, file), 'utf8')));
+    expect(importers).toEqual([]);
   });
 
   it('validates the owner like the server does and surfaces its error message', () => {

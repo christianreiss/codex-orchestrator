@@ -33,6 +33,8 @@ export interface AuthStatus {
   capabilities?: string[];
   /** `"compatible"` or `"strict"`; see `lib/auth/capabilities.ts`. */
   authorization_mode?: string;
+  /** Whether a forgotten password can be reset by email; the same for every account. */
+  password_reset?: "email" | "unavailable";
 }
 
 // projects feature ↓

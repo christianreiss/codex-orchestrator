@@ -79,17 +79,17 @@ Submit calls `POST /admin/auth/password/change` with body `{ current_password, n
 
 ### Resetting a password by email
 
-Under the form, **Lost access? Reset by email** opens a *Send password reset?* confirmation dialog with a **Send reset email** button; on confirm the page calls `POST /admin/auth/password/request` using the current signed-in username automatically — no email input is shown. The endpoint accepts `{ username }` or `{ email }`.
+When email is set up, the form has **Lost access? Reset by email**, which opens a *Send password reset?* confirmation dialog with a **Send reset email** button; on confirm the page calls `POST /admin/auth/password/request` using the current signed-in username automatically — no email input is shown. The endpoint accepts `{ username }` or `{ email }`.
 
-Delivering the email needs `SMTP_HOST` set (`api/src/services/mailer.ts`); the other `SMTP_*` vars are optional with fallbacks. Without `SMTP_HOST`, no email goes out, but a 1-hour reset token is still created in `admin_password_resets` and the endpoint always reports success.
+Delivering the email needs `SMTP_HOST` set (`api/src/services/mailer.ts`); the other `SMTP_*` vars are optional with fallbacks. Without `SMTP_HOST` the button is not shown, because no link could arrive.
 
 `POST /admin/auth/password/reset` consumes the reset token. Tokens live in `admin_password_resets`.
 
-If SMTP isn't configured, the recovery path is: another owner or admin opens **Access & Settings → People** (`/people`), sets a temporary password, the target admin logs in with it, and then changes it immediately.
+If SMTP isn't configured, the recovery path is: another owner opens **People** (`/people`), sets a temporary password, the target admin signs in with it and changes it immediately. This keeps the account's passkeys, so it helps only an account without one.
 
 ## Locked out of every passkey?
 
-There is no shipped recovery CLI in the current stack. Recovery is done by an operator with direct database access — delete the affected row(s) from `admin_passkeys` and have the user re-enrol on next login. (If you are the last admin and have lost your only passkey, you will need the same DB access to either delete your row or re-set the password hash via SQL.)
+With email set up, **Lost your passkey?** on the sign-in page sends a reset link; using it sets a new password and removes the account's passkeys. Without email, an owner runs `bin/install.sh reset-owner-password [--admin-user NAME]` on the server: it sets a new password, removes that owner's passkeys and sessions, and needs no other owner. Register a new passkey after signing in.
 
 ## Counter drift and cloned authenticators
 
