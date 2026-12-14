@@ -166,7 +166,7 @@ func (p Pressure) Description(now time.Time) string {
 	}
 	window := "quota"
 	if p.WindowSeconds > 0 {
-		window = (time.Duration(p.WindowSeconds) * time.Second).String() + " window"
+		window = terminalui.WindowWords(time.Duration(p.WindowSeconds) * time.Second)
 	}
 	reset := "reset unknown"
 	if !p.ResetAt.IsZero() {

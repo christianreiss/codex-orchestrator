@@ -227,7 +227,7 @@ func TestExplicitMinimalForcesPortableHelpAndUpdateOutput(t *testing.T) {
 	}
 	for _, line := range updates {
 		assertPortableOutput(t, line)
-		if strings.ContainsAny(line, "↻✓✗→…") {
+		if strings.ContainsAny(line, "↻✓×→…") {
 			t.Fatalf("minimal update retained rich glyphs: %q", line)
 		}
 	}

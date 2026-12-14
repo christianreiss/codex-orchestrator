@@ -34,7 +34,7 @@ func PrintExitFooter(w io.Writer, caps Caps, prefix string, f ExitFooter) {
 		tone = ToneFail
 	} else if f.AuthTone == ToneFail {
 		tone = ToneFail
-		outcome += richSeparator(caps) + "AUTH FAILED"
+		outcome += richSeparator(caps) + "SIGN-IN FAILED"
 	} else if f.AuthTone == ToneWarn {
 		tone = ToneWarn
 		outcome += richSeparator(caps) + "ATTENTION"

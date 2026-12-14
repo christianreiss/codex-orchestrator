@@ -24,6 +24,9 @@ import unicodedata
 
 SGR = re.compile(r"\x1b\[([0-9;]*)m")
 COMPACT_RECORD = re.compile(r"^[a-z][a-z0-9_]*( [a-z0-9_]+)? \| ")
+# TD-2: status glyphs are the set in docs/terminal-design.md section 3 (✓ ! × · ↑)
+# plus words. These were in use before the set was enforced and must not return.
+BANNED_STATUS_GLYPHS = "▲✗↻›✔✘⚠❌✅"
 SCENES = ("startup", "attention", "blocked", "concurrent", "stale", "forecast", "doctor", "help", "session", "updates", "notices", "prompt")
 COLORS = {30: "#555766", 31: "#ef747b", 32: "#85ca97", 33: "#eac079", 34: "#88a9e8", 35: "#c79aee", 36: "#8bced7", 37: "#e2e5ed"}
 
@@ -84,6 +87,8 @@ def visible_width(line):
 def verify(output, width, mode):
     plain = SGR.sub("", output)
     assert plain.strip(), "empty terminal output"
+    banned = [char for char in BANNED_STATUS_GLYPHS if char in plain]
+    assert not banned, f"status glyph outside the TD-2 set (✓ ! × · ↑): {banned}"
     assert not any(ord(char) < 32 and char != "\n" for char in plain), "unexpected terminal control sequence"
     for index, line in enumerate(plain.splitlines(), 1):
         # Pipes and --minimal keep each compact status record
@@ -140,6 +145,8 @@ def settled_update_rows(plain):
 def verify_host_update(output, width, mode):
     """Validate refresh-in-place rows as well as their four settled receipts."""
     plain = SGR.sub("", output)
+    banned = [char for char in BANNED_STATUS_GLYPHS if char in plain]
+    assert not banned, f"status glyph outside the TD-2 set (✓ ! × · ↑): {banned}"
     live = mode in ("rich", "ascii", "no-color")
     if live:
         assert output.count("\x1b[?25l") == 2, "wrapper and shared block must each own cursor hide"

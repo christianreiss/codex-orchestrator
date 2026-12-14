@@ -264,7 +264,7 @@ func TestExitFooterEscalatesAuthFailureWithSuccessfulProcessClaude(t *testing.T)
 	caps := screenCapsClaude(64)
 	var buf bytes.Buffer
 	PrintExitFooter(&buf, caps, "clx", ExitFooter{ExitCode: 0, AuthStatus: "upload failed", AuthTone: ToneFail})
-	if !strings.Contains(buf.String(), "EXIT 0") || !strings.Contains(buf.String(), "AUTH FAILED") {
+	if !strings.Contains(buf.String(), "EXIT 0") || !strings.Contains(buf.String(), "SIGN-IN FAILED") {
 		t.Fatalf("auth failure was hidden by exit zero:\n%s", buf.String())
 	}
 }

@@ -305,7 +305,7 @@ func TestStatusTokensReadOnTheCanvas(t *testing.T) {
 // The identity themes resolve to the persona values, so the card, the prompt
 // and the launchpad cannot disagree.
 func TestThemesResolveToPersonaColours(t *testing.T) {
-	for theme, want := range map[Theme]string{ThemeOrange: hexPersonaCodex, ThemeViolet: hexPersonaClaude, ThemeCyan: hexPersonaGrok, ThemeAmber: hexPersonaKimi} {
+	for theme, want := range map[Theme]string{ThemeCodex: hexPersonaCodex, ThemeViolet: hexPersonaClaude, ThemeGrok: hexPersonaGrok, ThemeKimi: hexPersonaKimi} {
 		if got := themeRGB(theme); got != HexRGB(want) {
 			t.Errorf("theme %d = %v, want %s", theme, got, want)
 		}

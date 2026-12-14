@@ -65,7 +65,7 @@ func safeAuthError(err error) string {
 	if err != nil {
 		return "Grok authentication upload unavailable"
 	}
-	return "Grok login was not accepted"
+	return "Grok sign-in was not accepted"
 }
 
 // unnamedLogin reports the server's refusal of a login without a Grok
@@ -284,7 +284,7 @@ func runLogin(ctx context.Context, cfg *config.Config, client *orchestrator.Clie
 			if saveErr := native.AtomicWrite(path, raw, 0o600); saveErr != nil {
 				return errors.New("Grok login upload and protected pending storage failed; run cgx login")
 			}
-			return fmt.Errorf("%s; retry this protected login with cgx login retry within 24 hours", safeAuthError(err))
+			return fmt.Errorf("%s; retry this sign-in with cgx login retry within 24 hours", safeAuthError(err))
 		}
 		_ = clearPendingLogin()
 		return fmt.Errorf("%s; run a fresh cgx login", safeAuthError(err))

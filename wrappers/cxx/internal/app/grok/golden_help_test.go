@@ -14,7 +14,7 @@ import (
 func TestGoldenWrapperHelp(t *testing.T) {
 	glyphs := terminalui.BannerGlyphs{BoxTL: "╭", BoxTR: "╮", BoxBL: "╰", BoxBR: "╯", BoxH: "─", BoxV: "│"}
 	for name, caps := range map[string]terminalui.Caps{
-		"help_grok_card_80.golden":  {IsTTY: true, UTF8: true, NoColor: true, Columns: 80, Theme: terminalui.ThemeOrange, BannerSym: glyphs},
+		"help_grok_card_80.golden":  {IsTTY: true, UTF8: true, NoColor: true, Columns: 80, Theme: terminalui.ThemeCodex, BannerSym: glyphs},
 		"help_grok_plain_64.golden": {Columns: 64},
 	} {
 		var out bytes.Buffer

@@ -459,7 +459,7 @@ terminal is never asked for its background colour.
 Wrapper messages and interactive questions follow the shared
 notice and prompt grammar described in
 [interface-cdx.md → Terminal presentation](interface-cdx.md#terminal-presentation)
-(`▲ clx quota  …` on a terminal, `clx quota: …` in logs and `--minimal`). The
+(`! clx quota  …` on a terminal, `clx quota: …` in logs and `--minimal`). The
 quota provider question appears before the clx boot screen, as in cdx.
 
 Hidden boot screens omit the native version subprocess used only for the

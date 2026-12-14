@@ -268,7 +268,7 @@ visibility.
 | `status` / `--status` | Installation, version, API and subscription-auth health. Exit 1 when the result is red. An answered auth error (for example `grok_login_required`) keeps `api=ok`. |
 | `doctor` / `--doctor` | The status card plus a doctor report: paths, native CLI vs fleet target, `config.toml` parse and owned keys, managed `AGENTS.md`, native skill drift, auth, `/auth` latency, disk, cron and session environment. Never reads or changes credentials; exit 1 on any failed check. |
 | `login [retry]` | Native subscription device login in a throwaway home, uploaded to the central owner; `retry` re-sends a protected pending login within 24 hours. |
-| `logout` | Erase pending login material. |
+| `logout` | Erase the pending sign-in. |
 | `accounts [list\|add\|use]` | Grok account pool: `list [--json]`, `add` (isolated device login enrolled with `enroll: true`), `use <id\|auto>` (every running interactive launch switches live while live switching is on, see [Several Grok subscriptions](#several-grok-subscriptions-and-live-switching); otherwise the next launch). See [Account pool commands](interface-cdx.md#account-pool-commands-cdx-cgx-ckx). |
 | `update` / `--update` / `-U` | Wrapper self-update (downgrade- and loop-guarded), then the server's target Grok CLI, shell alias, observed-version report and content sync. The CLI is reinstalled only when its version differs from the target. |
 | `cron [install\|remove\|run]` / `--cron …` | Manage or run the host-wide `cxx cron` schedule. The coordinator's per-engine Grok tick runs the same maintenance as `update` without forcing a CLI reinstall, reports versions even when content sync fails, and prints one `cron: …` result line. |

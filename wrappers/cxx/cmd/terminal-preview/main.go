@@ -237,7 +237,7 @@ func preview(engine, scene string, minimal bool) {
 				{Label: "cron", Tone: cdx.ToneOK, Value: "shared cxx schedule installed"},
 			},
 			Hints:  []string{"Run `" + prefix + " sync` to apply the managed settings, then retry `" + prefix + " doctor`."},
-			Result: cdx.DoctorRow{Label: "result", Tone: cdx.ToneWarn, Value: "One check needs attention; authentication is usable."},
+			Result: cdx.DoctorRow{Label: "result", Tone: cdx.ToneWarn, Value: "One check needs attention; sign-in is usable."},
 		})
 		return
 	case "session":
@@ -334,7 +334,7 @@ func preview(engine, scene string, minimal bool) {
 	case "attention":
 		// Needs you without blocking: the host waits for an access answer.
 		// Everything else here repairs itself and stays plain information:
-		// a config sync that retries, a hot 5h window, a wrapper update.
+		// a config sync that retries, a hot 5-hour pace, a wrapper update.
 		in.Insecure = true
 		in.Dots[1].Tone = cdx.ToneWarn
 		in.Dots[3].Tone, in.Dots[3].Note = cdx.ToneDim, terminalui.RetriesNote
@@ -362,7 +362,7 @@ func preview(engine, scene string, minimal bool) {
 		}
 		in.QuotaRows[0].Used = 100
 		in.QuotaWarn = "Quota telemetry is stale; awaiting a new report."
-		in.ResultLabel, in.ResultTone = "Last-known usage is shown for context. Authentication remains usable.", cdx.ToneWarn
+		in.ResultLabel, in.ResultTone = "Last-known usage is shown for context. Sign-in remains usable.", cdx.ToneWarn
 	case "status-red":
 		applyStatusRed(&in, prefix)
 	case "forecast":
@@ -381,7 +381,7 @@ func preview(engine, scene string, minimal bool) {
 			input.QuotaRows = in.QuotaRows
 		}
 		if engine == "grok" && (scene == "stale" || scene == "forecast") {
-			input.ResultLabel = "Grok quota telemetry is unavailable; subscription authentication remains usable."
+			input.ResultLabel = "Grok quota telemetry is unavailable; subscription sign-in remains usable."
 			input.ResultTone = terminalui.ToneWarn
 		}
 		input.Animate = animate

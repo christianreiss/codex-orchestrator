@@ -290,7 +290,7 @@ func PrintWrapperHelp(w io.Writer, caps terminalui.Caps) {
 		{Usage: "sync", Description: "Merge fleet settings, instructions, skills access, and MCP into the native home."},
 		{Usage: "status | doctor", Description: "Show native installation and subscription authentication health."},
 		{Usage: "accounts [list|add|use <id|auto>]", Description: "Show the account pool, enroll another Grok subscription, or choose the account for the next launch."},
-		{Usage: "login retry | logout", Description: "Retry an unaccepted protected login within 24 hours, or erase pending login material."},
+		{Usage: "login retry | logout", Description: "Retry an unaccepted sign-in within 24 hours, or erase the pending sign-in."},
 		{Usage: "update | cron run", Description: "Verify and install the selected native package and shared wrapper."},
 		{Usage: "uninstall", Description: "Remove cgx and its managed state while preserving native history and unwrapped credentials."},
 	}, []terminalui.HelpItem{

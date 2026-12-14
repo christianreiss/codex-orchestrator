@@ -27,7 +27,7 @@ type Progress = terminalui.Progress
 
 const (
 	ThemeAuto      = terminalui.ThemeAuto
-	ThemeOrange    = terminalui.ThemeOrange
+	ThemeCodex     = terminalui.ThemeCodex
 	ThemePink      = terminalui.ThemePink
 	ThemeViolet    = terminalui.ThemeViolet
 	ToneOK         = terminalui.ToneOK

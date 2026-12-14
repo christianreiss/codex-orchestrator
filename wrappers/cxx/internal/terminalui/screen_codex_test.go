@@ -297,7 +297,7 @@ func TestExitFooterEscalatesAuthFailureWithSuccessfulProcess(t *testing.T) {
 	caps := screenCaps(64)
 	var buf bytes.Buffer
 	PrintExitFooter(&buf, caps, "cdx", ExitFooter{ExitCode: 0, AuthStatus: "upload failed", AuthTone: ToneFail})
-	if !strings.Contains(buf.String(), "EXIT 0") || !strings.Contains(buf.String(), "AUTH FAILED") {
+	if !strings.Contains(buf.String(), "EXIT 0") || !strings.Contains(buf.String(), "SIGN-IN FAILED") {
 		t.Fatalf("auth failure was hidden by exit zero:\n%s", buf.String())
 	}
 }
@@ -333,7 +333,7 @@ func TestHealthAndQuotaPrimitives(t *testing.T) {
 
 func screenCaps(columns int) Caps {
 	return Caps{
-		IsTTY: true, NoColor: true, UTF8: true, Columns: columns, Theme: ThemeOrange,
+		IsTTY: true, NoColor: true, UTF8: true, Columns: columns, Theme: ThemeCodex,
 		BannerSym: BannerGlyphs{
 			BoxTL: "╭", BoxTR: "╮", BoxBL: "╰", BoxBR: "╯", BoxH: "─", BoxV: "│",
 			BarFill: "█", BarEmpty: "░",

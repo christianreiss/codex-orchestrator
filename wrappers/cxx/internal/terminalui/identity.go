@@ -8,10 +8,10 @@ func engineCaps(caps Caps, engine string) Caps {
 	}
 	if strings.EqualFold(engine, "cgx") || strings.EqualFold(engine, "grok") {
 		// Olive, not green: green already means "ok" in every row of the box.
-		caps.Theme = ThemeCyan
+		caps.Theme = ThemeGrok
 	}
 	if strings.EqualFold(engine, "ckx") || strings.EqualFold(engine, "kimi") {
-		caps.Theme = ThemeAmber
+		caps.Theme = ThemeKimi
 	}
 	if !caps.IsTTY || caps.Dumb || caps.NoColor {
 		caps.Palette = Palette{}

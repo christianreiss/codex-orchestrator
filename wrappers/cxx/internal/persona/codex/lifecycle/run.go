@@ -94,7 +94,7 @@ var localProbe = orchestrator.LocalAuthProbe{
 	LastRefresh: codex.LastRefreshOfFile,
 }
 
-var errAuthRecoveryDeclined = errors.New("Codex authentication was not refreshed")
+var errAuthRecoveryDeclined = errors.New("Codex sign-in was not refreshed")
 
 // missingLoginNotice is the one line an unattended run prints when neither this
 // host nor the orchestrator holds Codex credentials.
@@ -104,7 +104,7 @@ const missingLoginNotice = "no Codex credentials on this host or the orchestrato
 // tests; production reads the real descriptors and stdin.
 var lifecycleIsTerminal = term.IsTerminal
 var promptIn io.Reader = os.Stdin
-var errAuthRecoveryNonInteractive = errors.New("Codex authentication refresh requires an interactive terminal")
+var errAuthRecoveryNonInteractive = errors.New("Codex sign-in refresh requires an interactive terminal")
 
 type authMaterializationError struct{ err error }
 

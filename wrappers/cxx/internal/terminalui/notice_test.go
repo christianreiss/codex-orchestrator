@@ -7,6 +7,7 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func richTestCaps(columns int) Caps {
@@ -40,7 +41,7 @@ func TestRichNoticeGrammarAndWidth(t *testing.T) {
 	caps := richTestCaps(60)
 	got := FormatNotice(caps, Notice{Prefix: "clx", Topic: TopicQuota, Tone: ToneWarn, Message: strings.Repeat("usage is high ", 8), Details: []string{"5h window: 97% used"}})
 	plain := StripANSI(got)
-	if !strings.HasPrefix(plain, "▲ clx quota   usage is high") {
+	if !strings.HasPrefix(plain, "! clx quota   usage is high") {
 		t.Fatalf("rich lead = %q", plain)
 	}
 	for _, line := range strings.Split(strings.TrimRight(plain, "\n"), "\n") {
@@ -181,5 +182,38 @@ func TestNoticeTableRichDrawsRuleAndDimsZeros(t *testing.T) {
 	}
 	if strings.Contains(out, "-+-") {
 		t.Fatalf("plain rule leaked: %q", out)
+	}
+}
+
+// TD-2: notices, updates and progress rows use one status glyph set,
+// ✓ ! × · ↑ (docs/terminal-design.md section 3), plus words. The retired
+// ▲ ✗ ↻ › must not come back.
+func TestStatusGlyphsAreTheTD2Set(t *testing.T) {
+	caps := richTestCaps(80)
+	caps.Palette = Palette{}
+	for _, tone := range []Tone{ToneOK, ToneWarn, ToneFail, ToneDim} {
+		got := StripANSI(FormatNotice(caps, Notice{Prefix: "cdx", Topic: TopicQuota, Tone: tone, Message: "message"}))
+		if first, _ := utf8.DecodeRuneInString(got); !strings.ContainsRune("✓!×·↑", first) {
+			t.Errorf("tone %v starts with %q: %q", tone, first, got)
+		}
+	}
+	var all strings.Builder
+	all.WriteString(UpdateProgress(caps, "cdx", "wrapper", "0.6.41", "0.6.42"))
+	all.WriteString(UpdateComplete(caps, "cdx", "wrapper", "0.6.42", false))
+	all.WriteString(UpdateFailure(caps, "cdx", "wrapper", "0.6.42", errors.New("checksum mismatch")))
+	var out bytes.Buffer
+	p := StartProgress(&out, caps, "cdx", TopicSync, "syncing")
+	p.Done("synced")
+	all.WriteString(out.String())
+	for _, banned := range "▲✗↻›✔✘⚠" {
+		if strings.ContainsRune(all.String(), banned) {
+			t.Errorf("status glyph %q is outside the TD-2 set:\n%s", banned, all.String())
+		}
+	}
+	for _, tone := range []Tone{ToneOK, ToneWarn, ToneFail, ToneDim} {
+		row := &UpdateRow{caps: caps}
+		if glyph := row.resultGlyph(tone); !strings.Contains("✓!×", glyph) {
+			t.Errorf("update row glyph for %v is %q", tone, glyph)
+		}
 	}
 }

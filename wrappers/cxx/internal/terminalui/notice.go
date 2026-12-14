@@ -31,8 +31,8 @@ const (
 // message column:
 //
 //	✓ cdx sync    Codex updated 0.144.0 → 0.144.1
-//	▲ clx quota   Recommend Codex (cdx)
-//	              5h window: 97% used; resets in 1h12m
+//	! clx quota   Recommend Codex (cdx)
+//	              5-hour: 97% used; resets in 1h12m
 //
 // Plain destinations (pipes, logs, TERM=dumb, --minimal) keep the historical
 // greppable form "cdx sync: message", with details indented two spaces.
@@ -337,18 +337,18 @@ func noticeGlyph(caps Caps, tone Tone) string {
 		case ToneFail:
 			return "x"
 		default:
-			return ">"
+			return "-"
 		}
 	}
 	switch tone {
 	case ToneOK:
 		return "✓"
 	case ToneWarn:
-		return "▲"
+		return "!"
 	case ToneFail:
-		return "✗"
+		return "×"
 	default:
-		return "›"
+		return "·"
 	}
 }
 

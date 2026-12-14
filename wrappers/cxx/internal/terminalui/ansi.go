@@ -21,19 +21,19 @@ import (
 )
 
 // Theme governs the banner colour. The hint comes from the baked config.
-// The names are historic; the colour is the engine persona: ThemeOrange is
-// Codex (teal), ThemeViolet Claude, ThemeCyan Grok (olive), ThemeAmber Kimi
+// The slots are named after the engine whose persona colour they carry:
+// ThemeCodex (teal), ThemeViolet Claude, ThemeGrok (olive), ThemeKimi
 // (magenta). ThemePink is the admin's opt-in override of the Codex colour.
 type Theme int
 
 const (
 	ThemeAuto Theme = iota
-	ThemeOrange
+	ThemeCodex
 	ThemePink
 	ThemeViolet
 	ThemeGreen
-	ThemeCyan
-	ThemeAmber
+	ThemeGrok
+	ThemeKimi
 )
 
 // Palette is the resolved ANSI colour table. All fields are valid escape
@@ -254,6 +254,9 @@ const (
 	// hexPromptMuted is the one grey that reads at 4.5:1 on white and on
 	// black, for prompt text drawn on the terminal's own background.
 	hexPromptMuted = "#767676"
+	// hexPromptMutedOnCanvas is the same role for a prompt drawn on the card
+	// canvas: 4.5:1 and better on HexCanvas.
+	hexPromptMutedOnCanvas = "#9AA3B5"
 )
 
 // Exported design tokens for renderers that blend colours per cell, such as
@@ -368,7 +371,7 @@ func resolveTheme(hint string) Theme {
 	case "auto-pink", "bright-pink", "dark-pink":
 		return ThemePink
 	default:
-		return ThemeOrange
+		return ThemeCodex
 	}
 }
 
@@ -591,9 +594,9 @@ func (c Caps) BannerColor() string {
 		return c.Palette.Violet + c.Palette.Bold
 	case ThemeGreen:
 		return c.Palette.Green + c.Palette.Bold
-	case ThemeAmber:
+	case ThemeKimi:
 		return c.Palette.Amber + c.Palette.Bold
-	case ThemeCyan:
+	case ThemeGrok:
 		return c.Palette.Cyan + c.Palette.Bold
 	default:
 		return c.Palette.Orange + c.Palette.Bold

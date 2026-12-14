@@ -450,3 +450,32 @@ func TestPromptThemeIsReadableLightAndDark(t *testing.T) {
 		}
 	}
 }
+
+// Where the card canvas is painted the prompt is drawn on it completely, so a
+// light terminal never shows half of it on white: the rail is a graphic at
+// 3:1 and every text style at 4.5:1 on the canvas, whatever the terminal.
+func TestPromptIsDrawnOnTheCanvas(t *testing.T) {
+	canvas := HexRGB(HexCanvas)
+	for _, prefix := range []string{"cdx", "clx", "cgx", "ckx"} {
+		s := promptTheme(goldenCaps(80, true), prefix).Theme(false)
+		for name, style := range map[string]lipgloss.Style{
+			"base": s.Focused.Base, "title": s.Focused.Title, "description": s.Focused.Description,
+			"option": s.Focused.Option, "note": s.Focused.NoteTitle, "help": s.Help.ShortDesc,
+		} {
+			r, g, b, _ := style.GetBackground().RGBA()
+			if got := (RGB{float64(r >> 8), float64(g >> 8), float64(b >> 8)}); got != canvas {
+				t.Errorf("prompt %s %s is not on the canvas: background %s", prefix, name, hexOf(got))
+			}
+		}
+		r, g, b, _ := s.Focused.Base.GetBorderLeftForeground().RGBA()
+		rail := RGB{float64(r >> 8), float64(g >> 8), float64(b >> 8)}
+		if got := contrast(rail, canvas); got < 3 {
+			t.Errorf("prompt %s rail %s on the canvas is %.2f:1, want 3:1", prefix, hexOf(rail), got)
+		}
+	}
+	// Without colour nothing changes: the terminal's own pair.
+	plain := promptTheme(goldenCaps(80, false), "cdx").Theme(false)
+	if _, none := plain.Focused.Title.GetBackground().(lipgloss.NoColor); !none {
+		t.Error("a NO_COLOR prompt paints a background")
+	}
+}

@@ -65,7 +65,7 @@ func safeAuthError(err error) string {
 	if err != nil {
 		return "Kimi authentication upload unavailable"
 	}
-	return "Kimi login was not accepted"
+	return "Kimi sign-in was not accepted"
 }
 func uploadLogin(ctx context.Context, client *orchestrator.Client, candidate json.RawMessage) error {
 	body := map[string]any{"engine": "kimi", "command": "store", "auth": candidate}
@@ -240,7 +240,7 @@ func runLogin(ctx context.Context, cfg *config.Config, client *orchestrator.Clie
 			if saveErr := native.AtomicWrite(path, raw, 0o600); saveErr != nil {
 				return errors.New("Kimi login upload and protected pending storage failed; run ckx login")
 			}
-			return fmt.Errorf("%s; retry this protected login with ckx login retry within 24 hours", safeAuthError(err))
+			return fmt.Errorf("%s; retry this sign-in with ckx login retry within 24 hours", safeAuthError(err))
 		}
 		_ = clearPendingLogin()
 		return fmt.Errorf("%s; run a fresh ckx login", safeAuthError(err))

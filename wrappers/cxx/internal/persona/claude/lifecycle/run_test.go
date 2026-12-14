@@ -929,7 +929,7 @@ printf '%s' '{"claudeAiOauth":{"accessToken":"submitted-login","refreshToken":"r
 	if recoverErr != nil {
 		t.Fatal(recoverErr)
 	}
-	if !strings.Contains(stderr, "Submitted login was not accepted") {
+	if !strings.Contains(stderr, "Submitted sign-in was not accepted") {
 		t.Fatalf("canonical-win outcome was not reported accurately: %q", stderr)
 	}
 	if claude.HasLogoutIntent() {
@@ -1101,7 +1101,7 @@ func TestHeadlessAuthRecoveryReturnsExactLoginAction(t *testing.T) {
 	lifecycleIsTerminal = func(int) bool { return false }
 	t.Cleanup(func() { lifecycleIsTerminal = previousTerminal })
 	err := recoverClaudeAuth(context.Background(), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), "", nil, loginAccount{})
-	if !errors.Is(err, errAuthRecoveryNonInteractive) || err.Error() != "Claude authentication required; run `clx login` interactively." {
+	if !errors.Is(err, errAuthRecoveryNonInteractive) || err.Error() != "Claude sign-in required; run `clx login` interactively." {
 		t.Fatalf("headless recovery error=%q", err)
 	}
 }

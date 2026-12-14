@@ -218,11 +218,11 @@ func TestResolveThemeAndBannerColor(t *testing.T) {
 		{name: "bright-pink", hint: "bright-pink", want: ThemePink, themeColour: pal.Pink},
 		{name: "dark-pink", hint: "dark-pink", want: ThemePink, themeColour: pal.Pink},
 		{name: "pink hint is trimmed and lowercased", hint: "  Bright-Pink  ", want: ThemePink, themeColour: pal.Pink},
-		{name: "auto", hint: "auto", want: ThemeOrange, themeColour: pal.Orange},
-		{name: "empty", hint: "", want: ThemeOrange, themeColour: pal.Orange},
-		{name: "light", hint: "light", want: ThemeOrange, themeColour: pal.Orange},
-		{name: "dark", hint: "dark", want: ThemeOrange, themeColour: pal.Orange},
-		{name: "unknown", hint: "banana", want: ThemeOrange, themeColour: pal.Orange},
+		{name: "auto", hint: "auto", want: ThemeCodex, themeColour: pal.Orange},
+		{name: "empty", hint: "", want: ThemeCodex, themeColour: pal.Orange},
+		{name: "light", hint: "light", want: ThemeCodex, themeColour: pal.Orange},
+		{name: "dark", hint: "dark", want: ThemeCodex, themeColour: pal.Orange},
+		{name: "unknown", hint: "banana", want: ThemeCodex, themeColour: pal.Orange},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := resolveTheme(tc.hint); got != tc.want {

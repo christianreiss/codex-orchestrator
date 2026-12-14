@@ -16,7 +16,7 @@ func UpdateProgress(caps Caps, engine, component, current, target string) string
 	if current != "" && target != "" {
 		status = updateText(caps, "updating…", "updating...")
 	}
-	return formatUpdate(caps, caps.BannerColor(), updateGlyph(caps, "↻", "~"), engine, component, updateVersion(caps, current, target), status)
+	return formatUpdate(caps, caps.BannerColor(), updateGlyph(caps, "·", "~"), engine, component, updateVersion(caps, current, target), status)
 }
 
 // UpdateComplete renders a successful update. restarting distinguishes a
@@ -43,7 +43,7 @@ func UpdateFailure(caps Caps, engine, component, version string, err error) stri
 		}
 		status += ": " + err.Error()
 	}
-	return formatUpdate(caps, caps.Palette.Fail+caps.Palette.Bold, updateGlyph(caps, "✗", "FAIL"), engine, component, normalizedVersion(version), status)
+	return formatUpdate(caps, caps.Palette.Fail+caps.Palette.Bold, updateGlyph(caps, "×", "FAIL"), engine, component, normalizedVersion(version), status)
 }
 
 func formatUpdate(caps Caps, color, glyph, engine, component, version, status string) string {

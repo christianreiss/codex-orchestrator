@@ -269,7 +269,7 @@ func TestQuotaCompareLinesAlignAndFit(t *testing.T) {
 	if strings.Index(a, "94%") != strings.Index(b, "35%") {
 		t.Fatalf("percent columns misaligned:\n%s\n%s", a, b)
 	}
-	for _, want := range []string{"7d window", "reset unknown", "12m ago", "resets in 3h 5m", "~120% at reset", "1m ago"} {
+	for _, want := range []string{"weekly", "reset unknown", "12m ago", "resets in 3h 5m", "~120% at reset", "1m ago"} {
 		if !strings.Contains(a+b, want) {
 			t.Fatalf("missing %q in\n%s\n%s", want, a, b)
 		}

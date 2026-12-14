@@ -18,7 +18,7 @@ func TestExitFooterNeverGreensAFailedRun(t *testing.T) {
 	if green := caps.Palette.Green + caps.Palette.Bold + "EXIT"; strings.Contains(out, green) {
 		t.Fatalf("failed run ended on a green summary:\n%q", out)
 	}
-	if plain := StripANSI(out); strings.Contains(plain, "AUTH FAILED") || strings.Contains(plain, "ATTENTION") {
+	if plain := StripANSI(out); strings.Contains(plain, "SIGN-IN FAILED") || strings.Contains(plain, "ATTENTION") {
 		t.Fatalf("healthy auth added an outcome suffix:\n%q", plain)
 	}
 }
@@ -31,7 +31,7 @@ func TestExitFooterEscalatesAuthOutcomeOnACleanExit(t *testing.T) {
 		colour  string
 		outcome string
 	}{
-		{"auth_failed", ToneFail, caps.Palette.Red, "AUTH FAILED"},
+		{"auth_failed", ToneFail, caps.Palette.Red, "SIGN-IN FAILED"},
 		{"auth_warning", ToneWarn, caps.Palette.Orange, "ATTENTION"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

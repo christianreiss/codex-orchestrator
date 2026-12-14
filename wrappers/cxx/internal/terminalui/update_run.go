@@ -167,9 +167,9 @@ func (r *UpdateRow) Finish(tone Tone, version, status string) {
 func (r *UpdateRow) resultGlyph(tone Tone) string {
 	glyph := "✓"
 	if tone == ToneWarn {
-		glyph = "▲"
+		glyph = "!"
 	} else if tone == ToneFail {
-		glyph = "✗"
+		glyph = "×"
 	}
 	if !r.caps.UTF8 || r.caps.Dumb {
 		glyph = map[Tone]string{ToneOK: "OK", ToneWarn: "WARN", ToneFail: "FAIL"}[tone]

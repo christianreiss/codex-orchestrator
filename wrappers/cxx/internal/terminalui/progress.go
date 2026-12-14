@@ -10,7 +10,7 @@ import (
 // terminal shows the step immediately and overwrites that same line with the
 // outcome:
 //
-//	› cdx sync    syncing with orchestrator
+//	· cdx sync    syncing with orchestrator
 //	✓ cdx sync    synced with orchestrator      (same line, after Done)
 //
 // Plain destinations (pipes, logs, TERM=dumb, --minimal) print nothing while

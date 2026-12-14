@@ -27,7 +27,7 @@ cxx startup update: Operation could not finish
   offered wrapper release does not match the signed configuration
   After fixing the reported cause, retry this command.
 clx execute: Operation could not finish
-  launch refused: Claude authentication required; run `clx login` interactively.
+  launch refused: Claude sign-in required; run `clx login` interactively.
   After fixing the reported cause, retry this command.
 === self-check fails
 exit 1
@@ -41,7 +41,7 @@ cxx startup update: The offered cxx release was refused, so the current version 
   cxx 0.9.901: it cannot use the signed configuration of this host (Codex: unknown config field; Claude: unknown config field; Grok: unknown config field; Kimi Code: unknown config field)
   Tell the administrator of this Orchestrator. The update is tried again later.
 clx execute: Operation could not finish
-  launch refused: Claude authentication required; run `clx login` interactively.
+  launch refused: Claude sign-in required; run `clx login` interactively.
   After fixing the reported cause, retry this command.
 === downgrade
 exit 1
@@ -50,7 +50,7 @@ request GET /wrapper/v2/config engine=claude
 request POST /cron/check engine=claude wrapper_version=0.9.900 probe
 --- stderr
 clx execute: Operation could not finish
-  launch refused: Claude authentication required; run `clx login` interactively.
+  launch refused: Claude sign-in required; run `clx login` interactively.
   After fixing the reported cause, retry this command.
 === current
 exit 1
@@ -59,7 +59,7 @@ request GET /wrapper/v2/config engine=claude
 request POST /cron/check engine=claude wrapper_version=0.9.900 probe
 --- stderr
 clx execute: Operation could not finish
-  launch refused: Claude authentication required; run `clx login` interactively.
+  launch refused: Claude sign-in required; run `clx login` interactively.
   After fixing the reported cause, retry this command.
 === pending login refused
 exit 1

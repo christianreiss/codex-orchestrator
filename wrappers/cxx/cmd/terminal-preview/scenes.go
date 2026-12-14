@@ -89,5 +89,5 @@ func applyStatusRed(in *cdx.ScreenInput, prefix string) {
 		{ID: 2, Label: "grace", Short: pct(100), Weekly: pct(88), Note: "at limit", NoteTone: cdx.ToneFail, WarnAtPct: 80, BlockAtPct: 95},
 		{ID: 3, Label: "linus", Note: "unverified", NoteTone: cdx.ToneWarn},
 	}
-	in.ResultLabel, in.ResultTone = "Authentication was rejected and the server is unreachable. Run `"+prefix+" doctor` for details.", cdx.ToneFail
+	in.ResultLabel, in.ResultTone = "Sign-in was rejected and the server is unreachable. Run `"+prefix+" doctor` for details.", cdx.ToneFail
 }

@@ -63,7 +63,7 @@ One word set across the console, the phone app and the terminal. The terminal us
 | Access request | `Access request` | "ws01 is asking for access; answer at <console page> or on your phone". Never "enable this host window". |
 | Host trust | `trusted host` · `needs approval` | Never "secure" or "insecure" in text. The machine field `security=insecure` of `--minimal` stays. |
 | Sign in | `Sign in again: run <prefix> login`, `Sign-in failed: run <prefix> doctor` | "Sign in" is the verb, "sign-in" the state. The command is `<prefix> login`. |
-| Quota windows | `5-hour`, `Weekly`, `Monthly` as row labels | The contract's `quota_window` words. Compact output and the account rows keep the keys `5h`, `7d`, `weekly`. |
+| Quota windows | `5-hour`, `Weekly`, `Monthly` as row labels; `5-hour`, `weekly` in a row's detail line | The contract's `quota_window` words, never "5h window". Compact output and the account rows keep the keys `5h`, `7d`, `weekly`: they are a script interface and are not renamed. |
 | Fleet credential | `Credential check` | A console fact; the card shows none (section 1). |
 | Pace | the server's words: On course · Too hot · Room to spare | |
 | Agent state | the words of `docs/contracts/agent-states.json` | See section 7. |
@@ -137,7 +137,7 @@ CVD against success, primary and muted is logged, not gated: a persona colour ne
 The wrapper never asks the terminal for its background (an OSC 11 query can block and can leave a late answer in the engine's input). Instead (TD-5):
 
 - Every coloured line paints the dark canvas `#0B0E14` and the text colour behind itself and ends with a full reset, so the card reads the same on a white and on a black terminal. Only the dark-theme values above are ever drawn. `TestCardsAreReadableOnLightAndDarkTerminals` replays every surface on a white and on a black terminal and fails below 4.5:1.
-- Output that draws on the terminal's own background (arrow-key menus) uses the terminal's foreground or the mid grey `#767676` (4.5:1 on white and on black); a persona or status colour appears there only as a chip behind dark text.
+- Arrow-key menus (the quota prompt) are drawn whole on the canvas like every coloured line: rail, header, options and hint take the canvas and the card ink, muted text the grey `#9AA3B5` (4.5:1 on the canvas), the rail the persona colour (3:1). The hint is drawn as a note because the prompt library joins its own help with a space the theme cannot paint. Without colour a menu uses the terminal's own foreground and no background. `TestPromptIsDrawnOnTheCanvas`.
 - `NO_COLOR`, `TERM=dumb`, pipes and `--minimal` carry no escape sequence and no background. The meaning is identical: words and glyphs, never colour alone.
 
 ## 6. Compact output (`--minimal`, pipes, logs)
@@ -171,7 +171,7 @@ The summary line counts the contract words first, then each raw code (`4 agents:
 The launchpad (`cxx` without arguments) is one card renderer at every colour depth; there is no second skin (TD-11; `internal/launchpad/clean_test.go`):
 
 - The title is sentence case, `cxx / launchpad`. No per-letter gradient, no letter-spaced capitals, no starfield, no glow, no idle animation; the only motion is the short reveal when a grid opens.
-- The compass is a cross, so every card sits where its arrow points: ↑ top, ← and → beside the origin, ↓ bottom. Every list follows the same order (↑, ←, →, ↓), including the compact list and the navigation line, with or without colour. A terminal too short for the cross gets the compact list.
+- The compass is a cross, so every card sits where its arrow points: ↑ top, ← and → beside the origin, ↓ bottom. Every list follows the same order (↑, ←, →, ↓), including the compact list and the navigation line, with or without colour. A terminal too short for the cross gets the compact list: the cross is measured from the cards' own heights, so at 80×24 four engines (each card with its ★ line) use the list, and three engines or an opened grid keep their cards. ↑ opens its grid above the centre with its stem down to the origin, ↓ below it, ← and → beside it; no grid opens in another engine's slot.
 - Weekly usage is information in the engine's colour at every level, said in words (`week 100% used`).
 - A warning carries the glyph and its words in every variant (`! not installed`); progress and confirmations are plain words.
 - Every text cell reads at 4.5:1 on its own cell background: the canvas, a card surface or a key cap. The border colour draws frames only, never text; a dead key keeps the muted ink.
@@ -182,7 +182,7 @@ The launchpad (`cxx` without arguments) is one card renderer at every colour dep
 | ID | Rule | Held by |
 | --- | --- | --- |
 | TD-1 | The verdict word and the first next step are in the first three lines of the card. | `TestGoldenBootCardVerdictFirst`, `TestVerdictFirstAtEveryWidth` |
-| TD-2 | One tick, warning and cross set; no emoji; colour never the only signal. | `TestStatusIconsAreTheCardGlyphs`, `check-terminal-ui.py` |
+| TD-2 | One tick, warning and cross set; no emoji; colour never the only signal. | `TestStatusIconsAreTheCardGlyphs`, `TestStatusGlyphsAreTheTD2Set`, `check-terminal-ui.py` (rejects `▲ ✗ ↻ › ✔ ✘ ⚠` in every scene) |
 | TD-3 | Quota is coloured by consequence: primary while there is room anywhere, destructive only when the launch is blocked. | `TestQuotaFillIsColouredByConsequence`, `TestQuotaToneByConsequence` |
 | TD-4 | The persona colour appears on the left rule and the prefix only; the values equal the contract and pass the shared constraint set. | `TestThemesResolveToPersonaColours`, `TestEngineIdentityChangesOnlyAccentAndPrefix`, `TestPersonaPaletteIsDistinctFromStatusAndEachOther`, `TestPersonaPaletteEqualsTheContract` |
 | TD-5 | Every coloured line paints the canvas; 4.5:1 on a white and a black terminal. | `TestCardsAreReadableOnLightAndDarkTerminals` |

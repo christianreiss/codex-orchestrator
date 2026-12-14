@@ -777,7 +777,7 @@ and reject controls requiring exact telemetry instead of inventing values.
 | `cron` | Shared host maintenance schedule. |
 | `uninstall` | Remove managed Kimi content (skills, owned config keys, the memory reminder, an unedited `AGENTS.md`; [what stays](USAGE.md#uninstall--decommission-a-host)) and the installation with session fencing. A missing private installation counts as removed. An active private executable, held installer lock, redirected store path or filesystem error is reported. |
 | `login` | Dedicated throwaway device login and canonical server seed. |
-| `login retry` / `logout` | Retry an unaccepted protected login within 24 hours, or erase the pending login material. |
+| `login retry` / `logout` | Retry an unaccepted sign-in within 24 hours, or erase the pending sign-in. |
 | `accounts [list\|add\|use]` | Kimi account pool: `list [--json]`, `add` (isolated device login with a fresh device id, enrolled with `enroll: true`), `use <id\|auto>` (next launch). See `docs/interface-cdx.md` → *Account pool commands*. |
 | `auth-upload-auto` | Accepted no-op; hosts own no canonical refresh token. |
 | `auth-reconcile` | Explicitly refused: the server owns canonical refresh. |

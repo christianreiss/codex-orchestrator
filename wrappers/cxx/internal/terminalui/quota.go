@@ -74,6 +74,21 @@ func quotaDisplayLabel(label string) string {
 // the start of a sentence: "5h" reads "5-hour", "weekly" reads "Weekly".
 func QuotaWindowName(label string) string { return quotaDisplayLabel(CleanInline(label)) }
 
+// WindowWords names a quota window of length d the way the contract does:
+// "5-hour" for the five-hour window, "weekly" for seven days and "monthly"
+// for thirty, else the length and the word window ("2h window").
+func WindowWords(d time.Duration) string {
+	switch d {
+	case 5 * time.Hour:
+		return "5-hour"
+	case 7 * 24 * time.Hour:
+		return "weekly"
+	case 30 * 24 * time.Hour:
+		return "monthly"
+	}
+	return DurationShort(d) + " window"
+}
+
 // QuotaWindowProse is the same name inside a sentence: "5-hour", "weekly",
 // "monthly".
 func QuotaWindowProse(label string) string {
@@ -490,7 +505,7 @@ func (r QuotaCompare) meta(caps Caps) []string {
 		return parts
 	}
 	if r.Window > 0 {
-		parts = append(parts, p.Dim+DurationShort(r.Window)+" window"+p.Reset)
+		parts = append(parts, p.Dim+WindowWords(r.Window)+p.Reset)
 	}
 	if r.Projected > 0 {
 		tone := ToneDim

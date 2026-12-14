@@ -10,7 +10,7 @@ func TestRichProgressOverwritesItsOwnLine(t *testing.T) {
 	var out bytes.Buffer
 	p := StartProgress(&out, richTestCaps(80), "cdx", TopicSync, "syncing with orchestrator")
 	started := out.String()
-	if strings.Contains(started, "\n") || StripANSI(started) != "› cdx sync    syncing with orchestrator" {
+	if strings.Contains(started, "\n") || StripANSI(started) != "· cdx sync    syncing with orchestrator" {
 		t.Fatalf("in-flight line = %q", StripANSI(started))
 	}
 	p.Done("synced with orchestrator")
@@ -33,7 +33,7 @@ func TestRichProgressStaysOnOneRow(t *testing.T) {
 		t.Fatalf("in-flight line does not fit one row: %q", line)
 	}
 	p.Fail("install failed")
-	if !strings.HasSuffix(StripANSI(out.String()), "✗ clx update  install failed\n") {
+	if !strings.HasSuffix(StripANSI(out.String()), "× clx update  install failed\n") {
 		t.Fatalf("fail line = %q", StripANSI(out.String()))
 	}
 }

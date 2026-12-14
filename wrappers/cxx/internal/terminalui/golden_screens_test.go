@@ -20,7 +20,7 @@ import (
 // per-engine theme, regardless of the machine running the tests.
 func goldenCaps(columns int, colour bool) Caps {
 	caps := Caps{
-		IsTTY: true, UTF8: true, Columns: columns, Theme: ThemeOrange, NoColor: !colour,
+		IsTTY: true, UTF8: true, Columns: columns, Theme: ThemeCodex, NoColor: !colour,
 		BannerSym: BannerGlyphs{
 			Fill: "█", Empty: "░",
 			BoxTL: "╭", BoxTR: "╮", BoxBL: "╰", BoxBR: "╯", BoxH: "─", BoxV: "│",

@@ -95,10 +95,10 @@ var localProbe = orchestrator.LocalAuthProbe{
 	IsFresh: claude.IsFresh,
 }
 
-const authLoginRequiredReason = "Claude authentication required; run `clx login` interactively."
+const authLoginRequiredReason = "Claude sign-in required; run `clx login` interactively."
 
 var errAuthRecoveryNonInteractive = errors.New(authLoginRequiredReason)
-var errAuthRecoveryDeclined = errors.New("Claude authentication was not refreshed; run `clx login` when ready.")
+var errAuthRecoveryDeclined = errors.New("Claude sign-in was not refreshed; run `clx login` when ready.")
 var lifecycleIsTerminal = term.IsTerminal
 
 // promptIn is the recovery prompt's input; tests replace it.
@@ -1624,7 +1624,7 @@ func loginAndUploadClaude(ctx context.Context, cfg *config.Config, client *orche
 				return errors.New("Claude credentials or logout intent changed while login upload was in flight")
 			}
 			logger.Warn("Claude login succeeded but server upload is deferred", "err", err)
-			ui.Say(updateprogress.Output(ctx, os.Stderr), "clx", ui.ToneOK, "auth", "Local Claude login is ready; server upload will retry on the next sync.")
+			ui.Say(updateprogress.Output(ctx, os.Stderr), "clx", ui.ToneOK, "auth", "Local Claude sign-in is ready; server upload will retry on the next sync.")
 			return nil
 		}
 		return fmt.Errorf("upload Claude credentials after login: %w", err)
@@ -1664,7 +1664,7 @@ func loginAndUploadClaude(ctx context.Context, cfg *config.Config, client *orche
 				return fmt.Errorf("apply authoritative Claude credentials after rejected login: %w", writeErr)
 			}
 			if applied {
-				ui.Say(updateprogress.Output(ctx, os.Stderr), "clx", ui.ToneWarn, "auth", "Submitted login was not accepted; restored the server's verified Claude credentials.")
+				ui.Say(updateprogress.Output(ctx, os.Stderr), "clx", ui.ToneWarn, "auth", "Submitted sign-in was not accepted; restored the server's verified Claude credentials.")
 				return nil
 			}
 			if !applied {

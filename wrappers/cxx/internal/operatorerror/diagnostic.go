@@ -302,9 +302,9 @@ func describeHTTP(response HTTPResponse, doctor string) (string, []string) {
 	case "communicator_disabled":
 		return "The Communicator is disabled in the Orchestrator", []string{"Ask the administrator to check the Communicator setting before retrying."}
 	case "runner_unavailable", "runner_unreachable":
-		return "The Orchestrator could not reach the authentication runner", []string{"Ask the administrator to check the runner before attempting login again."}
+		return "The Orchestrator could not reach the credential check", []string{"Ask the administrator to check the runner before signing in again."}
 	case "account_unavailable", "canonical_auth_missing":
-		return "No verified subscription account is available for this engine", []string{"Ask the administrator to check the engine's accounts and authentication status in the Orchestrator."}
+		return "No verified subscription account is available for this engine", []string{"Ask the administrator to check the engine's accounts and sign-in status in the Orchestrator."}
 	case "quota_emulation_limit":
 		return "The configured usage limit has been reached", []string{"Check the usage reset time and wait for the next window before retrying."}
 	}

@@ -90,7 +90,7 @@ func doctorRendererCaps(columns int) Caps {
 		IsTTY:   true,
 		UTF8:    true,
 		Columns: columns,
-		Theme:   ThemeOrange,
+		Theme:   ThemeCodex,
 		Palette: Palette{
 			Bold:   "\x1b[1m",
 			Dim:    "\x1b[2m",

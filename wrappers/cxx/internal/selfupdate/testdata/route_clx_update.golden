@@ -70,8 +70,8 @@ other request POST /sync/bootstrap engine=claude
 --- stderr
 clx wrapper: 0.9.900 up to date
 clx | status=blocked | host=<hostname> | claude=9.9.9 | wrapper=0.9.900
-result | Claude authentication required: run clx login
-needs_you | Claude authentication required: run clx login
+result | Claude sign-in required: run clx login
+needs_you | Claude sign-in required: run clx login
 health | api=fail | auth=fail | skills=retries | config=unknown
 === pending login refused
 exit 1

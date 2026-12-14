@@ -1058,8 +1058,9 @@ Every wrapper message outside the framed screens uses one
 grammar on every persona: `<glyph> <cdx|clx|cgx|ckx> <topic>  message`, with detail
 lines hanging under the message. Topics are a fixed vocabulary (`auth`,
 `quota`, `sync`, `update`, `session`, `config`, `usage`, `lane`, `status`,
-`login`, `uninstall`, `auth-upload`, …). Glyphs are `✓` ok, `▲` attention,
-`✗` failure, `›` neutral (`+ ! x >` without UTF-8). Redirects, logs and
+`login`, `uninstall`, `auth-upload`, …). Glyphs are the terminal set `✓` ok, `!` attention,
+`×` failure, `·` neutral (`+ ! x -` without UTF-8), nothing else
+(`docs/terminal-design.md` §3; `check-terminal-ui.py` rejects `▲ ✗ ↻ ›`). Redirects, logs and
 `--minimal` keep the greppable plain form `cdx quota: message` on one physical
 line per record (details indented two spaces), so paths and tokens survive
 grep and copy/paste. The colour palette is authored as 24-bit design tokens and

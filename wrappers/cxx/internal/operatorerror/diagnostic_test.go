@@ -29,7 +29,7 @@ func TestOperatorDiagnostics(t *testing.T) {
 		{"host IP garbage", "source address", "not the address bound", ParseHTTPResponse(401, []byte(`{"code":"ip_mismatch","seen_ip":"secret"}`))},
 		{"reverse DNS", "reverse DNS", "registered name", HTTPResponse{Status: 401, Code: "reverse_dns_failed", Body: "secret"}},
 		{"disabled engine", "disabled fleet-wide", "Choose an enabled engine", HTTPResponse{Status: 403, Code: "engine_disabled", Scope: "fleet"}},
-		{"runner", "authentication runner", "check the runner", HTTPResponse{Status: 503, Code: "runner_unavailable"}},
+		{"runner", "credential check", "check the runner", HTTPResponse{Status: 503, Code: "runner_unavailable"}},
 		{"account", "No verified subscription account", "check the engine's accounts", HTTPResponse{Status: 503, Code: "account_unavailable"}},
 		{"rate limit", "rate limiting", "Wait before retrying", HTTPResponse{Status: 429}},
 		{"unknown outcome", "did not receive a confirmation", "verify its result", HTTPResponse{Status: 409, Code: "communicator_outcome_unknown"}},

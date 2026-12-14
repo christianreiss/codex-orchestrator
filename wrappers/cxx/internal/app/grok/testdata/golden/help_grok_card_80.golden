@@ -20,9 +20,8 @@
 │ accounts [list|add|use <id|auto>]                                          │
 │   Show the account pool, enroll another Grok subscription, or choose the   │
 │   account for the next launch.                                             │
-│ login retry | logout             Retry an unaccepted protected login       │
-│                                  within 24 hours, or erase pending login   │
-│                                  material.                                 │
+│ login retry | logout             Retry an unaccepted sign-in within 24     │
+│                                  hours, or erase the pending sign-in.      │
 │ update | cron run                Verify and install the selected native    │
 │                                  package and shared wrapper.               │
 │ uninstall                        Remove cgx and its managed state while    │

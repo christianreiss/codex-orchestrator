@@ -50,9 +50,9 @@ func themeRGB(t Theme) RGB {
 		return HexRGB(hexPersonaClaude)
 	case ThemeGreen:
 		return HexRGB(hexGreen)
-	case ThemeCyan:
+	case ThemeGrok:
 		return HexRGB(hexPersonaGrok)
-	case ThemeAmber:
+	case ThemeKimi:
 		return HexRGB(hexPersonaKimi)
 	}
 	return HexRGB(hexPersonaCodex)

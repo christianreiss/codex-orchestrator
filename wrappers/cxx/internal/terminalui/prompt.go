@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image/color"
 	"io"
 	"os"
 	"strings"
@@ -304,7 +305,7 @@ func selectRich(ctx context.Context, caps Caps, in io.Reader, out io.Writer, q Q
 			return msg
 		}
 	}
-	if err := runForm(ctx, caps, in, out, q.Prefix, field, filter, hotkeyHelp(hotkeys)); err != nil {
+	if err := runForm(ctx, caps, in, out, q.Prefix, field, filter, hotkeyHelp(hotkeys), selectHint(hotkeyHelp(hotkeys))); err != nil {
 		return "", err
 	}
 	if hot != "" {
@@ -326,7 +327,7 @@ func confirmRich(ctx context.Context, caps Caps, in io.Reader, out io.Writer, q 
 		Affirmative("Yes").
 		Negative("No").
 		Value(&value)
-	if err := runForm(ctx, caps, in, out, q.Prefix, field, nil, ""); err != nil {
+	if err := runForm(ctx, caps, in, out, q.Prefix, field, nil, "", "←/→ toggle • y yes • n no • enter submit"); err != nil {
 		return false, err
 	}
 	answer := "No"
@@ -347,6 +348,14 @@ func printReceipt(out io.Writer, caps Caps, q Question, answer string) {
 	PrintNotice(out, caps, Notice{Prefix: q.Prefix, Topic: q.Topic, Tone: ToneDim, Message: q.Title + arrow + answer})
 }
 
+// selectHint is the help line of a menu, drawn as a note on the canvas.
+func selectHint(hotkeys string) string {
+	if hotkeys == "" {
+		return "↑ up • ↓ down • enter choose"
+	}
+	return "↑ up • ↓ down • " + hotkeys + "/enter choose"
+}
+
 // hotkeyHelp names the hotkey range for the help line: "1-4".
 func hotkeyHelp(keys []string) string {
 	switch len(keys) {
@@ -361,7 +370,7 @@ func hotkeyHelp(keys []string) string {
 // runForm runs one huh field. A non-nil filter sees every message first
 // (Select hotkeys); hotkeys names them in the help line and disables huh's
 // "/" filter so typed characters never land in a filter box.
-func runForm(ctx context.Context, caps Caps, in io.Reader, out io.Writer, prefix string, field huh.Field, filter func(tea.Model, tea.Msg) tea.Msg, hotkeys string) error {
+func runForm(ctx context.Context, caps Caps, in io.Reader, out io.Writer, prefix string, field huh.Field, filter func(tea.Model, tea.Msg) tea.Msg, hotkeys, hint string) error {
 	keys := huh.NewDefaultKeyMap()
 	keys.Quit = key.NewBinding(key.WithKeys("ctrl+c", "esc", "q"), key.WithHelp("q", "cancel"))
 	if hotkeys != "" {
@@ -372,7 +381,16 @@ func runForm(ctx context.Context, caps Caps, in io.Reader, out io.Writer, prefix
 	if width > maxCardWidth {
 		width = maxCardWidth
 	}
-	form := huh.NewForm(huh.NewGroup(field))
+	group := huh.NewGroup(field)
+	showHelp := true
+	if canvas := paintsCanvas(caps) && caps.Palette.Canvas != ""; canvas {
+		// huh joins its help items with a plain space the theme cannot paint,
+		// which would leave terminal-coloured specks on the canvas. The same
+		// hint is drawn as a note instead, which takes the canvas style.
+		group = huh.NewGroup(field, huh.NewNote().Description(hint))
+		showHelp = false
+	}
+	form := huh.NewForm(group)
 	if filter != nil {
 		// WithProgramOptions replaces huh's option list, so it must run
 		// before WithInput/WithOutput append theirs.
@@ -384,7 +402,7 @@ func runForm(ctx context.Context, caps Caps, in io.Reader, out io.Writer, prefix
 		WithKeyMap(keys).
 		WithTheme(promptTheme(engineCaps(caps, prefix), prefix)).
 		WithWidth(width).
-		WithShowHelp(true)
+		WithShowHelp(showHelp)
 	err := form.RunWithContext(ctx)
 	switch {
 	case err == nil:
@@ -428,14 +446,19 @@ func cleanDetails(details []string) []string {
 // terminal: ink is the terminal's own foreground, muted text is a mid grey
 // that passes on both, and accent or status colour only ever appears as a
 // chip behind dark text.
+//
+// Where the wrapper paints the card canvas, the whole prompt sits on it too:
+// the rail, header, options and help all take the canvas background and the
+// card ink, so the prompt reads the same on a light and a dark terminal and
+// never splits into a canvas half and a terminal half.
 func promptTheme(caps Caps, prefix string) huh.Theme {
 	accentHex := hexPersonaCodex
 	switch {
-	case caps.Theme == ThemeAmber || strings.EqualFold(prefix, "ckx"):
+	case caps.Theme == ThemeKimi || strings.EqualFold(prefix, "ckx"):
 		accentHex = hexPersonaKimi
 	case caps.Theme == ThemeViolet || strings.EqualFold(prefix, "clx"):
 		accentHex = hexPersonaClaude
-	case caps.Theme == ThemeCyan || caps.Theme == ThemeGreen || strings.EqualFold(prefix, "cgx"):
+	case caps.Theme == ThemeGrok || caps.Theme == ThemeGreen || strings.EqualFold(prefix, "cgx"):
 		accentHex = hexPersonaGrok
 	case caps.Theme == ThemePink:
 		accentHex = hexPink
@@ -469,6 +492,30 @@ func promptTheme(caps Caps, prefix string) huh.Theme {
 		t.Help.ShortKey = lipgloss.NewStyle().Foreground(muted)
 		t.Help.ShortDesc = lipgloss.NewStyle().Foreground(muted)
 		t.Help.ShortSeparator = lipgloss.NewStyle().Foreground(muted)
+		if paintsCanvas(caps) && caps.Palette.Canvas != "" {
+			onCanvasTheme(t, lipgloss.Color(HexCanvas), lipgloss.Color(HexText), lipgloss.Color(hexPromptMutedOnCanvas))
+		}
 		return t
 	})
+}
+
+// onCanvasTheme puts every prompt style on the canvas. Chips keep their own
+// background; everything else takes the canvas, the card ink or the muted
+// grey that passes on it, and the rail is drawn on the canvas too.
+func onCanvasTheme(t *huh.Styles, canvas, ink, muted color.Color) {
+	plain := func(s lipgloss.Style, fg color.Color) lipgloss.Style { return s.Foreground(fg).Background(canvas) }
+	t.Focused.Base = t.Focused.Base.Foreground(ink).Background(canvas).BorderBackground(canvas)
+	t.Focused.Card = t.Focused.Base
+	t.Focused.Title = plain(t.Focused.Title, ink)
+	t.Focused.Description = plain(t.Focused.Description, muted)
+	t.Focused.Option = plain(t.Focused.Option, ink)
+	t.Focused.NoteTitle = plain(t.Focused.NoteTitle, muted)
+	t.Blurred = t.Focused
+	t.Blurred.Base = t.Focused.Base.BorderStyle(lipgloss.HiddenBorder()).BorderBackground(canvas)
+	t.Blurred.Card = t.Blurred.Base
+	t.Group.Title = t.Focused.Title
+	t.Group.Description = t.Focused.Description
+	t.Help.ShortKey = plain(t.Help.ShortKey, muted)
+	t.Help.ShortDesc = plain(t.Help.ShortDesc, muted)
+	t.Help.ShortSeparator = plain(t.Help.ShortSeparator, muted)
 }

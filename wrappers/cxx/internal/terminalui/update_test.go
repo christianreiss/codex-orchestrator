@@ -23,10 +23,10 @@ func TestUpdateLinesAreUniformAndColoured(t *testing.T) {
 		want  string
 		color string
 	}{
-		{"progress", UpdateProgress(caps, "cdx", "wrapper", "0.6.41", "0.6.42"), "↻ · cdx · wrapper · 0.6.41 → 0.6.42 · updating…", "\033[38;5;208m"},
+		{"progress", UpdateProgress(caps, "cdx", "wrapper", "0.6.41", "0.6.42"), "· · cdx · wrapper · 0.6.41 → 0.6.42 · updating…", "\033[38;5;208m"},
 		{"complete", UpdateComplete(caps, "cdx", "wrapper", "0.6.42", true), "✓ · cdx · wrapper · 0.6.42 · updated, restarting…", "\033[32m"},
-		{"install", UpdateProgress(caps, "cdx", "clx", "", ""), "↻ · cdx · clx · installing…", "\033[38;5;208m"},
-		{"failure", UpdateFailure(caps, "cdx", "wrapper", "0.6.42", errors.New("checksum mismatch")), "✗ · cdx · wrapper · 0.6.42 · update skipped: checksum mismatch", "\033[31m"},
+		{"install", UpdateProgress(caps, "cdx", "clx", "", ""), "· · cdx · clx · installing…", "\033[38;5;208m"},
+		{"failure", UpdateFailure(caps, "cdx", "wrapper", "0.6.42", errors.New("checksum mismatch")), "× · cdx · wrapper · 0.6.42 · update skipped: checksum mismatch", "\033[31m"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -53,7 +53,7 @@ func TestUpdateLinesUseBoundedAsciiWhenRedirected(t *testing.T) {
 		Palette: Palette{Bold: "\033[1m", Dim: "\033[2m", Reset: "\033[0m", Red: "\033[31m", Fail: "\033[31m"},
 	}
 	line := UpdateFailure(caps, "cdx", "wrapper", "0.6.44", errors.New(strings.Repeat("broken ", 20)))
-	if strings.Contains(line, "\x1b") || strings.ContainsAny(line, "✗…") {
+	if strings.Contains(line, "\x1b") || strings.ContainsAny(line, "×…") {
 		t.Fatalf("redirected update line is not portable ASCII: %q", line)
 	}
 	if VisibleWidth(line) > caps.Columns {
