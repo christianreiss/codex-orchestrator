@@ -120,6 +120,11 @@ func lineOptions(caps Caps, prefix string, options []Option, def string) string 
 			lines = append(lines, WrapText(line, width)...)
 			continue
 		}
+		if noticePlain(caps) {
+			// A plain destination keeps the exact historical text, unpainted.
+			lines = append(lines, line)
+			continue
+		}
 		lines = append(lines, onCanvas(caps, line))
 	}
 	return strings.Join(lines, "\n") + " "
