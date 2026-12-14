@@ -20,7 +20,8 @@
   import { feedbackApi, feedbackKeys } from "#lib/api/feedback.ts";
   import { authStore } from "#lib/stores/auth.ts";
   import { cn } from "#lib/utils/cn.ts";
-  import InsecureCountdown from "#lib/components/hosts/InsecureCountdown.svelte";
+  import { WarningIcon } from "#lib/verdict/tone-icons.ts";
+  import { formatDateTime, formatTime } from "#lib/utils/format.ts";
   import type { AppearanceControl } from "./appearance.svelte";
 
   let { appearance }: { appearance: AppearanceControl } = $props();
@@ -30,9 +31,9 @@
     modifierKey = /Mac|iPod|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
   });
 
-  // Unhandled orchestrator reports: open and nobody has claimed them. Kept
-  // current by the `feedback.changed` invalidation; the interval only covers a
-  // dropped live connection.
+  // Orchestrator reports from one summary: `open` (nobody has claimed them; the feedback sweep
+  // picks them up) is information, `blocked` waits for the operator's decision. Kept current by
+  // the `feedback.changed` invalidation.
   const canReadFeedback = $derived($authStore.can("feedback.read"));
   const feedbackSummary = createQuery(
     () => ({
@@ -43,6 +44,9 @@
     }),
   );
   const openReports = $derived(canReadFeedback ? (feedbackSummary.data?.open ?? 0) : 0);
+  const blockedReports = $derived(canReadFeedback ? (feedbackSummary.data?.blocked ?? 0) : 0);
+  const reportsOpenLabel = $derived(`${openReports} ${openReports === 1 ? "report" : "reports"} open`);
+  const decisionLabel = $derived(`${blockedReports} ${blockedReports === 1 ? "report needs" : "reports need"} a decision`);
 
   // Open access closes by itself, so it is plain status, never a warning (operator rule C1): a
   // host's open access shows on Hosts only; open access for all hosts is a state of the whole
@@ -52,6 +56,22 @@
   const fleetWindowUntil = $derived.by(() => {
     const fleet = insecureSummary.data?.fleet_window;
     return fleet?.open ? (fleet.until ?? null) : null;
+  });
+  // The end as a local clock time ("Fleet open until 14:30 CET"), not a countdown (D-14); the
+  // date joins it when the window ends on another day. The chip leaves at that instant even if
+  // the summary has not been refetched yet.
+  let fleetWindowEnded = $state(false);
+  $effect(() => {
+    const end = fleetWindowUntil ? Date.parse(fleetWindowUntil) : NaN;
+    fleetWindowEnded = false;
+    if (Number.isNaN(end)) return;
+    const timer = setTimeout(() => (fleetWindowEnded = true), Math.min(Math.max(0, end - Date.now()), 2 ** 31 - 1));
+    return () => clearTimeout(timer);
+  });
+  const fleetWindowEnd = $derived.by(() => {
+    if (!fleetWindowUntil || fleetWindowEnded) return null;
+    const end = new Date(fleetWindowUntil);
+    return end.toDateString() === new Date().toDateString() ? formatTime(end) : formatDateTime(end);
   });
   const path = $derived(page.url.pathname.replace(base, "") || "/");
   // A detail page names its object (a host's FQDN) once it has loaded.
@@ -132,9 +152,22 @@
         </Tooltip.Root>
       </Tooltip.Provider>
     {/if}
-    {#if fleetWindowUntil}
-      <a href={resolve("hosts?insecure=1")} class={cn(chip, tones.neutral)}>
-        <LockOpen class="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="max-sm:sr-only">Open access for all hosts</span><span class="sm:hidden @max-[16rem]:hidden" aria-hidden="true">All hosts open</span><InsecureCountdown until={fleetWindowUntil} class="hidden border-0 bg-transparent p-0 font-sans tabular-nums text-current sm:inline" />
+    {#if fleetWindowEnd}
+      <!-- Opens the access panel on the fleet window card, where Close now is. -->
+      <a href={resolve("hosts?insecure=fleet")} class={cn(chip, tones.neutral)} aria-label={`Fleet open until ${fleetWindowEnd}`} title={`Every host has open access until ${fleetWindowEnd}`}>
+        <LockOpen class="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="max-sm:hidden">Fleet open until <span class="tabular-nums">{fleetWindowEnd}</span></span><span class="sm:hidden @max-[16rem]:hidden" aria-hidden="true">Fleet open</span>
+      </a>
+    {/if}
+    {#if blockedReports > 0}
+      <!-- A blocked report waits on the operator's decision, the one report state that is a call to action (D-15). -->
+      <a
+        href={resolve("reports?status=blocked")}
+        class={cn(chip, tones.warning)}
+        data-tone="warning"
+        title={decisionLabel}
+      >
+        <!-- The noun is read, not shown, so the visible words stay a part of the name. -->
+        <WarningIcon class="h-4 w-4 shrink-0" aria-hidden="true" /><span class="tabular-nums">{blockedReports}</span> <span class="sr-only">{blockedReports === 1 ? "report" : "reports"}</span> <span class="@max-[16rem]:sr-only">{blockedReports === 1 ? "needs" : "need"} a decision</span>
       </a>
     {/if}
     {#if openReports > 0}
@@ -143,10 +176,10 @@
         href={resolve("reports")}
         class={cn(chip, tones.neutral, "font-normal text-muted-foreground hover:text-foreground")}
         data-tone="neutral"
-        aria-label={`${openReports} ${openReports === 1 ? "report" : "reports"} nobody has claimed`}
-        title={`${openReports} ${openReports === 1 ? "report" : "reports"} nobody has claimed`}
+        aria-label={reportsOpenLabel}
+        title={`${reportsOpenLabel}; nobody has claimed ${openReports === 1 ? "it" : "them"} yet`}
       >
-        <Inbox class="h-4 w-4 shrink-0" aria-hidden="true" /><span class="tabular-nums">{openReports}</span> <span class="@max-[16rem]:sr-only">{openReports === 1 ? "report" : "reports"}</span>
+        <Inbox class="h-4 w-4 shrink-0" aria-hidden="true" /><span class="tabular-nums">{openReports}</span> <span class="@max-[16rem]:sr-only">{openReports === 1 ? "report" : "reports"} open</span>
       </a>
     {/if}
     <!-- Rightmost and always present, so it never moves when a chip appears. -->

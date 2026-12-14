@@ -66,13 +66,15 @@
 </script>
 
 <section
+  id="fleet-window"
+  aria-labelledby="fleet-window-title"
   class="space-y-3 rounded-md border px-3 py-3 {isOpen
     ? 'border-warning/40 bg-warning-muted'
     : 'bg-muted/30'}"
 >
   <header class="flex items-start justify-between gap-3">
     <div class="min-w-0 space-y-0.5">
-      <h3 class="flex items-center gap-1.5 text-body font-semibold">
+      <h3 id="fleet-window-title" class="flex items-center gap-1.5 text-body font-semibold">
         <Clock class="h-3.5 w-3.5" />
         Fleet window
       </h3>

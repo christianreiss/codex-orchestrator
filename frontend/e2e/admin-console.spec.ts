@@ -2260,19 +2260,43 @@ for (const mode of ["triage", "manage"] as const) {
   });
 }
 
-test("the fleet-wide access chip reads as separate words", async ({ page }) => {
-  const until = new Date(Date.now() + 600_000).toISOString();
+test("the fleet-wide access chip names the end time and lands on the fleet window's Close action", async ({ page }) => {
+  // 14:30 local today, or one hour ahead if that has passed: the chip names a clock time, not a countdown (D-14).
+  const end = new Date();
+  end.setHours(14, 30, 0, 0);
+  if (end.getTime() <= Date.now() + 60_000) end.setTime(Date.now() + 3_600_000);
+  const until = end.toISOString();
   await installFixtures(page, (path) => path === "/admin/hosts/insecure"
     ? { count: 0, active: 0, domains: [], domains_active: 0, fleet_window: { open: true, until, opened_at: new Date().toISOString() }, hosts: [] }
     : undefined);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/admin/dashboard");
-  await expect(page.getByRole("banner").getByRole("link", { name: /^Open access for all hosts \d+m \d{2}s$/ })).toBeVisible();
-  await page.setViewportSize({ width: 390, height: 844 });
-  const chip = page.getByRole("banner").getByRole("link", { name: "Open access for all hosts", exact: true });
+  await page.goto("/admin/activity");
+  const chip = page.getByRole("banner").getByRole("link", { name: /^Fleet open until / });
   await expect(chip).toBeVisible();
-  // Plain status, not a warning (C1): no warning or danger tone.
+  // The browser's own clock words for that instant ("14:30 CET", "02:30 PM GMT+1"), as the shared time helper writes them.
+  const clock = await page.evaluate((at) => new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", timeZoneName: "short" }).format(new Date(at)), until);
+  await expect(chip).toContainText(`Fleet open until ${clock}`);
+  // Plain status, not a warning (C1): no warning or danger tone, and no ticking seconds.
   await expect(chip).not.toHaveClass(/warning|destructive/);
+  await expect(chip).not.toContainText(/\d+m \d{2}s/);
+  // The chip opens the access panel on the fleet window card, Close now in reach without another click.
+  await chip.click();
+  const dialog = page.getByRole("dialog", { name: "Open access" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("tab", { name: /^Windows/ })).toHaveAttribute("aria-selected", "true");
+  const card = dialog.getByRole("region", { name: "Fleet window" });
+  await expect(card).toHaveAttribute("id", "fleet-window");
+  await expect(card.getByRole("button", { name: "Close now" })).toBeVisible();
+  await expect(card.getByRole("button", { name: "Close now" })).toBeEnabled();
+  await expect(page).toHaveURL(/\/admin\/hosts$/);
+  await page.keyboard.press("Escape");
+  // A phone keeps the short words; the accessible name still says until when.
+  const name = (await chip.getAttribute("aria-label"))!;
+  expect(name).toContain(clock);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const phoneChip = page.getByRole("banner").getByRole("link", { name, exact: true });
+  await expect(phoneChip.getByText("Fleet open", { exact: true })).toBeVisible();
+  await expect(phoneChip.getByText(`Fleet open until ${clock}`)).toBeHidden();
 });
 
 test("open access on a host is plain status: no top-bar chip; the access link opens the panel on a direct load", async ({ page }) => {

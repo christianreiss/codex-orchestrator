@@ -5,7 +5,7 @@ import { fixture, installFixtures } from "./admin-fixtures";
 const LONG = "a-long-project-name-that-must-remain-readable-on-touch-and-keyboard";
 async function shell(page: import("@playwright/test").Page) {
   await installFixtures(page, (path) => {
-    if (path === "/admin/feedback/summary") return { open: 1234, in_progress: 0, blocked: 0 };
+    if (path === "/admin/feedback/summary") return { open: 1234, in_progress: 0, blocked: 12 };
     if (path === "/admin/hosts/insecure") return { hosts: [], fleet_window: { open: true, until: new Date(Date.now() + 600000).toISOString() } };
     if (path === "/admin/theme") return { theme: "auto" };
     if (path.startsWith(`/admin/projects/${LONG}`)) return fixture(path.replace(LONG, "fleet-console"));
@@ -20,7 +20,8 @@ for (const width of [320, 390, 768, 1440]) for (const theme of ["light", "dark"]
     await shell(page);
     await page.goto(`/admin/projects/${LONG}/board`);
     const header = page.locator("header").filter({ has: page.getByRole("navigation", { name: "Breadcrumb" }) });
-    await expect(header.getByRole("link", { name: "1234 reports nobody has claimed" })).toBeVisible();
+    await expect(header.getByRole("link", { name: "1234 reports open" })).toBeVisible();
+    await expect(header.getByRole("link", { name: "12 reports need a decision" })).toBeVisible();
     const crumbs = header.getByRole("navigation", { name: "Breadcrumb" });
     await expect(crumbs).toContainText("Board");
     // Labels must wrap rather than be clipped inside an overflowing element.
@@ -81,12 +82,16 @@ test("top-bar controls share one height and the healthy live connection takes no
   await page.setViewportSize({ width: 1440, height: 900 });
   await shell(page);
   await page.route("**/admin/hosts/insecure", route => route.fulfill({ json: { hosts: [], fleet_window: { open: true, until: new Date(Date.now() + 600_000).toISOString() } } }));
+  // Paused updates, the fleet chip, a four-digit open count and a decision chip together need a
+  // second row at 1440; this one-row check runs without the decision chip, whose height
+  // admin-feedback.spec.ts checks on its own.
+  await page.route("**/admin/feedback/summary", route => route.fulfill({ json: { open: 1234, in_progress: 0, blocked: 0 } }));
   await page.goto("/admin/activity");
   const header = page.locator("header").filter({ has: page.getByRole("navigation", { name: "Breadcrumb" }) });
   const controls = [
     header.getByRole("button", { name: "Updates paused: Live updates are disabled; reload to refresh displayed information", exact: true }),
-    header.getByRole("link", { name: /^Open access for all hosts/ }),
-    header.getByRole("link", { name: "1234 reports nobody has claimed", exact: true }),
+    header.getByRole("link", { name: /^Fleet open until / }),
+    header.getByRole("link", { name: "1234 reports open", exact: true }),
     header.getByRole("button", { name: /^(Open command palette|Search fleet & commands)/ }).locator("visible=true"),
   ];
   const heights = new Set<number>();
