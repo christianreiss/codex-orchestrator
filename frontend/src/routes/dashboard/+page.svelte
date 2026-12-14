@@ -192,7 +192,8 @@
 
     <!-- Activity comes after quota (the shared fact order); what needs you is said above, once. -->
     <Section id="fleet" title="Fleet">
-      <FleetStrip />
+      <!-- Quota by engine and Credential check name their own failed read with Retry; the strip says "—" for those. -->
+      <FleetStrip namedElsewhere={allDisabled ? [] : ["accounts", "runner"]} />
     </Section>
 
     {#if !allDisabled}

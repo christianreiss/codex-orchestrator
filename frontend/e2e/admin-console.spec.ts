@@ -575,6 +575,21 @@ test("Overview: one outage is said once, with one Retry, and the sections make n
   await expect(page.getByTestId("verdict")).toHaveCount(0);
 });
 
+test("Overview: a failed accounts read is named once in Quota by engine", async ({ page }) => {
+  await installFixtures(page);
+  await page.route("**/admin/accounts", async (route) => {
+    if (!route.request().headers().accept?.includes("application/json")) return route.fallback();
+    return route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ status: "error", message: "The database did not answer in time." }) });
+  });
+  await page.goto("/admin/dashboard");
+  const quota = page.locator("#usage");
+  await expect(quota.getByText(/Could not load provider accounts/)).toBeVisible();
+  await expect(quota.getByText(/The database did not answer in time/)).toHaveCount(1);
+  await expect(quota.getByRole("button", { name: /Retry/ })).toHaveCount(1);
+  // The strip says "—" and does not name the failure a second time.
+  await expect(page.getByTestId("fleet-problem-accounts")).toHaveCount(0);
+});
+
 test("Overview says calmly when nothing needs you", async ({ page }) => {
   await page.goto("/admin/dashboard");
   await expect(page.getByRole("heading", { name: "Needs you", level: 2 })).toBeVisible();
@@ -835,10 +850,12 @@ test("Overview names a signal it could not read instead of calling the fleet cal
   await page.goto("/admin/dashboard");
   await expect(page.getByRole("alert").filter({ hasText: "Could not check engine credentials" })).toBeVisible();
   await expect(page.getByText("Nothing needs you right now.")).toHaveCount(0);
-  // The verdict names it too, and the fleet strip shows "—" with one named line and its own Retry: never 0.
+  // The verdict names it too; the fleet strip shows "—" (never 0) and leaves the failure to the
+  // Credential check section, which names it with its own Retry: one line per region, not two.
   await expect(page.getByTestId("verdict-lead")).toHaveText("Could not check engine credentials");
   await expect(page.getByTestId("health-runner").getByTestId("figure")).toHaveText(/^—/);
-  await expect(page.getByTestId("fleet-problem-runner")).toContainText("Could not load the credential check.");
+  await expect(page.getByTestId("fleet-problem-runner")).toHaveCount(0);
+  await expect(page.locator("#runner")).toContainText("Could not load runner state: Runner proxy down");
   await page.unroute("**/admin/runner");
   const needsYou = page.locator("section").filter({ has: page.getByRole("heading", { name: "Needs you", level: 2 }) });
   await needsYou.getByRole("button", { name: "Retry", exact: true }).click();

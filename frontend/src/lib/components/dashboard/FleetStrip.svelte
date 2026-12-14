@@ -25,6 +25,12 @@
   import { enginePools } from "#lib/components/accounts/account-state.ts";
   import { accountCounts, agentCounts, runnerSummary } from "./overview";
 
+  type Props = {
+    /** Reads whose failure another region of the page already names with its Retry: the strip shows "—" for them and no second line. */
+    namedElsewhere?: ReadonlyArray<"hosts" | "agents" | "accounts" | "runner">;
+  };
+  let { namedElsewhere = [] }: Props = $props();
+
   const auth = $derived($authStore);
   const fleet = useFleetEngines();
   const canHosts = $derived(auth.can("hosts.read"));
@@ -90,7 +96,7 @@
     canAgents ? problem("agents", "agent sessions", sessions) : null,
     canAccounts ? problem("accounts", "accounts", accounts) : null,
     canRunner ? problem("runner", "the credential check", runner) : null,
-  ].filter((entry): entry is Problem => entry !== null));
+  ].filter((entry): entry is Problem => entry !== null && !namedElsewhere.includes(entry.id as never)));
 </script>
 
 {#if items.length}

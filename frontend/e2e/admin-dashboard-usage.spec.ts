@@ -176,8 +176,8 @@ test("loading shows a placeholder and an account error cannot silently switch to
   await expect(usage.getByText("Could not load provider accounts", { exact: false })).toBeVisible({ timeout: 20_000 });
   await expect(usage.getByRole("button", { name: "Retry" })).toBeVisible();
   await expect(usage.getByRole("meter")).toHaveCount(0);
-  // The fleet strip names the same failure with "—" instead of counting 0 accounts.
-  await expect(page.getByTestId("fleet-problem-accounts")).toContainText("Could not load accounts.");
+  // The fleet strip shows "—" instead of counting 0 accounts, and leaves the failure to Quota by engine.
+  await expect(page.getByTestId("fleet-problem-accounts")).toHaveCount(0);
   await expect(accountsFigure(page)).toHaveText(/^—/);
 });
 
