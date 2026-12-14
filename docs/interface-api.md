@@ -4751,9 +4751,11 @@ not read yet.
   `next_expiry_at`, `next_expiry_account_id`, `recommendation`, `line`). `account_status` passes it through;
   `clx status` shows one line. Agents point a reset out; spending one stays manual (claude.ai → Settings →
   Usage, or `/limit-reset`).
-- **Needs you.** Row `resets` (after `accounts`): banked resets with something left that end within 10 days
-  (warning; the Overview names the soonest end), and grants advised `use_now` (info),
-  over switched-on engines; links `/accounts?engine=claude`. The same 10 days tone the Accounts row and header.
+- **Needs you.** Row `resets` (after `accounts`): grants the server advises spending, `use_now`
+  ("N banked resets are worth using now") or `window` (named in the row's detail, "… worth using in
+  its window"), over switched-on engines, in the warning tone; links `/accounts?engine=claude`. An
+  expiry alone is not listed: a reset the pool does not need lapses without harm (operator decision
+  D-11, 2026-12-14). The Accounts row and header colour by the same advice.
 - **Push** (`api/src/services/companion/banked-push.ts`): `kind:"banked_reset"`, NORMAL priority, source key
   `banked:<account>:<grant_key>:expiry48|use_now`, once per device and occasion; see [Pushes](#pushes).
 
