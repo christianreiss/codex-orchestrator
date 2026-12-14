@@ -23,6 +23,18 @@ export interface StopTarget {
   host: string;
   daemon?: { session_id: string; status?: string } | null;
   native_control?: TopologyAgent["native_control"];
+  /** Whether a polite close can reach the agent now (topology `actions.request_close`); absent means unknown, offered as before. */
+  request_close?: { allowed: boolean; reason: string | null };
+  /** The agent's one state word, for the words around a refused close. */
+  state?: string;
+}
+
+/** The server's rule for `request_close` (topology `requestCloseAvailability`), from a portal row. */
+export function requestCloseOf(row: { ended_at?: string | null; close?: unknown; relay_ready?: boolean }): { allowed: boolean; reason: string | null } {
+  if (row.ended_at) return { allowed: false, reason: "session_ended" };
+  if (row.close) return { allowed: false, reason: "close_already_requested" };
+  if (!row.relay_ready) return { allowed: false, reason: "agent_not_listening" };
+  return { allowed: true, reason: null };
 }
 
 /** A host-daemon session that may have no registered agent behind it. */

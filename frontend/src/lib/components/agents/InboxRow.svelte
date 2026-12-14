@@ -135,7 +135,7 @@
               {/each}
             </div>
           {:else if blockedAnswer}
-            <p class="text-caption text-muted-foreground">Answer when {name} is ready</p>
+            <p class="text-caption text-muted-foreground">{state === "busy" && agent?.pending_prompt?.answer_mode !== "buttons" ? "Open the conversation to type an answer" : `Answer when ${name} is ready`}</p>
           {:else if longQuestion}
             <p class="text-caption text-muted-foreground">Open the conversation to read the whole question and answer</p>
           {/if}

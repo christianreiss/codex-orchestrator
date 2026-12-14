@@ -14,6 +14,7 @@ import { emptyWork, loadSessionWork, type SessionWorkInput } from '../../../serv
 import { companionPreviews } from '../../../services/companion/summary.js';
 import { withSleepingLiveness } from '../../../services/companion/remote.js';
 import { withoutTranscript } from '../../../services/companion/transcript-redaction.js';
+import { HostDaemonService } from '../../../services/host-daemon/service.js';
 import { roleHasCapability } from '../../../security/capabilities.js';
 
 /**
@@ -82,6 +83,21 @@ export async function registerAdminAgentSessionsRoutes(
   const trackStream = createSseLifecycle(app);
   const events = new AdminEventsService(ctx.db);
   const auth = new AdminAuthService(ctx.db, ctx.env);
+
+  /**
+   * The daemon session behind a Portal session that is not running (idle or waiting), whose answer
+   * must go through the daemon. A retry whose first attempt already started the turn stays on the
+   * daemon path, so it replays rather than meeting a prompt that is already answered.
+   */
+  function daemonAnswersPrompt(portalSessionId: string, clientMessageId: string) {
+    const owner = ownerRuntimeFor(ctx.db);
+    owner.assertOwner();
+    const state = owner.state.snapshot();
+    const row = state.table('hostDaemonSessions').all().find((r) => r.sessionId === portalSessionId);
+    if (!row) return undefined;
+    const started = state.table('hostDaemonOperations').all().some((o) => o.clientKey === `admin:${clientMessageId}`);
+    return started || ['idle', 'waiting'].includes(row.status) ? row : undefined;
+  }
 
   app.get('/admin/agent-sessions/:id/stop', { preHandler: app.requireAdmin }, async req => new NativeStopService(ctx.db).get(stringParam(req.params, 'id')));
 
@@ -249,6 +265,25 @@ export async function registerAdminAgentSessionsRoutes(
       const parsed = answerSchema.safeParse(req.body ?? {});
       if (!parsed.success) throw badRequest(parsed.error.issues[0]);
       reply.code(202);
+      const sessionId = stringParam(req.params, 'id');
+      const promptId = stringParam(req.params, 'promptId');
+      // A sleeping daemon conversation has no CLI to take a Portal answer: the answer wakes it as a
+      // daemon turn that carries the prompt id, as the companion route does.
+      const daemonSession = daemonAnswersPrompt(sessionId, parsed.data.client_message_id);
+      if (daemonSession) {
+        const user = adminActor(req).user;
+        const turn = await new HostDaemonService(ctx).turn(
+          daemonSession.id,
+          parsed.data.answer +
+            (parsed.data.metadata ? '\n\nChat metadata: ' + JSON.stringify(parsed.data.metadata) + '. Fetch attached files with agent_attachment_get; reply_to identifies the referenced conversation event.' : '') +
+            '\n\nThis answers your open Portal question. Continue the same task and report through cxx portal say or cxx portal ask with --summary.',
+          parsed.data.client_message_id,
+          undefined,
+          { content: parsed.data.answer, metadata: parsed.data.metadata, author: user.displayName, promptId, version: parsed.data.version },
+        );
+        // The console tracks a send by `message_id`: the operation id is the id of the conversation event.
+        return { ...turn, message_id: turn.operation_id };
+      }
       return await portal.answerPrompt(adminActor(req), {
         sessionId: stringParam(req.params, 'id'),
         promptId: stringParam(req.params, 'promptId'),

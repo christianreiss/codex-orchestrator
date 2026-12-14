@@ -17,6 +17,8 @@
     agent: AgentSessionRow;
     /** Answers go through now (sendability Now, or Wakes for a daemon). */
     canAnswer: boolean;
+    /** Typed text is taken even though the choices wait (a busy agent). */
+    canType?: boolean;
     /** Why an answer cannot be sent now; shown when `canAnswer` is false. */
     answerReason: string;
     /** The account may answer at all (agent_portal.manage and transcript access). */
@@ -28,7 +30,7 @@
     /** "Approve plan" of an open plan-mode daemon session; the bar shows it also without a question. */
     plan?: Snippet;
   };
-  let { agent, canAnswer, answerReason, canAct, busy = false, onchoice, ontype, plan }: Props = $props();
+  let { agent, canAnswer, canType = false, answerReason, canAct, busy = false, onchoice, ontype, plan }: Props = $props();
 
   const prompt = $derived(agent.pending_prompt);
   const needs = $derived((agent as { needs_operator?: { kind?: string } | null }).needs_operator ?? null);
@@ -43,6 +45,7 @@
   const hiddenQuestion = $derived(!prompt && needs?.kind === "question");
   const choices = $derived(prompt?.choices?.length ? prompt.choices : (prompt?.options ?? []).map((value) => ({ label: value, value })));
   const enabled = $derived(canAct && canAnswer && !busy);
+  const typeEnabled = $derived(canAct && (canAnswer || canType) && !busy);
   const heading = $derived(prompt || hiddenQuestion ? "Question" : attentionText || approvalWait ? "Needs attention" : "Plan");
 
   let expanded = $state(false);
@@ -84,11 +87,11 @@
               {/each}
             {/if}
             {#if prompt.answer_mode !== "buttons"}
-              <Button variant="ghost" class="min-h-9 justify-start pointer-coarse:min-h-11" disabled={!enabled} onclick={ontype}>Type answer</Button>
+              <Button variant="ghost" class="min-h-9 justify-start pointer-coarse:min-h-11" disabled={!typeEnabled} onclick={ontype}>Type answer</Button>
             {/if}
             {#if plan}{@render plan()}{/if}
           </div>
-          {#if !canAnswer && answerReason}<p class="mt-2 text-caption">{answerReason}</p>{/if}
+          {#if !canAnswer && answerReason}<p class="mt-2 text-caption">{canType ? "Choices wait until the agent is ready; typed text goes through now." : answerReason}</p>{/if}
         {/if}
       {:else if hiddenQuestion}
         <p class="text-caption font-semibold">Question</p>

@@ -354,7 +354,8 @@ Admin routes:
   An uncertain send keeps its original request identity and question context
   so retrying after a lost response cannot become a duplicate plain message.
 - Agents can send instructions, answer prompts and close sessions through admin identities. The retired portal identity column remains empty for historical SQL replay.
-- **Ask to close** is queued for the agent to honour and needs an open relay;
+- **Ask to close** is queued for the agent to honour and needs an open relay
+  (the console offers it only while the agent is listening, and otherwise says why);
   **Force close** writes an event and a terminal state and no queue row, which is
   why it is the only one that still works once the agent has gone offline. A
   second Force on an ended session is a no-op, not an error.

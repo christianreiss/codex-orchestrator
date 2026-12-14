@@ -11,7 +11,7 @@
   import type { PresenceTimings, TimelineSource } from "#lib/portal/types.ts";
   import { resolveNoticeMutation, sessionEventsQuery, withdrawMessageMutation, type AgentSessionRow } from "#lib/api/agentSessions.ts";
   import { topologyQuery } from "#lib/api/topology.ts";
-  import type { StopTarget } from "#lib/api/agent-stop.ts";
+  import { requestCloseOf, type StopTarget } from "#lib/api/agent-stop.ts";
   import type { ConversationState } from "./conversation-state.svelte";
   import { conversationGate, deliveryWord, stateDetail, stateWord } from "./conversation-gate";
   import { deliveryIndex, mergeDelivery, type DeliveryStatus } from "#lib/agents/delivery.ts";
@@ -77,7 +77,7 @@
   // without it (or without this agent in it) the stop dialog asks to close.
   const topology = topologyQuery();
   const topologyAgent = $derived((topology.data?.agents ?? []).find((row) => row.id === agent.id) ?? null);
-  const stopTarget = $derived<StopTarget>({ id: agent.id, name, host: agent.host ?? `host ${agent.host_id}`, daemon: topologyAgent?.daemon ?? null, native_control: topologyAgent?.native_control ?? null });
+  const stopTarget = $derived<StopTarget>({ id: agent.id, name, host: agent.host ?? `host ${agent.host_id}`, daemon: topologyAgent?.daemon ?? null, native_control: topologyAgent?.native_control ?? null, request_close: topologyAgent?.actions?.request_close ?? requestCloseOf(agent), state: gate.state });
   // A daemon conversation stops through its daemon session, also before a Portal session is bound.
   const remoteStop = $derived(daemon && !["closed", "failed", "unknown", "stopping"].includes(daemon.remote.status)
     ? { id: daemon.remote.id, title: daemon.remote.title, host: daemon.host?.fqdn ?? "this host" } : null);
@@ -123,7 +123,7 @@
       : daemon && !canRemoteManage && conversation.resumes(agent) ? "Waking or continuing this session needs remote session management."
       : prompt?.answer_mode === "buttons" ? "This question takes one of the choices above"
         // While a question is open the composer posts the answer, so it follows the answer rule.
-        : prompt ? gate.answerReason
+        : prompt ? (gate.canAnswerText ? "" : gate.answerReason)
           : gate.composerReason,
   );
   const buttonsOnly = $derived(prompt?.answer_mode === "buttons");
@@ -202,7 +202,7 @@
       onreply={resumes ? undefined : cursor => { conversation.setReplyTarget(agent.id, cursor); focusComposer(); }} />{/key}
     {:else}<div class="flex-1"></div>{/if}
   {/if}
-  <DecisionBar {agent} canAnswer={gate.canAnswer} answerReason={gate.answerReason} canAct={canManage && canReadTranscript && enabled} busy={conversation.sending}
+  <DecisionBar {agent} canAnswer={gate.canAnswer} canType={gate.canAnswerText} answerReason={gate.answerReason} canAct={canManage && canReadTranscript && enabled} busy={conversation.sending}
     onchoice={(value) => { heading?.focus({ preventScroll: true }); void submit(value, true); }} ontype={focusComposer} plan={daemon?.plan && canRemoteManage && canReadTranscript ? approvePlan : undefined} />
   {#if canReadTranscript && canManage}
     {#if local && local.kind !== "sending"}

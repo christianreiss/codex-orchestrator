@@ -13,7 +13,7 @@ const fixturesModule: string = "./test-fixtures.ts";
 const livenessModule: string = "./liveness.ts";
 const daemonModule: string = "./daemon.ts";
 const { NOW, at, agent, holdingReceiver, host, remote } = (await import(fixturesModule)) as typeof import("./test-fixtures");
-const { agentState, canAnswer, isQueueable, isReachable, isWorking, liveness, sendability, workingSince } = (await import(livenessModule)) as typeof import("./liveness");
+const { agentState, canAnswer, canAnswerText, isQueueable, isReachable, isWorking, liveness, sendability, workingSince } = (await import(livenessModule)) as typeof import("./liveness");
 const { daemonLink } = (await import(daemonModule)) as typeof import("./daemon");
 
 describe("liveness", () => {
@@ -106,6 +106,17 @@ describe("liveness", () => {
       const row = agent("p3", { liveness: "ended", upstream_session_id: "u3" });
       assert.equal(liveness(row, daemonLink(row, [host([remote("d3", { sessionId: "p3", status })])])), "ended", status);
     }
+  });
+
+  it("takes typed text for a busy agent's open question, never for a buttons-only one", () => {
+    const busy = agent("a", { presence: "idle", relay_ready: false, receiver: holdingReceiver });
+    assert.equal(canAnswer(busy), false);
+    assert.equal(canAnswerText(busy, null, "both"), true);
+    assert.equal(canAnswerText(busy, null, "text"), true);
+    assert.equal(canAnswerText(busy, null, "buttons"), false);
+    // A ready agent answers through the normal route; a paused or offline one holds nothing.
+    assert.equal(canAnswerText(agent("a"), null, "both"), false);
+    assert.equal(canAnswerText(agent("a", { liveness: "offline" }), null, "both"), false);
   });
 
   it("reads the turn start for 'Working 2m 10s'", () => {

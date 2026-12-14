@@ -963,3 +963,34 @@ test('older messages still loading for one conversation never land in another', 
   await expect(page.getByRole('button', { name: /Load older messages|Loading older messages…/ })).toHaveCount(0);
   await expect(page.getByText('Older messages did not load', { exact: false })).toHaveCount(0);
 });
+
+test('the Current row, the header and the launcher say the same about a proposal and a question', async ({ page }) => {
+  const past = new Date(Date.now() - 60_000).toISOString();
+  let scenario: 'expired' | 'live' | 'question' = 'expired';
+  const run = (phase: string) => ({ id: 'run', status: phase, generation: 1, steps: 3, phase, started_at: past, pending_action_id: phase === 'waiting_confirmation' ? 'act-engines' : null });
+  const history = (path: string) => path === '/admin/chatty/conversations' ? historyList() : undefined;
+  await chattyFixtures(page, () => scenario === 'question'
+    ? { generation: 7, handle: history, status: { ...READY_STATUS, active: { id: 'run', phase: 'waiting_input' } }, events: [...SWITCH_REQUEST, { id: 9, kind: 'question', runId: 'run', createdAt: past, body: { text: 'Both build hosts?', engine: 'claude', model: 'claude-test' } }], active: run('waiting_input') }
+    : { generation: 7, handle: history, status: { ...READY_STATUS, active: { id: 'run', phase: 'waiting_confirmation' } }, events: [...SWITCH_REQUEST, engineChange('act-engines', 'pending', scenario === 'expired' ? past : new Date(Date.now() + 25 * 60_000).toISOString())], active: run('waiting_confirmation') });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const directory = page.getByRole('region', { name: 'Conversations' });
+  const launcherMark = page.locator('.chatty-launcher .needs-you');
+  // An expired proposal needs nobody: no "Needs your OK" in the row, no mark on the launcher.
+  await page.goto('/admin/assistant');
+  await expect(directory.getByText('The proposal expired')).toBeVisible();
+  await expect(directory.getByText('Needs your OK')).toHaveCount(0);
+  // A live one does, in the row and on the launcher.
+  scenario = 'live';
+  await page.goto('/admin/assistant');
+  await expect(directory.getByText('Needs your OK')).toBeVisible();
+  await page.goto('/admin/hosts');
+  await expect(page.getByRole('button', { name: /Open Chatty, a change needs your OK/ })).toBeVisible();
+  await expect(launcherMark).toBeVisible();
+  // A question is a call to action too: row and launcher both mark it.
+  scenario = 'question';
+  await page.goto('/admin/assistant');
+  await expect(directory.getByText('Waiting for your answer')).toBeVisible();
+  await page.goto('/admin/hosts');
+  await expect(page.getByRole('button', { name: /Open Chatty, Chatty asked you something/ })).toBeVisible();
+  await expect(launcherMark).toBeVisible();
+});

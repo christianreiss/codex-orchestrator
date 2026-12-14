@@ -11,7 +11,7 @@ import { toast } from "svelte-sonner";
 import { sendMutation, type AgentSessionRow } from "#lib/api/agentSessions.ts";
 import { approvePlanMutation, daemonResumeMutation } from "#lib/api/hostDaemons.ts";
 import type { DaemonLink } from "#lib/agents/daemon.ts";
-import { sendability } from "#lib/agents/liveness.ts";
+import { canAnswerText, sendability } from "#lib/agents/liveness.ts";
 import type { UploadItem } from "#lib/portal/chat-files.ts";
 import { refusal, refusedOnArrival } from "./conversation-gate";
 import { agentName } from "./session-text";
@@ -84,7 +84,8 @@ export class ConversationState {
   /**
    * The message goes to the daemon (wake a sleeping conversation, restart an
    * ended one) rather than the Portal session. An open question is always
-   * answered through the Portal answer route, which resumes the agent itself.
+   * answered through the Portal answer route: the server delivers it to a live
+   * agent and, for a sleeping daemon conversation, wakes it with the answer.
    */
   resumes(target: AgentSessionRow): DaemonLink | null {
     const link = this.#options.daemon(target);
@@ -187,7 +188,10 @@ export class ConversationState {
   }
 
   async #submit(target: AgentSessionRow, text: string, currentQuestion: boolean): Promise<boolean> {
-    const { id, pending_prompt: prompt } = target;
+    // A busy agent holds a plain message and the server delivers it as the answer to the open question.
+    const asMessage = canAnswerText(target, this.#options.daemon(target), target.pending_prompt?.answer_mode) && !currentQuestion;
+    const { id } = target;
+    const prompt = asMessage ? null : target.pending_prompt;
     const actor = this.#options.actor();
     const items = this.uploads[id] ?? [];
     if (items.some(i => i.state !== 'ready')) { toast.warning('Finish or remove pending uploads before sending.'); return false; }

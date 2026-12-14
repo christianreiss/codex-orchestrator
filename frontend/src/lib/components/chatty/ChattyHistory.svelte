@@ -25,7 +25,7 @@
   import { Badge } from "#lib/components/ui/badge/index.ts";
   import { tick, untrack } from "svelte";
   import { Button } from "#lib/components/ui/button/index.ts";
-  import { DELETE_KEPT as KEPT, DRAFT_STAYS, requestState } from "./presentation";
+  import { DELETE_KEPT as KEPT, DRAFT_STAYS, proposalExpired, requestState } from "./presentation";
   import { authStore } from "#lib/stores/auth.ts";
   import { ApiError } from "#lib/api/client.ts";
   import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
@@ -44,7 +44,14 @@
   const current = $derived(list.data?.generation ?? null);
   /** The panel's own session query (same key, read from its cache): the current row says when its request needs the operator. */
   const session = createQuery(() => ({ queryKey: [...chattyKeys.session, $authStore.user?.id], queryFn: () => fetchChattySession(), enabled: false }));
-  const currentState = $derived(requestState(session.data?.active));
+  let clock = $state(Date.now());
+  $effect(() => {
+    clock = Date.now();
+    const timer = setInterval(() => { clock = Date.now(); }, 15_000);
+    return () => clearInterval(timer);
+  });
+  /** The same expiry the panel shows, so the row never says "Needs your OK" beside "The proposal expired". */
+  const currentState = $derived(requestState(session.data?.active, proposalExpired(session.data?.events ?? [], session.data?.active, clock)));
   const conversations = $derived(list.data?.conversations ?? []);
   /** "Delete all" only when there is something to delete: an archived conversation, or a current one with messages. */
   const deletable = $derived(conversations.some((c) => !c.current) || (session.data?.events.length ?? 0) > 0);

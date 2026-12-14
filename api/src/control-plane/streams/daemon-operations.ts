@@ -190,7 +190,7 @@ export class DaemonOperations extends DaemonState {
     if (existing) {
       if (existing.requestHash !== requestHash)
         throw new ConflictError('Idempotency key reused with different input');
-      if (portalInput) this.follow(c, portalInput.deviceId, existing.sessionId);
+      if (portalInput?.deviceId) this.follow(c, portalInput.deviceId, existing.sessionId);
       return receipt(existing);
     }
     const host = this.workAccess(c.snapshot, input.host_id, input.engine);
@@ -251,7 +251,7 @@ export class DaemonOperations extends DaemonState {
       at,
       input.host_id,
     );
-    if (portalInput) this.follow(c, portalInput.deviceId, id);
+    if (portalInput?.deviceId) this.follow(c, portalInput.deviceId, id);
     return receipt(operation);
   }
   async session(id: string, actor?: string) {
@@ -489,7 +489,7 @@ export class DaemonOperations extends DaemonState {
             actor,
           );
           this.portalEvent(c, locked.sessionId, opId, portalInput);
-          this.follow(c, portalInput.deviceId, id);
+          if (portalInput.deviceId) this.follow(c, portalInput.deviceId, id);
         }
         const operation = {
           id: opId,
