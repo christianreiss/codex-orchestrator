@@ -5,7 +5,8 @@
  *
  * Pure; `node --test` loads it with the console's extension-less import hook.
  */
-import { attentionLead, type Verdict, type VerdictPart } from "../../verdict/verdict";
+import { attentionLead, plural, type Verdict, type VerdictPart } from "../../verdict/verdict";
+import type { AttentionItem } from "./hostAttention";
 
 export interface HostsCounts {
   total: number;
@@ -30,4 +31,19 @@ export function hostsVerdict(read: HostsRead): Verdict | null {
   if (notInstalled > 0) parts.push({ text: `${notInstalled} not installed yet`, tone: "muted" });
   parts.push({ text: `${online} of ${total} online`, tone: "muted" });
   return { lead, parts };
+}
+
+/**
+ * One host's verdict, from the same items as its "What to do" list: warnings need the operator;
+ * the rest are suggested steps (most repair themselves on the next run). An access-request read
+ * that failed is named, since a waiting request would otherwise go unsaid.
+ */
+export function hostDetailVerdict(items: readonly AttentionItem[], requests: "ok" | "pending" | "error" | "denied"): Verdict {
+  const warnings = items.filter((item) => item.tone === "warning").length;
+  const lead = attentionLead({
+    waiting: warnings, danger: false, failed: requests === "error" ? ["access requests"] : [], denied: requests === "denied" ? ["access requests"] : [],
+    pending: requests === "pending",
+  });
+  const steps = items.length - warnings;
+  return { lead, parts: steps > 0 ? [{ text: plural(steps, "suggested step", "suggested steps"), tone: "muted" }] : [] };
 }

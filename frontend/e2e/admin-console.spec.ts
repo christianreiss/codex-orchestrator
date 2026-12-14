@@ -1308,7 +1308,7 @@ test("project detail and standalone approval keep their task-focused layouts", a
   await expectNoSeriousAxeFindings(page);
 });
 
-test("host detail orders problems, engines and access before a collapsed Advanced block", async ({ page }) => {
+test("host detail leads with status and what to do, settings and Advanced collapsed", async ({ page }) => {
   await page.goto("/admin/hosts/1");
   await expect(page.getByRole("heading", { name: "console.example.test", level: 1 })).toBeVisible();
   // The breadcrumb names the host rather than its id, and the name does not linger.
@@ -1322,8 +1322,13 @@ test("host detail orders problems, engines and access before a collapsed Advance
   await expect(page.getByRole("heading", { name: "console.example.test", level: 1 })).toBeVisible();
   await expect(page.getByRole("tab")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Get install command" })).toBeVisible();
+  // Direction C: a status strip, then one "What to do" list, then the settings collapsed.
+  await expect(page.getByRole("definition").filter({ hasText: "Not installed yet" })).toBeVisible();
   const headings = await page.locator("main").getByRole("heading", { level: 2 }).allTextContents();
-  expect(headings.slice(0, 6)).toEqual(["Needs attention", "Engines", "Access", "Agent instructions", "Secret scope", "Delete host"]);
+  expect(headings.slice(0, 2)).toEqual(["What to do", "Delete host"]);
+  await expect(page.getByTestId("host-settings")).not.toHaveAttribute("open", "");
+  await page.getByTestId("host-settings").locator(":scope > summary").click();
+  expect((await page.locator("main").getByRole("heading", { level: 2 }).allTextContents()).slice(0, 6)).toEqual(["What to do", "Engines", "Access", "Agent instructions", "Secret scope", "Delete host"]);
   const advanced = page.getByTestId("host-advanced");
   await expect(advanced).not.toHaveAttribute("open", "");
   await advanced.locator(":scope > summary").click();
@@ -2156,6 +2161,7 @@ test("host engine switches support all seven combinations and preserve one enabl
     if (path === "/admin/hosts/1/detail") return { ...detail, host };
   });
   await page.goto("/admin/hosts/1");
+  await page.getByTestId("host-settings").locator(":scope > summary").click();
   await expect(page.getByRole("switch", { name: "Grok engine", exact: true })).toBeChecked();
   await expect(page.getByRole("switch", { name: "Grok engine", exact: true })).toBeDisabled();
   const all = ["Codex", "Claude", "Grok", "Kimi Code"];

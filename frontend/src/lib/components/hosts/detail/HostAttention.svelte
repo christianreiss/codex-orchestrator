@@ -1,5 +1,5 @@
 <script lang="ts">
-  /** "Needs attention": what is wrong with this host, each with an inline Fix. Always the first block. */
+  /** "What to do": what is wrong with this host, each with an inline Fix. The first block under the status strip (Direction C). */
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import CircleCheck from "@lucide/svelte/icons/circle-check";
@@ -8,30 +8,15 @@
   import { useQueryClient } from "@tanstack/svelte-query";
   import { Section } from "#lib/components/page/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
-  import { insecureApprovalsQuery, createDisableInsecureMutation } from "#lib/api/insecure.ts";
-  import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
-  import type { HostDetailResponse } from "#lib/api/types.ts";
-  import { hostAttention, type AttentionItem } from "../hostAttention";
+  import { createDisableInsecureMutation } from "#lib/api/insecure.ts";
+  import type { AttentionItem } from "../hostAttention";
   import { run } from "./actions";
 
-  type Props = { data: HostDetailResponse; id: string; onInstall: () => void };
-  let { data, id, onInstall }: Props = $props();
+  /** `items` come from the page, which states the same list in its verdict sentence. */
+  type Props = { items: AttentionItem[]; id: string; onInstall: () => void };
+  let { items, id, onInstall }: Props = $props();
 
-  const fleet = useFleetEngines();
-  const approvals = insecureApprovalsQuery();
   const disableAccess = createDisableInsecureMutation(useQueryClient());
-
-  const waiting = $derived(
-    (approvals.data?.requests ?? []).some(
-      (r) => r.host_id === data.host.id && r.status === "pending" && r.live !== false && (!r.expires_at || Date.parse(r.expires_at) > Date.now()),
-    ),
-  );
-  const items = $derived(
-    hostAttention(data.host, {
-      pendingApproval: waiting,
-      disabledEngines: $fleet.disabled,
-    }),
-  );
 
   // Several problems often share one remedy; say what it does once.
   const hintShownFor = $derived.by(() => {
@@ -50,9 +35,9 @@
   };
 </script>
 
-<Section title="Needs attention">
+<Section title="What to do">
   {#if items.length === 0}
-    <p class="flex items-center gap-2 text-body text-muted-foreground"><CircleCheck class="h-4 w-4 text-success" /> Nothing needs attention.</p>
+    <p class="flex items-center gap-2 text-body text-muted-foreground"><CircleCheck class="h-4 w-4 text-success" /> Nothing to do.</p>
   {:else}
     <ul class="divide-y rounded-md border" aria-label="Problems on this host">
       {#each items as item (item.id)}

@@ -68,13 +68,16 @@ for (const width of [320, 1440]) for (const managedSessions of [2, null]) {
   });
 }
 
-test('page order: problems first, then engines and access, Advanced collapsed, Delete last, no tabs', async ({ page }) => {
+test('page order: status, then what to do, settings and Advanced collapsed, Delete last, no tabs', async ({ page }) => {
   await fixture(page);
   await page.goto('/admin/hosts/1');
   await expect(page.getByRole('heading', { name: 'workstation.example.test', level: 1 })).toBeVisible();
   await expect(page.getByRole('tab')).toHaveCount(0);
   // Command output filtering is a collapsed one-line block, not a heading, until opened.
-  expect((await page.locator('main').getByRole('heading', { level: 2 }).allTextContents()).slice(0, 6)).toEqual(['Needs attention', 'Engines', 'Access', 'Agent instructions', 'Secret scope', 'Delete host']);
+  expect((await page.locator('main').getByRole('heading', { level: 2 }).allTextContents()).slice(0, 2)).toEqual(['What to do', 'Delete host']);
+  await expect(page.getByTestId('host-settings')).not.toHaveAttribute('open', '');
+  await page.getByTestId('host-settings').locator(':scope > summary').click();
+  expect((await page.locator('main').getByRole('heading', { level: 2 }).allTextContents()).slice(0, 6)).toEqual(['What to do', 'Engines', 'Access', 'Agent instructions', 'Secret scope', 'Delete host']);
   await expect(advanced(page)).not.toHaveAttribute('open', '');
   await expect(page.getByRole('heading', { name: 'Remote sessions', exact: true })).toBeHidden();
   // Grok is switched off fleet-wide in the fixture: that is information with a link to Engines, not a failure.
@@ -168,6 +171,7 @@ test('changing an engine keeps the switched-off assignment the host carries', as
   // Grok is switched off fleet-wide: no toggle, but removing Claude must not drop it.
   const { writes } = await fixture(page);
   await page.goto('/admin/hosts/1');
+  await page.getByTestId('host-settings').locator(':scope > summary').click();
   await expect(page.getByRole('switch', { name: 'Grok engine', exact: true })).toHaveCount(0);
   await page.getByRole('switch', { name: 'Claude engine', exact: true }).click();
   await expect.poll(() => writes.find(w => w.path === '/admin/hosts/1/engines')?.value).toEqual({ engines: ['codex', 'grok', 'kimi'] });
@@ -178,6 +182,7 @@ test('existing exceptions open Advanced by themselves and a manual collapse stic
   await page.goto('/admin/hosts/1');
   await expect(advanced(page)).toHaveAttribute('open', '');
   await expect(page.getByRole('region', { name: 'Codex engine overrides' })).toBeVisible();
+  await page.getByTestId('host-settings').locator(':scope > summary').click();
   await expect(page.getByRole('switch', { name: 'Codex engine', exact: true })).toBeDisabled();
   // Grok is switched off fleet-wide: it is not part of the fleet, so it gets no toggle.
   await expect(page.getByRole('switch', { name: 'Grok engine', exact: true })).toHaveCount(0);
@@ -186,6 +191,20 @@ test('existing exceptions open Advanced by themselves and a manual collapse stic
   await expect(advanced(page)).not.toHaveAttribute('open', '');
   await page.reload();
   await expect(advanced(page)).toHaveAttribute('open', '');
+});
+
+test('the verdict counts the What to do list, and a deep link opens the collapsed settings', async ({ page }) => {
+  await fixture(page);
+  await page.goto('/admin/hosts/1#host-agents-extra');
+  const warnings = await page.getByRole('list', { name: 'Problems on this host' }).locator('li[data-tone="warning"]').count();
+  await expect(page.getByTestId('verdict-lead')).toHaveText(warnings ? `${warnings} ${warnings === 1 ? 'thing needs' : 'things need'} you` : 'Nothing needs you');
+  // The link points inside Settings, so Settings opens by itself and the field is in view.
+  await expect(page.getByTestId('host-settings')).toHaveAttribute('open', '');
+  await expect(page.locator('#host-agents-extra')).toBeInViewport();
+  // Strip: the state word, last contact, the engines' readiness glyphs and access, in one block.
+  const strip = page.getByRole('definition');
+  await expect(page.getByTestId('host-status').getByRole('img', { name: /^Codex:/ })).toBeVisible();
+  await expect(strip.filter({ hasText: /^(Trusted|Closed until opened|Open )/ })).toHaveCount(1);
 });
 
 test('read-only operators see disabled forms', async ({ page }) => {

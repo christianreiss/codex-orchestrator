@@ -5,7 +5,7 @@ import { describe, it } from "node:test";
 registerHooks({ resolve(specifier, context, nextResolve) { return nextResolve(/^\.\.?\//.test(specifier) && !/\.[a-z]+$/.test(specifier) ? `${specifier}.ts` : specifier, context); } });
 const verdictModule: string = "./hosts-verdict.ts";
 const textModule: string = "../../verdict/verdict.ts";
-const { hostsVerdict } = (await import(verdictModule)) as typeof import("./hosts-verdict");
+const { hostsVerdict, hostDetailVerdict } = (await import(verdictModule)) as typeof import("./hosts-verdict");
 const { verdictText } = (await import(textModule)) as typeof import("../../verdict/verdict");
 
 const counts = { total: 9, online: 5, offline: 3, needsYou: 2, notInstalled: 1 };
@@ -28,5 +28,17 @@ describe("hosts verdict", () => {
   });
   it("says there are no hosts instead of calling an empty fleet calm", () => {
     assert.equal(verdictText(hostsVerdict({ status: "ok", counts: { total: 0, online: 0, offline: 0, needsYou: 0, notInstalled: 0 } })!), "No hosts yet");
+  });
+});
+
+describe("host detail verdict", () => {
+  const item = (id: string, tone: "warning" | "info") => ({ id, tone, text: id });
+  it("counts warnings as what needs you and the rest as suggested steps", () => {
+    assert.equal(verdictText(hostDetailVerdict([item("offline", "warning"), item("auth-stale", "info"), item("agent-drift", "info")], "ok")), "1 thing needs you · 2 suggested steps");
+    assert.equal(verdictText(hostDetailVerdict([], "ok")), "Nothing needs you");
+  });
+  it("names an access-request read that failed instead of calling the host calm", () => {
+    assert.equal(verdictText(hostDetailVerdict([], "error")), "Could not check access requests");
+    assert.equal(verdictText(hostDetailVerdict([], "denied")), "Nothing you can see needs you");
   });
 });
