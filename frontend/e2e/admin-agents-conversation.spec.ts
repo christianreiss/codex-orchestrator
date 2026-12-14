@@ -225,6 +225,29 @@ for (const scheme of ["light", "dark"] as const) {
   });
 }
 
+test("a terminal-approval wait says where to decide and offers no Reply; an ordinary attention keeps Reply", async ({ page }) => {
+  // Claude waits for its tool call to be approved on the host; a portal reply cannot approve it.
+  const state = await fixtures(page);
+  state.row = session({ attention: { since: ago(5_000), summary: "Claude needs your permission to use Bash", wait_reason: "approval" } });
+  await open(page);
+  const bar = page.getByRole("region", { name: "Needs attention", exact: true });
+  await expect(bar).toContainText("Approve or deny in the terminal on build-02.example.test.");
+  await expect(bar.getByRole("button", { name: "Reply", exact: true })).toHaveCount(0);
+  state.row = session({ attention: { since: ago(5_000), summary: "Which branch should I use?" } });
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Dora", level: 2 })).toBeVisible({ timeout: 15_000 });
+  await expect(bar.getByRole("button", { name: "Reply", exact: true })).toBeVisible();
+  await expect(bar).not.toContainText("Approve or deny in the terminal");
+});
+
+test("a viewer also learns where a terminal approval is decided, without its text", async ({ page }) => {
+  const state = await fixtures(page, { manage: false });
+  state.row = session({ attention: { since: ago(5_000), summary: null, wait_reason: "approval" }, needs_operator: { kind: "attention", since: ago(5_000), wait_reason: "approval" } });
+  await open(page);
+  const bar = page.getByRole("region", { name: "Needs attention", exact: true });
+  await expect(bar).toContainText("Approve or deny in the terminal on build-02.example.test.");
+});
+
 test("the conversation has exactly one polite live region", async ({ page }) => {
   const state = await fixtures(page);
   state.events = [own("Count me", "m1", delivery("delivered", { accepted_at: ago(1_000) })), { cursor: 99, session_id: ID, type: "assistant_message", source: "engine", payload: { text: "On it" }, created_at: ago(500) }];

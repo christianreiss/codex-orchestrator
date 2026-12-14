@@ -155,6 +155,7 @@ function projectionColumns(name: OwnedTableName): ReadonlySet<string> {
       'portalEventCursor',
       'portalAttentionCursor',
       'portalAttentionClearedCursor',
+      'portalAttentionClosedCursor',
       'portalLastEventType',
       'portalLastEventAt',
       'portalAcceptedAt',
@@ -235,6 +236,7 @@ function projectRow<K extends OwnedTableName>(name: K, record: RecordRow): State
     projected.portalEventCursor ??= 0;
     projected.portalAttentionCursor ??= 0;
     projected.portalAttentionClearedCursor ??= 0;
+    projected.portalAttentionClosedCursor ??= 0;
     projected.portalLastEventType ??= null;
     projected.portalLastEventAt ??= null;
     projected.portalAcceptedAt ??= null;

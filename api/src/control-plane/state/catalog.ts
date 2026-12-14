@@ -224,6 +224,8 @@ export type StateRow<K extends OwnedTableName> = Omit<Row<K>, Extract<keyof Row<
                                     portalEventCursor: number;
                                     portalAttentionCursor: number;
                                     portalAttentionClearedCursor: number;
+                                    /** The last close or attention resolution; an operator message does not move it. */
+                                    portalAttentionClosedCursor: number;
                                     portalLastEventType: string | null;
                                     portalLastEventAt: string | null;
                                     portalAcceptedAt: string | null;

@@ -200,6 +200,22 @@ export function activityView(
   };
 }
 
+type AttentionCursors = { portalAttentionCursor: number; portalAttentionClearedCursor: number; portalAttentionClosedCursor: number };
+
+/**
+ * Whether the session's newest attention event is still open. An operator
+ * message answers an ordinary attention, but not a terminal-approval wait
+ * (Claude's `wait_reason: "approval"`): the approval is decided in the
+ * terminal on the host, so that attention stays until the wait ends
+ * (`attentionApplies`), it is resolved or the session is closed. Without a
+ * payload this answers whether the event may still be open, for loading it.
+ */
+export function attentionOpen(session: AttentionCursors, payload?: Record<string, unknown> | null): boolean {
+  if (session.portalAttentionCursor <= session.portalAttentionClosedCursor) return false;
+  if (payload === undefined) return true;
+  return payload?.wait_reason === 'approval' || session.portalAttentionCursor > session.portalAttentionClearedCursor;
+}
+
 /** A delayed terminal-approval alert only needs action during the same wait. */
 export function attentionApplies(payload: Record<string, unknown>, rawActivity: unknown, view: ReturnType<typeof activityView>) {
   if (payload.severity) return false;

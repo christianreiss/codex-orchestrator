@@ -9,6 +9,7 @@ import {
 import type { OwnerStateSnapshot } from '../../control-plane/state/store.js';
 import { stageUpdate } from '../../control-plane/state/rows.js';
 import { stagePortalEvent } from '../../control-plane/state/portal-events.js';
+import { attentionOpen } from '../agent-activity.js';
 import { adminAudit } from '../../control-plane/state/admin.js';
 import { agentChatNotices } from '../../db/schema.js';
 import { decrypt, encrypt } from '../../security/secret-box.js';
@@ -152,7 +153,7 @@ export async function resolveSettledSupervisorNotices(db: Database, keyring: Key
         const session = ctx.draft.table('agentSessions').get(current.sessionId);
         if (
           session &&
-          session.portalAttentionCursor > session.portalAttentionClearedCursor &&
+          attentionOpen(session) &&
           session.portalAttentionCursor !== current.eventId
         ) {
           resolved++;

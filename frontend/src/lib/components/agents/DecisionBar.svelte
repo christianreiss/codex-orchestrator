@@ -34,11 +34,16 @@
   const needs = $derived((agent as { needs_operator?: { kind?: string } | null }).needs_operator ?? null);
   const attention = $derived(agent.attention?.severity ? null : agent.attention);
   const attentionText = $derived(attention?.summary ?? null);
+  /**
+   * Claude waits for its tool call to be approved or denied in the terminal on
+   * the host. A reply cannot do that, so the bar says where to act instead.
+   */
+  const approvalWait = $derived(attention?.wait_reason === "approval");
   /** A question the server reports but whose text this account may not read. */
   const hiddenQuestion = $derived(!prompt && needs?.kind === "question");
   const choices = $derived(prompt?.choices?.length ? prompt.choices : (prompt?.options ?? []).map((value) => ({ label: value, value })));
   const enabled = $derived(canAct && canAnswer && !busy);
-  const heading = $derived(prompt || hiddenQuestion ? "Question" : attentionText ? "Needs attention" : "Plan");
+  const heading = $derived(prompt || hiddenQuestion ? "Question" : attentionText || approvalWait ? "Needs attention" : "Plan");
 
   let expanded = $state(false);
   let clamped = $state(false);
@@ -54,16 +59,18 @@
   });
 </script>
 
-{#if prompt || hiddenQuestion || attentionText || plan}
+{#if prompt || hiddenQuestion || attentionText || approvalWait || plan}
   <section aria-label={heading} class="max-h-[50%] shrink-0 overflow-y-auto border-t border-warning/30 bg-warning-muted px-4 py-3 text-warning-muted-foreground">
     <div class="mx-auto max-w-[75ch]">
-      {#if attentionText}
+      {#if attentionText || approvalWait}
         <p class="text-caption font-semibold">Needs attention</p>
-        <p class="mt-1 whitespace-pre-wrap break-words text-body-sm text-foreground">{attentionText}</p>
-        {#if canAct && !prompt}<Button variant="outline" size="sm" class="mt-2 pointer-coarse:min-h-11" onclick={ontype}>Reply</Button>{/if}
+        {#if attentionText}<p class="mt-1 whitespace-pre-wrap break-words text-body-sm text-foreground">{attentionText}</p>{/if}
+        {#if approvalWait}
+          <p class="mt-1 text-body-sm text-foreground">Approve or deny in the terminal on {agent.host}.</p>
+        {:else if canAct && !prompt}<Button variant="outline" size="sm" class="mt-2 pointer-coarse:min-h-11" onclick={ontype}>Reply</Button>{/if}
       {/if}
       {#if prompt}
-        <p class="text-caption font-semibold {attentionText ? 'mt-3' : ''}">Question</p>
+        <p class="text-caption font-semibold {attentionText || approvalWait ? 'mt-3' : ''}">Question</p>
         <p bind:this={questionEl} class="mt-1 whitespace-pre-wrap break-words text-body-sm text-foreground {expanded ? '' : 'line-clamp-2'}">{prompt.question}</p>
         {#if clamped || expanded}
           <button type="button" class="mt-1 min-h-8 text-caption underline underline-offset-4 pointer-coarse:min-h-11" aria-expanded={expanded} onclick={() => (expanded = !expanded)}>{expanded ? "Show less" : "Show the whole question"}</button>

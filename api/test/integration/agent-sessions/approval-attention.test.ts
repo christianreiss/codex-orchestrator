@@ -1,0 +1,137 @@
+/**
+ * Claude's terminal-approval attention is decided in the terminal on the host.
+ * An operator message cannot answer it, so it must not clear it from Needs you;
+ * an ordinary attention still clears on a reply. Both hold across an owner
+ * restart, which rebuilds the cursors from the stored events.
+ */
+import { randomUUID } from 'node:crypto';
+import { eq, sql } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { adminUsers, agentSessions, hosts } from '../../../src/db/schema.js';
+import { AgentPortalService } from '../../../src/services/agent-portal.js';
+import { getTestDb } from '../../helpers/test-db.js';
+import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
+import { connectNative } from '../../helpers/native-session.js';
+import { sqlOwner, type SqlOwner } from '../../helpers/test-owner.js';
+
+const handle = await getTestDb();
+const FQDN = 'ztest-approval-attention.example';
+const USERNAME = 'ztest-approval-operator';
+
+describe.skipIf(!handle)('terminal-approval attention and operator messages', () => {
+  const db = handle?.db;
+  let host: typeof hosts.$inferSelect;
+  let service: AgentPortalService;
+  let owner: SqlOwner;
+  let actor: { kind: 'admin'; user: { id: number; displayName: string } };
+  const ids: string[] = [];
+
+  beforeAll(async () => {
+    const now = new Date().toISOString();
+    await db!.execute(
+      sql`INSERT INTO hosts (fqdn,api_key,status,engines,created_at,updated_at) VALUES (${FQDN},${'d'.repeat(64)},'active','claude',${now},${now})`,
+    );
+    host = (await db!.select().from(hosts).where(eq(hosts.fqdn, FQDN)))[0]!;
+    await db!.insert(adminUsers).values({
+      name: 'Operator', username: USERNAME, email: `${USERNAME}@example.org`, passwordHash: 'h', accessLevel: 'owner',
+      active: 1, lastLoginAt: null, createdAt: now, updatedAt: now,
+    });
+    const user = (await db!.select().from(adminUsers).where(eq(adminUsers.username, USERNAME)))[0]!;
+    actor = { kind: 'admin', user: { id: user.id, displayName: 'Operator' } };
+    owner = await sqlOwner(db!);
+    service = new AgentPortalService(owner.db, loadTestEnv(), testKeyring());
+    await service.setEnabled(true);
+  });
+  afterAll(async () => {
+    await service?.setEnabled(false);
+    owner?.close();
+    for (const id of ids) await db!.delete(agentSessions).where(eq(agentSessions.id, id));
+    if (host) await db!.delete(hosts).where(eq(hosts.id, host.id));
+    await db!.delete(adminUsers).where(eq(adminUsers.username, USERNAME));
+    await handle?.pool.end();
+  });
+
+  /** A Claude session with a connected receiver, waiting for terminal approval when `approval` is set. */
+  async function claudeSession() {
+    const registered = await service.registerAgent(host, { engine: 'claude', username: 'approval-test', cwd: '/tmp', invocationKind: 'interactive' });
+    if (!registered.enabled) throw new Error('portal disabled');
+    const id = registered.session_id;
+    ids.push(id);
+    const generation = randomUUID();
+    const native = randomUUID();
+    await db!
+      .update(agentSessions)
+      .set({
+        upstreamSessionId: native,
+        bindingGeneration: 2,
+        receiver: { generation, native_session_id: native, protocol: 'claude-channel-v1', heartbeat_at: new Date().toISOString(), failure: null, probes: { portal: {} } },
+      })
+      .where(eq(agentSessions.id, id));
+    await owner.sync();
+    let sequence = 0;
+    const instance = randomUUID();
+    // After a restart the same native process connects again.
+    const connect = async () => {
+      const live = await connectNative(owner, id, instance);
+      live.receiver(generation);
+    };
+    await connect();
+    const report = (approvalId: string | null) =>
+      service.reportActivity(id, registered.bridge_token, {
+        generation,
+        binding_generation: 2,
+        native_session_id: native,
+        sequence: ++sequence,
+        state: approvalId ? 'waiting' : 'working',
+        wait_reason: approvalId ? 'approval' : null,
+        source: 'claude-hooks',
+        evidence_age_ms: 0,
+        receiver_bound: true,
+        ...(approvalId ? { approval_id: approvalId } : {}),
+      });
+    const attention = (payload: Record<string, unknown>) =>
+      service.addAgentEvent(id, registered.bridge_token, { clientEventId: randomUUID(), type: 'attention', source: 'engine', payload });
+    const reply = () => service.enqueueMessage(actor, { sessionId: id, clientMessageId: randomUUID(), content: 'Any news?' });
+    const row = async () => (await service.listAgentsSnapshot()).sessions.find((s) => s.id === id)!;
+    return { id, connect, report, attention, reply, row };
+  }
+
+  it('keeps an approval wait in Needs you after an operator message, until the wait ends', async () => {
+    const s = await claudeSession();
+    const approvalId = randomUUID();
+    await s.report(approvalId);
+    await s.attention({ summary: 'Claude has been waiting for terminal approval for two minutes.', wait_reason: 'approval', approval_id: approvalId });
+    expect(await s.row()).toMatchObject({
+      attention: { wait_reason: 'approval' },
+      needs_operator: { kind: 'attention', wait_reason: 'approval' },
+    });
+
+    await s.reply();
+    expect((await s.row()).needs_operator).toMatchObject({ kind: 'attention', wait_reason: 'approval' });
+
+    // A restart rebuilds the cursors from the stored events; activity is live
+    // state, so the receiver reports the same wait again.
+    await owner.sync();
+    await s.connect();
+    await s.report(approvalId);
+    expect((await s.row()).needs_operator).toMatchObject({ kind: 'attention', wait_reason: 'approval' });
+
+    // The approval was decided in the terminal: the attention ends with the wait.
+    await s.report(null);
+    expect(await s.row()).toMatchObject({ attention: null, needs_operator: null });
+  });
+
+  it('still clears an ordinary attention on an operator message', async () => {
+    const s = await claudeSession();
+    await s.report(null);
+    await s.attention({ summary: 'Please look at the failing build.' });
+    expect((await s.row()).needs_operator).toMatchObject({ kind: 'attention' });
+    expect((await s.row()).needs_operator).not.toHaveProperty('wait_reason');
+
+    await s.reply();
+    expect((await s.row()).needs_operator).toBeNull();
+    await owner.sync();
+    await s.connect();
+    expect((await s.row()).needs_operator).toBeNull();
+  });
+});

@@ -43,6 +43,11 @@ export function stagePortalEvent(
         ...(['user_message', 'close_requested', 'attention_resolved'].includes(input.eventType)
           ? { portalAttentionClearedCursor: result.id }
           : {}),
+        // An operator message does not answer a terminal-approval wait: only
+        // its end, a resolution or a close does (`attentionCleared`).
+        ...(['close_requested', 'attention_resolved'].includes(input.eventType)
+          ? { portalAttentionClosedCursor: result.id }
+          : {}),
       });
     context.draft.upsert('versions', {
       name: 'owner_portal_event_id',

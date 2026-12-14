@@ -83,7 +83,8 @@ export interface Agent {
   expires_at: string | null;
   read_only: boolean;
   notices?: Array<{id:string;severity:"important"|"critical"|"blocker";summary?:string;since:string}>;
-  attention: { id?:string; severity?:"important"|"critical"|"blocker"; since: string; summary: string | null } | null;
+  /** `wait_reason: "approval"`: Claude waits for terminal approval on its host; a reply cannot answer it. */
+  attention: { id?:string; severity?:"important"|"critical"|"blocker"; since: string; summary: string | null; wait_reason?: "approval" } | null;
   close_requested_at: string | null;
   close: { requested_at: string; state: CloseState } | null;
   pending_prompt: PendingPrompt | null;

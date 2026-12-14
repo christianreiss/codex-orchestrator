@@ -8,7 +8,8 @@
  * timestamps and delivery enums, never the message body.
  */
 export function withoutTranscript<T extends Record<string, unknown>>(session: T): T {
-  const needs = session.needs_operator as { kind?: unknown; since?: unknown; severity?: unknown } | null | undefined;
+  const needs = session.needs_operator as { kind?: unknown; since?: unknown; severity?: unknown; wait_reason?: unknown } | null | undefined;
+  const attention = session.attention as { since: string; wait_reason?: unknown } | null | undefined;
   return {
     ...session,
     session_name: null,
@@ -19,12 +20,18 @@ export function withoutTranscript<T extends Record<string, unknown>>(session: T)
     unread_reply_count: null,
     pending_prompt: null,
     notices: [],
-    attention: session.attention ? { since: (session.attention as { since: string }).since } : null,
+    // `wait_reason` is a state, like `activity.wait_reason`, not transcript text.
+    attention: attention ? { since: attention.since, ...(attention.wait_reason ? { wait_reason: attention.wait_reason } : {}) } : null,
     // Absent stays absent (legacy path); present is reduced to an allowlist.
     ...('needs_operator' in session
       ? {
           needs_operator: needs
-            ? { kind: needs.kind, since: needs.since, ...(needs.severity ? { severity: needs.severity } : {}) }
+            ? {
+                kind: needs.kind,
+                since: needs.since,
+                ...(needs.severity ? { severity: needs.severity } : {}),
+                ...(needs.wait_reason ? { wait_reason: needs.wait_reason } : {}),
+              }
             : null,
         }
       : {}),

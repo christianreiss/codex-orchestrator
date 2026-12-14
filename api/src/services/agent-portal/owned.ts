@@ -56,7 +56,7 @@ import {
 import { stageAttachmentLink } from '../../control-plane/streams/attachments.js';
 import { ownerPresence } from '../../control-plane/presence.js';
 import { ownedCredentialDeadline } from '../../control-plane/credentials.js';
-import { acceptActivity, activityView, attentionApplies, type ActivityInput } from '../agent-activity.js';
+import { acceptActivity, activityView, attentionApplies, attentionOpen, type ActivityInput } from '../agent-activity.js';
 import { hostAuthFingerprint, safeHashEqual } from '../agent-messaging/internals.js';
 import { normalizeWorkspace } from '../agent-messaging/workspace.js';
 import { namedSessionTitle } from '../agent-messaging/names.js';
@@ -259,7 +259,7 @@ const BLOCKING_SEVERITIES = ['blocker', 'critical'];
 export function needsOperator(
   prompt: { id: string; question: string; options: string[]; answer_mode: string; choices: Array<{ label: string }>; version: number; created_at: string } | null,
   notices: ReadonlyArray<{ severity: string; since: string; summary: unknown }>,
-  attention: { since: string; summary: unknown } | null,
+  attention: { since: string; summary: unknown; wait_reason?: 'approval' } | null,
 ) {
   if (prompt)
     return {
@@ -279,7 +279,13 @@ export function needsOperator(
       summary: plainSummary(notice.summary),
       severity: notice.severity,
     };
-  if (attention && !(attention as { severity?: unknown }).severity) return { kind: 'attention' as const, since: attention.since, summary: plainSummary(attention.summary) };
+  if (attention && !(attention as { severity?: unknown }).severity)
+    return {
+      kind: 'attention' as const,
+      since: attention.since,
+      summary: plainSummary(attention.summary),
+      ...(attention.wait_reason === 'approval' ? { wait_reason: attention.wait_reason } : {}),
+    };
   return null;
 }
 
@@ -1567,7 +1573,7 @@ export class OwnedPortal {
     const notices = allNotices.filter(n => ids.has(n.sessionId));
     const events = new Set([
       ...(transcript ? open.flatMap(p => p.eventId ? [p.eventId] : []) : []),
-      ...sessions.flatMap(s => !s.endedAt && s.portalAttentionCursor > s.portalAttentionClearedCursor ? [s.portalAttentionCursor] : []),
+      ...sessions.flatMap(s => !s.endedAt && attentionOpen(s) ? [s.portalAttentionCursor] : []),
     ]);
     return { sessions, open, notices, events };
   }
@@ -1647,10 +1653,15 @@ export class OwnedPortal {
       const activity = activityView(session, at ?? Date.now(), !!prompt, this.activityConnected(session));
       const cursorAttention =
           !session.endedAt &&
-          session.portalAttentionCursor > session.portalAttentionClearedCursor &&
           attention &&
+          attentionOpen(session, attention.payload) &&
           attentionApplies(attention.payload, session.activity, activity)
-            ? { since: attention.createdAt, summary: attention.payload.summary ?? null }
+            ? {
+                since: attention.createdAt,
+                summary: attention.payload.summary ?? null,
+                // Decided in the terminal on the host; a reply cannot answer it.
+                ...(attention.payload.wait_reason === 'approval' ? { wait_reason: 'approval' as const } : {}),
+              }
             : null,
         attentionView = sessionNotices[0] ?? cursorAttention;
       const messages = snapshot

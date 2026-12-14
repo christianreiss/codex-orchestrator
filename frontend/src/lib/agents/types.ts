@@ -26,6 +26,8 @@ export interface NeedsOperator {
   answer_mode?: "buttons" | "text" | "both" | (string & {});
   choices?: string[];
   severity?: string;
+  /** `attention` only: a terminal-approval wait, decided on the host (Claude). */
+  wait_reason?: "approval";
 }
 
 /** S6 `delivery.state`. */

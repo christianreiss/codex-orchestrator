@@ -235,6 +235,7 @@ export async function hydrateOwnerState(
         >`MAX(CASE WHEN ${schema.agentEvents.eventType}='message_accepted' THEN ${schema.agentEvents.createdAt} END)`,
         attention: sql<number>`COALESCE(MAX(CASE WHEN ${schema.agentEvents.eventType}='attention' THEN ${schema.agentEvents.id} END),0)`,
         cleared: sql<number>`COALESCE(MAX(CASE WHEN ${schema.agentEvents.eventType} IN ('user_message','close_requested','attention_resolved') THEN ${schema.agentEvents.id} END),0)`,
+        closed: sql<number>`COALESCE(MAX(CASE WHEN ${schema.agentEvents.eventType} IN ('close_requested','attention_resolved') THEN ${schema.agentEvents.id} END),0)`,
       })
       .from(schema.agentEvents)
       .groupBy(schema.agentEvents.sessionId);
@@ -260,6 +261,7 @@ export async function hydrateOwnerState(
           portalAcceptedAt: event.acceptedAt,
           portalAttentionCursor: Number(event.attention),
           portalAttentionClearedCursor: Number(event.cleared),
+          portalAttentionClosedCursor: Number(event.closed),
         });
     }
     for (const event of lastEvents) {
