@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { DangerIcon, SuccessIcon } from "#lib/verdict/tone-icons.ts";
   import * as Dialog from "#lib/components/ui/dialog/index.ts";
   import DraftGuard from "#lib/components/page/DraftGuard.svelte";
   import * as Select from "#lib/components/ui/select/index.ts";
@@ -19,7 +20,6 @@
   import Eye from "@lucide/svelte/icons/eye";
   import EyeOff from "@lucide/svelte/icons/eye-off";
   import Check from "@lucide/svelte/icons/check";
-  import AlertCircle from "@lucide/svelte/icons/alert-circle";
 
   type Mode = "create" | "edit";
 
@@ -298,11 +298,11 @@
           <p id="user-password-confirm-status" class={cn("text-body-sm", "text-destructive")}>{errors.password_confirm}</p>
         {:else if passwordsMatch}
           <p id="user-password-confirm-status" class="inline-flex items-center gap-1 text-body-sm text-success">
-            <Check class="h-3 w-3" /> Passwords match
+            <SuccessIcon class="h-3 w-3" /> Passwords match
           </p>
         {:else if passwordsMismatch}
           <p id="user-password-confirm-status" class="inline-flex items-center gap-1 text-body-sm text-destructive">
-            <AlertCircle class="h-3 w-3" /> Passwords do not match
+            <DangerIcon class="h-3 w-3" /> Passwords do not match
           </p>
         {/if}
       </div>

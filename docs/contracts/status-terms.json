@@ -41,7 +41,7 @@
     "sign_in": {
       "verb": { "en": "Sign in", "de": "Melde dich an", "glyph": null, "tone": null },
       "ok": { "en": "Sign-in OK", "de": "Anmeldung OK", "glyph": "tick", "tone": "success" },
-      "attention": { "en": "Sign-in needs attention", "de": "Anmeldung braucht Aufmerksamkeit", "glyph": "warning", "tone": "danger" }
+      "attention": { "en": "Sign-in needs attention", "de": "Anmeldung braucht Aufmerksamkeit", "glyph": "cross", "tone": "danger" }
     },
     "credential_check": {
       "name": { "en": "Credential check", "de": "Zugangsprüfung", "glyph": null, "tone": null },

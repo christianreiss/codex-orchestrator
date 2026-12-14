@@ -8,9 +8,7 @@
    * the operator then starts within the first screen at 320 px and 200 % text.
    */
   import { resolve } from "$app/paths";
-  import Check from "@lucide/svelte/icons/check";
-  import CircleAlert from "@lucide/svelte/icons/circle-alert";
-  import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
+  import { DangerIcon, SuccessIcon, WarningIcon } from "./tone-icons";
   import { cn } from "#lib/utils/cn.ts";
   import type { Verdict, VerdictTone } from "./verdict";
 
@@ -27,7 +25,7 @@
 <p class={cn("text-body leading-snug [text-wrap:pretty]", className)} data-testid="verdict" data-tone={verdict.lead.tone}>
   <span class={cn("font-medium", TONE[verdict.lead.tone])} data-testid="verdict-lead">
     <!-- The glyph sits in the text run, at the text's cap height, so it scales with it. -->
-    {#if verdict.lead.tone === "ok"}<Check class="mb-0.5 mr-1 inline-block h-[1em] w-[1em] text-success" aria-hidden="true" />
-    {:else if verdict.lead.tone === "danger"}<TriangleAlert class="mb-0.5 mr-1 inline-block h-[1em] w-[1em]" aria-hidden="true" />
-    {:else if verdict.lead.tone === "warning"}<CircleAlert class="mb-0.5 mr-1 inline-block h-[1em] w-[1em]" aria-hidden="true" />{/if}{verdict.lead.text}</span>{#each verdict.parts as part, i (i)}<span class={cn(compact && "max-sm:hidden")} data-testid="verdict-part"><span class="text-muted-foreground" aria-hidden="true">{" · "}</span><span class="sr-only">; </span>{#if part.href}<a href={resolve(part.href.slice(1))} class={cn("rounded underline-offset-2 outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-ring", TONE[part.tone], part.tone !== "muted" && "font-medium")}>{part.text}</a>{:else}<span class={cn(TONE[part.tone], part.tone !== "muted" && "font-medium")}>{part.text}</span>{/if}</span>{/each}
+    {#if verdict.lead.tone === "ok"}<SuccessIcon class="mb-0.5 mr-1 inline-block h-[1em] w-[1em] text-success" aria-hidden="true" data-glyph="tick" />
+    {:else if verdict.lead.tone === "danger"}<DangerIcon class="mb-0.5 mr-1 inline-block h-[1em] w-[1em]" aria-hidden="true" data-glyph="cross" />
+    {:else if verdict.lead.tone === "warning"}<WarningIcon class="mb-0.5 mr-1 inline-block h-[1em] w-[1em]" aria-hidden="true" data-glyph="warning" />{/if}{verdict.lead.text}</span>{#each verdict.parts as part, i (i)}<span class={cn(compact && "max-sm:hidden")} data-testid="verdict-part"><span class="text-muted-foreground" aria-hidden="true">{" · "}</span><span class="sr-only">; </span>{#if part.href}<a href={resolve(part.href.slice(1))} class={cn("rounded underline-offset-2 outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-ring", TONE[part.tone], part.tone !== "muted" && "font-medium")}>{part.text}</a>{:else}<span class={cn(TONE[part.tone], part.tone !== "muted" && "font-medium")}>{part.text}</span>{/if}</span>{/each}
 </p>

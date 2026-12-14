@@ -670,8 +670,13 @@ test("Overview lists what needs you, counted like the owning pages and linked to
   await expect(list).not.toContainText("near quota");
   await expect(list).not.toContainText("feedback");
   await expect(list).not.toContainText(/open access/i);
-  // One Needs-you glyph on every row, whatever its tone (one vocabulary).
-  await expect(list.locator(":scope > li").filter({ has: page.locator("svg[data-glyph='needs-you']") })).toHaveCount(5);
+  // One icon per tone (VRD-1, tone-icons.ts): "!" on what waits, "×" on a failure, never a third shape.
+  await expect(list.locator(":scope > li").filter({ has: page.locator("svg[data-glyph]") })).toHaveCount(5);
+  for (const item of await list.locator(":scope > li").all()) {
+    const tone = await item.evaluate((li) => (li.matches("[data-tone]") ? li : li.querySelector("[data-tone]"))?.getAttribute("data-tone") ?? null);
+    await expect(item.locator("svg[data-glyph]")).toHaveAttribute("data-glyph", tone === "danger" ? "cross" : tone === "info" ? "info" : "warning");
+  }
+  await expect(list.locator("svg.lucide-triangle-alert")).toHaveCount(0);
   // Near quota stays where quota is read: Grok's row says so in words.
   await expect(page.getByRole("table", { name: "Quota by engine" }).locator('tr[data-engine="grok"]')).toContainText("Near quota");
   // The rail's Agents hub counts the same agent as the Overview row (one rule, agents/inbox.ts).

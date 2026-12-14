@@ -4,7 +4,7 @@
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
   import Rocket from "@lucide/svelte/icons/rocket";
   import Ellipsis from "@lucide/svelte/icons/ellipsis";
-  import ShieldAlert from "@lucide/svelte/icons/shield-alert";
+  import Shield from "@lucide/svelte/icons/shield";
   import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { authStore } from "#lib/stores/auth.ts";
@@ -25,7 +25,7 @@
     {/snippet}
   </DropdownMenu.Trigger>
   <DropdownMenu.Content align="end" class="w-60">
-    <DropdownMenu.Item onclick={onReviewAccess}><ShieldAlert class="h-4 w-4" /> Review access</DropdownMenu.Item>
+    <DropdownMenu.Item onclick={onReviewAccess}><Shield class="h-4 w-4" /> Review access</DropdownMenu.Item>
   </DropdownMenu.Content>
 </DropdownMenu.Root>
 {/if}
@@ -47,7 +47,7 @@
       <!-- Phones fold "More" into this menu, so the title row keeps one action group. -->
       {#if canReview}
         <DropdownMenu.Separator class="sm:hidden" />
-        <DropdownMenu.Item class="sm:hidden" onclick={onReviewAccess}><ShieldAlert class="h-4 w-4" /> Review access</DropdownMenu.Item>
+        <DropdownMenu.Item class="sm:hidden" onclick={onReviewAccess}><Shield class="h-4 w-4" /> Review access</DropdownMenu.Item>
       {/if}
     </DropdownMenu.Content>
   </DropdownMenu.Root>

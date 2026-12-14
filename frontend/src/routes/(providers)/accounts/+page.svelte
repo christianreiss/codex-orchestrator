@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { DangerIcon, WarningIcon } from "#lib/verdict/tone-icons.ts";
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
@@ -9,8 +10,6 @@
   import { Button } from "#lib/components/ui/button/index.ts";
   import { hostsListQuery } from "#lib/api/hosts.ts";
   import { accountsApi, accountsKeys, accountsQuery, paceQuery, type ProviderAccount } from "#lib/api/accounts.ts";
-  import CircleAlert from "@lucide/svelte/icons/circle-alert";
-  import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import { accessDenied, loadFailure } from "#lib/api/access-denied.ts";
   import { paceEngines } from "#lib/components/accounts/pace.ts";
   import { accountsVerdict, engineTabState, type PoolFacts } from "#lib/components/accounts/accounts-verdict.ts";
@@ -235,7 +234,7 @@
               </span>
               {#if state && (state.word || state.reset)}
                 <span class="flex items-center gap-1 text-caption font-normal text-muted-foreground" data-testid="engine-tab-state">
-                  {#if state.word}<span class={cn("inline-flex items-center gap-1", TAB_TONE[state.tone], state.tone !== "muted" && "font-medium")}>{#if state.tone === "danger"}<CircleAlert class="h-3 w-3" aria-hidden="true" />{:else if state.tone === "warning"}<TriangleAlert class="h-3 w-3" aria-hidden="true" />{/if}{state.word}</span>{/if}
+                  {#if state.word}<span class={cn("inline-flex items-center gap-1", TAB_TONE[state.tone], state.tone !== "muted" && "font-medium")}>{#if state.tone === "danger"}<DangerIcon class="h-3 w-3" aria-hidden="true" />{:else if state.tone === "warning"}<WarningIcon class="h-3 w-3" aria-hidden="true" />{/if}{state.word}</span>{/if}
                   {#if state.word && state.reset}<span>·</span>{/if}
                   {#if state.reset}<span class="tabular-nums">{state.reset}</span>{/if}
                 </span>

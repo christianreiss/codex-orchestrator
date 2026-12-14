@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { DangerIcon } from "#lib/verdict/tone-icons.ts";
   import { formatDateTime } from "#lib/utils/format.ts";
   /**
    * Fleet-wide engine master switches: one compact row, each switch confirmed in
@@ -9,7 +10,6 @@
    */
   import { toast } from "svelte-sonner";
   import { useQueryClient } from "@tanstack/svelte-query";
-  import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
   import { Alert, AlertDescription, AlertTitle } from "#lib/components/ui/alert/index.ts";
   import { authStore } from "#lib/stores/auth.ts";
   import {
@@ -132,7 +132,7 @@
 <div aria-label="Fleet engine switches" role="group">
   {#if view.known && view.enabled.length === 0}
     <Alert variant="destructive" class="mb-2 rounded-md px-3 py-2">
-      <AlertTriangle class="h-4 w-4" />
+      <DangerIcon class="h-4 w-4" />
       <AlertTitle>Every engine is off</AlertTitle>
       <AlertDescription>
         No host can launch an agent until an engine is turned back on. The admin console and

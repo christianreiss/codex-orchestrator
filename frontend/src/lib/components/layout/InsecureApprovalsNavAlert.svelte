@@ -3,7 +3,7 @@
   import { page } from "$app/state";
   import { base } from "#lib/utils/base-path.ts";
   import { cn } from "#lib/utils/cn.ts";
-  import ShieldAlert from "@lucide/svelte/icons/shield-alert";
+  import { DangerIcon, WarningIcon } from "#lib/verdict/tone-icons.ts";
   import { insecureApprovalsPendingQuery } from "#lib/api/overview.ts";
   import { actionableRequests } from "#lib/components/hosts/access-requests.ts";
 
@@ -42,7 +42,7 @@
     onclick={() => pending.refetch()}
     title="Access requests could not be checked, so hosts asking for access may not be shown. Click to retry."
   >
-    <ShieldAlert class="h-4 w-4 shrink-0" />
+    <DangerIcon class="h-4 w-4 shrink-0" />
     <span class="min-w-0 break-words md:max-lg:sr-only">Access check failed</span>
     <span class="ml-auto text-caption font-normal md:max-lg:hidden">Retry</span>
   </button>
@@ -54,7 +54,7 @@
     title="Review access requests"
     onclick={() => onnavigate?.()}
   >
-    <ShieldAlert class="h-4 w-4 shrink-0" />
+    <WarningIcon class="h-4 w-4 shrink-0" />
     <span class="min-w-0 break-words md:max-lg:sr-only">Access requests</span>
     <span class="ml-auto grid h-5 min-w-5 place-items-center rounded-full bg-warning md:max-lg:hidden px-1.5 text-caption tabular-nums text-warning-foreground">{pendingCount}</span>
   </a>

@@ -30,7 +30,7 @@
   import Play from "@lucide/svelte/icons/play";
   import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
   import Server from "@lucide/svelte/icons/server";
-  import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
+  import { TONE_ICON } from "./tones";
   import UserRoundCog from "@lucide/svelte/icons/user-round-cog";
   import Waypoints from "@lucide/svelte/icons/waypoints";
 
@@ -60,7 +60,7 @@
   const suggestions = $derived(latest ? elements.flatMap((e) => (e?.type === "suggestion" && typeof e.text === "string" && e.text.trim() ? [e.text] : [])) : []);
   const buttons = $derived(elements.flatMap((e) => { const action = chattyAction(e); return action && (readOnly ? action.risk === "safe" && actionPath(action) : action.risk !== "safe" || actionPath(action)) ? [action] : []; }));
   const cards = $derived(elements.flatMap((e) => { const card = entityCard(e); return card ? [card] : []; }) as EntityCardData[]);
-  const riskIcons = { safe: ListFilter, confirm: Play, danger: TriangleAlert } as const;
+  const riskIcons = { safe: ListFilter, confirm: Play, danger: TONE_ICON.danger } as const;
   const riskHint = { safe: "", confirm: " (asks for confirmation)", danger: " (dangerous: type the name to confirm)" } as const;
   const linkIcons: Record<string, typeof ArrowRight> = { host: Server, project: FolderKanban, skill: Library, subagent: Library, command: Library, "output-style": Library, workflow: Waypoints, workflow_run: Waypoints, account: UserRoundCog, manual: BookOpen };
   let actionGroup = $state<HTMLElement>();

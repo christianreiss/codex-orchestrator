@@ -3,9 +3,7 @@
    * The installer and host environment own the readiness prerequisites.
    * An operator can repeat the shared status check after repairing the host.
    */
-  import CircleCheck from "@lucide/svelte/icons/circle-check";
-  import CircleAlert from "@lucide/svelte/icons/circle-alert";
-  import CircleX from "@lucide/svelte/icons/circle-x";
+  import { DangerIcon as CircleX, SuccessIcon as CircleCheck, WarningIcon as CircleAlert } from "#lib/verdict/tone-icons.ts";
   import { Alert, AlertDescription, AlertTitle } from "#lib/components/ui/alert/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import type { SetupCheck } from "#lib/api/setup.ts";

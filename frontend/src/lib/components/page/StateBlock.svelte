@@ -1,11 +1,11 @@
 <script lang="ts">
+  import { DangerIcon } from "#lib/verdict/tone-icons.ts";
   /**
    * The state of any list or panel that is not its content (DESIGN.md INT-7): loading, a failed
    * load, a failed refresh beside retained data (stale), no access, an empty collection, a filter
    * without matches and a switched-off module. One look, one wording.
    */
   import type { Component, Snippet } from "svelte";
-  import AlertCircle from "@lucide/svelte/icons/circle-alert";
   import History from "@lucide/svelte/icons/history";
   import Lock from "@lucide/svelte/icons/lock";
   import PowerOff from "@lucide/svelte/icons/power-off";
@@ -64,7 +64,7 @@
   />
 {:else if state === "error"}
   <div class="flex items-center gap-3 rounded-md border border-destructive/40 bg-destructive-muted px-3 py-2 text-body-sm text-destructive-muted-foreground" role="alert">
-    <AlertCircle class="h-4 w-4 shrink-0" />
+    <DangerIcon class="h-4 w-4 shrink-0" />
     <span class="min-w-0 flex-1">{message ?? "Could not load this."}</span>
     {#if onRetry}{@render retry(onRetry)}{:else if action}{@render action()}{/if}
   </div>

@@ -1,9 +1,9 @@
 <script lang="ts">
+  import { DangerIcon } from "#lib/verdict/tone-icons.ts";
   import * as Dialog from "#lib/components/ui/dialog/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { Input } from "#lib/components/ui/input/index.ts";
   import { Label } from "#lib/components/ui/label/index.ts";
-  import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
 
   type Props = {
     open: boolean;
@@ -37,7 +37,7 @@
           class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-destructive/10 text-destructive"
           aria-hidden="true"
         >
-          <AlertTriangle class="h-5 w-5" />
+          <DangerIcon class="h-5 w-5" />
         </div>
         <div class="flex-1">
           <Dialog.Title>Delete every other admin account?</Dialog.Title>

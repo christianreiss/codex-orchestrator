@@ -4,8 +4,7 @@
   import * as Dialog from "#lib/components/ui/dialog/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import LoaderIcon from "@lucide/svelte/icons/loader-circle";
-  import CheckIcon from "@lucide/svelte/icons/circle-check";
-  import AlertIcon from "@lucide/svelte/icons/triangle-alert";
+  import { DangerIcon, SuccessIcon as CheckIcon, WarningIcon } from "#lib/verdict/tone-icons.ts";
   import {
     createAgentStop,
     fetchNativeReceipt,
@@ -136,7 +135,7 @@
         <p class="flex items-center gap-2 text-body-sm text-muted-foreground"><LoaderIcon class="h-4 w-4 animate-spin motion-reduce:animate-none" /> {copy.pending}</p>
       {:else if phase === "result" && outcome}
         <div class="rounded-md border p-3 text-body-sm {outcome.tone === 'warning' ? 'border-warning/30 bg-warning-muted text-warning-muted-foreground' : 'border-success/30 bg-success-muted text-success-muted-foreground'}">
-          <p class="flex items-center gap-2 font-medium">{#if outcome.tone === "warning"}<AlertIcon class="h-4 w-4" />{:else}<CheckIcon class="h-4 w-4" />{/if} {outcome.title}</p>
+          <p class="flex items-center gap-2 font-medium">{#if outcome.tone === "warning"}<WarningIcon class="h-4 w-4" />{:else}<CheckIcon class="h-4 w-4" />{/if} {outcome.title}</p>
           {#each outcome.lines as line (line)}<p class="mt-1">{line}</p>{/each}
           {#if watchReceipt !== null && !(outcome.tone === "success" && outcome.title === "Process exited")}
             <Button class="mt-2" variant="outline" size="sm" disabled={receipt.isFetching} onclick={() => void receipt.refetch()}>{receipt.isFetching ? "Checking…" : "Check receipt again"}</Button>
@@ -146,7 +145,7 @@
     </div>
     {#if phase === "error" && failure}
       <div role="alert" class="rounded-md border border-destructive/30 bg-destructive-muted p-3 text-body-sm text-destructive-muted-foreground">
-        <p class="flex items-center gap-2 font-medium"><AlertIcon class="h-4 w-4" /> {failure.uncertain ? "Outcome not confirmed" : "Could not complete"}</p>
+        <p class="flex items-center gap-2 font-medium">{#if failure.uncertain}<WarningIcon class="h-4 w-4" />{:else}<DangerIcon class="h-4 w-4" />{/if} {failure.uncertain ? "Outcome not confirmed" : "Could not complete"}</p>
         <p class="mt-1">{failure.message}</p>
       </div>
     {/if}
