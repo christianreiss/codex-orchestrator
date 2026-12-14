@@ -12,6 +12,7 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
@@ -74,7 +75,11 @@ class SearchUiTest {
     private fun start(query: String? = null) {
         server.seedPairing()
         scenario = ActivityScenario.launch(MainActivity::class.java)
-        compose.waitForTag("agent:$session", 20_000)
+        // The agent's row is the sign the list has loaded. An access request answered on its row is tall enough
+        // to push it below the fold at large text on a phone, where the lazy list does not compose it, so scroll.
+        compose.waitForTag("inbox-list", 20_000)
+        compose.waitUntil(20_000) { runCatching { compose.onNodeWithTag("inbox-list").performScrollToKey("agent:$session") }.isSuccess }
+        compose.waitForTag("agent:$session", 5_000)
         compose.waitUntil(10_000) { server.liveOpen() }
         compose.onNodeWithTag("inbox-search").performClick()
         compose.waitForTag("search-field")
@@ -207,7 +212,11 @@ class SearchUiTest {
     @Test fun recentThatCannotBeReadOffersRetry() {
         server.seedPairing()
         scenario = ActivityScenario.launch(MainActivity::class.java)
-        compose.waitForTag("agent:$session", 20_000)
+        // The agent's row is the sign the list has loaded. An access request answered on its row is tall enough
+        // to push it below the fold at large text on a phone, where the lazy list does not compose it, so scroll.
+        compose.waitForTag("inbox-list", 20_000)
+        compose.waitUntil(20_000) { runCatching { compose.onNodeWithTag("inbox-list").performScrollToKey("agent:$session") }.isSuccess }
+        compose.waitForTag("agent:$session", 5_000)
         server.respond("GET", "/rooms") { CompanionTestServer.error(500, "internal") }
         compose.onNodeWithTag("inbox-search").performClick()
         waitFor("search-recent-error", 20_000)
