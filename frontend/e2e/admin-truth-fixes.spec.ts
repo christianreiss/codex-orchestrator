@@ -49,11 +49,18 @@ test("Hosts: a never-contacted host is Not installed yet and does not count as n
   const groups = await page.locator("tbody tr[data-group]").evaluateAll((rows) => rows.map((row) => row.textContent?.replace(/\s+/g, " ").trim()));
   expect(groups).toEqual(["Needs attention 1", "Offline 1", "Online 1"]);
   const chips = page.getByRole("group", { name: "Show hosts" });
-  // Offline still means "not online", so the chips add up. The never-installed host needs an operator
-  // (its install command); the seen-and-gone host repairs itself and is not counted.
+  // Offline means seen before and gone now (D-24). The never-installed host needs an operator (its
+  // install command) and is found under Needs attention; the seen-and-gone host repairs itself.
   await expect(chips.getByRole("button", { name: /^All hosts/ })).toContainText("3");
-  await expect(chips.getByRole("button", { name: /^Offline/ })).toContainText("2");
+  await expect(chips.getByRole("button", { name: /^Offline/ })).toContainText("1");
   await expect(chips.getByRole("button", { name: /^Needs attention/ })).toContainText("1");
+  await chips.getByRole("button", { name: /^Offline/ }).click();
+  await expect(row("gone.example.test")).toBeVisible();
+  await expect(row("fresh.example.test")).toHaveCount(0);
+  await chips.getByRole("button", { name: /^Needs attention/ }).click();
+  await expect(row("fresh.example.test")).toBeVisible();
+  await expect(row("gone.example.test")).toHaveCount(0);
+  await chips.getByRole("button", { name: /^All hosts/ }).click();
   await expect(row("fresh.example.test")).toContainText("Run the install command on the machine");
   await expect(row("fresh.example.test").getByRole("button", { name: /^Show install command/ })).toBeVisible();
 });

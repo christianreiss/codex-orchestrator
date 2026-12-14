@@ -655,11 +655,10 @@ export function hostMatchesFilter(
       return true;
     case "online":
       return hostStatusKind(host, nowMs) === "online";
-    case "offline": {
-      // A host that was never installed is not online, so it stays in the Offline bucket (the chips add up to All).
-      const kind = hostStatusKind(host, nowMs);
-      return kind === "offline" || kind === "not-installed";
-    }
+    case "offline":
+      // Offline means seen before and gone now (D-24). A host that was never installed reads "Not
+      // installed yet" and is found under Needs attention, so the chip and the row say the same.
+      return hostStatusKind(host, nowMs) === "offline";
     case "secure":
       return host.secure === true;
     case "insecure":
