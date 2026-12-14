@@ -149,4 +149,10 @@ The coordinator implemented no engine fix. It merged the four branches and resol
 
 ## Delivery
 
-pending: merge, push and deploy of 0.9.255
+- Merged to `main` as `ed0e96116` through PR #7 after CI `all-green`. Pushed to `origin` and `github`; CI moved `stable` to the same commit.
+- Deployed to production on 2026-12-14 with `scripts/deploy.sh --no-backup`.
+- Verified after the deploy:
+  - every service healthy, 0 error-level log lines in the following hour, boot 11.1 s;
+  - the runner container reports Claude Code 2.1.346, Grok 1.0.112 and Kimi Code 2.10.0;
+  - every schedule run since the deploy completed.
+- Rollback: deploy `64c4aa4e9` (0.9.254).
