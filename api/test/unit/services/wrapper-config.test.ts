@@ -834,6 +834,35 @@ describe('owner semantic config identity', () => {
 });
 
 describe('owned wrapper bakery', () => {
+  it('advertises a host pin only for the engine whose document it names', async () => {
+    const { privateKey } = generateKeyPairSync('ed25519');
+    const signer: WrapperSigner = {
+      kid: 'owner',
+      fingerprint: FAKE_FINGERPRINT,
+      publicKey: 'pk',
+      sign: (payload) => cryptoSign(null, Buffer.from(payload), privateKey),
+    };
+    const at = '2026-05-01T00:00:00Z';
+    const host = fakeHost({ engines: 'codex,claude', agentsDocumentIdOverride: 1 });
+    const owned = ownedBy({
+      hosts: [host],
+      agentsDocuments: [
+        { id: 1, engine: 'codex', body: 'codex', sha256: '1'.repeat(64), createdAt: at, updatedAt: at },
+        { id: 2, engine: 'claude', body: 'claude', sha256: '2'.repeat(64), createdAt: at, updatedAt: at },
+      ],
+    });
+    const service = createWrapperConfigService({
+      db: owned.db,
+      keyring: makeKeyring(),
+      binaries: fakeBinaries(),
+      signing: makeSigningService(signer),
+      installationId: 'owner',
+      communicatorEnabled: true,
+    });
+    expect((await service.bakeForHost(host, 'codex', 'https://co.example')).payload.documents.agents).toEqual({ id: 1, sha256: '1'.repeat(64) });
+    expect((await service.bakeForHost(host, 'claude', 'https://co.example')).payload.documents.agents).toEqual({ id: 2, sha256: '2'.repeat(64) });
+  });
+
   it.each(['codex', 'claude', 'grok', 'kimi'] as const)(
     '%s signs current RAM metadata without SQL or a config-change write',
     async (engine) => {

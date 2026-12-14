@@ -286,10 +286,12 @@ export function createWrapperConfigService(deps: WrapperConfigDeps): WrapperConf
     id: number;
     sha256: string;
   } | null> {
-    const id = hostOverride ?? (await activeAgentsDocId(engine));
-    if (!id) return null;
     const runtime = ownerRuntimeFor(deps.db);
     runtime.assertOwner();
+    // A host pin applies to its own engine only, as in `servedAgentDocument`.
+    const pinned = hostOverride ? runtime.state.snapshot().table('agentsDocuments').get(hostOverride) : undefined;
+    const id = pinned?.engine === engine ? pinned.id : await activeAgentsDocId(engine);
+    if (!id) return null;
     const row = runtime.state.snapshot().table('agentsDocuments').get(id);
     return row ? { id: row.id, sha256: row.sha256 } : null;
   }

@@ -9,7 +9,9 @@ export const agentDocumentStateId = (engine: Engine) => ({ codex: 1, claude: 2, 
 export function servedAgentDocument(state: OwnerStateSnapshot, engine: Engine, override?: number | null) {
   const docs = state.table('agentsDocuments'),
     pin = override ? docs.get(override) : undefined;
-  if (pin) return pin;
+  // A host pin names one engine's document; the host's other engines keep
+  // the fleet's choice for themselves instead of receiving that file.
+  if (pin?.engine === engine) return pin;
   const mode = state.table('agentsDocumentState').get(agentDocumentStateId(engine));
   const active =
     mode?.mode === 'locked' && mode.activeDocumentId ? docs.get(mode.activeDocumentId) : undefined;

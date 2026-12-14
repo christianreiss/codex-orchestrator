@@ -338,6 +338,17 @@ describe('HostAgentsService document resolution', () => {
     expect((await service.retrieve(null, makeHost(), ENGINE_CLAUDE))['version_id']).toBe(5);
   });
 
+  it('serves a host pin only to the engine whose document it names', async () => {
+    const db = makeDb([[agentsDocuments, docs]]);
+    const service = makeService(db);
+    const host = makeHost({ agentsDocumentIdOverride: 3 });
+
+    // Document 3 is a Codex AGENTS.md: Codex gets it, Claude keeps its own.
+    expect((await service.retrieve(null, host))['version_id']).toBe(3);
+    expect((await service.retrieve(null, host, ENGINE_CLAUDE))['version_id']).toBe(5);
+    expect(logDetails(db, 'agents.host_override_missing')).toEqual([]);
+  });
+
   it('falls back to latest when the locked document is gone', async () => {
     const state = [{ id: 1, mode: 'locked', activeDocumentId: 77, createdAt: 'x', updatedAt: 'x', engine: ENGINE_CODEX }];
     const db = makeDb([[agentsDocuments, docs], [agentsDocumentState, state]]);
