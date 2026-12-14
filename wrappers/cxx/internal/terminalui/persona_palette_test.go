@@ -194,9 +194,25 @@ func TestPersonaPaletteEqualsTheContract(t *testing.T) {
 	}
 	var contract struct {
 		Personas map[string]struct{ Dark string } `json:"personas"`
+		Glyphs   map[string]struct {
+			Unicode string `json:"unicode"`
+			ASCII   string `json:"ascii"`
+		} `json:"glyphs"`
 	}
 	if err := json.Unmarshal(raw, &contract); err != nil {
 		t.Fatal(err)
+	}
+	// The card's status column is the contract's glyph set, on UTF-8 and ASCII terminals.
+	ascii := Caps{Dumb: true}
+	utf8 := Caps{UTF8: true}
+	for name, tone := range map[string]Tone{"tick": ToneOK, "warning": ToneWarn, "cross": ToneFail} {
+		g := contract.Glyphs[name]
+		if got := toneSymbol(ascii, tone, false); got != g.ASCII {
+			t.Errorf("ASCII %s = %q, docs/contracts/status-terms.json says %q", name, got, g.ASCII)
+		}
+		if got := toneSymbol(utf8, tone, false); got != g.Unicode {
+			t.Errorf("UTF-8 %s = %q, docs/contracts/status-terms.json says %q", name, got, g.Unicode)
+		}
 	}
 	for _, p := range personaTokens {
 		if got := contract.Personas[p.engine].Dark; !strings.EqualFold(got, p.hex) {

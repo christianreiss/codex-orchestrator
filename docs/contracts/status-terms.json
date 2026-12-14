@@ -3,9 +3,9 @@
   "version": 1,
   "fact_order": ["verdict", "needs_you", "quota", "activity"],
   "glyphs": {
-    "tick": { "unicode": "✓", "ascii": "ok", "tone": "success" },
-    "warning": { "unicode": "!", "ascii": "warn", "tone": "warning" },
-    "cross": { "unicode": "×", "ascii": "FAIL", "tone": "danger" }
+    "tick": { "unicode": "✓", "ascii": "OK", "tone": "success" },
+    "warning": { "unicode": "!", "ascii": "!", "tone": "warning" },
+    "cross": { "unicode": "×", "ascii": "X", "tone": "danger" }
   },
   "personas": {
     "codex": { "name": "Codex", "light": "#0e7c86", "dark": "#2cc3ce", "hue": "teal" },
