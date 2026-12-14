@@ -144,7 +144,7 @@
       <Table.Cell>
         <span class="inline-flex flex-wrap items-center gap-1.5">
           <StatusPill tone={STATUS[kind].tone} label={STATUS[kind].label} />
-          {#if isInsecureWindowActive(host)}<span title="Temporary access is open"><InsecureCountdown until={host.insecure_enabled_until} label="Open " /></span>{/if}
+          {#if isInsecureWindowActive(host)}<span title="Access is open; it closes by itself"><InsecureCountdown until={host.insecure_enabled_until} label="Open " /></span>{/if}
         </span>
       </Table.Cell>
       <Table.Cell class="max-w-[28rem]">
@@ -188,7 +188,7 @@
                 </div>
                 <span class="inline-flex shrink-0 flex-col items-end gap-1">
                   <StatusPill tone={STATUS[kind].tone} label={STATUS[kind].label} />
-                  {#if isInsecureWindowActive(host)}<span title="Temporary access is open"><InsecureCountdown until={host.insecure_enabled_until} label="Open " /></span>{/if}
+                  {#if isInsecureWindowActive(host)}<span title="Access is open; it closes by itself"><InsecureCountdown until={host.insecure_enabled_until} label="Open " /></span>{/if}
                 </span>
               </div>
               <!-- Engine chips keep a line of their own (FR-30). -->

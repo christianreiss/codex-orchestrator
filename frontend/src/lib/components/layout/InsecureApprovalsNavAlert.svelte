@@ -38,7 +38,7 @@
     type="button"
     class={cn(rowClass, "border-destructive/40 bg-destructive-muted text-destructive-muted-foreground hover:bg-destructive-muted/80")}
     onclick={() => pending.refetch()}
-    title="The temporary access (insecure window) check failed, so hosts waiting on approval may not be shown. Click to retry."
+    title="Access requests could not be checked, so hosts asking for access may not be shown. Click to retry."
   >
     <ShieldAlert class="h-4 w-4 shrink-0" />
     <span class="min-w-0 break-words md:max-lg:sr-only">Access check failed</span>

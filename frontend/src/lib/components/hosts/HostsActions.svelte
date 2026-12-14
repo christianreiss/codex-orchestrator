@@ -19,7 +19,7 @@
     {/snippet}
   </DropdownMenu.Trigger>
   <DropdownMenu.Content align="end" class="w-60">
-    <DropdownMenu.Item onclick={onReviewAccess}><ShieldAlert class="h-4 w-4" /> Review temporary access</DropdownMenu.Item>
+    <DropdownMenu.Item onclick={onReviewAccess}><ShieldAlert class="h-4 w-4" /> Review access</DropdownMenu.Item>
   </DropdownMenu.Content>
 </DropdownMenu.Root>
 
@@ -38,7 +38,7 @@
       <DropdownMenu.Item onclick={onQuickVm}><Rocket class="h-4 w-4" /> Quick VM</DropdownMenu.Item>
       <!-- Phones fold "More" into this menu, so the title row keeps one action group. -->
       <DropdownMenu.Separator class="sm:hidden" />
-      <DropdownMenu.Item class="sm:hidden" onclick={onReviewAccess}><ShieldAlert class="h-4 w-4" /> Review temporary access</DropdownMenu.Item>
+      <DropdownMenu.Item class="sm:hidden" onclick={onReviewAccess}><ShieldAlert class="h-4 w-4" /> Review access</DropdownMenu.Item>
     </DropdownMenu.Content>
   </DropdownMenu.Root>
 </div>

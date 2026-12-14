@@ -198,7 +198,7 @@
   </Table.Cell>
   <Table.Cell class="max-sm:order-5 max-sm:basis-[calc(50%-0.375rem)]">
     {#if cells.long || !cells.note}
-      <UsageCell cell={cells.long} column="Weekly" short="Wk" accountName={name} {stale} {calm} early={earlyWindows.has("long")} staleSince={account.usage.fetched_at} notes={[mark, readNote, ...(earlyWindows.has("long") ? earlyTag?.lines ?? [] : [])].filter((note): note is string => !!note)} />
+      <UsageCell cell={cells.long} column="Weekly" short="7d" accountName={name} {stale} {calm} early={earlyWindows.has("long")} staleSince={account.usage.fetched_at} notes={[mark, readNote, ...(earlyWindows.has("long") ? earlyTag?.lines ?? [] : [])].filter((note): note is string => !!note)} />
     {:else if cells.short}
       <span class="text-caption text-muted-foreground">{cells.note}</span>
     {/if}

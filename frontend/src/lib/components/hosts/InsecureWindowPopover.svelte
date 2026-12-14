@@ -39,7 +39,7 @@
     size = "default",
     disabled = false,
     initial = 10,
-    heading = "Open insecure window",
+    heading = "Open access",
     confirmLabel = "Apply",
     onConfirm,
     class: triggerClass,
