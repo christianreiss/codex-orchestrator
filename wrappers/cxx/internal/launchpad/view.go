@@ -154,6 +154,7 @@ func (p *picker) gridWidth() int {
 
 func (p *picker) leftward() bool { return len(p.engines) > 1 && p.focus == 0 }
 func (p *picker) downward() bool { return len(p.engines) > 1 && p.focus == 2 }
+func (p *picker) upward() bool   { return len(p.engines) > 3 && p.focus == 3 }
 
 // gridNodeCol places the chosen direction's origin at the compass centre.
 func (p *picker) gridNodeCol() int {

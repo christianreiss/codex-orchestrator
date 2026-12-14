@@ -39,6 +39,17 @@ var lpSizes = [][2]int{{132, 36}, {100, 30}, {80, 24}, {60, 18}, {40, 6}}
 
 // lpScreens renders the hub and every engine's grid, with a disabled engine,
 // a notice and a pending save among them.
+// withFleet gives every engine a known fleet default, as a live fleet does:
+// each compass card then carries its ★ line and is a row taller.
+func withFleet(p *picker) {
+	p.defaults = &defaultsFake{}
+	for _, e := range p.engines {
+		if len(e.Models) > 0 {
+			p.fleet[e.Name] = &fleetState{generation: 1, value: &FleetDefault{Engine: e.Name, Model: e.Models[0].ID}}
+		}
+	}
+}
+
 func lpScreens(v lpVariant, size [2]int) map[string]string {
 	out := map[string]string{}
 	for n := 1; n <= 4; n++ {
@@ -48,11 +59,13 @@ func lpScreens(v lpVariant, size [2]int) map[string]string {
 		}
 		p := newPicker(engines, nil, v.caps)
 		p.useProfile(v.profile)
+		withFleet(p)
 		p.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 		out[fmt.Sprintf("hub n=%d", n)] = p.render()
 		for slot, keys := range slotKeys[:n] {
 			q := newPicker(engines, nil, v.caps)
 			q.useProfile(v.profile)
+			withFleet(q)
 			q.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 			q.key(keys[0])
 			frames(q)
@@ -319,4 +332,67 @@ func lpGraphic(glyph string) bool {
 		return false
 	}
 	return true
+}
+
+// A card is drawn whole or not at all: at every size each opened corner is
+// closed, and a hub that cannot hold its cross falls back to the list with
+// every engine still named. 80x24 holds three cards high, not four.
+func TestLaunchpadNeverCutsACardOff(t *testing.T) {
+	for _, v := range lpVariants() {
+		for _, size := range lpSizes {
+			for name, screen := range lpScreens(v, size) {
+				plain := ansi.Strip(screen)
+				if open, shut := strings.Count(plain, "╭"), strings.Count(plain, "╰"); open != shut {
+					t.Fatalf("%s %v %s: %d card tops, %d bottoms:\n%s", v.name, size, name, open, shut, plain)
+				}
+				if strings.HasPrefix(name, "grid") && size[0] >= 74 && size[1] >= 23 && v.caps.UTF8 && !strings.Contains(plain, "╭") {
+					t.Fatalf("%s %v %s: an opened grid fell back to the list:\n%s", v.name, size, name, plain)
+				}
+				if !strings.HasPrefix(name, "hub") || size[1] < 8 {
+					continue
+				}
+				for _, label := range []string{"Codex", "Claude", "Grok", "Kimi Code"}[:hubEngines(name)] {
+					if !strings.Contains(plain, label) {
+						t.Fatalf("%s %v %s: %s is not drawn:\n%s", v.name, size, name, label, plain)
+					}
+				}
+			}
+		}
+	}
+}
+
+func hubEngines(name string) int {
+	n := int(name[len("hub n=")] - '0')
+	return n
+}
+
+// ↑ opens its grid above the centre, not in the right-hand slot of →.
+func TestUpGridOpensAboveTheCentre(t *testing.T) {
+	v := lpVariants()[0]
+	for _, size := range [][2]int{{132, 36}, {100, 30}, {80, 24}} {
+		p := newPicker(allEngines(), nil, v.caps)
+		p.useProfile(v.profile)
+		withFleet(p)
+		p.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		p.key(slotKeys[3][0])
+		frames(p)
+		lines := strings.Split(ansi.Strip(p.render()), "\n")
+		card, node := -1, -1
+		for y, line := range lines {
+			if card < 0 && strings.Contains(line, "Kimi Code") && strings.Contains(line, "│") {
+				card = y
+			}
+			if strings.Contains(line, "●") {
+				node = y
+			}
+		}
+		if card < 0 || node <= card {
+			t.Fatalf("%v: the Kimi card must sit above the origin (card row %d, origin row %d):\n%s", size, card, node, strings.Join(lines, "\n"))
+		}
+		left := strings.Index(lines[card], "│")
+		right := len([]rune(strings.TrimRight(lines[card], " ")))
+		if left > p.width/2 || right < p.width/2 {
+			t.Fatalf("%v: the Kimi card does not span the centre (cols %d-%d of %d):\n%s", size, left, right, p.width, strings.Join(lines, "\n"))
+		}
+	}
 }

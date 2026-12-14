@@ -94,8 +94,9 @@ func (p *picker) renderObsidian() string {
 	}
 	width = min(132, width)
 	bodyHeight := min(22, height-2-footerRows)
-	if bodyHeight < p.crossRows() {
-		// The cross does not fit: the compact list keeps the same order.
+	if p.stage == stageHub && bodyHeight < p.crossRows() {
+		// The cross does not fit: the compact list keeps the same order. An
+		// opened grid is one card and needs no cross.
 		return p.renderCompact(width, height)
 	}
 	body := make(scene, bodyHeight)
@@ -122,13 +123,31 @@ func (p *picker) renderObsidian() string {
 				}
 				body.put(mid, r, p.paint(color, "│"))
 			}
+		case p.upward():
+			// ↑ opens above the centre, mirroring ↓: the card on top, its
+			// stem running down to the origin.
+			w = min(76, width)
+			x = (width - w) / 2
+			card := p.modelCard(w, len(body)-5)
+			nodeRow = len(card) + 3
+			for r := len(card) + 1; r < nodeRow; r++ {
+				color := p.caps.Palette.Border
+				if (nodeRow-1-r)*6 < (nodeRow-1-len(card))*p.transition {
+					color = p.accent(p.current().Name)
+				}
+				body.put(mid, r, p.paint(color, "│"))
+			}
 		case p.leftward():
 			p.path(body, panelWidth, mid, nodeRow, false, p.focus)
 		default:
 			x = mid + 7
 			p.path(body, mid+1, x, nodeRow, true, p.focus)
 		}
-		p.placeCard(body, x, y, p.modelCard(w, len(body)-y-1), false)
+		if p.upward() {
+			p.placeCard(body, x, y, p.modelCard(w, len(body)-5), false)
+		} else {
+			p.placeCard(body, x, y, p.modelCard(w, len(body)-y-1), false)
+		}
 	}
 	body.put(mid, nodeRow, p.bold(p.paint(p.accent(p.current().Name), "●")))
 	footer := p.footerLines(width) // after the cards: they decide p.legend
@@ -240,16 +259,20 @@ func (p *picker) spatialOrder() []int {
 }
 
 // crossRows is the height the compass needs: the side cards, the ↓ card and,
-// with four engines, the ↑ card, each card five rows and a shadow, the last
-// shadow may fall off the body.
+// with four engines, the ↑ card, each with its shadow row; the last shadow
+// may fall off the body. The heights are measured from the cards themselves,
+// so a card that grows a line moves the fallback to the compact list instead
+// of cutting its border off (80x24 holds three engines, not four).
 func (p *picker) crossRows() int {
-	switch {
-	case len(p.engines) > 3:
-		return 17
-	case len(p.engines) == 3:
-		return 11
+	if len(p.engines) < 3 {
+		return 0
 	}
-	return 0
+	height := func(i int) int { return len(p.engineCard(i, 40)) }
+	rows := max(height(0), height(1)) + 1 + height(2)
+	if len(p.engines) > 3 {
+		rows += height(3) + 1
+	}
+	return rows
 }
 
 // placeCard draws a card with its shadow row; stem keeps the shadow open
