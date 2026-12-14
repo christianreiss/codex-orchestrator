@@ -39,10 +39,10 @@ describe("Claude sign-in expiry on Accounts (D-9)", () => {
     assert.equal(signInExpiry({ state: "unknown", expires_at: null, days_remaining: null }, accounts), null);
     assert.equal(signInExpiry(undefined, accounts), null);
     const soon = signInExpiry({ state: "expiring", expires_at: "2026-12-16T08:00:00.000Z", days_remaining: 2 }, accounts);
-    assert.deepEqual([soon?.tone, soon?.text, soon?.account?.id], ["warning", "Sign-in expires in 2 days", 2]);
-    assert.equal(signInExpiry({ state: "expiring", expires_at: "2026-12-16T08:00:00.000Z", days_remaining: 1 }, accounts)?.text, "Sign-in expires in 1 day");
+    assert.deepEqual([soon?.tone, soon?.text, soon?.account?.id], ["warning", "in 2 days", 2]);
+    assert.equal(signInExpiry({ state: "expiring", expires_at: "2026-12-16T08:00:00.000Z", days_remaining: 1 }, accounts)?.text, "in 1 day");
     const gone = signInExpiry({ state: "expired", expires_at: "2026-12-01T00:00:00.000Z", days_remaining: 0 }, accounts);
-    assert.deepEqual([gone?.tone, gone?.text, gone?.account], ["danger", "Sign-in expired", null]);
+    assert.deepEqual([gone?.tone, gone?.text, gone?.account], ["danger", "Expired", null]);
     // An account being removed is no remedy.
     assert.equal(signInExpiry({ state: "expiring", expires_at: "2026-12-16T08:00:00.000Z", days_remaining: 2 }, [account(2, "2026-12-16T08:00:00.000Z", "removing")])?.account, null);
   });

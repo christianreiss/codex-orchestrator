@@ -59,7 +59,7 @@ test("each engine tab names its credential check, and Claude's sign-in expiry wi
   await expect(page.getByTestId("credential-check-error")).toHaveText("Claude Beta failed its check: invalid_grant");
   // The expiry needs the operator: warning tone, the account named, the console sign-in as the remedy (never `/login`).
   const expiry = page.getByTestId("summary-sign-in-expiry");
-  await expect(expiry).toContainText("Sign-in expires in 2 days (Claude Beta)");
+  await expect(expiry).toContainText("Sign-in expiry in 2 days (Claude Beta)");
   await expect(expiry.locator(".text-warning")).toHaveCount(1);
   await expect(expiry).not.toContainText("/login");
   await expiry.getByRole("button", { name: "Sign in as Claude Beta…" }).click();
@@ -81,8 +81,9 @@ test("without auth.manage the check is read only and says why", async ({ page })
   const button = page.getByTestId("summary-credential-check").getByRole("button", { name: "Check Claude now" });
   await expect(button).toBeDisabled();
   await expect(button).toHaveAttribute("title", "Read only. Changing this needs auth.manage.");
-  // The remedy is named, but no sign-in is offered to a role that cannot start one.
-  await expect(page.getByTestId("summary-sign-in-expiry")).toContainText("Renew it with Sign in… in the account's actions.");
+  // No sign-in is offered to a role that cannot start one; the line says what renewing needs.
+  await expect(page.getByTestId("summary-sign-in-expiry")).toContainText("Renewing it needs auth.manage.");
+  await expect(page.getByTestId("summary-sign-in-expiry").getByRole("button")).toHaveCount(0);
   expect(runs).toEqual([]);
 });
 

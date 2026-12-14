@@ -507,8 +507,12 @@ function checkedTime(account: ProviderAccount, label = "Last checked"): StatusTi
 }
 
 const NOT_A_TARGET = "so it is not used as a switch target until a check proves it";
-/** The action of the one warning case (`loginUnchecked`): nothing else renews a resting login. */
-const VERIFY_NOW = "Verify in its actions proves it now.";
+/**
+ * The action of the one warning case (`loginUnchecked`): nothing else renews a resting login. With
+ * sessions on it Verify does not spend the refresh token a host may still hold, so it is not offered.
+ */
+const verifyNow = (account: ProviderAccount, tone: AccountTone): string =>
+  tone === "warning" && !account.sessions.length ? " Verify in its actions proves it now." : "";
 const HOST_RENEWS = "A host that uses it renews it; if the provider refuses, it shows Sign-in needed.";
 
 /** "Sign-in in use" in words, by why the login is not proven (`proof_gap`); absolute times go in `times`. */
@@ -609,11 +613,11 @@ export function accountStatus(account: ProviderAccount, engineOn: boolean, poolC
     case "in_use":
       return { tone: "neutral", label: "Sign-in in use", detail: inUseDetail(account, now) + tail(), times: [...checkedTime(account), ...accessTime(account, now)], signIn: false };
     case "unchecked":
-      return { tone, label: "Sign-in not checked", detail: uncheckedDetail(account, now) + (tone === "warning" ? ` ${VERIFY_NOW}` : "") + tail(), times: [...checkedTime(account), ...accessTime(account, now)], signIn: false };
+      return { tone, label: "Sign-in not checked", detail: uncheckedDetail(account, now) + verifyNow(account, tone) + tail(), times: [...checkedTime(account), ...accessTime(account, now)], signIn: false };
     case "unproven":
       return {
         tone, label: "Sign-in not recently checked",
-        detail: `Not proven right now: ${proofGapText(account.proof_gap)}. It is not used as a switch target until a check proves it; sessions already on it carry on.${tone === "warning" ? ` ${VERIFY_NOW}` : ""}${tail()}`,
+        detail: `Not proven right now: ${proofGapText(account.proof_gap)}. It is not used as a switch target until a check proves it; sessions already on it carry on.${verifyNow(account, tone)}${tail()}`,
         times: [...checkedTime(account), ...accessTime(account, now)], signIn: false,
       };
     case "ok":

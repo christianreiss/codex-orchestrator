@@ -43,7 +43,7 @@ export function engineCheck(runner: RunnerStatus | null, engine: Engine, running
 
 export interface SignInExpiry {
   tone: "danger" | "warning";
-  /** "Sign-in expired", "Sign-in expires in 2 days". */
+  /** The value after the "Sign-in expiry" label: "Expired", "in 2 days". */
   text: string;
   at: string | null;
   /** The account whose refresh token it is, when one matches the expiry (to offer its Sign in…). */
@@ -63,7 +63,7 @@ export function signInExpiry(expiry: LoginExpiry | null | undefined, accounts: r
   const account = Number.isFinite(end)
     ? (accounts.find((a) => a.state !== "removing" && a.refresh_expires_at && Math.abs(Date.parse(a.refresh_expires_at) - end) < 60_000) ?? null)
     : null;
-  if (expiry.state === "expired") return { tone: "danger", text: "Sign-in expired", at, account };
+  if (expiry.state === "expired") return { tone: "danger", text: "Expired", at, account };
   const days = expiry.days_remaining;
-  return { tone: "warning", text: days === null ? "Sign-in expires soon" : `Sign-in expires in ${days} ${days === 1 ? "day" : "days"}`, at, account };
+  return { tone: "warning", text: days === null ? "soon" : `in ${days} ${days === 1 ? "day" : "days"}`, at, account };
 }

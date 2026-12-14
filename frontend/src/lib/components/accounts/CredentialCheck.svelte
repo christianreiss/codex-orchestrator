@@ -7,7 +7,7 @@
    * sign-in as its remedy. Read with `admin.read` (`GET /admin/runner`); without it, or while the
    * read fails, the item is left out (the Overview owns the check service's health).
    */
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
   import { authStore } from "#lib/stores/auth.ts";
   import { readOnlyReason } from "#lib/auth/capabilities.ts";
@@ -18,7 +18,7 @@
     createRunClaudeRunnerMutation, createRunCodexRunnerMutation, createRunGrokRunnerMutation, createRunKimiRunnerMutation,
     runnerKeys, type RunnerRunResult, type RunnerStateResponse,
   } from "#lib/api/runner.ts";
-  import type { ProviderAccount } from "#lib/api/accounts.ts";
+  import { accountsKeys, type ProviderAccount } from "#lib/api/accounts.ts";
   import { ENGINE_META, type Engine } from "#lib/constants/engines.ts";
   import { runnerEngineStatus } from "#lib/components/dashboard/runner-state.ts";
   import { formatDateTime } from "#lib/utils/format.ts";
@@ -40,6 +40,7 @@
     codex: createRunCodexRunnerMutation(), claude: createRunClaudeRunnerMutation(), grok: createRunGrokRunnerMutation(), kimi: createRunKimiRunnerMutation(),
   };
   const run = $derived(mutations[engine]);
+  const qc = useQueryClient();
   const label = $derived(ENGINE_META[engine].label);
   const status = $derived(runner.data?.runner ?? null);
   const check = $derived(status ? engineCheck(status, engine, run.isPending) : null);
@@ -54,6 +55,8 @@
         else toast.error(data.reason || data.detail || `${label} credential check failed`);
       },
       onError: (err: Error) => toast.error(err.message || `${label} credential check could not start`),
+      // A check can change the verdict the account rows show below.
+      onSettled: () => { void qc.invalidateQueries({ queryKey: accountsKeys.all() }); },
     });
   }
 </script>
@@ -74,7 +77,7 @@
 {/if}
 {#if expiry}
   <div class="flex flex-wrap items-baseline gap-x-1.5" data-testid="summary-sign-in-expiry">
-    <dt class="text-muted-foreground">Sign-in</dt>
+    <dt class="text-muted-foreground">Sign-in expiry</dt>
     <dd class={cn("font-medium", expiry.tone === "danger" ? "text-destructive" : "text-warning")}>
       {expiry.text}{#if expiry.account}{" "}<span class="font-normal">({displayName(expiry.account)})</span>{/if}
     </dd>
@@ -82,8 +85,10 @@
     <dd class="text-muted-foreground">
       {#if expiry.account && onSignIn && canRun}
         <Button variant="link" size="sm" class="h-auto min-h-6 p-0 pointer-coarse:min-h-11" onclick={() => onSignIn(expiry.account!)}>Sign in as {displayName(expiry.account)}…</Button>
-      {:else}
+      {:else if canRun}
         Renew it with Sign in… in the account's actions.
+      {:else}
+        Renewing it needs auth.manage.
       {/if}
     </dd>
   </div>
