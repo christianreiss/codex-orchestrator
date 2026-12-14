@@ -55,7 +55,7 @@ export async function measurePage(page: Page, route: string, width: number, text
     if (want.rows) {
       const selector = location.pathname.endsWith("/agents")
         ? 'section[aria-label="Conversation list"] li'
-        : 'tr[data-host-id], ul[aria-label="Hosts"] > li';
+        : 'tr[data-host-id], ul[aria-label="Hosts"] > li, li[data-host-id]';
       const rows = [...document.querySelectorAll(selector)].filter(visible);
       const first = rows[0]?.getBoundingClientRect();
       out.firstRow = {
