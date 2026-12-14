@@ -125,6 +125,15 @@ export interface HostDetailRow<Time = string> extends HostRowCommon<Time> {
   effective_auto_update_enabled: boolean;
   /** Always null. Kept until the announced removal (FE-09). */
   auto_update_label: null;
+  /** A temporary host: removed 2 hours after its last contact unless it is kept (`POST /admin/hosts/:id/temporary`). */
+  temporary: boolean;
+  /**
+   * When the pruner removes the host if nothing changes, from its own rules (`services/host-pruning.ts`);
+   * null when no rule applies (inactivity pruning off, a connected installed host, reconnect grace).
+   */
+  removal_at: string | null;
+  /** The rule behind `removal_at`: the temporary expiry, the inactivity window, or never installed. */
+  removal_reason: 'temporary' | 'inactive' | 'not_installed' | null;
 }
 
 /** `overview` of `GET /admin/hosts/:id/detail`: the fleet's targets and settings. */

@@ -201,6 +201,32 @@ describe('GET /admin/hosts', () => {
     } finally { await local.close(); }
   });
 
+  it('says when the pruner removes the host, from the pruner\'s own rules (D-7)', async () => {
+    const db = createDbFake();
+    const now = Date.now();
+    const expiresAt = new Date(now + 90 * 60_000).toISOString();
+    const lastContactAt = new Date(now - 25 * 86_400_000).toISOString();
+    const createdAt = new Date(now - 10 * 60_000).toISOString();
+    seedHost(db, { id: 7, fqdn: 'vm.example.org', engines: 'codex', expiresAt });
+    seedHost(db, { id: 8, fqdn: 'idle.example.org', engines: 'codex', lastContactAt });
+    seedHost(db, { id: 9, fqdn: 'new.example.org', engines: 'codex', apiCalls: 0, lastContactAt: null, createdAt });
+    seed(db, versions, { name: 'inactivity_window_days', version: '30', updatedAt: at });
+    const local = Fastify({ logger: false });
+    await local.register(cookie); await local.register(requestIdPlugin); await local.register(envelopePlugin);
+    local.decorate('requireAdmin', async () => undefined); local.decorate('resolveAdmin', async () => null);
+    await registerAdminOverviewRoutes(local, { db: db as never, env: { ...loadTestEnv(), ADMIN_WS_ENABLED: false }, keyring: testKeyring() });
+    try {
+      const detail = async (id: number) => (await local.inject({ method: 'GET', url: `/admin/hosts/${id}/detail` })).json().data.host;
+      expect(await detail(7)).toMatchObject({ temporary: true, removal_reason: 'temporary', removal_at: expiresAt });
+      expect(await detail(8)).toMatchObject({
+        temporary: false, removal_reason: 'inactive', removal_at: new Date(Date.parse(lastContactAt) + 30 * 86_400_000 + 1).toISOString(),
+      });
+      expect(await detail(9)).toMatchObject({
+        temporary: false, removal_reason: 'not_installed', removal_at: new Date(Date.parse(createdAt) + 30 * 60_000 + 1).toISOString(),
+      });
+    } finally { await local.close(); }
+  });
+
   it('returns independent Grok host metadata and release freshness in the detail response', async () => {
     const db = createDbFake();
     const fetchedAt = new Date().toISOString();

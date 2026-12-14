@@ -6,6 +6,8 @@ import { stageUpdate } from '../../../control-plane/state/rows.js';
 import { adminAudit } from '../../../control-plane/state/admin.js';
 import { hostPresenceViews } from '../../../services/host-presence.js';
 import { pruneHosts } from '../../../services/host-lifecycle.js';
+import { HOST_CHECKPOINTS_SINCE, HOST_REMOVAL_REASON, hostPruneGrace, hostRemovalForecast, pruneWindowDays } from '../../../services/host-pruning.js';
+import { hostActivity } from '../../../control-plane/state/host-activity.js';
 import { ProviderAccountsService } from '../../../services/provider-accounts.js';
 import { createPooledAuthStoreService as createCanonicalAuthStoreService } from '../../../services/pooled-auth-store.js';
 /**
@@ -546,6 +548,10 @@ kimi_recent_digests: [],
       [ENGINE_GROK]: grokCanonical?.sha256 ?? null,
       [ENGINE_KIMI]: kimiCanonical?.sha256 ?? null,
     });
+    // The pruner's own rules and inputs: the page says when the host goes, never a second rule.
+    const owner = ownerRuntimeFor(ctx.db);
+    const removal = hostRemovalForecast(h, pruneWindowDays(inactivityWindowDays), hostActivity(owner, h.id),
+      hostPruneGrace(owner), ownedSnapshot().setting(HOST_CHECKPOINTS_SINCE));
     return ok({
       host: {
         id: Number(h.id),
@@ -612,6 +618,9 @@ kimi_recent_digests: [],
         auto_update_label: null,
         config_version: Number(h.configVersion ?? 0),
         ...installerState(installerRows[0]),
+        temporary: Boolean(h.expiresAt),
+        removal_at: removal ? new Date(removal.at).toISOString() : null,
+        removal_reason: removal ? HOST_REMOVAL_REASON[removal.rule] : null,
       } satisfies HostDetailRow<Date>,
       overview: {
         versions: {

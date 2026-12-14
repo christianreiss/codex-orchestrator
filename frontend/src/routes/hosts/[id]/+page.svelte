@@ -16,6 +16,7 @@
   import DeleteHost from "#lib/components/hosts/detail/DeleteHost.svelte";
   import EnginesSection from "#lib/components/hosts/detail/EnginesSection.svelte";
   import HostAttention from "#lib/components/hosts/detail/HostAttention.svelte";
+  import HostRemovalNotice from "#lib/components/hosts/detail/HostRemovalNotice.svelte";
   import RtkSettings from "#lib/components/settings/RtkSettings.svelte";
   import InstallCommand from "#lib/components/hosts/detail/InstallCommand.svelte";
   import NetworkSection from "#lib/components/hosts/detail/NetworkSection.svelte";
@@ -74,7 +75,7 @@
     {#snippet actions()}
       <InstallCommand bind:this={installer} {id} fqdn={host.fqdn} curlInsecure={host.curl_insecure} {host} />
     {/snippet}
-    {#snippet subheader()}<HostStatusStrip {host} {now} />{/snippet}
+    {#snippet subheader()}<HostStatusStrip {host} {now} /><HostRemovalNotice {host} {id} {now} />{/snippet}
 
     <HostAttention {items} onInstall={() => void installer?.mint()} />
     <!-- Every setting is folded under one summary that names the values; a deep link inside opens it. -->

@@ -82,3 +82,50 @@ export function hostPruneDeadlines(
     deadlines.never_provisioned = Math.max(after, Math.max(activity, created) + UNPROVISIONED_HOST_MS + 1);
   return deadlines;
 }
+
+/** `inactivity_window_days` as pruning reads it: default 30, clamped 0..60 (0 turns inactivity pruning off). */
+export function pruneWindowDays(raw: unknown): number {
+  const days = Number(raw ?? 30);
+  return Number.isFinite(days) ? Math.max(0, Math.min(60, days)) : 30;
+}
+
+export type HostPruneRule = keyof ReturnType<typeof hostPruneDeadlines>;
+
+/**
+ * The rules that can remove this host, in the order pruning checks them. An open connection keeps a
+ * host until it expires: only the temporary-host expiry removes a connected host. Rules that cannot
+ * fire (no deadline, reconnect grace, open transport) are left out.
+ */
+export function hostPruneRules(
+  host: HostRow,
+  days: number,
+  activity: { connected: boolean; lastAt: number | null },
+  grace: number,
+  since: string | null,
+): Array<{ rule: HostPruneRule; at: number }> {
+  const deadlines = hostPruneDeadlines(host, days, activity.lastAt, grace, since);
+  return (Object.keys(deadlines) as HostPruneRule[])
+    .filter((rule) => Number.isFinite(deadlines[rule]) && (rule === 'expired' || !activity.connected))
+    .map((rule) => ({ rule, at: deadlines[rule] }));
+}
+
+/** How the host detail names each rule (`removal_reason`). */
+export const HOST_REMOVAL_REASON = {
+  expired: 'temporary',
+  inactive: 'inactive',
+  never_provisioned: 'not_installed',
+} as const satisfies Record<HostPruneRule, string>;
+
+/** When pruning removes this host if nothing changes, and under which rule; null when no rule applies. */
+export function hostRemovalForecast(
+  host: HostRow,
+  days: number,
+  activity: { connected: boolean; lastAt: number | null },
+  grace: number,
+  since: string | null,
+): { rule: HostPruneRule; at: number } | null {
+  let next: { rule: HostPruneRule; at: number } | null = null;
+  for (const candidate of hostPruneRules(host, days, activity, grace, since))
+    if (!next || candidate.at < next.at) next = candidate;
+  return next;
+}

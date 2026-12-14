@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { SuccessIcon, WarningIcon } from "#lib/verdict/tone-icons.ts";
+  import { WarningIcon } from "#lib/verdict/tone-icons.ts";
   /**
    * "Needs attention": the calls to action for this host, each with the button named for what it
    * does (C1: a waiting access request, or the install command for a never-contacted host). The
@@ -27,7 +27,8 @@
 
 <Section title="Needs attention">
   {#if items.length === 0}
-    <p class="flex items-center gap-2 text-body text-muted-foreground"><SuccessIcon class="h-4 w-4 text-success" /> Nothing needs attention.</p>
+    <!-- Plain muted text, no glyph: an empty list is no result to celebrate (C1). -->
+    <p class="text-body text-muted-foreground" data-testid="host-attention-empty">Nothing needs attention.</p>
   {:else}
     <ul class="divide-y rounded-md border" aria-label="Needs attention on this host">
       {#each items as item (item.id)}

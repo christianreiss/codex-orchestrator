@@ -487,6 +487,7 @@ Admin routes:
     - Delete host: `DELETE /admin/hosts/{id}`.
     - Toggle roaming: `POST /admin/hosts/{id}/roaming` (`allow` bool).
     - Toggle secure flag: `POST /admin/hosts/{id}/secure` (`secure` bool).
+    - Keep a temporary host: `POST /admin/hosts/{id}/temporary` (`{temporary: false}` only; clears the 2-hour expiry).
     - Toggle VIP: `POST /admin/hosts/{id}/vip` (`vip` bool). Turning it on also needs `hosts.security_transition` in both authorization modes, because a VIP host can be a System Spawn source; turning it off needs `hosts.manage`.
     - Per-host auto-update override: `POST /admin/hosts/{id}/auto-update` (tri-state; null inherits the fleet flag).
     - Toggle engines: `POST /admin/hosts/{id}/engines` (`hosts.security_transition`; a host keeps at least one engine).

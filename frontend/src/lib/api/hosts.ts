@@ -132,6 +132,17 @@ export function createReleaseIpBindingMutation(qc: QueryClient) {
   }));
 }
 
+/** "Keep host": a temporary host stops being temporary; the ordinary pruning rules still apply. */
+export function createKeepHostMutation(qc: QueryClient) {
+  return createMutation<{ host: HostDetail }, ApiError, { id: number | string }>(() => ({
+    mutationFn: ({ id }) => api.post<{ host: HostDetail }>(`/admin/hosts/${id}/temporary`, { temporary: false }),
+    onSuccess: (_data, vars) => {
+      void qc.invalidateQueries({ queryKey: hostsKeys.detail(vars.id) });
+      void qc.invalidateQueries({ queryKey: hostsKeys.list() });
+    },
+  }));
+}
+
 export function createMintInstallerMutation(qc: QueryClient) {
   return createMutation<
     HostInstallerResponse,
