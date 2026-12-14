@@ -86,6 +86,21 @@ class SearchUiTest {
         if (query != null) compose.onNodeWithTag("search-field").performTextReplacement(query)
     }
     private fun waitFor(tag: String, timeout: Long = 10_000) = compose.waitForTag(tag, timeout)
+
+    /**
+     * Waits for a list row's inline answer button. A two-pane window opens the first Needs-you chat on arrival and then
+     * shows its answers in the decision bar instead (no second set in the selected row), so the chat is closed first.
+     */
+    private fun waitForChoice(tag: String) {
+        compose.waitUntil(10_000) { compose.exists(tag) || (compose.exists("pane-list") && compose.exists("screen-conversation")) }
+        // Back out of the opened chat (and of anything stacked above the list) until the row's own answers show.
+        var presses = 0
+        while (!compose.exists(tag) && presses++ < 3) {
+            scenario!!.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            runCatching { compose.waitUntil(3_000) { compose.exists(tag) } }
+        }
+        waitFor(tag)
+    }
     private fun unread(): Map<String, Int> = server.graph.unread.snapshot.value.counts
     private fun transcriptReads() = server.requests.count { it.method == "GET" && it.path.matches(Regex("/agents/[^/]+/events")) }
     private fun results() = compose.onNodeWithTag("search-results")
@@ -153,17 +168,20 @@ class SearchUiTest {
         start()
         compose.waitUntil(10_000) { unread()[session] == 1 }
         val ledger = unread()
+        // A two-pane window opens the waiting chat by itself (one transcript read per visit); only searching must not read.
+        val readsBeforeSearch = transcriptReads()
         compose.onNodeWithTag("search-field").performTextReplacement("build-02")
         waitFor("search-agent:$session")
         waitFor("search-hit:0", 15_000)
         compose.onNodeWithTag("search-field").performTextReplacement("")
         waitFor("search-recent")
+        Assert.assertEquals("searching reads no transcript", readsBeforeSearch, transcriptReads())
         back()
         waitFor("inbox-tab-agents")
         compose.onNodeWithTag("inbox-tab-agents").performClick()
-        waitFor("choice:$session:staging")
+        waitForChoice("choice:$session:staging")
         Assert.assertEquals("search does not acknowledge", ledger, unread())
-        Assert.assertEquals(0, transcriptReads())
+        if (!compose.exists("pane-list")) Assert.assertEquals(0, transcriptReads())
     }
 
     @Test fun closedConferencesMoveFromActiveToReadableHistory() {

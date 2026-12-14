@@ -193,6 +193,21 @@ class InboxUiTest {
     private fun launch() { scenario = ActivityScenario.launch(MainActivity::class.java) }
     private fun start() { server.seedPairing(); launch(); compose.waitForTag("agent:$session", 20_000); compose.waitUntil(10_000) { server.liveOpen() } }
     private fun waitFor(tag: String, timeout: Long = 10_000) = compose.waitForTag(tag, timeout)
+
+    /**
+     * Waits for a list row's inline answer button. A two-pane window opens the first Needs-you chat on arrival and then
+     * shows its answers in the decision bar instead (no second set in the selected row), so the chat is closed first.
+     */
+    private fun waitForChoice(tag: String) {
+        compose.waitUntil(10_000) { compose.exists(tag) || (compose.exists("pane-list") && compose.exists("screen-conversation")) }
+        // Back out of the opened chat (and of anything stacked above the list) until the row's own answers show.
+        var presses = 0
+        while (!compose.exists(tag) && presses++ < 3) {
+            scenario!!.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            runCatching { compose.waitUntil(3_000) { compose.exists(tag) } }
+        }
+        waitFor(tag)
+    }
     private fun tab(name: String) {
         waitFor("inbox-tab-$name", 15_000)
         compose.onNodeWithTag("inbox-tab-$name").performClick()
@@ -255,7 +270,7 @@ class InboxUiTest {
         InboxFleet.question(fleet.agent("idle"), "Choose a target.", "Staging", "Production")
         changed()
         tab("agents")
-        waitFor("choice:idle:staging")
+        waitForChoice("choice:idle:staging")
         compose.onNodeWithText("Choose a target.").assertExists()
         compose.screenshot("inbox-needs-you")
         compose.onNodeWithTag("choice:idle:staging").performClick()
@@ -542,7 +557,7 @@ class InboxUiTest {
         InboxFleet.question(fleet.agent("work"), "Ship it?", "Yes", "Later")
         changed()
         waitFor("section:needsyou")
-        waitFor("choice:work:yes")
+        waitForChoice("choice:work:yes")
         compose.gone("section:working")
         compose.gone("inbox-nothing-needs-you")
         Assert.assertEquals("one row for the agent, under Needs you", 1, compose.onAllNodes(hasTestTag("agent:work")).fetchSemanticsNodes().size)
@@ -568,7 +583,7 @@ class InboxUiTest {
         server.seedPairing(); launch()
         waitFor("agent:idle", 20_000)
         tab("agents")
-        waitFor("choice:idle:staging")
+        waitForChoice("choice:idle:staging")
         compose.screenshot("inbox-question-alone")
         // The outstanding request stays under Needs you even when no agent is left to list.
         compose.waitUntil(10_000) { server.liveOpen() }
@@ -587,7 +602,7 @@ class InboxUiTest {
         start()
         waitFor("agent:ask")
         tab("agents")
-        waitFor("choice:ask:staging")
+        waitForChoice("choice:ask:staging")
         listOf("staging", "production", "both").forEach { compose.onNodeWithTag("choice:ask:$it").assertExists() }
         Assert.assertEquals("the agent is not also listed below", 1, compose.onAllNodesWithTag("agent:ask").fetchSemanticsNodes().size)
     }
@@ -687,7 +702,7 @@ class InboxUiTest {
         server.respond("POST", "/agents/idle/prompts/p1/answer") { CompanionTestServer.error(409, "agent_offline") }
         start()
         tab("agents")
-        waitFor("choice:idle:staging")
+        waitForChoice("choice:idle:staging")
         compose.onNodeWithTag("choice:idle:staging").performClick()
         compose.waitUntil(15_000) { tagged("failed-send:") }
         // The row shows what was not sent, so Discard is an informed choice.
