@@ -55,8 +55,14 @@ export interface GitWorktreeRow {
   target_branch: string | null;
   /** True when Agent Messaging supplied a live address for this worktree. */
   agent_address_bound: boolean;
+  /** Last register or merge request; not a liveness signal. */
   heartbeat_at: string;
-  expires_at: string;
+  /** Null for a registration held by its connected session. */
+  expires_at: string | null;
+  /** `uncertain` = the owning session is disconnected; it frees itself if it does not return. */
+  status?: "active" | "uncertain";
+  ownership_mode?: string;
+  uncertainty_reason?: string | null;
 }
 
 export interface GitLeaseRow {
@@ -74,6 +80,9 @@ export interface GitLeaseRow {
 export interface GitRequestRow extends GitLeaseRow {
   model: string | null;
   completed_at: string | null;
+  /** What the agent reported on release; null when it never did. */
+  reported_outcome?: "merged" | "aborted" | "unknown" | null;
+  reported_target_head_sha?: string | null;
 }
 
 export interface GitStaleWorktreeRow {
@@ -83,8 +92,8 @@ export interface GitStaleWorktreeRow {
   engine: string | null;
   branch: string | null;
   task: string | null;
-  /** `abandoned` = the fleet saw its session end. `expired` = it just went quiet. */
-  status: "expired" | "abandoned" | "superseded";
+  /** `abandoned` = the fleet saw its session end. `expired` = it just went quiet. `released` = ended by git_release or an operator. */
+  status: "expired" | "abandoned" | "superseded" | "released";
   last_seen_at: string;
   released_at: string | null;
 }

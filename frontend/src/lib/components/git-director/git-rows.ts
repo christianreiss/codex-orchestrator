@@ -32,12 +32,40 @@ export function repoName(path: string): string {
   return path.split("/").filter(Boolean).at(-1) ?? path;
 }
 
-export function verdictVariant(verdict: GitVerdict | string): "success" | "warning" | "destructive" | "secondary" {
-  return verdict === "allow" ? "success" : verdict === "wait" ? "warning" : verdict === "deny" ? "destructive" : "secondary";
+/** A waiting request resolves itself on the agent's next poll, so it is information, not a warning. */
+export function verdictVariant(verdict: GitVerdict | string): "success" | "info" | "destructive" | "secondary" {
+  return verdict === "allow" ? "success" : verdict === "wait" ? "info" : verdict === "deny" ? "destructive" : "secondary";
 }
 
 export function staleLabel(status: GitStaleWorktreeRow["status"]): string {
-  return status === "superseded" ? "Reassigned" : status === "abandoned" ? "Session ended" : "Went quiet";
+  return status === "superseded" ? "Reassigned" : status === "abandoned" ? "Session ended" : status === "released" ? "Released" : "Went quiet";
+}
+
+/** What History says about a finished decision: the agent's report when there is one to give. */
+export function requestOutcome(request: Pick<GitRequestRow, "verdict" | "reported_outcome" | "reported_target_head_sha">): string | null {
+  if (request.verdict !== "allow") return null;
+  if (request.reported_outcome === "merged") return request.reported_target_head_sha ? `Merged at ${request.reported_target_head_sha.slice(0, 8)}` : "Merged";
+  if (request.reported_outcome === "aborted") return "Aborted";
+  if (request.reported_outcome === "unknown") return "Agent reported an unknown outcome";
+  return "Outcome not reported";
+}
+
+/** The instant a History entry belongs at: when it ended, else when it was asked or last seen. */
+export function historyTime(row: GitRow): string {
+  if (row.kind === "recent") return row.request.completed_at ?? row.request.requested_at;
+  if (row.kind === "stale") return row.stale.released_at ?? row.stale.last_seen_at;
+  return "";
+}
+
+/** Branch cell: source branch → target branch, from the registration the request came from. */
+export function mergeBranches(clone: GitCloneRow, request: Pick<GitLeaseRow, "worktree_id" | "target_branch">): { source: string | null; requester: string | null } {
+  const worktree = clone.worktrees.find((w) => w.worktree_id === request.worktree_id);
+  const retired = clone.stale.find((w) => w.worktree_id === request.worktree_id);
+  const who = worktree ?? retired;
+  return {
+    source: who?.branch ?? null,
+    requester: who ? `${who.username}${who.engine ? ` · ${who.engine}` : ""}` : null,
+  };
 }
 
 const matcher = (query: string) => (...values: (string | null | undefined)[]) => values.join(" ").toLowerCase().includes(query.trim().toLowerCase());
@@ -68,6 +96,8 @@ export function buildGitRows(clones: GitCloneRow[], view: GitView, query: string
       }
     }
   }
+  // History reads in time order across every clone and kind.
+  if (view === "history") rows.sort((a, b) => historyTime(b).localeCompare(historyTime(a)));
   return rows;
 }
 

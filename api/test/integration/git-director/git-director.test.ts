@@ -904,12 +904,43 @@ describe.skipIf(!handle)('git director against a real database', () => {
     expect(listed[0]!['worktrees']).toEqual(await helpers['worktreeWire']!(owner.db, clone, now));
     const leasesById = (rows: unknown) => [...(rows as Array<Record<string, unknown>>)].sort((a, b) => String(a['request_id']).localeCompare(String(b['request_id'])));
     expect(leasesById(listed[0]!['leases'])).toEqual(leasesById(await helpers['leaseWire']!(owner.db, clone, now)));
-    expect(listed[0]!['stale']).toEqual(await helpers['staleWire']!(owner.db, clone, now));
-    expect((listed[0]!['recent'] as unknown[]).length).toBe(25);
+    expect(listed[0]!['stale']).toEqual(await helpers['adminStaleWire']!(owner.db, clone, now));
+    // Only decisions that are over, newest first, one page of them (the working set bounds older history).
+    const recentRows = listed[0]!['recent'] as Array<Record<string, unknown>>;
+    expect(recentRows.length).toBeGreaterThan(20);
+    expect(recentRows.length).toBeLessThanOrEqual(25);
+    expect(recentRows.every((row) => row['completed_at'])).toBe(true);
     // Decisions in the same second have no defined order; compare them as sets.
     const byId = (rows: unknown) => [...(rows as Array<Record<string, unknown>>)].sort((x, y) => String(x['request_id']).localeCompare(String(y['request_id'])));
     expect(byId(listed[0]!['recent'])).toEqual(byId(await helpers['recentWire']!(owner.db, clone, now)));
     expect((listed[0]!['stale'] as Array<Record<string, unknown>>).map((w) => w['status'])).toEqual(['abandoned']);
+  });
+
+  it('shows completed decisions with what the agent reported, and released registrations, in the console history only', async () => {
+    await register(MAIN_WT);
+    await register(LINKED_WT);
+    const granted = (await requestMerge(MAIN_WT, ['api/a.ts'])) as Record<string, unknown>;
+    const waiting = (await requestMerge(LINKED_WT, ['api/a.ts'])) as Record<string, unknown>;
+    expect(waiting['verdict']).toBe('wait');
+    const cloneId = rowsOf(await exec(`SELECT id FROM git_clones WHERE host_id = ${host.id}`))[0]!['id'] as string;
+    const history = async () => {
+      const [entry] = (await svc.adminClones()).filter((row) => row['fqdn'] === FQDN);
+      return entry!;
+    };
+    // Open requests belong to Merge requests, not to History; nothing is released yet.
+    expect((await history())['recent']).toEqual([]);
+    expect((await history())['stale']).toEqual([]);
+
+    await release(MAIN_WT, { worktree_path: MAIN_WT, request_id: String(granted['request_id']), outcome: 'merged', target_head_sha: 'a'.repeat(40), deregister: true });
+    const after = await history();
+    expect((after['recent'] as Array<Record<string, unknown>>).map((row) => [row['request_id'], row['reported_outcome'], row['reported_target_head_sha']])).toEqual([
+      [granted['request_id'], 'merged', 'a'.repeat(40)],
+    ]);
+    expect((after['stale'] as Array<Record<string, unknown>>).map((row) => [row['worktree_path'], row['status']])).toEqual([[MAIN_WT, 'released']]);
+    // The agent-facing listing keeps its meaning: only registrations the sweep retired.
+    const listedForAgent = (await svc.list({ detail: 'full', include_idle: true }, host)) as Record<string, unknown>;
+    const agentClone = (listedForAgent['clones'] as Array<Record<string, unknown>>).find((row) => row['clone_id'] === cloneId)!;
+    expect((agentClone['stale'] as unknown[]).length).toBe(0);
   });
 
   it('archives a dormant clone and revives the same row when its agent returns', async () => {

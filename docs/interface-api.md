@@ -1979,7 +1979,15 @@ All four engine config GET/store routes share the revision contract: `revision` 
     rendered; registrations already recorded are retained, not dropped.
   - `GET /admin/git-director` — `{clones:[…]}`, each with its live worktrees,
     the current lease and queue per target branch, and the 25 most recent
-    verdicts carrying `decided_by` and the reason. Shares its URL with the
+    verdicts carrying `decided_by` and the reason. `recent` lists only
+    decisions that are over (`completed_at` set); each carries what the agent
+    reported on release, `reported_outcome` (`merged`, `aborted`, `unknown` or
+    null) and `reported_target_head_sha`. `stale` here also lists registrations
+    that ended with `git_release` or an operator's eviction (`status:
+    "released"`); the agent-facing `git_list` keeps its `stale` unchanged. A
+    worktree row carries `status` (`active`, or `uncertain` while its owning
+    session is disconnected) and `expires_at: null` for a registration held by
+    its connected session. Shares its URL with the
     client route, so an `Accept: text/html` request is served the SPA shell
     instead of this JSON.
   - `POST /admin/git-director/requests/{id}/decide` — `{verdict, reason?}` where
