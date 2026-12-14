@@ -13,6 +13,7 @@
     engineVersionMutation,
     versionsCheckMutation,
     versionsQuery,
+    autoUpdateQuery,
     type VersionEngine,
   } from "#lib/api/settings.ts";
   import { ENGINE_VERSION_CONFIG } from "./engine-version-config";
@@ -27,6 +28,7 @@
   const idPrefix = `${engine}-version`;
 
   const query = versionsQuery();
+  const autoUpdate = autoUpdateQuery();
   let lastSavedAt = $state<Date | null>(null);
 
   const checkM = versionsCheckMutation({
@@ -158,8 +160,12 @@
 
   {#if cfg.minVersion}
     <p class="text-caption text-muted-foreground">
-      Minimum supported version: {cfg.minVersion}. Older saved pins resolve to this baseline;
-      installed older CLIs must be updated before their next session.
+      Minimum supported version: {cfg.minVersion}. Older saved pins resolve to this baseline.
+      {#if autoUpdate.data?.enabled === false}
+        Automatic updates are off, so hosts below it need a manual update.
+      {:else}
+        Hosts below it update on their next update or cron run.
+      {/if}
     </p>
   {/if}
 
@@ -173,8 +179,8 @@
       <dd class="font-mono">{availableLatest ?? "—"}</dd>
     </div>
     <div>
-      <dt class="text-muted-foreground">Host reports</dt>
-      <dd><a class="text-primary underline underline-offset-4" href={resolve("dashboard?tab=engines#engines")}>View installed versions</a></dd>
+      <dt class="text-muted-foreground">Installed on hosts</dt>
+      <dd><a class="text-primary underline underline-offset-4" href={resolve("dashboard#engines")}>Hosts with it installed</a></dd>
     </div>
     <div class="sm:col-span-3">
       <dt class="text-muted-foreground">Mode</dt>
@@ -183,6 +189,6 @@
   </dl>
 
   <div>
-    <Button size="sm" onclick={save} disabled={!initialized || query.isError || query.isPending || setM.isPending}>{setM.isPending ? "Saving…" : `Save ${cfg.label} version`}</Button>
+    <Button size="sm" onclick={save} disabled={!initialized || !dirty || query.isError || query.isPending || setM.isPending}>{setM.isPending ? "Saving…" : `Save ${cfg.label} version`}</Button>
   </div>
 </SectionCard>

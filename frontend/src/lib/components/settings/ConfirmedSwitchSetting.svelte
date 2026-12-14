@@ -28,7 +28,7 @@
     queryKey: readonly unknown[];
     useQuery: () => CreateQueryResult<T, Error>;
     write: (enabled: boolean) => Promise<T>;
-    /** Extra lines after "Effective state"; receives the confirmed value. */
+    /** Extra lines after the switch; receives the confirmed value. */
     extra?: Snippet<[T]>;
     /** Plain sentence under the switch: what turning it off does. */
     footnote: string;
@@ -102,7 +102,8 @@
         <div class="min-w-0 space-y-1">
           <label for={`${id}-toggle`} class="text-body font-medium">{toggleLabel}</label>
           <p id={`${id}-help`} class="text-body-sm text-muted-foreground">{help}</p>
-          <p class="text-body-sm">{query.isError ? "Last confirmed state" : "Effective state"}: <strong>{query.data.enabled ? "Enabled" : "Disabled"}</strong></p>
+          <!-- The switch already shows the state; the words appear only when it cannot be trusted. -->
+          {#if query.isError}<p class="text-body-sm">Last confirmed state: <strong>{query.data.enabled ? "Enabled" : "Disabled"}</strong></p>{/if}
           {@render extra?.(query.data)}
         </div>
         {#key `${mutation.status}:${query.data.enabled}`}

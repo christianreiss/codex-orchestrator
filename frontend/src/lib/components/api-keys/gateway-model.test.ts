@@ -95,6 +95,21 @@ describe("gateway model", () => {
       assert.equal(off.serving, false);
     });
 
+    it("asks for action only when a provider key is missing or the subscription spends quota", () => {
+      // The operator's own switches are not tasks.
+      assert.equal(surfaceStatus(row(), ctx(on("codex"), true)).needsAction, false);
+      assert.equal(surfaceStatus(row({ disabled: true }), ctx(on("codex"))).needsAction, false);
+      assert.equal(surfaceStatus(row(), ctx(on())).needsAction, false);
+      const upstream = row({ source: "upstream" });
+      assert.equal(surfaceStatus(upstream, ctx(on())).needsAction, false);
+      assert.equal(surfaceStatus(upstream, ctx(on("codex"))).needsAction, false);
+      // No usable provider key, and the subscription answering in its place, are tasks.
+      assert.equal(surfaceStatus({ ...upstream, provider_keys: { active: 0, usable: 0 } }, ctx(on("codex"))).needsAction, true);
+      const noKey = row({ source: "upstream", fallback: "emulated", backend: "claude", provider_keys: { active: 0, usable: 0 } });
+      assert.equal(surfaceStatus(noKey, ctx(on("codex", "claude"))).needsAction, true);
+      assert.equal(surfaceStatus(noKey, ctx(on("codex"))).needsAction, true);
+    });
+
     it("serves under a fallback when either leg can answer", () => {
       const noKey = row({ source: "upstream", fallback: "emulated", backend: "claude", provider_keys: { active: 0, usable: 0 } });
       const degraded = surfaceStatus(noKey, ctx(on("codex", "claude")));

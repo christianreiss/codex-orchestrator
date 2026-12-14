@@ -300,6 +300,12 @@ export interface SurfaceStatus {
   detail: string;
   /** True when a request can be answered, false when it cannot, null when unknown. */
   serving: boolean | null;
+  /**
+   * The operator has something to do: a provider key is unusable or the
+   * subscription is spending quota. A switched-off API or engine is the
+   * operator's own choice (the fix is on its own switch), so it is not.
+   */
+  needsAction: boolean;
 }
 
 export interface StatusContext {
@@ -331,9 +337,10 @@ export function surfaceStatus(
     label: ctx.pending ? "Checking…" : "Status unavailable",
     detail: ctx.pending ? "Loading the API status." : "The API status could not be read.",
     serving: null,
+    needsAction: false,
   });
-  if (ctx.allTrafficOff === true) return { tone: "off", label: "All traffic off", detail: "All API traffic is disabled.", serving: false };
-  if (row.disabled) return { tone: "off", label: "Disabled", detail: `${row.base_path} is switched off.`, serving: false };
+  if (ctx.allTrafficOff === true) return { tone: "off", label: "All traffic off", detail: "All API traffic is disabled.", serving: false, needsAction: false };
+  if (row.disabled) return { tone: "off", label: "Disabled", detail: `${row.base_path} is switched off.`, serving: false, needsAction: false };
   if (ctx.allTrafficOff === undefined) return unknown();
 
   const backend = route.backend;
@@ -343,9 +350,10 @@ export function surfaceStatus(
     label,
     detail: `${backend ? engineName(backend) : "The engine"} is switched off fleet-wide.`,
     serving: false,
+    needsAction: false,
   });
   if (route.answer === "emulated") {
-    if (subscription === true) return { tone: "ok", label: "Enabled", detail: `Answered by a ${backend ? engineName(backend) : "subscription"} subscription.`, serving: true };
+    if (subscription === true) return { tone: "ok", label: "Enabled", detail: `Answered by a ${backend ? engineName(backend) : "subscription"} subscription.`, serving: true, needsAction: false };
     if (subscription === false) return subscriptionOff("Default engine off");
     return unknown();
   }
@@ -356,15 +364,15 @@ export function surfaceStatus(
   // The provider leg: a usable key and the provider's engine switched on.
   const upstream: boolean | undefined = usable === 0 || gateOn === false ? false : gateOn;
   const why = usable === 0 ? `No usable ${provider} key is stored.` : `${engineName(gate)} is switched off fleet-wide, which also stops the ${provider} key path.`;
-  if (upstream === true) return { tone: "ok", label: "Enabled, provider API key", detail: `Forwarded to ${provider} with a stored provider key.`, serving: true };
+  if (upstream === true) return { tone: "ok", label: "Enabled, provider API key", detail: `Forwarded to ${provider} with a stored provider key.`, serving: true, needsAction: false };
   if (route.answer === "upstream") {
-    if (upstream === false) return { tone: "off", label: usable === 0 ? "No usable provider key" : "Engine off", detail: why, serving: false };
+    if (upstream === false) return { tone: "off", label: usable === 0 ? "No usable provider key" : "Engine off", detail: why, serving: false, needsAction: usable === 0 };
     return unknown();
   }
   // Provider API key, then subscription.
-  if (upstream === undefined) return subscription === true ? { tone: "ok", label: "Enabled", detail: "A provider key or the subscription answers.", serving: true } : unknown();
-  if (subscription === true) return { tone: "degraded", label: "Enabled, subscription answers", detail: `${why} The ${engineName(backend!)} subscription answers instead and spends its quota.`, serving: true };
-  if (subscription === false) return { tone: "off", label: usable === 0 ? "No usable provider key, engine off" : "Engine off", detail: `${why} ${engineName(backend!)} is switched off too, so the fallback cannot answer.`, serving: false };
+  if (upstream === undefined) return subscription === true ? { tone: "ok", label: "Enabled", detail: "A provider key or the subscription answers.", serving: true, needsAction: false } : unknown();
+  if (subscription === true) return { tone: "degraded", label: "Enabled, subscription answers", detail: `${why} The ${engineName(backend!)} subscription answers instead and spends its quota.`, serving: true, needsAction: true };
+  if (subscription === false) return { tone: "off", label: usable === 0 ? "No usable provider key, engine off" : "Engine off", detail: `${why} ${engineName(backend!)} is switched off too, so the fallback cannot answer.`, serving: false, needsAction: usable === 0 };
   return unknown();
 }
 

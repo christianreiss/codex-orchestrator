@@ -289,7 +289,7 @@
     {/snippet}
     {#snippet actions()}
       <EndpointSummary onSelect={(next) => (vendor = next)} />
-      <Button onclick={onCreate}><Plus class="h-4 w-4" />New key</Button>
+      <Button onclick={onCreate} disabled={!canManage} title={canManage ? undefined : missingCapabilityReason("keys.manage")}><Plus class="h-4 w-4" />New key</Button>
     {/snippet}
   </Toolbar>
 
@@ -308,7 +308,7 @@
     emptyDescription="Issue a key for each application that calls the fleet API."
     caption="API keys"
   >
-    {#snippet emptyAction()}<Button variant="outline" onclick={onCreate}><Plus class="h-4 w-4" />New key</Button>{/snippet}
+    {#snippet emptyAction()}<Button variant="outline" onclick={onCreate} disabled={!canManage} title={canManage ? undefined : missingCapabilityReason("keys.manage")}><Plus class="h-4 w-4" />New key</Button>{/snippet}
     {#snippet head()}
       <SortableHead label="Name" active={sortKey === "name"} dir={sortDir} onclick={() => onSort("name")} />
       <Table.Head>API</Table.Head>
@@ -360,8 +360,9 @@
         </Table.Cell>
         <Table.Cell>
           <Switch
-            checked={active}
-            disabled={toggleMutation.isPending}
+            checked={active && !expired}
+            disabled={toggleMutation.isPending || !canManage || expired}
+            title={!canManage ? missingCapabilityReason("keys.manage") : expired ? "Expired keys no longer authenticate." : undefined}
             aria-label={`Active: ${record.name}`}
             onCheckedChange={(next) => toggleMutation.mutate({ engine: record.format, id: Number(record.id), active: next })}
           />
@@ -394,7 +395,7 @@
                 reason: canManage ? undefined : missingCapabilityReason("keys.manage"),
                 onClick: () => { routingTarget = record; routingOpen = true; },
               },
-              { label: "Revoke key", icon: Trash2, destructive: true, onClick: () => { revokeTarget = record; revokeOpen = true; } },
+              { label: "Revoke key", icon: Trash2, destructive: true, disabled: !canManage, reason: canManage ? undefined : missingCapabilityReason("keys.manage"), onClick: () => { revokeTarget = record; revokeOpen = true; } },
             ]}
           />
         </Table.Cell>

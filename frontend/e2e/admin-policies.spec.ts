@@ -73,17 +73,17 @@ test('four tabs mount lazily, keep drafts, resolve every anchor to its tab and h
     expect(await page.locator('[id]').evaluateAll(nodes => { const ids = nodes.map(n => n.id); return ids.filter((id, i) => ids.indexOf(id) !== i); })).toEqual([]);
   }
 });
-test('override badges link to Hosts and say when every host follows a setting', async ({ page }) => {
+test('override counts are plain text and say when every host follows a setting', async ({ page }) => {
   const shared = state(); await fixture(page, shared); await page.goto('/admin/settings?group=hosts');
   const auto = page.locator('#auto-update').getByTestId('host-override-badge');
-  await expect(auto).toContainText('2 hosts override'); await expect(auto).toHaveAttribute('href', '/admin/hosts');
+  await expect(auto).toContainText('2 hosts have their own value'); await expect(auto).not.toHaveAttribute('href', /./);
   await expect(page.locator('#reverse-dns').getByTestId('host-override-none')).toHaveText('Every host follows this');
   await expect(page.locator('#insecure-approval').getByTestId('host-override-badge')).toHaveCount(0);
   await page.goto('/admin/settings?group=retention#session-housekeeping');
   const housekeeping = page.locator('#session-housekeeping');
   await expect(housekeeping.getByTestId('host-override-none')).toBeVisible();
   await pick(page, housekeeping.getByLabel('Engine'), 'Claude');
-  await expect(housekeeping.getByTestId('host-override-badge')).toContainText('3 hosts override');
+  await expect(housekeeping.getByTestId('host-override-badge')).toContainText('3 hosts have their own value');
 });
 test('legacy settings bookmarks redirect to their new section', async ({ page }) => {
   const shared = state(); await fixture(page, shared);

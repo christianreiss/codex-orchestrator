@@ -249,7 +249,7 @@ export interface ApiSurfaceRow {
   backend: Engine;
   identity_backend: Engine;
   disabled: boolean;
-  /** Active keys in the surface's key namespace. */
+  /** Keys in use in the surface's key namespace: enabled and not expired. */
   key_count: number;
   /** Default source of the surface's unpinned keys. */
   source: ApiSource;
@@ -272,7 +272,9 @@ export async function listApiSurfaces(db: Database): Promise<ApiSurfaceRow[]> {
   owner.assertOwner();
   const snapshot = owner.state.snapshot();
   const flags = { get: (name: string) => snapshot.setting(name) };
-  const keyRows = snapshot.table('openaiApiKeys').all().filter((row) => row.isActive === 1);
+  // "In use": enabled and not expired (an expired key no longer authenticates).
+  const now = Date.now();
+  const keyRows = snapshot.table('openaiApiKeys').all().filter((row) => row.isActive === 1 && !(row.expiresAt && Date.parse(row.expiresAt) <= now));
   const providerRows = snapshot.table('providerApiKeys').all();
   const keys = new Map<string, number>();
   for (const { engine } of keyRows) keys.set(engine, (keys.get(engine) ?? 0) + 1);

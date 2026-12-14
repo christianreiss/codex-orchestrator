@@ -95,7 +95,7 @@
     count={q ? `${sorted.length} of ${secrets.length}` : `${secrets.length} ${secrets.length === 1 ? "secret" : "secrets"}`}
   >
     {#snippet actions()}
-      <Button onclick={() => onCreate?.()}><Plus class="h-4 w-4" />New secret</Button>
+      <Button onclick={() => onCreate?.()} disabled={!canManage} title={canManage ? undefined : missingCapabilityReason("secrets.manage")}><Plus class="h-4 w-4" />New secret</Button>
     {/snippet}
   </Toolbar>
 
