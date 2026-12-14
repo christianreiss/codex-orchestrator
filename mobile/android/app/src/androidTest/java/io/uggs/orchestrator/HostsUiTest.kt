@@ -109,6 +109,8 @@ internal class HostsFleet(private val server: CompanionTestServer) {
 }
 
 internal fun ComposeTestRule.has(tag: String) = onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
+/** The muted "Open access · until …" words of a host row (inside the row's merged node, so the unmerged tree). */
+internal fun ComposeTestRule.hasOpenAccess(hostId: Long) = onAllNodes(hasTestTag("access-open:$hostId"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 internal fun ComposeTestRule.waitGone(tag: String, timeout: Long = 10_000) = waitUntil(timeout) { !has(tag) }
 internal fun ComposeTestRule.selected(tag: String) = onAllNodes(hasTestTag(tag) and SemanticsMatcher.expectValue(SemanticsProperties.Selected, true)).fetchSemanticsNodes().isNotEmpty()
 
@@ -228,9 +230,9 @@ class HostsUiTest {
     @Test fun activeHostWindowIsMutedWordsInTheListAndClosesFromTheDetail() {
         openHosts()
         // Open access is no section and no chip: the host row says it in muted words (slop review A-3, D-R3).
-        compose.showInHosts("access-open:7")
+        compose.showInHosts("host:7")
         Assert.assertFalse("no counted Open access section", compose.has("fleet-window"))
-        compose.onNodeWithTag("access-open:7", useUnmergedTree = true).assertExists()
+        Assert.assertTrue(compose.hasOpenAccess(7))
         compose.screenshot("hosts-open-access-row")
         openDetail(7)
         compose.waitForTag("detail-end-window")
@@ -293,19 +295,20 @@ class HostsUiTest {
 
     @Test fun externalWindowExpiryAndPermissionRevocationUpdateTheTab() {
         openHosts()
-        compose.showInHosts("access-open:7")
+        compose.showInHosts("host:7")
         // Ended elsewhere: the next snapshots drop it.
         fleet.window = false
         server.changed("approvals")
         server.changed("hosts")
-        compose.waitGone("access-open:7")
+        compose.waitUntil(10_000) { !compose.hasOpenAccess(7) }
         // A window that runs out drops without an event.
         fleet.window = true
         fleet.windowUntilInMs = 6_000
         server.changed("approvals")
         server.changed("hosts")
-        compose.showInHosts("access-open:7")
-        compose.waitGone("access-open:7", 25_000)
+        compose.showInHosts("host:7")
+        compose.waitUntil(10_000) { compose.hasOpenAccess(7) }
+        compose.waitUntil(25_000) { !compose.hasOpenAccess(7) }
         // Losing `hosts.activate_insecure`: open access is read-only (no End, no Extend in the detail).
         fleet.windowUntilInMs = 50 * 60_000L
         server.me = JSONObject(Fixtures.read("hosts/me.json")).apply {
@@ -314,7 +317,6 @@ class HostsUiTest {
         server.changed("me")
         server.changed("hosts")
         server.changed("approvals")
-        compose.showInHosts("access-open:7")
         openDetail(7)
         compose.waitUntil(10_000) { !compose.has("detail-end-window") && !compose.has("detail-extend-window") }
     }
