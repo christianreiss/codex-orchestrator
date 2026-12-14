@@ -5,7 +5,6 @@
   import { PageShell, StatStrip, Toolbar, type Stat } from "#lib/components/page/index.ts";
   import { hostsListQuery } from "#lib/api/hosts.ts";
   import { insecureApprovalsQuery } from "#lib/api/insecure.ts";
-  import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
   import { HostsListState } from "#lib/components/hosts/hostsListState.svelte.ts";
   import HostsTable from "#lib/components/hosts/HostsTable.svelte";
   import HostsFilters from "#lib/components/hosts/HostsFilters.svelte";
@@ -16,7 +15,6 @@
 
   const hosts = hostsListQuery();
   const approvals = insecureApprovalsQuery();
-  const fleet = useFleetEngines();
 
   // A request is actionable while it is pending, unexpired and its host is still polling.
   const waiting = $derived(
@@ -29,7 +27,6 @@
   const list = new HostsListState(
     () => hosts.data?.hosts ?? [],
     () => waiting,
-    () => $fleet.disabled,
   );
 
   const stats = $derived.by<Stat[]>(() => {

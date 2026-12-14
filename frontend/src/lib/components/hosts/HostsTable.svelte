@@ -1,9 +1,9 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import Server from "@lucide/svelte/icons/server";
   import Plus from "@lucide/svelte/icons/plus";
-  import ShieldAlert from "@lucide/svelte/icons/shield-alert";
   import { DataTable, StateBlock } from "#lib/components/page/index.ts";
   import * as Table from "#lib/components/ui/table/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
@@ -19,6 +19,9 @@
   import EngineChips from "./EngineChips.svelte";
   import InsecureCountdown from "./InsecureCountdown.svelte";
   import StatusPill from "./StatusPill.svelte";
+  import InstallCommand from "./detail/InstallCommand.svelte";
+  import type { AttentionItem } from "./hostAttention";
+  import type { HostListItem } from "#lib/api/types.ts";
   import type { HostRow, HostsListState } from "./hostsListState.svelte";
 
   type Props = {
@@ -39,12 +42,64 @@
   const daemons = hostDaemonsQuery();
   const STATUS = HOST_STATUS_PILL;
 
+  // "Install command" opens the host page's install dialog without leaving the list.
+  let installTarget = $state<HostListItem | null>(null);
+  let installer = $state<InstallCommand>();
+  async function install(host: HostListItem): Promise<void> {
+    installTarget = host;
+    await tick();
+    await installer?.mint();
+  }
+  function act(item: AttentionItem, host: HostListItem): void {
+    if (item.fix === "install") void install(host);
+    else onReviewAccess();
+  }
+
   function open(event: MouseEvent, id: number): void {
     // Real links and buttons inside the row keep their own behaviour.
     if ((event.target as HTMLElement).closest("a,button")) return;
     void goto(resolve(`hosts/${id}`));
   }
 </script>
+
+{#snippet attention(host: HostListItem, items: AttentionItem[])}
+  <span class="flex flex-wrap items-center gap-x-2 gap-y-1">
+    <span class="min-w-0 whitespace-normal [overflow-wrap:anywhere]">{items[0].text}</span>
+    <Button size="sm" variant="outline" aria-label={`${items[0].action}: ${host.fqdn}`} title={items[0].hint} onclick={() => act(items[0], host)}>{items[0].action}</Button>
+    {#if items.length > 1}
+      <!-- The rest is a click/tap/keyboard away, not hover-only. -->
+      <Popover.Root>
+        <Popover.Trigger>
+          {#snippet child({ props })}
+            <button
+              {...props}
+              type="button"
+              class="inline-flex min-h-6 shrink-0 items-center rounded px-1 text-caption text-muted-foreground underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+              aria-label={`Show all ${items.length} items needing attention for ${host.fqdn}`}
+            >+{items.length - 1} more</button>
+          {/snippet}
+        </Popover.Trigger>
+        <Popover.Content class="w-72" align="start">
+          <p class="mb-1 text-body-sm font-medium">{items.length} items need attention</p>
+          <ul class="space-y-2 text-body-sm">
+            {#each items as item (item.id)}
+              <li class="flex flex-wrap items-center justify-between gap-2">
+                <span class="min-w-0 break-words">{item.text}</span>
+                <Button size="sm" variant="outline" aria-label={`${item.action}: ${host.fqdn}`} onclick={() => act(item, host)}>{item.action}</Button>
+              </li>
+            {/each}
+          </ul>
+        </Popover.Content>
+      </Popover.Root>
+    {/if}
+  </span>
+{/snippet}
+
+{#if installTarget}
+  {#key installTarget.id}
+    <InstallCommand bind:this={installer} hideTrigger id={String(installTarget.id)} fqdn={installTarget.fqdn} curlInsecure={installTarget.curl_insecure} host={installTarget} />
+  {/key}
+{/if}
 
 <div class={list.rows.length > 0 && !accessDenied(error) ? "max-sm:hidden" : undefined}>
 <DataTable
@@ -72,7 +127,6 @@
   {/snippet}
   {#snippet row({ host, items }: HostRow)}
     {@const kind = hostStatusKind(host, list.now)}
-    {@const warnings = items.filter((item) => item.tone === "warning")}
     <Table.Row class="cursor-pointer" onclick={(event: MouseEvent) => open(event, host.id)} data-host-id={host.id}>
       <Table.Cell class="w-1/4 max-w-[18rem] lg:min-w-48">
         <span class="flex items-start gap-1">
@@ -88,36 +142,10 @@
         </span>
       </Table.Cell>
       <Table.Cell class="max-w-[22rem]">
-        {#if warnings.length === 0}
+        {#if items.length === 0}
           <span class="sr-only">No problems</span>
         {:else}
-          <span class="flex items-center gap-2">
-            <span class="min-w-0 whitespace-normal [overflow-wrap:anywhere]">{warnings[0].text}</span>
-            {#if warnings.length > 1}
-              <!-- The full list is a click/tap/keyboard away, not hover-only. -->
-              <Popover.Root>
-                <Popover.Trigger>
-                  {#snippet child({ props })}
-                    <button
-                      {...props}
-                      type="button"
-                      class="inline-flex min-h-6 shrink-0 items-center rounded px-1 text-caption text-muted-foreground underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-                      aria-label={`Show all ${warnings.length} warnings for ${host.fqdn}`}
-                    >+{warnings.length - 1} more</button>
-                  {/snippet}
-                </Popover.Trigger>
-                <Popover.Content class="w-72" align="start">
-                  <p class="mb-1 text-body-sm font-medium">{warnings.length} warnings</p>
-                  <ul class="list-disc space-y-1 pl-4 text-body-sm">
-                    {#each warnings as warning (warning.id)}<li class="break-words">{warning.text}</li>{/each}
-                  </ul>
-                </Popover.Content>
-              </Popover.Root>
-            {/if}
-            {#if warnings.some((w) => w.fix === "review-access")}
-              <Button size="sm" variant="outline" onclick={onReviewAccess}><ShieldAlert class="h-4 w-4" /> Review</Button>
-            {/if}
-          </span>
+          {@render attention(host, items)}
         {/if}
       </Table.Cell>
       <Table.Cell>
@@ -154,7 +182,6 @@
     <ul class="space-y-2" aria-label="Hosts">
       {#each list.rows as { host, items } (host.id)}
         {@const kind = hostStatusKind(host, list.now)}
-        {@const warnings = items.filter((item) => item.tone === "warning")}
         <li class="rounded-md border bg-card p-3">
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0">
@@ -174,15 +201,9 @@
             <DaemonIndicator host={daemons.data?.hosts.find((d) => d.host_id === host.id)} />
           </div>
           <dl class="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-body-sm">
-            {#if warnings.length > 0}
+            {#if items.length > 0}
               <dt class="text-muted-foreground">Needs attention</dt>
-              <dd class="min-w-0">
-                <span class="break-words">{warnings[0].text}</span>
-                {#if warnings.length > 1}<span class="text-caption text-muted-foreground"> +{warnings.length - 1} more</span>{/if}
-                {#if warnings.some((w) => w.fix === "review-access")}
-                  <Button size="sm" variant="outline" class="mt-1" onclick={onReviewAccess}><ShieldAlert class="h-4 w-4" /> Review</Button>
-                {/if}
-              </dd>
+              <dd class="min-w-0">{@render attention(host, items)}</dd>
             {/if}
             <dt class="text-muted-foreground">Last contact</dt>
             <dd class="text-muted-foreground"><Timestamp value={hostLastSeen(host)} fallback="Never" /></dd>

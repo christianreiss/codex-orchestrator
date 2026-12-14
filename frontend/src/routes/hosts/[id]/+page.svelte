@@ -56,7 +56,7 @@
       </div>
     {/snippet}
 
-    <HostAttention data={detail.data} {id} onInstall={() => void installer?.mint()} />
+    <HostAttention data={detail.data} onInstall={() => void installer?.mint()} />
     <div class="grid gap-x-10 gap-y-6 md:grid-cols-2">
       <EnginesSection {host} {id} />
       <AccessSection {host} {id} />
