@@ -88,8 +88,8 @@ object Palette {
      * status colour, the muted ink, the primary and each other, in both themes.
      */
     object Engine {
-        val Light = EnginePalette(codex = 0xFF0A7BB8, claude = 0xFF7E25B1, grok = 0xFF257B7E, kimi = 0xFF5F2B11)
-        val Dark = EnginePalette(codex = 0xFF2483C7, claude = 0xFFB260E0, grok = 0xFF2BB5B5, kimi = 0xFFB76A3E)
+        val Light = EnginePalette(codex = 0xFF0A7BB8, claude = 0xFF933DC2, grok = 0xFF097673, kimi = 0xFF938215)
+        val Dark = EnginePalette(codex = 0xFF1C84C0, claude = 0xFFA35AE2, grok = 0xFF43897C, kimi = 0xFF997919)
     }
 
     const val ENGINE_TINT_ALPHA = 0.16f
