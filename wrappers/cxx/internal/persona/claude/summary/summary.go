@@ -289,7 +289,14 @@ func Build(ctx context.Context, in Inputs) ui.ScreenInput {
 	if !in.SkipLoginExpiry {
 		loginWarning = claude.LoginExpiryWarning(authPath, time.Now(), in.LoginAccount)
 	}
+	var needs []terminalui.NeedItem
+	if auth != nil {
+		if item, ok := terminalui.AccessNeedForStatus(auth.Status, fqdn); ok {
+			needs = append(needs, item)
+		}
+	}
 	return ui.ScreenInput{
+		NeedsYou:          needs,
 		LoginWarning:      loginWarning,
 		WrapperVersion:    wrapperVer,
 		WrapperTone:       wrapperTone,

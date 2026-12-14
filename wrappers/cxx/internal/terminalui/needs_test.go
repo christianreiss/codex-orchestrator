@@ -25,7 +25,7 @@ func TestNeedsYouListsTheFirstFixFirst(t *testing.T) {
 	for _, item := range got {
 		texts = append(texts, item.sentence())
 	}
-	want := []string{"Sign in again: run clx login", "The orchestrator is not reachable: run clx doctor", "Managed config is out of date: run clx sync"}
+	want := []string{"Sign-in failed: run clx doctor", "The orchestrator is not reachable: run clx doctor", "Managed config is out of date: run clx sync"}
 	if strings.Join(texts, "|") != strings.Join(want, "|") {
 		t.Fatalf("needs you = %q, want %q", texts, want)
 	}
@@ -45,7 +45,7 @@ func TestNeedsYouSectionOnlyWhenSomethingWaits(t *testing.T) {
 		t.Fatalf("a ready card has a Needs you section:\n%s", card)
 	}
 	card := richCard(goldenScreen("clx", "claude", true), 80)
-	if !strings.Contains(card, "Needs you") || !strings.Contains(card, "× Sign in again: run clx login") {
+	if !strings.Contains(card, "Needs you") || !strings.Contains(card, "× Sign-in failed: run clx doctor") {
 		t.Fatalf("a blocked card lacks its Needs you items:\n%s", card)
 	}
 }
@@ -148,5 +148,21 @@ func TestMinimalOrderPutsTheVerdictFirstAndKeepsRecordsWhole(t *testing.T) {
 	}
 	if strings.Index(out.String(), "needs you |") > strings.Index(out.String(), "quota |") || strings.Index(out.String(), "activity |") > strings.Index(out.String(), "health |") {
 		t.Fatalf("records are out of the console's order:\n%s", out.String())
+	}
+}
+
+// A caller that knows the reason replaces the generic remedy of the same check.
+func TestCallerItemCoversTheGenericRemedy(t *testing.T) {
+	in := ScreenInput{Prefix: "clx", Dots: []HealthDot{{Name: "auth", Tone: ToneFail}}, NeedsYou: []NeedItem{SignInNeed("clx")}}
+	got := needsYou(in)
+	if len(got) != 1 || got[0].sentence() != "Sign in again: run clx login" {
+		t.Fatalf("needs you = %+v", got)
+	}
+	item, ok := AccessNeedForStatus("insecure_pending", "ws01")
+	if !ok || item.Covers != "auth" {
+		t.Fatalf("access request item = %+v %v", item, ok)
+	}
+	if _, ok := AccessNeedForStatus("valid", "ws01"); ok {
+		t.Fatal("a valid status needs nothing")
 	}
 }

@@ -1,6 +1,6 @@
 ckx | status=blocked | host=ws01.example.net | kimi=0.144.1 | wrapper=0.8.0 | model=gpt-6-astra/high | calls=1,284
 result | Authentication was rejected. Restore credentials before launching.
-needs you | Sign in again: run ckx login
+needs you | Sign-in failed: run ckx doctor
 needs you | The orchestrator is not reachable: run ckx doctor
 needs you | Use another account or wait for the reset: run ckx accounts
 needs you | Managed config is out of date: run ckx sync

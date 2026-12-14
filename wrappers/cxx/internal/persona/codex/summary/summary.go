@@ -290,7 +290,14 @@ func Build(ctx context.Context, in Inputs) ui.ScreenInput {
 		theme = *cfg.EngineOptions.AdminThemeHint
 	}
 
+	var needs []terminalui.NeedItem
+	if auth != nil {
+		if item, ok := terminalui.AccessNeedForStatus(auth.Status, fqdn); ok {
+			needs = append(needs, item)
+		}
+	}
 	return ui.ScreenInput{
+		NeedsYou:       needs,
 		WrapperVersion: wrapperVer,
 		WrapperTone:    wrapperTone,
 		WrapperTarget:  wrapperTarget,

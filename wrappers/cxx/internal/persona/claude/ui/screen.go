@@ -36,6 +36,9 @@ type ScreenInput struct {
 	QuotaBlock        string
 	SessionRows       []SessionRow
 
+	// NeedsYou lists what waits for the operator on this host: an access
+	// request, a sign-in (terminalui.NeedItem).
+	NeedsYou    []terminalui.NeedItem
 	ResultLabel string
 	ResultTone  Tone
 	ActionPath  string // printed whole after the card; see terminalui.ScreenInput
@@ -71,6 +74,7 @@ func sharedScreen(in ScreenInput) terminalui.ScreenInput {
 		QuotaWarn:         in.QuotaWarn,
 		QuotaBlock:        in.QuotaBlock,
 		SessionRows:       in.SessionRows,
+		NeedsYou:          in.NeedsYou,
 		ResultLabel:       in.ResultLabel,
 		ResultTone:        in.ResultTone,
 		ActionPath:        in.ActionPath,

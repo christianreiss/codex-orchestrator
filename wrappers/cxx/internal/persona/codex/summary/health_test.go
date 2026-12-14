@@ -54,3 +54,21 @@ func TestQuotaBlockDoesNotHideAuthSyncFailure(t *testing.T) {
 		t.Fatalf("quota block hid auth failure: %q %q", got.ResultTone, got.ResultLabel)
 	}
 }
+
+// An access request that waits for an answer, or was denied, is the first
+// thing the card tells the operator to do.
+func TestAccessRequestStatesAreNeedsYouItems(t *testing.T) {
+	withCodexVersion(t, "1.0.0")
+	for status, want := range map[string]string{"insecure_pending": "Access request is waiting", "insecure-denied": "was denied", "valid": ""} {
+		got := Build(context.Background(), Inputs{WrapperVersion: "1.0.0", StatusOnly: true, Auth: &orchestrator.AuthRetrieveResponse{Status: status}})
+		if want == "" {
+			if len(got.NeedsYou) != 0 {
+				t.Fatalf("%s: unexpected items %+v", status, got.NeedsYou)
+			}
+			continue
+		}
+		if len(got.NeedsYou) != 1 || !strings.Contains(got.NeedsYou[0].Text, want) {
+			t.Fatalf("%s: needs you = %+v, want %q", status, got.NeedsYou, want)
+		}
+	}
+}

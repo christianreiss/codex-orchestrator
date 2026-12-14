@@ -71,7 +71,7 @@ other request POST /sync/bootstrap engine=codex
 cdx wrapper: 0.9.900 up to date
 cdx | status=blocked | host=<hostname> | codex=9.9.9 | wrapper=0.9.900
 result | API offline and cached auth.json older than allowed window.
-needs you | Sign in again: run cdx login
+needs you | Sign-in failed: run cdx doctor
 needs you | The orchestrator is not reachable: run cdx doctor
 needs you | Skills did not sync: run cdx sync
 health | api=fail | auth=fail | skills=warn | config=unknown

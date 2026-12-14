@@ -5,7 +5,7 @@
 │ ws01.example.net · trusted host · gpt-6-astra/high · 1.3K calls                          │
 │                                                                                          │
 │ Needs you ────────────────────────────────────────────────────────────────────────────── │
-│ × Sign in again: run cgx login                                                           │
+│ × Sign-in failed: run cgx doctor                                                         │
 │ × The orchestrator is not reachable: run cgx doctor                                      │
 │ × Use another account or wait for the reset: run cgx accounts                            │
 │ ! Managed config is out of date: run cgx sync                                            │
