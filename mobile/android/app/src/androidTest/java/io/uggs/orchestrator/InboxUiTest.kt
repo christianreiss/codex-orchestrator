@@ -516,7 +516,7 @@ class InboxUiTest {
         waitFor("approval-allow:42")
         // Where it comes from is on the row, so Allow is an informed tap; the verb and duration are the sheet's.
         compose.onNodeWithTag("approval-from:42", useUnmergedTree = true).assert(hasText(context.getString(R.string.inbox_approval_from, "192.0.2.42"), substring = true))
-        compose.onNodeWithTag("approval-allow:42").assert(hasText(context.getString(R.string.approval_allow, context.getString(R.string.approval_duration_60_long)), substring = true))
+        compose.onNodeWithTag("approval-allow:42").assert(hasText(context.getString(R.string.approval_allow, context.getString(R.string.approval_duration_480_long)), substring = true))
         compose.screenshot("inbox-approval-inline")
         compose.onNodeWithTag("approval-allow:42").performClick()
         compose.waitUntil(10_000) { decisions("approve").isNotEmpty() }

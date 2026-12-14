@@ -149,7 +149,7 @@
       <Table.Cell>
         <span class="inline-flex flex-wrap items-center gap-1.5">
           <StatusPill tone={STATUS[kind].tone} label={STATUS[kind].label} />
-          {#if isInsecureWindowActive(host)}<span title="Access is open; it closes by itself"><InsecureCountdown until={host.insecure_enabled_until} label="Open " /></span>{/if}
+          {#if isInsecureWindowActive(host)}<span title="Access is open; it closes by itself"><InsecureCountdown until={host.insecure_enabled_until} label="Open access · " /></span>{/if}
         </span>
       </Table.Cell>
       <Table.Cell class="max-w-[28rem]">
@@ -183,17 +183,19 @@
           {#each group.rows as { host, items } (host.id)}
             {@const kind = hostStatusKind(host, list.now)}
             <li class="rounded-md border bg-card p-3" data-host-id={host.id}>
-              <div class="flex items-start justify-between gap-2">
-                <div class="min-w-0">
+              <!-- Wraps: with large text the status moves under the name instead of squeezing it to one letter a line. -->
+              <div class="flex flex-wrap items-start justify-between gap-2">
+                <div class="min-w-0 flex-1 basis-40">
                   <span class="flex items-start gap-1">
                     <a href={resolve(`hosts/${host.id}`)} class="block min-w-0 whitespace-normal font-mono font-medium [overflow-wrap:anywhere] hover:underline pointer-coarse:-my-2.5 pointer-coarse:py-2.5">{host.fqdn}</a>
                     <CopyButton value={host.fqdn} variant="ghost" size="icon" class="h-7 w-7 shrink-0 pointer-coarse:-my-2 pointer-coarse:size-11" aria-label={`Copy FQDN ${host.fqdn}`} toastMessage="FQDN copied" />
                   </span>
                   <span class="block truncate font-mono text-caption text-muted-foreground">{host.ip4 ?? host.ip6 ?? "no address"}</span>
                 </div>
-                <span class="inline-flex shrink-0 flex-col items-end gap-1">
+                <!-- max-w-full and a wrapping chip: "Open access · 5h 0m" fits a 320 px card at 200 % text. -->
+                <span class="inline-flex min-w-0 max-w-full flex-col items-end gap-1">
                   <StatusPill tone={STATUS[kind].tone} label={STATUS[kind].label} />
-                  {#if isInsecureWindowActive(host)}<span title="Access is open; it closes by itself"><InsecureCountdown until={host.insecure_enabled_until} label="Open " /></span>{/if}
+                  {#if isInsecureWindowActive(host)}<span class="max-w-full" title="Access is open; it closes by itself"><InsecureCountdown class="max-w-full flex-wrap" until={host.insecure_enabled_until} label="Open access · " /></span>{/if}
                 </span>
               </div>
               <!-- Engine chips keep a line of their own (FR-30). -->

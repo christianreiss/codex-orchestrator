@@ -82,13 +82,14 @@ object Palette {
      * Grok was re-picked so it no longer collapses onto the warning amber under protanopia and deuteranopia.
      * `ContrastTest` checks the whole matrix: 3:1 on every surface tier (also as a logo on its own tint),
      * CIEDE2000 >= 15 from every status colour, muted ink, body text, primary and each other, and under simulated
-     * colour-vision deficiency >= 8 from warning-class and danger-class colours and >= 6 from each other.
+     * colour-vision deficiency >= 8 from warning-class and danger-class colours and >= 6 from success (`ok`), primary,
+     * the muted inks (`idle`, `onSurfaceVariant`, `outline`) and each other.
      */
     data class Personas(val codex: Long, val claude: Long, val grok: Long, val kimi: Long)
 
     object Engine {
-        val LIGHT = Personas(codex = 0xFF0E7C86, claude = 0xFF7A35B6, grok = 0xFF78794E, kimi = 0xFF9C1C6B)
-        val DARK = Personas(codex = 0xFF2CC3CE, claude = 0xFFB486F3, grok = 0xFF9B9931, kimi = 0xFFDF86BB)
+        val LIGHT = Personas(codex = 0xFF007C8F, claude = 0xFF6F2E9E, grok = 0xFF78775E, kimi = 0xFF9D155E)
+        val DARK = Personas(codex = 0xFF3FC4DE, claude = 0xFF9D74FB, grok = 0xFF9B9931, kimi = 0xFFCD79C2)
     }
 
     fun personas(dark: Boolean) = if (dark) Engine.DARK else Engine.LIGHT

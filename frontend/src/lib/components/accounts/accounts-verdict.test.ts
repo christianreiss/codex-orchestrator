@@ -16,8 +16,13 @@ const pool = (over: Partial<import("./accounts-verdict").PoolFacts> = {}) => ({
 describe("engine tab state", () => {
   it("says what needs you first, then whether quota runs out, then the pace word, with the next reset", () => {
     assert.deepEqual(engineTabState(pool({ attention: 1, nearQuota: true }), NOW), { word: "1 needs you", tone: "danger", reset: "resets in 2d" });
-    assert.deepEqual(engineTabState(pool({ nearQuota: true }), NOW), { word: "No room left", tone: "warning", reset: "resets in 2d" });
-    assert.equal(engineTabState(pool({ nearQuota: true, pooled: false }), NOW).word, "Near quota");
+    // Colour by consequence (quota_colour, C1): near quota that lasts until the reset is muted words.
+    assert.deepEqual(engineTabState(pool({ nearQuota: true }), NOW), { word: "Near quota", tone: "muted", reset: "resets in 2d" });
+    assert.deepEqual(engineTabState(pool({ nearQuota: true, pooled: false, pace: null }), NOW), { word: "Near quota", tone: "muted", reset: "resets in 2d" });
+    // It warns when the forecast runs out before the reset, or when no account has room at all.
+    assert.deepEqual(engineTabState(pool({ nearQuota: true, pace: "hot" }), NOW), { word: "Runs out before the reset", tone: "warning", reset: "resets in 2d" });
+    assert.deepEqual(engineTabState(pool({ nearQuota: true, atLimit: true }), NOW), { word: "No account has room", tone: "warning", reset: "resets in 2d" });
+    assert.deepEqual(engineTabState(pool({ nearQuota: true, atLimit: true, pooled: false, accounts: 1, usable: 1 }), NOW), { word: "At limit", tone: "warning", reset: "resets in 2d" });
     assert.deepEqual(engineTabState(pool({ pace: "hot" }), NOW), { word: "Too hot", tone: "muted", reset: "resets in 2d" });
     assert.deepEqual(engineTabState(pool(), NOW), { word: "On course", tone: "muted", reset: "resets in 2d" });
   });
@@ -37,6 +42,8 @@ describe("accounts verdict", () => {
     const verdict = accountsVerdict({ status: "ok", pools: [pool({ attention: 1, usable: 1 }), pool({ engine: "grok", label: "Grok", accounts: 1, usable: 1, nearQuota: true, pooled: false })] })!;
     assert.equal(verdictText(verdict), "1 sign-in needs you · Grok near quota · 2 of 3 accounts usable");
     assert.equal(verdict.parts[0].href, "/accounts?engine=grok");
+    // A single account at 95 % that lasts until the reset is muted words, not a warning (review 2, P1-1).
+    assert.equal(verdict.parts[0].tone, "muted");
   });
   it("is calm only with every pool read and nothing waiting", () => {
     assert.equal(verdictText(accountsVerdict({ status: "ok", pools: [pool()] })!), "Nothing needs you · quota on course · 2 of 2 accounts usable");

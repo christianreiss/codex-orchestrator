@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { WarningIcon } from "#lib/verdict/tone-icons.ts";
   import { UrlFilters } from "#lib/utils/url-filters.svelte.ts";
   /** The secrets table: search, one primary action, reveal / edit / revoke per row. */
   import { createQuery, createMutation, useQueryClient } from "@tanstack/svelte-query";
@@ -7,7 +8,6 @@
   import Pencil from "@lucide/svelte/icons/pencil";
   import Eye from "@lucide/svelte/icons/eye";
   import KeyRound from "@lucide/svelte/icons/key-round";
-  import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import Plus from "@lucide/svelte/icons/plus";
   import * as Table from "#lib/components/ui/table/index.ts";
   import * as Dialog from "#lib/components/ui/dialog/index.ts";
@@ -166,7 +166,7 @@
       </Dialog.Header>
 
       <Alert variant="warning">
-        <TriangleAlert class="h-4 w-4" />
+        <WarningIcon class="h-4 w-4" />
         <AlertTitle>This is a live credential</AlertTitle>
         <AlertDescription>Anyone reading your screen can read it. Agents fetch it themselves over MCP, so you normally do not need to copy it anywhere.</AlertDescription>
       </Alert>

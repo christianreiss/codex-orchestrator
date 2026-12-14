@@ -14,11 +14,15 @@ import { attentionLead, plural, type Verdict, type VerdictPart } from "../../ver
 export interface ListFacts { roomsFailed: boolean; notSent: number; notConfirmed?: number; current: boolean }
 
 export type AgentsRead =
-  | { status: "pending" } | { status: "error" } | { status: "denied" } | { status: "off" }
+  | { status: "pending" } | { status: "denied" } | { status: "off" }
+  /** `alerted`: the view below shows its own failure alert (the Chats list does; the Graph does not). */
+  | { status: "error"; alerted: boolean }
   | { status: "ok"; needs: number; live: number; working: number; list?: ListFacts | null };
 
 export function agentsVerdict(read: AgentsRead): Verdict | null {
-  if (read.status === "denied") return null;
+  // A 403 is "No access" below; a failure the list already alerts is not repeated in a second tone
+  // (review 2, P1-9). The Graph shows no sessions alert, so there the sentence names it.
+  if (read.status === "denied" || (read.status === "error" && read.alerted)) return null;
   if (read.status === "off") return { lead: { text: "Agent sessions are off", tone: "muted" }, parts: [] };
   if (read.status === "pending") return { lead: attentionLead({ waiting: 0, danger: false, failed: [], denied: [], pending: true }), parts: [] };
   if (read.status === "error") return { lead: attentionLead({ waiting: 0, danger: false, failed: ["agents"], denied: [], pending: false }), parts: [] };

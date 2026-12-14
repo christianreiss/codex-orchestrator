@@ -285,7 +285,7 @@
 
   const authTitles: Record<AuthEngine, string> = {
     codex: "ChatGPT session auth JSON", claude: "Canonical Claude auth JSON or API key",
-    grok: "Grok subscription login JSON", kimi: "Kimi Code subscription login JSON",
+    grok: "Grok subscription sign-in JSON", kimi: "Kimi Code subscription sign-in JSON",
   };
   const authExamples: Record<AuthEngine, string> = {
     codex: '{ "tokens": { "access_token": "…", "refresh_token": "…" }, … }',
@@ -361,7 +361,7 @@
         {#if result.signIn}
           {#if result.signIn.mode === "renew"}Signed in again{result.signIn.label ? ` as ${result.signIn.label}` : ""}.
           {:else if result.signIn.created}Signed in and added{result.signIn.label ? ` ${result.signIn.label}` : " the account"}.
-          {:else}This login belongs to {result.signIn.label ?? "an account"} already in the pool, so that existing account was refreshed instead of adding a new one.
+          {:else}This sign-in belongs to {result.signIn.label ?? "an account"} already in the pool, so that existing account was refreshed instead of adding a new one.
           {/if}
         {/if}
         Stored and confirmed against the live provider. This engine is ready.
@@ -469,10 +469,10 @@
           </p>
         {:else if engine === "grok"}
           <p class="text-body-sm text-muted-foreground">
-            Prefer <code class="font-mono">cgx login</code> or the one-time command: both run a dedicated login whose refresh the orchestrator owns. xAI rotates the refresh token on every refresh, so pasting a <code class="font-mono">~/.grok/auth.json</code> that a native <code class="font-mono">grok</code> or any other tool still uses breaks whichever copy refreshes second. Paste only a login used nowhere else. Subscription login credentials include refresh material; an xAI API key or access token alone is not accepted.
+            Prefer <code class="font-mono">cgx login</code> or the one-time command: both run a dedicated sign-in whose refresh the orchestrator owns. xAI rotates the refresh token on every refresh, so pasting a <code class="font-mono">~/.grok/auth.json</code> that a native <code class="font-mono">grok</code> or any other tool still uses breaks whichever copy refreshes second. Paste only a sign-in used nowhere else. Subscription sign-in credentials include refresh material; an xAI API key or access token alone is not accepted.
           </p>
         {:else if engine === "kimi"}
-          <p class="text-body-sm text-muted-foreground">Prefer <code>ckx login</code> or the one-time command. They run a dedicated device login in a throwaway <code>KIMI_CODE_HOME</code>, upload <code>credentials/kimi-code.json</code> with its <code>device_id</code>, then delete that home. The server is the only refresher. Do not upload credentials still used by another CLI.</p>
+          <p class="text-body-sm text-muted-foreground">Prefer <code>ckx login</code> or the one-time command. They run a dedicated device sign-in in a throwaway <code>KIMI_CODE_HOME</code>, upload <code>credentials/kimi-code.json</code> with its <code>device_id</code>, then delete that home. The server is the only refresher. Do not upload credentials still used by another CLI.</p>
         {:else if engine === "claude"}
           <p class="text-body-sm text-muted-foreground">
             Paste the native Claude credentials JSON. A genuine Anthropic API key is also accepted.
@@ -522,17 +522,17 @@
     {:else}
       <p class="text-body-sm text-muted-foreground">
         Generate a short-lived command, then run it once in your host's terminal
-        to connect {engineLabel(engine)}. Return here after completing the login.
+        to connect {engineLabel(engine)}. Return here after completing the sign-in.
       </p>
     {/if}
     {#if engine === "kimi"}
-      <p class="text-body-sm text-muted-foreground">For Kimi Code the command runs a dedicated device login in a throwaway <code>KIMI_CODE_HOME</code>, uploads the credentials and device ID, then removes that home. The server owns renewal.</p>
+      <p class="text-body-sm text-muted-foreground">For Kimi Code the command runs a dedicated device sign-in in a throwaway <code>KIMI_CODE_HOME</code>, uploads the credentials and device ID, then removes that home. The server owns renewal.</p>
     {/if}
     {#if engine === "grok"}
       <p class="text-body-sm text-muted-foreground">
         For Grok it runs a dedicated <code class="font-mono">grok login --device-auth</code> in a throwaway
-        home and uploads that login, never the existing <code class="font-mono">~/.grok/auth.json</code>.
-        Set <code class="font-mono">GROK_SEED_AUTH_PATH=/path/auth.json</code> to upload an existing login
+        home and uploads that sign-in, never the existing <code class="font-mono">~/.grok/auth.json</code>.
+        Set <code class="font-mono">GROK_SEED_AUTH_PATH=/path/auth.json</code> to upload an existing sign-in
         instead, only if nothing else will use it afterwards.
       </p>
     {/if}
@@ -549,15 +549,15 @@
       <ReadonlyCodeBlock id="{idPrefix}-wrapper-add-cmd" label="Run on a host" value={wrapperCommand} rows={1} />
       <p class="text-body-sm text-muted-foreground">
         Run it on a <strong>secure</strong> host where <code class="font-mono">{ENGINE_META[engine].command}</code> is
-        already installed. It starts the provider login in an isolated private directory, enrolls the new
-        subscription as its own account and removes that directory again. The host's own login and its running
-        sessions stay untouched. If the login belongs to an account already in the pool, that account is
+        already installed. It starts the provider sign-in in an isolated private directory, enrolls the new
+        subscription as its own account and removes that directory again. The host's own sign-in and its running
+        sessions stay untouched. If the sign-in belongs to an account already in the pool, that account is
         refreshed instead. Insecure hosts are refused.
       </p>
       {#if engine === "codex"}
         <p class="text-body-sm text-muted-foreground">Signs in a ChatGPT subscription; API keys are not pool accounts.</p>
       {:else if engine === "grok" || engine === "kimi"}
-        <p class="text-body-sm text-muted-foreground">It runs a dedicated device login whose refresh the orchestrator owns.</p>
+        <p class="text-body-sm text-muted-foreground">It runs a dedicated device sign-in whose refresh the orchestrator owns.</p>
       {/if}
       <p class="text-body-sm text-muted-foreground">
         The account name above is not sent with it: the new account appears on this page once the command

@@ -23,7 +23,9 @@ describe("agents verdict", () => {
     assert.equal(verdictText(agentsVerdict({ ...ok, list: { roomsFailed: false, notSent: 0, notConfirmed: 1, current: true } })!), "Nothing needs you as of the last read · 1 not confirmed · 1 agent working · 2 live");
   });
   it("never reads an unloaded list as calm", () => {
-    assert.equal(verdictText(agentsVerdict({ status: "error" })!), "Could not check agents");
+    assert.equal(verdictText(agentsVerdict({ status: "error", alerted: false })!), "Could not check agents");
+    // The Chats list shows its own failure alert; the verdict does not repeat it (P1-9).
+    assert.equal(agentsVerdict({ status: "error", alerted: true }), null);
     assert.equal(verdictText(agentsVerdict({ status: "pending" })!), "Checking what needs you…");
     assert.equal(verdictText(agentsVerdict({ status: "off" })!), "Agent sessions are off");
     assert.equal(agentsVerdict({ status: "denied" }), null);

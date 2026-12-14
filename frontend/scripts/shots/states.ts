@@ -242,14 +242,21 @@ export const VARIANTS: Variant[] = [
       return { body: { host: detail.host, installer: installer("build-01.example.net") } };
     },
     act: async (page) => {
-      await page.getByRole("button", { name: "Get install command" }).click();
+      // Not installed yet: Needs attention holds the one install action; a seen host has Reinstall… (P2-2).
+      await page.getByRole("button", { name: /^(Show install command|Reinstall…)/ }).first().click();
       await page.getByRole("dialog").waitFor({ timeout: 5000 });
       await page.waitForTimeout(400);
     },
     reached: dialogShown("Install command") },
   { id: "start-agent-sheet", only: ["/admin/agents"],
     act: async (page) => {
-      await page.getByRole("button", { name: "Start agent" }).first().click();
+      // On a phone the list's one "+" menu starts agents (P2-16); wider, the page button does.
+      const direct = page.getByRole("button", { name: "Start agent", exact: true }).filter({ visible: true }).first();
+      if (await direct.count()) await direct.click();
+      else {
+        await page.getByRole("button", { name: "Start an agent or a conversation" }).click();
+        await page.getByRole("menuitem", { name: "Start agent" }).click();
+      }
       await page.getByRole("dialog").waitFor({ timeout: 5000 });
       await page.waitForTimeout(400);
     },
@@ -274,12 +281,15 @@ export const VARIANTS: Variant[] = [
     act: async (page) => { await page.getByRole("button", { name: /Open navigation menu/ }).click(); await page.getByRole("dialog").first().waitFor({ timeout: 5000 }).catch(() => {}); await page.waitForTimeout(300); },
     reached: async (page) => (await page.getByRole("dialog").count()) > 0 },
 
-  // Host detail with the host gone quiet.
+  // Host detail with the host gone quiet. The console reads contact from `last_contact_at` and
+  // `presence` (hostStatusKind), not from `last_refresh`, so both must say quiet.
   { id: "offline", only: ["/admin/hosts/1"], respond: (path, _method, _search, base) => {
     if (path !== "/admin/hosts/1/detail") return undefined;
     const detail = base() as { host: Record<string, unknown> };
-    return { body: { ...detail, host: { ...detail.host, status: "offline", last_refresh: ago(3 * 86_400), claude_last_refresh: ago(3 * 86_400) } } };
-  } },
+    const quiet = ago(3 * 86_400);
+    return { body: { ...detail, host: { ...detail.host, status: "offline", presence: "offline", presence_source: null, presence_heartbeat_at: null, last_contact_at: quiet, last_refresh: quiet, claude_last_refresh: quiet } } };
+  },
+  reached: (page) => page.getByText("Offline", { exact: true }).first().isVisible() },
 ];
 
 /** Known holes: states this first pass did not build. Listed in the report verbatim. */

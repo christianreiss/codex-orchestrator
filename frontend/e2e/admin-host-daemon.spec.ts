@@ -81,6 +81,13 @@ test("daemon indicators are separate, enabled-only, and update live", async ({
   await expect(
     page.locator('[data-daemon-state="red"]').first(),
   ).toHaveAttribute("aria-label", /unreachable/);
+  // C1 and engine_dot: Ready is plain words, all slots in use is muted, only the fault keeps a tone and its glyph.
+  await expect(page.locator('[data-daemon-state="green"]:visible').first()).toHaveAttribute("data-tone", "plain");
+  await expect(page.locator('[data-daemon-state="green"]:visible').first().locator(".rounded-full, svg")).toHaveCount(0);
+  await expect(page.locator('[data-daemon-state="yellow"]:visible').first()).toHaveAttribute("data-tone", "muted");
+  await expect(page.locator('[data-daemon-state="yellow"]:visible').first()).toContainText("Daemon · Busy");
+  await expect(page.locator('[data-daemon-state="red"]:visible').first()).toHaveAttribute("data-tone", "danger");
+  await expect(page.locator('[data-daemon-state="red"]:visible').first().locator('svg[data-glyph="cross"]')).toHaveCount(1);
   const row = page
     .getByRole("row")
     .filter({ has: page.getByText("daemon-4.test", { exact: true }) });

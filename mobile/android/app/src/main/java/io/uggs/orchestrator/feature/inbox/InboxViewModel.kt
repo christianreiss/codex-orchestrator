@@ -183,7 +183,7 @@ class InboxViewModel(private val session: SessionGraph, private val ledger: Unre
     }
 
     /**
-     * "Allow for 1 hour" or "Deny" on an access request's row: the same call the approval sheet makes with its
+     * "Allow for 8 hours" or "Deny" on an access request's row: the same call the approval sheet makes with its
      * default duration, the same key on a retry. A definitive answer (done, gone, already decided) removes the row
      * through the repository; a failure keeps it and says why.
      */

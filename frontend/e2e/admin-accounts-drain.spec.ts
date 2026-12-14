@@ -258,7 +258,7 @@ test("a drain onto a login that cannot be proven says so in the dialog and keeps
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "Start drain" }).click();
   await expect(dialog.getByRole("alert")).toHaveText(
-    "Claude Beta's login could not be proven just now (its access token expired and checking it would spend the refresh token a host may still use; its access token has expired or expires within 15 minutes). Nothing moved.",
+    "Claude Beta's sign-in could not be proven just now (its access token expired and checking it would spend the refresh token a host may still use; its access token has expired or expires within 15 minutes). Nothing moved.",
   );
   await expect(dialog.getByRole("button", { name: "Start drain" })).toBeEnabled();
 });

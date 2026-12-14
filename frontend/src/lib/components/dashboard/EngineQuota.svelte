@@ -3,9 +3,10 @@
    * Quota by engine: one row per switched-on engine, the pool the way Accounts judges it. Logins
    * (a badge only for a problem), the 5-hour and the long window as the mean of the usable accounts
    * that report them (an unmeasured account is never 0 %), the next reset with the account that gets
-   * its quota back first, and the server's pace verdict. Bars stay `primary` while an account of the
-   * engine has room and take the level colours only when none has (the Accounts rule). Each row
-   * links to its engine's tab on Accounts, where every account is listed.
+   * its quota back first, and the server's pace verdict. Bars stay `primary` and "Near quota" stays
+   * muted unless the operator has to act before the reset: no account has room left, or the forecast
+   * runs out before the reset (`quotaWarns`, contract rule `quota_colour`). Each row links to its
+   * engine's tab on Accounts, where every account is listed.
    *
    * Pace is its own query: its failure never blanks usage, and an engine the server does not pace
    * shows a dash. A polite region announces only a verdict change.
@@ -23,7 +24,8 @@
   import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
   import { periodElapsedPercent } from "#lib/utils/format.ts";
   import { cn } from "#lib/utils/cn.ts";
-  import { enginePools, type EnginePool } from "#lib/components/accounts/account-state.ts";
+  import { enginePools, poolAtLimit, type EnginePool } from "#lib/components/accounts/account-state.ts";
+  import { quotaWords } from "#lib/verdict/quota.ts";
   import { VERDICTS, paceEngines, verdictAnnouncement } from "#lib/components/accounts/pace.ts";
   import UsageMeter from "./UsageMeter.svelte";
   import {
@@ -146,9 +148,10 @@
 {#snippet engineRow(entry: Row)}
   {@const meta = ENGINE_META[entry.engine]}
   {@const pool = entry.pool}
-  {@const p = paced.get(entry.engine)}
+  <!-- No account, no pace: a verdict about an empty pool says nothing (review 2, P2-7). -->
+  {@const p = pool ? paced.get(entry.engine) : undefined}
   <!-- Below 1280 px six columns do not fit beside the sidebar: the row is a block of two columns
-       (engine | logins, the two bars, next reset | pace); on a phone only the bars share a line. -->
+       (engine | sign-ins, the two bars, next reset | pace); on a phone only the bars share a line. -->
   <Table.Row data-testid="engine-quota" data-engine={entry.engine} class="max-xl:!grid max-xl:grid-cols-2 max-xl:gap-x-4">
     <Table.Cell class="align-top max-sm:col-span-2">
       <a href={resolve(`accounts?engine=${entry.engine}`)} class="inline-flex items-center gap-2 font-medium hover:underline">
@@ -174,7 +177,9 @@
     {#if pool}
       {@const windows = engineWindows(pool, periodElapsedPercent)}
       {@const reading = engineReading(pool)}
-      {@const calm = !pool.nearQuota}
+      <!-- Colour by consequence (quotaWarns): only an engine that runs out before the reset, or has no room at all, warns. -->
+      {@const quota = quotaWords({ verdict: p?.verdict ?? null, noRoom: pool.nearQuota, atLimit: poolAtLimit(pool), pooled: pool.pooled })}
+      {@const calm = !quota?.warns}
       {@const none = !windows.short && !windows.long ? noUsageText(pool) : "—"}
       <!-- Phone: an engine with only a long window (Grok) starts it in the first slot instead of leaving a gap. -->
       <Table.Cell class={cn("align-top", !windows.short && windows.long && "max-sm:!hidden")} data-testid="engine-short">
@@ -182,8 +187,8 @@
       </Table.Cell>
       <Table.Cell class="align-top" data-testid="engine-long">
         {@render bar(entry.engine, windows.long, "Weekly", calm, extraWindowsText(windows.extra), "—")}
-        {#if pool.nearQuota && (windows.long || windows.short)}
-          <p class="text-caption font-medium text-warning">{pool.pooled ? "No account has room" : "Near quota"}</p>
+        {#if quota && (windows.long || windows.short)}
+          <p class={cn("text-caption", quota.warns ? "font-medium text-warning" : "text-muted-foreground")} data-testid="engine-quota-words" data-warns={quota.warns}>{quota.text}</p>
         {/if}
         {#if reading.stale && reading.oldest}
           <p class="text-caption text-muted-foreground" data-testid="engine-stale">Last known, read <Timestamp value={reading.oldest} compact /></p>

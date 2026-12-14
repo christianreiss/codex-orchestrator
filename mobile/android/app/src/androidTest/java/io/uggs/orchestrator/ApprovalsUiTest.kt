@@ -116,14 +116,14 @@ class ApprovalsUiTest {
 
     // ---- New in 1.0 ----
 
-    @Test fun approvalDefaultsToOneHour() {
+    @Test fun approvalDefaultsToEightHours() {
         review()
-        Assert.assertTrue("1 h is selected", compose.selected("approval-duration:60"))
-        Assert.assertFalse(compose.selected("approval-duration:480"))
-        compose.onNode(hasText(context.getString(R.string.approval_allow, context.getString(R.string.approval_duration_60_long))), useUnmergedTree = true).assertExists()
+        Assert.assertTrue("8 h is selected", compose.selected("approval-duration:480"))
+        Assert.assertFalse(compose.selected("approval-duration:60"))
+        compose.onNode(hasText(context.getString(R.string.approval_allow, context.getString(R.string.approval_duration_480_long))), useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("approval-allow").performScrollTo().assertIsEnabled().performClick()
         compose.waitUntil(10_000) { decisions("approve").isNotEmpty() }
-        Assert.assertEquals(60, JSONObject(decisions("approve").single().body).getInt("duration_minutes"))
+        Assert.assertEquals(480, JSONObject(decisions("approve").single().body).getInt("duration_minutes"))
         compose.waitGone("sheet-approval")
     }
 

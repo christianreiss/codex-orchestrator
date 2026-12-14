@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { DangerIcon } from "#lib/verdict/tone-icons.ts";
   /**
    * A single fleet-wide setting: label + description + control + inline
    * saved-state — what a settings section whose entire body is one switch
@@ -10,7 +11,6 @@
   import { Switch } from "#lib/components/ui/switch/index.ts";
   import { Label } from "#lib/components/ui/label/index.ts";
   import Check from "@lucide/svelte/icons/check";
-  import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
 
   type Props = {
     /** Anchor id — must match the old section's id so existing deep links resolve. */
@@ -78,7 +78,7 @@
     {/if}
     {#if errorMsg}
       <p class="mt-1 flex items-center gap-1 text-xs text-destructive">
-        <TriangleAlert class="h-3 w-3 shrink-0" />
+        <DangerIcon class="h-3 w-3 shrink-0" />
         {errorMsg}
       </p>
     {/if}

@@ -99,7 +99,7 @@
   const draining = $derived(isDraining(account));
   const drainLive = $derived(liveDrain(account) !== null);
   const drainBlocked = $derived(offReason ?? drainUnavailable(account) ?? undefined);
-  const BUSY_WORDS = { pause: "Pausing", resume: "Resuming", rename: "Renaming", remove: "Removing", verify: "Checking the login" } as const;
+  const BUSY_WORDS = { pause: "Pausing", resume: "Resuming", rename: "Renaming", remove: "Removing", verify: "Checking the sign-in" } as const;
   const busyReason = $derived(busy ? `${busyAction ? BUSY_WORDS[busyAction] : "A change"} of this account is still running` : undefined);
   const showSignIn = $derived(status.signIn && canManage && engineOn && !!onRenew && !login && account.state !== "removing");
   const actions = $derived<RowAction[]>([
@@ -167,9 +167,9 @@
     </div>
   </Table.Cell>
   <Table.Cell class="whitespace-nowrap max-sm:order-2 max-sm:!pt-0 max-sm:pl-9" data-testid="account-status">
-    <InfoTip label={`${status.label === "OK" ? "Login OK" : status.label}: ${name}`}>
+    <InfoTip label={`${status.label === "OK" ? "Sign-in OK" : status.label}: ${name}`}>
       {#if status.label === "OK"}
-        <span class="text-body-sm" data-testid="account-login-ok"><span class="sm:hidden">Login{" "}</span>OK</span>
+        <span class="text-body-sm" data-testid="account-login-ok"><span class="sm:hidden">Sign-in{" "}</span>OK</span>
       {:else}
         <Badge variant={badgeVariant[status.tone]}>{status.label}</Badge>
       {/if}

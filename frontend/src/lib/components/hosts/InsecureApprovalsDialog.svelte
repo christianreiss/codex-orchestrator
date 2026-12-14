@@ -17,6 +17,7 @@
   import { useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
   import { browser } from "$app/env";
+  import { ACCESS_ALLOW_LABEL, ACCESS_ALLOW_MINUTES, durationWords, remainingFraction as spanFraction, requestSpanMs, unansweredSentence } from "./access-decision.ts";
   import {
     insecureKeys,
     insecureSummaryQuery,
@@ -172,6 +173,8 @@
   type Row = InsecureApprovalRequest & {
     ghost: ResolutionOutcome | null;
     expiresMs: number | null;
+    /** How long this request waits in all, from its own timestamps (P2-1). */
+    spanMs: number;
   };
 
   function expiresMs(r: InsecureApprovalRequest): number | null {
@@ -189,7 +192,7 @@
       // Past its deadline is past its deadline, whether or not the refetch that
       // says so has landed yet. The server agrees within one worker tick.
       const expired = !ghost && exp !== null && now >= exp;
-      return { ...r, ghost: expired ? "timeout" : ghost, expiresMs: exp };
+      return { ...r, ghost: expired ? "timeout" : ghost, expiresMs: exp, spanMs: requestSpanMs(r, REQUEST_TTL_MS) };
     };
     const out: Row[] = live.map((r) => toRow(r, ghosts.get(r.id)?.outcome ?? null));
     const seen = new Set(live.map((r) => r.id));
@@ -228,7 +231,7 @@
   }
 
   function approveOne(id: number): Promise<void> {
-    return resolve(id, "approved", "Allowed", approve.mutateAsync({ id }));
+    return resolve(id, "approved", "Allowed", approve.mutateAsync({ id, duration_minutes: ACCESS_ALLOW_MINUTES }));
   }
 
   function denyOne(id: number): Promise<void> {
@@ -292,8 +295,7 @@
   }
 
   function remainingFraction(r: Row): number {
-    if (r.expiresMs === null) return 1;
-    return Math.min(1, Math.max(0, (r.expiresMs - now) / REQUEST_TTL_MS));
+    return spanFraction(r.expiresMs, r.spanMs, now);
   }
 
   // ─── keyboard: one request on screen, one key to decide it ───────────────
@@ -438,7 +440,7 @@
       {#if !req.ghost}
         <div class="flex flex-wrap items-center gap-2">
           <Button size="sm" class="grow sm:grow-0" data-decision="allow" disabled={approvingAll} onclick={() => approveOne(req.id)}>
-            <Check class="h-3.5 w-3.5" /> Allow for 8 hours
+            <Check class="h-3.5 w-3.5" /> {ACCESS_ALLOW_LABEL}
           </Button>
           <AllowDomainPopover
             {domain}
@@ -495,8 +497,7 @@
       <Dialog.Title class="pr-8">{title}</Dialog.Title>
       <Dialog.Description>
         {#if mode === "triage"}
-          Allowing lets the host fetch credentials for 8 hours. Requests nobody answers are denied
-          after 5 minutes.
+          Allowing lets the host fetch credentials for {durationWords(ACCESS_ALLOW_MINUTES)}. {unansweredSentence(rows.filter((r) => !r.ghost).map((r) => r.spanMs))}
         {:else}
           Requests, hosts with an open window, and domains that are let in without asking.
         {/if}
@@ -691,7 +692,7 @@
 <ConfirmDialog
   bind:open={approveAllOpen}
   title={`Allow ${approveAllIds.length} access requests?`}
-  description={`Each of these ${approveAllIds.length} hosts may fetch credentials for 8 hours. Requests that time out or are resolved elsewhere before their turn are skipped.`}
+  description={`Each of these ${approveAllIds.length} hosts may fetch credentials for ${durationWords(ACCESS_ALLOW_MINUTES)}. Requests that time out or are resolved elsewhere before their turn are skipped.`}
   confirmLabel={`Allow ${approveAllIds.length}`}
   busyLabel="Allowing…"
   busy={approvingAll}

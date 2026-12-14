@@ -75,7 +75,7 @@ test("a slow live check of one account leaves the other accounts' actions usable
   // The account being checked waits, and says why.
   await openActions(page, "Claude Alpha");
   await expect(page.getByRole("menuitem", { name: "Verifying…" })).toBeDisabled();
-  await expect(page.getByRole("menuitem", { name: "Pause…" })).toHaveAttribute("title", "Checking the login of this account is still running");
+  await expect(page.getByRole("menuitem", { name: "Pause…" })).toHaveAttribute("title", "Checking the sign-in of this account is still running");
   await page.keyboard.press("Escape");
   // Another account is not blocked by it: Pause reaches the server.
   await openActions(page, "Claude Beta");
@@ -85,7 +85,7 @@ test("a slow live check of one account leaves the other accounts' actions usable
   await expect.poll(() => writes.find((w) => w.method === "PATCH")).toMatchObject({ path: "/admin/accounts/2", body: { state: "paused" } });
   await expect(rowOf(page, /^Claude Beta/)).toContainText("Paused");
   release();
-  await expect(page.getByText("Claude Alpha: login works")).toBeVisible();
+  await expect(page.getByText("Claude Alpha: sign-in works")).toBeVisible();
 });
 
 for (const [code, words] of [
@@ -106,11 +106,11 @@ for (const [code, words] of [
 test("only a proven login is green, and the detail row names the proof or its gap", async ({ page }) => {
   await fixtures(page);
   await page.goto("/admin/accounts?open=claude");
-  // Two-part status: the login badge reads "OK" (named "Login OK" for assistive tech); an idle account has no usage part.
-  await expect(rowOf(page, /^Claude Alpha/).getByTestId("account-status").getByRole("button", { name: "Login OK: Claude Alpha" })).toHaveText(/^(Login\s*)?OK$/);
+  // Two-part status: the login badge reads "OK" (named "Sign-in OK" for assistive tech); an idle account has no usage part.
+  await expect(rowOf(page, /^Claude Alpha/).getByTestId("account-status").getByRole("button", { name: "Sign-in OK: Claude Alpha" })).toHaveText(/^(Sign-in\s*)?OK$/);
   const gamma = rowOf(page, /^Claude Gamma/);
-  await expect(gamma.getByTestId("account-status")).toContainText("Login not recently checked");
-  await expect(gamma.getByTestId("account-status").getByRole("button", { name: /^Login OK/ })).toHaveCount(0);
+  await expect(gamma.getByTestId("account-status")).toContainText("Sign-in not recently checked");
+  await expect(gamma.getByTestId("account-status").getByRole("button", { name: /^Sign-in OK/ })).toHaveCount(0);
   await page.getByRole("button", { name: "Details for Claude Gamma", exact: true }).click();
   // The gap is a short fact, its reason on demand; the sentence of a login that is not OK stays visible.
   await expect(page.getByTestId("account-proof")).toHaveText(/^Switch target\s*Not proven\s*$/);
@@ -122,14 +122,14 @@ test("only a proven login is green, and the detail row names the proof or its ga
   // A proven login is two facts in its Login line and no sentence: that is the tooltip of the row's OK.
   const proven = page.getByTestId("account-login-detail").filter({ hasText: "Proven" }).filter({ hasNotText: "Not proven" });
   await expect(proven).toHaveText(/^OK\s*Switch target\s*Proven\s*Last checked .+ ago\s*$/);
-  await rowOf(page, /^Claude Alpha/).getByRole("button", { name: "Login OK: Claude Alpha" }).focus();
+  await rowOf(page, /^Claude Alpha/).getByRole("button", { name: "Sign-in OK: Claude Alpha" }).focus();
   await expect(page.getByRole("tooltip").filter({ hasText: "Proven to work; running sessions may move here." })).toBeVisible();
   await expect(page.getByTestId("account-proof")).toHaveCount(1);
   // The summary counts it as not checked, like the row.
   await expect(page.getByTestId("summary-logins")).toContainText("1 not checked");
 });
 
-test("an unchecked login with sessions on it reads Login in use, neutral, and the header stays OK", async ({ page }) => {
+test("an unchecked login with sessions on it reads Sign-in in use, neutral, and the header stays OK", async ({ page }) => {
   const soon = new Date(Date.now() + 8 * 60_000).toISOString();
   const justNow = new Date(Date.now() - 60_000).toISOString();
   await fixtures(page, {
@@ -141,13 +141,13 @@ test("an unchecked login with sessions on it reads Login in use, neutral, and th
   });
   await page.goto("/admin/accounts?open=claude");
   const status = rowOf(page, /^Private/).getByTestId("account-status");
-  await expect(status).toContainText("Login in use");
+  await expect(status).toContainText("Sign-in in use");
   await expect(rowOf(page, /^Private/).getByTestId("account-usage-state")).toHaveText("Active");
-  await expect(status).not.toContainText("Login not checked");
+  await expect(status).not.toContainText("Sign-in not checked");
   await expect(page.getByTestId("summary-logins")).not.toContainText("not checked");
   await page.getByRole("button", { name: "Details for Private", exact: true }).click();
   const login = page.getByTestId("account-login-detail");
-  await expect(login).toContainText("Login in use");
+  await expect(login).toContainText("Sign-in in use");
   await expect(login).toContainText(/Its access token expires in \d+ min; the host using it renews it and uploads the new one\./);
   await expect(page.getByTestId("account-proof")).toHaveText(/^Switch target\s*Not proven\s*$/);
   await page.getByTestId("account-proof").getByRole("button").focus();
@@ -176,17 +176,17 @@ test("scopes say who asked, when a move is stuck or withdrawn, and a refused swi
   const row = (host: string) => page.getByRole("row", { name: new RegExp(host.replace(".", "\\.")) });
   await expect(row("dead.test")).toContainText("Requested by the policy, because its account cannot carry on");
   await expect(row("stuck.test").getByTestId("scope-attention")).toContainText("Stuck: no proven account");
-  await expect(row("stuck.test").getByTestId("scope-attention")).toContainText("Claude Alpha cannot carry on (it needs a new sign-in), and no other account's login is proven");
-  await expect(row("withdrawn.test").getByTestId("scope-withdrawal")).toContainText("Switch to Claude Gamma withdrawn: its login is not proven right now (its last check is older than 30 minutes).");
+  await expect(row("stuck.test").getByTestId("scope-attention")).toContainText("Claude Alpha cannot carry on (it needs a new sign-in), and no other account's sign-in is proven");
+  await expect(row("withdrawn.test").getByTestId("scope-withdrawal")).toContainText("Switch to Claude Gamma withdrawn: its sign-in is not proven right now (its last check is older than 30 minutes).");
   await expect(row("rolled.test").getByTestId("scope-bound-reason")).toHaveText("Moved back: the account it had moved to was rejected right after the move. Before: Claude Beta.");
 
   await row("withdrawn.test").getByRole("button", { name: "Switch to…" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("combobox", { name: "New account" }).click();
-  await page.getByRole("option", { name: "Claude Gamma, login checked first" }).click();
+  await page.getByRole("option", { name: "Claude Gamma, sign-in checked first" }).click();
   await dialog.getByRole("button", { name: "Request switch" }).click();
   await expect(dialog.getByTestId("scope-switch-error")).toHaveText(
-    "Claude Gamma's login could not be proven just now (the provider rejected the login; its last check is older than 30 minutes). Nothing moved.",
+    "Claude Gamma's sign-in could not be proven just now (the provider rejected the sign-in; its last check is older than 30 minutes). Nothing moved.",
   );
 });
 

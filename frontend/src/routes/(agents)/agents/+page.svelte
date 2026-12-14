@@ -48,7 +48,8 @@
       const rows = sessions.data.sessions ?? [];
       return agentsVerdict({ status: "ok", needs: countNeedsOperator(rows), ...agentCounts(rows, host.now), list: chats ? listFacts : { roomsFailed: false, notSent: 0, current: $wsStatus === "open" && !sessions.isError } });
     }
-    if (sessions.isError) return agentsVerdict({ status: accessDenied(sessions.error) ? "denied" : "error" });
+    // Chats shows the failure itself (an error block or the "Couldn't refresh" strip): said once.
+    if (sessions.isError) return accessDenied(sessions.error) ? agentsVerdict({ status: "denied" }) : agentsVerdict({ status: "error", alerted: chats });
     return agentsVerdict({ status: "pending" });
   });
   const canStart = $derived($authStore.can("agent_messaging.manage"));
@@ -90,7 +91,9 @@
     <Button variant="outline" class="max-sm:w-11 max-sm:px-0" aria-label={chats ? "Show graph" : "Show chats"} aria-pressed={!chats} onclick={() => agents.setView(chats ? "graph" : "live")}>
       {#if chats}<Network class="h-4 w-4" />{:else}<MessagesSquare class="h-4 w-4" />{/if}<span class="max-sm:hidden">{chats ? "Graph" : "Chats"}</span>
     </Button>
-    {#if canStart}<Button class="max-sm:w-11 max-sm:px-0" aria-haspopup="dialog" aria-label="Start agent" onclick={() => agents.startAgent()}><Plus class="h-4 w-4" /><span class="max-sm:hidden">Start agent</span></Button>{/if}
+    <!-- On a phone in Chats the list's one "+" menu starts agents (P2-16); the Graph, and Chats while the
+         list is loading or failed (no list, no menu), keep this button. -->
+    {#if canStart}<Button class={cn("max-sm:w-11 max-sm:px-0", chats && host.canRemoteManage && sessions.data && "max-sm:hidden")} aria-haspopup="dialog" aria-label="Start agent" onclick={() => agents.startAgent()}><Plus class="h-4 w-4" /><span class="max-sm:hidden">Start agent</span></Button>{/if}
   {/snippet}
   {#if !chats}
     <div class={conversationOpen ? "max-lg:hidden" : ""}>

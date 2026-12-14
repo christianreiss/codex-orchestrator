@@ -18,7 +18,8 @@
  *
  * --measure takes numbers instead of a matrix: at 390x844 under a coarse pointer (touch, mobile) the top
  * offset of the first list row on Hosts and Agents and every control under 44x44 px; at 320 px with 200 %
- * text (root font size doubled) whether "Needs you" lies inside the first viewport, also at 390x844; at
+ * text (root font size doubled) every route and state for sideways overflow, and whether "Needs you" starts
+ * (and lies fully) inside the first viewport, also at 390x844; at
  * 1440x900 the rows above the fold on Hosts and Agents. It writes <name>.measure.json beside each capture
  * and measure.json (summary plus every capture) at the top; widths default to 320,390,1440, themes to light.
  *

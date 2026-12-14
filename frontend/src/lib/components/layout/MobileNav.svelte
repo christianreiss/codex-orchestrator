@@ -43,20 +43,23 @@
   }
 </script>
 
-<nav class="mobile-tabbar fixed inset-x-0 bottom-0 z-40 border-t bg-card pb-[env(safe-area-inset-bottom)] md:hidden" aria-label="Mobile primary navigation">
-  <ul class="grid h-16 grid-cols-5 gap-1 px-2 py-1">
+<!-- The bar is a size container: when it is narrower than 19.5rem (a 320 px phone at 200 % text) the
+     labels no longer fit, so the tabs show only their icons and keep the label as their accessible name
+     (ACC-4). Spacing, icons and the badge are in px so five 44 px targets still fit beside Chatty. -->
+<nav class="mobile-tabbar @container fixed inset-x-0 bottom-0 z-40 border-t bg-card pb-[env(safe-area-inset-bottom)] md:hidden" aria-label="Mobile primary navigation">
+  <ul class="grid h-16 grid-cols-5 gap-[4px] px-[8px] py-[4px] @max-[19.5rem]:h-[64px]">
     {#each MOBILE_NAV_PRIMARY as item (item.id)}
       {@const Icon = item.icon}
       {@const active = isActive(item, path)}
       <li>
         <a href={resolve(item.route.slice(1))} class={cn("relative flex h-full min-w-0 flex-col items-center justify-center gap-1 rounded-md text-caption transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring", active ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground")} aria-current={active ? "page" : undefined}>
-          <Icon class="h-5 w-5" /> <span class="max-w-full truncate">{item.label}</span>{#if item.id === "agents"}<AgentsNavBadge variant="tab" />{/if}
+          <Icon class="h-[20px] w-[20px] shrink-0" /> <span class="max-w-full truncate @max-[19.5rem]:sr-only">{item.label}</span>{#if item.id === "agents"}<AgentsNavBadge variant="tab" />{/if}
         </a>
       </li>
     {/each}
     <li>
       <button type="button" class={cn("flex h-full w-full flex-col items-center justify-center gap-1 rounded-md text-caption transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring", menuActive ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground")} onclick={() => (menuOpen = true)} aria-label={approvalsAlert ? "Open navigation menu (insecure approvals need attention)" : "Open navigation menu"} aria-expanded={menuOpen} aria-current={menuActive ? "true" : undefined}>
-        <span class="relative"><Menu class="h-5 w-5" />{#if approvalsAlert}<span class="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-warning ring-2 ring-card" aria-hidden="true"></span>{/if}</span> <span>Menu</span>
+        <span class="relative"><Menu class="h-[20px] w-[20px]" />{#if approvalsAlert}<span class="absolute -right-[4px] -top-[4px] h-[10px] w-[10px] rounded-full bg-warning ring-2 ring-card" aria-hidden="true"></span>{/if}</span> <span class="@max-[19.5rem]:sr-only">Menu</span>
       </button>
     </li>
   </ul>

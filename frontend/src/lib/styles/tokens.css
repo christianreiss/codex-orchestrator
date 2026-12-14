@@ -37,10 +37,10 @@
      body text and each other, and under simulated protan, deutan and tritan vision (Machado 2009)
      stays >= 8 from warning and danger and >= 6 from the other personas (tokens.contrast.test.ts);
      4.5:1 with the persona foreground that engine avatars write on it. */
-  --persona-codex: 185 81% 29%;
-  --persona-claude: 272 55% 46%;
-  --persona-grok: 62 22% 39%;
-  --persona-kimi: 323 70% 36%;
+  --persona-codex: 188 100% 28%;
+  --persona-claude: 275 55% 40%;
+  --persona-grok: 57 12% 42%;
+  --persona-kimi: 328 76% 35%;
   /* Text on a persona fill (engine avatars, graph engine codes). */
   --persona-foreground: 0 0% 100%;
   --border: 214 20% 85%;
@@ -89,10 +89,10 @@
   --info-muted: 217 40% 18%;
   --info-muted-foreground: 213 94% 78%;
   /* Dark personas are lighter, so the text on them is the canvas ink, not white. */
-  --persona-codex: 184 65% 49%;
-  --persona-claude: 265 82% 74%;
+  --persona-codex: 190 71% 56%;
+  --persona-claude: 258 94% 72%;
   --persona-grok: 59 52% 40%;
-  --persona-kimi: 324 58% 70%;
+  --persona-kimi: 308 46% 64%;
   --persona-foreground: 222 47% 9%;
   --border: 222 22% 24%;
   --input: 215 20% 58%;

@@ -231,14 +231,15 @@ const (
 // console and the phone app (docs/terminal-design.md). The card draws them
 // on its own dark canvas, so only the dark-theme value is ever shown. They
 // stay at least ΔE2000 15 away from every status token, from the muted ink
-// and from each other, also under a colour-vision simulation;
+// and from each other, and under a colour-vision simulation 8 from warning
+// and danger and 6 from success, primary, the muted ink and each other;
 // persona_palette_test.go holds the numbers. The values equal the dark column
 // of docs/contracts/status-terms.json.
 const (
-	hexPersonaCodex  = "#2CC3CE" // teal
-	hexPersonaClaude = "#B486F3" // violet
+	hexPersonaCodex  = "#3FC4DE" // teal
+	hexPersonaClaude = "#9D74FB" // violet
 	hexPersonaGrok   = "#9B9931" // olive
-	hexPersonaKimi   = "#DF86BB" // magenta
+	hexPersonaKimi   = "#CD79C2" // magenta
 )
 
 // Status tokens, converted from the console's dark theme

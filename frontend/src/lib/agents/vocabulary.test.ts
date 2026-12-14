@@ -96,6 +96,9 @@ describe("agent-states vocabulary", () => {
     assert.deepEqual(look("marker", "open_question"), { glyph: "question", tone: "muted" });
     assert.deepEqual(look("marker", "not_sent"), { glyph: "alert", tone: "destructive" });
     assert.deepEqual(look("marker", "not_confirmed"), { glyph: "alert", tone: "warning" });
+    // A busy agent or a retry resolves by itself: muted, never the warning tone (C1, review 2 P2-17).
+    assert.deepEqual(look("delivery", "waiting"), { glyph: "clock", tone: "muted" });
+    assert.deepEqual(look("delivery", "retrying"), { glyph: "arrow", tone: "muted" });
     assert.equal(look("agent_state", "nope"), null);
   });
 });

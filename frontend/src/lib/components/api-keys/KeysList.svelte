@@ -273,7 +273,7 @@
     count={q ? `${rows.length} of ${all.length}` : `${all.length} ${all.length === 1 ? "key" : "keys"}`}
   >
     {#snippet filters()}
-      <div role="group" aria-label="Filter keys by API" class="inline-flex rounded-md border p-0.5">
+      <div role="group" aria-label="Filter keys by API" class="inline-flex max-w-full flex-wrap rounded-md border p-0.5">
         {#each VENDORS as option (option.value)}
           <button
             type="button"

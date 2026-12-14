@@ -155,7 +155,7 @@ export const NAV: NavItem[] = [
   },
   {
     id: "provider-accounts", group: "providers", route: "/accounts", label: "Accounts",
-    description: "Provider logins and their usage", keywords: ["accounts", "chatgpt", "claude", "grok", "kimi", "quota", "credentials", "balance"], icon: UserRoundCog,
+    description: "Provider sign-ins and their usage", keywords: ["accounts", "chatgpt", "claude", "grok", "kimi", "quota", "credentials", "balance"], icon: UserRoundCog,
   },
   {
     id: "engines", group: "providers", route: "/engines", label: "Engines",

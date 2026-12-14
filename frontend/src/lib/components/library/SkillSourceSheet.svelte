@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { WarningIcon } from "#lib/verdict/tone-icons.ts";
   /**
    * Import skills from a curated upstream repository (Matt Pocock's skills).
    * Secondary action on the Skills list: opted in per fleet, optionally
@@ -8,7 +9,6 @@
   import { toast } from "svelte-sonner";
   import ExternalLink from "@lucide/svelte/icons/external-link";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
-  import ShieldAlert from "@lucide/svelte/icons/shield-alert";
   import {
     MATTPOCOCK_REPOSITORY,
     mattPocockSkillsApi,
@@ -105,7 +105,7 @@
     </Sheet.Header>
 
     <Alert.Root variant="warning">
-      <ShieldAlert class="h-4 w-4" />
+      <WarningIcon class="h-4 w-4" />
       <Alert.Title>External instruction supply chain</Alert.Title>
       <Alert.Description>
         Enabling this source distributes upstream-authored instructions and supporting files to the fleet.

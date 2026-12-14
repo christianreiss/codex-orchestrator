@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { DangerIcon, WarningIcon } from "#lib/verdict/tone-icons.ts";
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
@@ -9,8 +10,6 @@
   import { Button } from "#lib/components/ui/button/index.ts";
   import { hostsListQuery } from "#lib/api/hosts.ts";
   import { accountsApi, accountsKeys, accountsQuery, paceQuery, type ProviderAccount } from "#lib/api/accounts.ts";
-  import CircleAlert from "@lucide/svelte/icons/circle-alert";
-  import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import { accessDenied, loadFailure } from "#lib/api/access-denied.ts";
   import { paceEngines } from "#lib/components/accounts/pace.ts";
   import { accountsVerdict, engineTabState, type PoolFacts } from "#lib/components/accounts/accounts-verdict.ts";
@@ -27,7 +26,7 @@
   import PacePanel from "#lib/components/accounts/PacePanel.svelte";
   import QuotaStops from "#lib/components/accounts/QuotaStops.svelte";
   import {
-    displayName, enginePools, matchesSearch, needsAttention, poolCoveredIds, poolResets, signInName, sortAccounts, unprovenMoveMessage, verifyOutcome,
+    displayName, enginePools, matchesSearch, needsAttention, poolAtLimit, poolCoveredIds, poolResets, signInName, sortAccounts, unprovenMoveMessage, verifyOutcome,
   } from "#lib/components/accounts/account-state.ts";
   import { UrlFilters } from "#lib/utils/url-filters.svelte.ts";
   import { loginKeys, loginsApi } from "#lib/api/logins.ts";
@@ -99,7 +98,7 @@
     const next = entry ? poolResets({ usable: entry.accounts.filter((account) => account.state === "enabled") }, now)[0] : undefined;
     return {
       engine, label: ENGINE_META[engine].label, accounts: engineAccounts(engine).length, usable: entry?.usable.length ?? 0,
-      attention: engineAccounts(engine).filter(needsAttention).length + (engine === "claude" ? stuckScopes : 0), nearQuota: entry?.nearQuota ?? false, pooled: entry?.pooled ?? false,
+      attention: engineAccounts(engine).filter(needsAttention).length + (engine === "claude" ? stuckScopes : 0), nearQuota: entry?.nearQuota ?? false, atLimit: entry ? poolAtLimit(entry) : false, pooled: entry?.pooled ?? false,
       pace: paced.get(engine) ?? null, nextReset: next ? Date.parse(next.at) : null,
     };
   };
@@ -134,7 +133,7 @@
       }
       if (dialog && "account" in dialog && dialog.account.id === input.account.id) dialog = null;
       toast.success(
-        input.action === "pause" ? `${name} paused. New sessions skip it; running sessions move to another account whose login is proven.`
+        input.action === "pause" ? `${name} paused. New sessions skip it; running sessions move to another account whose sign-in is proven.`
           : input.action === "resume" ? `${name} resumed`
             : input.action === "remove" ? `${name} is being removed`
               : "Account renamed",
@@ -235,7 +234,7 @@
               </span>
               {#if state && (state.word || state.reset)}
                 <span class="flex items-center gap-1 text-caption font-normal text-muted-foreground" data-testid="engine-tab-state">
-                  {#if state.word}<span class={cn("inline-flex items-center gap-1", TAB_TONE[state.tone], state.tone !== "muted" && "font-medium")}>{#if state.tone === "danger"}<CircleAlert class="h-3 w-3" aria-hidden="true" />{:else if state.tone === "warning"}<TriangleAlert class="h-3 w-3" aria-hidden="true" />{/if}{state.word}</span>{/if}
+                  {#if state.word}<span class={cn("inline-flex items-center gap-1", TAB_TONE[state.tone], state.tone !== "muted" && "font-medium")}>{#if state.tone === "danger"}<DangerIcon class="h-3 w-3" aria-hidden="true" />{:else if state.tone === "warning"}<WarningIcon class="h-3 w-3" aria-hidden="true" />{/if}{state.word}</span>{/if}
                   {#if state.word && state.reset}<span>·</span>{/if}
                   {#if state.reset}<span class="tabular-nums">{state.reset}</span>{/if}
                 </span>
@@ -284,7 +283,7 @@
     filtered={filtersOn && tabAccounts.length > 0}
     onClearFilters={clearFilters}
     emptyTitle={`No ${ENGINE_META[engine].label} accounts`}
-    emptyDescription={`Add credentials here, or log in through ${ENGINE_META[engine].command} on a registered host.`}
+    emptyDescription={`Add credentials here, or sign in through ${ENGINE_META[engine].command} on a registered host.`}
     caption={`${ENGINE_META[engine].label} accounts`}
   >
     {#snippet emptyAction()}

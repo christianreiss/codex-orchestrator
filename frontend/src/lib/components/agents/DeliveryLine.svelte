@@ -6,7 +6,7 @@
   import ReplyIcon from "@lucide/svelte/icons/reply";
   import UndoIcon from "@lucide/svelte/icons/undo-2";
   import ArrowRightIcon from "@lucide/svelte/icons/arrow-right";
-  import AlertIcon from "@lucide/svelte/icons/circle-alert";
+  import { WarningIcon as AlertIcon } from "#lib/verdict/tone-icons.ts";
   import CircleDotIcon from "@lucide/svelte/icons/circle-dot";
   import { alwaysLabelled, withdrawable, type DeliveryStatus } from "#lib/agents/delivery.ts";
   import { look } from "#lib/agents/vocabulary.ts";

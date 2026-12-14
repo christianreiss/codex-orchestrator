@@ -145,7 +145,7 @@
               </InfoTip>
             {/if}
           </div>
-          <dl class="grid max-w-xl grid-cols-3 gap-x-4 gap-y-1 text-body-sm" data-testid="pace-facts">
+          <dl class="grid max-w-xl grid-cols-[repeat(auto-fit,minmax(min(6rem,100%),1fr))] gap-x-4 gap-y-1 text-body-sm" data-testid="pace-facts">
             <!-- Each fact a column whose label takes the slack, so the values share one baseline when a label wraps. -->
             <div class="flex min-w-0 flex-col">
               <dt class="flex-1 text-caption text-muted-foreground">Expires unused</dt>

@@ -189,6 +189,32 @@ test("from lg the first Needs-you conversation opens beside the list, once, with
   expect(first!.y).toBeLessThanOrEqual(260);
 });
 
+test("on a phone the list has one search entry point and one + (P2-16)", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await fixture(page);
+  await openAgents(page);
+  const main = page.getByRole("main");
+  // One "+": the list's menu starts an agent or a conversation; the page's Start agent steps aside.
+  await expect(main.getByRole("button", { name: "Start agent", exact: true })).toBeHidden();
+  await expect(main.getByRole("button", { name: "New conversation", exact: true })).toBeHidden();
+  const plus = main.getByRole("button", { name: "Start an agent or a conversation" });
+  await expect(plus).toBeVisible();
+  await plus.click();
+  await expect(page.getByRole("menuitem", { name: "Start agent" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "New conversation" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  // One search entry point: the find control; Search messages sits in its panel.
+  await expect(main.getByRole("button", { name: "Search messages", exact: true })).toBeHidden();
+  await main.getByRole("button", { name: "Find and filter conversations" }).click();
+  await expect(main.getByRole("textbox", { name: "Find a conversation" })).toBeVisible();
+  await expect(main.getByRole("button", { name: "Search messages" })).toBeVisible();
+  // From sm up the row keeps its labelled controls.
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await expect(main.getByRole("button", { name: "Start agent", exact: true })).toBeVisible();
+  await expect(main.getByRole("button", { name: "New conversation", exact: true })).toBeVisible();
+  await expect(main.getByRole("button", { name: "Start an agent or a conversation" })).toBeHidden();
+});
+
 test("inline choices answer the current prompt with its id and version; busy agents defer", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   const rows = agents();
@@ -302,6 +328,9 @@ test("a failed list names the failure with Retry (AGENTS-16)", async ({ page }) 
   const failed = page.getByRole("alert").filter({ hasText: "Conversations could not be loaded" });
   await expect(failed).toContainText("Agent list unavailable");
   await expect(failed.getByRole("button", { name: "Retry" })).toBeVisible();
+  // One cause, said once: no amber verdict sentence above the red alert (P1-9).
+  await expect(page.getByTestId("verdict-lead")).toHaveCount(0);
+  await expect(page.getByText("Could not check agents")).toHaveCount(0);
 });
 
 test("a refused list says No access without Retry (AGENTS-16)", async ({ page }) => {

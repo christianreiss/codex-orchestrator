@@ -307,7 +307,7 @@ private fun StatusTone.defaultIconOrNull(): ImageVector? = when (this) {
 }
 
 /**
- * A host asking for access: the decision is on the row, as on the console. "Allow for 1 hour" uses the approval
+ * A host asking for access: the decision is on the row, as on the console. "Allow for 8 hours" uses the approval
  * sheet's default duration, Deny is Deny, and "Other duration…" (or a tap on the row) opens the sheet. The line under
  * the expiry says where the request comes from, so allowing is an informed tap.
  */

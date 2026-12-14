@@ -88,9 +88,12 @@ import kotlinx.coroutines.delay
 import io.uggs.orchestrator.feature.hosts.clockTime
 import java.util.UUID
 
-/** The approval durations: 1 h is selected by default. */
+/**
+ * The approval durations: 8 h is selected by default, the one access default of every surface
+ * (`access.allow.default_minutes` in docs/contracts/status-terms.json; the console's "Allow for 8 hours").
+ */
 val APPROVAL_DURATIONS = listOf(15, 60, 480)
-const val APPROVAL_DEFAULT_MINUTES = 60
+const val APPROVAL_DEFAULT_MINUTES = 480
 
 enum class Decision { Allow, Deny }
 
@@ -354,7 +357,7 @@ private fun durationShort(minutes: Int): String = stringResource(when (minutes) 
     else -> R.string.approval_duration_60
 })
 
-/** "1 hour": a duration as the Allow button says it; the Needs you row uses it for the default. */
+/** "8 hours": a duration as the Allow button says it; the Needs you row uses it for the default. */
 @Composable
 internal fun approvalDurationLong(minutes: Int): String = durationLong(minutes)
 

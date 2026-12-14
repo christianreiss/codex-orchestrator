@@ -20,7 +20,8 @@ no longer apply anywhere.
    tabs". The Pending tab is gone; what was in it is the Needs you section, so a user sees what needs them
    above the fold on the screen they open on. When nothing waits, "Nothing needs you" closes the first section's
    title on the same baseline (on its own row above it at large text), so the phone keeps its nine rows. An access request is answered on its row with the console's verb:
-   "Allow for 1 hour" (the approval sheet's default; the shared default waits for FR-04), "Deny" and "Other
+   "Allow for 8 hours" (the approval sheet's default, the same as the console's: `access.allow.default_minutes` in
+   `docs/contracts/status-terms.json`), "Deny" and "Other
    duration…", which opens the sheet.*
 2. **Live contacts.** List live and sleeping agents. Earlier conversations remain reachable through
    Search › Recent, notifications and `orchestrator://chat/{key}`.
@@ -90,18 +91,19 @@ containers, on `surfaceContainerHigh` or on `secondaryContainer` (the selected-r
 
   | Engine | Light | Dark |
   |---|---|---|
-  | Codex (teal) | #0E7C86 | #2CC3CE |
-  | Claude (violet) | #7A35B6 | #B486F3 |
-  | Grok (olive) | #78794E | #9B9931 |
-  | Kimi (magenta) | #9C1C6B | #DF86BB |
+  | Codex (teal) | #007C8F | #3FC4DE |
+  | Claude (violet) | #6F2E9E | #9D74FB |
+  | Grok (olive) | #78775E | #9B9931 |
+  | Kimi (magenta) | #9D155E | #CD79C2 |
 
   `ContrastTest` requires, in each theme: at least 3:1 on every surface step and on `secondaryContainer`, also as
   the logo on its own tint; CIEDE2000 ≥ 15 from every status foreground (ok, attention, warning, error, idle), the
   muted ink, the outline, body text, the primary and the other engines; and, simulated for protan, deutan and
   tritan vision (Machado 2009, severity 1.0, in linear RGB), ΔE ≥ 8 from attention, warning and error and ≥ 6
-  between engines. Grok was re-picked for that floor: the earlier olive `#C0CA48` was under ΔE 1 from the amber
-  warning for protan vision. Grok's margins are recorded in the test (light 3.10:1, ΔE 17.7 from warning, CVD 10.9;
-  dark 3.28:1, 18.9, 12.5).
+  from ok, primary, the muted inks (idle, onSurfaceVariant, outline) and the other engines. Grok was re-picked for that floor: the earlier olive `#C0CA48` was under ΔE 1 from the amber
+  warning for protan vision. The light Grok was re-picked again (`#78775E`) for the
+  success floor. Grok's margins are recorded in the test (light 3.12:1, ΔE 19.1 from warning, CVD 15.1;
+  dark 3.28:1, 18.9, 12.5). The thinnest new margin is the dark Claude logo on its own tint, 3.02:1.
   Used as a 12 % avatar tint behind the engine logo (`Palette.ENGINE_TINT_ALPHA`; at 16 % the light Grok logo
   fell to 2.96:1 on its own tint over `secondaryContainer`) and as the quota header accent, always together
   with the logo. A persona colour means engine identity only, never a state.

@@ -6,7 +6,7 @@
  * Pure; `node --test` loads it with the console's extension-less import hook.
  */
 import { attentionLead, plural, type Verdict, type VerdictPart } from "../../verdict/verdict";
-import { quotaParts } from "../../verdict/quota";
+import { quotaParts, quotaWords } from "../../verdict/quota";
 
 export type PaceCode = "hot" | "on_course" | "room" | "unknown";
 
@@ -18,6 +18,8 @@ export interface PoolFacts {
   usable: number;
   attention: number;
   nearQuota: boolean;
+  /** Every usable account is at its limit (`poolAtLimit`). */
+  atLimit?: boolean;
   pooled: boolean;
   pace: PaceCode | null;
   /** Epoch ms of the pool's next reset, or null. */
@@ -49,7 +51,9 @@ export function engineTabState(pool: PoolFacts, now: number): EngineTabState {
   const reset = pool.nextReset !== null && pool.nextReset > now ? `resets in ${untilCompact(pool.nextReset, now)}` : null;
   if (pool.accounts === 0) return { word: "No accounts", tone: "muted", reset: null };
   if (pool.attention > 0) return { word: `${pool.attention} ${pool.attention === 1 ? "needs" : "need"} you`, tone: "danger", reset };
-  if (pool.nearQuota) return { word: pool.pooled ? "No room left" : "Near quota", tone: "warning", reset };
+  // Colour by consequence (quotaWarns): near quota that lasts until the reset is muted words.
+  const quota = quotaWords({ verdict: pool.pace, noRoom: pool.nearQuota, atLimit: pool.atLimit, pooled: pool.pooled });
+  if (quota) return { word: quota.text, tone: quota.warns ? "warning" : "muted", reset };
   // A hot pace settles at the next reset; it is information, not a warning (C1).
   if (pool.pace === "hot") return { word: PACE_WORD.hot, tone: "muted", reset };
   return { word: pool.pace ? PACE_WORD[pool.pace] : null, tone: "muted", reset };
@@ -66,7 +70,7 @@ export function accountsVerdict(read: AccountsRead): Verdict | null {
   if (total === 0) return { lead: { text: "No accounts yet", tone: "muted" }, parts: [] };
   const waiting = pools.reduce((sum, pool) => sum + pool.attention, 0);
   const lead = attentionLead({ waiting, danger: waiting > 0, failed: [], denied: [], pending: false, noun: ["sign-in needs you", "sign-ins need you"] });
-  const parts: VerdictPart[] = quotaParts(pools.map((pool) => ({ label: pool.label, verdict: pool.pace, noRoom: pool.nearQuota, pooled: pool.pooled, href: `/accounts?engine=${pool.engine}` })));
+  const parts: VerdictPart[] = quotaParts(pools.map((pool) => ({ label: pool.label, verdict: pool.pace, noRoom: pool.nearQuota, atLimit: pool.atLimit, pooled: pool.pooled, href: `/accounts?engine=${pool.engine}` })));
   const usable = pools.reduce((sum, pool) => sum + pool.usable, 0);
   parts.push({ text: `${usable} of ${plural(total, "account", "accounts")} usable`, tone: "muted" });
   return { lead, parts };

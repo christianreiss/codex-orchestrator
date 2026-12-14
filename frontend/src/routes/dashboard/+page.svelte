@@ -20,7 +20,7 @@
   import type { HostsListResponse } from "#lib/api/types.ts";
   import { agentSessionsQueryOptions, type AgentSessionsResponse } from "#lib/api/agentSessions.ts";
   import { authStore } from "#lib/stores/auth.ts";
-  import { enginePools } from "#lib/components/accounts/account-state.ts";
+  import { enginePools, poolAtLimit } from "#lib/components/accounts/account-state.ts";
   import { paceEngines } from "#lib/components/accounts/pace.ts";
   import { engineLabel } from "#lib/constants/engines.ts";
   import { readout } from "#lib/verdict/verdict.ts";
@@ -115,7 +115,7 @@
     quota: readout(auth.can("auth.read_metadata") && $fleet.enabled.length > 0, accounts, (data) => {
       const paced = new Map(paceEngines(pace.data, $fleet.enabled).map((p) => [p.engine, p.verdict]));
       return enginePools((data.accounts ?? []).filter((account) => $fleet.isEnabled(account.engine)))
-        .map((pool) => ({ label: engineLabel(pool.engine), verdict: paced.get(pool.engine) ?? null, noRoom: pool.nearQuota, pooled: pool.pooled }));
+        .map((pool) => ({ label: engineLabel(pool.engine), verdict: paced.get(pool.engine) ?? null, noRoom: pool.nearQuota, atLimit: poolAtLimit(pool), pooled: pool.pooled }));
     }),
   }));
   // Every engine suspended: one recovery path instead of an empty quota table, runner and install list.
@@ -202,7 +202,8 @@
     </Section>
 
     {#if !allDisabled}
-      <div class="grid gap-8 xl:grid-cols-2">
+      <!-- grid-cols-1 is minmax(0, 1fr): an implicit auto track would grow to the tables' width and scroll the page at 320 px / 200 % text (ACC-4). -->
+      <div class="grid grid-cols-1 gap-8 xl:grid-cols-2">
         <Section id="runner" title="Credential check" description="The runner checks a credential with the provider before it is stored.">
           <RunnerStatus />
         </Section>

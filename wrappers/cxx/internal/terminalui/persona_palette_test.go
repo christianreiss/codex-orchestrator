@@ -16,8 +16,8 @@ import (
 // contract's dark value, reads at 4.5:1 on the card canvas and 3:1 on every
 // surface it is drawn on, stays ΔE2000 15 from every status token, the muted
 // and body inks and the other personas, and under a full colour-vision
-// simulation stays ΔE2000 8 from warning and danger and 6 from the other
-// personas.
+// simulation stays ΔE2000 8 from warning and danger and 6 from success,
+// primary, the muted ink and the other personas.
 
 type labColour struct{ L, a, b float64 }
 
@@ -173,10 +173,10 @@ type personaToken struct {
 // the console branch until it merges; TestPersonaPaletteEqualsTheContract
 // compares with it whenever it is present.
 var personaTokens = []personaToken{
-	{"Codex teal", "codex", hexPersonaCodex, "#2cc3ce"},
-	{"Claude violet", "claude", hexPersonaClaude, "#b486f3"},
+	{"Codex teal", "codex", hexPersonaCodex, "#3fc4de"},
+	{"Claude violet", "claude", hexPersonaClaude, "#9d74fb"},
 	{"Grok olive", "grok", hexPersonaGrok, "#9b9931"},
-	{"Kimi magenta", "kimi", hexPersonaKimi, "#df86bb"},
+	{"Kimi magenta", "kimi", hexPersonaKimi, "#cd79c2"},
 }
 
 func TestPersonaPaletteEqualsTheContract(t *testing.T) {
@@ -222,7 +222,7 @@ func TestPersonaPaletteEqualsTheContract(t *testing.T) {
 }
 
 func TestPersonaPaletteIsDistinctFromStatusAndEachOther(t *testing.T) {
-	const minDelta, minCVDStatus, minCVDPersona = 15.0, 8.0, 6.0
+	const minDelta, minCVDStatus, minCVDQuiet, minCVDPersona = 15.0, 8.0, 6.0, 6.0
 	others := map[string]string{
 		"success": hexStatusOK, "warning": hexStatusWarn, "destructive": hexStatusFail,
 		"primary": hexStatusInfo, "muted ink": hexMuted, "text": HexText,
@@ -272,6 +272,18 @@ func TestPersonaPaletteIsDistinctFromStatusAndEachOther(t *testing.T) {
 				}
 				if d-minCVDStatus < cvdWorst {
 					cvdWorst, cvdAt = d-minCVDStatus, kind+" "+name
+				}
+			}
+			// Success, the primary (link and "Working") blue and the muted ink:
+			// Claude's violet once collapsed onto the primary blue under
+			// deuteranopia (ΔE 1.1).
+			for name, hex := range map[string]string{"success": hexStatusOK, "primary": hexStatusInfo, "muted ink": hexMuted} {
+				d := deltaE2000Lab(sp, simulateCVD(HexRGB(hex), kind))
+				if d < minCVDQuiet {
+					t.Errorf("%s vs %s under %s: ΔE %.1f, want at least %.0f", p.name, name, kind, d, minCVDQuiet)
+				}
+				if d-minCVDQuiet < cvdWorst {
+					cvdWorst, cvdAt = d-minCVDQuiet, kind+" "+name
 				}
 			}
 			for j, q := range personaTokens {

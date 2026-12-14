@@ -196,7 +196,7 @@ export function needsAttention(account: AccountRow, now: number): boolean {
 export const loginOkUnproven = (account: AccountRow, now: number): boolean =>
   account.state === 'enabled' && account.proven === false && loginHealthOf(account, now) === 'ok';
 
-/** A "Login in use" account is not counted as not checked (console `loginUnchecked`). */
+/** A "Sign-in in use" account is not counted as not checked (console `loginUnchecked`). */
 export function loginUnchecked(account: AccountRow, now: number): boolean {
   if (account.state !== 'enabled') return false;
   const health = loginHealthOf(account, now);

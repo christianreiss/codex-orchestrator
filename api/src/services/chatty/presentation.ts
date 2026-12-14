@@ -584,7 +584,7 @@ const PRESENTERS: Record<string, Presenter> = {
     return {
       title: `Retire account ${name}`,
       changes: [{ field: 'state', label: 'State', before: stateLabel(display(lookup(before, 'state').value)), after: 'Removing' }],
-      consequences: ['The account takes no new sessions and is removed once its active leases drain.', 'Signing it in again later needs a fresh login.'],
+      consequences: ['The account takes no new sessions and is removed once its active leases drain.', 'Signing it in again later needs a fresh sign-in.'],
       risk: 'danger',
       done: [`Account ${name} is being retired`],
       before: { state: lookup(before, 'state').value ?? null },

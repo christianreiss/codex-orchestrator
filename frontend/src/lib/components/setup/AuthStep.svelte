@@ -95,8 +95,8 @@
 
     {#each engines as engine (engine)}
       {@const state = stateOf(engine)}
-      <section class="rounded-md border p-4" data-testid="setup-auth-{engine}">
-        <header class="mb-3 flex items-center justify-between gap-2">
+      <section class="rounded-md border p-[min(1rem,5vw)]" data-testid="setup-auth-{engine}">
+        <header class="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h3 class="text-body font-medium">{label(engine)}</h3>
           <Badge variant={BADGES[state].variant}>{BADGES[state].label}</Badge>
         </header>
@@ -129,7 +129,7 @@
           {:else if state === "failed"}
             <p class="mb-3 text-body text-muted-foreground">
               The stored {label(engine)} credential failed its check with the provider, usually because
-              the login expired or was revoked. Sign in again to replace it.
+              the sign-in expired or was revoked. Sign in again to replace it.
             </p>
           {/if}
           <SeedAuthPanel

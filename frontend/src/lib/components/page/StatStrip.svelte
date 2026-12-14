@@ -45,9 +45,9 @@
       {:else if stat.word !== undefined}
         <dd class={cn("order-1 text-body font-medium", tones[stat.tone ?? "default"])} data-testid="state-word">{stat.word}</dd>
       {:else if stat.href}
-        <dd class="order-1"><a href={stat.href} class={cn("rounded text-lg font-semibold tabular-nums outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:-my-3 pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:items-center", tones[stat.tone ?? "default"])} data-testid="figure">{stat.value}</a></dd>
+        <dd class="order-1"><a href={stat.href} class={cn("rounded whitespace-nowrap text-lg font-semibold tabular-nums outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:-my-3 pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:items-center", tones[stat.tone ?? "default"])} data-testid="figure">{stat.value}</a></dd>
       {:else}
-        <dd class={cn("order-1 text-lg font-semibold tabular-nums", tones[stat.tone ?? "default"])} data-testid="figure">{stat.value}</dd>
+        <dd class={cn("order-1 whitespace-nowrap text-lg font-semibold tabular-nums", tones[stat.tone ?? "default"])} data-testid="figure">{stat.value}</dd>
       {/if}
       <dt class="order-2 text-body-sm text-muted-foreground">{#if stat.href && (state !== "ok" || stat.word !== undefined)}<a href={stat.href} class="rounded underline-offset-2 outline-hidden hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:-my-3 pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center">{stat.label}</a>{:else}{stat.label}{/if}{#if stat.since && state === "ok"}<span class="text-caption" data-testid="since">{" · "}{#if stat.since.at}{stat.since.lead} <Timestamp value={stat.since.at} compact />{:else}{stat.since.none}{/if}</span>{/if}</dt>
     </div>

@@ -132,7 +132,7 @@ export function failureView(failure: LoginFailure | null, context: LoginContext)
     case "provider_error":
       return { ...base, title: `${context.provider} ended the sign-in`, body: `${message} Nothing was changed. Upload stays available.`, transcript: true };
     case "prompt_unrecognized":
-      return { ...base, title: "The sign-in could not be completed", body: `${message} Nothing was changed. The login output below shows what the CLI printed.`, transcript: true };
+      return { ...base, title: "The sign-in could not be completed", body: `${message} Nothing was changed. The sign-in output below shows what the CLI printed.`, transcript: true };
     case "verification_failed":
       return { ...base, title: "Verification failed", body: retry ? `${message} The signed-in credential is held; try again.` : message };
     case "engine_disabled":

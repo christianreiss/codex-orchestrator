@@ -1,7 +1,7 @@
 <script lang="ts">
+  import { DangerIcon } from "#lib/verdict/tone-icons.ts";
   import Check from "@lucide/svelte/icons/check";
   import Loader2 from "@lucide/svelte/icons/loader-2";
-  import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import { formatDistanceToNow } from "date-fns";
 
   type Props = {
@@ -41,7 +41,7 @@
     </span>
   {:else if status === "error"}
     <span class="inline-flex items-center gap-1.5 text-destructive">
-      <TriangleAlert class="h-3 w-3" />
+      <DangerIcon class="h-3 w-3" />
       {error ?? "Save failed"}
     </span>
   {:else if status === "saved"}

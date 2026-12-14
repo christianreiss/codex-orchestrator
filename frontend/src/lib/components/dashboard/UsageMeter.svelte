@@ -80,9 +80,10 @@
 {/snippet}
 
 {#if inline}
-  <div class={cn("flex items-center gap-2 text-body-sm", className)}>
-    {#if label}<span class="w-28 shrink-0 truncate text-muted-foreground">{label}</span>{/if}
-    <div class="min-w-16 flex-1">{@render bar()}</div>
+  <!-- Wraps instead of overrunning its cell: with large text on a phone the value drops under the bar (ACC-4). -->
+  <div class={cn("flex flex-wrap items-center gap-x-2 gap-y-1 text-body-sm", className)}>
+    {#if label}<span class="w-28 max-w-full shrink-0 truncate text-muted-foreground">{label}</span>{/if}
+    <div class="min-w-[min(4rem,100%)] flex-1">{@render bar()}</div>
     {#if valueLabel}<span class={cn("shrink-0 text-right tabular-nums", valueClass, overLimit && "text-destructive")}>{valueLabel}</span>{/if}
   </div>
 {:else}

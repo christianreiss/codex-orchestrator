@@ -136,13 +136,13 @@ describe("scope switch reasons and withdrawals", () => {
   it("names an unproven target's gap", () => {
     const names = (id: number) => (id === 2 ? "Bay" : `#${id}`);
     assert.deepEqual(withdrawalText({ withdrawn: "target_unproven", to_account_id: 2, proof_gap: "check_stale" }, names, (gap) => `gap ${gap}`), {
-      text: "Switch to Bay withdrawn: its login is not proven right now (gap check_stale).", notable: true,
+      text: "Switch to Bay withdrawn: its sign-in is not proven right now (gap check_stale).", notable: true,
     });
     assert.equal(withdrawalText({ withdrawn: "readings", to_account_id: null, proof_gap: null }, names, String).notable, false);
   });
   it("marks a target whose login is checked first", () => {
     const options = switchTargets([{ id: 1, engine: "claude", label: "A", state: "enabled", verification_state: "verified" }, { id: 2, engine: "claude", label: "B", state: "enabled", verification_state: "verified", proven: false }], "claude", 1);
-    assert.deepEqual(options, [{ value: "2", label: "B, login checked first" }]);
+    assert.deepEqual(options, [{ value: "2", label: "B, sign-in checked first" }]);
   });
 });
 

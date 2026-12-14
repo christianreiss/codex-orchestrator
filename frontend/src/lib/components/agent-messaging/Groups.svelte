@@ -189,7 +189,7 @@
           {/if}
           {#if !enabled}<p class="text-caption text-warning-muted-foreground">Messages are off. Sending resumes when the fleet switch is enabled.</p>{/if}
           <div class="flex flex-wrap items-center justify-end gap-2">
-            {#if canMessageAgent}<a class="mr-auto text-caption text-primary underline underline-offset-2" href={resolve("agents")}>Message one agent in Agents</a>{/if}
+            {#if canMessageAgent}<a class="mr-auto inline-flex items-center text-caption text-primary underline underline-offset-2" href={resolve("agents")}>Message one agent in Agents</a>{/if}
             <Button type="submit" disabled={composeUnavailable || !content.trim() || contentTooLarge || publish.isPending}>{publish.isPending ? "Publishing…" : sendError && !draftChanged ? "Retry publication" : "Publish to subscribers"}</Button>
           </div>
         </form>

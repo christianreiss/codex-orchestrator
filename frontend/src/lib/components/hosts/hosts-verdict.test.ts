@@ -24,7 +24,8 @@ describe("hosts verdict", () => {
     assert.equal(verdict.lead.tone, "ok");
   });
   it("never counts an unread list as 0", () => {
-    assert.equal(verdictText(hostsVerdict({ status: "error" })!), "Could not check hosts");
+    // The list's error alert names the failure; no amber sentence repeats it above (P1-9).
+    assert.equal(hostsVerdict({ status: "error" }), null);
     assert.equal(verdictText(hostsVerdict({ status: "pending" })!), "Checking what needs attention…");
     assert.equal(hostsVerdict({ status: "denied" }), null);
   });

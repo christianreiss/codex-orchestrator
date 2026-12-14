@@ -1,9 +1,12 @@
 /**
- * The quota part of a verdict sentence, one rule for every surface (Overview, Accounts): only what
- * changes a decision. An engine with no room left (`noRoom`: no usable account has headroom)
- * outranks a pace that runs too hot; a calm fleet says "quota on course" once. The one tone source:
- * only an engine with no room left warns; a hot pace is information in the muted tone, because it
- * settles by itself at the next reset and nothing waits on the operator (operator rule C1).
+ * The quota part of a verdict sentence and the one tone rule for quota on every console surface
+ * (Overview, Accounts; contract rule `quota_colour`): colour by consequence. An engine warns only
+ * when the operator has to act before the reset (operator rule C1):
+ *   - no account has room left: every usable account is at its limit (`atLimit`), or
+ *   - the forecast runs out before the reset: no usable account has headroom (`noRoom`) and the
+ *     server's pace verdict is Too hot (it runs dry an hour or more before the window resets).
+ * Near quota that lasts until the reset, or that has no forecast, is information: muted words,
+ * because it settles by itself at the reset. A hot pace with headroom left is muted too.
  *
  * Pure and import-free at runtime so `node --test` can load it.
  */
@@ -13,22 +16,53 @@ export interface QuotaFact {
   label: string;
   /** The server's pace verdict code; null when the engine is not paced or the pace is not read yet. */
   verdict: "hot" | "on_course" | "room" | "unknown" | null;
-  /** No usable account of the engine has room left (the Accounts rule). */
+  /** No usable account of the engine has headroom (the Accounts "near quota" pool rule). */
   noRoom: boolean;
-  /** The engine pools several accounts: "has no room left"; a single account is "near quota" (Quota by engine's words). */
+  /** Every usable account of the engine is at its limit: nothing can take work now. */
+  atLimit?: boolean;
+  /** The engine pools several accounts. */
   pooled?: boolean;
   /** Where the part links; none when the sentence sits on the owning page's own tab. */
   href?: string;
 }
 
+export type QuotaConsequence = "at_limit" | "runs_out" | "near" | "hot" | "calm";
+
+/** What an engine's quota means for the operator, worst first. */
+export function quotaConsequence(fact: Pick<QuotaFact, "verdict" | "noRoom" | "atLimit">): QuotaConsequence {
+  if (fact.atLimit) return "at_limit";
+  if (fact.noRoom && fact.verdict === "hot") return "runs_out";
+  if (fact.noRoom) return "near";
+  if (fact.verdict === "hot") return "hot";
+  return "calm";
+}
+
+/** The one tone question: does this engine's quota take the warning tone (bars, words, verdict)? */
+export const quotaWarns = (fact: Pick<QuotaFact, "verdict" | "noRoom" | "atLimit">): boolean => {
+  const consequence = quotaConsequence(fact);
+  return consequence === "at_limit" || consequence === "runs_out";
+};
+
+/** The engine's quota in words beside its bars and on its tab; null when there is nothing to say. */
+export function quotaWords(fact: Pick<QuotaFact, "verdict" | "noRoom" | "atLimit" | "pooled">): { text: string; warns: boolean } | null {
+  switch (quotaConsequence(fact)) {
+    case "at_limit": return { text: fact.pooled ? "No account has room" : "At limit", warns: true };
+    case "runs_out": return { text: "Runs out before the reset", warns: true };
+    case "near": return { text: "Near quota", warns: false };
+    default: return null;
+  }
+}
+
 export function quotaParts(facts: readonly QuotaFact[]): VerdictPart[] {
-  const parts: VerdictPart[] = [];
-  const full = facts.filter((fact) => fact.noRoom);
-  const hot = facts.filter((fact) => !fact.noRoom && fact.verdict === "hot");
   const link = (fact: QuotaFact) => (fact.href ? { href: fact.href } : {});
-  for (const fact of full) parts.push({ text: fact.pooled ? `${fact.label} has no room left` : `${fact.label} near quota`, tone: "warning", ...link(fact) });
-  for (const fact of hot) parts.push({ text: `${fact.label} pace too hot`, tone: "muted", ...link(fact) });
-  if (!full.length && !hot.length && facts.some((fact) => fact.verdict === "on_course" || fact.verdict === "room")) {
+  const of = (kind: QuotaConsequence) => facts.filter((fact) => quotaConsequence(fact) === kind);
+  const parts: VerdictPart[] = [
+    ...of("at_limit").map((fact): VerdictPart => ({ text: fact.pooled ? `${fact.label} has no room left` : `${fact.label} at limit`, tone: "warning", ...link(fact) })),
+    ...of("runs_out").map((fact): VerdictPart => ({ text: `${fact.label} runs out before the reset`, tone: "warning", ...link(fact) })),
+    ...of("near").map((fact): VerdictPart => ({ text: `${fact.label} near quota`, tone: "muted", ...link(fact) })),
+    ...of("hot").map((fact): VerdictPart => ({ text: `${fact.label} pace too hot`, tone: "muted", ...link(fact) })),
+  ];
+  if (!parts.length && facts.some((fact) => fact.verdict === "on_course" || fact.verdict === "room")) {
     parts.push({ text: "quota on course", tone: "muted", ...(facts[0]?.href ? { href: facts[0].href } : {}) });
   }
   return parts;

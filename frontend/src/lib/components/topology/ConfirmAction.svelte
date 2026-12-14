@@ -4,8 +4,7 @@
   import { Button } from "#lib/components/ui/button/index.ts";
   import { Textarea } from "#lib/components/ui/textarea/index.ts";
   import LoaderIcon from "@lucide/svelte/icons/loader-circle";
-  import CheckIcon from "@lucide/svelte/icons/circle-check";
-  import AlertIcon from "@lucide/svelte/icons/triangle-alert";
+  import { DangerIcon, SuccessIcon as CheckIcon, WarningIcon } from "#lib/verdict/tone-icons.ts";
 
   import type { ActionPhase as Phase } from "#lib/topology/model.ts";
   type Props = {
@@ -101,12 +100,12 @@
         <p class="flex items-center gap-2 text-body-sm text-muted-foreground"><LoaderIcon class="h-4 w-4 animate-spin motion-reduce:animate-none" /> {pendingLabel}</p>
       {:else if phase === "done"}
         <div class="rounded-md border p-3 text-body-sm {resultTone === 'warning' ? 'border-warning/30 bg-warning-muted text-warning-muted-foreground' : 'border-success/30 bg-success-muted text-success-muted-foreground'}">
-          <p class="flex items-center gap-2 font-medium">{#if resultTone === "warning"}<AlertIcon class="h-4 w-4" />{:else}<CheckIcon class="h-4 w-4" />{/if} {resultTitle}</p>
+          <p class="flex items-center gap-2 font-medium">{#if resultTone === "warning"}<WarningIcon class="h-4 w-4" />{:else}<CheckIcon class="h-4 w-4" />{/if} {resultTitle}</p>
           {@render result?.()}
         </div>
       {:else if phase === "error"}
         <div role="alert" class="rounded-md border border-destructive/30 bg-destructive-muted p-3 text-body-sm text-destructive-muted-foreground">
-          <p class="flex items-center gap-2 font-medium"><AlertIcon class="h-4 w-4" /> {errorMessage || "The action failed."}</p>
+          <p class="flex items-center gap-2 font-medium"><DangerIcon class="h-4 w-4" /> {errorMessage || "The action failed."}</p>
           <p class="mt-1">Nothing is assumed: check the live view before trying again.</p>
         </div>
       {/if}

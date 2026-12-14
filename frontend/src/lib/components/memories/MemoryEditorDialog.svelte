@@ -1,7 +1,7 @@
 <script lang="ts">
+  import { DangerIcon, WarningIcon } from "#lib/verdict/tone-icons.ts";
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
-  import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
   import Copy from "@lucide/svelte/icons/copy";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import { ApiError } from "#lib/api/client.ts";
@@ -352,7 +352,7 @@
 
       {#if conflict}
         <Alert.Root variant="destructive">
-          <AlertTriangle class="h-4 w-4" />
+          <DangerIcon class="h-4 w-4" />
           <Alert.Title>This memory changed elsewhere</Alert.Title>
           <Alert.Description>
             <p>{conflict.message} Your draft is still here.</p>
@@ -477,7 +477,7 @@
             <KeyValueList bind:rows={metadataRows} labelledby="memory-metadata-label" keyPlaceholder="key" valuePlaceholder="value" addLabel="Add field" />
           {:else}
             <Alert.Root variant="warning">
-              <AlertTriangle class="h-4 w-4" />
+              <WarningIcon class="h-4 w-4" />
               <Alert.Description>
                 This record has nested or null metadata values that a simple key/value editor
                 can't represent without losing data — edit the raw JSON instead.

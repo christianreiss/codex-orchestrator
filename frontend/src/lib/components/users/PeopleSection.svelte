@@ -204,7 +204,7 @@
         <SortableHead label="Person" active={sortKey === "person"} dir={sortDir} onclick={() => onSort("person")} class="min-w-48" />
         <SortableHead label="Role" active={sortKey === "role"} dir={sortDir} onclick={() => onSort("role")} class="hidden sm:table-cell" />
         <SortableHead label="Status" active={sortKey === "status"} dir={sortDir} onclick={() => onSort("status")} />
-        <SortableHead label="Last login" active={sortKey === "last_login"} dir={sortDir} onclick={() => onSort("last_login")} class="hidden md:table-cell" />
+        <SortableHead label="Last sign-in" active={sortKey === "last_login"} dir={sortDir} onclick={() => onSort("last_login")} class="hidden md:table-cell" />
         <Table.Head class="w-12"><span class="sr-only">Actions</span></Table.Head>
       {/snippet}
       {#snippet row(user)}
