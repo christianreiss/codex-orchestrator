@@ -1101,7 +1101,7 @@ func TestHeadlessAuthRecoveryReturnsExactLoginAction(t *testing.T) {
 	lifecycleIsTerminal = func(int) bool { return false }
 	t.Cleanup(func() { lifecycleIsTerminal = previousTerminal })
 	err := recoverClaudeAuth(context.Background(), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), "", nil, loginAccount{})
-	if !errors.Is(err, errAuthRecoveryNonInteractive) || err.Error() != "Claude authentication required; run `clx auth login` interactively." {
+	if !errors.Is(err, errAuthRecoveryNonInteractive) || err.Error() != "Claude authentication required; run `clx login` interactively." {
 		t.Fatalf("headless recovery error=%q", err)
 	}
 }

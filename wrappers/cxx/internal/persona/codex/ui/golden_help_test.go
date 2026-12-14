@@ -2,6 +2,7 @@ package ui
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/goldentest"
@@ -19,4 +20,21 @@ func TestGoldenWrapperHelp(t *testing.T) {
 		PrintWrapperHelp(&out, caps)
 		goldentest.Assert(t, name, terminalui.StripANSI(out.String()))
 	}
+}
+
+// The first command a new user needs is signing in; it leads the command list
+// so it is never missing from the help (FR-38).
+func TestWrapperHelpListsSignInFirst(t *testing.T) {
+	var out bytes.Buffer
+	PrintWrapperHelp(&out, wrapperHelpTestCaps(64, false, false))
+	lines := strings.Split(terminalui.StripANSI(out.String()), "\n")
+	for i, line := range lines {
+		if strings.TrimSpace(line) == "Commands" {
+			if i+1 >= len(lines) || strings.TrimSpace(lines[i+1]) != "cdx login" {
+				t.Fatalf("first command is not %q:\n%s", "cdx login", out.String())
+			}
+			return
+		}
+	}
+	t.Fatalf("no command list:\n%s", out.String())
 }

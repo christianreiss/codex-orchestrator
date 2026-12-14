@@ -1469,7 +1469,7 @@ func cmdStatus(ctx context.Context, cfg *config.Config, wrapperVersion string, s
 		resp.Status = "missing"
 		resp.Auth = nil
 		resp.VerificationState = ""
-		resp.Message = "Explicitly logged out locally; run `clx auth login` to authenticate again."
+		resp.Message = "Explicitly logged out locally; run `clx login` to sign in again."
 	}
 
 	state := summary.Build(ctx, summary.Inputs{
@@ -1483,7 +1483,7 @@ func cmdStatus(ctx context.Context, cfg *config.Config, wrapperVersion string, s
 		LoginAccount:   lifecycle.SignInHint(client, resp),
 	})
 	if logoutHold {
-		state.ResultLabel = "Explicitly logged out locally; run `clx auth login` to authenticate again."
+		state.ResultLabel = "Explicitly logged out locally; run `clx login` to sign in again."
 		state.ResultTone = ui.ToneFail
 	}
 	if minimal {

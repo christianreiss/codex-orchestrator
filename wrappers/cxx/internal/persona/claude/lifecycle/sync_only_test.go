@@ -430,7 +430,7 @@ func TestSyncKeepsCredentialSyncWithoutContentOnly(t *testing.T) {
 // TestSyncWithoutAnyCredentialsNeverLogsIn is the installer case:
 // `clx sync </dev/null` on a fresh host where neither the host nor the fleet
 // has Claude credentials. It must not prompt or start `claude auth login`. As
-// before, the sync still refuses with the one reason naming `clx auth login`.
+// before, the sync still refuses with the one reason naming `clx login`.
 func TestSyncWithoutAnyCredentialsNeverLogsIn(t *testing.T) {
 	for _, headless := range []bool{true, false} {
 		t.Run(fmt.Sprintf("headless=%v", headless), func(t *testing.T) {
@@ -462,7 +462,7 @@ func TestSyncWithoutAnyCredentialsNeverLogsIn(t *testing.T) {
 			captureStderr(t, func() {
 				exit, err = Run(context.Background(), Options{Config: cfg, SyncOnly: true, Headless: headless, SkipBoot: true, Logger: slog.New(slog.DiscardHandler)})
 			})
-			if exit != 1 || err == nil || !strings.Contains(err.Error(), "run `clx auth login` interactively") {
+			if exit != 1 || err == nil || !strings.Contains(err.Error(), "run `clx login` interactively") {
 				t.Fatalf("Run() = %d, %v", exit, err)
 			}
 			if _, statErr := os.Stat(marker); !os.IsNotExist(statErr) {

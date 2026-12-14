@@ -3,6 +3,9 @@
 │ Fleet-managed Grok launcher and sync wrapper.                              │
 │                                                                            │
 │ COMMANDS ───────────────────────────────────────────────────────────────── │
+│ login                            Sign in through native subscription       │
+│                                  OAuth, upload to the central owner, and   │
+│                                  erase temporary credentials.              │
 │ run [native arguments]           Launch Grok with a leased subscription    │
 │                                  account and an isolated managed runtime.  │
 │ resume [UUID or title]           Resume native history; --continue resumes │
@@ -14,9 +17,6 @@
 │                                  home.                                     │
 │ status | doctor                  Show native installation and subscription │
 │                                  authentication health.                    │
-│ login                            Log in through native subscription OAuth, │
-│                                  upload to the central owner, and erase    │
-│                                  temporary credentials.                    │
 │ accounts [list|add|use <id|auto>]                                          │
 │   Show the account pool, enroll another Grok subscription, or choose the   │
 │   account for the next launch.                                             │

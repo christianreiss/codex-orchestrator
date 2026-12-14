@@ -340,3 +340,13 @@ func TestProjectFileHelpAllPersonas(t *testing.T) {
 		}
 	}
 }
+
+// Signing in is the first thing a new host needs; the selector help names the
+// command (FR-38).
+func TestSelectorHelpListsSignIn(t *testing.T) {
+	var out bytes.Buffer
+	printSelectorHelp(&out)
+	if !strings.Contains(out.String(), "  cdx|clx|cgx|ckx login ") {
+		t.Fatalf("help = %q", out.String())
+	}
+}

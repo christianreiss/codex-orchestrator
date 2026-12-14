@@ -57,7 +57,7 @@ func deadClearNotice(id int64, label string) string {
 	if id > 0 {
 		who = accountpool.AccountName(id, label)
 	}
-	return fmt.Sprintf("Claude Code could not refresh the login of %s and cleared it, so requests in this session fail with an expired login. The orchestrator has been told. If the session is not moved to another account by itself, tell the user to sign in again as %s: run /login in this session (or `clx auth login`).", who, who)
+	return fmt.Sprintf("Claude Code could not refresh the login of %s and cleared it, so requests in this session fail with an expired login. The orchestrator has been told. If the session is not moved to another account by itself, tell the user to sign in again as %s: run /login in this session (or `clx login`).", who, who)
 }
 
 // pendingRejectedCanonical is the report the next /auth retrieve or bootstrap

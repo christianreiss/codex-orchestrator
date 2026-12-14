@@ -113,7 +113,7 @@ func Decide(resp *AuthRetrieveResponse, localAuthPath string, hostSecure bool, p
 	// server only emits "failed" when the runner reached the provider, so a local
 	// cached-credentials fallback would 401 too — re-login is the only fix.
 	if strings.EqualFold(strings.TrimSpace(resp.VerificationState), "failed") {
-		d.Reason = "Claude credentials failed live verification (login expired). Re-authenticate with `claude` → `/login`, then re-run clx."
+		d.Reason = "Claude credentials failed live verification (login expired). Sign in again with `clx login`, then re-run clx."
 		return d
 	}
 

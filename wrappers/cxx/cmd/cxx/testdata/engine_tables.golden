@@ -68,6 +68,7 @@ Usage:
   cxx claude [clx arguments]
   cxx grok [cgx arguments]
   cxx kimi [ckx arguments]
+  cdx|clx|cgx|ckx login     (sign in to an engine account first; accounts add for more)
   cxx native codex|claude|grok|kimi -- [native arguments]
   cxx emergency codex|claude|grok|kimi [--] [native arguments]  (secure hosts: native CLI, no Orchestrator)
   cdx|clx|cgx|ckx emergency [--] [native arguments]
@@ -105,6 +106,7 @@ Usage:
   cxx claude [clx arguments]
   cxx grok [cgx arguments]
   cxx kimi [ckx arguments]
+  cdx|clx|cgx|ckx login     (sign in to an engine account first; accounts add for more)
   cxx native codex|claude|grok|kimi -- [native arguments]
   cxx emergency codex|claude|grok|kimi [--] [native arguments]  (secure hosts: native CLI, no Orchestrator)
   cdx|clx|cgx|ckx emergency [--] [native arguments]
@@ -142,6 +144,7 @@ Usage:
   cxx claude [clx arguments]
   cxx grok [cgx arguments]
   cxx kimi [ckx arguments]
+  cdx|clx|cgx|ckx login     (sign in to an engine account first; accounts add for more)
   cxx native codex|claude|grok|kimi -- [native arguments]
   cxx emergency codex|claude|grok|kimi [--] [native arguments]  (secure hosts: native CLI, no Orchestrator)
   cdx|clx|cgx|ckx emergency [--] [native arguments]
@@ -180,6 +183,7 @@ Usage:
   cxx claude [clx arguments]
   cxx grok [cgx arguments]
   cxx kimi [ckx arguments]
+  cdx|clx|cgx|ckx login     (sign in to an engine account first; accounts add for more)
   cxx native codex|claude|grok|kimi -- [native arguments]
   cxx emergency codex|claude|grok|kimi [--] [native arguments]  (secure hosts: native CLI, no Orchestrator)
   cdx|clx|cgx|ckx emergency [--] [native arguments]

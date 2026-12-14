@@ -429,6 +429,7 @@ func printSelectorHelp(w io.Writer) {
 	fmt.Fprintln(w, "  cxx claude [clx arguments]")
 	fmt.Fprintln(w, "  cxx grok [cgx arguments]")
 	fmt.Fprintln(w, "  cxx kimi [ckx arguments]")
+	fmt.Fprintln(w, "  cdx|clx|cgx|ckx login     (sign in to an engine account first; accounts add for more)")
 	fmt.Fprintln(w, "  cxx native codex|claude|grok|kimi -- [native arguments]")
 	fmt.Fprintln(w, "  cxx emergency codex|claude|grok|kimi [--] [native arguments]  (secure hosts: native CLI, no Orchestrator)")
 	fmt.Fprintln(w, "  cdx|clx|cgx|ckx emergency [--] [native arguments]")

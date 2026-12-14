@@ -2,6 +2,9 @@ CDX WRAPPER HELP
 Fleet-managed Codex launcher and sync wrapper.
 
 Commands
+  cdx login
+    Sign in to a Codex account and upload it to the fleet;
+    accounts add signs in more.
   cdx [run] [args...]
     Sync managed state, then launch Codex.
   cdx resume [session] [prompt]

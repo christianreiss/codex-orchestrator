@@ -386,6 +386,7 @@ Claude settings and MCP merges preserve unreadable or non-object user files and 
 | `run` (default) | One Claude session; runs the full startup sequence first |
 | `status` / `--status` | Responsive local config + `/auth` round-trip (API, auth, and reported runner health) on stdout. Returned canonical credentials can seed/repair the local file but replace a fresher usable local login only when that exact candidate was definitively rejected and the canonical is verified; unreadable config/marker state and failed health return a structured non-zero report. |
 | `doctor` / `--doctor` | Responsive self-diagnostic (config, paths, CLI, usable credentials, parsed settings/MCP state, HTTP reachability, latency, disk, cron) on stdout; an unreadable signed config is rendered as a blocked diagnostic instead of bypassing the terminal UI |
+| `login` (also `auth login`) | Sign in with Claude's own `auth login` inside the wrapper's auth journal, then upload the new credentials. Listed first in `--wrapper-help`; every wrapper hint names `clx login`. |
 | `auth-upload` | Stabilize and POST native `~/.claude/.credentials.json`; apply the authoritative response only if that native generation is still current |
 | `auth ...` | Passed through to upstream Claude under the active-child/session leases. `auth login` uploads the resulting generation and applies guarded canonical writeback; `auth logout` journals durable intent before destructive native mutation; `auth status` remains read-only passthrough. The top-level `login`/`logout` aliases follow the same rules and are sent to Claude as `auth login`/`auth logout` (leading options kept), from `clx` and from a native `claude` start alike: since Claude Code 2.1.345 the bare word is no longer a command (with a terminal it starts a session with that word as the prompt, without one the CLI only points to `claude auth login`). `claude -p -- login` sends the word as a prompt. Known gap: clx still classifies a subcommand word after `-p`/`--print` (`claude -p login`) as that subcommand, although Claude Code (2.1.337 and 2.1.346 alike) reads it as a prompt. |
 | `accounts [list\|add\|use]` | Claude account pool: `list [--json]` shows pool, quota, policy and this scope's binding; `add` signs another subscription in through `claude auth login` in an isolated private config dir and enrolls it (`enroll: true`) without touching `~/.claude`; `use <id\|auto>` requests a live switch of this scope (see *Mid-turn switch*), or, with no leased session running, records the account for the next launch. See *Multiple provider accounts*. |
@@ -1154,7 +1155,7 @@ Engine-specific details:
   native credentials through `/auth command=store`, and re-runs the startup
   auth check. Headless runs (no TTY, e.g. the installer's `clx sync </dev/null`) do
   not open a browser flow; they fail with the actionable instruction to run
-  `clx auth login` interactively.
+  `clx login` interactively.
   The prompt names the account to use: `Sign in as Private (#1,
   alice@example.com).` The id and label are the scope's binding (else the account
   the last answer was for); the email comes from `quota_pool.accounts[].email` and is
@@ -2570,7 +2571,7 @@ subscription becomes a second account instead of overwriting the first.
   answered `outdated` without credentials, any other 503 or conflict, a network error) the launch
   releases the lease and fails with `assign provider account: upload pending: …`; the native file is left
   untouched and Claude is not started. The next launch or `clx sync` retries the upload, and
-  `clx auth login` replaces the login. This holds whether the lease names another account or the bound
+  `clx login` replaces the login. This holds whether the lease names another account or the bound
   one: an older head must not replace a newer rotation.
   A missing, cleared or logged-out file, a file the wrapper materialized or whose upload was
   acknowledged, and a file holding the assigned pair are written as before. `cdx` applies the same

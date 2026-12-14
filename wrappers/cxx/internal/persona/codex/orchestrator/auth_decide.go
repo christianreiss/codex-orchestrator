@@ -140,7 +140,7 @@ func Decide(resp *AuthRetrieveResponse, localAuthPath string, hostSecure bool, p
 	// intentionally grants no authority to overwrite local auth.
 	if resp.CandidateCredentialRejected {
 		d.Status = "credential_rejected"
-		d.Reason = "Local Codex credentials failed live verification. Re-authenticate with `codex login`, then re-run cdx."
+		d.Reason = "Local Codex credentials failed live verification. Sign in again with `cdx login`, then re-run cdx."
 		d.VerificationFailed = true
 		return d
 	}
@@ -181,7 +181,7 @@ func Decide(resp *AuthRetrieveResponse, localAuthPath string, hostSecure bool, p
 			d.Reason = "Fleet credentials failed verification; using newer local auth.json."
 			return d
 		}
-		d.Reason = "Codex credentials failed live verification (login expired). Re-authenticate with `codex login`, then re-run cdx."
+		d.Reason = "Codex credentials failed live verification (login expired). Sign in again with `cdx login`, then re-run cdx."
 		d.VerificationFailed = true
 		return d
 	}

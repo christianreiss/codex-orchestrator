@@ -139,7 +139,7 @@ func decideAuth(resp *orchestrator.AuthRetrieveResponse, authErr error, authPath
 		dec.Allowed = false
 		dec.LocalUsable = false
 		dec.VerificationFailed = false
-		dec.Reason = "Codex is explicitly logged out on this host; run `cdx login` to authenticate again."
+		dec.Reason = "Codex is explicitly logged out on this host; run `cdx login` to sign in again."
 		return dec
 	}
 	if orchestrator.IsUnsafeRunnerUpdatedAuthError(authErr) {
