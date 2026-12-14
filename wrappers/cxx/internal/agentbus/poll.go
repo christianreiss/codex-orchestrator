@@ -281,7 +281,7 @@ func emitHook(stdout io.Writer, event string, box *mailbox, end *turnEnd) error 
 		}
 		summary.context += heldText
 		if summary.human == "" {
-			summary.human = "☎ answer still owed on the agent bus"
+			summary.human = "Answer still owed on the agent bus"
 		}
 	}
 	if authContext != "" {
@@ -435,7 +435,7 @@ func ringSummary(fresh []mailboxEntry, mode ringMode) ringText {
 					"receive-capable. Calling it repeatedly does not help. To decline, say so and carry on; " +
 					"this message will not ring again.\n")
 		}
-		fmt.Fprintf(&human, "☎ %s waiting from %s", plural(len(pending), "call", "calls"), pending[0].From.name())
+		fmt.Fprintf(&human, "%s waiting from %s", plural(len(pending), "call", "calls"), pending[0].From.name())
 		if len(pending) > 1 {
 			fmt.Fprintf(&human, " and %d more", len(pending)-1)
 		}
@@ -455,7 +455,7 @@ func ringSummary(fresh []mailboxEntry, mode ringMode) ringText {
 		}
 		agent.WriteString("\nNothing to answer; mention it so the operator knows a peer tried to reach this session.\n")
 		if human.Len() == 0 {
-			fmt.Fprintf(&human, "☎ missed %s from %s", plural(len(missed), "call", "calls"), missed[0].From.name())
+			fmt.Fprintf(&human, "Missed %s from %s", plural(len(missed), "call", "calls"), missed[0].From.name())
 		}
 	}
 	return ringText{context: agent.String(), human: human.String()}
