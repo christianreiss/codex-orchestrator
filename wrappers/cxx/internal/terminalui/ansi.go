@@ -231,12 +231,14 @@ const (
 // console and the phone app (docs/terminal-design.md). The card draws them
 // on its own dark canvas, so only the dark-theme value is ever shown. They
 // stay at least ΔE2000 15 away from every status token, from the muted ink
-// and from each other; palette_contrast_test.go holds the numbers.
+// and from each other, also under a colour-vision simulation;
+// persona_palette_test.go holds the numbers. The values equal the dark column
+// of docs/contracts/status-terms.json.
 const (
-	hexPersonaCodex  = "#2CC4CF" // teal
-	hexPersonaClaude = "#B48EF0" // violet
-	hexPersonaGrok   = "#C4C84A" // olive
-	hexPersonaKimi   = "#E879C0" // magenta
+	hexPersonaCodex  = "#2CC3CE" // teal
+	hexPersonaClaude = "#B486F3" // violet
+	hexPersonaGrok   = "#9B9931" // olive
+	hexPersonaKimi   = "#DF86BB" // magenta
 )
 
 // Status tokens, converted from the console's dark theme
@@ -327,10 +329,12 @@ func richPalette(p colorprofile.Profile) Palette {
 	}
 }
 
-// ansi16Palette names the 16-colour slots directly. Only three of the four
+// ansi16Palette names the 16-colour slots directly. Only two of the four
 // persona colours fit beside the status colours at 4.5:1 on black (Codex
-// cyan, Claude bright magenta, Grok olive); Kimi falls back to the text
-// colour, so its prefix and the word on the card carry the identity.
+// cyan, Claude bright magenta). Grok and Kimi fall back to the text colour,
+// so their prefix and the word on the card carry the identity: xterm's olive
+// slot 33 is the yellow beside the warning slot 93, and no free slot reaches
+// 4.5:1 on black (94 is 4.43, 35 is 4.48).
 // Converting the 24-bit tokens picks the nearest slot of xterm's default
 // table, which turned the card text and the muted grey into blues that are
 // unreadable on the black canvas. The terminal's theme decides the exact
@@ -344,7 +348,7 @@ func ansi16Palette() Palette {
 		Text: sgr("97"), Border: sgr("90"),
 		Bold: "\033[1m", Dim: sgr("37"), Reset: "\033[0m",
 		Green: sgr("92"), Yellow: sgr("93"), Orange: sgr("36"), Pink: sgr("95"),
-		Violet: sgr("95"), Cyan: sgr("33"), Amber: sgr("97"), Blue: sgr("94"),
+		Violet: sgr("95"), Cyan: sgr("97"), Amber: sgr("97"), Blue: sgr("94"),
 		Magenta: sgr("95"), Red: sgr("91"),
 		OK: sgr("92"), Warn: sgr("93"), Fail: sgr("91"), Info: sgr("96"),
 		ClearLine: "\033[K",
