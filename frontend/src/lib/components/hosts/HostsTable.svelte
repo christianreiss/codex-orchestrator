@@ -63,9 +63,9 @@
 </script>
 
 {#snippet attention(host: HostListItem, items: AttentionItem[])}
-  <span class="flex flex-wrap items-center gap-x-2 gap-y-1">
+  <span class="flex items-center gap-x-2 max-sm:flex-wrap max-sm:gap-y-1">
     <span class="min-w-0 whitespace-normal [overflow-wrap:anywhere]">{items[0].text}</span>
-    <Button size="sm" variant="outline" aria-label={`${items[0].action}: ${host.fqdn}`} title={items[0].hint} onclick={() => act(items[0], host)}>{items[0].action}</Button>
+    <Button size="sm" variant="outline" class="shrink-0" aria-label={`${items[0].action}: ${host.fqdn}`} title={items[0].hint} onclick={() => act(items[0], host)}>{items[0].action}</Button>
     {#if items.length > 1}
       <!-- The rest is a click/tap/keyboard away, not hover-only. -->
       <Popover.Root>
@@ -141,7 +141,7 @@
           {#if isInsecureWindowActive(host)}<span title="Temporary access is open"><InsecureCountdown until={host.insecure_enabled_until} /></span>{/if}
         </span>
       </Table.Cell>
-      <Table.Cell class="max-w-[22rem]">
+      <Table.Cell class="max-w-[28rem]">
         {#if items.length === 0}
           <span class="sr-only">No problems</span>
         {:else}
