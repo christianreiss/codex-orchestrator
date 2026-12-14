@@ -107,9 +107,12 @@ test("an admin cannot change an owner's row or grant Owner while an owner is act
   await expect(page.getByText("Only an owner can change an owner", { exact: true })).toBeVisible();
   await expect(page.getByRole("dialog", { name: "Edit user" })).toHaveCount(0);
 
-  // An owner gets the full row and the Owner role.
+  // An owner gets the full row, the deep link and the Owner role.
   level = "owner";
-  await page.goto("/admin/people");
+  await page.goto("/admin/people?user=2");
+  await expect(page.getByRole("dialog", { name: "Edit user" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Edit user" })).toHaveCount(0);
   await expect(ownerRow).not.toContainText("Owner only");
   await expect(ownerRow.getByRole("switch")).toBeEnabled();
   await ownerRow.getByRole("button", { name: /Actions for/ }).click();

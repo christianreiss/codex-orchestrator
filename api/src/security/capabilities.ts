@@ -222,12 +222,13 @@ const FLEET_OPERATOR: readonly Capability[] = [
  * the caller's row of it in the session status payload.
  */
 export const ROLE_CAPABILITIES: Readonly<Record<AccessLevel, readonly Capability[]>> = {
-  // Owner holds every capability. Ownership itself — the last-owner and
-  // self-demotion invariants — is enforced in the user service, not here,
-  // because it is a property of the *target* row rather than of the caller.
+  // Owner holds every capability. Ownership itself — only an owner changes an
+  // owner or grants `owner`, only an owner wipes, and the last-owner
+  // invariants — is enforced in the user service, not here, because it
+  // depends on the *target* row rather than on the caller alone.
   [ROLE_OWNER]: CAPABILITIES,
-  // Admin also holds every capability. The two roles differ only in the
-  // owner-only invariants above, which no capability can express.
+  // Admin also holds every capability. The two roles differ in those
+  // ownership rules above, which no capability can express.
   [ROLE_ADMIN]: CAPABILITIES,
   [ROLE_FLEET]: FLEET_OPERATOR,
   // Exactly what the role name claims: the insecure-window activations, plus
