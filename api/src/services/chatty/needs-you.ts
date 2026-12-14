@@ -18,7 +18,8 @@ export type Source<T> = { status: 'hidden' } | { status: 'error' } | { status: '
 export interface NeedsYouInput {
   approvals: Source<number>;
   agents: Source<number>;
-  runner: Source<number>;
+  /** Whether the credential check service runs: `ready`, `unavailable`, `unconfigured` or `none`. */
+  runner: Source<RunnerHealth>;
   /** Accounts whose login needs attention; near quota is not counted (owner decision 2026-12-04). */
   /** `engine`: the first listed engine in Accounts tab order, the tab the row opens. */
   accounts: Source<{ attention: number; renew?: number | null; engine?: string | null }>;
@@ -46,7 +47,7 @@ const ORDER: readonly NeedsYouId[] = ['approvals', 'agents', 'runner', 'accounts
 const SOURCE_LABEL: Record<NeedsYouId, string> = {
   approvals: 'access requests',
   agents: 'waiting agents',
-  runner: 'verification runner',
+  runner: 'the credential runner',
   accounts: 'accounts',
   resets: 'banked resets',
   stops: 'stopped sessions',
@@ -71,9 +72,12 @@ function row(id: NeedsYouId, input: NeedsYouInput): NeedsYouRow | null {
     }
     case 'runner': {
       const s = input.runner;
-      if (s.status !== 'ok' || s.value <= 0) return null;
-      const n = s.value;
-      return { id, count: n, tone: 'danger', href: '/dashboard#runner', text: `${n} ${plural(n, 'engine fails', 'engines fail')} the credential check` };
+      if (s.status !== 'ok' || (s.value !== 'unavailable' && s.value !== 'unconfigured')) return null;
+      const down = s.value === 'unavailable';
+      return {
+        id, count: 1, tone: down ? 'danger' : 'warning', href: '/dashboard#runner',
+        text: `The credential check ${down ? 'cannot run' : 'is not configured'}: new credentials cannot be stored`,
+      };
     }
     case 'accounts': {
       const s = input.accounts;
@@ -211,20 +215,17 @@ export function needsOperatorListed(session: unknown): boolean {
   return obj(a.needs_operator).kind !== 'question' || questionAnswerable(a);
 }
 
-// ── Runner (dashboard/runner-state.ts) ──────────────────────────────────────
-function runnerToken(runner: Row | null, engine: string): string {
-  if (!runner) return 'idle';
-  if (!runner.configured) return 'unconfigured';
-  const direct = obj(runner.engines)[engine];
-  const legacy = runner.last_result && typeof runner.last_result === 'object' && !Array.isArray(runner.last_result) ? obj(runner.last_result)[engine] : undefined;
-  const status = direct && typeof direct === 'object' ? obj(direct) : legacy && typeof legacy === 'object' && !Array.isArray(legacy) ? obj(legacy) : null;
-  const raw = String(status?.state ?? '').toLowerCase();
-  if (['running', 'ok', 'fail', 'idle'].includes(raw)) return raw;
-  return runner.ready ? 'idle' : 'fail';
-}
-export function runnerSignal(runner: unknown, enabledEngines: readonly string[]): number {
-  const value = runner && typeof runner === 'object' ? (runner as Row) : null;
-  return enabledEngines.filter((engine) => runnerToken(value, engine) === 'fail').length;
+// ── Runner (dashboard/runner-state.ts `runnerHealth`) ───────────────────────
+export type RunnerHealth = 'ready' | 'unavailable' | 'unconfigured' | 'none';
+/**
+ * Whether the credential check service runs (operator decision D-9): not configured, or configured
+ * but unable to run, blocks storing every new credential. An engine's failed check is the accounts
+ * row's business (it fails that account's verification). No engine switched on: nothing is stored.
+ */
+export function runnerSignal(runner: unknown, enabledEngines: readonly string[]): RunnerHealth {
+  if (!enabledEngines.length) return 'ready';
+  const r = runner && typeof runner === 'object' ? (runner as Row) : null;
+  return !r ? 'none' : !r.configured ? 'unconfigured' : r.ready ? 'ready' : 'unavailable';
 }
 
 // ── Starters ────────────────────────────────────────────────────────────────
@@ -232,7 +233,7 @@ export function runnerSignal(runner: unknown, enabledEngines: readonly string[])
 const PROMPTS: Record<NeedsYouId, string> = {
   approvals: 'Which hosts are asking for access, and what should I check before allowing them?',
   agents: 'Which agents need me, and for what?',
-  runner: 'Why does the credential check fail, and how do I fix it?',
+  runner: 'Why can the credential check not run, and how do I fix it?',
   accounts: 'Which account sign-ins need attention, and what should I do about it?',
   resets: 'Which Claude banked resets are worth using now or in their window, and how do I use them?',
   stops: 'Which sessions stopped at a usage limit, and can they resume?',

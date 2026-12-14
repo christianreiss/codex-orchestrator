@@ -13,7 +13,7 @@ const ok = <T>(value: T) => ({ status: "ok" as const, value });
 const quiet: Input = {
   approvals: ok(0),
   agents: ok(0),
-  runner: ok(0),
+  runner: ok("ready"),
   accounts: ok({ attention: 0 }),
 };
 
@@ -29,7 +29,7 @@ describe("needs you", () => {
   it("names a failed signal instead of counting it as zero", () => {
     const state = needsYou({ ...quiet, runner: { status: "error" }, approvals: ok(2) });
     assert.equal(state.calm, false);
-    assert.deepEqual(state.failed, [{ id: "runner", label: "engine credentials" }]);
+    assert.deepEqual(state.failed, [{ id: "runner", label: "the credential runner" }]);
     assert.deepEqual(state.rows.map((entry) => entry.id), ["approvals"]);
   });
 
@@ -41,7 +41,7 @@ describe("needs you", () => {
   });
 
   it("opens the renewal of the one account whose login needs it", () => {
-    const base = { approvals: ok(0), agents: ok(0), runner: ok(0) };
+    const base = { approvals: ok(0), agents: ok(0), runner: ok("ready" as const) };
     const one = needsYou({ ...base, accounts: ok({ attention: 1, renew: 7 }) });
     assert.equal(one.rows[0]!.href, "/accounts?login=7");
     assert.equal(one.rows[0]!.text, "1 account sign-in needs attention");
@@ -68,7 +68,7 @@ describe("needs you", () => {
     const state = needsYou({
       approvals: ok(1),
       agents: ok(3),
-      runner: ok(1),
+      runner: ok("unavailable"),
       accounts: ok({ attention: 2 }),
     });
     assert.ok(state.rows.length <= NEEDS_YOU_LIMIT);
@@ -87,6 +87,15 @@ describe("needs you", () => {
     assert.equal(state.rows[3]!.text, "2 account sign-ins need attention");
     assert.equal(state.rows[3]!.detail, undefined);
     assert.equal(state.rows[3]!.tone, "danger");
+  });
+
+  it("names the credential check only when the service itself cannot check (D-9)", () => {
+    const down = needsYou({ ...quiet, runner: ok("unavailable") }).rows[0]!;
+    assert.deepEqual(down, { id: "runner", count: 1, tone: "danger", href: "/dashboard#runner", text: "The credential check cannot run: new credentials cannot be stored" });
+    const unset = needsYou({ ...quiet, runner: ok("unconfigured") }).rows[0]!;
+    assert.equal(unset.text, "The credential check is not configured: new credentials cannot be stored");
+    assert.equal(unset.tone, "warning");
+    assert.deepEqual(needsYou({ ...quiet, runner: ok("none") }).rows, []);
   });
 
   it("lists open quota stops after accounts, and leaves them out when hidden", () => {

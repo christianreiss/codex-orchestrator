@@ -35,8 +35,8 @@ export interface NeedsYouInput {
   approvals: Source<number>;
   /** Agents in the Chats list waiting on the operator's answer. */
   agents: Source<number>;
-  /** Switched-on engines whose credential check is failing. */
-  runner: Source<number>;
+  /** Whether the credential check service runs (`runner-state.ts` `runnerHealth`). */
+  runner: Source<"ready" | "unavailable" | "unconfigured" | "none">;
   /**
    * Accounts of switched-on engines whose login needs attention (sign-in needed or login failed).
    * `renew`: the id of the one listed account whose login needs renewal, when it is the only one
@@ -89,7 +89,7 @@ const ORDER: readonly NeedsYouId[] = ["approvals", "agents", "runner", "accounts
 const SOURCE_LABEL: Record<NeedsYouId, string> = {
   approvals: "access requests",
   agents: "waiting agents",
-  runner: "engine credentials",
+  runner: "the credential runner",
   accounts: "accounts",
   resets: "banked resets",
   stops: "stopped sessions",
@@ -116,9 +116,12 @@ function row(id: NeedsYouId, input: NeedsYouInput): NeedsYouRow | null {
     }
     case "runner": {
       const source = input.runner;
-      if (source.status !== "ok" || source.value <= 0) return null;
-      const n = source.value;
-      return { id, count: n, tone: "danger", href: "/dashboard#runner", text: `${n} ${plural(n, "engine fails", "engines fail")} the credential check` };
+      if (source.status !== "ok" || (source.value !== "unavailable" && source.value !== "unconfigured")) return null;
+      const down = source.value === "unavailable";
+      return {
+        id, count: 1, tone: down ? "danger" : "warning", href: "/dashboard#runner",
+        text: `The credential check ${down ? "cannot run" : "is not configured"}: new credentials cannot be stored`,
+      };
     }
     case "accounts": {
       const source = input.accounts;

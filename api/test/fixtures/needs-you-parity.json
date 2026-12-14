@@ -33,8 +33,9 @@
     ]
   },
   "runner": {
+    "description": "Configured but unable to run: every new credential store is blocked, so the row names the service (danger), not the engines (operator decision D-9). The engines' failed checks are not counted: they fail their accounts' verification, which the accounts row lists.",
     "configured": true,
-    "ready": true,
+    "ready": false,
     "engines": { "codex": { "state": "ok" }, "claude": { "state": "fail" }, "grok": { "state": "fail" } },
     "last_result": { "kimi": { "state": "fail" } }
   },
@@ -50,13 +51,13 @@
   "expected": {
     "approvals": 2,
     "agents": 6,
-    "runner": 2,
+    "runner": "unavailable",
     "accounts": { "attention": 2, "renew": null, "engine": "claude" },
     "resets": { "useNow": 2, "inWindow": 1 },
     "rows": [
       { "id": "approvals", "count": 2, "tone": "warning", "href": "/hosts?insecure=1", "text": "2 hosts are asking for access" },
       { "id": "agents", "count": 6, "tone": "warning", "href": "/agents", "text": "6 agents need you" },
-      { "id": "runner", "count": 2, "tone": "danger", "href": "/dashboard#runner", "text": "2 engines fail the credential check" },
+      { "id": "runner", "count": 1, "tone": "danger", "href": "/dashboard#runner", "text": "The credential check cannot run: new credentials cannot be stored" },
       { "id": "accounts", "count": 2, "tone": "danger", "href": "/accounts?engine=claude", "text": "2 account sign-ins need attention" },
       { "id": "resets", "count": 3, "tone": "warning", "href": "/accounts?engine=claude", "text": "2 banked resets are worth using now", "detail": "1 banked reset is worth using in its window" },
       { "id": "stops", "count": 1, "tone": "warning", "href": "/accounts#quota-stops", "text": "1 session stopped at a usage limit waits for a resume" }

@@ -13,7 +13,7 @@ import type { RunnerStatus } from "../../api/runner";
 import { ENGINES, type Engine } from "../../constants/engines";
 import { liveGrants, loginNeedsRenewal, needsAttention } from "../accounts/account-state";
 import { countNeedsOperator } from "../../agents/inbox";
-import { failedRunnerEngines } from "./runner-state";
+import { runnerHealth, type RunnerHealth } from "./runner-state";
 
 /**
  * Accounts of switched-on engines whose login needs attention, and the one to renew. Near quota is
@@ -51,5 +51,10 @@ export function resetsSignal(accounts: readonly ProviderAccount[], isEnabled: (e
 /** Listed agents (live or sleeping) whose server `needs_operator` is set. */
 export const agentsSignal = (sessions: readonly AgentSessionRow[]) => countNeedsOperator(sessions);
 
-/** Switched-on engines whose credential check is failing. */
-export const runnerSignal = (runner: RunnerStatus | null, enabled: readonly Engine[]) => failedRunnerEngines(runner, enabled).length;
+/**
+ * Whether the credential check service runs (operator decision D-9, 2026-12-14): a runner that is
+ * not configured or cannot run blocks storing every new credential, which needs a person. An
+ * engine's failed check is not counted here: it fails that account's verification, so the accounts
+ * row already lists it, with its repair on Accounts. With no engine switched on nothing is stored.
+ */
+export const runnerSignal = (runner: RunnerStatus | null, enabled: readonly Engine[]): RunnerHealth => (enabled.length ? runnerHealth(runner) : "ready");

@@ -48,13 +48,13 @@ describe('Chatty starters: the Overview Needs-you rules on the server', () => {
 
   it('hides zero and unreadable signals, names failed ones and is calm only when everything answered', () => {
     const quiet: NeedsYouInput = {
-      approvals: ok(0), agents: ok(0), runner: ok(0),
+      approvals: ok(0), agents: ok(0), runner: ok('ready'),
       accounts: ok({ attention: 0, renew: null }), stops: ok(0),
     };
     expect(needsYou(quiet)).toEqual({ rows: [], failed: [], calm: true });
     const partial = needsYou({ ...quiet, agents: { status: 'hidden' }, runner: { status: 'error' }, stops: ok(2) });
     expect(partial.rows.map((r) => r.id)).toEqual(['stops']);
-    expect(partial.failed).toEqual([{ id: 'runner', label: 'verification runner' }]);
+    expect(partial.failed).toEqual([{ id: 'runner', label: 'the credential runner' }]);
     expect(partial.calm).toBe(false);
   });
 
@@ -87,6 +87,16 @@ describe('Chatty starters: the Overview Needs-you rules on the server', () => {
     expect(resetsSignal(grant('expires_unused'), ['claude'])).toEqual({ useNow: 0, inWindow: 0 });
     expect(resetsSignal(grant('use_now'), ['claude'])).toEqual({ useNow: 1, inWindow: 0 });
     expect(resetsSignal(grant('window'), ['claude'])).toEqual({ useNow: 0, inWindow: 1 });
+  });
+
+  it('names the credential check only when the service cannot check, never per engine (D-9)', () => {
+    const runner = { configured: true, ready: true, engines: { codex: { state: 'fail' } } };
+    expect(runnerSignal(runner, ['codex'])).toBe('ready');
+    expect(runnerSignal({ ...runner, ready: false }, ['codex'])).toBe('unavailable');
+    expect(runnerSignal({ ...runner, configured: false }, ['codex'])).toBe('unconfigured');
+    expect(runnerSignal(null, ['codex'])).toBe('none');
+    expect(runnerSignal({ ...runner, ready: false }, [])).toBe('ready');
+    expect(needsYou({ ...emptyInput(), runner: ok('unconfigured') }).rows[0]).toMatchObject({ tone: 'warning', count: 1 });
   });
 
   it('never lists an account for its quota reserve', () => {

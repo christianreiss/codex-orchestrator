@@ -10,6 +10,8 @@ const overviewModule: string = "./overview.ts";
 const stateModule: string = "../accounts/account-state.ts";
 const overview = (await import(overviewModule)) as typeof import("./overview");
 const { enginePools } = (await import(stateModule)) as typeof import("../accounts/account-state");
+const runnerModule: string = "./runner-state.ts";
+const { runnerHealth } = (await import(runnerModule)) as typeof import("./runner-state");
 
 const NOW = Date.parse("2026-12-04T12:00:00Z");
 const at = (hours: number) => new Date(NOW + hours * 3_600_000).toISOString();
@@ -138,28 +140,13 @@ describe("fleet tier", () => {
     assert.deepEqual(counts, { live: 2, working: 1 });
   });
 
-  it("summarises the runner over the switched-on engines only", () => {
-    const runner = { configured: true, ready: true, url: null, detail: "", engines: {
-      codex: { state: "ok", last_check: at(-2) }, claude: { state: "fail", last_check: at(-1) }, grok: { state: "ok", last_check: at(-0.5) },
-    } };
-    assert.deepEqual(overview.runnerSummary(runner, ["codex", "claude"]), { state: "ready", ok: 1, failed: 1, running: 0, of: 2, checkedAt: at(-1) });
-    assert.equal(overview.runnerSummary({ ...runner, configured: false }, ["codex"]).state, "unconfigured");
-    assert.equal(overview.runnerSummary({ ...runner, ready: false }, ["codex"]).state, "unavailable");
+  it("says only whether the credential check service runs (D-9)", () => {
+    const runner = { configured: true, ready: true, url: null, detail: "", engines: { codex: { state: "fail", last_check: at(-1) } } };
+    assert.equal(runnerHealth(runner), "ready", "an engine's failed check is Accounts' business, not the runner's health");
+    assert.equal(runnerHealth({ ...runner, configured: false }), "unconfigured");
+    assert.equal(runnerHealth({ ...runner, ready: false }), "unavailable");
     // No runner status at all is unknown, not "not configured".
-    assert.equal(overview.runnerSummary(null, ["codex"]).state, "none");
-  });
-
-  it("counts only checked engines in the credential-check figure and names the rest (C-1)", () => {
-    // One failed, three never checked: not "0 of 4".
-    assert.deepEqual(overview.credentialFigure({ ok: 0, failed: 1, of: 4 }), { value: "0 of 1", label: "checked engine passes the credential check · 3 not checked yet", unchecked: 3 });
-    assert.deepEqual(overview.credentialFigure({ ok: 1, failed: 1, of: 4 }), { value: "1 of 2", label: "checked engines pass the credential check · 2 not checked yet", unchecked: 2 });
-    assert.deepEqual(overview.credentialFigure({ ok: 3, failed: 1, of: 4 }), { value: "3 of 4", label: "engines pass the credential check", unchecked: 0 });
-    // Nothing checked has no figure at all, never "0 of 0".
-    assert.deepEqual(overview.credentialFigure({ ok: 0, failed: 0, of: 4 }), { word: "Not checked yet", label: "credential check", unchecked: 4 });
-    assert.deepEqual(overview.credentialFigure({ ok: 0, failed: 0, of: 0 }), { word: "Nothing to check", label: "credential check", unchecked: 0 });
-    // A check in progress is named as such, never "not checked yet".
-    assert.deepEqual(overview.credentialFigure({ ok: 1, failed: 0, running: 1, of: 2 }), { value: "1 of 1", label: "checked engine passes the credential check · 1 being checked", unchecked: 0 });
-    assert.deepEqual(overview.credentialFigure({ ok: 0, failed: 0, running: 2, of: 4 }), { word: "Checking", label: "credential check · 2 not checked yet · 2 being checked", unchecked: 2 });
+    assert.equal(runnerHealth(null), "none");
   });
 
   it("counts accounts, usable ones, login problems and paused ones", () => {

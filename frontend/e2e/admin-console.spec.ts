@@ -1,4 +1,4 @@
-import { ownerStream, installOwnerUpdates } from "./owner-stream";
+import { ownerStream } from "./owner-stream";
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import type { ModelDefaultsValue } from "../src/lib/api/types";
@@ -652,7 +652,7 @@ test("Overview lists what needs you, counted like the owning pages and linked to
   });
   await page.goto("/admin/dashboard");
   const list = page.getByRole("list", { name: "Needs you" });
-  await expect(list.getByRole("link")).toHaveCount(5);
+  await expect(list.getByRole("link")).toHaveCount(4);
   const rows = await list.getByRole("link").evaluateAll((links) =>
     links.map((link) => [link.textContent?.replace(/\s+/g, " ").trim(), link.getAttribute("href")]));
   expect(rows).toEqual([
@@ -660,7 +660,7 @@ test("Overview lists what needs you, counted like the owning pages and linked to
     ["build-01.example.test is asking for access", "/admin/hosts?insecure=1"],
     ["1 agent needs you", "/admin/agents"],
     // build-02's open access closes by itself: plain status on Hosts, not a row (C1).
-    ["1 engine fails the credential check", "/admin/dashboard#runner"],
+    // An engine's failed credential check is its account's sign-in problem, listed once below (D-9).
     // Only the broken login waits on the operator: neither claude-2 at 92 % nor Grok's one account at 95 % is listed.
     ["1 account sign-in needs attention", "/admin/accounts?login=1"], // its login needs renewal
     // Only the server's advice counts (D-11): the reset ending in 8 days is advised to keep, the later one to use now.
@@ -670,7 +670,7 @@ test("Overview lists what needs you, counted like the owning pages and linked to
   await expect(list).not.toContainText("feedback");
   await expect(list).not.toContainText(/open access/i);
   // One icon per tone (VRD-1, tone-icons.ts): "!" on what waits, "×" on a failure, never a third shape.
-  await expect(list.locator(":scope > li").filter({ has: page.locator("svg[data-glyph]") })).toHaveCount(5);
+  await expect(list.locator(":scope > li").filter({ has: page.locator("svg[data-glyph]") })).toHaveCount(4);
   for (const item of await list.locator(":scope > li").all()) {
     const tone = await item.evaluate((li) => (li.matches("[data-tone]") ? li : li.querySelector("[data-tone]"))?.getAttribute("data-tone") ?? null);
     await expect(item.locator("svg[data-glyph]")).toHaveAttribute("data-glyph", tone === "danger" ? "cross" : tone === "info" ? "info" : "warning");
@@ -704,8 +704,8 @@ test("Overview lists what needs you, counted like the owning pages and linked to
   await expect(tabs.getByRole("link", { name: /^Agents \(1 agent needs you\)$/ })).toBeVisible();
   await page.setViewportSize({ width: 1280, height: 720 });
   // The verdict sentence counts what the list counts; the quota table judges Claude as one pool.
-  // One per row: the request, the agent, the engine, the sign-in and the banked reset.
-  await expect(page.getByTestId("verdict-lead")).toHaveText("5 things need you");
+  // One per row: the request, the agent, the sign-in and the banked reset (an engine's failed check is the sign-in, D-9).
+  await expect(page.getByTestId("verdict-lead")).toHaveText("4 things need you");
   const claude = page.getByRole("table", { name: "Quota by engine" }).locator('tr[data-engine="claude"]');
   await expect(claude.getByTestId("engine-accounts")).toHaveText("2 accounts · 1 session");
   await expect(claude.getByTestId("engine-logins")).toContainText("2 of 2 OK");
@@ -942,13 +942,13 @@ test("Overview quota pace says it could not load and recovers on Retry", async (
 test("Overview names a signal it could not read instead of calling the fleet calm", async ({ page }) => {
   await page.route("**/admin/runner", (route) => route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ status: "error", message: "Runner proxy down" }) }));
   await page.goto("/admin/dashboard");
-  await expect(page.getByRole("alert").filter({ hasText: "Could not check engine credentials" })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "Could not check the credential runner" })).toBeVisible();
   // The failed read carries the warning glyph of its tone (C-8).
   await expect(page.getByTestId("needs-you-failed").locator("svg[data-glyph]")).toHaveAttribute("data-glyph", "warning");
   await expect(page.getByText("Nothing needs you right now.")).toHaveCount(0);
   // The verdict names it too; the fleet strip shows "—" (never 0) and leaves the failure to the
   // Credential check section, which names it with its own Retry: one line per region, not two.
-  await expect(page.getByTestId("verdict-lead")).toHaveText("Could not check engine credentials");
+  await expect(page.getByTestId("verdict-lead")).toHaveText("Could not check the credential runner");
   await expect(page.getByTestId("health-runner").getByTestId("figure")).toHaveText(/^—/);
   await expect(page.getByTestId("fleet-problem-runner")).toHaveCount(0);
   await expect(page.locator("#runner")).toContainText("Could not load runner state: Runner proxy down");
@@ -1780,11 +1780,9 @@ test("control dashboard is accessible with both engines at desktop and mobile si
     await expect(engines.getByRole("row", { name: /Claude/ })).toContainText("8 of 12");
     await expect(engines.getByRole("row", { name: /Grok/ })).toContainText("No data");
     await expect(page.getByText("No CLI version reported by 1 host.", { exact: false })).toBeVisible();
-    // The fleet strip counts the engines that pass, with the check's age; the section below says why one fails.
-    await expect(page.getByTestId("health-runner")).toContainText("engines pass the credential check");
-    await expect(page.getByTestId("health-runner").getByTestId("since")).toBeVisible();
-    const claudeRunner = page.getByRole("list", { name: "Credential check by engine" }).getByRole("listitem").filter({ hasText: "Claude" });
-    await expect(claudeRunner).toContainText("Canonical credentials need verification");
+    // The fleet strip and the section say only whether the check runs; each engine's result is on Accounts (D-9).
+    await expect(page.getByTestId("health-runner").getByTestId("state-word")).toHaveText("Ready");
+    await expect(page.getByRole("list", { name: "Credential check by engine" })).toHaveCount(0);
     await expect(page.getByRole("link", { name: "Add host" })).toBeVisible();
     await expect.poll(() => page.evaluate(() => {
       const main = document.querySelector("main")!;
@@ -2036,9 +2034,6 @@ test("the credential check is disabled for a role without auth.manage, and names
   const run = page.getByRole("button", { name: "Run credential check for every engine" });
   await expect(run).toBeDisabled();
   await expect(run).toHaveAttribute("title", "Read only. Changing this needs auth.manage.");
-  await page.getByRole("button", { name: "More for the Codex credential check" }).click();
-  await expect(page.getByRole("menuitem", { name: "Check Codex now" })).toHaveAttribute("data-disabled", "");
-  await page.keyboard.press("Escape");
 });
 
 test("one Run credential check checks every switched-on engine in turn and goes on after a failure (P2-4)", async ({ page }) => {
@@ -2056,10 +2051,8 @@ test("one Run credential check checks every switched-on engine in turn and goes 
   });
   await page.goto("/admin/dashboard");
   const runner = page.locator("section#runner");
-  const rows = runner.getByRole("list", { name: "Credential check by engine" }).getByRole("listitem");
-  await expect(rows.first()).toBeVisible();
-  const engines = await rows.count();
-  expect(engines).toBeGreaterThan(2);
+  await expect(runner.getByTestId("runner-state")).toContainText("Ready");
+  const engines = 4; // every engine of the control fixture is switched on
   const all = runner.getByRole("button", { name: "Run credential check for every engine" });
   await all.click();
   await expect(runner.getByRole("button", { name: "Checking credentials" })).toBeDisabled();
@@ -2071,37 +2064,6 @@ test("one Run credential check checks every switched-on engine in turn and goes 
   await expect(page.getByText("Claude credential rejected", { exact: true })).toBeVisible();
   await expect(all).toBeEnabled();
 });
-
-for (const engine of ["codex", "claude", "grok", "kimi"] as const) {
-  test(`control ${engine} verification stays engine-scoped and prevents overlapping runs`, async ({ page }) => {
-    await installFixtures(page, controlFixture);
-    const label = { codex: "Codex", claude: "Claude", grok: "Grok", kimi: "Kimi Code" }[engine];
-    const other = engine === "codex" ? "Claude" : "Codex";
-    const endpoint = engine === "codex" ? "run" : `run-${engine}`;
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => { release = resolve; });
-    await page.route(`**/admin/runner/${endpoint}`, async (route) => {
-      expect(route.request().method()).toBe("POST");
-      await gate;
-      await route.fulfill({ contentType: "application/json", body: JSON.stringify({ status: "fail", engine, reason: `${label} credential rejected` }) });
-    });
-    await page.goto("/admin/dashboard");
-    // One fleet button for the section; a single engine is checked from its row's menu (P2-4).
-    const runner = page.locator("section#runner");
-    await expect(runner.getByRole("button", { name: "Run credential check for every engine" })).toHaveCount(1);
-    await expect(runner.getByRole("button", { name: /^Run credential check of/ })).toHaveCount(0);
-    await page.getByRole("button", { name: `More for the ${label} credential check` }).click();
-    await page.getByRole("menuitem", { name: `Check ${label} now` }).click();
-    await expect(page.getByRole("list", { name: "Credential check by engine" }).getByRole("listitem").filter({ hasText: label })).toContainText("Running");
-    await expect(page.getByRole("button", { name: "Checking credentials" })).toBeDisabled();
-    await page.getByRole("button", { name: `More for the ${other} credential check` }).click();
-    await expect(page.getByRole("menuitem", { name: `Check ${other} now` })).toHaveAttribute("data-disabled", "");
-    await page.keyboard.press("Escape");
-    release();
-    await expect(page.getByText(`${label} credential rejected`, { exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Run credential check for every engine" })).toBeEnabled();
-  });
-}
 
 test("control navigation highlights mobile account destinations", async ({ page }) => {
   await page.goto("/admin/dashboard");
@@ -2180,43 +2142,23 @@ test("quota advice settings save centrally and survive reload", async ({ page })
 });
 
 
-test("Claude login expiry remains visible with successful verification and clears after renewal", async ({ page }, info) => {
-  test.setTimeout(90_000);
+test("the Overview's credential check shows no engine verdicts or Claude sign-in expiry: Accounts owns them (D-9)", async ({ page }) => {
   await installFixtures(page, controlFixture);
-  const publish = await installOwnerUpdates(page);
-  let expiryState = "expiring";
-  let configured = true;
   await page.route("**/admin/runner", async (route) => route.fulfill({
     contentType: "application/json",
-    body: JSON.stringify({ runner: { configured, ready: configured, detail: configured ? "configured" : "AUTH_RUNNER_URL is not set", engines: {
-      codex: { state: "ok", last_check: "2026-09-17T11:00:00.000Z", login_expiry: { state: "not_applicable", expires_at: null, days_remaining: null } },
-      claude: { state: "ok", last_check: "2026-09-17T11:00:00.000Z", login_expiry: { state: expiryState, expires_at: "2026-09-18T12:00:00.000Z", days_remaining: expiryState === "expired" ? 0 : 3 } },
+    body: JSON.stringify({ runner: { configured: true, ready: true, detail: "configured", engines: {
+      claude: { state: "fail", last_check: "2026-09-17T11:00:00.000Z", last_error: "Claude credential rejected", login_expiry: { state: "expiring", expires_at: "2026-09-18T12:00:00.000Z", days_remaining: 3 } },
     } } }),
   }));
-  for (const width of [1440, 390]) {
-    await page.setViewportSize({ width, height: 1000 });
-    await page.goto("/admin/dashboard");
-    const card = page.getByRole("list", { name: "Credential check by engine" }).getByRole("listitem").filter({ hasText: "Claude" });
-    await expect(card).toContainText("Claude sign-in expires in 3 days");
-    await expect(card.getByText("OK", { exact: true })).toBeVisible();
-    await expect(card.locator('time[datetime="2026-09-18T12:00:00.000Z"]')).toBeVisible();
-    await expect(card).toContainText("Run /login in Claude launched through clx.");
-    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await expectNoSeriousAxeFindings(page);
-    await card.screenshot({ path: info.outputPath(`login-expiry-${width}.png`) });
-  }
-  configured = false;
-  await page.reload();
-  const claude = page.getByRole("list", { name: "Credential check by engine" }).getByRole("listitem").filter({ hasText: "Claude" });
-  await expect(claude).toContainText("Claude sign-in expires in 3 days");
-  expiryState = "expired";
-  await page.reload();
-  await expect(claude).toContainText("Claude sign-in expired");
-  expiryState = "ok";
-  // Canonical renewal publishes a state transition; quiet pages never poll.
-  await publish("control_state.changed", { tables: ["versions"] });
-  await expect(claude).not.toContainText("Claude sign-in expired", { timeout: 20_000 });
+  await page.goto("/admin/dashboard");
+  const runner = page.locator("section#runner");
+  await expect(runner.getByTestId("runner-state")).toContainText("Ready");
+  await expect(runner).not.toContainText("Claude sign-in expires");
+  await expect(runner).not.toContainText("/login");
+  await expect(runner).not.toContainText("Claude credential rejected");
+  await expect(runner.getByRole("button", { name: /More for the .* credential check/ })).toHaveCount(0);
 });
+
 
 for (const mode of ["triage", "manage"] as const) {
   test(`host approvals open on connected clients and drain in ${mode} mode`, async ({ page, context }) => {

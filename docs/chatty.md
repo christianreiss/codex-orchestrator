@@ -226,7 +226,7 @@ section) are executed by the console through the ordinary admin endpoints.
 
 **Starters.** An empty conversation reads `GET /admin/chatty/starters?page=&kind=`.
 The server evaluates the Overview's "Needs you" signals (access approvals, agents
-waiting, open temporary access, runner login failures, accounts whose login needs
+waiting, a credential check that cannot run, accounts whose login needs
 attention, banked resets the server advises using now or in their window, quota stops) with
 the operator's own read
 capabilities and returns each non-zero row with the Overview's sentence, count and
