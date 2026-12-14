@@ -322,10 +322,11 @@ internal fun Composer(ui: ConversationUi, vm: ConversationViewModel, media: Comp
                         disabledIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
                     ),
                 )
-                val showMic = composer.text.isBlank() && composer.uploads.isEmpty() && composer.block == null && !composer.answering &&
-                    composer.dictation.availability != DictationAvailability.NotConfigured
-                if (showMic) MicButton(composer.dictation, media, vm)
-                else FilledIconButton(::send, Modifier.size(Size.TouchMin).testTag("composer-send"), enabled = composer.canSend) {
+                // The mic stays beside Send once there is text, so dictation can add to it (the text is appended).
+                val micAvailable = composer.block == null && !composer.answering && composer.dictation.availability != DictationAvailability.NotConfigured
+                val empty = composer.text.isBlank() && composer.uploads.isEmpty()
+                if (micAvailable) MicButton(composer.dictation, media, vm)
+                if (!(micAvailable && empty)) FilledIconButton(::send, Modifier.size(Size.TouchMin).testTag("composer-send"), enabled = composer.canSend) {
                     Icon(AppIcons.Sending, stringResource(R.string.chat_send))
                 }
             }

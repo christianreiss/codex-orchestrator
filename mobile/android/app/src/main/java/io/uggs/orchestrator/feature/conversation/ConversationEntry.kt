@@ -57,6 +57,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import io.uggs.orchestrator.R
 import io.uggs.orchestrator.app.OrchestratorApp
 import io.uggs.orchestrator.app.SessionGraph
@@ -153,6 +155,11 @@ private fun ConversationScreen(vm: ConversationViewModel, nav: AppNavigator, inP
     val media = rememberComposerMedia(vm)
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
 
+    // Room for a title that wraps to two lines and the status line under it (FR-32); at large text the strip holds both.
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val barHeight: Dp? = if (Layout.largeText) null else with(density) {
+        (MaterialTheme.typography.titleMedium.lineHeight.toDp() * 2 + MaterialTheme.typography.bodySmall.lineHeight.toDp() + Space.s2).coerceAtLeast(64.dp)
+    }
     AppScaffold(
         title = title,
         modifier = modifier.testTag("screen-conversation"),
@@ -162,6 +169,7 @@ private fun ConversationScreen(vm: ConversationViewModel, nav: AppNavigator, inP
         titleContent = {
             HeaderTitle(ui, title, onClick = { sheet = if (room) Sheet.Members else Sheet.Info })
         },
+        barHeight = barHeight,
         actions = {
             if (!Layout.largeText && !room) header.host?.let { HostChip(it, Modifier.padding(end = Space.s1)) }
             Box {
@@ -171,8 +179,8 @@ private fun ConversationScreen(vm: ConversationViewModel, nav: AppNavigator, inP
             }
         },
     ) { padding ->
-        // At large text the status line and host leave the app bar (it has one line of room there).
-        if (Layout.largeText) HeaderStrip(ui)
+        // At large text the title, status line and host leave the app bar (it has one line of room there).
+        if (Layout.largeText) HeaderStrip(ui, title)
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (val body = ui.body) {
                 BodyState.Loading -> ConversationSkeleton()
@@ -306,25 +314,27 @@ private fun HeaderTitle(ui: ConversationUi, title: String, onClick: () -> Unit) 
             val counts = header.roomCounts
             RoomAvatar(counts?.online ?: 0, counts?.total ?: 0, (counts?.working ?: 0) > 0, size = Size.AvatarBar)
         } else PresenceAvatar(Engine.of(header.engine), header.presence, size = Size.AvatarBar)
-        Column(Modifier.weight(1f, fill = false)) {
-            Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
-            if (!Layout.largeText && status != null)
+        // The title wraps to two lines (FR-32); at large text it is shown whole in the strip under the bar instead.
+        if (!Layout.largeText) Column(Modifier.weight(1f, fill = false)) {
+            Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+            if (status != null)
                 Text(status, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
-/** Large text: status and host under the app bar, stacked. */
+/** Large text: the whole title and the status under the app bar, stacked. */
 @Composable
-private fun HeaderStrip(ui: ConversationUi) {
+private fun HeaderStrip(ui: ConversationUi, title: String) {
     val now = rememberNow(ui.header.status is HeaderStatus.Working)
-    val status = statusLine(ui, now) ?: return
+    val status = statusLine(ui, now)
     Surface(color = MaterialTheme.colorScheme.surface) {
+        // The title is read whole (up to four lines); the host is in the agent info sheet, not a chip here (FR-32).
         Column(Modifier.fillMaxWidth().padding(horizontal = Layout.gutter, vertical = Space.s1).clearAndSetSemantics {},
             verticalArrangement = Arrangement.spacedBy(Space.s1)) {
-            Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            ui.header.host?.let { HostChip(it) }
+            Text(title, Modifier.testTag("conversation-title"), maxLines = 4, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+            if (status != null) Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

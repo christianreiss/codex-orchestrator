@@ -108,6 +108,8 @@ fun AppScaffold(
     showBanner: Boolean = true,
     scrollBehavior: TopAppBarScrollBehavior? = null,
     titleContent: (@Composable () -> Unit)? = null,
+    /** The bar's height when the title needs more than the default 64 dp (a wrapped title at larger text). */
+    barHeight: Dp? = null,
     actions: @Composable RowScope.() -> Unit = {},
     floatingActionButton: @Composable () -> Unit = {},
     snackbarHost: @Composable () -> Unit = {},
@@ -145,6 +147,7 @@ fun AppScaffold(
                         scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
                     ),
                     scrollBehavior = scrollBehavior,
+                    expandedHeight = barHeight ?: TopAppBarDefaults.TopAppBarExpandedHeight,
                     // The container keeps the full width (its scrolled colour too); only its content moves in.
                     windowInsets = TopAppBarDefaults.windowInsets.add(WindowInsets(left = inset, right = inset)),
                 )
