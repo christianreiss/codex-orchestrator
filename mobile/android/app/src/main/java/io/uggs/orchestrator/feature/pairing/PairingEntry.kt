@@ -136,14 +136,35 @@ fun PairingEntry(graph: AppGraph, notice: SessionEnd?, onFinished: () -> Unit, m
  */
 @Composable
 fun rememberPairingViewModel(graph: AppGraph): PairingViewModel {
-    val defaultName = remember { defaultDeviceName() }
+    val context = LocalContext.current
+    val defaultName = remember { defaultDeviceName(context) }
     return viewModel(key = "pairing") { PairingViewModel(graph, defaultName) }
 }
 
-private fun defaultDeviceName(): String {
-    val maker = Build.MANUFACTURER.orEmpty().replaceFirstChar { it.uppercase() }
-    val model = Build.MODEL.orEmpty()
-    return (if (model.startsWith(maker, ignoreCase = true)) model else "$maker $model").trim().ifBlank { "Android" }.take(PairingViewModel.MAX_NAME)
+private fun defaultDeviceName(context: android.content.Context): String {
+    val set = runCatching { android.provider.Settings.Global.getString(context.contentResolver, "device_name") }.getOrNull()
+    val tablet = context.resources.configuration.smallestScreenWidthDp >= 600
+    return friendlyDeviceName(set, Build.MANUFACTURER.orEmpty(), Build.MODEL.orEmpty(), tablet).take(PairingViewModel.MAX_NAME)
+}
+
+/**
+ * The name the console's device list shows (FR-16): what the owner called the device in system settings, else the
+ * model when it reads as a name ("Pixel 8"), else "<Maker> phone" or "<Maker> tablet" instead of a raw model code
+ * ("sdk_gphone64_x86_64", "SM-S928B").
+ */
+fun friendlyDeviceName(deviceName: String?, manufacturer: String, model: String, tablet: Boolean): String {
+    deviceName?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+    val maker = manufacturer.trim().replaceFirstChar { it.uppercase() }
+    val code = model.trim()
+    // A code has no space and mixes digits with capitals, dashes or underscores ("SM-S928B", "sdk_gphone64_x86_64").
+    val looksLikeCode = code.isNotEmpty() && !code.contains(' ') && (code.contains('_') || code.contains('-') || code.count(Char::isDigit) >= 3 || code.all { !it.isLowerCase() })
+    val kind = if (tablet) "tablet" else "phone"
+    return when {
+        code.isEmpty() -> "${maker.ifEmpty { "Android" }} $kind"
+        looksLikeCode -> if (maker.isEmpty()) "Android $kind" else "$maker $kind"
+        code.startsWith(maker, ignoreCase = true) -> code
+        else -> "$maker $code".trim()
+    }
 }
 
 /**

@@ -41,4 +41,14 @@ class PairingTest {
         assertEquals("orchestrator.example.org", parsed.host)
         assertTrue("the token never appears in logs", token !in parsed.toString())
     }
+
+    @Test fun deviceNamePrefersTheOwnersNameThenAReadableModelThenMakerAndKind() {
+        assertEquals("Chris's Pixel", friendlyDeviceName("  Chris's Pixel ", "Google", "Pixel 8", tablet = false))
+        assertEquals("Google Pixel 8", friendlyDeviceName(null, "Google", "Pixel 8", tablet = false))
+        assertEquals("Google Pixel 8", friendlyDeviceName("", "google", "Pixel 8", tablet = false))
+        assertEquals("Google phone", friendlyDeviceName(null, "Google", "sdk_gphone64_x86_64", tablet = false))
+        assertEquals("Samsung tablet", friendlyDeviceName(null, "samsung", "SM-X710", tablet = true))
+        assertEquals("Samsung phone", friendlyDeviceName(null, "samsung", "SM-S928B", tablet = false))
+        assertEquals("Android phone", friendlyDeviceName(null, "", "", tablet = false))
+    }
 }
