@@ -98,7 +98,7 @@ func TestCompactScreenAndFooterRespectDetectedWidthsClaude(t *testing.T) {
 	for _, width := range []int{39, 80} {
 		t.Run(fmt.Sprintf("width_%d", width), func(t *testing.T) {
 			caps := screenCapsClaude(width)
-			caps.IsTTY = false
+			caps.Dumb, caps.UTF8 = true, false // a dumb terminal display wraps to its width; pipes never wrap (FR-40)
 			caps.Palette = Palette{Bold: "\x1b[1m", Reset: "\x1b[0m", Red: "\x1b[31m"}
 			input := ScreenInput{Prefix: "clx", EngineName: "claude",
 				HostFQDN:      strings.Repeat("very-long-host-", 8) + "é.example",
@@ -183,14 +183,21 @@ func TestResultLabelIsBoundedWithoutHidingNormalErrorsClaude(t *testing.T) {
 		t.Fatalf("normal error was hidden or truncated:\n%s", normal.String())
 	}
 
+	// A dumb terminal display bounds the record; a pipe or --minimal keeps it
+	// whole on one line (FR-40).
 	plainCaps := caps
-	plainCaps.IsTTY = false
+	plainCaps.Dumb = true
 	plainCaps.Columns = 39
 	var plain bytes.Buffer
 	printPlainLineLimited(&plain, plainCaps, "result | "+strings.Repeat("detailed failure reason ", 20), 3)
 	plainLines := strings.Split(strings.TrimSuffix(plain.String(), "\n"), "\n")
 	if len(plainLines) != 3 || !strings.HasSuffix(plainLines[2], "...") {
 		t.Fatalf("compact result should be three ASCII lines with ellipsis, got %d:\n%s", len(plainLines), plain.String())
+	}
+	plain.Reset()
+	printPlainLineLimited(&plain, MinimalCaps(plainCaps), "result | "+strings.Repeat("detailed failure reason ", 20), 3)
+	if got := strings.Count(plain.String(), "\n"); got != 1 || !strings.HasSuffix(plain.String(), "reason \n") && !strings.HasSuffix(plain.String(), "reason\n") {
+		t.Fatalf("minimal result should be one whole line, got %d:\n%s", got, plain.String())
 	}
 }
 

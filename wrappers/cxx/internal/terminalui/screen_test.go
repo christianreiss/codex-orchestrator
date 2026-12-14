@@ -74,3 +74,37 @@ func TestQuotaPaceRendersRichAndMinimalAndIsAbsentWithoutIt(t *testing.T) {
 		t.Fatalf("pace without verdict: %s", buf.String())
 	}
 }
+
+// Minimal and redirected output is one record per physical line: a record is
+// never wrapped, so grep and log parsers always see it whole (FR-40). A dumb
+// terminal that is a real display still wraps, with indented continuations.
+func TestMinimalRecordsAreNeverWrapped(t *testing.T) {
+	in := goldenScreen("clx", "claude", true)
+	in.ResultLabel = strings.Repeat("the result keeps going ", 8) + "until it ends."
+	var out bytes.Buffer
+	printMinimalScreen(&out, in, MinimalCaps(Caps{IsTTY: true, UTF8: true, Columns: 40}))
+	keys := []string{"clx |", "health |", "quota |", "account |", "activity |", "blocked |", "result |"}
+	for _, line := range strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n") {
+		ok := false
+		for _, k := range keys {
+			ok = ok || strings.HasPrefix(line, k)
+		}
+		if !ok {
+			t.Fatalf("line is not a whole record: %q\n%s", line, out.String())
+		}
+	}
+	if !strings.Contains(out.String(), "until it ends.") {
+		t.Fatalf("result record was cut:\n%s", out.String())
+	}
+
+	out.Reset()
+	printMinimalScreen(&out, in, Caps{IsTTY: true, Dumb: true, Columns: 40})
+	for i, line := range strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n") {
+		if VisibleWidth(line) > 40 {
+			t.Fatalf("dumb terminal line %d exceeds 40 columns: %q", i, line)
+		}
+		if !strings.Contains(line, "|") && !strings.HasPrefix(line, "  ") {
+			t.Fatalf("dumb terminal continuation is not indented: %q\n%s", line, out.String())
+		}
+	}
+}

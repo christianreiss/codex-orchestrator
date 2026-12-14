@@ -1024,7 +1024,10 @@ result. Status is never colour-only (`✓`, `!`, `×`, and update arrows remain
 meaningful with `NO_COLOR`). Redirects, dumb/narrow terminals, and `--minimal`
 use deterministic ASCII and include local-to-target versions. Dynamic API and
 error text is control-sequence stripped and width-bounded. Boot/status result
-text is capped at three rendered lines; narrow update rows retain the outcome
+text is capped at three rendered lines on a terminal. The compact status form
+(`<key> | field=value | …`) is one record per physical line: redirects and
+`--minimal` never wrap a record, and only a dumb terminal display wraps it to
+its width with indented continuation lines. Narrow update rows retain the outcome
 before less important version metadata. Explicit `--minimal`
 applies consistently to wrapper help, status, doctor, cron/peer-update output,
 startup, and the exit footer rather than depending on terminal auto-detection.

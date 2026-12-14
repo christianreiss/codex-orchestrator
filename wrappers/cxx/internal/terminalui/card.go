@@ -248,14 +248,23 @@ func PlainInline(s string) string {
 	}, s)
 }
 
-// printPlainLine renders one logical compact-output record within the
-// detected terminal width. Continuation lines keep every field visible while
-// remaining deterministic, ANSI-free ASCII for logs and dumb terminals.
+// printPlainLine renders one logical compact-output record as deterministic,
+// ANSI-free ASCII. Pipes, logs and --minimal get the whole record on one
+// physical line, never wrapped, so grep and log parsers see it whole. Only a
+// real (dumb) terminal display wraps it to the detected width, indenting the
+// continuation lines under the record.
 func printPlainLine(w io.Writer, caps Caps, text string) {
 	printPlainLineLimited(w, caps, text, 0)
 }
 
+// printPlainLineLimited is printPlainLine with at most maxLines display lines
+// on a terminal; an unwrapped record is never cut.
 func printPlainLineLimited(w io.Writer, caps Caps, text string, maxLines int) {
+	text = PlainInline(text)
+	if !caps.IsTTY {
+		fmt.Fprintln(w, text)
+		return
+	}
 	width := caps.Columns
 	if width <= 0 {
 		width = 80
@@ -263,7 +272,7 @@ func printPlainLineLimited(w io.Writer, caps Caps, text string, maxLines int) {
 	plainCaps := caps
 	plainCaps.Dumb = true
 	plainCaps.UTF8 = false
-	lines := limitWrappedLines(WrapText(PlainInline(text), width), maxLines, width, plainCaps)
+	lines := limitWrappedLines(hangWrap(text, width, 2), maxLines, width, plainCaps)
 	for _, line := range lines {
 		fmt.Fprintln(w, line)
 	}

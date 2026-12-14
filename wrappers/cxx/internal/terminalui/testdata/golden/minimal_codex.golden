@@ -1,5 +1,4 @@
-cdx | status=ready | host=ws01.example.net | codex=0.144.1 | wrapper=0.8.0 |
-model=gpt-6-astra/high | calls=1,284
+cdx | status=ready | host=ws01.example.net | codex=0.144.1 | wrapper=0.8.0 | model=gpt-6-astra/high | calls=1,284
 health | api=ok | auth=ok | runner=ok | agents=updated | config=ok | skills=ok
 quota | 5h=32% | reset=2h 18m | elapsed=54%
 quota | weekly=64% | reset=4 days | elapsed=50%
