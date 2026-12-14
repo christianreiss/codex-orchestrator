@@ -41,6 +41,10 @@ test("Hosts: a never-contacted host is Not installed yet and does not count as n
   // Said once: the status pill and Last contact carry it, not a third "Offline, last contact" line (FR-31).
   await expect(row("gone.example.test")).not.toContainText("Offline, last contact");
   await expect(row("gone.example.test")).toContainText("3 hours ago");
+  // C1: Online is the normal state, plain words; Offline resolves itself, a muted pill without a warning or danger tone.
+  await expect(row("online.example.test").locator('[data-tone="plain"]')).toHaveText("Online");
+  await expect(row("gone.example.test").locator('[data-tone="muted"]')).toHaveText("Offline");
+  await expect(page.locator("tbody").locator(".bg-success-muted, .bg-destructive-muted")).toHaveCount(0);
   // Grouped by state: the never-contacted host needs its install command; the seen-and-gone host is plain Offline.
   const groups = await page.locator("tbody tr[data-group]").evaluateAll((rows) => rows.map((row) => row.textContent?.replace(/\s+/g, " ").trim()));
   expect(groups).toEqual(["Needs attention 1", "Offline 1", "Online 1"]);
@@ -71,7 +75,7 @@ test("Hosts: an offline host, an open window and a version-drifted host are not 
   await expect(page.getByTestId("verdict-lead")).toHaveText("Nothing needs attention");
   for (const name of ["gone", "window", "drift"]) {
     await expect(row(`${name}.example.test`)).not.toContainText("Offline, last contact");
-    await expect(row(`${name}.example.test`)).not.toContainText("Temporary access is open");
+    await expect(row(`${name}.example.test`)).not.toContainText("Access is open");
     await expect(row(`${name}.example.test`).getByRole("button", { name: /^(Review request|Show install command)/ })).toHaveCount(0);
   }
   // Version drift reads as a plain engine name; the detail stays in the label and title.

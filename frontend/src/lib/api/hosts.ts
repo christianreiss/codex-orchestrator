@@ -607,10 +607,14 @@ export function hostStatusKind(host: HostListItem | HostDetail, nowMs = Date.now
   return "offline";
 }
 
-/** The status pill each kind renders as; one table for the list, the detail page and Chatty. */
+/**
+ * The status each kind renders as; one table for the list, the detail page and Chatty. Online is the
+ * normal state and offline resolves itself when the host runs again, so neither is a warning
+ * (operator rule C1): Online is plain text, Offline a muted pill that differs by shape, not colour.
+ */
 export const HOST_STATUS_PILL = {
-  online: { tone: "online", label: "Online" },
-  offline: { tone: "offline", label: "Offline" },
+  online: { tone: "plain", label: "Online" },
+  offline: { tone: "muted", label: "Offline" },
   "not-installed": { tone: "info", label: "Not installed yet" },
   "auth-missing": { tone: "warning", label: "Auth missing" },
 } as const satisfies Record<HostStatusKind, { tone: string; label: string }>;

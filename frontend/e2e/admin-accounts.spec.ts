@@ -520,6 +520,9 @@ for (const mobile of [false, true]) {
     await expect(row("resting.test")).toContainText("None");
     await expect(row("resting.test").getByTestId("scope-pause-status")).toHaveCount(0);
     await expect(row("pausing.test")).toContainText("To Claude Gamma");
+    // It applies itself: plain words, no warning badge (C1).
+    await expect(row("pausing.test").getByTestId("scope-switch")).toHaveText("To Claude Gamma");
+    await expect(row("pausing.test").locator(".bg-warning-muted")).toHaveCount(0);
     await expect(row("pausing.test").getByTestId("scope-pause-status")).toHaveText("Pausing sessions: 2 of 3 paused.");
     await expect(row("pausing.test")).not.toContainText("not applied yet");
     await expect(row("old-session.test").getByTestId("scope-pause-status")).toContainText("Cannot pause for this switch: 1 session of 3 was started before pausing was available");

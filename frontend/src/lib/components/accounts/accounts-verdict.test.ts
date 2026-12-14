@@ -18,7 +18,7 @@ describe("engine tab state", () => {
     assert.deepEqual(engineTabState(pool({ attention: 1, nearQuota: true }), NOW), { word: "1 needs you", tone: "danger", reset: "resets in 2d" });
     assert.deepEqual(engineTabState(pool({ nearQuota: true }), NOW), { word: "No room left", tone: "warning", reset: "resets in 2d" });
     assert.equal(engineTabState(pool({ nearQuota: true, pooled: false }), NOW).word, "Near quota");
-    assert.deepEqual(engineTabState(pool({ pace: "hot" }), NOW), { word: "Too hot", tone: "warning", reset: "resets in 2d" });
+    assert.deepEqual(engineTabState(pool({ pace: "hot" }), NOW), { word: "Too hot", tone: "muted", reset: "resets in 2d" });
     assert.deepEqual(engineTabState(pool(), NOW), { word: "On course", tone: "muted", reset: "resets in 2d" });
   });
   it("leaves the word out while the pace is unread, and has no reset without one ahead", () => {

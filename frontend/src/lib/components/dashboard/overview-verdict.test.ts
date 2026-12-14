@@ -53,6 +53,8 @@ describe("Overview verdict", () => {
   it("names a pool with no room before a hot pace, once per engine", () => {
     const verdict = overviewVerdict({ ...base, quota: { status: "ok", value: [{ label: "Grok", verdict: "hot", noRoom: true }, { label: "Claude", verdict: "hot", noRoom: false }, { label: "Codex", verdict: "on_course", noRoom: true, pooled: true }] } });
     assert.deepEqual(verdict.parts.slice(0, 3).map((part) => part.text), ["Grok near quota", "Codex has no room left", "Claude pace too hot"]);
+    // One tone source (quotaParts, C1): only no room left warns; a hot pace settles by itself.
+    assert.deepEqual(verdict.parts.slice(0, 3).map((part) => part.tone), ["warning", "warning", "muted"]);
   });
   it("never shows a zero for what it could not read", () => {
     const verdict = overviewVerdict({ ...base, hosts: { status: "error" }, agents: { status: "error" }, quota: { status: "error" } });

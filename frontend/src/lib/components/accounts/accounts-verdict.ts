@@ -50,7 +50,8 @@ export function engineTabState(pool: PoolFacts, now: number): EngineTabState {
   if (pool.accounts === 0) return { word: "No accounts", tone: "muted", reset: null };
   if (pool.attention > 0) return { word: `${pool.attention} ${pool.attention === 1 ? "needs" : "need"} you`, tone: "danger", reset };
   if (pool.nearQuota) return { word: pool.pooled ? "No room left" : "Near quota", tone: "warning", reset };
-  if (pool.pace === "hot") return { word: PACE_WORD.hot, tone: "warning", reset };
+  // A hot pace settles at the next reset; it is information, not a warning (C1).
+  if (pool.pace === "hot") return { word: PACE_WORD.hot, tone: "muted", reset };
   return { word: pool.pace ? PACE_WORD[pool.pace] : null, tone: "muted", reset };
 }
 

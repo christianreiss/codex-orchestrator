@@ -66,10 +66,10 @@
     });
   });
 
-  // Colour by consequence: only a pool running dry warns. Quota that expires unused is information
-  // (the detail line says how much), so "Room to spare" reads like "On course".
+  // Colour by consequence: only a pool with no room left warns ("No account has room"). A hot pace
+  // settles at the next reset and quota that expires unused is information, so both read in ink.
   const VERDICT_TONE: Record<PaceVerdict, string> = {
-    hot: "text-warning",
+    hot: "text-foreground",
     room: "text-foreground",
     on_course: "text-foreground",
     unknown: "text-muted-foreground",

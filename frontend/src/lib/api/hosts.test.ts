@@ -617,7 +617,9 @@ describe("a host that was never installed", () => {
 
   it("renders as the neutral info pill", () => {
     assert.deepEqual(HOST_STATUS_PILL["not-installed"], { tone: "info", label: "Not installed yet" });
-    assert.equal(HOST_STATUS_PILL.offline.tone, "offline");
+    // C1: neither the normal state nor a self-resolving one is a warning.
+    assert.equal(HOST_STATUS_PILL.online.tone, "plain");
+    assert.equal(HOST_STATUS_PILL.offline.tone, "muted");
   });
 });
 
