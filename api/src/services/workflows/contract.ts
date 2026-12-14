@@ -22,6 +22,8 @@ export interface WorkflowActor {
   session_id?: string;
   binding_generation?: number;
   host_id?: number;
+  /** Host name captured when the binding joined, so reports need no host lookup. */
+  fqdn?: string;
   engine?: string;
   name?: string;
   protocol_version?: number;

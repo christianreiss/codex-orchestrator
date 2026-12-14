@@ -9,6 +9,7 @@
   import { Button } from "#lib/components/ui/button/index.ts";
   import { SimpleSelect } from "#lib/components/ui/select/index.ts";
   import * as Table from "#lib/components/ui/table/index.ts";
+  import WorkflowAvailability from "#lib/components/workflows/WorkflowAvailability.svelte";
   import WorkflowStatus from "#lib/components/workflows/WorkflowStatus.svelte";
   const client = useQueryClient();
   const canRead = $derived($authStore.can("workflows.read")), canManage = $derived($authStore.can("workflows.manage"));
@@ -27,7 +28,7 @@
     {#if stateQuery.isError}<StateBlock state="error" cause={stateQuery.error} message="Could not load workflow module state." onRetry={() => stateQuery.refetch()} />{/if}
     {#if toggle.error}<SaveState error={toggle.error} />{/if}
     {#if stateQuery.data && !stateQuery.data.enabled}<div class="rounded-md border bg-muted p-3 text-body-sm"><p class="font-semibold">Workflows are disabled</p><p>New runs and invitations are unavailable. Existing runs can continue, record results and complete evaluation. History remains readable.</p>{#if !canManage}<p>Ask an owner with workflows.manage to enable new work.</p>{/if}</div>{/if}
-    {#if stateQuery.data?.unavailable_reason}<p role="status" class="text-body-sm text-warning-muted-foreground">{stateQuery.data.unavailable_reason}</p>{/if}
+    <WorkflowAvailability errors={false} />
     <form onsubmit={e => { e.preventDefault(); filter({ search }); }}><Toolbar bind:search searchPlaceholder="Find workflows" filtersActive={!!(filterValues.search || filterValues.status)} onClearFilters={() => filter({ search: "", status: "" })} count={list.data ? `${list.data.items.length} on this page` : undefined}>{#snippet filters()}<SimpleSelect aria-label="Workflow status" value={filterValues.status} onValueChange={value => filter({ status: value })} options={[{ value: "", label: "All workflows" }, { value: "active", label: "Active" }, { value: "archived", label: "Archived" }]} /><Button type="submit" variant="outline">Search</Button>{/snippet}</Toolbar></form>
     <DataTable items={list.data?.items} loading={list.isFetching} error={list.error} onRetry={() => list.refetch()} emptyTitle="No workflows created" emptyDescription="Create a reusable instruction with one goal and one or more tasks." filtered={!!(filterValues.search || filterValues.status)} onClearFilters={() => filter({ search: "", status: "" })} caption="Workflow catalog">
       {#snippet emptyAction()}{#if canManage}<Button variant="outline" href={resolve("workflows/new")}>New workflow</Button>{/if}{/snippet}

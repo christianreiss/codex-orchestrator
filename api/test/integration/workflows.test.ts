@@ -719,6 +719,41 @@ describe.skipIf(!handle)('durable workflows on real MySQL', { timeout: 30000 }, 
     });
     expect(retry.task.status).toBe('pending');
   });
+  it('names the workflow, counts tasks, and reports why a run is paused, in every read', async () => {
+    const { run, w } = await setup();
+    expect(((await service.report(run.run_id)) as Result).last_control).toBeNull();
+    await call('run_control', {
+      run_id: run.run_id,
+      expected_run_version: run.version,
+      coordinator_generation: 1,
+      action: 'block',
+      reason: 'Waiting for a maintenance window',
+    });
+    const report = (await service.report(run.run_id)) as Result;
+    expect(report.status).toBe('blocked');
+    expect(report.last_control).toMatchObject({
+      action: 'block',
+      reason: 'Waiting for a maintenance window',
+      actor: { kind: 'agent' },
+    });
+    expect(typeof report.last_control.at).toBe('string');
+    expect(report.workflow_slug).toBeTruthy();
+    expect(report.workflow_title).toBe('Produce two artifacts');
+    expect(report.task_counts).toEqual({ total: 3, by_status: { pending: 3 } });
+    expect(report.members[0].fqdn).toEqual(expect.any(String));
+    const listed = ((await service.runList({})) as Result).items.find((r: Result) => r.run_id === run.run_id);
+    expect(listed).toMatchObject({ workflow_title: 'Produce two artifacts', evaluation: null });
+    expect(listed.workflow_slug).toBe(report.workflow_slug);
+    expect(w.workflow_id).toBe(report.workflow_id);
+  });
+  it('lists the evaluation of a prepared cancellation as pending, not as not due', async () => {
+    const { w } = await setup();
+    const pending = await call('run_create', { workflow_id: w.workflow_id, title: 'Prepared', inputs: {} }, admin);
+    runIds.push(pending.run_id);
+    await call('prepare_cancel', { run_id: pending.run_id, expected_run_version: 1, reason: 'Not needed' }, admin);
+    const listed = ((await service.runList({})) as Result).items.find((r: Result) => r.run_id === pending.run_id);
+    expect(listed.evaluation).toMatchObject({ status: 'pending', applied_version: null });
+  });
   it('retains evaluation drafts on version conflict and finalizes only one revision', async () => {
     const { w, run, finish } = await successRun();
     const changed = document();

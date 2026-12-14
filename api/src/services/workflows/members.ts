@@ -37,12 +37,14 @@ export async function addMember(ctx: Session, run: Run, actor: WorkflowActor, re
   }
   if (list.filter((m) => m.status === 'active').length >= WORKFLOW_LIMITS.members)
     throw new ConflictError('The run has 32 active participants', 'workflow_member_limit');
+  const host = typeof actor.host_id === 'number' ? workflowState().hosts.get(actor.host_id) : undefined;
   const row = {
     runId: run.id,
     agentAddressId: actor.address_id!,
     sessionId: actor.session_id!,
     bindingGeneration: actor.binding_generation!,
-    actor: { ...actor },
+    // The host name as of joining: reports show it even after the host row is gone.
+    actor: { ...actor, ...(host?.fqdn ? { fqdn: host.fqdn } : {}) },
     status: 'active',
     reason,
     updatedAt: ctx.now,

@@ -12,7 +12,7 @@
   import { Textarea } from "#lib/components/ui/textarea/index.ts";
   import { SimpleSelect } from "#lib/components/ui/select/index.ts";
   import { Checkbox } from "#lib/components/ui/checkbox/index.ts";
-  import { newWorkflowDocument, moveTask, validateDraft } from "./helpers";
+  import { newWorkflowDocument, moveTask, validateDraft, dropBlankLines, mapServerIssues, WORKFLOW_LIMITS, WORKFLOW_SLUG } from "./helpers";
   let { definition, canManage = false, enabled = false, asNew = false }: { definition?: WorkflowDefinition; canManage?: boolean; enabled?: boolean; asNew?: boolean } = $props();
   let document = $state<WorkflowDocument>(newWorkflowDocument()), slug = $state(""), reason = $state(""), loaded = $state(false), baseline = $state(""), expected = $state(0);
   let errors = $state<Record<string, string>>({}), saved = $state(false), request = $state<{ fingerprint: string; id: string } | null>(null);
@@ -41,10 +41,11 @@
       await client.invalidateQueries({ queryKey: workflowKeys.all });
       if (!definition || asNew) await goto(resolve(`workflows/definitions/${encodeURIComponent(result.slug)}`));
     },
+    onError: (error) => { if (error instanceof ApiError && error.status === 400) errors = mapServerIssues(error.message, document); },
   }));
   function submit(event: SubmitEvent) {
-    event.preventDefault(); errors = validateDraft(document);
-    if ((!slug.match(/^[a-z0-9]+(?:-[a-z0-9]+)*$/) || slug.length > 64)) errors.slug = "Use lowercase letters, numbers and single hyphens.";
+    event.preventDefault(); dropBlankLines(document); errors = validateDraft(document);
+    if (!frozenGoal && (!WORKFLOW_SLUG.test(slug) || slug.length > 64)) errors.slug = "Start with a lowercase letter or number, then use lowercase letters, numbers and hyphens, up to 64 characters.";
     if (!reason.trim()) errors.reason = "Explain why this version is being published.";
     if (!Object.keys(errors).length) save.mutate();
     else window.requestAnimationFrame(() => window.document.getElementById("workflow-errors")?.focus());
@@ -66,7 +67,7 @@
     <Section title="Identity" description="Publish a complete instruction. Changes save only when you publish a version.">
       <div class="grid gap-3 md:grid-cols-2">
         <FormField id="title" label="Title" required error={errors.title}>{#snippet children(f)}<Input id="title" aria-invalid={f.invalid} aria-describedby={f.describedBy} bind:value={document.title} />{/snippet}</FormField>
-        <FormField id="slug" label="Slug" required hint={frozenGoal ? "Permanent identity; cannot be changed." : "Lowercase words separated by hyphens."} error={errors.slug}>{#snippet children(f)}<Input id="slug" aria-invalid={f.invalid} aria-describedby={f.describedBy} bind:value={slug} readonly={frozenGoal} />{/snippet}</FormField>
+        <FormField id="slug" label="Slug" required hint={frozenGoal ? "Permanent identity; cannot be changed." : "Lowercase letters, numbers and hyphens."} error={errors.slug}>{#snippet children(f)}<Input id="slug" aria-invalid={f.invalid} aria-describedby={f.describedBy} bind:value={slug} readonly={frozenGoal} />{/snippet}</FormField>
         <FormField id="summary" label="Summary" class="md:col-span-2"><Textarea id="summary" rows={2} bind:value={document.summary} /></FormField>
       </div>
     </Section>
@@ -78,11 +79,11 @@
             <div class="flex items-end gap-2"><FormField id={`criterion-${i}`} label={`Success criterion ${i + 1}`} required class="flex-1"><Input id={`criterion-${i}`} bind:value={criterion.text} readonly={frozenGoal} aria-invalid={errors.criteria && !criterion.text.trim() ? true : undefined} aria-describedby={errors.criteria ? "criteria-error" : undefined} /></FormField>{#if !frozenGoal}<Button type="button" variant="ghost" aria-label={`Remove success criterion ${i + 1}`} disabled={document.goal.success_criteria.length === 1} onclick={() => document.goal.success_criteria = document.goal.success_criteria.filter(c => c.id !== criterion.id)}>Remove</Button>{/if}</div>
           {/each}
           {#if errors.criteria}<p id="criteria-error" class="text-body-sm text-destructive">{errors.criteria}</p>{/if}
-          {#if !frozenGoal}<Button type="button" size="sm" variant="outline" onclick={() => document.goal.success_criteria.push({ id: `criterion-${crypto.randomUUID().slice(0, 8)}`, text: "" })}>Add success criterion</Button>{/if}
+          {#if !frozenGoal}<Button type="button" size="sm" variant="outline" disabled={document.goal.success_criteria.length >= WORKFLOW_LIMITS.criteria} onclick={() => document.goal.success_criteria.push({ id: `criterion-${crypto.randomUUID().slice(0, 8)}`, text: "" })}>Add success criterion</Button>{/if}
         </div>
       </div>
     </Section>
-    <Section title="Questions before execution" description="Define questions freely. They can be answered in the web form or in conversation. Required answers must be complete before the summary can be confirmed.">
+    <Section id="inputs" title="Questions before execution" description="Define questions freely. They can be answered in the web form or in conversation. Required answers must be complete before the summary can be confirmed.">
       <div class="space-y-4">
         {#each document.inputs as input, i (i)}<fieldset class="min-w-0 space-y-3 border-b pb-4"><legend class="text-body font-semibold">Input {i + 1}</legend>
           <div class="grid gap-3 sm:grid-cols-2"><FormField id={`input-key-${i}`} error={errors[`input-key-${i}`]} label="Key" required>{#snippet children(f)}<Input id={`input-key-${i}`} aria-invalid={f.invalid} aria-describedby={f.describedBy} bind:value={input.key} />{/snippet}</FormField><FormField id={`input-label-${i}`} error={errors[`input-label-${i}`]} label="Question" required>{#snippet children(f)}<Input id={`input-label-${i}`} aria-invalid={f.invalid} aria-describedby={f.describedBy} bind:value={input.label} />{/snippet}</FormField>
@@ -93,7 +94,7 @@
           <label class="flex min-h-9 items-center gap-2 text-body"><Checkbox bind:checked={input.required} />Required for every run</label>
           <Button type="button" size="sm" variant="ghost" onclick={() => document.inputs.splice(i, 1)}>Remove input {i + 1}</Button>
         </fieldset>{/each}
-        <Button type="button" variant="outline" size="sm" onclick={() => document.inputs.push({ key: "", label: "", type: "string", required: false })}>Add question</Button>
+        <Button type="button" variant="outline" size="sm" disabled={document.inputs.length >= WORKFLOW_LIMITS.inputs} onclick={() => document.inputs.push({ key: "", label: "", type: "string", required: false })}>Add question</Button>{#if document.inputs.length >= WORKFLOW_LIMITS.inputs}<p class="text-body-sm text-muted-foreground">A workflow holds at most {WORKFLOW_LIMITS.inputs} questions.</p>{/if}
       </div>
     </Section>
     <Section id="tasks" title="Tasks" description="New tasks follow the previous task. Clear dependencies to allow independent work.">
@@ -108,9 +109,9 @@
         <fieldset class="min-w-0"><legend class="mb-1 text-body font-medium">Dependencies for task {i + 1}</legend>{#each document.tasks.filter(t => t.id !== task.id) as other}<label class="flex min-h-9 items-center gap-2 text-body"><Checkbox checked={task.depends_on.includes(other.id)} onCheckedChange={on => task.depends_on = on ? [...task.depends_on, other.id] : task.depends_on.filter(id => id !== other.id)} />{other.title || other.id}</label>{/each}{#if document.tasks.length === 1}<p class="text-body-sm text-muted-foreground">No other tasks.</p>{/if}</fieldset>
         {#if document.knowledge.length}<fieldset class="min-w-0"><legend class="mb-1 text-body font-medium">Knowledge for task {i + 1}</legend>{#each document.knowledge as source}<label class="flex min-h-9 items-center gap-2 text-body"><Checkbox checked={task.knowledge_ids.includes(source.id)} onCheckedChange={on => task.knowledge_ids = on ? [...task.knowledge_ids, source.id] : task.knowledge_ids.filter(id => id !== source.id)} />{source.title || source.id}</label>{/each}</fieldset>{/if}
       </li>{/each}</ol>
-      <Button type="button" class="mt-3" variant="outline" onclick={addTask}>Add task</Button>
+      <Button type="button" class="mt-3" variant="outline" disabled={document.tasks.length >= WORKFLOW_LIMITS.tasks} onclick={addTask}>Add task</Button>{#if document.tasks.length >= WORKFLOW_LIMITS.tasks}<p class="mt-2 text-body-sm text-muted-foreground">A workflow holds at most {WORKFLOW_LIMITS.tasks} tasks.</p>{/if}
     </Section>
-    <Section title="Knowledge" description="Optional inline notes or references. Referenced content is read by agents with their existing permissions.">
+    <Section id="knowledge" title="Knowledge" description="Optional inline notes or references. Referenced content is read by agents with their existing permissions.">
       <div class="space-y-4">{#each document.knowledge as source, i (source.id)}<fieldset class="min-w-0 space-y-3 border-b pb-4"><legend class="text-body font-semibold">Source {i + 1}</legend>
         <FormField id={`source-title-${i}`} error={errors[`source-title-${i}`]} label={`Source ${i + 1} title`} required>{#snippet children(f)}<Input id={`source-title-${i}`} aria-invalid={f.invalid} aria-describedby={f.describedBy} bind:value={source.title} />{/snippet}</FormField>
         <FormField id={`source-kind-${i}`} label="Source type"><SimpleSelect id={`source-kind-${i}`} class="w-full" value={source.reference ? "reference" : "inline"} onValueChange={value => { if (value === "reference") { source.reference = { uri: "" }; delete source.inline; } else { source.inline = ""; delete source.reference; } }} options={SOURCE_KINDS} /></FormField>
@@ -118,7 +119,7 @@
         <label class="flex min-h-11 items-center gap-2 text-body" for={`source-check-${i}`}><Checkbox id={`source-check-${i}`} checked={!!source.required_check} onCheckedChange={on => { if (on) source.required_check = { applicability: "" }; else delete source.required_check; }} />Require an applicable source receipt before linked tasks start</label>
         {#if source.required_check}<FormField id={`source-applicability-${i}`} label="Required scope and operating system" required error={errors[`source-applicability-${i}`]} hint="Describe where this source applies. Each claiming agent must read it, record its digest or revision and attest that it fits the task.">{#snippet children(f)}<Textarea id={`source-applicability-${i}`} aria-invalid={f.invalid} aria-describedby={f.describedBy} rows={2} bind:value={source.required_check!.applicability} />{/snippet}</FormField>{/if}
         <Button type="button" variant="ghost" size="sm" onclick={() => { document.knowledge = document.knowledge.filter(k => k.id !== source.id); for (const task of document.tasks) task.knowledge_ids = task.knowledge_ids.filter(k => k !== source.id); }}>Remove source {i + 1}</Button>
-      </fieldset>{/each}<Button type="button" variant="outline" size="sm" onclick={() => document.knowledge.push({ id: `knowledge-${crypto.randomUUID().slice(0, 8)}`, title: "", inline: "" })}>Add knowledge</Button></div>
+      </fieldset>{/each}<Button type="button" variant="outline" size="sm" disabled={document.knowledge.length >= WORKFLOW_LIMITS.knowledge} onclick={() => document.knowledge.push({ id: `knowledge-${crypto.randomUUID().slice(0, 8)}`, title: "", inline: "" })}>Add knowledge</Button></div>
     </Section>
     <Section title="Publish version"><FormField id="reason" label="Change reason" required error={errors.reason}>{#snippet children(f)}<Textarea id="reason" aria-invalid={f.invalid} aria-describedby={f.describedBy} rows={2} bind:value={reason} />{/snippet}</FormField></Section>
   </fieldset>

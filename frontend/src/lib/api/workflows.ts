@@ -9,7 +9,7 @@ export interface WorkflowDocument {
 export interface WorkflowSummary { workflow_id: string; slug: string; status: "active" | "archived"; version: number; control_version: number; title: string; summary: string; goal: WorkflowDocument["goal"]; updated_at: string }
 export interface WorkflowVersion { version: number; sha256: string; document: WorkflowDocument; reason: string; diff?: unknown; source_run_id?: string | null; created_at: string }
 export interface WorkflowDefinition extends WorkflowVersion { enabled: boolean; workflow_id: string; slug: string; status: "active" | "archived"; control_version: number; updated_at: string }
-export interface WorkflowMember { address_id: string; agent_address?: string; name?: string; display_name?: string; engine?: string; host_id?: number; fqdn?: string; status: string; joined_at?: string; session_id?: string; binding_generation?: number }
+export interface WorkflowMember { address_id: string; agent_address?: string; name?: string; display_name?: string; engine?: string; host_id?: number; fqdn?: string | null; status: string; joined_at?: string; session_id?: string; binding_generation?: number }
 export interface WorkflowInvitation { invitation_id?: string; id?: string; target_address_id?: string; name?: string; status: string; reason?: string; expires_at?: string }
 export interface WorkflowTask { task_id: string; title: string; status: string; version: number; attempt_no: number; claim: { owner_address_id: string; generation: number; recovery: boolean } | null; summary?: string; outputs?: Record<string, unknown>; evidence?: WorkflowEvidence[]; depends_on?: string[]; reason?: string; skip_reason?: string }
 export interface WorkflowKnowledgeCheck {
@@ -19,7 +19,7 @@ export interface WorkflowKnowledgeCheck {
 export interface WorkflowKnowledgeChecks { subject: Record<string, unknown> | null; role: string | null; checks: WorkflowKnowledgeCheck[] }
 export interface WorkflowEvidence { id: string; description: string; type?: string; uri?: string; hash?: string; execution_host?: string; time?: string; expires_at?: string }
 export interface WorkflowAttempt { attempt_no: number; status: string; started_at?: string; ended_at?: string; execution_host?: string; summary?: string; outputs?: Record<string, unknown>; evidence?: WorkflowEvidence[]; error?: unknown }
-export interface WorkflowEvaluation { version: number; status: string; draft?: Record<string, unknown>; decision?: string; reason?: string; findings?: unknown; lessons?: unknown; applied_version?: number; diff?: unknown }
+export interface WorkflowEvaluation { version?: number; status: string; draft?: Record<string, unknown>; decision?: string; reason?: string; findings?: unknown; lessons?: unknown; applied_version?: number; diff?: unknown }
 export interface WorkflowQuestion { id: string; question: string; answer?: string }
 export interface WorkflowPreparation {
   phase: "clarifying" | "awaiting_confirmation" | "ready";
@@ -33,7 +33,7 @@ export interface WorkflowPreparation {
     start_notification?: { status: "queued"; message_id: string; address_id: string } | { status: "not_queued"; reason: "no_coordinator" } } | null;
 }
 export interface WorkflowRun {
-  server_time?: string; enabled: boolean; run_id: string; workflow_id: string; workflow_slug?: string; workflow_version: number; version: number;
+  server_time?: string; enabled: boolean; run_id: string; workflow_id: string; workflow_slug?: string | null; workflow_title?: string | null; workflow_version: number; version: number;
   next_cursor?: string | number | null; status: "pending" | "running" | "paused" | "blocked" | "evaluating" | "completed"; outcome: string | null;
   title: string; inputs: Record<string, unknown>; coordinator: { address_id: string; generation: number } | null;
   report_url: string; communication: { group_id: string; room_id: string; group_topic: string; communication_url: string } | null;
@@ -41,6 +41,10 @@ export interface WorkflowRun {
   summary?: string; criteria?: { id: string; status: string; reason?: string; evidence_ids?: string[] }[]; open_items?: unknown[];
   created_at: string; updated_at: string; started_at?: string | null; finished_at?: string | null; completed_at?: string | null;
   preparation?: WorkflowPreparation | null;
+  /** By status over the whole document; `tasks` holds only the loaded page. */
+  task_counts?: { total: number; by_status: Record<string, number> };
+  /** Why a paused or blocked run waits, from its latest pause or block. */
+  last_control?: { action: "pause" | "block"; reason: string | null; actor: { kind: string | null; name: string | null; address_id: string | null }; at: string } | null;
   document?: WorkflowDocument; report?: Record<string, unknown> | null; results?: Record<string, unknown>; cancel_requested?: boolean;
 }
 export interface WorkflowEvent { id: string; sequence: number; type: string; actor: unknown; detail: unknown; created_at: string }
