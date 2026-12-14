@@ -136,7 +136,8 @@ function loginHealthOf(a: Row, now: number): string {
   const expires = typeof a.access_expires_at === 'string' ? Date.parse(a.access_expires_at) : NaN;
   return Number.isFinite(expires) && expires <= now ? 'unchecked' : 'ok';
 }
-const needsAttention = (a: Row, now: number) => ['rejected', 'failed'].includes(loginHealthOf(a, now));
+/** account-view.ts `needsAttention`: an account being removed is no task. */
+const needsAttention = (a: Row, now: number) => a.state !== 'removing' && ['rejected', 'failed'].includes(loginHealthOf(a, now));
 const loginNeedsRenewal = (a: Row, now: number) => loginHealthOf(a, now) === 'rejected';
 /**
  * The Overview's accounts signal over `GET /admin/accounts` rows of switched-on engines: accounts

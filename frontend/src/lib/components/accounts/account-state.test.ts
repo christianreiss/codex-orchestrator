@@ -79,6 +79,10 @@ describe("account status", () => {
     assert.equal(needsAttention(account({ id: 1, verification_state: "failed" })), true);
     assert.equal(needsAttention(account({ id: 2, state: "paused" })), false);
     assert.equal(needsAttention(account({ id: 3, login_health: "rejected" })), true);
+    // Being removed: renewing its login is no task, so no count, tab dot or Needs-you row takes it (OVERVIEW-12).
+    const removing = account({ id: 4, state: "removing", login_health: "rejected", verification_state: "failed" });
+    assert.equal(needsAttention(removing), false);
+    assert.deepEqual(enginePools([removing, account({ id: 5 })])[0]!.attention, []);
   });
 });
 
