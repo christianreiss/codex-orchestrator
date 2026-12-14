@@ -120,8 +120,8 @@ var runRemedy = regexp.MustCompile("(?i)[;.]\\s*run\\s+`([^`]+)`")
 // blockingNeed turns the caller's blocking result sentence into the first
 // Needs-you item: "API unreachable; run `cdx doctor`." reads "API
 // unreachable: run cdx doctor". A sentence without such a remedy stays whole,
-// without backticks.
-func blockingNeed(label string) NeedItem {
+// without backticks, and gets doctor: every Needs-you item names one step.
+func blockingNeed(prefix, label string) NeedItem {
 	label = CleanInline(label)
 	item := NeedItem{Tone: ToneFail, Covers: "*"}
 	if m := runRemedy.FindStringSubmatchIndex(label); m != nil {
@@ -129,7 +129,8 @@ func blockingNeed(label string) NeedItem {
 		item.Command = strings.TrimSpace(label[m[2]:m[3]])
 	}
 	if item.Text == "" {
-		item.Text, item.Command = strings.ReplaceAll(label, "`", ""), ""
+		item.Text = strings.TrimRight(strings.ReplaceAll(label, "`", ""), ".")
+		item.Command = prefix + " doctor"
 	}
 	return item
 }
@@ -153,7 +154,7 @@ func needsYou(in ScreenInput) []NeedItem {
 		// A blocked launch without its own sentence is explained by the
 		// caller's items; either way the checks add nothing.
 		if CleanInline(in.ResultLabel) != "" {
-			items = append(items, blockingNeed(in.ResultLabel))
+			items = append(items, blockingNeed(prefix, in.ResultLabel))
 		}
 		covered["*"] = true
 	}

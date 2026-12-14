@@ -216,6 +216,21 @@ func TestOneFaultOneRemedy(t *testing.T) {
 	}
 }
 
+// A blocking result that names no command still gets one step: doctor.
+func TestBlockingResultWithoutCommandNamesDoctor(t *testing.T) {
+	in := ScreenInput{Prefix: "cdx", ResultTone: ToneFail, ResultLabel: "API offline and cached auth.json older than allowed window.",
+		Dots: []HealthDot{{Name: "api", Tone: ToneFail}, {Name: "auth", Tone: ToneFail}}}
+	_, needs := Verdict(in)
+	if len(needs) != 1 || needs[0].sentence() != "API offline and cached auth.json older than allowed window: run cdx doctor" {
+		t.Fatalf("a blocking item without a step: %+v", needs)
+	}
+	for _, item := range needs {
+		if strings.TrimSpace(item.Command) == "" {
+			t.Fatalf("Needs-you item without a command: %+v", item)
+		}
+	}
+}
+
 // --minimal names each Needs-you item in its own needs_you record, and
 // status= follows the same list as the card.
 func TestMinimalNeedsYouRecords(t *testing.T) {
