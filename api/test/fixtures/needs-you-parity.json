@@ -48,9 +48,9 @@
     "accounts": { "attention": 2, "renew": null },
     "resets": { "expiring": 3, "useNow": 1, "firstExpiry": "2026-12-01T10:00:00.000Z" },
     "rows": [
-      { "id": "approvals", "count": 2, "tone": "warning", "href": "/hosts?insecure=1", "text": "2 hosts are waiting for temporary access approval" },
+      { "id": "approvals", "count": 2, "tone": "warning", "href": "/hosts?insecure=1", "text": "2 hosts are asking for access" },
       { "id": "agents", "count": 4, "tone": "warning", "href": "/agents", "text": "4 agents are waiting for your answer" },
-      { "id": "access", "count": 1, "tone": "warning", "href": "/hosts?insecure=1", "text": "1 temporary access window is open" },
+      { "id": "access", "count": 1, "tone": "warning", "href": "/hosts?insecure=1", "text": "Open access on 1 host" },
       { "id": "runner", "count": 2, "tone": "danger", "href": "/dashboard?tab=runner", "text": "2 engines fail the credential check" },
       { "id": "accounts", "count": 2, "tone": "danger", "href": "/accounts", "text": "2 account sign-ins need attention" },
       { "id": "resets", "count": 3, "tone": "warning", "href": "/accounts?engine=claude", "text": "3 banked resets expire within 10 days", "detail": "1 banked reset is worth using now", "until": "2026-12-01T10:00:00.000Z", "untilLead": "the first" },

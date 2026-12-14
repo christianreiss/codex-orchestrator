@@ -579,9 +579,10 @@ test("Overview lists what needs you, counted like the owning pages and linked to
   const rows = await list.getByRole("link").evaluateAll((links) =>
     links.map((link) => [link.textContent?.replace(/\s+/g, " ").trim(), link.getAttribute("href")]));
   expect(rows).toEqual([
-    ["1 host is waiting for temporary access approval", "/admin/hosts?insecure=1"],
+    // The only request is answered in place; its name still links to the access panel.
+    ["build-01.example.test is asking for access", "/admin/hosts?insecure=1"],
     ["1 agent is waiting for your answer", "/admin/agents"],
-    ["1 temporary access window is open", "/admin/hosts?insecure=1"],
+    ["Open access on 1 host", "/admin/hosts?insecure=1"],
     ["1 engine fails the credential check", "/admin/dashboard?tab=runner"],
     // Only the broken login waits on the operator: neither claude-2 at 92 % nor Grok's one account at 95 % is listed.
     ["1 account sign-in needs attention", "/admin/accounts?login=1"], // its login needs renewal
@@ -602,9 +603,8 @@ test("Overview lists what needs you, counted like the owning pages and linked to
   await expect(tabs.getByRole("link", { name: /^Agents \(1 agent needs you\)$/ })).toBeVisible();
   await page.setViewportSize({ width: 1280, height: 720 });
   // The verdict sentence counts what the list counts; the quota table judges Claude as one pool.
-  const listed = await page.getByRole("list", { name: "Waiting on you" }).getByRole("listitem").allTextContents();
-  const waiting = listed.reduce((sum, text) => sum + Number(/^(\d+)/.exec(text.trim())?.[1] ?? 0), 0);
-  await expect(page.getByTestId("verdict-lead")).toHaveText(`${waiting} things need you`);
+  // One per row: the request, the agent, the open access, the engine, the sign-in and the banked reset.
+  await expect(page.getByTestId("verdict-lead")).toHaveText("6 things need you");
   const claude = page.getByRole("table", { name: "Quota by engine" }).locator('tr[data-engine="claude"]');
   await expect(claude.getByTestId("engine-accounts")).toHaveText("2 accounts · 1 session");
   await expect(claude.getByTestId("engine-logins")).toContainText("2 of 2 OK");
@@ -631,8 +631,54 @@ test("Overview lists what needs you, counted like the owning pages and linked to
   await expect(page.getByRole("dialog", { name: "build-01.example.test is asking for access" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await list.getByRole("link", { name: /waiting for temporary access approval/ }).click();
-  await expect(page.getByRole("dialog", { name: "Insecure access" })).toBeVisible();
+  await expect(list.getByRole("group", { name: "Answer the access request from build-01.example.test" }).getByRole("button")).toHaveText(["Allow for 8 hours", "Deny"]);
+  // One fact, one place: on the Overview neither the rail nor the top bar repeats the request or the open access.
+  await expect(page.getByRole("link", { name: /^Access requests:/ })).toHaveCount(0);
+  await expect(page.getByRole("banner").getByRole("link", { name: /open access/i })).toHaveCount(0);
+  await list.getByRole("link", { name: /is asking for access/ }).click();
+  await expect(page.getByRole("dialog", { name: "Open access" })).toBeVisible();
+});
+
+test("Overview answers the only access request and the only short question in place", async ({ page }) => {
+  const soon = new Date(Date.now() + 600_000).toISOString();
+  const sessions = fixture("/admin/agent-sessions") as { sessions: Record<string, unknown>[] };
+  let requests = [{ id: 7, host_id: 1, fqdn: "build-01.example.test", request_ip: "203.0.113.9", status: "pending", live: true, requested_at: new Date().toISOString(), expires_at: soon }];
+  const asking = { ...sessions.sessions[0], liveness: "live", read_only: false, presence: "listening", relay_ready: true,
+    pending_prompt: { id: "p1", version: 3, question: "Merge now?", options: [], choices: [{ label: "Merge", value: "merge" }, { label: "Wait", value: "wait" }], answer_mode: "buttons", created_at: new Date().toISOString() },
+    needs_operator: { kind: "question", since: new Date().toISOString(), summary: "Merge now?", prompt_id: "p1", prompt_version: 3, answer_mode: "buttons", choices: ["Merge", "Wait"] } };
+  await installFixtures(page, (path) => {
+    if (path === "/admin/insecure-approvals/pending") return { requests };
+    if (path === "/admin/agent-sessions") return { ...sessions, sessions: [asking] };
+    return undefined;
+  });
+  const approved: string[] = [];
+  await page.route("**/admin/insecure-approvals/7/approve", async (route) => {
+    approved.push(route.request().postData() ?? "");
+    requests = [];
+    await route.fulfill({ json: { status: "ok" } });
+  });
+  const answered: unknown[] = [];
+  await page.route("**/admin/agent-sessions/*/prompts/p1/answer", async (route) => {
+    answered.push(route.request().postDataJSON());
+    await route.fulfill({ status: 409, json: { status: "error", code: "prompt_version_conflict", message: "The question changed" } });
+  });
+  await page.goto("/admin/dashboard");
+  // The automatic access box would cover the page; the row is the subject here.
+  await expect(page.getByRole("dialog", { name: "build-01.example.test is asking for access" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  const list = page.getByRole("list", { name: "Waiting on you" });
+  const access = list.getByRole("group", { name: "Answer the access request from build-01.example.test" });
+  await expect(list).toContainText("from 203.0.113.9");
+  await access.getByRole("button", { name: "Allow for 8 hours" }).click();
+  await expect.poll(() => approved.length).toBe(1);
+  await expect(access).toHaveCount(0);
+  // The question's choices sit under the whole question; a refusal stays beside the row (INT-5).
+  const answer = list.getByRole("group", { name: /^Answer / });
+  await expect(answer.getByRole("button")).toHaveText(["Merge", "Wait"]);
+  await answer.getByRole("button", { name: "Merge", exact: true }).click();
+  await expect.poll(() => answered.length).toBe(1);
+  expect(answered[0]).toMatchObject({ answer: "merge", version: 3, metadata: { choice_value: "merge" } });
+  await expect(list.getByRole("alert")).toContainText("Not sent");
 });
 
 test("Overview shows each engine's quota pace, links to Accounts and keeps it out of Needs you", async ({ page }, info) => {
@@ -1966,7 +2012,7 @@ for (const mode of ["triage", "manage"] as const) {
     requests = [...requests, request(3)];
     broadcast("insecure.requested");
     for (const client of clients) await expect(client.getByRole("dialog")).toContainText("host3.example.test");
-    await page.getByRole("dialog").getByRole("button", { name: "Approve for 8 hours" }).first().click();
+    await page.getByRole("dialog").getByRole("button", { name: "Allow for 8 hours" }).first().click();
     for (const client of clients) await expect(client.getByRole("dialog")).toBeVisible();
     await expect(page.getByRole("dialog").getByRole("button", { name: "Deny", exact: true })).toHaveCount(1);
     await page.getByRole("dialog").getByRole("button", { name: "Deny", exact: true }).click();
@@ -1989,9 +2035,9 @@ test("the fleet-wide access chip reads as separate words", async ({ page }) => {
     : undefined);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/admin/dashboard");
-  await expect(page.getByRole("banner").getByRole("link", { name: /^Fleet open \(temporary access\) \d+m \d{2}s$/ })).toBeVisible();
+  await expect(page.getByRole("banner").getByRole("link", { name: /^Open access for all hosts \d+m \d{2}s$/ })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.getByRole("banner").getByRole("link", { name: "Fleet open (temporary access)", exact: true })).toBeVisible();
+  await expect(page.getByRole("banner").getByRole("link", { name: "Open access for all hosts", exact: true })).toBeVisible();
 });
 
 test("temporary access is counted on every route and its link opens the panel on a direct load", async ({ page }) => {
@@ -2006,14 +2052,14 @@ test("temporary access is counted on every route and its link opens the panel on
         ],
       }
     : undefined);
-  // The badge counts the open window without the Hosts page ever being visited.
-  await page.goto("/admin/dashboard");
-  const badge = page.getByRole("banner").getByRole("link", { name: "1 access window open (temporary access)" });
+  // The badge counts the open window without the Hosts page ever being visited (the Overview says it in Needs you instead).
+  await page.goto("/admin/activity");
+  const badge = page.getByRole("banner").getByRole("link", { name: "Open access on 1 host" });
   await expect(badge).toHaveAttribute("href", "/admin/hosts?insecure=1");
   // A directly loaded access link opens the panel, then drops the parameter so
   // a reload does not reopen it.
   await page.goto("/admin/hosts?insecure=1");
-  await expect(page.getByRole("dialog", { name: "Insecure access" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Open access" })).toBeVisible();
   await expect(page).toHaveURL(/\/admin\/hosts$/);
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -2023,7 +2069,7 @@ test("temporary access is counted on every route and its link opens the panel on
   // The same link followed from another page lands in the panel too.
   await page.goto("/admin/activity");
   await badge.click();
-  await expect(page.getByRole("dialog", { name: "Insecure access" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Open access" })).toBeVisible();
   await expect(page).toHaveURL(/\/admin\/hosts$/);
 });
 

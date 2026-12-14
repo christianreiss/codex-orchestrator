@@ -29,11 +29,11 @@ export type Source<T> =
   | { status: "ok"; value: T };
 
 export interface NeedsYouInput {
-  /** Hosts waiting for a temporary access approval. */
+  /** Hosts asking for access (an access request waiting for Allow or Deny). */
   approvals: Source<number>;
   /** Agents in the Chats list waiting on the operator's answer. */
   agents: Source<number>;
-  /** Open per-host temporary access windows, and the fleet-wide window's deadline. */
+  /** Hosts with open access (a per-host window), and the deadline of open access for all hosts. */
   access: Source<{ windows: number; fleetUntil: string | null }>;
   /** Switched-on engines whose credential check is failing. */
   runner: Source<number>;
@@ -91,7 +91,7 @@ const ORDER: readonly NeedsYouId[] = ["approvals", "agents", "access", "runner",
 const SOURCE_LABEL: Record<NeedsYouId, string> = {
   approvals: "access requests",
   agents: "waiting agents",
-  access: "temporary access",
+  access: "open access",
   runner: "engine credentials",
   accounts: "accounts",
   resets: "banked resets",
@@ -109,7 +109,7 @@ function row(id: NeedsYouId, input: NeedsYouInput): NeedsYouRow | null {
       const source = input.approvals;
       if (source.status !== "ok" || source.value <= 0) return null;
       const n = source.value;
-      return { id, count: n, tone: "warning", href: "/hosts?insecure=1", text: `${n} ${plural(n, "host is", "hosts are")} waiting for temporary access approval` };
+      return { id, count: n, tone: "warning", href: "/hosts?insecure=1", text: `${n} ${plural(n, "host is", "hosts are")} asking for access` };
     }
     case "agents": {
       const source = input.agents;
@@ -124,13 +124,11 @@ function row(id: NeedsYouId, input: NeedsYouInput): NeedsYouRow | null {
       if (fleetUntil) {
         return {
           id, count: windows + 1, tone: "danger", href: "/hosts?insecure=1",
-          text: windows > 0
-            ? `Fleet-wide temporary access is open, plus ${windows} host ${plural(windows, "window", "windows")}`
-            : "Fleet-wide temporary access is open",
+          text: windows > 0 ? `Open access for all hosts, plus ${windows} ${plural(windows, "host", "hosts")}` : "Open access for all hosts",
         };
       }
       if (windows <= 0) return null;
-      return { id, count: windows, tone: "warning", href: "/hosts?insecure=1", text: `${windows} temporary access ${plural(windows, "window is", "windows are")} open` };
+      return { id, count: windows, tone: "warning", href: "/hosts?insecure=1", text: `Open access on ${windows} ${plural(windows, "host", "hosts")}` };
     }
     case "runner": {
       const source = input.runner;

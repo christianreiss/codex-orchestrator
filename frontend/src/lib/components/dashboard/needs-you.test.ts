@@ -88,8 +88,9 @@ describe("needs you", () => {
         ["accounts", 2, "/accounts"],
       ],
     );
-    assert.equal(state.rows[0]!.text, "1 host is waiting for temporary access approval");
+    assert.equal(state.rows[0]!.text, "1 host is asking for access");
     assert.equal(state.rows[1]!.text, "3 agents are waiting for your answer");
+    assert.equal(state.rows[2]!.text, "Open access on 2 hosts");
     // Only logins that need attention: no "near quota" half and no split behind the count.
     assert.equal(state.rows[4]!.text, "2 account sign-ins need attention");
     assert.equal(state.rows[4]!.detail, undefined);
@@ -108,12 +109,12 @@ describe("needs you", () => {
     assert.deepEqual(needsYou({ ...quiet, stops: { status: "error" } }).failed, [{ id: "stops", label: "stopped sessions" }]);
   });
 
-  it("puts a fleet-wide access window in the temporary access row", () => {
+  it("puts open access for all hosts in the open access row", () => {
     const fleetOnly = needsYou({ ...quiet, access: ok({ windows: 0, fleetUntil: "2026-11-20T12:00:00Z" }) }).rows[0]!;
-    assert.equal(fleetOnly.text, "Fleet-wide temporary access is open");
+    assert.equal(fleetOnly.text, "Open access for all hosts");
     assert.equal(fleetOnly.tone, "danger");
     const both = needsYou({ ...quiet, access: ok({ windows: 1, fleetUntil: "2026-11-20T12:00:00Z" }) }).rows[0]!;
-    assert.equal(both.text, "Fleet-wide temporary access is open, plus 1 host window");
+    assert.equal(both.text, "Open access for all hosts, plus 1 host");
     assert.equal(both.count, 2);
   });
 });

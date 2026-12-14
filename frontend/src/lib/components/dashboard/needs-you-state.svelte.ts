@@ -10,7 +10,8 @@ import { authStore } from "#lib/stores/auth.ts";
 import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
 import { insecureApprovalsPendingQuery } from "#lib/api/overview.ts";
 import { insecureSummaryQuery } from "#lib/api/insecure.ts";
-import { agentSessionsQueryOptions, type AgentSessionsResponse } from "#lib/api/agentSessions.ts";
+import { agentSessionsQueryOptions, type AgentSessionRow, type AgentSessionsResponse } from "#lib/api/agentSessions.ts";
+import type { InsecureApprovalsPending } from "#lib/api/overview.ts";
 import { accountsQuery } from "#lib/api/accounts.ts";
 import { quotaStopsQuery } from "#lib/api/quota-stops.ts";
 import { createRunnerStateQuery } from "#lib/api/runner.ts";
@@ -20,6 +21,10 @@ import { needsYou, type NeedsYouId, type NeedsYouState, type Source } from "./ne
 
 export interface NeedsYouReads {
   readonly list: NeedsYouState;
+  /** The waiting access requests, when this operator may read them and they are loaded. */
+  readonly requests: InsecureApprovalsPending["requests"] | null;
+  /** The agent sessions, when readable, loaded and agent sessions are switched on. */
+  readonly sessions: readonly AgentSessionRow[] | null;
   retry(): void;
 }
 
@@ -67,6 +72,8 @@ export function createNeedsYou(): NeedsYouReads {
 
   return {
     get list() { return list; },
+    get requests() { return canReadHosts && approvals.data ? (approvals.data.requests ?? []) : null; },
+    get sessions() { return canReadAgents && sessions.data && sessions.data.enabled !== false ? (sessions.data.sessions ?? []) : null; },
     retry() {
       const refetch: Record<NeedsYouId, () => unknown> = {
         approvals: () => approvals.refetch(),

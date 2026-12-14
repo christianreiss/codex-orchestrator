@@ -58,6 +58,7 @@
     return fleet?.open ? (fleet.until ?? null) : null;
   });
   const path = $derived(page.url.pathname.replace(base, "") || "/");
+  const onOverview = $derived(path === "/dashboard");
   // A detail page names its object (a host's FQDN) once it has loaded.
   const breadcrumbs = $derived(getBreadcrumbs(path, $pageLabel?.path === page.url.pathname ? $pageLabel.label : undefined));
   // Connected is the normal state and takes no room; only a connection that
@@ -88,7 +89,7 @@
 
   // Every top-bar control shares one geometry: 36 px high, 16 px glyph, 4 px
   // corners. Status chips differ only by tone (DESIGN.md §4, shell layout).
-  const chip = "inline-flex h-9 shrink-0 items-center gap-1.5 rounded border px-2 text-body-sm font-medium outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring";
+  const chip = "inline-flex min-h-9 pointer-coarse:min-h-11 shrink-0 items-center gap-1.5 rounded border px-2 text-body-sm font-medium outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring";
   const tones = {
     info: "border-info/30 bg-info-muted text-info-muted-foreground hover:border-info/60",
     warning: "border-warning/30 bg-warning-muted text-warning-muted-foreground hover:border-warning/60",
@@ -131,21 +132,22 @@
     {/if}
     {#if fleetWindowUntil}
       <a href={resolve("hosts?insecure=1")} class={cn(chip, tones.danger)}>
-        <AlertTriangle class="h-4 w-4 shrink-0" aria-hidden="true" /><span class="max-sm:sr-only">Fleet open</span><span class="sm:hidden" aria-hidden="true">Open</span><span class="sr-only">(temporary access)</span><InsecureCountdown until={fleetWindowUntil} class="hidden border-0 bg-transparent p-0 font-sans tabular-nums text-current sm:inline" />
+        <AlertTriangle class="h-4 w-4 shrink-0" aria-hidden="true" /><span class="max-sm:sr-only">Open access for all hosts</span><span class="sm:hidden" aria-hidden="true">All hosts open</span><InsecureCountdown until={fleetWindowUntil} class="hidden border-0 bg-transparent p-0 font-sans tabular-nums text-current sm:inline" />
       </a>
-    {:else if activeWindows > 0}
-      <a href={resolve("hosts?insecure=1")} class={cn(chip, tones.warning)} aria-label={`${activeWindows} access ${activeWindows === 1 ? "window" : "windows"} open (temporary access)`}>
-        <AlertTriangle class="h-4 w-4 shrink-0" aria-hidden="true" /><span class="tabular-nums">{activeWindows}</span> <span class="hidden sm:inline">access {activeWindows === 1 ? "window" : "windows"}</span>
+    {:else if activeWindows > 0 && !onOverview}
+      <!-- On the Overview, Needs you is the one place for open access (one fact, one place). -->
+      <a href={resolve("hosts?insecure=1")} class={cn(chip, tones.warning)} aria-label={`Open access on ${activeWindows} ${activeWindows === 1 ? "host" : "hosts"}`}>
+        <AlertTriangle class="h-4 w-4 shrink-0" aria-hidden="true" /><span class="tabular-nums">{activeWindows}</span> open access
       </a>
     {/if}
     {#if openReports > 0}
       <a
         href={resolve("reports")}
         class={cn(chip, tones.info)}
-        aria-label={`${openReports} open ${openReports === 1 ? "report" : "reports"} nobody has claimed`}
-        title={`${openReports} open ${openReports === 1 ? "report" : "reports"} nobody has claimed`}
+        aria-label={`${openReports} ${openReports === 1 ? "report" : "reports"} nobody has claimed`}
+        title={`${openReports} ${openReports === 1 ? "report" : "reports"} nobody has claimed`}
       >
-        <Inbox class="h-4 w-4 shrink-0" aria-hidden="true" /><span class="tabular-nums">{openReports}</span> <span class="hidden sm:inline">open</span>
+        <Inbox class="h-4 w-4 shrink-0" aria-hidden="true" /><span class="tabular-nums">{openReports}</span> {openReports === 1 ? "report" : "reports"}
       </a>
     {/if}
     <!-- Rightmost and always present, so it never moves when a chip appears. -->

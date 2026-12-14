@@ -178,8 +178,9 @@ These rules apply to one surface or one family of surfaces. They add to the gene
 ```
 +-----------+-------------------------------------------------------+
 | brand row | Top bar min 48 px: breadcrumb | status chips | search   |
-| 48 px     | (chips only while live updates are degraded,          |
-+-----------+  temporary access is open or reports are unhandled)   |
+| 48 px     | (chips only while live updates are degraded, a host   |
++-----------+  has open access or reports are unhandled; each chip  |
+|           |  names its noun at every width: "1 open access")      |
 | Sidebar   +-------------------------------------------------------+
 | rail      | main#main-content: inset 16 / 24 px, max 1600 px      |
 | 56 px md, |   PageShell: h1 + one primary action                  |
@@ -205,7 +206,7 @@ Optional right column: aside "Chatty", open only on request.
               (never minimized, never modal, no second conversation)
 ```
 
-**Shell controls.** Every top-bar control is 36 px high (the shared `Button` icon size) with a 16 px glyph and 4 px corners; status chips differ only by tone, and the search trigger stays rightmost so a chip appearing never moves it. A connected live transport takes no space; a polite status region announces its changes, and a connecting or disconnected chip waits 1.5 s so a load or a quick reconnect does not flash one. The brand row is 48 px like the top bar, so both rules form one line. Rail rows, hubs and pages alike, are at least 32 px with a 16 px glyph and 8 px gaps. The current page is the one filled row; a hub that lists its pages is marked in signal blue without fill, and its pages align with the hub label beside a guide line through the hub icon (in the 56 px rail they sit in a muted well). The account row is a single menu trigger (initials and name). Its menu holds Account, Password & passkeys and Companion devices, the Light/Dark/System appearance switch, Manual and Keyboard shortcuts (`?`), and Sign out. Below 768 px the Menu sheet lists Manual, Account, Keyboard shortcuts, the account sections and Sign out; Appearance there links to the account page instead of switching in place.
+**Shell controls.** Every top-bar control is 36 px high (the shared `Button` icon size) with a 16 px glyph and 4 px corners; under a coarse pointer they grow to 44 px (ACC-3). Status chips differ only by tone, and the search trigger stays rightmost so a chip appearing never moves it. A connected live transport takes no space; a polite status region announces its changes, and a connecting or disconnected chip waits 1.5 s so a load or a quick reconnect does not flash one. The brand row is 48 px like the top bar, so both rules form one line. Rail rows, hubs and pages alike, are at least 32 px with a 16 px glyph and 8 px gaps. The current page is the one filled row; a hub that lists its pages is marked in signal blue without fill, and its pages align with the hub label beside a guide line through the hub icon (in the 56 px rail they sit in a muted well). The account row is a single menu trigger (initials and name). Its menu holds Account, Password & passkeys and Companion devices, the Light/Dark/System appearance switch, Manual and Keyboard shortcuts (`?`), and Sign out. Below 768 px the Menu sheet lists Manual, Account, Keyboard shortcuts, the account sections and Sign out; Appearance there links to the account page instead of switching in place.
 
 Alignment is left; only empty states and single-task authentication center.
 

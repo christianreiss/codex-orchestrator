@@ -120,19 +120,27 @@
   const allDisabled = $derived($fleet.known && $fleet.enabled.length === 0);
 </script>
 
-<PageShell title="Overview" {verdict}>
+{#snippet freshness()}
+  {#if updatedAt}
+    <span class="text-body-sm text-muted-foreground">{#if refreshing}Refreshing…{:else}Updated <Timestamp value={updatedAt} live />{/if}</span>
+  {/if}
+  <Button variant="outline" class="pointer-coarse:min-h-11" onclick={refresh} disabled={refreshing}>
+    <RefreshCw class="h-4 w-4 {refreshing ? 'animate-spin' : ''}" /> Refresh
+  </Button>
+  <Button href={resolve("hosts?dialog=new-host")} class="pointer-coarse:min-h-11"><Plus class="h-4 w-4" /> Add host</Button>
+{/snippet}
+
+<PageShell title="Overview" {verdict} inlineActions>
   {#snippet actions()}
-    {#if updatedAt}
-      <span class="text-body-sm text-muted-foreground">{#if refreshing}Refreshing…{:else}Updated <Timestamp value={updatedAt} live />{/if}</span>
-    {/if}
-    <Button variant="outline" onclick={refresh} disabled={refreshing}>
-      <RefreshCw class="h-4 w-4 {refreshing ? 'animate-spin' : ''}" /> Refresh
-    </Button>
-    <Button href={resolve("hosts?dialog=new-host")}><Plus class="h-4 w-4" /> Add host</Button>
+    <!-- On a phone Needs you comes first; freshness and the page actions follow it. -->
+    <div class="flex flex-wrap items-center gap-2 max-md:hidden">{@render freshness()}</div>
   {/snippet}
 
   <div class="flex flex-col gap-8">
-    <NeedsYou {needs} />
+    <div class="flex flex-col gap-3">
+      <NeedsYou {needs} />
+      <div class="flex flex-wrap items-center gap-2 md:hidden">{@render freshness()}</div>
+    </div>
 
     <CapacityNotice />
 

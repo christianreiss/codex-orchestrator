@@ -228,7 +228,7 @@
   }
 
   function approveOne(id: number): Promise<void> {
-    return resolve(id, "approved", "Approved", approve.mutateAsync({ id }));
+    return resolve(id, "approved", "Allowed", approve.mutateAsync({ id }));
   }
 
   function denyOne(id: number): Promise<void> {
@@ -365,7 +365,7 @@
   }
 
   const title = $derived.by(() => {
-    if (mode === "manage") return "Insecure access";
+    if (mode === "manage") return "Open access";
     if (actionable.length === 1) return `${actionable[0].fqdn || "A host"} is asking for access`;
     if (actionable.length > 1) return `${actionable.length} hosts are asking for access`;
     return "Access requests";
@@ -427,7 +427,7 @@
       {#if !req.ghost}
         <div class="flex flex-wrap items-center gap-2">
           <Button size="sm" class="grow sm:grow-0" disabled={approvingAll} onclick={() => approveOne(req.id)}>
-            <Check class="h-3.5 w-3.5" /> Approve for 8 hours
+            <Check class="h-3.5 w-3.5" /> Allow for 8 hours
           </Button>
           <AllowDomainPopover
             {domain}
@@ -484,7 +484,7 @@
       <Dialog.Title class="pr-8">{title}</Dialog.Title>
       <Dialog.Description>
         {#if mode === "triage"}
-          Approving lets the host fetch credentials for 8 hours. Requests nobody answers are denied
+          Allowing lets the host fetch credentials for 8 hours. Requests nobody answers are denied
           after 5 minutes.
         {:else}
           Requests, hosts with an open window, and domains that are let in without asking.
@@ -516,7 +516,7 @@
           <Button size="sm" variant="ghost" onclick={() => (mode = "manage")}>Manage access</Button>
           {#if actionable.length > 1 || approvingAll}
             <Button size="sm" variant="outline" disabled={approvingAll} onclick={askApproveAll}>
-              {approvingAll ? "Approving…" : `Approve all ${actionable.length}`}
+              {approvingAll ? "Allowing…" : `Allow all ${actionable.length}`}
             </Button>
           {/if}
         </div>
@@ -677,10 +677,10 @@
 
 <ConfirmDialog
   bind:open={approveAllOpen}
-  title={`Approve ${approveAllIds.length} access requests?`}
+  title={`Allow ${approveAllIds.length} access requests?`}
   description={`Each of these ${approveAllIds.length} hosts may fetch credentials for 8 hours. Requests that time out or are resolved elsewhere before their turn are skipped.`}
-  confirmLabel={`Approve ${approveAllIds.length}`}
-  busyLabel="Approving…"
+  confirmLabel={`Allow ${approveAllIds.length}`}
+  busyLabel="Allowing…"
   busy={approvingAll}
   onConfirm={approveAll}
 />

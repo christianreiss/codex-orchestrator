@@ -12,9 +12,69 @@
   import { Button } from "#lib/components/ui/button/index.ts";
   import { cn } from "#lib/utils/cn.ts";
   import type { NeedsYouReads } from "./needs-you-state.svelte";
+  import { useQueryClient } from "@tanstack/svelte-query";
+  import { authStore } from "#lib/stores/auth.ts";
+  import type { NeedsYouId } from "./needs-you";
+  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
+  import { createApproveInsecureMutation, createDenyInsecureMutation } from "#lib/api/insecure.ts";
+  import { overviewKeys } from "#lib/api/overview.ts";
+  import { agentSessionKeys, sendMutation } from "#lib/api/agentSessions.ts";
+  import { refusal, refusedOnArrival } from "#lib/components/agents/conversation-gate.ts";
+  import { agentName } from "#lib/components/agents/session-text.ts";
+  import { quickAccess, quickAnswer } from "./needs-you-quick";
 
   let { needs }: { needs: NeedsYouReads } = $props();
   const list = $derived(needs.list);
+
+  // Direction A: the row's one action in place. Allow/Deny keeps the console's one-click duration (8 hours).
+  const qc = useQueryClient();
+  const approve = createApproveInsecureMutation(qc);
+  const deny = createDenyInsecureMutation(qc);
+  const send = sendMutation();
+  const auth = $derived($authStore);
+  const canAnswerHere = $derived(auth.can("agent_portal.manage") && auth.can("agent_portal.reveal_transcript"));
+  const asking = $derived(needs.requests ? quickAccess(needs.requests) : null);
+  const answer = $derived(needs.sessions ? quickAnswer(needs.sessions, canAnswerHere) : null);
+
+  /** One in-place action at a time; its outcome stays beside the row (INT-5). */
+  let acting = $state<string | null>(null);
+  let outcome = $state<{ row: NeedsYouId; tone: "error" | "unknown"; text: string } | null>(null);
+  let denyOpen = $state(false);
+
+  async function act(row: NeedsYouId, label: string, work: () => Promise<string | null>, refresh: readonly unknown[]): Promise<void> {
+    if (acting) return;
+    acting = label;
+    outcome = null;
+    try {
+      const refused = await work();
+      if (refused) outcome = { row, tone: "error", text: refused };
+    } catch (error) {
+      const text = refusal(error);
+      outcome = text
+        ? { row, tone: "error", text }
+        : { row, tone: "unknown", text: "The server did not confirm this. Check the owning page before trying again." };
+    } finally {
+      acting = null;
+      void qc.invalidateQueries({ queryKey: refresh as unknown[] });
+    }
+  }
+  const allow = () => {
+    const id = asking?.request.id;
+    if (id !== undefined) void act("approvals", "Allowing…", async () => { await approve.mutateAsync({ id }); return null; }, overviewKeys.insecure);
+  };
+  const confirmDeny = () => {
+    denyOpen = false;
+    const id = asking?.request.id;
+    if (id !== undefined) void act("approvals", "Denying…", async () => { await deny.mutateAsync({ id }); return null; }, overviewKeys.insecure);
+  };
+  const choose = (value: string, label: string) => {
+    const target = answer;
+    if (!target) return;
+    void act("agents", `Sending "${label}"…`, async () => {
+      const result = await send.mutateAsync({ id: target.agent.id, content: value, prompt: target.prompt, metadata: { choice_value: value } });
+      return refusedOnArrival(result, agentName(target.agent), Date.now());
+    }, agentSessionKeys.list);
+  };
 
   const failedText = $derived(new Intl.ListFormat("en", { type: "conjunction" }).format(list.failed.map((entry) => entry.label)));
   const deniedText = $derived(new Intl.ListFormat("en", { type: "conjunction" }).format(list.denied.map((entry) => entry.label)));
@@ -25,6 +85,41 @@
   {#if list.rows.length}
     <ul class="divide-y rounded-md border" aria-label="Waiting on you">
       {#each list.rows as row (row.id)}
+        {@const quick = row.id === "approvals" && asking ? "access" : row.id === "agents" && answer ? "answer" : null}
+        {#if quick}
+          <li class="flex items-start gap-3 px-3 py-2.5 text-body" data-tone={row.tone} data-quick={quick}>
+            <TriangleAlert class="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
+            <div class="min-w-0 flex-1">
+              {#if quick === "access" && asking}
+                <a href={resolve(row.href.slice(1))} class="rounded-sm font-medium underline-offset-2 [overflow-wrap:anywhere] hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
+                  <span class="font-mono">{asking.request.fqdn || "A host"}</span> is asking for access
+                </a>
+                <span class="block text-body-sm text-muted-foreground">
+                  {asking.request.live === false ? "Nobody is waiting on it" : "Waiting in a terminal"}{asking.request.request_ip ? `, from ${asking.request.request_ip}` : ""}{#if asking.request.requested_at}, asked <Timestamp value={asking.request.requested_at} live />{/if}
+                </span>
+                <div class="mt-2 flex flex-wrap items-center gap-2" role="group" aria-label={`Answer the access request from ${asking.request.fqdn}`}>
+                  <Button size="sm" class="pointer-coarse:min-h-11" disabled={acting !== null} onclick={allow}>Allow for 8 hours</Button>
+                  <Button size="sm" variant="outline" class="pointer-coarse:min-h-11 pointer-coarse:min-w-11" disabled={acting !== null} onclick={() => (denyOpen = true)}>Deny</Button>
+                  {#if acting}<span class="text-body-sm text-muted-foreground" role="status">{acting}</span>{/if}
+                </div>
+              {:else if quick === "answer" && answer}
+                <a href={resolve(`agents?session=${encodeURIComponent(answer.agent.id)}`)} class="rounded-sm font-medium underline-offset-2 [overflow-wrap:anywhere] hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
+                  {agentName(answer.agent)} asks
+                </a>
+                <span class="block whitespace-normal break-words text-body-sm text-muted-foreground">{answer.question}</span>
+                <div class="mt-2 flex flex-wrap items-center gap-2" role="group" aria-label={`Answer ${agentName(answer.agent)}`}>
+                  {#each answer.choices as choice (choice.value)}
+                    <Button size="sm" variant="outline" class="pointer-coarse:min-h-11 pointer-coarse:min-w-11" disabled={acting !== null} onclick={() => choose(choice.value, choice.label)}>{choice.label}</Button>
+                  {/each}
+                  {#if acting}<span class="text-body-sm text-muted-foreground" role="status">{acting}</span>{/if}
+                </div>
+              {/if}
+              {#if outcome && outcome.row === row.id}
+                <p role="alert" class={cn("mt-1 text-body-sm", outcome.tone === "error" ? "text-destructive" : "text-warning")}>{outcome.text}</p>
+              {/if}
+            </div>
+          </li>
+        {:else}
         <li>
           <a
             href={resolve(row.href.slice(1))}
@@ -43,6 +138,7 @@
             <ChevronRight class="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           </a>
         </li>
+        {/if}
       {/each}
     </ul>
   {/if}
@@ -62,3 +158,12 @@
     <p class="text-body-sm text-muted-foreground">Checking what needs you…</p>
   {/if}
 </Section>
+
+<ConfirmDialog
+  bind:open={denyOpen}
+  title={`Deny ${asking?.request.fqdn || "this host"}?`}
+  description="The waiting request is refused and the host gets no credentials now. It has to ask again for access."
+  confirmLabel="Deny access"
+  destructive
+  onConfirm={confirmDeny}
+/>

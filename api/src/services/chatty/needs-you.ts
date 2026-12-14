@@ -49,7 +49,7 @@ const ORDER: readonly NeedsYouId[] = ['approvals', 'agents', 'access', 'runner',
 const SOURCE_LABEL: Record<NeedsYouId, string> = {
   approvals: 'access requests',
   agents: 'waiting agents',
-  access: 'temporary access',
+  access: 'open access',
   runner: 'verification runner',
   accounts: 'accounts',
   resets: 'banked resets',
@@ -65,7 +65,7 @@ function row(id: NeedsYouId, input: NeedsYouInput): NeedsYouRow | null {
       const s = input.approvals;
       if (s.status !== 'ok' || s.value <= 0) return null;
       const n = s.value;
-      return { id, count: n, tone: 'warning', href: '/hosts?insecure=1', text: `${n} ${plural(n, 'host is', 'hosts are')} waiting for temporary access approval` };
+      return { id, count: n, tone: 'warning', href: '/hosts?insecure=1', text: `${n} ${plural(n, 'host is', 'hosts are')} asking for access` };
     }
     case 'agents': {
       const s = input.agents;
@@ -80,12 +80,10 @@ function row(id: NeedsYouId, input: NeedsYouInput): NeedsYouRow | null {
       if (fleetUntil)
         return {
           id, count: windows + 1, tone: 'danger', href: '/hosts?insecure=1',
-          text: windows > 0
-            ? `Fleet-wide temporary access is open, plus ${windows} host ${plural(windows, 'window', 'windows')}`
-            : 'Fleet-wide temporary access is open',
+          text: windows > 0 ? `Open access for all hosts, plus ${windows} ${plural(windows, 'host', 'hosts')}` : 'Open access for all hosts',
         };
       if (windows <= 0) return null;
-      return { id, count: windows, tone: 'warning', href: '/hosts?insecure=1', text: `${windows} temporary access ${plural(windows, 'window is', 'windows are')} open` };
+      return { id, count: windows, tone: 'warning', href: '/hosts?insecure=1', text: `Open access on ${windows} ${plural(windows, 'host', 'hosts')}` };
     }
     case 'runner': {
       const s = input.runner;
@@ -233,9 +231,9 @@ export function runnerSignal(runner: unknown, enabledEngines: readonly string[])
 // ── Starters ────────────────────────────────────────────────────────────────
 /** What a starter sends: an ordinary question about the row's subject, answered from live reads. */
 const PROMPTS: Record<NeedsYouId, string> = {
-  approvals: 'Which hosts are waiting for temporary access approval, and what should I check before approving?',
+  approvals: 'Which hosts are asking for access, and what should I check before allowing them?',
   agents: 'Which agents are waiting for my answer, and what do they need from me?',
-  access: 'Which temporary access windows are open right now, and should any of them be closed?',
+  access: 'Which hosts have open access right now, and should any of it be closed?',
   runner: 'Why does the credential check fail, and how do I fix it?',
   accounts: 'Which account sign-ins need attention, and what should I do about it?',
   resets: 'Which Claude accounts hold banked resets, when do they expire, and when should I use them?',

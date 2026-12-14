@@ -70,7 +70,7 @@ describe('Chatty starters: the Overview Needs-you rules on the server', () => {
 
   it('counts the fleet-wide access window and the single account to renew like the Overview', () => {
     const fleetOpen = accessSignal([], { open: true, until: '2026-11-29T15:00:00.000Z' }, now);
-    expect(needsYou({ ...emptyInput(), access: ok(fleetOpen) }).rows[0]).toMatchObject({ id: 'access', count: 1, tone: 'danger', text: 'Fleet-wide temporary access is open' });
+    expect(needsYou({ ...emptyInput(), access: ok(fleetOpen) }).rows[0]).toMatchObject({ id: 'access', count: 1, tone: 'danger', text: 'Open access for all hosts' });
     const renew = accountsSignal([fixture.accounts[3]], ['claude'], true, now);
     expect(renew).toEqual({ attention: 1, renew: 4 });
     expect(needsYou({ ...emptyInput(), accounts: ok(renew) }).rows[0]!.href).toBe('/accounts?login=4');
