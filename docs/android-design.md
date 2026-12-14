@@ -232,7 +232,9 @@ sentence case, never all-caps (`SectionHeader`, `Typography.sectionHeader`).
 - Destinations in order: **Chats · Quotas · Hosts**, each only with its capability; none when only one
   is left. Each pane has its own top bar.
 - **Badges** (operator rule C1: only what the operator can act on):
-  - Chats shows the count of the Needs you section (attention tone).
+  - Chats shows the count of the Needs you section (attention tone), counting only what this operator can act
+    on (operator decision D-8): an agent waiting for an answer counts only with `agent_portal.manage`. Without it
+    the agent still stands in Needs you, but the tab has no count.
   - Quotas shows an error badge with "!" for a sign-in, a failed sign-in or an engine without a usable account,
     and nothing else: near quota, a hot pace and a cooldown resolve by themselves.
   - Hosts shows the count of hosts in Needs attention (attention tone), by the console's rule (`hostAttention`):

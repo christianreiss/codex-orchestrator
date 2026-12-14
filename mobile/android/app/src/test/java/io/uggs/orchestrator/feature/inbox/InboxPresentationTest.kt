@@ -18,6 +18,8 @@ import io.uggs.orchestrator.domain.Fixtures.at
 import io.uggs.orchestrator.domain.Fixtures.now
 import io.uggs.orchestrator.domain.InboxEntry
 import io.uggs.orchestrator.domain.NeedsYouItem
+import io.uggs.orchestrator.navigation.NavBadge
+import io.uggs.orchestrator.ui.components.StatusTone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -63,6 +65,15 @@ class InboxPresentationTest {
         val answer = OutboxEntry("a1", "ask", Endpoints.answer("ask", "p1"), "{}", at(now), type = OutboxOps.ANSWER)
         assertEquals(setOf("ask"), buildInboxUi(sources(outbox = OutboxSnapshot(listOf(answer)))).answering)
         assertEquals(emptySet<String>(), buildInboxUi(sources(outbox = OutboxSnapshot(listOf(answer.copy(failed = true))))).answering)
+    }
+
+    @Test fun theChatsBadgeCountsAnAgentOnlyForAnOperatorWhoMayAnswer() {
+        // Operator decision D-8: a badge is a call to action. A reader without agent_portal.manage sees the
+        // agent in Needs you, but the tab carries no count for it.
+        assertEquals(NavBadge.Count(1, StatusTone.Attention), inboxBadgeOf(buildInboxUi(sources())))
+        val reader = buildInboxUi(sources(me("""["agent_portal.read"]""")))
+        assertEquals(1, reader.needsYouCount)
+        assertEquals(NavBadge.None, inboxBadgeOf(reader))
     }
 
     @Test fun theFirstAvailableTabFollowsTheDeviceReadPermissions() {
