@@ -1,6 +1,7 @@
 package io.uggs.orchestrator
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import org.junit.Assert
 import io.uggs.orchestrator.ui.components.AppIcons
 import io.uggs.orchestrator.harness.touchTargets
@@ -53,18 +54,26 @@ class ComponentsUiTest {
         compose.onNodeWithTag("settings-avatar-badge", useUnmergedTree = true).assertDoesNotExist()
     }
 
-    /** Must-fix 9: the capture-time measurement finds a control under 48 dp and passes one with Material's padding. */
+    /** Must-fix 9: the capture-time measurement finds crowded 24 dp controls and passes Material buttons side by side. */
     @Test fun theTouchTargetMeasurementFindsASmallControl() {
         compose.setContent {
             OrchestratorTheme {
                 Column {
-                    Box(Modifier.size(24.dp).clickable {}.testTag("tiny"))
-                    IconButton({}, Modifier.testTag("icon")) { Icon(AppIcons.Close, "Close") }
+                    // Two 24 dp controls side by side: neither gets a whole 48 dp target.
+                    Row {
+                        Box(Modifier.size(24.dp).clickable {}.testTag("tiny-a"))
+                        Box(Modifier.size(24.dp).clickable {}.testTag("tiny-b"))
+                    }
+                    // Material buttons keep their 48 dp, also next to each other.
+                    Row {
+                        IconButton({}, Modifier.testTag("icon-a")) { Icon(AppIcons.Close, "Close") }
+                        IconButton({}, Modifier.testTag("icon-b")) { Icon(AppIcons.Copy, "Copy") }
+                    }
                 }
             }
         }
         val (checked, small) = compose.touchTargets()
-        Assert.assertEquals(2, checked)
-        Assert.assertEquals(listOf("tiny 24.0 x 24.0 dp"), small)
+        Assert.assertEquals(4, checked)
+        Assert.assertEquals(listOf("tiny-a 24.0 x 24.0 dp, crowded by tiny-b", "tiny-b 24.0 x 24.0 dp, crowded by tiny-a"), small.sorted())
     }
 }

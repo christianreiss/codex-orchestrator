@@ -270,10 +270,11 @@ frames into labelled contact sheets for the review. `compose.screenshot` waits u
 keyboard slides in after Compose reports idle), and tests that change the window put the capture's
 window back instead of resetting it.
 
-Every frame is also a touch-target measurement (must-fix 9): `compose.screenshot` lists each control with a click
-action that is wholly on screen and offers less than 48 × 48 dp of touch area (its touch bounds, Material's
-minimum interactive padding included), writes the list beside the frame as `<frame>.targets.txt` and fails the
-test when it is not empty. `TOUCH_TARGETS=report` only writes the lists. The review sets also carry dark frames
+Every frame is also a touch-target measurement (must-fix 9): `compose.screenshot` checks each control with a
+click action that is wholly on screen. Compose widens every hit area under 48 dp to 48 dp, so the measure is
+crowding: the control's 48 × 48 dp target, centred on its laid-out bounds, must not reach into another control
+that is not its ancestor or descendant (WCAG 2.5.8 spacing). The list of offenders goes beside the frame as
+`<frame>.targets.txt` ("n below 48.0 dp of m controls") and fails the test when it is not empty. `TOUCH_TARGETS=report` only writes the lists. The review sets also carry dark frames
 of Chats, a conversation, an access request, Quotas and pairing.
 
 ## Exceptions
