@@ -284,6 +284,12 @@ for (const mobile of [false, true]) {
       await route.fulfill({ json: { status: "ok", data: { defaults, override, effective: override ?? defaults } } });
     });
     await page.goto("/admin/accounts?open=claude");
+    if (mobile) {
+      // C-10: with the column headers hidden, the windows keep the Overview's long words, never "5h"/"7d".
+      const windows = rowOf(page, /Claude Alpha/).getByTestId("usage-window");
+      await expect(windows).toHaveText(["5-hour", "Weekly"]);
+      await expect(rowOf(page, /Claude Alpha/)).not.toContainText(/\b(5h|7d)\b/);
+    }
     await choose(page, rowOf(page, /Claude Alpha/), "Claude Alpha", "Quota policy");
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByRole("switch", { name: "Use engine defaults" })).toBeChecked();

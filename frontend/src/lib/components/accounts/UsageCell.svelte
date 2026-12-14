@@ -20,10 +20,8 @@
 
   type Props = {
     cell: UsageCell | null;
-    /** The column's name: "5-hour" or "Weekly". */
+    /** The column's name: "5-hour" or "Weekly", also the label above the bar on phones, where the header is hidden. */
     column: string;
-    /** Short form shown in front of the bar on phones, where the header is hidden. */
-    short: string;
     accountName: string;
     /** When the reading was taken, if it is not current. */
     staleSince?: string | null;
@@ -37,7 +35,7 @@
     /** Work continues past 100 % (a stale emulated window): no "At limit". */
     allowed?: boolean;
   };
-  let { cell, column, short, accountName, staleSince = null, stale = false, notes = [], calm = false, early = false, allowed = false }: Props = $props();
+  let { cell, column, accountName, staleSince = null, stale = false, notes = [], calm = false, early = false, allowed = false }: Props = $props();
 
   const used = $derived(cell && typeof cell.used === "number" && Number.isFinite(cell.used) ? cell.used : null);
   const clamped = $derived(used === null ? 0 : Math.min(100, Math.max(0, used)));
@@ -70,8 +68,9 @@
 
 {#snippet body()}
   <span class="grid w-full gap-0.5">
+    <!-- On phones the column header is hidden: the window keeps its long word ("5-hour", "Weekly"), the Overview's (C-10). -->
+    <span class="text-caption text-muted-foreground sm:hidden" aria-hidden="true" data-testid="usage-window">{column}</span>
     <span class="flex items-center gap-2">
-      <span class="w-6 shrink-0 text-caption text-muted-foreground sm:hidden" aria-hidden="true">{short}</span>
       {#if used === null}
         <span class="flex-1 text-body-sm text-muted-foreground"><span aria-hidden="true">—</span><span class="sr-only">No reading</span></span>
       {:else}
@@ -93,7 +92,7 @@
       {/if}
     </span>
     {#if caption || staleCaption || limitText}
-      <span class="text-caption text-muted-foreground max-sm:pl-8">{caption}{#if limitText}{#if caption}{" · "}{/if}<span class={cn(!calm && "font-medium text-destructive")} data-testid="usage-limit">{limitText}</span>{/if}{#if (caption || limitText) && staleCaption}{" · "}{/if}{#if staleCaption}<span data-testid="usage-stale">{staleCaption}</span>{/if}</span>
+      <span class="text-caption text-muted-foreground">{caption}{#if limitText}{#if caption}{" · "}{/if}<span class={cn(!calm && "font-medium text-destructive")} data-testid="usage-limit">{limitText}</span>{/if}{#if (caption || limitText) && staleCaption}{" · "}{/if}{#if staleCaption}<span data-testid="usage-stale">{staleCaption}</span>{/if}</span>
     {/if}
   </span>
 {/snippet}
