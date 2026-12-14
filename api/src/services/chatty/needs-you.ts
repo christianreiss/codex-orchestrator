@@ -71,7 +71,7 @@ function row(id: NeedsYouId, input: NeedsYouInput): NeedsYouRow | null {
       const s = input.agents;
       if (s.status !== 'ok' || s.value <= 0) return null;
       const n = s.value;
-      return { id, count: n, tone: 'warning', href: '/agents', text: `${n} ${plural(n, 'agent is', 'agents are')} waiting for your answer` };
+      return { id, count: n, tone: 'warning', href: '/agents', text: `${n} ${plural(n, 'agent needs', 'agents need')} you` };
     }
     case 'runner': {
       const s = input.runner;
@@ -221,7 +221,7 @@ export function runnerSignal(runner: unknown, enabledEngines: readonly string[])
 /** What a starter sends: an ordinary question about the row's subject, answered from live reads. */
 const PROMPTS: Record<NeedsYouId, string> = {
   approvals: 'Which hosts are asking for access, and what should I check before allowing them?',
-  agents: 'Which agents are waiting for my answer, and what do they need from me?',
+  agents: 'Which agents need me, and for what?',
   runner: 'Why does the credential check fail, and how do I fix it?',
   accounts: 'Which account sign-ins need attention, and what should I do about it?',
   resets: 'Which Claude accounts hold banked resets, when do they expire, and when should I use them?',
@@ -256,7 +256,7 @@ export function pageStarters(page: string | undefined, kind: string | undefined)
     case 'accounts': return [q('How much quota is left on each engine?'), q('Which accounts need a new login?')];
     case 'workflows': return [q('Which workflow runs need attention?')];
     case 'settings': return [q("What do Chatty's settings control?")];
-    case 'agents': return [q('Which agents are waiting on me?')];
+    case 'agents': return [q('Which agents need me?')];
     default: return [q('How much quota is left on each engine?'), q('What changed in the fleet today?')];
   }
 }

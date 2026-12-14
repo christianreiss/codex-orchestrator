@@ -116,7 +116,7 @@ function row(id: NeedsYouId, input: NeedsYouInput): NeedsYouRow | null {
       const source = input.agents;
       if (source.status !== "ok" || source.value <= 0) return null;
       const n = source.value;
-      return { id, count: n, tone: "warning", href: "/agents", text: `${n} ${plural(n, "agent is", "agents are")} waiting for your answer` };
+      return { id, count: n, tone: "warning", href: "/agents", text: `${n} ${plural(n, "agent needs", "agents need")} you` };
     }
     case "runner": {
       const source = input.runner;

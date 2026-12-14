@@ -87,7 +87,7 @@ describe("needs you", () => {
       ],
     );
     assert.equal(state.rows[0]!.text, "1 host is asking for access");
-    assert.equal(state.rows[1]!.text, "3 agents are waiting for your answer");
+    assert.equal(state.rows[1]!.text, "3 agents need you");
     // Only logins that need attention: no "near quota" half and no split behind the count.
     assert.equal(state.rows[3]!.text, "2 account sign-ins need attention");
     assert.equal(state.rows[3]!.detail, undefined);

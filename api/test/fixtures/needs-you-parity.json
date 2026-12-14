@@ -51,7 +51,7 @@
     "resets": { "expiring": 4, "useNow": 2, "firstExpiry": "2026-12-01T10:00:00.000Z" },
     "rows": [
       { "id": "approvals", "count": 2, "tone": "warning", "href": "/hosts?insecure=1", "text": "2 hosts are asking for access" },
-      { "id": "agents", "count": 4, "tone": "warning", "href": "/agents", "text": "4 agents are waiting for your answer" },
+      { "id": "agents", "count": 4, "tone": "warning", "href": "/agents", "text": "4 agents need you" },
       { "id": "runner", "count": 2, "tone": "danger", "href": "/dashboard#runner", "text": "2 engines fail the credential check" },
       { "id": "accounts", "count": 2, "tone": "danger", "href": "/accounts?engine=claude", "text": "2 account sign-ins need attention" },
       { "id": "resets", "count": 4, "tone": "warning", "href": "/accounts?engine=claude", "text": "4 banked resets expire within 10 days", "detail": "2 banked resets are worth using now", "until": "2026-12-01T10:00:00.000Z", "untilLead": "the first" },

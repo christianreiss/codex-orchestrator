@@ -660,7 +660,7 @@ test("Overview lists what needs you, counted like the owning pages and linked to
   expect(rows).toEqual([
     // The only request is answered in place; its name still links to the access panel.
     ["build-01.example.test is asking for access", "/admin/hosts?insecure=1"],
-    ["1 agent is waiting for your answer", "/admin/agents"],
+    ["1 agent needs you", "/admin/agents"],
     // build-02's open access closes by itself: plain status on Hosts, not a row (C1).
     ["1 engine fails the credential check", "/admin/dashboard#runner"],
     // Only the broken login waits on the operator: neither claude-2 at 92 % nor Grok's one account at 95 % is listed.
