@@ -145,9 +145,9 @@ export const engineSessions = (pool: Pick<EnginePool, "accounts">): number =>
  * verdict "Too hot" gives "dry in 2 d 17 h"; a headline that is only the verdict gives "".
  */
 export function paceDetail(pace: Pick<EnginePace, "text"> & { verdict?: EnginePace["verdict"] }, verdictLabel: string, nearQuota = false): string {
-  // The bar warns (no account of the pool has room) while the server says the pace fits: both are
-  // true, so the cell says how they fit together rather than leaving red beside "On course".
-  if (nearQuota && (pace.verdict === "on_course" || pace.verdict === "room")) return "Near the limit, but it lasts until the reset";
+  // Near quota beside a pace that fits: the row already says "Near quota" by the bars and explains
+  // it once under the verdict ("Resets before it runs out", FR-14), so the headline adds nothing (C-4).
+  if (nearQuota && (pace.verdict === "on_course" || pace.verdict === "room")) return "";
   const headline = pace.text?.headline?.trim() ?? "";
   if (!headline || headline === verdictLabel) return "";
   const prefix = `${verdictLabel}:`;
@@ -172,9 +172,27 @@ export interface RunnerSummary {
   state: "ready" | "unavailable" | "unconfigured" | "none";
   ok: number;
   failed: number;
+  /** Engines whose check is running now: neither a verdict nor "not checked yet". */
+  running: number;
   of: number;
   /** The newest check of any shown engine. */
   checkedAt: string | null;
+}
+
+/**
+ * The Fleet strip's credential-check figure. Only checked engines are counted: an engine that was
+ * never checked has no verdict and is named beside the figure, never folded into "0 of 4" (C-1).
+ */
+export function credentialFigure(r: Pick<RunnerSummary, "ok" | "failed" | "of"> & { running?: number }): { value?: string; word?: string; label: string; unchecked: number } {
+  const checked = r.ok + r.failed;
+  const running = r.running ?? 0;
+  const unchecked = Math.max(0, r.of - checked - running);
+  // A check in progress is neither a verdict nor "not checked yet": it is named on its own.
+  const rest = [unchecked ? `${unchecked} not checked yet` : "", running ? `${running} being checked` : ""].filter(Boolean).join(" · ");
+  if (r.of === 0) return { word: "Nothing to check", label: "credential check", unchecked };
+  if (checked === 0) return { word: running ? "Checking" : "Not checked yet", label: rest && running ? `credential check · ${rest}` : "credential check", unchecked };
+  if (!rest) return { value: `${r.ok} of ${r.of}`, label: "engines pass the credential check", unchecked };
+  return { value: `${r.ok} of ${checked}`, label: `checked ${checked === 1 ? "engine passes" : "engines pass"} the credential check · ${rest}`, unchecked };
 }
 
 export function runnerSummary(runner: RunnerStatus | null, engines: readonly Engine[]): RunnerSummary {
@@ -188,6 +206,7 @@ export function runnerSummary(runner: RunnerStatus | null, engines: readonly Eng
     state,
     ok: tokens.filter((token) => token === "ok").length,
     failed: tokens.filter((token) => token === "fail").length,
+    running: tokens.filter((token) => token === "running").length,
     of: engines.length,
     checkedAt: checks.at(-1) ?? null,
   };

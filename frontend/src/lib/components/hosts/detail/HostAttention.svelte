@@ -33,10 +33,8 @@
       {#each items as item (item.id)}
         <li class="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5">
           <WarningIcon class="h-4 w-4 shrink-0 text-warning" />
-          <div class="min-w-0 flex-1">
-            <p class="text-body">{item.text}</p>
-            <p class="text-body-sm text-muted-foreground">{item.hint}</p>
-          </div>
+          <!-- One sentence and one button: the button's own name says what it does (C-7). -->
+          <p class="min-w-0 flex-1 text-body">{item.text}</p>
           <Button size="sm" class="pointer-coarse:min-h-11" aria-label={`${item.action}: ${item.text}`} title={allowed(item) ? item.hint : readOnlyReason(needs(item))} disabled={!allowed(item)} onclick={() => fix(item)}>{item.action}</Button>
         </li>
       {/each}

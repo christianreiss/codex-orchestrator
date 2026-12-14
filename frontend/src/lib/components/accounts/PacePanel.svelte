@@ -18,6 +18,7 @@
   import { Badge } from "#lib/components/ui/badge/index.ts";
   import { InfoTip } from "#lib/components/ui/tooltip/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
+  import { InfoIcon } from "#lib/verdict/tone-icons.ts";
   import * as Collapsible from "#lib/components/ui/collapsible/index.ts";
   import { paceChartQuery, paceQuery, type PaceVerdict } from "#lib/api/accounts.ts";
   import PaceChart from "./PaceChart.svelte";
@@ -110,7 +111,9 @@
   {/if}
 {:else}
   {#if paceStale}
-    <p class="text-body-sm text-warning" role="alert" data-testid="pace-stale">
+    <!-- The last result stays and the next refresh repairs it: polite and muted, as on the Overview (C1, C-8). -->
+    <p class="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-body-sm text-muted-foreground" role="status" data-testid="pace-stale">
+      <InfoIcon class="h-4 w-4 shrink-0" aria-hidden="true" data-glyph="info" />
       Could not load quota pace, showing the last result; it may be stale.
       <Button size="sm" variant="outline" class="ml-1" onclick={() => query.refetch()} disabled={query.isFetching}>Retry quota pace</Button>
     </p>

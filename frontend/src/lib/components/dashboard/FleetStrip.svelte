@@ -13,6 +13,7 @@
   import { resolve } from "$app/paths";
   import { createQuery } from "@tanstack/svelte-query";
   import { Button } from "#lib/components/ui/button/index.ts";
+  import { InfoIcon, WarningIcon } from "#lib/verdict/tone-icons.ts";
   import { StatStrip, type Stat } from "#lib/components/page/index.ts";
   import { authStore } from "#lib/stores/auth.ts";
   import { accessDenied, type AccessDenial } from "#lib/api/access-denied.ts";
@@ -23,7 +24,7 @@
   import { accountsQuery } from "#lib/api/accounts.ts";
   import { createRunnerStateQuery } from "#lib/api/runner.ts";
   import { enginePools } from "#lib/components/accounts/account-state.ts";
-  import { accountCounts, agentCounts, runnerSummary } from "./overview";
+  import { accountCounts, agentCounts, credentialFigure, runnerSummary } from "./overview";
 
   type Props = {
     /** Reads whose failure another region of the page already names with its Retry: the strip shows "—" for them and no second line. */
@@ -84,10 +85,11 @@
     if (canRunner) list.push(item(runner, { href: $fleet.known && !$fleet.enabled.length ? resolve("engines") : "#runner", testId: "health-runner" }, "engines pass the credential check", (data) => {
       const r = runnerSummary(data.runner ?? null, $fleet.enabled);
       if (r.state !== "ready") return { word: RUNNER_WORD[r.state], label: "credential check", tone: r.state === "unavailable" ? "danger" : r.state === "unconfigured" ? "warning" : "default" };
-      if (r.of === 0) return { word: "Nothing to check", label: "credential check" };
-      // No verdict without its proof's age (FR-07).
-      // A verdict without a recorded time says so; "not checked yet" only when there is no verdict.
-      return { value: `${r.ok} of ${r.of}`, since: { lead: "checked", at: r.checkedAt, none: r.ok + r.failed > 0 ? "time not recorded" : "not checked yet" } };
+      // Only checked engines are counted; the rest are named, never folded into the figure (C-1).
+      const figure = credentialFigure(r);
+      if (figure.word) return { word: figure.word, label: figure.label };
+      // No verdict without its proof's age (FR-07); a verdict without a recorded time says so.
+      return { value: figure.value, label: figure.label, since: { lead: "checked", at: r.checkedAt, none: "time not recorded" } };
     }));
     return list;
   });
@@ -105,9 +107,17 @@
     {#if failure.denied}
       <!-- A 403 does not change on retry: "No access", with what is missing, and no Retry (INT-7). -->
       <p class="mt-2 text-body-sm text-muted-foreground" role="status" data-testid="fleet-problem-{failure.id}">No access to {failure.what}: {failure.denied.capability ? `needs ${failure.denied.capability}` : "your role does not allow this"}.</p>
+    {:else if failure.stale}
+      <!-- The last known figure stays and the next refresh repairs it: polite and muted, like the stale quota pace (C-8). -->
+      <p class="mt-2 flex flex-wrap items-center gap-2 text-body-sm text-muted-foreground" role="status" data-testid="fleet-problem-{failure.id}">
+        <InfoIcon class="h-4 w-4 shrink-0" aria-hidden="true" data-glyph="info" />
+        Last known; {failure.what} did not refresh.
+        <Button size="sm" variant="outline" onclick={() => failure.retry()}>Retry</Button>
+      </p>
     {:else}
       <p class="mt-2 flex flex-wrap items-center gap-2 text-body-sm text-warning" role="alert" data-testid="fleet-problem-{failure.id}">
-        {failure.stale ? `Last known; ${failure.what} did not refresh.` : `Could not load ${failure.what}.`}
+        <WarningIcon class="h-4 w-4 shrink-0" aria-hidden="true" data-glyph="warning" />
+        Could not load {failure.what}.
         <Button size="sm" variant="outline" onclick={() => failure.retry()}>Retry</Button>
       </p>
     {/if}

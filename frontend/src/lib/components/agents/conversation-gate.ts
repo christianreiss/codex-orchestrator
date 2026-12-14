@@ -14,7 +14,7 @@ import { resumeBlockReason, type DaemonLink } from "#lib/agents/daemon.ts";
 import type { AgentSessionRow } from "#lib/api/agentSessions.ts";
 import type { Presence } from "#lib/portal/types.ts";
 
-export type Tone = "muted" | "primary" | "success" | "warning" | "destructive";
+export type Tone = "plain" | "muted" | "primary" | "success" | "warning" | "destructive";
 
 export interface ConversationGate {
   sendability: Sendability;
@@ -45,6 +45,7 @@ export function toneOf(tone: string | null | undefined): Tone {
 }
 
 export const TONE_CLASS: Record<Tone, string> = {
+  plain: "text-foreground",
   muted: "text-muted-foreground",
   primary: "text-primary",
   success: "text-success",
@@ -83,11 +84,21 @@ export function conversationGate(agent: AgentSessionRow, name: string, daemon?: 
   };
 }
 
+/**
+ * The tone of an agent state *word*. Ready is plain text in the text ink (status-terms.json
+ * `launch.ready` note, rule `engine_dot`, D-R1): the success tone of `agent_state.ready` colours the
+ * presence mark around the avatar, never the word, so an agent with an open question is never a
+ * green "Ready" in its header.
+ */
+export function stateWordTone(state: AgentState): Tone {
+  return state === "ready" ? "plain" : toneOf(look("agent_state", state)?.tone);
+}
+
 /** The header's one state word, with the running time while working and the last contact while offline. */
 export function stateWord(agent: AgentSessionRow, gate: ConversationGate, now: number): { word: string; tone: Tone } {
   const duration = gate.workingSince !== null ? formatDuration(now - gate.workingSince) : undefined;
   const time = gate.state === "offline" && agent.heartbeat_at ? formatTime(agent.heartbeat_at) : undefined;
-  return { word: term("agent_state", gate.state, { length: "long", values: { duration, time } }) ?? "Unknown", tone: toneOf(look("agent_state", gate.state)?.tone) };
+  return { word: term("agent_state", gate.state, { length: "long", values: { duration, time } }) ?? "Unknown", tone: stateWordTone(gate.state) };
 }
 
 /**

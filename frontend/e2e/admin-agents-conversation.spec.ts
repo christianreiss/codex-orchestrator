@@ -85,6 +85,19 @@ test("the header says one state word with the running time, and infrastructure m
   await expect(info).toContainText(ID);
 });
 
+test("Ready in the header is plain text in the text ink, also while a question is open (D-R1)", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const state = await fixtures(page);
+  state.row = session({ pending_prompt: { id: "q1", version: 1, question: "Merge now?", options: [], answer_mode: "both", choices: [{ label: "Merge", value: "merge" }], created_at: ago(1_000) } });
+  await open(page);
+  const word = detail(page).locator('[data-agent-state="ready"]');
+  await expect(word).toHaveText("Ready");
+  const colour = (selector: string) => page.evaluate((s) => getComputedStyle(document.querySelector(s)!).color, selector);
+  // The same ink as the agent's name, never the success green.
+  expect(await word.evaluate((element) => getComputedStyle(element).color)).toBe(await colour("#client-detail h2"));
+  await expect(word).not.toHaveClass(/text-success/);
+});
+
 test("delivery words follow the server: newest with its word, failures always with word and reason", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   const state = await fixtures(page);

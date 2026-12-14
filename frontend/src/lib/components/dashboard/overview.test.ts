@@ -111,9 +111,10 @@ describe("pace headline", () => {
     assert.equal(overview.paceDetail({ text: { headline: "Too hot: dry in 2 d 17 h" } } as never, "Too hot"), "dry in 2 d 17 h");
     assert.equal(overview.paceDetail({ text: { headline: "On course" } } as never, "On course"), "");
     assert.equal(overview.paceDetail({ text: { headline: "Room to spare: 52 points expire unused" } } as never, "Room to spare"), "52 points expire unused");
-    // FR-14: a warning bar beside a calm verdict says why they agree, instead of contradicting it.
-    assert.equal(overview.paceDetail({ verdict: "on_course", text: { headline: "On course" } } as never, "On course", true), "Near the limit, but it lasts until the reset");
-    assert.equal(overview.paceDetail({ verdict: "room", text: { headline: "Room to spare: 52 points expire unused" } } as never, "Room to spare", true), "Near the limit, but it lasts until the reset");
+    // C-4: near quota beside a pace that fits is explained once, by the row's "Resets before it runs
+    // out"; the headline does not say it a second (or third) time.
+    assert.equal(overview.paceDetail({ verdict: "on_course", text: { headline: "On course" } } as never, "On course", true), "");
+    assert.equal(overview.paceDetail({ verdict: "room", text: { headline: "Room to spare: 52 points expire unused" } } as never, "Room to spare", true), "");
     assert.equal(overview.paceDetail({ verdict: "hot", text: { headline: "Too hot: dry in 2 d" } } as never, "Too hot", true), "dry in 2 d");
   });
 });
@@ -131,11 +132,24 @@ describe("fleet tier", () => {
     const runner = { configured: true, ready: true, url: null, detail: "", engines: {
       codex: { state: "ok", last_check: at(-2) }, claude: { state: "fail", last_check: at(-1) }, grok: { state: "ok", last_check: at(-0.5) },
     } };
-    assert.deepEqual(overview.runnerSummary(runner, ["codex", "claude"]), { state: "ready", ok: 1, failed: 1, of: 2, checkedAt: at(-1) });
+    assert.deepEqual(overview.runnerSummary(runner, ["codex", "claude"]), { state: "ready", ok: 1, failed: 1, running: 0, of: 2, checkedAt: at(-1) });
     assert.equal(overview.runnerSummary({ ...runner, configured: false }, ["codex"]).state, "unconfigured");
     assert.equal(overview.runnerSummary({ ...runner, ready: false }, ["codex"]).state, "unavailable");
     // No runner status at all is unknown, not "not configured".
     assert.equal(overview.runnerSummary(null, ["codex"]).state, "none");
+  });
+
+  it("counts only checked engines in the credential-check figure and names the rest (C-1)", () => {
+    // One failed, three never checked: not "0 of 4".
+    assert.deepEqual(overview.credentialFigure({ ok: 0, failed: 1, of: 4 }), { value: "0 of 1", label: "checked engine passes the credential check · 3 not checked yet", unchecked: 3 });
+    assert.deepEqual(overview.credentialFigure({ ok: 1, failed: 1, of: 4 }), { value: "1 of 2", label: "checked engines pass the credential check · 2 not checked yet", unchecked: 2 });
+    assert.deepEqual(overview.credentialFigure({ ok: 3, failed: 1, of: 4 }), { value: "3 of 4", label: "engines pass the credential check", unchecked: 0 });
+    // Nothing checked has no figure at all, never "0 of 0".
+    assert.deepEqual(overview.credentialFigure({ ok: 0, failed: 0, of: 4 }), { word: "Not checked yet", label: "credential check", unchecked: 4 });
+    assert.deepEqual(overview.credentialFigure({ ok: 0, failed: 0, of: 0 }), { word: "Nothing to check", label: "credential check", unchecked: 0 });
+    // A check in progress is named as such, never "not checked yet".
+    assert.deepEqual(overview.credentialFigure({ ok: 1, failed: 0, running: 1, of: 2 }), { value: "1 of 1", label: "checked engine passes the credential check · 1 being checked", unchecked: 0 });
+    assert.deepEqual(overview.credentialFigure({ ok: 0, failed: 0, running: 2, of: 4 }), { word: "Checking", label: "credential check · 2 not checked yet · 2 being checked", unchecked: 2 });
   });
 
   it("counts accounts, usable ones, login problems and paused ones", () => {

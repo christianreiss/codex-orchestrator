@@ -240,7 +240,11 @@
   // ── presentation helpers ────────────────────────────────────────────────────
   const engineColor = (engine: string) => (isEngine(engine) ? `hsl(var(--persona-${engine}))` : "hsl(var(--muted-foreground))");
   const engineCode = (engine: string) => (isEngine(engine) ? ENGINE_META[engine].avatar : "··");
-  /** The ring follows the state word: Working and Ready are green, everything that resolves itself is muted (AGENTS-13). */
+  /**
+   * The presence ring (the messaging convention, contract rule `engine_dot`): Working and Ready are
+   * green, everything that resolves itself is muted (AGENTS-13). It marks presence beside the state
+   * word; the word itself stays plain (D-R1).
+   */
   function stateColor(state: string): string {
     return state === "ready" || state === "working" ? "hsl(var(--success))" : "hsl(var(--muted-foreground))";
   }

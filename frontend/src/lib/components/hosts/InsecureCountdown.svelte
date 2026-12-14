@@ -6,9 +6,11 @@
     until: string | null | undefined;
     /** Words before the time inside the chip ("Open access · "), so the countdown never stands unlabelled. */
     label?: string;
+    /** Muted words without a border or fill: open access closes by itself, so it is no chip (C1, C-6). */
+    plain?: boolean;
     class?: string;
   };
-  let { until, label, class: className }: Props = $props();
+  let { until, label, plain = false, class: className }: Props = $props();
 
   let now = $state(Date.now());
   let interval: ReturnType<typeof setInterval> | null = null;
@@ -45,9 +47,12 @@
 {#if active}
   <span
     class={cn(
-      "inline-flex items-center gap-1 rounded-md border bg-muted px-1.5 py-0.5 font-mono text-body-sm text-foreground",
+      plain
+        ? "inline-flex flex-wrap items-center gap-x-1 text-body-sm tabular-nums text-muted-foreground"
+        : "inline-flex items-center gap-1 rounded-md border bg-muted px-1.5 py-0.5 font-mono text-body-sm text-foreground",
       className,
     )}
+    data-plain={plain || undefined}
   >
     {#if label}<span class="font-sans">{label}</span>{/if}{display}
   </span>

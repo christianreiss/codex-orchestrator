@@ -35,7 +35,7 @@
     <dt class="text-caption text-muted-foreground">Access</dt>
     <dd class="mt-0.5">
       {#if host.secure}Trusted
-      {:else if windowOpen}<InsecureCountdown until={host.insecure_enabled_until} label="Open access · " />
+      {:else if windowOpen}<InsecureCountdown plain until={host.insecure_enabled_until} label="Open access · " />
       {:else}Closed until opened{/if}
     </dd>
   </div>

@@ -86,6 +86,25 @@ test("Hosts: an offline host, an open window and a version-drifted host are not 
   await expect(engine.locator("span")).toHaveCount(0);
 });
 
+test("Hosts at 390 px: open access is muted words on a line of its own, and an offline hostname keeps one line (C-6)", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const until = new Date(Date.now() + 5 * 3_600_000).toISOString();
+  const list = [host(5, "build-07.example.org", { presence: "offline", last_contact_at: iso(3 * 3_600_000), secure: false, insecure_enabled_until: until })];
+  await hostsPage(page, (route) => route.fulfill({ json: { status: "ok", data: { hosts: list } } }));
+  const card = page.locator('li[data-host-id="5"]');
+  await expect(card).toContainText("Offline");
+  const open = card.getByTestId("host-open-access");
+  await expect(open).toContainText(/Open access · \d+h \d+m/);
+  // No pill: no border, no fill, the muted ink.
+  const words = open.locator("[data-plain]");
+  expect(await words.evaluate((element) => getComputedStyle(element).borderTopWidth)).toBe("0px");
+  await expect(words).toHaveClass(/text-muted-foreground/);
+  await expect(words).not.toHaveClass(/border|bg-muted/);
+  // The hostname is one line (one line box is about 20-24 px; two would be 40 or more).
+  const name = card.getByRole("link", { name: "build-07.example.org" });
+  expect((await name.boundingBox())!.height).toBeLessThan(34);
+});
+
 test("Hosts: a failed load shows Not available in the filter chips, never 0", async ({ page }) => {
   await hostsPage(page, (route) => route.fulfill({ status: 500, json: { status: "error", message: "Database unavailable" } }));
   await expect(page.getByText("Could not load hosts", { exact: false })).toBeVisible();
@@ -126,10 +145,11 @@ test("Credential check: a verdict always carries its age, and nothing reads OK b
   await expect(lines.filter({ hasText: "Kimi Code" })).toContainText("Not checked yet");
   await expect(page.locator("section#runner")).not.toContainText("Never checked");
   await expect(page.locator("main")).not.toContainText(/login verification/i);
-  // The fleet strip agrees with the lines: one of four checked OK, and the newest check is dated.
+  // The fleet strip agrees with the lines: one of the two checked engines passes, the two never
+  // checked are named, and the newest check is dated (C-1).
   const cell = page.getByTestId("health-runner");
-  await expect(cell.getByTestId("figure")).toHaveText("1 of 4");
-  await expect(cell).toContainText("engines pass the credential check");
+  await expect(cell.getByTestId("figure")).toHaveText("1 of 2");
+  await expect(cell).toContainText("checked engines pass the credential check · 2 not checked yet");
   await expect(cell.getByTestId("since")).toContainText("checked 15 min ago");
   await expect(cell).not.toContainText("No check recorded");
 });
@@ -137,14 +157,19 @@ test("Credential check: a verdict always carries its age, and nothing reads OK b
 test("Credential check strip says not checked yet when nothing was checked", async ({ page }) => {
   await overview(page, runnerOf({ codex: { state: "idle" }, claude: { state: "idle" }, grok: { state: "idle" }, kimi: { state: "idle" } }));
   const cell = page.getByTestId("health-runner");
-  await expect(cell.getByTestId("since")).toHaveText(" · not checked yet");
+  // No verdict, no figure: the state in words, said once (never "0 of 0" or "0 of 4").
+  await expect(cell.getByTestId("state-word")).toHaveText("Not checked yet");
+  await expect(cell.getByTestId("figure")).toHaveCount(0);
+  await expect(cell.getByTestId("since")).toHaveCount(0);
   await expect(cell).not.toContainText("No check recorded");
 });
 
 test("Credential check strip never calls a verdict without a time not checked", async ({ page }) => {
   await overview(page, runnerOf({ codex: { state: "fail" }, claude: { state: "idle" }, grok: { state: "idle" }, kimi: { state: "idle" } }));
   const cell = page.getByTestId("health-runner");
-  await expect(cell.getByTestId("figure")).toHaveText("0 of 4");
+  // One failed and three never checked: only the checked engine is counted (C-1).
+  await expect(cell.getByTestId("figure")).toHaveText("0 of 1");
+  await expect(cell).toContainText("checked engine passes the credential check · 3 not checked yet");
   await expect(cell.getByTestId("since")).toHaveText(" · time not recorded");
 });
 
@@ -152,7 +177,7 @@ test("Overview: an account's sign-in problem is not called a login verification 
   const account = { id: 1, engine: "codex", label: "ChatGPT", state: "enabled", verification_state: "failed", verification_reason: null, verification_checked_at: iso(0), generation: 1, sessions: [], login_health: "rejected", refresh_state: "login_required",
     usage: { supported: true, stale: false, fetched_at: iso(0), short_used_percent: 10, short_resets_at: null, weekly_used_percent: 10, weekly_resets_at: null } };
   await overview(page, runnerOf({ codex: { state: "ok", last_check: iso(60_000) } }), (path) => (path === "/admin/accounts" ? { accounts: [account] } : undefined));
-  await expect(page.getByRole("list", { name: "Waiting on you" })).toContainText("1 account sign-in needs attention");
+  await expect(page.getByRole("list", { name: "Needs you" })).toContainText("1 account sign-in needs attention");
   await expect(page.getByTestId("verdict")).not.toContainText(/login/i);
   await expect(page.getByTestId("engine-logins").first()).toContainText("1 sign-in needs attention");
   await expect(page.getByRole("columnheader", { name: "Sign-in" })).toBeVisible();

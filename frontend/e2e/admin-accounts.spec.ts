@@ -284,6 +284,12 @@ for (const mobile of [false, true]) {
       await route.fulfill({ json: { status: "ok", data: { defaults, override, effective: override ?? defaults } } });
     });
     await page.goto("/admin/accounts?open=claude");
+    if (mobile) {
+      // C-10: with the column headers hidden, the windows keep the Overview's long words, never "5h"/"7d".
+      const windows = rowOf(page, /Claude Alpha/).getByTestId("usage-window");
+      await expect(windows).toHaveText(["5-hour", "Weekly"]);
+      await expect(rowOf(page, /Claude Alpha/)).not.toContainText(/\b(5h|7d)\b/);
+    }
     await choose(page, rowOf(page, /Claude Alpha/), "Claude Alpha", "Quota policy");
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByRole("switch", { name: "Use engine defaults" })).toBeChecked();
@@ -744,6 +750,10 @@ test("quota pace: a failed load offers Retry, keeps the last result as stale and
   await emit("quota.pace.updated", { engine: "claude", verdict: "hot" });
   const stale = page.getByTestId("pace-stale");
   await expect(stale).toContainText("Could not load quota pace, showing the last result; it may be stale.", { timeout: 10_000 });
+  // Polite and muted with the info glyph, never an amber alert: the next refresh repairs it (C-8).
+  await expect(stale).toHaveAttribute("role", "status");
+  await expect(stale).toHaveClass(/text-muted-foreground/);
+  await expect(stale.locator('svg[data-glyph="info"]')).toHaveCount(1);
   await expect(panel.getByText("Stale", { exact: true })).toBeVisible();
   await paceDetails(panel);
   await expect(panel.getByTestId("pace-sentence")).toContainText("Too hot: at 3.5 points/h");

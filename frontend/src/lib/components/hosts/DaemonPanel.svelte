@@ -28,10 +28,9 @@
 </script>
 
 <section class="space-y-3" aria-labelledby="host-remote-heading">
-  <div class="flex flex-wrap items-center justify-between gap-2">
-    <h3 id="host-remote-heading" class="text-h2">Remote sessions</h3>
-    <DaemonIndicator host={query.data}/>
-  </div>
+  <h3 id="host-remote-heading" class="text-h2">Remote sessions</h3>
+  <!-- The state with its detail in words: slots, reasons and last contact (the list keeps them in its label). -->
+  <DaemonIndicator host={query.data} variant="detail" />
   <p class="text-body-sm text-muted-foreground">Keep communication and managed sync available through this host's Linux service. Remote agent starts have their own control.</p>
   {#if query.isPending}<StateBlock state="loading" rows={3} message="Loading remote settings" />{/if}
   {#if query.error}<StateBlock state={query.data ? "stale" : "error"} cause={query.error} message={`Could not load remote settings: ${query.error.message}.`} onRetry={() => void query.refetch()} retryLabel="Retry remote settings" />{/if}

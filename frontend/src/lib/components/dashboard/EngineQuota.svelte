@@ -26,6 +26,7 @@
   import { cn } from "#lib/utils/cn.ts";
   import { enginePools, poolAtLimit, type EnginePool } from "#lib/components/accounts/account-state.ts";
   import { quotaWords } from "#lib/verdict/quota.ts";
+  import { InfoIcon } from "#lib/verdict/tone-icons.ts";
   import { VERDICTS, paceEngines, verdictAnnouncement } from "#lib/components/accounts/pace.ts";
   import UsageMeter from "./UsageMeter.svelte";
   import {
@@ -114,8 +115,10 @@
     <StateBlock state="error" cause={pace.error} message={String(loadFailure(pace.error, "Could not load quota pace") ?? "Could not load quota pace")} onRetry={() => pace.refetch()} />
   </div>
 {:else if paceStale}
-  <p class="mt-2 flex flex-wrap items-center gap-2 text-body-sm text-warning" role="alert">
-    Could not load quota pace, showing the last result.
+  <!-- The last result stays on screen and the next refresh repairs it: polite and muted, not an alert (C1, C-8). -->
+  <p class="mt-2 flex flex-wrap items-center gap-2 text-body-sm text-muted-foreground" role="status" data-testid="pace-stale">
+    <InfoIcon class="h-4 w-4 shrink-0" aria-hidden="true" data-glyph="info" />
+    Could not refresh quota pace, showing the last result.
     <Button size="sm" variant="outline" onclick={() => pace.refetch()} disabled={pace.isFetching}>Retry quota pace</Button>
   </p>
 {/if}
@@ -216,7 +219,7 @@
         <span class="text-caption text-muted-foreground xl:hidden">Pace: </span>
         <a href={resolve(`accounts?engine=${entry.engine}#pace-${entry.engine}`)} class={cn("text-body font-medium underline-offset-2 hover:underline", VERDICT_TONE[p.verdict] ?? VERDICT_TONE.unknown)}>{verdict.label}<span class="sr-only">, quota pace details for {meta.label} in Accounts</span></a>
         {#if detail}<p class="mt-0.5 text-caption text-muted-foreground">{detail}</p>{/if}
-        <!-- A full bar beside "On course" is no contradiction when the window resets first: say so (FR-14). -->
+        <!-- A full bar beside "On course" is no contradiction when the window resets first: say so, once (FR-14, C-4). -->
         {#if pool?.nearQuota && (p.verdict === "on_course" || p.verdict === "room")}<p class="mt-0.5 text-caption text-muted-foreground" data-testid="pace-explains">Resets before it runs out</p>{/if}
       {:else if pace.isPending && pool}
         <Skeleton class="h-4 w-20" />
