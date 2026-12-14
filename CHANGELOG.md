@@ -1,5 +1,9 @@
 # 2026-12-14
 
+**Later the same day: server**
+
+- **Hosts:** "Needs attention" lists only what needs you: an access request waiting for an answer ("Review") or a host that is not installed yet ("Install command"). Offline hosts, open access windows, credentials and version drift no longer count as needing attention, because they repair themselves on the host's next run or expire. The Status column still shows offline and open access. The engines column shows plain engine names, and the host page lists credential and version notes under Engines.
+
 **Later the same day: server and cxx 0.9.256**
 
 - **Terminal:**
