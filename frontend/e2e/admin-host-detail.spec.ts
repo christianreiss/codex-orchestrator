@@ -17,6 +17,8 @@ async function fixture(page: Page, overrides = false, manage = true, singleEngin
   let daemon = { host_id: 1, enabled: true, username: 'ada', default_cwd: '', max_parallel: 8, idle_minutes: 60, question_minutes: 1440,
     access: { secure: true, allowed: true }, health: { state: 'green', reasons: [], heartbeat_at: stamp, used_slots: 0, max_slots: 8 }, sessions: [] };
   const writes: { path: string; value: any }[] = [];
+  const fleetRule = { enabled: true, retention_days: 30, max_bytes: 5 * 1024 ** 3, min_age_days: 7 };
+  const housekeeping: Record<string, any> = Object.fromEntries(['codex', 'claude', 'grok', 'kimi'].map(engine => [engine, { ...fleetRule, source: 'fleet', override: null, fleet: fleetRule }]));
   await page.routeWebSocket('**/host-detail-ws', ws => { ownerStream(ws); });
   await page.route('**/admin/**', route => {
     const req = route.request();
@@ -28,6 +30,13 @@ async function fixture(page: Page, overrides = false, manage = true, singleEngin
     if (path === '/admin/ws/info') return json({ enabled: true, url: 'ws://127.0.0.1:4173/host-detail-ws' });
     if (path === '/admin/hosts/1/rtk') return json({ engines: Object.fromEntries(['codex','claude','grok','kimi'].map(engine => [engine, { enabled:false, fleet:false, override:null, source:'fleet', policy_revision:null, assigned:!singleEngine || engine === 'codex', adapter_mode:'instructions', observation:null }])) });
     if (path === '/admin/hosts/1/detail') return json({ host });
+    if (path === '/admin/hosts/1/session-housekeeping') return json({ policies: housekeeping, last_runs: {} });
+    if (path.startsWith('/admin/hosts/1/session-housekeeping/') && req.method() === 'POST') {
+      const value = req.postDataJSON(); writes.push({ path, value });
+      const engine = path.split('/').pop()!;
+      housekeeping[engine] = value.inherit ? { ...fleetRule, source: 'fleet', override: null, fleet: fleetRule } : { ...value, source: 'host', override: value, fleet: fleetRule };
+      return json(housekeeping[engine]);
+    }
     if (path === '/admin/engines/state') return json({ engines: ['codex', 'claude', 'grok', 'kimi'].map(engine => ({ engine, enabled: engine !== 'grok' })) });
     if (path === '/admin/model-defaults/grok') return json({ model: 'grok-4.7', catalog: [] });
     if (path === '/admin/hosts/1/installer') {
@@ -138,7 +147,7 @@ test('a host without credentials shows plain information, and the header button 
   await expect(page.getByRole('button', { name: 'Reinstall…' })).not.toHaveClass(/bg-primary/);
   await page.getByRole('button', { name: 'Reinstall…' }).click();
   await expect(page.getByRole('dialog')).toContainText('Install command');
-  await expect(page.getByLabel('Command', { exact: true })).toHaveValue(/install\/t/);
+  await expect(page.getByRole('dialog')).toContainText(/install\/t/);
   expect(writes.some(w => w.path === '/admin/hosts/1/installer')).toBe(true);
 });
 
@@ -517,7 +526,45 @@ test('the install dialog says it replaces earlier commands and has no installer 
   await expect(dialog).toContainText('Creating it replaces any earlier install command for this host.');
   await expect(dialog.getByLabel('Installer URL')).toHaveCount(0);
   await expect(dialog.getByRole('button', { name: 'Copy URL' })).toHaveCount(0);
-  await expect(dialog.getByRole('button', { name: 'Copy command' })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Copy', exact: true })).toBeVisible();
+});
+
+test('the install dialog on the host page shows the same live progress as Add host (D-22)', async ({ page }) => {
+  await fixture(page);
+  await page.goto('/admin/hosts/1');
+  await page.getByRole('button', { name: 'Reinstall…' }).click();
+  const dialog = page.getByRole('dialog');
+  const steps = dialog.getByRole('list', { name: 'Install progress' });
+  await expect(steps).toContainText('Installer fetched');
+  await expect(steps).toContainText('Wrapper installed');
+  await expect(steps).toContainText('First sync');
+  await expect(dialog).toContainText('Run this on workstation.example.test');
+  // The IP-binding block stays below the progress.
+  await expect(dialog.getByRole('heading', { name: 'IP binding' })).toBeVisible();
+});
+
+test('session cleanup: a collapsed block shows the rule per engine, overrides one and resets it (D-23)', async ({ page }) => {
+  const { writes } = await fixture(page);
+  await page.goto('/admin/hosts/1');
+  await page.getByTestId('host-settings').locator(':scope > summary').click();
+  const block = page.getByTestId('host-housekeeping');
+  await expect(block).toContainText('All engines inherit the fleet default');
+  await expect(block).not.toHaveAttribute('open', '');
+  await block.locator(':scope > summary').click();
+  const claude = block.getByTestId('housekeeping-claude');
+  await expect(claude).toContainText('Fleet default');
+  await expect(claude).toContainText('Keeps 30 days');
+  await claude.getByRole('button', { name: 'Override Claude cleanup rule' }).click();
+  await claude.getByLabel('Retention (days)').fill('14');
+  await claude.getByRole('button', { name: 'Save rule' }).click();
+  await expect.poll(() => writes.filter(w => w.path === '/admin/hosts/1/session-housekeeping/claude').length).toBe(1);
+  expect(writes.find(w => w.path === '/admin/hosts/1/session-housekeeping/claude')!.value).toEqual({ enabled: true, retention_days: 14, max_bytes: 5 * 1024 ** 3, min_age_days: 7 });
+  await expect(claude).toContainText('Host override');
+  await expect(block).toContainText('Claude overrides the fleet default');
+  await claude.getByRole('button', { name: 'Claude inherit fleet cleanup rule' }).click();
+  await expect.poll(() => writes.filter(w => w.path === '/admin/hosts/1/session-housekeeping/claude').length).toBe(2);
+  expect(writes.filter(w => w.path === '/admin/hosts/1/session-housekeeping/claude')[1]!.value).toEqual({ inherit: true });
+  await expect(claude).toContainText('Fleet default');
 });
 
 test('the delete dialog names what is lost and the way back', async ({ page }) => {
