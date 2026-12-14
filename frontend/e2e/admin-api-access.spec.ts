@@ -112,14 +112,16 @@ async function assertNoOverflow(page: Page) {
 }
 
 for (const format of ['openai', 'claude', 'grok', 'kimi']) {
-  test(`${format}: explicitly selects an engine and copies exact connection values`, async ({ page, context }) => {
+  test(`${format}: can pin an engine and copies exact connection values`, async ({ page, context }) => {
     const { writes } = await fixture(page, { delayedSurfaces: true });
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.goto(`/admin/api-keys?dialog=new&engine=${format}`);
     const dialog = page.getByRole('dialog');
     await dialog.getByLabel('Name', { exact: true }).fill('CI runner');
-    await expect(dialog.getByRole('button', { name: 'Create key', exact: true })).toBeDisabled();
+    // The engine is optional (D-26): the key can be created as it is, and then follows the API.
+    await expect(dialog.getByRole('combobox', { name: 'Engine', exact: true })).toContainText('API default');
+    await expect(dialog.getByRole('button', { name: 'Create key', exact: true })).toBeEnabled();
     await chooseEngine(page);
     await dialog.getByRole('button', { name: 'Create key', exact: true }).click();
     await expect(dialog.getByRole('heading', { name: 'Key created' })).toBeVisible();
@@ -152,6 +154,22 @@ for (const format of ['openai', 'claude', 'grok', 'kimi']) {
     await expect(page.getByRole('row').filter({ hasText: 'CI runner' })).toContainText('Engine: Claude (pinned)');
   });
 }
+
+test('a key without an engine follows the API: nothing is sent and nothing reads pinned (D-26)', async ({ page }) => {
+  const { writes } = await fixture(page);
+  await page.goto('/admin/api-keys?dialog=new&engine=claude');
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Name', { exact: true }).fill('Follows the API');
+  await expect(dialog).toContainText("Follows the API's engine, also when it changes later.");
+  await dialog.getByRole('button', { name: 'Create key', exact: true }).click();
+  await expect(dialog.getByRole('heading', { name: 'Key created' })).toBeVisible();
+  expect(writes).toEqual([{ path: '/admin/claude/keys', body: { name: 'Follows the API', expires_at: null } }]);
+  await expect(dialog.getByRole('region', { name: 'Key details' })).toContainText('API default');
+  await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+  const row = page.getByRole('row').filter({ hasText: 'Follows the API' });
+  await expect(row).not.toContainText('(pinned)');
+  await expect(row).not.toContainText('Pinned');
+});
 
 test('mobile wraps long keys and URLs and keeps actions available', async ({ page }) => {
   await fixture(page, { longUrl: true });
@@ -277,7 +295,6 @@ test('Answered by: the fallback pin sends source, fallback and engine', async ({
   await dialog.getByRole('combobox', { name: 'Answered by', exact: true }).click();
   await page.getByRole('option', { name: 'Provider API key, then subscription', exact: true }).click();
   await expect(dialog).toContainText('the engine below answers instead and spends subscription quota');
-  await expect(dialog.getByRole('button', { name: 'Create key', exact: true })).toBeDisabled();
   await chooseEngine(page, 'Claude');
   await dialog.getByRole('button', { name: 'Create key', exact: true }).click();
   await expect(dialog.getByRole('heading', { name: 'Key created' })).toBeVisible();
@@ -293,7 +310,6 @@ test('Answered by: a subscription pin keeps the chosen engine', async ({ page })
   await dialog.getByLabel('Name', { exact: true }).fill('Stays on Claude');
   await dialog.getByRole('combobox', { name: 'Answered by', exact: true }).click();
   await page.getByRole('option', { name: 'Subscription', exact: true }).click();
-  await expect(dialog.getByRole('button', { name: 'Create key', exact: true })).toBeDisabled();
   await chooseEngine(page, 'Claude');
   await dialog.getByRole('button', { name: 'Create key', exact: true }).click();
   await expect(dialog.getByRole('heading', { name: 'Key created' })).toBeVisible();

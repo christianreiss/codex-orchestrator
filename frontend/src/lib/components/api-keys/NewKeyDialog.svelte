@@ -46,7 +46,10 @@
   const origin = $derived(typeof window === "undefined" ? "" : window.location.origin);
   const baseUrl = $derived(selected ? `${origin}${selected.base_path}` : "");
   const engineRows = $derived(engines.data?.engines ?? []);
-  const engineEnabled = $derived(engineRows.find(row => row.engine === backend)?.enabled === true);
+  /** A chosen engine must be on fleet-wide; no choice follows the API's engine (D-26). */
+  const engineEnabled = $derived(backend === undefined || engineRows.find(row => row.engine === backend)?.enabled === true);
+  /** What "API default" means for the engine today. */
+  const defaultEngineLabel = $derived(selected?.backend ? BACKEND_LABEL[selected.backend] : "the API's engine");
   /** The answer this key will get: its pin, or the API's default. */
   const effectiveAnswer = $derived<Answer>(answer === "default" ? apiAnswer(selected) : answer);
   /** Only a provider-only answer leaves the engine unused. */
@@ -81,7 +84,7 @@
     return Boolean(selected && engineData && stateData && !setupError);
   });
   const draftStatus = $derived(selected && setupReady ? keyStatus(selected, effectiveAnswer, pinsUpstream ? null : backend ?? null) : null);
-  const canSubmit = $derived(Boolean(name.trim()) && setupReady && !creating && (pinsUpstream || (Boolean(backend) && engineEnabled)));
+  const canSubmit = $derived(Boolean(name.trim()) && setupReady && !creating && (pinsUpstream || engineEnabled));
   const connection = $derived(issuedConnection);
   const urls = $derived(connection ? connectionUrls(connection.format, connection.baseUrl) : []);
   const example = $derived(connection && issued ? curlExample(connection.format, connection.baseUrl, issued.key) : "");
@@ -195,11 +198,11 @@
             <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-3 text-body">
               <dt class="text-muted-foreground">API format</dt><dd>{FORMAT_LABEL[connection.format]}</dd>
               <dt class="text-muted-foreground">Answered by</dt><dd>{answeredBy(connection.answer, connectionSurface)}</dd>
-              <dt class="text-muted-foreground">Engine</dt><dd class="font-medium">{connection.answer === "upstream" ? "Not used" : connection.backend ? BACKEND_LABEL[connection.backend] : "API default"}</dd>
+              <dt class="text-muted-foreground">Engine</dt><dd class="font-medium">{connection.answer === "upstream" ? "Not used" : connection.backend ? `${BACKEND_LABEL[connection.backend]} (pinned)` : "API default"}</dd>
               <dt class="text-muted-foreground">Expires</dt><dd>{issued.record.expires_at ? formatDateTime(issued.record.expires_at) : "Never"}</dd>
               <dt class="text-muted-foreground">Availability</dt><dd><span role="status">{availability}</span></dd>
             </dl>
-            <p class="text-caption text-muted-foreground">{connection.answer === "upstream" ? `This key is always forwarded to ${providerName(connectionSurface)} with a stored provider key, whatever the API default.` : connection.answer === "upstream-fallback" ? `This key is forwarded to ${providerName(connectionSurface)} first and falls back to its assigned engine, whatever the API default.` : connection.answer === "emulated" ? "This key keeps its subscription and assigned engine when the API default changes." : "This key keeps its assigned engine when the API default changes, and follows who answers the API."} Change it later with Change routing… in the key list.</p>
+            <p class="text-caption text-muted-foreground">{connection.answer === "upstream" ? `This key is always forwarded to ${providerName(connectionSurface)} with a stored provider key, whatever the API default.` : connection.answer === "upstream-fallback" ? `This key is forwarded to ${providerName(connectionSurface)} first and falls back to its assigned engine, whatever the API default.` : connection.answer === "emulated" ? (connection.backend ? "This key keeps its subscription and its pinned engine when the API default changes." : "This key keeps its subscription and follows the API's engine.") : (connection.backend ? "This key keeps its pinned engine when the API default changes, and follows who answers the API." : "This key follows the API: who answers and which engine, also when they change.")} Change it later with Change routing… in the key list.</p>
           </section>
           <section class="min-w-0 space-y-3" aria-label="Connection URLs">
             <h3 class="text-body font-semibold">Connect your application</h3>
@@ -243,16 +246,17 @@
               </div>
               <div class="grid gap-2">
                 <Label for="key-backend">Engine</Label>
-                <Select.Root type="single" value={backend ?? ""} onValueChange={(v) => { backend = v ? v as ApiBackendEngine : undefined; }} disabled={!setupReady || creating || pinsUpstream}>
-                  <Select.Trigger id="key-backend" class="w-full">{backend ? BACKEND_LABEL[backend] : "Choose an engine"}</Select.Trigger>
+                <Select.Root type="single" value={backend ?? ""} onValueChange={(v) => { backend = v && v !== "default" ? v as ApiBackendEngine : undefined; }} disabled={!setupReady || creating || pinsUpstream}>
+                  <Select.Trigger id="key-backend" class="w-full">{backend ? BACKEND_LABEL[backend] : `API default (${defaultEngineLabel})`}</Select.Trigger>
                   <Select.Content>
+                    <Select.Item value="default" label={`API default (${defaultEngineLabel})`} />
                     <!-- Only engines switched on fleet-wide are offered. -->
                     {#each engineRows.filter((row) => row.enabled) as row (row.engine)}
                       <Select.Item value={row.engine} label={row.label} />
                     {/each}
                   </Select.Content>
                 </Select.Root>
-                <p class="text-caption text-muted-foreground">{pinsUpstream ? `Not used: this key is forwarded to ${providerName(selected)}.` : effectiveAnswer === "upstream-fallback" ? "Used when the subscription answers. Uses this engine for this key only." : "Uses this engine for this key only. Other keys keep their routing."}</p>
+                <p class="text-caption text-muted-foreground">{pinsUpstream ? `Not used: this key is forwarded to ${providerName(selected)}.` : effectiveAnswer === "upstream-fallback" ? (backend ? "Used when the subscription answers. Uses this engine for this key only." : "Used when the subscription answers. Follows the API's engine, also when it changes later.") : backend ? "Pins this key to this engine. Other keys keep their routing." : "Follows the API's engine, also when it changes later."}</p>
                 {#if backend && !engineEnabled && setupReady && !pinsUpstream}<p role="alert" class="text-caption text-destructive">This engine is disabled. Choose another engine.</p>{/if}
               </div>
               <div class="grid gap-2">
@@ -266,8 +270,8 @@
                 <p class="mt-1 text-caption text-muted-foreground">Base URL for your SDK</p>
                 {#if baseUrl}<code class="mt-3 block break-all font-mono text-caption">{baseUrl}</code>{/if}
                 <p class="mt-3 text-body">Answered by: <span class="font-medium">{answeredBy(answer === "default" ? null : answer, selected)}</span></p>
-                <p class="mt-1 text-body">Engine: <span class="font-medium">{pinsUpstream ? "Not used" : backend ? BACKEND_LABEL[backend] : "Choose an engine"}</span></p>
-                <p class="mt-2 text-caption text-muted-foreground">{!setupReady ? "Loading connection settings…" : !pinsUpstream && !backend ? "Select an engine to finish setting up this connection." : draftStatus?.tone === "ok" ? "API traffic is enabled." : draftStatus?.tone === "degraded" ? `API traffic is enabled. ${draftStatus.detail}` : apiState.data?.disabled ? "All API traffic is disabled. You can create a key now and enable traffic in the Routing tab." : selected?.disabled ? "This API is disabled. You can create a key now and enable it in the Routing tab." : usesSubscription(effectiveAnswer) && !engineEnabled ? "The selected engine is disabled." : `${draftStatus?.detail ?? ""} Until then this key's requests fail.`}</p>
+                <p class="mt-1 text-body">Engine: <span class="font-medium">{pinsUpstream ? "Not used" : backend ? `${BACKEND_LABEL[backend]} (pinned)` : `API default (${defaultEngineLabel})`}</span></p>
+                <p class="mt-2 text-caption text-muted-foreground">{!setupReady ? "Loading connection settings…" : draftStatus?.tone === "ok" ? "API traffic is enabled." : draftStatus?.tone === "degraded" ? `API traffic is enabled. ${draftStatus.detail}` : apiState.data?.disabled ? "All API traffic is disabled. You can create a key now and enable traffic in the Routing tab." : selected?.disabled ? "This API is disabled. You can create a key now and enable it in the Routing tab." : usesSubscription(effectiveAnswer) && !engineEnabled ? "The selected engine is disabled." : `${draftStatus?.detail ?? ""} Until then this key's requests fail.`}</p>
               </div>
               <div class="flex items-center justify-between gap-3 rounded-md border p-3">
                 <div><Label for="key-expires-toggle">Expires</Label><p class="text-caption text-muted-foreground">Off = never expires.</p></div>
