@@ -42,7 +42,8 @@
   const always = $derived(engine === "claude");
   const switchWay = (scope: AccountScope): "live" | "restart" | "launch" =>
     always || !Array.isArray(scope.switch_modes) || scope.switch_modes.includes("live") ? "live" : scope.switch_modes.includes("restart") ? "restart" : "launch";
-  const WAY_NOTE = { restart: "Switches with a restart", launch: "Switches at next launch" } as const;
+  // A scope that cannot switch at all is refused by the server (`account_switch_unsupported`): no button, it says why.
+  const WAY_NOTE = { restart: "Switches with a restart", launch: "Changes account at its next launch" } as const;
 
   let target = $state<AccountScope | null>(null);
   let choice = $state("");
@@ -65,11 +66,9 @@
       target = null;
       toast.success(always
         ? "Switch requested. Sessions take the new sign-in with their next model request, also mid-turn; older wrappers wait for a gap between turns or a pause."
-        : {
-            live: "Switch requested. Sessions take the new sign-in while they run, at the next gap between turns.",
-            restart: "Switch requested. The wrapper restarts its backend with the new sign-in; sessions continue after it.",
-            launch: "Switch requested. These sessions cannot switch while they run, so they take the new sign-in at their next launch.",
-          }[switchWay(input.scope)]);
+        : switchWay(input.scope) === "restart"
+          ? "Switch requested. The wrapper restarts its backend with the new sign-in; sessions continue after it."
+          : "Switch requested. Sessions take the new sign-in while they run, at the next gap between turns.");
     },
     // Beside the form (INT-5); a target whose login could not be proven gets its own message.
     onError: (error, input) => { switchError = unprovenMoveMessage(error, nameOf(input.account_id)) ?? error.message; toast.error(switchError); },
@@ -154,7 +153,7 @@
           {/if}
         </Table.Cell>
         <Table.Cell class="whitespace-nowrap text-right max-sm:text-left">
-          {#if canManage}<Button variant="outline" size="sm" class="whitespace-nowrap" onclick={() => (target = scope)}>Switch to…</Button>{/if}
+          {#if canManage && switchWay(scope) !== "launch"}<Button variant="outline" size="sm" class="whitespace-nowrap" onclick={() => (target = scope)}>Switch to…</Button>{/if}
         </Table.Cell>
       </Table.Row>
     {/snippet}

@@ -218,7 +218,9 @@ test("where sessions run shows for every engine that switches live, and says how
   await expect(section).toBeVisible();
   await expect(section.getByRole("row", { name: /host1\.example\.org/ }).getByTestId("scope-switch-way")).toHaveCount(0);
   await expect(section.getByRole("row", { name: /host2\.example\.org/ }).getByTestId("scope-switch-way")).toHaveText("Switches with a restart");
-  await expect(section.getByRole("row", { name: /host3\.example\.org/ }).getByTestId("scope-switch-way")).toHaveText("Switches at next launch");
+  await expect(section.getByRole("row", { name: /host3\.example\.org/ }).getByTestId("scope-switch-way")).toHaveText("Changes account at its next launch");
+  // The server refuses a switch no launch of the scope can carry out: no button.
+  await expect(section.getByRole("row", { name: /host3\.example\.org/ }).getByRole("button", { name: "Switch to…" })).toHaveCount(0);
   // A stuck Codex scope is counted on its tab like a sign-in that needs the operator.
   await expect(page.getByRole("tab", { name: /^Codex/ }).getByTestId("engine-tab-state")).toContainText("1 needs you");
   // A switch on a restart-only scope says what will happen.
