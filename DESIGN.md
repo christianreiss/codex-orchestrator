@@ -368,7 +368,7 @@ This is a source audit, not a live visual acceptance report. All 45 `+page.svelt
 | `/admin/manual/[slug]` | Read help; article | `PageShell`, `ManualSidebar`, `ArticleView` | Heading structure, code, long links, unknown slug |
 | `/admin/login` | Sign in; authentication | `AuthShell`, `FormField`, passkey/password steps | Keyboard, password manager, failure/recovery |
 | `/admin/password/reset` | Recover account; authentication | `AuthShell`, `FormField` | Request, valid/expired token and confirmation |
-| `/admin/setup` | Provision fleet; setup | `WizardShell`; `AuthShell` for exceptional entry state | All nine steps, skip/resume, failed prerequisites |
+| `/admin/setup` | Provision fleet; setup | `WizardShell`; `AuthShell` for exceptional entry state | All nine steps, skip/resume, failed prerequisites; the Infrastructure runner row is the runner's own health (Check again re-probes it), never a credential's verdict; Credentials shows one badge per engine for what is stored: Not connected yet (`outline`), Waiting for check (`secondary`, neutral), Verified (`success`), Sign-in failed (`danger`, panel opens on Sign in here); the runner banner appears only on an engine the runner cannot check |
 | `/admin/[...legacy]` | Redirect old route or show 404 | `legacyTarget`, framework error handling | Mapping/query/hash preservation; unknown route recovery |
 
 ### Non-page and conditional surfaces

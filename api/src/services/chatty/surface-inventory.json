@@ -464,6 +464,7 @@
       "POST /admin/schedules",
       "POST /admin/secrets/:id/reveal",
       "POST /admin/setup/owner",
+      "POST /admin/setup/runner-health",
       "POST /admin/setup/wizard",
       "POST /admin/watchdogs",
       "POST /admin/quota-stops/:id/resume",

@@ -205,7 +205,7 @@ describe('SetupStatusService', () => {
     it('passes on a healthy runner while the stored credential failed its check', async () => {
       // An expired login: the worker wrote the verdict; boot found the runner healthy.
       const memory = installation({ versions: [row('runner_state', 'fail'), row('runner_last_fail', at), row('runner_health', 'ok')] });
-      expect(await runnerCheck(memory)).toMatchObject({ ok: true, detail: 'healthy for Codex' });
+      expect(await runnerCheck(memory)).toMatchObject({ ok: true, detail: 'last probe healthy for Codex' });
       expect((await service(memory, runnerEnv).readiness()).checks.find((check) => check.id === 'runner')?.ok).toBe(true);
     });
 
@@ -243,7 +243,7 @@ describe('SetupStatusService', () => {
 
     it('reads the wizard\'s engines, not DEFAULT_HOST_ENGINES', async () => {
       const memory = installation({ versions: [wizardRow(['claude']), row('runner_health', 'fail'), row('runner_health_claude', 'ok')] });
-      expect(await runnerCheck(memory, { DEFAULT_HOST_ENGINES: 'codex' })).toMatchObject({ ok: true, detail: 'healthy for Claude' });
+      expect(await runnerCheck(memory, { DEFAULT_HOST_ENGINES: 'codex' })).toMatchObject({ ok: true, detail: 'last probe healthy for Claude' });
     });
 
     it('says the health was never probed rather than failing an engine', async () => {

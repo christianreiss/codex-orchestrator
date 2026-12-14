@@ -321,7 +321,7 @@ export class SetupStatusService {
     const health = engines.map((engine) => ({ engine, ...readRunnerHealth(snapshot, engine) }));
     const unhealthy = health.filter((entry) => entry.state !== 'ok');
     if (unhealthy.length === 0) {
-      return { id: 'runner', label: 'Auth runner', ok: true, critical: true, detail: engines.length > 0 ? `healthy for ${labels(engines)}` : 'healthy' };
+      return { id: 'runner', label: 'Auth runner', ok: true, critical: true, detail: engines.length > 0 ? `last probe healthy for ${labels(engines)}` : 'last probe healthy' };
     }
     const unprobed = unhealthy.every((entry) => entry.state === null);
     return {
