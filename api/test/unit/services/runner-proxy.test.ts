@@ -16,23 +16,30 @@ import { memoryOwner, persisted } from '../../helpers/memory-owner.js';
 import type { Env } from '../../../src/env.js';
 import { sha256Hex } from '../../../src/security/hash.js';
 
+/**
+ * The worker writes "fail" telemetry when the credential it probed failed, so
+ * each engine's row carries the verdict its telemetry names; the status reads
+ * the verdict from the row and only the times from telemetry.
+ */
 function statusFromVersions(entries: Record<string, string>) {
+  const row = (id: number, engine: 'codex' | 'claude', suffix: '' | '_claude') => {
+    const state = entries[`runner_state${suffix}`];
+    if (state === 'fail')
+      return canonicalRow({ id, engine, verificationState: 'failed', checkedAt: entries[`runner_last_fail${suffix}`] ?? null });
+    if (state === 'pending') return canonicalRow({ id, engine, verificationState: 'pending', checkedAt: null });
+    return canonicalRow({ id, engine });
+  };
   const svc = makeRunnerProxy(readyRunnerEnv(), {
-    // Telemetry is only projected for an engine that has verified canonical
-    // auth, so both engines need a row for these to say anything.
-    runnerValidation: fakeRunnerValidation({
-      codex: canonicalRow({ id: 1, engine: 'codex' }),
-      claude: canonicalRow({ id: 2, engine: 'claude' }),
-    }),
+    runnerValidation: fakeRunnerValidation({ codex: row(1, 'codex', ''), claude: row(2, 'claude', '_claude') }),
     readTelemetry: async () => new Map(Object.entries(entries)),
   });
   return svc.status();
 }
 
 describe('RunnerProxyService.status', () => {
-  it('includes verified Kimi telemetry without inventing a login expiry', async () => {
+  it('includes a failed Kimi credential without inventing a login expiry', async () => {
     const svc = makeRunnerProxy(readyRunnerEnv(), {
-      runnerValidation: fakeRunnerValidation({ kimi: canonicalRow({ engine: 'kimi', auth: {
+      runnerValidation: fakeRunnerValidation({ kimi: canonicalRow({ engine: 'kimi', verificationState: 'failed', checkedAt: '2026-11-12T10:00:00Z', auth: {
         kimi_code: { access_token: 'test-access', expires_at: 2000000000, expires_in: 900 }, device_id: 'a'.repeat(32), last_refresh: '2026-11-12T10:00:00Z',
       } }) }),
       readTelemetry: async () => new Map([
@@ -43,7 +50,7 @@ describe('RunnerProxyService.status', () => {
     const status = await svc.status();
     expect(status.state).toBe('fail');
     expect(status.last_run).toBe('2026-11-12T10:00:00Z');
-    expect(status.last_error).toContain('Kimi runner failed');
+    expect(status.last_error).toBe('Kimi credential failed its check');
     expect(status.engines?.kimi).toMatchObject({ state: 'fail', login_expiry: { state: 'not_applicable', expires_at: null } });
   });
 
@@ -144,7 +151,7 @@ describe('RunnerProxyService.status', () => {
       runner_last_ok_claude: '2026-05-20T10:09:49Z',
     });
     expect(s.state).toBe('fail');
-    expect(s.last_error).toBe('Codex runner failed at 2026-05-20T10:09:50Z');
+    expect(s.last_error).toBe('Codex credential failed its check');
   });
 
   it('folds a failing Claude engine into a fail state even when Codex is ok', async () => {
@@ -157,7 +164,7 @@ describe('RunnerProxyService.status', () => {
       runner_last_fail_claude: '2026-05-20T10:09:49Z',
     });
     expect(s.state).toBe('fail');
-    expect(s.last_error).toBe('Claude runner failed at 2026-05-20T10:09:49Z');
+    expect(s.last_error).toBe('Claude credential failed its check');
   });
 
   it('joins both engine failure labels when both engines fail', async () => {
@@ -169,11 +176,11 @@ describe('RunnerProxyService.status', () => {
     });
     expect(s.state).toBe('fail');
     expect(s.last_error).toBe(
-      'Codex runner failed at 2026-05-20T10:09:50Z; Claude runner failed at 2026-05-20T10:09:49Z',
+      'Codex credential failed its check; Claude credential failed its check',
     );
   });
 
-  it('reports a null last_error when the failing engine has no last_fail timestamp', async () => {
+  it('names a failure without a time when the failing engine has no check time', async () => {
     const s = await statusFromVersions({
       runner_state: 'fail',
       runner_last_check: '2026-05-20T10:09:50Z',
@@ -181,7 +188,17 @@ describe('RunnerProxyService.status', () => {
       runner_last_ok_claude: '2026-05-20T10:09:49Z',
     });
     expect(s.state).toBe('fail');
-    expect(s.last_error).toBeNull();
+    expect(s.last_error).toBe('Codex credential failed its check');
+  });
+
+  // OVERVIEW-05 case B in its simplest form: the row is verified, the head's telemetry says fail.
+  it('reports a verified credential ok even while its telemetry still says fail', async () => {
+    const svc = makeRunnerProxy(readyRunnerEnv(), {
+      runnerValidation: fakeRunnerValidation({ codex: canonicalRow({ id: 1, checkedAt: '2026-05-20T11:00:00Z' }) }),
+      readTelemetry: async () => new Map([['runner_state', 'fail'], ['runner_last_fail', '2026-05-20T10:09:50Z']]),
+    });
+    const s = await svc.status();
+    expect(s.engines?.codex).toMatchObject({ state: 'ok', last_check: '2026-05-20T11:00:00Z', last_fail: null, last_error: null });
   });
 
   it('reports ok when only one engine is ok and neither fails', async () => {
@@ -194,10 +211,11 @@ describe('RunnerProxyService.status', () => {
     expect(s.last_error).toBeNull();
   });
 
-  it('reports idle when neither engine is ok or fail', async () => {
+  it('reports idle while every credential waits for its first check', async () => {
     const s = await statusFromVersions({
       runner_state: 'pending',
       runner_last_check: '2026-05-20T10:09:50Z',
+      runner_state_claude: 'pending',
     });
     expect(s.state).toBe('idle');
     expect(s.last_error).toBeNull();

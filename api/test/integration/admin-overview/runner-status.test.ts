@@ -89,7 +89,7 @@ describe('runner endpoints', () => {
       {
         runnerValidation: fakeRunnerValidation({
           codex: canonicalRow({ id: 1, engine: 'codex' }),
-          claude: canonicalRow({ id: 2, engine: 'claude' }),
+          claude: canonicalRow({ id: 2, engine: 'claude', verificationState: 'failed', checkedAt: '2026-06-05T07:05:00Z' }),
         }),
         readTelemetry: async () =>
           new Map([
@@ -110,6 +110,6 @@ describe('runner endpoints', () => {
     expect(status.engines?.codex.last_run).toBe('2026-06-05T07:00:00Z');
     expect(status.engines?.claude.state).toBe('fail');
     expect(status.engines?.claude.last_run).toBe('2026-06-05T07:05:00Z');
-    expect(status.engines?.claude.last_error).toContain('Claude runner failed');
+    expect(status.engines?.claude.last_error).toBe('Claude credential failed its check');
   });
 });

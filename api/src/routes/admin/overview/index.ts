@@ -34,6 +34,7 @@ import { DashboardStatsService } from '../../../services/dashboard-stats.js';
 import {
   RunnerProxyService,
   assertNoRunRequestFields,
+  createAccountLabelReader,
   createRunnerTelemetryReader,
   createSeedTokenStore,
   type RunnerRunRequest,
@@ -206,6 +207,7 @@ export async function registerAdminOverviewRoutes(
     seedTokens: createSeedTokenStore(ctx.db),
     readTelemetry: createRunnerTelemetryReader(ctx.db),
     poolAccountIds: (engine) => enabledProviderAccountIds(ctx.db, engine),
+    accountLabel: createAccountLabelReader(ctx.db),
   });
   const adminEventsService = createAdminEventsService(ctx.db);
 

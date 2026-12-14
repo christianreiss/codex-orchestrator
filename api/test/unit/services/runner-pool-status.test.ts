@@ -25,6 +25,7 @@ import { SetupStatusService } from '../../../src/services/setup-status.js';
 import { createDbFake, type DbFake } from '../../helpers/db-fake.js';
 import { memoryOwner } from '../../helpers/memory-owner.js';
 import { fakeAuthStore, makeRunnerProxy, readyRunnerEnv } from '../../helpers/runner-proxy-factory.js';
+import { createAccountLabelReader } from '../../../src/services/runner-proxy.js';
 import { sha256Hex } from '../../../src/security/hash.js';
 
 const keyring = Keyring.fromEnv({ ENCRYPTION_ACTIVE_KEY: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=' } as never);
@@ -74,18 +75,20 @@ function pool(first: { state: 'enabled' | 'paused'; verification: 'verified' | '
   );
 }
 
-function runner(db: DbFake | Database, onVerify?: (input: unknown) => void) {
+const OK_TELEMETRY = {
+  runner_state: 'ok',
+  runner_last_check: '2026-11-02T09:00:00Z',
+  runner_last_ok: '2026-11-02T09:00:00Z',
+};
+
+function runner(db: DbFake | Database, onVerify?: (input: unknown) => void, telemetry: Record<string, string> = OK_TELEMETRY) {
   const database = db as unknown as Database;
   return makeRunnerProxy(readyRunnerEnv(), {
     runnerValidation: createRunnerValidationService({ db: database, keyring }),
     authStore: fakeAuthStore({}, onVerify),
     poolAccountIds: (engine) => enabledProviderAccountIds(database, engine),
-    readTelemetry: async () =>
-      new Map([
-        ['runner_state', 'ok'],
-        ['runner_last_check', '2026-11-02T09:00:00Z'],
-        ['runner_last_ok', '2026-11-02T09:00:00Z'],
-      ]),
+    accountLabel: createAccountLabelReader(database),
+    readTelemetry: async () => new Map(Object.entries(telemetry)),
   });
 }
 
@@ -97,9 +100,13 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-async function setupCodexAuth(db: DbFake | Database): Promise<boolean> {
+async function setupStatus(db: DbFake | Database) {
   const env = { MIGRATIONS_DIR: dir, DATA_ROOT: dir, PUBLIC_BASE_URL: 'https://o.example' } as Env;
-  return (await new SetupStatusService(db as unknown as Database, env, keyring).status()).canonical_auth.codex;
+  return new SetupStatusService(db as unknown as Database, env, keyring).status();
+}
+
+async function setupCodexAuth(db: DbFake | Database): Promise<boolean> {
+  return (await setupStatus(db)).canonical_auth.codex;
 }
 
 describe('admin auth surfaces describe the account pool (API-AUTH-02)', () => {
@@ -154,6 +161,68 @@ describe('admin auth surfaces describe the account pool (API-AUTH-02)', () => {
     expect(await runner(db).run({}, 'codex')).toMatchObject({ status: 'fail', probed: false });
     expect((await runner(db).status()).engines?.codex).toMatchObject({ state: 'idle' });
     expect(await setupCodexAuth(db)).toBe(false);
+  });
+});
+
+/**
+ * OVERVIEW-05. The worker probes the primary head and writes the engine's
+ * telemetry from it; the Overview's credential check must still describe the
+ * engine's serving credentials.
+ */
+describe('credential check verdict over the account pool (OVERVIEW-05)', () => {
+  const FAIL_TELEMETRY = {
+    runner_state: 'fail',
+    runner_last_check: '2026-11-03T09:00:00Z',
+    runner_last_fail: '2026-11-03T09:00:00Z',
+    runner_last_ok: '2026-10-30T09:00:00Z',
+  };
+
+  // Case A: every credential of the engine failed. The worst state must not read as "Not checked yet".
+  it('case A: reports an engine whose every credential failed as fail, naming the account and reason', async () => {
+    const db = pool({ state: 'enabled', verification: 'failed' }, false);
+    const status = await runner(db, undefined, FAIL_TELEMETRY).status();
+    expect(status.engines?.codex).toMatchObject({
+      state: 'fail',
+      last_fail: '2026-11-01T08:00:00Z',
+      last_check: '2026-11-01T08:00:00Z',
+      last_error: 'Codex credential of ChatGPT 1 failed its check: expired',
+    });
+    expect(status.state).toBe('fail');
+    // SETUP-06: the setup step says the credential failed, not that none was added.
+    expect((await setupStatus(db)).credentials.codex).toBe('failed');
+  });
+
+  // Case B: the head failed, another enabled account is verified and serving.
+  it('case B: reports the engine ok from the serving account and hides the head failure', async () => {
+    const db = pool({ state: 'enabled', verification: 'failed' });
+    const status = await runner(db, undefined, FAIL_TELEMETRY).status();
+    expect(status.engines?.codex).toMatchObject({
+      state: 'ok',
+      last_check: '2026-11-02T08:00:00Z',
+      last_ok: '2026-11-02T08:00:00Z',
+      last_fail: null,
+      last_error: null,
+    });
+    expect(status.state).toBe('ok');
+    expect((await setupStatus(db)).credentials.codex).toBe('verified');
+  });
+
+  it('keeps an engine with a credential waiting for its first check idle, not failed', async () => {
+    const waiting = { ...payload(2, 2, 'verified', '2026-11-02T08:00:00Z'), verificationState: 'pending', verificationCheckedAt: null };
+    const db = createDbFake(
+      new Map<unknown, Record<string, unknown>[]>([
+        [providerAccounts, [account(1, 'enabled'), account(2, 'enabled')]],
+        [authPayloads, [payload(1, 1, 'failed', '2026-11-01T08:00:00Z'), waiting]],
+        [authCanonicalHeads, [{ engine: 'codex', payloadId: 1, generation: 1, updatedAt: '2026-11-01T08:00:00Z' }]],
+      ]),
+    );
+    expect((await runner(db, undefined, FAIL_TELEMETRY).status()).engines?.codex).toMatchObject({ state: 'idle' });
+    expect((await setupStatus(db)).credentials.codex).toBe('pending');
+  });
+
+  it('reports no stored credential when the only one belongs to a paused account', async () => {
+    const db = pool({ state: 'paused', verification: 'verified' }, false);
+    expect(await setupStatus(db)).toMatchObject({ canonical_auth: { codex: false }, credentials: { codex: 'none' } });
   });
 });
 

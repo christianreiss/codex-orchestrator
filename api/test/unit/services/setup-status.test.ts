@@ -186,13 +186,121 @@ describe('SetupStatusService', () => {
 
   it('leaves an engine switched off with a padded value out of the runner check', async () => {
     const row = (name: string, version: string) => ({ name, version, updatedAt: '2026-09-23T00:00:00Z' });
-    const memory = installation({ versions: [row('runner_state', 'ok'), row('grok_engine_disabled', 'TRUE ')] });
+    const memory = installation({ versions: [row('runner_health', 'ok'), row('runner_health_grok', 'fail'), row('grok_engine_disabled', 'TRUE ')] });
     const status = await service(memory, {
       AUTH_RUNNER_URL: 'http://runner.invalid',
       AUTH_RUNNER_SHARED_SECRET: 'fixture',
       DEFAULT_HOST_ENGINES: 'codex,grok',
     }).status();
     expect(status.checks.find((check) => check.id === 'runner')?.ok).toBe(true);
+  });
+
+  describe('runner health is not a credential verdict (SETUP-01)', () => {
+    const at = '2026-12-01T08:00:00Z';
+    const row = (name: string, version: string) => ({ name, version, updatedAt: at });
+    const runnerEnv = { AUTH_RUNNER_URL: 'http://runner.example/verify', AUTH_RUNNER_SHARED_SECRET: 'fixture' };
+    const runnerCheck = async (memory: MemoryOwner, env: Partial<Env> = {}) =>
+      (await service(memory, { ...runnerEnv, ...env }).status()).checks.find((check) => check.id === 'runner');
+
+    it('passes on a healthy runner while the stored credential failed its check', async () => {
+      // An expired login: the worker wrote the verdict; boot found the runner healthy.
+      const memory = installation({ versions: [row('runner_state', 'fail'), row('runner_last_fail', at), row('runner_health', 'ok')] });
+      expect(await runnerCheck(memory)).toMatchObject({ ok: true, detail: 'last probe healthy for Codex' });
+      expect((await service(memory, runnerEnv).readiness()).checks.find((check) => check.id === 'runner')?.ok).toBe(true);
+    });
+
+    it('keeps /readyz from failing on a credential that failed its check', async () => {
+      installWrapperFixture();
+      const memory = installation({ versions: [row('runner_state', 'fail'), row('runner_health', 'ok')] });
+      const app = Fastify();
+      try {
+        await registerHealthRoutes(app, {
+          db: memory.db,
+          env: { MIGRATIONS_DIR: dir, DATA_ROOT: dir, PUBLIC_BASE_URL: 'https://o.example', ...runnerEnv } as Env,
+          keyring: {} as Keyring,
+        } as RouteContext, async () => {
+          // This fixture has no migration files and no signing key; those two
+          // checks are stubbed passing, so the real runner check decides.
+          const fixtureLimited = new Set(['migrations', 'signer']);
+          const checks = (await service(memory, runnerEnv).readiness()).checks.map((check) =>
+            fixtureLimited.has(check.id) ? { ...check, ok: true } : check);
+          return { checks, critical_complete: checks.filter((check) => check.critical).every((check) => check.ok) };
+        });
+        const response = await app.inject({ method: 'GET', url: '/readyz' });
+        expect(response.json().checks).toContainEqual(expect.objectContaining({ id: 'runner', ok: true }));
+        expect(response.statusCode).toBe(200);
+      } finally {
+        await app.close();
+      }
+    });
+
+    it('fails on runner health and names the engines it cannot check', async () => {
+      const memory = installation({ versions: [row('runner_state', 'ok'), row('runner_state_claude', 'ok'), row('runner_health', 'ok'), row('runner_health_claude', 'fail')] });
+      expect(await runnerCheck(memory, { DEFAULT_HOST_ENGINES: 'codex,claude' })).toMatchObject({
+        ok: false, critical: true, detail: 'cannot check Claude credentials',
+      });
+    });
+
+    it('reads the wizard\'s engines, not DEFAULT_HOST_ENGINES', async () => {
+      const memory = installation({ versions: [wizardRow(['claude']), row('runner_health', 'fail'), row('runner_health_claude', 'ok')] });
+      expect(await runnerCheck(memory, { DEFAULT_HOST_ENGINES: 'codex' })).toMatchObject({ ok: true, detail: 'last probe healthy for Claude' });
+    });
+
+    it('says the health was never probed rather than failing an engine', async () => {
+      expect(await runnerCheck(installation())).toMatchObject({ ok: false, detail: 'health not checked yet' });
+    });
+
+    it('reports runner health per engine, and unconfigured without a runner', async () => {
+      const memory = installation({ versions: [row('runner_health', 'ok'), row('runner_health_kimi', 'fail')] });
+      expect((await service(memory, runnerEnv).status()).runner_health).toEqual({ codex: 'ok', claude: null, grok: null, kimi: 'fail' });
+      expect((await service(memory).status()).runner_health).toEqual({
+        codex: 'unconfigured', claude: 'unconfigured', grok: 'unconfigured', kimi: 'unconfigured',
+      });
+    });
+
+    it('lets /readyz re-probe a failing runner in the background, at most every 15 s', async () => {
+      const healthy = { available: true, version_matches: true };
+      const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ status: 'ok', engines: { codex: healthy, claude: healthy, grok: healthy, kimi: healthy } }) });
+      vi.stubGlobal('fetch', fetch);
+      try {
+        const stale = { name: 'runner_health', version: 'fail', updatedAt: new Date(Date.now() - 60_000).toISOString() };
+        const memory = installation({ versions: [stale] });
+        const checker = service(memory, runnerEnv);
+        // The answer never waits for the probe: it reports the stored failure.
+        expect((await checker.readiness()).checks.find((check) => check.id === 'runner')?.ok).toBe(false);
+        await vi.waitFor(() => expect(memory.owner.state.snapshot().setting('runner_health')).toBe('ok'));
+        expect((await checker.readiness()).checks.find((check) => check.id === 'runner')?.ok).toBe(true);
+        expect(fetch).toHaveBeenCalledTimes(1);
+
+        const fresh = installation({ versions: [{ ...stale, updatedAt: new Date().toISOString() }] });
+        await service(fresh, runnerEnv).readiness();
+        expect(fetch).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it('re-probes the runner on Check again and reports the fresh health', async () => {
+      const healthy = { available: true, version_matches: true };
+      const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ status: 'ok', engines: { codex: healthy, claude: healthy, grok: healthy, kimi: healthy } }) });
+      vi.stubGlobal('fetch', fetch);
+      try {
+        const memory = installation({ versions: [row('runner_health', 'fail')] });
+        const checker = service(memory, runnerEnv);
+        expect((await checker.status()).checks.find((check) => check.id === 'runner')?.ok).toBe(false);
+        const [first, second] = await Promise.all([checker.probeRunner(), checker.probeRunner()]);
+        expect(fetch).toHaveBeenCalledTimes(1); // concurrent calls share one probe
+        expect(fetch).toHaveBeenCalledWith('http://runner.example/health', expect.anything());
+        for (const status of [first, second]) {
+          expect(status.checks.find((check) => check.id === 'runner')).toMatchObject({ ok: true });
+          expect(status.runner_health.codex).toBe('ok');
+        }
+        // Health only: the probe never writes a credential verdict.
+        expect(memory.owner.state.snapshot().setting('runner_state')).toBeNull();
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
   });
 
   // The process ends with its owner, so there is no degraded answer: nothing may call the last known state ready.

@@ -153,21 +153,21 @@ describe('runner health at boot', () => {
     return stored(memory);
   }
 
-  it('records every engine with its own timestamps', async () => {
+  // SETUP-01: boot observes the runner, not a credential, so it never writes the verdict telemetry.
+  it('records every engine\'s runner health and no credential verdict', async () => {
     const rows = await boot({ ok: true, body: { status: 'ok', engines: Object.fromEntries(ENGINES.map((engine) => [engine, healthy])) } });
     for (const engine of ENGINES) {
-      expect(rows[`runner_state${suffix(engine)}`]).toBe('ok');
-      expect(rows[`runner_last_check${suffix(engine)}`]).toEqual(expect.any(String));
-      expect(rows[`runner_last_ok${suffix(engine)}`]).toBe(rows[`runner_last_check${suffix(engine)}`]);
-      expect(rows).not.toHaveProperty(`runner_last_fail${suffix(engine)}`);
+      expect(rows[`runner_health${suffix(engine)}`]).toBe('ok');
+      for (const verdict of ['runner_state', 'runner_last_check', 'runner_last_ok', 'runner_last_fail'])
+        expect(rows).not.toHaveProperty(`${verdict}${suffix(engine)}`);
     }
   });
 
   it.each(ENGINES.flatMap((engine) => [undefined, { available: false }, { available: true, version_matches: false }].map((evidence) => [engine, evidence] as const)))(
-    'marks only %s as failed when its evidence is %j',
+    'marks only %s as unhealthy when its evidence is %j',
     async (broken, evidence) => {
       const rows = await boot({ ok: true, body: { status: 'degraded', engines: Object.fromEntries(ENGINES.map((engine) => [engine, engine === broken ? evidence : healthy])) } });
-      for (const engine of ENGINES) expect(rows[`runner_state${suffix(engine)}`]).toBe(engine === broken ? 'fail' : 'ok');
+      for (const engine of ENGINES) expect(rows[`runner_health${suffix(engine)}`]).toBe(engine === broken ? 'fail' : 'ok');
     },
   );
 
@@ -175,11 +175,11 @@ describe('runner health at boot', () => {
     ['an HTTP error', { ok: false, body: { engines: Object.fromEntries(ENGINES.map((engine) => [engine, healthy])) } }],
     ['an empty answer', { ok: true, body: null }],
     ['a runner that cannot be reached', new Error('runner unreachable')],
-  ])('marks every engine as failed after %s', async (_label, answer) => {
+  ])('marks every engine as unhealthy after %s', async (_label, answer) => {
     const rows = await boot(answer);
     for (const engine of ENGINES) {
-      expect(rows[`runner_state${suffix(engine)}`]).toBe('fail');
-      expect(rows[`runner_last_fail${suffix(engine)}`]).toBe(rows[`runner_last_check${suffix(engine)}`]);
+      expect(rows[`runner_health${suffix(engine)}`]).toBe('fail');
+      expect(rows).not.toHaveProperty(`runner_state${suffix(engine)}`);
     }
   });
 });

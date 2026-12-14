@@ -32,6 +32,17 @@ export async function registerAdminSetupRoutes(app: FastifyInstance, ctx: RouteC
     return ok(status);
   });
 
+  /**
+   * "Check again" on the Infrastructure step: probe the auth runner's
+   * `/health` now and answer with the refreshed status (SETUP-01). It reads
+   * the runner only and never verifies a credential. Same guard as status,
+   * because the step runs before an owner exists; concurrent calls share one
+   * probe.
+   */
+  app.post('/admin/setup/runner-health', { preHandler: [requireAdminAfterSetup] }, async (req: FastifyRequest) => {
+    return ok(await setup.probeRunner(publicBaseUrl(req, undefined)));
+  });
+
   const ownerSchema = z.object({
     name: z.string(),
     username: z.string(),

@@ -588,6 +588,47 @@ export async function resolvePooledCanonicalPayload(
   return pooled[0] ?? head;
 }
 
+/**
+ * What an engine's stored credentials say, over the head and every enabled
+ * account (OVERVIEW-05, SETUP-06):
+ *
+ *   verified — at least one of them is verified, so the engine is served
+ *              (`row` is the one `resolvePooledCanonicalPayload` picks);
+ *   pending  — none is verified, but one waits for its first check;
+ *   failed   — none is verified or waiting, and at least one failed its check
+ *              (`row` is the most recently checked failure);
+ *   none     — nothing is stored, or only on paused or removed accounts.
+ *
+ * Pending ranks above failed: the operator has already supplied a newer
+ * credential, and the next check settles it without them.
+ */
+export type EngineCredentialState = 'verified' | 'pending' | 'failed' | 'none';
+
+export async function resolveEngineCredentialVerdict(
+  validation: Pick<RunnerValidationService, 'resolveCanonicalPayload' | 'resolvePendingQuarantine'>,
+  engine: Engine,
+  accountIds: number[],
+): Promise<{ state: EngineCredentialState; row: CanonicalPayloadRow | null }> {
+  const pooled = await resolvePooledCanonicalPayload(validation, engine, accountIds);
+  if (pooled?.verificationState === 'verified') return { state: 'verified', row: pooled };
+  const scopes: Array<number | undefined> = [undefined, ...accountIds];
+  const current = (await Promise.all(scopes.map((id) => validation.resolveCanonicalPayload(engine, id)))).filter(
+    (row): row is CanonicalPayloadRow => row !== null,
+  );
+  const quarantined = validation.resolvePendingQuarantine
+    ? (await Promise.all(scopes.map((id) => validation.resolvePendingQuarantine!(engine, id)))).filter(
+        (row): row is CanonicalPayloadRow => row !== null,
+      )
+    : [];
+  const pending = [...current, ...quarantined].find((row) => row.verificationState === 'pending');
+  if (pending) return { state: 'pending', row: pending };
+  const failed = current
+    .filter((row) => row.verificationState === 'failed')
+    .sort((a, b) => (Date.parse(b.verificationCheckedAt ?? '') || 0) - (Date.parse(a.verificationCheckedAt ?? '') || 0));
+  if (failed[0]) return { state: 'failed', row: failed[0] };
+  return { state: 'none', row: pooled };
+}
+
 export function compareCanonicalRowsNewestFirst(a: Pick<CanonicalPayloadRow, 'id' | 'lastRefresh'>, b: Pick<CanonicalPayloadRow, 'id' | 'lastRefresh'>): number {
   const aNanos = parseRfc3339Nanos(a.lastRefresh);
   const bNanos = parseRfc3339Nanos(b.lastRefresh);

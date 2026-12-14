@@ -712,6 +712,12 @@ test("first-run infrastructure can be rechecked after a host repair without leav
   let phase: "failing" | "healthy" | "unavailable" = "failing";
   let finishRequest: (() => void) | undefined;
   let delay: Promise<void> | undefined;
+  // Check again probes the auth runner first (SETUP-01), then re-reads the checks.
+  let probes = 0;
+  await page.route("**/admin/setup/runner-health", route => {
+    probes += 1;
+    return route.fulfill({ json: { status: "ok", data: {} } });
+  });
   await page.route("**/admin/setup/status", async route => {
     await delay;
     if (phase === "unavailable") {
@@ -741,6 +747,7 @@ test("first-run infrastructure can be rechecked after a host repair without leav
   finishRequest!();
   await expect(page.getByText("Five verified platforms")).toBeVisible();
   await expect(next).toBeEnabled();
+  expect(probes).toBe(1);
 
   phase = "unavailable";
   await page.keyboard.press("Enter");
@@ -2212,6 +2219,33 @@ test("setup saves a Grok-only fleet choice and offers subscription credentials",
   await expect(page.getByText("Grok subscription login JSON", { exact: true })).toBeVisible();
   await expect(page.getByText("xAI API key", { exact: true })).toHaveCount(0);
   expect(writes).toContainEqual({ last_step: "auth", engines: ["grok"] });
+});
+
+test("setup credentials name each engine's state and show the runner banner only where the runner cannot check", async ({ page }) => {
+  await installFixtures(page, path => {
+    if (path === "/admin/setup/status") return {
+      setup_complete: true, critical_complete: true, owner_created: true, checks: [], next_actions: [], warnings: [],
+      canonical_auth: { codex: false, claude: false, grok: true, kimi: false },
+      // SETUP-06: a stored credential is not "not added" just because it is not verified.
+      credentials: { codex: "failed", claude: "pending", grok: "verified", kimi: "none" },
+      // SETUP-01: the runner's own health per engine, independent of the credential verdicts above.
+      runner_health: { codex: "ok", claude: "fail", grok: "ok", kimi: "ok" },
+      default_engines: ["codex", "claude", "grok", "kimi"],
+      wizard: { engines: ["codex", "claude", "grok", "kimi"], last_step: "auth", completed_at: null, dismissed_at: null },
+    };
+  });
+  await page.goto("/admin/setup?step=auth");
+  const panel = (engine: string) => page.getByTestId(`setup-auth-${engine}`);
+  await expect(panel("codex").getByText("Sign-in failed", { exact: true })).toBeVisible();
+  await expect(panel("codex")).toContainText("failed its check with the provider");
+  await expect(panel("claude").getByText("Waiting for check", { exact: true })).toBeVisible();
+  await expect(panel("grok").getByText("Verified", { exact: true })).toBeVisible();
+  await expect(panel("kimi").getByText("Not connected yet", { exact: true })).toBeVisible();
+  await expect(page.getByText("Not added yet")).toHaveCount(0);
+  // A failed credential is not a runner outage: only Claude, whose runner check is unhealthy, gets the banner.
+  await expect(panel("claude").getByText("The auth runner cannot check Claude credentials")).toBeVisible();
+  await expect(panel("codex").getByText(/auth runner cannot check/)).toHaveCount(0);
+  await expect(page.getByText(/auth runner cannot check/)).toHaveCount(1);
 });
 
 test("messaging shows all sixteen engine directions", async ({ page }) => {

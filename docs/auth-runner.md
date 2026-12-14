@@ -21,7 +21,7 @@ walks `app.routes` and fails when a registered `METHOD /path` is missing from
 the list below, and when the list names a route the runner does not serve, so a
 new route has to be documented here before it can ship.
 
-- `GET /health` returns `status` (`ok` / `degraded`), `required_engines`, a `problems` list, and per-engine `available`, `binary`, `version`, `expected_version`, and `version_matches`. `available` means the binary resolved *and* answered `--version`; it is not a `which` lookup. Used by Docker health checks and by the API boot check, which reads each engine's entry on its own rather than the top-level `status` — one drifted CLI must not mark another engine dead.
+- `GET /health` returns `status` (`ok` / `degraded`), `required_engines`, a `problems` list, and per-engine `available`, `binary`, `version`, `expected_version`, and `version_matches`. `available` means the binary resolved *and* answered `--version`; it is not a `which` lookup. Used by Docker health checks and by the API's runner health probe (at boot and on setup's "Check again"), which records `runner_health[_<engine>]` and reads each engine's entry on its own rather than the top-level `status` — one drifted CLI must not mark another engine dead.
 - `POST /verify` validates Codex credentials. Body: `auth_json` (required object) and `timeout_seconds` (optional float).
 - `POST /verify-kimi` validates canonical Kimi subscription credentials with access-only `GET {base_url}/usages`, without redirects or OAuth refresh; the access-only projection includes the canonical numeric expiry for the runner lifetime check. The refresh grant stays on the API. This route returns `kimi_version` and `auth_readback: "unchanged"`. Never returns `updated_auth`.
 - `POST /verify-grok` validates modern Grok subscription OIDC through the fixed read-only user metadata endpoint, without native execution or OAuth refresh. Same request body as `/verify`; returns `grok_version` and allowlisted provider metadata. Legacy web-login and metered API-key auth are rejected.
@@ -228,7 +228,7 @@ aliases, nested `tokens` API-key aliases, then the derived `auths` entry.
 ## How the API uses it (`api/src/services/host-auth.ts` + `api/src/services/runner-client.ts`)
 
 - Runner is enabled only when `AUTH_RUNNER_URL` is a non-empty string; otherwise the runner client is not created.
-- API boot checks probe the runner's derived `/health` endpoint once for per-engine telemetry. Credential verification itself sends one `POST` directly to `/verify` or `/verify-claude`; transport/parse/HTTP failures are non-definitive and report `reachable=false` only for an actual transport/provider-unreachable signal.
+- API boot checks probe the runner's derived `/health` endpoint once for per-engine runner health (`runner_health[_<engine>]`), and setup's "Check again" probes it again; neither writes the credential-verdict telemetry. Credential verification itself sends one `POST` directly to `/verify` or `/verify-claude`; transport/parse/HTTP failures are non-definitive and report `reachable=false` only for an actual transport/provider-unreachable signal.
 - Runner request payload includes only `auth_json` and `timeout_seconds`. When `AUTH_RUNNER_SHARED_SECRET` is set, the client also sends `X-Runner-Auth`. The API HTTP transport allows an additional bounded six-second response/readback grace beyond the native probe deadline; this lets a timed-out CLI return any rotated credential bytes safely instead of losing them at the transport boundary.
 - Large payloads: Linux caps one command-line argument at 128 KiB, which a long conversation or a tool catalog passes easily. Above 96 KiB (`ARGV_SAFE_BYTES`) Claude gets its system prompt through `--system-prompt-file` and the transcript on stdin (no trailing prompt argument), and Codex reads the transcript from stdin (`codex exec … -- -`); both files are `0600` in the private exec HOME and go with it. Grok reads prompt (`--prompt-file`) and system prompt (`--system-prompt-file`) from such files at any size, and a Claude web search turn does the same through stdin and `--system-prompt-file`. Kimi's gateway cap is 100,000 bytes for prompt plus system (below).
 - OpenAI-compatible `/exec` request payload includes `auth_json`, `prompt`, `images[]`, `model`, `engine`, `timeout_seconds`, and whichever of `max_tokens`, `temperature`, `top_p`, `system`, and `stop_sequences` the caller supplied; the Anthropic-compatible adapter can additionally send `top_k`. When `model` is present the runner invokes `codex exec --model <id> ...`, and each image is materialized to a temp file then passed through as `--image <file>`.
@@ -311,15 +311,17 @@ aliases, nested `tokens` API-key aliases, then the derived `auths` entry.
     fresh canonical (rotation-safe) and picked up by the next retrieve. After a
     stale live probe reaches the runner, the worker also updates the engine-scoped
     runner telemetry (`runner_last_ok[_claude]` or `runner_last_fail[_claude]`),
-    so the admin runner card reflects the background auth-readiness check rather
-    than only boot-time or manual checks.
+    so the admin runner card can date the background credential check rather
+    than only manual checks.
 - Successful `store` responses always include `runner_applied`,
   `verification_state:"verified"`, and verified canonical `auth`. Quarantined
   pending/failed payloads are internal history and are never returned as auth.
 - The auth-verification worker is timer-driven, not request-driven; wrapper
   startup does not wait for stale canonical auth to be re-probed.
 - Recovery when `runner_state=fail`: there is no separate backoff; the next
-  boot check, verification-worker pass or manual trigger probes again. Recovery failures are logged; they block new stores but do not
+  verification-worker pass or manual trigger probes again. `runner_state=fail`
+  is a credential's verdict, not the runner's health: it never fails the setup
+  `runner` check or `/readyz`, which read `runner_health`. Recovery failures are logged; they block new stores but do not
   invalidate a still-current verified head.
 - Manual trigger `POST /admin/runner/run` forces one Codex verification pass and
   `POST /admin/runner/run-claude` one Claude pass. Both take **no request body
@@ -339,7 +341,7 @@ aliases, nested `tokens` API-key aliases, then the derived `auths` entry.
   ever returned.
   Claude Code OAuth/account-login payloads are checked with a native Claude CLI
   probe instead of treating the OAuth access token as a public Anthropic API key.
-- Runner telemetry stored in `versions`: `runner_state`, `runner_last_ok`, `runner_last_fail`, `runner_last_check` (set only when the runner request was reachable or a background auth probe produced a final provider verdict), plus the Claude-suffixed equivalents. Those four are the whole set — there is no boot-id or preflight marker.
+- Credential-verdict telemetry stored in `versions`: `runner_state`, `runner_last_ok`, `runner_last_fail`, `runner_last_check` (set only when a credential check produced a final provider verdict or gateway traffic proved the credential), plus the engine-suffixed equivalents. Runner health is the separate `runner_health[_<engine>]` (`ok|fail`, from `/health`). There is no boot-id or preflight marker.
 
 ## Network and IP notes
 

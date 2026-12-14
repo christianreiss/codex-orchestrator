@@ -65,10 +65,10 @@ Diagnosis: `bin/install.sh doctor` maps each failing check to the command that f
 
 | Step | What it asks | Blocking |
 |---|---|---|
-| Infrastructure | Nothing — it reports the six critical checks (`database`, `migrations`, `runner`, `signer`, `wrappers`, `public_base_url`) and the command that fixes each. After a host repair, choose **Check again**. Continue unlocks when all six pass. | **yes** |
+| Infrastructure | Nothing — it reports the six critical checks (`database`, `migrations`, `runner`, `signer`, `wrappers`, `public_base_url`) and the command that fixes each. The `runner` check is the auth runner's own health for the engines you run, not a stored credential: an expired login never fails it. After a host repair, choose **Check again**, which probes the runner again before re-reading the checks. Continue unlocks when all six pass. | **yes** |
 | Owner | The one-time first-owner claim, which issues the session inline. | **yes** |
 | Engines | Codex, Claude, both, or neither. Drives the next step. | no |
-| Credentials | One canonical credential per selected engine. Disappears from the rail entirely when the answer was "neither". | no |
+| Credentials | One canonical credential per selected engine. Each engine's badge says what is stored: **Not connected yet**, **Waiting for check** (stored, the provider check is still to come), **Verified**, or **Sign-in failed** (the stored login was rejected, so the panel opens on **Sign in here**). Disappears from the rail entirely when the answer was "neither". | no |
 | Fleet defaults | Model and reasoning effort — **and the write that activates MCP**. | no |
 | Agent policy | Shows the seeded fleet policy; optional house rules are appended to it. | no |
 | Modules | Projects and Secrets, both off until enabled. | no |
@@ -191,7 +191,7 @@ Hosts cannot fetch auth until the orchestrator has its own copy. One shared form
 
 The GET twin at `/seed/auth/{token}` returns an executable shell script that reads your local credential file and POSTs it back.
 
-Every candidate is verified against the live provider before it is stored, and the panel reports which of the three outcomes happened rather than a blanket success: `POST /admin/auth/upload` answers 200 even when the live runner probe leaves a candidate `pending` or `failed`, and the setup checklist counts only **verified** credentials — so a stored-but-unverified value keeps the step open. When the auth runner itself is down the panel says so up front instead of letting every attempt fail with an identical 503.
+Every candidate is verified against the live provider before it is stored, and the panel reports which of the three outcomes happened rather than a blanket success: `POST /admin/auth/upload` answers 200 even when the live runner probe leaves a candidate `pending` or `failed`, and the setup checklist counts only **verified** credentials — so a stored-but-unverified value keeps the step open. When the auth runner itself cannot check an engine's credentials (its last health probe failed) that engine's panel says so up front instead of letting every attempt fail; a credential that merely failed its own check does not trigger that warning.
 
 ## Registering a host
 

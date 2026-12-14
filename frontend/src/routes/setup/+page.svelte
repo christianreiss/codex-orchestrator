@@ -38,6 +38,7 @@
   import HostStep from "#lib/components/setup/HostStep.svelte";
   import {
     SETUP_STEPS,
+    createProbeRunnerMutation,
     createSetupWizardMutation,
     defaultEnginesOf,
     isSetupStep,
@@ -50,6 +51,9 @@
   const qc = useQueryClient();
   const status = setupStatusQuery();
   const wizardMutation = createSetupWizardMutation(qc);
+  // "Check again" probes the auth runner before re-reading, so a repaired runner clears without a restart.
+  const probeRunner = createProbeRunnerMutation();
+  const rechecking = $derived(status.isFetching || probeRunner.isPending);
 
 
   let current = $state<SetupStep>("infrastructure");
@@ -79,12 +83,9 @@
   );
   const infrastructureBlock = $derived(
     status.isPaused ? "Reconnect to check the infrastructure." :
-    status.isFetching ? "Wait for the current check to finish." :
+    rechecking ? "Wait for the current check to finish." :
     status.isError ? "Check again to verify the current infrastructure." :
     criticalFailing ? "Fix the failing checks on the host first." : undefined,
-  );
-  const runnerHealthy = $derived(
-    (data?.checks ?? []).find((check) => check.id === "runner")?.ok ?? true,
   );
 
   const order = (step: SetupStep): number => SETUP_STEPS.indexOf(step);
@@ -277,6 +278,12 @@
     void status.refetch();
   });
 
+  /** Probe the runner, then re-read every check; a failed probe still re-reads the rest. */
+  function recheck(): void {
+    probeRunner.reset();
+    probeRunner.mutate(undefined, { onSettled: () => void status.refetch({ cancelRefetch: false }) });
+  }
+
   /** One placeholder for every "nothing to show yet" state. */
   const gate = $derived.by<{ kind: "error" | "wait"; message: string } | null>(() => {
     if (unauthorized) return { kind: "wait", message: "Your session has ended. Redirecting to sign in…" };
@@ -320,9 +327,9 @@
     {#if current === "infrastructure"}
       <InfrastructureStep
         checks={data.checks} warnings={data.warnings}
-        checking={status.isFetching} paused={status.isPaused}
-        refreshError={status.error?.message ?? null}
-        onRecheck={() => void status.refetch({ cancelRefetch: false })}
+        checking={rechecking} paused={status.isPaused}
+        refreshError={probeRunner.error?.message ?? status.error?.message ?? null}
+        onRecheck={recheck}
       />
     {:else if current === "owner"}
       <OwnerStep
@@ -334,7 +341,7 @@
     {:else if current === "engines"}
       <EnginesStep bind:engines />
     {:else if current === "auth"}
-      <AuthStep bind:this={authStep} {engines} canonical={data.canonical_auth} {runnerHealthy} />
+      <AuthStep bind:this={authStep} {engines} status={data} />
     {:else if current === "defaults"}
       <DefaultsStep bind:this={defaultsStep} {engines} />
     {:else if current === "policy"}
