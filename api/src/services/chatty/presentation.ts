@@ -486,7 +486,7 @@ interface Draft {
 type Presenter = (args: Record<string, unknown>, before: unknown, target: NonNullable<ChattyPreview['target']> | null) => Draft;
 
 const HOST_TOGGLES: Record<string, { column: string; label: string; on: string; off: string }> = {
-  host_vip: { column: 'vip', label: 'VIP', on: 'quota limits only warn for this host', off: 'ordinary quota enforcement applies again' },
+  host_vip: { column: 'vip', label: 'VIP', on: 'quota limits only warn for this host, and while System Spawn is on its agents may register new hosts', off: 'ordinary quota enforcement applies again' },
   host_roaming: { column: 'allowRoamingIps', label: 'Roaming IPs', on: 'the host may authenticate from changing IP addresses', off: 'the host is bound to its registered IP address again' },
   host_secure: { column: 'secure', label: 'Secure host', on: 'the host may keep credentials on disk between runs', off: 'the host purges local credentials after each run' },
   host_curl_insecure: { column: 'curlInsecure', label: 'Skip TLS verification', on: 'the host stops verifying the server’s TLS certificate', off: 'the host verifies the server’s TLS certificate again' },

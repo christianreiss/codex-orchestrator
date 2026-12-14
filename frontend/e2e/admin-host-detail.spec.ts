@@ -23,7 +23,7 @@ async function fixture(page: Page, overrides = false, manage = true, singleEngin
     if (!req.headers().accept?.includes('application/json')) return route.continue();
     const path = new URL(req.url()).pathname.replace(/\/admin\/engines\/active$/, "/admin/engines/state");
     const json = (data: unknown) => route.fulfill({ json: { status: 'ok', data } });
-    if (path === '/admin/auth/status') return json({ authenticated: true, enforced: true, user: { id: 1, username: 'operator', roles: [manage ? 'owner' : 'viewer'] }, capabilities: ['admin.read', 'hosts.read', 'settings.read', ...(manage ? ['hosts.manage', 'agent_messaging.manage'] : [])] });
+    if (path === '/admin/auth/status') return json({ authenticated: true, enforced: true, user: { id: 1, username: 'operator', roles: [manage ? 'owner' : 'viewer'] }, capabilities: ['admin.read', 'hosts.read', 'settings.read', ...(manage ? ['hosts.manage', 'hosts.security_transition', 'agent_messaging.manage'] : [])] });
     if (path === '/admin/setup/status') return json({ setup_complete: true, critical_complete: true, checks: [], next_actions: [], wizard: { completed_at: stamp } });
     if (path === '/admin/ws/info') return json({ enabled: true, url: 'ws://127.0.0.1:4173/host-detail-ws' });
     if (path === '/admin/hosts/1/rtk') return json({ engines: Object.fromEntries(['codex','claude','grok','kimi'].map(engine => [engine, { enabled:false, fleet:false, override:null, source:'fleet', policy_revision:null, assigned:!singleEngine || engine === 'codex', adapter_mode:'instructions', observation:null }])) });
@@ -39,6 +39,8 @@ async function fixture(page: Page, overrides = false, manage = true, singleEngin
       return json(daemon);
     }
     if (path === '/admin/hosts/1/engines' && req.method() === 'POST') { writes.push({ path, value: req.postDataJSON() }); return json({ host }); }
+    if (path === '/admin/hosts/1/vip' && req.method() === 'POST') { const value = req.postDataJSON(); writes.push({ path, value }); Object.assign(host, { vip: value.vip }); return json({ host }); }
+    if (path === '/admin/host-spawn/state') return json({ enabled: true, vip_required: true });
     if (path === '/admin/host-daemons') return json({ hosts: [daemon] });
     if (path === '/admin/insecure-approvals/pending') return json({ requests: [] });
     return json(SECTION_FIXTURES.has(path) ? adminFixture(path) : {});
@@ -186,6 +188,33 @@ test('changing an engine keeps the switched-off assignment the host carries', as
   await expect(page.getByRole('switch', { name: 'Grok engine', exact: true })).toHaveCount(0);
   await page.getByRole('switch', { name: 'Claude engine', exact: true }).click();
   await expect.poll(() => writes.find(w => w.path === '/admin/hosts/1/engines')?.value).toEqual({ engines: ['codex', 'grok', 'kimi'] });
+});
+
+test('turning VIP on names both effects and asks first; a cancel leaves it off', async ({ page }) => {
+  const { writes } = await fixture(page);
+  await page.goto('/admin/hosts/1');
+  await openAdvanced(page);
+  const vip = page.getByRole('switch', { name: 'Priority host (VIP)', exact: true });
+  await expect(page.getByText('While System Spawn is on, agents on this host may also register new hosts.', { exact: false })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'System Spawn setting', exact: true })).toHaveAttribute('href', '/admin/settings?group=hosts#host-spawn');
+  await vip.click();
+  const dialog = page.getByRole('dialog', { name: 'Make workstation.example.test a priority host?' });
+  await expect(dialog).toContainText('agents on this host may also register new hosts');
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(vip).toHaveAttribute('aria-checked', 'false');
+  expect(writes.filter(w => w.path === '/admin/hosts/1/vip')).toEqual([]);
+  await vip.click();
+  await dialog.getByRole('button', { name: 'Make priority host', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect.poll(() => writes.filter(w => w.path === '/admin/hosts/1/vip').map(w => w.value)).toEqual([{ vip: true }]);
+});
+
+test('without the security-transition capability VIP cannot be turned on', async ({ page }) => {
+  await fixture(page);
+  await page.route('**/admin/auth/status', route => route.fulfill({ json: { status: 'ok', data: { authenticated: true, enforced: true, user: { id: 1, username: 'operator', roles: ['fleet_operator'] }, capabilities: ['admin.read', 'hosts.read', 'settings.read', 'hosts.manage'] } } }));
+  await page.goto('/admin/hosts/1');
+  await openAdvanced(page);
+  await expect(page.getByRole('switch', { name: 'Priority host (VIP)', exact: true })).toBeDisabled();
 });
 
 test('existing exceptions open Advanced by themselves and a manual collapse sticks', async ({ page }) => {

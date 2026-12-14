@@ -20,7 +20,7 @@ The host list is narrowed by a segmented status filter and a **More filters** me
 
 The **More filters** menu holds attribute filters that can be combined with each other and with the status filter (a host must match every ticked one); the menu shows how many are active:
 
-- **Priority hosts** (`vip`) — hosts with the VIP flag set (bypass quota).
+- **Priority hosts** (`vip`) — hosts with the VIP flag set (usage limits only warn; while System Spawn is on, their agents may register new hosts).
 - **Allows IP changes** (`roaming`) — hosts with IP re-binding enabled.
 - **Trusted hosts** (`secure`) — hosts where `secure = true`.
 - **Untrusted hosts** (`insecure`) — hosts where `secure = false`.
@@ -48,14 +48,14 @@ Full registration inputs (`POST /admin/hosts/register`):
 
 - `fqdn` — the canonical hostname to assign.
 - `secure` — `true` for a normal host; `false` to open it insecure-by-default with a grace window.
-- `vip` — mark host as VIP (priority host) on creation.
+- `vip` — mark host as a priority host (VIP) on creation: usage limits only warn, and while the fleet's System Spawn switch is on its agents may register new hosts.
 - `temporary` — flag the host as temporary.
 - `curl_insecure` — enable curl-insecure probe (Skip TLS check) on creation.
 - `reverse_dns_mode` — initial reverse-DNS mode.
 - `engines` — array of `codex` / `claude` / `grok` the host will run; any nonempty combination is accepted. Defaults come from `DEFAULT_HOST_ENGINES`.
 - `duration_minutes` — if insecure on registration, the length of the grace window in minutes (clamped to MIN=0 / MAX=480).
 
-In the *New host* sheet these appear as **Hostname (FQDN)**, an **Options** group (**Trusted**, **Skip TLS verification**, **Temporary**, **VIP**, **Remote sessions (Linux service)**), and an **Engines** group (one card per engine that is switched on). One line under the engines says which keys toggle the options.
+In the *New host* sheet these appear as **Hostname (FQDN)**, an **Options** group (**Trusted**, **Skip TLS verification**, **Temporary**, **Priority host (VIP)**, **Remote sessions (Linux service)**), and an **Engines** group (one card per engine that is switched on). One line under the engines says which keys toggle the options.
 
 Quick registration inputs (`POST /admin/hosts/quick-register`): `engines` and `duration_minutes` only.
 
@@ -99,12 +99,12 @@ Below that, two sections sit side by side.
 **Command output filtering** (RTK) follows below as a collapsed one-line block (it normally inherits the fleet default, and it lists only the engines this host runs). **Overrides, integrations and remote sessions** is collapsed by default and opens by itself when the host carries per-host exceptions. It contains:
 
 - **Per-host exceptions** (host overrides) — per-engine **Version**, **Model**, and **Reasoning effort** overrides (Claude has Version and Model), and an **Agent rules document** pin by id (empty follows the fleet default).
-- **Fleet behaviour and integrations** — **Priority host** (VIP: usage limits only warn), **Update automatically** (auto-update), **Try new host-agent versions early** (the `cxx` rollout canary), and **BrowserOS MCP**.
+- **Fleet behaviour and integrations** — **Priority host (VIP)**: usage limits only warn, and while the fleet's System Spawn switch is on (**Settings → Hosts → Let agents set up new hosts**) the host's agents may register new hosts; the toggle says so and links the setting while it is on. Turning it on asks for confirmation and needs `hosts.security_transition`; turning it off does not. Then **Update automatically** (auto-update), **Try new host-agent versions early** (the `cxx` rollout canary), and **BrowserOS MCP**.
 - **Remote sessions** and **Connection** (the CoCo communicator) panels.
 
 Below Advanced, **Delete host** removes the host via `DELETE /admin/hosts/{id}` after a confirmation.
 
-Every mutation names a capability. Deleting a host, toggling its engines, and flipping **Trusted host** (`secure`) are `hosts.security_transition` (owner/admin); the temporary-access buttons are `hosts.activate_insecure` (owner, admin, fleet operator, trusted user); everything else on this page is `hosts.manage` (owner, admin, fleet operator). Controls a role does not hold are disabled with a tooltip naming the missing capability.
+Every mutation names a capability. Deleting a host, toggling its engines, flipping **Trusted host** (`secure`) and turning **Priority host (VIP)** on are `hosts.security_transition` (owner/admin); the temporary-access buttons are `hosts.activate_insecure` (owner, admin, fleet operator, trusted user); everything else on this page is `hosts.manage` (owner, admin, fleet operator). Controls a role does not hold are disabled with a tooltip naming the missing capability.
 
 ### Full mutations reference
 

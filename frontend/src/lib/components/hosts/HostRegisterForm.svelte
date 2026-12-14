@@ -1,5 +1,6 @@
 <script lang="ts" module>
   import type { Engine } from "../../constants/engines";
+  import { VIP_LABEL, VIP_NOTE } from "./vip";
   export type HostOption = "trusted" | "curl_insecure" | "temporary" | "vip" | "daemon";
   export type HostFormEngine = Engine;
 
@@ -13,7 +14,7 @@
     { id: "trusted", key: "1", label: "Trusted", desc: "No approval window" },
     { id: "curl_insecure", key: "2", label: "Skip TLS verification", desc: "For self-signed certificates" },
     { id: "temporary", key: "3", label: "Temporary", desc: "Expires after 2 hours" },
-    { id: "vip", key: "4", label: "VIP", desc: "Quota limits only warn" },
+    { id: "vip", key: "4", label: VIP_LABEL, desc: VIP_NOTE },
     { id: "daemon", key: "9", label: "Remote sessions (Linux service)", desc: "Start agent sessions from the console" },
   ];
 
@@ -44,6 +45,8 @@
   import { FormField } from "#lib/components/ui/form-field/index.ts";
   import { ChoiceCard } from "#lib/components/ui/choice-card/index.ts";
   import { createRegisterHostMutation } from "#lib/api/hosts.ts";
+  import { hostSpawnQuery } from "#lib/api/settings.ts";
+  import { VIP_SPAWN_NOTE } from "./vip";
   import { invalidateSetup } from "#lib/api/setup.ts";
   import { autoCopyText } from "#lib/utils/clipboard.ts";
   import { useFleetEngines, fleetDisabledTitle } from "#lib/engines/fleet-engines.ts";
@@ -76,6 +79,7 @@
   // An engine switched off fleet-wide is not part of the fleet: it gets no
   // card and cannot be added to a host (the server answers 409 anyway).
   const fleet = useFleetEngines();
+  const spawn = hostSpawnQuery();
 
   const schema = z.object({
     fqdn: z.string().trim().min(1, "Hostname is required"),
@@ -206,7 +210,7 @@
           mode="checkbox"
           size="sm"
           title={opt.label}
-          description={opt.desc}
+          description={opt.id === "vip" && spawn.data?.enabled ? `${opt.desc} ${VIP_SPAWN_NOTE}` : opt.desc}
           class={opt.id === "daemon" ? "sm:col-span-2" : undefined}
           checked={options.includes(opt.id)}
           onSelect={() => toggleOption(opt.id)}

@@ -533,7 +533,8 @@ export function administrationTools(): ChattyTool[] {
     ),
   ];
   const toggles = [
-    ['vip', 'setVip', 'hosts.manage', false],
+    // VIP can make the host a System Spawn source: the same gate as registering one.
+    ['vip', 'setVip', 'hosts.security_transition', true],
     ['roaming', 'setRoaming', 'hosts.manage', true],
     ['secure', 'setSecure', 'hosts.security_transition', true],
     ['curl_insecure', 'setCurlInsecure', 'hosts.manage', true],

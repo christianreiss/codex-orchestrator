@@ -131,6 +131,11 @@ Setup bootstrap uses `GET /admin/setup/status` (public only while there are no u
   generation-fence Agent Messaging work — or, for `secure`, decide whether a
   host is authorized outright or only inside its allowed window. There is no
   per-host Agent Messaging gate: the fleet switch is the only switch.
+  Turning a host's VIP flag on (`POST /admin/hosts/{id}/vip` with `vip: true`)
+  also needs `hosts.security_transition`, under `compatible` too (it is on
+  the always-enforced list in `authorization-mode.ts`): a VIP host may become
+  a System Spawn source and register hosts itself. Turning it off stays
+  `hosts.manage`.
 - `account.self_manage` is held by every role. Signing out, changing your own
   password, and managing your own passkeys cannot depend on a grant an operator
   might lose.

@@ -148,6 +148,12 @@ export const ALWAYS_ENFORCED: readonly Capability[] = [
   // credentials a host may read. Only owner and admin hold it in the matrix, so
   // the existing secrets routes behave exactly as before.
   'secrets.manage',
+  // The trap a third time: the four host security transitions all sit in the
+  // legacy set, so naming the capability here changes nothing for them. It
+  // lets `POST /admin/hosts/:id/vip` raise its floor to this capability when
+  // it turns VIP on, because VIP makes the host a System Spawn source (its
+  // agents may register new hosts) and registering hosts is this capability.
+  'hosts.security_transition',
 ];
 
 export function isAlwaysEnforced(capability: Capability): boolean {

@@ -180,7 +180,9 @@ Code-truth operator map for `/admin/*`. Source of truth is runtime code (`api/sr
   none of `hosts.security_transition` — deleting or registering a host, changing
   its engines, or moving it between the secure and insecure lanes stays with
   `owner` and `admin`, because each can atomically revoke or generation-fence
-  live Agent Messaging work.
+  live Agent Messaging work. Turning a host's VIP flag on needs it as well: a
+  VIP host is a System Spawn source, whose agents may register new hosts while
+  the fleet switch is on. Turning VIP off stays `hosts.manage`.
 - `trusted_user` holds the reads plus `hosts.activate_insecure` and
   `workflows.run`. Workflow execution controls are also available to fleet
   operators; template management remains with owner/admin.
@@ -364,6 +366,10 @@ Admin routes:
   scope (`PUT /admin/hosts/{id}/secret-scope`, 2026-12-09) added a route outside
   the legacy set; only owner and admin hold it, so the older secrets routes
   behave as before under both modes.
+- `hosts.security_transition` joined that list on 2026-12-14 so that turning a
+  host's VIP flag on (`POST /admin/hosts/{id}/vip`, a `hosts.manage` route)
+  can raise its floor to it from the handler. Its four own routes are all in
+  the legacy set, so they behave as before.
 
 ## Git Director Operations
 
@@ -471,7 +477,7 @@ Admin routes:
     - Delete host: `DELETE /admin/hosts/{id}`.
     - Toggle roaming: `POST /admin/hosts/{id}/roaming` (`allow` bool).
     - Toggle secure flag: `POST /admin/hosts/{id}/secure` (`secure` bool).
-    - Toggle VIP: `POST /admin/hosts/{id}/vip` (`vip` bool).
+    - Toggle VIP: `POST /admin/hosts/{id}/vip` (`vip` bool). Turning it on also needs `hosts.security_transition` in both authorization modes, because a VIP host can be a System Spawn source; turning it off needs `hosts.manage`.
     - Per-host auto-update override: `POST /admin/hosts/{id}/auto-update` (tri-state; null inherits the fleet flag).
     - Toggle engines: `POST /admin/hosts/{id}/engines` (`hosts.security_transition`; a host keeps at least one engine).
     - Toggle BrowserOS MCP: `POST /admin/hosts/{id}/browseros-mcp`.

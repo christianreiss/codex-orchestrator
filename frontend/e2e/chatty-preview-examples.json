@@ -65,7 +65,7 @@
         }
       ],
       "consequences": [
-        "After the change quota limits only warn for this host.",
+        "After the change quota limits only warn for this host, and while System Spawn is on its agents may register new hosts.",
         "Hosts pick this up at their next synchronization; Chatty does not push it."
       ],
       "risk": "confirm",

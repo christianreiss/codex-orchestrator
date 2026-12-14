@@ -58,7 +58,8 @@ export const CAPABILITIES = [
   // each of these can atomically revoke or generation-fence live work, and
   // because the pre-existing gate on exactly these four routes allowed only
   // owner and admin. Widening them would have been a regression dressed as a
-  // refactor.
+  // refactor. Turning a host's VIP flag on needs it too, because a VIP host
+  // may become a System Spawn source and so register hosts itself.
   'hosts.security_transition',
   // Opening an insecure window, extending one, and ruling on the approval
   // requests and domain allowances that ride on it.

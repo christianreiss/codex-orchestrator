@@ -3,10 +3,13 @@
   import { cn } from "#lib/utils/cn.ts";
 
   type Props = SwitchPrimitive.RootProps;
-  let { class: className, ...rest }: Props = $props();
+  // Bindable so a caller can hold the state itself (a function binding keeps
+  // the switch on the confirmed value while a confirmation is open).
+  let { class: className, checked = $bindable(false), ...rest }: Props = $props();
 </script>
 
 <SwitchPrimitive.Root
+  bind:checked
   class={cn(
     "peer group inline-flex h-6 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50",
     className,

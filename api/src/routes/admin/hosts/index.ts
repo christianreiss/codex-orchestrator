@@ -452,6 +452,10 @@ export async function registerAdminHostsRoutes(
     handler: async (req) => {
       const id = parseId((req.params as { id: string }).id);
       const body = parseZod(vipSchema, req.body);
+      // VIP also makes the host a System Spawn source: while the fleet switch
+      // is on, its agents may register new hosts. Granting that is a host
+      // security transition; withdrawing it stays with `hosts.manage`.
+      if (body.vip) await app.assertCapability(req, 'hosts.security_transition');
       const host = await hostService.setVip(id, body.vip);
       return { host: hostToWire(host) };
     },

@@ -14,9 +14,15 @@
     note?: string;
     /** Accessible name when it should differ from the visible label. */
     ariaLabel?: string;
+    /**
+     * The switch shows `checked` only, never its own click. For a change that
+     * asks first: a cancelled confirmation leaves the switch where it was.
+     * The caller's mutation must update `checked` (optimistically or on success).
+     */
+    controlled?: boolean;
     onchange: (value: boolean) => Promise<void>;
   };
-  let { label, checked, disabled = false, note, ariaLabel, onchange }: Props = $props();
+  let { label, checked, disabled = false, note, ariaLabel, controlled = false, onchange }: Props = $props();
 
   let saved = $state(false);
   let flashTimer: ReturnType<typeof setTimeout> | undefined;
@@ -40,6 +46,10 @@
   </span>
   <div class="flex shrink-0 items-center gap-1.5">
     {#if saved}<Check class="h-4 w-4 text-success" aria-hidden="true" />{/if}
-    <Switch {checked} {disabled} onCheckedChange={(v) => void handleChange(Boolean(v))} aria-label={ariaLabel ?? label} />
+    {#if controlled}
+      <Switch bind:checked={() => Boolean(checked), () => {}} {disabled} onCheckedChange={(v) => void handleChange(Boolean(v))} aria-label={ariaLabel ?? label} />
+    {:else}
+      <Switch {checked} {disabled} onCheckedChange={(v) => void handleChange(Boolean(v))} aria-label={ariaLabel ?? label} />
+    {/if}
   </div>
 </div>

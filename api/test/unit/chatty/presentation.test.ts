@@ -204,7 +204,12 @@ describe('Chatty change previews', () => {
     const shown = present(direct, { id: 8 }, null);
     expect(shown.preview.risk).toBe('danger');
     expect(parksFor(direct, shown)).toBe(true);
-    expect(parksFor(tool('host_vip'), present(tool('host_vip'), { id: 8, enabled: true }, { vip: 0 }))).toBe(false);
+    expect(parksFor({ ...tool('host_vip'), confirm: false }, present(tool('host_vip'), { id: 8, enabled: true }, { vip: 0 }))).toBe(false);
+  });
+
+  it('asks before VIP and needs the host security transition, because VIP can make a System Spawn source', () => {
+    expect(tool('host_vip')).toMatchObject({ capability: 'hosts.security_transition', confirm: true });
+    expect(parksFor(tool('host_vip'), present(tool('host_vip'), { id: 8, enabled: true }, { vip: 0 }))).toBe(true);
   });
 
   it('enforces the exact confirmation text of a sealed danger preview', () => {
