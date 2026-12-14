@@ -126,15 +126,11 @@ export async function registerAdminUsersRoutes(
         throw new NotFoundError('User not found', 'user_not_found');
       }
       const body = updateSchema.parse((req.body ?? {}) as Record<string, unknown>);
-      const normalized: Parameters<typeof users.update>[1] = {
-        ...body,
-        active:
-          body.active === undefined
-            ? undefined
-            : typeof body.active === 'boolean'
-              ? body.active
-              : Boolean(body.active),
-      };
+      // Leave `active` out entirely when the body omits it: the service treats
+      // a present key as a change, and undefined would read as "active".
+      const { active, ...rest } = body;
+      const normalized: Parameters<typeof users.update>[1] =
+        active === undefined ? rest : { ...rest, active: typeof active === 'boolean' ? active : Boolean(active) };
       const adminCtx = req.admin;
       if (!adminCtx) throw new UnauthorizedError();
       const user = await users.update(id, normalized, adminCtx.user.id);

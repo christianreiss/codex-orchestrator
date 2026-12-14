@@ -182,7 +182,8 @@ Code-truth operator map for `/admin/*`. Source of truth is runtime code (`api/sr
     never stuck without one.
   - Only an owner may delete every other account (`POST /admin/users/wipe`).
   - Both: the last active owner or admin cannot be demoted, deactivated or
-    deleted (`409 last_admin`).
+    deleted (`409 last_admin`), and the last active owner cannot step down
+    while only admins would remain (`409 last_owner`).
 - `fleet_operator` runs the fleet: hosts, insecure windows, global settings, and
   fleet credentials. It holds no account management, no reveal of any kind, and
   none of `hosts.security_transition` — deleting or registering a host, changing

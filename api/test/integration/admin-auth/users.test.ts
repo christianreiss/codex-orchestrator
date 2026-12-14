@@ -361,6 +361,47 @@ describe('owner rows belong to owners', () => {
   });
 });
 
+describe('the last active owner', () => {
+  it('cannot step down or be deleted while only admins would remain', async () => {
+    const { app, rows, addUser, addSession } = await buildAdminTestApp();
+    const ownerId = addUser();
+    addUser({ username: 'an-admin', accessLevel: 'admin' });
+    const cookie = addSession(ownerId);
+    for (const payload of [{ access_level: 'admin' }, { active: false }]) {
+      const r = await app.inject({ method: 'POST', url: `/admin/users/${ownerId}`, headers: { cookie }, payload });
+      expect(r.statusCode).toBe(409);
+      expect(r.json()).toMatchObject({ code: 'last_owner' });
+    }
+    const del = await app.inject({ method: 'DELETE', url: `/admin/users/${ownerId}`, headers: { cookie } });
+    expect(del.statusCode).toBe(409);
+    expect(del.json()).toMatchObject({ code: 'last_owner' });
+    expect(rows(adminUsers).find((u) => u.id === ownerId)).toMatchObject({ accessLevel: 'owner', active: 1 });
+    await app.close();
+  });
+
+  it('can step down once another active owner exists', async () => {
+    const { app, rows, addUser, addSession } = await buildAdminTestApp();
+    const ownerId = addUser();
+    addUser({ username: 'second-owner', accessLevel: 'owner' });
+    const r = await app.inject({ method: 'POST', url: `/admin/users/${ownerId}`, headers: { cookie: addSession(ownerId) }, payload: { access_level: 'admin' } });
+    expect(r.statusCode).toBe(200);
+    expect(rows(adminUsers).find((u) => u.id === ownerId)).toMatchObject({ accessLevel: 'admin' });
+    await app.close();
+  });
+});
+
+describe('POST /admin/users/:id without an active field', () => {
+  it('leaves a deactivated account deactivated', async () => {
+    const { app, rows, addUser, addSession } = await buildAdminTestApp();
+    const ownerId = addUser();
+    const viewerId = addUser({ username: 'a-viewer', accessLevel: 'viewer', active: 0 });
+    const r = await app.inject({ method: 'POST', url: `/admin/users/${viewerId}`, headers: { cookie: addSession(ownerId) }, payload: { name: 'Renamed' } });
+    expect(r.statusCode).toBe(200);
+    expect(rows(adminUsers).find((u) => u.id === viewerId)).toMatchObject({ active: 0 });
+    await app.close();
+  });
+});
+
 describe('POST /admin/auth/password/change', () => {
   it('rejects mismatched confirmation', async () => {
     const { app, addUser, addSession } = await buildAdminTestApp();

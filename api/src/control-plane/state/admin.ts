@@ -40,6 +40,15 @@ export function guardLastOwner(
     if (!users.some((user) => user.id !== id && user.active === 1 && admin(user.accessLevel)))
       throw new ConflictError('Cannot remove the last active admin', 'last_admin');
   }
+  // The last active owner cannot step down while admins remain either: an
+  // ownerless install would let any admin grant the owner role again.
+  if (
+    current?.active === 1 &&
+    current.accessLevel === 'owner' &&
+    (patch.active === 0 || (patch.accessLevel !== undefined && patch.accessLevel !== 'owner')) &&
+    !users.some((user) => user.id !== id && user.active === 1 && user.accessLevel === 'owner')
+  )
+    throw new ConflictError('Cannot remove the last active owner', 'last_owner');
 }
 /**
  * Owner rows belong to owners. Changing or deleting an account whose current
