@@ -74,18 +74,19 @@ function pool(first: { state: 'enabled' | 'paused'; verification: 'verified' | '
   );
 }
 
-function runner(db: DbFake | Database, onVerify?: (input: unknown) => void) {
+const OK_TELEMETRY = {
+  runner_state: 'ok',
+  runner_last_check: '2026-11-02T09:00:00Z',
+  runner_last_ok: '2026-11-02T09:00:00Z',
+};
+
+function runner(db: DbFake | Database, onVerify?: (input: unknown) => void, telemetry: Record<string, string> = OK_TELEMETRY) {
   const database = db as unknown as Database;
   return makeRunnerProxy(readyRunnerEnv(), {
     runnerValidation: createRunnerValidationService({ db: database, keyring }),
     authStore: fakeAuthStore({}, onVerify),
     poolAccountIds: (engine) => enabledProviderAccountIds(database, engine),
-    readTelemetry: async () =>
-      new Map([
-        ['runner_state', 'ok'],
-        ['runner_last_check', '2026-11-02T09:00:00Z'],
-        ['runner_last_ok', '2026-11-02T09:00:00Z'],
-      ]),
+    readTelemetry: async () => new Map(Object.entries(telemetry)),
   });
 }
 
@@ -154,6 +155,36 @@ describe('admin auth surfaces describe the account pool (API-AUTH-02)', () => {
     expect(await runner(db).run({}, 'codex')).toMatchObject({ status: 'fail', probed: false });
     expect((await runner(db).status()).engines?.codex).toMatchObject({ state: 'idle' });
     expect(await setupCodexAuth(db)).toBe(false);
+  });
+});
+
+/**
+ * OVERVIEW-05. The worker probes the primary head and writes the engine's
+ * telemetry from it; the Overview's credential check must still describe the
+ * engine's serving credentials.
+ */
+describe('credential check verdict over the account pool (OVERVIEW-05)', () => {
+  const FAIL_TELEMETRY = {
+    runner_state: 'fail',
+    runner_last_check: '2026-11-03T09:00:00Z',
+    runner_last_fail: '2026-11-03T09:00:00Z',
+    runner_last_ok: '2026-10-30T09:00:00Z',
+  };
+
+  // Case A: every credential of the engine failed.
+  it('case A: reports a failed head with no verified account as idle', async () => {
+    const db = pool({ state: 'enabled', verification: 'failed' }, false);
+    const status = await runner(db, undefined, FAIL_TELEMETRY).status();
+    expect(status.engines?.codex).toMatchObject({ state: 'idle', last_fail: null });
+    expect(status.state).toBe('idle');
+  });
+
+  // Case B: the head failed, another enabled account is verified and serving.
+  it('case B: exposes the head failure while another account serves', async () => {
+    const db = pool({ state: 'enabled', verification: 'failed' });
+    const status = await runner(db, undefined, FAIL_TELEMETRY).status();
+    expect(status.engines?.codex).toMatchObject({ state: 'fail', last_fail: '2026-11-03T09:00:00Z' });
+    expect(status.state).toBe('fail');
   });
 });
 
