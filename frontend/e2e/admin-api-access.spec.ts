@@ -636,7 +636,7 @@ test('read-only roles get disabled controls that name the missing capability', a
   await page.goto('/admin/api-keys?tab=routing#exposed-apis');
   await expect(page.getByRole('switch', { name: 'Enable /v1' })).toBeDisabled();
   await expect(page.getByRole('combobox', { name: 'Backend for /v1' })).toBeDisabled();
-  await expect(page.getByRole('switch', { name: 'Disable all API traffic' })).toBeDisabled();
+  await expect(page.getByRole('switch', { name: /^API traffic/ })).toBeDisabled();
   await expect(page.locator('#api-state')).toContainText('settings.manage');
 });
 

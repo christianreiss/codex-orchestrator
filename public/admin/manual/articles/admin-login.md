@@ -104,7 +104,12 @@ Authenticated admins can change their own password via `POST /admin/auth/passwor
 
 ## Password reset
 
-`/admin/auth/password/request` and `/admin/auth/password/reset` exist, but delivering the email needs `SMTP_HOST` set (`api/src/services/mailer.ts`); `SMTP_PORT`/`SMTP_USERNAME`/`SMTP_PASSWORD`/`SMTP_FROM` are optional with fallbacks. Without `SMTP_HOST`, `createMailer` returns a `NoopMailer` that never contacts a server — but `AdminPasswordService.requestReset` still creates and stores a 1-hour reset token in `admin_password_resets` and the endpoint always reports `{ delivered: true }` regardless; the token only surfaces in the API's warn-level logs. So the flow isn't truly disabled without SMTP, there's just no email for the end user to click. Use passkeys.
+`/admin/auth/password/request` emails a one-hour, single-use link to `/admin/password/reset`. Delivering it needs `SMTP_HOST` set (`api/src/services/mailer.ts`); `SMTP_PORT`/`SMTP_USERNAME`/`SMTP_PASSWORD`/`SMTP_FROM` are optional with fallbacks.
+
+Without `SMTP_HOST` no link can arrive, so the sign-in page does not offer one. `/admin/auth/status` and `/admin/auth/login/method` report `password_reset: "unavailable"` (the same for every account), and **Forgot password?** / **Lost your passkey?** then names the two paths that work:
+
+- Another owner sets a new password under **People**. That keeps the account's passkeys, and password sign-in stays off while one exists.
+- On the server, `bin/install.sh reset-owner-password [--admin-user NAME]` sets a new password for an owner. It stops the API for a moment, ends that owner's sessions and open reset links, removes their passkeys and starts the API again. It has no HTTP route; see [Install](/admin/manual/install) or `docs/INSTALL.md`.
 
 ## Sign-in limits
 

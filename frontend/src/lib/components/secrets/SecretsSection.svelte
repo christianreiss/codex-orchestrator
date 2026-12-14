@@ -11,6 +11,8 @@
   import { secretsApi, secretQueryKeys } from "#lib/api/secrets.ts";
   import type { AdminSecret, AdminSecretsModuleState } from "#lib/api/types.ts";
   import { authStore } from "#lib/stores/auth.ts";
+  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
+  import { ConfirmGate, isConfirmCancelled } from "#lib/components/ui/confirm-gate.svelte.ts";
 
   const canManage = $derived($authStore.can("secrets.manage"));
 
@@ -47,6 +49,12 @@
 
   const moduleState = $derived(stateQuery.data);
   const enabled = $derived(moduleState?.enabled ?? false);
+  // Off ends every agent's access at once, so it asks (D-2); on is one click.
+  const offGate = new ConfirmGate<false>();
+  function setEnabled(next: boolean): void {
+    if (next) return void toggleMutation.mutate(true);
+    offGate.ask(false).catch((err) => { if (!isConfirmCancelled(err)) throw err; });
+  }
   const storeLabel = $derived(stateQuery.isError ? "Store state unavailable" : !moduleState ? "Checking store…" : "Secrets store");
 </script>
 
@@ -56,9 +64,9 @@
       {storeLabel}
       <Switch
         id="secrets-enabled"
-        checked={enabled}
+        bind:checked={() => enabled, () => {}}
         disabled={!canManage || !moduleState || stateQuery.isError || stateQuery.isLoading || toggleMutation.isPending}
-        onCheckedChange={(next) => toggleMutation.mutate(next)}
+        onCheckedChange={setEnabled}
         aria-label="Fleet secrets store"
       />
     </label>
@@ -87,3 +95,16 @@
 </Section>
 
 <NewSecretDialog bind:open={dialogOpen} {editing} onOpenChange={(v) => (dialogOpen = v)} />
+
+<ConfirmDialog
+  bind:open={offGate.open}
+  title="Turn off the secrets store?"
+  description="secret_get refuses every host at once and secret_list returns nothing, so agent work that needs a stored credential fails. The secrets stay stored. Turning the store back on is one click."
+  confirmLabel="Turn off secrets store"
+  busyLabel="Turning off…"
+  destructive
+  busy={offGate.busy}
+  error={offGate.error}
+  onConfirm={() => offGate.confirm(() => toggleMutation.mutateAsync(false), "Could not turn off the secrets store")}
+  onClose={() => offGate.cancel()}
+/>

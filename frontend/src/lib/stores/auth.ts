@@ -32,6 +32,12 @@ export interface AuthState {
    * discovering it from a support ticket.
    */
   authorizationMode: AuthorizationMode;
+  /**
+   * How a forgotten password can be reset: by email, or, without a mail
+   * server, only by another owner or `bin/install.sh reset-owner-password`.
+   * `null` until the server said so.
+   */
+  passwordReset: "email" | "unavailable" | null;
   loading: boolean;
   unreachable: string | null;
 }
@@ -44,6 +50,7 @@ const initial: AuthState = {
   capabilities: [],
   can: capabilityChecker([]),
   authorizationMode: "strict",
+  passwordReset: null,
   loading: true,
   unreachable: null,
 };
@@ -75,6 +82,7 @@ async function refresh(background = false): Promise<AuthState> {
       can: capabilityChecker(capabilities),
       authorizationMode:
         status.authorization_mode === "compatible" ? "compatible" : "strict",
+      passwordReset: status.password_reset ?? null,
       loading: false,
       unreachable: null,
     };
@@ -92,6 +100,7 @@ async function refresh(background = false): Promise<AuthState> {
         capabilities: [],
         can: capabilityChecker([]),
         authorizationMode: "strict",
+        passwordReset: null,
         loading: false,
         unreachable: null,
       };

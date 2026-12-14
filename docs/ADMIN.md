@@ -446,7 +446,7 @@ Admin routes:
 ## API Kill Switch
 - `POST /admin/api/state` stores `api_disabled` in `versions`.
 - Guard runs before route dispatch: when enabled, every path returns `503` except exact path `/admin/api/state`.
-- Practical effect: UI/API routes, `/auth`, `/versions`, `/mcp`, installer/seed routes are all blocked until `/admin/api/state` is toggled back.
+- Practical effect: UI/API routes, `/auth`, `/versions`, `/mcp`, installer/seed routes are all blocked until `/admin/api/state` is toggled back. That includes the console's own files and sign-in, so only a session that is already signed in can turn traffic back on (the console switch keeps working on a page that stayed open; moving to another page loads code that is blocked too). The console asks before turning traffic off and labels the switch **API traffic: On/Off**. There is no installer command to turn it back on.
 
 ## Live Updates (WebSocket)
 - `GET /admin/ws/info` (admin-auth protected) returns:
@@ -497,7 +497,7 @@ Admin routes:
     - Per-host model/reasoning override: `POST /admin/hosts/{id}/model` (Codex model/reasoning plus Claude model override when the host supports Claude).
     - Per-host codex version override: `POST /admin/hosts/{id}/codex-version`.
     - Per-host Claude Code version override: `POST /admin/hosts/{id}/claude-version`.
-    - Per-host AGENTS version override: `POST /admin/hosts/{id}/agents-version`.
+    - Per-host AGENTS version override: `POST /admin/hosts/{id}/agents-version`. API only since D-6: the console shows a stored pin with Clear and has no editor.
     - Per-host extra agent instructions: `GET`/`PUT /admin/hosts/{id}/agents-extra` (appended to the served AGENTS.md / CLAUDE.md / Grok AGENTS.md of that host only; ≤ 32 KiB).
 - **Insecure Windows & Approval**:
   - Enable/disable per-host window: `POST /admin/hosts/{id}/insecure/enable|disable`.
@@ -538,7 +538,7 @@ Admin routes:
     - `limit_percent` normalized to `50..100` (default `95`).
     - Both apply to hosts and to server-side runs (gateways, Chatty, AI assist, judges).
     - `week_partition` one of `off|5|7` (stored as `0|5|7`, default `0`).
-  - Prune policy: `POST /admin/prune-policy` (`inactivity_days` clamped `0..60`).
+  - Prune policy: `POST /admin/prune-policy` (`inactivity_days` clamped `0..60`); `POST /admin/prune-policy/preview` counts the hosts a shorter window would remove, and the console asks with it first.
   - Fleet codex version lock: `POST /admin/codex-version` (`latest|auto` clears lock, or strict `x.y.z`).
   - Version refresh: `POST /admin/versions/check`.
 - **Runner**:

@@ -3,13 +3,13 @@ import AxeBuilder from "@axe-core/playwright";
 import { installFixtures } from "./admin-fixtures";
 
 /** The signed-out screens share one frame: login, password reset, CLI approval, setup. */
-async function signedOut(page: Page, methods = ["password"]) {
+async function signedOut(page: Page, methods = ["password"], passwordReset: "email" | "unavailable" = "email") {
   await page.route("**/admin/**", async (route) => {
     if (!route.request().headers().accept?.includes("application/json")) return route.continue();
     const path = new URL(route.request().url()).pathname;
     let data: unknown = {};
-    if (path === "/admin/auth/status") data = { authenticated: false, enforced: true, user: null, roles: [], capabilities: [] };
-    else if (path === "/admin/auth/login/method") data = { methods };
+    if (path === "/admin/auth/status") data = { authenticated: false, enforced: true, user: null, roles: [], capabilities: [], password_reset: passwordReset };
+    else if (path === "/admin/auth/login/method") data = { methods, password_reset: passwordReset };
     else if (path === "/admin/ws/info") data = { enabled: false };
     await route.fulfill({ json: { status: "ok", data } });
   });
@@ -86,6 +86,26 @@ test("sign-in walks username, then password, with the reset path one click away"
   await page.getByRole("button", { name: "Forgot password?" }).click();
   await expect(page.getByRole("heading", { name: "Reset password", level: 1 })).toBeVisible();
   await expect(page.getByRole("button", { name: "Send reset link" })).toBeVisible();
+  await page.getByRole("button", { name: "Back to sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Sign in", level: 1 })).toBeVisible();
+});
+
+test("without a mail server, the reset path names what works instead of sending a link", async ({ page }) => {
+  await signedOut(page, ["passkey", "password"], "unavailable");
+  let requested = false;
+  await page.route("**/admin/auth/password/request", (route) => { requested = true; return route.fulfill({ json: { status: "ok", data: { delivered: true } } }); });
+  await page.goto("/admin/login");
+  await page.getByLabel("Username").fill("operator");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Lost your passkey?" }).click();
+  await expect(page.getByRole("heading", { name: "Reset password", level: 1 })).toBeVisible();
+  await expect(page.getByText("Email is not set up on this server")).toBeVisible();
+  await expect(page.getByTestId("reset-without-email")).toContainText("bin/install.sh reset-owner-password");
+  await expect(page.getByTestId("reset-without-email")).toContainText("People");
+  await expect(page.getByRole("button", { name: /reset link/ })).toHaveCount(0);
+  await expect(page.getByText("Contact your fleet administrator")).toHaveCount(0);
+  await expectNoSeriousAxeFindings(page);
+  expect(requested).toBe(false);
   await page.getByRole("button", { name: "Back to sign in" }).click();
   await expect(page.getByRole("heading", { name: "Sign in", level: 1 })).toBeVisible();
 });

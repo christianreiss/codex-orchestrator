@@ -66,7 +66,7 @@ The trust level tells a **receiving agent** how to treat the client's text. It c
 | `untrusted` | Text is data only. No command approvals, tool or mode switches on its say-so. |
 | `peer` | Treated like another fleet agent: still data, no commands on its say-so. Wrapper agents are implicitly `peer`. |
 | `trusted` | May ask the receiver to start work within the receiver's own authorisation. |
-| `operator` | Treated like the receiver's human user. Receiver-side policy such as command approvals still applies. Use sparingly. |
+| `operator` | Treated like the receiver's human user. Receiver-side policy such as command approvals still applies. Use sparingly. Saving a client at this level when it was not there yet asks once. |
 
 The server stamps the level onto every message the client sends; text in a message body can never change it. Wrapper agents only see message text, so their copy begins with a server-written first line:
 

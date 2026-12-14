@@ -10,6 +10,7 @@ import { appendAuditLog } from '../../../services/audit-log.js';
  * even after enabling it. Authentication (requireAdmin) still applies.
  */
 
+import { previewInactivityWindow } from '../../../services/host-lifecycle.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { RouteContext } from '../../index.js';
@@ -520,6 +521,19 @@ export async function registerAdminSettingsRoutes(
   // How many hosts override each fleet-wide setting (counts only, no host detail).
   app.get('/admin/settings/host-overrides', { preHandler: app.requireAdmin }, async () => {
     return ok(await readHostOverrideCounts(ctx.db));
+  });
+  // What a different window would remove at once, before it is saved (D-5). Never prunes.
+  app.post('/admin/prune-policy/preview', { preHandler: app.requireAdmin }, async (req) => {
+    const { inactivity_days: days } = parseZod(
+      bodyOf({
+        inactivity_days: checked('inactivity_days must be an integer between 0 and 60', (value) => {
+          const n = Number(value);
+          return Number.isInteger(n) && n >= 0 && n <= 60 ? n : null;
+        }),
+      }),
+      req.body,
+    );
+    return ok(await previewInactivityWindow(ctx.db, days, settings));
   });
   app.post('/admin/prune-policy', { preHandler: app.requireAdmin }, async (req) => {
     const { inactivity_days: days } = parseZod(

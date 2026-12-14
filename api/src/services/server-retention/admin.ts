@@ -97,9 +97,15 @@ export async function saveRetentionPolicy(db: Database, input: unknown) {
   wsPublisher.publish('settings.changed', { key: RETENTION_POLICY_KEY });
   return retentionStatus(db);
 }
-export async function previewRetention(db: Database) {
+/**
+ * Counts what the saved policy, or with body `{ policy }` a candidate one, makes eligible now.
+ * A candidate is validated and never stored; cold families count as if cleanup were armed (D-5).
+ */
+export async function previewRetention(db: Database, input?: unknown) {
+  const candidate = (input as { policy?: unknown } | undefined)?.policy;
   const runtime = requireOwnerRuntime(db),
-    policy = serverRetentionPolicy(runtime.state.snapshot());
+    saved = serverRetentionPolicy(runtime.state.snapshot()),
+    policy = candidate === undefined ? saved : validateServerRetention(candidate);
   const tx = {
     execute: (query: Parameters<Database['execute']>[0]) => executeColdRead(db, query),
   } as PersistenceTransaction;
@@ -118,12 +124,14 @@ export async function previewRetention(db: Database) {
     return result;
   });
   runtime.assertOwner();
-  if (retentionRevision(policy) !== retentionRevision(serverRetentionPolicy(runtime.state.snapshot())))
+  if (retentionRevision(saved) !== retentionRevision(serverRetentionPolicy(runtime.state.snapshot())))
     throw new ConflictError('Retention policy changed during preview', 'retention_policy_changed');
   const snapshot = runtime.state.snapshot();
   return {
     observed_at: new Date().toISOString(),
-    revision: retentionRevision(policy),
+    // Always the saved policy's revision: a candidate preview never authorizes a run.
+    revision: retentionRevision(saved),
+    ...(candidate === undefined ? {} : { candidate: true }),
     families,
     history: {
       sessions: snapshot.sessions.all().length,

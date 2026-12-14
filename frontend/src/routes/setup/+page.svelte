@@ -293,7 +293,6 @@
       authHasInput: authStep?.hasPendingInput() ?? false,
       collabLabel: collabStep?.primaryLabel(),
       hostHasInput: hostStep?.hasPendingInput() ?? false,
-      hostReplaces: hostStep?.replacesExisting() ?? false,
     }),
   );
 

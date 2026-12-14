@@ -40,11 +40,6 @@
     return result === null && (form?.hasPendingInput() ?? false);
   }
 
-  /** The typed hostname is already registered, so registering replaces its key. */
-  export function replacesExisting(): boolean {
-    return result === null && (form?.existingHost() ?? null) !== null;
-  }
-
   /** Registers the typed host. True once registered (or nothing to do). */
   export async function submit(): Promise<boolean> {
     if (result || !form) return true;

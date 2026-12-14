@@ -165,6 +165,17 @@ export interface InstallerInfo {
   expires_at: string;
 }
 
+/** `createOnly` refuses a known name; `rotateId` requires exactly that existing host (key renewal). */
+export interface RegisterOptions {
+  createOnly?: boolean;
+  rotateId?: number;
+}
+
+/** How hostnames are compared for "already registered": case and a trailing dot do not matter. */
+export function hostnameKey(value: string): string {
+  return value.trim().toLowerCase().replace(/\.$/, '');
+}
+
 export interface RegisterRequest {
   fqdn: string;
   secure?: boolean;
@@ -266,7 +277,7 @@ export class HostManagementService {
   }
 
   /** Compose host, installer and caller-owned operation in one owner command. */
-  stageRegisterOwned(ctx: OwnerMutationContext, req: RegisterRequest, options: {createOnly?: boolean}, completed: (result: {host: ManagedHost; apiKeyPlain: string; installer: InstallerInfo}) => void): void {
+  stageRegisterOwned(ctx: OwnerMutationContext, req: RegisterRequest, options: RegisterOptions, completed: (result: {host: ManagedHost; apiKeyPlain: string; installer: InstallerInfo}) => void): void {
     const fqdn = req.fqdn.trim();
     const apiKeyPlain = `sk-codex-${randomBytes(32).toString('hex')}`;
     const apiKeyHash = sha256Hex(apiKeyPlain), apiKeyEnc = sboxEncrypt(apiKeyPlain, this.keyring), token = randomUUID();
@@ -281,7 +292,13 @@ export class HostManagementService {
       optional.reverseDnsMode = modeStringToTinyint(mode);
     }
       const previous = ctx.draft.table('hosts').by('fqdn', fqdn)[0];
-      if (previous && options.createOnly) throw new ConflictError(`Host "${fqdn}" is already registered`, 'host_fqdn_conflict');
+      if (options.createOnly) {
+        // Compared like the console does: a different case or a trailing dot names the same machine.
+        const key = hostnameKey(fqdn);
+        const clash = previous ?? ctx.draft.table('hosts').all().find((host) => hostnameKey(host.fqdn) === key);
+        if (clash) throw new ConflictError(`Host "${clash.fqdn}" is already registered`, 'host_fqdn_conflict', clash.internalRole ? undefined : { host_id: clash.id, fqdn: clash.fqdn });
+      }
+      if (options.rotateId !== undefined && (!previous || previous.id !== options.rotateId)) throw new NotFoundError('Host not found', 'host_not_found');
       let engines = req.engines?.length ? req.engines : previous ? parseEnginesInput(previous.engines, [ENGINE_CODEX]) : parseEnginesInput(this.env.DEFAULT_HOST_ENGINES, [ENGINE_CODEX]);
       const fleet = this.ownedFleet(ctx);
       if (!req.engines?.length && !previous) { const enabled = engines.filter(engine => fleet[engine]); if (enabled.length) engines = enabled; }
@@ -293,7 +310,9 @@ export class HostManagementService {
       const patch: Partial<Host> = { ...optional, apiKey: apiKeyHash, apiKeyHash, apiKeyEnc, secure: secure ? 1 : 0, engines: serializeEngines(engines), updatedAt: now };
       if (!secure) {
         const provision = clampInsecureMinutes(req.duration_minutes ?? PROVISIONING_WINDOW_MINUTES, PROVISIONING_WINDOW_MINUTES);
-        const stored = clampInsecureMinutes(req.duration_minutes ?? DEFAULT_INSECURE_WINDOW_MINUTES, DEFAULT_INSECURE_WINDOW_MINUTES);
+        // Renew key keeps the host's own extension length; only the provisioning window opens.
+        const kept = options.rotateId !== undefined ? previous?.insecureWindowMinutes ?? null : null;
+        const stored = clampInsecureMinutes(req.duration_minutes ?? kept ?? DEFAULT_INSECURE_WINDOW_MINUTES, DEFAULT_INSECURE_WINDOW_MINUTES);
         const until = new Date(Date.now() + provision * 60_000);
         Object.assign(patch, { insecureEnabledUntil: until, insecureSessionRenewalBlocked: 0, insecureGraceUntil: computeGraceUntil(until, stored, clampInsecureMinutes(this.env.INSECURE_GRACE_MINUTES, 60)), insecureWindowMinutes: stored });
       }
@@ -301,7 +320,7 @@ export class HostManagementService {
         const host = ctx.draft.table('hosts').get(hostId)!;
         stageHostRegistration(ctx, hostId, created ? 'host.created' : 'host.rotated', { fqdn, engines: host.engines }, now);
         installer = this.stageInstaller(ctx, host, apiKeyPlain, engines, token);
-        adminAudit(ctx, created ? 'host.created' : 'host.updated', { host_id: hostId, fqdn, engines: host.engines, secure }, now, hostId);
+        adminAudit(ctx, created ? 'host.created' : options.rotateId !== undefined ? 'host.key_rotated' : 'host.updated', { host_id: hostId, fqdn, engines: host.engines, secure }, now, hostId);
         completed({ host: ctx.draft.table('hosts').get(hostId)!, apiKeyPlain, installer });
       };
       if (previous) {
@@ -323,10 +342,10 @@ export class HostManagementService {
       }
   }
 
-  private async registerOwned(req: RegisterRequest, options: { createOnly?: boolean }): Promise<{ host: ManagedHost; apiKeyPlain: string; installer: InstallerInfo }> {
+  private async registerOwned(req: RegisterRequest, options: RegisterOptions): Promise<{ host: ManagedHost; apiKeyPlain: string; installer: InstallerInfo }> {
     const owner = ownerRuntimeFor(this.db);
     let created = false;
-    const result = await mutateOwnerState(owner, { kind: 'host.register', responseAuthorization:'commit', payload: { request: JSON.parse(JSON.stringify(req)) as Json, createOnly: options.createOnly ?? false }, prepare: ctx => {
+    const result = await mutateOwnerState(owner, { kind: 'host.register', responseAuthorization:'commit', payload: { request: JSON.parse(JSON.stringify(req)) as Json, createOnly: options.createOnly ?? false, rotateId: options.rotateId ?? null }, prepare: ctx => {
       let result!: {host: ManagedHost; apiKeyPlain: string; installer: InstallerInfo};
       created = ctx.draft.table('hosts').by('fqdn', req.fqdn.trim()).length === 0;
       this.stageRegisterOwned(ctx, req, options, value => { result = value; });
@@ -384,6 +403,26 @@ export class HostManagementService {
     return this.registerOwned(req, options);
   }
 
+  /**
+   * Gives an existing host a new key and an install command for it (D-3).
+   * Changes only the key: trust, VIP, TLS, expiry, engines and remote sessions
+   * stay. The old key is not read, so this is also the way out when it cannot
+   * be decrypted (`host_api_key_unavailable`). The installed host stops working
+   * until the new command runs; an untrusted host gets the usual provisioning
+   * window for that. `confirmFqdn` must name the host exactly.
+   */
+  async rotateKey(
+    id: number,
+    confirmFqdn: string,
+  ): Promise<{ host: ManagedHost; apiKeyPlain: string; installer: InstallerInfo }> {
+    const host = await this.findById(id);
+    if (!host || host.internalRole) throw new NotFoundError('Host not found', 'host_not_found');
+    if (confirmFqdn.trim() !== host.fqdn) {
+      throw new ApiError('Type the host name exactly to renew its key', { status: 422, code: 'host_fqdn_mismatch', type: 'invalid_request_error', param: 'fqdn' });
+    }
+    return this.registerOwned({ fqdn: host.fqdn }, { rotateId: id });
+  }
+
   async quickRegister(
     req: QuickRegisterRequest,
   ): Promise<{ host: ManagedHost; apiKeyPlain: string; installer: InstallerInfo }> {
@@ -428,7 +467,7 @@ export class HostManagementService {
     const legacyPlainApiKey = credential?.apiKey && !/^[a-f0-9]{64}$/.test(credential.apiKey) ? credential.apiKey : null;
     const apiKeyPlain = decryptOrNull(credential?.apiKeyEnc ?? null, this.keyring) ?? legacyPlainApiKey;
     if (!apiKeyPlain) {
-      throw new ApiError('Host API key is not recoverable; rotate the host before minting an installer', {
+      throw new ApiError('Host API key is not recoverable; renew the key (Renew key… on the host page) to get a new install command', {
         status: 409,
         code: 'host_api_key_unavailable',
       });

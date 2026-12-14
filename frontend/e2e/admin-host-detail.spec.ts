@@ -78,18 +78,18 @@ for (const width of [320, 1440]) for (const managedSessions of [2, null]) {
   });
 }
 
-test('page order: status, then what to do, settings and Advanced collapsed, Delete last, no tabs', async ({ page }) => {
+test('page order: status, then what to do, settings and Advanced collapsed, Renew key and Delete last, no tabs', async ({ page }) => {
   await fixture(page);
   await page.goto('/admin/hosts/1');
   await expect(page.getByRole('heading', { name: 'workstation.example.test', level: 1 })).toBeVisible();
   await expect(page.getByRole('tab')).toHaveCount(0);
   // Command output filtering is a collapsed one-line block, not a heading, until opened.
-  expect((await page.locator('main').getByRole('heading', { level: 2 }).allTextContents()).slice(0, 2)).toEqual(['Needs attention', 'Delete host']);
+  expect((await page.locator('main').getByRole('heading', { level: 2 }).allTextContents()).slice(0, 3)).toEqual(['Needs attention', 'Renew key', 'Delete host']);
   await expect(page.getByTestId('host-settings')).not.toHaveAttribute('open', '');
   // The folded summary names the values, not the section names.
   await expect(page.getByTestId('host-settings').locator(':scope > summary')).toContainText('Codex, Claude, Grok, Kimi Code · Trusted · 192.0.2.10');
   await page.getByTestId('host-settings').locator(':scope > summary').click();
-  expect((await page.locator('main').getByRole('heading', { level: 2 }).allTextContents()).slice(0, 6)).toEqual(['Needs attention', 'Engines', 'Access', 'Agent instructions', 'Secret scope', 'Delete host']);
+  expect((await page.locator('main').getByRole('heading', { level: 2 }).allTextContents()).slice(0, 7)).toEqual(['Needs attention', 'Engines', 'Access', 'Agent instructions', 'Secret scope', 'Renew key', 'Delete host']);
   await expect(advanced(page)).not.toHaveAttribute('open', '');
   await expect(page.getByRole('heading', { name: 'Remote sessions', exact: true })).toBeHidden();
   // Grok is switched off fleet-wide in the fixture: plain information in the Engines section, not a call to action.
@@ -492,6 +492,27 @@ test('the exceptions count matches what is shown, a kept override of an absent e
   await expect.poll(() => posts).toEqual([{ grok_model_override: null }]);
   await page.getByRole('region', { name: 'Claude engine overrides' }).getByRole('button', { name: 'Clear override' }).click();
   await expect.poll(() => posts.at(-1)).toEqual({ claude_reasoning_effort_override: null });
+});
+
+test('the agent rules pin has no editor; a pin set earlier is listed with Clear (D-6)', async ({ page }) => {
+  const { host } = await fixture(page);
+  await page.goto('/admin/hosts/1');
+  await openAdvanced(page);
+  await expect(advanced(page)).toHaveAttribute('open', '');
+  await expect(page.getByText('Agent rules document')).toHaveCount(0);
+  await expect(page.getByTestId('kept-agents-pin')).toHaveCount(0);
+
+  await page.route('**/admin/hosts/1/detail', route => route.fulfill({ json: { status: 'ok', data: { host: { ...host, agents_document_id_override: 42 } } } }));
+  const posts: unknown[] = [];
+  await page.route('**/admin/hosts/1/agents-version', route => { posts.push(route.request().postDataJSON()); return route.fulfill({ json: { status: 'ok', data: { host } } }); });
+  await page.reload();
+  await openSettings(page);
+  await expect(advanced(page).locator(':scope > summary')).toContainText('Per-host exceptions (1 set)');
+  const pin = page.getByTestId('kept-agents-pin');
+  await expect(pin).toContainText('document 42 pinned for this host');
+  await expect(pin.getByRole('button')).toHaveCount(1);
+  await pin.getByRole('button', { name: 'Clear' }).click();
+  await expect.poll(() => posts).toEqual([{ selection: null }]);
 });
 
 test('the network section stays shut for a deliberate TLS skip, says so in its summary, and opens for an offline host', async ({ page }) => {

@@ -1584,10 +1584,10 @@ test("host detail leads with status and what to do, settings and Advanced collap
   // A status strip, then one "Needs attention" list, then every setting folded under a summary of values.
   await expect(page.getByRole("definition").filter({ hasText: "Not installed yet" })).toBeVisible();
   const headings = await page.locator("main").getByRole("heading", { level: 2 }).allTextContents();
-  expect(headings.slice(0, 2)).toEqual(["Needs attention", "Delete host"]);
+  expect(headings.slice(0, 3)).toEqual(["Needs attention", "Renew key", "Delete host"]);
   await expect(page.getByTestId("host-settings")).not.toHaveAttribute("open", "");
   await page.getByTestId("host-settings").locator(":scope > summary").click();
-  expect((await page.locator("main").getByRole("heading", { level: 2 }).allTextContents()).slice(0, 6)).toEqual(["Needs attention", "Engines", "Access", "Agent instructions", "Secret scope", "Delete host"]);
+  expect((await page.locator("main").getByRole("heading", { level: 2 }).allTextContents()).slice(0, 7)).toEqual(["Needs attention", "Engines", "Access", "Agent instructions", "Secret scope", "Renew key", "Delete host"]);
   const advanced = page.getByTestId("host-advanced");
   await expect(advanced).not.toHaveAttribute("open", "");
   await advanced.locator(":scope > summary").click();
@@ -2600,7 +2600,7 @@ test("Access keeps keys visible, copies endpoints and preserves the vendor filte
   await page.goto("/admin/api-keys");
   await expect(page.getByRole("heading", { name: "API keys", exact: true })).toBeInViewport();
   await expect(page.getByRole("textbox", { name: "Search keys by name or prefix" })).toBeVisible();
-  await expect(page.getByRole("switch", { name: "Disable all API traffic" })).not.toBeVisible();
+  await expect(page.getByRole("switch", { name: /^API traffic/ })).not.toBeVisible();
   await expect(page.getByRole("combobox", { name: "Backend for /v1", exact: true })).not.toBeVisible();
   await page.getByRole("button", { name: "API endpoints", exact: true }).click();
   await page.getByRole("button", { name: "Copy /anthropic/v1 URL", exact: true }).click();
@@ -2719,7 +2719,8 @@ test("Access configuration saves routing and backend defaults and supports keybo
   await expect.poll(() => writes).toContainEqual({ path: "/admin/claude/settings", body: { default_model: "claude-sonnet-5", max_tokens: 4096 } });
   await page.locator("#grok-engine").getByRole("button", { name: "Save gateway default" }).click();
   await expect.poll(() => writes).toContainEqual({ path: "/admin/grok/settings", body: { default_model: "grok-4.6" } });
-  await page.getByRole("switch", { name: "Disable all API traffic" }).click();
+  await page.getByRole("switch", { name: "API traffic: On" }).click();
+  await page.getByRole("dialog", { name: "Turn off all API traffic?" }).getByRole("button", { name: "Turn off API traffic" }).click();
   await expect.poll(() => writes).toContainEqual({ path: "/admin/api/state", body: { disabled: true } });
   // Arrow keys move between the tabs and select them.
   await page.getByRole("tab", { name: "Routing", exact: true }).focus();
@@ -2843,43 +2844,54 @@ test("new host Kimi key 8 and daemon key 9 stay independent and reset", async ({
 });
 
 
-test("registering a hostname that already exists warns, links the host, relabels submit and asks for the name before deleting", async ({ page }) => {
-  // Registering an existing FQDN rotates its key and replaces its options (D-3 decides whether it should).
+test("Add host refuses a registered name, links the host and sends create_only (D-3)", async ({ page }) => {
   const registrations: Record<string, unknown>[] = [];
-  const deletes: string[] = [];
-  const detail = fixture("/admin/hosts/1/detail") as { host: Record<string, unknown> };
-  await installFixtures(page, (path, body) => {
-    if (path === "/admin/hosts/register") {
-      registrations.push(body as Record<string, unknown>);
-      return { host: detail.host, installer: { command: "printf 'fake installer'", expires_at: new Date(Date.now() + 3_600_000).toISOString() } };
-    }
-  });
-  await page.route("**/admin/hosts/1", (route) => {
-    if (route.request().method() !== "DELETE") return route.fallback();
-    deletes.push(route.request().url());
-    return route.fulfill({ json: { status: "ok", data: { deleted: true } } });
+  await installFixtures(page);
+  await page.route("**/admin/hosts/register", async (route) => {
+    registrations.push(route.request().postDataJSON() as Record<string, unknown>);
+    // A name the loaded list does not show yet: the server is the guard.
+    return route.fulfill({ status: 409, json: { status: "error", code: "host_fqdn_conflict", message: "Host \"late.example.test\" is already registered", host_id: 5, fqdn: "late.example.test" } });
   });
   await page.goto("/admin/hosts?dialog=new-host");
   const name = page.getByLabel("Hostname (FQDN)");
-  await name.fill("new.example.test");
-  await expect(page.getByText("is already registered", { exact: false })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Register host", exact: true })).toBeVisible();
+  const submit = page.getByRole("button", { name: "Register host", exact: true });
   await name.fill(" Console.Example.Test ");
-  await expect(page.getByText("is already registered. Registering it again gives it a new key", { exact: false })).toBeVisible();
+  await expect(page.getByText("is already registered. Adding it again is not possible", { exact: false })).toBeVisible();
   await expect(page.getByRole("link", { name: "Open host", exact: true })).toHaveAttribute("href", "/admin/hosts/1");
   await expect(name).toHaveAttribute("aria-describedby", /fqdn-existing/);
-  await page.getByRole("button", { name: "Replace key and reinstall", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Host key replaced", exact: true })).toBeVisible();
-  expect(registrations).toHaveLength(1);
-  await page.getByRole("button", { name: "Delete host", exact: true }).click();
-  const confirm = page.getByRole("dialog", { name: "Delete console.example.test?" });
-  await expect(confirm).toContainText("Deletes the existing host and everything configured on it");
-  const go = confirm.getByRole("button", { name: "Delete host", exact: true });
+  await expect(submit).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Replace key and reinstall" })).toHaveCount(0);
+  expect(registrations).toHaveLength(0);
+
+  await name.fill("late.example.test");
+  await expect(submit).toBeEnabled();
+  await submit.click();
+  await expect.poll(() => registrations.length).toBe(1);
+  expect(registrations[0]).toMatchObject({ fqdn: "late.example.test", create_only: true });
+  await expect(page.getByText("is already registered. Adding it again is not possible", { exact: false })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open host", exact: true })).toHaveAttribute("href", "/admin/hosts/5");
+  await expect(page.getByRole("heading", { name: "Host registered" })).toHaveCount(0);
+});
+
+test("Renew key on the host page asks for the exact name and shows the new install command (D-3)", async ({ page }) => {
+  const renewals: unknown[] = [];
+  await installFixtures(page, (path, body) => {
+    if (path === "/admin/hosts/1/rotate-key") {
+      renewals.push(body);
+      return { host: { id: 1, fqdn: "console.example.test" }, installer: { token: "t", mode: "codex", label: "Codex installer", url: "https://example.org/install/t", command: "printf 'renewed installer'", expires_at: new Date(Date.now() + 3_600_000).toISOString() } };
+    }
+  });
+  await page.goto("/admin/hosts/1");
+  await page.getByRole("button", { name: "Renew key…" }).click();
+  const confirm = page.getByRole("dialog", { name: "Renew the key of this host?" });
+  await expect(confirm).toContainText("The current key stops working at once");
+  const go = confirm.getByRole("button", { name: "Renew key", exact: true });
   await expect(go).toBeDisabled();
   await confirm.getByRole("textbox").fill("console.example.test");
-  await expect(go).toBeEnabled();
   await go.click();
-  await expect.poll(() => deletes.length).toBe(1);
+  await expect.poll(() => renewals).toEqual([{ fqdn: "console.example.test" }]);
+  const dialog = page.getByRole("dialog", { name: "Install command" });
+  await expect(dialog.getByLabel("Command")).toHaveValue("printf 'renewed installer'");
 });
 
 test("a new hostname asks for its name before the result view deletes it", async ({ page }) => {

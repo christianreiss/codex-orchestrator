@@ -149,6 +149,23 @@ API as unreachable rather than failing inside it. It checks every container (a
 stopped `auth-login` is a warning: only console sign-in is missing) and warns
 when a database password is still the published default.
 
+### Locked-out owner
+
+```bash
+bin/install.sh reset-owner-password --admin-user ada
+```
+
+Sets a new password for an owner who cannot sign in, on the server itself. It
+needs no mail server, and it is the way back in for a sole owner when SMTP is
+not configured (the sign-in page then says so instead of offering a reset link).
+It stops the API for a moment, because the API keeps the accounts in memory,
+and starts again what was running. Like a used reset link, it ends that owner's
+sessions and open reset links and removes their passkeys, since password sign-in
+is refused while a passkey exists. `--admin-user` is required when there are
+several owners; the password comes from `--admin-pass-file` or a prompt. There
+is no HTTP route for this: whoever controls Docker and `.env` on the server is
+the owner of the installation.
+
 ### Notes
 
 - The default data root is `/var/docker_data/<public host>`. Override with
@@ -221,7 +238,8 @@ Prefer `bin/install.sh` to generate `.env`. If you edit manually instead:
        API and has no env knob.
      - Password recovery uses `PUBLIC_BASE_URL` for the emailed reset link and
        SMTP settings for delivery; reset tokens are single-use and expire after
-       one hour.
+       one hour. Without `SMTP_HOST` no link is sent: the sign-in page names
+       another owner (People) and `bin/install.sh reset-owner-password` instead.
    - Runner knobs: `AUTH_RUNNER_URL` (blank leaves verification unavailable, so
      existing verified auth may still be served but every new canonical-auth
      store is blocked), `AUTH_RUNNER_TIMEOUT`,

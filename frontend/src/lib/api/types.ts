@@ -33,6 +33,8 @@ export interface AuthStatus {
   capabilities?: string[];
   /** `"compatible"` or `"strict"`; see `lib/auth/capabilities.ts`. */
   authorization_mode?: string;
+  /** Whether a forgotten password can be reset by email; the same for every account. */
+  password_reset?: "email" | "unavailable";
 }
 
 // projects feature ↓
@@ -872,6 +874,8 @@ export interface HostInstallerPayload {
 
 export interface HostRegisterPayload {
   fqdn: string;
+  /** Refuse a known name (409 `host_fqdn_conflict`) instead of giving it a new key. */
+  create_only?: boolean;
   daemon_enabled?: boolean;
   secure?: boolean;
   vip?: boolean;

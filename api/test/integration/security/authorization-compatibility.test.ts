@@ -387,6 +387,7 @@ describe('the exceptions are exceptions, not holes', () => {
       // raise its floor to it): all four routes sit in the legacy set.
       'DELETE /admin/hosts/:id',
       'POST /admin/hosts/:id/engines',
+      'POST /admin/hosts/:id/rotate-key',
       'POST /admin/hosts/:id/secure',
       'POST /admin/hosts/register',
     ].sort());

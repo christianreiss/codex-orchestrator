@@ -43,7 +43,7 @@ The old header **Insecure access** badge button is gone; open windows show as a 
 
 ## Registering a host
 
-`POST /admin/hosts/register` creates the host row and returns an install token. It carries the `hosts.security_transition` capability — owner and admin only — because reusing an FQDN rotates the host key and generation-fences live Agent Messaging work. `POST /admin/hosts/quick-register` is the abbreviated form used by *Quick VM* and needs only `hosts.manage`, which a `fleet_operator` also holds.
+`POST /admin/hosts/register` creates the host row and returns an install token. It carries the `hosts.security_transition` capability — owner and admin only — because reusing an FQDN through the API rotates the host key and generation-fences live Agent Messaging work. The console sends `create_only`, so a known name is refused instead. `POST /admin/hosts/quick-register` is the abbreviated form used by *Quick VM* and needs only `hosts.manage`, which a `fleet_operator` also holds.
 
 Full registration inputs (`POST /admin/hosts/register`):
 
@@ -58,7 +58,7 @@ Full registration inputs (`POST /admin/hosts/register`):
 
 In the *New host* sheet these appear as **Hostname (FQDN)**, an **Options** group (**Trusted**, **Skip TLS verification**, **Temporary**, **Priority host (VIP)**, **Remote sessions (Linux service)**), and an **Engines** group (one card per engine that is switched on). One line under the engines says which keys toggle the options.
 
-**Registering a hostname that already exists** replaces that host rather than adding a second one: it gets a new key (the installed host stops working until the new install command runs on it), its queued agent work is cancelled and its options are replaced with the ones in the form. The sheet and the setup wizard notice the name as you type (case and surrounding spaces do not matter), show a warning with an **Open host** link, and the submit button reads **Replace key and reinstall** instead of **Register host**. After submitting, the result view is titled *Host key replaced*. Its **Delete host** button deletes the existing host and everything configured on it, so it asks you to type the hostname first, as it does for a host you just added.
+**A hostname that already exists** is refused: the sheet and the setup wizard notice the name as you type (case, surrounding spaces and a trailing dot do not matter), say it is already registered with an **Open host** link, and keep **Register host** disabled. The server refuses it too (`409 host_fqdn_conflict`), so a list that is not up to date changes nothing. To give an existing host a new key, open it and use **Renew key…** at the end of its page: you type the hostname, the old key stops working at once, and the install command dialog opens with the new command. Every other setting of the host stays. This is also the way out when **Reinstall…** reports that the stored key cannot be read.
 
 Quick registration inputs (`POST /admin/hosts/quick-register`): `engines` and `duration_minutes` only.
 
@@ -93,7 +93,7 @@ Below that, two sections sit side by side.
 
 **Engines** has an on/off switch per engine (Codex, Claude, Grok, Kimi) with its installed version beside the fleet target (or the host's pin) and, when none has arrived, "No credentials yet" as a note (`POST /admin/hosts/{id}/engines`). A switch is disabled when it is the host's only remaining engine. Turning an engine on is one click. Turning one off asks first, because it acts now: that engine's queued messages, open conversations and conferences on this host end at once. Any change to the engines also voids install commands issued before it. An engine switched off fleet-wide (**Engines → Engine master switches**) cannot be added to a host — here, in the new-host form or Quick VM — and the server refuses it with `409 engine_disabled`; a host that already carries it keeps it, badged as disabled fleet-wide, and its wrapper refuses to launch that engine until it is switched back on. The host itself starts or stops running an engine on its next `cdx` / `clx` / `cgx` / `ckx` run or scheduled maintenance tick.
 
-**Access** has the **Trusted host** switch (`secure`: a trusted host may fetch credentials at any time; an untrusted one only while its access is open). For an untrusted host or while access is open, an **Access** row shows whether it is open (it closes by itself, with a countdown) or closed, with **Extend** and **Close now** while open, or **Open access** otherwise (each asks for a duration of at least 1 minute, starts from the length stored for this host and shows the time it will end). While the fleet-wide window is open the server will not close one host, so **Close now** gives way to "Open for all hosts until …" and a **Review access** button.
+**Access** has the **Trusted host** switch (`secure`: a trusted host may fetch credentials at any time; an untrusted one only while its access is open). Turning trust on asks once; taking it away is one click. For an untrusted host or while access is open, an **Access** row shows whether it is open (it closes by itself, with a countdown) or closed, with **Extend** and **Close now** while open, or **Open access** otherwise (each asks for a duration of at least 1 minute, starts from the length stored for this host and shows the time it will end). While the fleet-wide window is open the server will not close one host, so **Close now** gives way to "Open for all hosts until …" and a **Review access** button.
 
 **Agent instructions** holds optional extra rules for agents on this host only (`hosts.agents_extra`; read with `hosts.read`, saved with `hosts.manage` through `/admin/hosts/{id}/agents-extra`). The text is appended at the very end of the document this host is served, for every engine (Codex `AGENTS.md`, Claude `CLAUDE.md`, Grok `AGENTS.md`), under `## Host-specific instructions (<fqdn>)`, after the managed blocks and regardless of the generation mode. It is trimmed and limited to 32 KiB (the field counts bytes against that cap); **Save instructions** stores it, **Reset** discards the draft, and **Clear instructions** (with a confirmation; disabled while there are unsaved edits) removes it, as does saving blank text. A change alters the served document's digest, so the host rewrites its file on its next sync or launch; no wrapper update is needed, and hosts without instructions keep a byte-identical document. The Agent rules previews for this host include the section. If the text changed elsewhere while you edit, the draft is kept and **Reset** loads the current version. The audit entry `admin.host.agents_extra` records only size and SHA-256, not the text.
 
@@ -101,13 +101,13 @@ Below that, two sections sit side by side.
 
 **Command output filtering** (RTK) follows below as a collapsed one-line block (it normally inherits the fleet default, and it lists only the engines this host runs). **Overrides, integrations and remote sessions** is collapsed by default and opens by itself when the host carries per-host exceptions. It contains:
 
-- **Per-host exceptions** (host overrides) — per-engine **Version** (showing the fleet target while there is no pin), **Model**, and **Reasoning effort** overrides (Claude has Version and Model, plus a **Clear override** row while an older reasoning-effort pin is still stored), and an **Agent rules document** pin by id (empty follows the fleet default). An override kept for an engine the host no longer runs is listed on its own line with **Clear**, and the count in the summary is the number of values shown.
+- **Per-host exceptions** (host overrides) — per-engine **Version** (showing the fleet target while there is no pin), **Model**, and **Reasoning effort** overrides (Claude has Version and Model, plus a **Clear override** row while an older reasoning-effort pin is still stored). There is no per-host agent rules pin any more (the fleet lock and the host's **Agent instructions** cover it); a pin set earlier still applies and is listed with **Clear** until you clear it. An override kept for an engine the host no longer runs is listed on its own line with **Clear**, and the count in the summary is the number of values shown.
 - **Fleet behaviour and integrations** — **Priority host (VIP)**: usage limits only warn, and while the fleet's System Spawn switch is on (**Settings → Hosts → Let agents set up new hosts**) the host's agents may register new hosts; the toggle says so and links the setting while it is on. Turning it on asks for confirmation and needs `hosts.security_transition`; turning it off does not. Then **Update automatically** (auto-update: Fleet default, which names what the fleet currently does, / Always / Never, so a host pinned once can be handed back), **Try new host-agent versions early** (the `cxx` rollout canary), and **BrowserOS MCP**.
 - **Remote sessions** and **Connection** (the CoCo communicator) panels. Remote sessions states the daemon and spells out its slots in use, any reasons and its last contact.
 
 Below Advanced, **Delete host** removes the host via `DELETE /admin/hosts/{id}` after a confirmation.
 
-Every mutation names a capability. Deleting a host, toggling its engines, flipping **Trusted host** (`secure`) and turning **Priority host (VIP)** on are `hosts.security_transition` (owner/admin); the open-access buttons are `hosts.activate_insecure` (owner, admin, fleet operator, trusted user); everything else on this page is `hosts.manage` (owner, admin, fleet operator). A section whose controls a role may not use is disabled and says "Read only. Changing this needs `<capability>`"; **Add host** and **Quick VM** are not offered at all to a role that cannot register or create a host (on the Hosts page, the Overview header, the command palette and the `N` shortcut).
+Every mutation names a capability. Deleting a host, renewing its key, toggling its engines, flipping **Trusted host** (`secure`) and turning **Priority host (VIP)** on are `hosts.security_transition` (owner/admin); the open-access buttons are `hosts.activate_insecure` (owner, admin, fleet operator, trusted user); everything else on this page is `hosts.manage` (owner, admin, fleet operator). A section whose controls a role may not use is disabled and says "Read only. Changing this needs `<capability>`"; **Add host** and **Quick VM** are not offered at all to a role that cannot register or create a host (on the Hosts page, the Overview header, the command palette and the `N` shortcut).
 
 ### Full mutations reference
 
@@ -125,12 +125,13 @@ Every mutation names a capability. Deleting a host, toggling its engines, flippi
 | Pin Codex version | `POST /admin/hosts/{id}/codex-version` |
 | Pin Claude version | `POST /admin/hosts/{id}/claude-version` |
 | Pin Grok version | `POST /admin/hosts/{id}/grok-version` |
-| Pin AGENTS.md version | `POST /admin/hosts/{id}/agents-version` |
+| Clear an agent rules pin set earlier (API only sets one) | `POST /admin/hosts/{id}/agents-version` |
 | Set reverse-DNS mode | `POST /admin/hosts/{id}/reverse-dns` |
 | Toggle engine (codex/claude/grok/kimi) | `POST /admin/hosts/{id}/engines` |
 | Toggle BrowserOS MCP | `POST /admin/hosts/{id}/browseros-mcp` |
 | Toggle curl-insecure probe | `POST /admin/hosts/{id}/curl-insecure` |
 | Mint installer (Show install command, Reinstall…) | `POST /admin/hosts/{id}/installer` |
+| Renew key (Renew key…) | `POST /admin/hosts/{id}/rotate-key` |
 
 ## The insecure approval queue
 
@@ -158,7 +159,7 @@ Review endpoints:
 
 ## Pruning stale hosts
 
-`POST /admin/prune-policy` sets `inactivity_window_days` (0–60, default 30) under *Settings → Hosts → Host lifecycle* (`/settings#hosts`). Cleanup runs when a host's prune deadline falls due (server retention worker) and whenever the admin host list loads. `0` disables inactivity cleanup only: expired temporary hosts and records never provisioned after 30 minutes without activity still expire. Valid authenticated contacts renew temporary hosts for two hours; expired credentials cannot renew themselves. Cleanup rechecks each host in one owner command, so a contact that arrives first wins, revokes its installer tokens, removes host metadata and emits `host.pruned`. Canonical provider accounts remain intact.
+`POST /admin/prune-policy` sets `inactivity_window_days` (0–60, default 30) under *Settings → Hosts → Host lifecycle* (`/settings#hosts`). A shorter window, or turning it on from 0, asks first and lists the hosts it removes at once (`POST /admin/prune-policy/preview`). Cleanup runs when a host's prune deadline falls due (server retention worker) and whenever the admin host list loads. `0` disables inactivity cleanup only: expired temporary hosts and records never provisioned after 30 minutes without activity still expire. Valid authenticated contacts renew temporary hosts for two hours; expired credentials cannot renew themselves. Cleanup rechecks each host in one owner command, so a contact that arrives first wins, revokes its installer tokens, removes host metadata and emits `host.pruned`. Canonical provider accounts remain intact.
 
 ## Source references
 

@@ -11,7 +11,7 @@ import { purgeCold, coldPreview, coldClock } from '../../../src/services/server-
 import { canonicalCommand } from '../../../src/control-plane/commands.js';
 import { wsPublisher } from '../../../src/ws/publisher.js';
 import { DEFAULT_SERVER_RETENTION, RETENTION_POLICY_KEY, RETENTION_RUN_KEY } from '../../../src/services/server-retention/policy.js';
-import { retentionStatus, saveRetentionPolicy, requestRetentionRun, MANUAL_RETENTION_FAMILIES } from '../../../src/services/server-retention/admin.js';
+import { retentionStatus, saveRetentionPolicy, requestRetentionRun, previewRetention, MANUAL_RETENTION_FAMILIES } from '../../../src/services/server-retention/admin.js';
 import { runOwnerPortalRetention } from '../../../src/services/server-retention/portal-owner.js';
 import { hydrateRetentionIndex, runOwnerHistoryRetention } from '../../../src/services/server-retention/owner.js';
 import { encrypt } from '../../../src/security/secret-box.js';
@@ -417,6 +417,28 @@ describe.skipIf(!config)('retention policy on MySQL', () => {
       await db.delete(schema.agentMessages).where(eq(schema.agentMessages.sessionId,ids[2]!));
       await db.delete(schema.agentSessions).where(eq(schema.agentSessions.hostId,hostId));
       await db.delete(schema.hosts).where(eq(schema.hosts.id,hostId));
+      await pool.end();
+    }
+  });
+  it('previews a candidate policy without storing it, and a candidate never carries its own revision (D-5)', async () => {
+    const pool=mysql.createPool({...config!,connectionLimit:4}),db=drizzle(pool,{schema,mode:'default'});
+    const tenDays=new Date(Date.now()-10*86_400_000).toISOString(),action=`test.preview.${randomUUID().slice(0,8)}`;
+    let plane:Awaited<ReturnType<typeof createOwnedControlPlane>>|undefined;
+    try {
+      await db.insert(schema.logs).values({action,details:'{}',createdAt:tenDays});
+      plane=await createOwnedControlPlane({pool,handle:db,env:{...loadTestEnv(),DB_DATABASE:String(config!.database)},keyring:testKeyring(),error(error){throw error;}});
+      const before=retentionStatus(db);
+      const candidate=(audit_days:number)=>({policy:{...before.policy,audit_days}});
+      const short=await previewRetention(db,candidate(1)),long=await previewRetention(db,candidate(3650));
+      // The ten-day-old record is eligible under one day and not under ten years.
+      expect(short.families.auditlogs!.eligible).toBeGreaterThan(long.families.auditlogs!.eligible);
+      expect(short).toMatchObject({candidate:true,revision:before.revision});
+      expect((await previewRetention(db)).candidate).toBeUndefined();
+      await expect(previewRetention(db,{policy:{...before.policy,audit_days:0}})).rejects.toMatchObject({code:'validation_failed',status:422});
+      expect(retentionStatus(db)).toMatchObject({revision:before.revision,policy:before.policy});
+    } finally {
+      await plane?.close();
+      await db.delete(schema.logs).where(eq(schema.logs.action,action));
       await pool.end();
     }
   });

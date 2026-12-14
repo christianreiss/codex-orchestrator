@@ -11,7 +11,7 @@ sources: api/src/routes/admin/secrets/index.ts, api/src/services/secrets.ts, api
 
 ## The module switch
 
-The **Store enabled** switch in the Secrets section header (`GET`/`POST /admin/secrets/state`, `secrets.manage`) turns the store on; a note under the list says when the store is off or on but empty. While the module is on, hosts with MCP enabled receive the Secrets guidance in their managed `AGENTS.md` / `CLAUDE.md` and the five `secret_*` tools answer; while it is off, `secret_list` still responds so an agent can tell that the store is unavailable rather than empty.
+The **Store enabled** switch in the Secrets section header (`GET`/`POST /admin/secrets/state`, `secrets.manage`) turns the store on in one click; turning it off asks once, because `secret_get` then refuses every host at once. A note under the list says when the store is off or on but empty. While the module is on, hosts with MCP enabled receive the Secrets guidance in their managed `AGENTS.md` / `CLAUDE.md` and the five `secret_*` tools answer; while it is off, `secret_list` still responds so an agent can tell that the store is unavailable rather than empty.
 
 ## The table
 

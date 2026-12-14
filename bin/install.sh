@@ -168,6 +168,13 @@ Subcommands
   doctor             Diagnose an existing install; each failure names its fix.
   verify             Re-run the readiness checks only.
   print-env          Print the resolved configuration (secrets masked).
+  reset-owner-password
+                     Set a new password for an owner who cannot sign in, on
+                     the server itself (no email needed). Stops the API for a
+                     moment, removes that owner's passkeys and sessions, and
+                     starts it again. Takes --admin-user (required when there
+                     are several owners) and --admin-pass-file; prompts for the
+                     password otherwise.
 
 Options
   --json                     One JSON object per step on stdout; the human UI
@@ -224,6 +231,7 @@ Examples
       --admin-name "Ada" --admin-user ada --admin-email ada@example.com \
       --admin-pass-file /run/secrets/owner-password
   bin/install.sh doctor
+  bin/install.sh reset-owner-password --admin-user ada
   bin/install.sh --from wrappers --force wrappers
 EOF
 }
@@ -238,7 +246,7 @@ need_value() {
 
 parse_args() {
   case "${1-}" in
-    install|doctor|verify|print-env) SUBCOMMAND="$1"; shift ;;
+    install|doctor|verify|print-env|reset-owner-password) SUBCOMMAND="$1"; shift ;;
   esac
 
   while (( $# )); do
@@ -1499,6 +1507,52 @@ cmd_install() {
   hr
 }
 
+# Owner password reset without email (D-1). Proof of ownership is control of
+# this server: Docker and the env file. The tool runs in the API image with the
+# API stopped, because the API owns the accounts in memory, and it is never
+# reachable over HTTP. Whatever happens, the writers that were running come back.
+cmd_reset_owner_password() {
+  banner
+  CURRENT_STEP="reset-owner-password"
+  [[ -f "$ENV_PATH" ]] || fatal "no env file at $ENV_PATH; run this on the server of an installed instance"
+  detect_compose || fatal "Docker Compose v2 is required"
+  if (( DRY_RUN )); then
+    ui "  dry run: would stop the API, set a new password for owner ${ARG_ADMIN_USER:-(the only owner)}, remove that owner's passkeys, sessions and open reset links, and start the API again"
+    return 0
+  fi
+
+  local password output username
+  if [[ -n "$ARG_ADMIN_PASS_FILE" ]]; then
+    password="$(< "$ARG_ADMIN_PASS_FILE")"
+    password="${password%$'\n'}"
+  else
+    ask_secret password "New owner password (min 12 characters)"
+  fi
+  require_inputs
+  (( ${#password} >= 12 )) || fatal "the API requires an admin password of at least 12 characters"
+
+  instance_compose_init
+  owner_cutover_prepare || fatal "writer quiescence failed; inspect previous-container recovery status"
+  owner_cutover_phase changing
+  trap owner_cutover_resume_previous EXIT
+  local -a args=()
+  [[ -n "$ARG_ADMIN_USER" ]] && args+=(--user "$ARG_ADMIN_USER")
+  info "setting the new password with the API stopped"
+  # The password goes in on stdin: argv is readable from the process list.
+  if ! output="$(printf '%s\n' "$password" | compose run --rm -T api node reset-owner-password.js "${args[@]}" 2>&1)"; then
+    password=""
+    fatal "password reset failed: $(printf '%s\n' "$output" | tail -n 1)"
+  fi
+  password=""
+  trap - EXIT
+  owner_cutover_resume_previous
+  username="$(printf '%s\n' "$output" | sed -n 's/.*"username":"\([^"]*\)".*/\1/p' | tail -n 1)"
+  info "waiting for the API"
+  fetch_url "$API_LOCAL/readyz" 60 any >/dev/null || warn "the API is not answering yet; \`docker compose logs api\`"
+  good "owner '${username:-?}' can sign in with the new password; their passkeys and sessions were removed"
+  emit_json "$CURRENT_STEP" "true" "password reset for owner ${username:-?}"
+}
+
 main() {
   parse_args "$@"
 
@@ -1524,6 +1578,7 @@ main() {
     doctor)    cmd_doctor ;;
     verify)    banner; run_checks ;;
     print-env) cmd_print_env ;;
+    reset-owner-password) cmd_reset_owner_password ;;
   esac
 }
 

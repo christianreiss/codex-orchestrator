@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import Fastify from 'fastify';
-import { hosts, hostAuthStates, hostAuthDigests, hostUsers, installTokens, authPayloads, logs, type Host } from '../../../src/db/schema.js';
-import { pruneHosts, recordHostContact } from '../../../src/services/host-lifecycle.js';
+import { hosts, hostAuthStates, hostAuthDigests, hostUsers, installTokens, authPayloads, logs, versions, type Host } from '../../../src/db/schema.js';
+import { previewInactivityWindow, pruneHosts, recordHostContact } from '../../../src/services/host-lifecycle.js';
 import { makeAuthHostPlugin } from '../../../src/http/plugins/auth-host.js';
 import { createDbFake, asDatabase } from '../../helpers/db-fake.js';
 import { changeRow, removeRow, storedRow } from '../../helpers/owner-rows.js';
@@ -95,6 +95,28 @@ describe('host lifecycle', () => {
   it('administrative edits and provider refreshes cannot postpone inactivity pruning', async () => {
     const db = setup([row({ apiCalls: 5, createdAt: '2026-08-01T00:00:00Z', lastContactAt: '2026-08-01T00:00:00Z', updatedAt: now.toISOString(), lastRefresh: now.toISOString() })]);
     expect(await pruneHosts(db as never, { getInt: async () => 30 } as unknown as SettingsService, now)).toBe(1);
+  });
+  it('previews what a shorter inactivity window removes at once, removes nothing, and matches the prune run (D-5)', async () => {
+    const seen = (days: number) => new Date(now.getTime() - days * 86_400_000).toISOString();
+    const old = { apiCalls: 5, createdAt: '2026-06-01T00:00:00Z' };
+    const db = setup([
+      row({ id: 1, fqdn: 'b-ten-days.test', ...old, lastContactAt: seen(10) }),
+      row({ id: 2, fqdn: 'a-twenty-days.test', ...old, lastContactAt: seen(20) }),
+      row({ id: 3, fqdn: 'already-due.test', ...old, lastContactAt: seen(40) }),
+      row({ id: 4, fqdn: 'recent.test', ...old, lastContactAt: seen(1) }),
+    ]);
+    // The prune run rechecks against the stored window; store the shorter one it will run with.
+    db.tables.set(versions, [{ name: 'inactivity_window_days', version: '7', updatedAt: now.toISOString() }] as never);
+    const saved = { getInt: async () => 30 } as unknown as SettingsService;
+    const preview = await previewInactivityWindow(asDatabase(db), 7, saved, now);
+    expect(preview).toMatchObject({ inactivity_window_days: 7, current_days: 30, would_remove: 2 });
+    expect(preview.hosts.map(h => h.fqdn)).toEqual(['a-twenty-days.test', 'b-ten-days.test']);
+    // Turning inactivity pruning on (0 -> 7) counts the same way; turning it off removes nothing.
+    expect((await previewInactivityWindow(asDatabase(db), 7, settings, now)).would_remove).toBe(3);
+    expect((await previewInactivityWindow(asDatabase(db), 0, saved, now)).would_remove).toBe(0);
+    expect(db.tables.get(hosts)).toHaveLength(4);
+    expect(await pruneHosts(asDatabase(db), { getInt: async () => 7 } as unknown as SettingsService, now)).toBe(3);
+    expect(db.tables.get(hosts)?.map(h => h.id)).toEqual([4]);
   });
   it('rejects expired credentials immediately while leaving cleanup to the retention sweep', async () => {
     const db = setup([row({ secure: 1, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), apiCalls: 1, apiKeyHash: hashApiKey('good'), expiresAt: new Date(Date.now()+60_000).toISOString() }), row({ id: 2, apiKeyHash: hashApiKey('expired'), expiresAt: '2020-01-01T00:00:00Z' }), row({ id: 3 })]);

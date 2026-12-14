@@ -102,9 +102,16 @@ test('immediate controls save, reload and recover after failure', async ({ page 
   await page.goto('/admin/settings?group=agents');
   const chat = page.getByRole('switch', { name: 'Tell agents how to treat keys pasted in chat', exact: true });
   await chat.click(); await expect(chat).not.toBeChecked();
-  const mode = page.getByLabel('Role checks');
-  shared.fail = 'authorization'; await pick(page, mode, /^Strict/); await expect(page.locator('#authorization')).toContainText('Save failed'); await expect(mode).toHaveText(/^Compatible/); await expect(mode).toBeEnabled();
-  shared.fail = ''; await pick(page, mode, /^Strict/); await expect(mode).toHaveText(/^Strict/); await expect(mode).toBeEnabled();
+  const mode = page.getByRole('combobox', { name: 'Role checks mode' });
+  // Strict refuses requests that work today, so it asks once, with the recorded count (D-2).
+  const strict = page.getByRole('dialog', { name: 'Switch role checks to strict?' });
+  shared.fail = 'authorization'; await pick(page, mode, /^Strict/);
+  await expect(strict).toContainText('Strict mode would refuse 1 recorded request pattern at once');
+  await strict.getByRole('button', { name: 'Switch to strict' }).click();
+  await expect(strict).toContainText('Could not switch to strict'); await expect(page.locator('#authorization')).toContainText('Save failed');
+  await strict.getByRole('button', { name: 'Cancel' }).click(); await expect(mode).toHaveText(/^Compatible/); await expect(mode).toBeEnabled();
+  shared.fail = ''; await pick(page, mode, /^Strict/); await strict.getByRole('button', { name: 'Switch to strict' }).click();
+  await expect(strict).toHaveCount(0); await expect(mode).toHaveText(/^Strict/); await expect(mode).toBeEnabled();
   await page.reload(); await expect(mode).toHaveText(/^Strict/);
 });
 test('numeric validation preserves inactive-host policy and retired retention is absent', async ({ page }) => {

@@ -51,7 +51,7 @@ export const overrideKindLabel = (kind: OverrideKind): string => KIND_LABEL[kind
 /** The Claude effort pin has no editor; it only appears while a stored value exists. */
 export const claudeEffortPin = (host: Row): string | null => hostOverrides(host).find((o) => o.engine === "claude" && o.kind === "effort")?.value ?? null;
 
-/** Everything the exceptions section shows: the overrides above plus the agent rules document pin. */
+/** Everything the exceptions section shows: the overrides above plus an agent rules pin stored before D-6 removed its editor. */
 export function exceptionCount(host: Row): number {
   const doc = (host as Record<string, unknown>).agents_document_id_override;
   return hostOverrides(host).length + (doc != null && doc !== "" ? 1 : 0);

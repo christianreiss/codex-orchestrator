@@ -81,6 +81,24 @@ describe('POST /admin/auth/login/method', () => {
     expect((JSON.parse(r.payload) as { methods: string[] }).methods).toEqual(['password']);
     await app.close();
   });
+
+  // D-1: without SMTP the reset link went nowhere while the page said it was sent.
+  it('says whether a reset can be emailed, the same for every username', async () => {
+    const answers = async (envPatch: Record<string, unknown>) => {
+      const { app, addUser } = await buildAdminTestApp(envPatch);
+      addUser();
+      const read = async (username: string) => {
+        const r = await app.inject({ method: 'POST', url: '/admin/auth/login/method', payload: { username } });
+        return (JSON.parse(r.payload) as { password_reset?: string }).password_reset;
+      };
+      const status = await app.inject({ method: 'GET', url: '/admin/auth/status' });
+      const result = [await read('owner'), await read('nobody'), (JSON.parse(status.payload) as { password_reset?: string }).password_reset];
+      await app.close();
+      return result;
+    };
+    expect(await answers({ SMTP_HOST: undefined })).toEqual(['unavailable', 'unavailable', 'unavailable']);
+    expect(await answers({ SMTP_HOST: 'smtp.example.org' })).toEqual(['email', 'email', 'email']);
+  });
 });
 
 describe('POST /admin/auth/passkey/login/options', () => {

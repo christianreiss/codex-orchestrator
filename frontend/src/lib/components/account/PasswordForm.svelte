@@ -109,7 +109,10 @@
 
   <div class="flex flex-wrap items-center gap-2">
     <Button type="submit" disabled={submitting}>{submitting ? "Saving…" : "Change password"}</Button>
-    <Button type="button" variant="ghost" onclick={() => (resetOpen = true)}>Lost access? Reset by email</Button>
+    <!-- Without a mail server the link would go nowhere (D-1). -->
+    {#if $authStore.passwordReset !== "unavailable"}
+      <Button type="button" variant="ghost" onclick={() => (resetOpen = true)}>Lost access? Reset by email</Button>
+    {/if}
   </div>
 </form>
 

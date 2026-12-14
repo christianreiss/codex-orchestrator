@@ -105,9 +105,17 @@ await esbuild.build({
   outfile: resolve(dist, 'rotate-encryption-key.js'),
 });
 
+// The owner password reset of `bin/install.sh reset-owner-password`: offline,
+// in the image, never an HTTP route.
+await esbuild.build({
+  ...sharedBuildOptions,
+  entryPoints: [resolve(root, 'src/ops/reset-owner-password.ts')],
+  outfile: resolve(dist, 'reset-owner-password.js'),
+});
+
 // TypeScript checks source semantics; verify the emitted modules with the same
 // Node runtime that will start them. Async import cycles can expose bundler bugs.
-for (const file of ['server.js', 'migrate.js', 'setup-signing-key.js', 'rotate-signing-key.js', 'rotate-encryption-key.js']) {
+for (const file of ['server.js', 'migrate.js', 'setup-signing-key.js', 'rotate-signing-key.js', 'rotate-encryption-key.js', 'reset-owner-password.js']) {
   execFileSync(process.execPath, ['--check', resolve(dist, file)], { stdio: 'inherit' });
 }
 
