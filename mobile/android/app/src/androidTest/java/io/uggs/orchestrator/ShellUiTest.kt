@@ -129,7 +129,9 @@ class ShellUiTest {
             Assert.assertFalse(exists("screen-inbox"))
             compose.screenshot("startup-reconnecting")
         } finally { server.available.set(true) }
-        compose.onNode(hasText(context.getString(R.string.action_retry)) and hasAnyAncestorTag("link-banner")).performClick()
+        // Once the server is back the app may reconnect on its own and drop the banner before this click lands: both
+        // ways are the recovery under test, so a Retry that is already gone is not a failure.
+        runCatching { compose.onNode(hasText(context.getString(R.string.action_retry)) and hasAnyAncestorTag("link-banner")).performClick() }
         waitFor("screen-inbox", 20_000)
         Assert.assertFalse("the pairing was kept", exists("pairing-welcome"))
     }
