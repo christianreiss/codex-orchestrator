@@ -16,6 +16,17 @@ class ApprovalTextTest {
         assertEquals(true, APPROVAL_DEFAULT_MINUTES in APPROVAL_DURATIONS)
     }
 
+    @Test fun theHostWaitsWholeMinutesNeverSeconds() {
+        // "Waits 10 more minutes", never "9m 59s" or a "0s" (slop review A-6).
+        assertEquals(10, waitMinutes(10 * 60_000L))
+        assertEquals(10, waitMinutes(9 * 60_000L + 59_000L))
+        assertEquals(9, waitMinutes(9 * 60_000L - 1_000L))
+        assertEquals(1, waitMinutes(59_000L))
+        assertEquals(1, waitMinutes(1L))
+        assertEquals(1, waitMinutes(0L))
+        assertEquals(90, waitMinutes(90 * 60_000L))
+    }
+
     @Test fun theDefaultIsTheContractValue() {
         // When the shared contract is in the tree, it is the source: `access.allow.default_minutes`.
         val file = generateSequence(java.io.File(System.getProperty("user.dir")).absoluteFile) { it.parentFile }

@@ -5,8 +5,11 @@
     <string name="approval_from">Von %s</string>
     <string name="approval_asked">Gefragt %s</string>
     <string name="approval_engine">Für %s</string>
-    <string name="approval_expires">Der Host wartet noch %s</string>
-    <string name="approval_expires_soon">Der Host hört gleich auf zu warten</string>
+    <plurals name="approval_expires">
+        <item quantity="one">Wartet noch %d Minute</item>
+        <item quantity="other">Wartet noch %d Minuten</item>
+    </plurals>
+    <string name="approval_expires_soon">Hört gleich auf zu warten</string>
     <string name="approval_duration">Erlauben für</string>
     <string name="approval_duration_15">15 Min.</string>
     <string name="approval_duration_60">1 Std.</string>

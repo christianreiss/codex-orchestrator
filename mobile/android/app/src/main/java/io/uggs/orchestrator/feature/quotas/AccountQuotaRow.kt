@@ -17,8 +17,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Size as GeometrySize
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -62,25 +60,17 @@ private const val SIDE_BY_SIDE_MAX_SCALE = 1.15f
 const val CHIP_MAX_LINES = 3
 
 /**
- * One account (`AccountQuotaRow`): name and the two-part status, then the short and long windows.
- * An account in use gets a 4 dp primary leading rail and the `surfaceContainerHigh` background.
+ * One account (`AccountQuotaRow`): name and the two-part status, then the short and long windows. The account in
+ * use is marked by its "Active" status chip alone: no tint and no leading rail (slop review A-5).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AccountQuotaRow(account: Account, now: Long, onClick: () -> Unit, modifier: Modifier = Modifier, calm: Boolean = false) {
-    val primary = MaterialTheme.colorScheme.primary
-    val high = MaterialTheme.colorScheme.surfaceContainerHigh
     val inUse = stringResource(R.string.quotas_in_use)
     Column(
         modifier
             .fillMaxWidth()
             .testTag("account:${account.id}")
-            .drawBehind {
-                if (account.inUse) {
-                    drawRect(high)
-                    drawRect(primary, size = GeometrySize(Size.InUseRail.toPx(), size.height))
-                }
-            }
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { if (account.inUse) stateDescription = inUse }
             .heightIn(min = Size.RowMin)
@@ -104,13 +94,13 @@ fun AccountQuotaRow(account: Account, now: Long, onClick: () -> Unit, modifier: 
     }
 }
 
-/** The login half: a quiet "OK" word when the login is fine, a filled chip for anything else. */
+/** The login half: "Sign-in OK" as plain muted text when the login is fine (no mark, no colour), a filled chip for anything else. */
 @Composable
 fun LoginStatus(account: Account, modifier: Modifier = Modifier) {
     val code = account.login?.code ?: LoginCode.Unknown
     val tone = loginTone(account.login).status()
     val label = stringResource(loginLabel(code))
-    if (code == LoginCode.Ok) StatusWord(label, tone, modifier.testTag("login:${account.id}"))
+    if (code == LoginCode.Ok) StatusWord(label, StatusTone.Neutral, modifier.testTag("login:${account.id}"), icon = null)
     else StatusChip(label, tone, modifier.testTag("login:${account.id}"), maxLines = CHIP_MAX_LINES)
 }
 

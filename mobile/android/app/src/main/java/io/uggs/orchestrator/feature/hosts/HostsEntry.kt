@@ -5,6 +5,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -13,6 +16,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -27,12 +31,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -58,6 +66,9 @@ import io.uggs.orchestrator.ui.components.SectionHeader
 import io.uggs.orchestrator.ui.components.SkeletonList
 import io.uggs.orchestrator.ui.components.StateAction
 import io.uggs.orchestrator.ui.components.StatusTone
+import io.uggs.orchestrator.ui.components.colors
+import io.uggs.orchestrator.ui.components.glyphSize
+import io.uggs.orchestrator.ui.theme.Size
 import io.uggs.orchestrator.ui.components.contentWidth
 import io.uggs.orchestrator.ui.theme.MaxWidth
 import io.uggs.orchestrator.ui.theme.Space
@@ -68,8 +79,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
- * Hosts: a summary line, "Needs attention", "Open access" (windows with End and Extend, the
- * fleet window), then every other host. [route].host is the selected host: a sheet on phones, the right
+ * Hosts: a verdict line, "Needs attention", then every other host. Open access is no section: a host row says it in
+ * muted words and its End and Extend are in the host detail; only the fleet window has a line under the verdict. [route].host is the selected host: a sheet on phones, the right
  * pane at ≥ 840 dp.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -183,11 +194,9 @@ private fun HostsList(state: HostsUiState, vm: HostsViewModel, nav: AppNavigator
             item(key = "summary") {
                 // The list pane keeps one left edge: section headers, summary and access cards all start at Space.s4.
                 Column(Modifier.contentWidth(MaxWidth.List).padding(horizontal = Space.s4, vertical = Space.s2), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
-                    if (model.summary.isNotEmpty()) {
-                        val sep = stringResource(R.string.hosts_summary_separator)
-                        Text(model.summary.map { (status, count) -> summaryPart(status, count) }.joinToString(sep),
-                            Modifier.testTag("hosts-summary").semantics { liveRegion = LiveRegionMode.Polite },
-                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    HostsSummary(model)
+                    model.fleetWindowUntil?.let { until ->
+                        FleetWindowRow(until, state.online, state.canManageAccess, busy = state.fleetDialog?.busy == true, onEnd = vm::askEndFleet)
                     }
                     val error = state.error
                     if (error != null) InlineError(stringResource(R.string.hosts_load_failed) + ": " + hostsErrorText(error), Modifier.testTag("hosts-stale"),
@@ -196,36 +205,18 @@ private fun HostsList(state: HostsUiState, vm: HostsViewModel, nav: AppNavigator
             }
             if (model.attention.isNotEmpty()) {
                 item(key = "h-attention") { SectionHeader(stringResource(R.string.hosts_section_attention), Modifier.contentWidth(MaxWidth.List), count = model.attention.size, tone = StatusTone.Attention) }
-                items(model.attention, key = { "a:${it.id}" }) { row -> Row(row, state, vm, nav, twoPane) }
-            }
-            if (model.windows.isNotEmpty() || model.fleetWindowUntil != null) {
-                item(key = "h-access") { SectionHeader(stringResource(R.string.hosts_section_access), Modifier.contentWidth(MaxWidth.List), count = model.windows.size + (if (model.fleetWindowUntil != null) 1 else 0), tone = StatusTone.Neutral) }
-                model.fleetWindowUntil?.let { until ->
-                    item(key = "fleet") {
-                        FleetWindowRow(until, state.now, state.online, state.canManageAccess, busy = state.fleetDialog?.busy == true, onEnd = vm::askEndFleet,
-                            modifier = Modifier.contentWidth(MaxWidth.List).padding(horizontal = Space.s4, vertical = Space.s1))
-                    }
-                }
-                items(model.windows, key = { "w:${it.hostId}" }) { window ->
-                    WindowRow(
-                        window, state.now, state.online, state.canManageAccess,
-                        ending = state.actions["end:${window.hostId}"], extending = state.actions["extend:${window.hostId}"],
-                        onEnd = { vm.endWindow(window.hostId) }, onExtend = { vm.extendWindow(window.hostId, window.shortName) },
-                        onOpen = { vm.select(window.hostId) },
-                        modifier = Modifier.contentWidth(MaxWidth.List).padding(horizontal = Space.s4, vertical = Space.s1),
-                    )
-                }
+                items(model.attention, key = { "a:${it.id}" }) { row -> HostListRow(row, state, vm, nav, twoPane) }
             }
             if (model.hosts.isNotEmpty()) {
                 item(key = "h-hosts") { SectionHeader(stringResource(R.string.hosts_section_hosts), Modifier.contentWidth(MaxWidth.List), count = model.hosts.size) }
-                items(model.hosts, key = { "h:${it.id}" }) { row -> Row(row, state, vm, nav, twoPane) }
+                items(model.hosts, key = { "h:${it.id}" }) { row -> HostListRow(row, state, vm, nav, twoPane) }
             }
         }
     }
 }
 
 @Composable
-private fun Row(row: HostRowModel, state: HostsUiState, vm: HostsViewModel, nav: AppNavigator, twoPane: Boolean) {
+private fun HostListRow(row: HostRowModel, state: HostsUiState, vm: HostsViewModel, nav: AppNavigator, twoPane: Boolean) {
     HostRow(
         row, state.now, canStart = state.canStart, online = state.online, selected = twoPane && state.selectedId == row.id,
         onOpen = { vm.select(row.id) }, onStart = { nav.startAgent(row.id.toString()) },
@@ -246,3 +237,34 @@ fun hostsBadge(session: SessionGraph): Flow<NavBadge> =
     }
         .distinctUntilChanged()
         .map { count -> if (count > 0) NavBadge.Count(count, StatusTone.Attention) else NavBadge.None }
+
+/**
+ * The verdict first (the console's words and fact order): "2 hosts need attention" with the attention glyph, or
+ * "Nothing needs attention" in muted ink; then the facts in muted ink, "3 offline · 5 of 9 online". Offline is plain
+ * status and never raises the lead (operator rule C1).
+ */
+@Composable
+private fun HostsSummary(model: HostsModel) {
+    val attention = model.attention.size
+    val tone = StatusTone.Attention.colors().foreground
+    val sep = stringResource(R.string.hosts_summary_separator)
+    val lead = if (attention > 0) pluralStringResource(R.plurals.hosts_summary_attention, attention, attention) else stringResource(R.string.hosts_summary_calm)
+    val facts = listOfNotNull(
+        model.offline.takeIf { it > 0 }?.let { stringResource(R.string.hosts_summary_offline, it) },
+        stringResource(R.string.hosts_summary_online, model.online, model.total),
+    )
+    Row(Modifier.testTag("hosts-summary").semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
+        if (attention > 0) {
+            val line = with(LocalDensity.current) { MaterialTheme.typography.bodyMedium.lineHeight.toDp() }
+            Box(Modifier.height(line), contentAlignment = Alignment.Center) { Icon(AppIcons.Attention, null, Modifier.size(glyphSize(Size.IconInline)), tint = tone) }
+        }
+        Text(
+            buildAnnotatedString {
+                withStyle(MaterialTheme.typography.labelLarge.toSpanStyle().copy(color = if (attention > 0) tone else MaterialTheme.colorScheme.onSurfaceVariant)) { append(lead) }
+                append(sep + facts.joinToString(sep))
+            },
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}

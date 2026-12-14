@@ -51,8 +51,8 @@ import io.uggs.orchestrator.ui.theme.Space
 
 /**
  * One host (`HostRow`): short name in semibold, the domain muted below, the status glyph + word
- * with its one reason or the free slots, engine logos, the running count, and the access chip ("Access
- * until 14:20", or "Access requested" which opens the approval sheet). The trailing "Start" exists only
+ * with its one reason or the free slots, engine logos, the running count, and the access line (muted words, "Open
+ * access · until 14:20", or the "Access request" chip, which opens the approval sheet). The trailing "Start" exists only
  * when the host can start and this device may start; a reason is text, never a dead button.
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -108,7 +108,9 @@ fun HostRow(
                         if (engines.isNotEmpty()) logos()
                         running?.let { Text(runningText(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         if (review) RequestChip(row.id) { onReview!!(row.requestId!!) }
-                        else if (access != null) AccessChip(stringResource(R.string.hosts_access_until, clockTime(access.until!!)))
+                        // Open access closes by itself: muted words, no chip, no count (operator rule C1, slop review A-3).
+                        else if (access != null) Text(stringResource(R.string.hosts_access_until, clockTime(access.until!!)), Modifier.testTag("access-open:${row.id}"),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 if (startable && (large || !online)) StartButton(row, online, selected, onStart)
@@ -177,19 +179,7 @@ fun HostAvatar(modifier: Modifier = Modifier) {
     }
 }
 
-@Composable
-private fun AccessChip(label: String) {
-    // An open access window closes by itself: plain information, neutral (operator rule C1).
-    val colors = StatusTone.Neutral.colors()
-    Surface(Modifier.clearAndSetSemantics { contentDescription = label }, shape = AppShape.Chip, color = colors.container, contentColor = colors.onContainer) {
-        Row(Modifier.heightIn(min = Size.ChipCompact).padding(horizontal = Space.s2, vertical = Space.half), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
-            Icon(AppIcons.Lock, null, Modifier.size(glyphSize(Size.Glyph)))
-            Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
-        }
-    }
-}
-
-/** "Access requested": a 48 dp target that opens the approval sheet (the decision UI is the sheet). */
+/** "Access request" (contract word, `!` glyph): a 48 dp target that opens the approval sheet (the decision UI is the sheet). */
 @Composable
 private fun RequestChip(hostId: Long, onClick: () -> Unit) {
     val colors = StatusTone.Attention.colors()
@@ -200,7 +190,7 @@ private fun RequestChip(hostId: Long, onClick: () -> Unit) {
         shape = AppShape.Chip, color = colors.container, contentColor = colors.onContainer,
     ) {
         Row(Modifier.heightIn(min = Size.Chip).padding(horizontal = Space.s3), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
-            Icon(AppIcons.Shield, null, Modifier.size(glyphSize(Size.IconInline)))
+            Icon(AppIcons.Attention, null, Modifier.size(glyphSize(Size.IconInline)))
             Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
         }
     }

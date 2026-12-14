@@ -50,7 +50,7 @@ data class HostRowModel(
     /** Agents running on the host, of every operator (`daemon.sessions_running`). */
     val running: Int?,
     val access: HostAccessState?,
-    /** A live access request from this host: the row's "Access requested" opens its sheet. */
+    /** A live access request from this host: the row's "Access request" chip opens its sheet. */
     val requestId: Long?,
     val startable: Boolean,
     val daemon: Boolean,
@@ -75,8 +75,8 @@ data class WindowModel(
 
 @Immutable
 data class HostsModel(
-    /** Counts per status in the summary order (ready, busy, setting up, no remote start, offline, problem); zero counts left out. */
-    val summary: List<Pair<HostStatusCode, Int>>,
+    /** Hosts the operator cannot reach right now ("3 offline"): plain status, never a call to action. */
+    val offline: Int,
     /** Calls to action only: a waiting access request (first), or a host not installed yet. */
     val attention: List<HostRowModel>,
     /** Every other host: ready, busy and the rest, alphabetical within each group. */
@@ -86,6 +86,8 @@ data class HostsModel(
     val fleetWindowUntil: Long?,
 ) {
     val total: Int get() = attention.size + hosts.size
+    /** The hosts that are not offline ("5 of 9 online"). */
+    val online: Int get() = total - offline
     val empty: Boolean get() = total == 0 && windows.isEmpty() && fleetWindowUntil == null
 }
 
@@ -103,8 +105,6 @@ data class HostDetailModel(
     val window: WindowModel?,
     val secure: Boolean?,
 )
-
-val SUMMARY_ORDER = listOf(HostStatusCode.Ready, HostStatusCode.Busy, HostStatusCode.SettingUp, HostStatusCode.NoRemoteStart, HostStatusCode.Offline, HostStatusCode.Problem)
 
 /** "build-02.example.org" → "example.org". */
 fun hostDomain(fqdn: String?): String? = fqdn?.trim()?.substringAfter('.', "")?.takeIf { it.isNotBlank() }
@@ -161,11 +161,9 @@ fun accessWindows(hosts: List<Host>, hostsFleet: FleetWindow?, approvals: Approv
 fun buildHostsModel(hosts: List<Host>, hostsFleet: FleetWindow?, approvals: ApprovalsSnapshot?, now: Long): HostsModel {
     val requests = requestsByHost(approvals, now)
     val (problems, others) = hosts.partition { needsAttention(it, it.hostId in requests) }
-    val counts = hosts.groupingBy(::hostStatus).eachCount()
     val (windows, fleetUntil) = accessWindows(hosts, hostsFleet, approvals, now)
     return HostsModel(
-        summary = SUMMARY_ORDER.mapNotNull { status -> counts[status]?.takeIf { it > 0 }?.let { status to it } } +
-            counts.filterKeys { it !in SUMMARY_ORDER }.map { it.key to it.value },
+        offline = hosts.count { hostStatus(it) == HostStatusCode.Offline },
         attention = problems.sortedWith(attentionOrder(requests.keys)).map { hostRow(it, requests[it.hostId], now) },
         hosts = others.sortedWith(compareBy<Host> { requests[it.hostId] == null }.then(hostOrder)).map { hostRow(it, requests[it.hostId], now) },
         windows = windows,

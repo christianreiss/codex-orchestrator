@@ -12,7 +12,7 @@ no longer apply anywhere.
 ## Principles
 
 1. **Agent chats first.** Open on one list of agents in sections: Needs you, Working, Ready, Recent (the
-   console's AGT-1), each ordered by recent conversation activity. Requests that need the user (questions,
+   console's AGT-1; a sleeping agent is Ready), each ordered by recent conversation activity. Requests that need the user (questions,
    access requests, failed sends, sign-ins) are the first section, not a tab. Rooms have their own tab. Each
    tab keeps its position when the user returns.
 
@@ -23,7 +23,7 @@ no longer apply anywhere.
    "Allow for 8 hours" (the approval sheet's default, the same as the console's: `access.allow.default_minutes` in
    `docs/contracts/status-terms.json`), "Deny" and "Other
    duration…", which opens the sheet.*
-2. **Live contacts.** List live and sleeping agents. Earlier conversations remain reachable through
+2. **Live contacts.** List live and sleeping agents (both under Ready, unless one is working). Earlier conversations remain reachable through
    Search › Recent, notifications and `orchestrator://chat/{key}`.
 3. **Words, not infrastructure.** No user-visible text names receivers, relays, daemons, slots, the fleet,
    `cxx`, JSON or raw server states, and no raw IDs. A missing value gets a neutral word.
@@ -40,7 +40,7 @@ One word per thing, in every user-visible string of both locales. German uses th
 | Chats | Chats | the first destination, opening on Agents (Agenten): one list in the sections above |
 | Rooms | Räume | active group, project and host rooms |
 | Needs you | Braucht dich | everything waiting on the user: questions, blockers, access requests, failed sends, starts with an unknown outcome, sign-ins. Replaces "Pending / Offen" (overhaul phase 6, GOV-1); the console says the same. "Pending" is no longer an app term |
-| Working · Ready · Recent | Arbeitet · Bereit · Zuletzt | the other sections of Chats: agents mid-turn; agents that can take a message now (also busy ones, whose word says so); conversations at rest (sleeping) |
+| Working · Ready · Recent | Arbeitet · Bereit · Zuletzt | the other sections of Chats: agents mid-turn; agents that can take a message now (also busy ones, whose word says so, and sleeping ones, which wake on the next message: the console files them under Ready too, slop review D-R4); Recent holds only offline or ended conversations, which the listing rule does not admit today |
 | chat, chats | der Chat, die Chats | one conversation with an agent or in a room |
 | room; Close room; This room is closed; Closed | Raum; Raum schließen; Dieser Raum ist geschlossen; Geschlossen | a multi-agent room and its end |
 | turn; Deliver during the current turn; · now | Turn; Noch im laufenden Turn zustellen; · sofort | one agent turn, and a room question shown to a busy agent at its next step instead of after that turn (`chat_deliver_now`, recipients menu, only with `room_send_timing_protocol`) |
@@ -126,7 +126,7 @@ The only source of state colour in screens; literal colours are not allowed.
 | `Idle` | bedtime | status.idle | Sleeping, paused |
 | `Working` | clock / pulsing ring | primary on primaryContainer | Working |
 | `Info` | — | primary on **secondaryContainer** | quiet facts (quieter than errors in dark) |
-| `Neutral` | — | onSurfaceVariant on surfaceContainerHigh | everything else, including the normal state (Ready, Nothing needs you) and what resolves by itself: Busy, an offline host, an open access window, a hot pace, near quota, a cooldown. Host avatars use this one neutral tone |
+| `Neutral` | — | onSurfaceVariant on surfaceContainerHigh | everything else, including the normal state (Ready, Nothing needs you, "Sign-in OK") and what resolves by itself: Busy, an offline host, an open access window, a hot pace, near quota, a cooldown. Host avatars use this one neutral tone |
 
 **Operator rule C1:** a warning colour, a count or a highlight exists only when the operator must act. What
 repairs or resolves itself (offline, an open access window, a hot pace, near quota, a cooldown) is a plain
@@ -240,7 +240,21 @@ sentence case, never all-caps (`SectionHeader`, `Typography.sectionHeader`).
     yet (added, never contacted: offline, no daemon, no last contact; its row says "Not installed yet · Run the
     install command on the machine"). The section and the badge use one function (`hostsNeedingYou`). Offline,
     an open access window and daemon problems are not counted; Offline stays a plain status word.
+  - The Hosts list leads with the verdict, in the console's words and fact order (`hostsVerdict`): "2 hosts need
+    attention" with the attention `!` glyph in the attention tone, or "Nothing needs attention" in muted ink, then
+    the muted facts "3 offline · 5 of 9 online". The per-status counts ("ready · busy · without remote start") are
+    gone (slop review A-2).
+  - **Open access** (slop review A-3, D-R3) is no counted section, card or chip. The host row says it in muted
+    words ("Open access · until 2:53 PM"); End and Extend +1 h live in the host detail (Access). The fleet window
+    belongs to no host: it is one muted line under the verdict ("Open access for all hosts · until …") with
+    "End access for all hosts" (confirmed).
+  - An access request is the contract's "Access request" chip with the `!` glyph in the attention tone (not a shield,
+    not "Access requested").
   - Waiting approvals count towards Needs you as well.
+  - Quotas (slop review A-1, A-5, A-6): an account whose sign-in is fine says "Sign-in OK" as plain muted text, with
+    no mark and no colour; an engine whose pool is fine shows no chip (a green OK per engine under "Nothing needs
+    you" claimed success nobody asked for). The account in use is marked by its "Active" chip alone: no tint and no
+    leading rail. The approval sheet says "Waits 10 more minutes" (whole minutes, rounded up) and never prints seconds.
 - The Settings avatar ends every top-level app bar; Search sits in the Chats app bar. Agents provides the extended Start agent button.
 
 ## Motion (`Motion.kt`)

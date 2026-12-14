@@ -1,17 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Summary line ("6 ready · 1 busy · 1 offline"). -->
-    <string name="hosts_summary_ready">%d ready</string>
-    <string name="hosts_summary_busy">%d busy</string>
-    <string name="hosts_summary_setting_up">%d setting up</string>
-    <string name="hosts_summary_no_remote_start">%d without remote start</string>
+    <plurals name="hosts_summary_attention">
+        <item quantity="one">%d host needs attention</item>
+        <item quantity="other">%d hosts need attention</item>
+    </plurals>
+    <string name="hosts_summary_calm">Nothing needs attention</string>
     <string name="hosts_summary_offline">%d offline</string>
-    <string name="hosts_summary_problem">%d with a problem</string>
-    <string name="hosts_summary_other">%d other</string>
+    <string name="hosts_summary_online">%1$d of %2$d online</string>
     <string name="hosts_summary_separator">" · "</string>
 
     <string name="hosts_section_attention">Needs attention</string>
-    <string name="hosts_section_access">Open access</string>
     <string name="hosts_section_hosts">Hosts</string>
 
     <!-- Status words (glyph + word + colour). -->
@@ -59,8 +58,9 @@
         <item quantity="one">%d agent running</item>
         <item quantity="other">%d agents running</item>
     </plurals>
-    <string name="hosts_access_until">Access until %s</string>
-    <string name="hosts_access_requested">Access requested</string>
+    <string name="hosts_access_until">Open access · until %s</string>
+    <string name="hosts_access_fleet_until">Open access for all hosts · until %s</string>
+    <string name="hosts_access_requested">Access request</string>
     <string name="hosts_start">Start</string>
     <string name="hosts_start_reconnect">Reconnect to start</string>
     <string name="hosts_last_seen">Last seen %s</string>

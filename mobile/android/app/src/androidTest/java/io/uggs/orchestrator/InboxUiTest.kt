@@ -544,13 +544,14 @@ class InboxUiTest {
         start()
         waitFor("section:working")
         waitFor("section:ready")
-        waitFor("section:recent")
+        // A sleeping agent wakes on the next message: it is Ready, as in the console (slop review D-R4).
+        waitFor("agent:sleepy")
+        Assert.assertFalse("sleeping agents are not Recent", compose.exists("section:recent"))
         Assert.assertFalse("no Needs you section without a need", compose.exists("section:needsyou"))
-        // Each chat sits under its own header, in the order Working, Ready, Recent.
+        // Each chat sits under its own header, in the order Working, Ready.
         val top = { tag: String -> compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInWindow.top }
         Assert.assertTrue(top("section:working") < top("agent:work") && top("agent:work") < top("section:ready"))
-        Assert.assertTrue(top("section:ready") < top("agent:$session") && top("agent:$session") < top("section:recent"))
-        Assert.assertTrue(top("section:recent") < top("agent:sleepy"))
+        Assert.assertTrue(top("section:ready") < top("agent:$session") && top("section:ready") < top("agent:sleepy"))
         waitFor("inbox-nothing-needs-you")
         compose.screenshot("inbox-sections")
         // A question moves its agent out of its section and into Needs you, and the all-clear goes.

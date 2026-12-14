@@ -10,7 +10,6 @@
     <string name="quotas_summary_hot">%1$s: Tempo zu schnell</string>
     <string name="quotas_summary_engine">%1$s: %2$s</string>
     <string name="quotas_summary_server">Der Server meldet ein Problem</string>
-    <string name="quotas_pool_ok_accounts">Konten OK</string>
     <string name="quotas_account_unnamed">Konto ohne Namen</string>
     <string name="quotas_last_known_plain">zuletzt bekannt</string>
     <string name="quotas_summary_show">Zum ersten Problem</string>
@@ -65,7 +64,7 @@
     <string name="quotas_login_unchecked">Länger nicht geprüft</string>
     <string name="quotas_login_in_use">In Benutzung</string>
     <string name="quotas_login_unproven">Noch nicht bestätigt</string>
-    <string name="quotas_login_ok">OK</string>
+    <string name="quotas_login_ok">Anmeldung OK</string>
 
     <string name="quotas_usage_active">Aktiv</string>
     <string name="quotas_usage_cooldown">Cooldown</string>
