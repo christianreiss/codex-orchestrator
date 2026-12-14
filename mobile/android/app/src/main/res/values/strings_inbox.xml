@@ -25,7 +25,9 @@
     <string name="inbox_approval_from">From %1$s</string>
     <string name="inbox_approval_expires">Expires in %1$s</string>
     <string name="inbox_approval_unknown_host">A host</string>
-    <string name="inbox_review">Review</string>
+    <string name="inbox_approval_other">Other duration…</string>
+    <string name="inbox_approval_failed">Not sent. Try again; your answer won\'t be sent twice.</string>
+    <string name="inbox_approval_offline">Reconnect to answer</string>
     <string name="inbox_kind_question">Question</string>
     <string name="inbox_kind_plan">Plan waiting for approval</string>
     <string name="inbox_kind_blocker">Blocked</string>

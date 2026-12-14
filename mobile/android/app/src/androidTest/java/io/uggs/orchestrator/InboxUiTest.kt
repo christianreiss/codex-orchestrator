@@ -480,8 +480,43 @@ class InboxUiTest {
         compose.onNode(hasContentDescription("1") and hasAnyAncestor(hasTestTag("nav-inbox")), useUnmergedTree = true).assertExists()
         Assert.assertFalse("a request is no chat row", compose.exists("agent:waiting"))
         compose.screenshot("inbox-approval")
-        compose.onNodeWithTag("review:42").performClick()
+        // The row carries its decision, as on the console; the sheet is for another duration.
+        compose.onNodeWithTag("approval-other:42").performClick()
         waitFor("sheet-approval")
+    }
+
+    private fun decisions(kind: String) = server.requests("POST", "/approvals/42/$kind")
+
+    @Test fun anAccessRequestIsAnsweredOnItsRowWithTheDefaultDuration() {
+        fleet.approvals = true
+        // The server stops listing the request once it is decided, inside the same answer, so the re-read that
+        // follows the decision cannot bring the row back (the race that made direction B's run red).
+        server.on("POST", "/approvals/42/approve") { fleet.approvals = false; """{"request_id":42,"decision":"approve"}""" }
+        start()
+        tab("agents")
+        waitFor("approval-allow:42")
+        // Where it comes from is on the row, so Allow is an informed tap; the verb and duration are the sheet's.
+        compose.onNodeWithTag("approval-from:42", useUnmergedTree = true).assert(hasText(context.getString(R.string.inbox_approval_from, "192.0.2.42"), substring = true))
+        compose.onNodeWithTag("approval-allow:42", useUnmergedTree = true).assert(hasText(context.getString(R.string.approval_allow, context.getString(R.string.approval_duration_60_long)), substring = true))
+        compose.screenshot("inbox-approval-inline")
+        compose.onNodeWithTag("approval-allow:42").performClick()
+        compose.waitUntil(10_000) { decisions("approve").isNotEmpty() }
+        Assert.assertEquals(io.uggs.orchestrator.feature.approvals.APPROVAL_DEFAULT_MINUTES, JSONObject(decisions("approve").single().body).getInt("duration_minutes"))
+        Assert.assertTrue(decisions("deny").isEmpty())
+        compose.waitUntil(10_000) { !compose.exists("approval:42") }
+        Assert.assertFalse("no sheet opened for a plain Allow", compose.exists("sheet-approval"))
+    }
+
+    @Test fun anAccessRequestIsDeniedOnItsRow() {
+        fleet.approvals = true
+        server.on("POST", "/approvals/42/deny") { fleet.approvals = false; """{"request_id":42,"decision":"deny"}""" }
+        start()
+        tab("agents")
+        waitFor("approval-deny:42")
+        compose.onNodeWithTag("approval-deny:42").performClick()
+        compose.waitUntil(10_000) { decisions("deny").isNotEmpty() }
+        Assert.assertTrue(decisions("approve").isEmpty())
+        compose.waitUntil(10_000) { !compose.exists("approval:42") }
     }
 
     @Test fun chatsComeInSectionsAndNothingNeedsYouIsSaidOnlyWhenNothingDoes() {

@@ -73,6 +73,9 @@ import io.uggs.orchestrator.ui.theme.MaxWidth
 import io.uggs.orchestrator.ui.theme.Size
 import io.uggs.orchestrator.ui.theme.Space
 import io.uggs.orchestrator.ui.theme.rememberHaptics
+import io.uggs.orchestrator.feature.approvals.APPROVAL_DEFAULT_MINUTES
+import io.uggs.orchestrator.feature.approvals.approvalDurationLong
+import io.uggs.orchestrator.feature.hosts.clockTime
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -115,6 +118,7 @@ fun InboxEntry(session: SessionGraph, nav: AppNavigator, selectedKey: String?, c
     val scope = rememberCoroutineScope()
     val currentNav by rememberUpdatedState(nav)
     val problems = problemTexts()
+    val resources = androidx.compose.ui.platform.LocalResources.current
     val discarded = stringResource(R.string.inbox_discarded)
     val undo = stringResource(R.string.inbox_undo)
 
@@ -129,6 +133,9 @@ fun InboxEntry(session: SessionGraph, nav: AppNavigator, selectedKey: String?, c
                 is InboxEffect.Open -> currentNav.openConversation(effect.key)
                 is InboxEffect.Problem -> snackbar.showSnackbar(problems.getValue(effect.problem))
                 is InboxEffect.Stopped -> if (stopKey == effect.agentId) stopKey = null
+                is InboxEffect.AccessDecided -> snackbar.showSnackbar(
+                    if (effect.allowed) resources.getString(R.string.approval_allowed, effect.host, effect.until?.let(::clockTime) ?: "—")
+                    else resources.getString(R.string.approval_denied, effect.host))
                 // Not awaited here: the undo offer must not hold back the next effect.
                 is InboxEffect.Discarded -> scope.launch {
                     val result = snackbar.showSnackbar(discarded, actionLabel = undo, duration = SnackbarDuration.Short)
@@ -413,7 +420,22 @@ private fun ItemContent(
             }
         }
         is Item.Needs -> when (val needs = item.item) {
-            is NeedsYouItem.Approval -> ApprovalRow(needs, now, onReview = { nav.openApproval(needs.request.id) })
+            is NeedsYouItem.Approval -> {
+                val request = needs.request
+                val actionKey = "approval:${request.id}"
+                val host = io.uggs.orchestrator.domain.hostShortName(request.fqdn) ?: request.fqdn.orEmpty()
+                val haptics = rememberHaptics()
+                ApprovalRow(
+                    needs, now,
+                    allowFor = approvalDurationLong(APPROVAL_DEFAULT_MINUTES),
+                    online = state.linkLive,
+                    deciding = actions[actionKey] == ActionState.Running,
+                    failed = actions[actionKey] is ActionState.Failed,
+                    onAllow = { haptics.confirm(); vm.decideAccess(request, host, allow = true, minutes = APPROVAL_DEFAULT_MINUTES) },
+                    onDeny = { haptics.reject(); vm.decideAccess(request, host, allow = false, minutes = APPROVAL_DEFAULT_MINUTES) },
+                    onOther = { nav.openApproval(request.id) },
+                )
+            }
             is NeedsYouItem.Agent -> NeedsAgentRow(
                 needs, unread = state.unreadAgents[needs.agent.id] ?: 0,
                 selected = selectedKey == needs.agent.id, now = now, canAnswer = state.canAnswer,
@@ -463,6 +485,7 @@ private fun problemTexts(): Map<InboxProblem, String> = mapOf(
     InboxProblem.RoomMode to stringResource(R.string.inbox_problem_follow),
     InboxProblem.MarkRead to stringResource(R.string.inbox_problem_mark_read),
     InboxProblem.Start to stringResource(R.string.inbox_problem_start),
+    InboxProblem.Approval to stringResource(R.string.inbox_approval_failed),
 )
 
 /** The Inbox badge: the number of "Needs you" items, from the same derivation as the list. */
