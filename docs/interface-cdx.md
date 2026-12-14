@@ -2121,6 +2121,10 @@ account or the bound one: an older head must not replace a newer native rotation
 
 - `accounts [list] [--json]` prints the pool (ID, label, state, verified, 5h/7d use, plan, sessions),
   the policy, this scope's binding, a pending switch and the recorded next-launch account.
+  Pipes, logs and `--minimal` get one line per account and per note. A terminal narrower than
+  the table gets one stacked record per account ("#1 label", then `state … · 5h … · 7d …`
+  pieces) and wrapped notes, so no line passes the terminal width. The binding line names the
+  account only (`Bound: #1`); the internal binding generation is in `--json`.
 - `accounts add [args...]` signs another subscription in through an isolated private home under
   `~/.cxx/<engine>-enroll/` and uploads it with `enroll: true`; the normal native home and running
   sessions stay untouched and the directory is removed afterwards. Codex runs native `codex login`

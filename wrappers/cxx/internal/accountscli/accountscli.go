@@ -137,7 +137,32 @@ func percentCell(v *float64) string {
 }
 
 // PrintAccounts renders GET /auth/accounts. clx prints the same table.
+// Pipes, logs and --minimal get one line per account and per note; a terminal
+// narrower than the table gets a stacked record per account and wrapped notes.
 func PrintAccounts(w io.Writer, view poolview.View, localBinding int64, product, prefix string) {
+	width := 0
+	if caps := terminalui.DetectCapsFor(w, ""); caps.IsTTY && caps.Columns > 0 {
+		width = caps.Columns
+	}
+	printAccounts(w, view, localBinding, product, prefix, width)
+}
+
+// printAccounts renders the pool for a display width; 0 means unbounded.
+func printAccounts(w io.Writer, view poolview.View, localBinding int64, product, prefix string, width int) {
+	note := func(text string) {
+		if width <= 0 {
+			fmt.Fprintln(w, text)
+			return
+		}
+		// The first line uses the full width; continuations hang two spaces in.
+		lines := terminalui.WrapText(text, width)
+		fmt.Fprintln(w, lines[0])
+		if len(lines) > 1 {
+			for _, line := range terminalui.WrapText(strings.Join(lines[1:], " "), width-2) {
+				fmt.Fprintln(w, "  "+line)
+			}
+		}
+	}
 	bound := localBinding
 	if view.BoundAccountID != nil {
 		bound = *view.BoundAccountID
@@ -150,14 +175,14 @@ func PrintAccounts(w io.Writer, view poolview.View, localBinding int64, product,
 			line += fmt.Sprintf(" · ceilings %d/%d %%", p.SoftCeiling, p.HardCeiling)
 		}
 		line += fmt.Sprintf(" · dwell %d min", p.MinDwellMinutes)
-		fmt.Fprintln(w, line)
+		note(line)
 	}
 	if len(view.Accounts) == 0 {
-		fmt.Fprintf(w, "No %s accounts in the pool. Sign in with %s login (first) or %s accounts add (more).\n", product, prefix, prefix)
+		note(fmt.Sprintf("No %s accounts in the pool. Sign in with %s login (first) or %s accounts add (more).", product, prefix, prefix))
 		return
 	}
-	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "\tID\tACCOUNT\tSTATE\tVERIFIED\t5H\t7D\tPACE\tPLAN\tSESSIONS")
+	header := []string{"", "ID", "ACCOUNT", "STATE", "VERIFIED", "5H", "7D", "PACE", "PLAN", "SESSIONS"}
+	rows := make([][]string, 0, len(view.Accounts))
 	for _, a := range view.Accounts {
 		marker := ""
 		if a.ID == bound {
@@ -179,15 +204,22 @@ func PrintAccounts(w io.Writer, view poolview.View, localBinding int64, product,
 		if p := strings.TrimSpace(a.Pace); p != "" {
 			pace = p
 		}
-		fmt.Fprintf(tw, "%s\t%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%d\n", marker, a.ID, label, a.State, verified, percentCell(a.ShortUsedPercent), percentCell(a.WeeklyUsedPercent), pace, plan, a.ActiveSessions)
+		rows = append(rows, []string{marker, strconv.FormatInt(a.ID, 10), label, a.State, verified, percentCell(a.ShortUsedPercent), percentCell(a.WeeklyUsedPercent), pace, plan, strconv.Itoa(a.ActiveSessions)})
 	}
-	_ = tw.Flush()
-	if bound > 0 {
-		line := fmt.Sprintf("Bound: #%d", bound)
-		if view.BindingGeneration != nil {
-			line += fmt.Sprintf(" (generation %d)", *view.BindingGeneration)
+	if width <= 0 || tableWidth(append([][]string{header}, rows...)) <= width {
+		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+		fmt.Fprintln(tw, strings.Join(header, "\t"))
+		for _, row := range rows {
+			fmt.Fprintln(tw, strings.Join(row, "\t"))
 		}
-		fmt.Fprintln(w, line)
+		_ = tw.Flush()
+	} else {
+		for _, row := range rows {
+			printStackedAccount(w, header, row, width)
+		}
+	}
+	if bound > 0 {
+		note(fmt.Sprintf("Bound: #%d", bound))
 	}
 	if d := view.AccountSwitch; d != nil {
 		// A directive is a live switch of the running scope.
@@ -195,15 +227,67 @@ func PrintAccounts(w io.Writer, view poolview.View, localBinding int64, product,
 		if engine == "" {
 			engine = prefixEngine[prefix]
 		}
-		fmt.Fprintf(w, "Pending switch: → #%d %s (reason: %s), effective %s\n", d.AccountID, d.AccountLabel, d.Reason, accountpool.LiveSwitchWhen(engine))
+		note(fmt.Sprintf("Pending switch: → #%d %s (reason: %s), effective %s", d.AccountID, d.AccountLabel, d.Reason, accountpool.LiveSwitchWhen(engine)))
 	}
 	if r := view.Recommendation; r != nil && strings.TrimSpace(r.Message) != "" {
-		fmt.Fprintf(w, "Recommendation (%s): %s\n", r.Action, r.Message)
+		note(fmt.Sprintf("Recommendation (%s): %s", r.Action, r.Message))
 	}
 	if p := view.Pace; p != nil {
 		if line := strings.TrimSpace(p.Line); line != "" {
-			fmt.Fprintf(w, "Pace (%s): %s\n", p.Verdict, line)
+			note(fmt.Sprintf("Pace (%s): %s", p.Verdict, line))
 		}
+	}
+}
+
+// tableWidth is the printed width of rows in the tabwriter layout (two
+// spaces between columns, none after the last).
+func tableWidth(rows [][]string) int {
+	widths := make([]int, len(rows[0]))
+	for _, row := range rows {
+		for i, cell := range row {
+			widths[i] = max(widths[i], terminalui.VisibleWidth(cell))
+		}
+	}
+	total := 0
+	for i, w := range widths {
+		total += w
+		if i < len(widths)-1 {
+			total += 2
+		}
+	}
+	return total
+}
+
+// printStackedAccount writes one account as a name line and indented
+// "column value" pieces packed to width, keeping the table's words.
+func printStackedAccount(w io.Writer, header, row []string, width int) {
+	marker := row[0]
+	if marker == "" {
+		marker = " "
+	}
+	for i, line := range terminalui.WrapText("#"+row[1]+" "+row[2], width-2) {
+		if i == 0 {
+			fmt.Fprintln(w, marker+" "+line)
+		} else {
+			fmt.Fprintln(w, "    "+line)
+		}
+	}
+	const indent = "    "
+	line := ""
+	for i := 3; i < len(row); i++ {
+		piece := strings.ToLower(header[i]) + " " + row[i]
+		candidate := piece
+		if line != "" {
+			candidate = line + " · " + piece
+		}
+		if line != "" && terminalui.VisibleWidth(indent+candidate) > width {
+			fmt.Fprintln(w, indent+line)
+			candidate = piece
+		}
+		line = candidate
+	}
+	if line != "" {
+		fmt.Fprintln(w, indent+line)
 	}
 }
 

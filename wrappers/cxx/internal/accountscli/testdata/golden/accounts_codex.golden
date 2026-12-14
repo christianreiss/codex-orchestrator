@@ -3,7 +3,7 @@ Policy: auto · balanced · band tight (10 points) · dwell 15 min
 *  1   ada <ada@example.net>      enabled  yes       32 %   64 %  on pace    Pro   2
    2   grace@example.net          paused   yes       100 %  97 %  ahead +12  Max   0
    3   linus <linus@example.net>  enabled  no        –      –     –          –     0
-Bound: #1 (generation 4)
+Bound: #1
 Pending switch: → #3 linus (reason: quota), effective at the next idle point, by restarting the backend
 Recommendation (switch): ada is at 32 % of 5h; linus has headroom once verified.
 Pace (ahead): pool is 8 points ahead of the weekly pace
