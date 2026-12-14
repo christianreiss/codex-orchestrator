@@ -14,6 +14,9 @@
   import { Input } from "#lib/components/ui/input/index.ts";
   import { Switch } from "#lib/components/ui/switch/index.ts";
   import PolicyRow from "./PolicyRow.svelte";
+  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
+  import { hostEngines, hostsListQuery } from "#lib/api/hosts.ts";
+  import { housekeepingNarrows } from "./shortening.ts";
   import { ENGINE_META } from "#lib/constants/engines.ts";
   import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
   type Policy = { enabled: boolean; retention_days: number; max_bytes: number; min_age_days: number };
@@ -64,6 +67,26 @@
     const p = query.data?.[engine];
     if (p) untrack(() => { if (adoptedEngine !== engine || !dirty) adopt(p); });
   });
+  // Turning housekeeping on or shrinking a limit deletes transcripts on the hosts (D-5). The server
+  // cannot count host-local sessions, so the question names the hosts that follow this rule instead.
+  const hostList = hostsListQuery();
+  const following = $derived.by(() => {
+    if (!hostList.data) return null;
+    const assigned = (hostList.data.hosts ?? []).filter((host) => hostEngines(host).includes(engine)).length;
+    return Math.max(0, assigned - (overrides.data?.session_housekeeping?.[engine] ?? 0));
+  });
+  let askOpen = $state(false);
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  function narrowingConsequence(hosts: number | null): string {
+    const who = hosts === null ? "Every host that follows this rule deletes" : `${plural(hosts, "host follows", "hosts follow")} this rule; ${hosts === 1 ? "it deletes" : "each deletes"}`;
+    return `${who} ${ENGINE_META[engine].label} transcripts older than ${plural(retention, "day", "days")}, or beyond ${budget} GiB once they are ${plural(minimum, "day", "days")} old, at its next cleanup. Deleted transcripts cannot be restored. Hosts do not report how many sessions that is.`;
+  }
+  function submit(): void {
+    if (!canManage || conflict || !valid) return;
+    const saved = query.data?.[engine];
+    if (saved && housekeepingNarrows(saved, draft)) { askOpen = true; return; }
+    save.mutate(draft);
+  }
   const save = createMutation(() => ({ mutationFn: (value: Policy) => api.post<Effective>(`${endpoint}/${engine}`, value),
     onSuccess: () => { baseline = ""; void qc.invalidateQueries({ queryKey }); },
     onSettled: () => { void qc.invalidateQueries({ queryKey }); },
@@ -88,7 +111,7 @@
   {:else if query.error}
     <StateBlock state="error" cause={query.error} message={`Could not load session housekeeping rules: ${query.error.message}`} onRetry={() => void query.refetch()} />
   {:else}
-    <form class="space-y-4" onsubmit={(event) => { event.preventDefault(); if (canManage && !conflict && valid) save.mutate(draft); }}>
+    <form class="space-y-4" onsubmit={(event) => { event.preventDefault(); submit(); }}>
       <p class="text-caption text-muted-foreground">The switch and the fields below are one rule: they are saved together with Save rule.</p>
       <fieldset disabled={!canManage || save.isPending} class="space-y-3 disabled:opacity-60">
         <label class="flex items-center gap-2 text-body"><Switch checked={enabled} onCheckedChange={(value) => enabled = value} disabled={!canManage || save.isPending} aria-label="Enable automatic housekeeping"/>Enable automatic housekeeping</label>
@@ -123,3 +146,15 @@
     {/if}
   {/if}
 </PolicyRow>
+
+<ConfirmDialog
+  bind:open={askOpen}
+  title={`Delete more ${ENGINE_META[engine].label} sessions?`}
+  description={narrowingConsequence(following)}
+  confirmLabel="Save rule"
+  busyLabel="Saving…"
+  destructive
+  busy={save.isPending}
+  error={save.isError ? `Save failed: ${save.error.message}` : null}
+  onConfirm={async () => { await save.mutateAsync(draft); askOpen = false; }}
+/>

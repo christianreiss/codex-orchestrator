@@ -78,7 +78,7 @@ provider binaries are outside this policy.
 
 #### Prune policy
 
-`POST /admin/prune-policy` — shown in Settings → Hosts as **Remove inactive hosts**; sets `inactivity_days` (integer 0–60), stored as `inactivity_window_days`. There is no paired GET for this endpoint. The deletion logic for hosts inactive longer than this threshold lives in `HostAuthService.pruneInactiveHosts` (`api/src/services/host-auth.ts`), but as of this verification it is not invoked by any scheduled job or cron — the setting is stored and echoed back on the fleet overview, but nothing currently calls the pruning method automatically. Treat this as a stored policy value rather than an active enforcement mechanism until a caller is wired up.
+`POST /admin/prune-policy` — shown in Settings → Hosts as **Remove inactive hosts**; sets `inactivity_days` (integer 0–60), stored as `inactivity_window_days`; `GET /admin/prune-policy` reads it. Hosts past the window are removed when their prune deadline falls due and whenever the host list loads (see [Hosts](hosts.md)), so a shorter window takes effect at once. Saving a shorter window, or turning it on from 0, first asks with the hosts it would remove right away (`POST /admin/prune-policy/preview`); a longer window or 0 saves directly. If that count cannot be read, nothing is saved.
 
 #### Log retention
 
@@ -414,7 +414,7 @@ The following variables are read from the process environment at startup. They c
 
 ### Session housekeeping
 
-**Settings → Data retention → Session housekeeping** (`/settings#retention`) sets retention and disk budgets separately for Codex, Claude, Grok and Kimi Code. Defaults are automatic removal enabled, 30 days retention, 5 GiB per engine/local user and a minimum of 7 days inactivity when under budget pressure. A host's detail page can inherit the fleet rule or save a full override. Disabling removal preserves configured values.
+**Settings → Data retention → Session housekeeping** (`/settings#retention`) sets retention and disk budgets separately for Codex, Claude, Grok and Kimi Code. Defaults are automatic removal enabled, 30 days retention, 5 GiB per engine/local user and a minimum of 7 days inactivity when under budget pressure. A host's detail page can inherit the fleet rule or save a full override. Disabling removal preserves configured values. Turning removal on, or lowering the retention, budget or minimum age, asks first and names how many hosts follow the fleet rule for that engine; hosts do not report how many sessions that deletes, so there is no session count.
 
 cxx performs deletion locally, including associated session history and search indexes: for Claude beside running sessions, which only protect themselves, for the other engines once none of their processes runs. Active sessions, pins, open goals, queued work and fleet resume/wake bindings remain protected. An agent address keeps its last session while it has pending work, a message whose outcome is unclear, a wake, a watchdog or a standing-agent daemon, or was active within the retention period; after that it is removed like any other idle session, and a later message to that agent fails instead of resuming it. While housekeeping completes runs on a host, clx also turns off Claude Code's own 30-day transcript cleanup, which ignores this protection. Protected or young sessions can exceed the budget. Removed sessions cannot be resumed. Preview with `cxx housekeeping run --dry-run`; use `cxx housekeeping pin UUID --engine ENGINE` for sessions you want to retain.
 
@@ -425,9 +425,19 @@ from local engine transcripts. Defaults are 14 audit days, 24 hours of inactive
 communication history and seven days of optional quota history. Current quota
 readings and necessary calculation baselines remain protected. New installations
 start with automatic cleanup on. An installation that never turned it on keeps all
-audit, quota and command history until you activate it here.
+audit, quota and command history until you turn it on here.
 
-Save changes before previewing. The preview distinguishes eligible and retained
+**Turn on automatic cleanup…** asks first with how many audit records, admin events,
+quota readings and command receipts its first pass deletes; that pass starts right
+away, then cleanup runs by itself. **Turn off automatic cleanup** is one click and
+keeps the periods. Saving a shorter period also asks first, with the count of what the
+next pass deletes for that period: audit and quota periods count only while automatic
+cleanup is on; the inactive-history period always counts, because ended sessions and
+conversations are cleaned either way. A longer period saves directly. If a count cannot
+be read, nothing is saved.
+
+**Delete eligible history now** runs a pass without waiting for the automatic one and is
+offered only while automatic cleanup is on. Save changes before previewing. The preview distinguishes eligible and retained
 records; retained includes younger data and protected work. Deletion rechecks the
 current state in bounded batches. Active native sessions, paused wakes, pending
 work, claims and unresolved outcomes stay protected even when older than the

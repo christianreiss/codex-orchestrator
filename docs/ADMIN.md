@@ -538,7 +538,7 @@ Admin routes:
     - `limit_percent` normalized to `50..100` (default `95`).
     - Both apply to hosts and to server-side runs (gateways, Chatty, AI assist, judges).
     - `week_partition` one of `off|5|7` (stored as `0|5|7`, default `0`).
-  - Prune policy: `POST /admin/prune-policy` (`inactivity_days` clamped `0..60`).
+  - Prune policy: `POST /admin/prune-policy` (`inactivity_days` clamped `0..60`); `POST /admin/prune-policy/preview` counts the hosts a shorter window would remove, and the console asks with it first.
   - Fleet codex version lock: `POST /admin/codex-version` (`latest|auto` clears lock, or strict `x.y.z`).
   - Version refresh: `POST /admin/versions/check`.
 - **Runner**:

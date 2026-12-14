@@ -25,12 +25,16 @@ test('saved policy, preview, confirmation and pushed completion agree', async ({
   await panel.getByLabel('Audit history (days)').fill('10');
   await expect(panel.getByRole('button',{name:'Preview eligible history'})).toBeDisabled();
   await panel.getByRole('button',{name:'Save changes',exact:true}).click();
+  // A shorter audit period asks first, with what the next pass deletes (D-5): audit records and admin events only.
+  const shorten=page.getByRole('dialog',{name:'Shorten how long server history is kept?'});
+  await expect(shorten).toContainText('deletes 42 records: 37 audit records, 5 admin events');
+  await shorten.getByRole('button',{name:'Delete 42 and save'}).click();
   await expect(panel.getByText('Effective policy loaded')).toBeVisible();
   expect(writes[0]).toMatchObject({policy:{audit_days:10,history_hours:24,quota_days:7},expected_revision:'retention-fixture-v1'});
   await panel.getByRole('button',{name:'Preview eligible history'}).click();
   await expect(panel.getByRole('table')).toContainText('37');
-  await panel.getByRole('button',{name:'Delete eligible history',exact:true}).click();
-  const dialog=page.getByRole('dialog');
+  await panel.getByRole('button',{name:'Delete eligible history now',exact:true}).click();
+  const dialog=page.getByRole('dialog',{name:'Delete eligible server history'});
   await expect(dialog).toContainText('No database or storage backup');
   await expect(dialog.getByRole('button',{name:'Cancel',exact:true})).toBeFocused();
   await dialog.getByRole('button',{name:'Delete eligible server history',exact:true}).click();
@@ -53,6 +57,10 @@ test('failed saves keep the draft and mobile settings remain accessible',async({
   await expect(panel.getByLabel('Audit history (days)')).toHaveValue('14');
   await panel.getByLabel('Audit history (days)').fill('9');
   await panel.getByRole('button',{name:'Save changes',exact:true}).click();
+  const shorten=page.getByRole('dialog',{name:'Shorten how long server history is kept?'});
+  await shorten.getByRole('button',{name:/save/i}).click();
+  await expect(shorten.getByRole('alert')).toContainText('Retention policy changed');
+  await shorten.getByRole('button',{name:'Cancel'}).click();
   await expect(panel.getByRole('alert')).toContainText('Retention policy changed');
   await expect(panel.getByLabel('Audit history (days)')).toHaveValue('9');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
@@ -74,7 +82,7 @@ test('read-only dark desktop exposes limits without offering deletion',async({pa
   const panel=page.getByRole('region',{name:'Server history'});
   await expect(panel.getByLabel('Audit history (days)')).toBeDisabled();
   await panel.getByRole('button',{name:'Preview eligible history'}).click();
-  await expect(panel.getByRole('button',{name:'Delete eligible history',exact:true})).toBeDisabled();
+  await expect(panel.getByRole('button',{name:'Delete eligible history now',exact:true})).toBeDisabled();
   await expect(page.locator('html')).toHaveClass(/dark/);
   const axe=await new AxeBuilder({page}).include('[aria-labelledby="server-retention-title"]').analyze();
   expect(axe.violations).toEqual([]);

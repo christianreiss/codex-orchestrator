@@ -9,6 +9,8 @@
   import { Button } from "#lib/components/ui/button/index.ts";
   import { Input } from "#lib/components/ui/input/index.ts";
   import * as Dialog from "#lib/components/ui/dialog/index.ts";
+  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
+  import { ARMING_FAMILIES, eligibleCount, shortenedFamilies, type RetentionFamily } from "./shortening.ts";
   type Policy = { audit_days: number; history_hours: number; quota_days: number; armed: boolean };
   type Run = { id?: string; status?: string; started_at?: string; completed_at?: string; counts?: Record<string, number>; families?: Record<string, { at: string; changed: number }> };
   type Status = { policy: Policy; revision: string; observed_at: string; run: Run | null; limits: Record<string, [number, number]>; fixed: { receipt_result_days: number; receipt_record_days: number; internal_receipt_days: number; transfer_days: number; git_days: number; docker_max_files: number; docker_file_mb: number; docker_age_limit: boolean }; obligations: { family: string; due: boolean; due_at: string | null }[] };
@@ -17,7 +19,7 @@
   const query = createQuery<Status>(() => ({ queryKey: key, queryFn: () => api.get<unknown>("/admin/server-retention").then(expectServerRetention<Status>) }));
   let audit = $state(14), hours = $state(24), quota = $state(7);
   let baseline = $state(""), baselineRevision = $state("");
-  let confirmOpen = $state(false), activation = $state(false), runRequest = $state<string | null>(null);
+  let confirmOpen = $state(false), runRequest = $state<string | null>(null);
   const canManage = $derived($authStore.can("settings.manage"));
   const signature = (p: Pick<Policy, "audit_days" | "history_hours" | "quota_days">) => JSON.stringify([p.audit_days,p.history_hours,p.quota_days]);
   const draft = $derived({ audit_days: audit, history_hours: hours, quota_days: quota, armed: query.data?.policy.armed ?? false });
@@ -29,16 +31,43 @@
   const save = createMutation(() => ({ mutationFn: (policy: Policy) => api.post<unknown>("/admin/server-retention", { policy, expected_revision: baselineRevision }).then(expectServerRetention<Status>),
     onSuccess: data => { adopt(data); qc.setQueryData(key,data); preview.reset(); }, onSettled: () => { void qc.invalidateQueries({ queryKey:key }); } }));
   const preview = createMutation(() => ({ mutationFn: () => api.post<Preview>("/admin/server-retention/preview", {}) }));
+  // Deleting now is its own action and needs automatic cleanup on (D-5); turning it on is separate.
   const start = createMutation(() => ({ mutationFn: async () => {
     if (!query.data || !preview.data || preview.data.revision !== query.data.revision) throw new Error("The policy changed. Refresh the preview before deleting history.");
-    let status=query.data;
-    if (activation) { status=await api.post<unknown>("/admin/server-retention", { policy:{...status.policy,armed:true}, expected_revision:status.revision }).then(expectServerRetention<Status>); qc.setQueryData(key,status); adopt(status); }
     runRequest ??= crypto.randomUUID();
-    return api.post<Run>("/admin/server-retention/run", { client_request_id:runRequest, expected_revision:status.revision });
+    return api.post<Run>("/admin/server-retention/run", { client_request_id:runRequest, expected_revision:query.data.revision });
   }, onSuccess: () => { confirmOpen=false; runRequest=null; preview.reset(); }, onSettled: () => { void qc.invalidateQueries({ queryKey:key }); } }));
+  /** Turns automatic cleanup on or off; the saved periods stay. */
+  const arm = createMutation(() => ({ mutationFn: (armed: boolean) => {
+    if (!query.data) throw new Error("The retention policy is not loaded.");
+    return api.post<unknown>("/admin/server-retention", { policy:{...query.data.policy,armed}, expected_revision:query.data.revision }).then(expectServerRetention<Status>);
+  }, onSuccess: data => { qc.setQueryData(key,data); adopt(data); preview.reset(); armOpen=false; }, onSettled: () => { void qc.invalidateQueries({ queryKey:key }); } }));
+  // The counts behind a question: a candidate preview never authorizes a run, so it has its own mutation.
+  const candidate = createMutation(() => ({ mutationFn: (policy: Policy) => api.post<Preview>("/admin/server-retention/preview", { policy }) }));
+  let shortenAsk = $state<{ families: RetentionFamily[]; preview: Preview } | null>(null), shortenOpen = $state(false);
+  let armAsk = $state<Preview | null>(null), armOpen = $state(false);
+  let askError = $state<string | null>(null);
+  const counted: Record<RetentionFamily, string> = { auditlogs:"audit records", adminaudit:"admin events", quota:"quota readings", receipts:"command receipts", portal:"ended portal sessions", conversations:"inactive conversations" };
+  const tally = (families: readonly RetentionFamily[], preview: Preview) => families.filter(f => (preview.families?.[f]?.eligible ?? 0) > 0).map(f => `${preview.families[f]!.eligible.toLocaleString()} ${counted[f]}`).join(", ");
+  async function submitPolicy() {
+    if (!canManage || !valid || conflict || !query.data) return;
+    const families = shortenedFamilies(query.data.policy, draft);
+    if (!families.length) return void save.mutate(draft);
+    askError = null;
+    try { shortenAsk = { families, preview: await candidate.mutateAsync(draft) }; shortenOpen = true; }
+    catch (err) { askError = `Could not count what the shorter periods delete, so nothing was saved: ${(err instanceof Error && err.message) || "the server returned no reason"}`; }
+  }
+  async function askArm() {
+    if (!query.data) return;
+    askError = null;
+    try { armAsk = await candidate.mutateAsync({ ...query.data.policy, armed: true }); armOpen = true; }
+    catch (err) { askError = `Could not count what automatic cleanup deletes first, so it stays off: ${(err instanceof Error && err.message) || "the server returned no reason"}`; }
+  }
+  const shortenCount = $derived(shortenAsk ? eligibleCount(shortenAsk.families, shortenAsk.preview.families) : 0);
+  const armCount = $derived(armAsk ? eligibleCount(ARMING_FAMILIES, armAsk.families) : 0);
   const names: Record<string,string> = { auditlogs:"Audit records", adminaudit:"Admin events", quota:"Quota history", receipts:"Command receipts", portal:"Ended portal sessions", conversations:"Inactive conversations" };
   const count = (run: Run) => Object.values(run.counts ?? {}).reduce((sum,n) => sum+n,0);
-  function confirmRun() { activation=!query.data?.policy.armed; confirmOpen=true; }
+  function confirmRun() { confirmOpen=true; }
 </script>
 
 <DraftGuard {dirty} preserveOnSamePath />
@@ -52,8 +81,16 @@
   {:else if query.error}
     <StateBlock state="error" cause={query.error} message={`Could not load server retention: ${query.error.message}`} onRetry={() => void query.refetch()} />
   {:else if query.data}
-    <p class="text-body-sm">Audit, quota and receipt cleanup: <strong>{query.data.policy.armed ? "Active" : "Prepared — activation pending"}</strong>. Server communication history uses the protected lifecycle cleanup.</p>
-    <form class="space-y-4" onsubmit={event => { event.preventDefault(); if (canManage && valid && !conflict) save.mutate(draft); }}>
+    <div class="flex flex-wrap items-center gap-3">
+      <p class="text-body-sm">Automatic audit, quota and receipt cleanup: <strong>{query.data.policy.armed ? "On" : "Off"}</strong>. Server communication history uses the protected lifecycle cleanup either way.</p>
+      {#if query.data.policy.armed}
+        <Button variant="outline" size="sm" disabled={!canManage || dirty || arm.isPending} onclick={() => arm.mutate(false)}>{arm.isPending ? "Turning off…" : "Turn off automatic cleanup"}</Button>
+      {:else}
+        <Button variant="outline" size="sm" disabled={!canManage || dirty || arm.isPending || candidate.isPending} onclick={() => void askArm()}>Turn on automatic cleanup…</Button>
+      {/if}
+    </div>
+    {#if arm.error && !armOpen}<p role="alert" class="text-body-sm text-destructive">{arm.error.message}</p>{/if}
+    <form class="space-y-4" onsubmit={event => { event.preventDefault(); void submitPolicy(); }}>
       <div class="grid gap-4 sm:grid-cols-3">
         <label class="grid gap-1 text-body-sm" for="retention-audit">Audit history (days)
           <Input id="retention-audit" type="number" min="1" max="3650" step="1" bind:value={audit} disabled={!canManage || save.isPending} aria-describedby="retention-audit-help" required />
@@ -71,8 +108,9 @@
       {#if !valid}<p role="alert" class="text-body-sm text-destructive">Enter whole days from 1 to 3650 and hours from 1 to 87600.</p>{/if}
       {#if conflict}<p role="alert" class="text-body-sm text-destructive">The effective policy changed while you were editing. Your draft is preserved.</p><Button type="button" variant="outline" onclick={() => { if (query.data) adopt(query.data); }}>Discard draft and reload</Button>{/if}
       {#if save.error}<p role="alert" class="text-body-sm text-destructive">{save.error.message}</p>{/if}
+      {#if askError}<p role="alert" class="text-body-sm text-destructive">{askError}</p>{/if}
       <div class="flex flex-wrap items-center gap-3">
-        <Button type="submit" disabled={!canManage || !dirty || !valid || conflict || save.isPending}>{save.isPending ? "Saving…" : "Save changes"}</Button>
+        <Button type="submit" disabled={!canManage || !dirty || !valid || conflict || save.isPending || candidate.isPending}>{save.isPending ? "Saving…" : candidate.isPending ? "Counting…" : "Save changes"}</Button>
         <span role="status" class="text-body-sm text-muted-foreground">{dirty ? "Unsaved changes" : "Effective policy loaded"}</span>
       </div>
     </form>
@@ -83,8 +121,8 @@
       <p class="text-muted-foreground">Local transcripts, host overrides, library versions and account credentials use their separate existing rules.</p>
     </div>
     <div class="space-y-3">
-      <h4 class="text-body font-semibold">Database cleanup</h4>
-      <p class="text-body-sm text-muted-foreground">Preview saved rules before deleting eligible history. Cleanup creates no database or storage backup.</p>
+      <h4 class="text-body font-semibold">Delete eligible history now</h4>
+      <p class="text-body-sm text-muted-foreground">{query.data.policy.armed ? "Preview the saved rules, then delete what is eligible without waiting for the next automatic pass. Cleanup creates no database or storage backup." : "Turn on automatic cleanup first; deleting now uses the same rules."}</p>
       <Button variant="outline" disabled={dirty || preview.isPending || query.data.run?.status === "running"} onclick={() => preview.mutate()}>{preview.isPending ? "Checking…" : "Preview eligible history"}</Button>
       {#if dirty}<p class="text-caption text-muted-foreground">Save changes before previewing.</p>{/if}
       {#if preview.error}<p role="alert" class="text-body-sm text-destructive">{preview.error.message}</p>{/if}
@@ -95,7 +133,7 @@
           </table>
         </div>
         <p class="text-caption text-muted-foreground">{preview.data.history.note} Observed <time datetime={preview.data.observed_at}>{new Date(preview.data.observed_at).toLocaleString(undefined, { timeZoneName:"short" })}</time>.</p>
-        <Button variant="destructive" disabled={!canManage || dirty || preview.data.revision !== query.data.revision || start.isPending} onclick={confirmRun}>{query.data.policy.armed ? "Delete eligible history" : "Activate and delete eligible history"}</Button>
+        {#if query.data.policy.armed}<Button variant="destructive" disabled={!canManage || dirty || preview.data.revision !== query.data.revision || start.isPending} onclick={confirmRun}>Delete eligible history now</Button>{/if}
       {/if}
       {#if start.error}<p role="alert" class="text-body-sm text-destructive">{start.error.message} Refresh the status before retrying.</p>{/if}
       {#if query.data.run?.id}
@@ -108,8 +146,36 @@
 </section>
 <Dialog.Root bind:open={confirmOpen}>
   <Dialog.Content>
-    <Dialog.Header><Dialog.Title>Delete eligible server history</Dialog.Title><Dialog.Description>Apply the saved retention policy to this orchestrator database{activation ? " and activate automatic audit, quota and receipt cleanup" : ""}. Eligible history is permanently removed. No database or storage backup is created. Active work and necessary state stay protected.</Dialog.Description></Dialog.Header>
+    <Dialog.Header><Dialog.Title>Delete eligible server history</Dialog.Title><Dialog.Description>Apply the saved retention policy to this orchestrator database now. Eligible history is permanently removed. No database or storage backup is created. Active work and necessary state stay protected.</Dialog.Description></Dialog.Header>
     {#if start.error}<p role="alert" class="text-body-sm text-destructive">{start.error.message}</p>{/if}
     <Dialog.Footer><Button variant="outline" disabled={start.isPending} onclick={() => { confirmOpen=false; }}>Cancel</Button><Button variant="destructive" disabled={start.isPending || !canManage} onclick={() => start.mutate()}>{start.isPending ? "Starting…" : "Delete eligible server history"}</Button></Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>
+
+<ConfirmDialog
+  bind:open={shortenOpen}
+  title="Shorten how long server history is kept?"
+  description={shortenCount === 0
+    ? "Nothing is old enough to go now. From now on records go once they are older than the new periods."
+    : `The next cleanup pass starts right away and deletes ${shortenCount.toLocaleString()} ${shortenCount === 1 ? "record" : "records"}: ${shortenAsk ? tally(shortenAsk.families, shortenAsk.preview) : ""}. No backup is made; active work stays protected.`}
+  confirmLabel={shortenCount === 0 ? "Save retention" : `Delete ${shortenCount.toLocaleString()} and save`}
+  busyLabel="Saving…"
+  destructive={shortenCount > 0}
+  busy={save.isPending}
+  error={save.isError ? save.error.message : null}
+  onConfirm={async () => { await save.mutateAsync(draft); shortenOpen = false; }}
+/>
+
+<ConfirmDialog
+  bind:open={armOpen}
+  title="Turn on automatic cleanup?"
+  description={armCount === 0
+    ? "Nothing is old enough to go now. From now on audit records, admin events, quota history and command receipts go once they are older than the saved periods."
+    : `It starts right away and deletes ${armCount.toLocaleString()} ${armCount === 1 ? "record" : "records"}: ${armAsk ? tally(ARMING_FAMILIES, armAsk) : ""}. After that it runs by itself. No backup is made; active work stays protected. Turning it off again is one click.`}
+  confirmLabel="Turn on automatic cleanup"
+  busyLabel="Turning on…"
+  destructive={armCount > 0}
+  busy={arm.isPending}
+  error={arm.isError ? arm.error.message : null}
+  onConfirm={() => arm.mutate(true)}
+/>

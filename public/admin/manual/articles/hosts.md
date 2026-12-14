@@ -160,7 +160,7 @@ Review endpoints:
 
 ## Pruning stale hosts
 
-`POST /admin/prune-policy` sets `inactivity_window_days` (0–60, default 30) under *Settings → Hosts → Host lifecycle* (`/settings#hosts`). Cleanup runs when a host's prune deadline falls due (server retention worker) and whenever the admin host list loads. `0` disables inactivity cleanup only: expired temporary hosts and records never provisioned after 30 minutes without activity still expire. Valid authenticated contacts renew temporary hosts for two hours; expired credentials cannot renew themselves. Cleanup rechecks each host in one owner command, so a contact that arrives first wins, revokes its installer tokens, removes host metadata and emits `host.pruned`. Canonical provider accounts remain intact.
+`POST /admin/prune-policy` sets `inactivity_window_days` (0–60, default 30) under *Settings → Hosts → Host lifecycle* (`/settings#hosts`). A shorter window, or turning it on from 0, asks first and lists the hosts it removes at once (`POST /admin/prune-policy/preview`). Cleanup runs when a host's prune deadline falls due (server retention worker) and whenever the admin host list loads. `0` disables inactivity cleanup only: expired temporary hosts and records never provisioned after 30 minutes without activity still expire. Valid authenticated contacts renew temporary hosts for two hours; expired credentials cannot renew themselves. Cleanup rechecks each host in one owner command, so a contact that arrives first wins, revokes its installer tokens, removes host metadata and emits `host.pruned`. Canonical provider accounts remain intact.
 
 ## Source references
 

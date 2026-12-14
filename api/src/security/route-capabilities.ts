@@ -352,6 +352,7 @@ export const ROUTE_CAPABILITIES: Readonly<Record<string, RouteGuard>> = {
   'GET /admin/server-retention/runs/:id': cap('settings.read'),
   'GET /admin/prune-policy': cap('settings.read'),
   'POST /admin/prune-policy': cap('settings.manage'),
+  'POST /admin/prune-policy/preview': cap('settings.read'),
   'GET /admin/settings/host-overrides': cap('settings.read'),
   'GET /admin/response-verbosity': cap('settings.read'),
   'POST /admin/response-verbosity': cap('settings.manage'),

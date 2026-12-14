@@ -63,6 +63,38 @@ function pruneReason(
   return null;
 }
 
+/** The one rule the prune run and its preview share: why this host goes now under `days`, if it does. */
+function dueForPrune(owner: OwnerRuntime, host: Omit<Host, 'apiKey' | 'apiKeyEnc'>, days: number, now: Date): string | null {
+  const activity = hostActivity(owner, host.id);
+  const reason = pruneReason(host, days, now, activity.lastAt, hostPruneGrace(owner),
+    owner.state.snapshot().setting(HOST_CHECKPOINTS_SINCE));
+  return !reason || (reason !== 'expired' && activity.connected) ? null : reason;
+}
+
+/**
+ * Hosts a different inactivity window would remove at once that the saved one keeps (D-5).
+ * Reads only; pruning runs on its own deadlines and whenever the host list is read.
+ */
+export async function previewInactivityWindow(
+  db: Database,
+  days: number,
+  settings = new SettingsService(db),
+  now = new Date(),
+): Promise<{ inactivity_window_days: number; current_days: number; would_remove: number; hosts: Array<{ id: number; fqdn: string; last_contact_at: string | null }> }> {
+  const current = Math.max(0, Math.min(60, await settings.getInt('inactivity_window_days', 30)));
+  const owner = ownerRuntimeFor(db);
+  owner.assertOwner();
+  const removed = owner.state.snapshot().hosts.all()
+    .filter((host) => dueForPrune(owner, host, days, now) && !dueForPrune(owner, host, current, now))
+    .sort((a, b) => a.fqdn.localeCompare(b.fqdn));
+  return {
+    inactivity_window_days: days,
+    current_days: current,
+    would_remove: removed.length,
+    hosts: removed.slice(0, 20).map((host) => ({ id: host.id, fqdn: host.fqdn, last_contact_at: host.lastContactAt ?? null })),
+  };
+}
+
 /** Recheck inside each `host.prune` owner command so a successful concurrent contact wins. */
 export async function pruneHosts(
   db: Database,
@@ -74,10 +106,7 @@ export async function pruneHosts(
   owner.assertOwner();
   let removed = 0;
   for (const candidate of owner.state.snapshot().hosts.all()) {
-    const activity = hostActivity(owner, candidate.id);
-    const candidateReason = pruneReason(candidate, days, now, activity.lastAt, hostPruneGrace(owner),
-      owner.state.snapshot().setting(HOST_CHECKPOINTS_SINCE));
-    if (!candidateReason || (candidateReason !== 'expired' && activity.connected)) continue;
+    if (!dueForPrune(owner, candidate, days, now)) continue;
     const result = await mutateOwnerState(owner, {
       kind: 'host.prune',
       payload: { hostId: candidate.id, at: now.toISOString() },

@@ -782,6 +782,7 @@ POST /admin/provider-keys/:id/verify
 POST /admin/provider-keys/order
 POST /admin/provider-keys/preferred
 POST /admin/prune-policy
+POST /admin/prune-policy/preview
 POST /admin/quota-mode
 POST /admin/quota-stops/:id/dismiss
 POST /admin/quota-stops/:id/resume
