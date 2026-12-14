@@ -73,10 +73,11 @@ export function transferStateQuery() {
   }));
 }
 
-export function transferListQuery() {
+/** `includeRetired` also lists expired and deleted files, the trail the delete dialog promises. */
+export function transferListQuery(includeRetired: () => boolean = () => false) {
   return createQuery<{ transfers: TransferRow[] }>(() => ({
-    queryKey: transferKeys.list,
-    queryFn: () => api.get<{ transfers: TransferRow[] }>("/admin/transfers"),
+    queryKey: includeRetired() ? [...transferKeys.list, "all"] : transferKeys.list,
+    queryFn: () => (includeRetired() ? api.get<{ transfers: TransferRow[] }>("/admin/transfers?include_retired=1") : api.get<{ transfers: TransferRow[] }>("/admin/transfers")),
     // Every row carries a deadline that the server sweeps past. Without a
     // refetch a page left open shows files that expired minutes ago as live.
 

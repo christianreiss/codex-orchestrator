@@ -11,7 +11,7 @@
    */
   import * as Sheet from "#lib/components/ui/sheet/index.ts";
   import { CopyButton } from "#lib/components/ui/copy-button/index.ts";
-  import { Badge } from "#lib/components/ui/badge/index.ts";
+  import { grantedTtlSeconds, ttlWords } from "./ttl";
   import { Skeleton } from "#lib/components/ui/skeleton/index.ts";
   import { formatMib } from "#lib/utils/format.ts";
   import {
@@ -60,12 +60,9 @@
             <dd class="break-all font-mono">{row.content_sha256}</dd>
           {/if}
 
-          <dt class="text-muted-foreground">TTL asked for</dt>
+          <dt class="text-muted-foreground">Deadline</dt>
           <dd>
-            {row.requested_ttl_seconds ?? "—"}s
-            {#if row.ttl_clamped}
-              <Badge variant="warning" class="ml-1">clamped</Badge>
-            {/if}
+            {#if row.ttl_clamped}Asked for {ttlWords(row.requested_ttl_seconds)} · granted {ttlWords(grantedTtlSeconds(row))}{:else}{ttlWords(row.requested_ttl_seconds ?? grantedTtlSeconds(row))}{/if}
           </dd>
 
           {#if row.description}

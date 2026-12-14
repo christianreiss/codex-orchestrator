@@ -122,7 +122,7 @@ export const NAV: NavItem[] = [
   {
     id: "agents", group: "agents", route: "/agents", label: "Agents",
     description: "Running agents, live, and how they are connected",
-    keywords: ["clients", "topology", "sessions", "wrappers", "live", "presence", "working", "graph", "connections", "communicator", "remote sessions", "cdx", "clx", "cgx", "ckx"], icon: RadioTower,
+    keywords: ["clients", "topology", "sessions", "wrappers", "live", "presence", "working", "graph", "connections", "communicator", "remote sessions", "conference", "conferences", "cdx", "clx", "cgx", "ckx"], icon: RadioTower,
   },
   {
     id: "projects", group: "projects", route: "/projects", label: "Projects",
@@ -130,7 +130,7 @@ export const NAV: NavItem[] = [
   },
   {
     id: "agent-messaging", group: "coordination", route: "/agent-messaging", label: "Messaging",
-    description: "Conversations between agents and the server", keywords: ["messages", "agent messaging", "agents", "codex", "claude", "grok", "kimi", "relay", "conference", "delivery"], icon: MessageSquareShare,
+    description: "Conversations between agents and the server", keywords: ["messages", "agent messaging", "agents", "codex", "claude", "grok", "kimi", "relay", "delivery"], icon: MessageSquareShare,
   },
   {
     id: "schedules", group: "coordination", route: "/schedules", label: "Wake-ups",

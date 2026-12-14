@@ -25,10 +25,10 @@
         <div class="px-3 py-2">
           <p class="text-body font-medium">{peer(direction.source_engine)} → {peer(direction.target_engine)}</p>
           <p class="text-caption text-muted-foreground">
-            {direction.total} total · {direction.pending} pending · {direction.completed} {outcome(direction.source_engine, direction.target_engine)}
+            {direction.total} total · {direction.pending} in flight · {direction.completed} {outcome(direction.source_engine, direction.target_engine)}
           </p>
           {#if direction.dead || direction.ambiguous}
-            <p class="text-caption text-destructive">{direction.dead} dead · {direction.ambiguous} ambiguous</p>
+            <p class="text-caption text-muted-foreground">{direction.dead} dead · {direction.ambiguous} ambiguous (all time)</p>
           {/if}
         </div>
       {/each}

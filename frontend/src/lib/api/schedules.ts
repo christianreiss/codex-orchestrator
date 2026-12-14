@@ -23,6 +23,9 @@ export interface Schedule {
   next_due_at: string | null;
   created_by: string;
   updated_by: string;
+  updated_at?: string;
+  /** Newest run, list only. */
+  last_run?: { status: string; reason: string | null; at: string } | null;
 }
 export interface ScheduleRun {
   id: string;

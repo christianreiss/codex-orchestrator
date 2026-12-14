@@ -1809,7 +1809,7 @@ export class GitDirectorService {
     await this.sweepForRead(now);
     const snapshot = this.snapshot(db);
     const clones = snapshot.table('gitClones').all().filter(row => !row.archivedAt).sort((a,b)=>b.lastSeenAt.localeCompare(a.lastSeenAt));
-    return Promise.all(clones.map(async clone => ({...this.cloneWire(clone,null), fqdn:snapshot.hosts.get(clone.hostId)?.fqdn??null, worktrees:await this.worktreeWire(db,clone.id), leases:await this.leaseWire(db,clone.id,now), stale:await this.staleWire(db,clone.id,now), recent:await this.recentWire(db,clone.id)})));
+    return Promise.all(clones.map(async clone => ({...this.cloneWire(clone,null), fqdn:snapshot.hosts.get(clone.hostId)?.fqdn??null, worktrees:await this.worktreeWire(db,clone.id), leases:await this.leaseWire(db,clone.id,now), stale:await this.adminStaleWire(db,clone.id), recent:await this.recentWire(db,clone.id)})));
   }
 
   /**
@@ -2377,8 +2377,17 @@ export class GitDirectorService {
     return this.staleWireRows(this.rows(tx, 'gitWorktrees').filter(row => row.cloneId === cloneId));
   }
 
-  private staleWireRows(all: GitWorktree[]): Array<Record<string, unknown>> {
-    const rows = all.filter((row) => row.status === 'expired' || row.status === 'abandoned' || row.status === 'superseded');
+  /**
+   * `git_list` keeps its `stale` meaning (retired by the sweep). The console's
+   * History also lists registrations that ended with git_release or an
+   * operator's eviction (`released`), which an agent never needs to see.
+   */
+  private async adminStaleWire(tx: GitDirectorDb, cloneId: string): Promise<Array<Record<string, unknown>>> {
+    return this.staleWireRows(this.rows(tx, 'gitWorktrees').filter(row => row.cloneId === cloneId), true);
+  }
+
+  private staleWireRows(all: GitWorktree[], includeReleased = false): Array<Record<string, unknown>> {
+    const rows = all.filter((row) => row.status === 'expired' || row.status === 'abandoned' || row.status === 'superseded' || (includeReleased && row.status === 'released'));
     rows.sort((a, b) => ((a.releasedAt ?? '') < (b.releasedAt ?? '') ? 1 : -1));
     return rows.slice(0, 25).map((row) => ({
       worktree_id: row.id,
@@ -2432,7 +2441,8 @@ export class GitDirectorService {
   }
 
   private recentWireRows(all: GitMergeRequest[]): Array<Record<string, unknown>> {
-    const rows = [...all].sort((a, b) => (a.requestedAt < b.requestedAt ? 1 : a.requestedAt > b.requestedAt ? -1 : 0));
+    // History lists decisions that are over. A request still waiting or holding a lease is in Merge requests.
+    const rows = all.filter((row) => row.completedAt).sort((a, b) => (a.requestedAt < b.requestedAt ? 1 : a.requestedAt > b.requestedAt ? -1 : 0));
     return rows.slice(0, 25).map((row) => ({
       request_id: row.id,
       worktree_id: row.worktreeId,
@@ -2444,6 +2454,9 @@ export class GitDirectorService {
       overlap: readOverlap(row.overlap),
       requested_at: row.requestedAt,
       completed_at: row.completedAt,
+      // What the agent reported when it released: merged, aborted, unknown; null when it never did.
+      reported_outcome: row.reportedOutcome,
+      reported_target_head_sha: row.reportedTargetHeadSha,
     }));
   }
 

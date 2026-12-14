@@ -167,6 +167,7 @@ export async function registerAgentMessagingRoutes(
       conversationId: optionalString(query.conversation_id),
       messageId: optionalString(query.message_id),
       status: optionalString(query.status),
+      needs: parseNeeds(optionalString(query.needs)),
       limit: optionalPositiveInt(query.limit),
       includeService: query.include_service === '1' || query.include_service === 'true',
       participant: optionalString(query.participant),
@@ -184,6 +185,7 @@ export async function registerAgentMessagingRoutes(
           conversation_id: z.string().trim().min(1).optional(),
           message_id: z.string().trim().min(1).optional(),
           status: z.string().trim().min(1).optional(),
+          needs: z.literal('fresh_start').optional(),
           limit: z.number().int().positive().optional(),
           include_service: z.boolean().optional(),
           participant: z.string().trim().max(96).optional(),
@@ -194,6 +196,7 @@ export async function registerAgentMessagingRoutes(
         conversationId: body.conversation_id,
         messageId: body.message_id,
         status: body.status,
+        needs: body.needs,
         limit: body.limit,
         includeService: body.include_service,
         participant: body.participant,
@@ -700,6 +703,11 @@ function stringParam(params: unknown, key: string): string {
 
 function optionalString(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+}
+
+function parseNeeds(value: string | undefined): 'fresh_start' | undefined {
+  if (value === undefined || value === 'fresh_start') return value;
+  throw new ValidationError('needs must be fresh_start', { param: 'needs' });
 }
 
 function optionalPositiveInt(value: unknown): number | undefined {

@@ -13,7 +13,8 @@
   import TransferAuditSheet from "#lib/components/transfers/TransferAuditSheet.svelte";
   import RowActions, { type RowAction } from "#lib/components/data-table/RowActions.svelte";
   import * as Table from "#lib/components/ui/table/index.ts";
-  import { Badge } from "#lib/components/ui/badge/index.ts";
+  import SegmentedControl from "#lib/components/page/SegmentedControl.svelte";
+  import { deleteBlock, downloadBlock, ttlWords } from "#lib/components/transfers/ttl.ts";
   import { formatMib } from "#lib/utils/format.ts";
   import {
     transferDeleteMutation,
@@ -26,7 +27,9 @@
   } from "#lib/api/transfers.ts";
 
   const stateQuery = transferStateQuery();
-  const listQuery = transferListQuery();
+  // Held files by default; "All" adds expired and deleted ones, the trail the delete dialog promises.
+  let scope = $state<"held" | "all">("held");
+  const listQuery = transferListQuery(() => scope === "all");
 
   // `moduleState`, not `state`: a local of that name shadows the `$state` rune.
   const moduleState = $derived(stateQuery.data);
@@ -72,7 +75,7 @@
         icon: Download,
         onClick: () => downloadMutation.mutate(row),
         disabled: !canDownload || !live,
-        reason: !canDownload ? "Reading a file back needs the transfers.download capability" : !live ? `This file is ${row.status}; its bytes are gone` : undefined,
+        reason: !canDownload ? "Reading a file back needs the transfers.download capability" : downloadBlock(row.status),
       },
       { label: "Copy id", icon: Copy, onClick: () => void copyId(row.id) },
       {
@@ -81,7 +84,7 @@
         destructive: true,
         onClick: () => (deleteTarget = row),
         disabled: !canManage || !live,
-        reason: canManage ? undefined : "Deleting a file needs the transfers.manage capability",
+        reason: canManage ? deleteBlock(row.status) : "Deleting a file needs the transfers.manage capability",
       },
     ];
   }
@@ -102,7 +105,16 @@
   {#if stateMutation.isError}<p role="alert" class="text-body-sm text-destructive">{stateMutation.error.message}</p>{/if}
   <section aria-labelledby="held-files-heading" class="space-y-2">
     <h2 id="held-files-heading" class="sr-only">Held files</h2>
-    <Toolbar bind:search={filterState.values.q} filtersActive={filterState.active} onClearFilters={() => filterState.clear()} searchPlaceholder="Search held files" count={rows && all ? (rows.length === all.length ? `${all.length} file${all.length === 1 ? "" : "s"}` : `${rows.length} of ${all.length}`) : undefined} />
+    <Toolbar bind:search={filterState.values.q} filtersActive={filterState.active} onClearFilters={() => filterState.clear()} searchPlaceholder="Search held files" count={rows && all ? (rows.length === all.length ? `${all.length} file${all.length === 1 ? "" : "s"}` : `${rows.length} of ${all.length}`) : undefined}>
+      {#snippet filters()}
+        <SegmentedControl
+          label="Files shown"
+          value={scope}
+          options={[{ value: "held", label: "Held" }, { value: "all", label: "All", hint: "Includes expired and deleted files" }]}
+          onChange={(value) => (scope = value === "all" ? "all" : "held")}
+        />
+      {/snippet}
+    </Toolbar>
     <DataTable
       items={rows}
       loading={listQuery.isPending}
@@ -138,7 +150,7 @@
           <Table.Cell class="text-right">{item.download_count}</Table.Cell>
           <Table.Cell>
             <Timestamp value={item.expires_at} />
-            {#if item.ttl_clamped}<Badge variant="warning" class="ml-1">clamped</Badge>{/if}
+            {#if item.ttl_clamped}<span class="block text-caption text-muted-foreground">shortened from {ttlWords(item.requested_ttl_seconds)}</span>{/if}
           </Table.Cell>
           <Table.Cell onclick={(event: MouseEvent) => event.stopPropagation()}>
             <RowActions actions={actionsFor(item)} label={`Actions for ${item.name}`} />

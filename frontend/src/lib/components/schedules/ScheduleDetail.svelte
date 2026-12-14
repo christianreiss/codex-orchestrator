@@ -2,7 +2,9 @@
   /** Read view of one wake-up: its prompt and the latest executions. */
   import { Button } from "#lib/components/ui/button/index.ts";
   import { StateBlock } from "#lib/components/page/index.ts";
+  import Timestamp from "#lib/components/page/Timestamp.svelte";
   import type { ScheduleDetail } from "#lib/api/schedules.ts";
+  import { runReasonWord, runStatusWord } from "./schedule-state";
 
   type Props = {
     detail: ScheduleDetail | undefined;
@@ -29,12 +31,11 @@
     {#if !detail.runs.length}<p class="text-body-sm">No executions yet.</p>{/if}
     {#each detail.runs as run (run.id)}
       <div class="flex flex-wrap justify-between gap-2 border-t py-2 text-body-sm">
-        <span>{run.due_at}</span>
-        <span>{run.status} · task: {run.task_result_status ?? "unknown"} · {run.recovery_count} recoveries</span>
-        {#if run.warning_at}<span class="text-warning-muted-foreground">Repeated recovery failures</span>{/if}
-        {#if run.delivery_reason}<span>{run.delivery_reason}</span>{/if}
-        {#if run.last_error}<span class="text-muted-foreground">{run.last_error}</span>{/if}
-        {#if run.status === "capacity_wait" || run.status === "recovering"}<span>Retry: {run.next_attempt_at}</span>{/if}
+        <Timestamp value={run.due_at} />
+        <span>{runStatusWord(run.status)}{#if run.status === "blocked" && runReasonWord(run.last_error)}: {runReasonWord(run.last_error)}{/if} · task: {run.task_result_status ?? "unknown"}{#if run.recovery_count > 0}{" · "}{run.recovery_count} {run.recovery_count === 1 ? "recovery" : "recoveries"} so far{/if}</span>
+        {#if run.delivery_reason}<span class="text-muted-foreground">{runReasonWord(run.delivery_reason)}</span>{/if}
+        {#if run.last_error && run.status !== "blocked"}<span class="text-muted-foreground">{runReasonWord(run.last_error)}</span>{/if}
+        {#if run.status === "capacity_wait" || run.status === "recovering"}<span class="text-muted-foreground">Retries <Timestamp value={run.next_attempt_at} /></span>{/if}
       </div>
     {/each}
   </div>

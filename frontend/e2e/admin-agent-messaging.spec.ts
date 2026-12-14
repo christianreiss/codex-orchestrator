@@ -39,13 +39,13 @@ async function fixtures(page: Page, manage = true) {
       const body=request.postDataJSON();state.bodies.push({path,body});
       const w=state.watchdogs.find(w=>w.id===path.split("/")[3])!;w.status="disabled";w.version=Number(w.version)+1;return json(w);
     }
-    if (path === "/admin/agent-messaging/state") return json({ enabled: state.enabled, addresses: 3, live_addresses: 3, relays: 1, open_conversations: 0, messages: { queued: 0, leased: 0, accepted: 0, dead: 0, ambiguous: 0 }, directions: [], delivery: "ordered_at_least_once" });
+    if (path === "/admin/agent-messaging/state") return json({ enabled: state.enabled, addresses: 3, live_addresses: 3, relays: 1, open_conversations: 0, needs_fresh_start: state.messages.filter((m: { needs_fresh_start?: boolean }) => m.needs_fresh_start).length, messages: { queued: 0, leased: 0, accepted: 0, dead: 0, ambiguous: 0 }, directions: [], delivery: "ordered_at_least_once" });
     if (path === "/admin/agent-messaging/addresses") return json({ addresses: peers });
     if (path === "/admin/agent-messaging/conversations") return json({ conversations: [] });
-    if (path === "/admin/agent-messaging/messages") return json({ messages: state.messages });
+    if (path === "/admin/agent-messaging/messages") return json({ messages: new URL(request.url()).searchParams.get("needs") === "fresh_start" ? state.messages.filter((m: { needs_fresh_start?: boolean }) => m.needs_fresh_start) : state.messages });
     if (path.endsWith('/fresh-start')) {
       state.bodies.push({path,body:request.postDataJSON()});
-      state.messages[0] = {...state.messages[0],status:'queued',execution_version:2,last_error_code:null};
+      state.messages[0] = {...state.messages[0],status:'queued',execution_version:2,last_error_code:null,needs_fresh_start:false,redrivable:false};
       return json({grant:{message_id:CODEX}});
     }
     if (path === "/admin/agent-messaging/groups") {
@@ -225,8 +225,14 @@ test("publication limits count UTF-8 bytes and accept the documented boundary", 
 test('ordinary missing transcripts require one explicit approval, while wakes and read-only users cannot approve',async({page})=>{
   const state=await fixtures(page),now=new Date().toISOString();
   const message={id:CODEX,conversation_id:CLAUDE,sequence:1,kind:'request',work_kind:'request',status:'dead',execution_version:1,task_result_status:null,last_error_code:'native_transcript_missing',content_bytes:5,attempts:1,created_at:now,sender:peer(CLAUDE,'claude'),target:peer(GROK,'grok')};
-  state.messages=[message,{...message,id:GROK,kind:'schedule',work_kind:'schedule'}];
-  await page.goto('/admin/agent-messaging?view=deliveries');
+  state.messages=[{...message,needs_fresh_start:true,redrivable:true},{...message,id:GROK,kind:'schedule',work_kind:'schedule',needs_fresh_start:false,redrivable:false}];
+  // The one state only an operator can release is the first thing on the page, and leads to exactly those messages.
+  await page.goto('/admin/agent-messaging');
+  await expect(page.getByText('1 work item waits for a fresh-start approval')).toBeVisible();
+  await page.getByRole('button',{name:'Review it'}).click();
+  await expect(page).toHaveURL(/view=deliveries/);
+  await expect(page).toHaveURL(/needs=fresh_start/);
+  await expect(page.getByRole('button',{name:'Redrive'})).toHaveCount(1);
   await expect(page.getByRole('button',{name:'Approve one fresh start'})).toHaveCount(1);
   await page.getByRole('button',{name:'Approve one fresh start'}).click();
   await page.getByLabel('Why is a fresh start authorized?').fill('Operator requests replacement for this work');
@@ -280,7 +286,7 @@ function transcriptFixture(reveal: boolean) {
   const claude = { ...peer(CLAUDE, "claude"), name: "Therese" };
   const base = { conversation_id: CONVERSATION, reply_to_message_id: null, redrive_of_message_id: null, delivery_class: "coordination", delivery_timing: "after_turn", content_bytes: 64, attempts: 1, expires_at: at(600), last_error_code: null, accepted_at: null, completed_at: null, ambiguous_at: null, dead_at: null, expired_at: null, canceled_at: null };
   const messages = [
-    { ...base, id: "70000000-0000-4000-8000-000000000003", sequence: 3, sender: codex, target: claude, kind: "message", status: "dead", last_error_code: "receiver_gone", created_at: at(20), updated_at: at(20), content: "Thanks — **merged** into main." },
+    { ...base, id: "70000000-0000-4000-8000-000000000003", sequence: 3, sender: codex, target: claude, kind: "message", status: "dead", redrivable: true, last_error_code: "receiver_gone", created_at: at(20), updated_at: at(20), content: "Thanks — **merged** into main." },
     { ...base, id: "70000000-0000-4000-8000-000000000002", sequence: 2, sender: claude, target: codex, kind: "reply", status: "completed", created_at: at(10), updated_at: at(10), content: "Tests are green, ready to merge." },
     { ...base, id: "70000000-0000-4000-8000-000000000001", sequence: 1, sender: codex, target: claude, kind: "request", work_kind: "task", status: "completed", created_at: at(0), updated_at: at(0), content: "Can you run the API suite on the transcript branch?", task_results: [{ claim_id: "c1", created_at: at(9), task_result: { status: "succeeded", summary: "suite passed" } }] },
   ];

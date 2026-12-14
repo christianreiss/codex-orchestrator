@@ -105,7 +105,12 @@ export function ownedMessagingTotalsView(db: Database): Record<string, unknown> 
       .length,
     relays: relays.length,
     open_conversations: snapshot.table('agentBusConversations').by('status', 'open').length,
+    // Every conversation not canceled: wake-up conversations are 'active', not 'open'.
+    conversations: snapshot.table('agentBusConversations').all().filter((row) => row.status !== 'canceled').length,
+    // Work still moving: the same statuses as the traffic matrix's "pending".
+    in_flight: LIVE_MESSAGE_STATUSES.reduce((sum, status) => sum + count(status), 0),
     messages: {
+      reboot_hold: count('reboot_hold'),
       queued: count('queued'),
       leased: count('leased'),
       accepted: count('accepted'),

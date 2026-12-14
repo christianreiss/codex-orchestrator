@@ -56,7 +56,12 @@ export class SchedulesService {
     const owner = ownerRuntimeFor(this.db);
     owner.assertOwner(); const state = owner.state.snapshot();
     const rows = state.table('agentSchedules').all().filter(row => !row.deletedAt && (!after || row.id > after) && !state.table('agentWatchdogs').by('scheduleId', row.id).length).sort((a,b) => a.id.localeCompare(b.id)).slice(0, limit + 1);
-    return { schedules: rows.slice(0, limit).map(row => this.view(row)), next_cursor: rows.length > limit ? rows[limit - 1]!.id : null };
+    // The newest run, so a wake-up whose runs keep stopping on its configuration shows it in the list.
+    const lastRun = (id: string) => {
+      const run = [...state.table('agentScheduleRuns').by('scheduleId', id)].sort((a, b) => b.dueAt.localeCompare(a.dueAt) || b.createdAt.localeCompare(a.createdAt))[0];
+      return run ? { status: run.status, reason: run.lastError, at: run.dueAt } : null;
+    };
+    return { schedules: rows.slice(0, limit).map(row => ({ ...this.view(row), last_run: lastRun(row.id) })), next_cursor: rows.length > limit ? rows[limit - 1]!.id : null };
   }
   private async load(db: Pick<Database, 'select'>, id: string) {
     const owner = ownerRuntimeFor(db);

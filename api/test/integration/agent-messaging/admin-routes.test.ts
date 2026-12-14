@@ -225,6 +225,43 @@ describe('Agent Messaging admin route presentation', () => {
     expect(await read({ conversation_id: OTHER_CONVERSATION_ID })).toEqual([OTHER_MESSAGE_ID]);
   });
 
+  it("lists a wake-up conversation ('active') under the open filter", async () => {
+    const db = seedDb();
+    const at = '2026-07-31T00:00:01.000Z';
+    db.tables.set(agentBusConversations, [{ id: CONVERSATION_ID, addressAId: ADDRESS_ID, addressBId: ADDRESS_ID, createdByAddressId: ADDRESS_ID, status: 'active', nextSequence: 2, createdAt: at, lastActivityAt: at, canceledAt: null, canceledBy: null, cancelReason: null, updatedAt: at }]);
+    const { app } = await buildApp(db);
+    const list = async (url: string) => (await app.inject({ method: 'GET', url })).json().conversations as Array<{ id: string }>;
+    expect((await list('/admin/agent-messaging/conversations?status=open')).map((c) => c.id)).toEqual([CONVERSATION_ID]);
+    expect(await list('/admin/agent-messaging/conversations?status=canceled')).toEqual([]);
+  });
+
+  it('tells the console which operator actions the server would accept', async () => {
+    const CANCELED_CONVERSATION = '99999999-9999-4999-8999-999999999999';
+    const db = seedDb();
+    const conversation = (id: string, status: string) => ({
+      id, addressAId: ADDRESS_ID, addressBId: ADDRESS_ID, createdByAddressId: ADDRESS_ID, status, nextSequence: 2,
+      createdAt: '2026-07-31T00:00:01.000Z', lastActivityAt: '2026-07-31T00:00:01.000Z', canceledAt: null, canceledBy: null, cancelReason: null, updatedAt: '2026-07-31T00:00:01.000Z',
+    });
+    db.tables.set(agentBusConversations, [conversation(CONVERSATION_ID, 'open'), conversation(CANCELED_CONVERSATION, 'canceled')]);
+    const dead = (id: string, extra: Record<string, unknown> = {}) => ({
+      ...storedMessage({ id, content: 'x' }), status: 'dead', kind: 'request', workKind: 'request', lastErrorCode: 'native_transcript_missing', ...extra,
+    });
+    const A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', C = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', D = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+    db.tables.set(agentBusMessages, [
+      dead(A, { dispatchOrder: 1 }),
+      dead(B, { dispatchOrder: 2, conversationId: CANCELED_CONVERSATION }),
+      dead(C, { dispatchOrder: 3, connectorGrantId: 'grant' }),
+      dead(D, { dispatchOrder: 4, kind: 'schedule', workKind: null, lastErrorCode: 'relay_instance_lost' }),
+    ]);
+    const { app } = await buildApp(db);
+    const listed = (await app.inject({ method: 'GET', url: '/admin/agent-messaging/messages' })).json().messages as Array<{ id: string; redrivable: boolean; needs_fresh_start: boolean }>;
+    const by = (id: string) => listed.find((m) => m.id === id)!;
+    expect([by(A).redrivable, by(A).needs_fresh_start]).toEqual([true, true]);
+    expect(by(B).redrivable).toBe(false);
+    expect(by(C).redrivable).toBe(false);
+    expect([by(D).redrivable, by(D).needs_fresh_start]).toEqual([false, false]);
+  });
+
   it('announces an alias once, as a state change of the owner, while persisting the route audit', async () => {
     const { app, db } = await buildApp();
     const observed: unknown[] = [];
