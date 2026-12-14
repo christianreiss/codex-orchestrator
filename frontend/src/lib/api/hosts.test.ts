@@ -611,9 +611,10 @@ describe("a host that was never installed", () => {
     assert.equal(hostStatusKind(makeHost({ presence_source: "connection", presence: "online", last_contact_at: null }), NOW), "online");
   });
 
-  it("stays in the Offline bucket so the chips add up, and is not online", () => {
-    assert.equal(hostMatchesFilter(fresh(), "offline", NOW), true);
+  it("is not in the Offline bucket (D-24): Offline means seen before and gone, never-installed hosts sit under Needs attention", () => {
+    assert.equal(hostMatchesFilter(fresh(), "offline", NOW), false);
     assert.equal(hostMatchesFilter(fresh(), "online", NOW), false);
+    assert.equal(hostMatchesFilter(fresh({ last_contact_at: iso(NOW - 3600_000) }), "offline", NOW), true);
   });
 
   it("renders in the contract's one tone, the warning of its Needs attention verdict", () => {

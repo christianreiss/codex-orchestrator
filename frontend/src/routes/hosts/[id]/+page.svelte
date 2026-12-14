@@ -18,6 +18,7 @@
   import EnginesSection from "#lib/components/hosts/detail/EnginesSection.svelte";
   import HostAttention from "#lib/components/hosts/detail/HostAttention.svelte";
   import RtkSettings from "#lib/components/settings/RtkSettings.svelte";
+  import HostHousekeeping from "#lib/components/hosts/detail/HostHousekeeping.svelte";
   import InstallCommand from "#lib/components/hosts/detail/InstallCommand.svelte";
   import NetworkSection from "#lib/components/hosts/detail/NetworkSection.svelte";
   import SecretScope from "#lib/components/hosts/detail/SecretScope.svelte";
@@ -90,6 +91,7 @@
         <SecretScope {id} />
         <AdvancedSection data={detail.data} {id} />
         <RtkSettings hostId={id} engines={hostEngines(host)} />
+        <HostHousekeeping hostId={id} engines={hostEngines(host)} />
       </SettingsDisclosure>
     {/key}
     <RenewHostKey {id} fqdn={host.fqdn} trusted={host.secure} onRenewed={(info) => void installer?.show(info)} />

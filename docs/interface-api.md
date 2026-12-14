@@ -323,7 +323,10 @@ current state, so a change applies without a restart.
   alongside `name` and `expires_at`. Omission keeps the surface's default routing;
   explicit invalid values (including NULL) return 400, and fleet-disabled engines
   return `409 engine_disabled`. Creation and list records include nullable
-  `backend_engine`; the legacy `engine` field remains the key namespace.
+  `backend_engine`; the legacy `engine` field remains the key namespace. The
+  console's New key dialog sends `backend_engine` only when the operator picks an
+  engine; "API default" (the default choice) omits it, so the key follows the API
+  and only a chosen engine is a pin.
   Creation also accepts an optional `source` (`emulated`|`upstream`; omitted or
   null follows the surface default, anything else is `400 invalid_request`)
   and an optional `fallback` (`emulated`|null; non-null requires
