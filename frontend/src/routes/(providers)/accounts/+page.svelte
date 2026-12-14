@@ -1,6 +1,6 @@
 <script lang="ts">
   import { DangerIcon, WarningIcon } from "#lib/verdict/tone-icons.ts";
-  import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
+  import { createMutation, createQueries, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
   import { toast } from "svelte-sonner";
@@ -26,7 +26,7 @@
   import PacePanel from "#lib/components/accounts/PacePanel.svelte";
   import QuotaStops from "#lib/components/accounts/QuotaStops.svelte";
   import {
-    displayName, enginePools, matchesSearch, needsAttention, poolAtLimit, poolCoveredIds, poolResets, signInName, sortAccounts, unprovenMoveMessage, verifyOutcome,
+    displayName, enginePools, matchesSearch, needsAttention, poolAtLimit, poolCoveredIds, poolResets, signInName, sortAccounts, switchesLive, unprovenMoveMessage, verifyOutcome,
   } from "#lib/components/accounts/account-state.ts";
   import { UrlFilters } from "#lib/utils/url-filters.svelte.ts";
   import { loginKeys, loginsApi } from "#lib/api/logins.ts";
@@ -90,15 +90,28 @@
     const timer = setInterval(() => { now = Date.now(); }, 60_000);
     return () => clearInterval(timer);
   });
-  // Claude's scopes stuck for want of a proven account count with its sign-ins: the operator has to act on them too.
-  const scopes = createQuery(() => ({ queryKey: accountsKeys.scopes("claude"), queryFn: () => accountsApi.scopes("claude"), enabled: $fleet.isEnabled("claude") }));
-  const stuckScopes = $derived(stuckScopeCount(scopes.data, (id) => { const account = accounts.find((a) => a.id === id); return !account || needsAttention(account); }));
+  // "Where sessions run" for every engine that switches live (D-18): Claude always, the others while
+  // their live switching is on. Elsewhere the account changes at the next launch, so there is nothing to show.
+  const switchable = $derived($fleet.enabled.filter((engine) => engine !== "claude"));
+  const liveReads = createQueries(() => ({
+    queries: switchable.map((engine) => ({ queryKey: accountsKeys.liveSwitch(engine), queryFn: () => accountsApi.liveSwitch(engine) })),
+  }));
+  const liveEngines = $derived($fleet.enabled.filter((engine) => switchesLive(engine, liveReads[(switchable as Engine[]).indexOf(engine)]?.data?.live_switch)));
+  // Scopes stuck for want of a proven account count with their engine's sign-ins: the operator has to act on them too.
+  const scopeReads = createQueries(() => ({
+    queries: liveEngines.map((engine) => ({ queryKey: accountsKeys.scopes(engine), queryFn: () => accountsApi.scopes(engine) })),
+  }));
+  const stuckScopes = (engine: Engine): number => {
+    const index = liveEngines.indexOf(engine);
+    if (index < 0) return 0;
+    return stuckScopeCount(scopeReads[index]?.data, (id) => { const account = accounts.find((a) => a.id === id); return !account || needsAttention(account); });
+  };
   const facts = (engine: Engine): PoolFacts => {
     const entry = poolsByEngine.get(engine);
     const next = entry ? poolResets({ usable: entry.accounts.filter((account) => account.state === "enabled") }, now)[0] : undefined;
     return {
       engine, label: ENGINE_META[engine].label, accounts: engineAccounts(engine).length, usable: entry?.usable.length ?? 0,
-      attention: engineAccounts(engine).filter(needsAttention).length + (engine === "claude" ? stuckScopes : 0), nearQuota: entry?.nearQuota ?? false, atLimit: entry ? poolAtLimit(entry) : false, pooled: entry?.pooled ?? false,
+      attention: engineAccounts(engine).filter(needsAttention).length + stuckScopes(engine), nearQuota: entry?.nearQuota ?? false, atLimit: entry ? poolAtLimit(entry) : false, pooled: entry?.pooled ?? false,
       pace: paced.get(engine) ?? null, nextReset: next ? Date.parse(next.at) : null,
     };
   };
@@ -304,8 +317,8 @@
 
   <PacePanel engines={[engine]} policyEngine={engine} />
 
-  {#if engine === "claude"}
-    <AccountScopes engine="claude" accounts={accounts} {canManage} {canLogin} onSignIn={(account) => (dialog = { kind: "renew", account })} />
+  {#if liveEngines.includes(engine)}
+    <AccountScopes {engine} accounts={accounts} {canManage} {canLogin} onSignIn={(account) => (dialog = { kind: "renew", account })} />
   {/if}
   {#key engine}<AccountPolicy {engine} {canManage} />{/key}
 {/snippet}

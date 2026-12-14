@@ -5,7 +5,7 @@ import type { ProviderAccount } from "../../api/accounts";
 
 const mod: string = "./account-state.ts";
 const {
-  accountStatus, isNearQuota, needsAttention, sortAccounts, matchesSearch, sessionHosts, enginePools, nearQuotaCounted, poolCoveredIds, scoreText, displayName, drainUnavailable, drainEndedNote, drainMovesRunning,
+  accountStatus, isNearQuota, needsAttention, sortAccounts, matchesSearch, sessionHosts, enginePools, nearQuotaCounted, poolCoveredIds, scoreText, displayName, drainUnavailable, drainEndedNote, drainMovesRunning, switchesLive,
   loginHealthOf, drainBadge, configuredReserve, reservePercent, usageCells, signInName, poolDetailText,
   runningDrainElsewhere, loginOkUnproven, loginUnchecked, proofLine, proofGapText, unprovenMoveMessage, verifyOutcome,
   rowStatus, usageState, sessionsText, readingAge, serverReadNote, loginInUse,
@@ -372,6 +372,14 @@ describe("drain moving running sessions", () => {
       // Not loaded yet, or an older server: not claimed.
       assert.equal(drainMovesRunning(engine, undefined), false);
       assert.equal(drainMovesRunning(engine, null), false);
+    }
+  });
+  it("shows where sessions run for the same engines: Claude always, the others while live switching is on (D-18)", () => {
+    assert.equal(switchesLive("claude", false), true);
+    for (const engine of ["codex", "grok", "kimi"] as const) {
+      assert.equal(switchesLive(engine, true), true);
+      assert.equal(switchesLive(engine, false), false);
+      assert.equal(switchesLive(engine, undefined), false);
     }
   });
 });

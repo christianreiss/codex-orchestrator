@@ -133,8 +133,8 @@ export async function registerAdminAccountsRoutes(app: FastifyInstance, ctx: Rou
     return policy;
   });
   // Live switching of running scopes, per engine. Claude always; Codex, Grok
-  // and Kimi only once the operator turns it on (default off: not yet
-  // verified with two real accounts). Off keeps launch-time selection.
+  // and Kimi unless the operator turns it off (default on since 2026-11-30).
+  // Off keeps launch-time selection.
   app.get('/admin/accounts/live-switch/:engine', { preHandler: app.requireAdmin }, async (req) => {
     const engine = engineOf((req.params as { engine: string }).engine);
     return { engine, live_switch: await readLiveSwitch(ctx.db, engine), always: engine === 'claude' };

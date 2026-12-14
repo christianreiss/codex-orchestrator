@@ -2,6 +2,8 @@
   /**
    * Live scopes of one engine: one row per host + user + native credential directory. Every
    * session of that user on that host shares the scope's account, so a switch moves them all.
+   * Shown for every engine that switches live (D-18): Claude always, Codex, Grok and Kimi while
+   * their live switching is on. There a scope whose wrapper cannot switch says so on its row.
    */
   import { resolve } from "$app/paths";
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
@@ -35,6 +37,12 @@
     return { queryKey: accountsKeys.scopes(e), queryFn: () => accountsApi.scopes(e) };
   });
   const label = $derived(ENGINE_META[engine].label);
+  // Claude scopes always switch live; on the other engines it depends on what every lease of the scope
+  // can do (`switch_modes`): live in place, a backend restart, or nothing until the next launch.
+  const always = $derived(engine === "claude");
+  const switchWay = (scope: AccountScope): "live" | "restart" | "launch" =>
+    always || !Array.isArray(scope.switch_modes) || scope.switch_modes.includes("live") ? "live" : scope.switch_modes.includes("restart") ? "restart" : "launch";
+  const WAY_NOTE = { restart: "Switches with a restart", launch: "Switches at next launch" } as const;
 
   let target = $state<AccountScope | null>(null);
   let choice = $state("");
@@ -53,7 +61,16 @@
   const change = createMutation(() => ({
     mutationFn: (input: { scope: AccountScope; account_id: number }) => accountsApi.switchScope({ engine, host_id: input.scope.host_id, scope_id: input.scope.scope_id, account_id: input.account_id }),
     onMutate: () => { switchError = null; },
-    onSuccess: () => { target = null; toast.success("Switch requested. Sessions take the new sign-in with their next model request, also mid-turn; older wrappers wait for a gap between turns or a pause."); },
+    onSuccess: (_data, input) => {
+      target = null;
+      toast.success(always
+        ? "Switch requested. Sessions take the new sign-in with their next model request, also mid-turn; older wrappers wait for a gap between turns or a pause."
+        : {
+            live: "Switch requested. Sessions take the new sign-in while they run, at the next gap between turns.",
+            restart: "Switch requested. The wrapper restarts its backend with the new sign-in; sessions continue after it.",
+            launch: "Switch requested. These sessions cannot switch while they run, so they take the new sign-in at their next launch.",
+          }[switchWay(input.scope)]);
+    },
     // Beside the form (INT-5); a target whose login could not be proven gets its own message.
     onError: (error, input) => { switchError = unprovenMoveMessage(error, nameOf(input.account_id)) ?? error.message; toast.error(switchError); },
     onSettled: () => { void qc.invalidateQueries({ queryKey: accountsKeys.scopes(engine) }); void qc.invalidateQueries({ queryKey: accountsKeys.all() }); },
@@ -93,7 +110,7 @@
             <div class="whitespace-normal text-caption text-muted-foreground" data-testid="scope-bound-reason">{bound}{#if scope.previous_account_id}{" "}Before: {nameOf(scope.previous_account_id)}.{/if}</div>
           {/if}
         </Table.Cell>
-        <Table.Cell class="whitespace-nowrap text-body-sm tabular-nums sm:text-right"><span class="text-muted-foreground sm:hidden">Sessions:{" "}</span>{scope.sessions}</Table.Cell>
+        <Table.Cell class="whitespace-nowrap text-body-sm tabular-nums sm:text-right"><span class="text-muted-foreground sm:hidden">Sessions:{" "}</span>{scope.sessions}{@const way = switchWay(scope)}{#if way !== "live"}<div class="whitespace-normal text-caption text-muted-foreground" data-testid="scope-switch-way">{WAY_NOTE[way]}</div>{/if}</Table.Cell>
         <Table.Cell class="text-body-sm">
           {@const pausing = scopePauseStatus({ pending: scope.account_switch !== null, sessions: scope.sessions, pause: scope.pause })}
           {@const withdrawal = !scope.account_switch && scope.last_withdrawal ? withdrawalText(scope.last_withdrawal, nameOf, proofGapText) : null}

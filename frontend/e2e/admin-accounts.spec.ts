@@ -188,6 +188,58 @@ test("one tab per engine scopes the list, the pace and the policy, and keeps eng
   await expect(page.getByRole("textbox", { name: "Search accounts" })).toHaveCount(0);
 });
 
+test("where sessions run shows for every engine that switches live, and says how each scope switches (D-18)", async ({ page }) => {
+  const codex = [account(5, "codex", "Codex One", 30), account(6, "codex", "Codex Two", 10)];
+  const grok = [account(7, "grok", "Grok One", null), account(8, "grok", "Grok Two", null)];
+  const writes = await fixtures(page, true, [...codex, ...grok]);
+  // Codex has live switching on, Grok has it off.
+  await page.route(/\/admin\/accounts\/live-switch\/(codex|grok|kimi)$/, (route) => {
+    const engine = route.request().url().split("/").pop()!;
+    return route.fulfill({ json: { status: "ok", data: { engine, live_switch: engine === "codex", always: false } } });
+  });
+  const scope = (host_id: number, extra: Record<string, unknown>) => ({
+    host_id, host_fqdn: `host${host_id}.example.org`, scope_id: `scope-codex-${host_id}`, account_id: 5, account_label: "Codex One", binding_generation: 3, sessions: 1, bound_at: reset, account_switch: null, ...extra,
+  });
+  const scopeReads: string[] = [];
+  await page.route("**/admin/accounts/scopes?engine=*", (route) => {
+    const engine = new URL(route.request().url()).searchParams.get("engine")!;
+    scopeReads.push(engine);
+    const data = engine === "codex"
+      ? [
+          scope(1, { switch_modes: ["live", "restart"] }),
+          scope(2, { switch_modes: ["restart"] }),
+          scope(3, { switch_modes: [], attention: { kind: "no_proven_target", at: reset, bound_proof_gap: null } }),
+        ]
+      : [];
+    return route.fulfill({ json: { status: "ok", data } });
+  });
+  await page.goto("/admin/accounts?engine=codex");
+  const section = page.getByRole("region", { name: "Where Codex sessions run" });
+  await expect(section).toBeVisible();
+  await expect(section.getByRole("row", { name: /host1\.example\.org/ }).getByTestId("scope-switch-way")).toHaveCount(0);
+  await expect(section.getByRole("row", { name: /host2\.example\.org/ }).getByTestId("scope-switch-way")).toHaveText("Switches with a restart");
+  await expect(section.getByRole("row", { name: /host3\.example\.org/ }).getByTestId("scope-switch-way")).toHaveText("Switches at next launch");
+  // A stuck Codex scope is counted on its tab like a sign-in that needs the operator.
+  await expect(page.getByRole("tab", { name: /^Codex/ }).getByTestId("engine-tab-state")).toContainText("1 needs you");
+  // A switch on a restart-only scope says what will happen.
+  await section.getByRole("row", { name: /host2\.example\.org/ }).getByRole("button", { name: "Switch to…" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("combobox").click();
+  await page.getByRole("option", { name: /Codex Two/ }).click();
+  await dialog.getByRole("button", { name: "Request switch" }).click();
+  await expect(page.getByText("Switch requested. The wrapper restarts its backend with the new sign-in; sessions continue after it.")).toBeVisible();
+  expect(writes.at(-1)).toMatchObject({ path: "/admin/accounts/scopes/switch", body: { engine: "codex", host_id: 2, scope_id: "scope-codex-2", account_id: 6 } });
+
+  // Grok switches only at launch: no section, and its scopes are not read.
+  await page.getByRole("tab", { name: /^Grok/ }).click();
+  await expect(page.getByRole("tab", { name: /^Grok/ })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("heading", { name: /Where .* sessions run/ })).toHaveCount(0);
+  expect(scopeReads).not.toContain("grok");
+  // Claude keeps its section.
+  await page.getByRole("tab", { name: /^Claude/ }).click();
+  await expect(page.getByRole("heading", { name: "Where Claude sessions run" })).toBeVisible();
+});
+
 test("a long account list gets a search, scoped to its tab", async ({ page }) => {
   const more = [4, 5, 6, 7, 8, 9].map((id) => account(id, "claude", `Claude Extra ${id}`, 10));
   await fixtures(page, false, more);
