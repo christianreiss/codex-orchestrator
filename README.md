@@ -174,12 +174,12 @@ The bootstrap sync supplies the content each engine needs.
 ![Hosts page with demo hosts, per-engine readiness indicators, daemon availability and last-seen status](docs/img/hosts.png)
 
 A host can run any combination of Codex, Claude, Grok, and Kimi, and one console manages all four.
-Filter by online, secure, insecure, VIP, or roaming; spot version drift at a
-glance; and open any host to adjust its model, version pin, IP policy, or
-lifecycle.
+Filter by online, secure, insecure, VIP, or roaming; see the installed and
+target version of each engine; and open any host to adjust its model, version
+pin, IP policy, or lifecycle.
 
 - **Pin versions** of Codex, Claude, Grok, or Kimi fleet-wide, or let individual hosts override.
-- **Readiness per engine** distinguishes current, outdated, missing and suspended installations, with installed and target versions in tooltips.
+- **Readiness per engine** shows installed, missing and suspended engines, with installed and target versions in tooltips. A version that lags behind heals on the next run, so it is shown quietly and not raised as a problem.
 - **Graduated policy profiles** set a security posture per host (what an agent may do without asking).
 - **Insecure hosts** — machines you don't trust with credentials on disk — get their auth purged after the last wrapper exits, and need an approval to come back.
 - **Engine master switches** suspend an engine across the fleet while retaining its host assignments and accounts.

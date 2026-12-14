@@ -57,7 +57,7 @@ tr>:last-child{background:#eaf2fb;color:#1c3858}
 .shot figcaption{padding:10px 16px}
 .terminal{border:1px solid #3a4b60;background:#101d2e;color:#deefff;border-radius:8px;min-width:0}
 .term-head{border-bottom:1px solid #364b60}
-pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:22px;font:14px/1.9 JetBrains,monospace}
+pre{white-space:pre;overflow-x:auto;margin:22px;font:14px/1.9 JetBrains,monospace}
 code{font:inherit}
 .spread .terminal p{margin:0 22px 22px;color:#bbccde!important;font-size:14px!important}
 footer .bar{padding-block:24px;gap:16px;flex-wrap:wrap}
