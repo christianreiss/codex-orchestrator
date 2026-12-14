@@ -6,6 +6,8 @@
  *   npm run shots -- --only dashboard --widths 1440   # a subset (substring of route or variant id)
  *   npm run shots -- --no-build                       # reuse build/ from an earlier run
  *
+ *   npm run shots -- --measure --out /some/dir        # step-3 measurements, see below
+ *
  * Options: --out DIR, --only TEXT[,TEXT], --widths 390,768,1440, --themes light,dark,
  * --concurrency N, --viewport-only (do not grow the window to the page), --no-build.
  *
@@ -13,6 +15,12 @@
  * contact sheet per width and theme (sheet-<width>-<theme>.html), report.md and
  * report.json (unmocked API calls, answers served by the e2e fixtures instead of
  * the demo fleet, states not reached, page errors, overflow).
+ *
+ * --measure takes numbers instead of a matrix: at 390x844 under a coarse pointer (touch, mobile) the top
+ * offset of the first list row on Hosts and Agents and every control under 44x44 px; at 320 px with 200 %
+ * text (root font size doubled) whether "Needs you" lies inside the first viewport, also at 390x844; at
+ * 1440x900 the rows above the fold on Hosts and Agents. It writes <name>.measure.json beside each capture
+ * and measure.json (summary plus every capture) at the top; widths default to 320,390,1440, themes to light.
  *
  * Answers come from the README demo fleet (../readme-shots/fixtures.ts), then from
  * the e2e fixtures (../../e2e/admin-fixtures.ts); a read neither knows is answered
@@ -27,6 +35,7 @@ import { fileURLToPath } from "node:url";
 import { chromium, type BrowserContext } from "@playwright/test";
 import { ownerStream } from "../../e2e/owner-stream.ts";
 import { adminFixture, DEMO_TIME } from "../readme-shots/fixtures.ts";
+import { inPlan, measurePage, summarize, type Measure } from "./measure.ts";
 import { HOLD, NOT_REACHED, routes, SIGNED_OUT, unauthenticated, variantsFor, type Reply, type Variant } from "./states.ts";
 
 const FRONTEND = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -40,15 +49,16 @@ function arg(name: string, fallback?: string): string | undefined {
 const flag = (name: string) => process.argv.includes(`--${name}`);
 
 const OUT = resolve(arg("out", join(tmpdir(), "console-shots"))!);
-const WIDTHS = arg("widths", "390,768,1440")!.split(",").map(Number);
-const THEMES = arg("themes", "light,dark")!.split(",") as ("light" | "dark")[];
+const MEASURE = flag("measure");
+const WIDTHS = arg("widths", MEASURE ? "320,390,1440" : "390,768,1440")!.split(",").map(Number);
+const THEMES = arg("themes", MEASURE ? "light" : "light,dark")!.split(",") as ("light" | "dark")[];
 const ONLY = arg("only")?.split(",") ?? [];
 const CONCURRENCY = Number(arg("concurrency", "8"));
 
 interface Shot { route: string; variant: Variant; url: string; signedOut: boolean }
 interface Result {
   route: string; state: string; theme: string; width: number; file: string; height: number;
-  unmocked: string[]; fallback: string[]; errors: string[]; overflow: number; h1: number; reached: boolean | null; failed?: string;
+  unmocked: string[]; fallback: string[]; errors: string[]; overflow: number; h1: number; reached: boolean | null; measure?: Measure; failed?: string;
 }
 
 const slug = (route: string) => route.replace(/^\/admin\/?/, "").replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "") || "root";
@@ -86,7 +96,7 @@ function layered(e2e: Fixture, pathname: string, search: URLSearchParams): { bod
 
 /* ---------- one capture ---------- */
 
-async function capture(context: BrowserContext, origin: string, e2e: Fixture, shot: Shot, theme: string, width: number): Promise<Result> {
+async function capture(context: BrowserContext, origin: string, e2e: Fixture, shot: Shot, theme: string, width: number, textScale: number): Promise<Result> {
   const file = join(slug(shot.route), `${shot.variant.id}-${theme}-${width}.png`);
   const result: Result = { route: shot.route, state: shot.variant.id, theme, width, file, height: HEIGHTS[width] ?? 900, unmocked: [], fallback: [], errors: [], overflow: 0, h1: 0, reached: null };
   const page = await context.newPage();
@@ -110,7 +120,7 @@ async function capture(context: BrowserContext, origin: string, e2e: Fixture, sh
       if (url.pathname === "/admin/agent-sessions/events") return route.fulfill({ contentType: "text/event-stream", body: "retry: 60000\nevent: heartbeat\ndata: {}\n\n" });
       if (!request.headers().accept?.includes("application/json")) return route.continue();
       const method = request.method();
-      const base = () => layered(e2e, url.pathname, url.searchParams).body;
+      const base = (path?: string) => layered(e2e, path ?? url.pathname, url.searchParams).body;
       let reply: Reply | typeof HOLD | undefined;
       if (shot.signedOut && url.pathname === "/admin/auth/status") reply = unauthenticated;
       reply ??= shot.variant.respond?.(url.pathname, method, url.searchParams, base);
@@ -132,6 +142,8 @@ async function capture(context: BrowserContext, origin: string, e2e: Fixture, sh
     await page.routeWebSocket("**/admin/ws", ownerStream);
 
     await page.goto(`${origin}${shot.url}`, { waitUntil: "domcontentloaded" });
+    // 320 px is measured with text at 200 %: the root font size doubles, which is what a text-size setting does to rem.
+    if (textScale !== 1) await page.addStyleTag({ content: `html { font-size: ${textScale * 100}% !important; }` });
     if (shot.variant.id === "loading") await page.waitForTimeout(1500);
     else {
       await page.waitForLoadState("networkidle", { timeout: 2000 }).catch(() => {});
@@ -140,6 +152,13 @@ async function capture(context: BrowserContext, origin: string, e2e: Fixture, sh
     }
     await shot.variant.act?.(page);
     if (shot.variant.reached) result.reached = await shot.variant.reached(page).catch(() => false);
+    if (MEASURE) {
+      // Before the window grows to the page: the fold is the real viewport.
+      result.measure = await measurePage(page, shot.route, width, textScale);
+      const sidecar = join(OUT, file.replace(/\.png$/, ".measure.json"));
+      mkdirSync(dirname(sidecar), { recursive: true });
+      writeFileSync(sidecar, JSON.stringify(result.measure, null, 1));
+    }
     await page.evaluate((localOrigin) => {
       const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
       for (let node = walker.nextNode(); node; node = walker.nextNode()) node.textContent = node.textContent!.replaceAll(localOrigin, "https://orchestrator.example.net");
@@ -196,6 +215,11 @@ figcaption{margin-top:6px;word-break:break-word}.warn{color:#b91c1c}</style>
 }
 
 function writeOutputs(results: Result[]): void {
+  if (MEASURE) {
+    const measured = results.filter((r) => r.measure).map((r) => ({ route: r.route, state: r.state, theme: r.theme, width: r.width, measure: r.measure! }));
+    const summary = summarize(measured, { generated: new Date().toISOString(), widths: WIDTHS, textScaleAt320: 2, pointerAt390and320: "coarse (hasTouch, isMobile)", clock: DEMO_TIME });
+    writeFileSync(join(OUT, "measure.json"), JSON.stringify({ summary, captures: measured }, null, 1));
+  }
   const links: string[] = [];
   for (const width of WIDTHS) {
     for (const theme of THEMES) {
@@ -246,17 +270,19 @@ const origin = `http://127.0.0.1:${address.port}`;
 const browser = await chromium.launch();
 const results: Result[] = [];
 const total = shots.length * WIDTHS.length * THEMES.length;
-console.error(`${shots.length} states x ${WIDTHS.length} widths x ${THEMES.length} themes = ${total} captures -> ${OUT}`);
+console.error(`${shots.length} states x ${WIDTHS.length} widths x ${THEMES.length} themes (at most ${total} captures) -> ${OUT}`);
 try {
   for (const theme of THEMES) {
     for (const width of WIDTHS) {
-      const context = await browser.newContext({ viewport: { width, height: HEIGHTS[width] ?? 900 }, colorScheme: theme, reducedMotion: "reduce", locale: "en-GB", timezoneId: "Europe/Berlin" });
+      const coarse = MEASURE && width <= 390;
+      const textScale = MEASURE && width === 320 ? 2 : 1;
+      const context = await browser.newContext({ viewport: { width, height: HEIGHTS[width] ?? 900 }, colorScheme: theme, reducedMotion: "reduce", locale: "en-GB", timezoneId: "Europe/Berlin", ...(coarse ? { hasTouch: true, isMobile: true } : {}) });
       await context.clock.setFixedTime(new Date(DEMO_TIME));
       await context.addInitScript((value) => localStorage.setItem("codex.theme", value), theme);
-      const queue = [...shots];
+      const queue = shots.filter((shot) => (!shot.variant.maxWidth || width <= shot.variant.maxWidth) && (!MEASURE || inPlan(shot.route, shot.variant.id, width)));
       await Promise.all(Array.from({ length: CONCURRENCY }, async () => {
         for (let shot = queue.shift(); shot; shot = queue.shift()) {
-          results.push(await capture(context, origin, e2e, shot, theme, width));
+          results.push(await capture(context, origin, e2e, shot, theme, width, textScale));
           if (results.length % 50 === 0) console.error(`  ${results.length}/${total}`);
         }
       }));
