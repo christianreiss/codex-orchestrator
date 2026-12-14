@@ -9,8 +9,8 @@ import { adminFixture, DEMO_TIME, setupStatus } from "../readme-shots/fixtures.t
 
 export const HOLD = Symbol("hold");
 export interface Reply { status?: number; body: unknown }
-/** `base()` answers the demo fleet's own reading, for a variant that changes one field of it. */
-export type Respond = (path: string, method: string, search: URLSearchParams, base: () => unknown) => Reply | typeof HOLD | undefined;
+/** `base()` answers the demo fleet's own reading (of this path, or of another one given), for a variant that changes one field of it. */
+export type Respond = (path: string, method: string, search: URLSearchParams, base: (path?: string) => unknown) => Reply | typeof HOLD | undefined;
 
 export interface Variant {
   id: string;
@@ -20,6 +20,8 @@ export interface Variant {
   /** Replaces the route's URL (deep link to a step, a token, ...). */
   url?: string;
   signedOut?: boolean;
+  /** The variant exists only up to this window width (the mobile menu). */
+  maxWidth?: number;
   respond?: Respond;
   /** Drive the page after it loaded. */
   act?: (page: Page) => Promise<void>;
@@ -135,6 +137,21 @@ function freshSetup(failed: boolean): Respond {
   };
 }
 
+/** One access request waiting on a host (the auto-opening triage box); nothing else changes. */
+const accessRequest: Respond = (path) => {
+  if (path === "/admin/insecure-approvals/pending")
+    return { body: { requests: [{ id: 7, host_id: 1, fqdn: "build-01.example.net", status: "pending", live: true, requested_at: ago(60), expires_at: ahead(600) }] } };
+  return undefined;
+};
+
+const installer = (fqdn: string) => ({
+  token: "demo-install-token-0001", mode: "install", label: "Install command", expires_at: ahead(900),
+  url: `https://orchestrator.example.net/install/demo-install-token-0001`,
+  command: `curl -fsSL https://orchestrator.example.net/install/demo-install-token-0001 | sh  # ${fqdn}`,
+});
+
+const dialogShown = (title: string | RegExp) => async (page: Page) => page.getByRole("dialog").filter({ hasText: title }).first().isVisible();
+
 const SETUP_STEPS = ["infrastructure", "owner", "engines", "auth", "defaults", "policy", "modules", "collaboration", "host"];
 
 export const VARIANTS: Variant[] = [
@@ -207,6 +224,56 @@ export const VARIANTS: Variant[] = [
     },
     reached: async (page) => (await page.getByRole("list", { name: "Waiting on you" }).getByRole("link").count()) >= 5 },
 
+  // Overlays that have no route of their own, in their main states.
+  { id: "add-host-sheet", only: ["/admin/hosts"], url: "/admin/hosts?add=1", reached: dialogShown("New host") },
+  { id: "add-host-registered", only: ["/admin/hosts"], url: "/admin/hosts?add=1",
+    respond: (path, method) => (method === "POST" && path === "/admin/hosts/register"
+      ? { body: { host: { id: 9, fqdn: "demo-01.example.net" }, installer: installer("demo-01.example.net") } } : undefined),
+    act: async (page) => {
+      await page.locator("#new-fqdn").fill("demo-01.example.net");
+      await page.getByRole("button", { name: "Register host" }).click();
+      await page.getByText("Run the installer", { exact: false }).first().waitFor({ timeout: 5000 });
+    },
+    reached: dialogShown("Host registered") },
+  { id: "install-dialog", only: ["/admin/hosts/1"],
+    respond: (path, method, _search, base) => {
+      if (method !== "POST" || path !== "/admin/hosts/1/installer") return undefined;
+      const detail = base("/admin/hosts/1/detail") as { host: unknown };
+      return { body: { host: detail.host, installer: installer("build-01.example.net") } };
+    },
+    act: async (page) => {
+      await page.getByRole("button", { name: "Get install command" }).click();
+      await page.getByRole("dialog").waitFor({ timeout: 5000 });
+      await page.waitForTimeout(400);
+    },
+    reached: dialogShown("Install command") },
+  { id: "start-agent-sheet", only: ["/admin/agents"],
+    act: async (page) => {
+      await page.getByRole("button", { name: "Start agent" }).first().click();
+      await page.getByRole("dialog").waitFor({ timeout: 5000 });
+      await page.waitForTimeout(400);
+    },
+    reached: dialogShown("Start agent") },
+  { id: "access-request", only: ["/admin/dashboard", "/admin/hosts"], respond: accessRequest,
+    act: async (page) => { await page.getByRole("dialog").first().waitFor({ timeout: 5000 }).catch(() => {}); await page.waitForTimeout(300); },
+    reached: async (page) => (await page.getByRole("dialog").count()) > 0 },
+  { id: "command-palette", only: ["/admin/dashboard"],
+    act: async (page) => { await page.keyboard.press("Control+k"); await page.getByRole("dialog").first().waitFor({ timeout: 5000 }).catch(() => {}); await page.waitForTimeout(300); },
+    reached: async (page) => (await page.getByRole("dialog").count()) > 0 },
+  { id: "search-modal", only: ["/admin/dashboard"],
+    act: async (page) => { await page.keyboard.press("/"); await page.getByRole("dialog").first().waitFor({ timeout: 5000 }).catch(() => {}); await page.waitForTimeout(300); },
+    reached: async (page) => (await page.getByRole("dialog").count()) > 0 },
+  { id: "shortcuts-modal", only: ["/admin/dashboard"],
+    act: async (page) => {
+      await page.evaluate(() => window.dispatchEvent(new CustomEvent("codex:open-shortcuts")));
+      await page.getByRole("dialog").first().waitFor({ timeout: 5000 }).catch(() => {});
+      await page.waitForTimeout(300);
+    },
+    reached: async (page) => (await page.getByRole("dialog").count()) > 0 },
+  { id: "mobile-menu", only: ["/admin/dashboard"], maxWidth: 767,
+    act: async (page) => { await page.getByRole("button", { name: /Open navigation menu/ }).click(); await page.getByRole("dialog").first().waitFor({ timeout: 5000 }).catch(() => {}); await page.waitForTimeout(300); },
+    reached: async (page) => (await page.getByRole("dialog").count()) > 0 },
+
   // Host detail with the host gone quiet.
   { id: "offline", only: ["/admin/hosts/1"], respond: (path, _method, _search, base) => {
     if (path !== "/admin/hosts/1/detail") return undefined;
@@ -219,13 +286,13 @@ export const VARIANTS: Variant[] = [
 export const NOT_REACHED = [
   "Login: a refused address (429), the locked-out account, the autofocus passkey wait.",
   "Setup: per-step failure variants beyond infrastructure; engines/auth steps with a partly authenticated engine.",
-  "Host detail: IP mismatch, install pending, daemon error, communicator panel and install-command dialog variants (only the offline status is built).",
+  "Host detail: IP mismatch, install pending, daemon error and communicator panel variants (only the offline status and the install-command dialog are built).",
   "Hosts list: attention variants side by side (offline, IP mismatch, daemon error).",
-  "Agents list with every state word at once (Busy, Paused, Sleeping, Offline, Ended); StopAgentDialog phases; start-agent sheet.",
+  "Agents list with every state word at once (Busy, Paused, Sleeping, Offline, Ended); StopAgentDialog phases; the start-agent sheet's failure and no-host states.",
   "Project documents, reports, changelog, slop and activity: no rich demo data, they render the e2e fleet-console fixtures.",
   "Dashboard onboarding notice and capacity notice.",
   "Per-tab error/denied states on tab-backed pages (accounts, settings, people, api-keys): the generic variants fail every read of the page together.",
-  "Overlays without a route: command palette, search, shortcuts, mobile Menu sheet, Chatty dock modes, insecure-approvals popup, confirm dialogs, toasts.",
+  "Overlays without a route that are still missing: Chatty dock modes, confirm dialogs, toasts (the add-host sheet, install dialog, start-agent sheet, access-request box, command palette, search, shortcuts and mobile Menu are built).",
   "Transfers, accounts with drain/pay-as-you-go/login-attention rows: thin or e2e-only data.",
   "Widths 320 and 1920 (DESIGN section 9 names them); pass --widths to add them.",
 ];
