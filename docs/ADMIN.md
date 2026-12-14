@@ -497,7 +497,7 @@ Admin routes:
     - Per-host model/reasoning override: `POST /admin/hosts/{id}/model` (Codex model/reasoning plus Claude model override when the host supports Claude).
     - Per-host codex version override: `POST /admin/hosts/{id}/codex-version`.
     - Per-host Claude Code version override: `POST /admin/hosts/{id}/claude-version`.
-    - Per-host AGENTS version override: `POST /admin/hosts/{id}/agents-version`.
+    - Per-host AGENTS version override: `POST /admin/hosts/{id}/agents-version`. API only since D-6: the console shows a stored pin with Clear and has no editor.
     - Per-host extra agent instructions: `GET`/`PUT /admin/hosts/{id}/agents-extra` (appended to the served AGENTS.md / CLAUDE.md / Grok AGENTS.md of that host only; ≤ 32 KiB).
 - **Insecure Windows & Approval**:
   - Enable/disable per-host window: `POST /admin/hosts/{id}/insecure/enable|disable`.

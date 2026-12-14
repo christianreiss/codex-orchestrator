@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Engine } from "../../../constants/engines";
-  /** Advanced: per-host exceptions (model / version / agents document overrides). Blank inherits the fleet default. */
+  /** Advanced: per-host exceptions (model / version overrides). Blank inherits the fleet default. */
   import { useQueryClient } from "@tanstack/svelte-query";
   import { Button } from "#lib/components/ui/button/index.ts";
   import {
@@ -21,7 +21,6 @@
   import { engineLabel } from "#lib/constants/engines.ts";
   import { authStore } from "#lib/stores/auth.ts";
   import EnginePanel from "../EnginePanel.svelte";
-  import InputDialog from "../InputDialog.svelte";
   import OverridePopover from "../OverridePopover.svelte";
   import { runQuiet } from "./actions";
   import { claudeEffortPin, keptOverrides, overrideKindLabel, type HostOverride } from "./hostOverrides";
@@ -81,7 +80,6 @@
   const claudePolicy = modelPolicyQuery("claude");
   const codexBlocked = $derived(blockedModelsNote(filterModelOptions(codexModels, codexPolicy.data), "Codex CLI"));
   const claudeBlocked = $derived(blockedModelsNote(filterModelOptions(claudeModels, claudePolicy.data), "Claude Code"));
-  let agentsOpen = $state(false);
 
   const model = (engine: Engine) => (value: string | null) => runQuiet(modelOverride.mutateAsync({ id, engine, model: value }));
   const effort = (engine: "codex" | "grok" | "kimi") => (value: string | null) => runQuiet(modelOverride.mutateAsync({ id, engine, reasoning_effort: value }));
@@ -141,26 +139,12 @@
       <Button variant="outline" size="sm" disabled={!canManage || modelOverride.isPending} onclick={() => void clearKept(o)}>Clear</Button>
     </div>
   {/each}
-  <div class="mt-2 flex items-center justify-between gap-3 border-b py-2.5">
-    <div class="min-w-0">
-      <div class="text-body">Agent rules document</div>
-      <div class="truncate font-mono text-caption text-muted-foreground">{host.agents_document_id_override ?? "Follows the fleet default"}</div>
+  <!-- The per-host agent rules pin has no editor any more (D-6): the fleet lock and host instructions cover it.
+       A pin stored earlier still applies, so it stays visible with its own Clear until it is gone. -->
+  {#if host.agents_document_id_override != null}
+    <div class="mt-2 flex items-center justify-between gap-3 border-b py-2.5" data-testid="kept-agents-pin">
+      <div class="min-w-0 text-body">Agent rules: document {host.agents_document_id_override} pinned for this host <span class="text-muted-foreground">(set earlier; clearing makes it follow the fleet)</span></div>
+      <Button variant="outline" size="sm" disabled={!canManage || agentsVersion.isPending} onclick={() => void runQuiet(agentsVersion.mutateAsync({ id, document_id: null }))}>Clear</Button>
     </div>
-    <Button variant="outline" size="sm" disabled={!canManage} onclick={() => (agentsOpen = true)}>Edit</Button>
-  </div>
+  {/if}
 </div>
-
-<InputDialog
-  bind:open={agentsOpen}
-  onOpenChange={(v) => (agentsOpen = v)}
-  title="Agent rules document"
-  description="Pin a specific agent-rules (agents) document by id for this host. Empty follows the fleet default."
-  label="Agents document id"
-  placeholder="42"
-  confirmLabel="Save document pin"
-  initialValue={host.agents_document_id_override ? String(host.agents_document_id_override) : ""}
-  onSubmit={(v) => {
-    const parsed = v === null || v === "" ? null : Number.parseInt(v, 10);
-    return runQuiet(agentsVersion.mutateAsync({ id, document_id: Number.isFinite(parsed) ? parsed : null }));
-  }}
-/>

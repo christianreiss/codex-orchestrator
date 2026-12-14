@@ -102,7 +102,7 @@ Below that, two sections sit side by side.
 
 **Command output filtering** (RTK) follows below as a collapsed one-line block (it normally inherits the fleet default, and it lists only the engines this host runs). **Overrides, integrations and remote sessions** is collapsed by default and opens by itself when the host carries per-host exceptions. It contains:
 
-- **Per-host exceptions** (host overrides) — per-engine **Version** (showing the fleet target while there is no pin), **Model**, and **Reasoning effort** overrides (Claude has Version and Model, plus a **Clear override** row while an older reasoning-effort pin is still stored), and an **Agent rules document** pin by id (empty follows the fleet default). An override kept for an engine the host no longer runs is listed on its own line with **Clear**, and the count in the summary is the number of values shown.
+- **Per-host exceptions** (host overrides) — per-engine **Version** (showing the fleet target while there is no pin), **Model**, and **Reasoning effort** overrides (Claude has Version and Model, plus a **Clear override** row while an older reasoning-effort pin is still stored). There is no per-host agent rules pin any more (the fleet lock and the host's **Agent instructions** cover it); a pin set earlier still applies and is listed with **Clear** until you clear it. An override kept for an engine the host no longer runs is listed on its own line with **Clear**, and the count in the summary is the number of values shown.
 - **Fleet behaviour and integrations** — **Priority host (VIP)**: usage limits only warn, and while the fleet's System Spawn switch is on (**Settings → Hosts → Let agents set up new hosts**) the host's agents may register new hosts; the toggle says so and links the setting while it is on. Turning it on asks for confirmation and needs `hosts.security_transition`; turning it off does not. Then **Update automatically** (auto-update: Fleet default, which names what the fleet currently does, / Always / Never, so a host pinned once can be handed back), **Try new host-agent versions early** (the `cxx` rollout canary), and **BrowserOS MCP**.
 - **Remote sessions** and **Connection** (the CoCo communicator) panels.
 
@@ -126,7 +126,7 @@ Every mutation names a capability. Deleting a host, renewing its key, toggling i
 | Pin Codex version | `POST /admin/hosts/{id}/codex-version` |
 | Pin Claude version | `POST /admin/hosts/{id}/claude-version` |
 | Pin Grok version | `POST /admin/hosts/{id}/grok-version` |
-| Pin AGENTS.md version | `POST /admin/hosts/{id}/agents-version` |
+| Clear an agent rules pin set earlier (API only sets one) | `POST /admin/hosts/{id}/agents-version` |
 | Set reverse-DNS mode | `POST /admin/hosts/{id}/reverse-dns` |
 | Toggle engine (codex/claude/grok/kimi) | `POST /admin/hosts/{id}/engines` |
 | Toggle BrowserOS MCP | `POST /admin/hosts/{id}/browseros-mcp` |

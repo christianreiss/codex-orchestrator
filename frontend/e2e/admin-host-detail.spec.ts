@@ -490,6 +490,27 @@ test('the exceptions count matches what is shown, a kept override of an absent e
   await expect.poll(() => posts.at(-1)).toEqual({ claude_reasoning_effort_override: null });
 });
 
+test('the agent rules pin has no editor; a pin set earlier is listed with Clear (D-6)', async ({ page }) => {
+  const { host } = await fixture(page);
+  await page.goto('/admin/hosts/1');
+  await openAdvanced(page);
+  await expect(advanced(page)).toHaveAttribute('open', '');
+  await expect(page.getByText('Agent rules document')).toHaveCount(0);
+  await expect(page.getByTestId('kept-agents-pin')).toHaveCount(0);
+
+  await page.route('**/admin/hosts/1/detail', route => route.fulfill({ json: { status: 'ok', data: { host: { ...host, agents_document_id_override: 42 } } } }));
+  const posts: unknown[] = [];
+  await page.route('**/admin/hosts/1/agents-version', route => { posts.push(route.request().postDataJSON()); return route.fulfill({ json: { status: 'ok', data: { host } } }); });
+  await page.reload();
+  await openSettings(page);
+  await expect(advanced(page).locator(':scope > summary')).toContainText('Per-host exceptions (1 set)');
+  const pin = page.getByTestId('kept-agents-pin');
+  await expect(pin).toContainText('document 42 pinned for this host');
+  await expect(pin.getByRole('button')).toHaveCount(1);
+  await pin.getByRole('button', { name: 'Clear' }).click();
+  await expect.poll(() => posts).toEqual([{ selection: null }]);
+});
+
 test('the network section stays shut for a deliberate TLS skip, says so in its summary, and opens for an offline host', async ({ page }) => {
   const { host } = await fixture(page);
   await page.route('**/admin/hosts/1/detail', route => route.fulfill({ json: { status: 'ok', data: { host: { ...host, curl_insecure: true } } } }));
