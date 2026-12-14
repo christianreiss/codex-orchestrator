@@ -70,6 +70,21 @@ func quotaDisplayLabel(label string) string {
 	return strings.Join(words, " ")
 }
 
+// QuotaWindowName is the contract's name of a quota window for a label or
+// the start of a sentence: "5h" reads "5-hour", "weekly" reads "Weekly".
+func QuotaWindowName(label string) string { return quotaDisplayLabel(CleanInline(label)) }
+
+// QuotaWindowProse is the same name inside a sentence: "5-hour", "weekly",
+// "monthly".
+func QuotaWindowProse(label string) string {
+	name := QuotaWindowName(label)
+	switch name {
+	case "Weekly", "Monthly":
+		return strings.ToLower(name)
+	}
+	return name
+}
+
 // formatQuotaLines adapts the graph to the available width. Usage and reset
 // remain on the primary line; a forecast that cannot fit in full moves to a
 // semantic, width-bounded continuation line instead of being ellipsized.

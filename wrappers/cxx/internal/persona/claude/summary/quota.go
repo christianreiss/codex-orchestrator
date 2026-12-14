@@ -99,7 +99,7 @@ func buildQuotaFor(auth *orchestrator.AuthRetrieveResponse, now time.Time, poolH
 			if row.ResetAfter > 0 {
 				resetDetail = "; resets in " + ui.ResetInText(row.ResetAfter)
 			}
-			warning = fmt.Sprintf("Claude %s quota high (%d%% reported%s); advisory only.", label, *used, resetDetail)
+			warning = fmt.Sprintf("Claude %s quota high (%d%% reported%s); advisory only.", ui.QuotaWindowProse(label), *used, resetDetail)
 		}
 	}
 	addWindow("5h", q.FiveHourUsed, q.FiveHourResetsAt, 5*time.Hour)

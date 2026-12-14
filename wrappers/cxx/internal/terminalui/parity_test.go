@@ -90,6 +90,11 @@ func TestQuotaWindowsUseTheContractSpelling(t *testing.T) {
 			t.Errorf("quotaDisplayLabel(%q) = %q, want %q", label, got, want)
 		}
 	}
+	for label, want := range map[string]string{"5h": "5-hour", "weekly": "weekly", "7d": "weekly", "monthly": "monthly"} {
+		if got := QuotaWindowProse(label); got != want {
+			t.Errorf("QuotaWindowProse(%q) = %q, want %q", label, got, want)
+		}
+	}
 	var out bytes.Buffer
 	PrintMinimalScreen(&out, ScreenInput{Prefix: "cdx", QuotaRows: []QuotaRow{{Label: "5h", Used: 3}}})
 	if !strings.Contains(out.String(), "quota | 5h=3%") {

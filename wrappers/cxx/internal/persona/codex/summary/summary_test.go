@@ -370,7 +370,7 @@ func TestBuildQuotaUnknownResetNeverClaimsImminentReset(t *testing.T) {
 		QuotaLimitPercent: &limit,
 		ChatGPT:           &orchestrator.ChatGPTQuota{PrimaryUsed: &used},
 	}, false)
-	if warn != "5h quota high (95% used; reset unknown)" {
+	if warn != "5-hour quota high (95% used; reset unknown)" {
 		t.Fatalf("quota warning = %q", warn)
 	}
 
@@ -379,7 +379,7 @@ func TestBuildQuotaUnknownResetNeverClaimsImminentReset(t *testing.T) {
 		QuotaLimitPercent: &limit,
 		ChatGPT:           &orchestrator.ChatGPTQuota{PrimaryUsed: &used},
 	}, false)
-	if block != "5h quota reached (100% used; reset unknown)" {
+	if block != "5-hour quota reached (100% used; reset unknown)" {
 		t.Fatalf("quota block = %q", block)
 	}
 }
@@ -394,7 +394,7 @@ func TestBuildQuotaKnownResetKeepsCountdown(t *testing.T) {
 			PrimaryResetAfter: &resetAfter,
 		},
 	}, false)
-	if warn != "5h quota high (95% used; resets in 2h)" {
+	if warn != "5-hour quota high (95% used; resets in 2h)" {
 		t.Fatalf("quota warning = %q", warn)
 	}
 }

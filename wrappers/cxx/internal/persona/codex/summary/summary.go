@@ -529,9 +529,9 @@ func buildQuotaFor(auth *orchestrator.AuthRetrieveResponse, poolHeadroom bool) (
 			return
 		}
 		if *used >= limitPct && blockText == "" {
-			blockText = fmt.Sprintf("%s quota reached (%d%% used%s)", strings.TrimSpace(label), *used, quotaResetDetail(row.ResetAfter))
+			blockText = fmt.Sprintf("%s quota reached (%d%% used%s)", terminalui.QuotaWindowName(label), *used, quotaResetDetail(row.ResetAfter))
 		} else if *used >= warnAt && warnText == "" && !poolHeadroom {
-			warnText = fmt.Sprintf("%s quota high (%d%% used%s)", strings.TrimSpace(label), *used, quotaResetDetail(row.ResetAfter))
+			warnText = fmt.Sprintf("%s quota high (%d%% used%s)", terminalui.QuotaWindowName(label), *used, quotaResetDetail(row.ResetAfter))
 		}
 	}
 

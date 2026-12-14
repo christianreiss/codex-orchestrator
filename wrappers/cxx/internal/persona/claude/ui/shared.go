@@ -66,6 +66,7 @@ var (
 	GroupedInt         = terminalui.GroupedInt
 	DurationShort      = terminalui.DurationShort
 	ResetInText        = terminalui.ResetInText
+	QuotaWindowProse   = terminalui.QuotaWindowProse
 	PrintHealthRow     = terminalui.PrintHealthRow
 	PrintConcurrentRow = terminalui.PrintConcurrentRow
 	PrintResult        = terminalui.PrintResult
