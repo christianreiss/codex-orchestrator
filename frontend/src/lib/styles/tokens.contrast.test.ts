@@ -44,24 +44,36 @@ function contrast(a: string, b: string, opacity = 1, backdrop = b) {
   const [x, y] = [luminance(rgb(a)), luminance(background)]; return (Math.max(x, y) + .05) / (Math.min(x, y) + .05);
 }
 const PERSONAS = ["codex", "claude", "grok", "kimi"] as const;
-/** CIEDE2000 between two "H S% L%" tokens (sRGB, D65). */
-function deltaE(a: string, b: string): number {
-  const lab = (token: string) => {
-    const linear = (v: number) => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4;
-    const [r, g, bl] = rgb(token).map(linear) as [number, number, number];
-    const x = (r * .4124 + g * .3576 + bl * .1805) / .95047;
-    const y = r * .2126 + g * .7152 + bl * .0722;
-    const z = (r * .0193 + g * .1192 + bl * .9505) / 1.08883;
-    const f = (t: number) => t > .008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116;
-    return [116 * f(y) - 16, 500 * (f(x) - f(y)), 200 * (f(y) - f(z))] as const;
-  };
+type Vec = readonly [number, number, number];
+type Lab = readonly [number, number, number];
+/** An "H S% L%" token as the browser paints it: 8-bit sRGB, as a `#rrggbb` hex. */
+function tokenHex(token: string): string {
+  return `#${rgb(token).map((v) => Math.round(v * 255).toString(16).padStart(2, "0")).join("")}`;
+}
+/** `#rrggbb` -> sRGB floats in [0, 1]. */
+function hexRgb(hex: string): Vec {
+  const match = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex); assert.ok(match, `invalid hex ${hex}`);
+  return [match[1], match[2], match[3]].map((part) => parseInt(part!, 16) / 255) as unknown as Vec;
+}
+// One arithmetic for the console, Android and terminal palette tests (plan: palette.md, section 6.5):
+// the 7-decimal sRGB -> XYZ matrix, the 0.04045 knee, D65 0.95047 / 1 / 1.08883 and the CIE Lab knee.
+const toLinear = (v: number) => (v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+function linearLab([r, g, b]: Vec): Lab {
+  const x = (.4124564 * r + .3575761 * g + .1804375 * b) / .95047;
+  const y = .2126729 * r + .7151522 * g + .0721750 * b;
+  const z = (.0193339 * r + .1191920 * g + .9503041 * b) / 1.08883;
+  const f = (t: number) => (t > 216 / 24389 ? Math.cbrt(t) : (24389 / 27 * t + 16) / 116);
+  return [116 * f(y) - 16, 500 * (f(x) - f(y)), 200 * (f(y) - f(z))];
+}
+const hexLab = (hex: string): Lab => linearLab(hexRgb(hex).map(toLinear) as unknown as Vec);
+/** CIEDE2000 between two CIE Lab colours. */
+function ciede2000([l1, a1, b1]: Lab, [l2, a2, b2]: Lab): number {
   const rad = Math.PI / 180;
-  const [l1, a1, b1] = lab(a); const [l2, a2, b2] = lab(b);
   const cBar = (Math.hypot(a1, b1) + Math.hypot(a2, b2)) / 2;
   const g = .5 * (1 - Math.sqrt(cBar ** 7 / (cBar ** 7 + 25 ** 7)));
   const a1p = (1 + g) * a1; const a2p = (1 + g) * a2;
   const c1 = Math.hypot(a1p, b1); const c2 = Math.hypot(a2p, b2);
-  const h1 = (Math.atan2(b1, a1p) / rad + 360) % 360; const h2 = (Math.atan2(b2, a2p) / rad + 360) % 360;
+  const h1 = c1 === 0 ? 0 : (Math.atan2(b1, a1p) / rad + 360) % 360; const h2 = c2 === 0 ? 0 : (Math.atan2(b2, a2p) / rad + 360) % 360;
   let dh = h2 - h1;
   if (c1 * c2 === 0) dh = 0; else if (dh > 180) dh -= 360; else if (dh < -180) dh += 360;
   const dH = 2 * Math.sqrt(c1 * c2) * Math.sin(dh * rad / 2);
@@ -75,6 +87,47 @@ function deltaE(a: string, b: string): number {
   const [dl, dc, dhh] = [(l2 - l1) / sl, (c2 - c1) / sc, dH / sh];
   return Math.sqrt(dl ** 2 + dc ** 2 + dhh ** 2 + rt * dc * dhh);
 }
+/** CIEDE2000 between two "H S% L%" tokens as painted (8-bit sRGB, D65). */
+const deltaE = (a: string, b: string): number => ciede2000(hexLab(tokenHex(a)), hexLab(tokenHex(b)));
+/** Machado, Oliveira and Fernandes 2009 at severity 1.0, applied to linear RGB and clamped to [0, 1]. */
+const CVD = {
+  protan: [[0.152286, 1.052583, -0.204868], [0.114503, 0.786281, 0.099216], [-0.003882, -0.048116, 1.051998]],
+  deutan: [[0.367322, 0.860646, -0.227968], [0.280085, 0.672501, 0.047413], [-0.011820, 0.042940, 0.968881]],
+  tritan: [[1.255528, -0.076749, -0.178779], [-0.078411, 0.930809, 0.147602], [0.004733, 0.691367, 0.303900]],
+} as const;
+type Deficiency = keyof typeof CVD;
+function simulatedLab(hex: string, kind: Deficiency): Lab {
+  const linear = hexRgb(hex).map(toLinear);
+  const clamp = (v: number) => Math.min(1, Math.max(0, v));
+  return linearLab(CVD[kind].map((row) => clamp(row[0] * linear[0]! + row[1] * linear[1]! + row[2] * linear[2]!)) as unknown as Vec);
+}
+/** The smallest CIEDE2000 over the three simulated deficiencies, with the one that gave it. */
+function cvdDeltaE(a: string, b: string): { value: number; kind: Deficiency } {
+  return (Object.keys(CVD) as Deficiency[]).map((kind) => ({ kind, value: ciede2000(simulatedLab(a, kind), simulatedLab(b, kind)) }))
+    .reduce((low, next) => (next.value < low.value ? next : low));
+}
+/**
+ * Grok's margins on the console, worst case per theme: contrast over background, card, popover,
+ * secondary and muted (gate 3); normal-vision CIEDE2000 against status, quiet ink, body text and the
+ * other personas (gate 15); the worst simulated deficiency against warning and danger (gate 8) and
+ * against the other personas (gate 6).
+ */
+const GROK_MARGINS = { light: { contrast: 3.8, normal: 17.8, cvdStatus: 10.4, cvdPersonas: 20.3 }, dark: { contrast: 4.8, normal: 20.9, cvdStatus: 10.1, cvdPersonas: 15.7 } };
+describe("colour arithmetic shared with the Android and terminal palette tests", () => {
+  it("matches Sharma, Wu and Dalal's CIEDE2000 test pairs 1, 2, 7 and 11", () => {
+    const pairs: Array<[Lab, Lab, number]> = [
+      [[50, 2.6772, -79.7751], [50, 0, -82.7485], 2.0425],
+      [[50, 3.1571, -77.2803], [50, 0, -82.7485], 2.8615],
+      [[50, 0, 0], [50, -1, 2], 2.3669],
+      [[50, 2.49, -0.001], [50, -2.49, 0.0011], 7.2195],
+    ];
+    for (const [a, b, expected] of pairs) assert.ok(Math.abs(ciede2000(a, b) - expected) < 1e-4, `ΔE ${ciede2000(a, b)} != ${expected}`);
+  });
+  it("wires the colour-vision simulation: #C4C84A vs #FABD42 under protanopia is 0.82 ± 0.05", () => {
+    const d = ciede2000(simulatedLab("#c4c84a", "protan"), simulatedLab("#fabd42", "protan"));
+    assert.ok(Math.abs(d - .82) <= .05, `protan ΔE ${d.toFixed(3)}`);
+  });
+});
 describe("neutral theme contrast", () => {
   for (const [name, tokens] of Object.entries({ light, dark })) {
     it(`${name} retains readable text and visible controls`, () => {
@@ -112,39 +165,85 @@ describe("neutral theme contrast", () => {
     }
   });
   // Criterion 4 of the design review: an engine colour must not read as a status. Luminance contrast
-  // cannot say "looks alike", so the distance is CIEDE2000 in the same theme.
-  it("keeps every persona visible and apart from status colours, quiet ink and each other", () => {
+  // cannot say "looks alike", so the distance is CIEDE2000 in the same theme. One constraint set for
+  // the console, Android and terminal palette tests (palette decision, 2026-12-14).
+  const quietInks = (mode: string, tokens: Tokens) => {
+    const quiet = [["muted-foreground", tokens["muted-foreground"]!]] as Array<[string, string]>;
+    // The increased-contrast quiet ink is a quiet ink too (and TopologyGraph's unknown-engine colour).
+    const more = block(mode === "light" ? ":root {" : ".dark {", css.indexOf("@media (prefers-contrast: more)"));
+    if (more["muted-foreground"]) quiet.push(["muted-foreground (more contrast)", more["muted-foreground"]]);
+    return quiet;
+  };
+  it("keeps every persona visible on every surface it is drawn on", () => {
     for (const [mode, tokens] of Object.entries({ light, dark })) {
-      const quiet = [["muted-foreground", tokens["muted-foreground"]!]] as Array<[string, string]>;
-      // The increased-contrast quiet ink is a quiet ink too.
-      const more = block(mode === "light" ? ":root {" : ".dark {", css.indexOf("@media (prefers-contrast: more)"));
-      if (more["muted-foreground"]) quiet.push(["muted-foreground (more contrast)", more["muted-foreground"]]);
       for (const persona of PERSONAS) {
-        const value = tokens[`persona-${persona}`]!;
-        for (const surface of ["background", "card"]) {
-          assert.ok(contrast(value, tokens[surface]!) >= 3, `${mode} ${persona} on ${surface}: needs 3:1`);
-        }
-        for (const status of ["success", "warning", "destructive", "primary"]) {
-          assert.ok(deltaE(value, tokens[status]!) >= 15, `${mode} ${persona} vs ${status}: ΔE ${deltaE(value, tokens[status]!).toFixed(1)} < 15`);
-        }
-        for (const [name, ink] of quiet) {
-          assert.ok(deltaE(value, ink) >= 15, `${mode} ${persona} vs ${name}: ΔE ${deltaE(value, ink).toFixed(1)} < 15`);
-        }
-        for (const other of PERSONAS.filter((o) => o > persona)) {
-          const d = deltaE(value, tokens[`persona-${other}`]!);
-          assert.ok(d >= 15, `${mode} ${persona} vs ${other}: ΔE ${d.toFixed(1)} < 15`);
+        for (const surface of ["background", "card", "popover", "secondary", "muted"]) {
+          const ratio = contrast(tokens[`persona-${persona}`]!, tokens[surface]!);
+          assert.ok(ratio >= 3, `${mode} ${persona} on ${surface}: ${ratio.toFixed(2)} < 3`);
         }
       }
     }
   });
-  it("matches the shared engine palette in docs/contracts/status-terms.json", () => {
+  it("keeps every persona apart from status colours, quiet ink, body text and each other (CIEDE2000 >= 15)", () => {
+    for (const [mode, tokens] of Object.entries({ light, dark })) {
+      for (const persona of PERSONAS) {
+        const value = tokens[`persona-${persona}`]!;
+        const against: Array<[string, string]> = [
+          ...["success", "warning", "destructive", "primary", "info"].map((status) => [status, tokens[status]!] as [string, string]),
+          ...quietInks(mode, tokens),
+          ["foreground", tokens.foreground!],
+          ...PERSONAS.filter((other) => other !== persona).map((other) => [`persona ${other}`, tokens[`persona-${other}`]!] as [string, string]),
+        ];
+        for (const [name, other] of against) {
+          const d = deltaE(value, other);
+          assert.ok(d >= 15, `${mode} ${persona} vs ${name}: ΔE ${d.toFixed(1)} < 15`);
+        }
+      }
+    }
+  });
+  it("keeps every persona apart from warning and danger (>= 8) and from each other (>= 6) under colour-vision deficiency", (t) => {
+    for (const [mode, tokens] of Object.entries({ light, dark })) {
+      for (const persona of PERSONAS) {
+        const value = tokenHex(tokens[`persona-${persona}`]!);
+        for (const status of ["warning", "destructive"]) {
+          const { value: d, kind } = cvdDeltaE(value, tokenHex(tokens[status]!));
+          assert.ok(d >= 8, `${mode} ${persona} vs ${status} (${kind}): ΔE ${d.toFixed(1)} < 8`);
+        }
+        for (const other of PERSONAS.filter((o) => o > persona)) {
+          const { value: d, kind } = cvdDeltaE(value, tokenHex(tokens[`persona-${other}`]!));
+          assert.ok(d >= 6, `${mode} ${persona} vs ${other} (${kind}): ΔE ${d.toFixed(1)} < 6`);
+        }
+        // Not gated (personas never carry status alone: glyph and word rule); logged for review.
+        for (const [name, other] of [["success", tokens.success!], ["primary", tokens.primary!], ...quietInks(mode, tokens)] as Array<[string, string]>) {
+          const { value: d, kind } = cvdDeltaE(value, tokenHex(other));
+          t.diagnostic(`${mode} ${persona} vs ${name}: CVD ΔE ${d.toFixed(1)} (${kind})`);
+        }
+      }
+    }
+  });
+  it("records the margins of the chosen Grok pair (#78794E light, #9B9931 dark)", () => {
+    // Computed 2026-12-14 with this file's arithmetic; a later token change that eats a margin fails here.
+    const grok = { light: light["persona-grok"]!, dark: dark["persona-grok"]! };
+    const margins = Object.fromEntries(Object.entries(grok).map(([mode, value]) => {
+      const tokens = mode === "light" ? light : dark;
+      return [mode, {
+        contrast: Math.min(...["background", "card", "popover", "secondary", "muted"].map((surface) => contrast(value, tokens[surface]!))),
+        normal: Math.min(...[...["success", "warning", "destructive", "primary", "info", "foreground"].map((n) => tokens[n]!), ...quietInks(mode, tokens).map(([, ink]) => ink),
+          ...PERSONAS.filter((p) => p !== "grok").map((p) => tokens[`persona-${p}`]!)].map((other) => deltaE(value, other))),
+        cvdStatus: Math.min(...["warning", "destructive"].map((n) => cvdDeltaE(tokenHex(value), tokenHex(tokens[n]!)).value)),
+        cvdPersonas: Math.min(...PERSONAS.filter((p) => p !== "grok").map((p) => cvdDeltaE(tokenHex(value), tokenHex(tokens[`persona-${p}`]!)).value)),
+      }];
+    }));
+    assert.deepEqual(Object.fromEntries(Object.entries(margins).map(([mode, m]) => [mode, Object.fromEntries(Object.entries(m).map(([k, v]) => [k, Math.round(v * 10) / 10]))])), GROK_MARGINS);
+  });
+  it("renders exactly the shared engine palette in docs/contracts/status-terms.json", () => {
     const contract = JSON.parse(readFileSync(resolve(ROOT, "docs/contracts/status-terms.json"), "utf8")) as { personas: Record<string, { light: string; dark: string }> };
     for (const persona of PERSONAS) {
       for (const [mode, tokens] of Object.entries({ light, dark })) {
         const hex = contract.personas[persona]?.[mode as "light" | "dark"];
         assert.ok(hex, `contract misses ${persona} ${mode}`);
-        // Other clients may differ by at most ΔE 5; the console holds itself to rounding.
-        assert.ok(deltaE(hexToken(hex), tokens[`persona-${persona}`]!) <= 1, `${mode} ${persona}: token drifts from the contract's ${hex}`);
+        // The rendered 8-bit hex, not the token text: two integer tokens can paint the same hex.
+        assert.equal(tokenHex(tokens[`persona-${persona}`]!), hex.toLowerCase(), `${mode} ${persona}: token paints something other than the contract's ${hex}`);
       }
     }
   });

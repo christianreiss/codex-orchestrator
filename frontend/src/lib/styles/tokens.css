@@ -32,13 +32,15 @@
   --info-muted: 214 75% 94%;
   --info-muted-foreground: 217 74% 30%;
   /* Engine identity, the canonical set in docs/contracts/status-terms.json (Codex teal, Claude
-     violet, Grok olive, Kimi magenta). Each clears 3:1 on both canvases, CIEDE2000 >= 15 from every
-     status colour, the quiet ink and each other (tokens.contrast.test.ts), and 4.5:1 with the
-     persona foreground that engine avatars write on it. */
+     violet, Grok olive, Kimi magenta); each token renders to exactly the contract's hex. Each clears
+     3:1 on every surface it is drawn on, CIEDE2000 >= 15 from every status colour, the quiet ink, the
+     body text and each other, and under simulated protan, deutan and tritan vision (Machado 2009)
+     stays >= 8 from warning and danger and >= 6 from the other personas (tokens.contrast.test.ts);
+     4.5:1 with the persona foreground that engine avatars write on it. */
   --persona-codex: 185 81% 29%;
   --persona-claude: 272 55% 46%;
-  --persona-grok: 58 100% 21%;
-  --persona-kimi: 321 55% 41%;
+  --persona-grok: 62 22% 39%;
+  --persona-kimi: 323 70% 36%;
   /* Text on a persona fill (engine avatars, graph engine codes). */
   --persona-foreground: 0 0% 100%;
   --border: 214 20% 85%;
@@ -89,8 +91,8 @@
   /* Dark personas are lighter, so the text on them is the canvas ink, not white. */
   --persona-codex: 184 65% 49%;
   --persona-claude: 265 82% 74%;
-  --persona-grok: 62 53% 54%;
-  --persona-kimi: 322 71% 69%;
+  --persona-grok: 59 52% 40%;
+  --persona-kimi: 324 58% 70%;
   --persona-foreground: 222 47% 9%;
   --border: 222 22% 24%;
   --input: 215 20% 58%;
