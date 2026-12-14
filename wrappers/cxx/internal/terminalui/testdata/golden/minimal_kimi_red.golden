@@ -1,0 +1,11 @@
+ckx | status=blocked | host=ws01.example.net | kimi=0.144.1 | wrapper=0.8.0 |
+model=gpt-6-astra/high | calls=1,284
+health | api=fail | auth=fail | runner=ok | agents=updated | config=warn |
+skills=ok
+quota | 5h=100% | reset=2h 18m | elapsed=54%
+quota | weekly=64% | reset=4 days | elapsed=50%
+account | id=1 | label=ada | 5h=100% | 7d=97% | bound=true | in use
+account | id=2 | label=grace | usage=none | unverified
+activity | local procs=1 | hosts 30m=8
+blocked | Every account in the pool has reached its 5h limit.
+result | Authentication was rejected. Restore credentials before launching.

@@ -1,0 +1,58 @@
+CGX WRAPPER HELP
+Fleet-managed Grok launcher and sync wrapper.
+
+Commands
+  run [native arguments]
+    Launch Grok with a leased subscription account and an
+    isolated managed runtime.
+  resume [UUID or title]
+    Resume native history; --continue resumes the latest
+    session.
+  emergency [--] [args]
+    Launch the native CLI directly on a secure host.
+  sync
+    Merge fleet settings, instructions, skills access, and MCP
+    into the native home.
+  status | doctor
+    Show native installation and subscription authentication
+    health.
+  login
+    Log in through native subscription OAuth, upload to the
+    central owner, and erase temporary credentials.
+  accounts [list|add|use <id|auto>]
+    Show the account pool, enroll another Grok subscription, or
+    choose the account for the next launch.
+  login retry | logout
+    Retry an unaccepted protected login within 24 hours, or
+    erase pending login material.
+  update | cron run
+    Verify and install the selected native package and shared
+    wrapper.
+  uninstall
+    Remove cgx and its managed state while preserving native
+    history and unwrapped credentials.
+
+Global flags
+  -W, --wrapper-version
+    Print this wrapper's version.
+  --config FILE
+    Use a signed Grok host configuration.
+  --skip-boot
+    Suppress the wrapper's banner and footer.
+  --allow-concurrent-sync
+    Continue when another cgx lifecycle holds the content sync
+    lock.
+  --quota-choice-reset
+    Clear today's provider choices for all four aliases before
+    launch.
+  --execute PROMPT
+    Send one protected-file prompt and return native JSON.
+  CGX_CONFIG_PATH / CGX_GROK_BIN
+    Override the signed cgx config path or native Grok binary.
+  GROK_ALLOW_FQDN_MISMATCH=1
+    Explicitly bypass the baked hostname check.
+  -4
+    Prefer IPv4 for orchestrator connections.
+
+--help opens Grok help; --wrapper-help opens this wrapper
+surface.

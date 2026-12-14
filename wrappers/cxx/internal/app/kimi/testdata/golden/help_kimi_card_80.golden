@@ -1,0 +1,50 @@
+╭────────────────────────────────────────────────────────────────────────────╮
+│ CKX                                                           WRAPPER HELP │
+│ Fleet-managed Kimi Code launcher and sync wrapper.                         │
+│                                                                            │
+│ COMMANDS ───────────────────────────────────────────────────────────────── │
+│ run [native arguments]           Launch Kimi with a leased subscription    │
+│                                  account and an isolated managed runtime.  │
+│ resume [UUID or title]           Resume native history; --continue resumes │
+│                                  the latest session.                       │
+│ emergency [--] [args]            Launch the native CLI directly on a       │
+│                                  secure host.                              │
+│ sync                             Merge fleet settings, instructions,       │
+│                                  skills access, and MCP into the native    │
+│                                  home.                                     │
+│ status | doctor                  Show native installation and subscription │
+│                                  authentication health.                    │
+│ login                            Log in through native subscription OAuth, │
+│                                  upload to the central owner, and erase    │
+│                                  temporary credentials.                    │
+│ accounts [list|add|use <id|auto>]                                          │
+│   Show the account pool, enroll another Kimi subscription, or choose the   │
+│   account for the next launch.                                             │
+│ login retry | logout             Retry an unaccepted protected login       │
+│                                  within 24 hours, or erase pending login   │
+│                                  material.                                 │
+│ update | cron run                Verify and install the selected native    │
+│                                  package and shared wrapper.               │
+│ uninstall                        Remove ckx and its managed state while    │
+│                                  preserving native history and unwrapped   │
+│                                  credentials.                              │
+│                                                                            │
+│ GLOBAL FLAGS ───────────────────────────────────────────────────────────── │
+│ -W, --wrapper-version            Print this wrapper's version.             │
+│ --config FILE                    Use a signed Kimi host configuration.     │
+│ --skip-boot                      Suppress the wrapper's banner and footer. │
+│ --allow-concurrent-sync          Continue when another ckx lifecycle holds │
+│                                  the content sync lock.                    │
+│ --quota-choice-reset             Clear today's provider choices for all    │
+│                                  four aliases before launch.               │
+│ --execute PROMPT                 Send one prompt and return native stream  │
+│                                  JSON.                                     │
+│ CKX_CONFIG_PATH / CKX_KIMI_BIN   Override the signed ckx config path or    │
+│                                  native Kimi binary.                       │
+│ CKX_ALLOW_FQDN_MISMATCH=1        Explicitly bypass the baked hostname      │
+│                                  check.                                    │
+│ -4                               Prefer IPv4 for orchestrator connections. │
+│                                                                            │
+│ HELP ROUTING ───────────────────────────────────────────────────────────── │
+│ --help opens Kimi Code help; --wrapper-help opens this wrapper surface.    │
+╰────────────────────────────────────────────────────────────────────────────╯
