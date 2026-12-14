@@ -131,7 +131,7 @@ Before landing an engine-agnostic feature, add Codex (`cdx`), Claude (`clx`), Gr
    - `/admin/*` is gated by the admin session cookie; admin session/capability checks gate mutating routes.
    - `/admin/setup/*` is the documented exception: `status`, `owner`, and `wizard` sit behind `requireAdminAfterSetup`, public only while `admin_users` is empty. `owner` is the serialized one-time claim and issues the session inline; `wizard` stores first-run position/completion in `setup_wizard_state` (a `versions` K/V blob) with `publish: false`, so nothing reacts to a step change. `setup_complete` is `criticalComplete && ownerCreated` and is true from step two of nine — do not treat it as "wizard finished".
    - `/admin/api/state` is the only reachable route when API kill switch is on.
-   - `/admin/hosts/*` manages secure/insecure/roaming/IPv4/curl/reverse-DNS, model/version/agent-document overrides, VIP, insecure approvals/domain allows, and delete.
+   - `/admin/hosts/*` manages secure/insecure/roaming/IPv4/curl/reverse-DNS, model/version/agent-document overrides, VIP, keeping a temporary host (clears its expiry), insecure approvals/domain allows, and delete.
    - `/admin/quota-mode` manages `quota_hard_fail`, `quota_limit_percent` (clamped 50–100), and `quota_week_partition` (`off|5|7`); `/admin/hosts/{id}/vip` forces warn-only behavior for VIP hosts.
    - `/admin/config*`, `/admin/agents*`, `/admin/skills*`, `/admin/memories/*`, `/admin/logs`, and `/admin/ws/info` back dashboard operations.
 
