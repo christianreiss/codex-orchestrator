@@ -75,7 +75,7 @@ Visiting `/hosts/[id]` (click a row) loads the detail view. Page data is fetched
 
 ### Header and status
 
-The page title is the hostname. The header's primary action is **Get install command** (previously *Mint installer*): it generates a one-time installer via `POST /admin/hosts/{id}/installer` and shows the URL and command with copy buttons; **Create a new one** replaces it. The current **Skip TLS check** (`curl_insecure`) value is included so the copied command reflects the visible setting. Under the title a status pill shows the connection state (Online / Offline, see *Online status*) next to **Last contact**, from `last_contact_at`, the latest successful authenticated host request.
+The page title is the hostname. The header's install button reads **Get install command** (previously *Mint installer*) and is the page's primary action while the host is *Not installed yet*; for a host that was seen it is a plain **Reinstall…** button. Either one generates a one-time installer via `POST /admin/hosts/{id}/installer` and shows the URL and command with copy buttons; **Create a new one** replaces it. The current **Skip TLS check** (`curl_insecure`) value is included so the copied command reflects the visible setting. Under the title a status pill shows the connection state (Online / Offline, see *Online status*) next to **Last contact**, from `last_contact_at`, the latest successful authenticated host request.
 
 ### Needs attention block
 
