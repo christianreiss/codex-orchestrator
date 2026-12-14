@@ -13,11 +13,13 @@ async function buildApp(seed: Map<unknown, Array<Record<string, unknown>>> = new
 }
 
 describe('/admin/api/surfaces', () => {
-  it('lists every exposed API on its identity backend by default, with active key counts', async () => {
+  it('lists every exposed API on its identity backend by default, with counts of the keys in use (enabled, not expired)', async () => {
     const { app } = await buildApp(new Map<unknown, Array<Record<string, unknown>>>([[openaiApiKeys, [
       { id: 1, engine: 'codex', isActive: 1 },
       { id: 2, engine: 'codex', isActive: 0 },
       { id: 3, engine: 'claude', isActive: 1 },
+      { id: 4, engine: 'claude', isActive: 1, expiresAt: '2000-01-01T00:00:00.000Z' },
+      { id: 5, engine: 'claude', isActive: 1, expiresAt: '2999-01-01T00:00:00.000Z' },
     ]], [providerApiKeys, [
       { id: 1, provider: 'openai', state: 'active', verificationState: 'valid' },
       { id: 2, provider: 'openai', state: 'active', verificationState: 'invalid' },
@@ -29,7 +31,7 @@ describe('/admin/api/surfaces', () => {
     const body = JSON.parse(reply.payload);
     expect(body.surfaces).toEqual([
       { surface: 'openai', label: 'OpenAI-compatible', base_path: '/v1', wire: 'openai', backend: 'codex', identity_backend: 'codex', disabled: false, key_count: 1, source: 'emulated', fallback: null, provider_key_id: null, provider: 'openai', provider_engine: 'codex', provider_label: 'OpenAI', provider_keys: { active: 2, usable: 1 } },
-      { surface: 'anthropic', label: 'Anthropic-compatible', base_path: '/anthropic/v1', wire: 'anthropic', backend: 'claude', identity_backend: 'claude', disabled: false, key_count: 1, source: 'emulated', fallback: null, provider_key_id: null, provider: 'anthropic', provider_engine: 'claude', provider_label: 'Anthropic', provider_keys: { active: 0, usable: 0 } },
+      { surface: 'anthropic', label: 'Anthropic-compatible', base_path: '/anthropic/v1', wire: 'anthropic', backend: 'claude', identity_backend: 'claude', disabled: false, key_count: 2, source: 'emulated', fallback: null, provider_key_id: null, provider: 'anthropic', provider_engine: 'claude', provider_label: 'Anthropic', provider_keys: { active: 0, usable: 0 } },
       { surface: 'grok', label: 'Grok (OpenAI-compatible)', base_path: '/grok/v1', wire: 'openai', backend: 'grok', identity_backend: 'grok', disabled: false, key_count: 0, source: 'emulated', fallback: null, provider_key_id: null, provider: 'xai', provider_engine: 'grok', provider_label: 'xAI', provider_keys: { active: 0, usable: 0 } },
       { surface: 'kimi', label: 'Kimi Code (OpenAI-compatible)', base_path: '/kimi/v1', wire: 'openai', backend: 'kimi', identity_backend: 'kimi', disabled: true, key_count: 0, source: 'emulated', fallback: null, provider_key_id: null, provider: 'moonshot', provider_engine: 'kimi', provider_label: 'Moonshot AI', provider_keys: { active: 1, usable: 1 } },
     ]);
