@@ -74,6 +74,11 @@ Console, terminal and Android app now share one set of status words, glyphs (✓
   - "fix" is no longer red in Changelog.
   - Board and Documents counters are gone, and modules that are off say so.
   - A disconnected board claim shows "Force release".
+- **Manual and website:**
+  - The manual's "Start here" offers Welcome, Architecture and Installing. Articles follow a reading order, every article has a summary, and the "Edit on disk" footer is gone.
+  - The Agent rules, Settings, Library, Memories and Welcome articles match the current console.
+  - The README no longer promises to "spot version drift".
+  - The website lists Python 3 and the standard tools, and its code blocks scroll instead of wrapping.
 - **Android app:**
   - An access request is answered on its row in Chats.
   - Quotas are coloured by consequence: a hot pace, near quota and cooldown are plain words, and no bar turns red while another account of the engine has room.
