@@ -45,7 +45,7 @@ The page reads `GET /admin/memories/graph` (`memory.read`) with the current scop
 - **Map** (the relationship graph) draws the newest 150 memories from the loaded page and refuses optional relationship layers above its density guard, saying so rather than drawing an unreadable canvas.
 - **List** keeps the complete loaded page, 25 rows at a time.
 
-Host, project, and tag filter choices are capped to the top 200 values and disclose when that cap is active. Either view can load the next server page while the server reports more records.
+Host, project, and tag filter choices are capped to the top 200 values and disclose when that cap is active. The list pages through the loaded window 25 rows at a time and the pager counts against the true number of matching memories; **Load next 500** appears only when the window is used up. The scope chips count what each scope would show with the other filters applied, even while the scope is switched off.
 
 ## The inspector
 

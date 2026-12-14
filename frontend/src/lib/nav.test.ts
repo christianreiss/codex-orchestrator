@@ -148,6 +148,7 @@ describe("location text", () => {
     assert.equal(trail("/api-keys"), "API keys");
     assert.equal(trail("/library/skills/deploy-bot"), "Library / Skills / Deploy bot");
     assert.equal(trail("/library/agent-rules"), "Library / Agent rules");
+    assert.equal(trail("/library/output-styles/concise"), "Library / Reply styles / Concise");
     assert.equal(trail("/projects/fleet/board"), "Projects / Fleet / Board");
     assert.equal(trail("/projects/fleet/slop"), "Projects / Fleet / Design review");
     // A detail page's own name for its object replaces the URL's placeholder.

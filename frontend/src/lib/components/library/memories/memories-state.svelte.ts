@@ -71,6 +71,9 @@ export class MemoriesState {
   cursor = $state<string | null>(null);
   cursorHistory = $state<Array<string | null>>([]);
   tablePage = $state(0);
+  /** How many matching records sit before the loaded window; keeps "26–50 of N" true on later windows. */
+  windowStart = $state(0);
+  private windowStartHistory = $state<number[]>([]);
   private previousSignature = "";
 
   // ---- dialogs ----
@@ -148,6 +151,8 @@ export class MemoriesState {
   hiddenCount = $derived(this.facets.engines.filter((item) => !this.fleet.current.isEnabled(item.value)).reduce((sum, item) => sum + item.count, 0));
   engineFacets = $derived(this.facets.engines.filter((item) => this.fleet.current.isEnabled(item.value)));
   totals = $derived(this.query.data?.totals ?? { all: 0, shared: 0, project: 0, host: 0 });
+  /** The true number of matching memories: the one count the toolbar and the pager both show. */
+  matchCount = $derived(Math.max(0, this.totals.all - this.hiddenCount));
   truncatedFacetNames = $derived(
     (["hosts", "projects", "tags"] as const)
       .filter((name) => this.query.data?.facets_truncated?.[name])
@@ -213,6 +218,8 @@ export class MemoriesState {
       if (this.previousSignature && signature !== this.previousSignature) {
         this.cursor = null;
         this.cursorHistory = [];
+        this.windowStart = 0;
+        this.windowStartHistory = [];
         this.tablePage = 0;
       }
       this.previousSignature = signature;
@@ -290,6 +297,8 @@ export class MemoriesState {
     const next = this.query.data?.next_cursor;
     if (!next) return;
     this.cursorHistory = [...this.cursorHistory, this.cursor];
+    this.windowStartHistory = [...this.windowStartHistory, this.windowStart];
+    this.windowStart += this.query.data?.count ?? this.memoryNodes.length;
     this.cursor = next;
     this.tablePage = 0;
   }
@@ -298,6 +307,8 @@ export class MemoriesState {
     if (!this.cursorHistory.length) return;
     this.cursor = this.cursorHistory[this.cursorHistory.length - 1] ?? null;
     this.cursorHistory = this.cursorHistory.slice(0, -1);
+    this.windowStart = this.windowStartHistory[this.windowStartHistory.length - 1] ?? 0;
+    this.windowStartHistory = this.windowStartHistory.slice(0, -1);
     this.tablePage = 0;
   }
 

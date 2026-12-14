@@ -1,10 +1,11 @@
 <script lang="ts">
   /**
    * History & publishing: which stored version hosts are handed, how many
-   * backups are kept, and the version list (click one to preview, then restore).
+   * versions are kept, and the version list (click one to preview, then restore).
    * None of it changes the draft, so the live preview does not react to it.
    */
   import History from "@lucide/svelte/icons/history";
+  import { authStore } from "#lib/stores/auth.ts";
   import { relativeTime } from "#lib/utils/format.ts";
   import { Badge } from "#lib/components/ui/badge/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
@@ -15,6 +16,8 @@
   import type { RulesHistoryState } from "./rules-history.svelte";
 
   let { open = $bindable(), history }: { open: boolean; history: RulesHistoryState } = $props();
+  const canManage = $derived($authStore.can("content.manage"));
+  const readOnlyReason = $derived(canManage ? undefined : "Needs content.manage");
 </script>
 
 <Sheet.Root bind:open>
@@ -57,7 +60,7 @@
           <strong class="font-medium text-foreground">Latest</strong>: hosts always get the newest saved version.
           <strong class="font-medium text-foreground">Locked</strong>: hosts keep getting one chosen version, even if you save newer ones, until you switch back. (Serve mode.)
         </p>
-        <Select.Root type="single" bind:value={history.serveMode as string}>
+        <Select.Root type="single" bind:value={history.serveMode as string} disabled={!canManage}>
           <Select.Trigger aria-label="Serve mode">
             <span>{history.serveMode === "locked" ? "Locked at version" : "Latest"}</span>
           </Select.Trigger>
@@ -67,21 +70,21 @@
           </Select.Content>
         </Select.Root>
         {#if history.serveMode === "locked"}
-          <Input class="max-w-xs" aria-label="Locked version ID" type="number" placeholder="Version ID" bind:value={history.serveLockedId} min={1} />
+          <Input class="max-w-xs" aria-label="Locked version ID" type="number" placeholder="Version ID" bind:value={history.serveLockedId} min={1} disabled={!canManage} />
         {/if}
-        <Button size="sm" onclick={() => history.applyServeMode()} disabled={history.serving}>Apply</Button>
+        <Button size="sm" onclick={() => history.applyServeMode()} disabled={history.serving || !canManage} title={readOnlyReason}>Apply</Button>
       </section>
 
       <section class="space-y-2" aria-labelledby="rules-retention-title">
         <h3 id="rules-retention-title" class="text-h2">Retention</h3>
         <div class="flex items-end gap-2">
           <div class="flex-1 space-y-1.5">
-            <Label for="retention-days">Backups to keep</Label>
-            <Input class="max-w-xs" id="retention-days" type="number" min={0} max={200} bind:value={history.retentionInput} />
+            <Label for="retention-days">Versions to keep</Label>
+            <Input class="max-w-xs" id="retention-days" type="number" min={0} max={200} bind:value={history.retentionInput} disabled={!canManage} />
           </div>
-          <Button size="sm" variant="outline" onclick={() => history.saveRetention()} disabled={history.savingRetention}>Save retention</Button>
+          <Button size="sm" variant="outline" onclick={() => history.saveRetention()} disabled={history.savingRetention || !canManage} title={readOnlyReason}>Save retention</Button>
         </div>
-        <p class="text-body-sm text-muted-foreground">Older versions beyond this count are pruned.</p>
+        <p class="text-body-sm text-muted-foreground">Older versions beyond this count are pruned. 0 keeps every version.</p>
       </section>
     </div>
   </Sheet.Content>

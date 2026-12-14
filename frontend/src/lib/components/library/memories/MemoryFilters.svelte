@@ -45,5 +45,5 @@
 </Select.Root>
 
 {#if state.hasFilters}
-  <Button size="sm" variant="ghost" onclick={() => state.clearFilters()}><FilterX class="h-4 w-4" />Reset</Button>
+  <Button size="sm" variant="ghost" onclick={() => state.clearFilters()}><FilterX class="h-4 w-4" />Clear filters</Button>
 {/if}

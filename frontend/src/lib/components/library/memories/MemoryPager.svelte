@@ -1,5 +1,10 @@
 <script lang="ts">
-  /** Where you are in the loaded window, and the controls to move through it. */
+  /**
+   * Where you are among the matching memories, and the controls to move through
+   * them. One count (the true match total) and one kind of page: the table pages
+   * through the loaded window of 500, and a further window is offered only once
+   * this one is used up.
+   */
   import ChevronLeft from "@lucide/svelte/icons/chevron-left";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import { Button } from "#lib/components/ui/button/index.ts";
@@ -11,20 +16,23 @@
   const visible = $derived(
     !state.query.isLoading && !state.query.isError && loaded > 0 && (state.serverHasMore || tablePaged || (state.showMap && state.graphIsCapped)),
   );
+  const noun = $derived(state.matchCount === 1 ? "memory" : "memories");
+  const firstShown = $derived(state.windowStart + state.tablePage * PAGE_SIZE + 1);
+  const lastShown = $derived(Math.min(state.windowStart + Math.min((state.tablePage + 1) * PAGE_SIZE, loaded), Math.max(state.matchCount, firstShown)));
+  const lastTablePage = $derived(!tablePaged || state.tablePage >= state.tablePageCount - 1);
+  const windowExhausted = $derived(state.showMap || lastTablePage);
+  const total = $derived(state.matchCount.toLocaleString());
 </script>
 
 {#if visible}
   <div class="flex flex-wrap items-center justify-between gap-3 text-body-sm text-muted-foreground">
     <p>
       {#if !state.showMap}
-        {state.tablePage * PAGE_SIZE + 1}–{Math.min((state.tablePage + 1) * PAGE_SIZE, loaded)} of {loaded} loaded
+        {firstShown.toLocaleString()}–{lastShown.toLocaleString()} of {total} {noun}
       {:else if state.graphIsCapped}
-        Map shows the newest {GRAPH_RENDER_LIMIT} of {loaded} loaded. Switch to the list for the rest.
+        Map shows the newest {GRAPH_RENDER_LIMIT} of the {loaded} loaded ({total} {noun} match). Switch to the list for the rest.
       {:else}
-        {loaded} loaded
-      {/if}
-      {#if state.serverHasMore}
-        · server page {state.cursorHistory.length + 1}{state.query.data?.count ? ` of ${state.query.data.count} matching` : ""}
+        {loaded} of {total} {noun} loaded
       {/if}
     </p>
     <div class="flex items-center gap-1">
@@ -36,9 +44,11 @@
           <ChevronRight class="h-4 w-4" />
         </Button>
       {/if}
-      {#if state.serverHasMore}
-        <Button size="sm" variant="outline" disabled={!state.cursorHistory.length} onclick={() => state.previousServerPage()}><ChevronLeft class="h-4 w-4" />Previous {GRAPH_LIMIT}</Button>
-        <Button size="sm" variant="outline" disabled={!state.query.data?.next_cursor} onclick={() => state.nextServerPage()}>Next {GRAPH_LIMIT}<ChevronRight class="h-4 w-4" /></Button>
+      {#if state.cursorHistory.length > 0 && (state.showMap || state.tablePage === 0)}
+        <Button size="sm" variant="outline" onclick={() => state.previousServerPage()}><ChevronLeft class="h-4 w-4" />Load previous {GRAPH_LIMIT}</Button>
+      {/if}
+      {#if state.query.data?.next_cursor && windowExhausted}
+        <Button size="sm" variant="outline" onclick={() => state.nextServerPage()}>Load next {GRAPH_LIMIT}<ChevronRight class="h-4 w-4" /></Button>
       {/if}
     </div>
   </div>

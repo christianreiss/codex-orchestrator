@@ -1,6 +1,6 @@
 /**
  * Publishing and history for the Agent rules document: which stored version
- * hosts are handed (serve mode), how many backups are kept, and previewing or
+ * hosts are handed (serve mode), how many versions are kept, and previewing or
  * restoring an old version. None of it changes the draft, so none of it moves
  * the live preview.
  */
@@ -29,8 +29,9 @@ export class RulesHistoryState {
 
   private serveStore = createMutation(() => ({
       mutationFn: (payload: { mode: "latest" | "locked"; version_id?: number | null }) => agentsApi.serve(payload),
-      onSuccess: () => {
-        toast.success("Serve mode updated");
+      onSuccess: (_result, payload) => {
+        toast.success(payload.mode === "latest" ? "Hosts now get the latest version" : "Serve mode updated");
+        if (payload.mode === "latest") this.doc.savedWhileLockedId = null;
         void this.qc.invalidateQueries({ queryKey: ["agents"] });
       },
       onError: (err: unknown) => toast.error(err instanceof ApiError ? err.message : "Failed to update serve mode"),
@@ -128,6 +129,10 @@ export class RulesHistoryState {
       mode: this.serveMode,
       version_id: this.serveMode === "locked" ? this.serveLockedId : null,
     });
+  }
+  /** One click from the page header: stop serving a locked version and hand hosts the newest one. */
+  serveLatest() {
+    this.serveStore.mutate({ mode: "latest", version_id: null });
   }
   saveRetention() {
     this.retentionStore.mutate();

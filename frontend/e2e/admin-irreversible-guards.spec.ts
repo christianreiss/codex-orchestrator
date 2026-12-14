@@ -87,7 +87,7 @@ test("Make current says it switches serving to Latest, and the History sheet fol
   await page.getByRole("button", { name: "History & publishing", exact: true }).click();
   const serve = page.getByRole("combobox", { name: "Serve mode" });
   await expect(serve).toHaveText("Locked at version");
-  await page.getByRole("button", { name: /#54/ }).click();
+  await page.getByRole("dialog").getByRole("button", { name: /^#54/ }).click();
   const dialog = page.getByRole("dialog").filter({ hasText: "Read-only preview." });
   await expect(dialog).toContainText("serving switches from Locked to Latest.");
   await dialog.getByRole("button", { name: "Make current", exact: true }).click();

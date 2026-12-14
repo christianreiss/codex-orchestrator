@@ -261,7 +261,10 @@ function humanize(segment: string): string {
 const CONTEXT_BY_ROUTE = new Map(NAV.map((item) => [item.route, item.label]));
 
 /** Project views whose label is not the humanized URL segment. */
-export const PROJECT_VIEW_LABELS: Record<string, string> = { slop: "Design review" };
+export /** The Library's type labels, as the type switch and list headings say them. */
+const LIBRARY_KIND_LABELS: Record<string, string> = { "agent-rules": "Agent rules", "output-styles": "Reply styles" };
+
+const PROJECT_VIEW_LABELS: Record<string, string> = { slop: "Design review" };
 
 function detailTrail(parent: Breadcrumb, detail: string): Breadcrumb[] {
   return [parent, { label: detail }];
@@ -298,7 +301,7 @@ function trailFor(pathname: string): Breadcrumb[] {
       : detailTrail({ label: "Projects", route: "/projects" }, project);
   }
   if (pathname.startsWith("/library/")) {
-    const kind = segments[1] === "agent-rules" ? "Agent rules" : humanize(segments[1] ?? "");
+    const kind = LIBRARY_KIND_LABELS[segments[1] ?? ""] ?? humanize(segments[1] ?? "");
     return segments[2]
       ? [{ label: "Library", route: "/library" }, { label: kind, route: `/library?type=${encodeURIComponent(segments[1] ?? "")}` }, { label: humanize(segments[2]) }]
       : detailTrail({ label: "Library", route: "/library" }, kind);

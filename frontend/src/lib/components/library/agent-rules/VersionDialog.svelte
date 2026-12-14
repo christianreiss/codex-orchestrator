@@ -1,5 +1,6 @@
 <script lang="ts">
   /** Read-only look at one stored version before deciding to restore it. */
+  import { authStore } from "#lib/stores/auth.ts";
   import { relativeTime, formatBytes } from "#lib/utils/format.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { Textarea } from "#lib/components/ui/textarea/index.ts";
@@ -8,6 +9,7 @@
 
   let { history }: { history: RulesHistoryState } = $props();
   const version = $derived(history.viewingVersion);
+  const canManage = $derived($authStore.can("content.manage"));
 </script>
 
 <Dialog.Root open={!!version} onOpenChange={(open) => { if (!open) history.closeVersion(); }}>
@@ -32,7 +34,7 @@
     </div>
     <Dialog.Footer>
       <Button variant="outline" onclick={() => history.closeVersion()}>Close</Button>
-      <Button onclick={() => history.makeVersionCurrent()} disabled={history.reverting}>Make current</Button>
+      <Button onclick={() => history.makeVersionCurrent()} disabled={history.reverting || !canManage} title={canManage ? undefined : "Needs content.manage"}>Make current</Button>
     </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>

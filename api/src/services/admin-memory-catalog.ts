@@ -618,19 +618,27 @@ export class AdminMemoryCatalog {
     facets: Record<string, unknown>;
     facetsTruncated: { hosts: boolean; projects: boolean; tags: boolean };
   }> {
-    const hostEnabled = filters.scopes.includes('host') && filters.projectSlug === null;
-    const projectEnabled = filters.scopes.includes('project') && filters.engine === null;
-    const sharedEnabled = filters.scopes.includes('shared') && filters.projectSlug === null;
+    // A scope can only hold matches when the other filters allow it: host and
+    // shared memories have no project, project memories carry no engine.
+    const hostReachable = filters.projectSlug === null;
+    const projectReachable = filters.engine === null;
+    const sharedReachable = filters.projectSlug === null;
+    const hostEnabled = filters.scopes.includes('host') && hostReachable;
+    const projectEnabled = filters.scopes.includes('project') && projectReachable;
+    const sharedEnabled = filters.scopes.includes('shared') && sharedReachable;
 
+    // The per-scope counts ignore which scopes are selected, so a chip that is
+    // switched off still says what switching it on would show. Only `all`
+    // (the toolbar's match count) follows the selection.
     const [hostCountRows, projectCountRows, sharedCountRows] = await Promise.all([
-      hostEnabled
+      hostReachable
         ? this.db
             .select({ count: sql<number>`COUNT(*)` })
             .from(mcpMemories)
             .leftJoin(hosts, eq(hosts.id, mcpMemories.hostId))
             .where(and(...this.hostConditions(filters, false)))
         : Promise.resolve([]),
-      projectEnabled
+      projectReachable
         ? this.db
             .select({ count: sql<number>`COUNT(*)` })
             .from(coordProjectMemories)
@@ -638,7 +646,7 @@ export class AdminMemoryCatalog {
             .leftJoin(hosts, eq(hosts.id, coordProjectMemories.sourceHostId))
             .where(and(...this.projectConditions(filters, false)))
         : Promise.resolve([]),
-      sharedEnabled
+      sharedReachable
         ? this.db
             .select({ count: sql<number>`COUNT(*)` })
             .from(sharedMemories)
@@ -652,7 +660,10 @@ export class AdminMemoryCatalog {
       shared: Number(sharedCountRows[0]?.count ?? 0),
       all: 0,
     };
-    totals.all = totals.host + totals.project + totals.shared;
+    totals.all =
+      (filters.scopes.includes('host') ? totals.host : 0) +
+      (filters.scopes.includes('project') ? totals.project : 0) +
+      (filters.scopes.includes('shared') ? totals.shared : 0);
 
     const [
       hostGroups,

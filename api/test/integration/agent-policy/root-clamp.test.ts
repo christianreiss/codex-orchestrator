@@ -88,6 +88,7 @@ describe.skipIf(!handle)('root permission clamp projections', { timeout: 120_000
       { username: 'root', from: 'bypassPermissions', to: 'auto' },
     ]);
     expect(await service.rootHostNames()).toContain(`${PREFIX}-01.example`);
+    expect(await service.rootHostRefs()).toContainEqual({ id: hostId, fqdn: `${PREFIX}-01.example` });
   });
 
   it('reports nothing for a non-root host on the same posture', async () => {
