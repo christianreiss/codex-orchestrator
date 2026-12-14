@@ -126,7 +126,7 @@ func TestDecide_TableDriven(t *testing.T) {
 			},
 			path:  "/dev/null",
 			probe: probeFresh24Only,
-			want:  wantD{reason: "Release IP binding"},
+			want:  wantD{reason: "open the Orchestrator console (Hosts, then this host) and use Release IP binding"},
 		},
 		{
 			name:  "offline no path",

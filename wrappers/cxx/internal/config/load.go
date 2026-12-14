@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/consolelink"
 	engines "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/engine"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/homeowner"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/httpguard"
@@ -152,6 +153,7 @@ func LoadForEngine(configPath string, pubkey ed25519.PublicKey, allowUnsignedFor
 		}
 		return nil, expired
 	}
+	consolelink.Set(cfg.Orchestrator.BaseURL, cfg.Host.ID)
 	return cfg, nil
 }
 

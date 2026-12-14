@@ -110,7 +110,7 @@ func TestInsecureApprovalWaitsInteractivelyAndRefusesHeadless(t *testing.T) {
 	}))
 	defer server.Close()
 	client := &orchestrator.Client{BaseURL: server.URL, HTTP: server.Client()}
-	if _, err := retrieveStartupAuth(context.Background(), client, true, true, io.Discard); err == nil || !strings.Contains(err.Error(), "Host Detail") {
+	if _, err := retrieveStartupAuth(context.Background(), client, true, true, io.Discard); err == nil || !strings.Contains(err.Error(), "enable this host window") || strings.Contains(err.Error(), "Host Detail") {
 		t.Fatalf("headless launch did not refuse with guidance: %v", err)
 	}
 	previous := pollApproval

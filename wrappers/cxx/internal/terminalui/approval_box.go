@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"golang.org/x/term"
+
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/consolelink"
 )
 
 const (
@@ -42,7 +44,7 @@ func usePlainApproval(caps Caps, minimal bool) bool {
 
 func pollApprovalPlain(ctx context.Context, client AuthChecker, refresh time.Duration, caps Caps, out io.Writer) (bool, error) {
 	if !caps.IsTTY {
-		return false, fmt.Errorf("insecure-host approval pending: stderr is not an interactive terminal; open Admin -> Host Detail, enable this host window, then retry")
+		return false, approvalPending("stderr is not an interactive terminal")
 	}
 	if refresh <= 0 {
 		refresh = 5 * time.Second
@@ -53,7 +55,7 @@ func pollApprovalPlain(ctx context.Context, client AuthChecker, refresh time.Dur
 	caps = MinimalCaps(caps)
 	start := time.Now()
 	checks := 0
-	printPlainLine(out, caps, "approval | status=pending | Admin: enable this host window")
+	printPlainLine(out, caps, "approval | status=pending | enable this host window: "+consolelink.Place())
 	tick := time.NewTicker(refresh)
 	defer tick.Stop()
 	for {
@@ -173,7 +175,13 @@ func approvalPollingUnavailable(caps Caps) error {
 	default:
 		return nil
 	}
-	return fmt.Errorf("insecure-host approval pending: %s; open Admin -> Host Detail, enable this host window, then retry", reason)
+	return approvalPending(reason)
+}
+
+// approvalPending is the actionable refusal for a terminal that cannot show
+// the approval box. It names the console page of this host.
+func approvalPending(reason string) error {
+	return fmt.Errorf("insecure-host approval pending: %s; open %s, enable this host window, then retry", reason, consolelink.Place())
 }
 
 type approvalBoxData struct {
@@ -213,10 +221,29 @@ func drawApprovalBox(w io.Writer, caps Caps, d approvalBoxData) {
 	meta := fmt.Sprintf("%d checks  |  elapsed %s  |  %s", d.Checks, durationShort(elapsed), d.LastCheck.Format("15:04:05"))
 	c.top()
 	c.line(joinSides(caps.BannerColor()+"HOST APPROVAL"+caps.Palette.Reset, styleTone(caps, tone, strings.ToUpper(toneWord(tone))), c.inner, caps))
-	c.line(truncateVisible("Admin: enable this host window.", c.inner))
+	c.line(approvalWhere(c.inner))
 	c.line(styleTone(caps, tone, truncateVisible(detail, c.inner)))
 	c.line(caps.Palette.Dim + truncateVisible(meta, c.inner) + caps.Palette.Reset)
 	c.bottom()
+}
+
+// approvalWhere names where to enable the window, in the one line the box has
+// for it. The host's console link is never cut: a box too narrow for it names
+// the way through the console instead.
+func approvalWhere(width int) string {
+	lines := []string{
+		"Enable this host window in the console: Hosts, then this host.",
+		"Console: Hosts, then this host.",
+	}
+	if page := consolelink.HostPage(); page != "" {
+		lines = append([]string{"Enable this host window at " + page}, lines...)
+	}
+	for _, line := range lines {
+		if VisibleWidth(line) <= width {
+			return line
+		}
+	}
+	return truncateVisible(lines[len(lines)-1], width)
 }
 
 func approvalBoxWidth(columns int) int {

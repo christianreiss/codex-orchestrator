@@ -14,6 +14,7 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/accountpool"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/codex"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/consolelink"
 	native "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/kimi"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/modelpolicy"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/nativeargs"
@@ -205,7 +206,7 @@ func startupScreen(in startupInput) terminalui.ScreenInput {
 		authTone = terminalui.ToneFail
 		ui.ResultLabel, ui.ResultTone = "Subscription auth unavailable; run `ckx login`.", terminalui.ToneFail
 		if status := orchestrator.InsecureStatusFromError(in.AuthErr); status == "insecure" {
-			ui.ResultLabel = "Insecure host approval pending; open Admin → Host Detail."
+			ui.ResultLabel = "Insecure host approval pending; enable this host window at " + consolelink.Place() + "."
 		} else if status == "insecure-denied" {
 			ui.ResultLabel = "Insecure host approval was denied."
 		}

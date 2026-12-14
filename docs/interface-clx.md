@@ -886,8 +886,8 @@ omission is fail-closed, so a raw native digest can never be mistaken for a
 distinct canonical envelope.
 An IP-binding denial (`ip_mismatch`) wrapped by `/sync/bootstrap` as an offline
 response is instead treated as a reachable hard policy denial: `clx` states
-that the current IP is not bound and directs the operator to **Admin → Host
-Detail → Release IP binding** for the controlled IP move. The
+that the current IP is not bound and directs the operator to **Release IP
+binding** on this host's console page for the controlled IP move. The
 error panel also names the source address the server saw (`seen_ip`) and
 points to roaming IPs for a host whose address changes by design (floating
 cluster address, NAT pool). Cached credentials are never used for this
@@ -909,7 +909,11 @@ escape hatch: it allows normal managed writes without the lock and announces
 that choice before startup. The boot card says `SYNC PAUSED` and keeps the
 probed health markers visible. Approval polling only repaints an interactive,
 non-dumb stderr at least 40 columns wide; other contexts fail immediately with
-Admin → Host Detail guidance instead of hanging or writing cursor controls.
+guidance instead of hanging or writing cursor controls. Every pointer to the
+console (approval box, refusals, IP-binding denial) names this host's page,
+`<base_url>/admin/hosts/<id>` from the signed config, or "the Orchestrator
+console (Hosts, then this host)" when no config is loaded. The console has no
+"Admin → Host Detail" page.
 The boot summary uses the same client-version policy as the updater:
 non-exact latest/current targets only show an arrow when the resolved target is
 newer than the local Claude CLI.

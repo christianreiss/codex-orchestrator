@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/consolelink"
 )
 
 // AuthDecision is the typed launch-gate output.
@@ -80,7 +81,7 @@ func Decide(resp *AuthRetrieveResponse, localAuthPath string, hostSecure bool, p
 	// offline sentinel. This is a reachable API policy denial, not an outage;
 	// never fall back to cached credentials, even when they are still fresh.
 	if strings.Contains(strings.ToLower(resp.Message), "ip_mismatch") {
-		d.Reason = "IP binding mismatch (ip_mismatch; API is reachable): this host's current IP is not bound. In Admin → Host Detail, use Release IP binding for a controlled IP change, then retry."
+		d.Reason = "IP binding mismatch (ip_mismatch; API is reachable): this host's current IP is not bound. Open " + consolelink.Place() + " and use Release IP binding for a controlled IP change, then retry."
 		return d
 	}
 	// An earlier credential upload through the communicator has no confirmed
