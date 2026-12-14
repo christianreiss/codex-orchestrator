@@ -64,7 +64,7 @@ describe('access levels an account can be given', () => {
       const auth = new AdminAuthService(owner.db, envBase);
       return await new AdminUsersService(owner.db, auth).create({
         name: 'Second', username: 'second', email: 'second@example.test', password: 'password-long-enough', access_level,
-      });
+      }, 1);
     } finally {
       owner.close();
     }

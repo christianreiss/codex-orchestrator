@@ -171,11 +171,18 @@ Code-truth operator map for `/admin/*`. Source of truth is runtime code (`api/sr
 
 <!-- END GENERATED: capability-matrix -->
 
-- `owner` and `admin` hold every capability. They differ only in the ownership
-  invariants enforced in `api/src/services/admin-users.ts` — the last active
-  owner-like account cannot be demoted, deactivated, or deleted — which are
-  properties of the *target* row and so cannot be expressed as a capability of
-  the caller.
+- `owner` and `admin` hold every capability. They differ in user management,
+  enforced in `api/src/services/admin-users.ts` because each rule depends on the
+  *target* row or on both rows and so cannot be expressed as a capability of the
+  caller:
+  - Only an active owner may change or delete an `owner` account (role, active,
+    password, name, email or username) or grant `owner`, through create or
+    update. An admin gets `403 owner_required`. The exception: on an install
+    with no active owner, an active admin may grant `owner`, so the fleet is
+    never stuck without one.
+  - Only an owner may delete every other account (`POST /admin/users/wipe`).
+  - Both: the last active owner or admin cannot be demoted, deactivated or
+    deleted (`409 last_admin`).
 - `fleet_operator` runs the fleet: hosts, insecure windows, global settings, and
   fleet credentials. It holds no account management, no reveal of any kind, and
   none of `hosts.security_transition` — deleting or registering a host, changing
@@ -507,6 +514,7 @@ Admin routes:
   - List/create/update/delete: `/admin/users`, `/admin/users/{id}`.
   - Delete every other account: `POST /admin/users/wipe` with `{"confirm":"WIPE"}`; returns `{removed}`. Owner only (2026-12-14): the user service refuses an admin with `403 owner_required`, because the wipe also removes every other owner. The caller's account stays.
   - Create/update/delete require `owner` or `admin` once any users exist; every other role may still read the roster.
+  - Owner rows belong to owners: changing or deleting an account whose role is `owner` (role, active, password, name, email or username) and granting `owner` (create or update) need an active owner as caller; anyone else gets `403 owner_required`. One exception: on an install with no active owner, an active admin may grant `owner`. The console's People page shows an owner row to an admin as "Owner only", without edit, delete or the active switch, and offers the role Owner to an admin only while no active owner exists.
 - **Passkeys**:
   - Passkey login endpoints: `POST /admin/auth/passkey/login/options` with `{username}` (or `{}` for the unambiguous single-user shortcut) and `POST /admin/auth/passkey/login`.
   - Registration endpoints (session required): `POST /admin/auth/passkey/register/options` and `POST /admin/auth/passkey/register`.

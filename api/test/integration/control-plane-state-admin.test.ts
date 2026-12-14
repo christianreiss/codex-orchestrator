@@ -47,6 +47,14 @@ describe.skipIf(!handle)('owner admin lifecycle against real MySQL', () => {
     } as Env;
     let closeCommands: (() => Promise<void>) | undefined;
     try {
+      // The signed-in owner who manages the fixtures below; stored before hydration.
+      const stamp = new Date().toISOString();
+      const [inserted] = await handle!.db.insert(schema.adminUsers).values({
+        name: 'Actor fixture', username: `actor-${suffix}`, email: `actor-${suffix}@example.test`, passwordHash: 'unused',
+        accessLevel: 'owner', active: 1, createdAt: stamp, updatedAt: stamp, lastLoginAt: null,
+      });
+      const actorId = Number(inserted.insertId);
+      users.push(actorId);
       await owner.acquire();
       const { store } = await owner.hydrate((connection, epoch) =>
         hydrateOwnerState(drizzle(connection, { schema, mode: 'default' }), { epoch, sequence: 0n }),
@@ -90,7 +98,7 @@ describe.skipIf(!handle)('owner admin lifecycle against real MySQL', () => {
         email: `owner-${suffix}@example.test`,
         password: 'fixture-password-long',
         access_level: 'owner',
-      });
+      }, actorId);
       users.push(first.id);
       const second = await service.create({
         name: 'Second fixture',
@@ -98,7 +106,7 @@ describe.skipIf(!handle)('owner admin lifecycle against real MySQL', () => {
         email: `second-${suffix}@example.test`,
         password: 'fixture-password-long',
         access_level: 'owner',
-      });
+      }, actorId);
       users.push(second.id);
       const authenticated = await auth.login(first.username, 'fixture-password-long', null, null);
       expect(resolveOwnerAdmin(handle!.db, sha256Hex(authenticated.token))?.user.id).toBe(first.id);
@@ -122,7 +130,21 @@ describe.skipIf(!handle)('owner admin lifecycle against real MySQL', () => {
         password.applyReset(token!, 'replacement-password-long', 'replacement-password-long'),
       ).rejects.toThrow('invalid or expired');
       const next = await auth.login(first.username, 'replacement-password-long', null, null);
-      await service.update(first.id, { active: false });
+      // An admin may neither change an owner nor grant the role while an owner is active.
+      const helper = await service.create({
+        name: 'Admin fixture',
+        username: `admin-${suffix}`,
+        email: `admin-${suffix}@example.test`,
+        password: 'fixture-password-long',
+        access_level: 'admin',
+      }, actorId);
+      users.push(helper.id);
+      await expect(service.update(second.id, { access_level: 'viewer' }, helper.id)).rejects.toMatchObject({ code: 'owner_required' });
+      await expect(service.remove(second.id, helper.id)).rejects.toMatchObject({ code: 'owner_required' });
+      await expect(service.update(helper.id, { access_level: 'owner' }, helper.id)).rejects.toMatchObject({ code: 'owner_required' });
+      const [storedSecond] = await handle!.db.select().from(schema.adminUsers).where(eq(schema.adminUsers.id, second.id));
+      expect(storedSecond).toMatchObject({ accessLevel: 'owner', active: 1 });
+      await service.update(first.id, { active: false }, actorId);
       expect(resolveOwnerAdmin(handle!.db, sha256Hex(next.token))).toBeNull();
       expect(
         await handle!.db.select().from(schema.adminSessions).where(eq(schema.adminSessions.userId, first.id)),

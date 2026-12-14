@@ -156,6 +156,7 @@ Setup bootstrap uses `GET /admin/setup/status` (public only while there are no u
   - `POST /admin/users/{id}` — update user by id.
   - `DELETE /admin/users/{id}` — delete user by id.
   - `POST /admin/users/wipe` — owner only (an admin gets `403 owner_required`); body must include `{"confirm": "WIPE"}`. Deletes every other account, other owners included, with their sessions, passkeys and password resets, and returns `{removed}`. The caller's own account stays, so login enforcement stays on.
+  - Owner rows belong to owners: changing or deleting an account whose role is `owner` (role, active, password, name, email or username) and granting `owner` (create or update) need an active owner as caller; anyone else gets `403 owner_required`. One exception: on an install with no active owner, an active admin may grant `owner`. A user's own name, email and password stay theirs: an admin's own row is not an owner row, and the account page changes the password through `POST /admin/auth/password/change`.
 - Bootstrap/user constraints from code:
   - First created user must have `access_level` of `owner` or `admin`, and `active=true`.
   - Username is normalized to lowercase and must match `^[a-z0-9._-]{3,64}$`.

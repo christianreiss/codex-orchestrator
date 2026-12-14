@@ -421,7 +421,7 @@ export function administrationTools(): ChattyTool[] {
     ),
     define(
       'user_update',
-      'Update user metadata or access level; existing last-owner invariants apply.',
+      'Update user metadata or access level. Only an owner may change an owner or grant the owner role; the last-owner invariants apply.',
       'users.manage',
       {
         id,
@@ -431,16 +431,16 @@ export function administrationTools(): ChattyTool[] {
           .optional(),
         active: z.boolean().optional(),
       },
-      async (c, a) => user(c).update(a.id, a),
+      async (c, a) => user(c).update(a.id, a, c.actor.userId),
       { confirm: true, snapshot: userSnapshot, href: () => '/admin/people' },
     ),
     define(
       'user_delete',
-      'Delete an admin account subject to last-owner protection.',
+      'Delete an admin account. Only an owner may delete an owner; last-owner protection applies.',
       'users.manage',
       { id },
       async (c, a) => {
-        await user(c).remove(a.id);
+        await user(c).remove(a.id, c.actor.userId);
         return { deleted: true, id: a.id };
       },
       { confirm: true, snapshot: userSnapshot },

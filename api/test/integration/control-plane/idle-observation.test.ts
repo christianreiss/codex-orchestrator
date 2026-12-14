@@ -303,12 +303,11 @@ describe.skipIf(!seconds || process.env.TEST_USE_DB !== '1' || !process.env.TEST
           budget.reset();
           if (tabs) {
             const auth = new AdminAuthService(app.db, app.env);
-            await new AdminUsersService(app.db, auth).create({
+            await new AdminUsersService(app.db, auth).createFirstOwner({
               name: 'Idle observer',
               username: 'idle-observer',
               email: 'idle@example.invalid',
               password: 'test-password-idle-123',
-              access_level: 'owner',
             });
             const session = await auth.login('idle-observer', 'test-password-idle-123', null, null);
             const playwright = await import('playwright');

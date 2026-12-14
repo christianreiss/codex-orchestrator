@@ -27,7 +27,7 @@ describe('AdminUsersService normalizers (via create input pre-validation)', () =
         email: 'test@example.test',
         password: 'password-long-enough',
         access_level: 'owner',
-      }),
+      }, 1),
     ).rejects.toThrow(/3-64/);
   });
 
@@ -40,7 +40,7 @@ describe('AdminUsersService normalizers (via create input pre-validation)', () =
         email: 'not-an-email',
         password: 'password-long-enough',
         access_level: 'owner',
-      }),
+      }, 1),
     ).rejects.toThrow(/Invalid email/);
   });
 
@@ -53,7 +53,7 @@ describe('AdminUsersService normalizers (via create input pre-validation)', () =
         email: 'good@example.test',
         password: 'password-long-enough',
         access_level: 'superuser',
-      }),
+      }, 1),
     ).rejects.toThrow(/Invalid access level/);
   });
 
@@ -66,7 +66,7 @@ describe('AdminUsersService normalizers (via create input pre-validation)', () =
         email: 'good@example.test',
         password: 'password-long-enough',
         access_level: 'owner',
-      }),
+      }, 1),
     ).rejects.toThrow(/Name is required/);
   });
 });

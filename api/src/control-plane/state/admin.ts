@@ -6,7 +6,7 @@ import {
   adminSessions,
   adminUsers,
 } from '../../db/schema.js';
-import { ConflictError, NotFoundError, UnauthorizedError } from '../../http/errors.js';
+import { ConflictError, ForbiddenError, NotFoundError, UnauthorizedError } from '../../http/errors.js';
 import type { OwnerMutationContext } from './runtime.js';
 import type { PersistenceTransaction } from '../persistence.js';
 import type { StateRow } from './catalog.js';
@@ -40,6 +40,31 @@ export function guardLastOwner(
     if (!users.some((user) => user.id !== id && user.active === 1 && admin(user.accessLevel)))
       throw new ConflictError('Cannot remove the last active admin', 'last_admin');
   }
+}
+/**
+ * Owner rows belong to owners. Changing or deleting an account whose current
+ * role is `owner`, and granting `owner` (create or update), needs an active
+ * owner as actor; `users.manage` alone is held by `admin` too, which would let
+ * an admin demote, delete or take over every owner. One exception keeps a
+ * legacy install without any active owner from being stuck: there an active
+ * admin may grant `owner`. Runs on the draft, so it sees the actor and the
+ * target as they are when the command commits.
+ */
+export function guardOwnerAuthority(
+  ctx: OwnerMutationContext,
+  actorId: number,
+  target: { accessLevel: string } | null,
+  grantsOwner: boolean,
+): void {
+  const touchesOwner = target?.accessLevel === 'owner';
+  if (!touchesOwner && !grantsOwner) return;
+  const users = ctx.draft.table('adminUsers');
+  const actor = users.get(actorId);
+  if (actor?.active === 1 && actor.accessLevel === 'owner') return;
+  if (touchesOwner) throw new ForbiddenError('Only an owner can change an owner', 'owner_required');
+  const ownerless = !users.all().some((user) => user.active === 1 && user.accessLevel === 'owner');
+  if (ownerless && actor?.active === 1 && actor.accessLevel === 'admin') return;
+  throw new ForbiddenError('Only an owner can grant the owner role', 'owner_required');
 }
 export function revokeUserSessions(
   ctx: OwnerMutationContext,

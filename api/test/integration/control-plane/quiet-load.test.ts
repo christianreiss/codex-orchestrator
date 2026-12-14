@@ -165,7 +165,7 @@ describe.skipIf(!seconds || process.env.TEST_USE_DB !== '1' || !process.env.TEST
 
         // Companion device, answering `changed[agents]` like the app.
         const auth = new AdminAuthService(app.db, app.env);
-        const admin = await new AdminUsersService(app.db, auth).create({ name: 'Quiet owner', username: 'quiet-owner', email: 'quiet@example.invalid', password: 'test-password-quiet-123', access_level: 'owner' });
+        const admin = await new AdminUsersService(app.db, auth).createFirstOwner({ name: 'Quiet owner', username: 'quiet-owner', email: 'quiet@example.invalid', password: 'test-password-quiet-123' });
         const pairing = await new CompanionDevices({ db: app.db, env: app.env, keyring: app.keyring }).pair((admin as { id: number }).id);
         const exchanged = await (await fetch(`${base}/companion/v1/pair`, { method: 'POST', headers: { 'content-type': 'application/json', 'user-agent': 'okhttp/5.1.0' },
           body: JSON.stringify({ token: JSON.parse(pairing.qr).token, name: 'Quiet phone' }) })).json() as { data?: { token?: string }; token?: string };

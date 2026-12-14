@@ -45,7 +45,9 @@ export async function registerAdminUsersRoutes(
   // roster via GET, but must not be able to manage accounts, including its
   // own. When `req.admin` is unset (the bootstrap path above), there is
   // nothing to check yet — the service layer already requires the first
-  // user to be an owner/admin.
+  // user to be an owner/admin. Create, update and delete pass the signed-in
+  // actor to the user service, which refuses a non-owner touching an owner
+  // row or granting `owner` with 403 owner_required.
   // -----------------------------------------------------------------------
   // GET /admin/users
   // -----------------------------------------------------------------------
@@ -79,7 +81,7 @@ export async function registerAdminUsersRoutes(
           typeof body.active === 'boolean' ? body.active : body.active === undefined ? true : Boolean(body.active),
       };
       const user = req.admin
-        ? await users.create(input)
+        ? await users.create(input, req.admin.user.id)
         : await users.createFirstOwner(input);
       return ok({ user });
     },
@@ -133,7 +135,9 @@ export async function registerAdminUsersRoutes(
               ? body.active
               : Boolean(body.active),
       };
-      const user = await users.update(id, normalized);
+      const adminCtx = req.admin;
+      if (!adminCtx) throw new UnauthorizedError();
+      const user = await users.update(id, normalized, adminCtx.user.id);
       return ok({ user });
     },
   );
@@ -150,7 +154,9 @@ export async function registerAdminUsersRoutes(
       if (!Number.isFinite(id) || id <= 0) {
         throw new NotFoundError('User not found', 'user_not_found');
       }
-      await users.remove(id);
+      const adminCtx = req.admin;
+      if (!adminCtx) throw new UnauthorizedError();
+      await users.remove(id, adminCtx.user.id);
       return ok({});
     },
   );

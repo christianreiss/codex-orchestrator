@@ -196,7 +196,7 @@ describe('owner admin lifecycle', () => {
   it('allows only one of two concurrent last-owner demotions', async () => {
     const h = harness({ adminUsers: [user(1), user(2)] });
     const outcomes = await Promise.allSettled(
-      [1, 2].map((id) => h.users.update(id, { access_level: 'viewer' })),
+      [1, 2].map((id) => h.users.update(id, { access_level: 'viewer' }, id)),
     );
     expect(outcomes.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
     expect(
@@ -211,7 +211,7 @@ describe('owner admin lifecycle', () => {
 
   it('atomically revokes sessions with deactivation and audit', async () => {
     const h = harness({ adminUsers: [user(1), user(2)], adminSessions: [session(1, 2, 'second')] });
-    await h.users.update(2, { active: false });
+    await h.users.update(2, { active: false }, 1);
     expect(resolveOwnerAdmin(h.db, sha256Hex('second'))).toBeNull();
     expect(h.runtime.state.snapshot().adminSessions.size).toBe(0);
     expect(h.fake.tables.get(schema.adminEvents)?.at(-1)?.type).toBe('user.updated');
@@ -220,7 +220,7 @@ describe('owner admin lifecycle', () => {
   it('does not publish a revoked user or session when persistence fails', async () => {
     const h = harness({ adminUsers: [user(1), user(2)], adminSessions: [session(1, 2, 'second')] });
     h.fail();
-    await expect(h.users.update(2, { active: false })).rejects.toThrow('persistence failure');
+    await expect(h.users.update(2, { active: false }, 1)).rejects.toThrow('persistence failure');
     expect(resolveOwnerAdmin(h.db, sha256Hex('second'))?.user.active).toBe(1);
     expect(h.fake.tables.get(schema.adminSessions)).toHaveLength(1);
     expect(h.runtime.state.revision().sequence).toBe(0n);

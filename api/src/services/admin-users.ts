@@ -1,6 +1,6 @@
 import { projectAdminUserDeletion } from '../control-plane/state/deletion.js';
 import { mutateOwnerState, ownerRuntimeFor, type OwnerRuntime } from '../control-plane/state/runtime.js';
-import { adminAudit, expireUserResetTokens, guardLastOwner, patchAdminUser, requireCurrentUser, revokeUserSessions, removeUserPasskeys } from '../control-plane/state/admin.js';
+import { adminAudit, expireUserResetTokens, guardLastOwner, guardOwnerAuthority, patchAdminUser, requireCurrentUser, revokeUserSessions, removeUserPasskeys } from '../control-plane/state/admin.js';
 import type { Json } from '../control-plane/commands.js';
 import { eq } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
@@ -20,9 +20,11 @@ import { sha256Hex } from '../security/hash.js';
 
 /**
  * Admin user CRUD. Validation lives here (uniqueness, role validity,
- * "first user must be owner/admin", "cannot remove the last admin"). Side
- * effects: emit audit + WS events; expire sessions/reset tokens when a
- * password rotates or a user is deleted.
+ * "first user must be owner/admin", "cannot remove the last admin", "only an
+ * owner changes an owner or grants owner"). Side effects: emit audit + WS
+ * events; expire sessions/reset tokens when a password rotates or a user is
+ * deleted. `create`, `update` and `remove` take the signed-in actor's id: the
+ * owner rule depends on who asks, not only on the target row.
  */
 
 export interface CreateUserInput {
@@ -93,7 +95,7 @@ export class AdminUsersService {
     owner.assertOwner(); return [...owner.state.snapshot().table('adminUsers').all()].sort((a, b) => a.username.localeCompare(b.username)).map(row => this.auth.sanitizeUser(row));
   }
 
-  async create(input: CreateUserInput): Promise<SanitizedAdminUser> {
+  async create(input: CreateUserInput, actorId: number): Promise<SanitizedAdminUser> {
     const name = normalizeName(input.name);
     const username = normalizeUsername(input.username);
     const email = normalizeEmail(input.email);
@@ -124,7 +126,7 @@ export class AdminUsersService {
     const hash = await hashPassword(password);
 
     const owner = ownerRuntimeFor(this.db);
-    return this.createOwned(owner, { name, username, email, passwordHash: hash, accessLevel, active: active ? 1 : 0, createdAt: now, updatedAt: now, lastLoginAt: null }, false);
+    return this.createOwned(owner, { name, username, email, passwordHash: hash, accessLevel, active: active ? 1 : 0, createdAt: now, updatedAt: now, lastLoginAt: null }, actorId);
   }
 
   /**
@@ -139,10 +141,10 @@ export class AdminUsersService {
     const name = normalizeName(input.name); const username = normalizeUsername(input.username); const email = normalizeEmail(input.email);
     this.auth.validatePasswordOrThrow(input.password);
     const passwordHash = await hashPassword(input.password); const now = nowIso();
-    return this.createOwned(owner, { name, username, email, passwordHash, accessLevel: ROLE_OWNER, active: 1, createdAt: now, updatedAt: now, lastLoginAt: null }, true);
+    return this.createOwned(owner, { name, username, email, passwordHash, accessLevel: ROLE_OWNER, active: 1, createdAt: now, updatedAt: now, lastLoginAt: null }, null);
   }
 
-  async update(id: number, input: UpdateUserInput): Promise<SanitizedAdminUser> {
+  async update(id: number, input: UpdateUserInput, actorId: number): Promise<SanitizedAdminUser> {
     const runtime = ownerRuntimeFor(this.db);
     runtime.assertOwner();
     const user = runtime.state.snapshot().table('adminUsers').get(id);
@@ -189,7 +191,8 @@ export class AdminUsersService {
     patch.updatedAt = nowIso();
     const owner = ownerRuntimeFor(this.db);
     const result = await mutateOwnerState(owner, { kind: 'admin.user.update', responseAuthorization:'commit', payload: { id, ...patch, passwordHash: patch.passwordHash ? sha256Hex(patch.passwordHash) : null }, prepare: ctx => {
-      requireCurrentUser(ctx, id);
+      const current = requireCurrentUser(ctx, id);
+      guardOwnerAuthority(ctx, actorId, current, patch.accessLevel === ROLE_OWNER);
       guardLastOwner(ctx, id, patch);
       const users = ctx.draft.table('adminUsers');
       if (patch.username && users.by('username', patch.username).some(row => row.id !== id)) throw new ConflictError('Username already exists', 'username_taken');
@@ -204,10 +207,10 @@ export class AdminUsersService {
     return result as unknown as SanitizedAdminUser;
   }
 
-  async remove(id: number): Promise<void> {
+  async remove(id: number, actorId: number): Promise<void> {
     const owner = ownerRuntimeFor(this.db);
     await mutateOwnerState(owner, { kind: 'admin.user.remove', responseAuthorization:'commit', payload: { id }, prepare(ctx) {
-      const user = requireCurrentUser(ctx, id); guardLastOwner(ctx, id, { active: 0 });
+      const user = requireCurrentUser(ctx, id); guardOwnerAuthority(ctx, actorId, user, false); guardLastOwner(ctx, id, { active: 0 });
       revokeUserSessions(ctx, id); expireUserResetTokens(ctx, id, nowIso()); removeUserPasskeys(ctx, id);
       projectAdminUserDeletion(ctx.draft, id);
       ctx.draft.remove('adminUsers', id);
@@ -244,11 +247,14 @@ export class AdminUsersService {
     return result as { removed: number };
   }
 
-  private async createOwned(owner: OwnerRuntime, values: Omit<AdminUser, 'id'>, bootstrap: boolean): Promise<SanitizedAdminUser> {
+  /** `actorId` null is the sessionless first-owner claim; any other create names its actor. */
+  private async createOwned(owner: OwnerRuntime, values: Omit<AdminUser, 'id'>, actorId: number | null): Promise<SanitizedAdminUser> {
+    const bootstrap = actorId === null;
     let created: SanitizedAdminUser | undefined;
     const result = await mutateOwnerState(owner, { kind: bootstrap ? 'admin.owner.claim' : 'admin.user.create', payload: { username: values.username, email: values.email, accessLevel: values.accessLevel, active: values.active, credentialDigest: sha256Hex(values.passwordHash) }, prepare: ctx => {
       const users = ctx.draft.table('adminUsers');
       if (bootstrap && users.size !== 0) throw new ConflictError('The first owner has already been claimed', 'first_owner_claimed');
+      if (!bootstrap) guardOwnerAuthority(ctx, actorId, null, values.accessLevel === ROLE_OWNER);
       if (!users.size && (values.active !== 1 || ![ROLE_OWNER, ROLE_ADMIN].includes(values.accessLevel))) throw new ValidationError('First user must be an active admin', { param: 'access_level' });
       if (users.by('username', values.username).length) throw new ConflictError('Username already exists', 'username_taken');
       if (users.by('email', values.email).length) throw new ConflictError('Email already exists', 'email_taken');
