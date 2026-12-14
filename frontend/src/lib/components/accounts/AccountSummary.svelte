@@ -17,7 +17,10 @@
     displayName, loginHealthOf, notSwitchTargetsText, poolScore, poolDetailText, poolResetOrderText, poolResets, scoreText, unreadText, type EnginePool,
   } from "./account-state";
 
-  let { pool }: { pool: EnginePool } = $props();
+  import type { Snippet } from "svelte";
+
+  /** `extra`: further items of the same line (the engine's credential check, D-9). */
+  let { pool, extra }: { pool: EnginePool; extra?: Snippet } = $props();
 
   const total = $derived(pool.accounts.length);
   const ok = $derived(pool.accounts.filter((account) => account.state !== "removing" && loginHealthOf(account) === "ok").length);
@@ -95,4 +98,5 @@
       <dd class="font-medium">{pool.draining.map(displayName).join(", ")}</dd>
     </div>
   {/if}
+  {@render extra?.()}
 </dl>
