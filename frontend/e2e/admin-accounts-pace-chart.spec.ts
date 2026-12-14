@@ -87,7 +87,7 @@ test("pace chart: the operator's pool reads at a glance, by mouse, keyboard and 
   for (const [width, scheme] of [[1440, "light"], [1440, "dark"], [1024, "light"], [1024, "dark"], [768, "light"], [768, "dark"], [390, "light"], [390, "dark"], [320, "light"]] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     await page.setViewportSize({ width, height: 1000 });
-    await page.goto(`/admin/accounts?engine=${engine}`);
+    await page.goto(`/admin/accounts?engine=${engine}#pace-${engine}`);
     const panel = page.locator(`#pace-${engine}`);
     const chart = panel.getByTestId("pace-chart");
     await expect(chart.getByTestId("pace-chart-plot")).toBeVisible();
@@ -116,7 +116,7 @@ test("pace chart: the operator's pool reads at a glance, by mouse, keyboard and 
   // Hover: one readout with every line; ahead of now it is the forecast.
   await page.emulateMedia({ colorScheme: "light" });
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.goto(`/admin/accounts?engine=${engine}`);
+  await page.goto(`/admin/accounts?engine=${engine}#pace-${engine}`);
   const chart = page.locator(`#pace-${engine}`).getByTestId("pace-chart");
   await chart.scrollIntoViewIfNeeded();
   const box = (await chart.getByTestId("pace-chart-plot").locator("rect[role=presentation]").boundingBox())!;
@@ -202,7 +202,7 @@ for (const [kind, expectation] of [
     for (const [width, scheme] of [[1440, "light"], [1440, "dark"], [1024, "light"], [390, "light"], [390, "dark"]] as const) {
       await page.emulateMedia({ colorScheme: scheme });
       await page.setViewportSize({ width, height: 1000 });
-      await page.goto(`/admin/accounts?engine=${engine}`);
+      await page.goto(`/admin/accounts?engine=${engine}#pace-${engine}`);
       const panel = page.locator(`#pace-${engine}`);
       await expect(panel.getByTestId("pace-chart-plot")).toBeVisible();
       await expect(panel.getByTestId("pace-chart-legend")).toContainText(expectation.legend);
@@ -238,7 +238,7 @@ test("pace chart: without a usage rate there is no forecast, and the key says so
   const pace = { ...structuredClone(base.pace), verdict: "unknown", band: null, dry: [], demand: { ...(base.pace.demand as object), per_hour: null } };
   const engine = await serve(page, "normal", { example: { pace, chart } });
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.goto(`/admin/accounts?engine=${engine}`);
+  await page.goto(`/admin/accounts?engine=${engine}#pace-${engine}`);
   const panel = page.locator(`#pace-${engine}`);
   const plot = panel.getByTestId("pace-chart-plot");
   await expect(plot).toBeVisible();
@@ -251,7 +251,7 @@ test("pace chart: without a usage rate there is no forecast, and the key says so
 
 test("pace chart: a failed chart load keeps the pace and offers Retry", async ({ page }, testInfo) => {
   const engine = await serve(page, "normal", { chartStatus: 503 });
-  await page.goto(`/admin/accounts?engine=${engine}`);
+  await page.goto(`/admin/accounts?engine=${engine}#pace-${engine}`);
   const panel = page.locator(`#pace-${engine}`);
   await expect(panel.getByTestId("pace-chart-error")).toHaveText(/^\s*Could not load the quota chart: Chart unavailable\.\s*Retry chart\s*$/, { timeout: 15_000 });
   await expect(panel.getByRole("button", { name: "Retry chart" })).toBeVisible();
@@ -269,7 +269,7 @@ test("pace chart: loading keeps the answer first, and a failed chart refresh is 
   const engine = await serve(page, "normal", { chartHeld: held, chartStatus: () => (failing ? 503 : undefined) });
   const emit = await installOwnerUpdates(page);
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.goto(`/admin/accounts?engine=${engine}`);
+  await page.goto(`/admin/accounts?engine=${engine}#pace-${engine}`);
   const panel = page.locator(`#pace-${engine}`);
   // Loading: the verdict and facts lead, the chart's place is held by a skeleton.
   await expect(panel.getByTestId("pace-facts")).toBeVisible();
@@ -290,4 +290,25 @@ test("pace chart: loading keeps the answer first, and a failed chart refresh is 
   await expect(panel.getByTestId("pace-chart-stale")).toHaveCount(0);
   // The button is gone after a successful retry; focus lands on the chart inside the panel.
   await expect(panel.getByRole("slider")).toBeFocused();
+});
+
+test("the accounts table leads; the pace forecast is folded under its verdict and opens for a pace link", async ({ page }) => {
+  const engine = await serve(page, "normal");
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto(`/admin/accounts?engine=${engine}`);
+  const panel = page.locator(`#pace-${engine}`);
+  // The answer stays visible: the verdict sentence and the three facts.
+  await expect(panel.getByTestId("pace-summary")).toBeVisible();
+  await expect(panel.getByTestId("pace-facts")).toBeVisible();
+  await expect(panel.getByTestId("pace-chart-plot")).toBeHidden();
+  const table = await page.getByRole("table", { name: /accounts$/ }).boundingBox();
+  expect(table!.y).toBeLessThan((await panel.boundingBox())!.y);
+  const toggle = panel.getByRole("button", { name: "Show pace forecast" });
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await toggle.click();
+  await expect(panel.getByTestId("pace-chart-plot")).toBeVisible();
+  // The Overview links to the engine's pace: it lands open.
+  await page.goto("/admin/dashboard");
+  await page.goto(`/admin/accounts?engine=${engine}#pace-${engine}`);
+  await expect(page.locator(`#pace-${engine}`).getByTestId("pace-chart-plot")).toBeVisible();
 });
