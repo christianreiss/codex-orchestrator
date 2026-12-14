@@ -29,7 +29,8 @@ import io.uggs.orchestrator.core.model.EngineAccounts
 import io.uggs.orchestrator.core.model.PoolCode
 import io.uggs.orchestrator.domain.PoolLine
 import io.uggs.orchestrator.domain.WindowLabel
-import io.uggs.orchestrator.domain.engineNeedsAttention
+import io.uggs.orchestrator.domain.engineHasRoom
+import io.uggs.orchestrator.domain.engineNeedsYou
 import io.uggs.orchestrator.domain.paceTone
 import io.uggs.orchestrator.domain.poolLine
 import io.uggs.orchestrator.domain.poolTone
@@ -53,11 +54,13 @@ fun engineName(engine: String): String = Engine.of(engine).label.ifEmpty { engin
 @Composable
 fun EngineBlock(engine: EngineAccounts, now: Long, onAccount: (Account) -> Unit, modifier: Modifier = Modifier) {
     Surface(modifier.fillMaxWidth().testTag("engine:${engine.engine}"), shape = AppShape.Card, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        // A full account whose engine still has another with room is the pool working: its bar stays calm.
+        val calm = engineHasRoom(engine)
         Column {
             EngineHeader(engine)
             engine.accounts.forEach { account ->
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                AccountQuotaRow(account, now, onClick = { onAccount(account) })
+                AccountQuotaRow(account, now, onClick = { onAccount(account) }, calm = calm)
             }
         }
     }
@@ -85,9 +88,9 @@ private fun EngineHeader(engine: EngineAccounts) {
                 Text(name, Modifier.semantics { heading() }, style = nameStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             val pool = engine.pool
-            // In a block that needs attention for another reason (hot pace, a login) a loud green "OK" chip would
-            // read as "Claude: OK"; the quiet "Accounts OK" word lets the warning lead.
-            if (pool != null && pool.code == PoolCode.Ok && engineNeedsAttention(engine)) {
+            // In a block that needs the operator for another reason (a sign-in) a loud green "OK" chip would read as
+            // "Claude: OK"; the quiet "Accounts OK" word lets the sign-in lead.
+            if (pool != null && pool.code == PoolCode.Ok && engineNeedsYou(engine)) {
                 StatusWord(stringResource(R.string.quotas_pool_ok_accounts), StatusTone.Ok, Modifier.testTag("pool:${engine.engine}"))
             } else if (pool != null) {
                 StatusChip(poolText(pool.code, pool.count), poolTone(pool.code).status(), Modifier.testTag("pool:${engine.engine}"), maxLines = CHIP_MAX_LINES)
@@ -98,7 +101,8 @@ private fun EngineHeader(engine: EngineAccounts) {
         if (pace != null) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s2), verticalArrangement = Arrangement.spacedBy(Space.s1), itemVerticalAlignment = Alignment.CenterVertically) {
                 val word = stringResource(paceLabel(pace.verdict))
-                StatusChip(stringResource(R.string.quotas_pace_a11y, word), paceTone(pace.verdict).status(), Modifier.testTag("pace:${engine.engine}"), icon = AppIcons.Quotas, maxLines = CHIP_MAX_LINES)
+                // The pace is a forecast that the next reset settles: plain words, never a warning chip (operator rule C1).
+                StatusWord(stringResource(R.string.quotas_pace_a11y, word), paceTone(pace.verdict).status(), Modifier.testTag("pace:${engine.engine}"), icon = AppIcons.Quotas, maxLines = CHIP_MAX_LINES)
                 if (room != null) Text(
                     stringResource(R.string.quotas_room_now, room.first, room.second), Modifier.testTag("room-now:${engine.engine}"),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

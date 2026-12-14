@@ -57,7 +57,6 @@ import io.uggs.orchestrator.core.model.PoolCode
 import io.uggs.orchestrator.core.model.UsageCode
 import io.uggs.orchestrator.core.time.epochMillis
 import io.uggs.orchestrator.domain.QuotaAlert
-import io.uggs.orchestrator.domain.engineNeedsAttention
 import io.uggs.orchestrator.domain.findAccount
 import io.uggs.orchestrator.domain.loginNeedsYou
 import io.uggs.orchestrator.domain.quotaSummary
@@ -267,33 +266,15 @@ private fun QuotasGrid(
     }
 }
 
-/** "All engines OK", or "2 engines need attention · Claude pace too hot" (tap: scroll to the first problem). */
+/**
+ * What needs the operator first (operator rule C1). A sign-in or an engine without a usable account is a red strip that
+ * names the engine (tap: scroll to it). Anything that resolves by itself (a hot pace, near quota, a cooldown) is never a
+ * banner: one plain line, "Nothing needs you · Claude: pace too hot · 1 account in cooldown until 8:10".
+ */
 @Composable
 private fun SummaryStrip(snapshot: AccountsSnapshot, now: Long, onClick: () -> Unit) {
     val summary = quotaSummary(snapshot)
-    // The badge's alert decides the tone first, so a green "All engines OK" never sits under a red or amber
-    // badge: red for a sign-in or no usable account, amber otherwise (the pool chips' warning role).
-    val alert = summaryAlert(snapshot)
-    val alertTone = when (alert) {
-        QuotaAlert.Danger -> StatusTone.Error
-        QuotaAlert.Warning -> StatusTone.Warning
-        QuotaAlert.None -> StatusTone.Ok
-    }
-    // Every engine that needs attention is named with its reason: the pool state when the pool is not OK, else
-    // a login that needs you, else the hot pace. The count only leads from two engines up; with nothing to
-    // name (a server level alone) the strip says the server reports a problem.
-    val clauses = snapshot.engines.filter(::engineNeedsAttention).map { engine ->
-        val pool = engine.pool?.takeIf { it.code != PoolCode.Ok && it.code != PoolCode.Unknown }
-        val login = engine.accounts.firstOrNull(::loginNeedsYou)?.login?.code
-        when {
-            pool != null -> stringResource(R.string.quotas_summary_engine, engineName(engine.engine), poolText(pool.code, pool.count))
-            login != null -> stringResource(R.string.quotas_summary_engine, engineName(engine.engine), stringResource(loginLabel(login)))
-            else -> stringResource(R.string.quotas_summary_hot, engineName(engine.engine))
-        }
-    }
-    val ok = alert == QuotaAlert.None
-    // The pool verdict stays, but an account in cooldown is named beside it, so a green "All engines OK" never
-    // hides the one red bar on the screen; the strip turns Info, not success (AN7 R1-18).
+    val byEngine = snapshot.engines.associateBy { it.engine }
     val cooling = snapshot.engines.flatMap { it.accounts }.mapNotNull { it.usage }
         .filter { it.code == UsageCode.CooldownRefused || it.code == UsageCode.CooldownCeiling }
     val firstBack = cooling.mapNotNull { epochMillis(it.until)?.takeIf { at -> at > now } }.minOrNull()
@@ -302,25 +283,45 @@ private fun SummaryStrip(snapshot: AccountsSnapshot, now: Long, onClick: () -> U
         firstBack != null -> pluralStringResource(R.plurals.quotas_summary_cooldown_until, cooling.size, cooling.size, whenText(firstBack, now))
         else -> pluralStringResource(R.plurals.quotas_summary_cooldown, cooling.size, cooling.size)
     }
-    val tone = if (ok && coolingText != null) StatusTone.Info else alertTone
-    val colors = tone.colors()
+    if (summaryAlert(snapshot) == QuotaAlert.None) {
+        // Plain information only: muted text, no container, no glyph that reads as a warning.
+        val notices = summary.notices.mapNotNull(byEngine::get).map { engine ->
+            val pool = engine.pool?.takeIf { it.code != PoolCode.Ok && it.code != PoolCode.Unknown }
+            if (pool != null) stringResource(R.string.quotas_summary_engine, engineName(engine.engine), poolText(pool.code, pool.count))
+            else stringResource(R.string.quotas_summary_hot, engineName(engine.engine))
+        }
+        val text = (listOf(stringResource(R.string.quotas_summary_ok)) + notices + listOfNotNull(coolingText)).joinToString(" · ")
+        Text(text, Modifier.fillMaxWidth().testTag("quotas-summary").padding(horizontal = Space.s1, vertical = Space.s1),
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
+    // Every engine that needs the operator is named with its reason: the pool state when the pool says so, else the
+    // login. With nothing to name (a server level alone) the strip says the server reports a problem.
+    val clauses = summary.needsYou.mapNotNull(byEngine::get).map { engine ->
+        val pool = engine.pool?.takeIf { it.code == PoolCode.LoginsAttention || it.code == PoolCode.NoUsable }
+        val login = engine.accounts.firstOrNull(::loginNeedsYou)?.login?.code
+        when {
+            pool != null -> stringResource(R.string.quotas_summary_engine, engineName(engine.engine), poolText(pool.code, pool.count))
+            login != null -> stringResource(R.string.quotas_summary_engine, engineName(engine.engine), stringResource(loginLabel(login)))
+            else -> stringResource(R.string.quotas_summary_server)
+        }
+    }
     val text = when {
-        ok && coolingText != null -> stringResource(R.string.quotas_summary_ok) + " · " + coolingText
-        ok -> stringResource(R.string.quotas_summary_ok)
         clauses.isEmpty() -> stringResource(R.string.quotas_summary_server)
         clauses.size == 1 -> clauses.single()
         else -> (listOf(pluralStringResource(R.plurals.quotas_summary_attention, clauses.size, clauses.size)) + clauses).joinToString(" · ")
     }
+    val colors = StatusTone.Error.colors()
     val showLabel = stringResource(R.string.quotas_summary_show)
-    val clickable = if (ok || summary.allOk) Modifier else Modifier.clickable(onClickLabel = showLabel, role = Role.Button, onClick = onClick)
+    val clickable = if (summary.allOk) Modifier else Modifier.clickable(onClickLabel = showLabel, role = Role.Button, onClick = onClick)
     Surface(Modifier.fillMaxWidth(), shape = AppShape.Card, color = colors.container, contentColor = colors.onContainer) {
         Row(
             clickable.testTag("quotas-summary").heightIn(min = Size.TouchMin).padding(horizontal = Space.s4, vertical = Space.s2).semantics(mergeDescendants = true) {},
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s3),
         ) {
-            Icon(if (tone == StatusTone.Info) AppIcons.Clock else if (ok) AppIcons.Ok else if (tone == StatusTone.Error) AppIcons.Error else AppIcons.Warning, null, Modifier.size(Size.IconSmall), tint = colors.onContainer)
+            Icon(AppIcons.Error, null, Modifier.size(Size.IconSmall), tint = colors.onContainer)
             Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-            if (!ok && !summary.allOk) Icon(AppIcons.Chevron, null, Modifier.size(Size.IconSmall), tint = colors.onContainer)
+            if (!summary.allOk) Icon(AppIcons.Chevron, null, Modifier.size(Size.IconSmall), tint = colors.onContainer)
         }
     }
 }

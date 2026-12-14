@@ -152,8 +152,9 @@ fun QuotaTone.status(): StatusTone = when (this) {
 
 @Composable @ReadOnlyComposable
 fun windowLabelText(label: WindowLabel): String = when (label) {
+    // Spelled as the console contract does (`status-terms.json` `quota_window`): "5-hour", "Weekly", "Monthly".
     is WindowLabel.Hours -> stringResource(R.string.quotas_window_hours, label.hours)
-    is WindowLabel.Days -> stringResource(R.string.quotas_window_days, label.days)
+    is WindowLabel.Days -> if (label.days == 7) stringResource(R.string.quotas_window_weekly) else stringResource(R.string.quotas_window_days, label.days)
     WindowLabel.Monthly -> stringResource(R.string.quotas_window_monthly)
     WindowLabel.Period -> stringResource(R.string.quotas_window_period)
     is WindowLabel.Emulated -> label.hours?.let { stringResource(R.string.quotas_window_emulated, it) } ?: stringResource(R.string.quotas_window_emulated_plain)

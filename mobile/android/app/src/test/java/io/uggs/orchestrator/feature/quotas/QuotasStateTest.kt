@@ -39,10 +39,11 @@ class QuotasStateTest {
         assertTrue(quotasPhase(me, Resource(AccountsData(claude, true), 1L, LoadStatus.Failed(AppError.Timeout))) is QuotasPhase.Content)
     }
 
-    @Test fun signInNeededTurnsTheBadgeRedAndNearQuotaAmber() {
+    @Test fun signInNeededTurnsTheBadgeRedAndNearQuotaRaisesNone() {
         assertEquals(NavBadge.Dot(StatusTone.Error), quotasNavBadge(me, AccountsData(claude, true)))
         val near = snapshot("""{"attention":{"level":"warning","count":1},"engines":[{"engine":"claude","pool":{"code":"pool_near_quota"},"accounts":[{"id":1,"login":{"code":"ok"}}]}]}""")
-        assertEquals(NavBadge.Dot(StatusTone.Warning), quotasNavBadge(me, AccountsData(near, true)))
+        // Near quota resolves by itself (the pool switches accounts, the window resets): no dot (operator rule C1).
+        assertEquals(NavBadge.None, quotasNavBadge(me, AccountsData(near, true)))
         val fine = snapshot("""{"attention":{"level":"none","count":0},"engines":[{"engine":"claude","pool":{"code":"ok"},"accounts":[{"id":1,"login":{"code":"ok"}}]}]}""")
         assertEquals(NavBadge.None, quotasNavBadge(me, AccountsData(fine, true)))
         assertEquals(NavBadge.None, quotasNavBadge(me, null))

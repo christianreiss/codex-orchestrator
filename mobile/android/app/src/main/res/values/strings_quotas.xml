@@ -3,7 +3,7 @@
     <string name="quotas_updated_at">Updated %1$s</string>
     <string name="quotas_refresh_a11y">Updated %1$s. Refresh</string>
     <string name="quotas_refresh">Refresh</string>
-    <string name="quotas_summary_ok">All engines OK</string>
+    <string name="quotas_summary_ok">Nothing needs you</string>
     <plurals name="quotas_summary_attention">
         <item quantity="one">%d engine needs attention</item>
         <item quantity="other">%d engines need attention</item>
@@ -42,10 +42,10 @@
     <string name="quotas_unknown">Unknown</string>
 
     <!-- Pace (server pace.verdict, 1:1). -->
-    <string name="quotas_pace_room">Plenty of headroom</string>
+    <string name="quotas_pace_room">Room to spare</string>
     <string name="quotas_pace_on_course">On course</string>
     <string name="quotas_pace_too_hot">Too hot</string>
-    <string name="quotas_pace_no_data">No data</string>
+    <string name="quotas_pace_no_data">Usage unavailable</string>
     <string name="quotas_pace_a11y">Pace: %1$s</string>
     <string name="quotas_room_now">%1$d of %2$d accounts with headroom</string>
 
@@ -83,11 +83,12 @@
     <string name="quotas_usage_drain_done">Drain done</string>
 
     <!-- Windows. -->
-    <string name="quotas_window_hours">%1$dh</string>
-    <string name="quotas_window_days">%1$dd</string>
+    <string name="quotas_window_hours">%1$d-hour</string>
+    <string name="quotas_window_days">%1$d-day</string>
+    <string name="quotas_window_weekly">Weekly</string>
     <string name="quotas_window_monthly">Monthly</string>
     <string name="quotas_window_period">Period</string>
-    <string name="quotas_window_emulated">%1$d h window (estimated)</string>
+    <string name="quotas_window_emulated">%1$d-hour (estimated)</string>
     <string name="quotas_window_emulated_plain">Estimated</string>
     <string name="quotas_window_month_total">Month total</string>
     <string name="quotas_window_month_code">Month · coding</string>

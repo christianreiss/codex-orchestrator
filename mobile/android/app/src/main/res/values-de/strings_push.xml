@@ -75,8 +75,8 @@
     <string name="push_quota_title">%1$s-Kontingent</string>
     <string name="push_quota_public">Ein Konto ist nahe am Kontingent</string>
     <string name="push_quota_window_short">Kurzes Fenster</string>
-    <string name="push_quota_window_weekly">Wochenfenster</string>
-    <string name="push_quota_window_monthly">Monatsfenster</string>
+    <string name="push_quota_window_weekly">Wöchentlich</string>
+    <string name="push_quota_window_monthly">Monatlich</string>
     <string name="push_quota_used">%1$s: %2$d\u00A0%% genutzt</string>
     <string name="push_quota_used_plain">%1$d\u00A0%% genutzt</string>
     <string name="push_quota_resets">neu ab %1$s</string>
