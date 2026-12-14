@@ -297,15 +297,25 @@ class Screen:
         elif final == "X":
             row = self._row(self.y)
             for k in range(self.x, min(self.width, self.x + arg(0, 1))):
-                row[k] = (" ", self.style.key())
+                row[k] = self.blank()
         elif final == "s":
             self.saved = (self.x, self.y)
         elif final == "u":
             self.x, self.y = self.saved
 
+    def blank(self):
+        """An erased cell: background-colour erase (BCE), the way xterm and
+        every terminal the wrapper targets draw it. Only the current
+        background survives an erase; the foreground and attributes reset.
+        Without this a card's trailing erase leaves default-coloured holes in
+        the canvas, and a light page shows a false patchwork."""
+        style = Style()
+        style.bg = self.style.bg
+        return (" ", style.key())
+
     def erase_line(self, mode):
         row = self._row(self.y)
-        blank = (" ", Style().key())
+        blank = self.blank()
         lo, hi = {0: (self.x, self.width), 1: (0, self.x + 1), 2: (0, self.width)}.get(mode, (0, 0))
         for k in range(lo, min(hi, self.width)):
             row[k] = blank
