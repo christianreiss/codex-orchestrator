@@ -1,5 +1,64 @@
 # 2026-12-14
 
+**Later the same day: server (1.0 logic audit, first fixes)**
+
+An audit of every console page against the rule "a warning exists only when you have to act" found 207 issues. This release ships the urgent ones and five page groups.
+
+- **Security and compatibility (roles lose powers they should not have had):**
+  - Only an owner changes or deletes an owner, or grants the owner role. An admin gets `403 owner_required`. On an install with no active owner, an admin may grant it. The last active owner cannot step down while only admins would remain (`409 last_owner`).
+  - "Delete every other admin account" (`POST /admin/users/wipe`) is owner-only, shows the count and reports how many accounts were removed.
+  - Turning a host's VIP flag on needs `hosts.security_transition`; fleet operators lose it. VIP is now "Priority host (VIP)", says that its agents may register hosts while System Spawn is on, and asks before turning on.
+  - `POST /admin/users/:id` without an `active` field no longer reactivates a deactivated account.
+- **Hosts:**
+  - Registering a hostname that already exists warns, links to the host and reads "Replace key and reinstall". The result view's Delete host asks for the hostname.
+  - Turning an engine off on a host asks first, because its agent work there ends at once and earlier install commands stop working.
+  - A per-host agent-rules pin now reaches only the engine it was written for.
+- **Credential check:**
+  - An expired or revoked provider login no longer shows as a failing auth runner, makes `/readyz` answer 503 or fails `bin/install.sh` verify. Those now reflect only the runner's own health. Setup's "Check again" really probes it.
+  - The per-engine verdict reads Failed when every credential failed and OK when another account serves, and it names the failing account and reason.
+  - Note for wrapper users: the `runner_state` sent to hosts now carries only the engine's credential verdict, so a fresh install sends `null`.
+- **Setup and sign-in:**
+  - The Credentials step says "Not connected yet", "Waiting for check", "Verified" or "Sign-in failed" per engine.
+  - "None yet" for engines no longer leaves a Codex sign-in item.
+  - The setup notice offers no Dismiss while fleet defaults are open.
+  - Step 1 shows non-critical rows as warnings with their fix. Step 9 points at a host that has not synced yet.
+  - An expired password-reset link offers a new one.
+  - Signing in after a lapsed session returns to the page you were on.
+  - Old Settings links open the right API keys section.
+- **Agents and agent rules:**
+  - A Claude terminal-approval wait reads "Approve or deny in the terminal on <host>" and stays open after a reply, also across an API restart.
+  - The History sheet of agent rules follows the server's serve mode, and "Make current" says when it switches Locked to Latest.
+- **Workflows:**
+  - The runs list shows the real evaluation state and the workflow's name.
+  - A run page shows "Open work" only when there is work, and names who blocked or paused the run and why, with Resume beside it.
+  - "Copy assignment" appears only for a prepared run without a coordinator, and "Evaluating" no longer warns.
+  - "Save answers" needs a change and says that saving withdraws the review.
+  - Recovery picks an agent from a list.
+  - The editor checks the server's limits and shows errors at their fields, and slugs such as `deploy--v2` can be revised.
+- **Messaging and wake-ups:**
+  - Work waiting for a fresh-start approval has a count and a notice that opens exactly those messages.
+  - "In flight" replaces the amber "Pending", and waiting messages no longer show red codes.
+  - Redrive and fresh start are offered only where the server accepts them.
+  - With Messaging off, Wake-ups says nothing fires.
+  - Schedules stopped by configuration or the recovery limit show their fix and sort first.
+- **Git merges:**
+  - Counts are neutral.
+  - History lists finished decisions with the agent's reported outcome, and includes released registrations.
+  - A released registration no longer prints raw template text.
+  - Deny and Release ask first.
+  - Force allow appears only on waiting requests.
+- **Shared files:**
+  - The limits card can no longer save 0/0 ("unlimited") after a failed load.
+  - Upload rows give accurate reasons.
+  - A Held/All switch shows expired and deleted files.
+- **API additions:**
+  - workflow run reads add `workflow_slug`, `workflow_title`, `evaluation`, `task_counts`, `last_control` and member `fqdn`;
+  - `/admin/agent-messaging/state` adds `needs_fresh_start`, `in_flight`, `conversations` and `messages.reboot_hold`, and the message lists add `needs=fresh_start`, `redrivable` and `needs_fresh_start`;
+  - `/admin/schedules` adds `last_run`;
+  - `/admin/git-director` adds `reported_outcome` and `reported_target_head_sha`;
+  - new `POST /admin/setup/runner-health`.
+- **Docs:** a new Claude-only entry for terminal-approval attention in `docs/engine-parity.md`. The role, wipe and VIP rules are corrected in ADMIN.md, LOGIN.md, interface-api.md and the manual.
+
 **Later the same day: server**
 
 - **Hosts:** "Needs attention" lists only what needs you: an access request waiting for an answer ("Review") or a host that is not installed yet ("Install command"). Offline hosts, open access windows, credentials and version drift no longer count as needing attention, because they repair themselves on the host's next run or expire. The Status column still shows offline and open access. The engines column shows plain engine names, and the host page lists credential and version notes under Engines.
