@@ -176,9 +176,9 @@ test("loading shows a placeholder and an account error cannot silently switch to
   await expect(usage.getByText("Could not load provider accounts", { exact: false })).toBeVisible({ timeout: 20_000 });
   await expect(usage.getByRole("button", { name: "Retry" })).toBeVisible();
   await expect(usage.getByRole("meter")).toHaveCount(0);
-  // The fleet tier names the same failure instead of counting 0 accounts.
-  await expect(page.getByTestId("health-accounts")).toContainText("Could not load accounts.");
-  await expect(accountsFigure(page)).toHaveCount(0);
+  // The fleet strip names the same failure with "—" instead of counting 0 accounts.
+  await expect(page.getByTestId("fleet-problem-accounts")).toContainText("Could not load accounts.");
+  await expect(accountsFigure(page)).toHaveText(/^—/);
 });
 
 test("a today marker places each bar against its quota period and never guesses", async ({ page }, info) => {
@@ -230,8 +230,7 @@ for (const engine of ENGINES) test(`disabled ${engine} is absent from every Over
   await page.goto("/admin/dashboard");
   await expect(quota(page).locator("tbody tr")).toHaveCount(3);
   await expect(engineRow(page, engine)).toHaveCount(0);
-  await expect(accountsFigure(page)).toHaveText("3");
-  await expect(page.getByTestId("health-accounts")).not.toContainText("paused or being removed");
+  await expect(accountsFigure(page)).toHaveText("3 of 3");
   await expect(page.getByRole("link", { name: "Open Accounts", exact: true })).toHaveAttribute("href", "/admin/accounts");
 
   const installs = page.getByRole("table", { name: "Engine installs and latest versions" });
@@ -265,7 +264,7 @@ test("late engine state filters retained Grok accounts and live re-enable restor
     options.disabled = enabled ? [] : ["grok"];
     await emit();
     await expect(quota(page).locator("tbody tr")).toHaveCount(enabled ? 4 : 3);
-    await expect(accountsFigure(page)).toHaveText(enabled ? "4" : "3");
+    await expect(accountsFigure(page)).toHaveText(enabled ? "4 of 4" : "3 of 3");
     await expect(page.getByRole("table", { name: "Engine installs and latest versions" }).locator("tbody tr")).toHaveCount(enabled ? 4 : 3);
     await expect(page.getByRole("list", { name: "Credential check by engine" }).getByRole("listitem")).toHaveCount(enabled ? 4 : 3);
   }
@@ -276,7 +275,7 @@ for (const engineFail of [false, true]) test(`unknown engine state (HTTP error: 
   await fixtures(page, providers(), options);
   await page.goto("/admin/dashboard");
   await expect(quota(page).locator("tbody tr")).toHaveCount(4);
-  await expect(page.getByTestId("health-accounts").getByText("stored accounts", { exact: true })).toBeVisible();
+  await expect(page.getByTestId("health-accounts")).toContainText("stored accounts usable");
   await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled({ timeout: 20_000 });
   options.unknownState = false;
   options.engineFail = false;
@@ -287,7 +286,9 @@ for (const engineFail of [false, true]) test(`unknown engine state (HTTP error: 
 test("all engines disabled has one management path and no operational rows", async ({ page }, info) => {
   await fixtures(page, providers(), { disabled: [...ENGINES] });
   await page.goto("/admin/dashboard");
-  await expect(accountsFigure(page)).toHaveText("0");
+  // No figure, never 0: a word says there is nothing to count.
+  await expect(page.getByTestId("health-accounts").getByTestId("state-word")).toHaveText("No accounts");
+  await expect(accountsFigure(page)).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "All engines are disabled fleet-wide" })).toHaveCount(1);
   const section = page.locator("section#usage");
   await expect(section.getByRole("heading", { name: "All engines are disabled fleet-wide" })).toBeVisible();
@@ -298,14 +299,14 @@ test("all engines disabled has one management path and no operational rows", asy
   await info.attach("all-disabled-accessibility", { body: await section.ariaSnapshot(), contentType: "text/plain" });
 });
 
-test("the fleet band asks only for what the operator may read", async ({ page }) => {
+test("the fleet strip asks only for what the operator may read", async ({ page }) => {
   const seen: string[] = [];
   await fixtures(page, providers(), { seen });
   await page.goto("/admin/dashboard");
-  await expect(accountsFigure(page)).toHaveText("4");
+  await expect(accountsFigure(page)).toHaveText("4 of 4");
   // No `hosts.read`, `agent_portal.read` or `admin.read`: those cells are absent and their lists are not requested (a 403 on a real server).
   for (const cell of ["health-hosts", "health-agents", "health-runner"]) await expect(page.getByTestId(cell)).toHaveCount(0);
-  await expect(page.getByRole("list", { name: "Fleet at a glance" }).getByRole("listitem")).toHaveCount(1);
+  await expect(page.getByTestId("fleet-health").locator(":scope > div")).toHaveCount(1);
   expect(seen.filter((path) => path === "/admin/hosts" || path === "/admin/agent-sessions")).toEqual([]);
 });
 
@@ -320,18 +321,17 @@ test("a runner that cannot verify is named by its consequence, coloured by what 
   await page.goto("/admin/dashboard");
   await expect(cell.getByTestId("state-word")).toHaveText("Not configured");
   await expect(cell.getByTestId("figure")).toHaveCount(0);
-  await expect(cell.getByTestId("health-attention")).toHaveText("New credentials cannot be stored");
-  await expect(cell.getByTestId("health-attention")).toHaveClass(/text-warning/);
+  await expect(cell.getByTestId("state-word")).toHaveClass(/text-warning/);
   await expect(strip).toContainText("Not configured");
   await expect(strip).toContainText("New credentials cannot be stored; credentials already checked keep serving. AUTH_RUNNER_URL is not set.");
   await expect(page.locator("section#runner .bg-destructive")).toHaveCount(0);
   await expect(page.locator("section").filter({ has: page.getByRole("heading", { name: "Needs you", level: 2 }) })).not.toContainText("credential check");
 
-  // Configured but unable to run is a failure, under one word in the band and the section.
+  // Configured but unable to run is a failure, under one word in the strip and the section.
   options.runner = { configured: true, ready: false, url: "http://runner/verify", detail: "AUTH_RUNNER_SHARED_SECRET missing" };
   await page.reload();
   await expect(cell.getByTestId("state-word")).toHaveText("Unavailable");
-  await expect(cell.getByTestId("health-attention")).toHaveClass(/text-destructive/);
+  await expect(cell.getByTestId("state-word")).toHaveClass(/text-destructive/);
   await expect(strip).toContainText("Unavailable");
   await expect(strip).toContainText("AUTH_RUNNER_SHARED_SECRET missing");
 
@@ -340,10 +340,9 @@ test("a runner that cannot verify is named by its consequence, coloured by what 
   await page.reload();
   await expect(cell.getByTestId("state-word")).toHaveText("No status reported");
   await expect(cell).not.toContainText("Not configured");
-  await expect(cell.getByTestId("health-attention")).toHaveCount(0);
   await expect(page.locator("section#runner")).toContainText("No runner status reported");
 
-  // Ready: the band carries the summary, so the section has no status strip and a healthy line repeats nothing.
+  // Ready: the fleet strip carries the count with its age, Needs you the failure; the section has no status strip.
   const checked = new Date(Date.now() - 15 * 60_000).toISOString();
   const ok = { state: "ok", last_check: checked, last_ok: checked };
   options.runner = { configured: true, ready: true, url: "http://runner/verify", detail: "configured", engines: {
@@ -351,7 +350,8 @@ test("a runner that cannot verify is named by its consequence, coloured by what 
   } };
   await page.reload();
   await expect(cell.getByTestId("figure")).toHaveText("3 of 4");
-  await expect(cell.getByTestId("health-attention")).toHaveText("1 engine fails");
+  await expect(cell.getByTestId("since")).toContainText("checked");
+  await expect(page.getByRole("list", { name: "Waiting on you" })).toContainText("1 engine fails the credential check");
   await expect(strip).toHaveCount(0);
   const lines = page.getByRole("list", { name: "Credential check by engine" }).getByRole("listitem");
   await expect(lines.filter({ hasText: "Codex" })).toContainText("Checked 15 min ago");

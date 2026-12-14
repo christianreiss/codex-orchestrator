@@ -1,87 +1,24 @@
 <script lang="ts">
   /**
-   * The Overview's "Needs you" list (see needs-you.ts for what is counted).
-   * Every query here is one the owning page or the shell already runs, under
-   * the same key, so this adds no polling and no event listener of its own:
-   * the shared live-update invalidations keep it current.
+   * The Overview's "Needs you" list (see needs-you.ts for what is counted). The page owns the reads
+   * (`createNeedsYou`), so its verdict sentence and this list say the same counts.
    */
   import { resolve } from "$app/paths";
-  import { createQuery } from "@tanstack/svelte-query";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import CircleCheck from "@lucide/svelte/icons/circle-check";
   import Info from "@lucide/svelte/icons/info";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import { Section, Timestamp } from "#lib/components/page/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
-  import { authStore } from "#lib/stores/auth.ts";
-  import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
-  import { insecureApprovalsPendingQuery } from "#lib/api/overview.ts";
-  import { insecureSummaryQuery } from "#lib/api/insecure.ts";
-  import { agentSessionsQueryOptions, type AgentSessionsResponse } from "#lib/api/agentSessions.ts";
-  import { accountsQuery } from "#lib/api/accounts.ts";
-  import { quotaStopsQuery } from "#lib/api/quota-stops.ts";
-  import { createRunnerStateQuery } from "#lib/api/runner.ts";
-  import { accessSignal, accountsSignal, agentsSignal, resetsSignal, runnerSignal } from "./needs-you-signals";
-  import { needsYou, type NeedsYouId, type Source } from "./needs-you";
   import { cn } from "#lib/utils/cn.ts";
-  import { ApiError } from "#lib/api/client.ts";
+  import type { NeedsYouReads } from "./needs-you-state.svelte";
 
-  const auth = $derived($authStore);
-  const fleet = useFleetEngines();
-
-  const canReadHosts = $derived(auth.can("hosts.read"));
-  const canReadAgents = $derived(auth.can("agent_portal.read"));
-  const canReadStops = $derived(auth.can("agent_messaging.read"));
-
-  // Same keys as the rail alert, top bar, Agents, Accounts and Runner views.
-  const approvals = insecureApprovalsPendingQuery();
-  const access = insecureSummaryQuery();
-  const accounts = accountsQuery();
-  const runner = createRunnerStateQuery();
-  // Same key as the Accounts section; quota.stops.changed keeps it current.
-  const stops = quotaStopsQuery(() => canReadStops);
-  const sessions = createQuery<AgentSessionsResponse>(
-    () => ({ ...agentSessionsQueryOptions(), enabled: canReadAgents }),
-  );
-
-  type Readable<D> = { isPending: boolean; isError: boolean; error?: unknown; data: D | undefined };
-  function read<D, T>(allowed: boolean, query: Readable<D>, pick: (data: D) => T): Source<T> {
-    if (!allowed) return { status: "hidden" };
-    if (query.isError && query.error instanceof ApiError && query.error.status === 403) return { status: "denied" };
-    if (query.isError) return { status: "error" };
-    if (query.data === undefined) return { status: "pending" };
-    return { status: "ok", value: pick(query.data) };
-  }
-
-  const list = $derived(
-    needsYou({
-      approvals: read(canReadHosts, approvals, (data) => data.requests?.length ?? 0),
-      agents: sessions.data?.enabled === false
-        ? { status: "hidden" }
-        : read(canReadAgents, sessions, (data) => agentsSignal(data.sessions ?? [])),
-      access: read(canReadHosts, access, (data) => accessSignal(data.hosts ?? [], data.fleet_window)),
-      runner: read(auth.can("admin.read"), runner, (data) => runnerSignal(data.runner, $fleet.enabled)),
-      accounts: read(auth.can("auth.read_metadata"), accounts, (data) => accountsSignal(data.accounts ?? [], $fleet.isEnabled, auth.can("auth.login"))),
-      resets: read(auth.can("auth.read_metadata"), accounts, (data) => resetsSignal(data.accounts ?? [], $fleet.isEnabled)),
-      stops: read(canReadStops, stops, (data) => data.actionable_count ?? data.open_count ?? 0),
-    }),
-  );
+  let { needs }: { needs: NeedsYouReads } = $props();
+  const list = $derived(needs.list);
 
   const failedText = $derived(new Intl.ListFormat("en", { type: "conjunction" }).format(list.failed.map((entry) => entry.label)));
   const deniedText = $derived(new Intl.ListFormat("en", { type: "conjunction" }).format(list.denied.map((entry) => entry.label)));
-
-  function retry(): void {
-    const refetch: Record<NeedsYouId, () => unknown> = {
-      approvals: () => approvals.refetch(),
-      agents: () => sessions.refetch(),
-      access: () => access.refetch(),
-      runner: () => runner.refetch(),
-      accounts: () => accounts.refetch(),
-      resets: () => accounts.refetch(),
-      stops: () => stops.refetch(),
-    };
-    for (const entry of list.failed) void refetch[entry.id]();
-  }
+  const retry = () => needs.retry();
 </script>
 
 <Section title="Needs you">

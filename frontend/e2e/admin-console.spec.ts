@@ -501,13 +501,14 @@ test("Overview counts hosts and stored accounts", async ({ page }) => {
     : undefined);
   await page.goto("/admin/dashboard");
   const hosts = page.getByTestId("health-hosts");
-  await expect(hosts.getByRole("link", { name: "Hosts", exact: true })).toHaveAttribute("href", "/admin/hosts");
-  // The Hosts page's own list, not the overview snapshot's total.
-  await expect(hosts.getByTestId("figure")).toHaveText(String((fixture("/admin/hosts") as { hosts: unknown[] }).hosts.length));
+  // The Hosts page's own list, not the overview snapshot's total; the figure links to its owner.
+  const total = (fixture("/admin/hosts") as { hosts: unknown[] }).hosts.length;
+  await expect(hosts.getByTestId("figure")).toHaveText(new RegExp(`^\\d+ of ${total}$`));
+  await expect(hosts.getByTestId("figure")).toHaveAttribute("href", "/admin/hosts");
   const accounts = page.getByTestId("health-accounts");
-  await expect(accounts.getByRole("link", { name: "Accounts", exact: true })).toHaveAttribute("href", "/admin/accounts");
-  await expect(accounts.getByTestId("figure")).toHaveText("3");
-  await expect(accounts).toContainText("2 usable · 1 paused or being removed");
+  await expect(accounts.getByTestId("figure")).toHaveAttribute("href", "/admin/accounts");
+  await expect(accounts.getByTestId("figure")).toHaveText("2 of 3");
+  await expect(accounts).toContainText("accounts usable");
 });
 
 test("Overview says calmly when nothing needs you", async ({ page }) => {
@@ -515,12 +516,14 @@ test("Overview says calmly when nothing needs you", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Needs you", level: 2 })).toBeVisible();
   await expect(page.getByText("Nothing needs you right now.", { exact: true })).toBeVisible();
   await expect(page.getByRole("list", { name: "Waiting on you" })).toHaveCount(0);
-  // It comes first: above the fleet band, which sits above the quota table. No tabs.
+  // The verdict sentence says the same, calmly, with a tick; then the shared order: Needs you, quota, activity. No tabs.
+  await expect(page.getByTestId("verdict-lead")).toHaveText("Nothing needs you");
+  await expect(page.getByTestId("verdict")).toHaveAttribute("data-tone", "ok");
   const needsYou = await page.getByRole("heading", { name: "Needs you", level: 2 }).boundingBox();
-  const fleet = await page.getByRole("list", { name: "Fleet at a glance" }).boundingBox();
   const quota = await page.getByRole("heading", { name: "Quota by engine", level: 2 }).boundingBox();
-  expect(needsYou!.y).toBeLessThan(fleet!.y);
-  expect(fleet!.y).toBeLessThan(quota!.y);
+  const fleet = await page.getByTestId("fleet-health").boundingBox();
+  expect(needsYou!.y).toBeLessThan(quota!.y);
+  expect(quota!.y).toBeLessThan(fleet!.y);
   await expect(page.getByRole("tablist")).toHaveCount(0);
 });
 
@@ -598,8 +601,10 @@ test("Overview lists what needs you, counted like the owning pages and linked to
   await expect(tabs.getByTestId("agents-tab-badge")).toHaveText("1");
   await expect(tabs.getByRole("link", { name: /^Agents \(1 agent needs you\)$/ })).toBeVisible();
   await page.setViewportSize({ width: 1280, height: 720 });
-  // The fleet band counts the same waiting agent; the quota table judges Claude as one pool.
-  await expect(page.getByTestId("health-agents")).toContainText("1 waiting for you");
+  // The verdict sentence counts what the list counts; the quota table judges Claude as one pool.
+  const listed = await page.getByRole("list", { name: "Waiting on you" }).getByRole("listitem").allTextContents();
+  const waiting = listed.reduce((sum, text) => sum + Number(/^(\d+)/.exec(text.trim())?.[1] ?? 0), 0);
+  await expect(page.getByTestId("verdict-lead")).toHaveText(`${waiting} things need you`);
   const claude = page.getByRole("table", { name: "Quota by engine" }).locator('tr[data-engine="claude"]');
   await expect(claude.getByTestId("engine-accounts")).toHaveText("2 accounts · 1 session");
   await expect(claude.getByTestId("engine-logins")).toContainText("2 of 2 OK");
@@ -620,7 +625,7 @@ test("Overview lists what needs you, counted like the owning pages and linked to
   // The broken Codex login is the row's one badge.
   const codex = page.getByRole("table", { name: "Quota by engine" }).locator('tr[data-engine="codex"]');
   await expect(codex.getByTestId("engine-logins")).toContainText("1 sign-in needs attention");
-  await expect(page.getByTestId("health-accounts")).toContainText("1 sign-in needs attention");
+  await expect(page.getByRole("list", { name: "Waiting on you" })).toContainText("1 account sign-in needs attention");
   await expect(page.getByText("Nothing needs you right now.")).toHaveCount(0);
   // A waiting request opens its own triage box; dismissed, the row still leads to the access panel.
   await expect(page.getByRole("dialog", { name: "build-01.example.test is asking for access" })).toBeVisible();
@@ -696,8 +701,10 @@ test("Overview names a signal it could not read instead of calling the fleet cal
   await page.goto("/admin/dashboard");
   await expect(page.getByRole("alert").filter({ hasText: "Could not check engine credentials" })).toBeVisible();
   await expect(page.getByText("Nothing needs you right now.")).toHaveCount(0);
-  // The fleet band and the verification section name the same failure, each with its own Retry.
-  await expect(page.getByTestId("health-runner")).toContainText("Could not load the credential check.");
+  // The verdict names it too, and the fleet strip shows "—" with one named line and its own Retry: never 0.
+  await expect(page.getByTestId("verdict-lead")).toHaveText("Could not check engine credentials");
+  await expect(page.getByTestId("health-runner").getByTestId("figure")).toHaveText(/^—/);
+  await expect(page.getByTestId("fleet-problem-runner")).toContainText("Could not load the credential check.");
   await page.unroute("**/admin/runner");
   const needsYou = page.locator("section").filter({ has: page.getByRole("heading", { name: "Needs you", level: 2 }) });
   await needsYou.getByRole("button", { name: "Retry", exact: true }).click();
@@ -1497,18 +1504,19 @@ test("control dashboard is accessible with both engines at desktop and mobile si
     await page.setViewportSize({ width, height: 1000 });
     await page.goto("/admin/dashboard");
     await expect(page.getByRole("heading", { name: "Overview", level: 1 })).toBeVisible({ timeout: 15_000 });
-    // One page, no tabs: Needs you, Fleet, Quota by engine, then the credential check and engine installs.
+    // One page, no tabs, in the shared order: Needs you, Quota by engine, Fleet, then the credential check and engine installs.
     await expect(page.getByRole("tab")).toHaveCount(0);
     expect(await page.evaluate(() => [...document.querySelectorAll("main section")].map((section) => section.querySelector(":scope > div > div > h2")?.textContent?.trim()).filter(Boolean)))
-      .toEqual(["Needs you", "Fleet", "Quota by engine", "Credential check", "Engine installs"]);
+      .toEqual(["Needs you", "Quota by engine", "Fleet", "Credential check", "Engine installs"]);
     await expect(page.getByRole("table", { name: "Quota by engine" }).getByRole("meter")).toHaveCount(3);
     const engines = page.getByRole("table", { name: "Engine installs and latest versions" });
     await expect(engines.getByRole("row", { name: /Codex/ })).toContainText("9 of 12");
     await expect(engines.getByRole("row", { name: /Claude/ })).toContainText("8 of 12");
     await expect(engines.getByRole("row", { name: /Grok/ })).toContainText("No data");
     await expect(page.getByText("No CLI version reported by 1 host.", { exact: false })).toBeVisible();
-    // The fleet band says one of the switched-on engines fails; its heading leads to the section that says why.
-    await expect(page.getByTestId("health-runner")).toContainText("1 engine fails");
+    // The fleet strip counts the engines that pass, with the check's age; the section below says why one fails.
+    await expect(page.getByTestId("health-runner")).toContainText("engines pass the credential check");
+    await expect(page.getByTestId("health-runner").getByTestId("since")).toBeVisible();
     const claudeRunner = page.getByRole("list", { name: "Credential check by engine" }).getByRole("listitem").filter({ hasText: "Claude" });
     await expect(claudeRunner).toContainText("Canonical credentials need verification");
     await expect(page.getByRole("link", { name: "Add host" })).toBeVisible();
@@ -1656,7 +1664,8 @@ test("host table engine chips show assignments and drop fleet-suspended engines 
     // Engines the host does not run get no chip at all.
     await expect(row.getByRole("img", { name: /^Grok:/ })).toHaveCount(0);
     await expect(row.getByRole("img", { name: /^Codex: ready/ }).filter({ visible: true })).toContainText("Codex");
-    await expect(row.getByRole("img", { name: /^Codex: ready/ }).filter({ visible: true }).locator("span").first()).toHaveClass(/bg-success/);
+    // Readiness is a status glyph (a tick), never a coloured dot: a dot beside an engine means identity.
+    await expect(row.getByRole("img", { name: /^Codex: ready/ }).filter({ visible: true }).locator("svg").first()).toHaveClass(/text-success/);
     await expectNoSeriousAxeFindings(page);
   }
   suspended = true;

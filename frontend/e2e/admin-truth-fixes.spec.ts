@@ -83,17 +83,18 @@ test("Credential check: a verdict always carries its age, and nothing reads OK b
   await expect(lines.filter({ hasText: "Kimi Code" })).toContainText("Not checked yet");
   await expect(page.locator("section#runner")).not.toContainText("Never checked");
   await expect(page.locator("main")).not.toContainText(/login verification/i);
-  // The band agrees with the lines: one of four checked OK, one failing, and the newest check is dated.
+  // The fleet strip agrees with the lines: one of four checked OK, and the newest check is dated.
   const cell = page.getByTestId("health-runner");
   await expect(cell.getByTestId("figure")).toHaveText("1 of 4");
-  await expect(cell).toContainText("Credential check");
+  await expect(cell).toContainText("engines pass the credential check");
+  await expect(cell.getByTestId("since")).toContainText("checked 15 min ago");
   await expect(cell).not.toContainText("No check recorded");
 });
 
-test("Credential check band says Not checked yet when nothing was checked", async ({ page }) => {
+test("Credential check strip says not checked yet when nothing was checked", async ({ page }) => {
   await overview(page, runnerOf({ codex: { state: "idle" }, claude: { state: "idle" }, grok: { state: "idle" }, kimi: { state: "idle" } }));
   const cell = page.getByTestId("health-runner");
-  await expect(cell).toContainText("Not checked yet");
+  await expect(cell.getByTestId("since")).toHaveText(" · not checked yet");
   await expect(cell).not.toContainText("No check recorded");
 });
 
@@ -101,7 +102,8 @@ test("Overview: an account's sign-in problem is not called a login verification 
   const account = { id: 1, engine: "codex", label: "ChatGPT", state: "enabled", verification_state: "failed", verification_reason: null, verification_checked_at: iso(0), generation: 1, sessions: [], login_health: "rejected", refresh_state: "login_required",
     usage: { supported: true, stale: false, fetched_at: iso(0), short_used_percent: 10, short_resets_at: null, weekly_used_percent: 10, weekly_resets_at: null } };
   await overview(page, runnerOf({ codex: { state: "ok", last_check: iso(60_000) } }), (path) => (path === "/admin/accounts" ? { accounts: [account] } : undefined));
-  await expect(page.getByTestId("health-accounts")).toContainText("1 sign-in needs attention");
+  await expect(page.getByRole("list", { name: "Waiting on you" })).toContainText("1 account sign-in needs attention");
+  await expect(page.getByTestId("verdict")).not.toContainText(/login/i);
   await expect(page.getByTestId("engine-logins").first()).toContainText("1 sign-in needs attention");
   await expect(page.getByRole("columnheader", { name: "Sign-in" })).toBeVisible();
 });

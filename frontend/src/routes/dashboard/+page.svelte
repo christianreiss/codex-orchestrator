@@ -1,26 +1,36 @@
 <script lang="ts">
   /**
-   * Overview: an operator's five-second read. First what is waiting on the operator (Needs you),
-   * then the fleet at a glance (hosts, agents, accounts, credential check), then each engine's
-   * quota pool and pace. Credential check and engine installs follow as reference; every part
-   * links to the page that owns it.
+   * Overview: an operator's five-second read, in the order every surface shares (Direction B):
+   * one verdict sentence under the title, then what is waiting on the operator (Needs you), then
+   * each engine's quota pool and pace, then the fleet's activity as one strip (hosts, agents,
+   * accounts, credential check). Credential check and engine installs follow as reference; every
+   * part links to the page that owns it.
    */
   import { tick, untrack } from "svelte";
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
-  import { useQueryClient } from "@tanstack/svelte-query";
+  import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { PageShell, Section, StateBlock, Timestamp } from "#lib/components/page/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
-  import { accountsKeys, accountsQuery } from "#lib/api/accounts.ts";
+  import { accountsKeys, accountsQuery, paceQuery } from "#lib/api/accounts.ts";
   import { createRunnerStateQuery } from "#lib/api/runner.ts";
   import { overviewQuery } from "#lib/api/overview.ts";
-  import { hostsKeys } from "#lib/api/hosts.ts";
-  import { agentSessionKeys } from "#lib/api/agentSessions.ts";
+  import { hostsKeys, hostsListQueryOptions, hostStatusKind } from "#lib/api/hosts.ts";
+  import type { HostsListResponse } from "#lib/api/types.ts";
+  import { agentSessionKeys, agentSessionsQueryOptions, type AgentSessionsResponse } from "#lib/api/agentSessions.ts";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { enginePools } from "#lib/components/accounts/account-state.ts";
+  import { paceEngines } from "#lib/components/accounts/pace.ts";
+  import { engineLabel } from "#lib/constants/engines.ts";
+  import { readout } from "#lib/verdict/verdict.ts";
+  import { overviewVerdict } from "#lib/components/dashboard/overview-verdict.ts";
+  import { agentCounts } from "#lib/components/dashboard/overview.ts";
+  import { createNeedsYou } from "#lib/components/dashboard/needs-you-state.svelte.ts";
   import CapacityNotice from "#lib/components/dashboard/CapacityNotice.svelte";
   import OnboardingNotice from "#lib/components/dashboard/OnboardingNotice.svelte";
   import NeedsYou from "#lib/components/dashboard/NeedsYou.svelte";
-  import FleetHealth from "#lib/components/dashboard/FleetHealth.svelte";
+  import FleetStrip from "#lib/components/dashboard/FleetStrip.svelte";
   import EngineQuota from "#lib/components/dashboard/EngineQuota.svelte";
   import EngineTable from "#lib/components/dashboard/EngineTable.svelte";
   import RunnerStatus from "#lib/components/dashboard/RunnerStatus.svelte";
@@ -81,11 +91,36 @@
 
   const accountRows = $derived(accounts.data?.accounts);
   const fleet = useFleetEngines();
+
+  // The verdict sentence reads what the sections below read, under the same keys.
+  const needs = createNeedsYou();
+  const auth = $derived($authStore);
+  const hosts = createQuery<HostsListResponse>(() => ({ ...hostsListQueryOptions(), enabled: auth.can("hosts.read") }));
+  const sessions = createQuery<AgentSessionsResponse>(() => ({ ...agentSessionsQueryOptions(), enabled: auth.can("agent_portal.read") }));
+  const pace = paceQuery();
+  let now = $state(Date.now());
+  $effect(() => {
+    const timer = setInterval(() => { now = Date.now(); }, 30_000);
+    return () => clearInterval(timer);
+  });
+  const verdict = $derived(overviewVerdict({
+    needs: needs.list,
+    hosts: readout(auth.can("hosts.read"), hosts, (data) => {
+      const list = data.hosts ?? [];
+      return { total: list.length, online: list.filter((host) => hostStatusKind(host, now) === "online").length };
+    }),
+    agents: sessions.data?.enabled === false ? { status: "hidden" } : readout(auth.can("agent_portal.read"), sessions, (data) => agentCounts(data.sessions ?? [], now)),
+    quota: readout(auth.can("auth.read_metadata") && $fleet.enabled.length > 0, accounts, (data) => {
+      const paced = new Map(paceEngines(pace.data, $fleet.enabled).map((p) => [p.engine, p.verdict]));
+      return enginePools((data.accounts ?? []).filter((account) => $fleet.isEnabled(account.engine)))
+        .map((pool) => ({ label: engineLabel(pool.engine), verdict: paced.get(pool.engine) ?? null, noRoom: pool.nearQuota, pooled: pool.pooled }));
+    }),
+  }));
   // Every engine suspended: one recovery path instead of an empty quota table, runner and install list.
   const allDisabled = $derived($fleet.known && $fleet.enabled.length === 0);
 </script>
 
-<PageShell title="Overview" description="What needs you, how the fleet is doing and how much quota each engine has left.">
+<PageShell title="Overview" {verdict}>
   {#snippet actions()}
     {#if updatedAt}
       <span class="text-body-sm text-muted-foreground">{#if refreshing}Refreshing…{:else}Updated <Timestamp value={updatedAt} live />{/if}</span>
@@ -97,15 +132,11 @@
   {/snippet}
 
   <div class="flex flex-col gap-8">
-    <NeedsYou />
+    <NeedsYou {needs} />
 
     <CapacityNotice />
 
     <OnboardingNotice />
-
-    <Section id="fleet" title="Fleet">
-      <FleetHealth />
-    </Section>
 
     {#if allDisabled}
       <Section id="usage" title="Engines">
@@ -123,7 +154,14 @@
           onRetry={() => accounts.refetch()}
         />
       </Section>
+    {/if}
 
+    <!-- Activity comes after quota (the shared fact order); what needs you is said above, once. -->
+    <Section id="fleet" title="Fleet">
+      <FleetStrip />
+    </Section>
+
+    {#if !allDisabled}
       <div class="grid gap-8 xl:grid-cols-2">
         <Section id="runner" title="Credential check" description="The runner checks a credential with the provider before it is stored.">
           <RunnerStatus />

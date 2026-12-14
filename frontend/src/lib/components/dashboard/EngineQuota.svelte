@@ -211,6 +211,8 @@
         <span class="text-caption text-muted-foreground xl:hidden">Pace: </span>
         <a href={resolve(`accounts?engine=${entry.engine}#pace-${entry.engine}`)} class={cn("text-body font-medium underline-offset-2 hover:underline", VERDICT_TONE[p.verdict] ?? VERDICT_TONE.unknown)}>{verdict.label}<span class="sr-only">, quota pace details for {meta.label} in Accounts</span></a>
         {#if detail}<p class="mt-0.5 text-caption text-muted-foreground">{detail}</p>{/if}
+        <!-- A full bar beside "On course" is no contradiction when the window resets first: say so (FR-14). -->
+        {#if pool?.nearQuota && (p.verdict === "on_course" || p.verdict === "room")}<p class="mt-0.5 text-caption text-muted-foreground" data-testid="pace-explains">Resets before it runs out</p>{/if}
       {:else if pace.isPending && pool}
         <Skeleton class="h-4 w-20" />
       {:else}
