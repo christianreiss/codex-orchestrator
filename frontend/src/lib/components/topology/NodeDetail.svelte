@@ -178,9 +178,9 @@
     }
   }
 
-  /** The Chats list's state word and tone: only Working and Ready carry a colour (AGT-3, AGENTS-13/-14). */
+  /** The Chats list's state word and tone: only Working carries a colour; Ready is plain text in the text ink (AGT-3, D-R1). */
   const stateWord = (a: TopologyAgent) => term("agent_state", stateOf(a)) ?? a.presence;
-  const stateVariant = (a: TopologyAgent) => (["primary", "success"].includes(look("agent_state", stateOf(a))?.tone ?? "") ? "success" : "secondary");
+  const stateVariant = (a: TopologyAgent) => (stateOf(a) === "ready" ? "outline" : ["primary", "success"].includes(look("agent_state", stateOf(a))?.tone ?? "") ? "success" : "secondary");
   // A quiet link recovers with the next frame: muted, not amber (AGENTS-13).
   const healthVariant = (health: string) => (health === "live" ? "success" : health === "closing" ? "destructive" : "secondary");
   const when = (iso: string | null) => (iso ? formatDateTime(iso) : "—");
