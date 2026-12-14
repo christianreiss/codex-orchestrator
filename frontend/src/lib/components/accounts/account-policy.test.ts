@@ -8,10 +8,10 @@ const base = { mode: "auto", strategy: "exhaust", soft_ceiling: 90, hard_ceiling
 
 describe("policy form validation", () => {
   it("accepts the defaults", () => assert.deepEqual(policyIssues(base), {}));
-  it("rejects a hard limit below the soft limit", () => {
-    assert.match(policyIssues({ ...base, soft_ceiling: 95, hard_ceiling: 90 }).hard_ceiling ?? "", /below the soft/);
+  it("rejects “Use up to” below “Prefer below” (D-19)", () => {
+    assert.match(policyIssues({ ...base, soft_ceiling: 95, hard_ceiling: 90 }).hard_ceiling ?? "", /“Use up to” cannot be below “Prefer below”/);
   });
-  it("bounds the soft limit, the hard limit and the dwell time", () => {
+  it("bounds Prefer below, Use up to and the dwell time", () => {
     assert.ok(policyIssues({ ...base, soft_ceiling: 49 }).soft_ceiling);
     assert.ok(policyIssues({ ...base, soft_ceiling: 100 }).soft_ceiling);
     assert.ok(policyIssues({ ...base, hard_ceiling: 101 }).hard_ceiling);
@@ -25,11 +25,20 @@ describe("policy form validation", () => {
   it("names the band widths from the contract", () => assert.deepEqual(SPREAD_POINTS, { eng: 10, normal: 20, locker: 30 }));
   it("judges the limits for every strategy that fills to them", () => {
     assert.deepEqual(policyIssues({ ...base, strategy: "reset_aware" }), {});
-    assert.match(policyIssues({ ...base, strategy: "reset_aware", soft_ceiling: 95, hard_ceiling: 90 }).hard_ceiling ?? "", /below the soft/);
+    assert.match(policyIssues({ ...base, strategy: "reset_aware", soft_ceiling: 95, hard_ceiling: 90 }).hard_ceiling ?? "", /“Use up to” cannot be below “Prefer below”/);
     assert.ok(policyIssues({ ...base, strategy: "reset_aware", soft_ceiling: 49 }).soft_ceiling);
     assert.equal(usesCeilings("exhaust"), true);
     assert.equal(usesCeilings("reset_aware"), true);
     assert.equal(usesCeilings("balanced"), false);
+  });
+  it("bounds the use-up window before a weekly reset to 0..72 whole hours, reset-aware only", () => {
+    const resetAware = { ...base, strategy: "reset_aware" as const };
+    assert.deepEqual(policyIssues({ ...resetAware, use_up_before_reset_hours: 0 }), {});
+    assert.deepEqual(policyIssues({ ...resetAware, use_up_before_reset_hours: 72 }), {});
+    assert.match(policyIssues({ ...resetAware, use_up_before_reset_hours: 73 }).use_up_before_reset_hours ?? "", /0 to 72/);
+    assert.ok(policyIssues({ ...resetAware, use_up_before_reset_hours: 1.5 }).use_up_before_reset_hours);
+    // Hidden under the other strategies: never judged there.
+    assert.deepEqual(policyIssues({ ...base, use_up_before_reset_hours: 99 }), {});
   });
   it("offers the three server strategies, each with a label, a hint and one explanation", () => {
     assert.deepEqual(STRATEGY_OPTIONS.map((option) => option.value), ["balanced", "exhaust", "reset_aware"]);
@@ -39,7 +48,7 @@ describe("policy form validation", () => {
 
 describe("limit slider", () => {
   it("passes valid thumbs through", () => assert.deepEqual(ceilingsFrom([90, 96]), { soft_ceiling: 90, hard_ceiling: 96 }));
-  it("keeps the soft limit at most 99 when both thumbs reach the end", () => {
+  it("keeps Prefer below at most 99 when both thumbs reach the end", () => {
     assert.deepEqual(ceilingsFrom([100, 100]), { soft_ceiling: 99, hard_ceiling: 100 });
   });
   it("orders crossed thumbs and clamps to 50..100 whole percent", () => {
@@ -112,7 +121,11 @@ describe("pausing sessions for a switch", () => {
 
 describe("policyFacts", () => {
   it("summarises the saved policy in short facts", () => {
-    assert.deepEqual(policyFacts({ mode: "auto", strategy: "reset_aware", soft_ceiling: 95, hard_ceiling: 100, min_dwell_minutes: 15, pause: "off" }), ["Automatic", "Expiring first", "Soft 95 % · hard 100 %", "Dwell 15 min", "Pausing off"]);
+    assert.deepEqual(policyFacts({ mode: "auto", strategy: "reset_aware", soft_ceiling: 95, hard_ceiling: 100, min_dwell_minutes: 15, pause: "off" }), ["Automatic", "Expiring first", "Prefer below 95 % · use up to 100 %", "Dwell 15 min", "Pausing off"]);
+    assert.deepEqual(policyFacts({ mode: "auto", strategy: "reset_aware", soft_ceiling: 95, hard_ceiling: 100, min_dwell_minutes: 15, use_up_before_reset_hours: 24 }), ["Automatic", "Expiring first", "Prefer below 95 % · use up to 100 %", "Use up 24 h before reset", "Dwell 15 min"]);
+    assert.deepEqual(policyFacts({ mode: "auto", strategy: "reset_aware", soft_ceiling: 95, hard_ceiling: 100, min_dwell_minutes: 15, use_up_before_reset_hours: 0 })[3], "No use-up before reset");
+    // Only the reset-aware strategy uses it.
+    assert.deepEqual(policyFacts({ mode: "auto", strategy: "exhaust", soft_ceiling: 90, hard_ceiling: 99, min_dwell_minutes: 15, use_up_before_reset_hours: 24 }), ["Automatic", "Exhaust", "Prefer below 90 % · use up to 99 %", "Dwell 15 min"]);
     assert.deepEqual(policyFacts({ mode: "auto", strategy: "balanced", soft_ceiling: 95, hard_ceiling: 100, min_dwell_minutes: 5, spread: "eng", spread_points: 10 }), ["Automatic", "Balanced", "Band tight (10 points)", "Dwell 5 min"]);
     assert.deepEqual(policyFacts({ mode: "manual", strategy: "exhaust", soft_ceiling: 90, hard_ceiling: 99, min_dwell_minutes: 15, pause: "on" }), ["Manual", "Pausing on"]);
   });

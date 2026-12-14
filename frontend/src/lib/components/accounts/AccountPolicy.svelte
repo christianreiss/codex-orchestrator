@@ -6,6 +6,7 @@
    * opens on "Change policy" (or a link to #account-policy) and stays open while it has edits.
    */
   import { page } from "$app/state";
+  import { resolve } from "$app/paths";
   import { untrack } from "svelte";
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { accountsApi, accountsKeys, type AccountPolicy, type PolicySpread } from "#lib/api/accounts.ts";
@@ -96,6 +97,7 @@
         strategy: d.strategy,
         min_dwell_minutes: d.min_dwell_minutes,
         ...(usesCeilings(d.strategy) ? { soft_ceiling: d.soft_ceiling, hard_ceiling: d.hard_ceiling } : { spread: d.spread }),
+        ...(d.strategy === "reset_aware" && d.use_up_before_reset_hours !== undefined ? { use_up_before_reset_hours: d.use_up_before_reset_hours } : {}),
       });
     },
     onSuccess: (policy) => {
@@ -184,32 +186,39 @@
               <p class="text-body-sm text-muted-foreground">Tight {SPREAD_POINTS.eng}, normal {SPREAD_POINTS.normal}, loose {SPREAD_POINTS.locker} percentage points of usage. Tighter bands even out accounts sooner but switch more often.</p>
             </div>
           {:else}
-            <!-- One track, two thumbs: the soft limit can never pass the hard one. -->
+            <!-- One track, two thumbs: "Prefer below" (soft ceiling) can never pass "Use up to" (hard ceiling), D-19. -->
             <div role="group" aria-labelledby={`${prefix}-limits-label`} aria-describedby={`${prefix}-limits-hint`} class="grid gap-2">
               <div class="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
                 <span id={`${prefix}-limits-label`} class="text-body-sm font-medium">Limits per account</span>
                 <span class="flex gap-4 text-body-sm" data-testid="policy-limits">
-                  <span><span class="text-muted-foreground">Soft</span> <span class="font-medium tabular-nums">{draft.soft_ceiling}%</span></span>
-                  <span><span class="text-muted-foreground">Hard</span> <span class="font-medium tabular-nums">{draft.hard_ceiling}%</span></span>
+                  <span><span class="text-muted-foreground">Prefer below</span> <span class="font-medium tabular-nums">{draft.soft_ceiling}%</span></span>
+                  <span><span class="text-muted-foreground">Use up to</span> <span class="font-medium tabular-nums">{draft.hard_ceiling}%</span></span>
                 </span>
               </div>
               <RangeSlider
                 value={[draft.soft_ceiling, draft.hard_ceiling]}
                 min={50}
                 max={100}
-                labels={["Soft limit", "Hard limit"]}
+                labels={["Prefer below", "Use up to"]}
                 format={(value) => `${value}%`}
                 scale={[50, 60, 70, 80, 90, 100]}
                 disabled={!canManage || save.isPending}
                 onValueChange={(pair) => edit(ceilingsFrom(pair))}
               />
               <p id={`${prefix}-limits-hint`} class="text-body-sm text-muted-foreground">
-                Each account is used up to the soft limit. Only when every account is past it does work continue, up to the hard limit. Arrow keys move a limit by one percent.
+                New work prefers accounts below the first value. Only when every account is past it does work continue, up to the second value. Arrow keys move a value by one percent. Fleet-wide quota warnings and refusals follow the limit under <a class="text-primary underline underline-offset-2" href={`${resolve("limits")}#quotas`}>Usage limits</a>.
               </p>
               {#if issues.soft_ceiling || issues.hard_ceiling}
                 <p class="text-body-sm text-destructive" role="alert">{issues.soft_ceiling ?? issues.hard_ceiling}</p>
               {/if}
             </div>
+            {#if draft.strategy === "reset_aware" && draft.use_up_before_reset_hours !== undefined}
+              <FormField id={`${prefix}-use-up`} label="Use up to the limit in the last N hours before a weekly reset" hint={`An account whose weekly reset is this close is used up to ${draft.hard_ceiling} %, before accounts that reset later, so its quota does not expire unused. 0 to 72; 0 turns it off.`} error={issues.use_up_before_reset_hours}>
+                {#snippet children(f)}
+                  <Input id={`${prefix}-use-up`} class="sm:max-w-48" type="number" min={0} max={72} step={1} required value={draft!.use_up_before_reset_hours} oninput={(e) => edit({ use_up_before_reset_hours: e.currentTarget.valueAsNumber })} aria-describedby={f.describedBy} aria-invalid={f.invalid} />
+                {/snippet}
+              </FormField>
+            {/if}
           {/if}
 
           <FormField id={`${prefix}-dwell`} label="Minimum dwell (minutes)" hint="After a switch the scope stays put at least this long, 0 to 240. Each switch rebuilds the prompt cache." error={issues.min_dwell_minutes}>
