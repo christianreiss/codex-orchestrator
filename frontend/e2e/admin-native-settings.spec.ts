@@ -487,8 +487,8 @@ for (const entry of codexVersionCases) {
     const fact = (label: string) => section.locator("dl > div").filter({ has: page.getByText(label, { exact: true }) }).locator("dd");
     await expect(fact("Fleet target")).toHaveText(entry.resolved);
     await expect(fact("Latest available")).toHaveText("0.155.0");
-    const reports = section.getByRole("link", { name: "View installed versions" });
-    await expect(reports).toHaveAttribute("href", "/admin/dashboard?tab=engines#engines");
+    const reports = section.getByRole("link", { name: "Hosts with it installed" });
+    await expect(reports).toHaveAttribute("href", "/admin/dashboard#engines");
     await expect(fact("Mode")).toHaveText(entry.mode);
     if (entry.exact) await expect(section.getByLabel("Version", { exact: true })).toHaveValue(entry.resolved);
     await section.screenshot({ path: info.outputPath("codex-version-state.png") });

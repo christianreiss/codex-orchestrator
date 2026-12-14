@@ -208,7 +208,7 @@ test('changing an engine keeps the switched-off assignment the host carries', as
 test('turning an engine off asks first and a cancel leaves it on; turning one on is one click', async ({ page }) => {
   // Turning an engine off ends its agent work on the host at once, not on the next run.
   const { writes } = await fixture(page);
-  await page.goto('/admin/hosts/1');
+  await page.goto('/admin/hosts/1#settings');
   const claude = page.getByRole('switch', { name: 'Claude engine', exact: true });
   await claude.click();
   const dialog = page.getByRole('dialog', { name: 'Turn off Claude on workstation.example.test?' });
