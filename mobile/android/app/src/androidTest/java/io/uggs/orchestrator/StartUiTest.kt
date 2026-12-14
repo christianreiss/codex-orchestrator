@@ -2,6 +2,7 @@ package io.uggs.orchestrator
 
 import android.Manifest
 import androidx.compose.ui.test.ComposeTimeoutException
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -166,6 +167,66 @@ class StartUiTest {
         compose.waitUntil(10_000) { compose.onAllNodes(hasText(context.getString(R.string.start_error_window_closed))).fetchSemanticsNodes().isNotEmpty() }
         Assert.assertEquals(2, starts().size)
         Assert.assertNotEquals("each new start has its own id", starts()[0].getString("client_message_id"), starts()[1].getString("client_message_id"))
+    }
+
+    /** The window y where the keyboard begins, or null while it is hidden. */
+    private fun imeTop(): Int? {
+        var top: Int? = null
+        scenario?.onActivity { activity ->
+            val insets = androidx.core.view.ViewCompat.getRootWindowInsets(activity.window.decorView)
+            if (insets?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) == true)
+                top = activity.window.decorView.height - insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime()).bottom
+        }
+        return top
+    }
+
+    /** A system tap (input injection) on the middle of [tag], like a finger; fails when the node is off screen. */
+    private fun realTap(tag: String) {
+        val node = compose.onNodeWithTag(tag).assertIsDisplayed().fetchSemanticsNode()
+        val b = node.boundsInWindow
+        DisplayRule.shell("input tap ${b.center.x.toInt()} ${b.center.y.toInt()}")
+    }
+
+    // FR-15: a failed start's error is on screen above the keyboard after a real tap on a visible Start.
+    @Test fun startErrorIsVisibleAboveTheKeyboardAfterARealTap() {
+        fleet.startResponse = { CompanionTestServer.error(409, "daemon_busy") }
+        startFrom(7)
+        compose.onNodeWithTag("start-task").performClick()
+        compose.onNodeWithTag("start-task").performTextInput("Run the migration")
+        compose.waitUntil(10_000) { imeTop() != null }
+        compose.waitForIdle()
+        Thread.sleep(600)
+        val keyboard = imeTop() ?: error("the keyboard is not shown")
+        // The user scrolls the sheet until Start shows above the keyboard, then taps it with a finger.
+        compose.onNodeWithTag("start-confirm").performScrollTo()
+        compose.waitForIdle()
+        compose.onNodeWithTag("start-confirm").assertIsDisplayed()
+        Assert.assertTrue("Start ends above the keyboard", compose.onNodeWithTag("start-confirm").fetchSemanticsNode().boundsInWindow.bottom <= keyboard + 1)
+        // A tap that lands while the keyboard is still moving misses the button; a user taps again, so does the test.
+        // What it proves is where the error shows once a start was really sent.
+        var sent = false
+        repeat(3) {
+            if (!sent) {
+                compose.onNodeWithTag("start-confirm").performScrollTo()
+                compose.waitForIdle()
+                realTap("start-confirm")
+                sent = runCatching { compose.waitUntil(4_000) { starts().isNotEmpty() } }.isSuccess
+            }
+        }
+        Assert.assertTrue("a real tap on the visible Start sent the start", sent)
+        compose.waitForTag("start-error")
+        // The reason must come into view by itself (the keyboard closes and the sheet re-lays out meanwhile).
+        // waitUntil lets the composition clock run, as it does for a person looking at the screen.
+        val shown = runCatching {
+            compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("start-error")).fetchSemanticsNodes().firstOrNull()?.let { it.boundsInWindow.height > 0f } == true }
+        }.isSuccess
+        // The keyboard may close with the tap; then the whole window is free.
+        val after = imeTop() ?: scenario!!.let { var h = Int.MAX_VALUE; it.onActivity { a -> h = a.window.decorView.height }; h }
+        compose.screenshot("start-error-keyboard")
+        Assert.assertTrue("the error did not come into view", shown)
+        compose.onNodeWithTag("start-error").assertIsDisplayed()
+        val bottom = compose.onNodeWithTag("start-error").fetchSemanticsNode().boundsInWindow.bottom
+        Assert.assertTrue("the error ends at $bottom, the keyboard starts at $after", bottom <= after + 1)
     }
 
     @Test fun unknownStartOutcomeOffersCheckAgain() {
