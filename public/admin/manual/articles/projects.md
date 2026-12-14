@@ -3,7 +3,6 @@ title: Projects workspace
 section: Admin workspace
 order: 140
 summary: Projects: roster, notes, the card board, files, feedback, memories and the changelog that agents and operators share.
-verified: 2026-10-17
 sources: api/src/routes/admin/projects/index.ts, api/src/routes/admin/project-board/index.ts, api/src/services/projects.ts, api/src/services/project-drafts.ts, api/src/services/project-content.ts, api/src/services/project-board.ts, api/src/services/project-board-roles.ts, api/src/services/host-projects.ts, api/src/services/mcp-tools.ts, api/src/services/mcp-resources.ts, api/src/services/managed-coco-skill.ts, api/src/services/host-skills.ts, api/src/db/schema.ts, api/src/db/migrations/0003_add_coord_project_memories.sql, api/src/db/migrations/0026_add_project_board.sql, api/src/db/migrations/0031_project_file_encoding.sql, api/src/db/migrations/0032_project_card_scheduling.sql, api/src/services/project-file-encoding.ts, api/src/services/shared-memories.ts, api/src/db/migrations/0006_add_shared_memories.sql
 ---
 
@@ -40,7 +39,7 @@ Host-facing surface: agents reach projects only through MCP (`project_*` tools a
 
 The `/projects/[slug]` pages share a header fed by a lean project summary. The header shows the project `title` (from `about.title`) with the description (or the slug when it differs) as a subtitle, an **Archived** badge when applicable, and the actions **Projects** (back), **About**, and **More** (**Archive project** / **Reopen project**, **Delete project** with a confirm dialog).
 
-A tab nav (`ProjectTabsNav`) routes to **Board**, **Documents**, **Reports**, **Changelog** (`/projects/{slug}/changelog`), **Design review** (agents' slop review jobs, `/projects/{slug}/slop`) and **Activity**; badges carry the open-card count (`counts.open_todos`), the notes plus files count, and the open reports count. The project root URL opens the board. The older `/projects/{slug}/todos`, `/notes`, `/files`, and `/feedback` URLs redirect to the board, the Documents tab (`?kind=notes` or `?kind=files`), and the Reports tab.
+A tab nav (`ProjectTabsNav`) routes to **Board**, **Documents**, **Reports**, **Changelog** (`/projects/{slug}/changelog`), and **Design review** (agents' slop review jobs, `/projects/{slug}/slop`); the raw event stream is **Event log (advanced)** in the project's **More** menu; badges carry the open-card count (`counts.open_todos`), the notes plus files count, and the open reports count. The project root URL opens the board. The older `/projects/{slug}/todos`, `/notes`, `/files`, and `/feedback` URLs redirect to the board, the Documents tab (`?kind=notes` or `?kind=files`), and the Reports tab.
 
 ## Identity: about and roster
 
@@ -126,7 +125,7 @@ The contrast with host-scoped `mcp_memories` is the reason this exists: project 
 
 ## Changelog
 
-A curated record of *what changed and why* (`coord_project_changelog`), written by agents after meaningful work and readable by the next agent on any host. It is not the Activity feed: Activity records every mutation automatically, the changelog holds only the entries someone chose to write. An entry has a title, a kind (`feature`, `fix`, `change`, `decision`, `ops`, `note`), a markdown body up to 16 KiB, tags and optionally the board card it belongs to.
+A curated record of *what changed and why* (`coord_project_changelog`), written by agents after meaningful work and readable by the next agent on any host. It is not the event log: the event log records every mutation automatically, the changelog holds only the entries someone chose to write. An entry has a title, a kind (`feature`, `fix`, `change`, `decision`, `ops`, `note`), a markdown body up to 16 KiB, tags and optionally the board card it belongs to.
 
 Agents use `project_changelog_append`, `_update`, `_delete`, `_list` and `_search`; `project_changelog_search` without a slug searches every project. A host may edit or delete only entries its own host wrote and is told to append a new entry otherwise. `project_card_get` returns the card's five newest entries.
 
@@ -138,7 +137,7 @@ The fleet switch sits in **Project settings** (default on). Off withholds the to
 
 Every mutation above appends to `coord_project_events`. `GET /admin/projects/{slug}/changes` returns a paginated event log (querystring: `since` sequence number).
 
-The **Activity** tab shows the 10 most recent events sorted by sequence descending. Each event renders as an expandable card showing: a seq badge, an `event_type.action` label, a relative timestamp, and a collapsible JSON payload panel.
+The **Event log (advanced)** page (`/projects/{slug}/activity`, from the project's **More** menu, not a tab) shows the most recent events sorted by sequence descending. Each event renders as an expandable card showing: a seq badge, an `event_type.action` label, a relative timestamp, and a collapsible JSON payload panel.
 
 `coord_project_events` columns: `seq`, `event_type`, `action`, `entity_type`, `entity_id`, `payload_json`, `source_host_id`.
 

@@ -15,6 +15,7 @@
     editUserSchema,
     ROLE_OPTIONS,
   } from "./userSchema";
+  import { createRoleDocsQuery } from "#lib/api/user-roles.ts";
   import { PASSWORD_POLICY_TEXT } from "#lib/constants/password.ts";
   import { USER_ROLES, type AdminUser, type AdminUserPayload, type UserRole } from "#lib/api/types.ts";
   import Eye from "@lucide/svelte/icons/eye";
@@ -149,6 +150,10 @@
     ROLE_OPTIONS.filter((r) => r.value !== "owner" || canGrantOwner || seedRole(initial?.access_level) === "owner"),
   );
 
+  // One line per role from the server's own table; the form works without it.
+  const roleDocs = createRoleDocsQuery();
+  const roleLine = (role: string) => roleDocs.data?.roles.find((r) => r.id === role)?.description;
+
   const selectedRoleLabel = $derived(
     ROLE_OPTIONS.find((r) => r.value === access_level)?.label ?? "Pick a role",
   );
@@ -222,7 +227,12 @@
               </Select.Trigger>
               <Select.Content>
                 {#each roleOptions as opt (opt.value)}
-                  <Select.Item value={opt.value} label={opt.label}>{opt.label}</Select.Item>
+                  <Select.Item value={opt.value} label={opt.label}>
+                    <span class="flex flex-col">
+                      <span>{opt.label}</span>
+                      {#if roleLine(opt.value)}<span class="max-w-xs whitespace-normal text-caption text-muted-foreground">{roleLine(opt.value)}</span>{/if}
+                    </span>
+                  </Select.Item>
                 {/each}
               </Select.Content>
             </Select.Root>
@@ -244,6 +254,7 @@
           </div>
         </div>
       </div>
+      {#if roleLine(access_level)}<p class="-mt-2 text-body-sm text-muted-foreground">{roleLine(access_level)}</p>{/if}
 
       <div class="space-y-1.5">
         <Label for="user-password">

@@ -3,7 +3,6 @@ title: Hosts — secure, insecure, unprovisioned
 section: Fleet operations
 order: 310
 summary: The Hosts list and detail page: filters, registering a host, online status, the insecure approval queue and pruning.
-verified: 2026-11-05
 sources: api/src/routes/admin/hosts/index.ts, api/src/routes/auth/index.ts, api/src/routes/communicator.ts, api/src/routes/admin/overview/index.ts, api/src/routes/admin/settings/index.ts, api/src/services/host-management.ts, api/src/services/host-auth.ts, api/src/services/insecure-window.ts, api/src/services/insecure-window-admin.ts, api/src/services/insecure-fleet-window.ts, api/src/ops/insecure-fleet-window-worker.ts, api/src/security/route-capabilities.ts, api/src/db/schema.ts, frontend/src/routes/hosts/+page.svelte, frontend/src/routes/hosts/[id]/+page.svelte, frontend/src/lib/components/hosts/HostsFilters.svelte, frontend/src/lib/components/hosts/hostsListState.svelte.ts, frontend/src/lib/components/hosts/HostsActions.svelte, frontend/src/lib/components/hosts/detail/HostAttention.svelte, frontend/src/lib/components/hosts/hostAttention.ts, frontend/src/lib/components/hosts/hostEngineInfo.ts, frontend/src/lib/components/hosts/EngineChips.svelte, frontend/src/lib/components/hosts/InsecureApprovalsDialog.svelte, frontend/src/lib/components/hosts/InsecureApprovalsAutoPopup.svelte, frontend/src/lib/stores/insecure-resolutions.ts, frontend/src/lib/api/hosts.ts
 ---
 
@@ -40,7 +39,7 @@ The host list page header carries:
 - **▾** next to Add host — a menu with **Add host** and **Quick VM**, which opens the *Quick VM* dialog for a minimal-input registration. The installer command is copied automatically after provisioning.
 - **More** — a menu with **Review access** (the access box described under *The insecure approval queue* below, reachable whether or not a request is waiting). The dialog also opens automatically when the URL contains `?insecure=1` and when a new request arrives over the live feed, and a host with a waiting request shows a **Review request** button in its Needs attention cell.
 
-The old header **Insecure access** badge button is gone; open windows show as a countdown next to a host's status instead. There are no chord keyboard shortcuts for host navigation. Keyboard access is through the Cmd-K command palette and single-key shortcuts (`?`, `/`, `n`, Escape) only.
+The old header **Insecure access** badge button is gone; open windows show as a countdown next to a host's status instead. Under the host list, **Host agent protocol** is a quiet line with the protocol level the host agents speak and the minimum; open it for the counts per level (diagnostics only, nothing to set, and the server never blocks a host for being behind). There are no chord keyboard shortcuts for host navigation. Keyboard access is through the Cmd-K command palette and single-key shortcuts (`?`, `/`, `n`, Escape) only.
 
 ## Registering a host
 

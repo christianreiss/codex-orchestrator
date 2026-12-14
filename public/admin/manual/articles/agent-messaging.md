@@ -4,7 +4,6 @@ section: Fleet operations
 order: 390
 summary: Direct messages, opt-in groups and individual agent feeds across Codex, Claude, Grok, Kimi and Server, with delivery receipts and operator controls.
 tags: [agents, messaging, codex, claude, grok, kimi, groups, operations]
-verified: 2026-10-19
 sources: api/src/routes/agent-messaging/index.ts, api/src/routes/agent-portal/admin-host.ts, api/src/services/agent-messaging.ts, api/src/services/agent-messaging-tool-names.ts, api/src/services/agent-presence.ts, api/src/services/agent-session-work.ts, api/src/ops/agent-messaging-worker.ts, api/src/db/schema.ts, api/src/db/migrations/0014_add_agent_messaging.sql, api/src/db/migrations/0021_add_agent_conferences.sql, frontend/src/routes/(coordination)/agent-messaging/+page.svelte, frontend/src/lib/components/agent-messaging/service-toggle.svelte.ts, wrappers/cxx/internal/agentbus, wrappers/cxx/internal/agentportal/broker.go
 ---
 

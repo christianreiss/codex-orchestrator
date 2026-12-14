@@ -4,7 +4,6 @@ section: Admin workspace
 order: 120
 summary: Session settings, remote work, presence, Needs you, and instructing or closing an agent through the Agents page and Android.
 tags: [clients, sessions, android, afk]
-verified: 2026-10-19
 sources: api/src/routes/agent-portal/admin-host.ts, api/src/routes/admin/agent-sessions/index.ts, api/src/services/agent-portal.ts, api/src/services/companion/remote.ts, frontend/src/routes/(agents)/agents/+page.svelte, frontend/src/lib/components/agents/AgentsWorkspace.svelte, frontend/src/lib/components/agents/AgentDirectory.svelte, frontend/src/lib/components/agents/DirectConversation.svelte, frontend/src/lib/components/agents/StartAgentSheet.svelte, wrappers/cxx/internal/agentportal/command.go
 ---
 

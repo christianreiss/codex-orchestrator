@@ -1,7 +1,6 @@
 <script lang="ts">
   import DraftGuard from "#lib/components/page/DraftGuard.svelte";
   import SaveState from "#lib/components/page/SaveState.svelte";
-  import Eye from "@lucide/svelte/icons/eye";
   import History from "@lucide/svelte/icons/history";
   import Save from "@lucide/svelte/icons/save";
   import { authStore } from "#lib/stores/auth.ts";
@@ -12,7 +11,6 @@
   import LibraryTypeSwitch from "#lib/components/library/LibraryTypeSwitch.svelte";
   import AdvancedPanel from "#lib/components/library/agent-rules/AdvancedPanel.svelte";
   import CustomInstructions from "#lib/components/library/agent-rules/CustomInstructions.svelte";
-  import EffectivePreviewDialog from "#lib/components/library/agent-rules/EffectivePreviewDialog.svelte";
   import HandWritten from "#lib/components/library/agent-rules/HandWritten.svelte";
   import HistorySheet from "#lib/components/library/agent-rules/HistorySheet.svelte";
   import LivePreview from "#lib/components/library/agent-rules/LivePreview.svelte";
@@ -43,10 +41,6 @@
   width="wide"
 >
   {#snippet actions()}
-    <Button variant="outline" onclick={() => (preview.renderedPreviewOpen = true)} disabled={preview.hostsPending || preview.previewHosts.length === 0}>
-      <Eye class="h-4 w-4" />
-      Preview effective draft
-    </Button>
     <Button variant="outline" onclick={() => (historyOpen = true)}>
       <History class="h-4 w-4" />
       History &amp; publishing
@@ -144,4 +138,3 @@
 
 <HistorySheet bind:open={historyOpen} {history} />
 <VersionDialog {history} />
-<EffectivePreviewDialog {preview} />

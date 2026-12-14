@@ -1365,6 +1365,7 @@ The dedicated WebSocket endpoints run their existing admission checks for both G
 - `POST /admin/passkeys/{id}/name` — rename one of the authenticated admin user’s passkeys. Body `{name}`.
 - `DELETE /admin/passkeys/{id}` — delete one of the authenticated admin user’s passkeys.
 - `GET /admin/users` — list admin users (id, name, username, email, access_level, active, last_login_at, timestamps).
+- `GET /admin/users/roles` — what each role may do (`users.read`, so every role): `{roles:[{id,label,description,capabilities[]}], capabilities:[{id,area,label}], authorization_mode}`, in display order, generated from the role capability table (`api/src/security/role-docs.ts` adds the words; both records are exhaustive by type). Feeds the People page's role descriptions and "What each role may do" matrix. The matrix is the Strict-mode table; `authorization_mode` says which mode the fleet is in.
 - `POST /admin/users` — create user `{name, username, email, access_level, password, active?}`. Reachable without a session only while the user table is empty (`capability-after-bootstrap`), and the first user must be `owner` or `admin`; `POST /admin/setup/owner` is the preferred empty-install claim.
 - `POST /admin/users/{id}` — update user fields (name/username/email/access_level/active/password).
 - `DELETE /admin/users/{id}` — delete user (blocked if it would remove the last active admin).

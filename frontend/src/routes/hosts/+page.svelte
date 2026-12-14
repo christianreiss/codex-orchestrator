@@ -11,6 +11,7 @@
   import { hostsListQuery } from "#lib/api/hosts.ts";
   import { insecureApprovalsQuery } from "#lib/api/insecure.ts";
   import { HostsListState } from "#lib/components/hosts/hostsListState.svelte.ts";
+  import HostAgentLevels from "#lib/components/hosts/HostAgentLevels.svelte";
   import HostsTable from "#lib/components/hosts/HostsTable.svelte";
   import HostsFilters from "#lib/components/hosts/HostsFilters.svelte";
   import HostsActions from "#lib/components/hosts/HostsActions.svelte";
@@ -111,6 +112,8 @@
     onAdd={() => (addOpen = true)}
     onReviewAccess={reviewAccess}
   />
+
+  <HostAgentLevels />
 </PageShell>
 
 <NewHostSheet bind:open={addOpen} onOpenChange={(o) => { addOpen = o; if (!o) dropParams("add", "dialog"); }} />

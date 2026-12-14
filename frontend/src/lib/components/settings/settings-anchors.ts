@@ -36,8 +36,6 @@ const GROUP_OF_ID: Record<string, SettingsGroup> = {
   chatty: "agents",
   "cxx-rollout": "rollout",
   "wrapper-rollout": "rollout",
-  "rollout-protocol": "rollout",
-  "communicator-api": "rollout",
   rtk: "rollout",
   "speech-input": "rollout",
   retention: "retention",

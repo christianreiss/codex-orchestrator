@@ -4,7 +4,6 @@ section: Fleet operations
 order: 370
 category: Fleet operations
 summary: Dedicated device login, centralized renewal, quota windows, hook reception and opt-in gateway.
-verified: 2026-11-12
 sources: docs/interface-ckx.md
 ---
 

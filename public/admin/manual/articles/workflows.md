@@ -4,7 +4,6 @@ section: Fleet operations
 order: 380
 summary: Reusable instructions, autonomous agent collaboration, durable results and automatic improvement.
 tags: [workflows, runs, agents, reports, collaboration]
-verified: 2026-10-20
 sources: api/src/services/workflows.ts, api/src/services/workflows/contract.ts, api/src/services/workflow-run-group.ts, frontend/src/lib/api/workflows.ts
 ---
 

@@ -3,7 +3,6 @@ title: Keyboard shortcuts and API reference
 section: Integrations and reference
 order: 520
 summary: Keyboard shortcuts, the command palette and the inference API surfaces with their keys and routing.
-verified: 2026-12-04
 sources: api/src/routes/v1/index.ts, api/src/routes/anthropic-v1/index.ts, api/src/routes/grok-v1/index.ts, api/src/routes/health.ts, api/src/routes/admin/keys/openai.ts, api/src/routes/admin/keys/claude.ts, api/src/services/api-surfaces.ts, api/src/services/gateway-backends.ts, api/src/services/openai-keys.ts, api/src/routes/admin/keys/gateway-keys.ts, api/src/routes/admin/provider-keys/index.ts, api/src/services/provider-api-keys.ts, api/src/services/gateway-upstream/failover.ts, frontend/src/routes/(access)/api-keys/+page.svelte, frontend/src/lib/components/api-keys/GatewayKeysPanel.svelte, frontend/src/lib/components/api-keys/KeyRoutingDialog.svelte, frontend/src/lib/components/api-keys/gateway-model.ts, frontend/src/lib/components/api-keys/ExposedApisTable.svelte, frontend/src/lib/components/api-keys/NewKeyDialog.svelte, frontend/src/lib/components/provider-keys/ProviderKeysPanel.svelte, frontend/src/lib/components/provider-keys/ProviderKeyTable.svelte, frontend/src/lib/components/provider-keys/CreditCell.svelte, frontend/src/lib/components/provider-keys/CreditCorrectionDialog.svelte, frontend/src/lib/components/api-keys/tabs.ts, api/src/services/provider-credit/pricing.ts, api/src/services/gateway-upstream/meter.ts, api/src/services/api-key-routing.ts, frontend/src/lib/components/provider-keys/ProviderKeyDialog.svelte, frontend/src/routes/setup/+page.svelte, frontend/src/lib/utils/shortcuts.ts, frontend/src/routes/+layout.svelte, frontend/src/lib/components/shortcuts/ShortcutsModal.svelte, frontend/src/lib/components/command-palette/commands.ts, docs/interface-api.md
 ---
 
@@ -18,7 +17,7 @@ Single-key shortcuts pause while typing in an editable target (`input`, `textare
 | Key | Action |
 |-----|--------|
 | `Ctrl`/`Cmd` + `K` | Open/close the command palette |
-| `/` | Open the search modal (fuzzy search over hosts, projects, skills, users) |
+| `/` | Open the command palette (same as `Ctrl`/`Cmd` + `K`) |
 | `n` | New host — opens the "New host" sheet on `/hosts` |
 | `?` | Show the keyboard-shortcuts help modal |
 | `c` | Open or close Chatty (when Chatty is available to you) |

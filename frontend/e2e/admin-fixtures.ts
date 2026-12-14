@@ -846,6 +846,18 @@ export function fixture(pathname: string): Record<string, unknown> {
       };
     case "/admin/users":
       return { users: [] };
+    case "/admin/users/roles":
+      return {
+        roles: [
+          { id: "owner", label: "Owner", description: "Everything an admin may do, and the only role that can change owner accounts.", capabilities: ["hosts.read", "hosts.manage"] },
+          { id: "viewer", label: "Viewer", description: "Reads the console. Changes nothing except their own sign-in.", capabilities: ["hosts.read"] },
+        ],
+        capabilities: [
+          { id: "hosts.read", area: "Hosts", label: "See hosts" },
+          { id: "hosts.manage", area: "Hosts", label: "Change host settings and install commands" },
+        ],
+        authorization_mode: "strict",
+      };
     case "/admin/agent-messaging/state":
       return {
         enabled: true,

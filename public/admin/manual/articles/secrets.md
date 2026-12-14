@@ -4,7 +4,6 @@ section: Admin workspace
 order: 210
 summary: The fleet credential store: module switch, metadata table, audited reveal, host ownership, and the secret_* MCP tools.
 tags: [secrets, credentials, mcp]
-verified: 2026-10-17
 sources: api/src/routes/admin/secrets/index.ts, api/src/services/secrets.ts, api/src/services/mcp-tools.ts, api/src/security/capabilities.ts, api/src/security/route-capabilities.ts, frontend/src/routes/(access)/secrets/+page.svelte, frontend/src/lib/components/secrets/SecretsSection.svelte, frontend/src/lib/components/secrets/SecretsList.svelte, frontend/src/lib/components/secrets/NewSecretDialog.svelte, frontend/src/lib/api/secrets.ts, frontend/src/lib/ws/events.ts
 ---
 

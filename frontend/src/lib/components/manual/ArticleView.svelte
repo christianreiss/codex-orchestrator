@@ -115,9 +115,6 @@
         {#if summary?.section}
           <span class="rounded-md bg-secondary px-2 py-0.5 text-secondary-foreground">{summary.section}</span>
         {/if}
-        {#if meta.verified ?? summary?.verified}
-          <span>Verified {meta.verified ?? summary?.verified}</span>
-        {/if}
         {#each summary?.tags ?? [] as tag}
           <span class="rounded-md border border-border px-1.5 py-0.5">#{tag}</span>
         {/each}

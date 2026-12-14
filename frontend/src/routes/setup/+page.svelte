@@ -25,6 +25,7 @@
   import { ApiError } from "#lib/api/client.ts";
   import { AuthShell } from "#lib/components/page/index.ts";
   import { STEP_LABELS, stepMeta } from "#lib/components/setup/step-meta.ts";
+  import { stepMark } from "#lib/components/setup/step-marks.ts";
   import WizardShell from "#lib/components/setup/WizardShell.svelte";
   import type { WizardStepMeta } from "#lib/components/setup/WizardShell.svelte";
   import InfrastructureStep from "#lib/components/setup/InfrastructureStep.svelte";
@@ -65,6 +66,9 @@
   let enginesAnswered = $state(false);
   /** Furthest step reached, by id — hiding `auth` must not shift the marks. */
   let furthest = $state<SetupStep>("infrastructure");
+  /** Steps Skip was pressed on, and steps that were opened, this session. */
+  let skippedSteps = $state<SetupStep[]>([]);
+  let openedSteps = $state<SetupStep[]>([]);
   let hydrated = false;
   let finishing = $state(false);
 
@@ -100,7 +104,21 @@
     visible.map((id) => ({
       id,
       label: STEP_LABELS[id],
-      done: order(id) < order(furthest),
+      mark: data
+        ? stepMark(id, {
+            passed: order(id) < order(furthest),
+            skipped: new Set(skippedSteps),
+            opened: new Set(openedSteps),
+            ownerCreated: data.owner_created,
+            criticalComplete: data.critical_complete,
+            enginesAnswered: data.wizard.engines !== null,
+            credentialsVerified:
+              engines.length > 0 &&
+              engines.every((engine) => (data.credentials?.[engine] ?? (data.canonical_auth?.[engine] ? "verified" : "none")) === "verified"),
+            fleetDefaultsSaved: (data.next_actions ?? []).some((a) => a.id === "fleet_defaults" && a.complete),
+            hostCount: data.hosts?.total ?? 0,
+          })
+        : null,
       reachable: order(id) <= order(furthest),
     })),
   );
@@ -132,6 +150,7 @@
     let target: SetupStep = isSetupStep(fromUrl) ? fromUrl : resumed;
     if (target === "auth" && engines.length === 0) target = "defaults";
     current = target;
+    openedSteps = [target];
     // A deep link to an earlier step keeps what was already reached.
     furthest = later(furthest, later(target, resumed));
   });
@@ -161,6 +180,7 @@
 
   function navigate(step: SetupStep): void {
     current = step;
+    if (!openedSteps.includes(step)) openedSteps = [...openedSteps, step];
     furthest = later(furthest, step);
     syncUrl(step);
     record(progress(step));
@@ -191,6 +211,7 @@
    * first (a one-time link, an install command), so the wizard holds position.
    */
   async function next(): Promise<void> {
+    const leaving = current;
     switch (current) {
       case "owner": {
         if (!(await ownerStep?.submit())) return;
@@ -226,11 +247,13 @@
       default:
         break;
     }
+    skippedSteps = skippedSteps.filter((step) => step !== leaving);
     advance();
   }
 
   /** Skip moves on without answering — except where moving on needs a write. */
   async function skip(): Promise<void> {
+    if (!skippedSteps.includes(current)) skippedSteps = [...skippedSteps, current];
     switch (current) {
       case "engines":
         // Leave the previous answer (or the server default) in force.

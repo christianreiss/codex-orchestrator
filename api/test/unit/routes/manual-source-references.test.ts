@@ -209,3 +209,16 @@ describe('manual article frontmatter sources', () => {
     }
   });
 });
+
+describe('manual article front matter', () => {
+  it('carries no "verified" date: nothing checks one, so the manual does not claim it', () => {
+    const dated = readdirSync(ARTICLES)
+      .filter((name) => name.endsWith('.md'))
+      .filter((name) => {
+        const raw = readFileSync(resolve(ARTICLES, name), 'utf8');
+        const close = raw.indexOf('\n---', 3);
+        return close !== -1 && /^verified:/m.test(raw.slice(0, close));
+      });
+    expect(dated).toEqual([]);
+  });
+});

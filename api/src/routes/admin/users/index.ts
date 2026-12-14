@@ -7,6 +7,8 @@ import { createAdminAuthService } from '../../../services/admin-auth.js';
 import { createAdminUsersService } from '../../../services/admin-users.js';
 import { adminSpaHtmlPreHandler } from '../pages/static.js';
 import { bodyOf, checked, parseZod } from '../parse.js';
+import { renderRoleDocs } from '../../../security/role-docs.js';
+import { DEFAULT_AUTHORIZATION_MODE } from '../../../security/authorization-mode.js';
 
 /**
  * `/admin/users/*`. Every route is admin-authenticated; the index endpoint
@@ -53,6 +55,14 @@ export async function registerAdminUsersRoutes(
   // -----------------------------------------------------------------------
   app.get('/admin/users', { preHandler: [adminSpa, app.requireAdmin] }, async () => {
     return ok({ users: await users.list() });
+  });
+
+  // -----------------------------------------------------------------------
+  // GET /admin/users/roles: what each role may do, from the capability table.
+  // -----------------------------------------------------------------------
+  app.get('/admin/users/roles', { preHandler: [adminSpa, app.requireAdmin] }, async () => {
+    const mode = (await app.authorizationMode?.getMode()) ?? DEFAULT_AUTHORIZATION_MODE;
+    return ok({ ...renderRoleDocs(), authorization_mode: mode });
   });
 
   // -----------------------------------------------------------------------

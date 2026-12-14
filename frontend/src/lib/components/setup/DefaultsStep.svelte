@@ -16,7 +16,9 @@
    *
    * So codex is POSTed unconditionally — including when the operator answered
    * "none yet" on the engines step, because this is about MCP activation and not
-   * about credentials. Claude and Grok also persist defaults when selected.
+   * about credentials. The Codex pickers are only shown when Codex is a chosen
+   * engine; otherwise the catalog default is saved without asking. Claude, Grok
+   * and Kimi persist defaults when selected.
    *
    * The wizard's Skip calls `persist()` too, with whatever is selected — the
    * catalog defaults when nothing was touched — so skipping never leaves the
@@ -47,10 +49,12 @@
   // only says the values wait for it to come back.
   const fleet = useFleetEngines();
 
-  // Codex is always configured here; see the header comment.
+  // Codex is always saved here; see the header comment.
   const targets = untrack((): ModelDefaultsEngine[] =>
     ["codex", ...engines.filter((engine) => engine !== "codex")],
   );
+
+  const showCodex = untrack(() => engines.includes("codex"));
 
   const codexQuery = modelDefaultsQuery("codex");
   const claudeQuery = modelDefaultsQuery("claude");
@@ -236,9 +240,16 @@
       }}
     />
   {:else}
-    {@render engineBlock("codex", codexQuery.data)}
+    {#if showCodex}
+      {@render engineBlock("codex", codexQuery.data)}
+    {:else}
+      <p class="text-body-sm text-muted-foreground">
+        Codex is not one of your engines, so there is nothing to choose for it. The catalog default is saved and
+        writes the fleet client config that turns on skills, memory, projects and secrets.
+      </p>
+    {/if}
     {#if targets.includes("claude")}
-      <div class="border-t pt-4">
+      <div class={showCodex ? "border-t pt-4" : ""}>
         {@render engineBlock("claude", claudeQuery.data)}
       </div>
     {/if}

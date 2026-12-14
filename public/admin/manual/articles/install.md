@@ -4,7 +4,6 @@ section: Orientation
 order: 30
 summary: Installing with bin/install.sh, the nine-step first-run wizard and how the first hosts come online.
 tags: [getting-started]
-verified: 2026-10-17
 sources: README.md, bin/install.sh, docker-compose.yml, caddy/Caddyfile, api/src/env.ts, api/src/server.ts, api/src/db/schema.ts, api/src/db/baseline/schema.sql, api/src/routes/health.ts, api/src/routes/admin/setup/index.ts, api/src/services/setup-status.ts, api/src/services/setup-wizard.ts, api/src/services/admin-users.ts, api/src/services/wrapper-signing-key.ts, api/src/services/wrapper-bin-registry.ts, api/src/security/keyring.ts, api/src/ops/setup-signing-key.ts, frontend/src/routes/setup/+page.svelte, frontend/src/lib/components/setup/SeedAuthPanel.svelte, frontend/src/lib/components/dashboard/OnboardingNotice.svelte, wrappers/Makefile
 ---
 

@@ -1075,7 +1075,9 @@ test("the Library type filter switches from Skills to Agent rules with a legacy 
 
   await expect(page).toHaveURL(/\/admin\/library\/agent-rules$/);
   await expect(page.getByRole("heading", { name: "Agent rules", level: 1, exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Preview effective draft" })).toBeEnabled();
+  // The host and engine pickers live in the live preview, there is no separate preview button.
+  await expect(page.getByRole("button", { name: "Preview effective draft" })).toHaveCount(0);
+  await expect(page.getByRole("combobox", { name: "Host for rendered AGENTS preview" })).toBeVisible();
   expect(pageErrors).toEqual([]);
 });
 
@@ -1089,14 +1091,13 @@ test("rendered AGENTS preview is a document and copies its exact Markdown", asyn
   await expect(page.getByRole("switch", { name: "Security and trust boundaries" })).toBeChecked();
   await page.getByRole("switch", { name: "Security and trust boundaries" }).click();
   await expect(page.getByRole("switch", { name: "Security and trust boundaries" })).not.toBeChecked();
-  await page.getByRole("button", { name: "Preview effective draft" }).click();
 
-  const dialog = page.getByRole("dialog", { name: "Effective AGENTS.md draft" });
-  await expect(dialog).toBeVisible();
-  const document = dialog.getByRole("article", { name: "Effective AGENTS.md draft document" });
+  const dialog = page.getByRole("region", { name: "Live preview" });
+  await expect(dialog.getByRole("heading", { name: /^Effective AGENTS\.md for / })).toBeVisible();
+  const document = dialog.getByRole("article", { name: "Effective AGENTS.md preview document" });
   await expect(document.getByRole("heading", { name: "Fleet policy", level: 2 })).toBeVisible();
   await expect(document.getByText("Preserve unrelated changes.")).toBeVisible();
-  await expect(document.getByRole("region", { name: "Rendered AGENTS.md content" })).toHaveAttribute(
+  await expect(document.getByRole("region", { name: "Effective AGENTS.md preview content" })).toHaveAttribute(
     "tabindex",
     "0",
   );
@@ -1440,10 +1441,9 @@ test("account tabs preserve drafts, deep links and browser history", async ({ pa
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/admin/account");
   await expect(page.getByRole("heading", { name: "Account", level: 1 })).toBeVisible();
-  await expect(page.getByRole("tab", { selected: true })).toHaveText("Profile");
-  await expect(page.getByRole("heading", { name: "Security", level: 2 })).not.toBeVisible();
-  await page.getByRole("tab", { name: "Security", exact: true }).click();
-  await expect(page).toHaveURL(/#security$/);
+  // Who is signed in is a header above the tabs, not a tab of its own.
+  await expect(page.getByRole("tab", { name: "Profile" })).toHaveCount(0);
+  await expect(page.getByRole("tab", { selected: true })).toHaveText("Security");
   await expect(page.getByLabel("Current password")).not.toBeVisible();
   await page.locator("summary").filter({ hasText: "Change password" }).click();
   await page.getByLabel("Current password").fill("draft-password");
@@ -1466,13 +1466,15 @@ test("account tabs preserve drafts, deep links and browser history", async ({ pa
     await expect(page.getByRole("tab", { name: "Devices", exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }
-  await page.getByRole("tab", { name: "Profile", exact: true }).focus();
+  await page.getByRole("tab", { name: "Security", exact: true }).focus();
   await page.keyboard.press("ArrowRight");
-  await expect(page.getByRole("tab", { name: "Security", exact: true })).toBeFocused();
+  await expect(page.getByRole("tab", { name: "Appearance", exact: true })).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("tab", { selected: true })).toHaveText("Security");
+  await expect(page.getByRole("tab", { selected: true })).toHaveText("Appearance");
   await page.goto("/admin/account#unknown");
-  await expect(page.getByRole("tab", { selected: true })).toHaveText("Profile");
+  await expect(page.getByRole("tab", { selected: true })).toHaveText("Security");
+  await page.goto("/admin/account#profile");
+  await expect(page.getByRole("tab", { selected: true })).toHaveText("Security");
 });
 
 test("the user menu reaches each account section", async ({ page }) => {

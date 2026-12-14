@@ -1,28 +1,23 @@
 <script lang="ts">
-  /** Who is signed in. Read-only: the API offers no self-service profile edit. */
+  /**
+   * Who is signed in, as the header above the account tabs. Read-only: the API
+   * offers no self-service profile edit, so there is nothing to put in a tab.
+   * The role reads as People writes it.
+   */
+  import RoleBadge from "#lib/components/users/RoleBadge.svelte";
   import { authStore } from "#lib/stores/auth.ts";
 
   const user = $derived($authStore.user);
   const roles = $derived($authStore.roles);
-  const rows = $derived(
-    [
-      { label: "Username", value: user?.username },
-      { label: "Email", value: user?.email },
-      { label: "Role", value: roles.length ? roles.join(", ") : null },
-    ].filter((row) => row.value),
-  );
+  const identity = $derived([user?.username, user?.email].filter(Boolean) as string[]);
 </script>
 
-{#if user?.name || rows.length}
-  {#if user?.name}
-    <p class="mb-5 break-words text-h2">{user.name}</p>
-  {/if}
-  <dl class="grid grid-cols-1 sm:grid-cols-[7rem_1fr] gap-x-4 gap-y-2 text-body">
-    {#each rows as row (row.label)}
-      <dt class="text-body-sm text-muted-foreground">{row.label}</dt>
-      <dd class="mb-2 min-w-0 break-words sm:mb-0">{row.value}</dd>
-    {/each}
-  </dl>
-{:else}
-  <p class="text-body-sm text-muted-foreground">Signed-in user details are not available.</p>
+{#if user?.name || identity.length || roles.length}
+  <div class="flex flex-wrap items-center gap-x-3 gap-y-1" aria-label="Signed in as">
+    {#if user?.name}<p class="min-w-0 break-words text-h2">{user.name}</p>{/if}
+    {#each roles as role (role)}<RoleBadge {role} />{/each}
+    {#if identity.length}
+      <p class="w-full min-w-0 break-words text-body-sm text-muted-foreground">{identity.join(" · ")}</p>
+    {/if}
+  </div>
 {/if}

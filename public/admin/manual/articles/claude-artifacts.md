@@ -4,7 +4,6 @@ section: Admin workspace
 order: 170
 summary: Claude-native collections: editing each kind, its frontmatter, and how clx writes and prunes them on hosts.
 tags: [claude, subagents, commands, output-styles]
-verified: 2026-12-14
 sources: api/src/routes/admin/config/index.ts, api/src/services/claude-artifacts.ts, api/src/services/claude-frontmatter.ts, api/src/services/host-claude-artifacts.ts, api/src/routes/auth/index.ts, api/src/security/route-capabilities.ts, frontend/src/routes/(library)/library/+page.svelte, frontend/src/routes/(library)/library/[type]/[name]/+page.svelte, frontend/src/lib/components/library/ArtifactEditor.svelte, frontend/src/lib/components/library/LibraryList.svelte, frontend/src/lib/api/claudeArtifacts.ts, frontend/src/lib/constants/models.ts, wrappers/cxx/internal/persona/claude/lifecycle/collections.go
 ---
 

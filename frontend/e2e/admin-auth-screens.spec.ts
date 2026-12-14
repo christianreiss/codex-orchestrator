@@ -39,8 +39,8 @@ test("the sign-in page downloads none of the signed-in console", async ({ page }
   await page.waitForLoadState("networkidle");
   const bodies = await Promise.all(scripts);
   expect(bodies.length).toBeGreaterThan(0);
-  // One string each from the shell, Chatty, the command palette and the search modal.
-  for (const marker of ["Skip to content", "Open Chatty", "Search fleet or run a command", "Search hosts, projects, skills, users"]) {
+  // One string each from the shell, Chatty and the command palette.
+  for (const marker of ["Skip to content", "Open Chatty", "Search fleet or run a command"]) {
     expect(bodies.some((body) => body.includes(marker)), marker).toBe(false);
   }
 });
