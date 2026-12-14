@@ -189,3 +189,38 @@ test("scopes say who asked, when a move is stuck or withdrawn, and a refused swi
     "Claude Gamma's login could not be proven just now (the provider rejected the login; its last check is older than 30 minutes). Nothing moved.",
   );
 });
+
+test("a stuck scope offers the two remedies it names, and its engine tab counts it", async ({ page }) => {
+  const at = new Date(Date.now() - 10 * 60_000).toISOString();
+  const quiet = { pausable: true, blocked_by: [], round: null, last: null, retry_at: null };
+  await fixtures(page, {
+    scopes: [{
+      host_id: 2, host_fqdn: "stuck.test", scope_id: "scope-2", account_id: 1, account_label: "Claude Alpha", binding_generation: 3, sessions: 2, bound_at: at,
+      bound_reason: "policy", previous_account_id: null, account_switch: null, pause: quiet, last_withdrawal: null,
+      attention: { kind: "no_proven_target", at, bound_proof_gap: "login_required" },
+    }],
+  });
+  await page.route("**/admin/auth/status", (route) => route.fulfill({ json: { status: "ok", data: { authenticated: true, enforced: true, user: { id: 1, name: "Operator", username: "operator", access_level: "owner" }, roles: ["owner"], capabilities: ["auth.manage", "auth.login", "auth.read_metadata"] } } }));
+  await page.goto("/admin/accounts");
+  // Alpha itself reads fine, so no account row flags it: the tab counts the stuck scope.
+  await expect(page.getByRole("tab", { name: /Claude/ }).getByTestId("engine-tab-state")).toContainText("1 needs you");
+  const attention = page.getByTestId("scope-attention");
+  await attention.getByRole("button", { name: "Verify another account" }).click();
+  await expect(page.locator("#accounts-claude")).toBeInViewport();
+  await attention.getByRole("button", { name: "Sign in…" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Claude Alpha");
+});
+
+test("without the sign-in capability a stuck scope still offers verifying another account, not Sign in", async ({ page }) => {
+  const at = new Date(Date.now() - 10 * 60_000).toISOString();
+  await fixtures(page, {
+    scopes: [{
+      host_id: 2, host_fqdn: "stuck.test", scope_id: "scope-2", account_id: 1, account_label: "Claude Alpha", binding_generation: 3, sessions: 2, bound_at: at,
+      bound_reason: "policy", previous_account_id: null, account_switch: null, pause: { pausable: true, blocked_by: [], round: null, last: null, retry_at: null }, last_withdrawal: null,
+      attention: { kind: "no_proven_target", at, bound_proof_gap: "login_required" },
+    }],
+  });
+  await page.goto("/admin/accounts");
+  await expect(page.getByTestId("scope-attention").getByRole("button", { name: "Verify another account" })).toBeVisible();
+  await expect(page.getByTestId("scope-attention").getByRole("button", { name: "Sign in…" })).toHaveCount(0);
+});

@@ -23,6 +23,7 @@
   import AccountDialogs, { type AccountDialog } from "#lib/components/accounts/AccountDialogs.svelte";
   import AccountPolicy from "#lib/components/accounts/AccountPolicy.svelte";
   import AccountScopes from "#lib/components/accounts/AccountScopes.svelte";
+  import { stuckScopeCount } from "#lib/components/accounts/account-policy.ts";
   import PacePanel from "#lib/components/accounts/PacePanel.svelte";
   import QuotaStops from "#lib/components/accounts/QuotaStops.svelte";
   import {
@@ -90,12 +91,15 @@
     const timer = setInterval(() => { now = Date.now(); }, 60_000);
     return () => clearInterval(timer);
   });
+  // Claude's scopes stuck for want of a proven account count with its sign-ins: the operator has to act on them too.
+  const scopes = createQuery(() => ({ queryKey: accountsKeys.scopes("claude"), queryFn: () => accountsApi.scopes("claude"), enabled: $fleet.isEnabled("claude") }));
+  const stuckScopes = $derived(stuckScopeCount(scopes.data, (id) => { const account = accounts.find((a) => a.id === id); return !account || needsAttention(account); }));
   const facts = (engine: Engine): PoolFacts => {
     const entry = poolsByEngine.get(engine);
     const next = entry ? poolResets({ usable: entry.accounts.filter((account) => account.state === "enabled") }, now)[0] : undefined;
     return {
       engine, label: ENGINE_META[engine].label, accounts: engineAccounts(engine).length, usable: entry?.usable.length ?? 0,
-      attention: engineAccounts(engine).filter(needsAttention).length, nearQuota: entry?.nearQuota ?? false, pooled: entry?.pooled ?? false,
+      attention: engineAccounts(engine).filter(needsAttention).length + (engine === "claude" ? stuckScopes : 0), nearQuota: entry?.nearQuota ?? false, pooled: entry?.pooled ?? false,
       pace: paced.get(engine) ?? null, nextReset: next ? Date.parse(next.at) : null,
     };
   };
@@ -185,6 +189,7 @@
     handledLogin = raw;
     if (param?.kind === "new") {
       if (canManage && !addDisabled) dialog = { kind: "add", signIn: true };
+      else if (!canManage) toast.info(`Adding an account needs ${"auth.manage"}.`);
     } else if (param?.kind === "renew") {
       const target = accounts.find((account) => account.id === param.accountId && account.state !== "removing");
       if (target && canManage) dialog = { kind: "renew", account: target };
@@ -267,6 +272,7 @@
     <Toolbar bind:search={filterState.values.q} searchPlaceholder="Search accounts" count={countLabel} filtersActive={filtersOn} onClearFilters={clearFilters} />
   {/if}
 
+  <div id={`accounts-${engine}`} class="scroll-mt-20">
   <DataTable
     reflow
     sticky={false}
@@ -295,11 +301,12 @@
     {/snippet}
     {#snippet row(account)}{@render accountRow(account, engine === "claude")}{/snippet}
   </DataTable>
+  </div>
 
   <PacePanel engines={[engine]} policyEngine={engine} />
 
   {#if engine === "claude"}
-    <AccountScopes engine="claude" accounts={accounts} {canManage} />
+    <AccountScopes engine="claude" accounts={accounts} {canManage} {canLogin} onSignIn={(account) => (dialog = { kind: "renew", account })} />
   {/if}
   {#key engine}<AccountPolicy {engine} {canManage} />{/key}
 {/snippet}

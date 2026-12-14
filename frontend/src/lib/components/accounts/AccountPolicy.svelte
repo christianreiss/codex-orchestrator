@@ -121,7 +121,8 @@
   const facts = $derived(query.data ? [
     ...policyFacts(query.data),
     ...(!always && liveBaseline !== null ? [liveBaseline ? "Live switching on" : "Live switching off"] : []),
-    ...(always && query.data.auto_drain !== undefined ? [query.data.auto_drain ? "Auto-drain on" : "Auto-drain off"] : []),
+    // Auto-drain starts only under the automatic mode, so a stored "on" under Manual does nothing.
+    ...(always && query.data.auto_drain !== undefined ? [query.data.auto_drain ? (query.data.mode === "manual" ? "Auto-drain on (inactive under Manual)" : "Auto-drain on") : "Auto-drain off"] : []),
   ] : []);
   const label = $derived(ENGINE_META[engine].label);
 </script>
@@ -264,7 +265,7 @@
             <Switch
               checked={draft.auto_drain === true}
               onCheckedChange={(on) => edit({ auto_drain: on })}
-              disabled={!canManage || save.isPending}
+              disabled={!canManage || save.isPending || draft.mode === "manual"}
               aria-labelledby={`${prefix}-auto-drain-label`}
               aria-describedby={`${prefix}-auto-drain-hint`}
             />
@@ -278,7 +279,7 @@
             <div class="grid gap-1">
               <span id={`${prefix}-live-label`} class="text-body-sm font-medium">Live switching</span>
               <p id={`${prefix}-live-hint`} class="text-body-sm text-muted-foreground">
-                On by default, but not verified with two real accounts on this installation. When on, running {label} sessions whose wrapper can switch are moved to another account by the policy; a move that needs a backend restart happens only when the account cannot carry on or somebody asks for it. Off: the account changes at the next launch only. Today no {label} wrapper can switch yet, so this has no effect until one can.
+                On by default, but not verified with two real accounts on this installation. When on, running {label} sessions whose wrapper can switch are moved to another account by the policy; a move that needs a backend restart happens only when the account cannot carry on or somebody asks for it. Off: the account changes at the next launch only. Sessions whose wrapper can switch (cxx 0.9.222 or newer: Codex with its receiver attached, Grok, Kimi) move; others change at their next launch.
               </p>
             </div>
             <Switch

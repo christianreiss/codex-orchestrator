@@ -220,3 +220,16 @@ export function scopePauseStatus(scope: ScopePauseInput): { tone: "active" | "bl
   }
   return null;
 }
+
+/**
+ * Scopes stuck for want of a proven account whose bound account the list does not already flag.
+ * Such a scope needs the operator (sign in again, or verify another account) yet no account row
+ * says so, so it counts toward the engine's tab on top of the accounts that need a sign-in.
+ */
+export function stuckScopeCount(
+  scopes: ReadonlyArray<{ account_id: number; attention?: { kind: string } | null }> | undefined,
+  alreadyCounted: (accountId: number) => boolean,
+): number {
+  // A failed or malformed read counts nothing: the tab must never break on it.
+  return (Array.isArray(scopes) ? scopes : []).filter((scope) => scope.attention?.kind === "no_proven_target" && !alreadyCounted(scope.account_id)).length;
+}

@@ -463,6 +463,17 @@ test("auto-drain before the weekly reset is a Claude policy switch saved with th
   await expect(page.getByTestId("policy-summary")).toContainText("Auto-drain off");
 });
 
+test("auto-drain stored on under the Manual policy is called inactive, and its switch is off", async ({ page }) => {
+  await fixtures(page);
+  await page.route("**/admin/accounts/policy/claude", (route) =>
+    route.fulfill({ json: { status: "ok", data: { mode: "manual", strategy: "reset_aware", spread: "normal", spread_points: 20, soft_ceiling: 95, hard_ceiling: 100, min_dwell_minutes: 15, auto_drain: true } } }));
+  await page.goto("/admin/accounts");
+  await expect(page.getByTestId("policy-summary")).toContainText("Auto-drain on (inactive under Manual)");
+  await page.getByRole("button", { name: "Change policy" }).click();
+  await expect(page.getByRole("switch", { name: "Auto-drain before reset" })).toBeDisabled();
+  await expect(page.getByText("It needs the automatic mode.")).toBeVisible();
+});
+
 for (const mobile of [false, true]) {
   test(`pausing sessions for a switch is its own choice and each scope says where it stands (${mobile ? "mobile" : "desktop"})`, async ({ page }, testInfo) => {
     if (mobile) await page.setViewportSize({ width: 320, height: 900 });

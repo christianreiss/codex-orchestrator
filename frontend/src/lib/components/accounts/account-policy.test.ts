@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 const mod: string = "./account-policy.ts";
-const { boundReasonText, ceilingsFrom, policyFacts, policyIssues, scopePauseStatus, switchReasonText, switchTargets, usesCeilings, withdrawalText, SPREAD_POINTS, STRATEGY_OPTIONS } = (await import(mod)) as typeof import("./account-policy");
+const { stuckScopeCount, boundReasonText, ceilingsFrom, policyFacts, policyIssues, scopePauseStatus, switchReasonText, switchTargets, usesCeilings, withdrawalText, SPREAD_POINTS, STRATEGY_OPTIONS } = (await import(mod)) as typeof import("./account-policy");
 
 const base = { mode: "auto", strategy: "exhaust", soft_ceiling: 90, hard_ceiling: 99, min_dwell_minutes: 15 } as const;
 
@@ -143,5 +143,16 @@ describe("scope switch reasons and withdrawals", () => {
   it("marks a target whose login is checked first", () => {
     const options = switchTargets([{ id: 1, engine: "claude", label: "A", state: "enabled", verification_state: "verified" }, { id: 2, engine: "claude", label: "B", state: "enabled", verification_state: "verified", proven: false }], "claude", 1);
     assert.deepEqual(options, [{ value: "2", label: "B, login checked first" }]);
+  });
+});
+
+describe("stuckScopeCount", () => {
+  const stuck = { attention: { kind: "no_proven_target" } };
+  it("counts a stuck scope whose account is not already flagged", () => {
+    const scopes = [{ account_id: 1, ...stuck }, { account_id: 2, ...stuck }, { account_id: 3, attention: null }, { account_id: 4 }];
+    assert.equal(stuckScopeCount(scopes, () => false), 2);
+    assert.equal(stuckScopeCount(scopes, (id) => id === 1), 1);
+    assert.equal(stuckScopeCount(undefined, () => false), 0);
+    assert.equal(stuckScopeCount({} as never, () => false), 0);
   });
 });

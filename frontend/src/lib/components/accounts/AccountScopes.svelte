@@ -18,8 +18,16 @@
   import { boundReasonText, scopePauseStatus, switchReasonText, switchTargets, withdrawalText } from "./account-policy";
   import { displayName, proofGapText, unprovenMoveMessage } from "./account-state";
 
-  type Props = { engine: Engine; accounts: readonly ProviderAccount[]; canManage: boolean };
-  let { engine, accounts, canManage }: Props = $props();
+  type Props = {
+    engine: Engine;
+    accounts: readonly ProviderAccount[];
+    canManage: boolean;
+    /** Opens the bound account's sign-in, the same dialog as the row's own button. */
+    onSignIn?: (account: ProviderAccount) => void;
+    /** The sign-in needs `auth.login`; without it the action is not offered. */
+    canLogin?: boolean;
+  };
+  let { engine, accounts, canManage, onSignIn, canLogin = false }: Props = $props();
 
   const qc = useQueryClient();
   const query = createQuery(() => {
@@ -37,6 +45,9 @@
     const account = accounts.find((a) => a.id === id);
     return account ? displayName(account) : `#${id}`;
   };
+
+  const accountOf = (id: number) => accounts.find((a) => a.id === id);
+  const toAccounts = (): void => document.getElementById(`accounts-${engine}`)?.scrollIntoView({ block: "start" });
 
   const rowKey = (scope: AccountScope) => `${scope.host_id}:${scope.scope_id}`;
   const change = createMutation(() => ({
@@ -95,6 +106,13 @@
               <span class="text-caption text-foreground">
                 {scope.account_label} cannot carry on{scope.attention.bound_proof_gap ? ` (${proofGapText(scope.attention.bound_proof_gap)})` : ""}, and no other account's login is proven, so the sessions stay where they are. Sign in again, or verify another account.
                 Raised <Timestamp value={scope.attention.at} />.
+              </span>
+              <!-- Both remedies the sentence names, on the row that raises it. -->
+              <span class="flex flex-wrap gap-2">
+                {#if canManage && canLogin && onSignIn && accountOf(scope.account_id)}
+                  <Button size="sm" variant="outline" onclick={() => onSignIn(accountOf(scope.account_id)!)}>Sign in…</Button>
+                {/if}
+                <Button size="sm" variant="outline" onclick={toAccounts}>Verify another account</Button>
               </span>
             </div>
           {/if}

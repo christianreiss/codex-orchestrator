@@ -4,7 +4,8 @@
    * on from here: the server lists only stops a resume can continue (a live session with its
    * receiver, or an ended one a resident daemon brings back) and resumes already running. A stop
    * whose agent is gone, or that only a command on the host could resume, is not listed. Nothing
-   * listed: no section at all. "Mark handled" closes a stop.
+   * to act on: no section at all. Only open stops are listed, the same ones Overview counts; stops a
+   * resume is already carrying on heal themselves and are one muted line. "Mark handled" closes a stop.
    */
   import { resolve } from "$app/paths";
   import { createMutation, useQueryClient } from "@tanstack/svelte-query";
@@ -50,19 +51,24 @@
     onSettled: () => { void qc.invalidateQueries({ queryKey: quotaStopsKeys.all() }); },
   }));
 
-  const stops = $derived(query.data?.stops ?? []);
+  const stops = $derived((query.data?.stops ?? []).filter(isOpenStop));
+  // Resumes already running need nothing from the operator, so they are counted, not listed.
+  const recovering = $derived((query.data?.stops ?? []).filter((stop) => stop.state === "recovering").length);
   const plan = $derived(resuming ? quotaStopResumePlan(resuming) : null);
   const agentName = (stop: QuotaStop) => stop.agent.launch_name ?? stop.native_session_id.slice(0, 8);
   const openResume = (stop: QuotaStop) => { error = null; requestId = crypto.randomUUID(); resuming = stop; };
   // The row's one action is a visible button (like "Sign in…" on an account); the menu keeps the rest.
   function stopActions(stop: QuotaStop): RowAction[] {
-    const live = stop.state === "open" || stop.state === "recovering";
+    const live = stop.state === "open";
     return live ? [{ label: "Mark handled", onClick: () => { error = null; dismissing = stop; } }] : [];
   }
   const engineName = (stop: QuotaStop) => (stop.engine in ENGINE_META ? ENGINE_META[stop.engine as keyof typeof ENGINE_META].label : stop.engine);
 </script>
 
 <!-- Only something to act on is shown; a load failure still says so, without claiming that any session stopped. -->
+{#if canRead && stops.length === 0 && !query.isError && recovering > 0}
+  <p class="text-body-sm text-muted-foreground" data-testid="quota-stops-recovering">{recovering === 1 ? "1 stopped session is" : `${recovering} stopped sessions are`} resuming on its own.</p>
+{/if}
 {#if canRead && (stops.length > 0 || query.isError)}
   {@const unread = query.isError && stops.length === 0}
   <Section
@@ -123,6 +129,9 @@
         </Table.Row>
       {/snippet}
     </DataTable>
+    {#if recovering > 0}
+      <p class="mt-2 text-body-sm text-muted-foreground" data-testid="quota-stops-recovering">{recovering === 1 ? "1 more stopped session is" : `${recovering} more stopped sessions are`} resuming on its own.</p>
+    {/if}
   </Section>
 {/if}
 

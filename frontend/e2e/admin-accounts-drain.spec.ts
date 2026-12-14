@@ -207,7 +207,36 @@ test("stopped sessions offer a remote resume or the command to run by hand", asy
   dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "Resume session" }).click();
   await expect.poll(() => writes.find((w) => w.path === "/admin/quota-stops/s2/resume")?.body).toMatchObject({ expected_version: 3, client_request_id: expect.stringMatching(/^[0-9a-f-]{36}$/) });
-  await expect(section).toContainText("Continuing after the switch or reset");
+  // A resume that is already carrying on heals itself: it leaves the list and is one muted line.
+  await expect(section.getByRole("button", { name: "Resume Live agent" })).toHaveCount(0);
+  await expect(section.getByTestId("quota-stops-recovering")).toHaveText("1 more stopped session is resuming on its own.");
+  await expect(section).not.toContainText("Continuing after the switch or reset");
+});
+
+test("only resumes already under way: no section, one muted line, nothing to act on", async ({ page }) => {
+  await fixtures(page, "claude", null, 95, 95, activeDrain, true);
+  await page.route("**/admin/quota-stops", (route) =>
+    ["fetch", "xhr"].includes(route.request().resourceType())
+      ? route.fulfill({ json: { status: "ok", data: { stops: [{ ...stop("s3", "Live agent", "continue", null), state: "recovering", resume_mode: "continue" }, { ...stop("s4", "Other agent", "continue", null), state: "recovering", resume_mode: "continue" }], open_count: 0, recovering_count: 2, server_time: "2026-11-28T10:00:00Z" } } })
+      : route.fallback(),
+  );
+  await page.goto("/admin/accounts");
+  await expect(rowOf(page, /^Claude Alpha/)).toBeVisible();
+  await expect(page.locator("#quota-stops")).toHaveCount(0);
+  await expect(page.getByTestId("quota-stops-recovering")).toHaveText("2 stopped sessions are resuming on its own.");
+});
+
+test("live switching help names the wrappers that can switch instead of saying none can", async ({ page }) => {
+  await fixtures(page, "codex", true);
+  await page.route("**/admin/accounts/policy/codex", (route) =>
+    ["fetch", "xhr"].includes(route.request().resourceType())
+      ? route.fulfill({ json: { status: "ok", data: { mode: "auto", strategy: "balanced", spread: "normal", spread_points: 20, soft_ceiling: 90, hard_ceiling: 96, min_dwell_minutes: 15 } } })
+      : route.fallback(),
+  );
+  await page.goto("/admin/accounts?engine=codex");
+  await page.getByRole("button", { name: "Change policy" }).click();
+  await expect(page.getByText("Sessions whose wrapper can switch (cxx 0.9.222 or newer: Codex with its receiver attached, Grok, Kimi) move; others change at their next launch.")).toBeVisible();
+  await expect(page.getByText("no Codex wrapper can switch yet")).toHaveCount(0);
 });
 
 test("no stopped session to act on shows no section at all", async ({ page }) => {
