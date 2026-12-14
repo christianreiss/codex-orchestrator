@@ -9,16 +9,28 @@
     createBrowserOsMcpToggleMutation,
     createVipToggleMutation,
   } from "#lib/api/hosts.ts";
-  import type { HostDetail } from "#lib/api/types.ts";
+  import type { HostDetail, HostDetailResponse } from "#lib/api/types.ts";
   import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
   import { authStore } from "#lib/stores/auth.ts";
   import { missingCapabilityReason } from "#lib/auth/capabilities.ts";
+  import ChoiceRow from "./ChoiceRow.svelte";
+  import ReadOnlyNote from "./ReadOnlyNote.svelte";
   import ToggleRow from "../ToggleRow.svelte";
   import { runQuiet } from "./actions";
   import { VIP_LABEL, VIP_NOTE, VIP_SPAWN_NOTE } from "../vip";
 
-  type Props = { host: HostDetail; id: string };
-  let { host, id }: Props = $props();
+  type Props = { host: HostDetail; id: string; overview?: HostDetailResponse["overview"] };
+  let { host, id, overview }: Props = $props();
+  const canManage = $derived($authStore.can("hosts.manage"));
+
+  type UpdateMode = "fleet" | "on" | "off";
+  const updateMode = $derived<UpdateMode>(host.auto_update_override == null ? "fleet" : host.auto_update_override ? "on" : "off");
+  const UPDATE_MODES = $derived<Array<{ id: UpdateMode; label: string }>>([
+    { id: "fleet", label: overview ? `Fleet default (${overview.auto_update_enabled ? "on" : "off"})` : "Fleet default" },
+    { id: "on", label: "Always" },
+    { id: "off", label: "Never" },
+  ]);
+  const setUpdate = (mode: UpdateMode): Promise<void> => runQuiet(autoUpdate.mutateAsync({ id, value: mode === "fleet" ? null : mode === "on" }));
 
   const qc = useQueryClient();
   const vip = createVipToggleMutation(qc);
@@ -60,20 +72,21 @@
 
 <div>
   <h3 class="mb-1 text-h2">Fleet behaviour and integrations</h3>
+  {#if !canManage}<ReadOnlyNote capability="hosts.manage" />{/if}
   <ToggleRow
     label={VIP_LABEL}
     note={[VIP_NOTE, spawn.data?.enabled ? VIP_SPAWN_NOTE : null, !host.vip && !canGrantVip ? missingCapabilityReason("hosts.security_transition") : null].filter(Boolean).join(" ")}
     checked={host.vip}
-    disabled={!host.vip && !canGrantVip}
+    disabled={!canManage || (!host.vip && !canGrantVip)}
     controlled
     onchange={changeVip}
   />
   {#if spawn.data?.enabled}
     <a href={resolve("settings?group=hosts#host-spawn")} class="text-body-sm text-primary underline-offset-2 hover:underline">System Spawn setting</a>
   {/if}
-  <ToggleRow label="Update automatically" note="Auto-update: the host agent and engine CLIs follow the fleet target versions." checked={host.effective_auto_update_enabled} onchange={(v) => runQuiet(autoUpdate.mutateAsync({ id, value: v }))} />
-  <ToggleRow label="Try new host-agent versions early" note="cxx rollout canary: receives each staged rollout before every wave." checked={host.wrapper_canary ?? false} onchange={(v) => runQuiet(canary.mutateAsync({ hostId: Number(id), enabled: v }))} />
-  <ToggleRow label="BrowserOS MCP" note="Adds the BrowserOS MCP server to each engine assigned to this host." checked={host.browseros_mcp_enabled} onchange={(v) => runQuiet(browserOs.mutateAsync({ id, value: v }))} />
+  <ChoiceRow label="Update automatically" note="Auto-update: the host agent and engine CLIs follow the fleet target versions." value={updateMode} options={UPDATE_MODES} disabled={!canManage || autoUpdate.isPending} onselect={setUpdate} />
+  <ToggleRow label="Try new host-agent versions early" note="cxx rollout canary: receives each staged rollout before every wave." checked={host.wrapper_canary ?? false} disabled={!canManage} onchange={(v) => runQuiet(canary.mutateAsync({ hostId: Number(id), enabled: v }))} />
+  <ToggleRow label="BrowserOS MCP" note="Adds the BrowserOS MCP server to each engine assigned to this host." checked={host.browseros_mcp_enabled} disabled={!canManage} onchange={(v) => runQuiet(browserOs.mutateAsync({ id, value: v }))} />
 </div>
 
 <ConfirmDialog

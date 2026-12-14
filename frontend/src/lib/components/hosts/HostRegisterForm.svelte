@@ -13,7 +13,7 @@
   export const HOST_OPTIONS: { id: HostOption; key: string; label: string; desc: string }[] = [
     { id: "trusted", key: "1", label: "Trusted", desc: "Never asks for access" },
     { id: "curl_insecure", key: "2", label: "Skip TLS verification", desc: "For self-signed certificates" },
-    { id: "temporary", key: "3", label: "Temporary", desc: "Expires after 2 hours" },
+    { id: "temporary", key: "3", label: "Temporary", desc: "Removed 2 hours after its last contact" },
     { id: "vip", key: "4", label: VIP_LABEL, desc: VIP_NOTE },
     { id: "daemon", key: "9", label: "Remote sessions (Linux service)", desc: "Start agent sessions from the console" },
   ];

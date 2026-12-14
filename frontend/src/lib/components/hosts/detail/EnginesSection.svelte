@@ -7,7 +7,9 @@
   import { createHostEnginesMutation, hostEngines } from "#lib/api/hosts.ts";
   import type { HostDetail, HostEngine } from "#lib/api/types.ts";
   import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
-  import { hostEngineInfo } from "../hostEngineInfo";
+  import { engineRowNote, hostEngineInfo } from "../hostEngineInfo";
+  import { authStore } from "#lib/stores/auth.ts";
+  import ReadOnlyNote from "./ReadOnlyNote.svelte";
   import ToggleRow from "../ToggleRow.svelte";
   import { runQuiet } from "./actions";
 
@@ -18,26 +20,6 @@
   const mutation = createHostEnginesMutation(useQueryClient());
   const assigned = $derived(hostEngines(host) as HostEngine[]);
 
-  function installed(engine: HostEngine): string | null {
-    if (engine === "claude") return host.claude_client_version;
-    if (engine === "grok") return host.grok_client_version ?? null;
-    if (engine === "kimi") return host.kimi_client_version ?? null;
-    return host.client_version;
-  }
-  function pinned(engine: HostEngine): string | null {
-    if (engine === "claude") return host.claude_client_version_override;
-    if (engine === "grok") return host.grok_client_version_override ?? null;
-    if (engine === "kimi") return host.kimi_client_version_override ?? null;
-    return host.client_version_override;
-  }
-  function note(engine: HostEngine): string {
-    const version = installed(engine);
-    const pin = pinned(engine);
-    return [
-      version ? `Version ${version}` : assigned.includes(engine) ? "Version not reported yet" : "Not installed",
-      pin ? `pinned to ${pin}` : null,
-    ].filter(Boolean).join(" · ");
-  }
   // Only engines switched on fleet-wide get a toggle. A switched-off engine the
   // host carries stays in `assigned`, so changing another engine keeps it.
   // The last switched-on engine cannot be removed: a host left with only a
@@ -45,7 +27,8 @@
   // Credentials, versions and fleet-disabled engines: facts to read here, never warnings.
   const info = $derived(hostEngineInfo(host, $fleet.disabled));
   const enabledAssigned = $derived(assigned.filter((engine) => $fleet.isEnabled(engine)));
-  const locked = (engine: HostEngine) => mutation.isPending || (assigned.includes(engine) && enabledAssigned.length <= 1);
+  const canChange = $derived($authStore.can("hosts.security_transition"));
+  const locked = (engine: HostEngine) => !canChange || mutation.isPending || (assigned.includes(engine) && enabledAssigned.length <= 1);
 
   function nextEngines(engine: HostEngine, enabled: boolean): HostEngine[] {
     const current: HostEngine[] = assigned.length ? [...assigned] : ["codex"];
@@ -89,12 +72,13 @@
 </script>
 
 <Section title="Engines" description="Turning an engine on applies on the host's next run. Any change voids install commands issued before it.">
+  {#if !canChange}<ReadOnlyNote capability="hosts.security_transition" />{/if}
   <div>
     {#each $fleet.enabled as engine (engine)}
       <ToggleRow
         label={ENGINE_META[engine].label}
         ariaLabel={`${ENGINE_META[engine].label} engine`}
-        note={note(engine)}
+        note={engineRowNote(host, engine)}
         checked={assigned.includes(engine)}
         disabled={locked(engine)}
         controlled

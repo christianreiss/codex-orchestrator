@@ -65,7 +65,7 @@
       <Dialog.Title>Quick VM</Dialog.Title>
       <Dialog.Description>
         Register a throwaway host with a single click. The install command works for
-        30 minutes; the host itself expires after 2 hours.
+        30 minutes; the host itself is removed 2 hours after its last contact.
       </Dialog.Description>
     </Dialog.Header>
 

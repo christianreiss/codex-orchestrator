@@ -601,6 +601,8 @@
                           size="sm"
                           heading="Extend open access"
                           confirmLabel="Extend"
+                          from={h.insecure_enabled_until}
+                          endLabel="Extend to"
                           onConfirm={(duration_minutes) =>
                             run(
                               "Window extended",

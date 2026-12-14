@@ -1493,9 +1493,9 @@ test("host detail leads with status and what to do, settings and Advanced collap
   for (const name of ["Per-host exceptions", "Fleet behaviour and integrations"]) {
     await expect(page.getByRole("heading", { name, level: 3 })).toBeVisible();
   }
-  // Network overrides sit inside Settings after Access; this host never connected, so it is already open.
-  await expect(page.getByTestId("host-network")).toHaveAttribute("open", "");
-  await expect(page.getByRole("heading", { name: "Network and IP", level: 3 })).toBeVisible();
+  // Network sits inside Settings after Access; it opens by itself only for an offline host, and this one never connected.
+  await expect(page.getByTestId("host-network")).not.toHaveAttribute("open", "");
+  await page.getByTestId("host-network").locator(":scope > summary").click();
   await expect(page.getByText("Reverse DNS lookup", { exact: true })).toBeVisible();
   await expectNoSeriousAxeFindings(page);
 });
@@ -1926,6 +1926,14 @@ test("control usage preserves missing windows and bounds over-limit meter semant
   await expect(usage.getByRole("meter")).toHaveCount(1);
   await expect(usage.getByRole("meter")).toHaveAttribute("aria-valuenow", "100");
   await expect(usage.getByRole("meter")).toHaveAttribute("aria-valuetext", "108% used");
+});
+
+test("the credential check is disabled for a role without auth.manage, and names the capability", async ({ page }) => {
+  await installFixtures(page, (path) => path === "/admin/auth/status" ? { ...fixture(path), capabilities: ["admin.read", "settings.read", "auth.read_metadata"] } : controlFixture(path));
+  await page.goto("/admin/dashboard");
+  const run = page.getByRole("button", { name: "Run credential check of the Codex runner" });
+  await expect(run).toBeDisabled();
+  await expect(run).toHaveAttribute("title", "Read only. Changing this needs auth.manage.");
 });
 
 for (const engine of ["codex", "claude", "grok", "kimi"] as const) {

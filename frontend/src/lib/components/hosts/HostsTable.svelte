@@ -23,6 +23,8 @@
   import type { HostRow, HostsListState } from "./hostsListState.svelte";
   import { HOST_GROUPS, type HostGroupId } from "./host-groups";
   import type { AttentionItem } from "./hostAttention";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { readOnlyReason, type Capability } from "#lib/auth/capabilities.ts";
 
   type Props = {
     state: HostsListState;
@@ -53,6 +55,9 @@
     await tick();
     await installer?.mint();
   }
+  // The button needs what its action needs (a minted install command, an opened access window).
+  const needs = (item: AttentionItem): Capability => (item.fix === "install" ? "hosts.manage" : "hosts.activate_insecure");
+  const allowed = (item: AttentionItem): boolean => $authStore.can(needs(item));
   function act(item: AttentionItem, host: HostListItem): void {
     if (item.fix === "install") void install(host);
     else onReviewAccess();
@@ -69,7 +74,7 @@
 {#snippet attention(host: HostListItem, items: AttentionItem[])}
   <span class="flex flex-wrap items-center gap-x-2 gap-y-1">
     <span class="min-w-0 whitespace-normal [overflow-wrap:anywhere]">{items[0].text}</span>
-    <Button size="sm" variant="outline" class="pointer-coarse:min-h-11" aria-label={`${items[0].action}: ${host.fqdn}`} title={items[0].hint} onclick={() => act(items[0], host)}>{items[0].action}</Button>
+    <Button size="sm" variant="outline" class="pointer-coarse:min-h-11" aria-label={`${items[0].action}: ${host.fqdn}`} title={allowed(items[0]) ? items[0].hint : readOnlyReason(needs(items[0]))} disabled={!allowed(items[0])} onclick={() => act(items[0], host)}>{items[0].action}</Button>
     {#if items.length > 1}
       <!-- The rest is a click/tap/keyboard away, not hover-only. -->
       <Popover.Root>
@@ -89,7 +94,7 @@
             {#each items as item (item.id)}
               <li class="flex flex-wrap items-center justify-between gap-2">
                 <span class="min-w-0 break-words">{item.text}</span>
-                <Button size="sm" variant="outline" class="pointer-coarse:min-h-11" aria-label={`${item.action}: ${host.fqdn}`} onclick={() => act(item, host)}>{item.action}</Button>
+                <Button size="sm" variant="outline" class="pointer-coarse:min-h-11" aria-label={`${item.action}: ${host.fqdn}`} title={allowed(item) ? undefined : readOnlyReason(needs(item))} disabled={!allowed(item)} onclick={() => act(item, host)}>{item.action}</Button>
               </li>
             {/each}
           </ul>
@@ -122,7 +127,7 @@
   columns={5}
 >
   {#snippet emptyAction()}
-    <Button variant="outline" size="sm" onclick={onAdd}><Plus class="h-4 w-4" /> Add host</Button>
+    {#if $authStore.can("hosts.security_transition")}<Button variant="outline" size="sm" onclick={onAdd}><Plus class="h-4 w-4" /> Add host</Button>{/if}
   {/snippet}
   {#snippet head()}
     <SortableHead label="Name" active={list.sortField === "fqdn"} dir={list.sortDir} onclick={() => list.setSort("fqdn")} />

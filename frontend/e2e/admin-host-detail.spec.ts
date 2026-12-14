@@ -23,7 +23,7 @@ async function fixture(page: Page, overrides = false, manage = true, singleEngin
     if (!req.headers().accept?.includes('application/json')) return route.continue();
     const path = new URL(req.url()).pathname.replace(/\/admin\/engines\/active$/, "/admin/engines/state");
     const json = (data: unknown) => route.fulfill({ json: { status: 'ok', data } });
-    if (path === '/admin/auth/status') return json({ authenticated: true, enforced: true, user: { id: 1, username: 'operator', roles: [manage ? 'owner' : 'viewer'] }, capabilities: ['admin.read', 'hosts.read', 'settings.read', ...(manage ? ['hosts.manage', 'hosts.security_transition', 'agent_messaging.manage'] : [])] });
+    if (path === '/admin/auth/status') return json({ authenticated: true, enforced: true, user: { id: 1, username: 'operator', roles: [manage ? 'owner' : 'viewer'] }, capabilities: ['admin.read', 'hosts.read', 'settings.read', ...(manage ? ['hosts.manage', 'hosts.security_transition', 'hosts.activate_insecure', 'agent_messaging.manage'] : [])] });
     if (path === '/admin/setup/status') return json({ setup_complete: true, critical_complete: true, checks: [], next_actions: [], wizard: { completed_at: stamp } });
     if (path === '/admin/ws/info') return json({ enabled: true, url: 'ws://127.0.0.1:4173/host-detail-ws' });
     if (path === '/admin/hosts/1/rtk') return json({ engines: Object.fromEntries(['codex','claude','grok','kimi'].map(engine => [engine, { enabled:false, fleet:false, override:null, source:'fleet', policy_revision:null, assigned:!singleEngine || engine === 'codex', adapter_mode:'instructions', observation:null }])) });
@@ -112,8 +112,11 @@ test('Engines reads readiness from the detail answer, not a compare with the fle
     overview: { versions: { client_version: '1.3.0', claude_version: '2.9.9', grok_version: '1.0.50', kimi_version: null } },
   } } }));
   await page.goto('/admin/hosts/1#settings');
+  // Versions have one home, the engine's row: the installed version beside its target, or beside its pin.
+  await expect(page.getByRole('switch', { name: 'Codex engine', exact: true }).locator('xpath=ancestor::div[contains(@class,"border-b")][1]')).toContainText('Version 1.2.3 · target 1.3.0');
+  await expect(page.getByRole('switch', { name: 'Claude engine', exact: true }).locator('xpath=ancestor::div[contains(@class,"border-b")][1]')).toContainText('Version 2.3.4 · pinned to 2.3.4');
   const details = page.getByRole('list', { name: 'Engine and version details' });
-  await expect(details.getByRole('listitem').filter({ hasText: 'Codex CLI is not at the target version' })).toBeVisible();
+  await expect(details).not.toContainText('Codex CLI is not at the target version');
   await expect(details).not.toContainText('Claude is on');
   await expect(details).not.toContainText('the fleet is on');
   // Version drift repairs itself: it is information, so Needs attention stays empty.
@@ -124,8 +127,11 @@ test('Engines reads readiness from the detail answer, not a compare with the fle
 test('a host without credentials shows plain information, and the header button produces the install command', async ({ page }) => {
   const { writes } = await fixture(page, false, true, false, false);
   await page.goto('/admin/hosts/1#settings');
-  // cxx seeds credentials itself on its next run: information in Engines, never a call to action.
-  await expect(page.getByRole('list', { name: 'Engine and version details' }).getByRole('listitem').filter({ hasText: 'No credentials received yet' })).toBeVisible();
+  // cxx seeds credentials itself on its next run: information on each engine's own row, never a call to action.
+  const row = (engine: string) => page.getByRole('switch', { name: `${engine} engine`, exact: true }).locator('xpath=ancestor::div[contains(@class,"border-b")][1]');
+  await expect(row('Codex')).toContainText('No credentials yet');
+  await expect(row('Claude')).toContainText('No credentials yet');
+  await expect(page.getByText('No credentials received yet')).toHaveCount(0);
   await expect(page.getByText('Nothing needs attention.')).toBeVisible();
   await page.getByRole('button', { name: 'Get install command' }).click();
   await expect(page.getByRole('dialog')).toContainText('Install command');
@@ -145,7 +151,7 @@ test('a host that was never installed reads "Not installed yet", not Offline, an
   const item = page.getByRole('list', { name: 'Needs attention on this host' }).getByRole('listitem').filter({ hasText: 'Run the install command on the machine' });
   await expect(item).toBeVisible();
   // One next step, not a second line about credentials the install will deliver.
-  await expect(page.getByRole('list', { name: 'Engine and version details' })).not.toContainText('No credentials received yet');
+  await expect(page.getByRole('switch', { name: 'Codex engine', exact: true }).locator('xpath=ancestor::div[contains(@class,"border-b")][1]')).not.toContainText('No credentials yet');
   await item.getByRole('button', { name: /^Show install command/ }).click();
   await expect(page.getByRole('dialog')).toContainText('Install command');
   expect(writes.some(w => w.path === '/admin/hosts/1/installer')).toBe(true);
@@ -400,4 +406,170 @@ test('Claude host override names the blocked models too, and a latest-only polic
   await page.reload();
   await openAdvanced(page);
   await expect(claude.getByText('Needs a newer Claude Code than this host reports: Haiku 5.5 (2.1.293).')).toBeVisible();
+});
+
+const asRole = (page: Page, capabilities: string[]) => page.route('**/admin/auth/status', route => route.fulfill({ json: { status: 'ok', data: { authenticated: true, enforced: true, user: { id: 1, username: 'operator', roles: ['fleet_operator'] }, capabilities: ['admin.read', 'hosts.read', 'settings.read', ...capabilities] } } }));
+
+test('a role without the capability sees every host section read only, with the capability named', async ({ page }) => {
+  await fixture(page);
+  await asRole(page, []);
+  await page.goto('/admin/hosts/1#settings');
+  await expect(page.getByRole('switch', { name: 'Codex engine', exact: true })).toBeDisabled();
+  await expect(page.getByRole('switch', { name: 'Claude engine', exact: true })).toBeDisabled();
+  await expect(page.getByText('Read only. Changing this needs hosts.security_transition.').first()).toBeVisible();
+  await expect(page.getByRole('switch', { name: 'Trusted host', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Delete host', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Get install command' })).toBeDisabled();
+  await page.getByTestId('host-network').locator(':scope > summary').click();
+  await expect(page.getByRole('switch', { name: 'Allow IP changes', exact: true }).first()).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Release IP binding' })).toBeDisabled();
+  await expect(page.getByText('Read only. Changing this needs hosts.manage.').first()).toBeVisible();
+  await openAdvanced(page);
+  await expect(page.getByRole('switch', { name: 'BrowserOS MCP', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Edit', exact: true }).first()).toBeDisabled();
+});
+
+test('a fleet operator can change overrides and network but not engines, trust or deletion', async ({ page }) => {
+  await fixture(page);
+  await asRole(page, ['hosts.manage']);
+  await page.goto('/admin/hosts/1#settings');
+  await expect(page.getByRole('switch', { name: 'Claude engine', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Delete host', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Get install command' })).toBeEnabled();
+  await page.getByTestId('host-network').locator(':scope > summary').click();
+  await expect(page.getByRole('switch', { name: 'Allow IP changes', exact: true })).toBeEnabled();
+});
+
+test('auto-update can be handed back to the fleet default, and the choice names what the fleet does', async ({ page }) => {
+  const { host } = await fixture(page);
+  const posts: unknown[] = [];
+  await page.route('**/admin/hosts/1/detail', route => route.fulfill({ json: { status: 'ok', data: { host: { ...host, auto_update_override: false, effective_auto_update_enabled: false }, overview: { versions: {}, auto_update_enabled: true, reverse_dns_enabled: false } } } }));
+  await page.route('**/admin/hosts/1/auto-update', route => { posts.push(route.request().postDataJSON()); return route.fulfill({ json: { status: 'ok', data: { host } } }); });
+  await page.goto('/admin/hosts/1');
+  await openAdvanced(page);
+  const group = page.getByRole('group', { name: 'Update automatically' });
+  await expect(group.getByRole('button', { name: 'Never' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(group.getByRole('button', { name: 'Fleet default (on)' })).toHaveAttribute('aria-pressed', 'false');
+  await group.getByRole('button', { name: 'Fleet default (on)' }).click();
+  await expect.poll(() => posts).toEqual([{ override: null }]);
+  await group.getByRole('button', { name: 'Always' }).click();
+  await expect.poll(() => posts).toEqual([{ override: null }, { override: true }]);
+  await page.getByTestId('host-network').locator(':scope > summary').click();
+  await expect(page.getByRole('group', { name: 'Reverse DNS lookup' }).getByRole('button', { name: 'Fleet default (off)' })).toBeVisible();
+});
+
+test('the exceptions count matches what is shown, a kept override of an absent engine is listed, and the credential digest is gone', async ({ page }) => {
+  const { host } = await fixture(page);
+  // Grok is switched off fleet-wide, so it has no panel; its override is kept and listed. The Claude effort pin has no editor.
+  await page.route('**/admin/hosts/1/detail', route => route.fulfill({ json: { status: 'ok', data: { host: { ...host, grok_model_override: 'grok-4.7', claude_reasoning_effort_override: 'high', canonical_digest: 'sha256:abcdef0123456789abcdef' }, overview: { versions: { client_version: '1.3.0', claude_version: '2.9.9' } } } } }));
+  const posts: unknown[] = [];
+  await page.route('**/admin/hosts/1/model', route => { posts.push(route.request().postDataJSON()); return route.fulfill({ json: { status: 'ok', data: { host } } }); });
+  await page.goto('/admin/hosts/1');
+  await openSettings(page);
+  await expect(advanced(page).locator(':scope > summary')).toContainText('Per-host exceptions (2 set)');
+  await expect(advanced(page)).toHaveAttribute('open', '');
+  await expect(page.getByText('sha256:abcdef01')).toHaveCount(0);
+  await expect(page.getByTitle('Binary digest')).toHaveCount(0);
+  // The version row shows the fleet target, never the installed version.
+  const codex = page.getByRole('region', { name: 'Codex engine overrides' });
+  await expect(codex).toContainText('1.3.0 · fleet target');
+  await expect(codex).not.toContainText('detected');
+  const kept = page.getByTestId('kept-override');
+  await expect(kept).toContainText('Grok: model override kept');
+  await kept.getByRole('button', { name: 'Clear' }).click();
+  await expect.poll(() => posts).toEqual([{ grok_model_override: null }]);
+  await page.getByRole('region', { name: 'Claude engine overrides' }).getByRole('button', { name: 'Clear override' }).click();
+  await expect.poll(() => posts.at(-1)).toEqual({ claude_reasoning_effort_override: null });
+});
+
+test('the network section stays shut for a deliberate TLS skip, says so in its summary, and opens for an offline host', async ({ page }) => {
+  const { host } = await fixture(page);
+  await page.route('**/admin/hosts/1/detail', route => route.fulfill({ json: { status: 'ok', data: { host: { ...host, curl_insecure: true } } } }));
+  await page.goto('/admin/hosts/1#settings');
+  const network = page.getByTestId('host-network');
+  await expect(network).not.toHaveAttribute('open', '');
+  await expect(network.locator(':scope > summary')).toContainText('Network');
+  await expect(network.locator(':scope > summary')).toContainText('TLS check skipped');
+  await expect(network.locator(':scope > summary')).not.toContainText('access overrides');
+  const seen = new Date(Date.now() - 3 * 3_600_000).toISOString();
+  await page.route('**/admin/hosts/1/detail', route => route.fulfill({ json: { status: 'ok', data: { host: { ...host, presence: 'offline', presence_heartbeat_at: null, presence_observed_at: null, last_contact_at: seen } } } }));
+  await page.reload();
+  await expect(page.getByTestId('host-network')).toHaveAttribute('open', '');
+});
+
+test('the install dialog says it replaces earlier commands and has no installer URL field', async ({ page }) => {
+  await fixture(page);
+  await page.goto('/admin/hosts/1');
+  await page.getByRole('button', { name: 'Get install command' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('Creating it replaces any earlier install command for this host.');
+  await expect(dialog.getByLabel('Installer URL')).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: 'Copy URL' })).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: 'Copy command' })).toBeVisible();
+});
+
+test('the delete dialog names what is lost and the way back', async ({ page }) => {
+  await fixture(page);
+  await page.goto('/admin/hosts/1');
+  await page.getByRole('button', { name: 'Delete host', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('agent instructions, secret scope, overrides and remote-session settings');
+  await expect(dialog).toContainText('add the host again and run the new install command');
+});
+
+test('an idle communicator reads as normal, and names the version only for an old host', async ({ page }) => {
+  const { host } = await fixture(page);
+  await page.route('**/admin/communicators', route => route.fulfill({ json: { status: 'ok', data: { enabled: true, connections: [] } } }));
+  await page.goto('/admin/hosts/1');
+  await openAdvanced(page);
+  const connection = page.locator('section[aria-labelledby="communicator-heading"]');
+  await expect(connection).toContainText('Not connected right now. It connects while an agent session runs');
+  await expect(connection).not.toContainText('Requires cxx');
+  await expect(connection).not.toContainText('0.9.71');
+  await page.route('**/admin/hosts/1/detail', route => route.fulfill({ json: { status: 'ok', data: { host: { ...host, wrapper_version: '0.9.50' } } } }));
+  await page.reload();
+  await openAdvanced(page);
+  await expect(connection).toContainText('needs 0.9.71 or newer');
+});
+
+test('remote sessions point to Access instead of repeating its window and button', async ({ page }) => {
+  await fixture(page);
+  await page.route('**/admin/hosts/1/daemon', route => route.fulfill({ json: { status: 'ok', data: { host_id: 1, enabled: true, username: 'ada', default_cwd: '', max_parallel: 8, idle_minutes: 60, question_minutes: 1440, access: { secure: false, allowed: false }, health: { state: 'green', reasons: [], heartbeat_at: new Date().toISOString(), used_slots: 0, max_slots: 8 }, sessions: [] } } }));
+  await page.goto('/admin/hosts/1');
+  await openAdvanced(page);
+  await expect(page.getByRole('button', { name: 'Open access for remote starts' })).toHaveCount(0);
+  await expect(page.getByText('Access window closed')).toHaveCount(0);
+  await expect(page.getByText('Remote starts on an untrusted host need open access')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Access', exact: true })).toHaveAttribute('href', '#host-access');
+});
+
+test('the access duration starts from the host\'s stored length, refuses 0 and shows the resulting end', async ({ page }) => {
+  const { host } = await fixture(page);
+  const posts: unknown[] = [];
+  await page.route('**/admin/hosts/1/detail', route => route.fulfill({ json: { status: 'ok', data: { host: { ...host, secure: false, insecure_enabled_until: null, insecure_window_minutes: 45 } } } }));
+  await page.route('**/admin/hosts/1/insecure/enable', route => { posts.push(route.request().postDataJSON()); return route.fulfill({ json: { status: 'ok', data: { host } } }); });
+  await page.goto('/admin/hosts/1#settings');
+  await page.getByRole('button', { name: 'Open access', exact: true }).click();
+  const number = page.getByRole('spinbutton', { name: 'Duration in minutes' });
+  await expect(number).toHaveValue('45');
+  await expect(page.getByTestId('window-end')).toContainText('Open until');
+  await number.fill('0');
+  await expect(page.getByRole('button', { name: 'Open', exact: true })).toBeDisabled();
+  await number.fill('30');
+  await page.getByRole('button', { name: 'Open', exact: true }).click();
+  await expect.poll(() => posts).toEqual([{ duration_minutes: 30 }]);
+});
+
+test('while the fleet window is open the host page says so instead of offering a Close that must fail', async ({ page }) => {
+  const { host } = await fixture(page);
+  const until = new Date(Date.now() + 40 * 60_000).toISOString();
+  await page.route('**/admin/hosts/1/detail', route => route.fulfill({ json: { status: 'ok', data: { host: { ...host, secure: false, insecure_enabled_until: until, insecure_window_minutes: 20 } } } }));
+  await page.route('**/admin/hosts/insecure', route => route.request().headers().accept?.includes('application/json')
+    ? route.fulfill({ json: { status: 'ok', data: { count: 1, active: 1, hosts: [], fleet_window: { open: true, until, opened_at: new Date().toISOString() } } } }) : route.fallback());
+  await page.goto('/admin/hosts/1#settings');
+  await expect(page.getByTestId('fleet-window-note')).toContainText('Open for all hosts until');
+  await expect(page.getByRole('button', { name: 'Close now' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Extend', exact: true }).click();
+  await expect(page.getByRole('spinbutton', { name: 'Duration in minutes' })).toHaveValue('20');
+  await expect(page.getByTestId('window-end')).toContainText('Extend to');
 });

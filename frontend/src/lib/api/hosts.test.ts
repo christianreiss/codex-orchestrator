@@ -79,7 +79,7 @@ const {
 const attentionModule: string = "../components/hosts/hostAttention.ts";
 const { hostAttention, attentionCount } = (await import(attentionModule)) as typeof import("../components/hosts/hostAttention");
 const engineInfoModule: string = "../components/hosts/hostEngineInfo.ts";
-const { hostEngineInfo } = (await import(engineInfoModule)) as typeof import("../components/hosts/hostEngineInfo");
+const { hostEngineInfo, engineRowNote } = (await import(engineInfoModule)) as typeof import("../components/hosts/hostEngineInfo");
 
 const clientModule: string = CLIENT_STUB;
 const { calls } = (await import(clientModule)) as {
@@ -665,6 +665,35 @@ describe("hostAttention: calls to action only", () => {
   });
 });
 
+describe("engineRowNote: one engine's facts on its row", () => {
+  const detail = (overrides: Partial<HostListItem> = {}) => makeHost(overrides) as unknown as import("./types").HostDetail;
+  const withReadiness = (cli_version: string | null, cli_target: string | null) => {
+    const base = makeHost();
+    return { ...base.engine_readiness, codex: { ...base.engine_readiness.codex, cli_version, cli_target } as never };
+  };
+
+  it("shows the installed version beside the target, or beside the pin", () => {
+    assert.equal(engineRowNote(detail({ client_version: "1.0.0", engine_readiness: withReadiness("1.0.0", "1.0.2") }), "codex", NOW), "Version 1.0.0 · target 1.0.2");
+    assert.equal(engineRowNote(detail({ client_version: "1.0.0", client_version_override: "1.0.1" }), "codex", NOW), "Version 1.0.0 · pinned to 1.0.1");
+  });
+
+  it("names an engine that has no credentials yet on its own row only", () => {
+    const host = detail({ engines: "codex,claude", engines_list: ["codex", "claude"], claude_canonical_digest: null, claude_client_version: "2.0.0" });
+    assert.match(engineRowNote(host, "claude", NOW), /No credentials yet$/);
+    assert.doesNotMatch(engineRowNote(host, "codex", NOW), /credentials/);
+    assert.deepEqual(hostEngineInfo(host, [], NOW), []);
+  });
+
+  it("says nothing about credentials for a host that never connected", () => {
+    const host = detail({ presence: "offline", last_contact_at: null, canonical_digest: null });
+    assert.doesNotMatch(engineRowNote(host, "codex", NOW), /credentials/);
+  });
+
+  it("leaves an engine that is not on the host without a credentials note", () => {
+    assert.equal(engineRowNote(detail(), "grok", NOW), "Not installed");
+  });
+});
+
 describe("hostEngineInfo: plain information, never counted", () => {
   const detail = (overrides: Partial<HostListItem> = {}) => makeHost(overrides) as unknown as import("./types").HostDetail;
 
@@ -683,7 +712,6 @@ describe("hostEngineInfo: plain information, never counted", () => {
     const texts = hostEngineInfo(host, ["grok"], NOW).map((note) => note.text);
     assert.deepEqual(texts, [
       "Credentials are older than the fleet's. The host updates them on its next run.",
-      "Codex CLI is not at the target version",
       "Host agent (cxx) is not at the target version",
       "Grok is switched off fleet-wide, so this host does not run or sync it",
     ]);

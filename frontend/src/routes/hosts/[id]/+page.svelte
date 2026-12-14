@@ -85,7 +85,7 @@
           <EnginesSection {host} {id} />
           <AccessSection {host} {id} />
         </div>
-        <NetworkSection {host} {id} />
+        <NetworkSection {host} {id} overview={detail.data.overview} />
         <AgentInstructions {id} fqdn={host.fqdn} />
         <SecretScope {id} />
         <AdvancedSection data={detail.data} {id} />

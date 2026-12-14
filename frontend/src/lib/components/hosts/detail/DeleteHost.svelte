@@ -9,11 +9,14 @@
   import { Button } from "#lib/components/ui/button/index.ts";
   import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
   import { createDeleteHostMutation } from "#lib/api/hosts.ts";
+  import { authStore } from "#lib/stores/auth.ts";
+  import ReadOnlyNote from "./ReadOnlyNote.svelte";
 
   type Props = { id: string; fqdn: string };
   let { id, fqdn }: Props = $props();
 
   const mutation = createDeleteHostMutation(useQueryClient());
+  const canDelete = $derived($authStore.can("hosts.security_transition"));
   let open = $state(false);
   let error = $state<string | null>(null);
 
@@ -32,13 +35,14 @@
 </script>
 
 <Section title="Delete host" description="Permanently removes this host from the fleet. This cannot be undone." danger>
-  <Button variant="destructive" onclick={() => { error = null; open = true; }}><Trash2 class="h-4 w-4" /> Delete host</Button>
+  {#if !canDelete}<ReadOnlyNote capability="hosts.security_transition" />{/if}
+  <Button variant="destructive" disabled={!canDelete} onclick={() => { error = null; open = true; }}><Trash2 class="h-4 w-4" /> Delete host</Button>
 </Section>
 
 <ConfirmDialog
   bind:open
   title="Delete host?"
-  description="Removes the host and its stored auth digests from the fleet. A machine that already ran the installer loses access. This cannot be undone."
+  description={`Removes ${fqdn}, its agent instructions, secret scope, overrides and remote-session settings, and ends its queued agent work. The machine loses access. To bring it back, add the host again and run the new install command.`}
   confirmLabel="Delete host"
   busyLabel="Deleting…"
   destructive

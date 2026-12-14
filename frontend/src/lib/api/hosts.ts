@@ -295,11 +295,12 @@ export function createRoamingToggleMutation(qc: QueryClient) {
   });
 }
 
+/** `value: null` hands the setting back to the fleet default. */
 export function createAutoUpdateToggleMutation(qc: QueryClient) {
   return createMutation<
     unknown,
     ApiError,
-    ToggleVars,
+    { id: number | string; value: boolean | null },
     { previous?: HostDetailResponse }
   >(() => ({
     mutationFn: ({ id, value }) =>
@@ -314,7 +315,8 @@ export function createAutoUpdateToggleMutation(qc: QueryClient) {
           ...previous,
           host: {
             ...previous.host,
-            effective_auto_update_enabled: value,
+            auto_update_override: value,
+            effective_auto_update_enabled: value ?? previous.overview?.auto_update_enabled ?? previous.host.effective_auto_update_enabled,
           },
         });
       }
@@ -387,7 +389,11 @@ export function createModelOverrideMutation(qc: QueryClient) {
           : engine === "grok"
           ? { ...(model !== undefined ? { grok_model_override: model } : {}), ...(reasoning_effort !== undefined ? { grok_reasoning_effort_override: reasoning_effort } : {}) }
           : engine === "claude"
-          ? { ...(model !== undefined ? { claude_model_override: model } : {}) }
+          ? {
+              ...(model !== undefined ? { claude_model_override: model } : {}),
+              // Only a stored legacy pin can be cleared; nothing sets Claude's effort.
+              ...(reasoning_effort === null ? { claude_reasoning_effort_override: null } : {}),
+            }
           : {
               ...(model !== undefined ? { model_override: model } : {}),
               ...(reasoning_effort !== undefined ? { reasoning_effort_override: reasoning_effort } : {}),

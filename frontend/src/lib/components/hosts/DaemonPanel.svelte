@@ -4,7 +4,6 @@
   import { authStore } from '#lib/stores/auth.ts';
   import { useQueryClient } from '@tanstack/svelte-query';
   import { hostDaemonQuery, configureDaemon, daemonDefaults } from '#lib/api/hostDaemons.ts';
-  import { createEnableInsecureMutation } from '#lib/api/insecure.ts';
   import DaemonIndicator from './DaemonIndicator.svelte';
   import { resolve } from '$app/paths';
   import { Button } from '#lib/components/ui/button/index.ts';
@@ -14,7 +13,7 @@
   let { id }: { id: string | number } = $props();
   // The host page keys this component by host id, retaining it across tab changes.
   // svelte-ignore state_referenced_locally
-  const qc = useQueryClient(), query = hostDaemonQuery(id), save = configureDaemon(qc, id), enableAccess = createEnableInsecureMutation(qc);
+  const qc = useQueryClient(), query = hostDaemonQuery(id), save = configureDaemon(qc, id);
   let settings = $state({ ...daemonDefaults }), dirty = $state(false);
   $effect(() => {
     if (query.data && !dirty) {
@@ -25,9 +24,6 @@
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     try { await save.mutateAsync(settings); dirty = false; } catch { /* Inline mutation error. */ }
-  }
-  async function openAccess() {
-    try { await enableAccess.mutateAsync({ id }); await qc.invalidateQueries({ queryKey: ['host-daemons'] }); } catch { /* Inline mutation error. */ }
   }
 </script>
 
@@ -40,13 +36,7 @@
   {#if query.isPending}<StateBlock state="loading" rows={3} message="Loading remote settings" />{/if}
   {#if query.error}<StateBlock state={query.data ? "stale" : "error"} cause={query.error} message={`Could not load remote settings: ${query.error.message}.`} onRetry={() => void query.refetch()} retryLabel="Retry remote settings" />{/if}
   {#if query.data?.access && !query.data.access.secure}
-    <div class="flex flex-wrap items-center gap-3 rounded-md bg-muted/40 px-3 py-2 text-body">
-      <span>{query.data.access.allowed ? `Access until ${formatDateTime(query.data.access.enabled_until!)}` : 'Access closed'}</span>
-      {#if !query.data.access.allowed && $authStore.can('hosts.activate_insecure')}
-        <Button variant="outline" size="sm" disabled={enableAccess.isPending} onclick={openAccess}>Open access for remote starts</Button>
-      {/if}
-      {#if enableAccess.error}<p role="alert" class="text-destructive">{enableAccess.error.message}</p>{/if}
-    </div>
+    <p class="text-body-sm text-muted-foreground">Remote starts on an untrusted host need open access (see <a href="#host-access" class="text-primary underline-offset-2 hover:underline">Access</a> above).</p>
   {/if}
   {#if query.data?.lifetime_minutes}
     <p class="text-body">Time limited: {query.data.lifetime_minutes} minutes · {query.data.expires_at ? formatDateTime(query.data.expires_at) : 'Starts on first connection'}{query.data.deadline_expired ? ' · Expired; running work is draining.' : ''}</p>

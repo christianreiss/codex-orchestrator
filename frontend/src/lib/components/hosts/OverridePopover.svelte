@@ -37,6 +37,8 @@
     /** When set, renders a Select instead of a free-text Input. */
     options?: Option[];
     pending?: boolean;
+    /** The role may not change it (a missing capability), as opposed to a save in flight. */
+    disabled?: boolean;
     onSave: (value: string | null) => Promise<void>;
   };
   let {
@@ -47,6 +49,7 @@
     placeholder,
     options,
     pending = false,
+    disabled = false,
     onSave,
   }: Props = $props();
 
@@ -110,7 +113,7 @@
   <Popover.Root bind:open>
     <Popover.Trigger>
       {#snippet child({ props })}
-        <Button {...props} variant="outline" size="sm" disabled={pending}>
+        <Button {...props} variant="outline" size="sm" disabled={pending || disabled}>
           <Pencil class="h-3.5 w-3.5" />
           Edit
         </Button>

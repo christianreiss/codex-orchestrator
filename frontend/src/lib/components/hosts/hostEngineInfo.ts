@@ -1,7 +1,8 @@
 /**
- * Plain information about a host's engines for the detail page: credentials,
- * versions and engines switched off fleet-wide. Nothing here is a warning and
- * nothing is counted. The host repairs credentials and versions itself on its
+ * Plain information about a host's engines for the detail page: stale
+ * credentials, the host agent's version and engines switched off fleet-wide.
+ * Each engine's own facts (credentials, CLI version and target) sit on its row
+ * in Engines (`engineRowNote`). Nothing here is a warning and nothing is counted. The host repairs credentials and versions itself on its
  * next run (cxx fetches and seeds auth, updates itself), so they are facts to
  * read, never a call to action. Not used on the list.
  */
@@ -12,28 +13,22 @@ import {
   hostStatusKind,
 } from "#lib/api/hosts.ts";
 import { engineLabel } from "#lib/constants/engines.ts";
-import type { HostDetail, HostEngine, HostEngineReadinessReason } from "#lib/api/types.ts";
+import type { HostDetail, HostEngine } from "#lib/api/types.ts";
 
 export interface EngineInfoNote {
   id: string;
   text: string;
 }
 
-const READINESS_TEXT: Partial<Record<HostEngineReadinessReason, string>> = {
-  cli_outdated: "is not at the target version",
-  cli_unknown: "version or target is unknown",
-};
-
 export function hostEngineInfo(host: HostDetail, disabledEngines: readonly string[] = [], now?: number): EngineInfoNote[] {
   const notes: EngineInfoNote[] = [];
   const assigned = hostEngines(host);
   const active = assigned.filter((engine) => !disabledEngines.includes(engine));
 
-  // A never-contacted host's missing credentials are covered by its install step.
-  if (hostStatusKind(host, now) !== "not-installed") {
-    if (host.authed === false) notes.push({ id: "auth-none", text: "No credentials received yet. They arrive on the host's next run." });
-    else if (host.auth_outdated) notes.push({ id: "auth-stale", text: "Credentials are older than the fleet's. The host updates them on its next run." });
-    else if (!hostHasRequiredAuth(host)) notes.push({ id: "auth-partial", text: "Some engines have no credentials yet. They arrive on the host's next run." });
+  // A never-contacted host's missing credentials are covered by its install step; a missing digest
+  // belongs to its engine's row (`engineRowNote`), so only the fleet-wide staleness is said here.
+  if (hostStatusKind(host, now) !== "not-installed" && host.authed !== false && host.auth_outdated) {
+    notes.push({ id: "auth-stale", text: "Credentials are older than the fleet's. The host updates them on its next run." });
   }
 
   let wrapperOutdated = false;
@@ -42,8 +37,6 @@ export function hostEngineInfo(host: HostDetail, disabledEngines: readonly strin
     const readiness = host.engine_readiness?.[engine as HostEngine];
     for (const reason of readiness?.reasons ?? []) {
       if (reason === "wrapper_outdated" || reason === "wrapper_unknown") wrapperOutdated = true;
-      const text = READINESS_TEXT[reason];
-      if (text) notes.push({ id: `${engine}-${reason}`, text: `${engineLabel(engine)} CLI ${text}` });
     }
   }
   if (wrapperOutdated) notes.push({ id: "agent-outdated", text: "Host agent (cxx) is not at the target version" });
@@ -55,4 +48,43 @@ export function hostEngineInfo(host: HostDetail, disabledEngines: readonly strin
     notes.push({ id: `${engine}-fleet-off`, text: `${engineLabel(engine)} is switched off fleet-wide, so this host does not run or sync it` });
   }
   return notes;
+}
+
+const DIGEST: Record<HostEngine, keyof HostDetail> = {
+  codex: "canonical_digest",
+  claude: "claude_canonical_digest",
+  grok: "grok_canonical_digest",
+  kimi: "kimi_canonical_digest",
+};
+const INSTALLED: Record<HostEngine, keyof HostDetail> = {
+  codex: "client_version",
+  claude: "claude_client_version",
+  grok: "grok_client_version",
+  kimi: "kimi_client_version",
+};
+const PINNED: Record<HostEngine, keyof HostDetail> = {
+  codex: "client_version_override",
+  claude: "claude_client_version_override",
+  grok: "grok_client_version_override",
+  kimi: "kimi_client_version_override",
+};
+const text = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : null);
+
+/**
+ * One engine's facts on its row in Engines: the CLI version with its target (or
+ * the host's pin), and whether credentials have arrived. The version facts have
+ * this one home; the exception row shows only the setting. A host that never
+ * connected says nothing about credentials: its install step covers that.
+ */
+export function engineRowNote(host: HostDetail, engine: HostEngine, now?: number): string {
+  const assigned = hostEngines(host).includes(engine);
+  const version = text(host[INSTALLED[engine]]);
+  const pin = text(host[PINNED[engine]]);
+  const target = text(host.engine_readiness?.[engine]?.cli_target);
+  const parts: Array<string | null> = [
+    version ? `Version ${version}` : assigned ? "Version not reported yet" : "Not installed",
+    pin ? `pinned to ${pin}` : target ? `target ${target}` : null,
+  ];
+  if (assigned && hostStatusKind(host, now) !== "not-installed" && !text(host[DIGEST[engine]])) parts.push("No credentials yet");
+  return parts.filter(Boolean).join(" · ");
 }

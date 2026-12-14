@@ -8,11 +8,17 @@
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import { Section } from "#lib/components/page/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { readOnlyReason, type Capability } from "#lib/auth/capabilities.ts";
   import type { AttentionItem } from "../hostAttention";
 
   /** `items` come from the page, which states the same list in its verdict sentence. */
   type Props = { items: AttentionItem[]; onInstall: () => void };
   let { items, onInstall }: Props = $props();
+
+  // The button needs what its action needs; without it the item stays as information with the reason.
+  const needs = (item: AttentionItem): Capability => (item.fix === "install" ? "hosts.manage" : "hosts.activate_insecure");
+  const allowed = (item: AttentionItem): boolean => $authStore.can(needs(item));
 
   function fix(item: AttentionItem): void {
     if (item.fix === "install") onInstall();
@@ -32,7 +38,7 @@
             <p class="text-body">{item.text}</p>
             <p class="text-body-sm text-muted-foreground">{item.hint}</p>
           </div>
-          <Button size="sm" class="pointer-coarse:min-h-11" aria-label={`${item.action}: ${item.text}`} title={item.hint} onclick={() => fix(item)}>{item.action}</Button>
+          <Button size="sm" class="pointer-coarse:min-h-11" aria-label={`${item.action}: ${item.text}`} title={allowed(item) ? item.hint : readOnlyReason(needs(item))} disabled={!allowed(item)} onclick={() => fix(item)}>{item.action}</Button>
         </li>
       {/each}
     </ul>

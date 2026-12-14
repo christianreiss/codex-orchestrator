@@ -9,20 +9,13 @@
   import DaemonPanel from "../DaemonPanel.svelte";
   import HostExceptions from "./HostExceptions.svelte";
   import HostIntegrations from "./HostIntegrations.svelte";
+  import { exceptionCount } from "./hostOverrides";
 
   type Props = { data: HostDetailResponse; id: string };
   let { data, id }: Props = $props();
   const host = $derived(data.host);
 
-  const exceptions = $derived(
-    [
-      host.model_override, host.reasoning_effort_override, host.client_version_override,
-      host.claude_model_override, host.claude_client_version_override,
-      host.grok_model_override, host.grok_reasoning_effort_override, host.grok_client_version_override,
-      host.kimi_model_override, host.kimi_reasoning_effort_override, host.kimi_client_version_override,
-      host.agents_document_id_override,
-    ].filter((value) => value != null && value !== "").length,
-  );
+  const exceptions = $derived(exceptionCount(host));
 
   // Open once per host if it has exceptions; after that the operator's toggle wins.
   let open = $state(false);
@@ -45,10 +38,10 @@
   </summary>
   <div class="mt-4 flex flex-col gap-8">
     <HostExceptions {host} overview={data.overview} {id} />
-    <HostIntegrations {host} {id} />
+    <HostIntegrations {host} {id} overview={data.overview} />
     {#key id}
       <DaemonPanel {id} />
-      <CommunicatorPanel {id} />
+      <CommunicatorPanel {id} hostVersion={host.wrapper_version ?? host.claude_wrapper_version ?? host.grok_wrapper_version ?? host.kimi_wrapper_version ?? null} />
     {/key}
   </div>
 </details>

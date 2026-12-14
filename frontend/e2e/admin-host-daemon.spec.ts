@@ -132,8 +132,11 @@ test('closed-window daemon remains online and can be opened from host details', 
   await page.getByTestId('host-advanced').locator(':scope > summary').click();
   await expect(page.getByText('Daemon · Online · access blocked')).toBeVisible();
   await expect(page.getByRole('link', {name:'Start agent on this host'})).toHaveAttribute('href', '/admin/agents?host=1');
-  await page.getByRole('button',{name:'Open access for remote starts',exact:true}).click();
-  await expect(page.getByText(/^Access until /)).toBeVisible();
+  // The remote-sessions panel points at Access instead of carrying a second open button.
+  await expect(page.getByRole('button',{name:'Open access for remote starts'})).toHaveCount(0);
+  await expect(page.getByRole('link',{name:'Access',exact:true})).toHaveAttribute('href','#host-access');
+  await page.getByRole('button',{name:'Open access',exact:true}).click();
+  await page.getByRole('button',{name:'Open',exact:true}).click();
   expect(grants).toBe(1);
   await expect(page.getByText('Daemon · Ready')).toBeVisible();
   // The link opens the Start agent sheet for this host on the Agents page.

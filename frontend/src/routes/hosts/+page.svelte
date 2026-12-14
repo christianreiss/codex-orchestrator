@@ -17,6 +17,7 @@
   import NewHostSheet from "#lib/components/hosts/NewHostSheet.svelte";
   import QuickVmDialog from "#lib/components/hosts/QuickVmDialog.svelte";
   import { loadFailure } from "#lib/api/access-denied.ts";
+  import { authStore } from "#lib/stores/auth.ts";
 
   const hosts = hostsListQuery();
   const approvals = insecureApprovalsQuery();
@@ -68,13 +69,14 @@
   // ?insecure=1 belongs to InsecureApprovalsAutoPopup, which owns that panel.
   $effect(() => {
     const params = page.url.searchParams;
-    if (params.get("add") === "1" || params.get("dialog") === "new-host") addOpen = true;
-    if (params.get("dialog") === "quick-vm") quickOpen = true;
+    // A link opens only what this role may do; the other is dropped like any spent parameter.
+    if ((params.get("add") === "1" || params.get("dialog") === "new-host") && $authStore.can("hosts.security_transition")) addOpen = true;
+    if (params.get("dialog") === "quick-vm" && $authStore.can("hosts.manage")) quickOpen = true;
   });
 
   onMount(() => {
-    const openAdd = () => (addOpen = true);
-    const openQuick = () => (quickOpen = true);
+    const openAdd = () => { if ($authStore.can("hosts.security_transition")) addOpen = true; };
+    const openQuick = () => { if ($authStore.can("hosts.manage")) quickOpen = true; };
     window.addEventListener("codex:open-new-host", openAdd);
     window.addEventListener("codex:open-quick-vm", openQuick);
     return () => {

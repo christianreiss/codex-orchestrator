@@ -15,7 +15,6 @@
   import { toast } from "svelte-sonner";
   import { Button } from "#lib/components/ui/button/index.ts";
   import * as Dialog from "#lib/components/ui/dialog/index.ts";
-  import { Input } from "#lib/components/ui/input/index.ts";
   import { Label } from "#lib/components/ui/label/index.ts";
   import { CopyButton } from "#lib/components/ui/copy-button/index.ts";
   import { Alert, AlertDescription, AlertTitle } from "#lib/components/ui/alert/index.ts";
@@ -25,6 +24,8 @@
     createReleaseIpBindingMutation,
     createRoamingToggleMutation,
   } from "#lib/api/hosts.ts";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { readOnlyReason } from "#lib/auth/capabilities.ts";
   import { autoCopyText } from "#lib/utils/clipboard.ts";
   import type { HostDetail, HostListItem, InstallerInfo } from "#lib/api/types.ts";
   import ToggleRow from "../ToggleRow.svelte";
@@ -48,6 +49,7 @@
   let releaseOpen = $state(false);
   let result = $state<InstallerInfo | null>(null);
 
+  const canManage = $derived($authStore.can("hosts.manage"));
   const bound = $derived(Boolean(host?.ip4 || host?.ip6));
   // Same rule as the server: a bound host accepts another address only while
   // roaming, or while an insecure host's approval window is open.
@@ -64,6 +66,7 @@
   }
 
   export async function mint(): Promise<void> {
+    if (!canManage) return;
     try {
       const response = await mutation.mutateAsync({ id, curl_insecure: curlInsecure });
       result = response.installer;
@@ -76,7 +79,7 @@
 </script>
 
 {#if !hideTrigger}
-  <Button onclick={mint} disabled={mutation.isPending} title="Mint installer: a one-time command that installs or updates the host agent">
+  <Button onclick={mint} disabled={!canManage || mutation.isPending} title={canManage ? "Mint installer: a one-time command that installs or updates the host agent" : readOnlyReason("hosts.manage")}>
     <Download class="h-4 w-4" /> {mutation.isPending ? "Working…" : "Get install command"}
   </Button>
 {/if}
@@ -86,14 +89,10 @@
     <Dialog.Header>
       <Dialog.Title>Install command</Dialog.Title>
       <Dialog.Description>
-        {result?.label ?? "Installer"} for {fqdn}. Run it on the host. It works once and expires {result ? formatDateTime(result.expires_at) : "soon"}.
+        {result?.label ?? "Installer"} for {fqdn}. Run it on the host. It works once and expires {result ? formatDateTime(result.expires_at) : "soon"}. Creating it replaces any earlier install command for this host.
       </Dialog.Description>
     </Dialog.Header>
     <div class="space-y-3">
-      <div class="space-y-1.5">
-        <Label for="host-installer-url">Installer URL</Label>
-        <Input id="host-installer-url" readonly value={result?.url ?? ""} class="font-mono" />
-      </div>
       <div class="space-y-1.5">
         <Label for="host-installer-command">Command</Label>
         <Textarea id="host-installer-command" readonly class="h-36 min-h-0 resize-none bg-muted/40 p-3 font-mono text-body-sm" value={result?.command ?? ""} />
@@ -117,11 +116,12 @@
             label="Allow IP changes"
             note="Roaming: the host may connect from a new IP address without its binding being released first."
             checked={host.allow_roaming_ips}
+            disabled={!canManage}
             onchange={(v) => runQuiet(roaming.mutateAsync({ id, value: v }))}
           />
           <div class="flex flex-wrap items-center justify-between gap-2 py-1">
             <span class="text-body-sm text-muted-foreground">Forget the stored addresses; the next valid request binds the new ones.</span>
-            <Button variant="outline" size="sm" onclick={() => (releaseOpen = true)}>Release IP binding</Button>
+            <Button variant="outline" size="sm" disabled={!canManage} onclick={() => (releaseOpen = true)}>Release IP binding</Button>
           </div>
         </section>
       {/if}
@@ -130,7 +130,6 @@
       <Button variant="secondary" onclick={mint} disabled={mutation.isPending}>
         <RefreshCw class="h-4 w-4" /> {mutation.isPending ? "Working…" : "Create a new one"}
       </Button>
-      <CopyButton value={result?.url ?? ""} label="Copy URL" toastMessage="Installer URL copied" disabled={!result?.url} />
       <CopyButton value={result?.command ?? ""} label="Copy command" toastMessage="Install command copied" disabled={!result?.command} />
       <Button variant="ghost" onclick={() => (open = false)}>Close</Button>
     </Dialog.Footer>
