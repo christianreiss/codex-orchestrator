@@ -18,11 +18,14 @@
     /** True when a filter is active, so an empty list reads as "no matches". */
     filtered?: boolean;
     onClearFilters?: () => void;
+    /** Set when the list is the default view (open reports) and nothing else narrows it: an empty list is good news. */
+    nothingOpen?: boolean;
+    onShowAll?: () => void;
     emptyTitle?: string;
     emptyDescription?: string;
     footer?: Snippet;
   };
-  let { items, loading = false, error = null, onRetry, selectedId, onSelect, filtered = false, onClearFilters, emptyTitle = "No reports yet", emptyDescription, footer }: Props = $props();
+  let { items, loading = false, error = null, onRetry, selectedId, onSelect, filtered = false, onClearFilters, nothingOpen = false, onShowAll, emptyTitle = "No reports yet", emptyDescription, footer }: Props = $props();
 </script>
 
 <section aria-label="Report inbox" class="min-w-0" aria-busy={loading}>
@@ -30,12 +33,17 @@
   {#if loading && !items?.length}
     <StateBlock state="loading" />
   {:else if (!items || items.length === 0) && !error}
-    <StateBlock
-      state="empty"
-      message={filtered ? "No reports match these filters." : emptyTitle}
-      description={filtered ? "Try a different search or clear the filters." : emptyDescription}
-    />
-    {#if filtered && onClearFilters}<Button variant="outline" onclick={onClearFilters}>Clear filters</Button>{/if}
+    {#if nothingOpen}
+      <StateBlock state="empty" message="Nothing open." description="Every report has been handled." />
+      {#if onShowAll}<Button variant="outline" onclick={onShowAll}>Show all reports</Button>{/if}
+    {:else}
+      <StateBlock
+        state="empty"
+        message={filtered ? "No reports match these filters." : emptyTitle}
+        description={filtered ? "Try a different search or clear the filters." : emptyDescription}
+      />
+      {#if filtered && onClearFilters}<Button variant="outline" onclick={onClearFilters}>Clear filters</Button>{/if}
+    {/if}
   {:else if items?.length}
     <ul class="divide-y rounded-md border">
       {#each items as row (row.id)}

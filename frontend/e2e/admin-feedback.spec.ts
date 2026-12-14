@@ -118,11 +118,33 @@ test('User reports retain separate version/review/delivery state and show confir
   await page.goto('/admin/reports');
   await page.getByRole('button', { name: /Wrapper manifest parsing fails/ }).click();
   const review = page.getByRole('region', { name: 'GitHub review' });
-  await expect(review).toContainText('old_version');
+  await expect(review).toContainText('Version: old version');
   await expect(review).toContainText('Delivery: local');
   await page.getByRole('button', { name: 'Check again', exact: true }).click();
   await expect(review).toContainText('Version: recent');
   await expect(review.getByRole('link', { name: /Confirmed publication/ })).toHaveAttribute('href', 'https://github.com/christianreiss/codex-orchestrator/issues/42');
+});
+
+test('the report list leaves machine states off the row', async ({ page }) => {
+  await fixture(page, true, true);
+  await page.goto('/admin/reports');
+  const row = page.getByRole('button', { name: /Wrapper manifest parsing fails/ });
+  await expect(row).toContainText('high');
+  await expect(row).toContainText('bug');
+  for (const noise of ['old version', 'old_version', 'needs retest', 'local']) await expect(row).not.toContainText(noise);
+});
+
+test('an empty default view says nothing is open instead of offering to clear filters', async ({ page }) => {
+  const context = await fixture(page);
+  context.claim();
+  await page.goto('/admin/reports');
+  await expect(page.getByText('Nothing open.', { exact: true })).toBeVisible();
+  await expect(page.getByText('Every report has been handled.')).toBeVisible();
+  await expect(page.getByText('No reports match these filters.')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Clear filters' })).toHaveCount(0);
+  await expect(page.getByText('0 open', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Show all reports', exact: true }).click();
+  await expect(page.getByRole('button', { name: /Wrapper manifest parsing fails/ })).toBeVisible();
 });
 
 test('User settings reflow at 320px and expose accessible controls in both themes', async ({ page }) => {
