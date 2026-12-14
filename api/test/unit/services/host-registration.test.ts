@@ -143,6 +143,17 @@ describe('D-3: Add host refuses a known name, Renew key changes only the key', (
     expect(fake.tables.get(adminEvents)).toContainEqual(expect.objectContaining({ type: 'host.key_rotated', hostId: 7 }));
   });
 
+  it('keeps an untrusted host untrusted, opens its provisioning window and keeps its own window length', async () => {
+    const { fake, service } = harness([{ ...existingHost(), secure: 0, insecureWindowMinutes: 45, insecureEnabledUntil: null }]);
+    const before = Date.now();
+    const { host } = await service.rotateKey(7, fqdn);
+    const stored = fake.tables.get(hosts)?.[0];
+    expect(stored).toMatchObject({ secure: 0, insecureWindowMinutes: 45 });
+    const until = new Date(host.insecureEnabledUntil!).getTime();
+    expect(until).toBeGreaterThanOrEqual(before + 30 * 60_000);
+    expect(until).toBeLessThanOrEqual(Date.now() + 30 * 60_000);
+  });
+
   it('refuses a name that is not exactly the host, and an unknown host', async () => {
     const { fake, service } = harness([existingHost()]);
     await expect(service.rotateKey(7, fqdn.toUpperCase())).rejects.toMatchObject({ status: 422, code: 'host_fqdn_mismatch' });

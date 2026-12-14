@@ -310,7 +310,9 @@ export class HostManagementService {
       const patch: Partial<Host> = { ...optional, apiKey: apiKeyHash, apiKeyHash, apiKeyEnc, secure: secure ? 1 : 0, engines: serializeEngines(engines), updatedAt: now };
       if (!secure) {
         const provision = clampInsecureMinutes(req.duration_minutes ?? PROVISIONING_WINDOW_MINUTES, PROVISIONING_WINDOW_MINUTES);
-        const stored = clampInsecureMinutes(req.duration_minutes ?? DEFAULT_INSECURE_WINDOW_MINUTES, DEFAULT_INSECURE_WINDOW_MINUTES);
+        // Renew key keeps the host's own extension length; only the provisioning window opens.
+        const kept = options.rotateId !== undefined ? previous?.insecureWindowMinutes ?? null : null;
+        const stored = clampInsecureMinutes(req.duration_minutes ?? kept ?? DEFAULT_INSECURE_WINDOW_MINUTES, DEFAULT_INSECURE_WINDOW_MINUTES);
         const until = new Date(Date.now() + provision * 60_000);
         Object.assign(patch, { insecureEnabledUntil: until, insecureSessionRenewalBlocked: 0, insecureGraceUntil: computeGraceUntil(until, stored, clampInsecureMinutes(this.env.INSECURE_GRACE_MINUTES, 60)), insecureWindowMinutes: stored });
       }
