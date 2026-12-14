@@ -511,6 +511,25 @@ test("Overview counts hosts and stored accounts", async ({ page }) => {
   await expect(accounts).toContainText("accounts usable");
 });
 
+test.describe("Overview on a phone (coarse pointer)", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+  test("the verdict keeps only its lead below 640 px, so Needs you starts in the first screen at 320 px and 200 % text", async ({ page }) => {
+    await page.goto("/admin/dashboard");
+    await expect(page.getByRole("heading", { name: "Needs you", level: 2 })).toBeVisible();
+    await expect(page.getByTestId("verdict-lead")).toBeVisible();
+    // The parts (hosts online, agents working, ...) are said by the sections right below.
+    const parts = page.getByTestId("verdict").getByTestId("verdict-part");
+    for (const part of await parts.all()) await expect(part).toBeHidden();
+    await page.setViewportSize({ width: 320, height: 844 });
+    await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+    const top = await page.getByRole("heading", { name: "Needs you", level: 2 }).evaluate((h) => h.getBoundingClientRect().top + window.scrollY);
+    expect(top).toBeLessThan(844);
+    // From 640 px the whole sentence is back.
+    await page.setViewportSize({ width: 1280, height: 900 });
+    for (const part of await parts.all()) await expect(part).toBeVisible();
+  });
+});
+
 test("Overview says calmly when nothing needs you", async ({ page }) => {
   await page.goto("/admin/dashboard");
   await expect(page.getByRole("heading", { name: "Needs you", level: 2 })).toBeVisible();

@@ -151,7 +151,7 @@
 
 <section class="min-h-0 min-w-0 flex-col lg:border-r {agentOpen || selectedRoom ? 'hidden lg:flex' : 'flex'}" aria-label="Conversation list">
   <!-- One header row: the heading (read, not shown below 640 px), the Current/Recent filter and the list's actions. -->
-  <div class="flex flex-wrap items-center gap-2 border-b px-3 py-2 max-sm:px-2 max-sm:py-1">
+  <div class="flex flex-wrap items-center gap-2 border-b px-3 py-2 max-sm:px-2 max-sm:py-0">
     <h2 id="shared-room-heading" tabindex="-1" class="mr-auto text-body-sm font-semibold max-sm:sr-only">Conversations</h2><!-- slop-ok: programmatic focus target (tabindex=-1) -->
     <!-- A filter on this list (URL `list=recent`), not a second view switch. -->
     <SegmentedControl label="Show conversations" value={list} onChange={onlist} options={[
@@ -180,7 +180,7 @@
       <Button variant="outline" size="sm" onclick={onretryrooms}>Retry rooms</Button>
     </div>
   {/if}
-  <div class="min-h-0 flex-1 overflow-y-auto p-2">
+  <div class="min-h-0 flex-1 overflow-y-auto p-2 max-sm:pt-0.5">
     {#if list === "current"}
       {#if nothingNeedsYou}<p class="px-3 pb-1 pt-1 text-caption text-muted-foreground">Nothing needs you right now.</p>{/if}
       {#if inbox.needsYou.length}

@@ -130,7 +130,7 @@
   <Button href={resolve("hosts?dialog=new-host")} class="pointer-coarse:min-h-11"><Plus class="h-4 w-4" /> Add host</Button>
 {/snippet}
 
-<PageShell title="Overview" {verdict} inlineActions>
+<PageShell title="Overview" {verdict} inlineActions phoneVerdict="lead">
   {#snippet actions()}
     <!-- On a phone Needs you comes first; freshness and the page actions follow it. -->
     <div class="flex flex-wrap items-center gap-2 max-md:hidden">{@render freshness()}</div>

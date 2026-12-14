@@ -25,12 +25,17 @@
     subheader?: Snippet;
     /** Keep the actions beside the title on phones too (compact icon actions), instead of a row below it. */
     inlineActions?: boolean;
+    /**
+     * The verdict below 640 px: "full", or "lead" (only its lead; the sections right below state
+     * the parts), or "hidden" (the list's own section headings say the same, with the same counts).
+     */
+    phoneVerdict?: "full" | "lead" | "hidden";
     /** The title is an identifier (FQDN, slug): set it in the monospace face. */
     monoTitle?: boolean;
     children?: Snippet;
     class?: string;
   };
-  let { title, description, verdict = null, width = "default", toggle, actions, subheader, inlineActions = false, monoTitle = false, children, class: className }: Props = $props();
+  let { title, description, verdict = null, width = "default", toggle, actions, subheader, inlineActions = false, phoneVerdict = "full", monoTitle = false, children, class: className }: Props = $props();
 
   const maxWidth = { narrow: "max-w-3xl", default: "max-w-6xl", wide: "max-w-none" } as const;
 </script>
@@ -41,7 +46,7 @@
   <header class={cn("flex justify-between gap-3", inlineActions ? "flex-row flex-wrap items-start max-md:gap-y-1" : "flex-col items-stretch md:flex-row md:items-start")}>
     <div class={cn("min-w-0 flex-1", inlineActions && "max-md:contents")}>
       <h1 class={cn("text-h1 [overflow-wrap:anywhere]", monoTitle && "font-mono", inlineActions && "max-md:min-h-11 max-md:flex-1 max-md:content-center")}>{title}</h1>
-      {#if verdict}<VerdictLine {verdict} class={cn("mt-1 max-w-3xl", inlineActions && "max-md:order-last max-md:mt-0 max-md:w-full")} />
+      {#if verdict}<VerdictLine {verdict} compact={phoneVerdict === "lead"} class={cn("mt-1 max-w-3xl", inlineActions && "max-md:order-last max-md:mt-0 max-md:w-full", phoneVerdict === "hidden" && "max-sm:hidden")} />
       {:else if description}<p class={cn("mt-0.5 max-w-2xl text-body-sm text-muted-foreground", inlineActions && "max-md:order-last max-md:mt-0 max-md:w-full")}>{description}</p>{/if}
     </div>
     <div class="flex min-w-0 flex-wrap items-center gap-2 md:max-w-[60%] md:justify-end">

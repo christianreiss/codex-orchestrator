@@ -134,6 +134,29 @@ test("client directory exposes both engines, searchable work, and accessible ava
   await page.screenshot({ path: test.info().outputPath("active-clients-desktop.png"), fullPage: true });
 });
 
+test.describe("Agents on a phone (coarse pointer)", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+  test("the list starts within 200 px: the sections say what the verdict would, and search waits behind one control", async ({ page }) => {
+    const state = await fixtures(page);
+    // One agent asks a question, as in the measured default state.
+    const since = new Date().toISOString();
+    Object.assign(state.sessions[0], {
+      pending_prompt: { id: "p1", version: 1, question: "Merge now?", options: [], created_at: since },
+      needs_operator: { kind: "question", since, summary: "Merge now?", prompt_id: "p1", prompt_version: 1, answer_mode: "both", choices: [] },
+    });
+    await page.goto("/admin/agents");
+    await expect(page.getByRole("list", { name: /^Needs you/ })).toBeVisible({ timeout: 15_000 });
+    const first = page.getByRole("region", { name: "Conversation list" }).locator("li").first();
+    await expect(first).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("verdict")).toBeHidden();
+    await expect(page.getByLabel("Find a conversation")).toBeHidden();
+    expect(await first.evaluate((li) => li.getBoundingClientRect().top + window.scrollY)).toBeLessThanOrEqual(200);
+    // From 640 px the verdict sentence is back above the list.
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await expect(page.getByTestId("verdict")).toBeVisible();
+  });
+});
+
 test("Current sorts live agents into Working and Ready; offline and ended ones wait in Recent", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const state = await fixtures(page);
