@@ -20,7 +20,7 @@ const quiet: Input = {
 
 describe("needs you", () => {
   it("says nothing is pending only once every readable signal answered", () => {
-    assert.deepEqual(needsYou(quiet), { rows: [], failed: [], pending: false, calm: true });
+    assert.deepEqual(needsYou(quiet), { rows: [], failed: [], denied: [], pending: false, calm: true });
     assert.equal(needsYou({ ...quiet, agents: { status: "pending" } }).calm, false);
     assert.equal(needsYou({ ...quiet, agents: { status: "pending" } }).pending, true);
     // A signal this operator may not read is neither counted nor missing.
@@ -32,6 +32,13 @@ describe("needs you", () => {
     assert.equal(state.calm, false);
     assert.deepEqual(state.failed, [{ id: "runner", label: "engine credentials" }]);
     assert.deepEqual(state.rows.map((entry) => entry.id), ["approvals"]);
+  });
+
+  it("names a refused signal as no access, apart from failures, and never calls the list calm", () => {
+    const state = needsYou({ ...quiet, agents: { status: "denied" }, accounts: { status: "denied" }, resets: { status: "denied" } });
+    assert.deepEqual(state.failed, []);
+    assert.deepEqual(state.denied, [{ id: "agents", label: "waiting agents" }, { id: "accounts", label: "accounts" }]);
+    assert.equal(state.calm, false);
   });
 
   it("opens the renewal of the one account whose login needs it", () => {

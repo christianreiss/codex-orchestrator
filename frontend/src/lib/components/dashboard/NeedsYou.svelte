@@ -24,6 +24,7 @@
   import { accessSignal, accountsSignal, agentsSignal, resetsSignal, runnerSignal } from "./needs-you-signals";
   import { needsYou, type NeedsYouId, type Source } from "./needs-you";
   import { cn } from "#lib/utils/cn.ts";
+  import { ApiError } from "#lib/api/client.ts";
 
   const auth = $derived($authStore);
   const fleet = useFleetEngines();
@@ -43,9 +44,10 @@
     () => ({ ...agentSessionsQueryOptions(), enabled: canReadAgents }),
   );
 
-  type Readable<D> = { isPending: boolean; isError: boolean; data: D | undefined };
+  type Readable<D> = { isPending: boolean; isError: boolean; error?: unknown; data: D | undefined };
   function read<D, T>(allowed: boolean, query: Readable<D>, pick: (data: D) => T): Source<T> {
     if (!allowed) return { status: "hidden" };
+    if (query.isError && query.error instanceof ApiError && query.error.status === 403) return { status: "denied" };
     if (query.isError) return { status: "error" };
     if (query.data === undefined) return { status: "pending" };
     return { status: "ok", value: pick(query.data) };
@@ -66,6 +68,7 @@
   );
 
   const failedText = $derived(new Intl.ListFormat("en", { type: "conjunction" }).format(list.failed.map((entry) => entry.label)));
+  const deniedText = $derived(new Intl.ListFormat("en", { type: "conjunction" }).format(list.denied.map((entry) => entry.label)));
 
   function retry(): void {
     const refetch: Record<NeedsYouId, () => unknown> = {
@@ -105,6 +108,11 @@
         </li>
       {/each}
     </ul>
+  {/if}
+  {#if list.denied.length}
+    <p class={cn("text-body-sm text-muted-foreground", list.rows.length && "mt-2")} data-testid="needs-you-denied">
+      No access to {deniedText}, so anything waiting there is not listed here.
+    </p>
   {/if}
   {#if list.failed.length}
     <p class={cn("flex flex-wrap items-center gap-2 text-body-sm text-warning", list.rows.length && "mt-2")} role="alert">

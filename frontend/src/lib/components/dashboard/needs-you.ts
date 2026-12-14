@@ -17,9 +17,13 @@ export type NeedsYouId = "approvals" | "agents" | "access" | "runner" | "account
 /**
  * One signal as the page can read it. `hidden`: this operator may not read
  * it, or the feature is off, so it is neither counted nor reported missing.
+ * `denied`: the server refused the read (403) although the session claimed the
+ * capability. It is named as "No access", never retried, and keeps the list
+ * from claiming that nothing needs the operator.
  */
 export type Source<T> =
   | { status: "hidden" }
+  | { status: "denied" }
   | { status: "pending" }
   | { status: "error" }
   | { status: "ok"; value: T };
@@ -71,6 +75,8 @@ export interface NeedsYouState {
   rows: NeedsYouRow[];
   /** Signals that could not be read: named, never shown as zero. */
   failed: { id: NeedsYouId; label: string }[];
+  /** Signals the server refused to this operator: named, never retried. */
+  denied: { id: NeedsYouId; label: string }[];
   /** Some signal has not answered yet. */
   pending: boolean;
   /** Every readable signal answered and none needs the operator. */
@@ -167,6 +173,9 @@ function row(id: NeedsYouId, input: NeedsYouInput): NeedsYouRow | null {
 export function needsYou(input: NeedsYouInput): NeedsYouState {
   const rows = ORDER.map((id) => row(id, input)).filter((entry): entry is NeedsYouRow => entry !== null).slice(0, NEEDS_YOU_LIMIT);
   const failed = ORDER.filter((id) => sourceOf(input, id).status === "error").map((id) => ({ id, label: SOURCE_LABEL[id] }));
+  const denied = ORDER.filter((id) => sourceOf(input, id).status === "denied").map((id) => ({ id, label: SOURCE_LABEL[id] }))
+    // accounts and resets share one read; name the refused read once.
+    .filter((entry, _, all) => !(entry.id === "resets" && all.some((other) => other.id === "accounts")));
   const pending = ORDER.some((id) => sourceOf(input, id).status === "pending");
-  return { rows, failed, pending, calm: rows.length === 0 && failed.length === 0 && !pending };
+  return { rows, failed, denied, pending, calm: rows.length === 0 && failed.length === 0 && denied.length === 0 && !pending };
 }

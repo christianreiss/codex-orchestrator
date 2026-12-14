@@ -126,6 +126,12 @@ test("Overview: a 403 reads No access once per cell, with no Retry and no link t
   await expect(usage.getByRole("heading", { name: "No access", exact: true })).toHaveCount(1);
   await expect(usage.getByRole("link", { name: "Open Accounts" })).toHaveCount(0);
   await expect(page.locator("section#engines")).not.toContainText("Engine coverage is unavailable");
+  // Needs you names the refused reads as no access and offers no Retry for them.
+  const needs = page.getByTestId("needs-you-denied");
+  await expect(needs).toContainText("No access to");
+  await expect(needs).toContainText("waiting agents");
+  await expect(page.getByText(/Could not check .*waiting agents/)).toHaveCount(0);
+  await expect(page.getByText("Nothing needs you right now.")).toHaveCount(0);
 });
 
 test("Accounts: the reflowed scope row keeps the Pending switch label", async ({ page }) => {
