@@ -83,7 +83,7 @@
 </script>
 
 {#if !hideTrigger}
-  <Button variant={notInstalled ? "default" : "outline"} onclick={mint} disabled={!canManage || mutation.isPending}
+  <Button variant="outline" onclick={mint} disabled={!canManage || mutation.isPending}
     title={!canManage ? readOnlyReason("hosts.manage") : notInstalled ? "Mint installer: a one-time command that installs the host agent" : "Mint installer: a one-time command that reinstalls or updates the host agent; it replaces any earlier command"}>
     <Download class="h-4 w-4" /> {mutation.isPending ? "Working…" : notInstalled ? "Get install command" : "Reinstall…"}
   </Button>

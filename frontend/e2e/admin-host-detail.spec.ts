@@ -155,8 +155,9 @@ test('a host that was never installed reads "Not installed yet", not Offline, an
   await expect(item).toBeVisible();
   // One next step, not a second line about credentials the install will deliver.
   await expect(page.getByRole('switch', { name: 'Codex engine', exact: true }).locator('xpath=ancestor::div[contains(@class,"border-b")][1]')).not.toContainText('No credentials yet');
-  // Not installed yet: the header's install command is the page's primary action (HOSTS-21).
-  await expect(page.getByRole('button', { name: 'Get install command' })).toHaveClass(/bg-primary/);
+  // Not installed yet: Needs attention holds the one filled call to action ("Show install command");
+  // the header names the same command without competing with it (HOSTS-21, NAV-3).
+  await expect(page.getByRole('button', { name: 'Get install command' })).not.toHaveClass(/bg-primary/);
   await expect(page.getByRole('button', { name: 'Reinstall…' })).toHaveCount(0);
   await item.getByRole('button', { name: /^Show install command/ }).click();
   await expect(page.getByRole('dialog')).toContainText('Install command');
@@ -425,7 +426,7 @@ test('a role without the capability sees every host section read only, with the 
   await expect(page.getByText('Read only. Changing this needs hosts.security_transition.').first()).toBeVisible();
   await expect(page.getByRole('switch', { name: 'Trusted host', exact: true })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Delete host', exact: true })).toBeDisabled();
-  await expect(page.getByRole('button', { name: 'Get install command' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: /^(Get install command|Reinstall…)$/ })).toBeDisabled();
   await page.getByTestId('host-network').locator(':scope > summary').click();
   await expect(page.getByRole('switch', { name: 'Allow IP changes', exact: true }).first()).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Release IP binding' })).toBeDisabled();
@@ -441,7 +442,7 @@ test('a fleet operator can change overrides and network but not engines, trust o
   await page.goto('/admin/hosts/1#settings');
   await expect(page.getByRole('switch', { name: 'Claude engine', exact: true })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Delete host', exact: true })).toBeDisabled();
-  await expect(page.getByRole('button', { name: 'Get install command' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: /^(Get install command|Reinstall…)$/ })).toBeEnabled();
   await page.getByTestId('host-network').locator(':scope > summary').click();
   await expect(page.getByRole('switch', { name: 'Allow IP changes', exact: true })).toBeEnabled();
 });
@@ -506,7 +507,7 @@ test('the network section stays shut for a deliberate TLS skip, says so in its s
 test('the install dialog says it replaces earlier commands and has no installer URL field', async ({ page }) => {
   await fixture(page);
   await page.goto('/admin/hosts/1');
-  await page.getByRole('button', { name: 'Get install command' }).click();
+  await page.getByRole('button', { name: /^(Get install command|Reinstall…)$/ }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('Creating it replaces any earlier install command for this host.');
   await expect(dialog.getByLabel('Installer URL')).toHaveCount(0);
