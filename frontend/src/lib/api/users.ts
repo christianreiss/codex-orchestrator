@@ -40,8 +40,9 @@ export async function deleteUser(id: number | string): Promise<void> {
   await api.delete(`/admin/users/${id}`);
 }
 
-export async function wipeAllUsers(): Promise<void> {
-  await api.post("/admin/users/wipe", { confirm: "WIPE" });
+/** Deletes every account except the caller's (owner only). Resolves with how many went. */
+export async function wipeAllUsers(): Promise<{ removed: number }> {
+  return await api.post<{ removed: number }>("/admin/users/wipe", { confirm: "WIPE" });
 }
 
 /** svelte-query wrappers. Components import these and never the raw fns. */
@@ -130,9 +131,9 @@ export function createUserDeleteMutation(): CreateMutationResult<
   }));
 }
 
-export function createWipeUsersMutation(): CreateMutationResult<void, Error, void, unknown> {
+export function createWipeUsersMutation(): CreateMutationResult<{ removed: number }, Error, void, unknown> {
   const qc = useQueryClient();
-  return createMutation<void, Error, void>(() => ({
+  return createMutation<{ removed: number }, Error, void>(() => ({
     mutationFn: wipeAllUsers,
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: USERS_QUERY_KEY });

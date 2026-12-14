@@ -86,7 +86,8 @@ export async function registerAdminUsersRoutes(
   );
 
   // -----------------------------------------------------------------------
-  // POST /admin/users/wipe — must precede the dynamic /:id route
+  // POST /admin/users/wipe — must precede the dynamic /:id route. Owner only:
+  // users.wipe refuses any other caller (an admin) with 403 owner_required.
   // -----------------------------------------------------------------------
   app.post(
     '/admin/users/wipe',

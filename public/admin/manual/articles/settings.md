@@ -241,7 +241,7 @@ Full CRUD for admin accounts (`api/src/routes/admin/users/index.ts`), `users.rea
 - `POST /admin/users` — create. Body: `{ username, password, access_level, name, email }`. Minimum password length (12) is enforced by `AdminAuthService.validatePasswordOrThrow`.
 - `POST /admin/users/{id}` — update.
 - `DELETE /admin/users/{id}` — delete (refuses if this would leave zero active `owner`/`admin` accounts).
-- `POST /admin/users/wipe` — delete every user except the caller.
+- `POST /admin/users/wipe` — delete every user except the caller (owner only).
 
 See [Roles and capabilities](/admin/manual/roles) for the roles on offer and what each may do.
 

@@ -155,12 +155,12 @@ Setup bootstrap uses `GET /admin/setup/status` (public only while there are no u
   - `POST /admin/users` — create a user from the provided body.
   - `POST /admin/users/{id}` — update user by id.
   - `DELETE /admin/users/{id}` — delete user by id.
-  - `POST /admin/users/wipe` — body must include `{"confirm": "WIPE"}`; on success deletes all users and disables login enforcement.
+  - `POST /admin/users/wipe` — owner only (an admin gets `403 owner_required`); body must include `{"confirm": "WIPE"}`. Deletes every other account, other owners included, with their sessions, passkeys and password resets, and returns `{removed}`. The caller's own account stays, so login enforcement stays on.
 - Bootstrap/user constraints from code:
   - First created user must have `access_level` of `owner` or `admin`, and `active=true`.
   - Username is normalized to lowercase and must match `^[a-z0-9._-]{3,64}$`.
   - Email is normalized to lowercase and must be a valid email format.
-  - Last active `owner`/`admin` cannot be demoted, deactivated, or deleted (except via `/admin/users/wipe`).
+  - Last active `owner`/`admin` cannot be demoted, deactivated, or deleted (the owner-only `/admin/users/wipe` keeps its caller, so one always remains).
 - The admin UI shows an empty-state notice when no users exist and prompts you to create the first admin.
 
 ## Password Policy

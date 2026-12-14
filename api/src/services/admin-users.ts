@@ -5,7 +5,7 @@ import type { Json } from '../control-plane/commands.js';
 import { eq } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import { adminUsers, type AdminUser } from '../db/schema.js';
-import { ConflictError, NotFoundError, ValidationError } from '../http/errors.js';
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../http/errors.js';
 import { hash as hashPassword } from '../security/password.js';
 import { nowIso } from '../util/timestamp.js';
 import {
@@ -219,12 +219,17 @@ export class AdminUsersService {
   }
 
   /**
-   * Wipe every admin user EXCEPT the actor (passed by id). If the actor is
-   * not part of the table for some reason, falls back to wiping everything.
+   * Delete every admin account except the actor's. Owner-only, beside the
+   * last-owner invariants: `users.manage` is also held by `admin`, and an
+   * admin wiping would delete every owner. The actor must be an active owner
+   * row, so the wipe always leaves exactly one owner behind.
    */
-  async wipe(actorId: number | null): Promise<{ removed: number }> {
+  async wipe(actorId: number): Promise<{ removed: number }> {
     const owner = ownerRuntimeFor(this.db);
     const result = await mutateOwnerState(owner, { kind: 'admin.users.wipe', payload: { actorId }, prepare(ctx) {
+      const actor = ctx.draft.table('adminUsers').get(actorId);
+      if (!actor || actor.active !== 1 || actor.accessLevel !== ROLE_OWNER)
+        throw new ForbiddenError('Only an owner can delete every other account', 'owner_required');
       const now = nowIso();
       const users = ctx.draft.table('adminUsers').all().filter(row => row.id !== actorId);
       for (const user of users) {

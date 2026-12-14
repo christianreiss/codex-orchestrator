@@ -141,6 +141,40 @@ describe('POST /admin/users/wipe', () => {
     expect(r.statusCode).toBe(200);
     expect(rows(adminUsers).length).toBe(1);
     expect(rows(adminUsers)[0]?.username).toBe('owner');
+    expect(r.json()).toMatchObject({ removed: 1 });
+    await app.close();
+  });
+
+  it('removes other owners and admins too when an owner wipes', async () => {
+    const { app, rows, addUser, addSession } = await buildAdminTestApp();
+    const ownerId = addUser();
+    addUser({ username: 'second-owner', accessLevel: 'owner' });
+    addUser({ username: 'an-admin', accessLevel: 'admin' });
+    const r = await app.inject({
+      method: 'POST',
+      url: '/admin/users/wipe',
+      headers: { cookie: addSession(ownerId) },
+      payload: { confirm: 'WIPE' },
+    });
+    expect(r.statusCode).toBe(200);
+    expect(r.json()).toMatchObject({ removed: 2 });
+    expect(rows(adminUsers).map((u) => u.username)).toEqual(['owner']);
+    await app.close();
+  });
+
+  it('refuses an admin, who could otherwise delete every owner', async () => {
+    const { app, rows, addUser, addSession } = await buildAdminTestApp();
+    addUser();
+    const adminId = addUser({ username: 'an-admin', accessLevel: 'admin' });
+    const r = await app.inject({
+      method: 'POST',
+      url: '/admin/users/wipe',
+      headers: { cookie: addSession(adminId) },
+      payload: { confirm: 'WIPE' },
+    });
+    expect(r.statusCode).toBe(403);
+    expect(r.json()).toMatchObject({ code: 'owner_required' });
+    expect(rows(adminUsers).map((u) => u.username).sort()).toEqual(['an-admin', 'owner']);
     await app.close();
   });
 });

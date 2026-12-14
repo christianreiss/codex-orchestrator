@@ -63,7 +63,7 @@ While a fleet runs in `compatible`, every request the matrix *would* have refuse
 
 ## Managing users in the UI
 
-The roster lives on the **People** page (admin users; `/people`, in Access & Settings). Any role may open it (`users.read`); the **Add person** button, the per-row **Edit** and **Delete** menu items, the active switch, and the **Wipe all users** button (collapsed under *Danger zone* at the bottom of the page) render only when the caller holds `users.manage`, so a viewer sees a read-only table rather than buttons that would `403`.
+The roster lives on the **People** page (admin users; `/people`, in Access & Settings). Any role may open it (`users.read`); the **Add person** button, the per-row **Edit** and **Delete** menu items, and the active switch render only when the caller holds `users.manage`, so a viewer sees a read-only table rather than buttons that would `403`. The *Danger zone* at the bottom of the page (collapsed) renders for an owner only.
 
 The page provides:
 
@@ -73,7 +73,7 @@ The page provides:
 - **Add person** — opens `UserFormDialog` in create mode.
 - Per-row **Edit** — opens `UserFormDialog` in edit mode.
 - Per-row **Delete** — opens a *Delete person* confirmation.
-- **Wipe all users** — opens `WipeUsersDialog` for bulk removal.
+- **Delete every other admin account…** (owner only) — names how many accounts would go and opens `WipeUsersDialog`, which asks you to type `WIPE`. It is disabled when yours is the only account. The toast reports how many accounts the server removed.
 
 ### Creating or editing a user
 
@@ -87,7 +87,7 @@ The *Delete person* confirmation calls `DELETE /admin/users/{id}` (`users.manage
 
 ## The wipe path
 
-`POST /admin/users/wipe` (`users.manage`) deletes every user **except the currently authenticated caller**; the caller's identity comes from `req.admin.user.id` and there is no option to include it. The body must be `{ confirm: 'WIPE' }`. Afterwards every other session is invalidated and an `admin.user.wipe` event is written. Because the caller is preserved, `isEnforced()` stays true and the bootstrap path does not reopen.
+`POST /admin/users/wipe` deletes every user **except the currently authenticated caller**, other owners included; the caller's identity comes from `req.admin.user.id` and there is no option to include it. Only an active owner may call it: the route needs `users.manage`, and the user service refuses everyone else (an admin) with `403 owner_required`, so an admin cannot remove the owners. The body must be `{ confirm: 'WIPE' }` and the answer is `{ removed }`. Afterwards every other session, passkey and password reset is gone and an `admin.user.wipe` event is written. Because the caller is preserved, `isEnforced()` stays true and the bootstrap path does not reopen.
 
 ## Source references
 

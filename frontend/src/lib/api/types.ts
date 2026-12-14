@@ -14,6 +14,8 @@ export interface User {
   email?: string | null;
   role?: Role | string;
   roles?: string[];
+  /** The stored role of the signed-in account (`GET /admin/auth/status`). */
+  access_level?: string;
   created_at?: string | null;
   updated_at?: string | null;
 }

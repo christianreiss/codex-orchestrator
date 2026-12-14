@@ -504,8 +504,8 @@ Admin routes:
   - The console's insecure access dialog (`InsecureApprovalsDialog` / `InsecureApprovalsAutoPopup`) opens itself on a live `insecure.requested` event, plays a short synthesized beep (once per two seconds at most), and can fire a desktop notification once the operator grants permission from the banner inside it. Resolved rows — by click, another tab, a domain sweep, the fleet window, or the timeout — fade to a labelled shadow for 1.6 s and slide out; a dialog that opened itself closes only once the last shadow has cleared.
 - **Users**:
   - List/create/update/delete: `/admin/users`, `/admin/users/{id}`.
-  - Wipe all users: `POST /admin/users/wipe` with `{"confirm":"WIPE"}`.
-  - Create/update/delete/wipe require `owner` or `admin` once any users exist; every other role may still read the roster.
+  - Delete every other account: `POST /admin/users/wipe` with `{"confirm":"WIPE"}`; returns `{removed}`. Owner only (2026-12-14): the user service refuses an admin with `403 owner_required`, because the wipe also removes every other owner. The caller's account stays.
+  - Create/update/delete require `owner` or `admin` once any users exist; every other role may still read the roster.
 - **Passkeys**:
   - Passkey login endpoints: `POST /admin/auth/passkey/login/options` with `{username}` (or `{}` for the unambiguous single-user shortcut) and `POST /admin/auth/passkey/login`.
   - Registration endpoints (session required): `POST /admin/auth/passkey/register/options` and `POST /admin/auth/passkey/register`.

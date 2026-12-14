@@ -7,12 +7,14 @@
 
   type Props = {
     open: boolean;
+    /** How many accounts go: every one except the caller's. */
+    count: number;
     onOpenChange: (open: boolean) => void;
     submitting?: boolean;
     onConfirm: () => void | Promise<void>;
   };
 
-  let { open, onOpenChange, submitting = false, onConfirm }: Props = $props();
+  let { open, count, onOpenChange, submitting = false, onConfirm }: Props = $props();
 
   let confirmText = $state("");
   const matches = $derived(confirmText === "WIPE");
@@ -38,10 +40,10 @@
           <AlertTriangle class="h-5 w-5" />
         </div>
         <div class="flex-1">
-          <Dialog.Title>Wipe all users</Dialog.Title>
+          <Dialog.Title>Delete every other admin account?</Dialog.Title>
           <Dialog.Description>
-            This permanently deletes every admin account, session, and password-reset record.
-            It cannot be undone.
+            Deletes {count} {count === 1 ? "account" : "accounts"}, other owners included, with their sessions,
+            passkeys and password resets. Your own account stays. It cannot be undone.
           </Dialog.Description>
         </div>
       </div>
@@ -72,7 +74,7 @@
         onclick={handleConfirm}
         disabled={!matches || submitting}
       >
-        {submitting ? "Wiping…" : "Wipe everything"}
+        {submitting ? "Deleting…" : `Delete ${count} ${count === 1 ? "account" : "accounts"}`}
       </Button>
     </Dialog.Footer>
   </Dialog.Content>
