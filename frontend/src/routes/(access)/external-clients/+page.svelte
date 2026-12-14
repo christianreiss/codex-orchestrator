@@ -45,10 +45,16 @@
   );
 
   /** Listening = polled within the server's presence grace (90 s). */
+  let now = $state(Date.now());
+  $effect(() => {
+    const timer = setInterval(() => { now = Date.now(); }, 15_000);
+    return () => clearInterval(timer);
+  });
   function listening(row: ExternalClient): boolean {
-    return row.enabled && row.last_poll_at !== null && Date.now() - Date.parse(row.last_poll_at) < 90_000;
+    return row.enabled && row.last_poll_at !== null && now - Date.parse(row.last_poll_at) < 90_000;
   }
-  const trustVariant = (trust: ExternalTrust) => (trust === "operator" ? "destructive" : trust === "trusted" ? "warning" : "secondary");
+  /** Trust is a configured attribute, not a fault: weight, never a status hue. */
+  const trustVariant = (trust: ExternalTrust) => (trust === "operator" ? "default" : trust === "trusted" ? "secondary" : "outline");
 
   const createMutation = externalClientCreateMutation({
     onSuccess: (data) => {
@@ -152,6 +158,7 @@
           <Table.Cell>
             {#if !item.enabled}<Badge variant="outline">disabled</Badge>
             {:else if listening(item)}<Badge variant="success">listening</Badge>
+            {:else if item.last_poll_at === null}<Badge variant="outline">never connected</Badge>
             {:else}<Badge variant="outline">not listening</Badge>{/if}
           </Table.Cell>
           <Table.Cell class="font-mono text-body-sm">{item.key_prefix}…</Table.Cell>

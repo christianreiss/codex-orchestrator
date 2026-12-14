@@ -47,13 +47,13 @@
 
   const moduleState = $derived(stateQuery.data);
   const enabled = $derived(moduleState?.enabled ?? false);
-  const count = $derived(moduleState?.count ?? 0);
+  const storeLabel = $derived(stateQuery.isError ? "Store state unavailable" : !moduleState ? "Checking store…" : "Secrets store");
 </script>
 
 <Section id="secrets" title="Secrets" hideTitle>
   {#snippet actions()}
     <label class="flex items-center gap-2 text-body-sm text-muted-foreground">
-      {stateQuery.isError || !moduleState ? "Store state unavailable" : "Store enabled"}
+      {storeLabel}
       <Switch
         id="secrets-enabled"
         checked={enabled}
@@ -71,8 +71,6 @@
 
     {#if moduleState && !enabled}
       <ModuleOffNotice>The store is off, so <code class="font-mono">secret_list</code> returns nothing and <code class="font-mono">secret_get</code> refuses every host. You can still add secrets and switch it on afterwards.</ModuleOffNotice>
-    {:else if moduleState && count === 0}
-      <p role="status" class="text-body-sm text-warning">The store is on but holds no secrets, so no guidance is added to any host. Add a secret to make it useful.</p>
     {/if}
 
     <div class="text-body-sm text-muted-foreground">

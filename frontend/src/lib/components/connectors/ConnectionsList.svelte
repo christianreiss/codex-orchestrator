@@ -6,12 +6,15 @@
   import { Section, StateBlock } from "#lib/components/page/index.ts";
   import Timestamp from "#lib/components/page/Timestamp.svelte";
   import { Button } from "#lib/components/ui/button/index.ts";
+  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
   /** The account's authorized chat app connections, each revocable. */
   const connections = connectorConnections(),
     client = useQueryClient();
+  let revokeTarget = $state<{ id: string; provider: string } | null>(null);
   const revoke = createMutation(() => ({
     mutationFn: (id: string) =>
       api.delete(`/admin/connectors/connections/${id}`),
+    onSettled: () => { revokeTarget = null; },
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: ["connectors"] });
       toast.success("Connection revoked");
@@ -45,7 +48,7 @@
           <Button
             variant="outline"
             disabled={revoke.isPending}
-            onclick={() => revoke.mutate(connection.id)}>Revoke</Button
+            onclick={() => (revokeTarget = { id: connection.id, provider: connection.provider })}>Revoke</Button
           >
           {#if revoke.error && revoke.variables === connection.id}<p class="basis-full text-body-sm text-destructive" role="alert">
               Revocation failed: {revoke.error.message}. Access may still be
@@ -55,3 +58,14 @@
     </ul>
   {/if}
 </Section>
+
+<ConfirmDialog
+  open={revokeTarget !== null}
+  onClose={() => (revokeTarget = null)}
+  title="Revoke this connection?"
+  description={revokeTarget ? `${revokeTarget.provider} loses access now. It has to be authorized again to get it back.` : ""}
+  confirmLabel="Revoke connection"
+  destructive
+  busy={revoke.isPending}
+  onConfirm={() => { if (revokeTarget) revoke.mutate(revokeTarget.id); }}
+/>

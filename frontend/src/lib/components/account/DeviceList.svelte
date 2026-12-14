@@ -1,11 +1,11 @@
 <script lang="ts">
+  import { authStore } from "#lib/stores/auth.ts";
   import PhonePairingProgress from "./PhonePairingProgress.svelte";
   import { wsStatus } from "#lib/stores/ws-status.ts";
   import Timestamp from "#lib/components/page/Timestamp.svelte";
   /** Pair and revoke Android and KDE Plasma companions for the signed-in user. */
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
-  import { Badge } from "#lib/components/ui/badge/index.ts";
   import QRCode from "qrcode";
   import { toast } from "svelte-sonner";
   import { api } from "#lib/api/client.ts";
@@ -107,6 +107,9 @@
       busy = false;
     }
   }
+
+  /** Firebase is server configuration: the note is for people who can change it. */
+  const canConfigurePush = $derived($authStore.roles.some((r) => r === "owner" || r === "admin"));
 </script>
 
 <div class="space-y-3">
@@ -116,7 +119,7 @@
   </div>
   {#if error && !open}<p role="alert" class="text-body-sm text-destructive">{error}</p>{/if}
   {#if resultMessage}<p role="status" class="text-body-sm text-success">{resultMessage}</p>{/if}
-  {#if devices.data && !devices.data.push_configured}
+  {#if devices.data && !devices.data.push_configured && canConfigurePush}
     <p class="text-body-sm text-muted-foreground">Android push notifications are not configured. Pairing still works. Configure Firebase on the server to enable Android notifications.</p>
   {/if}
   {#if devices.isPending}
@@ -130,7 +133,7 @@
       {#each list as device (device.id)}
         <li class="flex flex-wrap items-center justify-between gap-3 py-4">
           <div class="min-w-0">
-            <div class="flex flex-wrap items-center gap-2"><p class="break-words text-body font-medium">{device.name}</p><Badge variant="outline">Paired</Badge></div>
+            <p class="break-words text-body font-medium">{device.name}</p>
             <p class="text-body-sm text-muted-foreground">
               Last connected <Timestamp value={device.last_seen_at} fallback="Never connected" />
             </p>

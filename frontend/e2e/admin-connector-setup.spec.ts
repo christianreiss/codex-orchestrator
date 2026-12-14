@@ -64,21 +64,60 @@ test('copy, manual registration, policy and revoke', async ({ page, context }, i
   await page.getByLabel('Restrict to tool names', { exact: false }).fill('host_list');
   await page.getByRole('button', { name: 'Save policy' }).click();
   await expect(page.getByText('Connector policy saved')).toBeVisible();
-  await page.getByRole('button', { name: 'Revoke' }).click();
+  await page.getByRole('button', { name: 'Revoke', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Revoke this connection?' });
+  await expect(dialog).toContainText('chatgpt loses access now');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByText('Connection revoked')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Revoke', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Revoke connection' }).click();
   await expect(page.getByText('Connection revoked')).toBeVisible();
+});
+
+test('Kimi Code is named as Kimi Code and is set up through mcp.json, not OAuth', async ({ page }) => {
+  await page.goto('/admin/connectors');
+  await page.getByRole('button', { name: 'Kimi Code', exact: true }).click();
+  await expect(page.getByText('Copy the Server URL into the mcp.json entry', { exact: false })).toBeVisible();
+  await expect(page.getByText('Reference · values for mcp.json in Kimi Code')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Kimi Code MCP server' })).toBeVisible();
+  await expect(page.getByText('Authentication', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Manual OAuth client setup', { exact: true })).toHaveCount(0);
+});
+
+test('switching connector access off asks first and names the connections it revokes', async ({ page }) => {
+  let saved = false;
+  await page.route('**/admin/connectors/config', route => {
+    if (route.request().method() === 'PUT') { saved = true; return route.fulfill({ json: { status: 'ok', data: { policy: { ...policy, enabled: false } } } }); }
+    return route.fallback();
+  });
+  await page.goto('/admin/connectors');
+  await page.getByRole('button', { name: 'Edit policy' }).click();
+  await page.getByLabel('Enable connector access', { exact: false }).uncheck();
+  await page.getByRole('button', { name: 'Save policy' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Switch connector access off?' });
+  await expect(dialog).toContainText('Saving revokes the 1 connection');
+  expect(saved).toBe(false);
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  expect(saved).toBe(false);
+  await page.getByRole('button', { name: 'Save policy' }).click();
+  await dialog.getByRole('button', { name: 'Save and revoke' }).click();
+  await expect.poll(() => saved).toBe(true);
 });
 
 test('consent scope must be reviewed before authorization and can be denied', async ({ page }) => {
   await page.goto('/admin/connectors?request=request-1');
   await expect(page.getByText('Test app')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Authorize connection' })).toBeDisabled();
+  await expect(page.getByText('Review the effective permissions first.')).toBeVisible();
   await page.getByLabel('test-host').check();
   await page.getByLabel('test-project').check();
   await page.getByRole('button', { name: 'Review effective permissions' }).click();
   await expect(page.getByText('Effective access:', { exact: false })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Authorize connection' })).toBeEnabled();
+  await expect(page.getByText('Review the effective permissions first.')).toHaveCount(0);
   await page.getByLabel('Allow fleet-wide shared data').check();
   await expect(page.getByRole('button', { name: 'Authorize connection' })).toBeDisabled();
+  await expect(page.getByText('Review the effective permissions first.')).toBeVisible();
   await page.getByRole('button', { name: 'Deny' }).click();
   await expect(page).toHaveURL(/\/admin\/connectors$/);
 });
