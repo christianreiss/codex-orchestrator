@@ -217,6 +217,11 @@ test('the top bar shows unhandled reports and links to them', async ({ page }) =
   await page.goto('/admin/dashboard');
   const badge = page.getByRole('link', { name: '1 report nobody has claimed' });
   await expect(badge).toBeVisible();
+  // Unclaimed reports wait on triage, not on the operator (D-R5): neutral, muted ink, no tint, the count unweighted.
+  await expect(badge).toHaveAttribute('data-tone', 'neutral');
+  await expect(badge).not.toHaveClass(/bg-info|text-info|bg-warning/);
+  await expect(badge).toHaveClass(/text-muted-foreground/);
+  expect(await badge.locator('.tabular-nums').evaluate((element) => getComputedStyle(element).fontWeight)).toBe('400');
   await badge.click();
   await expect(page).toHaveURL(/\/admin\/reports$/);
 });

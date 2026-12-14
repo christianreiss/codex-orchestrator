@@ -138,9 +138,11 @@
       </a>
     {/if}
     {#if openReports > 0}
+      <!-- Unclaimed reports wait on triage, not on the operator (D-R5): a neutral chip in muted ink, the count unweighted. -->
       <a
         href={resolve("reports")}
-        class={cn(chip, tones.info)}
+        class={cn(chip, tones.neutral, "font-normal text-muted-foreground hover:text-foreground")}
+        data-tone="neutral"
         aria-label={`${openReports} ${openReports === 1 ? "report" : "reports"} nobody has claimed`}
         title={`${openReports} ${openReports === 1 ? "report" : "reports"} nobody has claimed`}
       >
