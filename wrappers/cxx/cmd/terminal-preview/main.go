@@ -361,9 +361,14 @@ func preview(engine, scene string, minimal bool) {
 		in.QuotaRows[0].ProjectionTone = cdx.ToneWarn
 		in.ResultLabel, in.ResultTone = "Quota forecast crosses the limit before reset; advisory only.", cdx.ToneWarn
 	}
-	if engine == "grok" {
+	if engine == "grok" || engine == "kimi" {
+		// Grok and Kimi render through terminalui directly, as their real
+		// wrappers do; without this Kimi fell through to the Codex card.
 		input := terminalui.ScreenInput{Prefix: prefix, EngineName: engine, WrapperVersion: in.WrapperVersion, EngineVersion: version, HostFQDN: in.HostFQDN, Model: model, Effort: in.Effort, Dots: in.Dots, SessionRows: in.SessionRows, Concurrent: in.Concurrent, ConcurrentNote: in.ConcurrentNote, ResultLabel: in.ResultLabel, ResultTone: in.ResultTone, QuotaAccounts: in.QuotaAccounts}
-		if scene == "stale" || scene == "forecast" {
+		if engine == "kimi" {
+			input.QuotaRows = in.QuotaRows
+		}
+		if engine == "grok" && (scene == "stale" || scene == "forecast") {
 			input.ResultLabel = "Grok quota telemetry is unavailable; subscription authentication remains usable."
 			input.ResultTone = terminalui.ToneWarn
 		}
