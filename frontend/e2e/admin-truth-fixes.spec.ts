@@ -103,6 +103,13 @@ test("Credential check strip says not checked yet when nothing was checked", asy
   await expect(cell).not.toContainText("No check recorded");
 });
 
+test("Credential check strip never calls a verdict without a time not checked", async ({ page }) => {
+  await overview(page, runnerOf({ codex: { state: "fail" }, claude: { state: "idle" }, grok: { state: "idle" }, kimi: { state: "idle" } }));
+  const cell = page.getByTestId("health-runner");
+  await expect(cell.getByTestId("figure")).toHaveText("0 of 4");
+  await expect(cell.getByTestId("since")).toHaveText(" · time not recorded");
+});
+
 test("Overview: an account's sign-in problem is not called a login verification failure", async ({ page }) => {
   const account = { id: 1, engine: "codex", label: "ChatGPT", state: "enabled", verification_state: "failed", verification_reason: null, verification_checked_at: iso(0), generation: 1, sessions: [], login_health: "rejected", refresh_state: "login_required",
     usage: { supported: true, stale: false, fetched_at: iso(0), short_used_percent: 10, short_resets_at: null, weekly_used_percent: 10, weekly_resets_at: null } };

@@ -80,7 +80,8 @@
       if (r.state !== "ready") return { word: RUNNER_WORD[r.state], label: "credential check", tone: r.state === "unavailable" ? "danger" : r.state === "unconfigured" ? "warning" : "default" };
       if (r.of === 0) return { word: "Nothing to check", label: "credential check" };
       // No verdict without its proof's age (FR-07).
-      return { value: `${r.ok} of ${r.of}`, since: { lead: "checked", at: r.checkedAt, none: "not checked yet" } };
+      // A verdict without a recorded time says so; "not checked yet" only when there is no verdict.
+      return { value: `${r.ok} of ${r.of}`, since: { lead: "checked", at: r.checkedAt, none: r.ok + r.failed > 0 ? "time not recorded" : "not checked yet" } };
     }));
     return list;
   });
