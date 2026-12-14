@@ -200,7 +200,10 @@ export interface EnginePool {
   nearQuota: boolean;
   /** Accounts whose login or verification is broken. */
   attention: ProviderAccount[];
-  /** Enabled accounts in use whose login nothing proves right now (not checked, or never verified). */
+  /**
+   * Resting enabled accounts whose access token expired: no switch target until Verify proves them
+   * (`loginUnchecked`, D-10). Other unproven logins heal by themselves and are not counted.
+   */
   unchecked: ProviderAccount[];
   /** Accounts with a running drain, for the group header. */
   draining: ProviderAccount[];
@@ -213,6 +216,9 @@ export interface EnginePool {
   shortReporting: number;
   weeklyReporting: number;
 }
+
+/** The warning words for `pool.unchecked` (D-10), on Accounts and on the Overview: "1 not usable as a switch target". */
+export const notSwitchTargetsText = (n: number): string => `${n} not usable as ${n === 1 ? "a switch target" : "switch targets"}`;
 
 // The rows pass through untouched, so the server's pools hold the console's own account objects.
 export const enginePools = (accounts: readonly ProviderAccount[], now = Date.now()): EnginePool[] =>
@@ -341,7 +347,11 @@ export const signInName = (account: ProviderAccount): string => account.provider
 
 export const needsAttention = (account: ProviderAccount, now = Date.now()): boolean => rules.needsAttention(account, now);
 
-/** In use, but nothing proves its login works right now: never shown as OK. A "Sign-in in use" account is not counted. */
+/**
+ * The one not-checked login the operator acts on (D-10): enabled, at rest, its access token expired
+ * (`proof_gap: access_expired`, not "Sign-in in use"). Nothing renews it until a host uses it, so it is
+ * no switch target meanwhile; Verify proves it now. The warning tone and every count follow this.
+ */
 export const loginUnchecked = (account: ProviderAccount, now = Date.now()): boolean => rules.loginUnchecked(account, now);
 
 /**
@@ -497,6 +507,8 @@ function checkedTime(account: ProviderAccount, label = "Last checked"): StatusTi
 }
 
 const NOT_A_TARGET = "so it is not used as a switch target until a check proves it";
+/** The action of the one warning case (`loginUnchecked`): nothing else renews a resting login. */
+const VERIFY_NOW = "Verify in its actions proves it now.";
 const HOST_RENEWS = "A host that uses it renews it; if the provider refuses, it shows Sign-in needed.";
 
 /** "Sign-in in use" in words, by why the login is not proven (`proof_gap`); absolute times go in `times`. */
@@ -546,8 +558,8 @@ function uncheckedDetail(account: ProviderAccount, now: number): string {
  * part of a two-part row status (`rowStatus`), so the badge says only how the login stands.
  */
 export function accountStatus(account: ProviderAccount, engineOn: boolean, poolCovered = false, now = Date.now(), withUsage = true): AccountStatus {
-  // Which case holds, and in which order, is the shared rule; the words follow the code.
-  const { code } = rules.accountStatus(account, engineOn, now, withUsage);
+  // Which case holds, in which order and in which tone, is the shared rule; the words follow the code.
+  const { code, tone } = rules.accountStatus(account, engineOn, now, withUsage);
   const health = loginHealthOf(account, now);
   const who = signInName(account);
   const tail = () => {
@@ -585,7 +597,7 @@ export function accountStatus(account: ProviderAccount, engineOn: boolean, poolC
     case "engine_off":
       return { tone: "neutral", label: "Engine off", detail: "Disabled fleet-wide; the account is kept but not used.", times: [], signIn: false };
     case "pending":
-      return { tone: "warning", label: "Not verified yet", detail: account.verification_reason ? sentence(account.verification_reason) : "Waiting for the first check of this sign-in.", times: [], signIn: false };
+      return { tone, label: "Not verified yet", detail: account.verification_reason ? sentence(account.verification_reason) : "Waiting for the first check of this sign-in.", times: [], signIn: false };
     case "limit": {
       const exhausted = quotaExhausted(account, now);
       return {
@@ -597,11 +609,11 @@ export function accountStatus(account: ProviderAccount, engineOn: boolean, poolC
     case "in_use":
       return { tone: "neutral", label: "Sign-in in use", detail: inUseDetail(account, now) + tail(), times: [...checkedTime(account), ...accessTime(account, now)], signIn: false };
     case "unchecked":
-      return { tone: "warning", label: "Sign-in not checked", detail: uncheckedDetail(account, now) + tail(), times: [...checkedTime(account), ...accessTime(account, now)], signIn: false };
+      return { tone, label: "Sign-in not checked", detail: uncheckedDetail(account, now) + (tone === "warning" ? ` ${VERIFY_NOW}` : "") + tail(), times: [...checkedTime(account), ...accessTime(account, now)], signIn: false };
     case "unproven":
       return {
-        tone: "warning", label: "Sign-in not recently checked",
-        detail: `Not proven right now: ${proofGapText(account.proof_gap)}. It is not used as a switch target until a check proves it; sessions already on it carry on.${tail()}`,
+        tone, label: "Sign-in not recently checked",
+        detail: `Not proven right now: ${proofGapText(account.proof_gap)}. It is not used as a switch target until a check proves it; sessions already on it carry on.${tone === "warning" ? ` ${VERIFY_NOW}` : ""}${tail()}`,
         times: [...checkedTime(account), ...accessTime(account, now)], signIn: false,
       };
     case "ok":

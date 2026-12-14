@@ -189,7 +189,7 @@ translates them (EN and DE). The list is read-only; the detail sheet can act on 
   container: "Nothing needs you · Claude: pace too hot · 1 account in cooldown until 8:10".
 - **One block per engine** in server order (Codex, Claude, Grok, Kimi; switched-off engines are absent).
   The header has the logo, the pool badge (OK, Near quota, Pool near quota, No usable account, N logins
-  need attention, N logins not checked), the pace as plain words (Room to spare, On course, Too hot, Usage
+  need attention, N logins not checked: only resting accounts whose access token expired), the pace as plain words (Room to spare, On course, Too hot, Usage
   unavailable) and a muted line with the weekly average, the least-used account and the usable count.
 - **Account row:** name; login and usage status (Active, Cooldown · back 16:40 as plain words, Draining →
   80 %, Drain queued, Drain done); the short and long window bars, named as the console names them ("5-hour",

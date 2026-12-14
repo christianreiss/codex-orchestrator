@@ -11,7 +11,7 @@ import type { EnginePace } from "../../api/accounts-pace";
 import type { AgentSessionRow } from "../../api/agentSessions";
 import type { RunnerStatus } from "../../api/runner";
 import type { Engine } from "../../constants/engines";
-import { displayName, loginHealthOf, poolResets, resetPassed, type EnginePool } from "../accounts/account-state";
+import { displayName, loginHealthOf, notSwitchTargetsText, poolResets, resetPassed, type EnginePool } from "../accounts/account-state";
 import { isWorking, liveness } from "../../agents/liveness";
 import { poolQuotaRows, type PoolQuotaRow } from "./account-usage";
 import { runnerEngineStatus, runnerToken } from "./runner-state";
@@ -106,11 +106,15 @@ export function engineReading(pool: Pick<EnginePool, "usable">): { oldest: strin
   return { oldest, stale: read.some((account) => account.usage.stale) };
 }
 
-/** The sign-ins of one engine in a phrase. `problem` marks the only case the row shows as a badge. */
+/**
+ * The sign-ins of one engine in a phrase. `problem` marks the only case the row shows as a badge;
+ * `href` (relative to the console base) is where its action is.
+ */
 export interface EngineLogins {
   text: string;
   tone: "danger" | "warning" | "default";
   problem: boolean;
+  href?: string;
 }
 
 export function engineLogins(pool: EnginePool): EngineLogins {
@@ -120,7 +124,9 @@ export function engineLogins(pool: EnginePool): EngineLogins {
     return { text: `${n} ${n === 1 ? "sign-in needs" : "sign-ins need"} attention`, tone: "danger", problem: true };
   }
   if (!pool.usable.length) return { text: "No usable account", tone: "warning", problem: true };
-  if (pool.unchecked.length) return { text: `${pool.unchecked.length} not checked`, tone: "warning", problem: true };
+  // D-10: only a resting login whose access token expired warns; Verify on its Accounts tab proves it.
+  // A login that is only not checked yet heals by itself and stays in the plain "N of M OK".
+  if (pool.unchecked.length) return { text: notSwitchTargetsText(pool.unchecked.length), tone: "warning", problem: true, href: `accounts?engine=${pool.engine}` };
   const ok = pool.accounts.filter((account) => account.state !== "removing" && loginHealthOf(account) === "ok").length;
   return { text: total === 1 ? (ok ? "OK" : "Not proven") : `${ok} of ${total} OK`, tone: "default", problem: false };
 }

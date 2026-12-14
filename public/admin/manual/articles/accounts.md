@@ -32,10 +32,10 @@ An account is a subscription, not a login session. Client uploads with a known d
 Every account shows **one status**, from the server's sign-in check:
 
 - **Sign-in OK** (green) only when the sign-in is proven: verified, with a valid access token, or checked recently.
-- **Sign-in not checked** (warning): verified once, but nothing has proven it since. Typical case: an idle account whose access token expired days ago. It is not used as a switch target until a host that uses it refreshes it; if the provider then refuses, it becomes Sign-in needed.
+- **Sign-in not checked**: verified once, but nothing has proven it in the last 30 minutes. It is not used as a switch target until a check proves it. Mostly this heals by itself: the server re-checks a new or stale sign-in, and a host that uses an account renews its token. So it is plain grey, with one exception: an idle account whose access token has expired. Nothing renews that one until a host uses it, so it shows in amber and the tab's summary says "Sign-in: 1 not usable as a switch target". **Verify** in the row's actions proves it now; if the provider refuses, it becomes Sign-in needed.
 - **Sign-in needed**: the provider refused the refresh (a host reported it, or the refresh token expired).
 - **Sign-in failed**: the verification probe failed.
-- Also **Not verified yet**, **Paused**, **Usage limit reached**, **Engine off** and **Removing**. A drain adds a **Draining** badge. Drains have a weekly target: a Grok account can be drained when its limit is weekly, not when it is monthly.
+- Also **Not verified yet** (grey: the first check follows by itself), **Paused**, **Usage limit reached**, **Engine off** and **Removing**. A drain adds a **Draining** badge. Drains have a weekly target: a Grok account can be drained when its limit is weekly, not when it is monthly.
 
 Hover, focus or tap a status for its explanation and times. The chevron before the name opens a detail row of short facts: **Sign-in** (the state, whether it is a proven switch target, when it was last checked), **Now** (what the account is doing, a drain's reading and target, its pace, and the hosts its sessions run on), notes that only appear when they apply (a reset before schedule, an ended drain, unknown identity, a failed server read, emulated quota), **Plan** and **Tokens** (access and refresh expiry, last refresh). A normal state is explained by its tooltip in the row; a state that needs you, such as Sign-in needed or Cooldown, also says in one sentence what happens and what to do.
 

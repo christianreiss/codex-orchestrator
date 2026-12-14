@@ -159,11 +159,7 @@
     6,
     8
    ],
-   "unchecked": [
-    7,
-    10,
-    11
-   ],
+   "unchecked": [],
    "draining": [
     14,
     15,
@@ -1067,7 +1063,7 @@
   "7": {
    "loginHealth": "pending",
    "attention": false,
-   "unchecked": true,
+   "unchecked": false,
    "inUse": false,
    "okUnproven": false,
    "nearQuota": false,
@@ -1087,7 +1083,7 @@
    "liveDrain": null,
    "exhausted": null,
    "status": {
-    "tone": "warning",
+    "tone": "neutral",
     "label": "Not verified yet",
     "detail": "Waiting for the first check of this sign-in.",
     "times": [],
@@ -1101,7 +1097,7 @@
     "signIn": false
    },
    "statusNoUsage": {
-    "tone": "warning",
+    "tone": "neutral",
     "label": "Not verified yet",
     "detail": "Waiting for the first check of this sign-in.",
     "times": [],
@@ -1109,7 +1105,7 @@
    },
    "rowStatus": {
     "login": {
-     "tone": "warning",
+     "tone": "neutral",
      "label": "Not verified yet",
      "detail": "Waiting for the first check of this sign-in.",
      "times": [],
@@ -1420,7 +1416,7 @@
   "10": {
    "loginHealth": "unchecked",
    "attention": false,
-   "unchecked": true,
+   "unchecked": false,
    "inUse": false,
    "okUnproven": false,
    "nearQuota": false,
@@ -1440,7 +1436,7 @@
    "liveDrain": null,
    "exhausted": null,
    "status": {
-    "tone": "warning",
+    "tone": "neutral",
     "label": "Sign-in not checked",
     "detail": "Last checked 10 h ago; a check proves a sign-in for 30 minutes, so it is not used as a switch target until a check proves it.",
     "times": [
@@ -1463,7 +1459,7 @@
     "signIn": false
    },
    "statusNoUsage": {
-    "tone": "warning",
+    "tone": "neutral",
     "label": "Sign-in not checked",
     "detail": "Last checked 10 h ago; a check proves a sign-in for 30 minutes, so it is not used as a switch target until a check proves it.",
     "times": [
@@ -1480,7 +1476,7 @@
    },
    "rowStatus": {
     "login": {
-     "tone": "warning",
+     "tone": "neutral",
      "label": "Sign-in not checked",
      "detail": "Last checked 10 h ago; a check proves a sign-in for 30 minutes, so it is not used as a switch target until a check proves it.",
      "times": [
@@ -1530,7 +1526,7 @@
   "11": {
    "loginHealth": "ok",
    "attention": false,
-   "unchecked": true,
+   "unchecked": false,
    "inUse": false,
    "okUnproven": true,
    "nearQuota": false,
@@ -1550,7 +1546,7 @@
    "liveDrain": null,
    "exhausted": null,
    "status": {
-    "tone": "warning",
+    "tone": "neutral",
     "label": "Sign-in not recently checked",
     "detail": "Not proven right now: its last check is older than 30 minutes. It is not used as a switch target until a check proves it; sessions already on it carry on.",
     "times": [
@@ -1569,7 +1565,7 @@
     "signIn": false
    },
    "statusNoUsage": {
-    "tone": "warning",
+    "tone": "neutral",
     "label": "Sign-in not recently checked",
     "detail": "Not proven right now: its last check is older than 30 minutes. It is not used as a switch target until a check proves it; sessions already on it carry on.",
     "times": [
@@ -1582,7 +1578,7 @@
    },
    "rowStatus": {
     "login": {
-     "tone": "warning",
+     "tone": "neutral",
      "label": "Sign-in not recently checked",
      "detail": "Not proven right now: its last check is older than 30 minutes. It is not used as a switch target until a check proves it; sessions already on it carry on.",
      "times": [

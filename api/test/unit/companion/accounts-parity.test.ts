@@ -237,7 +237,18 @@ describe('Sign-in in use (operator report 2026-11-30)', () => {
   it('reads an unchecked login with sessions and a recent check as in use, never as a warning', () => {
     expect(codes).toEqual(['in_use', 'in_use', 'unchecked', 'unchecked', 'in_use', 'unchecked', 'unchecked', 'unchecked', 'unchecked', 'unchecked', 'unchecked', 'rejected']);
     expect(view.accountStatus(rows[0]!, true, NOW).tone).toBe('neutral');
-    expect(rows.map((r) => view.loginUnchecked(r, NOW))).toEqual(codes.map((code) => code === 'unchecked'));
+    // D-10: only an access token that expired (or expires within the margin) on a login not in use
+    // counts and warns; a stale or missing check, an older server's unexpired token heal by themselves.
+    const counted = [false, false, true, true, false, false, false, true, true, false, false, false];
+    expect(rows.map((r) => view.loginUnchecked(r, NOW))).toEqual(counted);
+    expect(rows.map((r) => view.accountStatus(r, true, NOW, false).tone)).toEqual(
+      codes.map((code, i) => (code === 'rejected' ? 'danger' : counted[i] ? 'warning' : 'neutral')),
+    );
+  });
+  it('reads a pending login as neutral (D-10)', () => {
+    const pending = row({ login_health: 'pending', verification_state: 'pending', proven: false, proof_gap: 'not_verified' });
+    expect(view.accountStatus(pending, true, NOW)).toEqual({ code: 'pending', tone: 'neutral', signIn: false });
+    expect(view.loginUnchecked(pending, NOW)).toBe(false);
   });
   it('keeps the header OK for a pool whose only unproven login is in use', () => {
     const [pool] = view.enginePools([rows[0]!, row({ label: 'Bay', ...scored(10, 15) })], NOW);

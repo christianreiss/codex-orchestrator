@@ -168,7 +168,9 @@
       {#if pool}
         {@const logins = engineLogins(pool)}
         <span class="text-caption text-muted-foreground xl:hidden">Sign-in: </span>
-        {#if logins.problem}
+        {#if logins.problem && logins.href}
+          <a href={resolve(logins.href)} class="rounded-md focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring" data-testid="engine-logins-link"><Badge variant={logins.tone === "danger" ? "danger" : "warning"} class="whitespace-nowrap hover:underline">{logins.text}</Badge></a>
+        {:else if logins.problem}
           <Badge variant={logins.tone === "danger" ? "danger" : "warning"} class="whitespace-nowrap">{logins.text}</Badge>
         {:else}
           <span class="whitespace-nowrap text-body">{logins.text}</span>

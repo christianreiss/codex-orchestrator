@@ -104,6 +104,16 @@ describe("engine logins", () => {
     const none = pool([account(1, "codex", {}, { state: "paused" })]);
     assert.deepEqual(overview.engineLogins(none), { text: "No usable account", tone: "warning", problem: true });
   });
+
+  it("warns only for resting logins whose access token expired, linking to the engine's Accounts tab (D-10)", () => {
+    const stale = account(2, "claude", {}, { login_health: "unchecked", proven: false, proof_gap: "check_stale" });
+    const pending = account(3, "claude", {}, { login_health: "pending", verification_state: "pending", proven: false, proof_gap: "not_verified" });
+    assert.deepEqual(overview.engineLogins(pool([account(1, "claude"), stale, pending])), { text: "1 of 3 OK", tone: "default", problem: false });
+    const expired = account(4, "claude", {}, { login_health: "unchecked", proven: false, proof_gap: "access_expired", access_expires_at: at(-30) });
+    assert.deepEqual(overview.engineLogins(pool([account(1, "claude"), stale, expired])), {
+      text: "1 not usable as a switch target", tone: "warning", problem: true, href: "accounts?engine=claude",
+    });
+  });
 });
 
 describe("pace headline", () => {
