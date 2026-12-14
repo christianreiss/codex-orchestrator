@@ -1,5 +1,30 @@
 # 2026-12-14
 
+**Later the same day: server and cxx 0.9.256**
+
+- **Terminal:**
+  - Cards, notices, prompts and the launchpad are readable on light terminals. Every coloured line draws on the card's dark canvas, and the status colours match the console's. Before this, card text on a white terminal had a contrast of 1.2:1.
+  - Arrow-key menus are readable on light and dark terminals alike.
+  - Status glyphs are ✓ ! × everywhere, with no colour emoji; `NO_COLOR`, `--minimal` and redirected output print no escape codes.
+  - Help lists `<prefix> login` first, and sign-in hints name `cdx login` and `clx login`.
+  - Approval and IP-binding messages link to this host's page in the console instead of the non-existent "Admin → Host Detail".
+  - `--minimal` and redirected output keep each record on one line.
+  - A config file that the result asks you to repair is printed in full after the card.
+  - `accounts` fits narrow terminals and no longer shows the binding generation; `--json` still has it.
+  - The quota prompt names Codex as "Codex (cdx)" instead of "OpenAI".
+- **Console:**
+  - A host that was added but never installed reads "Not installed yet" with the install step. It no longer reads Offline or counts as needing attention.
+  - The runner check is called "Credential check" and always says when it last ran ("Not checked yet" instead of "OK · Never checked"). Account health is called "Sign-in".
+  - The Hosts filter counts show "Not available" instead of 0 when the list cannot load.
+  - A 403 on the Overview reads "No access" once, with no Retry and no link to a page you cannot open. Needs you names such reads as "No access to …" instead of offering a Retry that cannot succeed.
+  - Setup credential copy is clearer: no repeated text, "Not added yet", and Codex defaults to the ChatGPT session. "Active Clients" is now "Agents" in setup and on the website.
+  - The scope rows in Accounts keep their "Pending switch" label on phones.
+  - The manual, DESIGN and the Android design doc agree with the console about what makes a host need attention.
+- **Android app:**
+  - An expired, used or revoked pairing code offers "Scan new code" and "Enter code" and says where to get a new one in the console (Account › Companion devices).
+  - With a long question and the keyboard open, the answer choices stay visible; only the question scrolls.
+  - A refused agent start scrolls its error into view in the start sheet.
+
 **Server and cxx 0.9.255**
 
 - **Engines:**
