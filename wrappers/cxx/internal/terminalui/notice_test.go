@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/charmbracelet/colorprofile"
 )
 
 func richTestCaps(columns int) Caps {
@@ -214,6 +216,25 @@ func TestStatusGlyphsAreTheTD2Set(t *testing.T) {
 		row := &UpdateRow{caps: caps}
 		if glyph := row.resultGlyph(tone); !strings.Contains("✓!×", glyph) {
 			t.Errorf("update row glyph for %v is %q", tone, glyph)
+		}
+	}
+}
+
+// Notices printed one after another share one right edge on the canvas, so a
+// light terminal shows one dark surface, not a patchwork of runs.
+func TestRichNoticesShareOneCanvasWidth(t *testing.T) {
+	for _, cols := range []int{60, 80, 100, 140} {
+		caps := Caps{IsTTY: true, TrueColor: true, UTF8: true, Columns: cols, Palette: RichPalette(colorprofile.TrueColor)}
+		want := min(cols-2, maxCardWidth)
+		for _, n := range []Notice{
+			{Prefix: "cdx", Topic: TopicSync, Tone: ToneOK, Message: "Codex updated"},
+			{Prefix: "cdx", Topic: TopicUpload, Tone: ToneFail, Message: "server rejected the credential upload", Details: []string{"Retry with `cdx auth-upload` later."}},
+		} {
+			for _, line := range strings.Split(strings.TrimSuffix(FormatNotice(caps, n), "\n"), "\n") {
+				if got := VisibleWidth(line); got != want {
+					t.Fatalf("cols %d: line %q is %d wide, want %d", cols, line, got, want)
+				}
+			}
 		}
 	}
 }

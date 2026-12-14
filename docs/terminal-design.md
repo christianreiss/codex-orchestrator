@@ -137,6 +137,7 @@ CVD against success, primary and muted is logged, not gated: a persona colour ne
 The wrapper never asks the terminal for its background (an OSC 11 query can block and can leave a late answer in the engine's input). Instead (TD-5):
 
 - Every coloured line paints the dark canvas `#0B0E14` and the text colour behind itself and ends with a full reset, so the card reads the same on a white and on a black terminal. Only the dark-theme values above are ever drawn. `TestCardsAreReadableOnLightAndDarkTerminals` replays every surface on a white and on a black terminal and fails below 4.5:1.
+- Notices pad every line to the launch card's width (two columns short of the terminal, at most 92), so notices printed one after another form one surface instead of a patchwork of dark runs on a light terminal. `TestRichNoticesShareOneCanvasWidth`.
 - Arrow-key menus (the quota prompt) are drawn whole on the canvas like every coloured line: rail, header, options and hint take the canvas and the card ink, muted text the grey `#9AA3B5` (4.5:1 on the canvas), the rail the persona colour (3:1). The hint is drawn as a note because the prompt library joins its own help with a space the theme cannot paint. Without colour a menu uses the terminal's own foreground and no background. `TestPromptIsDrawnOnTheCanvas`.
 - `NO_COLOR`, `TERM=dumb`, pipes and `--minimal` carry no escape sequence and no background. The meaning is identical: words and glyphs, never colour alone.
 

@@ -36,12 +36,19 @@ func onCanvas(caps Caps, line string) string {
 // trailing newline) on the canvas, padded to the widest line so a multi-line
 // message reads as one surface. Empty lines stay empty.
 func canvasBlock(caps Caps, s string) string {
+	return canvasBlockAtLeast(caps, s, 0)
+}
+
+// canvasBlockAtLeast is canvasBlock with every line padded to at least minWidth
+// columns, so consecutive blocks (notices printed one after another) share one
+// right edge instead of each ending at its own longest line.
+func canvasBlockAtLeast(caps Caps, s string, minWidth int) string {
 	if caps.Palette.Canvas == "" || s == "" || !paintsCanvas(caps) {
 		return s
 	}
 	trailing := strings.HasSuffix(s, "\n")
 	lines := strings.Split(strings.TrimSuffix(s, "\n"), "\n")
-	widest := 0
+	widest := minWidth
 	for _, line := range lines {
 		widest = max(widest, VisibleWidth(line))
 	}

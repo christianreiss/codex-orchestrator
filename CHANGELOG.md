@@ -102,6 +102,7 @@ Console, terminal and Android app now share one set of status words, glyphs (✓
   - The launchpad is one card design at every colour depth: no nebula and no idle animation, a cross-shaped compass whose arrows point at their cards, and warnings with `!` and a word.
   - `cxx agent list` no longer guesses a state.
   - Notices, updates and the quota prompt use only `✓ ! × ·` and words. The quota prompt is drawn on the card, so it reads on light and dark terminals.
+  - Notices fill the card width, so several in a row read as one surface on a light terminal.
   - At 80×24 with four engines the launchpad shows the list instead of a clipped card. ↑ Kimi opens above the centre.
   - The footer reads "SIGN-IN FAILED", and the runner is called the credential check.
 - **Compatibility:**

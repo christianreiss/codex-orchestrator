@@ -70,7 +70,19 @@ func FormatNotice(caps Caps, n Notice) string {
 	if noticePlain(caps) {
 		return formatPlainNotice(caps, prefix, n) + formatNoticeTable(caps, n.Table)
 	}
-	return canvasBlock(caps, formatRichNotice(caps, prefix, n)+formatNoticeTable(caps, n.Table))
+	return canvasBlockAtLeast(caps, formatRichNotice(caps, prefix, n)+formatNoticeTable(caps, n.Table), noticeCanvasWidth(caps))
+}
+
+// noticeCanvasWidth is the width every rich notice paints: the launch card's
+// width (two columns short of the terminal, at most maxCardWidth). Notices that
+// follow one another then form one surface on a light terminal instead of a
+// ragged patchwork of dark runs.
+func noticeCanvasWidth(caps Caps) int {
+	width := caps.Columns
+	if width <= 0 {
+		width = 80
+	}
+	return max(min(width-2, maxCardWidth), 0)
 }
 
 // Table cells are sanitized before alignment. Unlike prose details, table
