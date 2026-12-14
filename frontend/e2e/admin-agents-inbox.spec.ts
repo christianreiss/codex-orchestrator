@@ -302,6 +302,9 @@ test("a failed list names the failure with Retry (AGENTS-16)", async ({ page }) 
   const failed = page.getByRole("alert").filter({ hasText: "Conversations could not be loaded" });
   await expect(failed).toContainText("Agent list unavailable");
   await expect(failed.getByRole("button", { name: "Retry" })).toBeVisible();
+  // One cause, said once: no amber verdict sentence above the red alert (P1-9).
+  await expect(page.getByTestId("verdict-lead")).toHaveCount(0);
+  await expect(page.getByText("Could not check agents")).toHaveCount(0);
 });
 
 test("a refused list says No access without Retry (AGENTS-16)", async ({ page }) => {

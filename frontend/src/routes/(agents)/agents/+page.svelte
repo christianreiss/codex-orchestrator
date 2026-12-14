@@ -48,7 +48,8 @@
       const rows = sessions.data.sessions ?? [];
       return agentsVerdict({ status: "ok", needs: countNeedsOperator(rows), ...agentCounts(rows, host.now), list: chats ? listFacts : { roomsFailed: false, notSent: 0, current: $wsStatus === "open" && !sessions.isError } });
     }
-    if (sessions.isError) return agentsVerdict({ status: accessDenied(sessions.error) ? "denied" : "error" });
+    // Chats shows the failure itself (an error block or the "Couldn't refresh" strip): said once.
+    if (sessions.isError) return accessDenied(sessions.error) ? agentsVerdict({ status: "denied" }) : agentsVerdict({ status: "error", alerted: chats });
     return agentsVerdict({ status: "pending" });
   });
   const canStart = $derived($authStore.can("agent_messaging.manage"));

@@ -89,6 +89,9 @@ test("Hosts: an offline host, an open window and a version-drifted host are not 
 test("Hosts: a failed load shows Not available in the filter chips, never 0", async ({ page }) => {
   await hostsPage(page, (route) => route.fulfill({ status: 500, json: { status: "error", message: "Database unavailable" } }));
   await expect(page.getByText("Could not load hosts", { exact: false })).toBeVisible();
+  // One cause, said once: the alert names it, no amber verdict sentence repeats it (P1-9).
+  await expect(page.getByTestId("verdict-lead")).toHaveCount(0);
+  await expect(page.getByText("Could not check hosts")).toHaveCount(0);
   const chips = page.getByRole("group", { name: "Show hosts" });
   for (const name of [/^All hosts/, /^Online/, /^Offline/, /^Needs attention/]) {
     const chip = chips.getByRole("button", { name });
