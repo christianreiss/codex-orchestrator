@@ -158,7 +158,7 @@ test("Overview: an account's sign-in problem is not called a login verification 
   const account = { id: 1, engine: "codex", label: "ChatGPT", state: "enabled", verification_state: "failed", verification_reason: null, verification_checked_at: iso(0), generation: 1, sessions: [], login_health: "rejected", refresh_state: "login_required",
     usage: { supported: true, stale: false, fetched_at: iso(0), short_used_percent: 10, short_resets_at: null, weekly_used_percent: 10, weekly_resets_at: null } };
   await overview(page, runnerOf({ codex: { state: "ok", last_check: iso(60_000) } }), (path) => (path === "/admin/accounts" ? { accounts: [account] } : undefined));
-  await expect(page.getByRole("list", { name: "Waiting on you" })).toContainText("1 account sign-in needs attention");
+  await expect(page.getByRole("list", { name: "Needs you" })).toContainText("1 account sign-in needs attention");
   await expect(page.getByTestId("verdict")).not.toContainText(/login/i);
   await expect(page.getByTestId("engine-logins").first()).toContainText("1 sign-in needs attention");
   await expect(page.getByRole("columnheader", { name: "Sign-in" })).toBeVisible();

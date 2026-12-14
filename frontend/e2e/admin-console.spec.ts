@@ -594,7 +594,7 @@ test("Overview says calmly when nothing needs you", async ({ page }) => {
   await page.goto("/admin/dashboard");
   await expect(page.getByRole("heading", { name: "Needs you", level: 2 })).toBeVisible();
   await expect(page.getByText("Nothing needs you right now.", { exact: true })).toBeVisible();
-  await expect(page.getByRole("list", { name: "Waiting on you" })).toHaveCount(0);
+  await expect(page.getByRole("list", { name: "Needs you" })).toHaveCount(0);
   // The verdict sentence says the same, calmly, with a tick; then the shared order: Needs you, quota, activity. No tabs.
   await expect(page.getByTestId("verdict-lead")).toHaveText("Nothing needs you");
   await expect(page.getByTestId("verdict")).toHaveAttribute("data-tone", "ok");
@@ -651,7 +651,7 @@ test("Overview lists what needs you, counted like the owning pages and linked to
     if (path === "/admin/accounts/pace") return { computed_at: "2026-11-28T12:00:00.000Z", engines: { claude: paceExample("room", { labels: { Private: "claude-1", Cod: "claude-2", Bay: "claude-3" } }) } };
   });
   await page.goto("/admin/dashboard");
-  const list = page.getByRole("list", { name: "Waiting on you" });
+  const list = page.getByRole("list", { name: "Needs you" });
   await expect(list.getByRole("link")).toHaveCount(5);
   // The soonest end is a live time with its exact instant, not a frozen phrase (INT-6).
   await expect(list.getByRole("link", { name: /banked reset/ }).locator("time")).toHaveAttribute("datetime", bankedEnd);
@@ -727,13 +727,13 @@ test("Overview lists what needs you, counted like the owning pages and linked to
   // The broken Codex login is the row's one badge.
   const codex = page.getByRole("table", { name: "Quota by engine" }).locator('tr[data-engine="codex"]');
   await expect(codex.getByTestId("engine-logins")).toContainText("1 sign-in needs attention");
-  await expect(page.getByRole("list", { name: "Waiting on you" })).toContainText("1 account sign-in needs attention");
+  await expect(page.getByRole("list", { name: "Needs you" })).toContainText("1 account sign-in needs attention");
   await expect(page.getByText("Nothing needs you right now.")).toHaveCount(0);
   // A waiting request opens its own triage box; dismissed, the row still leads to the access panel.
   await expect(page.getByRole("dialog", { name: "build-01.example.test is asking for access" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(list.getByRole("group", { name: "Answer the access request from build-01.example.test" }).getByRole("button")).toHaveText(["Allow for 8 hours", "Deny"]);
+  await expect(list.getByRole("group", { name: "Answer the access request from build-01.example.test" }).getByRole("button")).toHaveText(["Allow for 8 hours", "Deny access"]);
   // One fact, one place: on the Overview neither the rail nor the top bar repeats the request or the open access.
   await expect(page.getByRole("link", { name: /^Access requests:/ })).toHaveCount(0);
   await expect(page.getByRole("banner").getByRole("link", { name: /open access/i })).toHaveCount(0);
@@ -775,7 +775,7 @@ test("the access box opens on its decision; its key hint shows only while the ke
   await dialog.getByRole("button", { name: "Copy FQDN build-01.example.test" }).focus();
   await expect(dialog.getByTestId("access-keys-hint")).toHaveCount(0);
   // On Deny, Enter denies.
-  await dialog.getByRole("button", { name: "Deny" }).focus();
+  await dialog.getByRole("button", { name: "Deny access" }).focus();
   await expect(dialog.getByTestId("access-keys-hint")).toHaveText("Enter deny");
 });
 
@@ -806,7 +806,7 @@ test("Overview answers the only access request and the only short question in pl
   // The automatic access box would cover the page; the row is the subject here.
   await expect(page.getByRole("dialog", { name: "build-01.example.test is asking for access" })).toBeVisible();
   await page.keyboard.press("Escape");
-  const list = page.getByRole("list", { name: "Waiting on you" });
+  const list = page.getByRole("list", { name: "Needs you" });
   const access = list.getByRole("group", { name: "Answer the access request from build-01.example.test" });
   await expect(list).toContainText("from 203.0.113.9");
   await access.getByRole("button", { name: "Allow for 8 hours" }).click();
@@ -821,6 +821,8 @@ test("Overview answers the only access request and the only short question in pl
   await expect.poll(() => answered.length).toBe(1);
   expect(answered[0]).toMatchObject({ answer: "merge", version: 3, metadata: { choice_value: "merge" } });
   await expect(list.getByRole("alert")).toContainText("Not sent");
+  // The refusal carries its tone's glyph (tone-icons.ts): × for a refusal (C-8).
+  await expect(list.getByRole("alert").locator("svg[data-glyph]")).toHaveAttribute("data-glyph", "cross");
 });
 
 test("Overview shows each engine's quota pace, links to Accounts and keeps it out of Needs you", async ({ page }, info) => {
@@ -870,6 +872,36 @@ test("Overview shows each engine's quota pace, links to Accounts and keeps it ou
   expect(errors).toEqual([]);
 });
 
+test("Overview: a near-quota engine on course explains it once; a stale pace is a polite muted note with Retry", async ({ page }) => {
+  let fail = false;
+  const near = oneAccountPerEngine(["kimi"]).map((account) => ({ ...account, usage: { fetched_at: new Date().toISOString(), stale: false, short_used_percent: 20, short_resets_at: new Date(Date.now() + 3_600_000).toISOString(), weekly_used_percent: 96, weekly_resets_at: new Date(Date.now() + 86_400_000).toISOString() } }));
+  await page.route("**/admin/accounts", (route) => route.fulfill({ json: { accounts: near } }));
+  await page.route("**/admin/accounts/pace", (route) => fail
+    ? route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ status: "error", message: "Pace cache unavailable" }) })
+    : route.fulfill({ contentType: "application/json", body: JSON.stringify({ computed_at: "2026-11-28T12:00:00.000Z", engines: { kimi: paceExample("on_course", { engine: "kimi" }) } }) }));
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto("/admin/dashboard");
+  const section = page.locator("section#usage");
+  const row = section.locator('tr[data-engine="kimi"]');
+  await expect(row.getByTestId("engine-pace")).toContainText("On course", { timeout: 15_000 });
+  // The fact by the bars ("Near quota") and one explanation under the pace, never a third line (C-4).
+  await expect(row.getByTestId("engine-quota-words")).toHaveText("Near quota");
+  await expect(row.getByTestId("pace-explains")).toHaveText("Resets before it runs out");
+  await expect(row).not.toContainText(/Near the limit|lasts until the reset/);
+  // A failed refresh keeps the last result: polite and muted with Retry, never an alert (C-8).
+  fail = true;
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  const stale = section.getByTestId("pace-stale");
+  await expect(stale).toBeVisible({ timeout: 10_000 });
+  await expect(stale).toHaveAttribute("role", "status");
+  await expect(stale).toHaveClass(/text-muted-foreground/);
+  await expect(stale.locator("svg[data-glyph]")).toHaveAttribute("data-glyph", "info");
+  await expect(section.getByRole("alert")).toHaveCount(0);
+  fail = false;
+  await stale.getByRole("button", { name: "Retry quota pace" }).click();
+  await expect(stale).toHaveCount(0);
+});
+
 test("Overview quota pace says it could not load and recovers on Retry", async ({ page }) => {
   let fail = true;
   await page.route("**/admin/accounts", (route) => route.fulfill({ json: { accounts: oneAccountPerEngine(["claude"]) } }));
@@ -891,6 +923,8 @@ test("Overview names a signal it could not read instead of calling the fleet cal
   await page.route("**/admin/runner", (route) => route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ status: "error", message: "Runner proxy down" }) }));
   await page.goto("/admin/dashboard");
   await expect(page.getByRole("alert").filter({ hasText: "Could not check engine credentials" })).toBeVisible();
+  // The failed read carries the warning glyph of its tone (C-8).
+  await expect(page.getByTestId("needs-you-failed").locator("svg[data-glyph]")).toHaveAttribute("data-glyph", "warning");
   await expect(page.getByText("Nothing needs you right now.")).toHaveCount(0);
   // The verdict names it too; the fleet strip shows "—" (never 0) and leaves the failure to the
   // Credential check section, which names it with its own Retry: one line per region, not two.
@@ -2227,11 +2261,12 @@ for (const mode of ["triage", "manage"] as const) {
     for (const client of clients) await expect(client.getByRole("dialog")).toContainText("host3.example.test");
     await page.getByRole("dialog").getByRole("button", { name: "Allow for 8 hours" }).first().click();
     for (const client of clients) await expect(client.getByRole("dialog")).toBeVisible();
-    await expect(page.getByRole("dialog").getByRole("button", { name: "Deny", exact: true })).toHaveCount(1);
-    await page.getByRole("dialog").getByRole("button", { name: "Deny", exact: true }).click();
-    // Deny asks first, naming the host.
-    await expect(page.getByRole("dialog", { name: "Deny host3.example.test?" })).toBeVisible();
-    await page.getByRole("button", { name: "Deny access", exact: true }).click();
+    await expect(page.getByRole("dialog").getByRole("button", { name: "Deny access", exact: true })).toHaveCount(1);
+    await page.getByRole("dialog").getByRole("button", { name: "Deny access", exact: true }).click();
+    // Deny asks first, naming the host; its confirm says the same words as the button (C-9).
+    const confirm = page.getByRole("dialog", { name: "Deny host3.example.test?" });
+    await expect(confirm).toBeVisible();
+    await confirm.getByRole("button", { name: "Deny access", exact: true }).click();
     // Both the approval popup and its denial confirmation must finish closing.
     for (const client of clients) await expect(client.locator('[role="dialog"]:visible')).toHaveCount(0);
     if (mode === "manage") {

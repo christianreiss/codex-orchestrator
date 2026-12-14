@@ -83,7 +83,7 @@
 
 <Section title="Needs you">
   {#if list.rows.length}
-    <ul class="divide-y rounded-md border" aria-label="Waiting on you">
+    <ul class="divide-y rounded-md border" aria-label="Needs you">
       {#each list.rows as row (row.id)}
         {@const quick = row.id === "approvals" && asking ? "access" : row.id === "agents" && answer ? "answer" : null}
         {#if quick}
@@ -99,7 +99,7 @@
                 </span>
                 <div class="mt-2 flex flex-wrap items-center gap-2" role="group" aria-label={`Answer the access request from ${asking.request.fqdn}`}>
                   <Button size="sm" class="pointer-coarse:min-h-11" disabled={acting !== null} onclick={allow}>{ACCESS_ALLOW_LABEL}</Button>
-                  <Button size="sm" variant="outline" class="pointer-coarse:min-h-11 pointer-coarse:min-w-11" disabled={acting !== null} onclick={() => (denyOpen = true)}>Deny</Button>
+                  <Button size="sm" variant="outline" class="pointer-coarse:min-h-11 pointer-coarse:min-w-11" disabled={acting !== null} onclick={() => (denyOpen = true)}>Deny access</Button>
                   {#if acting}<span class="text-body-sm text-muted-foreground" role="status">{acting}</span>{/if}
                 </div>
               {:else if quick === "answer" && answer}
@@ -115,7 +115,11 @@
                 </div>
               {/if}
               {#if outcome && outcome.row === row.id}
-                <p role="alert" class={cn("mt-1 text-body-sm", outcome.tone === "error" ? "text-destructive" : "text-warning")}>{outcome.text}</p>
+                <!-- Its tone's glyph (tone-icons.ts): × for a refusal, ! for an outcome the server did not confirm. -->
+                <p role="alert" class={cn("mt-1 flex items-start gap-1.5 text-body-sm", outcome.tone === "error" ? "text-destructive" : "text-warning")} data-testid="needs-you-outcome">
+                  {#if outcome.tone === "error"}<TONE_ICON.danger class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" data-glyph="cross" />{:else}<TONE_ICON.warning class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" data-glyph="warning" />{/if}
+                  <span class="min-w-0">{outcome.text}</span>
+                </p>
               {/if}
             </div>
           </li>
@@ -147,7 +151,8 @@
     </p>
   {/if}
   {#if list.failed.length}
-    <p class={cn("flex flex-wrap items-center gap-2 text-body-sm text-warning", list.rows.length && "mt-2")} role="alert">
+    <p class={cn("flex flex-wrap items-center gap-2 text-body-sm text-warning", list.rows.length && "mt-2")} role="alert" data-testid="needs-you-failed">
+      <TONE_ICON.warning class="h-4 w-4 shrink-0" aria-hidden="true" data-glyph="warning" />
       Could not check {failedText}, so something waiting there may not be listed.
       <Button size="sm" variant="outline" onclick={retry}>Retry</Button>
     </p>

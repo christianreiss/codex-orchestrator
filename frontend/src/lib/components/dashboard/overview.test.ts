@@ -111,9 +111,10 @@ describe("pace headline", () => {
     assert.equal(overview.paceDetail({ text: { headline: "Too hot: dry in 2 d 17 h" } } as never, "Too hot"), "dry in 2 d 17 h");
     assert.equal(overview.paceDetail({ text: { headline: "On course" } } as never, "On course"), "");
     assert.equal(overview.paceDetail({ text: { headline: "Room to spare: 52 points expire unused" } } as never, "Room to spare"), "52 points expire unused");
-    // FR-14: a warning bar beside a calm verdict says why they agree, instead of contradicting it.
-    assert.equal(overview.paceDetail({ verdict: "on_course", text: { headline: "On course" } } as never, "On course", true), "Near the limit, but it lasts until the reset");
-    assert.equal(overview.paceDetail({ verdict: "room", text: { headline: "Room to spare: 52 points expire unused" } } as never, "Room to spare", true), "Near the limit, but it lasts until the reset");
+    // C-4: near quota beside a pace that fits is explained once, by the row's "Resets before it runs
+    // out"; the headline does not say it a second (or third) time.
+    assert.equal(overview.paceDetail({ verdict: "on_course", text: { headline: "On course" } } as never, "On course", true), "");
+    assert.equal(overview.paceDetail({ verdict: "room", text: { headline: "Room to spare: 52 points expire unused" } } as never, "Room to spare", true), "");
     assert.equal(overview.paceDetail({ verdict: "hot", text: { headline: "Too hot: dry in 2 d" } } as never, "Too hot", true), "dry in 2 d");
   });
 });

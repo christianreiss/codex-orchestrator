@@ -351,7 +351,7 @@ test("a runner that cannot verify is named by its consequence, coloured by what 
   await page.reload();
   await expect(cell.getByTestId("figure")).toHaveText("3 of 4");
   await expect(cell.getByTestId("since")).toContainText("checked");
-  await expect(page.getByRole("list", { name: "Waiting on you" })).toContainText("1 engine fails the credential check");
+  await expect(page.getByRole("list", { name: "Needs you" })).toContainText("1 engine fails the credential check");
   await expect(strip).toHaveCount(0);
   const lines = page.getByRole("list", { name: "Credential check by engine" }).getByRole("listitem");
   await expect(lines.filter({ hasText: "Codex" })).toContainText("Checked 15 min ago");

@@ -454,7 +454,7 @@
               )}
           />
           <Button size="sm" variant="ghost" class="ml-auto" data-decision="deny" disabled={approvingAll} onclick={() => askDeny(req)}>
-            <X class="h-3.5 w-3.5" /> Deny
+            <X class="h-3.5 w-3.5" /> Deny access
           </Button>
         </div>
       {/if}

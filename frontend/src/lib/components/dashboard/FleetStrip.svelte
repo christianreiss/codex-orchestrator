@@ -13,6 +13,7 @@
   import { resolve } from "$app/paths";
   import { createQuery } from "@tanstack/svelte-query";
   import { Button } from "#lib/components/ui/button/index.ts";
+  import { InfoIcon, WarningIcon } from "#lib/verdict/tone-icons.ts";
   import { StatStrip, type Stat } from "#lib/components/page/index.ts";
   import { authStore } from "#lib/stores/auth.ts";
   import { accessDenied, type AccessDenial } from "#lib/api/access-denied.ts";
@@ -106,9 +107,17 @@
     {#if failure.denied}
       <!-- A 403 does not change on retry: "No access", with what is missing, and no Retry (INT-7). -->
       <p class="mt-2 text-body-sm text-muted-foreground" role="status" data-testid="fleet-problem-{failure.id}">No access to {failure.what}: {failure.denied.capability ? `needs ${failure.denied.capability}` : "your role does not allow this"}.</p>
+    {:else if failure.stale}
+      <!-- The last known figure stays and the next refresh repairs it: polite and muted, like the stale quota pace (C-8). -->
+      <p class="mt-2 flex flex-wrap items-center gap-2 text-body-sm text-muted-foreground" role="status" data-testid="fleet-problem-{failure.id}">
+        <InfoIcon class="h-4 w-4 shrink-0" aria-hidden="true" data-glyph="info" />
+        Last known; {failure.what} did not refresh.
+        <Button size="sm" variant="outline" onclick={() => failure.retry()}>Retry</Button>
+      </p>
     {:else}
       <p class="mt-2 flex flex-wrap items-center gap-2 text-body-sm text-warning" role="alert" data-testid="fleet-problem-{failure.id}">
-        {failure.stale ? `Last known; ${failure.what} did not refresh.` : `Could not load ${failure.what}.`}
+        <WarningIcon class="h-4 w-4 shrink-0" aria-hidden="true" data-glyph="warning" />
+        Could not load {failure.what}.
         <Button size="sm" variant="outline" onclick={() => failure.retry()}>Retry</Button>
       </p>
     {/if}

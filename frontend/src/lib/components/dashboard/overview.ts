@@ -145,9 +145,9 @@ export const engineSessions = (pool: Pick<EnginePool, "accounts">): number =>
  * verdict "Too hot" gives "dry in 2 d 17 h"; a headline that is only the verdict gives "".
  */
 export function paceDetail(pace: Pick<EnginePace, "text"> & { verdict?: EnginePace["verdict"] }, verdictLabel: string, nearQuota = false): string {
-  // The bar warns (no account of the pool has room) while the server says the pace fits: both are
-  // true, so the cell says how they fit together rather than leaving red beside "On course".
-  if (nearQuota && (pace.verdict === "on_course" || pace.verdict === "room")) return "Near the limit, but it lasts until the reset";
+  // Near quota beside a pace that fits: the row already says "Near quota" by the bars and explains
+  // it once under the verdict ("Resets before it runs out", FR-14), so the headline adds nothing (C-4).
+  if (nearQuota && (pace.verdict === "on_course" || pace.verdict === "room")) return "";
   const headline = pace.text?.headline?.trim() ?? "";
   if (!headline || headline === verdictLabel) return "";
   const prefix = `${verdictLabel}:`;
