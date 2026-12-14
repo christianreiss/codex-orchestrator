@@ -192,9 +192,10 @@
                   </span>
                   <span class="block truncate font-mono text-caption text-muted-foreground">{host.ip4 ?? host.ip6 ?? "no address"}</span>
                 </div>
-                <span class="inline-flex shrink-0 flex-col items-end gap-1">
+                <!-- max-w-full and a wrapping chip: "Open access · 5h 0m" fits a 320 px card at 200 % text. -->
+                <span class="inline-flex min-w-0 max-w-full flex-col items-end gap-1">
                   <StatusPill tone={STATUS[kind].tone} label={STATUS[kind].label} />
-                  {#if isInsecureWindowActive(host)}<span title="Access is open; it closes by itself"><InsecureCountdown until={host.insecure_enabled_until} label="Open access · " /></span>{/if}
+                  {#if isInsecureWindowActive(host)}<span class="max-w-full" title="Access is open; it closes by itself"><InsecureCountdown class="max-w-full flex-wrap" until={host.insecure_enabled_until} label="Open access · " /></span>{/if}
                 </span>
               </div>
               <!-- Engine chips keep a line of their own (FR-30). -->

@@ -242,14 +242,21 @@ export const VARIANTS: Variant[] = [
       return { body: { host: detail.host, installer: installer("build-01.example.net") } };
     },
     act: async (page) => {
-      await page.getByRole("button", { name: "Get install command" }).click();
+      // Not installed yet: Needs attention holds the one install action; a seen host has Reinstall… (P2-2).
+      await page.getByRole("button", { name: /^(Show install command|Reinstall…)/ }).first().click();
       await page.getByRole("dialog").waitFor({ timeout: 5000 });
       await page.waitForTimeout(400);
     },
     reached: dialogShown("Install command") },
   { id: "start-agent-sheet", only: ["/admin/agents"],
     act: async (page) => {
-      await page.getByRole("button", { name: "Start agent" }).first().click();
+      // On a phone the list's one "+" menu starts agents (P2-16); wider, the page button does.
+      const direct = page.getByRole("button", { name: "Start agent", exact: true }).filter({ visible: true }).first();
+      if (await direct.count()) await direct.click();
+      else {
+        await page.getByRole("button", { name: "Start an agent or a conversation" }).click();
+        await page.getByRole("menuitem", { name: "Start agent" }).click();
+      }
       await page.getByRole("dialog").waitFor({ timeout: 5000 });
       await page.waitForTimeout(400);
     },
