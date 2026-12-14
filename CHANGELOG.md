@@ -1,5 +1,58 @@
 # 2026-12-14
 
+**Later the same day: server and cxx 0.9.257 (one design across console, terminal and app)**
+
+Console, terminal and Android app now share one set of status words, glyphs (✓ ! ×), engine colours and fact order (`docs/contracts/status-terms.json`). Every page leads with one verdict sentence, and a warning appears only when you have to act.
+
+- **Overview:**
+  - A verdict sentence sits under the title.
+  - Needs you comes first. A single access request can be answered in place ("Allow for 8 hours" or "Deny"), and so can a short agent question with up to three choices.
+  - Open access is no longer listed, because it closes by itself.
+  - When the server cannot be reached, the page says so once, with one Retry. A section that fails names what failed, once.
+  - The fleet figures are one inline strip after Quota by engine.
+- **Hosts:**
+  - The list is grouped by state: Needs attention, Offline, Online.
+  - A host that needs you shows its remedy and one button ("Review request", "Show install command").
+  - Online is plain text and Offline a muted pill.
+  - On phones the first host starts within 200 px.
+- **Host detail:** opens as a status page with a verdict, a status strip and what needs attention. The buttons are named for what they do. Settings fold under one summary that names their values.
+- **Agents:**
+  - One list with Needs you, Working, Ready and Recent.
+  - From laptop width the first waiting agent opens beside the list.
+  - The Chats/Graph toggle and Start agent sit beside the title.
+- **Accounts:** the pace forecast is folded under its verdict. A hot pace or a pending switch is no longer a warning.
+- **Wording:** "access request" and "open access" replace "temporary access" and "insecure window", and the policy is "Allow access requests". The access box opens with "Allow for 8 hours" focused.
+- **Colours:** Grok (`#78794E` / `#9B9931`) and Kimi (`#9C1C6B` / `#DF86BB`) are re-picked so that engines stay apart from warning and danger colours under colour-vision deficiency. A test checks the console, terminal and app against the contract.
+- **Touch targets:** 44 px on the key pages for touch input.
+- **Settings and API keys:**
+  - The host-override count is plain text.
+  - The Endpoints dot lights only when a provider key is missing or the subscription spends quota. Engine-off notices link to Engines.
+  - The key count says "N keys in use", and expired keys show as off.
+  - Read-only roles see disabled controls that name the missing capability.
+  - Speech-input rows with no effect say why.
+- **Limits and Engines:**
+  - Quota fields are explained, including that Hard refuses Codex launches only, and Save waits for a change.
+  - An engine that is off shows once, neutrally.
+  - The version section links to "Hosts with it installed" and says that hosts update themselves.
+- **Agent rules and Library:**
+  - The posture controls stay in Manual mode. A fleet locked to an older version shows "Locked at #N · Serve latest", and saving while locked says so.
+  - A mode switch with unsaved edits asks first. Root-clamp hosts link to their pages. "Versions to keep" (0 keeps all).
+  - The Library has a "Source" column, and deleted items offer Restore. The managed-skill banner is neutral and Auto-update is disabled while its source is off.
+  - Memories counts against the true total and keeps scope counts while a scope is off.
+- **Terminal (cxx 0.9.257):**
+  - The start card warns only when you must act. Things that fix themselves are information: a sync that retries, updates, pace, or a full window while another account has room. The verdict, `status=` and the exit code all follow the Needs you list.
+  - Needs you is a numbered list of steps, and every failure names one command.
+  - The `runner` dot is gone on all four engines; the credential check lives in the console.
+  - Quota windows read 5-hour, Weekly and Monthly. Persona colours match the console.
+  - The launchpad is one card design at every colour depth: no nebula and no idle animation, a cross-shaped compass whose arrows point at their cards, and warnings with `!` and a word.
+  - `cxx agent list` no longer guesses a state.
+- **Compatibility:**
+  - `--minimal` records are reordered. The key is `needs_you |` (was `needs you |`), a quota notice is a `notice |` record, `health |` has no `runner=`, and a retrying sync reads `config=retries`.
+  - The Chatty Needs you no longer lists open access.
+  - `GET /admin/api/surfaces` `key_count` counts only keys in use.
+  - `GET /admin/agent-policy-profiles` adds `root_host_refs`.
+  - The per-scope `totals` of the memories graph ignore the scope selection.
+
 **Later the same day: server (1.0 logic audit, first fixes)**
 
 An audit of every console page against the rule "a warning exists only when you have to act" found 207 issues. This release ships the urgent ones and five page groups.
