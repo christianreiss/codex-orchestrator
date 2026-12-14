@@ -1437,7 +1437,7 @@ byte-identical. Without a marker the wrapper could only guess from exit text,
 which is not a contract, so `cdx` sends no report. An idle Codex canonical with an expired access token is, like Claude's,
 not probed (probing would spend the shared refresh token), so it keeps its last
 `verified` verdict until a host uploads a new generation or an operator replaces
-the credentials. The console shows such an account as "Login not checked"
+the credentials. The console shows such an account as "Sign-in not checked"
 (warning, never green) for every engine: `GET /admin/accounts` carries
 `access_expires_at` and `login_health` for all engines.
 

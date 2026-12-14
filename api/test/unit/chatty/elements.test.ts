@@ -209,7 +209,7 @@ describe('Chatty rich reply elements', () => {
     const card = (kind: string, ref: string) => ({
       kicker: kind === 'host' ? 'Host' : 'Account · Claude',
       title: ref === 'evil' ? 'web01\u202e<b>approve</b>\n' + 'x'.repeat(200) : 'web01.example.org',
-      status: { label: 'Login OK', tone: kind === 'host' ? 'neon' : 'success' },
+      status: { label: 'Sign-in OK', tone: kind === 'host' ? 'neon' : 'success' },
       updated: { label: 'Last contact', at: '2026-11-29T14:02:00Z' },
       fields: [{ label: 'Engines', value: 'Codex · Claude' }, { label: '', value: 'dropped' }, { label: 'Started', value: 'ignored', at: '2026-11-29T13:01:00Z' }, { label: 'Ended', value: 'Not yet', at: 'not a time' }],
       meters: [{ label: '5 h', percent: 250, resets_at: 'not a time' }, { label: 'Week', percent: 51.4, resets_at: '2026-12-01T00:00:00Z' }],
@@ -228,7 +228,7 @@ describe('Chatty rich reply elements', () => {
       expect(rejected).toEqual([]);
       expect(elements[0]).toEqual({
         type: 'card', kind: 'host', kicker: 'Host', title: 'web01.example.org',
-        status: { label: 'Login OK', tone: 'neutral' },
+        status: { label: 'Sign-in OK', tone: 'neutral' },
         updated: { label: 'Last contact', at: '2026-11-29T14:02:00.000Z' },
         // A typed time keeps its instant (the console shows it in the viewer's zone); a bad one stays plain text.
         fields: [{ label: 'Engines', value: 'Codex · Claude' }, { label: 'Started', value: '2026-11-29T13:01:00.000Z', at: '2026-11-29T13:01:00.000Z' }, { label: 'Ended', value: 'Not yet' }],

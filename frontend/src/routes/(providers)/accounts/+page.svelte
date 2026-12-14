@@ -133,7 +133,7 @@
       }
       if (dialog && "account" in dialog && dialog.account.id === input.account.id) dialog = null;
       toast.success(
-        input.action === "pause" ? `${name} paused. New sessions skip it; running sessions move to another account whose login is proven.`
+        input.action === "pause" ? `${name} paused. New sessions skip it; running sessions move to another account whose sign-in is proven.`
           : input.action === "resume" ? `${name} resumed`
             : input.action === "remove" ? `${name} is being removed`
               : "Account renamed",
@@ -283,7 +283,7 @@
     filtered={filtersOn && tabAccounts.length > 0}
     onClearFilters={clearFilters}
     emptyTitle={`No ${ENGINE_META[engine].label} accounts`}
-    emptyDescription={`Add credentials here, or log in through ${ENGINE_META[engine].command} on a registered host.`}
+    emptyDescription={`Add credentials here, or sign in through ${ENGINE_META[engine].command} on a registered host.`}
     caption={`${ENGINE_META[engine].label} accounts`}
   >
     {#snippet emptyAction()}

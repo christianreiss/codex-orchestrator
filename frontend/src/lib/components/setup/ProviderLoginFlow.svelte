@@ -218,10 +218,10 @@
     <Collapsible.Root>
       <Collapsible.Trigger class="group -ml-2 flex min-h-9 items-center gap-1.5 rounded-md px-2 text-body-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
         <ChevronRight class="h-4 w-4 transition-transform group-data-[state=open]:rotate-90" aria-hidden="true" />
-        Login output
+        Sign-in output
       </Collapsible.Trigger>
       <Collapsible.Content>
-        <pre class="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md border bg-muted p-3 font-mono text-body-sm" aria-label="Login output, sanitized">{lines.join("\n")}</pre>
+        <pre class="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md border bg-muted p-3 font-mono text-body-sm" aria-label="Sign-in output, sanitized">{lines.join("\n")}</pre>
       </Collapsible.Content>
     </Collapsible.Root>
   {/if}
@@ -368,7 +368,7 @@
         {/if}
       </p>
       <p class="text-body-sm text-muted-foreground">
-        The server runs the {engineName} CLI login and gives you its sign-in link{engine === "codex" ? " and a one-time code" : ""}. Nothing is stored until {provider} confirms the new credential.
+        The server runs the {engineName} CLI sign-in and gives you its sign-in link{engine === "codex" ? " and a one-time code" : ""}. Nothing is stored until {provider} confirms the new credential.
       </p>
     </div>
     {#if refusal}{@render notice(refusal)}{/if}

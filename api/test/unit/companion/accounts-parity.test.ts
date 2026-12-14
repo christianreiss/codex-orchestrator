@@ -52,8 +52,8 @@ afterAll(() => vi.useRealTimers());
 // --- The documented code ↔ console label tables -----------------------------
 
 const LOGIN_LABEL: Record<LoginCode, string> = {
-  removing: 'Removing', rejected: 'Sign-in needed', failed: 'Login failed', paused: 'Paused', engine_off: 'Engine off',
-  pending: 'Not verified yet', limit: 'Usage limit reached', in_use: 'Login in use', unchecked: 'Login not checked', unproven: 'Login not recently checked', ok: 'Login OK',
+  removing: 'Removing', rejected: 'Sign-in needed', failed: 'Sign-in failed', paused: 'Paused', engine_off: 'Engine off',
+  pending: 'Not verified yet', limit: 'Usage limit reached', in_use: 'Sign-in in use', unchecked: 'Sign-in not checked', unproven: 'Sign-in not recently checked', ok: 'Sign-in OK',
 };
 /** The row status says "OK" for a proven login (`rowStatus`). */
 const ROW_LOGIN_LABEL: Record<LoginCode, string> = { ...LOGIN_LABEL, ok: 'OK' };
@@ -77,7 +77,7 @@ const SERVER_READ_TEXT: Record<string, string> = {
   read_by_server: 'Read by the server from Anthropic after the reset; no session had reported since.',
   no_window: "Not read since the reset: Anthropic's answer carried no current window.",
   access_expired: 'Not read since the reset: its access token has expired, and a usage read never spends the refresh token.',
-  no_credentials: 'Not read since the reset: there is no verified login to read it with.',
+  no_credentials: 'Not read since the reset: there is no verified sign-in to read it with.',
   rejected: 'Not read since the reset: Anthropic refused its access token.',
   unavailable: 'Not read since the reset: Anthropic did not answer; the server tries again later.',
 };
@@ -155,7 +155,7 @@ const fixtures: Row[] = [
   row({ login_health: 'unchecked', proven: false, proof_gap: 'access_expired', access_expires_at: at(-3 * 1440) }),
   row({ login_health: 'ok', proven: false, proof_gap: 'check_stale' }),
   row({ login_health: undefined, proven: undefined, access_expires_at: at(-60) }),
-  // Login in use (2026-11-30): unchecked, but sessions on a host and a recent check
+  // Sign-in in use (2026-11-30): unchecked, but sessions on a host and a recent check
   ...inUseRows(),
   // Usage
   row({ sessions: [session(3), session(4), session(0)] }),
@@ -231,7 +231,7 @@ const poolSets: Row[][] = [
   [row({ id: 912, engine: 'grok', usage: fixtures.find((r) => r.engine === 'grok')!.usage, pool: { score: null, usable: true } })],
 ];
 
-describe('Login in use (operator report 2026-11-30)', () => {
+describe('Sign-in in use (operator report 2026-11-30)', () => {
   const rows = inUseRows();
   const codes = rows.map((r) => view.accountStatus(r, true, NOW, false).code);
   it('reads an unchecked login with sessions and a recent check as in use, never as a warning', () => {

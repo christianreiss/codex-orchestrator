@@ -129,7 +129,7 @@
           {:else if state === "failed"}
             <p class="mb-3 text-body text-muted-foreground">
               The stored {label(engine)} credential failed its check with the provider, usually because
-              the login expired or was revoked. Sign in again to replace it.
+              the sign-in expired or was revoked. Sign in again to replace it.
             </p>
           {/if}
           <SeedAuthPanel

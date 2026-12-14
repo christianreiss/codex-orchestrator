@@ -522,11 +522,11 @@ async function hostCard(c: ToolContext, value: string): Promise<CardData | null>
 }
 
 const LOGIN_STATUS: Record<string, { label: string; tone: CardTone }> = {
-  ok: { label: 'Login OK', tone: 'success' },
-  unchecked: { label: 'Login not checked', tone: 'warning' },
-  in_use: { label: 'Login in use', tone: 'neutral' },
-  pending: { label: 'Login not checked', tone: 'warning' },
-  failed: { label: 'Login failed', tone: 'danger' },
+  ok: { label: 'Sign-in OK', tone: 'success' },
+  unchecked: { label: 'Sign-in not checked', tone: 'warning' },
+  in_use: { label: 'Sign-in in use', tone: 'neutral' },
+  pending: { label: 'Sign-in not checked', tone: 'warning' },
+  failed: { label: 'Sign-in failed', tone: 'danger' },
   rejected: { label: 'Sign-in needed', tone: 'danger' },
 };
 async function accountCard(c: ToolContext, id: number): Promise<CardData | null> {
@@ -535,7 +535,7 @@ async function accountCard(c: ToolContext, id: number): Promise<CardData | null>
   const usage = (row.usage ?? {}) as Record<string, unknown>;
   const meter = (label: string, percent: unknown, resets: unknown) =>
     typeof percent === 'number' ? [{ label, percent, resets_at: typeof resets === 'string' ? resets : null }] : [];
-  // Console `accountStatus`: an unchecked login with sessions on it and a recent check reads "Login in use", not a warning.
+  // Console `accountStatus`: an unchecked login with sessions on it and a recent check reads "Sign-in in use", not a warning.
   const health = row.login_health === 'unchecked' && loginInUse(row as unknown as AccountRow, Date.now()) ? 'in_use' : String(row.login_health);
   const status = row.state !== 'enabled' ? { label: row.state === 'paused' ? 'Paused' : String(row.state), tone: 'neutral' as const } : LOGIN_STATUS[health] ?? null;
   return {

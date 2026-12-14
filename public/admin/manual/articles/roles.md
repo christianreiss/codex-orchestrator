@@ -74,7 +74,7 @@ The page provides:
 
 - A notice while no active account is the owner.
 - A debounced search box matching name, username, email, and role.
-- A sortable table (Person, Role, Status, Last login; Person ascending by default). Sorting by role uses the API's own privilege order — `owner`, `admin`, `viewer`, `fleet_operator`, `trusted_user`, `user` (`USER_ROLES` in `frontend/src/lib/api/types.ts`) — with unknown values last.
+- A sortable table (Person, Role, Status, Last sign-in; Person ascending by default). Sorting by role uses the API's own privilege order — `owner`, `admin`, `viewer`, `fleet_operator`, `trusted_user`, `user` (`USER_ROLES` in `frontend/src/lib/api/types.ts`) — with unknown values last.
 - **Add person** — opens `UserFormDialog` in create mode.
 - Per-row **Edit** — opens `UserFormDialog` in edit mode.
 - Per-row **Delete** — opens a *Delete person* confirmation.
