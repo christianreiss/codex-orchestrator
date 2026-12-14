@@ -68,6 +68,12 @@
       </Select>
       </div>
     {:else if model.view === "deliveries"}
+      {#if model.needs === "fresh_start"}
+        <p class="flex min-h-9 items-center gap-2 text-body-sm">
+          Only work waiting for a fresh-start approval
+          <Button size="sm" variant="ghost" onclick={() => (model.needs = "")}>Show all deliveries</Button>
+        </p>
+      {/if}
       <div class="flex w-full flex-col gap-1 sm:w-44">
       <Label for="message-delivery-status">Delivery status</Label>
       <Select

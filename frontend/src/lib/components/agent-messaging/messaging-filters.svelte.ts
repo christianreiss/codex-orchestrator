@@ -38,6 +38,8 @@ export function createMessagingFilters() {
     CONVERSATION_STATUSES.some((option) => option.value === initialConversation) ? (initialConversation as ConversationStatusFilter) : "all",
   );
   let messageStatus = $state<MessageStatusFilter>(MESSAGE_STATUSES.includes(initialMessage as MessageStatusFilter) ? (initialMessage as MessageStatusFilter) : "all");
+  // `needs=fresh_start` lists exactly the work waiting for an operator's fresh-start approval.
+  let needs = $state<"fresh_start" | "">(param("needs") === "fresh_start" ? "fresh_start" : "");
   let conversationId = $state(param("conversation_id") ?? "");
   // `search` follows the input; `participant` is what the server is asked, after typing pauses.
   let search = $state(param("participant") ?? "");
@@ -61,6 +63,7 @@ export function createMessagingFilters() {
     if (currentUrl === lastObservedUrl) return;
     lastObservedUrl = currentUrl;
     const requested = param("view");
+    needs = param("needs") === "fresh_start" ? "fresh_start" : "";
     if (VIEWS.includes(requested as MessagingView) && requested !== view) view = requested as MessagingView;
     if (requested === null && view !== "conversations") view = "conversations";
   });
@@ -74,6 +77,7 @@ export function createMessagingFilters() {
     setOrDelete("view", view, "conversations");
     setOrDelete("conversation_status", conversationStatus, "all");
     setOrDelete("message_status", messageStatus, "all");
+    setOrDelete("needs", needs);
     setOrDelete("conversation_id", conversationId.trim());
     setOrDelete("participant", participant);
     setOrDelete("service", includeService ? "1" : "");
@@ -88,6 +92,8 @@ export function createMessagingFilters() {
     set conversationStatus(next: ConversationStatusFilter) { conversationStatus = next; },
     get messageStatus() { return messageStatus; },
     set messageStatus(next: MessageStatusFilter) { messageStatus = next; },
+    get needs() { return needs; },
+    set needs(next: "fresh_start" | "") { needs = next; },
     get conversationId() { return conversationId; },
     set conversationId(next: string) { conversationId = next; },
     get search() { return search; },

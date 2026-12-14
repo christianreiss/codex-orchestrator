@@ -45,7 +45,7 @@ test('create, inspect, pause, edit and delete an explicit persistent interval',a
  await page.screenshot({path:test.info().outputPath('wake-cron-desktop-list.png'),animations:'disabled'});
  await page.getByRole('button',{name:'Actions for Continue review'}).click();
  await page.getByRole('menuitem',{name:'View',exact:true}).click();
- await expect(page.getByText('capacity_wait · task: unknown · 1 recoveries')).toBeVisible();
+ await expect(page.getByText('Waiting for capacity · task: unknown · 1 recovery so far')).toBeVisible();
  await expect.poll(async()=>Math.round((await page.getByRole('dialog').boundingBox())?.width ?? 0)).toBe(576);
  await page.screenshot({path:test.info().outputPath('wake-cron-desktop-panel.png'),animations:'disabled'});
  await page.keyboard.press('Escape');
@@ -137,7 +137,7 @@ test('wake-ups paused because their agent is gone are hidden until All is chosen
  await expect(page.getByRole('cell',{name:/^Dead review/})).toHaveCount(0);
  await page.getByRole('button',{name:/All \(1 retired\)/}).click();
  await expect(page.getByRole('cell',{name:/^Dead review/})).toBeVisible();
- await expect(page.getByText('Paused: Agent gone for 24 h or more. Enable to restore.')).toBeVisible();
+ await expect(page.getByText('Agent gone for 24 h or more')).toBeVisible();
 });
 
 test('the agent list is capped to the window height and scrolls inside it',async({page})=>{
@@ -154,4 +154,34 @@ test('the agent list is capped to the window height and scrolls inside it',async
  const last=page.getByRole('option',{name:/Agent 13/});
  await last.scrollIntoViewIfNeeded();
  await expect(last).toBeInViewport({ratio:1});
+});
+
+const wake=(over:Record<string,unknown>)=>({id:'a',name:'Review',target,kind:'interval',at:null,cron:null,interval_minutes:5,timezone:'Europe/Berlin',enabled:true,persistent:true,progress_timeout_seconds:60,pause_reason:null,version:1,next_due_at:'2026-10-20T12:05:00Z',created_by:'admin:1',updated_by:'admin:1',last_run:null,...over});
+async function listing(page:Page,schedules:unknown[],messagingEnabled=true){
+ await page.route(url=>url.pathname==='/admin/agent-messaging/state',route=>route.fulfill({json:{enabled:messagingEnabled}}));
+ await page.route(url=>url.pathname==='/admin/schedules',route=>route.request().method()==='GET'&&route.request().headers().accept?.includes('application/json')?route.fulfill({json:{next_cursor:null,schedules}}):route.fallback());
+}
+
+test('a wake-up stopped by its configuration or its recovery limit says so in the list, with the remedy, and comes first',async({page})=>{
+ await fixture(page);
+ await listing(page,[
+  wake({id:'a',name:'Fine one'}),
+  wake({id:'b',name:'No daemon',last_run:{status:'blocked',reason:'schedule_host_not_persistent',at:'2026-10-20T12:00:00Z'}}),
+  wake({id:'c',name:'Gave up',enabled:false,pause_reason:'recovery_limit_reached',last_run:{status:'blocked',reason:'recovery_limit_reached',at:'2026-10-20T12:00:00Z'}}),
+ ]);
+ await page.goto('/admin/schedules');
+ await expect(page.getByRole('cell',{name:/^Fine one/})).toBeVisible();
+ const names=await page.getByRole('cell').filter({hasText:/^(Fine one|No daemon|Gave up)/}).allInnerTexts();
+ expect(names.map(n=>n.split('\n')[0])).toEqual(['No daemon','Gave up','Fine one']);
+ await expect(page.getByText('Host has no resident daemon for this user')).toBeVisible();
+ await expect(page.getByRole('link',{name:'Open host'})).toHaveAttribute('href',/hosts\/1$/);
+ await expect(page.getByRole('button',{name:'Enable again'})).toBeVisible();
+});
+
+test('with Messaging off, wake-ups say nothing fires and no next wake is shown',async({page})=>{
+ await fixture(page);
+ await listing(page,[wake({})],false);
+ await page.goto('/admin/schedules');
+ await expect(page.getByText('Wake-ups do not fire while Messaging is off')).toBeVisible();
+ await expect(page.getByText('Not while Messaging is off')).toBeVisible();
 });

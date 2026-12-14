@@ -543,11 +543,11 @@ export class AgentMessagingService {
     return this.admin.listAdminConversations(options);
   }
 
-  async listAdminMessages(options: { conversationId?: string; messageId?: string; status?: string; limit?: number } & AdminListFilters = {}): Promise<Record<string, unknown>> {
+  async listAdminMessages(options: { conversationId?: string; messageId?: string; status?: string; needs?: string; limit?: number } & AdminListFilters = {}): Promise<Record<string, unknown>> {
     return this.admin.listAdminMessages(options);
   }
 
-  async readAdminMessages(options: { conversationId?: string; messageId?: string; status?: string; limit?: number } & AdminListFilters): Promise<Record<string, unknown>> {
+  async readAdminMessages(options: { conversationId?: string; messageId?: string; status?: string; needs?: string; limit?: number } & AdminListFilters): Promise<Record<string, unknown>> {
     const read = await this.admin.readAdminMessages(options) as { messages: Array<Record<string, unknown> & { id: string }> };
     const ids = read.messages.map((message) => message.id);
     const reports = ids.length

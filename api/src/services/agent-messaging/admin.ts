@@ -4,7 +4,7 @@ import { OwnedMessagingAdmin } from './owned-admin.js';
 import { and, desc, eq, inArray, ne, or } from 'drizzle-orm';
 
 import type { Database } from '../../db/client.js';
-import { agentBusAddresses, agentBusMessages, type AgentBusAddress, type AgentBusMessage } from '../../db/schema.js';
+import { agentBusAddresses, agentBusConversations, agentBusMessages, agentFreshStartGrants, type AgentBusAddress, type AgentBusMessage } from '../../db/schema.js';
 import { NotFoundError } from '../../http/errors.js';
 import type { Keyring } from '../../security/keyring.js';
 import { wsPublisher } from '../../ws/publisher.js';
@@ -14,6 +14,7 @@ import { addressMatchesParticipant, type AdminListFilters } from './participant-
 import { normalizeUuid } from './normalize.js';
 import { normalizeCancelReason } from './owned-cancel.js';
 import { messageMetadata } from './views.js';
+import { countNeedsFreshStart, needsFreshStartPredicate } from './fresh-start-queue.js';
 
 /**
  * What the operator surface borrows from the bus. Everything here is read or
@@ -38,7 +39,7 @@ export class AgentMessagingAdmin {
   constructor(private readonly core: AdminCore) {}
 
   async state(): Promise<Record<string, unknown>> {
-    return ownedMessagingTotalsView(this.core.db);
+    return { ...ownedMessagingTotalsView(this.core.db), needs_fresh_start: await countNeedsFreshStart(this.core.db) };
   }
 
   async setEnabled(enabled: boolean): Promise<Record<string, unknown>> {
@@ -61,7 +62,7 @@ export class AgentMessagingAdmin {
     return new OwnedMessagingAdmin(this.core).conversations(options);
   }
 
-  async listAdminMessages(options: { conversationId?: string; messageId?: string; status?: string; limit?: number } & AdminListFilters = {}): Promise<Record<string, unknown>> {
+  async listAdminMessages(options: { conversationId?: string; messageId?: string; status?: string; needs?: string; limit?: number } & AdminListFilters = {}): Promise<Record<string, unknown>> {
     return this.adminMessages(options, false);
   }
 
@@ -77,11 +78,11 @@ export class AgentMessagingAdmin {
    * The same selection as the listing (newest first, at most 500), each message
    * with its decoded body. Only for the reveal-gated transcript read.
    */
-  async readAdminMessages(options: { conversationId?: string; messageId?: string; status?: string; limit?: number } & AdminListFilters): Promise<Record<string, unknown>> {
+  async readAdminMessages(options: { conversationId?: string; messageId?: string; status?: string; needs?: string; limit?: number } & AdminListFilters): Promise<Record<string, unknown>> {
     return this.adminMessages(options, true);
   }
 
-  private async adminMessages(options: { conversationId?: string; messageId?: string; status?: string; limit?: number } & AdminListFilters, withContent: boolean): Promise<Record<string, unknown>> {
+  private async adminMessages(options: { conversationId?: string; messageId?: string; status?: string; needs?: string; limit?: number } & AdminListFilters, withContent: boolean): Promise<Record<string, unknown>> {
     const limit = Math.max(1, Math.min(500, Math.trunc(options.limit ?? 100)));
     const predicates = [];
     if (options.conversationId) predicates.push(eq(agentBusMessages.conversationId, normalizeUuid(options.conversationId, 'conversation_id')));
@@ -90,6 +91,7 @@ export class AgentMessagingAdmin {
       predicates.push(or(eq(agentBusMessages.id, id), eq(agentBusMessages.digestId, id), eq(agentBusMessages.supersededById, id)));
     }
     if (options.status) predicates.push(eq(agentBusMessages.status, options.status));
+    if (options.needs === 'fresh_start') predicates.push(needsFreshStartPredicate());
     if (!options.includeService && !options.conversationId && !options.messageId) {
       predicates.push(ne(agentBusMessages.senderAddressId, SERVER_ADDRESS_ID), ne(agentBusMessages.targetAddressId, SERVER_ADDRESS_ID));
     }
@@ -102,9 +104,31 @@ export class AgentMessagingAdmin {
       ? await this.core.db.select().from(agentBusMessages).where(and(...predicates)).orderBy(desc(agentBusMessages.createdAt)).limit(limit)
       : await this.core.db.select().from(agentBusMessages).orderBy(desc(agentBusMessages.createdAt)).limit(limit);
     const addresses = await this.core.addressMap(rows.flatMap((row) => [row.senderAddressId, row.targetAddressId]));
+    // Which operator actions the server would accept, so the console never offers a refused one.
+    const terminal = rows.filter((row) => row.status === 'dead' || row.status === 'ambiguous');
+    const conversations = terminal.length
+      ? await this.core.db.select({ id: agentBusConversations.id, status: agentBusConversations.status }).from(agentBusConversations).where(inArray(agentBusConversations.id, [...new Set(terminal.map((row) => row.conversationId))]))
+      : [];
+    const open = new Set(conversations.filter((row) => row.status === 'open').map((row) => row.id));
+    const granted = new Set(
+      terminal.length
+        ? (await this.core.db.select({ id: agentFreshStartGrants.messageId }).from(agentFreshStartGrants).where(inArray(agentFreshStartGrants.messageId, terminal.map((row) => row.id)))).map((row) => row.id)
+        : [],
+    );
     return {
       messages: rows.map((row) => ({
         ...messageMetadata(row, addresses.get(row.senderAddressId), addresses.get(row.targetAddressId)),
+        redrivable:
+          (row.status === 'dead' || row.status === 'ambiguous') &&
+          !['digest', 'presence_notice', 'schedule'].includes(row.kind) &&
+          !row.connectorGrantId &&
+          open.has(row.conversationId),
+        needs_fresh_start:
+          (row.status === 'dead' || row.status === 'ambiguous') &&
+          row.lastErrorCode === 'native_transcript_missing' &&
+          !!row.workKind &&
+          row.kind !== 'schedule' &&
+          !granted.has(row.id),
         ...(withContent ? { content: this.core.decodeContent(row) } : {}),
       })),
     };

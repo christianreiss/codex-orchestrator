@@ -28,14 +28,22 @@
   let settingsOpen = $state(page.url.hash === "#service-state");
   const snapshot = $derived(service.state);
   const enabled = $derived(snapshot?.enabled ?? false);
-  const pending = $derived((snapshot?.messages.queued ?? 0) + (snapshot?.messages.leased ?? 0) + (snapshot?.messages.accepted ?? 0));
+  // Same statuses as the traffic matrix, reboot holds included. Neutral: in-flight work resolves itself.
+  const inFlight = $derived(
+    snapshot?.in_flight ?? (snapshot?.messages.queued ?? 0) + (snapshot?.messages.leased ?? 0) + (snapshot?.messages.accepted ?? 0) + (snapshot?.messages.reboot_hold ?? 0),
+  );
+  const needsFreshStart = $derived(snapshot?.needs_fresh_start ?? 0);
   const stats = $derived([
-    { label: "Addresses", value: snapshot?.addresses ?? 0 },
+    { label: "Reachable addresses", value: snapshot?.addresses ?? 0 },
     { label: "Live", value: snapshot?.live_addresses ?? 0, tone: "success" as const },
     { label: "Relays", value: snapshot?.relays ?? 0 },
-    { label: "Open conversations", value: snapshot?.open_conversations ?? 0 },
-    { label: "Pending", value: pending, tone: pending > 0 ? ("warning" as const) : ("default" as const) },
+    { label: "Conversations", value: snapshot?.conversations ?? snapshot?.open_conversations ?? 0 },
+    { label: "In flight", value: inFlight },
   ]);
+  function showFreshStart() {
+    filters.needs = "fresh_start";
+    filters.view = "deliveries";
+  }
 
   async function refresh() {
     await queryClient.invalidateQueries({ queryKey: agentMessagingKeys.all });
@@ -55,6 +63,13 @@
     </Button>
   {/snippet}
 
+  {#if needsFreshStart > 0}
+    <p role="status" class="flex flex-wrap items-center gap-3 rounded-md border border-warning/25 bg-warning-muted px-3 py-2 text-body-sm text-warning-muted-foreground">
+      <span class="min-w-0">{needsFreshStart === 1 ? "1 work item waits" : `${needsFreshStart} work items wait`} for a fresh-start approval. Only an operator can release them.</span>
+      <Button size="sm" variant="outline" onclick={showFreshStart}>Review {needsFreshStart === 1 ? "it" : "them"}</Button>
+    </p>
+  {/if}
+
   {#if snapshot && !enabled}
     <ModuleOffNotice>
       Messages are off. Discovery, send, reply, wake, resume and relay polling are blocked; retained metadata and audit history stay readable.
@@ -63,14 +78,14 @@
 
   {#if settingsOpen}<ServiceNotes {enabled} />{/if}
 
-  {#if snapshot}<StatStrip items={stats} />{:else}<p role="status" class="text-body-sm text-muted-foreground">Message counts unavailable until the service status loads.</p>{/if}
+  {#if snapshot && enabled}<StatStrip items={stats} />{:else if !snapshot}<p role="status" class="text-body-sm text-muted-foreground">Message counts unavailable until the service status loads.</p>{/if}
 
   <MessagingToolbar model={filters} />
 
   {#if filters.view === "conversations"}
     <ConversationsView {filters} />
   {:else if filters.view === "addresses"}
-    <AddressesView />
+    <AddressesView {enabled} />
   {:else if filters.view === "groups"}
     <Groups {enabled} />
   {:else}

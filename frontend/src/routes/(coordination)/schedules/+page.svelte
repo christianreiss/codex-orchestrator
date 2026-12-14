@@ -18,7 +18,10 @@
   import ScheduleDetailView from "#lib/components/schedules/ScheduleDetail.svelte";
   import ScheduleForm from "#lib/components/schedules/ScheduleForm.svelte";
   import { authStore } from "#lib/stores/auth.ts";
-  import { agentMessagingAddressesQuery } from "#lib/api/agentMessaging.ts";
+  import { resolve } from "$app/paths";
+  import ModuleOffNotice from "#lib/components/feedback/ModuleOffNotice.svelte";
+  import { actionFirst, pauseNote, scheduleAttention } from "#lib/components/schedules/schedule-state.ts";
+  import { agentMessagingAddressesQuery, agentMessagingStateQuery } from "#lib/api/agentMessaging.ts";
   import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
   import HiddenEngineNote from "#lib/components/engines/HiddenEngineNote.svelte";
   import { scheduleKeys, scheduleMutation, scheduleQuery, schedulesQuery, type Schedule } from "#lib/api/schedules.ts";
@@ -28,6 +31,9 @@
   let after = $state<string | undefined>();
   const listQuery = schedulesQuery(() => after);
   const addresses = agentMessagingAddressesQuery();
+  // Wake-ups are fired by Messaging: with it off, nothing fires and no next wake is real.
+  const messaging = agentMessagingStateQuery();
+  const messagingOff = $derived(messaging.data?.enabled === false);
   let selected = $state("");
   const detailQuery = scheduleQuery(() => selected);
   const canManage = $derived($authStore.can("agent_messaging.manage"));
@@ -58,12 +64,10 @@
   const all = $derived(listQuery.data?.schedules);
   const retired = $derived(all?.filter((row) => row.pause_reason === "agent_gone").length ?? 0);
   const shown = $derived(show === "all" ? all : all?.filter((row) => row.pause_reason !== "agent_gone"));
-  const rows = $derived(shown?.filter((row) => !offAgents.has(row.target)));
+  const rows = $derived(shown ? actionFirst(shown.filter((row) => !offAgents.has(row.target))) : undefined);
   const hiddenWakeups = $derived((shown?.length ?? 0) - (rows?.length ?? 0));
-  const PAUSE_REASONS: Record<string, string> = {
-    agent_gone: "Agent gone for 24 h or more. Enable to restore.",
-    recovery_limit_reached: "Recovery limit reached",
-  };
+  const addressOf = (target: string) => everyAgent.find((item) => item.address === target);
+  const agentBack = (row: Schedule) => addressOf(row.target)?.presence === "listening";
 
   function agentLabel(address: string) {
     const agent = everyAgent.find((item) => item.address === address);
@@ -109,6 +113,12 @@
     {#if canManage}<Button onclick={() => openForm(null)}><Plus class="h-4 w-4" /> Create schedule</Button>{/if}
   {/snippet}
 
+  {#if messagingOff}
+    <ModuleOffNotice>
+      Wake-ups do not fire while Messaging is off. <a class="underline" href={resolve("agent-messaging#service-state")}>Open Messaging settings</a>. You can still edit them.
+    </ModuleOffNotice>
+  {/if}
+
   <ListDetail dirty={editing && formDirty} bind:open={panelOpen} {title} description={editing ? "Choose an agent, prompt and wake time." : "Prompt and latest execution results."} onClose={() => (editing = false)}>
     {#snippet list()}
       {#if retired > 0}
@@ -146,13 +156,35 @@
             <Table.Cell class="font-medium">
               <button type="button" class="text-left underline-offset-4 hover:underline" onclick={(event) => { event.stopPropagation(); view(item); }}>{item.name}</button>
               <span class="block"><Badge variant={item.enabled ? "success" : "secondary"}>{item.enabled ? "Enabled" : "Paused"}</Badge></span>
+              {@const attention = scheduleAttention(item)}
+              {#if attention}
+                <span class="mt-1 block text-caption font-normal text-warning-muted-foreground">{attention.text}</span>
+                {#if canManage}
+                  <span class="mt-1 flex flex-wrap gap-2" onclick={(event) => event.stopPropagation()} role="presentation">
+                    {#if attention.kind === "enable_again"}
+                      <Button size="sm" variant="outline" disabled={mutation.isPending} onclick={() => togglePaused(item)}>Enable again</Button>
+                    {:else if attention.kind === "host" && addressOf(item.target)}
+                      <Button size="sm" variant="outline" href={resolve(`hosts/${addressOf(item.target)!.host_id}`)}>Open host</Button>
+                    {:else if attention.kind === "edit"}
+                      <Button size="sm" variant="outline" onclick={() => openForm(item)}>Edit wake-up</Button>
+                    {/if}
+                  </span>
+                {/if}
+              {/if}
             </Table.Cell>
             <Table.Cell class="max-w-48 break-words" title={item.target}>{agentLabel(item.target)}</Table.Cell>
             <Table.Cell>{timing(item)}<span class="block text-caption text-muted-foreground">{item.timezone}</span></Table.Cell>
-            <Table.Cell><Timestamp value={item.next_due_at} fallback="No further wake" /></Table.Cell>
+            <Table.Cell>{#if messagingOff && item.enabled}<span class="text-muted-foreground">Not while Messaging is off</span>{:else}<Timestamp value={item.next_due_at} fallback="No further wake" />{/if}</Table.Cell>
             <Table.Cell>
               {item.persistent ? `On · ${item.progress_timeout_seconds}s timeout` : "Off"}
-              {#if item.pause_reason}<p class="text-caption text-destructive">Paused: {PAUSE_REASONS[item.pause_reason] ?? item.pause_reason}</p>{/if}
+              {#if item.pause_reason}
+                <p class="text-caption text-muted-foreground">
+                  {pauseNote(item.pause_reason, agentBack(item))}{#if item.pause_reason === "agent_gone" && !agentBack(item) && item.updated_at}{" · since "}<Timestamp value={item.updated_at} />{/if}
+                </p>
+                {#if item.pause_reason === "agent_gone" && agentBack(item) && canManage}
+                  <Button size="sm" variant="outline" disabled={mutation.isPending} onclick={() => togglePaused(item)}>Enable</Button>
+                {/if}
+              {/if}
             </Table.Cell>
             <Table.Cell onclick={(event: MouseEvent) => event.stopPropagation()}>
               <RowActions actions={actionsFor(item)} label={`Actions for ${item.name}`} />

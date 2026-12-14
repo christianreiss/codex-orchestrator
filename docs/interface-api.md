@@ -3292,7 +3292,14 @@ authenticated admin role, including viewer/legacy read-only roles, may read
 that metadata; every mutation and plaintext reveal requires `owner` or `admin`:
 
 - `GET /admin/agent-messaging/state` — fleet state, eligible/live counts,
-  queues, and all sixteen engine-direction summaries.
+  queues, and all sixteen engine-direction summaries. Additive fields:
+  `conversations` (every conversation not canceled; wake-up conversations are
+  `active`, not `open`, so `open_conversations` leaves them out),
+  `in_flight` (queued + leased + accepted + `reboot_hold`, the same statuses as
+  the direction summaries' `pending`), `messages.reboot_hold`, and
+  `needs_fresh_start` (dead or ambiguous work with `native_transcript_missing`,
+  an ordinary work kind and no fresh-start grant yet: the one Messaging state
+  only an operator can release).
 - `POST /admin/agent-messaging/state` — toggle the default-off master switch.
 - `GET /admin/agent-messaging` — SPA/JSON address inventory compatibility path.
 - `GET /admin/agent-messaging/addresses` — address/host eligibility and queue
@@ -3307,16 +3314,21 @@ that metadata; every mutation and plaintext reveal requires `owner` or `admin`:
   claim and room notices, publications) are left out unless
   `include_service=1`; `participant` keeps those where either side's launch
   name, alias, address or id contains the text (case-insensitive). External
-  clients are ordinary participants and always listed.
+  clients are ordinary participants and always listed. `status=open` also lists
+  the wake-up conversations (`status: "active"`).
 - `POST /admin/agent-messaging/conversations/{id}/cancel` — cancel an open
   conversation. `reason` follows the same 255-character limit.
 - `GET /admin/agent-messaging/messages` — metadata-only listing, optionally
   filtered by conversation UUID/status and bounded to 1..500. Takes the same
   `include_service` and `participant` filters; a named `conversation_id` or
-  `message_id` always includes service messages.
+  `message_id` always includes service messages. `needs=fresh_start` narrows to
+  the work counted by `needs_fresh_start` (and ignores nothing else). Each message
+  carries two server verdicts: `redrivable` (the redrive route would accept it:
+  dead or ambiguous, not a digest, presence notice or schedule, no connector
+  grant, conversation still open) and `needs_fresh_start` (same rule as the count).
 - `POST /admin/agent-messaging/messages/read` — the transcript read behind the
   console's conversation sidebar and Delivery log (`agent_messaging.reveal_content`).
-  Body `{conversation_id?, message_id?, status?, limit?, include_service?, participant?}`
+  Body `{conversation_id?, message_id?, status?, needs?, limit?, include_service?, participant?}`
   (strict; same selection as the metadata listing, newest first, 1..500). Each message carries its decoded
   `content` and its `task_results` (oldest first). One audit row
   `agent_messaging.messages.revealed` per read (scope and count, never plaintext),
@@ -5542,7 +5554,7 @@ Usage codes (console `usageState`): `cooldown_refused` (Cooldown, `until` = back
 
 ## Agent Wake / Cron schedules
 
-- `GET /admin/schedules` — paginated definitions (`limit` 1..200, default 100; `after=next_cursor`), without prompts. Requires `agent_messaging.read`; an HTML request serves the SPA.
+- `GET /admin/schedules` — paginated definitions (`limit` 1..200, default 100; `after=next_cursor`), without prompts. Each carries `last_run: {status, reason, at}|null` (the newest run, `reason` is its last error code and `at` its due time). Requires `agent_messaging.read`; an HTML request serves the SPA.
 - `GET /admin/schedules/:id` — definition including prompt and latest 100 executions. Requires `agent_messaging.read`.
 - `POST /admin/schedules` — create; requires `agent_messaging.manage`.
 - `PATCH /admin/schedules/:id` — partial update with required current `version`; stale versions return `409 schedule_version_conflict`. Requires `agent_messaging.manage`.

@@ -120,6 +120,10 @@ describe("Agent Messaging query builders", () => {
     );
     assert.equal(messaging.agentAddressIneligibleReasonLabel("future_reason"), "Address is not eligible");
     assert.equal(messaging.agentAddressIneligibleReasonLabel(null), null);
+    assert.equal(messaging.agentAddressUnreachableNote("insecure_window_closed", true), "Not reachable: insecure host, window closed");
+    assert.equal(messaging.agentAddressUnreachableNote("insecure_window_closed", false), null, "no per-row reason while the module is off");
+    assert.equal(messaging.agentAddressUnreachableNote("master_disabled", true), null);
+    assert.equal(messaging.agentAddressUnreachableNote(null, true), null);
   });
 
   it("uses stable state and address keys", async () => {

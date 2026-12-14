@@ -246,6 +246,9 @@ describe.skipIf(!handle)('durable Wake/Cron schedules on MySQL', { timeout: 1200
       await service.tick(due());
       const [run] = await runs(schedule.id);
       expect(run).toMatchObject({ status: 'blocked', lastError: 'schedule_host_not_persistent', messageId: null });
+      // The list carries the newest run, so the console can flag a wake-up that keeps stopping on its configuration.
+      const listed = (await service.list()).schedules.find((row) => row.id === schedule.id);
+      expect(listed?.last_run).toEqual({ status: 'blocked', reason: 'schedule_host_not_persistent', at: run!.dueAt });
       expect(await db.select().from(agentBusMessages).where(eq(agentBusMessages.targetAddressId, target.address.id))).toHaveLength(0);
     } finally {
       await owner.persistentUser(host.id, 'ztest-schedules');

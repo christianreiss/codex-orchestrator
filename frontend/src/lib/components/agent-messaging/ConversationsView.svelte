@@ -3,7 +3,6 @@
   /** The default Messages view: who is talking to whom, newest first. */
   import { createQuery } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
-  import { Badge } from "#lib/components/ui/badge/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { CopyButton } from "#lib/components/ui/copy-button/index.ts";
   import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
@@ -14,6 +13,7 @@
   import { agentConversationCancelMutation, agentMessagingConversationsQuery, agentMessagingTranscriptQuery } from "#lib/api/agentMessaging.ts";
   import type { AgentConversation } from "#lib/api/agentMessaging.ts";
   import MessageThread from "./MessageThread.svelte";
+  import { conversationNote } from "./delivery-notes";
   import { routeLabel } from "./messaging-labels";
   import type { MessagingFilters } from "./messaging-filters.svelte";
 
@@ -79,15 +79,13 @@
     >
       {#snippet head()}
         <Table.Head>Between</Table.Head>
-        <Table.Head>Status</Table.Head>
         <Table.Head class="text-right">Messages</Table.Head>
         <Table.Head>Last activity</Table.Head>
         <Table.Head class="w-24"><span class="sr-only">Actions</span></Table.Head>
       {/snippet}
       {#snippet row(item)}
         <Table.Row class="cursor-pointer" onclick={() => inspect(item)}>
-          <Table.Cell class="max-w-[22rem] font-medium"><button type="button" class="max-w-full truncate text-left underline-offset-4 hover:underline" onclick={(event) => { event.stopPropagation(); inspect(item); }}>{title(item)}</button></Table.Cell>
-          <Table.Cell><Badge variant={item.status === "open" ? "success" : "secondary"}>{item.status}</Badge></Table.Cell>
+          <Table.Cell class="max-w-[22rem] font-medium"><button type="button" class="max-w-full truncate text-left underline-offset-4 hover:underline" onclick={(event) => { event.stopPropagation(); inspect(item); }}>{title(item)}</button>{#if conversationNote(item.status)}<span class="block text-caption font-normal text-muted-foreground">{conversationNote(item.status)}</span>{/if}</Table.Cell>
           <Table.Cell class="text-right tabular-nums">{item.next_sequence - 1}</Table.Cell>
           <Table.Cell class="text-muted-foreground"><Timestamp value={item.last_activity_at} /></Table.Cell>
           <Table.Cell onclick={(event: MouseEvent) => event.stopPropagation()}>
@@ -101,8 +99,7 @@
     {#if selected}
       <div class="flex h-full min-h-0 flex-col gap-3">
         <p class="text-caption text-muted-foreground">
-          <Badge variant={selected.status === "open" ? "success" : "secondary"}>{selected.status}</Badge>
-          · {selected.next_sequence - 1} messages · started <Timestamp value={selected.created_at} />
+          {#if conversationNote(selected.status)}{conversationNote(selected.status)} · {/if}{selected.next_sequence - 1} messages · started <Timestamp value={selected.created_at} />
           {#if selected.canceled_at} · canceled <Timestamp value={selected.canceled_at} />{selected.canceled_by ? ` by ${selected.canceled_by}` : ""}{selected.cancel_reason ? ` · ${selected.cancel_reason}` : ""}{/if}
           <span class="inline-flex items-center gap-1 font-mono">· {selected.id.slice(0, 8)}<CopyButton value={selected.id} variant="ghost" size="icon" class="h-7 w-7 shrink-0" aria-label="Copy conversation ID" toastMessage="Conversation ID copied" /></span>
         </p>

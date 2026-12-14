@@ -20,7 +20,8 @@ export interface AgentDeliveryDirection {
   dead: number;
   ambiguous: number;
 }
-export type AgentConversationStatus = "open" | "canceled";
+/** Wake-up conversations are `active`; the server lists them under the `open` filter. */
+export type AgentConversationStatus = "open" | "active" | "canceled";
 export type AgentMessageStatus =
   | "queued"
   | "leased"
@@ -41,7 +42,14 @@ export interface AgentMessagingState {
   live_addresses: number;
   relays: number;
   open_conversations: number;
+  /** Conversations not canceled (open and active). */
+  conversations?: number;
+  /** Queued, leased, accepted and held for a reboot: work that is still moving on its own. */
+  in_flight?: number;
+  /** Dead or ambiguous work whose transcript is gone and that waits for an operator's fresh-start approval. */
+  needs_fresh_start?: number;
   messages: {
+    reboot_hold?: number;
     queued: number;
     leased: number;
     accepted: number;
@@ -145,6 +153,10 @@ export interface AgentMessageMetadata {
   work_kind?: string | null;
   execution_version?: number;
   task_result_status?: string | null;
+  /** Server verdict: Redrive would be accepted for this message. */
+  redrivable?: boolean;
+  /** Server verdict: waits for a fresh-start approval (transcript missing, no grant yet). */
+  needs_fresh_start?: boolean;
   id: string;
   conversation_id: string;
   sequence: number;
@@ -195,6 +207,8 @@ export interface AgentMessageFilters {
   messageId?: string;
   conversationId?: string;
   status?: AgentMessageStatus;
+  /** `fresh_start` lists only work waiting for a fresh-start approval. */
+  needs?: "fresh_start";
   limit?: number;
   includeService?: boolean;
   participant?: string;
@@ -218,6 +232,15 @@ export function agentAddressIneligibleReasonLabel(reason: string | null): string
   }
   if (reason === "engine_disabled") return "Address engine is disabled on this host";
   return "Address is not eligible";
+}
+
+/** Short muted reason an address cannot be reached; null when it needs no words (module off, or reachable). */
+export function agentAddressUnreachableNote(reason: string | null, moduleEnabled: boolean): string | null {
+  if (reason === null || !moduleEnabled || reason === "master_disabled") return null;
+  if (reason === "host_inactive") return "Not reachable: host is not active";
+  if (reason === "insecure_window_closed") return "Not reachable: insecure host, window closed";
+  if (reason === "engine_disabled") return "Not reachable: engine is off for this host";
+  return "Not reachable";
 }
 
 type MutationOpts<T, V> = Omit<CreateMutationOptions<T, Error, V, unknown>, "mutationFn">;
@@ -290,11 +313,12 @@ export function agentMessagingMessagesQuery(
   const enabled = filters.enabled !== false;
   const participant = normalizedText(filters.participant);
   const includeService = filters.includeService === true;
-  const query = queryString({ conversation_id: conversationId, message_id: messageId, status, limit, participant, include_service: includeService ? 1 : undefined });
+  const needs = filters.needs;
+  const query = queryString({ conversation_id: conversationId, message_id: messageId, status, needs, limit, participant, include_service: includeService ? 1 : undefined });
   return {
     queryKey: [
       ...agentMessagingKeys.messages,
-      { conversation_id: conversationId ?? null, message_id: messageId ?? null, status: status ?? null, limit, participant: participant ?? null, includeService, enabled },
+      { conversation_id: conversationId ?? null, message_id: messageId ?? null, status: status ?? null, ...(filters.needs ? { needs: filters.needs } : {}), limit, participant: participant ?? null, includeService, enabled },
     ] as const,
     queryFn: () =>
       api.get<unknown>(`/admin/agent-messaging/messages${query}`).then(expectMessages<{ messages: AgentMessageMetadata[] }>),
@@ -322,13 +346,14 @@ export function agentMessagingTranscriptQuery(
     queryKey: [
       ...agentMessagingKeys.messages,
       "transcript",
-      { conversation_id: conversationId ?? null, message_id: messageId ?? null, status: status ?? null, limit, participant: participant ?? null, includeService, enabled },
+      { conversation_id: conversationId ?? null, message_id: messageId ?? null, status: status ?? null, ...(filters.needs ? { needs: filters.needs } : {}), limit, participant: participant ?? null, includeService, enabled },
     ] as const,
     queryFn: () =>
       api.post<unknown>("/admin/agent-messaging/messages/read", {
         conversation_id: conversationId,
         message_id: messageId,
         status,
+        needs: filters.needs,
         limit,
         participant,
         include_service: includeService || undefined,

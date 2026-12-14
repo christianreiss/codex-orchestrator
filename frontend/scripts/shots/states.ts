@@ -40,7 +40,7 @@ export function routes(): string[] {
     "/admin/library?type=commands", "/admin/library?type=output-styles", "/admin/library?type=memories",
     "/admin/library/subagents/design-fixture", "/admin/library/commands/design-fixture", "/admin/library/output-styles/design-fixture",
     "/admin/agents?view=graph", "/admin/agent-messaging?view=addresses", "/admin/agent-messaging?view=groups",
-    "/admin/agent-messaging?view=conferences", "/admin/agent-messaging?view=deliveries",
+    "/admin/agent-messaging?view=deliveries",
     // The demo fleet is richer than the e2e fixtures here.
     "/admin/accounts?engine=claude", "/admin/projects/checkout-v2/board",
   ];

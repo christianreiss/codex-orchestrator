@@ -27,6 +27,7 @@
     type AgentMessageMetadata,
   } from "#lib/api/agentMessaging.ts";
   import MessageThread from "./MessageThread.svelte";
+  import { deliveryErrorNote } from "./delivery-notes";
   import ReasonDialog from "./ReasonDialog.svelte";
   import type { MessagingFilters } from "./messaging-filters.svelte";
 
@@ -41,7 +42,8 @@
       (canReveal ? agentMessagingTranscriptQuery : agentMessagingMessagesQuery)({
         conversationId: filters.validConversationId,
         messageId,
-        status: filters.messageStatus === "all" ? undefined : filters.messageStatus,
+        status: filters.messageStatus === "all" || filters.needs ? undefined : filters.messageStatus,
+        needs: filters.needs || undefined,
         limit: filters.limit,
         participant: filters.participant,
         includeService: filters.includeService,
@@ -96,27 +98,27 @@
     }
   }
 
-  const needsFreshStart = (m: AgentMessageMetadata) =>
-    canMutate && m.work_kind && m.kind !== "schedule" && m.last_error_code === "native_transcript_missing" && (m.status === "dead" || m.status === "ambiguous");
-  const canRedrive = (m: AgentMessageMetadata) =>
-    canMutate && m.kind !== "schedule" && m.kind !== "presence_notice" && (m.status === "dead" || m.status === "ambiguous");
+  // The server decides what it would accept; the console never offers a refused action.
+  const needsFreshStart = (m: AgentMessageMetadata) => canMutate && m.needs_fresh_start === true;
+  const canRedrive = (m: AgentMessageMetadata) => canMutate && m.redrivable === true;
   const retained = (id: string) => resolve(`agent-messaging?view=deliveries&message_id=${id}`);
 </script>
 
 {#snippet plumbing(message: AgentMessageMetadata)}
+  {@const note = deliveryErrorNote(message.status, message.last_error_code)}
   <div class="space-y-1 text-caption text-muted-foreground">
     {#if message.work_kind || message.kind === "request" || message.kind === "schedule"}
       {@const report = message.task_results?.at(-1)?.task_result}
       <p>Task: {report?.status ?? message.task_result_status ?? "unknown"}{#if report?.summary}{" · "}{report.summary}{/if} · agent report</p>
     {/if}
     {#if message.kind === "presence_notice"}<p>Recipient returned · informational · only for the sender’s current session · no reply required</p>{/if}
-    {#if message.timing_fallback_reason === "receiver_capability_missing"}<p class="text-warning-muted-foreground">Waiting for a receiver update; immediate delivery is not available yet.</p>{/if}
+    {#if message.timing_fallback_reason === "receiver_capability_missing"}<p>Waiting for a receiver update; immediate delivery is not available yet.</p>{/if}
     {#if message.quota_emulation_wait && message.status === 'queued'}
       <p>{#if message.quota_emulation_wait.manual_resume}Retry requested — awaiting the original receiver{:else}Held by emulated quota · reset <Timestamp value={message.quota_emulation_wait.reset_at} /> · original session retained{/if}</p>
       {#if canMutate && !message.quota_emulation_wait.manual_resume}<Button size="sm" variant="outline" disabled={quotaRetry.isPending || !enabled} onclick={() => quotaRetry.mutate(message.id)}>Retry held work</Button>{/if}
       {#if quotaRetry.isError && quotaRetry.variables === message.id}<p role="alert" class="text-destructive">{quotaRetry.error.message}</p>{/if}
     {/if}
-    {#if message.last_error_code}<p class="text-destructive">{message.last_error_code}</p>{/if}
+    {#if note}<p class={note.tone === "failed" ? "text-destructive" : undefined}>{note.text}</p>{/if}
     {#if message.kind === "digest"}<p><a data-sveltekit-reload class="underline" href={retained(message.id)}>View retained originals</a></p>{/if}
     {#if message.digest_id}<p>Retained original · <a data-sveltekit-reload class="underline" href={retained(message.digest_id)}>digest and originals</a> · presentation is not a read receipt</p>{/if}
     {#if message.superseded_by_id}<p>Superseded by <a data-sveltekit-reload class="underline" href={retained(message.superseded_by_id)}>{message.superseded_by_id}</a> · original retained</p>{/if}
@@ -131,6 +133,7 @@
       <p>#{message.sequence} · {message.kind} · {message.delivery_class ?? "information"} · {formatBytes(message.content_bytes)} · attempt {message.attempts} · {message.status}</p>
       <p>Requested delivery: {message.delivery_timing === "immediate" ? "During the current turn" : "After the current turn"}</p>
       {#if (message.event_count ?? 1) > 1}<p>{message.event_count} grouped events · first <Timestamp value={message.event_first_at ?? message.created_at} /> · last <Timestamp value={message.event_last_at ?? message.created_at} /></p>{/if}
+      {#if message.last_error_code}<p>Last error code: <span class="font-mono">{message.last_error_code}</span></p>{/if}
       <p class="break-all font-mono">{message.id}</p>
     </details>
   </div>
@@ -153,7 +156,7 @@
   {:else if messages.isError}
     <StateBlock state="error" cause={messages.error} message={messages.error.message} onRetry={() => messages.refetch()} />
   {:else if !messages.data?.messages.length}
-    <StateBlock state="empty" message="No deliveries" />
+    <StateBlock state="empty" message={filters.needs ? "No work is waiting for a fresh-start approval" : "No deliveries"} />
   {:else}
     <MessageThread messages={messages.data.messages} label="Delivery log messages" class="rounded-md border p-3" detail={plumbing} />
   {/if}

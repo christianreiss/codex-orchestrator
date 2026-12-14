@@ -203,7 +203,7 @@ export class OwnedMessagingAdmin {
       conversations: snapshot
         .table('agentBusConversations')
         .all()
-        .filter((row) => !options.status || row.status === options.status)
+        .filter((row) => !options.status || row.status === options.status || (options.status === 'open' && row.status === 'active'))
         .filter((row) => options.includeService || (row.addressAId !== SERVER_ADDRESS_ID && row.addressBId !== SERVER_ADDRESS_ID))
         .filter((row) => !term || matches(row.addressAId) || matches(row.addressBId))
         .sort((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt))
