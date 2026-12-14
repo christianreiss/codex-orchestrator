@@ -6,8 +6,7 @@
   import { resolve } from "$app/paths";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import CircleCheck from "@lucide/svelte/icons/circle-check";
-  import Info from "@lucide/svelte/icons/info";
-  import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
+    import CircleAlert from "@lucide/svelte/icons/circle-alert";
   import { Section, Timestamp } from "#lib/components/page/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { cn } from "#lib/utils/cn.ts";
@@ -88,7 +87,7 @@
         {@const quick = row.id === "approvals" && asking ? "access" : row.id === "agents" && answer ? "answer" : null}
         {#if quick}
           <li class="flex items-start gap-3 px-3 py-2.5 text-body" data-tone={row.tone} data-quick={quick}>
-            <TriangleAlert class="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
+            <CircleAlert class="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" data-glyph="needs-you" />
             <div class="min-w-0 flex-1">
               {#if quick === "access" && asking}
                 <a href={resolve(row.href.slice(1))} class="inline-flex items-center rounded-sm font-medium underline-offset-2 [overflow-wrap:anywhere] hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11">
@@ -126,11 +125,8 @@
             class="flex items-center gap-3 px-3 py-2.5 text-body outline-hidden transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             data-tone={row.tone}
           >
-            {#if row.tone === "info"}
-              <Info class="h-4 w-4 shrink-0 text-info" aria-hidden="true" />
-            {:else}
-              <TriangleAlert class={cn("h-4 w-4 shrink-0", row.tone === "danger" ? "text-destructive" : "text-warning")} aria-hidden="true" />
-            {/if}
+            <!-- One Needs-you glyph for every row (the verdict lead's "!"); the tone only repeats the words. -->
+            <CircleAlert class={cn("h-4 w-4 shrink-0", row.tone === "danger" ? "text-destructive" : row.tone === "info" ? "text-info" : "text-warning")} aria-hidden="true" data-glyph="needs-you" />
             <span class="min-w-0 flex-1">
               <span class="block">{row.text}{#if row.until}, {#if row.untilLead}{row.untilLead}{" "}{/if}<Timestamp value={row.until} compact live />{/if}</span>
               {#if row.detail}<span class="block text-body-sm text-muted-foreground">{row.detail}</span>{/if}

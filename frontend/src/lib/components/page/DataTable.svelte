@@ -79,7 +79,7 @@
 {:else if !denial && items?.length}
   {#if loading}<p role="status" class="text-body-sm text-muted-foreground">Refreshing… Previously loaded data remains visible.</p>{/if}
   <div class="min-w-0 max-w-full rounded-md border" aria-busy={loading}>
-    <Table.Root regionLabel={caption ?? emptyTitle} stickyHeader={sticky} class={reflow === "xl" ? "max-xl:[&_thead]:sr-only max-xl:[&_tbody_tr]:relative max-xl:[&_tbody_tr]:block max-xl:[&_tbody_tr]:py-2 max-xl:[&_tbody_td]:block max-xl:[&_tbody_td]:border-0 max-xl:[&_tbody_td]:py-1" : reflow ? "max-sm:[&_thead]:sr-only max-sm:[&_tbody_tr]:relative max-sm:[&_tbody_tr]:block max-sm:[&_tbody_tr]:py-2 max-sm:[&_tbody_td]:block max-sm:[&_tbody_td]:border-0 max-sm:[&_tbody_td]:py-1" : undefined}>
+    <Table.Root regionLabel={caption ?? emptyTitle} stickyHeader={sticky} class={reflow === "xl" ? "max-xl:[&_thead]:sr-only max-xl:[&_tbody_tr]:relative max-xl:[&_tbody_tr]:block max-xl:[&_tbody_tr]:py-2 max-xl:[&_tbody_td]:block max-xl:[&_tbody_td]:h-auto max-xl:[&_tbody_td]:border-0 max-xl:[&_tbody_td]:py-1" : reflow ? "max-sm:[&_thead]:sr-only max-sm:[&_tbody_tr]:relative max-sm:[&_tbody_tr]:block max-sm:[&_tbody_tr]:py-2 max-sm:[&_tbody_td]:block max-sm:[&_tbody_td]:h-auto max-sm:[&_tbody_td]:border-0 max-sm:[&_tbody_td]:py-1" : undefined}>
       {#if caption}<Table.Caption class="sr-only">{caption}</Table.Caption>{/if}
       <Table.Header><Table.Row>{@render head()}</Table.Row></Table.Header>
       <Table.Body>

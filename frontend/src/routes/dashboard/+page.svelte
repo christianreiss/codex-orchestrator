@@ -36,7 +36,7 @@
   import RunnerStatus from "#lib/components/dashboard/RunnerStatus.svelte";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import Plus from "@lucide/svelte/icons/plus";
-  import { accessDenied, loadFailure } from "#lib/api/access-denied.ts";
+  import { accessDenied, errorText, loadFailure } from "#lib/api/access-denied.ts";
   import { engineActiveQuery } from "#lib/api/settings.ts";
   import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
   import { scrollToAnchor } from "#lib/utils/anchor.ts";
@@ -118,6 +118,26 @@
   }));
   // Every engine suspended: one recovery path instead of an empty quota table, runner and install list.
   const allDisabled = $derived($fleet.known && $fleet.enabled.length === 0);
+
+  // One outage, said once (must-fix 7): when every read this page makes has failed and none has data
+  // to show, the server is down for all of them. One page-level failure names it and what is not
+  // shown, with one Retry; the sections make no claims of their own.
+  const failedHard = (q: { isError: boolean; data: unknown; error: unknown }) => q.isError && q.data === undefined && !accessDenied(q.error);
+  const outage = $derived.by(() => {
+    const reads = [overview, accounts, runner, ...(auth.can("hosts.read") ? [hosts] : []), ...(auth.can("agent_portal.read") ? [sessions] : [])];
+    if (!reads.every(failedHard) || needs.list.rows.length > 0) return null;
+    return errorText(overview.error) ?? "the server returned no reason";
+  });
+  let retrying = $state(false);
+  async function retryAll() {
+    retrying = true;
+    try {
+      needs.retry();
+      await refresh();
+    } finally {
+      retrying = false;
+    }
+  }
 </script>
 
 {#snippet freshness()}
@@ -130,12 +150,18 @@
   <Button href={resolve("hosts?dialog=new-host")} class="pointer-coarse:min-h-11"><Plus class="h-4 w-4" /> Add host</Button>
 {/snippet}
 
-<PageShell title="Overview" {verdict} inlineActions phoneVerdict="lead">
+<PageShell title="Overview" verdict={outage ? null : verdict} inlineActions phoneVerdict="lead">
   {#snippet actions()}
     <!-- On a phone Needs you comes first; freshness and the page actions follow it. -->
     <div class="flex flex-wrap items-center gap-2 max-md:hidden">{@render freshness()}</div>
   {/snippet}
 
+  {#if outage}
+    <div data-testid="overview-outage">
+      <StateBlock state="error" message={`Could not load the Overview: ${outage.replace(/\.$/, "")}.`} onRetry={retryAll} busy={retrying} />
+      <p class="mt-2 text-body-sm text-muted-foreground">Access requests, waiting agents, quota, hosts, agents, accounts and the credential check are not shown until the server answers.</p>
+    </div>
+  {:else}
   <div class="flex flex-col gap-8">
     <div class="flex flex-col gap-3">
       <NeedsYou {needs} />
@@ -193,4 +219,5 @@
       </div>
     {/if}
   </div>
+  {/if}
 </PageShell>

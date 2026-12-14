@@ -528,6 +528,41 @@ test.describe("Overview on a phone (coarse pointer)", () => {
     await page.setViewportSize({ width: 1280, height: 900 });
     for (const part of await parts.all()) await expect(part).toBeVisible();
   });
+  test("Quota by engine stacks its cells without overlap (a coarse pointer's 48 px cell height does not apply to a stacked cell)", async ({ page }) => {
+    await page.goto("/admin/dashboard");
+    const rows = page.getByRole("table", { name: "Quota by engine" }).locator("tr[data-engine]");
+    await expect(rows.first()).toBeVisible();
+    for (const row of await rows.all()) {
+      const boxes = await row.locator(":scope > td").evaluateAll((cells) => cells.filter((cell) => cell.getBoundingClientRect().height > 0).map((cell) => {
+        const r = cell.getBoundingClientRect();
+        return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, content: cell.scrollHeight - cell.clientHeight };
+      }));
+      // No cell's content spills out of it, and no two cells share any area.
+      for (const box of boxes) expect(box.content).toBeLessThanOrEqual(1);
+      for (const [i, a] of boxes.entries()) for (const b of boxes.slice(i + 1)) {
+        const overlap = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1 && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1;
+        expect(overlap).toBe(false);
+      }
+    }
+  });
+});
+
+test("Overview: one outage is said once, with one Retry, and the sections make no claims", async ({ page }) => {
+  const shell = new Set(["/admin/auth/status", "/admin/theme", "/admin/ws/info", "/admin/setup/status", "/admin/engines/state"]);
+  await installFixtures(page);
+  await page.route("**/admin/**", async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname.replace(/\/admin\/engines\/active$/, "/admin/engines/state");
+    if (!request.headers().accept?.includes("application/json") || request.method() !== "GET" || shell.has(path)) return route.fallback();
+    return route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ status: "error", message: "The database did not answer in time." }) });
+  });
+  await page.goto("/admin/dashboard");
+  const outage = page.getByTestId("overview-outage");
+  await expect(outage).toContainText("Could not load the Overview: The database did not answer in time.");
+  await expect(page.getByRole("main").getByRole("button", { name: "Retry" })).toHaveCount(1);
+  await expect(page.getByRole("heading", { name: "Quota by engine" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Needs you" })).toHaveCount(0);
+  await expect(page.getByTestId("verdict")).toHaveCount(0);
 });
 
 test("Overview says calmly when nothing needs you", async ({ page }) => {
@@ -610,6 +645,8 @@ test("Overview lists what needs you, counted like the owning pages and linked to
   await expect(list).not.toContainText("near quota");
   await expect(list).not.toContainText("feedback");
   await expect(list).not.toContainText(/open access/i);
+  // One Needs-you glyph on every row, whatever its tone (one vocabulary).
+  await expect(list.locator(":scope > li").filter({ has: page.locator("svg[data-glyph='needs-you']") })).toHaveCount(5);
   // Near quota stays where quota is read: Grok's row says so in words.
   await expect(page.getByRole("table", { name: "Quota by engine" }).locator('tr[data-engine="grok"]')).toContainText("Near quota");
   // The rail's Agents hub counts the same agent as the Overview row (one rule, agents/inbox.ts).
@@ -657,6 +694,27 @@ test("Overview lists what needs you, counted like the owning pages and linked to
   await expect(page.getByRole("banner").getByRole("link", { name: /open access/i })).toHaveCount(0);
   await list.getByRole("link", { name: /is asking for access/ }).click();
   await expect(page.getByRole("dialog", { name: "Open access" })).toBeVisible();
+});
+
+test("the access box opens on its decision; its key hint shows only while the keys work", async ({ page }) => {
+  const soon = new Date(Date.now() + 240_000).toISOString();
+  await installFixtures(page, (path) => path === "/admin/insecure-approvals/pending"
+    ? { requests: [{ id: 7, host_id: 1, fqdn: "build-01.example.test", request_ip: "203.0.113.9", status: "pending", live: true, requested_at: new Date().toISOString(), expires_at: soon }] }
+    : undefined);
+  await page.goto("/admin/dashboard");
+  const dialog = page.getByRole("dialog", { name: "build-01.example.test is asking for access" });
+  await expect(dialog).toBeVisible();
+  // Initial focus is the decision, not Copy (must-fix 8).
+  await expect(dialog.getByRole("button", { name: "Allow for 8 hours" })).toBeFocused();
+  await expect(dialog.getByTestId("access-keys-hint")).toHaveText("Enter allow, D deny");
+  // The deadline is labelled.
+  await expect(dialog).toContainText(/Denied in \d+:\d{2}/);
+  // On Copy the keys keep Copy's meaning, so no hint.
+  await dialog.getByRole("button", { name: "Copy FQDN build-01.example.test" }).focus();
+  await expect(dialog.getByTestId("access-keys-hint")).toHaveCount(0);
+  // On Deny, Enter denies.
+  await dialog.getByRole("button", { name: "Deny" }).focus();
+  await expect(dialog.getByTestId("access-keys-hint")).toHaveText("Enter deny");
 });
 
 test("Overview answers the only access request and the only short question in place", async ({ page }) => {
