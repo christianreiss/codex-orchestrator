@@ -561,6 +561,16 @@ describe('Terra host override installed-version boundary', () => {
  });
 });
 
+describe('Claude effort pin left behind on a host', () => {
+  it('is removed by the clear-only option and leaves the other overrides alone', async () => {
+    const { fake, svc } = hostManagement();
+    const registered = await svc.register({ fqdn: 'claude-effort-pin.test', engines: ['claude'] });
+    await changeRow(fake, 'hosts', registered.host.id, { claudeReasoningEffortOverride: 'high', claudeModelOverride: 'claude-fable-5' });
+    await svc.setModelOverrides(registered.host.id, { clear_claude_reasoning_effort_override: true });
+    expect(rows(fake, hosts)[0]).toMatchObject({ claudeReasoningEffortOverride: null, claudeModelOverride: 'claude-fable-5' });
+  });
+});
+
 describe('Claude host override installed-version boundary', () => {
   it.each([null, '2.1.320', '2.1.321 (Claude Code)'])('gates Fable 5.2 on observed %s while preserving older Fable choices and clearing', async version => {
     const { fake, svc } = hostManagement();

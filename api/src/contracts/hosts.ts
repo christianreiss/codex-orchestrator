@@ -118,6 +118,10 @@ export interface HostDetailRow<Time = string> extends HostRowCommon<Time> {
   engine_readiness: Record<Engine, HostEngineReadiness>;
   claude_reasoning_effort_override: string | null;
   agents_document_id_override: number | null;
+  /** Length in minutes of the host's sliding access window; null until one was set. */
+  insecure_window_minutes: number | null;
+  /** The host's own auto-update choice; null = it follows the fleet setting. */
+  auto_update_override: boolean | null;
   effective_auto_update_enabled: boolean;
   /** Always null. Kept until the announced removal (FE-09). */
   auto_update_label: null;

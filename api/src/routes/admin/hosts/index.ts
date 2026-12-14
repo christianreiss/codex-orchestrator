@@ -138,6 +138,8 @@ const modelOverridesSchema = z
     kimi_model_override: z.union([z.string(), z.null()]).optional(),
     grok_reasoning_effort_override: z.union([z.string(), z.null()]).optional(),
     kimi_reasoning_effort_override: z.union([z.string(), z.null()]).optional(),
+    // Clear only: no admin route sets Claude's effort, but a stored legacy value must be removable.
+    claude_reasoning_effort_override: z.null().optional(),
   })
   .strict();
 
@@ -698,6 +700,7 @@ export async function registerAdminHostsRoutes(
         kimi_model_override: body.kimi_model_override,
         grok_reasoning_effort_override: body.grok_reasoning_effort_override,
         kimi_reasoning_effort_override: body.kimi_reasoning_effort_override,
+        ...(body.claude_reasoning_effort_override === null ? { clear_claude_reasoning_effort_override: true } : {}),
       });
       return { host: hostToWire(host) };
     },

@@ -605,6 +605,8 @@ kimi_recent_digests: [],
         claude_client_version_override: h.claudeClientVersionOverride,
         agents_document_id_override: h.agentsDocumentIdOverride,
         engine_readiness: hostEngineReadiness(h, readinessTargets),
+        auto_update_override: h.autoUpdateOverride === null ? null : h.autoUpdateOverride === 1,
+        insecure_window_minutes: h.insecureWindowMinutes,
         effective_auto_update_enabled:
           h.autoUpdateOverride === null ? autoUpdateEnabled : h.autoUpdateOverride === 1,
         auto_update_label: null,

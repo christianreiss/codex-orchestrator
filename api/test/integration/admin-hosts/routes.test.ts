@@ -804,6 +804,16 @@ describe('admin hosts routes', () => {
       ]);
       await app.close();
     });
+
+    it('lets a stored Claude effort pin be cleared, and refuses to set one', async () => {
+      const { app, calls } = await build({ authenticated: true });
+      const cleared = await app.inject({ method: 'POST', url: '/admin/hosts/42/model', payload: { claude_reasoning_effort_override: null } });
+      expect(cleared.statusCode).toBe(200);
+      expect(calls.find((c) => c.method === 'setModelOverrides')?.args[1]).toMatchObject({ clear_claude_reasoning_effort_override: true });
+      const set = await app.inject({ method: 'POST', url: '/admin/hosts/42/model', payload: { claude_reasoning_effort_override: 'high' } });
+      expect(set.statusCode).toBe(422);
+      await app.close();
+    });
   });
 
   describe('version override routes', () => {

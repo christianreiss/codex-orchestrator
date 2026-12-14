@@ -184,6 +184,23 @@ describe('GET /admin/hosts', () => {
     } finally { await local.close(); }
   });
 
+  it('tells the detail page whether auto-update is the host\'s own choice or follows the fleet', async () => {
+    const db = createDbFake();
+    seedHost(db, { id: 5, fqdn: 'pinned.example.test', engines: 'codex', secure: 0, autoUpdateOverride: 0, insecureWindowMinutes: 45 });
+    seedHost(db, { id: 6, fqdn: 'follows.example.test', engines: 'codex', secure: 1, autoUpdateOverride: null });
+    const local = Fastify({ logger: false });
+    await local.register(cookie); await local.register(requestIdPlugin); await local.register(envelopePlugin);
+    local.decorate('requireAdmin', async () => undefined); local.decorate('resolveAdmin', async () => null);
+    await registerAdminOverviewRoutes(local, { db: db as never, env: { ...loadTestEnv(), ADMIN_WS_ENABLED: false }, keyring: testKeyring() });
+    try {
+      const pinned = (await local.inject({ method: 'GET', url: '/admin/hosts/5/detail' })).json().data;
+      expect(pinned.host).toMatchObject({ auto_update_override: false, effective_auto_update_enabled: false, insecure_window_minutes: 45 });
+      const follows = (await local.inject({ method: 'GET', url: '/admin/hosts/6/detail' })).json().data;
+      expect(follows.host.auto_update_override).toBeNull();
+      expect(follows.host.effective_auto_update_enabled).toBe(follows.overview.auto_update_enabled);
+    } finally { await local.close(); }
+  });
+
   it('returns independent Grok host metadata and release freshness in the detail response', async () => {
     const db = createDbFake();
     const fetchedAt = new Date().toISOString();

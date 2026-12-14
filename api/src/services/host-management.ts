@@ -668,6 +668,8 @@ if (engines.includes(ENGINE_KIMI)) {
       grok_reasoning_effort_override?: string | null | undefined;
       kimi_reasoning_effort_override?: string | null | undefined;
       includeClaudeOverride?: boolean;
+      /** Removes a stored Claude effort pin; nothing sets one any more. */
+      clear_claude_reasoning_effort_override?: boolean;
     },
   ): Promise<ManagedHost> {
     const host = await this.requireById(id);
@@ -719,6 +721,7 @@ if (engines.includes(ENGINE_KIMI)) {
         assertClaudeModelVersion(patch.claudeModelOverride, host.claudeClientVersion, 'claude_model_override', await readModelPolicy(this.db, ENGINE_CLAUDE));
       }
     }
+    if (payload.clear_claude_reasoning_effort_override) patch.claudeReasoningEffortOverride = null;
     if (payload.grok_model_override !== undefined) {
       const value = payload.grok_model_override?.trim() ?? '';
       const model = value ? normalizeGrokModel(value) : null;
@@ -748,6 +751,7 @@ if (payload.kimi_reasoning_effort_override !== undefined) {
       model_override: patch.modelOverride ?? host.modelOverride ?? null,
       reasoning_effort_override: patch.reasoningEffortOverride ?? host.reasoningEffortOverride ?? null,
       ...(payload.includeClaudeOverride ? { claude_model_override: patch.claudeModelOverride ?? null } : {}),
+      ...(payload.clear_claude_reasoning_effort_override ? { claude_reasoning_effort_override: null } : {}),
       ...(payload.grok_model_override !== undefined ? { grok_model_override: patch.grokModelOverride } : {}),
       ...(payload.kimi_model_override !== undefined ? { kimi_model_override: patch.kimiModelOverride } : {}),
       ...(payload.grok_reasoning_effort_override !== undefined ? { grok_reasoning_effort_override: patch.grokReasoningEffortOverride } : {}),
