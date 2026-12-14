@@ -1013,14 +1013,21 @@ same signature check as any other untrusted payload.
 ### Terminal presentation
 
 All four personas use the same `internal/terminalui` renderer.
-Codex retains its amber identity (pink when selected by the managed theme);
-Claude uses violet. Layout, spacing, semantic state markers, help, diagnostics,
+Each engine has one persona colour, the same on the console and the phone app
+(Codex teal, Claude violet, Grok olive, Kimi magenta; the managed pink theme
+still replaces Codex's). It colours only the card's left rule and the prefix.
+Layout, spacing, semantic state markers, help, diagnostics,
 updates, and session results share one implementation. Engine-specific controls
 remain engine-specific: Codex lanes/profiles do not appear in Claude help.
 
-Interactive terminals at least 40 columns wide receive the responsive CDX card:
-outcome and context first, versions and health next, then quota/activity and the
-result. Status is never colour-only (`✓`, `!`, `×`, and update arrows remain
+Interactive terminals at least 40 columns wide receive the responsive card in
+the console's order (`docs/terminal-design.md`): the verdict word (`Ready`,
+`Needs attention`, `Blocked`) with the one verdict sentence and its first next
+step in the first three lines; the host/model context; `Needs you` (what waits
+for the operator on this host, each item with its tone glyph and command, absent
+when nothing waits); `Quota`; `Activity`; and `System`, one line
+(`✓ 6 checks passed · codex 0.144.1 · wrapper 0.8.0`) while every check passes
+and the full versions and health dots when one does not. Status is never colour-only (`✓`, `!`, `×`, and update arrows remain
 meaningful with `NO_COLOR`). Redirects, dumb/narrow terminals, and `--minimal`
 use deterministic ASCII and include local-to-target versions. Dynamic API and
 error text is control-sequence stripped and width-bounded. Boot/status result
@@ -1079,32 +1086,52 @@ Startup facts are fields of the card: the leased provider account joins the cont
 the confirmed session name sits in the header (`session Name`), a fleet
 model-policy rewrite shows the launched model followed by
 `(policy: old → new)`, and the host daemon and communicator appear as `daemon`
-and `communicator` health dots plus one compact ACTIVITY line. A daemon or
-communicator problem turns the card to ATTENTION with its line in the footer.
-Plain output adds `account=`, `session=`, `policy_from=` and a
+and `communicator` health dots plus one compact Activity line. A daemon or
+communicator problem turns the card to `Needs attention` with its line under
+`Needs you`. Plain output adds `account=`, `session=`, `policy_from=` and a
 `communicator |` line. `--debug`/`--verbose` restores the captured systemctl
 output and the communicator attachment matrix below the card; skip-boot and
 headless launches keep the policy line on stderr and print daemon problems as a
 `daemon` notice.
 
 On a truecolor terminal (inside tmux only with its
-RGB/`Tc` feature, the launchpad's rule) the boot and status card wears the
-launchpad's nebula skin on every engine: the frame glows from the engine
-colour into the border and back along a diagonal, section rules start with
-`▪` and fade out, the title is a spaced gradient, and quota bars are heat
-graded (teal → green → yellow → orange → red) with eighth-block precision,
-a bright `┃` pace marker, the stretch ahead of the pace tinted hot and the
-forecast at reset as a faint `░` ghost up to the projected percentage (a red
+RGB/`Tc` feature, the launchpad's rule) the boot and status card wears a
+neutral frame whose left rule and prefix carry the engine's persona colour.
+Section labels are sentence case on a quiet rule; quota bars are coloured by
+consequence (room left is the primary blue, a hot window the warning colour,
+the limit the failure colour) with eighth-block precision, a bright `┃` pace
+marker, the stretch ahead of the pace in the warning colour and the forecast at
+reset as a faint `░` ghost up to the projected percentage (a failure-coloured
 `▸` at the end when it passes 100 %). Warnings carry a coloured `▌` stripe and
-keep their `!`/`x` symbol. Visible widths, line counts and text are identical
+keep their `!`/`×` symbol. Visible widths, line counts and text are identical
 to the plain card; 256/16 colours, tmux without RGB, `NO_COLOR`, ASCII, `dumb`,
-redirects and `--minimal` keep the plain card. An interactive launch (not
+redirects and `--minimal` keep the plain card. On 16-colour terminals Kimi's
+prefix uses the text colour: no fourth slot reaches 4.5:1 beside the status
+colours. An interactive launch (not
 `status`) whose stdin and stderr are terminals, with a card shorter than the
 terminal, plays a ~250 ms warp-in: the
 card appears on its own lines, lit by a diagonal sweep, and ends byte-identical
 to the static card (cursor hidden meanwhile, `Ctrl-C` skips to the end and
 still reaches the launcher). `CXX_REDUCED_MOTION=1`, `NO_COLOR` or `CI` turn
 the warp-in off.
+
+The compact form (`--minimal`, pipes) keeps one record per physical line and
+its keys; only the order and the words moved with the card. After the
+`<prefix> | status=… | …` header come `result | …` (the verdict sentence),
+`needs you | …` (one record per item not already a `warning |` record), the
+`quota`, `account` and `pace` records, `activity | …`, `communicator | …`,
+`health | …`, then `warning`, `notice` and `blocked` records and `path | …`.
+`status=` keeps its stable values `ready`, `attention` and `blocked`; the rich
+card's words are `Ready`, `Needs attention` and `Blocked`.
+
+`cxx agent list` prints the raw server answer as JSON when stdout is not a
+terminal or `--json` is given. At a terminal it prints a verdict-first summary
+(`3 agents: 1 working · 1 ready · 1 offline`) and one row per agent, whose state
+word is the shared contract's (`docs/contracts/agent-states.json`: Working,
+Ready, Busy · messages wait, Paused, Sleeping, Offline, Ended). An address
+presence maps `listening` to Ready, `online` to Busy · messages wait,
+`resumable` to Ended, `offline` to Offline and `disabled` to Paused; an agent
+reporting work is Working; any code the table does not know reads Unknown.
 
 Suppressed boot screens skip the native CLI version subprocess used solely for
 presentation. Auth, quota, config, skills, and update policy still run; visible
@@ -1161,8 +1188,9 @@ and cached launch remain allowed; only an explicit stored credential-
 verification failure blocks the launch.
 
 When `/sync/bootstrap` supplies its compatibility `sessions` object, the
-`ACTIVITY` section retains its compatibility labels: `local procs` is the same-UID
-`cdx` wrapper process count. The server returns zero placeholders for
+Activity section keeps its compatibility keys in `--minimal`; the card spells them
+out (`running here`, `hosts in the last 30 min`, `syncs today (UTC)`, `syncs this
+month (UTC)`). `local procs` is the same-UID `cdx` wrapper process count. The server returns zero placeholders for
 `hosts 30m`, `syncs UTC day`, and `syncs UTC month` because no `agents.retrieve`
 telemetry exists (migration 0092 dropped it). These zeros do not mean the fleet is
 inactive. Use connection-owned presence for current fleet activity.

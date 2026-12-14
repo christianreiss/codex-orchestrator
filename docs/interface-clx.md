@@ -498,7 +498,7 @@ concurrent launch, neutral `SYNC PAUSED` replaces the misleading read-only
 headline; normal contention needs no operator action and warning colour is
 reserved for actionable conditions. Managed content/update writes pause, auth
 freshness remains active, and the API/auth/runner health markers stay visible. The pause explanation appears
-once in SYSTEM; a distinct result/error still receives the normal footer.
+once in System; a distinct result/error still receives the normal footer.
 
 The context line shows the Claude launch model and effort. An explicit native
 `--model VALUE` / `--model=VALUE` wins over the signed
@@ -513,7 +513,7 @@ Any missing field falls back independently to `model` and the selected canonical
 model’s `modelSettings[model].effortLevel` in `~/.claude/settings.json`. Older
 models may fall back to the legacy top-level `effortLevel`; Opus 5.5, Sonnet 5.5,
 and Haiku 5.5 ignore that user key. An effort-only value is still shown. When
-`/sync/bootstrap` supplies its compatibility `sessions` object, the `ACTIVITY`
+`/sync/bootstrap` supplies its compatibility `sessions` object, the Activity
 section matches cdx: `local procs` is the same-UID `clx` wrapper process count,
 `hosts 30m` is distinct hosts with an `agents.retrieve` event in the prior 30
 minutes, and `syncs UTC day` / `syncs UTC month` are event totals from those UTC
@@ -916,7 +916,7 @@ even during a sync-paused run; auth repair and login recovery do not pause merel
 because the managed-content lock is held. Only the server's security policy may
 block that repair. `--allow-concurrent-sync` is the explicit
 escape hatch: it allows normal managed writes without the lock and announces
-that choice before startup. The boot card says `SYNC PAUSED` and keeps the
+that choice before startup. The boot card says `Sync paused` and keeps the
 probed health markers visible. Approval polling only repaints an interactive,
 non-dumb stderr at least 40 columns wide; other contexts fail immediately with
 guidance instead of hanging or writing cursor controls. Every pointer to the
@@ -2863,7 +2863,7 @@ With more than one account, `quota_pool` (on `/auth` and on the
 `/sync/bootstrap` auth block that a launch reuses) drives these surfaces. A
 single account shows only its own bars.
 
-- **Startup card and `clx status`.** The QUOTA section keeps the bars of the
+- **Startup card and `clx status`.** The Quota section keeps the bars of the
   account in use. Below them it lists every account: `●` (ASCII `*`) marks the
   bound account and `→` (`>`) the target of a pending switch. Each row shows 5h
   and 7d usage or `no reading`, plus a state: `in use`, `switching here`,

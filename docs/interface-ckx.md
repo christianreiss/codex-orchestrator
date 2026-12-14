@@ -43,7 +43,7 @@ engine diagnostics.
 | Receiver protocol id | `kimi-hooks-v1` |
 | Activity source | `kimi-hooks` |
 | Wrapper config file / env | `ckx.json`, `CKX_CONFIG_PATH`; env prefix `CKX_`; binary override `CKX_KIMI_BIN` |
-| Terminal theme colour | amber (`#f59e0b` family); frontend token `--persona-kimi` |
+| Terminal theme colour | Kimi magenta (`#E879C0`, the left rule and the prefix); the console and the phone app use the same persona set; frontend token `--persona-kimi` |
 
 ### Native model capabilities
 
