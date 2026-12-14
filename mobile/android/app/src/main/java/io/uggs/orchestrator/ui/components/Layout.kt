@@ -72,3 +72,18 @@ fun cappedSp(sp: Float, cap: Float = LARGE_TEXT_SCALE): TextUnit {
     val scale = LocalDensity.current.fontScale
     return (sp * minOf(scale, cap) / scale).sp
 }
+
+/** Status and engine glyphs grow with the text, up to this font scale (FR-33): a glyph is the non-colour cue of a state. */
+const val GLYPH_SCALE_CAP = 1.5f
+
+/**
+ * [base] scaled by the font scale, capped at [GLYPH_SCALE_CAP]. Status and engine glyphs (chips, status words,
+ * row status lines, engine logos) use it so that at 2.0x they stay at least 0.75x the cap height of the word
+ * beside them instead of shrinking to 0.6x.
+ */
+@Composable
+@ReadOnlyComposable
+fun glyphSize(base: Dp): Dp = base * glyphScale(LocalDensity.current.fontScale)
+
+/** The factor a glyph grows by at [fontScale]: 1 up to 1.0, the font scale itself up to [GLYPH_SCALE_CAP] (pure, for the unit test). */
+fun glyphScale(fontScale: Float): Float = minOf(fontScale, GLYPH_SCALE_CAP).coerceAtLeast(1f)

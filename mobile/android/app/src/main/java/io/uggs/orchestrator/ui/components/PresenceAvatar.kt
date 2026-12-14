@@ -70,7 +70,7 @@ fun PresenceAvatar(
                 .background(engineColor.copy(alpha = Palette.ENGINE_TINT_ALPHA), CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            EngineLogo(engine, size = size * 0.55f, tint = if (AppTheme.isDark) engineColor else engineColor.darken())
+            EngineLogo(engine, size = size * 0.55f, tint = engineColor, glyph = false)
         }
         PresenceDot(presence, Modifier.align(Alignment.BottomEnd), size)
     }
@@ -144,5 +144,3 @@ private fun PresenceDot(presence: Presence?, modifier: Modifier, size: Dp) {
     }
 }
 
-/** Engine colours are mid-tones; on the light tint the logo is drawn a little darker to stay legible (≥ 3:1). */
-private fun Color.darken(factor: Float = 0.78f) = Color(red * factor, green * factor, blue * factor, alpha)

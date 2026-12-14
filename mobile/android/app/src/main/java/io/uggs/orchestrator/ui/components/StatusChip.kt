@@ -70,7 +70,7 @@ fun StatusChip(label: String, tone: StatusTone, modifier: Modifier = Modifier, i
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Space.s1),
         ) {
-            if (icon != null) Icon(icon, null, Modifier.size(14.dp), tint = colors.onContainer)
+            if (icon != null) Icon(icon, null, Modifier.size(glyphSize(14.dp)), tint = colors.onContainer)
             Text(label, style = MaterialTheme.typography.labelMedium, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -81,7 +81,7 @@ fun StatusChip(label: String, tone: StatusTone, modifier: Modifier = Modifier, i
 fun StatusWord(label: String, tone: StatusTone, modifier: Modifier = Modifier, icon: ImageVector? = tone.defaultIcon(), maxLines: Int = 1) {
     val colors = tone.colors()
     Row(modifier.clearAndSetSemantics { contentDescription = label }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
-        if (icon != null) Icon(icon, null, Modifier.size(16.dp), tint = colors.foreground)
+        if (icon != null) Icon(icon, null, Modifier.size(glyphSize(16.dp)), tint = colors.foreground)
         Text(label, style = MaterialTheme.typography.labelLarge, color = colors.foreground, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
     }
 }

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -22,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -37,6 +39,7 @@ import io.uggs.orchestrator.R
 import io.uggs.orchestrator.core.model.HostStatusCode
 import io.uggs.orchestrator.ui.components.AppIcons
 import io.uggs.orchestrator.ui.components.Engine
+import io.uggs.orchestrator.ui.components.glyphSize
 import io.uggs.orchestrator.ui.components.EngineLogo
 import io.uggs.orchestrator.ui.components.InboxRow
 import io.uggs.orchestrator.ui.components.Layout
@@ -135,7 +138,11 @@ private fun RowStatus(label: String, detail: String?, tone: StatusTone, icon: Im
     val large = Layout.largeText
     val word = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else tone.colors().foreground
     Row(verticalAlignment = if (large) Alignment.Top else Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
-        Icon(icon, null, Modifier.size(Size.IconInline), tint = tone.colors().foreground)
+        // The glyph scales with the text and is centred on the first line, also when the status wraps (FR-33).
+        val line = with(LocalDensity.current) { MaterialTheme.typography.bodyMedium.lineHeight.toDp() }
+        Box(Modifier.height(line), contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(glyphSize(Size.IconInline)), tint = tone.colors().foreground)
+        }
         Text(
             buildAnnotatedString {
                 withStyle(MaterialTheme.typography.labelLarge.toSpanStyle().copy(color = word)) { append(label) }
@@ -174,7 +181,7 @@ private fun AccessChip(label: String) {
     val colors = StatusTone.Warning.colors()
     Surface(Modifier.clearAndSetSemantics { contentDescription = label }, shape = AppShape.Chip, color = colors.container, contentColor = colors.onContainer) {
         Row(Modifier.heightIn(min = Size.ChipCompact).padding(horizontal = Space.s2, vertical = Space.half), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
-            Icon(AppIcons.Lock, null, Modifier.size(Size.Glyph))
+            Icon(AppIcons.Lock, null, Modifier.size(glyphSize(Size.Glyph)))
             Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
         }
     }
@@ -191,7 +198,7 @@ private fun RequestChip(hostId: Long, onClick: () -> Unit) {
         shape = AppShape.Chip, color = colors.container, contentColor = colors.onContainer,
     ) {
         Row(Modifier.heightIn(min = Size.Chip).padding(horizontal = Space.s3), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
-            Icon(AppIcons.Shield, null, Modifier.size(Size.IconInline))
+            Icon(AppIcons.Shield, null, Modifier.size(glyphSize(Size.IconInline)))
             Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
         }
     }

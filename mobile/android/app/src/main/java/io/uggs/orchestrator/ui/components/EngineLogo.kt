@@ -48,11 +48,13 @@ fun Engine.color(): Color = with(AppTheme.engines) {
 
 /**
  * The engine logo, tinted [tint] (the row's content colour by default). [contentDescription] is null when
- * the surrounding row already says the engine.
+ * the surrounding row already says the engine. A [glyph] logo (the default) grows with the font scale like a status
+ * glyph (FR-33); a logo inside a fixed-size avatar ([glyph] false) does not.
  */
 @Composable
-fun EngineLogo(engine: Engine, modifier: Modifier = Modifier, size: Dp = Size.EngineLogoSmall, tint: Color = MaterialTheme.colorScheme.onSurfaceVariant, contentDescription: String? = null) {
+fun EngineLogo(engine: Engine, modifier: Modifier = Modifier, size: Dp = Size.EngineLogoSmall, tint: Color = MaterialTheme.colorScheme.onSurfaceVariant, contentDescription: String? = null, glyph: Boolean = true) {
     val logo = engine.logo
-    if (logo != null) Icon(painterResource(logo), contentDescription, modifier.size(size), tint = tint)
-    else Icon(AppIcons.Terminal, contentDescription, modifier.size(size), tint = tint)
+    val drawn = if (glyph) glyphSize(size) else size
+    if (logo != null) Icon(painterResource(logo), contentDescription, modifier.size(drawn), tint = tint)
+    else Icon(AppIcons.Terminal, contentDescription, modifier.size(drawn), tint = tint)
 }

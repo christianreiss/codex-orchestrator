@@ -75,12 +75,21 @@ object Palette {
         idle = 0xFFB4B6C2,
     )
 
-    /** Engine identity (avatar tint at [ENGINE_TINT_ALPHA] plus the logo; quota header accent). Never colour alone. */
+    /** The four engine identity colours of one theme. */
+    data class EnginePalette(val codex: Long, val claude: Long, val grok: Long, val kimi: Long) {
+        val all: Map<String, Long> get() = mapOf("codex" to codex, "claude" to claude, "grok" to grok, "kimi" to kimi)
+    }
+
+    /**
+     * Engine identity (avatar tint at [ENGINE_TINT_ALPHA] plus the logo; quota header accent). Never colour alone.
+     * Light = the console persona fills, except Claude (a few points more saturated so it is 15+ ΔE2000 from the
+     * indigo primary) and Grok and Kimi, which the console set had colliding with success and warning. Dark = the
+     * same hues lightened to 3:1 on every dark surface step. `ContrastTest` checks 3:1 on every surface step, ΔE2000 >= 15 from every
+     * status colour, the muted ink, the primary and each other, in both themes.
+     */
     object Engine {
-        const val CODEX = 0xFF10A37F
-        const val CLAUDE = 0xFFD97757
-        const val GROK = 0xFF6B7280
-        const val KIMI = 0xFF3B82F6
+        val Light = EnginePalette(codex = 0xFF0A7BB8, claude = 0xFF7E25B1, grok = 0xFF257B7E, kimi = 0xFF5F2B11)
+        val Dark = EnginePalette(codex = 0xFF2483C7, claude = 0xFFB260E0, grok = 0xFF2BB5B5, kimi = 0xFFB76A3E)
     }
 
     const val ENGINE_TINT_ALPHA = 0.16f

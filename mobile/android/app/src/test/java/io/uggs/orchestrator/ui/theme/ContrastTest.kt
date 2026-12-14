@@ -60,4 +60,35 @@ class ContrastTest {
         assertEquals(0xFFFBFBFE, Palette.Light.surface)
         assertEquals(0xFF121318, Palette.Dark.surface)
     }
+
+    /** What an engine colour must stay apart from in one theme: the status tones, the muted ink, the primary. */
+    private fun statusColours(s: PaletteScheme) = mapOf(
+        "ok" to s.ok, "attention" to s.attention, "warning" to s.warning, "error" to s.error, "idle" to s.idle,
+        "onSurfaceVariant" to s.onSurfaceVariant, "primary" to s.primary,
+    )
+
+    private fun engineFailures(scheme: PaletteScheme, engines: Palette.EnginePalette): List<String> = buildList {
+        engines.all.forEach { (name, colour) ->
+            // The logo is a graphic drawn in this colour on the page and the container steps: 3:1 (WCAG 1.4.11).
+            scheme.surfaces.forEachIndexed { i, bg -> if (Contrast.ratio(colour, bg) < Contrast.BOUNDARY_MIN) add("$name on surface$i ${Contrast.ratio(colour, bg)}") }
+            statusColours(scheme).forEach { (status, other) -> if (Contrast.deltaE2000(colour, other) < Contrast.DELTA_E_MIN) add("$name vs $status ${Contrast.deltaE2000(colour, other)}") }
+        }
+        engines.all.entries.toList().let { list -> list.forEachIndexed { i, a -> list.drop(i + 1).forEach { b ->
+            if (Contrast.deltaE2000(a.value, b.value) < Contrast.DELTA_E_MIN) add("${a.key} vs ${b.key} ${Contrast.deltaE2000(a.value, b.value)}")
+        } } }
+    }
+
+    @Test fun engineColoursReachGraphicContrastAndStayFifteenDeltaEFromStatusInkAndEachOther() {
+        // The console set had Kimi 2.9 from warning and Grok 9.8 from success (FR-29); Android's own set had Kimi on primary.
+        val failed = engineFailures(Palette.Light, Palette.Engine.Light) + engineFailures(Palette.Dark, Palette.Engine.Dark)
+        assertTrue("engine colours too close or too faint: $failed", failed.isEmpty())
+    }
+
+    @Test fun deltaEMatchesTheSharmaReferencePairs() {
+        // Reference pairs from Sharma, Wu and Dalal (2005), supplementary data: Lab (50,2.6772,-79.7751) vs (50,0,-82.7485) = 2.0425.
+        assertEquals(0.0, Contrast.deltaE2000(0xFF336699, 0xFF336699), 1e-9)
+        assertEquals(100.0, Contrast.deltaE2000(0xFF000000, 0xFFFFFFFF), 0.5)
+        // Console Kimi against warning (the collision this fixes): ΔE 2.9 per the friction report.
+        assertEquals(2.9, Contrast.deltaE2000(0xFF915108, 0xFF9D5407), 0.3)
+    }
 }
