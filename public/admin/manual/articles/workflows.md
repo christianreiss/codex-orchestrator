@@ -44,7 +44,7 @@ and templates without questions. Already existing runs retain their original flo
 The final report preserves the confirmed request and its history alongside results.
 New runs require cxx 0.9.114 or newer; older agents can finish historical runs.
 
-The **Workflow runs** list filters as you type: a search box, status, outcome and evaluation menus, and a Workflow and a Participant picker (no UUID fields and no Search button). The filters are kept in the address, so Back from a report returns to the same list. A run's continuation assignment is one **Copy assignment** button; the text itself is behind **Show the text**.
+The **Workflow runs** list filters as you type: a search box, status, outcome and evaluation menus, and a Workflow and a Participant picker (no UUID fields and no Search button). The filters are kept in the address, so Back from a report returns to the same list. A prepared run that has no coordinator yet offers one **Copy assignment** button; the text itself is behind **Show the text**. Once a coordinator exists, you can change who continues only through recovery: assign an agent under **Run controls**, then copy the assignment for that agent.
 
 ## Let agents collaborate
 
@@ -64,7 +64,7 @@ is reachable; task state tells you what work has been established.
 ## Understand a stopped run
 
 **Paused** prevents new tasks. Existing external work may still finish.
-**Blocked** means a named prerequisite is missing.
+**Blocked** means a named prerequisite is missing. **Open work** names who paused or blocked the run, when, and why, and **Resume run** sits beside it.
 An **uncertain** task means the coordinator cannot establish what an interrupted
 attempt did. It must be investigated before another attempt can start.
 
@@ -83,7 +83,7 @@ the outcome, open work and report link.
 Expand passed checks, task evidence, participants, workflow changes or history
 when you need their details. **Raw JSON** preserves the exact recorded values.
 
-**Evaluating** means execution has ended but the final review is still open.
+**Evaluating** means execution has ended but the final review is still open. It is the coordinator's next step and needs nothing from you unless the coordinator is gone.
 **Completed** means that review is stored; read the outcome to distinguish
 success, partial success, failure, cancellation and unknown external effects.
 A successful HTTP request alone is never proof that work succeeded.

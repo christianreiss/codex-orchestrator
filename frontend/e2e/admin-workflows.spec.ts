@@ -3,7 +3,7 @@ import { reportText } from "../src/lib/components/workflows/report-text";
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { installFixtures, serializeAttributesRaw } from "./admin-fixtures";
-import { definition, document, run, RUN_ID, WORKFLOW_ID, ROOM_ID, AGENT_ID, workflowFixture } from "./workflow-fixtures";
+import { definition, document, run, NOW, RUN_ID, WORKFLOW_ID, ROOM_ID, AGENT_ID, workflowFixture } from "./workflow-fixtures";
 
 async function fixtures(page: Page) {
   const current = structuredClone(definition), report = structuredClone(run);
@@ -144,10 +144,65 @@ test("permission gates prevent editing and keep run chat reveal separate",async(
 });
 
 test("run controls describe external process limits and retain reasons on CAS conflict",async({page})=>{
-  const {state,report}=await fixtures(page);report.status="running";report.outcome=null;await page.goto(`/admin/workflows/runs/${RUN_ID}`);await expect(page.getByText("Pause and cancellation stop new claims.",{exact:false})).toBeVisible();await page.getByLabel("Reason for control or recovery").fill("Inspect old process first");let conflict=true;await page.route(`**/admin/workflow-runs/${RUN_ID}/control`,route=>{if(conflict){conflict=false;return route.fulfill({status:409,json:{status:"error",code:"workflow_run_version_conflict",message:"Run revision changed"}});}return route.fallback();});await page.getByRole("button",{name:"Pause new work"}).click();await expect(page.getByRole("alert")).toContainText("Run revision changed");await expect(page.getByLabel("Reason for control or recovery")).toHaveValue("Inspect old process first");await page.getByRole("button",{name:"Reload current run state"}).click();await page.getByRole("button",{name:"Pause new work"}).click();await expect(page.getByRole("button",{name:"Resume run"})).toBeVisible();expect(state.calls.find(c=>c.path.endsWith("/control"))?.body).toMatchObject({action:"pause",expected_run_version:4,reason:"Inspect old process first"});
+  const {state,report}=await fixtures(page);report.status="running";report.outcome=null;await page.goto(`/admin/workflows/runs/${RUN_ID}`);await expect(page.getByText("Pause and cancellation stop new claims.",{exact:false})).toBeVisible();await page.getByLabel("Reason for control").fill("Inspect old process first");let conflict=true;await page.route(`**/admin/workflow-runs/${RUN_ID}/control`,route=>{if(conflict){conflict=false;return route.fulfill({status:409,json:{status:"error",code:"workflow_run_version_conflict",message:"Run revision changed"}});}return route.fallback();});await page.getByRole("button",{name:"Pause new work"}).click();await expect(page.getByRole("alert")).toContainText("Run revision changed");await expect(page.getByRole("alert")).toHaveCount(1);await expect(page.getByLabel("Reason for control")).toHaveValue("Inspect old process first");await page.getByRole("button",{name:"Reload current run state"}).click();await page.getByRole("button",{name:"Pause new work"}).click();await expect(page.getByRole("button",{name:"Resume run"})).toBeVisible();expect(state.calls.find(c=>c.path.endsWith("/control"))?.body).toMatchObject({action:"pause",expected_run_version:4,reason:"Inspect old process first"});
 });
 
 
+test("runs list names the workflow and the real evaluation state",async({page})=>{
+  const {state,report}=await fixtures(page);await page.goto("/admin/workflows/runs");
+  const row=page.getByRole("row",{name:/Release 42 verification/});await expect(row).toContainText("Verify release artifacts · v1");await expect(row).toContainText("Awaiting evaluation");await expect(row).not.toContainText("aaaaaaaa-aaaa");
+  report.status="completed";report.evaluation={status:"final",applied_version:undefined};await page.reload();await expect(row).toContainText("Finalized");await expect(row).not.toContainText("Not due");expect(state.errors).toEqual([]);
+});
+test("an evaluating run without a draft says so, offers only recovery and no stale assignment",async({page})=>{
+  const {state}=await fixtures(page);await page.goto(`/admin/workflows/runs/${RUN_ID}`);
+  await expect(page.getByText("Waiting for the coordinator's evaluation.")).toBeVisible();await expect(page.getByRole("heading",{name:"Evaluation draft"})).toHaveCount(0);
+  await expect(page.getByLabel("Reason for control",{exact:true})).toHaveCount(0);await expect(page.getByRole("button",{name:"Copy assignment"})).toHaveCount(0);await expect(page.getByText("Pause and cancellation stop new claims.")).toHaveCount(0);
+  await expect(page.getByLabel("Reason for the recovery")).toBeVisible();await expect(page.getByRole("button",{name:"Assign recovery coordinator"})).toBeDisabled();
+  await expect(page.locator("#open-work .border-warning")).toHaveCount(0);await expect(page.getByText("Execution time",{exact:true})).toBeVisible();await expect(page.getByText("at last update")).toHaveCount(0);await expect(page.getByText("so far")).toHaveCount(0);await expect(page.getByText("2 of 2 succeeded",{exact:false})).toBeVisible();await expect(page.getByRole("definition").filter({hasText:"build01.example.test"}).or(page.getByText("build01.example.test").first())).toBeVisible();await expect(page.getByText("Unknown host")).toHaveCount(0);expect(state.errors).toEqual([]);
+});
+test("a blocked run shows who blocked it and why, with Resume beside it",async({page})=>{
+  const {state,report}=await fixtures(page);report.status="blocked";report.outcome=null;report.last_control={action:"block",reason:"Waiting for the change window",actor:{kind:"admin",name:"Operator",address_id:null},at:NOW};
+  await page.goto(`/admin/workflows/runs/${RUN_ID}`);const open=page.locator("#open-work");await expect(open.locator(".border-warning")).toHaveCount(1);await expect(open).toContainText("Blocked by Operator");await expect(open).toContainText("Waiting for the change window");
+  await open.getByLabel("Reason to resume").fill("Window opened");await open.getByRole("button",{name:"Resume run"}).click();
+  await expect.poll(()=>state.calls.find(c=>c.path.endsWith("/control"))?.body).toMatchObject({action:"resume",reason:"Window opened"});expect(state.errors).toEqual([]);
+});
+test("a prepared run without a coordinator offers the assignment; a refused recovery target is not called a version conflict",async({page})=>{
+  const {report}=await fixtures(page);report.status="pending";report.outcome=null;report.coordinator=null;report.evaluation=null;
+  await page.goto(`/admin/workflows/runs/${RUN_ID}`);await expect(page.getByRole("button",{name:"Copy assignment"})).toBeVisible();
+  report.coordinator={address_id:AGENT_ID,generation:1};report.status="running";await page.reload();await expect(page.getByRole("button",{name:"Copy assignment"})).toHaveCount(0);
+  await page.route(`**/admin/workflow-runs/${RUN_ID}/control`,route=>route.fulfill({status:409,json:{status:"error",code:"agent_messaging_binding_stale",message:"Agent binding changed"}}));
+  await page.getByText("Assign a coordinator for recovery").click();const paste=page.getByText("Paste an agent address instead");if(await paste.count())await paste.click();await page.getByLabel("Agent address").fill(`agent:${AGENT_ID}`);await page.getByLabel("Reason for the recovery").fill("Session ended");await page.getByRole("button",{name:"Assign recovery coordinator"}).click();
+  await expect(page.getByRole("alert")).toContainText("not connected");await expect(page.getByRole("alert")).toHaveCount(1);await expect(page.getByRole("button",{name:"Reload current run state"})).toHaveCount(0);
+});
+test("the editor revises a workflow with a server-valid slug and puts server errors beside their fields",async({page})=>{
+  const {state,current}=await fixtures(page);current.slug="deploy--v2";await page.route(/\/admin\/workflow-definitions\/[^/]+\/revise$/,route=>{state.calls.push({path:"revise-attempt",body:{}});return route.fulfill({status:400,json:{status:"error",message:"document.tasks.0.title: Too big: expected string to have <=255 characters"}});});
+  await page.goto("/admin/workflows/definitions/deploy--v2?mode=edit");await page.getByLabel("Change reason").fill("Fix wording");await page.getByRole("button",{name:"Publish new version"}).click();
+  await expect.poll(()=>state.calls.some(c=>c.path==="revise-attempt")).toBe(true);await expect(page.locator("#workflow-errors")).toContainText("Task 1 title: Too big");await expect(page.locator("#workflow-errors")).not.toContainText("Use lowercase letters");expect(state.errors).toEqual([]);
+});
+test("the catalog and the runs list carry the prerequisite notice with its link; a finished run does not",async({page})=>{
+  const {report}=await fixtures(page);const unavailable_reason="Agent Messaging is disabled. Enable it for agent execution.";
+  await page.route("**/admin/workflow-definitions/state",route=>route.fulfill({json:{enabled:true,messaging_enabled:false,unavailable_reason}}));
+  for(const path of ["/admin/workflows","/admin/workflows/runs"]){await page.goto(path);await expect(page.getByText(unavailable_reason,{exact:true})).toBeVisible();await expect(page.getByRole("link",{name:"Agent Messaging settings",exact:true})).toHaveAttribute("href","/admin/agent-messaging");}
+  report.status="completed";report.evaluation={status:"final"};await page.goto(`/admin/workflows/runs/${RUN_ID}`);await expect(page.getByRole("heading",{name:"Release 42 verification",exact:true})).toBeVisible();await expect(page.getByText(unavailable_reason,{exact:true})).toHaveCount(0);
+});
+test("the Participant filter is hidden without agent_messaging.read",async({page})=>{
+  await fixtures(page);await page.goto("/admin/workflows/runs");await expect(page.getByRole("combobox",{name:"Participant"})).toBeVisible();
+  await page.route("**/admin/auth/status",route=>route.fulfill({json:{authenticated:true,enforced:true,user:{id:1,username:"reader",roles:["viewer"]},capabilities:["admin.read","workflows.read"]}}));
+  await page.reload();await expect(page.getByRole("combobox",{name:"Run status"})).toBeVisible();await expect(page.getByRole("combobox",{name:"Participant"})).toHaveCount(0);
+});
+test("task counts come from the server, so unloaded tasks still count",async({page})=>{
+  const {report}=await fixtures(page);report.task_counts={total:120,by_status:{succeeded:60,failed:3,pending:57}};
+  await page.goto(`/admin/workflows/runs/${RUN_ID}`);await expect(page.getByText("60 of 120 succeeded",{exact:false})).toBeVisible();await expect(page.locator("#open-work")).toContainText("3 more tasks have issues");
+});
+test("recovery picks an agent from the list, sends its address and offers the new assignment",async({page})=>{
+  const {state}=await fixtures(page);await page.goto(`/admin/workflows/runs/${RUN_ID}`);
+  await page.getByLabel("Reason for the recovery").fill("Session ended");const picker=page.locator("#run-recovery-agent");await picker.click();const option=page.getByRole("option").nth(1);const label=((await option.textContent())??"").trim();await option.click();
+  await page.getByRole("button",{name:"Assign recovery coordinator"}).click();await expect.poll(()=>state.calls.find(c=>c.path.endsWith("/control"))?.body).toMatchObject({action:"coordinator_recover",reason:"Session ended"});
+  expect(state.calls.find(c=>c.path.endsWith("/control"))?.body.target_address_id).toBe("address-codex");await expect(page.getByText(`Recovery assigned to ${label}.`)).toBeVisible();await expect(page.getByRole("button",{name:"Copy the assignment for that agent"})).toBeVisible();
+});
+test("a healthy running run has no Open work section",async({page})=>{
+  const {report}=await fixtures(page);report.status="running";report.outcome=null;report.evaluation=null;report.finished_at=null;await page.goto(`/admin/workflows/runs/${RUN_ID}`);await expect(page.getByRole("heading",{name:"Run controls"})).toBeVisible();await expect(page.locator("#open-work")).toHaveCount(0);await expect(page.getByRole("link",{name:"Open work"})).toHaveCount(0);await expect(page.getByText("so far")).toBeVisible();
+});
 test("coarse-pointer report actions and enlarged text retain access",async({browser})=>{
   const context=await browser.newContext({hasTouch:true,viewport:{width:390,height:844}});const page=await context.newPage();await fixtures(page);await page.goto(`/admin/workflows/runs/${RUN_ID}`);
   const copy=page.getByRole("button",{name:"Copy link",exact:true});const bounds=await copy.boundingBox();expect(bounds?.height).toBeGreaterThanOrEqual(44);expect(bounds?.width).toBeGreaterThanOrEqual(44);
