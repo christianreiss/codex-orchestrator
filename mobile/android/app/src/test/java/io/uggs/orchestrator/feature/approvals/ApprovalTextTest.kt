@@ -4,11 +4,25 @@ import io.uggs.orchestrator.R
 import io.uggs.orchestrator.core.network.AppError
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 class ApprovalTextTest {
-    @Test fun oneHourIsTheDefaultAndOneOfTheChoices() {
-        assertEquals(60, APPROVAL_DEFAULT_MINUTES)
+    @Test fun eightHoursIsTheDefaultAndOneOfTheChoices() {
+        // One access default on every surface: the console allows for 8 hours too (review 2, P1-10).
+        assertEquals(480, APPROVAL_DEFAULT_MINUTES)
         assertEquals(listOf(15, 60, 480), APPROVAL_DURATIONS)
+        assertEquals(true, APPROVAL_DEFAULT_MINUTES in APPROVAL_DURATIONS)
+    }
+
+    @Test fun theDefaultIsTheContractValue() {
+        // When the shared contract is in the tree, it is the source: `access.allow.default_minutes`.
+        val file = generateSequence(java.io.File(System.getProperty("user.dir")).absoluteFile) { it.parentFile }
+            .map { java.io.File(it, "docs/contracts/status-terms.json") }.firstOrNull { it.isFile } ?: return
+        val allow = kotlinx.serialization.json.Json.parseToJsonElement(file.readText()).jsonObject
+            .getValue("groups").jsonObject.getValue("access").jsonObject.getValue("allow").jsonObject
+        assertEquals(APPROVAL_DEFAULT_MINUTES, allow.getValue("default_minutes").jsonPrimitive.int)
     }
 
     @Test fun everyFailureKindGetsItsOwnCompleteSentence() {

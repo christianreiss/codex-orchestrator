@@ -15,6 +15,7 @@
   import type { NeedsYouId } from "./needs-you";
   import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
   import { createApproveInsecureMutation, createDenyInsecureMutation } from "#lib/api/insecure.ts";
+  import { ACCESS_ALLOW_LABEL, ACCESS_ALLOW_MINUTES } from "#lib/components/hosts/access-decision.ts";
   import { overviewKeys } from "#lib/api/overview.ts";
   import { agentSessionKeys, sendMutation } from "#lib/api/agentSessions.ts";
   import { refusal, refusedOnArrival } from "#lib/components/agents/conversation-gate.ts";
@@ -24,7 +25,8 @@
   let { needs }: { needs: NeedsYouReads } = $props();
   const list = $derived(needs.list);
 
-  // Direction A: the row's one action in place. Allow/Deny keeps the console's one-click duration (8 hours).
+  // Direction A: the row's one action in place. Allow sends the one access default (contract
+  // `access.allow.default_minutes`, 8 hours), the same as the access box and the Android app.
   const qc = useQueryClient();
   const approve = createApproveInsecureMutation(qc);
   const deny = createDenyInsecureMutation(qc);
@@ -58,7 +60,7 @@
   }
   const allow = () => {
     const id = asking?.request.id;
-    if (id !== undefined) void act("approvals", "Allowing…", async () => { await approve.mutateAsync({ id }); return null; }, overviewKeys.insecure);
+    if (id !== undefined) void act("approvals", "Allowing…", async () => { await approve.mutateAsync({ id, duration_minutes: ACCESS_ALLOW_MINUTES }); return null; }, overviewKeys.insecure);
   };
   const confirmDeny = () => {
     denyOpen = false;
@@ -96,7 +98,7 @@
                   {asking.request.live === false ? "Nobody is waiting on it" : "Waiting in a terminal"}{asking.request.request_ip ? `, from ${asking.request.request_ip}` : ""}{#if asking.request.requested_at}, asked <Timestamp value={asking.request.requested_at} live />{/if}
                 </span>
                 <div class="mt-2 flex flex-wrap items-center gap-2" role="group" aria-label={`Answer the access request from ${asking.request.fqdn}`}>
-                  <Button size="sm" class="pointer-coarse:min-h-11" disabled={acting !== null} onclick={allow}>Allow for 8 hours</Button>
+                  <Button size="sm" class="pointer-coarse:min-h-11" disabled={acting !== null} onclick={allow}>{ACCESS_ALLOW_LABEL}</Button>
                   <Button size="sm" variant="outline" class="pointer-coarse:min-h-11 pointer-coarse:min-w-11" disabled={acting !== null} onclick={() => (denyOpen = true)}>Deny</Button>
                   {#if acting}<span class="text-body-sm text-muted-foreground" role="status">{acting}</span>{/if}
                 </div>

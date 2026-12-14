@@ -761,8 +761,9 @@ test("the access box opens on its decision; its key hint shows only while the ke
   // Initial focus is the decision, not Copy (must-fix 8).
   await expect(dialog.getByRole("button", { name: "Allow for 8 hours" })).toBeFocused();
   await expect(dialog.getByTestId("access-keys-hint")).toHaveText("Enter allow, D deny");
-  // The deadline is labelled.
+  // The deadline is labelled, and the sentence says the request's own wait, never a fixed 5 minutes (P2-1).
   await expect(dialog).toContainText(/Denied in \d+:\d{2}/);
+  await expect(dialog).toContainText("Allowing lets the host fetch credentials for 8 hours. Requests nobody answers are denied after 4 minutes.");
   // On Copy the keys keep Copy's meaning, so no hint.
   await dialog.getByRole("button", { name: "Copy FQDN build-01.example.test" }).focus();
   await expect(dialog.getByTestId("access-keys-hint")).toHaveCount(0);
@@ -803,6 +804,8 @@ test("Overview answers the only access request and the only short question in pl
   await expect(list).toContainText("from 203.0.113.9");
   await access.getByRole("button", { name: "Allow for 8 hours" }).click();
   await expect.poll(() => approved.length).toBe(1);
+  // The one access default, the contract's 480 minutes, sent explicitly (P1-10).
+  expect(JSON.parse(approved[0]!)).toMatchObject({ duration_minutes: 480 });
   await expect(access).toHaveCount(0);
   // The question's choices sit under the whole question; a refusal stays beside the row (INT-5).
   const answer = list.getByRole("group", { name: /^Answer / });

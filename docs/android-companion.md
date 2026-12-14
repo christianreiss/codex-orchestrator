@@ -286,13 +286,14 @@ translates them (EN and DE). The list is read-only; the detail sheet can act on 
     Discard.
   - After a 202 the conversation opens.
 - **In Chats › Needs you** an access request is answered on its row with the console's verb: "Allow for
-  1 hour" (the sheet's default duration, kept until the shared default is decided, FR-04), "Deny", and
+  8 hours" (the sheet's default duration, the console's too: `access.allow.default_minutes`), "Deny", and
   "Other duration…", which opens the sheet. The decision reuses its idempotency key on a retry; offline the
   row says "Reconnect to answer".
 - **Approval sheet** (from "Other duration…", a host row, the host detail or the notification):
   - Host, address, engine, when it asked, and how long the host keeps waiting.
-  - Duration chips 15 min / 1 h / 8 h, with 1 h selected.
-  - "Allow for 1 hour" (the chosen duration spelled out) and Deny.
+  - Duration chips 15 min / 1 h / 8 h, with 8 h selected (the console's default too, `access.allow.default_minutes`
+    in `docs/contracts/status-terms.json`).
+  - "Allow for 8 hours" (the chosen duration spelled out) and Deny.
   - Offline it reads "Reconnect to review".
   - A request answered elsewhere reads "Already handled or expired".
   - A device without the permission is told to answer in the console.
