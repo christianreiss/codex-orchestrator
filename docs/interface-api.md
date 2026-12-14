@@ -7272,6 +7272,20 @@ See [Workflows](workflows.md) for state transitions, recovery and delivery. All 
 - `POST /admin/workflow-runs/:id/control` — Configure a pending run, pause/resume/block, request cancellation or recover coordinator according to actor authority.
 - `POST /admin/workflow-runs/:id/prepare-cancel` — Cancel an unstarted preparation; preserves required evaluation state.
 
+Run reads (`GET /admin/workflow-runs`, `…/:id`, `…/:id/report`) add these fields to the
+run view, so the console shows names and facts instead of identifiers or guesses:
+
+- `workflow_slug` and `workflow_title`: the workflow's slug and the title of the pinned
+  version (`null` when the workflow row is gone).
+- The list items also carry `evaluation: {status: "pending"|"draft"|"final", applied_version} | null`
+  (`null` until the run finishes), the same fields as the report's `evaluation`.
+- The single-run reads carry `task_counts: {total, by_status}` over every task of the run
+  (the `tasks` array holds only the requested page), and
+  `last_control: {action: "pause"|"block", reason, actor: {kind, name, address_id}, at} | null`:
+  the latest pause or block of a `paused` or `blocked` run, `null` in every other status.
+- Each `members[]` entry carries `fqdn`, the host name captured when the binding joined
+  (older members resolve it from the host row; `null` when the host is gone).
+
 New runs expose `preparation: {phase, revision, notes, questions, summary, confirmation}`.
 They stay `pending` throughout `clarifying` → `awaiting_confirmation` → `ready`;
 agent creation and coordinator recovery do not start execution. Historical runs

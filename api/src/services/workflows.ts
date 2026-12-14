@@ -1,7 +1,7 @@
 import {workflowState,withWorkflowRead,workflowTransaction,workflowInsert,workflowPatch,publishWorkflowRow} from './workflows/owner.js';
 /** Durable workflow facade. Authentication adapters provide actors, never request bodies. */
 import { randomUUID } from 'node:crypto';
-import { and, asc, eq, gt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Database } from '../db/client.js';
 import { workflowMutations, workflowRunEvents, workflowTaskAttempts, versions as settingsRows } from '../db/schema.js';
@@ -48,6 +48,24 @@ export interface WorkflowsServiceDeps {
   keyring: Keyring;
   publicBaseUrl?: string;
   collaboration?: WorkflowCollaboration;
+}
+type OwnedState = ReturnType<typeof workflowState>;
+/** The workflow's slug and its pinned title, so no client has to show a bare UUID. */
+function runLabels(state: OwnedState, run: { workflowId: string; workflowVersionId: string }) {
+  return {
+    workflow_slug: state.table('workflows').get(run.workflowId)?.slug ?? null,
+    workflow_title: (state.table('workflowVersions').get(run.workflowVersionId)?.document as WorkflowDocument | undefined)?.title ?? null,
+  };
+}
+function evaluationSummary(state: OwnedState, runId: string) {
+  const e = state.table('workflowRunEvaluations').by('runId', runId)[0];
+  return e ? { status: e.status, applied_version: e.appliedVersion ?? null } : null;
+}
+function taskCounts(rows: Iterable<{ status: string }>) {
+  const counts: Record<string, number> = {};
+  let total = 0;
+  for (const t of rows) { counts[t.status] = (counts[t.status] ?? 0) + 1; total++; }
+  return { total, by_status: counts };
 }
 export class WorkflowsService {
   private readonly baseUrl: string;
@@ -457,7 +475,7 @@ export class WorkflowsService {
     const rows=[...state.table('workflowRuns').all()].filter(r=>(!input.workflow_id||r.workflowId===input.workflow_id)&&(!input.status||r.status===input.status)&&(!input.evaluation||r.status===(input.evaluation==='pending'?'evaluating':'completed'))&&(!input.search||r.title.toLocaleLowerCase().includes(input.search.toLocaleLowerCase()))&&(!input.outcome||r.outcome===input.outcome)&&(!memberRuns||memberRuns.includes(r.id))).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)||a.id.localeCompare(b.id)).slice(input.cursor,input.cursor+input.limit+1);
     return {
       enabled: await this.isEnabled(),
-      items: rows.slice(0, input.limit).map((r) => runView(r, this.baseUrl)),
+      items: rows.slice(0, input.limit).map((r) => ({ ...runView(r, this.baseUrl), ...runLabels(state, r), evaluation: evaluationSummary(state, r.id) })),
       next_cursor: rows.length > input.limit ? input.cursor + input.limit : null,
     };
   }
@@ -481,7 +499,10 @@ export class WorkflowsService {
     return {
       enabled: await this.isEnabled(),
       ...runView(run, this.baseUrl),
+      ...runLabels(state, run),
       server_time: now,
+      task_counts: taskCounts(state.table('workflowRunTasks').by('runId',runId)),
+      last_control: await this.lastControl(run),
       tasks: ts.slice(0, options.limit).map((t) => taskView(t)),
       next_cursor: ts.length > options.limit ? options.cursor + options.limit : null,
       members: ms.map((m) => ({
@@ -490,6 +511,7 @@ export class WorkflowsService {
         binding_generation: m.bindingGeneration,
         status: m.status,
         ...m.actor,
+        fqdn: m.actor.fqdn ?? (typeof m.actor.host_id === 'number' ? state.hosts.get(m.actor.host_id)?.fqdn ?? null : null),
         joined_at: m.createdAt,
         updated_at: m.updatedAt,
       })),
@@ -503,6 +525,24 @@ export class WorkflowsService {
             finalized_at: e.finalizedAt,
           }
         : null,
+    };
+  }
+  /** The latest operator or coordinator pause/block while the run still waits on it; the reason lives in the event. */
+  private async lastControl(run: { id: string; status: string }) {
+    if (!['paused', 'blocked'].includes(run.status)) return null;
+    const [row] = await this.deps.db
+      .select()
+      .from(workflowRunEvents)
+      .where(and(eq(workflowRunEvents.runId, run.id), inArray(workflowRunEvents.type, ['run.pause', 'run.block'])))
+      .orderBy(desc(workflowRunEvents.sequence))
+      .limit(1);
+    if (!row) return null;
+    const actor = row.actor as Record<string, unknown>;
+    return {
+      action: row.type.slice('run.'.length),
+      reason: typeof (row.detail as Record<string, unknown>).reason === 'string' ? ((row.detail as Record<string, unknown>).reason as string) : null,
+      actor: { kind: actor.kind ?? null, name: actor.name ?? null, address_id: actor.address_id ?? null },
+      at: row.createdAt,
     };
   }
   async events(runId: string, body: unknown = {}) {
