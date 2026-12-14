@@ -10,6 +10,8 @@
   import { radialLayout, traversalOrder, SERVER_ID, polar, type PlacedNode } from "#lib/topology/layout.ts";
   import { communicatorLabel, matchesQuery, nodeState, truncate, type GraphModel } from "#lib/topology/model.ts";
   import type { TopologyAgent, TopologyCommunicator, TopologyServer } from "#lib/api/topology.ts";
+  import { presenceState } from "#lib/topology/agent-state.ts";
+  import { term } from "#lib/agents/vocabulary.ts";
 
   type Props = {
     clouds?: Array<{ id: string; title: string; color: string; members: string[] }>;
@@ -18,8 +20,10 @@
     selectedId: string | null;
     query?: string;
     onselect: (id: string | null) => void;
+    /** An agent node's `agent_state` code: the Chats list's word (AGENTS-14). */
+    stateOf?: (node: TopologyAgent) => string;
   };
-  let { server, model, selectedId, query = "", onselect, clouds = [] }: Props = $props();
+  let { server, model, selectedId, query = "", onselect, clouds = [], stateOf = presenceState }: Props = $props();
 
   // ── geometry ────────────────────────────────────────────────────────────────
   // The model is rebuilt every second (ghosts fade on the clock); the layout only
@@ -224,14 +228,14 @@
   // ── presentation helpers ────────────────────────────────────────────────────
   const engineColor = (engine: string) => (isEngine(engine) ? `hsl(var(--persona-${engine}))` : "hsl(var(--muted-foreground))");
   const engineCode = (engine: string) => (isEngine(engine) ? ENGINE_META[engine].avatar : "··");
-  function presenceColor(presence: string): string {
-    if (presence === "listening" || presence === "working") return "hsl(var(--success))";
-    if (presence === "idle") return "hsl(var(--warning))";
-    return "hsl(var(--muted-foreground))";
+  /** The ring follows the state word: Working and Ready are green, everything that resolves itself is muted (AGENTS-13). */
+  function stateColor(state: string): string {
+    return state === "ready" || state === "working" ? "hsl(var(--success))" : "hsl(var(--muted-foreground))";
   }
+  /** A quiet or gone link recovers or is replaced by itself: muted, the dash says it (AGENTS-13). */
   function healthColor(state: string): string {
     if (state === "closing") return "hsl(var(--destructive))";
-    if (state === "stale" || state === "gone") return "hsl(var(--warning))";
+    if (state === "stale" || state === "gone") return "hsl(var(--muted-foreground))";
     return "hsl(var(--success))";
   }
   /** With a selection, only the edges touching it stay at full strength. */
@@ -312,7 +316,7 @@
     const where =
       a.association.state === "unattributed" ? "communicator not established" : a.association.state === "stale" ? "carried by a communicator, link quiet" : "carried by a communicator";
     // The visible glyph is the engine code and then the name, so the name starts with both (WCAG 2.5.3).
-    return `${engineCode(a.engine)} ${a.name}, ${engineLabel(a.engine)} agent, ${item.ghost ? "ended" : a.presence}, ${where}`;
+    return `${engineCode(a.engine)} ${a.name}, ${engineLabel(a.engine)} agent, ${item.ghost ? "ended" : (term("agent_state", stateOf(a)) ?? a.presence)}, ${where}`;
   }
   const preview = $derived([...model.communicators, ...model.agents].find(item => item.node.id === (hoverId ?? focusId)));
 </script>
@@ -382,7 +386,7 @@
             {@const direct = link.state === "unattributed" || parent.id === SERVER_ID}
             <path
               d={edgePath(parent, placed)}
-              stroke={direct ? "hsl(var(--muted-foreground))" : link.state === "stale" ? "hsl(var(--warning))" : "hsl(var(--success))"}
+              stroke={direct ? "hsl(var(--muted-foreground))" : link.state === "stale" ? "hsl(var(--muted-foreground))" : "hsl(var(--success))"}
               stroke-width={(direct ? 2.5 : 3) + edgeBoost(item.node.id, parent.id)}
               stroke-linecap="round"
               stroke-dasharray={direct ? "1 6" : link.state === "stale" ? "4 5" : undefined}
@@ -475,11 +479,11 @@
           <circle r="21" class="hit" fill="transparent" />
           <circle r="22" class="halo" fill="none" stroke="hsl(var(--ring))" stroke-width="3" opacity={lit ? 1 : 0} />
           {#if item.node.presence === "working" && !item.ghost}<circle r="16" fill="none" stroke="hsl(var(--success))" stroke-width="1.5" class="pulse" />{/if}
-          <circle r="16" fill="hsl(var(--card))" stroke={presenceColor(item.node.presence)} stroke-width="2.25" stroke-dasharray={offline ? "3 3" : undefined} />
+          <circle r="16" fill="hsl(var(--card))" stroke={stateColor(stateOf(item.node))} stroke-width="2.25" stroke-dasharray={offline ? "3 3" : undefined} />
           <circle r="11" fill={engineColor(item.node.engine)} opacity={offline ? 0.55 : 1} />
           <text y="4.2" text-anchor="middle" class="engine-code">{engineCode(item.node.engine)}</text>{" "}
           {#if item.node.association.state === "stale"}
-            <circle cx="12" cy="-12" r="4.5" fill="hsl(var(--warning))" stroke="hsl(var(--card))" stroke-width="1.5" />
+            <circle cx="12" cy="-12" r="4.5" fill="hsl(var(--muted-foreground))" stroke="hsl(var(--card))" stroke-width="1.5" />
           {/if}
           {#if showAgentLabels || lit || (query.trim() !== "" && matchesQuery(item.node, query))}
             {@const label = labelAt(pos)}
@@ -502,7 +506,7 @@
   {#if preview && preview.node.id !== selectedId}
     <div class="pointer-events-none absolute left-3 top-3 max-w-64 rounded-lg border bg-background/95 px-3 py-2 text-caption shadow-pop" role="status">
       <p class="font-semibold">{preview.node.kind === "agent" ? preview.node.name : communicatorLabel(preview.node)}</p>
-      <p class="text-muted-foreground">{preview.node.kind === "agent" ? `${preview.node.engine} · ${preview.node.presence} · ${preview.node.host}` : preview.node.health}</p>
+      <p class="text-muted-foreground">{preview.node.kind === "agent" ? `${preview.node.engine} · ${term("agent_state", stateOf(preview.node)) ?? preview.node.presence} · ${preview.node.host}` : preview.node.health}</p>
     </div>
   {/if}
   <div class="pointer-events-none absolute bottom-3 right-3 rounded-md border bg-background/90 px-3 py-2 text-caption text-muted-foreground" aria-label="Connection legend">

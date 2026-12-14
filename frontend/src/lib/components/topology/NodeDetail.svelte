@@ -24,6 +24,8 @@
   import SupervisorStatus from "./SupervisorStatus.svelte";
   import ConfirmAction from "./ConfirmAction.svelte";
   import type { Presence } from "#lib/portal/types.ts";
+  import { presenceState } from "#lib/topology/agent-state.ts";
+  import { look, term } from "#lib/agents/vocabulary.ts";
 
   type Props = {
     snapshot: Topology | undefined;
@@ -31,8 +33,10 @@
     onselect: (id: string | null) => void;
     onchat?: (id: string) => void;
     onspawn?: (host: number) => void;
+    /** An agent node's `agent_state` code: the Chats list's word (AGENTS-14). */
+    stateOf?: (node: TopologyAgent) => string;
   };
-  let { snapshot, item, onselect, onchat, onspawn }: Props = $props();
+  let { snapshot, item, onselect, onchat, onspawn, stateOf = presenceState }: Props = $props();
   const rollout = wrapperRolloutQuery();
 
   const node = $derived(item?.node ?? null);
@@ -174,11 +178,13 @@
     }
   }
 
-  const presenceVariant = (presence: string) =>
-    presence === "listening" || presence === "working" ? "success" : presence === "idle" ? "warning" : "secondary";
-  const healthVariant = (health: string) => (health === "live" ? "success" : health === "closing" ? "destructive" : "warning");
+  /** The Chats list's state word and tone: only Working and Ready carry a colour (AGT-3, AGENTS-13/-14). */
+  const stateWord = (a: TopologyAgent) => term("agent_state", stateOf(a)) ?? a.presence;
+  const stateVariant = (a: TopologyAgent) => (["primary", "success"].includes(look("agent_state", stateOf(a))?.tone ?? "") ? "success" : "secondary");
+  // A quiet link recovers with the next frame: muted, not amber (AGENTS-13).
+  const healthVariant = (health: string) => (health === "live" ? "success" : health === "closing" ? "destructive" : "secondary");
   const when = (iso: string | null) => (iso ? formatDateTime(iso) : "—");
-  const agentLine = (a: TopologyAgent) => `${a.name} · ${isEngine(a.engine) ? engineLabel(a.engine) : a.engine} · ${a.presence}`;
+  const agentLine = (a: TopologyAgent) => `${a.name} · ${isEngine(a.engine) ? engineLabel(a.engine) : a.engine} · ${stateWord(a)}`;
 </script>
 
 {#snippet idLink(id: string, closeFirst: boolean)}
@@ -246,7 +252,7 @@
       <ul class="space-y-1 text-caption text-muted-foreground">
         <li>A communicator's ring and link show its health.</li>
         <li><span class="legend-dot" style="border-color: hsl(var(--success))"></span> Live link · solid, flowing</li>
-        <li><span class="legend-dot" style="border-color: hsl(var(--warning)); border-style: dashed"></span> Quiet or stale · dashed amber</li>
+        <li><span class="legend-dot" style="border-color: hsl(var(--muted-foreground)); border-style: dashed"></span> Quiet or stale · dashed grey</li>
         <li><span class="legend-dot" style="border-color: hsl(var(--muted-foreground)); border-style: dotted"></span> Communicator not established · dotted grey</li>
         <li>Agent fill is its engine; the ring is its presence.</li>
       </ul>
@@ -261,7 +267,7 @@
         <Badge variant="outline">cxx {communicator.version}</Badge>
         {#if !ghost}
           {@const target = hostWrapperTarget(rollout.data, communicator.host_id)}
-          {#if isWrapperBehind(communicator.version, target)}<Badge variant="warning" title="Updates when this host's agents are idle">outdated · target {target}</Badge>{/if}
+          {#if isWrapperBehind(communicator.version, target)}<Badge variant="outline" class="font-normal text-muted-foreground" title="Updates when this host's agents are idle">update pending · cxx {target}</Badge>{/if}
         {/if}
       </header>
 
@@ -315,7 +321,7 @@
               <button type="button" class="flex w-full items-center gap-2 rounded-md border px-2 py-1.5 text-left text-body-sm hover:bg-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring" onclick={() => onselect(child.id)}>
                 {#if isEngine(child.engine)}<EngineAvatar engine={child.engine} presence={child.presence as Presence} size="xs" />{/if}
                 <span class="min-w-0 flex-1 truncate font-medium">{child.name}</span>
-                <span class="text-caption text-muted-foreground">{child.association.state === "stale" ? `quiet ${ageLabel(child.association.age_s)}` : child.presence}</span>
+                <span class="text-caption text-muted-foreground">{child.association.state === "stale" ? `quiet ${ageLabel(child.association.age_s)}` : stateWord(child)}</span>
               </button>
             </li>
           {/each}
@@ -350,7 +356,7 @@
       <header class="flex flex-wrap items-center gap-2">
         {#if isEngine(agent.engine)}<EngineAvatar engine={agent.engine} presence={agent.presence as Presence} size="sm" logo />{/if}
         <h2 class="min-w-0 break-words text-base font-semibold">{agent.name}</h2>
-        {#if ghost}<Badge variant="secondary">Ended</Badge>{:else}<Badge variant={presenceVariant(agent.presence)}>{agent.presence}</Badge>{/if}
+        {#if ghost}<Badge variant="secondary">Ended</Badge>{:else}<Badge variant={stateVariant(agent)}>{stateWord(agent)}</Badge>{/if}
       </header>
 
       <p class="text-caption text-muted-foreground">{agent.username}@{agent.host}</p>

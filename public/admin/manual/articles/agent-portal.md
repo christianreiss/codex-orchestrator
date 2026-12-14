@@ -120,6 +120,8 @@ Open the **Graph** view of the Agents page (`/agents?view=graph`; previously Liv
 
 The server link is solid for reported **Persistent** runtime, dashed for **On demand**, and dotted when the mode is **Unknown**. Connection health is separate. Old reports are labeled as last reported rather than assumed current.
 
+Agents in the Graph say the same state word as in Chats (Ready, Busy · messages wait, Sleeping · wakes on message …), and the status filter offers those words. A quiet link, an agent that is not taking messages right now and a wrapper behind the rollout target ("update pending") are shown in grey: each of them sorts itself out. The counts above the graph appear only once the graph was read.
+
 **Ask to close** is cooperative. **Stop the process** uses the owning wrapper when supported (cxx 0.9.85), sending TERM and escalating to KILL after five seconds. The dialog waits for the wrapper’s exit receipt; **unknown** means no recent receipt, not success. Recovery of the stopped execution is disabled. **End the session record**, under More actions, changes the server record without signaling the process. Communicator disconnect and communicator stop have their own separate effects and confirmation dialogs.
 
 ## Kimi Code

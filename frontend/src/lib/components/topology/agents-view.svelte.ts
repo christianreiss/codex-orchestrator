@@ -12,6 +12,8 @@ import { page } from "$app/state";
 import { goto } from "$app/navigation";
 import { topologyQuery, type Topology } from "#lib/api/topology.ts";
 import { emptyGhostState, filterGraph, graphModel, summarize, trackGhosts, type GhostState } from "#lib/topology/model.ts";
+import { graphAgentState, statusFilter, type StateSource } from "#lib/topology/agent-state.ts";
+import type { TopologyAgent } from "#lib/api/topology.ts";
 import type TopologyGraph from "./TopologyGraph.svelte";
 
 export type AgentsViewName = "live" | "graph";
@@ -48,10 +50,18 @@ class AgentsView {
   #latest: Topology | undefined;
   #prefsLoaded = $state(false);
 
+  /**
+   * The Chats rows and daemon join, set once by the page that owns the conversation host: the
+   * Graph says the same state word as the list (AGENTS-14). Null: the topology's presence.
+   */
+  stateSource: (() => StateSource | null) | null = null;
+  /** An agent node's `agent_state` code. */
+  stateOf = (node: TopologyAgent) => graphAgentState(node, this.stateSource?.());
+
   view = $derived<AgentsViewName>(page.url.searchParams.get("view") === "graph" ? "graph" : "live");
   model = $derived(graphModel(this.topology.data, this.ghostState, this.now));
   visibleModel = $derived(
-    filterGraph(this.model, { engine: this.engine, status: this.status, host: this.host }, this.collapsed),
+    filterGraph(this.model, { engine: this.engine, status: this.status, host: this.host }, this.collapsed, this.stateOf),
   );
   summary = $derived(summarize(this.topology.data));
   selectedItem = $derived(
@@ -105,7 +115,8 @@ class AgentsView {
         const f = scoped ? saved?.filters : null;
         if (f) {
           if (typeof f.engine === "string") this.engine = f.engine;
-          if (typeof f.status === "string") this.status = f.status;
+          // Saved raw presence codes ("listening", "idle") predate the state words.
+          this.status = statusFilter(f.status);
           if (typeof f.host === "string") this.host = f.host;
         }
       } catch { /* Storage is optional. */ }

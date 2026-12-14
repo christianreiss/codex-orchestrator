@@ -33,6 +33,7 @@
   <NodeDetail
     snapshot={agents.topology.data}
     {item}
+    stateOf={agents.stateOf}
     onselect={(id) => agents.select(id)}
     onchat={(id) => agents.openChat(id)}
     onspawn={(host) => agents.startAgent(host)}
