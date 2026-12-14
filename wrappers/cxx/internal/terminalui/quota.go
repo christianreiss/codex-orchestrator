@@ -24,8 +24,11 @@ type QuotaRow struct {
 	Projection     string        // pre-rendered " ~100% in ~2d 5h, before reset" (red) when set
 	ProjectionTone Tone          // dim for benign projections, warn/fail when thresholds are crossed
 	Projected      int           // forecast % at reset behind Projection; 0 = none (draws the nebula forecast ghost)
-	WarnAtPct      int           // default 80
-	BlockAtPct     int           // default 95
+	WarnAtPct      int           // default 80; kept for callers, no longer a colour band (needs.go)
+	BlockAtPct     int           // default 95: the limit; a row at or above it says "at limit"
+	// NoRoom marks a launch that is quota-blocked: no account of the engine
+	// has room. Only then does a row at its limit take the danger colour.
+	NoRoom bool
 }
 
 func (row QuotaRow) elapsedFraction() (float64, bool) {
@@ -45,11 +48,33 @@ func PrintQuotaRow(w io.Writer, caps Caps, row QuotaRow) {
 	fmt.Fprint(w, canvasBlock(caps, strings.Join(formatQuotaLines(caps, row, width), "\n")+"\n"))
 }
 
+// quotaDisplayLabel spells a quota window the way the console and the phone
+// app do (docs/contracts/status-terms.json, quota_window): "5-hour",
+// "Weekly", "Monthly". Compact output keeps the machine keys (5h, weekly).
+func quotaDisplayLabel(label string) string {
+	words := strings.Fields(label)
+	for i, w := range words {
+		switch strings.ToLower(w) {
+		case "5h":
+			words[i] = "5-hour"
+		case "weekly", "7d":
+			words[i] = "Weekly"
+		case "monthly":
+			words[i] = "Monthly"
+		}
+	}
+	if len(words) > 0 {
+		r := []rune(words[0])
+		words[0] = strings.ToUpper(string(r[:1])) + string(r[1:])
+	}
+	return strings.Join(words, " ")
+}
+
 // formatQuotaLines adapts the graph to the available width. Usage and reset
 // remain on the primary line; a forecast that cannot fit in full moves to a
 // semantic, width-bounded continuation line instead of being ellipsized.
 func formatQuotaLines(caps Caps, row QuotaRow, width int) []string {
-	label := CleanInline(row.Label)
+	label := quotaDisplayLabel(CleanInline(row.Label))
 	if caps.Dumb || !caps.UTF8 {
 		label = strings.ReplaceAll(label, "⚡", "spark")
 	}
@@ -67,7 +92,7 @@ func formatQuotaLines(caps Caps, row QuotaRow, width int) []string {
 	label = PadRight(label, labelWidth)
 
 	pct := fmt.Sprintf("%3d%%", clampPct(row.Used))
-	tone := classifyPct(row.Used, row.WarnAtPct, row.BlockAtPct)
+	tone := quotaTone(row.Used, row.BlockAtPct, row.NoRoom)
 	if row.Stale {
 		tone = ToneDim
 		caps.Palette.OK = caps.Palette.Dim
@@ -82,10 +107,20 @@ func formatQuotaLines(caps Caps, row QuotaRow, width int) []string {
 	} else if row.ResetUnknown {
 		resetTxt = "  " + caps.Palette.Dim + "reset unknown" + caps.Palette.Reset
 	}
+	if atLimit(row.Used, row.BlockAtPct) && !row.Stale {
+		// A full window says so in words; colour alone never does.
+		resetTxt = "  at limit" + strings.Replace(resetTxt, "  ", " · ", 1)
+	}
+	// The reset words never push the row past the terminal: when the bar
+	// would shrink below a readable width they move to their own line.
+	resetLine := ""
+	if width-labelWidth-VisibleWidth(pct)-VisibleWidth(resetTxt)-4 < 4 && resetTxt != "" {
+		resetLine, resetTxt = strings.TrimLeft(resetTxt, " "), ""
+	}
 	barWidth := min(42, max(1, width-labelWidth-VisibleWidth(pct)-VisibleWidth(resetTxt)-4))
 	var bar string
 	if neb := newNebula(caps); neb != nil {
-		spec := nebulaBarSpec{Used: row.Used, Width: barWidth, Elapsed: -1, Projected: row.Projected, Tone: row.ProjectionTone, Level: tone, AtLimit: tone == ToneFail, Stale: row.Stale}
+		spec := nebulaBarSpec{Used: row.Used, Width: barWidth, Elapsed: -1, Projected: row.Projected, Tone: ToneDim, Level: tone, AtLimit: tone == ToneFail, Stale: row.Stale}
 		if elapsed, ok := row.elapsedFraction(); ok {
 			spec.Elapsed = elapsed
 		}
@@ -93,7 +128,7 @@ func formatQuotaLines(caps Caps, row QuotaRow, width int) []string {
 	} else if elapsed, ok := row.elapsedFraction(); ok {
 		bar = buildPacedBar(caps, row.Used, barWidth, elapsed, tone == ToneFail)
 	} else {
-		bar = buildBar(caps, row.Used, barWidth, row.WarnAtPct, row.BlockAtPct)
+		bar = buildBar(caps, row.Used, barWidth, tone)
 	}
 	line := fmt.Sprintf("%s  %s%s%s  %s%s",
 		label,
@@ -101,14 +136,17 @@ func formatQuotaLines(caps Caps, row QuotaRow, width int) []string {
 		bar,
 		resetTxt,
 	)
+	if resetLine != "" {
+		indent := strings.Repeat(" ", min(labelWidth+2, max(0, width-VisibleWidth(resetLine))))
+		lines = append(lines, line)
+		line = truncateVisible(indent+resetLine, width)
+	}
 
 	note := CleanInline(row.Note)
+	// A forecast is advisory and resets by itself: always quiet information.
 	noteTone := ToneDim
 	if row.Projection != "" {
 		note = "forecast " + CleanInline(row.Projection)
-		if row.ProjectionTone != "" {
-			noteTone = row.ProjectionTone
-		}
 	}
 	if row.Stale {
 		noteTone = ToneDim
@@ -121,12 +159,6 @@ func formatQuotaLines(caps Caps, row QuotaRow, width int) []string {
 	}
 
 	marker := ""
-	if row.Projection != "" && (noteTone == ToneWarn || noteTone == ToneFail) {
-		// A forecast is advisory even when it crosses the configured limit:
-		// use an attention marker, not a current-failure cross. The forecast
-		// text itself retains its stronger colour when colour is available.
-		marker = styleTone(caps, ToneWarn, toneSymbol(caps, ToneWarn, false)) + " "
-	}
 	decorated := marker + styleTone(caps, noteTone, note)
 	remaining := width - VisibleWidth(line) - 2
 	if remaining >= 12 && VisibleWidth(decorated) <= remaining {
@@ -153,12 +185,13 @@ func formatQuotaLines(caps Caps, row QuotaRow, width int) []string {
 	return lines
 }
 
-// BuildBar renders the fill string with appropriate colour by saturation.
+// BuildBar renders the fill string in the quota colour: room is primary blue
+// at every level (docs/terminal-design.md, TD-3).
 func BuildBar(caps Caps, pct int) string {
-	return buildBar(caps, pct, BarWidth, 80, 95)
+	return buildBar(caps, pct, BarWidth, ToneOK)
 }
 
-func buildBar(caps Caps, pct, width, warnAt, blockAt int) string {
+func buildBar(caps Caps, pct, width int, tone Tone) string {
 	pct = clampPct(pct)
 	if width < 1 {
 		width = 1
@@ -167,7 +200,6 @@ func buildBar(caps Caps, pct, width, warnAt, blockAt int) string {
 	if filled > width {
 		filled = width
 	}
-	tone := classifyPct(pct, warnAt, blockAt)
 	col := consequencePalette(caps, tone)
 	return col + strings.Repeat(caps.BannerSym.BarFill, filled) + caps.Palette.Reset +
 		caps.Palette.Dim + strings.Repeat(caps.BannerSym.BarEmpty, width-filled) + caps.Palette.Reset
@@ -254,25 +286,28 @@ func clampPct(v int) int {
 	return v
 }
 
-func classifyPct(pct, warn, block int) Tone {
-	if warn == 0 {
-		warn = 80
-	}
+// atLimit reports a window at or above its limit (95 when none is set).
+func atLimit(pct, block int) bool {
 	if block == 0 {
 		block = 95
 	}
-	if pct >= block {
+	return pct >= block
+}
+
+// quotaTone colours a quota figure by consequence, not by level: room left is
+// the primary blue at every level, because near the limit resets by itself
+// (operator rule, needs.go). Only a window at its limit while no account of
+// the engine has room, which blocks the launch, takes the danger colour.
+func quotaTone(pct, block int, noRoom bool) Tone {
+	if noRoom && atLimit(pct, block) {
 		return ToneFail
-	}
-	if pct >= warn {
-		return ToneWarn
 	}
 	return ToneOK
 }
 
 // consequencePalette colours a quota figure by what it means for the
-// operator: room left is the primary (info) blue, never the success green, a
-// hot window is the warning colour, the limit the failure colour.
+// operator: room left is the primary (info) blue, never the success green;
+// the danger colour only when the launch is blocked (quotaTone).
 func consequencePalette(caps Caps, tone Tone) string {
 	if tone == ToneOK && caps.Palette.Info != "" {
 		return caps.Palette.Info + caps.Palette.Bold
@@ -391,10 +426,10 @@ func QuotaCompareLines(caps Caps, rows []QuotaCompare, width int) []string {
 		pct := fmt.Sprintf("%3d%%", clampPct(r.Used))
 		bar := ""
 		if barWidth >= 3 {
-			bar = buildBar(caps, r.Used, barWidth, 0, 0) + "  "
+			bar = buildBar(caps, r.Used, barWidth, ToneOK) + "  "
 		}
 		head := p.Bold + PadRight(inlineFor(caps, r.Label), labelWidth) + p.Reset + "  " +
-			bar + tonePalette(caps, classifyPct(r.Used, 0, 0)) + pct + p.Reset
+			bar + consequencePalette(caps, ToneOK) + pct + p.Reset
 		if meta := strings.Join(metas[i], sep); VisibleWidth(head)+2+VisibleWidth(meta) <= width {
 			lines = append(lines, head+"  "+meta)
 			continue

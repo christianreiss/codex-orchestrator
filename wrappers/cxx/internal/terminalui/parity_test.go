@@ -82,11 +82,26 @@ func TestStandardStartupWithFourQuotaWindowsFitsOneScreen(t *testing.T) {
 	}
 }
 
+// The card spells quota windows the contract's way; compact output keeps
+// the machine keys.
+func TestQuotaWindowsUseTheContractSpelling(t *testing.T) {
+	for label, want := range map[string]string{"5h": "5-hour", "weekly": "Weekly", "monthly": "Monthly", "⚡ 5h": "⚡ 5-hour", "7d": "Weekly", "30m": "30m"} {
+		if got := quotaDisplayLabel(label); got != want {
+			t.Errorf("quotaDisplayLabel(%q) = %q, want %q", label, got, want)
+		}
+	}
+	var out bytes.Buffer
+	PrintMinimalScreen(&out, ScreenInput{Prefix: "cdx", QuotaRows: []QuotaRow{{Label: "5h", Used: 3}}})
+	if !strings.Contains(out.String(), "quota | 5h=3%") {
+		t.Fatalf("compact output renamed its key:\n%s", out.String())
+	}
+}
+
 func TestQuotaWindowLabelsRemainCompleteAcrossWidths(t *testing.T) {
 	for _, width := range []int{34, 42, 74} {
 		caps := screenCaps(width + 6)
 		lines := formatQuotaLines(caps, QuotaRow{Label: "⚡ weekly", Used: 21, ResetAfter: 5 * 24 * time.Hour}, width)
-		if !strings.Contains(strings.Join(lines, "\n"), "⚡ weekly") {
+		if !strings.Contains(strings.Join(lines, "\n"), "⚡ Weekly") {
 			t.Fatalf("quota window label was clipped at %d columns: %q", width, lines)
 		}
 		for _, line := range lines {

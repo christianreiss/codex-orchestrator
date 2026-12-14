@@ -1,9 +1,21 @@
 package terminalui
 
 import (
+	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/consolelink"
 )
+
+// This file is the card's one tone source (docs/terminal-design.md, TD-10).
+// The operator rule decides it: a warning, a count or a highlight exists only
+// when the operator has to do something. What repairs itself on the next run
+// or expires on its own (a sync that retries, a CLI or wrapper update, pace
+// and near-quota, an open access window, a credential the server re-checks)
+// is plain information: it never enters Needs you and never raises the
+// verdict. The verdict of the card and the status= of --minimal are computed
+// from the Needs-you list below, never from a caller's warning tone.
 
 // NeedItem is one thing that waits for the operator: what it is and, when
 // there is one, the command that settles it. "Needs you" is the console's
@@ -35,22 +47,30 @@ func (n NeedItem) sentence() string {
 }
 
 // AccessRequestNeed is the item for an access request that waits for an
-// answer on the console or the phone.
+// answer on the console or the phone. The console page of this host is named
+// when the config carries it.
 func AccessRequestNeed(host string) NeedItem {
-	text := "Access request is waiting for an answer in the console or on your phone"
+	text := "Access request is waiting for an answer " + accessWhere()
 	if host = CleanInline(host); host != "" {
-		text = host + " is asking for access; answer in the console or on your phone"
+		text = host + " is asking for access; answer " + accessWhere()
 	}
 	return NeedItem{Text: text, Tone: ToneWarn, Covers: "auth"}
 }
 
 // AccessDeniedNeed is the item for an access request that was refused.
 func AccessDeniedNeed(host string) NeedItem {
-	text := "The access request was denied; ask again in the console or on your phone"
+	text := "The access request was denied; ask again " + accessWhere()
 	if host = CleanInline(host); host != "" {
-		text = "The access request for " + host + " was denied; ask again in the console or on your phone"
+		text = "The access request for " + host + " was denied; ask again " + accessWhere()
 	}
 	return NeedItem{Text: text, Tone: ToneFail, Covers: "auth"}
+}
+
+func accessWhere() string {
+	if page := consolelink.HostPage(); page != "" {
+		return "at " + page + " or on your phone"
+	}
+	return "in the console or on your phone"
 }
 
 // AccessNeedForStatus maps the server's auth status to the access-request
@@ -70,10 +90,56 @@ func SignInNeed(prefix string) NeedItem {
 	return NeedItem{Text: "Sign in again", Command: strOr(CleanInline(prefix), "cdx") + " login", Tone: ToneFail, Covers: "auth"}
 }
 
-// needsYou is every item the card shows under "Needs you": the caller's own,
-// the remedy for each failing or warning check, the launch problems, an
-// exhausted quota pool and bypassed permissions. A check without a known
-// remedy points at doctor.
+// NeedsSignIn reports an auth answer whose remedy is a new sign-in on this
+// host: the credential failed the server's live check, or there is none to
+// use. The interactive launch offers the sign-in itself; this names it.
+func NeedsSignIn(status, verification string) bool {
+	if strings.EqualFold(strings.TrimSpace(verification), "failed") {
+		return true
+	}
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "missing", "upload_required", "invalid":
+		return true
+	}
+	return false
+}
+
+// SettingsNeed is the item for native settings the wrapper could not read:
+// nothing repairs them on the next run, so the operator has to look.
+func SettingsNeed(prefix string) NeedItem {
+	return NeedItem{Text: "Native settings could not be read", Command: strOr(CleanInline(prefix), "cdx") + " doctor", Tone: ToneWarn, Covers: "config"}
+}
+
+// RetriesNote is the HealthDot note of a check that failed this run and is
+// retried on the next one: information, not a warning.
+const RetriesNote = "retries"
+
+// runRemedy finds "…; run `cmd` …" in a caller's result sentence.
+var runRemedy = regexp.MustCompile("(?i)[;.]\\s*run\\s+`([^`]+)`")
+
+// blockingNeed turns the caller's blocking result sentence into the first
+// Needs-you item: "API unreachable; run `cdx doctor`." reads "API
+// unreachable: run cdx doctor". A sentence without such a remedy stays whole,
+// without backticks.
+func blockingNeed(label string) NeedItem {
+	label = CleanInline(label)
+	item := NeedItem{Tone: ToneFail, Covers: "*"}
+	if m := runRemedy.FindStringSubmatchIndex(label); m != nil {
+		item.Text = strings.TrimSpace(label[:m[0]])
+		item.Command = strings.TrimSpace(label[m[2]:m[3]])
+	}
+	if item.Text == "" {
+		item.Text, item.Command = strings.ReplaceAll(label, "`", ""), ""
+	}
+	return item
+}
+
+// needsYou is every item the card shows under "Needs you", most blocking
+// first: the caller's own items, the caller's blocking result, the remedy
+// for each check the operator has to fix, the launch problems, an exhausted
+// quota pool and bypassed permissions. A blocking result explains every
+// failing check, so the checks add no second remedy for the same fault
+// (one fault, one remedy).
 func needsYou(in ScreenInput) []NeedItem {
 	prefix := strOr(CleanInline(in.Prefix), "cdx")
 	items := append([]NeedItem(nil), in.NeedsYou...)
@@ -83,8 +149,16 @@ func needsYou(in ScreenInput) []NeedItem {
 			covered[strings.ToLower(item.Covers)] = true
 		}
 	}
+	if in.ResultTone == ToneFail {
+		// A blocked launch without its own sentence is explained by the
+		// caller's items; either way the checks add nothing.
+		if CleanInline(in.ResultLabel) != "" {
+			items = append(items, blockingNeed(in.ResultLabel))
+		}
+		covered["*"] = true
+	}
 	for _, dot := range in.Dots {
-		if dot.Tone != ToneWarn && dot.Tone != ToneFail || covered[strings.ToLower(CleanInline(dot.Name))] {
+		if covered["*"] || dot.Tone != ToneWarn && dot.Tone != ToneFail || covered[strings.ToLower(CleanInline(dot.Name))] {
 			continue
 		}
 		if item, ok := dotNeed(prefix, dot); ok {
@@ -97,7 +171,7 @@ func needsYou(in ScreenInput) []NeedItem {
 			items = append(items, NeedItem{Text: problem, rank: 150})
 		}
 	}
-	if CleanInline(in.QuotaBlock) != "" {
+	if CleanInline(in.QuotaBlock) != "" && !covered["*"] && !covered["quota"] {
 		items = append(items, NeedItem{Text: "Use another account or wait for the reset", Command: prefix + " accounts", Tone: ToneFail, rank: 200})
 	}
 	if in.BypassPermissions {
@@ -116,7 +190,7 @@ func needsYou(in ScreenInput) []NeedItem {
 
 // checkRank puts the sign-in before everything it unblocks.
 func checkRank(name string) int {
-	for i, known := range []string{"auth", "api", "runner", "config", "skills", "agents", "mcp"} {
+	for i, known := range []string{"auth", "api", "config"} {
 		if strings.EqualFold(CleanInline(name), known) {
 			return i + 1
 		}
@@ -124,13 +198,16 @@ func checkRank(name string) int {
 	return 100
 }
 
-// dotNeed maps one failing core check to its remedy. Launch-only dots
-// (daemon, communicator) carry their own problem text and add nothing here.
+// dotNeed maps one check to the step that fixes it, or to nothing when the
+// check repairs itself. Every remedy here is the doctor, which names the
+// exact cause; launch-only dots (daemon, communicator) carry their own
+// problem text and add nothing here.
 func dotNeed(prefix string, dot HealthDot) (NeedItem, bool) {
 	tone := ToneWarn
 	if dot.Tone == ToneFail {
 		tone = ToneFail
 	}
+	doctor := prefix + " doctor"
 	switch strings.ToLower(CleanInline(dot.Name)) {
 	case "auth":
 		// The check cannot tell a missing provider sign-in from a host the
@@ -139,18 +216,15 @@ func dotNeed(prefix string, dot HealthDot) (NeedItem, bool) {
 		if tone == ToneFail {
 			text = "Sign-in failed"
 		}
-		return NeedItem{Text: text, Command: prefix + " doctor", Tone: tone}, true
+		return NeedItem{Text: text, Command: doctor, Tone: tone}, true
 	case "api":
-		return NeedItem{Text: "The orchestrator is not reachable", Command: prefix + " doctor", Tone: tone}, true
-	case "runner":
-		return NeedItem{Text: "The credential check failed", Command: prefix + " doctor", Tone: tone}, true
+		return NeedItem{Text: "The orchestrator is not reachable", Command: doctor, Tone: tone}, true
 	case "config":
+		// A config that did not sync is retried on the next run; only one
+		// that cannot be used at all needs the operator.
 		if tone == ToneFail {
-			return NeedItem{Text: "The wrapper config cannot be used", Command: prefix + " doctor", Tone: tone}, true
+			return NeedItem{Text: "The wrapper config cannot be used", Command: doctor, Tone: tone}, true
 		}
-		return NeedItem{Text: "Managed config is out of date", Command: prefix + " sync", Tone: tone}, true
-	case "skills", "agents", "mcp":
-		return NeedItem{Text: sectionLabel(dot.Name) + " did not sync", Command: prefix + " sync", Tone: tone}, true
 	}
 	return NeedItem{}, false
 }
@@ -167,4 +241,48 @@ func dedupeNeeds(items []NeedItem) []NeedItem {
 		out = append(out, item)
 	}
 	return out
+}
+
+// Verdict is the card's verdict and its Needs-you list, the one answer every
+// caller uses: the card, --minimal, and a command's exit status.
+func Verdict(in ScreenInput) (Tone, []NeedItem) {
+	in = applyLaunch(normalizeScreen(in))
+	needs := needsYou(in)
+	return verdictOf(in, needs), needs
+}
+
+// verdictOf is the card's verdict: Blocked when something blocks the launch,
+// Needs attention when anything else waits for the operator, Ready
+// otherwise. The caller's own tone counts only when it blocks.
+func verdictOf(in ScreenInput, needs []NeedItem) Tone {
+	if in.ResultTone == ToneFail {
+		return ToneFail
+	}
+	tone := ToneOK
+	for _, item := range needs {
+		if item.tone() == ToneFail {
+			return ToneFail
+		}
+		tone = ToneWarn
+	}
+	return tone
+}
+
+// verdictSentence is the one sentence that explains the verdict: the first
+// next step when something needs the operator, otherwise the caller's result
+// as information, then the bare verdict.
+func verdictSentence(in ScreenInput, tone Tone, needs []NeedItem) string {
+	if tone != ToneOK && len(needs) > 0 {
+		return needs[0].sentence()
+	}
+	if label := CleanInline(in.ResultLabel); label != "" {
+		return label
+	}
+	switch tone {
+	case ToneWarn:
+		return "Needs attention."
+	case ToneFail:
+		return "Blocked."
+	}
+	return "Ready to launch."
 }

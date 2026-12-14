@@ -68,15 +68,15 @@ func doctorFailReport(engine, prefix, version string) cdx.DoctorReport {
 // applyStatusRed turns the boot card input into a failing `status`: red
 // health dots, exhausted quota with its block line, a pool of accounts.
 func applyStatusRed(in *cdx.ScreenInput, prefix string) {
-	in.WrapperTone = cdx.ToneWarn
+	in.WrapperTone = cdx.ToneDim
 	in.WrapperTarget = "0.9.254"
-	in.CodexTone = cdx.ToneWarn
+	in.CodexTone = cdx.ToneDim
 	for i := range in.Dots {
 		switch in.Dots[i].Name {
 		case "api", "auth":
 			in.Dots[i].Tone = cdx.ToneFail
-		case "runner", "config":
-			in.Dots[i].Tone = cdx.ToneWarn
+		case "config":
+			in.Dots[i].Tone, in.Dots[i].Note = cdx.ToneDim, terminalui.RetriesNote
 		}
 		in.Dots[i].Updated = false
 	}

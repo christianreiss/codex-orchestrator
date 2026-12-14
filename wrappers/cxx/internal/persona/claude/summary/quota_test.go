@@ -116,7 +116,7 @@ func TestClaudeQuotaHighUsageRemainsAdvisoryUnderHardFail(t *testing.T) {
 		Status: "valid", QuotaHardFail: true, QuotaLimitPercent: &limit,
 		ClaudeUsage: &orchestrator.ClaudeUsageSnapshot{Status: "ok", FetchedAt: time.Now().Format(time.RFC3339), FiveHourUsed: &used},
 	}})
-	if got.QuotaBlock != "" || got.QuotaWarn == "" || got.ResultTone != ui.ToneWarn || !strings.Contains(got.QuotaWarn, "advisory only") || strings.Contains(got.ResultLabel, "blocked") {
+	if got.QuotaBlock != "" || got.QuotaWarn == "" || ui.Verdict(got) != ui.ToneOK || !strings.Contains(got.QuotaWarn, "advisory only") || strings.Contains(got.ResultLabel, "blocked") {
 		t.Fatalf("Claude quota refused launch: %+v", got)
 	}
 }

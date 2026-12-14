@@ -6,13 +6,13 @@
 │ 1.3K calls                                             │
 │                                                        │
 │ Quota ──────────────────────────────────────────────── │
-│ 5h           32%  ███████────┃──────────  reset 2h 18m │
-│ weekly       64%  ██████████┃███▏───────  reset 4 days │
+│ 5-hour       32%  ███████────┃──────────  reset 2h 18m │
+│ Weekly       64%  ██████████┃███▏───────  reset 4 days │
 │                                                        │
 │ Activity ───────────────────────────────────────────── │
 │ running here 1    hosts in the last 30 min 8           │
 │                                                        │
 │ System ─────────────────────────────────────────────── │
-│ ✓ 6 checks passed  ·  agents updated  ·  codex 0.144.1 │
+│ ✓ 5 checks passed  ·  agents updated  ·  codex 0.144.1 │
 │   wrapper 0.8.0                                        │
 ╰────────────────────────────────────────────────────────╯

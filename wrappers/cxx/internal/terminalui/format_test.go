@@ -139,7 +139,9 @@ func TestProjectETA(t *testing.T) {
 	}
 }
 
-func TestFormatQuotaLinesHonorProjectionTone(t *testing.T) {
+// A forecast is advisory and the window resets by itself: whatever tone a
+// caller passes, the note is quiet information (operator rule, needs.go).
+func TestFormatQuotaLinesKeepForecastQuiet(t *testing.T) {
 	caps := Caps{
 		Palette:   Palette{Bold: "\x1b[1m", Dim: "\x1b[2m", Reset: "\x1b[0m", Green: "\x1b[32m", Orange: "\x1b[33m", Red: "\x1b[31m", OK: "\x1b[32m", Warn: "\x1b[33m", Fail: "\x1b[31m"},
 		BannerSym: BannerGlyphs{BarFill: "#", BarEmpty: "-"},
@@ -149,8 +151,8 @@ func TestFormatQuotaLinesHonorProjectionTone(t *testing.T) {
 		want string
 	}{
 		{tone: ToneDim, want: "\x1b[2mforecast ~47% at reset\x1b[0m"},
-		{tone: ToneWarn, want: "\x1b[33m\x1b[1mforecast ~47% at reset\x1b[0m"},
-		{tone: ToneFail, want: "\x1b[31m\x1b[1mforecast ~47% at reset\x1b[0m"},
+		{tone: ToneWarn, want: "\x1b[2mforecast ~47% at reset\x1b[0m"},
+		{tone: ToneFail, want: "\x1b[2mforecast ~47% at reset\x1b[0m"},
 	} {
 		line := strings.Join(formatQuotaLines(caps, QuotaRow{Label: "5h", Used: 20, Projection: "~47% at reset", ProjectionTone: tc.tone}, 80), "\n")
 		if !strings.Contains(line, tc.want) {

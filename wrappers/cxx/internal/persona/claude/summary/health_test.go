@@ -18,8 +18,9 @@ func TestHealthUsesNormalizedAuthAndVerificationEvidence(t *testing.T) {
 	}{
 		{name: "offline casing", status: " OFFLINE ", wantAPI: ui.ToneFail, wantAuth: ui.ToneFail},
 		{name: "valid casing", status: " VALID ", verification: "verified", wantAPI: ui.ToneOK, wantAuth: ui.ToneOK},
-		{name: "unknown verification", status: "valid", verification: "unknown", wantAPI: ui.ToneOK, wantAuth: ui.ToneWarn},
-		{name: "pending verification", status: "valid", verification: "pending", wantAPI: ui.ToneOK, wantAuth: ui.ToneWarn},
+		// The server re-checks on its own: not verified yet, never a warning.
+		{name: "unknown verification", status: "valid", verification: "unknown", wantAPI: ui.ToneOK, wantAuth: ui.ToneDim},
+		{name: "pending verification", status: "valid", verification: "pending", wantAPI: ui.ToneOK, wantAuth: ui.ToneDim},
 		{name: "failed verification", status: "valid", verification: "failed", wantAPI: ui.ToneOK, wantAuth: ui.ToneFail},
 		{name: "approval pending", status: "insecure_pending", wantAPI: ui.ToneOK, wantAuth: ui.ToneWarn},
 		{name: "local write failure", status: "valid", verification: "verified", authErr: errors.New("auth write failed"), wantAPI: ui.ToneOK, wantAuth: ui.ToneFail},
@@ -44,14 +45,18 @@ func TestUnprobedResourcesDoNotClaimAllSystemsOperational(t *testing.T) {
 	}
 }
 
+// Bypassed permissions are a Needs-you item of their own; a partial sync
+// beside them stays information with its retries note.
 func TestPermissionBypassDoesNotHidePartialSync(t *testing.T) {
 	withClaudeVersion(t, "1.0.0")
 	got := Build(context.Background(), Inputs{WrapperVersion: "1.0.0", BypassPermissions: true,
 		Auth:       &orchestrator.AuthRetrieveResponse{Status: "valid"},
 		SkillsSync: ResourceSync{Checked: true, Err: errors.New("skill write failed")},
 	})
-	if got.ResultTone != ui.ToneWarn || !strings.Contains(got.ResultLabel, "resource sync incomplete") || !strings.Contains(got.ResultLabel, "Permission prompts bypassed") {
-		t.Fatalf("permission badge hid partial sync: %q %q", got.ResultTone, got.ResultLabel)
+	var out strings.Builder
+	ui.PrintMinimalScreen(&out, got)
+	if ui.Verdict(got) != ui.ToneWarn || !strings.Contains(out.String(), "skills=retries") || !strings.Contains(out.String(), "bypass permissions active") {
+		t.Fatalf("permission badge hid partial sync: %q\n%s", ui.Verdict(got), out.String())
 	}
 }
 

@@ -3,4 +3,4 @@ result | Managed state is current. Ready to launch.
 quota | 5h=32% | reset=2h 18m | elapsed=54%
 quota | weekly=64% | reset=4 days | elapsed=50%
 activity | local procs=1 | hosts 30m=8
-health | api=ok | auth=ok | runner=ok | agents=updated | config=ok | skills=ok
+health | api=ok | auth=ok | agents=updated | config=ok | skills=ok

@@ -1495,7 +1495,7 @@ func cmdStatus(ctx context.Context, cfg *config.Config, wrapperVersion string, s
 			fmt.Fprintln(stdout, line)
 		}
 	}
-	if state.ResultTone == ui.ToneFail {
+	if ui.Verdict(state) == ui.ToneFail {
 		return 1
 	}
 	return 0

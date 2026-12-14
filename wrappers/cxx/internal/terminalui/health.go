@@ -18,16 +18,21 @@ const (
 
 // HealthDot is one entry in the health row.
 type HealthDot struct {
-	Name    string // "api", "auth", "skills", "mcp", "runner"
+	Name    string // "api", "auth", "skills", "mcp", "config"
 	Tone    Tone
 	Updated bool // true => render an "updated this run" marker (↑)
+	// Note is a word after the name for a check that is information rather
+	// than a verdict ("retries": it failed this run and repairs itself on the
+	// next one). It also replaces the --minimal health word. Use it with
+	// ToneDim; it never raises the card (needs.go).
+	Note string
 }
 
 // PrintHealthRow renders a shape-and-colour encoded health summary. Colour is
 // never the only signal: OK, warning, and failure use different glyphs, while
 // an update is a separate suffix that cannot hide a failure.
-// Dots whose Name is empty are skipped (so callers can elide e.g. "runner"
-// when there is no runner data).
+// Dots whose Name is empty are skipped (so callers can elide a check that
+// has no data).
 func PrintHealthRow(w io.Writer, caps Caps, dots []HealthDot) {
 	pieces := make([]string, 0, len(dots))
 	for _, d := range dots {
@@ -60,6 +65,9 @@ func buildDot(caps Caps, d HealthDot) string {
 	}
 	glyph := toneSymbol(caps, d.Tone, false)
 	result := col + glyph + caps.Palette.Reset + " " + CleanInline(d.Name)
+	if note := CleanInline(d.Note); note != "" {
+		result += caps.Palette.Dim + " " + note + caps.Palette.Reset
+	}
 	if d.Updated {
 		result += caps.Palette.Dim + " " + toneSymbol(caps, ToneOK, true) + caps.Palette.Reset
 	}

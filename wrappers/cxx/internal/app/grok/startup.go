@@ -14,7 +14,6 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/accountpool"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/codex"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/consolelink"
 	native "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/grok"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/modelpolicy"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/nativeargs"
@@ -189,11 +188,12 @@ func startupScreen(in startupInput) terminalui.ScreenInput {
 			}
 			if target != "" && target != "latest" && target != in.EngineVersion &&
 				(in.EngineVersion == "" || v.ClientVersionEnforceExact || codex.SemverGT(target, in.EngineVersion)) {
-				ui.EngineTarget, ui.EngineTone = target, terminalui.ToneWarn
+				// An update is information: it installs itself (terminalui/needs.go).
+				ui.EngineTarget, ui.EngineTone = target, terminalui.ToneDim
 			}
 			if target := stringValue(v.WrapperVersion); target != "" && target != in.WrapperVersion &&
 				(in.WrapperVersion == "" || in.WrapperVersion == "dev" || in.WrapperVersion == "unknown" || codex.SemverGT(target, in.WrapperVersion)) {
-				ui.WrapperTarget, ui.WrapperTone = target, terminalui.ToneWarn
+				ui.WrapperTarget, ui.WrapperTone = target, terminalui.ToneDim
 			}
 		}
 	}
@@ -202,7 +202,7 @@ func startupScreen(in startupInput) terminalui.ScreenInput {
 		ui.ResultLabel, ui.ResultTone = "Grok missing or unavailable; run `cgx update`.", terminalui.ToneFail
 	}
 	if strings.TrimSpace(in.WrapperVersion) == "" || in.WrapperVersion == "dev" || in.WrapperVersion == "unknown" {
-		ui.WrapperTone = terminalui.ToneWarn
+		ui.WrapperTone = terminalui.ToneDim
 	}
 
 	apiTone, authTone := terminalui.ToneOK, terminalui.ToneOK
@@ -216,10 +216,11 @@ func startupScreen(in startupInput) terminalui.ScreenInput {
 	if !authUsable(in.Auth, in.AuthErr) {
 		authTone = terminalui.ToneFail
 		ui.ResultLabel, ui.ResultTone = "Subscription auth unavailable; run `cgx login`.", terminalui.ToneFail
-		if status := orchestrator.InsecureStatusFromError(in.AuthErr); status == "insecure" {
-			ui.ResultLabel = "Insecure host approval pending; enable this host window at " + consolelink.Place() + "."
-		} else if status == "insecure-denied" {
-			ui.ResultLabel = "Insecure host approval was denied."
+		// An access request is answered in the console or on the phone; the
+		// item says so, and the blocked verdict needs no sentence of its own.
+		if item, ok := terminalui.AccessNeedForStatus(orchestrator.InsecureStatusFromError(in.AuthErr), ui.HostFQDN); ok {
+			ui.NeedsYou = append(ui.NeedsYou, item)
+			ui.ResultLabel = ""
 		}
 	}
 	if in.VersionErr != nil {
@@ -235,22 +236,11 @@ func startupScreen(in startupInput) terminalui.ScreenInput {
 	if !in.StatusOnly {
 		ui.Dots = append(ui.Dots, resourceDot("skills", in.Sync.Skills), resourceDot("config", in.Sync.Config))
 	}
-	runnerTone := terminalui.ToneDim
-	if in.Auth != nil && in.Auth.Versions != nil && in.Auth.Versions.RunnerState != nil {
-		switch strings.ToLower(stringValue(in.Auth.Versions.RunnerState)) {
-		case "ok", "fresh", "verified":
-			runnerTone = terminalui.ToneOK
-		default:
-			runnerTone = terminalui.ToneWarn
-		}
-	}
-	// A rendered MCP entry is configuration evidence, not a connectivity probe.
-	ui.Dots = append(ui.Dots, terminalui.HealthDot{Name: "runner", Tone: runnerTone}, terminalui.HealthDot{Name: "mcp", Tone: terminalui.ToneDim})
-	if runnerTone == terminalui.ToneWarn || ui.EngineTone == terminalui.ToneWarn || ui.WrapperTone == terminalui.ToneWarn {
-		if ui.ResultTone != terminalui.ToneFail {
-			ui.ResultLabel, ui.ResultTone = "Ready with warnings; run `cgx doctor` for details.", terminalui.ToneWarn
-		}
-	}
+	// No runner dot: versions.runner_state carries the fleet's credential
+	// verdict for the engine, which a host user cannot fix (see
+	// docs/terminal-design.md, "Credential check"). A rendered MCP entry is
+	// configuration evidence, not a connectivity probe.
+	ui.Dots = append(ui.Dots, terminalui.HealthDot{Name: "mcp", Tone: terminalui.ToneDim})
 	if in.Sync.Concurrent {
 		ui.ConcurrentNote = "Managed content sync paused; subscription auth freshness remains active."
 		if ui.ResultTone == terminalui.ToneOK {
@@ -260,7 +250,7 @@ func startupScreen(in startupInput) terminalui.ScreenInput {
 	var prefsErr error
 	ui.Model, ui.Effort, prefsErr = startupPreferences(in)
 	if prefsErr != nil && ui.ResultTone != terminalui.ToneFail {
-		ui.ResultLabel, ui.ResultTone = "Native settings could not be read; run `cgx doctor`.", terminalui.ToneWarn
+		ui.NeedsYou = append(ui.NeedsYou, terminalui.SettingsNeed("cgx"))
 		if !in.StatusOnly {
 			for i := range ui.Dots {
 				if ui.Dots[i].Name == "config" {
@@ -313,10 +303,12 @@ func resourceDot(name string, state resourceSync) terminalui.HealthDot {
 	if state.Checked {
 		tone = terminalui.ToneOK
 	}
+	note := ""
 	if state.Failed {
-		tone = terminalui.ToneWarn
+		// Retried on the next run: information, not a warning.
+		tone, note = terminalui.ToneDim, terminalui.RetriesNote
 	}
-	return terminalui.HealthDot{Name: name, Tone: tone, Updated: state.Checked && state.Updated}
+	return terminalui.HealthDot{Name: name, Tone: tone, Updated: state.Checked && state.Updated, Note: note}
 }
 
 func startupPreferences(in startupInput) (string, string, error) {

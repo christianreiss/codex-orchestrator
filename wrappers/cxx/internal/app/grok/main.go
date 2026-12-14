@@ -897,12 +897,12 @@ func status(ctx context.Context, cfg *config.Config, client *orchestrator.Client
 			caps = terminalui.MinimalCaps(caps)
 		}
 		terminalui.PrintDoctor(stdout, caps, report)
-		if screen.ResultTone == terminalui.ToneFail || report.Result.Tone == terminalui.ToneFail {
+		if verdictBlocked(screen) || report.Result.Tone == terminalui.ToneFail {
 			return errors.New("Grok doctor checks failed")
 		}
 		return nil
 	}
-	if screen.ResultTone == terminalui.ToneFail {
+	if verdictBlocked(screen) {
 		return errors.New("Grok status checks failed")
 	}
 	return nil
@@ -942,4 +942,11 @@ func loginConflictMetadata(raw []byte) (int64, int64) {
 }
 func uninstall(ctx context.Context, cfg *config.Config, client *orchestrator.Client, stdout, stderr io.Writer) error {
 	return accessonly.Uninstall(ctx, core, client, stdout, stderr)
+}
+
+// verdictBlocked is the card's own verdict (terminalui.Verdict), so the exit
+// status never disagrees with what the card says.
+func verdictBlocked(screen terminalui.ScreenInput) bool {
+	tone, _ := terminalui.Verdict(screen)
+	return tone == terminalui.ToneFail
 }

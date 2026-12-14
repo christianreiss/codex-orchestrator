@@ -18,14 +18,14 @@ func richCard(in ScreenInput, columns int) string {
 }
 
 func TestNeedsYouListsTheFirstFixFirst(t *testing.T) {
-	in := ScreenInput{Prefix: "clx", EngineName: "claude", ResultTone: ToneFail, ResultLabel: "Authentication was rejected. Restore credentials before launching.",
-		Dots: []HealthDot{{Name: "config", Tone: ToneWarn}, {Name: "api", Tone: ToneFail}, {Name: "auth", Tone: ToneFail}, {Name: "skills", Tone: ToneOK}}}
+	in := ScreenInput{Prefix: "clx", EngineName: "claude",
+		Dots: []HealthDot{{Name: "config", Tone: ToneFail}, {Name: "api", Tone: ToneFail}, {Name: "auth", Tone: ToneFail}, {Name: "skills", Tone: ToneDim, Note: RetriesNote}}}
 	got := needsYou(in)
 	var texts []string
 	for _, item := range got {
 		texts = append(texts, item.sentence())
 	}
-	want := []string{"Sign-in failed: run clx doctor", "The orchestrator is not reachable: run clx doctor", "Managed config is out of date: run clx sync"}
+	want := []string{"Sign-in failed: run clx doctor", "The orchestrator is not reachable: run clx doctor", "The wrapper config cannot be used: run clx doctor"}
 	if strings.Join(texts, "|") != strings.Join(want, "|") {
 		t.Fatalf("needs you = %q, want %q", texts, want)
 	}
@@ -45,7 +45,7 @@ func TestNeedsYouSectionOnlyWhenSomethingWaits(t *testing.T) {
 		t.Fatalf("a ready card has a Needs you section:\n%s", card)
 	}
 	card := richCard(goldenScreen("clx", "claude", true), 80)
-	if !strings.Contains(card, "Needs you") || !strings.Contains(card, "× Sign-in failed: run clx doctor") {
+	if !strings.Contains(card, "Needs you  1. × Sign in again: run clx login") {
 		t.Fatalf("a blocked card lacks its Needs you items:\n%s", card)
 	}
 }
@@ -66,7 +66,7 @@ func TestCardKeepsTheConsoleOrder(t *testing.T) {
 
 func TestSystemIsOneLineUntilSomethingIsWrong(t *testing.T) {
 	quiet := richCard(goldenScreen("cdx", "codex", false), 80)
-	if !strings.Contains(quiet, "6 checks passed") || strings.Contains(quiet, "✓ api") {
+	if !strings.Contains(quiet, "5 checks passed") || strings.Contains(quiet, "✓ api") {
 		t.Fatalf("a quiet system is not folded:\n%s", quiet)
 	}
 	lines := strings.Split(quiet, "\n")
@@ -76,7 +76,7 @@ func TestSystemIsOneLineUntilSomethingIsWrong(t *testing.T) {
 		}
 	}
 	loud := richCard(goldenScreen("clx", "claude", true), 80)
-	for _, want := range []string{"× api", "× auth", "! config", "✓ runner"} {
+	for _, want := range []string{"✓ api", "× auth", "config retries"} {
 		if !strings.Contains(loud, want) {
 			t.Fatalf("a failing system hides %q:\n%s", want, loud)
 		}
@@ -117,11 +117,17 @@ func TestQuotaFillIsColouredByConsequence(t *testing.T) {
 	if line := fill(40); !strings.Contains(line, info) || strings.Contains(line, ok) {
 		t.Fatalf("room left must be the primary blue, not success green: %q", line)
 	}
-	if line := fill(85); !strings.Contains(line, warn) {
-		t.Fatalf("a hot window must be the warning colour: %q", line)
+	// Near the limit resets by itself: still the primary blue, never the
+	// warning colour (operator rule).
+	if line := fill(85); !strings.Contains(line, info) || strings.Contains(line, warn) {
+		t.Fatalf("a hot window must stay information: %q", line)
 	}
-	if line := fill(100); !strings.Contains(line, fail) {
-		t.Fatalf("the limit must be the failure colour: %q", line)
+	if line := fill(100); !strings.Contains(line, info) || strings.Contains(line, fail) || !strings.Contains(StripANSI(line), "at limit") {
+		t.Fatalf("a full window with room elsewhere is information, said in words: %q", line)
+	}
+	blocked := strings.Join(formatQuotaLines(caps, QuotaRow{Label: "5h", Used: 100, NoRoom: true}, 70), "")
+	if !strings.Contains(blocked, fail) {
+		t.Fatalf("a full window with no room left must be the failure colour: %q", blocked)
 	}
 }
 
@@ -140,13 +146,13 @@ func TestMinimalOrderPutsTheVerdictFirstAndKeepsRecordsWhole(t *testing.T) {
 		if !compactRecord.MatchString(line) {
 			t.Fatalf("not a whole record: %q", line)
 		}
-		sawNeeds = sawNeeds || strings.HasPrefix(line, "needs you | ")
+		sawNeeds = sawNeeds || strings.HasPrefix(line, "needs_you | ")
 		sawHealth = sawHealth || strings.HasPrefix(line, "health | ")
 	}
 	if !sawNeeds || !sawHealth {
 		t.Fatalf("missing needs you or health record:\n%s", out.String())
 	}
-	if strings.Index(out.String(), "needs you |") > strings.Index(out.String(), "quota |") || strings.Index(out.String(), "activity |") > strings.Index(out.String(), "health |") {
+	if strings.Index(out.String(), "needs_you |") > strings.Index(out.String(), "quota |") || strings.Index(out.String(), "activity |") > strings.Index(out.String(), "health |") {
 		t.Fatalf("records are out of the console's order:\n%s", out.String())
 	}
 }
@@ -164,5 +170,93 @@ func TestCallerItemCoversTheGenericRemedy(t *testing.T) {
 	}
 	if _, ok := AccessNeedForStatus("valid", "ws01"); ok {
 		t.Fatal("a valid status needs nothing")
+	}
+}
+
+// The operator rule: what repairs itself or expires is information. None of
+// it enters Needs you or raises the verdict, on the card or in --minimal.
+func TestSelfRepairingStatesStayReady(t *testing.T) {
+	in := goldenScreen("cdx", "codex", false)
+	in.Insecure = true                                        // an open access window expires by itself
+	in.WrapperTone, in.WrapperTarget = ToneDim, "0.9.300"     // an update installs itself
+	in.EngineTone, in.EngineTarget = ToneDim, "0.145.0"       // so does the CLI
+	in.Dots[1].Tone = ToneDim                                 // a credential the server re-checks
+	in.Dots[3].Tone, in.Dots[3].Note = ToneDim, RetriesNote   // a config sync that retries
+	in.QuotaRows[0].Used = 97                                 // near and past the limit, room elsewhere
+	in.QuotaWarn = "5h quota high (97% used); advisory only." // pace and near-quota
+	in.QuotaRows[0].Projection, in.QuotaRows[0].ProjectionTone = "~130% at reset", ToneFail
+	tone, needs := Verdict(in)
+	if tone != ToneOK || len(needs) != 0 {
+		t.Fatalf("self-repairing state raised the verdict: %q %+v", tone, needs)
+	}
+	card := richCard(in, 80)
+	if strings.Contains(card, "Needs you") || !strings.Contains(card, "✓ Ready") || strings.Contains(card, "!") {
+		t.Fatalf("a self-repairing card warns:\n%s", card)
+	}
+	var out bytes.Buffer
+	PrintMinimalScreen(&out, in)
+	if !strings.Contains(out.String(), "status=ready") || strings.Contains(out.String(), "warning |") || strings.Contains(out.String(), "needs_you |") || !strings.Contains(out.String(), "config=retries") || !strings.Contains(out.String(), "notice | 5h quota high") {
+		t.Fatalf("--minimal warns about a self-repairing state:\n%s", out.String())
+	}
+}
+
+// One fault, one remedy: a blocking result that names its command is the only
+// step; the generic doctor remedies of the same failure are not added.
+func TestOneFaultOneRemedy(t *testing.T) {
+	in := ScreenInput{Prefix: "cdx", ResultTone: ToneFail, ResultLabel: "API unreachable; run `cdx doctor`.",
+		Dots: []HealthDot{{Name: "api", Tone: ToneFail}, {Name: "auth", Tone: ToneFail}, {Name: "config", Tone: ToneFail}}}
+	tone, needs := Verdict(in)
+	if tone != ToneFail || len(needs) != 1 || needs[0].sentence() != "API unreachable: run cdx doctor" {
+		t.Fatalf("one fault, one remedy: %q %+v", tone, needs)
+	}
+	var out bytes.Buffer
+	PrintMinimalScreen(&out, in)
+	if strings.Count(out.String(), "run cdx") != 2 || strings.Contains(out.String(), "sync") {
+		t.Fatalf("--minimal repeats or mixes remedies:\n%s", out.String())
+	}
+}
+
+// --minimal names each Needs-you item in its own needs_you record, and
+// status= follows the same list as the card.
+func TestMinimalNeedsYouRecords(t *testing.T) {
+	in := goldenScreen("cdx", "codex", false)
+	in.NeedsYou = []NeedItem{AccessRequestNeed("ws01.example.net")}
+	var out bytes.Buffer
+	PrintMinimalScreen(&out, in)
+	got := out.String()
+	if !strings.Contains(got, "cdx | status=attention") || !strings.Contains(got, "needs_you | ws01.example.net is asking for access") {
+		t.Fatalf("needs_you records:\n%s", got)
+	}
+}
+
+// A runner dot is gone from every builder; a stray one from an old caller
+// is never a warning, whatever its value.
+func TestHealthHasNoRunnerRemedy(t *testing.T) {
+	for _, tone := range []Tone{ToneOK, ToneDim, ToneWarn, ToneFail, ""} {
+		in := ScreenInput{Prefix: "cdx", Dots: []HealthDot{{Name: "runner", Tone: tone}}}
+		if _, needs := Verdict(in); len(needs) != 0 {
+			t.Fatalf("runner %q produced %+v", tone, needs)
+		}
+	}
+}
+
+func TestNeedsSignIn(t *testing.T) {
+	for _, tc := range []struct {
+		status, verification string
+		want                 bool
+	}{
+		{"valid", "verified", false},
+		{"valid", "pending", false},
+		{"valid", "unknown", false},
+		{"outdated", "", false},
+		{"valid", "failed", true},
+		{" MISSING ", "", true},
+		{"upload_required", "", true},
+		{"invalid", "", true},
+		{"insecure_pending", "", false},
+	} {
+		if got := NeedsSignIn(tc.status, tc.verification); got != tc.want {
+			t.Errorf("NeedsSignIn(%q, %q) = %t, want %t", tc.status, tc.verification, got, tc.want)
+		}
 	}
 }

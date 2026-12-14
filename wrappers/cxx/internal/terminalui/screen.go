@@ -104,16 +104,12 @@ func (l *LaunchInfo) AddProblem(text string) {
 	}
 }
 
-// applyLaunch folds launch dots into the health row and escalates an OK
-// verdict when a launch component reported a problem.
+// applyLaunch folds launch dots into the health row. A launch problem is a
+// Needs-you item of its own (needs.go), which is what raises the verdict.
 func applyLaunch(in ScreenInput) ScreenInput {
 	if len(in.Launch.Dots) > 0 {
 		in.Dots = append(append([]HealthDot(nil), in.Dots...), in.Launch.Dots...)
 		in.Launch.Dots = nil // idempotent: the rich renderer falls back to minimal
-	}
-	if len(in.Launch.Problems) > 0 && (in.ResultTone == "" || in.ResultTone == ToneOK) {
-		// The success label would contradict the problem lines below it.
-		in.ResultTone, in.ResultLabel = ToneWarn, ""
 	}
 	return in
 }
@@ -139,10 +135,11 @@ func printBootScreen(w io.Writer, in ScreenInput, caps Caps) {
 	}
 
 	// The card reads in the console's order (docs/terminal-design.md): the
-	// verdict with its first next step, what needs you, quota, activity, and
-	// the system last, folded into one line while nothing is wrong.
-	resultTone := verdictTone(in)
+	// verdict, what needs you as a numbered list of next steps, quota,
+	// activity, and the system last, folded into one line while nothing is
+	// wrong. The verdict comes from the Needs-you list (needs.go).
 	needs := needsYou(in)
+	resultTone := verdictOf(in, needs)
 	c := newNebulaFrame(w, caps)
 	c.animate = in.Animate
 	reset := caps.Palette.Reset
@@ -157,7 +154,14 @@ func printBootScreen(w io.Writer, in ScreenInput, caps Caps) {
 
 	c.top()
 	c.line(joinSides(brand, outcome, c.inner, caps))
-	renderToneTextLimited(c, resultTone, verdictSentence(in, resultTone, needs), 3)
+	if len(needs) > 0 {
+		// The steps are the verdict's sentence: the first one sits right
+		// under the verdict (line 3 of the card, TD-1), and nothing repeats
+		// it. The section's name leads its first line instead of a rule.
+		renderNeeds(c, needs)
+	} else {
+		renderToneTextLimited(c, sentenceTone(in), verdictSentence(in, resultTone, needs), 3)
+	}
 	if meta := packSeparatedPieces(contextPieces(in), c.inner, richSeparator(caps)); len(meta) > 0 {
 		c.line("")
 		for _, line := range meta {
@@ -174,14 +178,10 @@ func printBootScreen(w io.Writer, in ScreenInput, caps Caps) {
 		renderToneText(c, ToneDim, policy)
 	}
 
-	if len(needs) > 0 {
-		c.divider("Needs you")
-		renderNeeds(c, needs)
-	}
-
 	if len(in.QuotaRows) > 0 || len(in.QuotaAccounts) > 0 || in.QuotaNote != "" || !in.QuotaPace.Empty() || in.QuotaWarn != "" || in.QuotaBlock != "" {
 		c.divider("Quota")
 		for _, row := range in.QuotaRows {
+			row.NoRoom = in.QuotaBlock != ""
 			for _, line := range formatQuotaLines(caps, row, c.inner) {
 				c.line(line)
 			}
@@ -196,7 +196,8 @@ func printBootScreen(w io.Writer, in ScreenInput, caps Caps) {
 			renderToneText(c, ToneDim, "Pace: "+in.QuotaPace.Line)
 		}
 		if in.QuotaWarn != "" {
-			renderToneText(c, ToneWarn, in.QuotaWarn)
+			// Near the limit resets by itself: information, not a warning.
+			renderToneText(c, ToneDim, in.QuotaWarn)
 		}
 		if in.QuotaBlock != "" {
 			renderToneText(c, ToneFail, in.QuotaBlock)
@@ -231,37 +232,14 @@ func printBootScreen(w io.Writer, in ScreenInput, caps Caps) {
 	}
 }
 
-// verdictTone is the card's overall tone: the caller's result, raised to a
-// warning by bypassed permissions.
-func verdictTone(in ScreenInput) Tone {
-	tone := in.ResultTone
-	if tone == "" {
-		tone = ToneOK
+// sentenceTone is the tone of the verdict sentence while nothing needs the
+// operator: the tick for a plain result, the quiet dot for information such
+// as a paused sync or a caller's note.
+func sentenceTone(in ScreenInput) Tone {
+	if in.Concurrent || in.ResultTone != "" && in.ResultTone != ToneOK {
+		return ToneDim
 	}
-	if in.BypassPermissions && tone != ToneFail {
-		tone = ToneWarn
-	}
-	return tone
-}
-
-// verdictSentence is the one sentence under the title: what the card found
-// and the first next step. A caller's result label is that sentence; without
-// one (a launch problem blanked it) the first thing that needs the operator
-// stands in, then the bare verdict.
-func verdictSentence(in ScreenInput, tone Tone, needs []NeedItem) string {
-	if label := CleanInline(in.ResultLabel); label != "" {
-		return label
-	}
-	if len(needs) > 0 {
-		return needs[0].sentence()
-	}
-	switch tone {
-	case ToneWarn:
-		return "Needs attention."
-	case ToneFail:
-		return "Blocked."
-	}
-	return "Ready to launch."
+	return ToneOK
 }
 
 // contextPieces are the dim facts under the verdict: model, host, lane,
@@ -293,18 +271,29 @@ func activityLabel(label string) string {
 	return label
 }
 
-// renderNeeds lists the items that wait for the operator, the first next step
-// first, each with its tone glyph and its command when it has one.
+// renderNeeds is the Needs-you section: the numbered list of next steps,
+// first fix first. "Needs you  1." leads, every item carries its tone glyph
+// and its command, and continuation lines hang under the text. The number
+// orders the steps, the glyph and word carry the tone, so nothing depends on
+// colour.
 func renderNeeds(c card, items []NeedItem) {
-	for _, item := range items {
-		lead := toneSymbol(c.caps, item.tone(), false) + " "
-		text := item.sentence()
-		available := max(1, c.inner-VisibleWidth(lead))
-		for j, line := range WrapText(text, available) {
+	const lead = "Needs you  "
+	numberWidth := len(lead) + len(fmt.Sprint(len(items))) + 2
+	for i, item := range items {
+		label := strings.Repeat(" ", len(lead))
+		if i == 0 {
+			label = lead
+		}
+		number := PadRight(fmt.Sprintf("%d.", i+1), numberWidth-len(lead))
+		glyph := toneSymbol(c.caps, item.tone(), false) + " "
+		head := c.caps.Palette.Dim + label + c.caps.Palette.Reset + c.caps.Palette.Bold + number + c.caps.Palette.Reset + styleTone(c.caps, item.tone(), glyph)
+		indent := strings.Repeat(" ", numberWidth+VisibleWidth(glyph))
+		available := max(1, c.inner-VisibleWidth(indent))
+		for j, line := range WrapText(item.sentence(), available) {
 			if j == 0 {
-				c.line(styleTone(c.caps, item.tone(), lead) + line)
+				c.line(head + line)
 			} else {
-				c.line(strings.Repeat(" ", VisibleWidth(lead)) + line)
+				c.line(indent + line)
 			}
 		}
 	}
@@ -549,13 +538,8 @@ func PrintMinimalScreen(w io.Writer, in ScreenInput) {
 
 func printMinimalScreen(w io.Writer, in ScreenInput, caps Caps) {
 	in = applyLaunch(normalizeScreen(in))
-	tone := in.ResultTone
-	if tone == "" {
-		tone = ToneOK
-	}
-	if in.BypassPermissions && tone != ToneFail {
-		tone = ToneWarn
-	}
+	needs := needsYou(in)
+	tone := verdictOf(in, needs)
 	fields := []string{"status=" + toneWord(tone)}
 	if in.HostFQDN != "" {
 		fields = append(fields, "host="+PlainInline(in.HostFQDN))
@@ -598,14 +582,12 @@ func printMinimalScreen(w io.Writer, in ScreenInput, caps Caps) {
 
 	// The verdict and its first next step come right after the header, then
 	// what needs the operator, quota and activity; the checks close the output.
-	if in.ResultLabel != "" {
-		printPlainLineLimited(w, caps, "result | "+PlainInline(in.ResultLabel), 3)
-	}
-	for _, item := range needsYou(in) {
+	printPlainLineLimited(w, caps, "result | "+PlainInline(verdictSentence(in, tone, needs)), 3)
+	for _, item := range needs {
 		if isLaunchProblemNeed(in, item) {
 			continue // already printed as its own warning record below
 		}
-		printPlainLineLimited(w, caps, "needs you | "+PlainInline(item.sentence()), 2)
+		printPlainLineLimited(w, caps, "needs_you | "+PlainInline(item.sentence()), 2)
 	}
 	for _, row := range in.QuotaRows {
 		reset := ""
@@ -666,7 +648,8 @@ func printMinimalScreen(w io.Writer, in ScreenInput, caps Caps) {
 		printPlainLine(w, caps, "notice | "+PlainInline(in.ConcurrentNote))
 	}
 	if in.QuotaWarn != "" {
-		printPlainLine(w, caps, "warning | "+PlainInline(in.QuotaWarn))
+		// Near the limit resets by itself: a notice, not a warning.
+		printPlainLine(w, caps, "notice | "+PlainInline(in.QuotaWarn))
 	}
 	if in.QuotaBlock != "" {
 		printPlainLine(w, caps, "blocked | "+PlainInline(in.QuotaBlock))
@@ -701,6 +684,9 @@ func minimalVersion(current, target string) string {
 }
 
 func healthWord(dot HealthDot) string {
+	if note := PlainInline(dot.Note); note != "" {
+		return strings.ReplaceAll(note, " ", "_")
+	}
 	if dot.Updated && dot.Tone == ToneOK {
 		return "updated"
 	}

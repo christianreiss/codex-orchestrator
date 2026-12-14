@@ -85,6 +85,14 @@ func sharedScreen(in ScreenInput) terminalui.ScreenInput {
 		Launch:         in.Launch,
 	}
 }
+
+// Verdict is the card's verdict (terminalui.Verdict): what an exit status
+// follows.
+func Verdict(in ScreenInput) Tone {
+	tone, _ := terminalui.Verdict(sharedScreen(in))
+	return tone
+}
+
 func PrintBootScreen(w io.Writer, in ScreenInput) { terminalui.PrintBootScreen(w, sharedScreen(in)) }
 func PrintMinimalScreen(w io.Writer, in ScreenInput) {
 	terminalui.PrintMinimalScreen(w, sharedScreen(in))

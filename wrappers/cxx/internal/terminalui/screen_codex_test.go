@@ -137,7 +137,8 @@ func TestRichConcurrentScreenKeepsHealthAtAGlance(t *testing.T) {
 	var buf bytes.Buffer
 	printBootScreen(&buf, ScreenInput{
 		Concurrent: true, ConcurrentNote: "Managed content sync paused; auth freshness remains active.",
-		Dots:        []HealthDot{{Name: "api", Tone: ToneOK}, {Name: "auth", Tone: ToneWarn}},
+		// The local auth write waits for the other session: information.
+		Dots:        []HealthDot{{Name: "api", Tone: ToneOK}, {Name: "auth", Tone: ToneDim}},
 		ResultLabel: "Managed content sync paused; auth freshness remains active.",
 	}, caps)
 	plain := StripANSI(buf.String())

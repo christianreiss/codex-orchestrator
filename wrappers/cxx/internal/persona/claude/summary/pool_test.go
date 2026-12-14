@@ -69,10 +69,12 @@ func TestPoolWithHeadroomListsAccountsWithoutQuotaAttention(t *testing.T) {
 	}
 }
 
-func TestFullPoolKeepsTheQuotaWarning(t *testing.T) {
+// A full pool keeps its note in words; it resets by itself, so it is
+// information and the verdict stays Ready.
+func TestFullPoolKeepsTheQuotaNote(t *testing.T) {
 	withClaudeVersion(t, "2.1.206")
 	got := Build(context.Background(), Inputs{WrapperVersion: "1.0.0", Auth: bootstrapPoolAuth(t, false, "99")})
-	if !strings.Contains(got.QuotaWarn, "Claude weekly quota high") || got.ResultTone != ui.ToneWarn {
+	if !strings.Contains(got.QuotaWarn, "Claude weekly quota high") || ui.Verdict(got) != ui.ToneOK {
 		t.Fatalf("full pool lost its warning: warn=%q result=%q", got.QuotaWarn, got.ResultLabel)
 	}
 	if len(got.QuotaAccounts) != 2 || got.QuotaAccounts[1].Note != "at limit" {

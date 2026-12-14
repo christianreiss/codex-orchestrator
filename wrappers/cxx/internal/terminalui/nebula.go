@@ -8,8 +8,8 @@ import (
 // The card's truecolor skin (docs/terminal-design.md): a neutral frame whose
 // left rule and prefix carry the engine persona colour and nothing else does,
 // section rules in the border colour, and quota bars coloured by consequence
-// (room is the primary blue, a hot pace is the warning colour, the limit is
-// the failure colour) with a forecast ghost. Status colours are the console's
+// (room is the primary blue at every level; only a window at its limit with
+// no account left to switch to is the failure colour) with a forecast ghost. Status colours are the console's
 // dark tokens. It changes colour and a few glyphs only, never the visible
 // width or the number of lines, so every layout rule of the plain card still
 // holds. Anything short of 24-bit colour with Unicode keeps the plain card.

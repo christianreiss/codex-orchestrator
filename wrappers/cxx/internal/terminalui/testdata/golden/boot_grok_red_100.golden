@@ -1,18 +1,13 @@
 ╭──────────────────────────────────────────────────────────────────────────────────────────╮
 │ CGX  /  GROK                                                                   × Blocked │
-│ ▌ × Authentication was rejected. Restore credentials before launching.                   │
+│ Needs you  1. × Sign in again: run cgx login                                             │
+│            2. × Use another account or wait for the reset: run cgx accounts              │
 │                                                                                          │
 │ ws01.example.net · trusted host · gpt-6-astra/high · 1.3K calls                          │
 │                                                                                          │
-│ Needs you ────────────────────────────────────────────────────────────────────────────── │
-│ × Sign-in failed: run cgx doctor                                                         │
-│ × The orchestrator is not reachable: run cgx doctor                                      │
-│ × Use another account or wait for the reset: run cgx accounts                            │
-│ ! Managed config is out of date: run cgx sync                                            │
-│                                                                                          │
 │ Quota ────────────────────────────────────────────────────────────────────────────────── │
-│ 5h          100%  ██████████████████████┃███████████████████  reset 2h 18m               │
-│ weekly       64%  ████████████████████┃█████▉───────────────  reset 4 days               │
+│ 5-hour      100%  ██████████████████████┃███████████████████  at limit · reset 2h 18m    │
+│ Weekly       64%  ████████████████████┃█████▉───────────────  reset 4 days               │
 │ ● #1  ada    5h 100%  7d 97%  in use                                                     │
 │   #2  grace  no reading       unverified                                                 │
 │ ▌ × Every account in the pool has reached its 5h limit.                                  │
@@ -21,6 +16,6 @@
 │ running here 1    hosts in the last 30 min 8                                             │
 │                                                                                          │
 │ System ───────────────────────────────────────────────────────────────────────────────── │
-│ ✓ grok 0.144.1                                × api   × auth   ✓ runner   ✓ agents ↑     │
-│ ✓ wrapper 0.8.0                               ! config   ✓ skills                        │
+│ ✓ grok 0.144.1                                ✓ api   × auth   ✓ agents ↑                │
+│ ✓ wrapper 0.8.0                               · config retries   ✓ skills                │
 ╰──────────────────────────────────────────────────────────────────────────────────────────╯

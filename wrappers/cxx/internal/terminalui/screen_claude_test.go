@@ -69,7 +69,10 @@ func TestPrintMinimalScreenIsStableAndLogSafeClaude(t *testing.T) {
 	out := buf.String()
 	for _, want := range []string{
 		"clx | status=attention", "host=host.example", "claude=2.1.206", "wrapper=0.6.44",
-		"health | api=ok", "activity | hosts 30m=7 | syncs UTC day=21", "warning | bypass permissions active (--dangerously-skip-permissions)", "result | Ready.",
+		"health | api=ok", "activity | hosts 30m=7 | syncs UTC day=21", "warning | bypass permissions active (--dangerously-skip-permissions)",
+		// The verdict's sentence is its first Needs-you item, never a "Ready"
+		// beside status=attention.
+		"result | Bypass permissions are on for this run",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("minimal screen missing %q:\n%s", want, out)
@@ -132,7 +135,8 @@ func TestRichConcurrentScreenKeepsHealthAtAGlanceClaude(t *testing.T) {
 	var buf bytes.Buffer
 	printBootScreen(&buf, ScreenInput{Prefix: "clx", EngineName: "claude",
 		Concurrent: true, ConcurrentNote: "Managed content sync paused; auth freshness remains active.",
-		Dots:        []HealthDot{{Name: "api", Tone: ToneOK}, {Name: "auth", Tone: ToneWarn}},
+		// The local auth write waits for the other session: information.
+		Dots:        []HealthDot{{Name: "api", Tone: ToneOK}, {Name: "auth", Tone: ToneDim}},
 		ResultLabel: "Managed content sync paused; auth freshness remains active.",
 	}, caps)
 	plain := StripANSI(buf.String())

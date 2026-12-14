@@ -31,8 +31,9 @@ func TestBuildUsesRunningWrapperVersion(t *testing.T) {
 	if got.WrapperTarget != target {
 		t.Fatalf("WrapperTarget = %q, want %q", got.WrapperTarget, target)
 	}
-	if got.WrapperTone != ui.ToneWarn {
-		t.Fatalf("WrapperTone = %q, want warn", got.WrapperTone)
+	// An update installs itself: information, not a warning.
+	if got.WrapperTone != ui.ToneDim {
+		t.Fatalf("WrapperTone = %q, want dim", got.WrapperTone)
 	}
 }
 
@@ -71,8 +72,8 @@ func TestBuildShowsNewerClaudeTargetWhenExactIsFalse(t *testing.T) {
 	if got.ClaudeTarget != target {
 		t.Fatalf("ClaudeTarget = %q, want %q", got.ClaudeTarget, target)
 	}
-	if got.ClaudeTone != ui.ToneWarn {
-		t.Fatalf("ClaudeTone = %q, want warn", got.ClaudeTone)
+	if got.ClaudeTone != ui.ToneDim || ui.Verdict(got) == ui.ToneWarn {
+		t.Fatalf("ClaudeTone = %q verdict %q, want dim and no warning", got.ClaudeTone, ui.Verdict(got))
 	}
 }
 
@@ -91,19 +92,19 @@ func TestBuildShowsOlderClaudeTargetWhenExactIsTrue(t *testing.T) {
 	if got.ClaudeTarget != target {
 		t.Fatalf("ClaudeTarget = %q, want %q", got.ClaudeTarget, target)
 	}
-	if got.ClaudeTone != ui.ToneWarn {
-		t.Fatalf("ClaudeTone = %q, want warn", got.ClaudeTone)
+	if got.ClaudeTone != ui.ToneDim || ui.Verdict(got) == ui.ToneWarn {
+		t.Fatalf("ClaudeTone = %q verdict %q, want dim and no warning", got.ClaudeTone, ui.Verdict(got))
 	}
 }
 
-func TestBuildMarksUnknownVersionsAsWarnings(t *testing.T) {
+func TestBuildMarksUnknownVersionsAsInformation(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("CLX_CLAUDE_BIN", filepath.Join(t.TempDir(), "missing-claude"))
 	got := Build(context.Background(), Inputs{
 		Auth: &orchestrator.AuthRetrieveResponse{Status: "valid"},
 	})
-	if got.ClaudeTone != ui.ToneWarn || got.WrapperTone != ui.ToneWarn || got.ResultTone != ui.ToneWarn {
-		t.Fatalf("unknown versions rendered healthy: claude=%q wrapper=%q result=%q", got.ClaudeTone, got.WrapperTone, got.ResultTone)
+	if got.ClaudeTone != ui.ToneDim || got.WrapperTone != ui.ToneDim || ui.Verdict(got) != ui.ToneOK {
+		t.Fatalf("unknown versions: claude=%q wrapper=%q verdict=%q, want dim, dim, ready", got.ClaudeTone, got.WrapperTone, ui.Verdict(got))
 	}
 }
 
@@ -115,7 +116,8 @@ func TestBuildAuthToneReflectsWhetherCanonicalAuthWasApplied(t *testing.T) {
 		wantTone   ui.Tone
 		wantResult ui.Tone
 	}{
-		{name: "pending local write", wantTone: ui.ToneWarn, wantResult: ui.ToneWarn},
+		// Refreshed on the next run: information.
+		{name: "pending local write", wantTone: ui.ToneDim, wantResult: ui.ToneOK},
 		{name: "written this run", authSynced: true, wantTone: ui.ToneOK, wantResult: ui.ToneOK},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -130,8 +132,8 @@ func TestBuildAuthToneReflectsWhetherCanonicalAuthWasApplied(t *testing.T) {
 					authDot = &got.Dots[i]
 				}
 			}
-			if authDot == nil || authDot.Tone != tc.wantTone || authDot.Updated != tc.authSynced || got.ResultTone != tc.wantResult {
-				t.Fatalf("auth/result state = dot=%+v result=%q, want tone=%q updated=%t result=%q", authDot, got.ResultTone, tc.wantTone, tc.authSynced, tc.wantResult)
+			if authDot == nil || authDot.Tone != tc.wantTone || authDot.Updated != tc.authSynced || ui.Verdict(got) != tc.wantResult {
+				t.Fatalf("auth/result state = dot=%+v verdict=%q, want tone=%q updated=%t verdict=%q", authDot, ui.Verdict(got), tc.wantTone, tc.authSynced, tc.wantResult)
 			}
 		})
 	}
@@ -150,36 +152,39 @@ func TestBuildStatusOnlyHidesUnprobedResourceHealth(t *testing.T) {
 			t.Fatalf("status presented unprobed resource as healthy: %+v", got.Dots)
 		}
 	}
-	if len(got.Dots) != 3 {
-		t.Fatalf("status health dots = %+v, want api/auth/runner", got.Dots)
+	if len(got.Dots) != 2 {
+		t.Fatalf("status health dots = %+v, want api/auth", got.Dots)
 	}
 	if got.ResultLabel != "API and auth checks passed." {
 		t.Fatalf("status verdict overclaims scope: %q", got.ResultLabel)
 	}
 }
 
-func TestBuildRunnerFailureWarnsWithoutClaimingLaunchBlocked(t *testing.T) {
+// runner_state is the fleet's credential verdict, which a host user cannot
+// fix: no dot, no warning, whatever the server sends (null on a fresh install).
+func TestBuildShowsNoRunnerDotForAnyCredentialVerdict(t *testing.T) {
 	withClaudeVersion(t, "2.1.206")
-	runner := "fail"
-	got := Build(context.Background(), Inputs{
-		WrapperVersion: "0.6.45",
-		Auth: &orchestrator.AuthRetrieveResponse{
-			Status: "valid",
-			Host:   &orchestrator.HostInfo{Secure: true},
-			Versions: &orchestrator.VersionSummary{
-				RunnerState: &runner,
+	for _, state := range []*string{nil, ptr(""), ptr("ok"), ptr("fail"), ptr("stale"), ptr("future-state")} {
+		got := Build(context.Background(), Inputs{
+			WrapperVersion: "0.6.45",
+			Auth: &orchestrator.AuthRetrieveResponse{
+				Status: "valid", VerificationState: "verified",
+				Host:     &orchestrator.HostInfo{Secure: true},
+				Versions: &orchestrator.VersionSummary{RunnerState: state},
 			},
-		},
-	})
-	for _, dot := range got.Dots {
-		if dot.Name == "runner" && dot.Tone != ui.ToneWarn {
-			t.Fatalf("failed runner tone = %q, want warning", dot.Tone)
+		})
+		for _, dot := range got.Dots {
+			if dot.Name == "runner" {
+				t.Fatalf("runner_state %v rendered a dot: %+v", state, got.Dots)
+			}
+		}
+		if ui.Verdict(got) != ui.ToneOK {
+			t.Fatalf("runner_state %v raised the verdict to %q", state, ui.Verdict(got))
 		}
 	}
-	if got.ResultTone != ui.ToneWarn || strings.Contains(strings.ToLower(got.ResultLabel), "block") {
-		t.Fatalf("failed runner result = %q %q", got.ResultTone, got.ResultLabel)
-	}
 }
+
+func ptr(s string) *string { return &s }
 
 func TestBuildResourceSyncHealthIsTruthful(t *testing.T) {
 	withClaudeVersion(t, "2.1.175")
@@ -193,7 +198,8 @@ func TestBuildResourceSyncHealthIsTruthful(t *testing.T) {
 	}{
 		{name: "successful unchanged", state: ResourceSync{Checked: true}, wantTone: ui.ToneOK, wantResult: ui.ToneOK},
 		{name: "successful updated", state: ResourceSync{Checked: true, Updated: true}, wantTone: ui.ToneOK, wantUpdated: true, wantResult: ui.ToneOK},
-		{name: "best effort failure", state: ResourceSync{Checked: true, Err: errors.New("write failed")}, wantTone: ui.ToneWarn, wantResult: ui.ToneWarn},
+		// Retried on the next run: information with its note, never a warning.
+		{name: "best effort failure", state: ResourceSync{Checked: true, Err: errors.New("write failed")}, wantTone: ui.ToneDim, wantResult: ui.ToneOK},
 		{name: "concurrent not attempted", concurrent: true, wantTone: ui.ToneDim, wantResult: ui.ToneOK},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -215,11 +221,11 @@ func TestBuildResourceSyncHealthIsTruthful(t *testing.T) {
 					t.Fatalf("%s dot = %+v, want tone=%q updated=%t", name, found, tc.wantTone, tc.wantUpdated)
 				}
 			}
-			if got.ResultTone != tc.wantResult {
-				t.Fatalf("result = %q (%q), want %q", got.ResultLabel, got.ResultTone, tc.wantResult)
+			if ui.Verdict(got) != tc.wantResult {
+				t.Fatalf("verdict = %q (%q), want %q", ui.Verdict(got), got.ResultLabel, tc.wantResult)
 			}
-			if tc.state.Err != nil && got.ResultLabel != "Attention — resource sync incomplete; launch continuing." {
-				t.Fatalf("resource failure verdict = %q", got.ResultLabel)
+			if tc.state.Err != nil && got.Dots[2].Note != "retries" {
+				t.Fatalf("failed sync lacks its retries note: %+v", got.Dots)
 			}
 		})
 	}
@@ -291,8 +297,8 @@ func TestBuildHealthFailureOutranksInsecureWarning(t *testing.T) {
 		WrapperVersion: "0.6.44",
 		Auth:           &orchestrator.AuthRetrieveResponse{Status: "invalid", Host: &orchestrator.HostInfo{Secure: false}},
 	})
-	if got.ResultTone != ui.ToneFail {
-		t.Fatalf("insecure warning hid auth failure: tone=%q label=%q dots=%+v", got.ResultTone, got.ResultLabel, got.Dots)
+	if ui.Verdict(got) != ui.ToneFail {
+		t.Fatalf("needs-approval host hid auth failure: verdict=%q label=%q dots=%+v", ui.Verdict(got), got.ResultLabel, got.Dots)
 	}
 }
 

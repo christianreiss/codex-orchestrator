@@ -1,18 +1,14 @@
 ╭────────────────────────────────────────────────────────────────────────────╮
 │ CLX  /  CLAUDE                                                   × Blocked │
-│ ▌ × Authentication was rejected. Restore credentials before launching.     │
+│ Needs you  1. × Sign in again: run clx login                               │
+│            2. × Use another account or wait for the reset: run clx         │
+│                 accounts                                                   │
 │                                                                            │
 │ ws01.example.net · trusted host · gpt-6-astra/high · 1.3K calls            │
 │                                                                            │
-│ Needs you ──────────────────────────────────────────────────────────────── │
-│ × Sign-in failed: run clx doctor                                           │
-│ × The orchestrator is not reachable: run clx doctor                        │
-│ × Use another account or wait for the reset: run clx accounts              │
-│ ! Managed config is out of date: run clx sync                              │
-│                                                                            │
 │ Quota ──────────────────────────────────────────────────────────────────── │
-│ 5h          100%  ██████████████████████┃███████████████████  reset 2h 18m │
-│ weekly       64%  ████████████████████┃█████▉───────────────  reset 4 days │
+│ 5-hour      100%  ████████████████┃██████████████  at limit · reset 2h 18m │
+│ Weekly       64%  ████████████████████┃█████▉───────────────  reset 4 days │
 │ ● #1  ada    5h 100%  7d 97%  in use                                       │
 │   #2  grace  no reading       unverified                                   │
 │ ▌ × Every account in the pool has reached its 5h limit.                    │
@@ -21,6 +17,6 @@
 │ running here 1    hosts in the last 30 min 8                               │
 │                                                                            │
 │ System ─────────────────────────────────────────────────────────────────── │
-│ ✓ claude 0.144.1                       × api   × auth   ✓ runner           │
-│ ✓ wrapper 0.8.0                        ✓ agents ↑   ! config   ✓ skills    │
+│ ✓ claude 0.144.1                       ✓ api   × auth   ✓ agents ↑         │
+│ ✓ wrapper 0.8.0                        · config retries   ✓ skills         │
 ╰────────────────────────────────────────────────────────────────────────────╯

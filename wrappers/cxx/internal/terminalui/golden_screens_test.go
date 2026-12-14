@@ -91,7 +91,7 @@ func goldenScreen(prefix, engine string, red bool) ScreenInput {
 		Prefix: prefix, EngineName: engine, WrapperVersion: "0.8.0", EngineVersion: "0.144.1",
 		HostFQDN: "ws01.example.net", Model: "gpt-6-astra", Effort: "high", APICalls: 1284,
 		Dots: []HealthDot{
-			{Name: "api", Tone: ToneOK}, {Name: "auth", Tone: ToneOK}, {Name: "runner", Tone: ToneOK},
+			{Name: "api", Tone: ToneOK}, {Name: "auth", Tone: ToneOK},
 			{Name: "agents", Tone: ToneOK, Updated: true}, {Name: "config", Tone: ToneOK}, {Name: "skills", Tone: ToneOK},
 		},
 		QuotaRows: []QuotaRow{
@@ -102,7 +102,12 @@ func goldenScreen(prefix, engine string, red bool) ScreenInput {
 		ResultLabel: "Managed state is current. Ready to launch.", ResultTone: ToneOK,
 	}
 	if red {
-		in.Dots[0].Tone, in.Dots[1].Tone, in.Dots[4].Tone = ToneFail, ToneFail, ToneWarn
+		// Blocked as it happens: the sign-in failed and every account of the
+		// pool is at its limit. The config sync that failed retries by
+		// itself, so it stays information beside them.
+		in.Dots[1].Tone = ToneFail
+		in.Dots[3].Tone, in.Dots[3].Note = ToneDim, RetriesNote
+		in.NeedsYou = []NeedItem{SignInNeed(prefix)}
 		in.QuotaRows[0].Used = 100
 		in.QuotaBlock = "Every account in the pool has reached its 5h limit."
 		short, weekly := 100, 97
@@ -110,7 +115,7 @@ func goldenScreen(prefix, engine string, red bool) ScreenInput {
 			{ID: 1, Label: "ada", Short: &short, Weekly: &weekly, Bound: true, Note: "in use", NoteTone: ToneWarn},
 			{ID: 2, Label: "grace", Note: "unverified", NoteTone: ToneWarn},
 		}
-		in.ResultLabel, in.ResultTone = "Authentication was rejected. Restore credentials before launching.", ToneFail
+		in.ResultLabel, in.ResultTone = "", ToneOK
 	}
 	return in
 }
@@ -206,8 +211,8 @@ func assertVerdictFirst(t *testing.T, card, verdict, nextStep string) (verdictLi
 
 func TestGoldenBootCardVerdictFirst(t *testing.T) {
 	warn := goldenScreen("cdx", "codex", false)
-	warn.Dots[4].Tone = ToneWarn
-	warn.ResultLabel, warn.ResultTone = "Config sync failed; local configuration retained.", ToneWarn
+	warn.Dots[1].Tone = ToneWarn
+	warn.NeedsYou = []NeedItem{AccessRequestNeed(warn.HostFQDN)}
 	for _, tc := range []struct {
 		name    string
 		in      ScreenInput
@@ -219,7 +224,11 @@ func TestGoldenBootCardVerdictFirst(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			card := StripANSI(render(func(b *bytes.Buffer) { printBootScreen(b, tc.in, goldenCaps(80, true)) }))
-			assertVerdictFirst(t, card, tc.verdict, tc.in.ResultLabel)
+			step := tc.in.ResultLabel
+			if _, needs := Verdict(tc.in); len(needs) > 0 {
+				step = "1. "
+			}
+			assertVerdictFirst(t, card, tc.verdict, step)
 		})
 	}
 }

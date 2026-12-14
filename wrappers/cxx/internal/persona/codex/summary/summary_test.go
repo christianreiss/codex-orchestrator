@@ -46,11 +46,12 @@ func TestBuildShowsNewerCodexTargetWhenExactIsFalse(t *testing.T) {
 		},
 	})
 
+	// An update installs itself: information, not a warning.
 	if got.CodexTarget != target {
 		t.Fatalf("CodexTarget = %q, want %q", got.CodexTarget, target)
 	}
-	if got.CodexTone != ui.ToneWarn {
-		t.Fatalf("CodexTone = %q, want warn", got.CodexTone)
+	if got.CodexTone != ui.ToneDim || ui.Verdict(got) == ui.ToneWarn {
+		t.Fatalf("CodexTone = %q verdict %q, want dim and no warning", got.CodexTone, ui.Verdict(got))
 	}
 }
 
@@ -66,26 +67,28 @@ func TestBuildShowsOlderCodexTargetWhenExactIsTrue(t *testing.T) {
 		},
 	})
 
+	// An update installs itself: information, not a warning.
 	if got.CodexTarget != target {
 		t.Fatalf("CodexTarget = %q, want %q", got.CodexTarget, target)
 	}
-	if got.CodexTone != ui.ToneWarn {
-		t.Fatalf("CodexTone = %q, want warn", got.CodexTone)
+	if got.CodexTone != ui.ToneDim || ui.Verdict(got) == ui.ToneWarn {
+		t.Fatalf("CodexTone = %q verdict %q, want dim and no warning", got.CodexTone, ui.Verdict(got))
 	}
 }
 
-func TestBuildMarksUnknownVersionsAsWarnings(t *testing.T) {
+func TestBuildMarksUnknownVersionsAsInformation(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("CDX_CODEX_BIN", filepath.Join(t.TempDir(), "missing-codex"))
 	got := Build(context.Background(), Inputs{
 		Auth: &orchestrator.AuthRetrieveResponse{Status: "valid"},
 	})
-	if got.CodexTone != ui.ToneWarn || got.WrapperTone != ui.ToneWarn || got.ResultTone != ui.ToneWarn {
-		t.Fatalf("unknown versions rendered healthy: codex=%q wrapper=%q result=%q", got.CodexTone, got.WrapperTone, got.ResultTone)
+	if got.CodexTone != ui.ToneDim || got.WrapperTone != ui.ToneDim || ui.Verdict(got) != ui.ToneOK {
+		t.Fatalf("unknown versions: codex=%q wrapper=%q verdict=%q, want dim, dim, ready", got.CodexTone, got.WrapperTone, ui.Verdict(got))
 	}
 }
 
-func TestBuildEscalatesHighQuotaToWarningOutcome(t *testing.T) {
+// Near the limit resets by itself: shown, never a warning (operator rule).
+func TestBuildKeepsHighQuotaAsInformation(t *testing.T) {
 	withCodexVersion(t, "0.144.1")
 	used, limit := 95, 100
 	got := Build(context.Background(), Inputs{
@@ -95,8 +98,8 @@ func TestBuildEscalatesHighQuotaToWarningOutcome(t *testing.T) {
 			ChatGPT: &orchestrator.ChatGPTQuota{PrimaryUsed: &used},
 		},
 	})
-	if got.QuotaWarn == "" || got.ResultTone != ui.ToneWarn {
-		t.Fatalf("high quota did not drive the outcome: warn=%q result=%q", got.QuotaWarn, got.ResultTone)
+	if got.QuotaWarn == "" || ui.Verdict(got) != ui.ToneOK {
+		t.Fatalf("high quota: warn=%q verdict=%q, want the note and Ready", got.QuotaWarn, ui.Verdict(got))
 	}
 }
 
@@ -110,8 +113,8 @@ func TestBuildKeepsAdvisoryQuotaOverageLaunchable(t *testing.T) {
 			ChatGPT: &orchestrator.ChatGPTQuota{PrimaryUsed: &used},
 		},
 	})
-	if got.QuotaBlock != "" || got.QuotaWarn == "" || got.ResultTone != ui.ToneWarn {
-		t.Fatalf("advisory overage was not reclassified: block=%q warn=%q result=%q", got.QuotaBlock, got.QuotaWarn, got.ResultTone)
+	if got.QuotaBlock != "" || got.QuotaWarn == "" || ui.Verdict(got) != ui.ToneOK {
+		t.Fatalf("advisory overage was not reclassified: block=%q warn=%q verdict=%q", got.QuotaBlock, got.QuotaWarn, ui.Verdict(got))
 	}
 }
 
@@ -141,8 +144,8 @@ func TestBuildHealthFailureOutranksQuotaWarning(t *testing.T) {
 			ChatGPT: &orchestrator.ChatGPTQuota{PrimaryUsed: &used},
 		},
 	})
-	if got.QuotaWarn == "" || got.ResultTone != ui.ToneFail {
-		t.Fatalf("health failure did not outrank quota warning: warn=%q result=%q", got.QuotaWarn, got.ResultTone)
+	if got.QuotaWarn == "" || ui.Verdict(got) != ui.ToneFail {
+		t.Fatalf("health failure did not outrank quota warning: warn=%q verdict=%q", got.QuotaWarn, ui.Verdict(got))
 	}
 }
 
@@ -169,7 +172,8 @@ func TestBuildAuthToneReflectsWhetherCanonicalAuthWasApplied(t *testing.T) {
 		wantTone   ui.Tone
 		wantResult ui.Tone
 	}{
-		{name: "pending local write", wantTone: ui.ToneWarn, wantResult: ui.ToneWarn},
+		// Refreshed on the next run: information.
+		{name: "pending local write", wantTone: ui.ToneDim, wantResult: ui.ToneOK},
 		{name: "written this run", authSynced: true, wantTone: ui.ToneOK, wantResult: ui.ToneOK},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -184,8 +188,8 @@ func TestBuildAuthToneReflectsWhetherCanonicalAuthWasApplied(t *testing.T) {
 					authDot = &got.Dots[i]
 				}
 			}
-			if authDot == nil || authDot.Tone != tc.wantTone || authDot.Updated != tc.authSynced || got.ResultTone != tc.wantResult {
-				t.Fatalf("auth/result state = dot=%+v result=%q, want tone=%q updated=%t result=%q", authDot, got.ResultTone, tc.wantTone, tc.authSynced, tc.wantResult)
+			if authDot == nil || authDot.Tone != tc.wantTone || authDot.Updated != tc.authSynced || ui.Verdict(got) != tc.wantResult {
+				t.Fatalf("auth/result state = dot=%+v verdict=%q, want tone=%q updated=%t verdict=%q", authDot, ui.Verdict(got), tc.wantTone, tc.authSynced, tc.wantResult)
 			}
 		})
 	}
@@ -204,8 +208,8 @@ func TestBuildStatusOnlyHidesUnprobedResourceHealth(t *testing.T) {
 			t.Fatalf("status presented unprobed resource as healthy: %+v", got.Dots)
 		}
 	}
-	if len(got.Dots) != 3 {
-		t.Fatalf("status health dots = %+v, want api/auth/runner", got.Dots)
+	if len(got.Dots) != 2 {
+		t.Fatalf("status health dots = %+v, want api/auth", got.Dots)
 	}
 	if got.ResultLabel != "API and auth checks passed." {
 		t.Fatalf("status verdict overclaims scope: %q", got.ResultLabel)
@@ -272,7 +276,8 @@ func TestBuildResourceSyncHealthIsTruthful(t *testing.T) {
 	}{
 		{name: "successful unchanged", state: ResourceSync{Checked: true}, wantTone: ui.ToneOK, wantResult: ui.ToneOK},
 		{name: "successful updated", state: ResourceSync{Checked: true, Updated: true}, wantTone: ui.ToneOK, wantUpdated: true, wantResult: ui.ToneOK},
-		{name: "best effort failure", state: ResourceSync{Checked: true, Err: errors.New("write failed")}, wantTone: ui.ToneWarn, wantResult: ui.ToneWarn},
+		// Retried on the next run: information with its note, never a warning.
+		{name: "best effort failure", state: ResourceSync{Checked: true, Err: errors.New("write failed")}, wantTone: ui.ToneDim, wantResult: ui.ToneOK},
 		{name: "concurrent not attempted", concurrent: true, wantTone: ui.ToneDim, wantResult: ui.ToneOK},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -294,11 +299,11 @@ func TestBuildResourceSyncHealthIsTruthful(t *testing.T) {
 					t.Fatalf("%s dot = %+v, want tone=%q updated=%t", name, found, tc.wantTone, tc.wantUpdated)
 				}
 			}
-			if got.ResultTone != tc.wantResult {
-				t.Fatalf("result = %q (%q), want %q", got.ResultLabel, got.ResultTone, tc.wantResult)
+			if ui.Verdict(got) != tc.wantResult {
+				t.Fatalf("verdict = %q (%q), want %q", ui.Verdict(got), got.ResultLabel, tc.wantResult)
 			}
-			if tc.state.Err != nil && got.ResultLabel != "Attention — resource sync incomplete; launch continuing." {
-				t.Fatalf("resource failure verdict = %q", got.ResultLabel)
+			if tc.state.Err != nil && (got.Dots[2].Note != "retries" || ui.Verdict(got) != ui.ToneOK) {
+				t.Fatalf("failed sync = %+v verdict %q, want the retries note and Ready", got.Dots, ui.Verdict(got))
 			}
 		})
 	}
@@ -432,11 +437,10 @@ func TestBuildPromotesActiveForecastToAdvisoryOutcome(t *testing.T) {
 			},
 		},
 	})
-	if got.ResultTone != ui.ToneWarn || got.QuotaBlock != "" {
-		t.Fatalf("forecast did not become advisory: result=%q block=%q", got.ResultTone, got.QuotaBlock)
-	}
-	if got.ResultLabel != "Quota forecast crosses the configured limit before reset." {
-		t.Fatalf("forecast result = %q", got.ResultLabel)
+	// A forecast is advisory information: the row carries it, the verdict
+	// stays Ready.
+	if ui.Verdict(got) != ui.ToneOK || got.QuotaBlock != "" {
+		t.Fatalf("forecast is not information: verdict=%q block=%q", ui.Verdict(got), got.QuotaBlock)
 	}
 	// The forecast is stated exactly twice: the lane row carries the numbers,
 	// the footer carries the outcome. No prose warn line restating either.
@@ -526,8 +530,8 @@ func TestStaleQuotaTelemetryNeverGatesLaunch(t *testing.T) {
 			},
 		},
 	})
-	if got.ResultTone != ui.ToneWarn || got.QuotaBlock != "" || got.ResultLabel != "Quota telemetry needs attention." {
-		t.Fatalf("stale hard-fail state = tone %q, block %q, result %q", got.ResultTone, got.QuotaBlock, got.ResultLabel)
+	if ui.Verdict(got) != ui.ToneOK || got.QuotaBlock != "" || got.QuotaWarn == "" {
+		t.Fatalf("stale hard-fail state = verdict %q, block %q, note %q", ui.Verdict(got), got.QuotaBlock, got.QuotaWarn)
 	}
 }
 
@@ -541,50 +545,39 @@ func TestQuotaTelemetryWarningDoesNotClaimUsageIsHigh(t *testing.T) {
 			ChatGPT: &orchestrator.ChatGPTQuota{Status: "unavailable"},
 		},
 	})
-	if got.ResultTone != ui.ToneWarn || got.ResultLabel != "Quota telemetry needs attention." {
-		t.Fatalf("telemetry outcome = %q %q", got.ResultTone, got.ResultLabel)
+	if ui.Verdict(got) != ui.ToneOK || got.QuotaWarn == "" {
+		t.Fatalf("telemetry outcome = %q %q", ui.Verdict(got), got.QuotaWarn)
 	}
 	if strings.Contains(strings.ToLower(got.ResultLabel), "approach") {
 		t.Fatalf("telemetry failure falsely claimed high usage: %q", got.ResultLabel)
 	}
 }
 
-func TestBuildTreatsUnknownRunnerStateAsWarning(t *testing.T) {
+// runner_state is the fleet's credential verdict, which a host user cannot
+// fix: no dot, no warning, whatever the server sends (null on a fresh install).
+func TestBuildShowsNoRunnerDotForAnyCredentialVerdict(t *testing.T) {
 	withCodexVersion(t, "0.144.1")
-	runner := "future-state"
-	got := Build(context.Background(), Inputs{
-		WrapperVersion: "0.6.44",
-		Auth:           &orchestrator.AuthRetrieveResponse{Status: "valid", Versions: &orchestrator.VersionSummary{RunnerState: &runner}},
-	})
-	for _, dot := range got.Dots {
-		if dot.Name == "runner" && dot.Tone != ui.ToneWarn {
-			t.Fatalf("unknown runner tone = %q, want warn", dot.Tone)
+	for _, state := range []*string{nil, ptr(""), ptr("ok"), ptr("fail"), ptr("stale"), ptr("future-state")} {
+		got := Build(context.Background(), Inputs{
+			WrapperVersion: "0.6.45",
+			Auth: &orchestrator.AuthRetrieveResponse{
+				Status: "valid", VerificationState: "verified",
+				Host:     &orchestrator.HostInfo{Secure: true},
+				Versions: &orchestrator.VersionSummary{RunnerState: state},
+			},
+		})
+		for _, dot := range got.Dots {
+			if dot.Name == "runner" {
+				t.Fatalf("runner_state %v rendered a dot: %+v", state, got.Dots)
+			}
+		}
+		if ui.Verdict(got) != ui.ToneOK {
+			t.Fatalf("runner_state %v raised the verdict to %q", state, ui.Verdict(got))
 		}
 	}
 }
 
-func TestBuildRunnerFailureWarnsWithoutClaimingLaunchBlocked(t *testing.T) {
-	withCodexVersion(t, "0.144.1")
-	runner := "fail"
-	got := Build(context.Background(), Inputs{
-		WrapperVersion: "0.6.45",
-		Auth: &orchestrator.AuthRetrieveResponse{
-			Status: "valid",
-			Host:   &orchestrator.HostInfo{Secure: true},
-			Versions: &orchestrator.VersionSummary{
-				RunnerState: &runner,
-			},
-		},
-	})
-	for _, dot := range got.Dots {
-		if dot.Name == "runner" && dot.Tone != ui.ToneWarn {
-			t.Fatalf("failed runner tone = %q, want warning", dot.Tone)
-		}
-	}
-	if got.ResultTone != ui.ToneWarn || strings.Contains(strings.ToLower(got.ResultLabel), "block") {
-		t.Fatalf("failed runner result = %q %q", got.ResultTone, got.ResultLabel)
-	}
-}
+func ptr(s string) *string { return &s }
 
 func withCodexVersion(t *testing.T, version string) {
 	t.Helper()
