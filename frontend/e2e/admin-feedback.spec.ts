@@ -237,6 +237,15 @@ test('the indicator stays hidden without feedback.read', async ({ page }) => {
   await expect(page.getByRole('link', { name: /reports? open|a decision/ })).toHaveCount(0);
 });
 
+test('a reader who cannot decide gets no decision chip (D-8)', async ({ page }) => {
+  const context = await fixture(page);
+  context.block();
+  await page.route('**/admin/auth/status', (route) => route.fulfill({ json: { authenticated: true, enforced: true, user: { id: 2, username: 'viewer', roles: ['viewer'] }, capabilities: ['admin.read', 'feedback.read'] } }));
+  await page.goto('/admin/dashboard');
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await expect(page.getByRole('banner').getByRole('link', { name: /a decision/ })).toHaveCount(0);
+});
+
 test('a blocked report gets a warning chip that opens the blocked reports, and the default list shows it', async ({ page }) => {
   const context = await fixture(page);
   context.block();

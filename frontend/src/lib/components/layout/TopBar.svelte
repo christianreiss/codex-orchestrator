@@ -44,7 +44,8 @@
     }),
   );
   const openReports = $derived(canReadFeedback ? (feedbackSummary.data?.open ?? 0) : 0);
-  const blockedReports = $derived(canReadFeedback ? (feedbackSummary.data?.blocked ?? 0) : 0);
+  // A warning count only for an operator who can decide (`feedback.manage`, operator decision D-8).
+  const blockedReports = $derived(canReadFeedback && $authStore.can("feedback.manage") ? (feedbackSummary.data?.blocked ?? 0) : 0);
   const reportsOpenLabel = $derived(`${openReports} ${openReports === 1 ? "report" : "reports"} open`);
   const decisionLabel = $derived(`${blockedReports} ${blockedReports === 1 ? "report needs" : "reports need"} a decision`);
 

@@ -25,6 +25,13 @@ test("only open bugs, issues and features earn a tab count; Board and Documents 
   await expect(page.locator("#project-section-heading")).toHaveClass(/sr-only/);
 });
 
+test("the Reports toolbar counts open reports by the tab's rule: a note is no report to decide (D-16)", async ({ page }) => {
+  const report = (id: string, type: string, title: string) => ({ id, type, title, body: "", status: "open", created_at: "2026-08-01T08:00:00Z" });
+  await installFixtures(page, (path) => (path === `${BASE}/feedback` ? { feedback: [report("r1", "bug", "Runner label is stale"), report("r2", "note", "Rollout went fine")] } : undefined));
+  await page.goto(`${BASE}/reports`);
+  await expect(page.getByText("2 of 2 reports · 1 open", { exact: true })).toBeVisible();
+});
+
 test("a switched-off module says so on its tab", async ({ page }) => {
   await installFixtures(page, (path) => {
     if (path === "/admin/slop-jobs/state") return { enabled: false, jobs: 0, updated_at: null };
