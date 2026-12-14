@@ -28,7 +28,7 @@ async function fixture(page: Page, read = true, manage = true) {
   const state = { update: async (type = "host.daemon.changed") => {
     await expect.poll(() => Boolean(emit)).toBe(true);
     emit!(JSON.stringify({ type, payload: {}, ts: new Date().toISOString() }));
-  }, host, remote, events, agents: [agent(NATIVE), agent(OTHER)], failStart: 0, failTurn: 0, calls: [] as string[], posts: [] as { path: string; body: Record<string, unknown> }[] };
+  }, host, remote, events, agents: [agent(NATIVE), agent(OTHER)], failStart: 0, failTurn: 0, failHosts: 0, calls: [] as string[], posts: [] as { path: string; body: Record<string, unknown> }[] };
   await page.addInitScript(() => {
     class Feed extends EventTarget { constructor(_url: string) { super(); queueMicrotask(() => this.dispatchEvent(new Event("open"))); } close() {} }
     window.EventSource = Feed as unknown as typeof EventSource;
@@ -42,7 +42,7 @@ async function fixture(page: Page, read = true, manage = true) {
     if (path === "/admin/auth/status") return json({ authenticated: true, enforced: true, user: { id: 1, username: "operator", roles: ["owner"] }, capabilities: ["admin.read", "agent_portal.read", ...(read ? ["agent_portal.reveal_transcript"] : []), ...(manage ? ["agent_messaging.manage", "agent_portal.manage"] : [])] });
     if (path === "/admin/setup/status") return json({ setup_complete: true, critical_complete: true, checks: [], next_actions: [], wizard: { completed_at: stamp(), dismissed_at: null } });
     if (path === "/admin/ws/info") return json({ enabled: true, url: new URL("/remote-clients-ws", req.url()).href.replace(/^http/, "ws") });
-    if (path === "/admin/host-daemons") return json({ hosts: [host] });
+    if (path === "/admin/host-daemons") return state.failHosts-- > 0 ? json({ message: "Host status unavailable" }, 503) : json({ hosts: [host] });
     if (path === "/admin/topology") return json(adminFixture(path));
     if (path === "/admin/agent-sessions") return json({ enabled: true, generated_at: stamp(), timings: { heartbeat_fresh_seconds: 45, relay_fresh_seconds: 60 }, sessions: withServerFields(state.agents) });
     if (path.endsWith("/events")) return json({ events: state.events.filter(event => path.includes(event.session_id)), next_cursor: state.events.at(-1)?.cursor ?? 0 });
@@ -155,6 +155,29 @@ test("Start agent supports all engines and keeps one request ID after a lost res
   expect(state.posts[0].body).toMatchObject({ host_id: 1, engine: "grok", cwd: "/srv/project", title: "Build helper", prompt: "Run the build" });
   // The started session opens as its row.
   await expect(page).toHaveURL(new RegExp(`remote=${REMOTE}`));
+});
+
+test("Start agent waits for a host read it can refresh itself, not for the live link (AGENTS-09)", async ({ page }) => {
+  // The host list fails until the sheet's own Refresh hosts reads it again.
+  const state = await fixture(page); state.failHosts = 100;
+  await page.routeWebSocket("**/remote-clients-ws", (ws) => { void ws.close(); });
+  await page.goto("/admin/agents");
+  await page.getByRole("button", { name: "Start agent", exact: true }).first().click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("status")).toContainText("Refresh host status before starting work.", { timeout: 15_000 });
+  const refresh = dialog.getByRole("button", { name: "Refresh hosts" });
+  const reads = () => state.calls.filter((path) => path === "/admin/host-daemons").length;
+  const before = reads();
+  await refresh.click();
+  await expect.poll(reads).toBeGreaterThan(before);
+  state.failHosts = 0;
+  // A background re-read may win the race; either way the next read succeeds.
+  await refresh.click({ timeout: 2_000 }).catch(() => undefined);
+  // Fresh hosts start work even though the live link is down.
+  await expect(dialog.getByText("Refresh host status before starting work.")).toHaveCount(0);
+  await dialog.getByLabel("Title", { exact: true }).fill("Build helper");
+  await dialog.getByLabel("Instruction", { exact: true }).fill("Run the build");
+  await expect(dialog.getByRole("button", { name: "Start agent", exact: true })).toBeEnabled();
 });
 
 test("a sleeping session wakes through the composer: stable retry, Waking agent… → Working → Replied", async ({ page }) => {

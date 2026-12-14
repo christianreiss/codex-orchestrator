@@ -41,7 +41,8 @@ It does not stop the native local CLI. Setup calls this module **Agent sessions*
 Remote (host-daemon) sessions are ordinary rows of the list; there is no separate
 view. **Start agent** (shown with `agent_messaging.manage`) opens one sheet: choose a
 host and engine, supply a title and instruction, optionally a working directory and
-"Plan first". A sleeping session wakes on your next message ("Waking agent…"); an
+"Plan first". When the host list could not be read, the sheet says so and offers
+**Refresh hosts**. A sleeping session wakes on your next message ("Waking agent…"); an
 ended one with a native transcript offers **Continue** ("Starts the session again on
 <host>"). **Stop agent…** in the conversation's More menu asks for confirmation in a
 dialog naming the session and host. `/agents?remote=<id>` opens a remote session

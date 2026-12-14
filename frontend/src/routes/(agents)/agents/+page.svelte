@@ -117,5 +117,6 @@
 
 {#if host.canRemoteManage}
   <StartAgentSheet bind:open={agents.startOpen} hostId={agents.startHost} hosts={host.daemonHosts.data?.hosts ?? []}
-    stale={host.daemonHosts.isError || !host.daemonHosts.dataUpdatedAt || $wsStatus !== "open"} onstarted={started} />
+    stale={host.daemonHosts.isError || !host.daemonHosts.dataUpdatedAt} onrefresh={() => void host.daemonHosts.refetch()}
+    refreshing={host.daemonHosts.isFetching} onstarted={started} />
 {/if}
