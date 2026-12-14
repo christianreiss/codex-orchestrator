@@ -13,7 +13,7 @@
    * bar, percent, "resets in", and one optional status sentence. A full window says so in words,
    * "At limit · back in 2 hours 53 minutes", in danger only when nothing covers it (FR-14).
    */
-  import { readingAge, untilPrecise, usageLevel, type UsageCell } from "./account-state";
+  import { readingAge, untilPrecise, usageLevel, windowFull, type UsageCell } from "./account-state";
   import { InfoTip } from "#lib/components/ui/tooltip/index.ts";
   import Timestamp from "#lib/components/page/Timestamp.svelte";
   import { cn } from "#lib/utils/cn.ts";
@@ -59,7 +59,7 @@
   });
   // The one status sentence: a full window, coloured by consequence like the bar.
   // A stale reading is the last known one, not a block: it keeps "resets in".
-  const atLimit = $derived(used !== null && used >= 100 && !stale && !allowed);
+  const atLimit = $derived(windowFull(used) && !stale && !allowed);
   const age = $derived(stale && used !== null ? readingAge(staleSince) : "");
   const caption = $derived([cell?.label, early ? "reset early" : "", atLimit ? "" : reset].filter(Boolean).join(" · "));
   const limitText = $derived(atLimit ? ["At limit", reset.replace(/^resets in /, "back in ")].filter(Boolean).join(" · ") : "");

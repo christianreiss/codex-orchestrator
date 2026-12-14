@@ -18,6 +18,10 @@ import * as rules from "../../../../../api/src/services/account-view.ts";
 export const NEAR_QUOTA_PERCENT = rules.NEAR_QUOTA_PERCENT;
 /** The usage bar level (`UsageCell.svelte`): ok, warn or critical, none without a reading. */
 export const usageLevel = rules.usageLevel;
+/** A provider window that is used up (at or over 100 %): the cell says "At limit" instead of the reset. */
+export function windowFull(used: number | null | undefined): boolean {
+  return typeof used === "number" && used >= 100;
+}
 
 export type LoginHealth = NonNullable<ProviderAccount["login_health"]>;
 
