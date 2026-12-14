@@ -101,6 +101,7 @@ fun PairingEntry(graph: AppGraph, notice: SessionEnd?, onFinished: () -> Unit, m
     val state by vm.ui.collectAsStateWithLifecycle()
     val scanPrompt = stringResource(R.string.pair_scan_prompt)
     val scanner = rememberLauncherForActivityResult(ScanContract()) { result -> result.contents?.let(vm::scanned) }
+    val launchScan = { scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt(scanPrompt).setBeepEnabled(false).setOrientationLocked(false)) }
 
     BackHandler(enabled = state.step == PairingStep.EnterCode || (state.step == PairingStep.Confirm && !state.connecting)) { vm.back() }
 
@@ -118,11 +119,11 @@ fun PairingEntry(graph: AppGraph, notice: SessionEnd?, onFinished: () -> Unit, m
                 PairingStep.Welcome -> WelcomeStep(
                     notice = notice,
                     codeError = state.codeError,
-                    onScan = { scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt(scanPrompt).setBeepEnabled(false).setOrientationLocked(false)) },
+                    onScan = launchScan,
                     onEnterCode = vm::enterCode,
                 )
                 PairingStep.EnterCode -> EnterCodeStep(state, vm::pastedTextChanged, vm::submitPasted, vm::back)
-                PairingStep.Confirm -> ConfirmStep(state, vm::deviceNameChanged, vm::connect, vm::trustInstalledCertificatesAndConnect, vm::back)
+                PairingStep.Confirm -> ConfirmStep(state, vm::deviceNameChanged, vm::connect, vm::trustInstalledCertificatesAndConnect, vm::back, onScanNew = launchScan, onEnterNew = vm::enterNewCode)
                 PairingStep.Notifications -> NotificationsStep(onDone = { vm.finish(); onFinished() })
             }
         }
@@ -275,8 +276,10 @@ private fun EnterCodeStep(state: PairingUiState, onText: (String) -> Unit, onSub
 }
 
 @Composable
-private fun ConfirmStep(state: PairingUiState, onName: (String) -> Unit, onConnect: () -> Unit, onTrustInstalled: () -> Unit, onBack: () -> Unit) {
+private fun ConfirmStep(state: PairingUiState, onName: (String) -> Unit, onConnect: () -> Unit, onTrustInstalled: () -> Unit, onBack: () -> Unit, onScanNew: () -> Unit, onEnterNew: () -> Unit) {
     val code = state.code ?: return
+    // A code the server refused will not work a second time: the way out is a new code, not another Connect.
+    val needsNewCode = state.error == PairError.Expired || state.error == PairError.Refused
     StepColumn(Modifier.testTag("pairing-confirm"), top = { StepTopBar(onBack, enabled = !state.connecting) }, content = {
         Text(stringResource(R.string.pair_confirm_title), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
         Surface(Modifier.fillMaxWidth(), shape = AppShape.Card, color = MaterialTheme.colorScheme.surfaceContainerLow) {
@@ -302,6 +305,7 @@ private fun ConfirmStep(state: PairingUiState, onName: (String) -> Unit, onConne
             keyboardActions = KeyboardActions(onDone = { onConnect() }),
         )
         if (state.error != null) Notice(pairErrorText(state.error, code.host), StatusTone.Error)
+        if (needsNewCode) Text(stringResource(R.string.pair_new_code_where), Modifier.testTag("pair-new-where"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (state.error == PairError.Untrusted) Surface(Modifier.fillMaxWidth().testTag("pair-trust-offer"), shape = AppShape.Card, color = MaterialTheme.colorScheme.surfaceContainerLow) {
             Column(Modifier.padding(Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s3)) {
                 Text(stringResource(R.string.pair_trust_body, code.host), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -312,7 +316,14 @@ private fun ConfirmStep(state: PairingUiState, onName: (String) -> Unit, onConne
             }
         }
     }, actions = {
-        Button(onConnect, Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("pair-connect"), enabled = !state.connecting && state.deviceName.isNotBlank()) {
+        if (needsNewCode) {
+            Button(onScanNew, Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("pair-new-scan")) {
+                Icon(AppIcons.Scan, null, Modifier.size(Size.IconSmall)); Spacer(Modifier.width(Space.s2)); Text(stringResource(R.string.pair_new_scan))
+            }
+            OutlinedButton(onEnterNew, Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("pair-new-code"), border = outlinedButtonBorder()) {
+                Icon(AppIcons.Keyboard, null, Modifier.size(Size.IconSmall)); Spacer(Modifier.width(Space.s2)); Text(stringResource(R.string.pair_enter_code))
+            }
+        } else Button(onConnect, Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("pair-connect"), enabled = !state.connecting && state.deviceName.isNotBlank()) {
             if (state.connecting) {
                 CircularProgressIndicator(Modifier.size(Size.IconSmall), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
                 Spacer(Modifier.width(Space.s2))

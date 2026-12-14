@@ -209,18 +209,22 @@ internal fun DecisionBar(decision: DecisionUi, vm: ConversationViewModel, answer
         Modifier.contentWidth(MaxWidth.Chat).padding(horizontal = Layout.gutter, vertical = Space.s1).heightIn(max = cap).testTag("decision-bar"),
         shape = AppShape.Card, color = tone.container, contentColor = tone.onContainer,
     ) {
-        // Capped and scrolling: a fade at each edge that hides text says there is more (AN7 R1-23).
-        Column(Modifier.scrollFades(scroll, tone.container).verticalScroll(scroll).padding(Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+        // Only the question scrolls (a fade at each edge that hides text says there is more, AN7 R1-23); "Show question", the choices,
+        // "Type an answer" and the plan button stay pinned below it, so they are on screen with a long question and
+        // the keyboard open (FR-34). The pinned part is measured first and takes what it needs of the cap.
+        Column(Modifier.padding(Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             if (decision.promptId.isNotBlank()) {
-                Text(stringResource(R.string.chat_decision_heading), Modifier.semantics { heading() }, style = MaterialTheme.typography.sectionHeader)
-                if (decision.question.isNotBlank()) {
-                    Text(decision.question, style = MaterialTheme.typography.bodyLarge, maxLines = if (expanded) Int.MAX_VALUE else 2,
-                        overflow = TextOverflow.Ellipsis, onTextLayout = { if (!expanded) overflow = it.hasVisualOverflow })
-                    if (overflow) TextButton({ expanded = !expanded }, Modifier.heightIn(min = Size.TouchMin).testTag("decision-toggle")) {
-                        Text(stringResource(if (expanded) R.string.chat_show_less else R.string.chat_show_question))
+                Column(Modifier.weight(1f, fill = false).scrollFades(scroll, tone.container).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+                    Text(stringResource(R.string.chat_decision_heading), Modifier.semantics { heading() }, style = MaterialTheme.typography.sectionHeader)
+                    if (decision.question.isNotBlank()) {
+                        Text(decision.question, style = MaterialTheme.typography.bodyLarge, maxLines = if (expanded) Int.MAX_VALUE else 2,
+                            overflow = TextOverflow.Ellipsis, onTextLayout = { if (!expanded) overflow = it.hasVisualOverflow })
                     }
                 }
-                if (decision.choices.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s2), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+                // Pinned with the choices, on their row when it fits: in a tight window the question text gives way
+                // before the way to open it, and the toggle costs no extra line.
+                val showToggle = decision.question.isNotBlank() && overflow
+                if (decision.choices.isNotEmpty() || showToggle) FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s2), verticalArrangement = Arrangement.spacedBy(Space.s2), itemVerticalAlignment = Alignment.CenterVertically) {
                     decision.choices.forEach { choice ->
                         OutlinedButton(
                             onClick = { haptics.confirm(); vm.choose(choice) },
@@ -230,6 +234,9 @@ internal fun DecisionBar(decision: DecisionUi, vm: ConversationViewModel, answer
                             border = androidx.compose.foundation.BorderStroke(Space.half, if (decision.busy) tone.foreground.copy(alpha = 0.38f) else tone.foreground),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = tone.onContainer),
                         ) { Text(choice.label) }
+                    }
+                    if (showToggle) TextButton({ expanded = !expanded }, Modifier.heightIn(min = Size.TouchMin).testTag("decision-toggle")) {
+                        Text(stringResource(if (expanded) R.string.chat_show_less else R.string.chat_show_question))
                     }
                 }
                 if (decision.typed && !answering) TextButton(

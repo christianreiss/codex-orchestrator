@@ -32,6 +32,8 @@
     <string name="pair_trust_review_title">Einer Zertifizierungsstelle vertrauen?</string>
     <string name="pair_trust_save_failed">Die Auswahl konnte nicht gespeichert werden. Versuch es erneut.</string>
     <string name="pair_error_refused">Der Server hat die Kopplung abgelehnt. Erstelle in der Konsole einen neuen Code.</string>
+    <string name="pair_new_scan">Neuen Code scannen</string>
+    <string name="pair_new_code_where">Hol dir in der Konsole einen neuen Code: Account › Companion devices › Pair companion device.</string>
     <string name="pair_error_failed">Die Kopplung hat nicht geklappt. Versuche es erneut.</string>
 
     <string name="pair_notifications_title">Bleib auf dem Laufenden</string>

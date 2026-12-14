@@ -1,6 +1,8 @@
 package io.uggs.orchestrator.feature.start
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -45,6 +47,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -96,6 +99,7 @@ import io.uggs.orchestrator.ui.theme.rememberHaptics
 import io.uggs.orchestrator.ui.theme.tabular
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
@@ -201,9 +205,15 @@ fun StartSheetEntry(session: SessionGraph, host: String?, nav: AppNavigator, onD
     val contactTitle = stringResource(R.string.start_contact_title)
     val onStarted: (String?) -> Unit = { id -> onDismiss(); id?.let(nav::openConversation) }
 
+    val scroll = rememberScrollState()
+    // A refused start swaps the form for the pending card and back, which leaves the sheet at its top while the
+    // reason sits just above Start. Keyed on the scroll range and the keyboard too: the form grows by the error
+    // card and changes with the keyboard. Move to the end of the form so the reason shows (FR-15).
+    val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
+    LaunchedEffect(form.error, scroll.maxValue, imeBottom) { if (form.error != null) { delay(150); scroll.animateScrollTo(scroll.maxValue) } }
     AppSheet(onDismiss, Modifier.testTag("sheet-start")) {
         // The sheet scrolls above the soft keyboard: Start stays reachable while the task is being typed.
-        Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = Layout.gutter), verticalArrangement = Arrangement.spacedBy(Space.s4)) {
+        Column(Modifier.fillMaxWidth().imePadding().verticalScroll(scroll).padding(horizontal = Layout.gutter), verticalArrangement = Arrangement.spacedBy(Space.s4)) {
             Text(stringResource(R.string.start_title), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
 
             open.forEach { start -> PendingCard(start, online, onCheck = { form.checkAgain(start.clientMessageId, onStarted) }, onDiscard = { form.discard(start.clientMessageId) }) }

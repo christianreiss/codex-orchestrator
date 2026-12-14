@@ -56,6 +56,9 @@ class PairingViewModel(private val graph: AppGraph, defaultDeviceName: String) :
         else state.update { it.copy(codeError = reason(raw)) }
     }
 
+    /** The code was refused (expired, used, revoked): leave Confirm for a fresh one, typed or scanned. */
+    fun enterNewCode() = state.update { it.copy(step = PairingStep.EnterCode, code = null, pastedText = "", codeError = null, error = null, trustUserCa = false, issuer = null) }
+
     fun deviceNameChanged(name: String) = state.update { it.copy(deviceName = name.take(MAX_NAME), error = null) }
 
     fun back() = state.update {

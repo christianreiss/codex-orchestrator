@@ -418,7 +418,7 @@ class ConversationUiTest {
         compose.waitForTag("decision-toggle")
         compose.onNodeWithTag("decision-toggle").performClick()
         compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("decision-toggle") and hasText(string(R.string.chat_show_less), substring = true)).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithTag("type-answer").performScrollTo().performClick()
+        compose.onNodeWithTag("type-answer").performClick()
         compose.waitForTag("answer-chip")
         raiseKeyboard()
         // The whole question stays inside the bar: at most 40 % of what the keyboard leaves, scrolling inside.
@@ -446,6 +446,30 @@ class ConversationUiTest {
         val left = imeTop() ?: error("the keyboard is not shown")
         Assert.assertTrue("the open bar is ${open.height} px high, the keyboard leaves $left px", open.height <= left * 0.4f + slack)
         compose.screenshot("decision-long-keyboard-open")
+    }
+
+    // FR-34: with a long question open and the keyboard up, the choices stay on screen above the answer field.
+    @Test fun longQuestionKeepsChoicesAboveKeyboard() {
+        val question = (1..14).joinToString(" ") { "Step $it: check that the release branch, the changelog and the fleet room note all name the same build before tagging." }
+        chat.agent.put("pending_prompt", JSONObject().put("id", "p4").put("question", question)
+            .put("options", JSONArray().put("Yes").put("Later")))
+        server.on("POST", "/agents/${chat.session}/prompts/p4/answer") { """{"status":"accepted"}""" }
+        readAll()
+        open()
+        compose.waitForTag("decision-toggle")
+        compose.onNodeWithTag("type-answer").performClick()
+        compose.waitForTag("answer-chip")
+        raiseKeyboard()
+        compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("decision-toggle") and hasText(string(R.string.chat_show_question), substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("decision-toggle").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("decision-toggle") and hasText(string(R.string.chat_show_less), substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+        Thread.sleep(600)
+        // No scrolling inside the bar: the choices are visible as they are, and a real tap on one answers.
+        assertAboveKeyboard("choice-Yes", "choice-Later", "composer-field")
+        compose.screenshot("decision-long-keyboard-choices")
+        compose.onNodeWithTag("choice-Yes").performClick()
+        compose.waitUntil(10_000) { server.requests("POST", "/agents/${chat.session}/prompts/p4/answer").isNotEmpty() }
     }
 
     @Test fun failedImmediateSendRetainsBubbleAndOffersEdit() {
