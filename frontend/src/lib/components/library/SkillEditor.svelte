@@ -10,9 +10,11 @@
   import { toast } from "svelte-sonner";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import ExternalLink from "@lucide/svelte/icons/external-link";
+  import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
   import Save from "@lucide/svelte/icons/save";
   import Sparkles from "@lucide/svelte/icons/sparkles";
   import Trash2 from "@lucide/svelte/icons/trash-2";
+  import { authStore } from "#lib/stores/auth.ts";
   import { skillsApi } from "#lib/api/skills.ts";
   import { MATTPOCOCK_REPOSITORY } from "#lib/api/skillSources.ts";
   import { ApiError } from "#lib/api/client.ts";
@@ -26,6 +28,8 @@
   import { Textarea } from "#lib/components/ui/textarea/index.ts";
   import RenderedMarkdown from "#lib/components/authoring/RenderedMarkdown.svelte";
   import AiAssistDialog from "./AiAssistDialog.svelte";
+  import SkillSourceSheet from "./SkillSourceSheet.svelte";
+  import { deleteConsequence } from "./library-types";
 
   let { slug }: { slug: string } = $props();
 
@@ -61,6 +65,12 @@
   const isMattPocock = $derived(sourceType?.toLowerCase().includes("mattpocock") ?? false);
   const sourceLabel = $derived(isMattPocock ? "Matt Pocock" : sourceType);
   const isManaged = $derived(query.data?.managed === true || sourceType !== null);
+  const isDeleted = $derived(!!query.data?.deleted_at);
+  const canManage = $derived($authStore.can("content.manage"));
+  /** Nothing can be changed here: the skill is synchronized, or the role cannot write. */
+  const locked = $derived(isManaged || !canManage);
+  const lockedReason = $derived(isManaged ? "Synchronized skills are read-only" : !canManage ? "Needs content.manage" : undefined);
+  let sourceOpen = $state(false);
 
   const save = createMutation(() => ({
     mutationFn: () => { submitted = draft; return skillsApi.store({ slug, manifest, display_name: displayName, description }); },
@@ -72,6 +82,21 @@
       void qc.invalidateQueries({ queryKey: ["skills", slug] });
     },
     onError: (err: unknown) => toast.error(err instanceof ApiError ? err.message : "Failed to save"),
+  }));
+
+  // Storing a deleted slug revives it, so Restore is a store of the content as saved.
+  const restore = createMutation(() => ({
+    mutationFn: () => {
+      const data = query.data;
+      if (!data) throw new Error("Skill not loaded");
+      return skillsApi.store({ slug, manifest: data.manifest ?? "", display_name: data.display_name ?? undefined, description: data.description ?? undefined });
+    },
+    onSuccess: () => {
+      toast.success(`Skill "${slug}" restored`);
+      void qc.invalidateQueries({ queryKey: ["skills"] });
+      void qc.invalidateQueries({ queryKey: ["skills", slug] });
+    },
+    onError: (err: unknown) => toast.error(err instanceof ApiError ? err.message : "Failed to restore"),
   }));
 
   let deleteOpen = $state(false);
@@ -114,11 +139,17 @@
   <DocumentEditor {dirty} pending={save.isPending} error={save.error ?? remove.error} saved={save.isSuccess} title={displayName || slug} description={`skill · ${slug}`}>
     {#snippet actions()}
       <Button variant="outline" href={listHref}><ArrowLeft class="h-4 w-4" />Back</Button>
-      <Button variant="outline" onclick={() => (assistOpen = true)} disabled={isManaged}>
+      {#if isDeleted && canManage && !isManaged}
+        <Button variant="outline" onclick={() => restore.mutate()} disabled={restore.isPending}>
+          <RotateCcw class="h-4 w-4" />
+          {restore.isPending ? "Restoring…" : "Restore skill"}
+        </Button>
+      {/if}
+      <Button variant="outline" onclick={() => (assistOpen = true)} disabled={locked} title={lockedReason}>
         <Sparkles class="h-4 w-4" />
         AI assist
       </Button>
-      <Button onclick={() => save.mutate()} disabled={save.isPending || isManaged}>
+      <Button onclick={() => save.mutate()} disabled={save.isPending || locked} title={lockedReason}>
         <Save class="h-4 w-4" />
         {save.isPending ? "Saving…" : "Save skill"}
       </Button>
@@ -126,22 +157,32 @@
     {#snippet body()}
       <div class="space-y-2">
         {#if isManaged}
-          <p class="rounded-md border border-warning/25 bg-warning-muted p-3 text-body-sm text-warning-muted-foreground">
-            {#if sourceType}
-              This skill is synchronized from
-              {#if isMattPocock}
-                <a href={MATTPOCOCK_REPOSITORY} target="_blank" rel="noreferrer" class="inline-flex items-center gap-1 font-medium underline underline-offset-2">
-                  mattpocock/skills
-                  <ExternalLink class="h-3 w-3" />
-                </a>
+          <p class="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border bg-muted/40 p-3 text-body-sm text-muted-foreground">
+            <span>
+              {#if sourceType}
+                This skill is synchronized from
+                {#if isMattPocock}
+                  <a href={MATTPOCOCK_REPOSITORY} target="_blank" rel="noreferrer" class="inline-flex items-center gap-1 font-medium text-foreground underline underline-offset-2">
+                    mattpocock/skills
+                    <ExternalLink class="h-3 w-3" />
+                  </a>
+                {:else}
+                  <span class="font-medium text-foreground">{sourceType}</span>
+                {/if}
+                and is read-only here.
               {:else}
-                <span class="font-medium">{sourceType}</span>
+                This skill is managed by the system and cannot be edited or deleted.
               {/if}
-              and is read-only here.
-            {:else}
-              This skill is managed by the system and cannot be edited or deleted.
+            </span>
+            {#if isMattPocock}
+              <Button variant="outline" size="sm" onclick={() => (sourceOpen = true)}>Source settings</Button>
             {/if}
           </p>
+        {:else if !canManage}
+          <p class="rounded-md border bg-muted/40 p-3 text-body-sm text-muted-foreground">Read-only: your role cannot change the Library.</p>
+        {/if}
+        {#if isDeleted}
+          <p class="rounded-md border bg-muted/40 p-3 text-body-sm text-muted-foreground">This skill is deleted, so hosts no longer receive it.{canManage && !isManaged ? " Restore it to serve it again." : ""}</p>
         {/if}
         <label for="skill-manifest" class="text-body font-medium">Manifest (Markdown)</label>
         <Textarea
@@ -150,7 +191,7 @@
           spellcheck="false"
           autocomplete="off"
           bind:value={manifest}
-          readonly={isManaged}
+          readonly={locked}
         />
         <p class="text-body-sm text-muted-foreground">The manifest is the source of truth. Saving updates the sha256.</p>
       </div>
@@ -163,12 +204,16 @@
     {/snippet}
     {#snippet settings()}
       <div role="group" aria-label="Skill controls" class="space-y-3">
-        <Badge variant={isManaged ? "secondary" : "success"}>{sourceLabel ?? (isManaged ? "managed" : "active")}</Badge>
+        {#if isDeleted}
+          <Badge variant="destructive">deleted</Badge>
+        {:else if isManaged}
+          <Badge variant="secondary">{sourceLabel ?? "managed"}</Badge>
+        {/if}
         <FormField id="meta-display-name" label="Display name">
-          <Input id="meta-display-name" bind:value={displayName} disabled={isManaged} />
+          <Input id="meta-display-name" bind:value={displayName} disabled={locked} />
         </FormField>
         <FormField id="meta-description" label="Description">
-          <Textarea id="meta-description" rows={3} bind:value={description} disabled={isManaged} />
+          <Textarea id="meta-description" rows={3} bind:value={description} disabled={locked} />
         </FormField>
         {#if metadata.length}
           <details class="border-t pt-3 text-body-sm">
@@ -186,14 +231,20 @@
       </div>
     {/snippet}
     {#snippet danger()}
-      <p class="mb-2 text-body-sm text-muted-foreground">Soft-delete this skill. You can re-create it with the same slug later.</p>
-      <Button variant="destructive" onclick={() => (deleteOpen = true)} disabled={remove.isPending || isManaged}>
-        <Trash2 class="h-4 w-4" />
-        Delete skill
-      </Button>
+      {#if isDeleted}
+        <p class="text-body-sm text-muted-foreground">Already deleted. {canManage && !isManaged ? "Use Restore skill above to serve it again." : ""}</p>
+      {:else}
+        <p class="mb-2 text-body-sm text-muted-foreground">{deleteConsequence("skill")}</p>
+        <Button variant="destructive" onclick={() => (deleteOpen = true)} disabled={remove.isPending || locked} title={lockedReason}>
+          <Trash2 class="h-4 w-4" />
+          Delete skill
+        </Button>
+      {/if}
     {/snippet}
   </DocumentEditor>
 {/if}
+
+{#if isMattPocock}<SkillSourceSheet bind:open={sourceOpen} />{/if}
 
 <AiAssistDialog
   bind:open={assistOpen}
@@ -205,7 +256,7 @@
 <ConfirmDialog
   bind:open={deleteOpen}
   title="Delete skill"
-  description={`This will soft-delete ${slug}. The action is reversible by re-creating the skill with the same slug.`}
+  description={`${slug}: ${deleteConsequence("skill")}`}
   confirmLabel="Delete skill"
   destructive
   busy={remove.isPending}

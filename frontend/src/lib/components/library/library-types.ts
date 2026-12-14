@@ -100,18 +100,26 @@ export function libraryDocHref(type: DocTypeId, slug: string): string {
 
 // ---- list configuration -----------------------------------------------------
 
-export type StatusBadge = { label: string; variant: "success" | "destructive" | "secondary" | "warning" };
+export type StatusBadge = { label: string; variant: "destructive" | "secondary" };
 
 /** What the shared list shows for one document, whatever API it came from. */
 export type LibraryRow = {
   slug: string;
   name: string;
   description: string | null;
-  status: StatusBadge;
+  /** Only an exception earns a chip: a managed or imported source, or a deleted document. A healthy row has none. */
+  status: StatusBadge | null;
   updatedAt: string | null;
   /** Managed or synchronized rows cannot be deleted from the console. */
   locked: boolean;
+  /** Soft-deleted: hosts no longer get it, and the only action left is Restore in the editor. */
+  deleted: boolean;
 };
+
+/** The one sentence every delete surface (list, editor, dialog) uses for what deleting means. */
+export function deleteConsequence(singular: string): string {
+  return `Hosts stop receiving this ${singular}. You can bring it back with Restore, or by creating it again with the same slug.`;
+}
 
 export type CreateInput = { slug: string; name: string; description: string };
 
@@ -133,14 +141,13 @@ export type DocListConfig = {
   deleteNote: string;
 };
 
-function skillStatus(row: SkillRow): StatusBadge {
+function skillStatus(row: SkillRow): StatusBadge | null {
   if (row.deleted_at) return { label: "deleted", variant: "destructive" };
   if (row.source_type?.trim()) {
     return { label: row.source_type.toLowerCase().includes("mattpocock") ? "Matt Pocock" : row.source_type, variant: "secondary" };
   }
   if (row.managed) return { label: "managed", variant: "secondary" };
-  if (row.status && row.status !== "ok") return { label: row.status, variant: "warning" };
-  return { label: "active", variant: "success" };
+  return null;
 }
 
 function skillManifest({ slug, name, description }: CreateInput): string {
@@ -154,9 +161,10 @@ function artifactRow(row: ArtifactView): LibraryRow {
     slug: row.slug,
     name: row.display_name || row.slug,
     description: row.description,
-    status: row.deleted_at ? { label: "deleted", variant: "destructive" } : { label: "active", variant: "success" },
+    status: row.deleted_at ? { label: "deleted", variant: "destructive" } : null,
     updatedAt: row.updated_at ?? null,
     locked: false,
+    deleted: !!row.deleted_at,
   };
 }
 
@@ -175,7 +183,7 @@ function artifactConfig(
     load: async () => (await api.list()).artifacts.map(artifactRow),
     create: ({ slug, description }) => api.store({ slug, description, body: "" }),
     remove: (slug) => api.delete(slug),
-    deleteNote: `This removes the ${text.singular} from the fleet. You can re-create it with the same slug later.`,
+    deleteNote: deleteConsequence(text.singular),
   };
 }
 
@@ -197,11 +205,12 @@ export const DOC_LISTS: Record<DocTypeId, DocListConfig> = {
         status: skillStatus(row),
         updatedAt: row.updated_at ?? null,
         locked: !!row.managed || !!row.source_type?.trim(),
+        deleted: !!row.deleted_at,
       })),
     create: (input) =>
       skillsApi.store({ slug: input.slug, display_name: input.name, description: input.description, manifest: skillManifest(input) }),
     remove: (slug) => skillsApi.delete(slug),
-    deleteNote: "This soft-deletes the skill. You can re-create it with the same slug later.",
+    deleteNote: deleteConsequence("skill"),
   },
   subagents: artifactConfig("subagents", subagentsApi, subagentsKeys, {
     singular: "subagent",

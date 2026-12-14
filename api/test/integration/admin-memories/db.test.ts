@@ -250,6 +250,12 @@ describe.skipIf(!handle)('admin memory atlas against a real database', { timeout
     };
     expect(unfilteredGraph.nodes.filter((node) => node['kind'] === 'memory')).toHaveLength(3);
     expect(unfilteredGraph.totals).toEqual({ all: 3, host: 1, project: 1, shared: 1 });
+    // A scope switched off still reports what it holds (LIBRARY-13); only `all`
+    // follows the selection.
+    const hostOff = (await service.graph({ scopes: ['project', 'shared'], limit: 20 }, true)) as {
+      totals: Record<string, number>;
+    };
+    expect(hostOff.totals).toEqual({ all: 2, host: 1, project: 1, shared: 1 });
     expect(unfilteredGraph.facets.tags).toEqual(
       expect.arrayContaining([expect.objectContaining({ value: COMMON_TAG, count: 3 })]),
     );

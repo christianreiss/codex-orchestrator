@@ -13,6 +13,7 @@
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import ExternalLink from "@lucide/svelte/icons/external-link";
   import Download from "@lucide/svelte/icons/download";
+  import { authStore } from "#lib/stores/auth.ts";
   import { ApiError } from "#lib/api/client.ts";
   import { relativeTime } from "#lib/utils/format.ts";
   import { DataTable, Toolbar } from "#lib/components/page/index.ts";
@@ -34,6 +35,7 @@
     () => ({ queryKey: [...config.listKey], queryFn: () => config.load() }),
   );
 
+  const canManage = $derived($authStore.can("content.manage"));
   const items = $derived(query.data ?? []);
   const filterState = new UrlFilters({ q: "" });
   const search = $derived(filterState.values.q);
@@ -48,7 +50,7 @@
     return items.filter((row) => [row.name, row.slug, row.description].some((value) => value?.toLowerCase().includes(needle)));
   });
 
-  type SortKey = "name" | "status" | "updated";
+  type SortKey = "name" | "source" | "updated";
   let sortKey = $state<SortKey>("name");
   let sortDir = $state<"asc" | "desc">("asc");
   function onSort(key: SortKey) {
@@ -60,7 +62,7 @@
     return [...filtered].sort((a, b) => {
       let cmp = 0;
       if (sortKey === "name") cmp = a.name.localeCompare(b.name);
-      else if (sortKey === "status") cmp = a.status.label.localeCompare(b.status.label);
+      else if (sortKey === "source") cmp = (a.status?.label ?? "").localeCompare(b.status?.label ?? "");
       else cmp = (a.updatedAt ?? "").localeCompare(b.updatedAt ?? "");
       return (cmp || a.slug.localeCompare(b.slug)) * dir;
     });
@@ -95,10 +97,12 @@
           Import from repository
         </Button>
       {/if}
-      <Button onclick={() => (createOpen = true)}>
-        <Plus class="h-4 w-4" />
-        New {config.singular}
-      </Button>
+      {#if canManage}
+        <Button onclick={() => (createOpen = true)}>
+          <Plus class="h-4 w-4" />
+          New {config.singular}
+        </Button>
+      {/if}
     {/snippet}
   </Toolbar>
 
@@ -115,11 +119,11 @@
     caption={`${plural} list`}
   >
     {#snippet emptyAction()}
-      <Button variant="outline" onclick={() => (createOpen = true)}><Plus class="h-4 w-4" />New {config.singular}</Button>
+      {#if canManage}<Button variant="outline" onclick={() => (createOpen = true)}><Plus class="h-4 w-4" />New {config.singular}</Button>{/if}
     {/snippet}
     {#snippet head()}
       <SortableHead label="Name" active={sortKey === "name"} dir={sortDir} onclick={() => onSort("name")} />
-      <SortableHead label="Status" active={sortKey === "status"} dir={sortDir} onclick={() => onSort("status")} />
+      <SortableHead label="Source" active={sortKey === "source"} dir={sortDir} onclick={() => onSort("source")} />
       <SortableHead label="Updated" active={sortKey === "updated"} dir={sortDir} onclick={() => onSort("updated")} />
       <Table.Head class="w-10"><span class="sr-only">Actions</span></Table.Head>
     {/snippet}
@@ -130,7 +134,7 @@
           {#if item.name !== item.slug}<span class="ml-2 font-mono text-caption text-muted-foreground">{item.slug}</span>{/if}
           {#if item.description}<div class="truncate text-body-sm text-muted-foreground">{item.description}</div>{/if}
         </Table.Cell>
-        <Table.Cell><Badge variant={item.status.variant}>{item.status.label}</Badge></Table.Cell>
+        <Table.Cell>{#if item.status}<Badge variant={item.status.variant}>{item.status.label}</Badge>{/if}</Table.Cell>
         <Table.Cell class="whitespace-nowrap text-body-sm text-muted-foreground">
           {item.updatedAt ? relativeTime(item.updatedAt) : "—"}
         </Table.Cell>
@@ -143,8 +147,14 @@
                 label: `Delete ${config.singular}`,
                 icon: Trash2,
                 destructive: true,
-                disabled: item.locked,
-                reason: item.locked ? "Managed or synchronized, so it cannot be deleted here" : undefined,
+                disabled: item.locked || !canManage || item.deleted,
+                reason: !canManage
+                  ? "Needs content.manage"
+                  : item.locked
+                    ? "Managed or synchronized, so it cannot be deleted here"
+                    : item.deleted
+                      ? "Already deleted"
+                      : undefined,
                 onClick: () => ((deleteTarget = item), (deleteOpen = true)),
               },
             ]}

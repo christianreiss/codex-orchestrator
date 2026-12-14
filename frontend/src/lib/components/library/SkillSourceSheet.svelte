@@ -72,9 +72,8 @@
 
   function statusVariant(status: string | undefined) {
     switch (status?.toLowerCase()) {
-      case "ok": case "ready": case "synced": case "current": return "success" as const;
-      case "error": case "failed": return "destructive" as const;
-      case "checking": case "syncing": case "updating": return "warning" as const;
+      case "ok": return "success" as const;
+      case "error": return "destructive" as const;
       default: return "secondary" as const;
     }
   }
@@ -141,12 +140,14 @@
       <div class="flex items-center justify-between gap-4 p-3">
         <div>
           <Label for="mattpocock-skills-auto-update">Auto-update</Label>
-          <p class="text-body-sm text-muted-foreground">Periodically adopt the latest validated upstream revision.</p>
+          <p class="text-body-sm text-muted-foreground">
+            {state && !state.enabled ? "Applies once the source is included in the fleet." : "Periodically adopt the latest validated upstream revision."}
+          </p>
         </div>
         <Switch
           id="mattpocock-skills-auto-update"
           checked={state?.auto_update ?? false}
-          disabled={busy || !state || !canMutate}
+          disabled={busy || !state || !canMutate || !state.enabled}
           onCheckedChange={(auto_update) => updateMutation.mutate({ auto_update: Boolean(auto_update) })}
         />
       </div>
@@ -177,6 +178,9 @@
         <RefreshCw class={refreshMutation.isPending ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
         Check now
       </Button>
+      {#if state && !state.enabled}
+        <p class="text-body-sm text-muted-foreground">Include the source in the fleet to check it.</p>
+      {/if}
     </Sheet.Footer>
   </Sheet.Content>
 </Sheet.Root>

@@ -24,7 +24,7 @@
   import { MemoriesState } from "./memories-state.svelte";
 
   const state = new MemoriesState();
-  const total = $derived(Math.max(0, state.totals.all - state.hiddenCount));
+  const total = $derived(state.matchCount);
   const count = $derived(`${total.toLocaleString()} ${total === 1 ? "memory" : "memories"}`);
 </script>
 

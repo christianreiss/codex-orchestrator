@@ -8,9 +8,11 @@
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { toast } from "svelte-sonner";
+  import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
   import Save from "@lucide/svelte/icons/save";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import Trash2 from "@lucide/svelte/icons/trash-2";
+  import { authStore } from "#lib/stores/auth.ts";
   import { ApiError } from "#lib/api/client.ts";
   import type { ArtifactStorePayload, ArtifactView } from "#lib/api/types.ts";
   import { CLAUDE_MODELS, INHERIT_MODEL, SUBAGENT_COLORS } from "#lib/constants/models.ts";
@@ -26,7 +28,7 @@
   import { Textarea } from "#lib/components/ui/textarea/index.ts";
   import RepeatableList from "#lib/components/authoring/RepeatableList.svelte";
   import MdPreview from "#lib/components/authoring/MdPreview.svelte";
-  import { ARTIFACT_APIS, DOC_LISTS, libraryListHref, type ArtifactTypeId } from "./library-types";
+  import { ARTIFACT_APIS, DOC_LISTS, deleteConsequence, libraryListHref, type ArtifactTypeId } from "./library-types";
 
   let { type, slug }: { type: ArtifactTypeId; slug: string } = $props();
 
@@ -66,12 +68,19 @@
     hydrated = true;
   });
 
+  const isDeleted = $derived(!!query.data?.deleted_at);
+  const canManage = $derived($authStore.can("content.manage"));
+  const lockedReason = $derived(!canManage ? "Needs content.manage" : undefined);
+
   const hasModel = $derived(type !== "output-styles");
   const colorValue = $derived(color || "none");
 
+  // Storing a deleted slug revives it, so Restore is a save; the toast says which.
+  let wasDeleted = false;
   const save = createMutation(() => ({
     mutationFn: () => {
       submitted = draft;
+      wasDeleted = isDeleted;
       const payload: ArtifactStorePayload = { slug, description };
       if (hasModel) payload.model = model === INHERIT_MODEL ? undefined : model;
       if (type === "subagents") {
@@ -88,7 +97,10 @@
     onSuccess: (result) => {
       baseline = submitted;
       serverSha = result.sha256 ?? null;
-      toast.success(result.status === "unchanged" ? "No changes to save" : `${singular[0]!.toUpperCase()}${singular.slice(1)} ${result.status}`);
+      toast.success(
+        wasDeleted ? `${singular[0]!.toUpperCase()}${singular.slice(1)} restored`
+          : result.status === "unchanged" ? "No changes to save" : `${singular[0]!.toUpperCase()}${singular.slice(1)} ${result.status}`,
+      );
       void qc.invalidateQueries({ queryKey: [...cfg.keys.all] });
       void qc.invalidateQueries({ queryKey: [...cfg.keys.detail(slug)] });
     },
@@ -125,14 +137,26 @@
   <DocumentEditor {dirty} pending={save.isPending} error={save.error ?? remove.error} saved={save.isSuccess} title={query.data?.display_name || slug} description={`${singular} · ${slug}`}>
     {#snippet actions()}
       <Button variant="outline" href={listHref}><ArrowLeft class="h-4 w-4" />Back</Button>
-      <Button onclick={() => save.mutate()} disabled={save.isPending}>
+      {#if isDeleted && canManage}
+        <Button variant="outline" onclick={() => save.mutate()} disabled={save.isPending}>
+          <RotateCcw class="h-4 w-4" />
+          Restore {singular}
+        </Button>
+      {/if}
+      <Button onclick={() => save.mutate()} disabled={save.isPending || !canManage} title={lockedReason}>
         <Save class="h-4 w-4" />
         {save.isPending ? "Saving…" : `Save ${singular}`}
       </Button>
     {/snippet}
     {#snippet body()}
+      {#if !canManage}
+        <p class="rounded-md border bg-muted/40 p-3 text-body-sm text-muted-foreground">Read-only: your role cannot change the Library.</p>
+      {/if}
+      {#if isDeleted}
+        <p class="rounded-md border bg-muted/40 p-3 text-body-sm text-muted-foreground">This {singular} is deleted, so hosts no longer receive it.{canManage ? ` Restore it to serve it again.` : ""}</p>
+      {/if}
         <FormField id="fm-description" label="Description" required={type !== "output-styles"}>
-          <Textarea id="fm-description" rows={3} bind:value={description} />
+          <Textarea id="fm-description" rows={3} bind:value={description} readonly={!canManage} />
         </FormField>
       <div class="space-y-2">
         <label for="artifact-body" class="text-body font-medium">Body (Markdown)</label>
@@ -142,6 +166,7 @@
           spellcheck="false"
           autocomplete="off"
           bind:value={markdown}
+          readonly={!canManage}
         />
       </div>
     {/snippet}
@@ -153,7 +178,7 @@
     {/snippet}
     {#snippet settings()}
       <div role="group" aria-label={`${singular[0]!.toUpperCase()}${singular.slice(1)} controls`} class="space-y-3">
-        <Badge variant={query.data?.deleted_at ? "destructive" : "success"}>{query.data?.deleted_at ? "deleted" : "active"}</Badge>
+        {#if isDeleted}<Badge variant="destructive">deleted</Badge>{/if}
 
         {#if type === "commands"}
           <FormField id="fm-argument-hint" label="Argument hint">
@@ -193,11 +218,15 @@
       </div>
     {/snippet}
     {#snippet danger()}
-      <p class="mb-2 text-body-sm text-muted-foreground">Permanently remove this {singular}. You can re-create it with the same slug later.</p>
-      <Button variant="destructive" onclick={() => (deleteOpen = true)} disabled={remove.isPending}>
-        <Trash2 class="h-4 w-4" />
-        Delete {singular}
-      </Button>
+      {#if isDeleted}
+        <p class="text-body-sm text-muted-foreground">Already deleted.{canManage ? ` Use Restore ${singular} above to serve it again.` : ""}</p>
+      {:else}
+        <p class="mb-2 text-body-sm text-muted-foreground">{deleteConsequence(singular)}</p>
+        <Button variant="destructive" onclick={() => (deleteOpen = true)} disabled={remove.isPending || !canManage} title={lockedReason}>
+          <Trash2 class="h-4 w-4" />
+          Delete {singular}
+        </Button>
+      {/if}
     {/snippet}
   </DocumentEditor>
 {/if}
@@ -205,7 +234,7 @@
 <ConfirmDialog
   bind:open={deleteOpen}
   title={`Delete ${singular}`}
-  description={`This will delete ${slug}. You can re-create it with the same slug later.`}
+  description={`${slug}: ${deleteConsequence(singular)}`}
   confirmLabel={`Delete ${singular}`}
   destructive
   busy={remove.isPending}
