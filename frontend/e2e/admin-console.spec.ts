@@ -528,6 +528,14 @@ test.describe("Overview on a phone (coarse pointer)", () => {
     await page.setViewportSize({ width: 1280, height: 900 });
     for (const part of await parts.all()) await expect(part).toBeVisible();
   });
+  test("the breadcrumb link and the skip link are 44 px targets under a coarse pointer", async ({ page }) => {
+    await page.goto("/admin/hosts/1");
+    const crumb = page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Hosts" });
+    await expect(crumb).toBeVisible();
+    expect((await crumb.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    expect((await page.locator("a.skip-link").boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  });
+
   test("Quota by engine stacks its cells without overlap (a coarse pointer's 48 px cell height does not apply to a stacked cell)", async ({ page }) => {
     await page.goto("/admin/dashboard");
     const rows = page.getByRole("table", { name: "Quota by engine" }).locator("tr[data-engine]");
