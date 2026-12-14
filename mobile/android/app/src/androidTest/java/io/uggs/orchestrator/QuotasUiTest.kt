@@ -230,6 +230,26 @@ class QuotasUiTest {
         compose.screenshot("quotas-empty")
     }
 
+    @Test fun failedAccountsReadShowsRetryNotAnEmptyTab() {
+        server.respond("GET", "/accounts") { CompanionTestServer.error(500, "internal") }
+        launch()
+        compose.waitForTag("nav-quotas")
+        compose.onNodeWithTag("nav-quotas").performClick()
+        compose.waitForTag("quotas-error")
+        Assert.assertFalse(exists("quotas-empty"))
+        compose.screenshot("quotas-error")
+    }
+
+    @Test fun deniedAccountsReadFallsBackToTheEmptyTab() {
+        server.respond("GET", "/accounts") { CompanionTestServer.error(403, "forbidden") }
+        launch()
+        compose.waitForTag("nav-quotas")
+        compose.onNodeWithTag("nav-quotas").performClick()
+        compose.waitForTag("quotas-empty")
+        Assert.assertFalse(exists("quotas-error"))
+        compose.screenshot("quotas-denied")
+    }
+
     @Test fun missingAccountsProtocolShowsServerUpdateNotTheOldView() {
         server.me = Fixtures.read("quotas/me-no-accounts.json")
         launch()
