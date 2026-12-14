@@ -60,5 +60,13 @@ class DisplayRule(
 
         fun shell(command: String): String =
             ParcelFileDescriptor.AutoCloseInputStream(InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)).use { String(it.readBytes()) }
+
+        /** Writes [text] to [path] as the shell user (e.g. under /data/local/tmp, where the app cannot write); API 31+. */
+        @androidx.annotation.RequiresApi(31)
+        fun writeShellFile(path: String, text: String) {
+            val (out, input) = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommandRw("tee $path")
+            ParcelFileDescriptor.AutoCloseOutputStream(input).use { it.write(text.toByteArray()) }
+            ParcelFileDescriptor.AutoCloseInputStream(out).use { it.readBytes() }
+        }
     }
 }

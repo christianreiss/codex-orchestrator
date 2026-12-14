@@ -1,6 +1,15 @@
 package io.uggs.orchestrator
 
 import androidx.compose.foundation.layout.Box
+import org.junit.Assert
+import io.uggs.orchestrator.ui.components.AppIcons
+import io.uggs.orchestrator.harness.touchTargets
+import androidx.compose.ui.platform.testTag
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -42,5 +51,20 @@ class ComponentsUiTest {
         compose.setContent { OrchestratorTheme { SettingsAvatarButton({}, "C") } }
         compose.onNodeWithTag("settings-avatar").assertContentDescriptionEquals(context.getString(R.string.settings_title))
         compose.onNodeWithTag("settings-avatar-badge", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    /** Must-fix 9: the capture-time measurement finds a control under 48 dp and passes one with Material's padding. */
+    @Test fun theTouchTargetMeasurementFindsASmallControl() {
+        compose.setContent {
+            OrchestratorTheme {
+                Column {
+                    Box(Modifier.size(24.dp).clickable {}.testTag("tiny"))
+                    IconButton({}, Modifier.testTag("icon")) { Icon(AppIcons.Close, "Close") }
+                }
+            }
+        }
+        val (checked, small) = compose.touchTargets()
+        Assert.assertEquals(2, checked)
+        Assert.assertEquals(listOf("tiny 24.0 x 24.0 dp"), small)
     }
 }

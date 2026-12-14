@@ -27,7 +27,7 @@ reset() {
 }
 trap reset EXIT
 
-"${adb[@]}" shell rm -f '/data/local/tmp/companion-*.png'
+"${adb[@]}" shell rm -f '/data/local/tmp/companion-*.png' '/data/local/tmp/companion-*.targets.txt'
 [ "$size" != "-" ] && "${adb[@]}" shell wm size "$size"
 [ "$density" != "-" ] && "${adb[@]}" shell wm density "$density"
 "${adb[@]}" shell settings put system font_scale "$font"
@@ -36,9 +36,13 @@ trap reset EXIT
 sleep 2
 
 mkdir -p "$out/$name"
-"${adb[@]}" shell am instrument -w -e class "$classes" io.uggs.orchestrator.test/androidx.test.runner.AndroidJUnitRunner > "$out/run-$name.txt" 2>&1
+# TOUCH_TARGETS=report measures the touch targets without failing the tests (default: a frame with one under 48 dp fails).
+extra=(); [ "${TOUCH_TARGETS:-}" = report ] && extra=(-e touchTargets report)
+"${adb[@]}" shell am instrument -w "${extra[@]}" -e class "$classes" io.uggs.orchestrator.test/androidx.test.runner.AndroidJUnitRunner > "$out/run-$name.txt" 2>&1
 tail -n 3 "$out/run-$name.txt"
-for f in $("${adb[@]}" shell ls /data/local/tmp/ | tr -d '\r' | grep '^companion-.*\.png$'); do
+for f in $("${adb[@]}" shell ls /data/local/tmp/ | tr -d '\r' | grep -E '^companion-.*\.(png|targets\.txt)$'); do
   "${adb[@]}" pull "/data/local/tmp/$f" "$out/$name/" >/dev/null 2>&1
 done
-echo "$(ls "$out/$name" | wc -l) screenshots in $out/$name"
+echo "$(ls "$out/$name" | grep -c "\.png$") screenshots in $out/$name"
+# Must-fix 9: each frame's touch-target measurement (<frame>.targets.txt, first line "<n> below 48.0 dp").
+echo "$(cat "$out/$name"/*.targets.txt 2>/dev/null | grep -c "^[1-9][0-9]* below") frames with touch targets below 48 dp"
