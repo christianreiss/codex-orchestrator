@@ -27,7 +27,9 @@
 
 {#if count > 0 && variant === "tab"}
   <span class="sr-only">({label})</span>
-  <span class="absolute left-1/2 top-1 ml-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-warning px-1 text-overline tabular-nums text-warning-foreground ring-2 ring-card" aria-hidden="true" data-testid="agents-tab-badge">{count > 99 ? "99+" : count}</span>
+  <span class="absolute left-1/2 top-1 ml-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-warning px-1 text-overline tabular-nums text-warning-foreground ring-2 ring-card @max-[19.5rem]:hidden" aria-hidden="true" data-testid="agents-tab-badge">{count > 99 ? "99+" : count}</span>
+  <!-- Icon-only tab bar (large text on a narrow phone): no room for the number beside the icon, so a dot as in the collapsed rail; the count stays in the name. -->
+  <span class="absolute left-1/2 top-[6px] ml-[6px] hidden h-[10px] w-[10px] rounded-full bg-warning ring-2 ring-card @max-[19.5rem]:block" aria-hidden="true" data-testid="agents-tab-dot"></span>
 {:else if count > 0}
   <span class="sr-only">({label})</span>
   <span class="ml-auto grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-warning px-1.5 text-caption tabular-nums text-warning-foreground md:max-lg:hidden" aria-hidden="true" data-testid="agents-nav-badge">{count}</span>

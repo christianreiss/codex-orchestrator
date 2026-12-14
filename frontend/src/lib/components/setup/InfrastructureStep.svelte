@@ -52,14 +52,14 @@
 
   <ul aria-label="Last reported infrastructure checks" class="divide-y rounded-md border">
     {#each checks as check (check.id)}
-      <li class="flex items-start justify-between gap-4 p-3 text-body">
+      <li class="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 p-3 text-body">
         <span class="flex flex-wrap items-center gap-2">
           <span class={`inline-flex items-center gap-1 text-body-sm font-medium ${check.ok ? "text-success" : check.critical ? "text-destructive" : "text-warning-muted-foreground"}`}>
             {#if check.ok}<CircleCheck class="h-4 w-4" aria-hidden="true" /> Passed{:else if check.critical}<CircleX class="h-4 w-4" aria-hidden="true" /> Failing{:else}<CircleAlert class="h-4 w-4" aria-hidden="true" /> Warning{/if}
           </span>
           <span class="font-medium">{check.label}</span>
         </span>
-        <span class="text-right text-body-sm text-muted-foreground">
+        <span class="min-w-0 break-words text-right text-body-sm text-muted-foreground">
           {check.detail}
           {#if !check.ok && !check.critical}<br /><span class="text-foreground">{remedy(check.id)}</span>{/if}
         </span>

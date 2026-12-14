@@ -96,8 +96,11 @@
   } as const;
 </script>
 
-<header class="sticky top-0 z-30 flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b bg-card px-4 py-1 md:px-6">
-  <nav class={breadcrumbs.length > 1 ? "min-w-0 flex-1 basis-full sm:basis-40" : "min-w-0 flex-1 basis-16 sm:basis-40"} aria-label="Breadcrumb">
+<!-- A size container: below 16rem (a phone at 200 % text) the bar keeps one row. A lone breadcrumb is
+     read, not shown (the page's h1 right below says the same) and the chips drop their words for their
+     glyph and count, each keeping its name. -->
+<header class="@container sticky top-0 z-30 flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b bg-card px-[min(1rem,5vw)] py-1 md:px-6">
+  <nav class={breadcrumbs.length > 1 ? "min-w-0 flex-1 basis-full sm:basis-40" : "min-w-0 flex-1 basis-16 sm:basis-40 @max-[16rem]:sr-only"} aria-label="Breadcrumb">
     <ol class="min-w-0 break-words text-body leading-relaxed">
       {#each breadcrumbs as crumb, index (crumb.label + index)}
         {#if index > 0}
@@ -131,7 +134,7 @@
     {/if}
     {#if fleetWindowUntil}
       <a href={resolve("hosts?insecure=1")} class={cn(chip, tones.neutral)}>
-        <LockOpen class="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="max-sm:sr-only">Open access for all hosts</span><span class="sm:hidden" aria-hidden="true">All hosts open</span><InsecureCountdown until={fleetWindowUntil} class="hidden border-0 bg-transparent p-0 font-sans tabular-nums text-current sm:inline" />
+        <LockOpen class="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="max-sm:sr-only">Open access for all hosts</span><span class="sm:hidden @max-[16rem]:hidden" aria-hidden="true">All hosts open</span><InsecureCountdown until={fleetWindowUntil} class="hidden border-0 bg-transparent p-0 font-sans tabular-nums text-current sm:inline" />
       </a>
     {/if}
     {#if openReports > 0}
@@ -141,7 +144,7 @@
         aria-label={`${openReports} ${openReports === 1 ? "report" : "reports"} nobody has claimed`}
         title={`${openReports} ${openReports === 1 ? "report" : "reports"} nobody has claimed`}
       >
-        <Inbox class="h-4 w-4 shrink-0" aria-hidden="true" /><span class="tabular-nums">{openReports}</span> {openReports === 1 ? "report" : "reports"}
+        <Inbox class="h-4 w-4 shrink-0" aria-hidden="true" /><span class="tabular-nums">{openReports}</span> <span class="@max-[16rem]:sr-only">{openReports === 1 ? "report" : "reports"}</span>
       </a>
     {/if}
     <!-- Rightmost and always present, so it never moves when a chip appears. -->

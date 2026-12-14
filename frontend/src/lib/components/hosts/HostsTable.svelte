@@ -183,8 +183,9 @@
           {#each group.rows as { host, items } (host.id)}
             {@const kind = hostStatusKind(host, list.now)}
             <li class="rounded-md border bg-card p-3" data-host-id={host.id}>
-              <div class="flex items-start justify-between gap-2">
-                <div class="min-w-0">
+              <!-- Wraps: with large text the status moves under the name instead of squeezing it to one letter a line. -->
+              <div class="flex flex-wrap items-start justify-between gap-2">
+                <div class="min-w-0 flex-1 basis-40">
                   <span class="flex items-start gap-1">
                     <a href={resolve(`hosts/${host.id}`)} class="block min-w-0 whitespace-normal font-mono font-medium [overflow-wrap:anywhere] hover:underline pointer-coarse:-my-2.5 pointer-coarse:py-2.5">{host.fqdn}</a>
                     <CopyButton value={host.fqdn} variant="ghost" size="icon" class="h-7 w-7 shrink-0 pointer-coarse:-my-2 pointer-coarse:size-11" aria-label={`Copy FQDN ${host.fqdn}`} toastMessage="FQDN copied" />

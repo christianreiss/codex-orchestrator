@@ -34,11 +34,11 @@
 
 <div class={`border-y border-border bg-card px-3 py-3 ${className}`}>
   <div class="flex items-center justify-between gap-3">
-    <div class="flex flex-col">
+    <div class="flex min-w-0 flex-col">
       <Label for={id} class="text-sm font-medium">{label}</Label>
       <span class="text-xs text-muted-foreground">{description}</span>
     </div>
-    <Switch {id} aria-label={label} {checked} {disabled} {onCheckedChange} />
+    <Switch {id} aria-label={label} {checked} {disabled} {onCheckedChange} class="shrink-0" />
   </div>
   {#if notice}
     <div class="mt-3 border-t border-border/60 pt-3">
