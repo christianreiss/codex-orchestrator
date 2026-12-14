@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { installOwnerUpdates } from "./owner-stream";
-import { paceExample } from "./admin-fixtures";
+import { installFixtures, paceExample } from "./admin-fixtures";
 
 const reset = "2026-10-01T12:00:00Z";
 function account(id: number, engine: "claude" | "codex" | "grok" | "kimi", label: string, percent: number | null) {
@@ -53,6 +53,22 @@ async function choose(page: Page, row: ReturnType<typeof rowOf>, label: string, 
   await row.getByRole("button", { name: `Actions for ${label}` }).click();
   await page.getByRole("menuitem", { name: item, exact: true }).click();
 }
+
+test("a failed load names what failed and claims no stopped sessions", async ({ page }) => {
+  const shell = new Set(["/admin/auth/status", "/admin/theme", "/admin/ws/info", "/admin/setup/status", "/admin/engines/state"]);
+  await installFixtures(page);
+  await page.route("**/admin/**", async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname.replace(/\/admin\/engines\/active$/, "/admin/engines/state");
+    if (!request.headers().accept?.includes("application/json") || request.method() !== "GET" || shell.has(path)) return route.fallback();
+    return route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ status: "error", message: "The database did not answer in time." }) });
+  });
+  await page.goto("/admin/accounts");
+  await expect(page.getByText("Could not load accounts: The database did not answer in time.")).toBeVisible();
+  await expect(page.getByText("Could not load stopped sessions: The database did not answer in time.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Stopped sessions" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sessions stopped at a usage limit" })).toHaveCount(0);
+});
 
 test("manages a Claude-only pool and shows each quota separately", async ({ page }) => {
   const writes = await fixtures(page);

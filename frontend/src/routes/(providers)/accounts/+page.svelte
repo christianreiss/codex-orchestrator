@@ -11,7 +11,7 @@
   import { accountsApi, accountsKeys, accountsQuery, paceQuery, type ProviderAccount } from "#lib/api/accounts.ts";
   import CircleAlert from "@lucide/svelte/icons/circle-alert";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
-  import { accessDenied } from "#lib/api/access-denied.ts";
+  import { accessDenied, loadFailure } from "#lib/api/access-denied.ts";
   import { paceEngines } from "#lib/components/accounts/pace.ts";
   import { accountsVerdict, engineTabState, type PoolFacts } from "#lib/components/accounts/accounts-verdict.ts";
   import { cn } from "#lib/utils/cn.ts";
@@ -272,7 +272,7 @@
     sticky={false}
     items={shown}
     loading={query.isPending}
-    error={query.error ?? null}
+    error={loadFailure(query.error, "Could not load accounts")}
     onRetry={() => query.refetch()}
     key={(account) => account.id}
     filtered={filtersOn && tabAccounts.length > 0}
