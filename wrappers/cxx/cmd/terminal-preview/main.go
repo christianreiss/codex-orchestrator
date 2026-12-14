@@ -339,7 +339,7 @@ func preview(engine, scene string, minimal bool) {
 		in.Dots[1].Tone = cdx.ToneWarn
 		in.Dots[3].Tone, in.Dots[3].Note = cdx.ToneDim, terminalui.RetriesNote
 		in.QuotaRows[0].Used = 86
-		in.QuotaWarn = "5h usage is high; reset in 2h 18m."
+		in.QuotaWarn = "5-hour usage is high; reset in 2h 18m."
 		in.WrapperTone, in.WrapperTarget = cdx.ToneDim, "0.8.1"
 		in.NeedsYou = []terminalui.NeedItem{terminalui.AccessRequestNeed(in.HostFQDN)}
 	case "blocked":
