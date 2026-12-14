@@ -3,7 +3,9 @@
  * (`npm run shots -- --measure`). Pure reads: nothing here changes the page.
  *
  *   - firstRow: top offset (document px) of the first list row on Hosts and Agents.
- *   - needsYou: whether the Overview's "Needs you" section lies fully inside the first viewport.
+ *   - needsYou: whether the Overview's "Needs you" section starts inside the first viewport (its top edge is
+ *     on the first screen, which is what the criterion asks) and whether it lies fully inside it.
+ *   - overflow: how far `main` and the document are wider than the window (sideways scroll), every capture.
  *   - rows: how many list rows lie above the fold (Hosts, Agents).
  *   - smallTargets: interactive controls smaller than 44x44 CSS px, measured under a coarse pointer.
  */
@@ -16,7 +18,8 @@ export interface Measure {
   coarsePointer: boolean;
   textScale: number;
   firstRow?: { found: boolean; top: number | null; height: number | null; insideFirstViewport: boolean };
-  needsYou?: { found: boolean; top: number | null; bottom: number | null; insideFirstViewport: boolean };
+  needsYou?: { found: boolean; top: number | null; bottom: number | null; startsInFirstViewport: boolean; fullyInFirstViewport: boolean };
+  overflow: { main: number; document: number; offenders?: string[] };
   rows?: { total: number; fullyAboveFold: number; startingAboveFold: number };
   smallTargets?: { checked: number; small: SmallTarget[] };
 }
@@ -29,10 +32,9 @@ export function wanted(route: string, width: number): { rows: boolean; needsYou:
   return { rows: list && (width === 390 || width === 1440), needsYou: route === "/admin/dashboard" && (width === 390 || width === 320) };
 }
 
-/** Whether a (route, width) pair belongs in the measure plan at all. */
+/** Whether a (route, width) pair belongs in the measure plan at all. 320 px (with 200 % text) is the reflow sweep: every route and state. */
 export function inPlan(route: string, variantId: string, width: number): boolean {
-  if (width === 390) return true;
-  if (width === 320) return route === "/admin/dashboard";
+  if (width === 390 || width === 320) return true;
   if (width === 1440) return (route === "/admin/hosts" || route === "/admin/agents") && variantId === "default";
   return false;
 }
@@ -75,8 +77,32 @@ export async function measurePage(page: Page, route: string, width: number, text
       const r = section?.getBoundingClientRect();
       out.needsYou = {
         found: !!r, top: r ? round(r.top + window.scrollY) : null, bottom: r ? round(r.bottom + window.scrollY) : null,
-        insideFirstViewport: !!r && r.top >= 0 && r.bottom <= height,
+        startsInFirstViewport: !!r && r.top >= 0 && r.top < height,
+        fullyInFirstViewport: !!r && r.top >= 0 && r.bottom <= height,
       };
+    }
+
+    const main = document.querySelector("main");
+    out.overflow = {
+      main: main ? Math.max(0, main.scrollWidth - main.clientWidth) : 0,
+      document: Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth),
+    };
+    const sideways = out.overflow as { main: number; document: number; offenders?: string[] };
+    if (main && Math.max(sideways.main, sideways.document) > 2) {
+      // The innermost elements past the right edge that no scroll region of their own contains:
+      // what makes the page scroll, so a reader need not write a probe.
+      const edge = main.getBoundingClientRect().right + 1;
+      const scrolls = (el: Element) => { const o = getComputedStyle(el).overflowX; return o === "auto" || o === "scroll" || o === "hidden" || o === "clip"; };
+      const past = [...main.querySelectorAll("*")].filter((el) => {
+        if (el.getBoundingClientRect().right <= edge || !visible(el)) return false;
+        for (let up = el.parentElement; up && up !== main; up = up.parentElement) if (scrolls(up)) return false;
+        return true;
+      });
+      sideways.offenders = past.filter((el) => !past.some((other) => other !== el && el.contains(other))).slice(0, 6).map((el) => {
+        const r = el.getBoundingClientRect();
+        const cls = typeof el.className === "string" ? el.className.split(/\s+/).slice(0, 4).join(".") : "";
+        return `${el.tagName.toLowerCase()}${cls ? `.${cls}` : ""} right=${round(r.right)} w=${round(r.width)} "${(el.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 32)}"`;
+      });
     }
 
     if ((out.coarsePointer as boolean)) {
@@ -121,8 +147,21 @@ export function summarize(captures: MeasuredCapture[], context: Record<string, u
   }
   const headline = ["default", "many-signals", "all-clear"];
   const defaults = Object.entries(smallByRoute).filter(([k]) => !k.includes("["));
+  const all = Object.entries(smallByRoute);
+  const label = (c: MeasuredCapture) => (c.state === "default" ? c.route : `${c.route} [${c.state}]`);
+  const at320 = captures.filter((c) => c.width === 320 && c.theme === "light");
+  const overflowing = at320.filter((c) => Math.max(c.measure.overflow?.main ?? 0, c.measure.overflow?.document ?? 0) > 2);
+  const smallList = (width: number) => captures.filter((c) => c.width === width && c.theme === "light" && c.measure.smallTargets)
+    .flatMap((c) => c.measure.smallTargets!.small.filter((t) => !t.inline).map((t) => ({ at: label(c), name: t.name, tag: t.tag, where: t.where, width: t.width, height: t.height })));
   return {
     ...context,
+    overflowAt320With200PercentText: {
+      capturesMeasured: at320.length,
+      routes: new Set(at320.map((c) => c.route)).size,
+      overflowing: overflowing.length,
+      worst: overflowing.sort((a, b) => Math.max(b.measure.overflow.main, b.measure.overflow.document) - Math.max(a.measure.overflow.main, a.measure.overflow.document))
+        .map((c) => ({ at: label(c), main: c.measure.overflow.main, document: c.measure.overflow.document })),
+    },
     firstRowTopAt390: { hosts: pick("/admin/hosts", 390)?.measure.firstRow ?? null, agents: pick("/admin/agents", 390)?.measure.firstRow ?? null },
     needsYouInFirstViewport: {
       "390x844": captures.filter((c) => c.route === "/admin/dashboard" && c.width === 390 && c.measure.needsYou && headline.includes(c.state)).map((c) => ({ state: c.state, ...c.measure.needsYou })),
@@ -136,7 +175,11 @@ export function summarize(captures: MeasuredCapture[], context: Record<string, u
       smallInDefaultStates: defaults.reduce((a, [, v]) => a + v.small, 0),
       smallNotInlineInDefaultStates: defaults.reduce((a, [, v]) => a + v.smallNotInline, 0),
       worstRoutes: defaults.sort(([, a], [, b]) => b.smallNotInline - a.smallNotInline).slice(0, 12).map(([route, v]) => ({ route, ...v })),
+      controlsInAllStates: all.reduce((a, [, v]) => a + v.controls, 0),
+      smallNotInlineInAllStates: all.reduce((a, [, v]) => a + v.smallNotInline, 0),
+      smallNotInlineList: smallList(390),
       byState: smallByRoute,
     },
+    smallTargetsAt320Coarse200PercentText: { smallNotInlineInAllStates: smallList(320).length, smallNotInlineList: smallList(320) },
   };
 }
