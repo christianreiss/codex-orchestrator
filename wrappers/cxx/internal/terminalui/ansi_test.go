@@ -108,9 +108,9 @@ func TestDetectCapsResolvesColourAndGlyphsFromEnv(t *testing.T) {
 				t.Errorf("Columns = %d want the 80 default", caps.Columns)
 			}
 			assertBannerGlyphs(t, caps.BannerSym, tc.wantASCIIGlyphs)
-			wantBox, wantIcon := "╭", "✅"
+			wantBox, wantIcon := "╭", "✓"
 			if tc.wantASCIIGlyphs {
-				wantBox, wantIcon = "+", "OK"
+				wantBox, wantIcon = "+", "ok"
 			}
 			if caps.BannerSym.BoxTL != wantBox || caps.BannerSym.IconOK != wantIcon {
 				t.Errorf("BoxTL=%q IconOK=%q want %q/%q", caps.BannerSym.BoxTL, caps.BannerSym.IconOK, wantBox, wantIcon)
@@ -154,7 +154,7 @@ func TestMinimalCapsForcesThePortablePath(t *testing.T) {
 	rich := Caps{
 		IsTTY: true, NoColor: false, Dumb: false, UTF8: true, Columns: 120, Theme: ThemePink,
 		Palette:   Palette{Bold: "\x1b[1m", Reset: "\x1b[0m", Pink: "\x1b[38;5;205m"},
-		BannerSym: BannerGlyphs{BoxTL: "╭", IconOK: "✅"},
+		BannerSym: BannerGlyphs{BoxTL: "╭", IconOK: "✓"},
 	}
 
 	got := MinimalCaps(rich)
@@ -248,10 +248,13 @@ func assertBannerGlyphs(t *testing.T, g BannerGlyphs, wantASCII bool) {
 	for _, glyph := range []string{
 		g.Fill, g.Empty, g.BoxTL, g.BoxTR, g.BoxBL, g.BoxBR, g.BoxH, g.BoxV,
 		g.BarFill, g.BarEmpty, g.DotOK, g.DotWarn, g.DotFail, g.DotUp,
-		g.IconOK, g.IconWarn, g.IconFail, g.IconSpark,
+		g.IconOK, g.IconWarn, g.IconFail,
 	} {
 		if glyph == "" {
 			t.Fatalf("glyph set has an empty glyph: %+v", g)
+		}
+		if isEmojiGlyph(glyph) {
+			t.Fatalf("glyph set still carries the emoji %q: %+v", glyph, g)
 		}
 		ascii := true
 		for _, r := range glyph {
@@ -259,7 +262,8 @@ func assertBannerGlyphs(t *testing.T, g BannerGlyphs, wantASCII bool) {
 				ascii = false
 			}
 		}
-		if ascii != wantASCII {
+		// The warning mark is "!" in both sets, as on the cards.
+		if ascii != wantASCII && glyph != "!" {
 			t.Errorf("glyph %q is ascii=%v want %v", glyph, ascii, wantASCII)
 		}
 	}
@@ -277,5 +281,43 @@ func TestRichPaletteFollowsTheProfile(t *testing.T) {
 		if strings.Contains(sgr, ";2;") || !strings.Contains(sgr, ";5;") {
 			t.Fatalf("256-colour %s = %q", name, sgr)
 		}
+	}
+}
+
+// isEmojiGlyph reports pictographs that terminals draw as colour emoji (the
+// old ✅ ⚠ ⛔ ⚡ ⬆ set). The status glyphs are the cards' tick, warning and
+// cross: ✓ ! × with the ASCII fallbacks ok, warn and FAIL.
+func isEmojiGlyph(s string) bool {
+	for _, r := range s {
+		// Pictographs, miscellaneous symbols (⚠ ⛔ ⚡), arrows such as ⬆, and the
+		// dingbats with emoji presentation (✅ ❌ ❗). Text dingbats like ✓ pass.
+		if (r >= 0x1F300 && r <= 0x1FAFF) || (r >= 0x2600 && r <= 0x26FF) || (r >= 0x2B00 && r <= 0x2BFF) ||
+			r == 0x2705 || r == 0x274C || r == 0x2757 {
+			return true
+		}
+	}
+	return false
+}
+
+func TestStatusIconsAreTheCardGlyphs(t *testing.T) {
+	t.Setenv("TERM", "xterm-256color")
+	t.Setenv("LANG", "en_US.UTF-8")
+	t.Setenv("LC_ALL", "")
+	t.Setenv("LC_CTYPE", "")
+	g := detectCaps(-1, "auto").BannerSym
+	if g.IconOK != "✓" || g.IconWarn != "!" || g.IconFail != "×" || g.DotUp != "↑" {
+		t.Fatalf("UTF-8 icons = %q %q %q %q", g.IconOK, g.IconWarn, g.IconFail, g.DotUp)
+	}
+	t.Setenv("TERM", "dumb")
+	g = detectCaps(-1, "auto").BannerSym
+	if g.IconOK != "ok" || g.IconWarn != "warn" || g.IconFail != "FAIL" {
+		t.Fatalf("ASCII icons = %q %q %q", g.IconOK, g.IconWarn, g.IconFail)
+	}
+	var out bytes.Buffer
+	caps := goldenCaps(80, false)
+	PrintQuotaReason(&out, caps, "", "weekly limit reached", ToneFail)
+	PrintQuotaReason(&out, caps, "", "weekly window nearly used", ToneWarn)
+	if isEmojiGlyph(out.String()) || !strings.Contains(out.String(), "× weekly limit reached") || !strings.Contains(out.String(), "! weekly window nearly used") {
+		t.Fatalf("quota reasons = %q", out.String())
 	}
 }

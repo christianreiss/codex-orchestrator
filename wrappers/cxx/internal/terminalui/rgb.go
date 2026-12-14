@@ -47,6 +47,9 @@ func (c RGB) RGBA() color.RGBA {
 // FG is c as a 24-bit foreground escape.
 func (c RGB) FG() string { return ansi.Style{}.ForegroundColor(c.RGBA()).String() }
 
+// BG is the 24-bit SGR background sequence for c.
+func (c RGB) BG() string { return ansi.Style{}.BackgroundColor(c.RGBA()).String() }
+
 // Gradient samples evenly spaced colour stops at t (0..1).
 func Gradient(stops []RGB, t float64) RGB {
 	switch len(stops) {

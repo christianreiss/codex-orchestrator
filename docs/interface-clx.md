@@ -386,6 +386,7 @@ Claude settings and MCP merges preserve unreadable or non-object user files and 
 | `run` (default) | One Claude session; runs the full startup sequence first |
 | `status` / `--status` | Responsive local config + `/auth` round-trip (API, auth, and reported runner health) on stdout. Returned canonical credentials can seed/repair the local file but replace a fresher usable local login only when that exact candidate was definitively rejected and the canonical is verified; unreadable config/marker state and failed health return a structured non-zero report. |
 | `doctor` / `--doctor` | Responsive self-diagnostic (config, paths, CLI, usable credentials, parsed settings/MCP state, HTTP reachability, latency, disk, cron) on stdout; an unreadable signed config is rendered as a blocked diagnostic instead of bypassing the terminal UI |
+| `login` (also `auth login`) | Sign in with Claude's own `auth login` inside the wrapper's auth journal, then upload the new credentials. Listed first in `--wrapper-help`; every wrapper hint names `clx login`. |
 | `auth-upload` | Stabilize and POST native `~/.claude/.credentials.json`; apply the authoritative response only if that native generation is still current |
 | `auth ...` | Passed through to upstream Claude under the active-child/session leases. `auth login` uploads the resulting generation and applies guarded canonical writeback; `auth logout` journals durable intent before destructive native mutation; `auth status` remains read-only passthrough. The top-level `login`/`logout` aliases follow the same rules and are sent to Claude as `auth login`/`auth logout` (leading options kept), from `clx` and from a native `claude` start alike: since Claude Code 2.1.345 the bare word is no longer a command (with a terminal it starts a session with that word as the prompt, without one the CLI only points to `claude auth login`). `claude -p -- login` sends the word as a prompt. Known gap: clx still classifies a subcommand word after `-p`/`--print` (`claude -p login`) as that subcommand, although Claude Code (2.1.337 and 2.1.346 alike) reads it as a prompt. |
 | `accounts [list\|add\|use]` | Claude account pool: `list [--json]` shows pool, quota, policy and this scope's binding; `add` signs another subscription in through `claude auth login` in an isolated private config dir and enrolls it (`enroll: true`) without touching `~/.claude`; `use <id\|auto>` requests a live switch of this scope (see *Mid-turn switch*), or, with no leased session running, records the account for the next launch. See *Multiple provider accounts*. |
@@ -440,11 +441,20 @@ ASCII with local-to-target versions. The measured exit footer uses the real
 process exit, duration, Claude version, and auth-upload result; an auth failure
 cannot hide under a green exit-zero headline. Dynamic values are terminal-
 control stripped and width-bounded. Boot/status result text is capped at three
-rendered lines, and narrow update rows retain the outcome before version
+rendered lines on a terminal; a file the result asks the user to repair is
+printed whole after the card as `Path: …` (`path | …` in the compact form).
+The compact status form is one record per
+physical line: redirects and `--minimal` never wrap a record, and only a dumb
+terminal display wraps it with indented continuation lines. Narrow update rows
+retain the outcome before version
 metadata. Explicit `--minimal` applies consistently to wrapper help, status,
 doctor, cron/peer-update output, startup, and the exit footer. For upstream help
 passthrough, the wrapper consumes that presentation flag before executing
 Claude's supported help argv.
+
+Colour follows the same rules as cdx: every coloured line paints the dark card
+canvas behind itself and reads the same on white and black terminals, and the
+terminal is never asked for its background colour.
 
 Wrapper messages and interactive questions follow the shared
 notice and prompt grammar described in
@@ -886,8 +896,8 @@ omission is fail-closed, so a raw native digest can never be mistaken for a
 distinct canonical envelope.
 An IP-binding denial (`ip_mismatch`) wrapped by `/sync/bootstrap` as an offline
 response is instead treated as a reachable hard policy denial: `clx` states
-that the current IP is not bound and directs the operator to **Admin → Host
-Detail → Release IP binding** for the controlled IP move. The
+that the current IP is not bound and directs the operator to **Release IP
+binding** on this host's console page for the controlled IP move. The
 error panel also names the source address the server saw (`seen_ip`) and
 points to roaming IPs for a host whose address changes by design (floating
 cluster address, NAT pool). Cached credentials are never used for this
@@ -909,7 +919,11 @@ escape hatch: it allows normal managed writes without the lock and announces
 that choice before startup. The boot card says `SYNC PAUSED` and keeps the
 probed health markers visible. Approval polling only repaints an interactive,
 non-dumb stderr at least 40 columns wide; other contexts fail immediately with
-Admin → Host Detail guidance instead of hanging or writing cursor controls.
+guidance instead of hanging or writing cursor controls. Every pointer to the
+console (approval box, refusals, IP-binding denial) names this host's page,
+`<base_url>/admin/hosts/<id>` from the signed config, or "the Orchestrator
+console (Hosts, then this host)" when no config is loaded. The console has no
+"Admin → Host Detail" page.
 The boot summary uses the same client-version policy as the updater:
 non-exact latest/current targets only show an arrow when the resolved target is
 newer than the local Claude CLI.
@@ -1145,7 +1159,7 @@ Engine-specific details:
   native credentials through `/auth command=store`, and re-runs the startup
   auth check. Headless runs (no TTY, e.g. the installer's `clx sync </dev/null`) do
   not open a browser flow; they fail with the actionable instruction to run
-  `clx auth login` interactively.
+  `clx login` interactively.
   The prompt names the account to use: `Sign in as Private (#1,
   alice@example.com).` The id and label are the scope's binding (else the account
   the last answer was for); the email comes from `quota_pool.accounts[].email` and is
@@ -2561,7 +2575,7 @@ subscription becomes a second account instead of overwriting the first.
   answered `outdated` without credentials, any other 503 or conflict, a network error) the launch
   releases the lease and fails with `assign provider account: upload pending: …`; the native file is left
   untouched and Claude is not started. The next launch or `clx sync` retries the upload, and
-  `clx auth login` replaces the login. This holds whether the lease names another account or the bound
+  `clx login` replaces the login. This holds whether the lease names another account or the bound
   one: an older head must not replace a newer rotation.
   A missing, cleared or logged-out file, a file the wrapper materialized or whose upload was
   acknowledged, and a file holding the assigned pair are written as before. `cdx` applies the same

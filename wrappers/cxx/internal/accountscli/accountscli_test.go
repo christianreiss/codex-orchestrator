@@ -90,7 +90,7 @@ func TestUseRecordsTheNextLaunchWithoutLiveSwitching(t *testing.T) {
 	if code := Run(context.Background(), spec, []string{"list"}, &stdout, &stderr); code != 0 {
 		t.Fatal(stderr.String())
 	}
-	for _, want := range []string{"Policy: auto · balanced · band normal (20 points) · dwell 15 min", "*  3", "12 %", "Bound: #3 (generation 2)", "Next launch: #5 b@x (cgx accounts use auto clears it)"} {
+	for _, want := range []string{"Policy: auto · balanced · band normal (20 points) · dwell 15 min", "*  3", "12 %", "Bound: #3\n", "Next launch: #5 b@x (cgx accounts use auto clears it)"} {
 		if !strings.Contains(stdout.String(), want) {
 			t.Fatalf("missing %q in:\n%s", want, stdout.String())
 		}

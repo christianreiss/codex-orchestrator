@@ -20,7 +20,7 @@ const (
 type HealthDot struct {
 	Name    string // "api", "auth", "skills", "mcp", "runner"
 	Tone    Tone
-	Updated bool // true => render an "updated this run" marker (⬆)
+	Updated bool // true => render an "updated this run" marker (↑)
 }
 
 // PrintHealthRow renders a shape-and-colour encoded health summary. Colour is
@@ -39,16 +39,22 @@ func PrintHealthRow(w io.Writer, caps Caps, dots []HealthDot) {
 	if len(pieces) == 0 {
 		return
 	}
-	fmt.Fprintln(w, "  "+strings.Join(pieces, "  "))
+	lines := []string{strings.Join(pieces, "  ")}
+	if caps.IsTTY && caps.Columns > 0 {
+		lines = packPieces(pieces, max(8, caps.Columns-3), 2)
+	}
+	for _, line := range lines {
+		fmt.Fprintln(w, onCanvas(caps, "  "+line))
+	}
 }
 
 func buildDot(caps Caps, d HealthDot) string {
-	col := caps.Palette.Green + caps.Palette.Bold
+	col := caps.Palette.OK + caps.Palette.Bold
 	switch d.Tone {
 	case ToneWarn:
-		col = caps.Palette.Yellow + caps.Palette.Bold
+		col = caps.Palette.Warn + caps.Palette.Bold
 	case ToneFail:
-		col = caps.Palette.Red + caps.Palette.Bold
+		col = caps.Palette.Fail + caps.Palette.Bold
 	case ToneDim:
 		col = caps.Palette.Dim
 	}
@@ -74,12 +80,12 @@ func PrintResult(w io.Writer, caps Caps, label string, tone Tone) {
 	if label == "" {
 		return
 	}
-	col := caps.Palette.Green + caps.Palette.Bold
+	col := caps.Palette.OK + caps.Palette.Bold
 	switch tone {
 	case ToneWarn:
-		col = caps.Palette.Yellow + caps.Palette.Bold
+		col = caps.Palette.Warn + caps.Palette.Bold
 	case ToneFail:
-		col = caps.Palette.Red + caps.Palette.Bold
+		col = caps.Palette.Fail + caps.Palette.Bold
 	}
-	fmt.Fprintln(w, "  "+col+toneSymbol(caps, tone, false)+" "+CleanInline(label)+caps.Palette.Reset)
+	printToneLines(w, caps, col, toneSymbol(caps, tone, false), CleanInline(label))
 }

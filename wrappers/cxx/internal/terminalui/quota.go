@@ -38,9 +38,11 @@ func (row QuotaRow) elapsedFraction() (float64, bool) {
 // PrintQuotaRow renders one responsive quota row. Forecast/detail text stays
 // inline when it fits and reflows onto indented continuation lines otherwise.
 func PrintQuotaRow(w io.Writer, caps Caps, row QuotaRow) {
-	for _, line := range formatQuotaLines(caps, row, 80) {
-		fmt.Fprintln(w, line)
+	width := 80
+	if caps.IsTTY && caps.Columns > 0 {
+		width = min(width, caps.Columns-1)
 	}
+	fmt.Fprint(w, canvasBlock(caps, strings.Join(formatQuotaLines(caps, row, width), "\n")+"\n"))
 }
 
 // formatQuotaLines adapts the graph to the available width. Usage and reset
@@ -68,10 +70,9 @@ func formatQuotaLines(caps Caps, row QuotaRow, width int) []string {
 	tone := classifyPct(row.Used, row.WarnAtPct, row.BlockAtPct)
 	if row.Stale {
 		tone = ToneDim
-		caps.Palette.Green = caps.Palette.Dim
-		caps.Palette.Yellow = caps.Palette.Dim
-		caps.Palette.Orange = caps.Palette.Dim
-		caps.Palette.Red = caps.Palette.Dim
+		caps.Palette.OK = caps.Palette.Dim
+		caps.Palette.Warn = caps.Palette.Dim
+		caps.Palette.Fail = caps.Palette.Dim
 		caps.Palette.Bold = ""
 	}
 	pctCol := tonePalette(caps, tone)
@@ -208,7 +209,7 @@ func buildPacedBar(caps Caps, pct, width int, elapsed float64, atLimit bool) str
 	return bar.String()
 }
 
-// QuotaReasonRow prints a ⚠ or ⛔ note line in yellow/red.
+// PrintQuotaReason prints a warning (!) or failure (×) note line in its tone.
 func PrintQuotaReason(w io.Writer, caps Caps, sym, text string, tone Tone) {
 	col := tonePalette(caps, tone)
 	icon := sym
@@ -222,7 +223,25 @@ func PrintQuotaReason(w io.Writer, caps Caps, sym, text string, tone Tone) {
 			icon = caps.BannerSym.IconFail
 		}
 	}
-	fmt.Fprintln(w, "  "+col+icon+" "+text+caps.Palette.Reset)
+	printToneLines(w, caps, col, icon, text)
+}
+
+// printToneLines prints "  <icon> text" in one colour. A terminal wraps the
+// text under itself so no painted line runs past the edge; pipes and logs
+// keep one record per line.
+func printToneLines(w io.Writer, caps Caps, col, icon, text string) {
+	lead := "  " + icon + " "
+	lines := []string{text}
+	if caps.IsTTY && caps.Columns > 0 {
+		lines = WrapText(text, max(8, caps.Columns-1-VisibleWidth(lead)))
+	}
+	for i, line := range lines {
+		head := strings.Repeat(" ", VisibleWidth(lead))
+		if i == 0 {
+			head = lead
+		}
+		fmt.Fprintln(w, onCanvas(caps, col+head+line+caps.Palette.Reset))
+	}
 }
 
 func clampPct(v int) int {
@@ -254,13 +273,13 @@ func classifyPct(pct, warn, block int) Tone {
 func tonePalette(caps Caps, tone Tone) string {
 	switch tone {
 	case ToneWarn:
-		return caps.Palette.Orange + caps.Palette.Bold
+		return caps.Palette.Warn + caps.Palette.Bold
 	case ToneFail:
-		return caps.Palette.Red + caps.Palette.Bold
+		return caps.Palette.Fail + caps.Palette.Bold
 	case ToneDim:
 		return caps.Palette.Dim
 	default:
-		return caps.Palette.Green + caps.Palette.Bold
+		return caps.Palette.OK + caps.Palette.Bold
 	}
 }
 
@@ -333,7 +352,7 @@ type QuotaCompare struct {
 
 // QuotaCompareLines renders aligned bar rows for comparing providers:
 //
-//	OpenAI (cdx)  ━━━━━━━━━━━━━━━━━━━─  94%  7d window · reset unknown · 12m ago
+//	Codex (cdx)  ━━━━━━━━━━━━━━━━━━━─  94%  7d window · reset unknown · 12m ago
 //	Claude (clx)  ━━━━━━━─────────────  35%  7d window · reset unknown · 1m ago
 //
 // The bar shrinks to fit width; metadata that still does not fit moves to an

@@ -226,7 +226,7 @@ func requireGrokLogin(env []string) error {
 	}
 	auth := filepath.Join(grokHome(env, home), "auth.json")
 	if info, err := os.Stat(auth); err != nil || !info.Mode().IsRegular() {
-		return fmt.Errorf("no native Grok login at %s; Grok credentials are fleet-managed, so emergency mode cannot authenticate (run `grok login` once the fleet is reachable, or log in natively)", auth)
+		return fmt.Errorf("no native Grok login at %s; Grok credentials are fleet-managed, so emergency mode cannot authenticate (run `cgx login` once the fleet is reachable, or sign in natively)", auth)
 	}
 	return nil
 }

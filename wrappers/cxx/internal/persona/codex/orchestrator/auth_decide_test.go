@@ -445,7 +445,7 @@ func TestDecideIPMismatch(t *testing.T) {
 	if got.Allowed {
 		t.Fatalf("ip_mismatch must refuse launch, got Allowed=true (reason=%q)", got.Reason)
 	}
-	for _, want := range []string{"ip binding mismatch", "ip_mismatch", "release ip binding"} {
+	for _, want := range []string{"ip binding mismatch", "ip_mismatch", "open the orchestrator console (hosts, then this host) and use release ip binding"} {
 		if !strings.Contains(strings.ToLower(got.Reason), want) {
 			t.Fatalf("reason = %q, want %q", got.Reason, want)
 		}

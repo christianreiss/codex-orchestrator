@@ -163,6 +163,9 @@ CKX WRAPPER HELP
 Fleet-managed Kimi Code launcher and sync wrapper.
 
 Commands
+  login
+    Sign in through native subscription OAuth, upload to the central owner, and erase
+    temporary credentials.
   run [native arguments]
     Launch Kimi with a leased subscription account and an isolated managed runtime.
   resume [UUID or title]
@@ -173,9 +176,6 @@ Commands
     Merge fleet settings, instructions, skills access, and MCP into the native home.
   status | doctor
     Show native installation and subscription authentication health.
-  login
-    Log in through native subscription OAuth, upload to the central owner, and erase
-    temporary credentials.
   accounts [list|add|use <id|auto>]
     Show the account pool, enroll another Kimi subscription, or choose the account for the
     next launch.

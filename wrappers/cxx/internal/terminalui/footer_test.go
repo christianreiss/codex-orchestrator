@@ -175,6 +175,9 @@ func footerCaps(columns int) Caps {
 	caps.Palette = Palette{
 		Bold: "\x1b[1m", Dim: "\x1b[2m", Reset: "\x1b[0m",
 		Green: "\x1b[32m", Orange: "\x1b[38;5;208m", Red: "\x1b[31m",
+		OK:   "\x1b[32m",
+		Warn: "\x1b[38;5;208m",
+		Fail: "\x1b[31m",
 	}
 	return caps
 }

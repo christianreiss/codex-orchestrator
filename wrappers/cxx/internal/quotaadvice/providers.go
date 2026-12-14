@@ -14,7 +14,7 @@ type providerChoice struct {
 // Keys identify the same provider on every host and from every alias.
 // 1–4 keep their meanings from the original Codex/Claude prompt.
 var providers = [...]providerChoice{
-	{"codex", "cdx", "OpenAI (cdx)", "1", "3"},
+	{"codex", "cdx", "Codex (cdx)", "1", "3"},
 	{"claude", "clx", "Claude (clx)", "2", "4"},
 	{"grok", "cgx", "Grok (cgx)", "5", "7"},
 	{"kimi", "ckx", "Kimi Code (ckx)", "6", "8"},

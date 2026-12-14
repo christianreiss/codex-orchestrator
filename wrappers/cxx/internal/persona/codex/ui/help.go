@@ -12,6 +12,7 @@ type wrapperHelpItem struct {
 }
 
 var cdxHelpCommands = []wrapperHelpItem{
+	{"cdx login", "Sign in to a Codex account and upload it to the fleet; accounts add signs in more."},
 	{"cdx [run] [args...]", "Sync managed state, then launch Codex."},
 	{"cdx resume [session] [prompt]", "Reopen a session, or choose one."},
 	{"cdx exec -- <args...>", "Raw Codex args; sessions use managed startup."},

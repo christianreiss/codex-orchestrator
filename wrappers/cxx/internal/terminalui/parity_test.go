@@ -30,7 +30,7 @@ func TestEngineIdentityChangesOnlyAccentAndPrefix(t *testing.T) {
 
 func TestStaleQuotaIsDimAndExplicitInBothOutputModes(t *testing.T) {
 	caps := screenCaps(80)
-	caps.Palette = Palette{Dim: "\x1b[2m", Reset: "\x1b[0m", Bold: "\x1b[1m", Orange: "\x1b[33m", Red: "\x1b[31m", Green: "\x1b[32m"}
+	caps.Palette = Palette{Dim: "\x1b[2m", Reset: "\x1b[0m", Bold: "\x1b[1m", Orange: "\x1b[33m", Red: "\x1b[31m", Green: "\x1b[32m", OK: "\x1b[32m", Warn: "\x1b[33m", Fail: "\x1b[31m"}
 	row := QuotaRow{Label: "weekly", Used: 99, Stale: true}
 	rich := strings.Join(formatQuotaLines(caps, row, 70), "\n")
 	if strings.Contains(rich, caps.Palette.Red) || strings.Contains(rich, caps.Palette.Green) || strings.Contains(rich, caps.Palette.Orange) {
@@ -161,7 +161,7 @@ func BenchmarkBootScreen(b *testing.B) {
 func TestGrokAccentIsNotTheSuccessGreen(t *testing.T) {
 	caps := screenCaps(80)
 	caps.NoColor = false
-	caps.Palette = Palette{Bold: "\x1b[1m", Dim: "\x1b[2m", Reset: "\x1b[0m", Orange: "\x1b[38;5;208m", Violet: "\x1b[38;5;141m", Green: "\x1b[32m", Cyan: "\x1b[36m"}
+	caps.Palette = Palette{Bold: "\x1b[1m", Dim: "\x1b[2m", Reset: "\x1b[0m", Orange: "\x1b[38;5;208m", Violet: "\x1b[38;5;141m", Green: "\x1b[32m", Cyan: "\x1b[36m", OK: "\x1b[32m", Warn: "\x1b[38;5;208m"}
 	var out bytes.Buffer
 	printBootScreen(&out, ScreenInput{Prefix: "cgx", EngineName: "grok", ResultTone: ToneOK, ResultLabel: "Ready."}, caps)
 	first := strings.SplitN(out.String(), "\n", 2)[0]

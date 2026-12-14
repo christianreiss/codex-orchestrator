@@ -16,7 +16,7 @@ func TestApprovalPoll(t *testing.T) {
 	poll := func(result bool, err error) func(context.Context) (bool, error) {
 		return func(context.Context) (bool, error) { polled++; return result, err }
 	}
-	if resolved, refusal := ApprovalPoll(context.Background(), true, logger, poll(true, nil)); resolved || refusal != HeadlessApprovalRefusal || polled != 0 {
+	if resolved, refusal := ApprovalPoll(context.Background(), true, logger, poll(true, nil)); resolved || !strings.Contains(refusal, "Orchestrator console (Hosts, then this host)") || strings.Contains(refusal, "Host Detail") || polled != 0 {
 		t.Fatalf("headless: %v %q polled=%d", resolved, refusal, polled)
 	}
 	if resolved, refusal := ApprovalPoll(context.Background(), false, logger, poll(true, nil)); !resolved || refusal != "" {

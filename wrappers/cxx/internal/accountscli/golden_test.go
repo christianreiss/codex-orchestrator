@@ -3,10 +3,12 @@ package accountscli
 import (
 	"bytes"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/goldentest"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/poolview"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/terminalui"
 )
 
 // The account table is plain text with no colour, so the golden is the exact
@@ -39,4 +41,31 @@ func TestGoldenPrintAccounts(t *testing.T) {
 		PrintAccounts(&out, view, 0, tc.product, tc.prefix)
 		goldentest.Assert(t, tc.name, out.String())
 	}
+}
+
+// A terminal narrower than the table gets one stacked record per account and
+// wrapped notes, never a line past its width; the internal binding generation
+// is not shown (FR-12). Pipes keep the one-line table.
+func TestPrintAccountsFitsANarrowTerminal(t *testing.T) {
+	var view poolview.View
+	if err := json.Unmarshal([]byte(goldenPool), &view); err != nil {
+		t.Fatal(err)
+	}
+	view.Engine = "claude"
+	var out bytes.Buffer
+	printAccounts(&out, view, 0, "Claude", "clx", 60)
+	for i, line := range strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n") {
+		if w := terminalui.VisibleWidth(line); w > 60 {
+			t.Fatalf("line %d is %d columns wide:\n%s", i+1, w, out.String())
+		}
+	}
+	for _, want := range []string{"#1 ada <ada@example.net>", "32 %", "#3 linus", "Bound: #1\n"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("missing %q:\n%s", want, out.String())
+		}
+	}
+	if strings.Contains(out.String(), "generation") {
+		t.Fatalf("internal generation shown:\n%s", out.String())
+	}
+	goldentest.Assert(t, "accounts_claude_60.golden", out.String())
 }

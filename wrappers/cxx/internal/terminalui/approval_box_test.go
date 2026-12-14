@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/consolelink"
 )
 
 type countingApprovalChecker struct {
@@ -19,7 +21,7 @@ func (*resolvingApprovalChecker) CheckAuthStatus(context.Context) (string, strin
 }
 
 func TestPlainApprovalIsPortableForMinimalAndNoColor(t *testing.T) {
-	rich := Caps{IsTTY: true, UTF8: true, Columns: 48, Palette: Palette{Red: "\x1b[31m", Reset: "\x1b[0m"}}
+	rich := Caps{IsTTY: true, UTF8: true, Columns: 48, Palette: Palette{Red: "\x1b[31m", Reset: "\x1b[0m", Fail: "\x1b[31m"}}
 	if !usePlainApproval(rich, true) || !usePlainApproval(Caps{IsTTY: true, NoColor: true}, false) || usePlainApproval(rich, false) {
 		t.Fatal("plain approval selection does not honor minimal/NO_COLOR")
 	}
@@ -64,7 +66,7 @@ func TestPollApprovalRejectsUnsafeTerminalWithoutDrawingOrPolling(t *testing.T) 
 			if err == nil {
 				t.Fatal("unsafe terminal did not return an actionable error")
 			}
-			if !strings.Contains(err.Error(), "Admin -> Host Detail") || !strings.Contains(err.Error(), "enable this host window") {
+			if !strings.Contains(err.Error(), "Orchestrator console (Hosts, then this host)") || strings.Contains(err.Error(), "Host Detail") || !strings.Contains(err.Error(), "enable this host window") {
 				t.Fatalf("error is not actionable: %q", err)
 			}
 			if checker.calls != 0 {
@@ -168,5 +170,41 @@ func assertNoControlCharacters(t *testing.T, s string) {
 		if r < 0x20 || (r >= 0x7f && r <= 0x9f) {
 			t.Fatalf("line contains control character %U: %q", r, s)
 		}
+	}
+}
+
+// The approval screens send the operator to a console page that exists: the
+// host's own page when the signed config named it, otherwise the way there.
+func TestApprovalPointsAtTheHostConsolePage(t *testing.T) {
+	t.Cleanup(func() { consolelink.Set("", 0) })
+	started := time.Date(2026, time.July, 15, 10, 0, 0, 0, time.UTC)
+	draw := func(columns int) string {
+		var out bytes.Buffer
+		drawApprovalBox(&out, asciiApprovalCaps(columns), approvalBoxData{StartedAt: started, LastCheck: started, Status: "insecure"})
+		return out.String()
+	}
+	plain := func() string {
+		var out bytes.Buffer
+		_, _ = pollApprovalPlain(context.Background(), &resolvingApprovalChecker{}, time.Millisecond, Caps{IsTTY: true, Columns: 60}, &out)
+		return out.String()
+	}
+
+	consolelink.Set("", 0)
+	for _, got := range []string{draw(80), plain(), approvalPollingUnavailable(Caps{}).Error()} {
+		if !strings.Contains(got, "Hosts, then this host") || strings.Contains(got, "Admin") {
+			t.Fatalf("without a host page: %q", got)
+		}
+	}
+
+	consolelink.Set("https://orchestrator.example.net", 12)
+	const page = "https://orchestrator.example.net/admin/hosts/12"
+	for _, got := range []string{draw(80), plain(), approvalPollingUnavailable(Caps{}).Error()} {
+		if !strings.Contains(got, page) || strings.Contains(got, "Admin") {
+			t.Fatalf("with a host page: %q", got)
+		}
+	}
+	// A box too narrow for the link never cuts it; it names the way instead.
+	if got := draw(44); strings.Contains(got, "https://") || !strings.Contains(got, "Hosts") {
+		t.Fatalf("narrow box: %q", got)
 	}
 }

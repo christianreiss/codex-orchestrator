@@ -3,6 +3,8 @@
 │ Fleet-managed Claude launcher and sync wrapper.                            │
 │                                                                            │
 │ COMMANDS ───────────────────────────────────────────────────────────────── │
+│ clx login                        Sign in to a Claude account and upload it │
+│                                  to the fleet; accounts add signs in more. │
 │ clx [run] [args...]              Sync managed state, then launch Claude.   │
 │ clx resume [session] [prompt]    Reopen a session, or choose one.          │
 │ clx exec -- <args...>            Local preflight, then direct execution.   │

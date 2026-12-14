@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/consolelink"
 	orchestrator "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/codex/orchestrator"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/terminalui"
 )
@@ -75,10 +76,10 @@ func RetrieveStartupAuth[A any](ctx context.Context, core StartupAuthCore, clien
 	case "":
 		return auth, err
 	case "insecure-denied":
-		return auth, errors.New("insecure host approval was denied; ask an operator to open this host's window in Admin → Host Detail")
+		return auth, errors.New("insecure host approval was denied; ask an operator to enable this host window at " + consolelink.Place())
 	}
 	if headless || !IsTerminal(stderr) {
-		return auth, errors.New("insecure host approval is required; open Admin → Host Detail, then retry")
+		return auth, errors.New("insecure host approval is required; open " + consolelink.Place() + ", enable this host window, then retry")
 	}
 	resolved, pollErr := core.PollApproval(ctx, authChecker[A]{client: client, engine: engine, status: status}, 5*time.Second, minimal)
 	if pollErr != nil && !errors.Is(pollErr, context.Canceled) {

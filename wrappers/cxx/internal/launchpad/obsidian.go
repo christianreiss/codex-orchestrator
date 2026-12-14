@@ -152,15 +152,24 @@ func (p *picker) renderObsidian() string {
 	for len(lines) < height {
 		lines = append(lines, "")
 	}
+	return strings.Join(p.onCanvas(lines), "\n")
+}
+
+// onCanvas paints the canvas behind every line, padded to the terminal
+// width, and gives unstyled runs the card text colour. Every layout does
+// this: its colours are chosen for the canvas, and on a light terminal they
+// would otherwise land on white.
+func (p *picker) onCanvas(lines []string) []string {
 	base := p.caps.Palette.Canvas
-	if base != "" {
-		base += p.caps.Palette.Text
-		reset := p.caps.Palette.Reset
-		for i, line := range lines {
-			lines[i] = base + strings.ReplaceAll(padRight(line, p.width), reset, reset+base) + reset
-		}
+	if base == "" {
+		return lines
 	}
-	return strings.Join(lines, "\n")
+	base += p.caps.Palette.Text
+	reset := p.caps.Palette.Reset
+	for i, line := range lines {
+		lines[i] = base + strings.ReplaceAll(padRight(line, p.width), reset, reset+base) + reset
+	}
+	return lines
 }
 
 // hubCards lays out the compass: two cards beside the origin and, for three
@@ -644,7 +653,7 @@ func (p *picker) renderCompact(width, height int) string {
 	for i := range lines {
 		lines[i] = p.fit(lines[i], width)
 	}
-	return strings.Join(lines[:min(height, len(lines))], "\n")
+	return strings.Join(p.onCanvas(lines[:min(height, len(lines))]), "\n")
 }
 
 func (p *picker) compactTitle() string { return p.bold("cxx") + p.dim(" / launchpad") }
@@ -835,5 +844,5 @@ func (p *picker) renderTiny(width, height int) string {
 	if p.notice != "" {
 		lines = append(lines, strings.Split(ansi.Wrap(p.notice, width, ""), "\n")...)
 	}
-	return strings.Join(lines[:min(height, len(lines))], "\n")
+	return strings.Join(p.onCanvas(lines[:min(height, len(lines))]), "\n")
 }

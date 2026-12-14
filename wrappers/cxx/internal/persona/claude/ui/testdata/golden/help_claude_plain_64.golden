@@ -2,6 +2,9 @@ CLX WRAPPER HELP
 Fleet-managed Claude launcher and sync wrapper.
 
 Commands
+  clx login
+    Sign in to a Claude account and upload it to the fleet;
+    accounts add signs in more.
   clx [run] [args...]
     Sync managed state, then launch Claude.
   clx resume [session] [prompt]

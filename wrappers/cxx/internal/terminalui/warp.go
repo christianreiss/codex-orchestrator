@@ -174,6 +174,7 @@ func warpFrame(cells []warpCell, y int, t float64, width int) string {
 		lit := Clamp01(1 - d/8)
 		col := canvas.Mix(base, 0.08+0.92*lit*ease)
 		col = col.Mix(white, 0.65*math.Exp(-d*d/14)*(1-0.5*t))
+		b.WriteString(canvas.BG())
 		if cell.bold {
 			b.WriteString("\033[1m")
 		}

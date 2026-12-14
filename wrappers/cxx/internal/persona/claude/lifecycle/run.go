@@ -95,10 +95,10 @@ var localProbe = orchestrator.LocalAuthProbe{
 	IsFresh: claude.IsFresh,
 }
 
-const authLoginRequiredReason = "Claude authentication required; run `clx auth login` interactively."
+const authLoginRequiredReason = "Claude authentication required; run `clx login` interactively."
 
 var errAuthRecoveryNonInteractive = errors.New(authLoginRequiredReason)
-var errAuthRecoveryDeclined = errors.New("Claude authentication was not refreshed; run `clx auth login` when ready.")
+var errAuthRecoveryDeclined = errors.New("Claude authentication was not refreshed; run `clx login` when ready.")
 var lifecycleIsTerminal = term.IsTerminal
 
 // promptIn is the recovery prompt's input; tests replace it.
@@ -322,7 +322,7 @@ func Run(ctx context.Context, opts Options) (exitCode int, retErr error) {
 				return 1, logoutErr
 			}
 			if logoutHold {
-				return 1, errors.New("Claude is explicitly logged out; run clx auth login")
+				return 1, errors.New("Claude is explicitly logged out; run clx login")
 			}
 			snapshot, err := claude.ReadAuthForRetrieveSnapshot()
 			if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -769,7 +769,7 @@ func decideAuth(resp *orchestrator.AuthRetrieveResponse, authErr error, authPath
 	if logoutHold {
 		dec.Allowed = false
 		dec.LocalUsable = false
-		dec.Reason = "Claude is explicitly logged out on this host; run `clx auth login` to authenticate again."
+		dec.Reason = "Claude is explicitly logged out on this host; run `clx login` to sign in again."
 		return dec
 	}
 	if resp != nil && resp.CandidateCredentialRejected && !localMatchesVerifiedCanonical(resp, authPath) {
@@ -1430,7 +1430,7 @@ func serverSettledLocalLogin(resp *orchestrator.AuthRetrieveResponse, uploadErr 
 // uploadPendingError refuses an account assignment over a local login that
 // exists nowhere else (launchphase.UploadPendingError).
 func uploadPendingError(uploadErr error) error {
-	return launchphase.UploadPendingError("Claude", "clx sync", "clx auth login", uploadErr)
+	return launchphase.UploadPendingError("Claude", "clx sync", "clx login", uploadErr)
 }
 
 func needsInteractiveAuthRecovery(dec orchestrator.AuthDecision, uploadErr error, localUsable bool) bool {

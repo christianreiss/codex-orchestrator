@@ -12,7 +12,7 @@ import (
 func richTestCaps(columns int) Caps {
 	return Caps{
 		IsTTY: true, UTF8: true, Columns: columns,
-		Palette:   Palette{Bold: "\x1b[1m", Dim: "\x1b[2m", Reset: "\x1b[0m", Green: "\x1b[32m", Orange: "\x1b[33m", Red: "\x1b[31m", Violet: "\x1b[35m"},
+		Palette:   Palette{Bold: "\x1b[1m", Dim: "\x1b[2m", Reset: "\x1b[0m", Green: "\x1b[32m", Orange: "\x1b[33m", Red: "\x1b[31m", Violet: "\x1b[35m", OK: "\x1b[32m", Warn: "\x1b[33m", Fail: "\x1b[31m"},
 		BannerSym: BannerGlyphs{BoxH: "─"},
 	}
 }
@@ -67,7 +67,7 @@ func TestRichNoticeASCIIFallback(t *testing.T) {
 
 func TestLineSelectSemantics(t *testing.T) {
 	q := Question{Prefix: "cdx", Topic: TopicQuota, Title: "Recommend Claude (clx)"}
-	opts := []Option{{Key: "1", Label: "Keep OpenAI (cdx)"}, {Key: "2", Label: "Switch to Claude (clx)"}}
+	opts := []Option{{Key: "1", Label: "Keep Codex (cdx)"}, {Key: "2", Label: "Switch to Claude (clx)"}}
 	for _, tc := range []struct {
 		in, want string
 		err      bool
@@ -83,7 +83,7 @@ func TestLineSelectSemantics(t *testing.T) {
 		if tc.err != errors.Is(err, ErrPromptCancelled) || (!tc.err && got != tc.want) {
 			t.Fatalf("%q: got %q err %v", tc.in, got, err)
 		}
-		if !strings.Contains(out.String(), "cdx quota: Recommend Claude (clx)\n[1] Keep OpenAI (cdx)  [2] Switch to Claude (clx)  [q] Cancel  (Enter: 1): ") {
+		if !strings.Contains(out.String(), "cdx quota: Recommend Claude (clx)\n[1] Keep Codex (cdx)  [2] Switch to Claude (clx)  [q] Cancel  (Enter: 1): ") {
 			t.Fatalf("line prompt = %q", out.String())
 		}
 	}

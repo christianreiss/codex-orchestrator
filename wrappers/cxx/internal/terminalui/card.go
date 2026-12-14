@@ -82,13 +82,13 @@ func (c card) bottom() {
 // shadeFrame writes the buffered rows inside a glowing frame.
 func (c card) shadeFrame() {
 	g := c.caps.BannerSym
-	fmt.Fprintln(c.w, c.neb.edge(g.BoxTL, g.BoxH, g.BoxTR, c.width, true))
+	fmt.Fprintln(c.w, onCanvas(c.caps, c.neb.edge(g.BoxTL, g.BoxH, g.BoxTR, c.width, true)))
 	rows := *c.rows
 	for y, content := range rows {
 		left, right := c.neb.sides(y, len(rows))
-		fmt.Fprintln(c.w, paint(left, g.BoxV)+" "+content+" "+paint(right, g.BoxV))
+		fmt.Fprintln(c.w, onCanvas(c.caps, paint(left, g.BoxV)+" "+content+" "+paint(right, g.BoxV)))
 	}
-	fmt.Fprintln(c.w, c.neb.edge(g.BoxBL, g.BoxH, g.BoxBR, c.width, false))
+	fmt.Fprintln(c.w, onCanvas(c.caps, c.neb.edge(g.BoxBL, g.BoxH, g.BoxBR, c.width, false)))
 }
 
 func (c card) edge(left, right string) {
@@ -98,7 +98,7 @@ func (c card) edge(left, right string) {
 	if c.width-2 < accentWidth {
 		accentWidth = c.width - 2
 	}
-	fmt.Fprintln(c.w, c.caps.BannerColor()+left+strings.Repeat(c.caps.BannerSym.BoxH, accentWidth)+r+p+strings.Repeat(c.caps.BannerSym.BoxH, c.width-2-accentWidth)+right+r)
+	fmt.Fprintln(c.w, onCanvas(c.caps, c.caps.BannerColor()+left+strings.Repeat(c.caps.BannerSym.BoxH, accentWidth)+r+p+strings.Repeat(c.caps.BannerSym.BoxH, c.width-2-accentWidth)+right+r))
 }
 
 func (c card) divider(label string) {
@@ -127,7 +127,7 @@ func (c card) line(content string) {
 	}
 	p := c.caps.Palette.Dim
 	r := c.caps.Palette.Reset
-	fmt.Fprintln(c.w, p+c.caps.BannerSym.BoxV+r+" "+content+" "+p+c.caps.BannerSym.BoxV+r)
+	fmt.Fprintln(c.w, onCanvas(c.caps, p+c.caps.BannerSym.BoxV+r+" "+content+" "+p+c.caps.BannerSym.BoxV+r))
 }
 
 func fitStyled(s string, width int, caps Caps) string {
@@ -248,14 +248,23 @@ func PlainInline(s string) string {
 	}, s)
 }
 
-// printPlainLine renders one logical compact-output record within the
-// detected terminal width. Continuation lines keep every field visible while
-// remaining deterministic, ANSI-free ASCII for logs and dumb terminals.
+// printPlainLine renders one logical compact-output record as deterministic,
+// ANSI-free ASCII. Pipes, logs and --minimal get the whole record on one
+// physical line, never wrapped, so grep and log parsers see it whole. Only a
+// real (dumb) terminal display wraps it to the detected width, indenting the
+// continuation lines under the record.
 func printPlainLine(w io.Writer, caps Caps, text string) {
 	printPlainLineLimited(w, caps, text, 0)
 }
 
+// printPlainLineLimited is printPlainLine with at most maxLines display lines
+// on a terminal; an unwrapped record is never cut.
 func printPlainLineLimited(w io.Writer, caps Caps, text string, maxLines int) {
+	text = PlainInline(text)
+	if !caps.IsTTY {
+		fmt.Fprintln(w, text)
+		return
+	}
 	width := caps.Columns
 	if width <= 0 {
 		width = 80
@@ -263,7 +272,7 @@ func printPlainLineLimited(w io.Writer, caps Caps, text string, maxLines int) {
 	plainCaps := caps
 	plainCaps.Dumb = true
 	plainCaps.UTF8 = false
-	lines := limitWrappedLines(WrapText(PlainInline(text), width), maxLines, width, plainCaps)
+	lines := limitWrappedLines(hangWrap(text, width, 2), maxLines, width, plainCaps)
 	for _, line := range lines {
 		fmt.Fprintln(w, line)
 	}
