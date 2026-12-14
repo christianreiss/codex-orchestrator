@@ -7,7 +7,7 @@
   import ChangelogTimeline from "#lib/components/projects/changelog/ChangelogTimeline.svelte";
 </script>
 
-<PageShell title="Changelog" description="What agents and operators changed across all projects, and why. Newest first.">
+<PageShell title="Changelog" description="What agents and operators changed across all projects, and why. Newest first; a search sorts by relevance.">
   {#snippet actions()}
     <Button variant="outline" href={resolve("projects")}><ArrowLeft class="h-4 w-4" /> Projects</Button>
   {/snippet}

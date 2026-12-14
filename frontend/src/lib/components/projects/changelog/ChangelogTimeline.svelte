@@ -5,8 +5,7 @@
    * relevance; otherwise "Load older" pages back with before_id.
    */
   import { resolve } from "$app/paths";
-  import { Input } from "#lib/components/ui/input/index.ts";
-  import { createInfiniteQuery, createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
+    import { createInfiniteQuery, createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
   import ScrollText from "@lucide/svelte/icons/scroll-text";
   import Plus from "@lucide/svelte/icons/plus";
@@ -28,6 +27,7 @@
     fetchBoard,
     fetchChangelog,
     fetchFleetChangelog,
+    fetchProjects,
     projectKeys,
     type ChangelogEntry,
     type ChangelogListResponse,
@@ -82,6 +82,12 @@
   const board = createQuery(
     () => ({ queryKey: projectKeys.board(slug ?? ""), queryFn: () => fetchBoard(slug!), enabled: !!slug && !compact }),
   );
+  // Project choices for the fleet filter, so a slug is picked rather than typed.
+  const projects = createQuery(() => ({ queryKey: projectKeys.list, queryFn: fetchProjects, enabled: fleet }));
+  const projectOptions = $derived([
+    { value: "", label: "All projects" },
+    ...(projects.data?.projects ?? []).map((p) => ({ value: p.slug, label: p.slug })),
+  ]);
   const cardLabel = (id: string): { text: string; known: boolean } => {
     const cards = board.data?.columns?.flatMap((c) => c.cards ?? []) ?? [];
     const card = cards.find((c) => c.id === id);
@@ -110,8 +116,8 @@
     onError: (err) => toast.error(err instanceof ApiError ? err.message : "Could not delete the entry"),
   }));
 
-  const kindVariant = (k: string): "default" | "secondary" | "outline" | "destructive" =>
-    k === "fix" ? "destructive" : k === "feature" ? "default" : k === "decision" ? "secondary" : "outline";
+  // An entry records something already done, so no kind is drawn as an error.
+  const kindVariant = (k: string): "secondary" | "outline" => (k === "decision" ? "secondary" : "outline");
   const author = (entry: ChangelogEntry) => (entry.author_host_id == null ? "Operator" : `Host ${entry.author_host_id}`);
   const filtersActive = $derived(!!(search || kind || projectFilter));
 </script>
@@ -132,7 +138,7 @@
     {#snippet filters()}
       <SimpleSelect class="w-36" aria-label="Kind" bind:value={kind} options={[{ value: "", label: "All kinds" }, ...CHANGELOG_KINDS.map((option) => ({ value: option, label: option }))]} />
       {#if fleet}
-        <Input class="w-40" aria-label="Project slug" placeholder="Project slug" bind:value={projectFilter} />
+        <SimpleSelect class="w-44" aria-label="Project" bind:value={projectFilter} options={projectOptions} />
       {/if}
     {/snippet}
     {#snippet actions()}
@@ -182,7 +188,7 @@
         {#if !compact}
           <Table.Cell class="text-body-sm">
             {#if entry.card_id}
-              {@const label = fleet ? { text: entry.card_id.slice(0, 8), known: true } : cardLabel(entry.card_id)}
+              {@const label = fleet ? (entry.card ? { text: `#${entry.card.number} ${entry.card.title}`, known: true } : { text: "Card removed", known: false }) : cardLabel(entry.card_id)}
               {#if label.known}
                 <a class="underline-offset-2 hover:underline" href={cardHref(entry.project, entry.card_id)}>{label.text}</a>
               {:else}

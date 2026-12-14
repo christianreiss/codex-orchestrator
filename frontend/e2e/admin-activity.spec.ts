@@ -48,3 +48,15 @@ test("Activity asks the server for filters and says what it covers", async ({ pa
   await page.getByRole("option", { name: "Last 7 days" }).click();
   await expect.poll(() => urls.at(-1)).toContain("window=7d");
 });
+
+test("the fleet changelog names the card, picks projects from a list and never draws a fix as an error", async ({ page }) => {
+  await installFixtures(page);
+  await page.goto("/admin/project-changelog");
+  await expect(page.getByRole("link", { name: "#12 Pin the runner base" })).toBeVisible();
+  await expect(page.getByText("Newest first; a search sorts by relevance.")).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Project" })).toBeVisible();
+  await expect(page.getByPlaceholder("Project slug")).toHaveCount(0);
+  const fix = page.getByText("fix", { exact: true }).first();
+  await expect(fix).toBeVisible();
+  await expect(fix).not.toHaveClass(/destructive/);
+});
