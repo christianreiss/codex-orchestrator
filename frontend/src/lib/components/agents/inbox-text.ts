@@ -8,6 +8,9 @@ import { isLiveRoomStatus, roomCountsText } from "#lib/agents/room-delivery.ts";
 
 /** The list filter: Current (online now) or Recent (URL `list=recent`). */
 export type ListFilter = "current" | "recent";
+/** The Agents list tabs (AGT-1): Needs you, Agents, Rooms; `tab=` in the URL. */
+export type AgentTab = "needs" | "agents" | "rooms";
+export const AGENT_TABS: readonly AgentTab[] = ["needs", "agents", "rooms"];
 
 /** "45s", "2m 10s", "1h 5m": the running time of a turn. */
 export function elapsed(ms: number): string {

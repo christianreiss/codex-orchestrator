@@ -99,6 +99,8 @@ async function fixture(page: Page, options: Options = {}) {
 
 const list = (page: Page, name: string) => page.getByRole("list", { name: new RegExp(`^${name} \\d+$`) });
 const row = (page: Page, id: string) => page.locator(`#client-${id}`);
+/** The list's tabs (AGT-1): Needs you, Agents, Rooms. */
+const tabTo = (page: Page, name: "Needs you" | "Agents" | "Rooms") => page.getByRole("tablist", { name: "Conversations" }).getByRole("tab", { name: new RegExp(`^${name}`) }).click();
 const filter = (page: Page, name: "Current" | "Recent") => page.getByRole("group", { name: "Show conversations" }).getByRole("button", { name, exact: true });
 
 async function openAgents(page: Page, query = "") {
@@ -110,21 +112,31 @@ test("Current groups Needs you, Working and Ready by the server's fields; Recent
   await page.setViewportSize({ width: 1440, height: 1000 });
   const state = await fixture(page);
   await openAgents(page);
+  // The list opens on Needs you because it has rows; the tabs carry the counts.
+  const tabs = page.getByRole("tablist", { name: "Conversations" });
+  await expect(tabs.getByRole("tab", { name: /^Needs you/ })).toHaveAttribute("aria-selected", "true");
+  await expect(tabs.getByRole("tab", { name: /^Needs you/ })).toContainText("2");
+  await expect(page.getByTestId("verdict-lead")).toHaveText("2 agents need you");
   const needs = list(page, "Needs you");
   await expect(needs.locator("li")).toHaveCount(2);
   // Severity first: the blocker leads the question.
   await expect(needs.locator("li").nth(0)).toContainText("Blocked: Cannot reach the database");
   await expect(needs.locator("li").nth(1)).toContainText("Question: Deploy this change?");
+  await tabTo(page, "Agents");
+  await expect(page).toHaveURL(/tab=agents/);
   await expect(row(page, ID.working)).toContainText(/Working 2m \d+s · Wanda finished the checks/);
   await expect(list(page, "Working").locator(`#client-${ID.working} [data-agent-state="working"]`)).toBeVisible();
   const ready = list(page, "Ready");
   await expect(ready.locator(`#client-${ID.ready}`)).toContainText("Rita · build-02");
   await expect(ready.locator(`#client-${ID.busy}`)).toContainText("Busy · messages wait");
   await expect(ready.locator(`#client-${ID.sleeping}`)).toContainText("Sleeping · wakes on message");
-  await expect(ready.locator(`#room-${LIVE_ROOM}`)).toContainText("1 of 2 online · Rita: Checks are green");
-  await expect(ready.locator(`#room-${LIVE_ROOM}`)).toContainText("3 unread");
-  // Unread rows lead their section.
-  await expect(ready.locator("li").first()).toContainText("Release room");
+  // Rooms have their own tab; unread rows lead their section there.
+  await tabTo(page, "Rooms");
+  const readyRooms = list(page, "Ready");
+  await expect(readyRooms.locator(`#room-${LIVE_ROOM}`)).toContainText("1 of 2 online · Rita: Checks are green");
+  await expect(readyRooms.locator(`#room-${LIVE_ROOM}`)).toContainText("3 unread");
+  await expect(readyRooms.locator("li").first()).toContainText("Release room");
+  await tabTo(page, "Agents");
   await expect(row(page, ID.offline)).toHaveCount(0);
   await expect(row(page, ID.ended)).toHaveCount(0);
   await expect(page.getByText("Nothing needs you")).toHaveCount(0);
@@ -138,9 +150,11 @@ test("Current groups Needs you, Working and Ready by the server's fields; Recent
   await expect(recent.locator("li").first()).toContainText("Open question · Offline");
   await expect(recent.locator(`#client-${ID.ended}`)).toContainText("Ended");
   await expect(recent.locator(`#client-${ID.sleeping}`)).toBeVisible();
-  await expect(recent.locator(`#room-${HISTORY_ROOM}`)).toContainText("Ended");
   await expect(page.getByRole("list", { name: /^Needs you/ })).toHaveCount(0);
+  await tabTo(page, "Rooms");
+  await expect(list(page, "Recent").locator(`#room-${HISTORY_ROOM}`)).toContainText("Ended");
   expect(state.views).toContain("history");
+  await tabTo(page, "Agents");
   await page.reload();
   await expect(filter(page, "Recent")).toHaveAttribute("aria-pressed", "true");
 
@@ -187,6 +201,7 @@ test("a viewer without transcript access sees the state without text or choices"
   await expect(question).toContainText("Question");
   await expect(question).not.toContainText("Deploy this change?");
   await expect(page.getByRole("group", { name: /^Answer / })).toHaveCount(0);
+  await tabTo(page, "Agents");
   await expect(row(page, ID.ready)).not.toContainText("finished the checks");
 });
 
@@ -195,6 +210,10 @@ test("Nothing needs you shows only after a current read over a live link", async
   const calm = agents().filter((a) => [ID.working, ID.ready].includes(a.id));
   await fixture(page, { agents: calm });
   await openAgents(page);
+  // Nothing waits, so the list opens on Agents; the verdict and the Needs you tab say it calmly.
+  await expect(page.getByRole("tab", { name: /^Agents/ })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("verdict-lead")).toHaveText("Nothing needs you");
+  await tabTo(page, "Needs you");
   await expect(page.getByText("Nothing needs you right now.")).toBeVisible();
 });
 
@@ -204,6 +223,8 @@ test("a search that hides a question does not claim Nothing needs you", async ({
   await openAgents(page);
   await expect(list(page, "Needs you")).toBeVisible();
   await page.getByLabel("Find a conversation").fill("Rita");
+  await expect(page.getByText("Nothing needs you right now.")).toHaveCount(0);
+  await tabTo(page, "Agents");
   await expect(row(page, ID.ready)).toBeVisible();
   await expect(row(page, ID.question)).toHaveCount(0);
   await expect(page.getByText("Nothing needs you right now.")).toHaveCount(0);
@@ -215,6 +236,8 @@ test("without a live link Nothing needs you stays hidden", async ({ page }) => {
   await openAgents(page);
   await expect(row(page, ID.ready)).toBeVisible();
   await expect(page.getByText("Nothing needs you right now.")).toHaveCount(0);
+  // The verdict makes no calm claim without a live link either.
+  await expect(page.getByTestId("verdict-lead")).toHaveText("Nothing needs you as of the last read");
 });
 
 test("empty and error states: no agent online, rooms that fail to load", async ({ page }) => {
@@ -229,7 +252,9 @@ test("empty and error states: no agent online, rooms that fail to load", async (
   await expect(page.getByLabel("Conversation list").getByRole("button", { name: "Start agent" })).toBeVisible();
   await page.getByRole("button", { name: "Show recent", exact: true }).click();
   await expect(row(page, ID.ended)).toBeVisible();
-  await expect(page.getByText("Nothing needs you")).toHaveCount(0);
+  // Rooms could not be read: the verdict names them instead of calling the list calm.
+  await expect(page.getByTestId("verdict-lead")).toHaveText("Could not check rooms");
+  await expect(page.getByText("Nothing needs you", { exact: false })).toHaveCount(0);
 });
 
 for (const width of [1440, 1024, 390, 320]) {

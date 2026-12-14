@@ -65,7 +65,6 @@ async function fixture(page: Page, read = true, manage = true) {
   });
   return state;
 }
-const view = (page: Page) => page.getByRole("group", { name: "Agents view" });
 const section = (page: Page, title: string) => page.locator("section").filter({ has: page.getByRole("heading", { name: new RegExp(`^${title}`) }) }).first();
 const composer = (page: Page) => page.getByLabel("Message this agent");
 
@@ -98,11 +97,14 @@ test("one switch picks Chats or Graph, one engine filter, one Start agent", asyn
   await page.setViewportSize({ width: 1440, height: 1000 });
   await fixture(page);
   await page.goto("/admin/agents?view=graph");
-  await expect(view(page).getByRole("button")).toHaveText(["Chats", "Graph"]);
-  await expect(view(page).getByRole("button", { name: "Graph", exact: true })).toHaveAttribute("aria-pressed", "true");
+  // One view switch, a page action beside the title: it names the view it leads to.
+  const toggle = page.getByRole("button", { name: "Show chats", exact: true });
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("button", { name: "Start agent", exact: true })).toHaveCount(1);
-  await view(page).getByRole("button", { name: "Chats", exact: true }).click();
+  await toggle.click();
   await expect(page).not.toHaveURL(/view=graph/);
+  await expect(page.getByRole("button", { name: "Show graph", exact: true })).toHaveAttribute("aria-pressed", "false");
+  await page.getByRole("tab", { name: /^Agents/ }).click();
   await expect(page.locator(`#client-${NATIVE}`)).toBeVisible();
   await expect(page.getByLabel("Engine", { exact: true })).toHaveCount(1);
   await chooseOption(page.getByLabel("Engine", { exact: true }), "Claude");

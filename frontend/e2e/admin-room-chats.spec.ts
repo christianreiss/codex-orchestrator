@@ -259,7 +259,8 @@ test("Recent keeps closed conferences readable independently of the session tool
   state.rooms[1].status = "adjourned";
   // The members share one object; the conference needs its own unreachable copy.
   state.rooms[1].members = [{ ...state.rooms[1].members[0], reachable: false }];
-  await page.goto("/admin/agents");
+  // Rooms have their own tab in the list (AGT-1).
+  await page.goto("/admin/agents?tab=rooms");
   await expect(page.locator(`#room-${GROUP}`)).toBeVisible();
   await expect(page.locator(`#room-${CONF}`)).toHaveCount(0);
   const recent = page.getByRole("region", { name: "Conversation list" }).getByRole("group", { name: "Show conversations" }).getByRole("button", { name: "Recent", exact: true });
@@ -292,7 +293,7 @@ test("current rooms come from the server's live view with its counters", async (
   // The server's live view decides; a room it lists without an online member is hidden.
   Object.assign(state.rooms[1], { online_count: 0, member_count: 1 });
   state.agents[0].presence = "offline";
-  await page.goto("/admin/agents");
+  await page.goto("/admin/agents?tab=rooms");
   await expect(page.locator(`#room-${GROUP}`)).toContainText("1 of 2 online · Liliana: Ready for review");
   await expect(page.locator(`#room-${CONF}`)).toHaveCount(0);
   await expect(page.locator(`#client-${AGENT}`)).toHaveCount(0);
@@ -308,6 +309,8 @@ test("current rooms come from the server's live view with its counters", async (
   state.agents[0].presence = "offline";
   state.rooms[0].online_count = 0;
   await page.reload();
+  await expect(page.getByText("No room is live.", { exact: false })).toBeVisible();
+  await page.getByRole("tab", { name: /^Agents/ }).click();
   await expect(page.getByRole("heading", { name: "No agent is online" })).toBeVisible();
   // The empty list offers Start agent beside the toolbar's.
   await expect(page.getByLabel("Conversation list").getByRole("button", { name: "Start agent" })).toBeVisible();
@@ -317,7 +320,7 @@ test("shared rooms sit beside direct chats; switching preserves drafts and targe
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const state = await fixture(page);
-  await page.goto("/admin/agents");
+  await page.goto("/admin/agents?tab=rooms");
   await page.locator(`#room-${GROUP}`).click();
   await expect(
     page.getByRole("heading", { name: "Release workshop" }),

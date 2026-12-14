@@ -20,12 +20,15 @@
   import { formatTime } from "#lib/utils/format.ts";
   import { wsStatus } from "#lib/stores/ws-status.ts";
   import AgentDirectory from "./AgentDirectory.svelte";
-  import type { ListFilter } from "./inbox-text";
+  import { AGENT_TABS, type AgentTab, type ListFilter } from "./inbox-text";
+  import type { ListFacts } from "./agents-verdict";
   import { countNeedsOperator } from "#lib/agents/inbox.ts";
   import DirectConversation from "./DirectConversation.svelte";
   import type { ConversationHost } from "./conversation-host.svelte";
 
   type Props = {
+    /** What the page's verdict sentence needs beyond the session list: the same inputs as the list's calm rule (AGT-2). */
+    facts?: ListFacts | null;
     /** The page's conversation host; its selection is this page's URL (`?session=`, `?remote=`). */
     host: ConversationHost;
     /** Directory filters, owned by the Agents page toolbar. */
@@ -36,7 +39,7 @@
     /** Open the Start agent sheet; absent when the operator may not start agents. */
     onstart?: () => void;
   };
-  let { host, search = $bindable(""), engine = $bindable("all"), oninspect, onstart }: Props = $props();
+  let { host, search = $bindable(""), engine = $bindable("all"), facts = $bindable(null), oninspect, onstart }: Props = $props();
   const sessions = $derived(host.sessions);
   const conversationState = $derived(host.conversation);
   const canManage = $derived(host.canManage);
@@ -46,6 +49,13 @@
     const url = new URL(page.url.href);
     if (value === 'recent') url.searchParams.set('list', 'recent'); else url.searchParams.delete('list');
     await goto(url, { reset: false });
+  }
+  // The list's tab (AGT-1), in the URL so Back and links keep it; no parameter means the default.
+  const tab = $derived<AgentTab | null>(AGENT_TABS.find((value) => value === page.url.searchParams.get('tab')) ?? null);
+  async function setTab(value: AgentTab) {
+    const url = new URL(page.url.href);
+    url.searchParams.set('tab', value);
+    await goto(url, { replace: true, reset: false });
   }
   const canReadRooms = $derived($authStore.can('agent_messaging.read'));
   // Current reads the server's live view (rooms with an online member); Recent its history view.
@@ -80,6 +90,9 @@
   // Staleness informs, it never blocks sending (INT-6): the server answers with a delivery or a refusal.
   const dataTime = $derived(sessions.dataUpdatedAt ? formatTime(sessions.dataUpdatedAt) : "");
   const failedSends = $derived(Object.keys(conversationState.failedSends).map((id) => ({ sendId: id, conversation: id, errorCode: null, createdAt: null })));
+  $effect(() => {
+    facts = { roomsFailed: canReadRooms && liveRooms.isError, notSent: failedSends.length, current: Boolean(sessions.data) && !sessions.isError && $wsStatus === "open" };
+  });
 
   /** A daemon conversation is addressed by its daemon session (`?remote=`), so it survives a rebinding of its Portal session. */
   function linkFor(id: string) {
@@ -150,6 +163,8 @@
         sessionsUnavailable={sessions.isError && !sessions.data}
         {list}
         onlist={setList}
+        {tab}
+        ontab={setTab}
         bind:search
         bind:engine
         now={host.now}

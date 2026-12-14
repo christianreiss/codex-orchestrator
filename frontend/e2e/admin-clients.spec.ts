@@ -57,7 +57,11 @@ async function fixtures(page: Page, manage = true) {
 async function open(page: Page, ready = CODEX) {
   await page.goto("/admin/agents");
   await expect(page.getByRole("heading", { name: "Agents", exact: true, level: 1 })).toBeVisible({ timeout: 15_000 });
-  await expect(page.locator(`#client-${ready}`)).toBeVisible();
+  // The list opens on Needs you when something waits (AGT-1); a row that is not waiting is under Agents.
+  const row = page.locator(`#client-${ready}`);
+  await expect(row.or(page.getByRole("tab", { name: /^Needs you/, selected: true })).first()).toBeVisible();
+  if (!(await row.isVisible())) await page.getByRole("tab", { name: /^Agents/ }).click();
+  await expect(row).toBeVisible();
 }
 async function stream(page: Page, type: string, data?: string) {
   await page.evaluate(({ type, data }) => {
@@ -168,6 +172,8 @@ test("Current sorts live agents into Working and Ready; offline and ended ones w
   await expect(page.getByRole("list", { name: /^Needs you/ })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: test.info().outputPath("active-clients-compact-mobile.png"), fullPage: true });
+  // On a phone the Current/Recent filter waits behind "Search and filter conversations".
+  await page.getByRole("button", { name: "Search and filter conversations" }).click();
   await page.getByRole("group", { name: "Show conversations" }).getByRole("button", { name: "Recent", exact: true }).click();
   const recent = page.getByRole("list", { name: /^Recent \d+$/ });
   await expect(recent.locator("#client-offline")).toContainText("Offline");
@@ -342,7 +348,7 @@ for (const engine of ["codex", "claude"] as const) {
       { cursor: 1, session_id: target.id, type: "attention", source: "engine", payload: { summary: "Local acknowledgment needed" }, created_at: raised },
       { cursor: 2, session_id: target.id, type: "waiting_input", source: "engine", payload: { prompt_id: question, prompt_version: 3, question: "Keep this question open?", options: ["Answer current question"] }, created_at: raised },
     ];
-    await open(page); await page.locator(`#client-${target.id}`).click();
+    await open(page, target.id); await page.locator(`#client-${target.id}`).click();
     const banner = page.getByRole("region", { name: "Question", exact: true });
     await expect(banner).toBeVisible();
     await expect(banner).toContainText("Local acknowledgment needed");
@@ -460,6 +466,8 @@ for (const width of [1440, 390]) {
     await expect(page.locator(`#client-${CLAUDE} [data-agent-state="working"]`)).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await page.screenshot({ path: test.info().outputPath(`active-clients-cards-${width}.png`), fullPage: true });
+    // Phones keep search behind one control above the list.
+    if (width < 1024) await page.getByRole("button", { name: "Search and filter conversations" }).click();
     await page.getByLabel("Find a conversation").fill("Vivienne Verified codex");
     await expect(page.locator(`#client-${CODEX}`)).toBeVisible();
     await expect(page.locator(`#client-${CLAUDE}`)).toHaveCount(0);
