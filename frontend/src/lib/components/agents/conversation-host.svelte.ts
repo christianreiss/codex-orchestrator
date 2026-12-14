@@ -154,8 +154,8 @@ export class ConversationHost {
     if (!this.canManage || !this.canReadTranscript || !this.enabled) return false;
     const link = this.link(target);
     const gate = conversationGate(target, agentName(target), link, this.now);
-    // An open question makes the send an answer, which needs the agent ready.
-    if (target.pending_prompt) return gate.canAnswer;
+    // An open question makes the send an answer, which needs the agent ready, except typed text for a busy agent.
+    if (target.pending_prompt) return gate.canAnswer || gate.canAnswerText;
     if (gate.sendability === "no") return false;
     // Waking or restarting a daemon conversation needs daemon management and a host that takes work.
     return !this.conversation.resumes(target) || (this.canRemoteManage && !gate.composerReason);

@@ -16,6 +16,7 @@
     type StopOutcome,
     type StopTarget,
   } from "#lib/api/agent-stop.ts";
+  import { actionReason } from "#lib/topology/model.ts";
 
   /**
    * The one stop dialog. The caller names the agent (and, for a host-daemon
@@ -42,6 +43,19 @@
   const host = $derived(target.agent?.host ?? target.remote?.host ?? "unknown host");
   // The force route is keyed by the agent session; a daemon session with none has no record to end.
   const canForce = $derived(Boolean(target.agent) && !target.remote);
+  /** A polite close needs an open relay (topology `request_close`); without one the dialog says why instead of promising a queue. */
+  const closeBlocked = $derived(mechanism === "close" && target.agent?.request_close?.allowed === false ? target.agent.request_close : null);
+  /** An offline agent can only be recorded as ended; a busy or paused one may come back. */
+  const offlineAgent = $derived(target.agent?.state === "offline");
+  const blockedLines = $derived.by(() => {
+    if (!closeBlocked) return [];
+    const reason = closeBlocked.reason === "agent_not_listening" ? `${name} is not listening, so a close request cannot reach it now.` : actionReason(closeBlocked.reason);
+    const next = closeBlocked.reason !== "agent_not_listening" ? ""
+      : offlineAgent ? "It is offline: Force end records the session as ended, without contacting it."
+        : target.agent?.state === "busy" ? "It is busy; ask again when it is ready."
+          : "Its relay is closed; open it with #afk in the local terminal, or force the record to end.";
+    return [reason, next].filter(Boolean);
+  });
 
   $effect(() => {
     if (open && !frozen) {
@@ -74,7 +88,9 @@
       ? { title: "Stop this session?", confirm: "Stop session", pending: "Stopping…", effects: ["The host daemon stops the process it launched, on its next sweep.", "The session record stays; the conversation can be read afterwards."] }
       : mechanism === "native"
         ? { title: "Stop this agent?", confirm: "Stop agent", pending: "Stopping…", effects: ["The wrapper that owns the process sends TERM, then KILL after five seconds if needed.", "You get its exit receipt here; if it sends none, nothing is assumed."] }
-        : { title: "Ask this agent to close?", confirm: "Ask to close", pending: "Asking…", effects: ["The request is queued; the agent picks it up the next time it listens.", "Nothing is stopped by force. A busy agent may finish its turn first."] },
+        : closeBlocked
+          ? { title: "Can't ask this agent to close", confirm: "Ask to close", pending: "Asking…", effects: blockedLines }
+          : { title: "Ask this agent to close?", confirm: "Ask to close", pending: "Asking…", effects: ["The request reaches the agent while it is listening.", "Nothing is stopped by force."] },
   );
 
   async function run(kind: "stop" | "force") {
@@ -140,12 +156,16 @@
         <Button id="stop-agent-close" onclick={dismiss}>Close</Button>
       {:else}
         <Button id="stop-agent-cancel" variant="outline" onclick={dismiss} disabled={phase === "pending"}>Cancel</Button>
-        <Button variant="destructive" onclick={() => void run("stop")} disabled={phase === "pending"}>{phase === "pending" ? copy.pending : phase === "error" ? "Try again" : copy.confirm}</Button>
+        {#if closeBlocked}
+          {#if offlineAgent && canForce}<Button variant="destructive" onclick={() => void run("force")} disabled={phase === "pending"}>{phase === "pending" ? "Ending…" : "Force end (record only)"}</Button>{/if}
+        {:else}
+          <Button variant="destructive" onclick={() => void run("stop")} disabled={phase === "pending"}>{phase === "pending" ? copy.pending : phase === "error" ? "Try again" : copy.confirm}</Button>
+        {/if}
       {/if}
     </Dialog.Footer>
 
     <!-- After the footer: the record-only action is never the first control after Cancel and Stop. -->
-    {#if canForce && phase !== "result"}
+    {#if canForce && phase !== "result" && !(closeBlocked && offlineAgent)}
       <div class="border-t pt-3">
         <Button variant="ghost" size="sm" disabled={phase === "pending"} onclick={() => void run("force")}>Force end (record only)</Button>
         <p class="mt-1 text-caption text-muted-foreground">Marks the session as ended on the server without contacting the agent or stopping its process. Use it for a session that is gone but still listed.</p>

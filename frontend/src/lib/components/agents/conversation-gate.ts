@@ -6,7 +6,7 @@
  */
 import { ApiError } from "#lib/api/client.ts";
 import { formatTime } from "#lib/utils/format.ts";
-import { agentState, canAnswer, sendability, workingSince } from "#lib/agents/liveness.ts";
+import { agentState, canAnswer, canAnswerText, sendability, workingSince } from "#lib/agents/liveness.ts";
 import { serverDelivery, type DeliveryStatus } from "#lib/agents/delivery.ts";
 import { look, term } from "#lib/agents/vocabulary.ts";
 import type { AgentState, Sendability } from "#lib/agents/types.ts";
@@ -20,6 +20,8 @@ export interface ConversationGate {
   sendability: Sendability;
   /** Answers and close requests need the agent ready (409 `agent_relay_not_ready` otherwise). */
   canAnswer: boolean;
+  /** A busy agent takes typed text as the answer; the choices still wait for it to be ready. */
+  canAnswerText: boolean;
   state: AgentState;
   /** Start of the running turn in ms, for "Working 2m 10s"; null when none is reported. */
   workingSince: number | null;
@@ -69,6 +71,7 @@ export function conversationGate(agent: AgentSessionRow, name: string, daemon?: 
   return {
     sendability: send,
     canAnswer: answer,
+    canAnswerText: canAnswerText(agent, daemon, agent.pending_prompt?.answer_mode),
     composerHint: composerReason ? ""
       : send === "restarts" ? `Starts the session again on ${host || "its host"}`
         : send === "wakes" ? `Wakes ${name} on ${host || "its host"}` : "",

@@ -308,6 +308,7 @@ test("a failed revocation and a failed copy stay beside what failed", async ({ p
   const rows = page.getByRole("listitem").filter({ has: page.getByRole("button", { name: "Revoke" }) });
   const second = rows.filter({ hasText: "second-grant" });
   await second.getByRole("button", { name: "Revoke" }).click();
+  await page.getByRole("dialog", { name: "Revoke this connection?" }).getByRole("button", { name: "Revoke connection" }).click();
   await expect(second.getByRole("alert")).toContainText("Revocation failed: Grant store unavailable");
   await expect(rows.filter({ hasText: "first-grant" }).getByRole("alert")).toHaveCount(0);
 

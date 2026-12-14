@@ -22,7 +22,7 @@
   import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.ts";
   import { conversationFrames, focusFirstNew, isPlainClick } from "./elements";
   import { chattyDock as dock, draftKey, loadDraft, saveDraft } from "./dock.svelte";
-  import { cardStateOf, isLive, phaseOf, previewOf, reasonText, retryText, stateCaption, requestState, timeline, DELETE_KEPT, DRAFT_STAYS } from "./presentation";
+  import { needsYou, cardStateOf, isLive, phaseOf, previewOf, reasonText, retryText, stateCaption, requestState, timeline, DELETE_KEPT, DRAFT_STAYS } from "./presentation";
   import { Button } from "#lib/components/ui/button/index.ts";
   import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
   import { engineLabel } from "#lib/constants/engines.ts";
@@ -103,7 +103,6 @@
   const canSend = $derived(ready && !busy && !!session.data && (!active || phase === "waiting_input"));
   const stoppable = $derived(!!active && phase !== "waiting_input");
   const working = $derived(phase === "queued" || phase === "thinking" || phase === "tool");
-  const needsYou = $derived(phase === "waiting_confirmation" && !pendingExpired);
   const caption = $derived(
     session.isPending && dock.open ? "Loading…"
     : session.error && !session.data ? "Conversation not loaded"
@@ -115,7 +114,7 @@
   /** The launcher (closed panel) reads the status poll; the open panel reads its session. */
   const launcherPhase = $derived(active ? phase : (status.data?.active?.phase ?? null));
   const launcherWorking = $derived(launcherPhase === "queued" || launcherPhase === "thinking" || launcherPhase === "tool");
-  const launcherNeedsYou = $derived(active ? needsYou : launcherPhase === "waiting_confirmation");
+  const launcherNeedsYou = $derived(needsYou(launcherPhase, active ? pendingExpired : false));
   // A finished request shows a content face for a few seconds; a failed one shows trouble until the next question.
   let doneFlash = $state(false);
   let lastActiveId: string | null = null;
@@ -132,7 +131,7 @@
   const pose = $derived<MascotPose>(
     !ready ? "trouble"
     : launcherWorking ? "thinking"
-    : launcherNeedsYou || launcherPhase === "waiting_input" ? "needs-you"
+    : launcherNeedsYou ? "needs-you"
     : troubled ? "trouble"
     : doneFlash && answered ? "done"
     : "idle",
@@ -459,10 +458,10 @@
   <!-- The Chatty page lists the current conversation itself; a launcher there would open it a second time. -->
   {#if !dock.open}
     {#if !onChattyPage}
-    <button bind:this={launcher} type="button" class="chatty-launcher" aria-label={`Open Chatty${!ready ? ", no AI access available" : launcherNeedsYou ? ", a change needs your OK" : launcherPhase === "waiting_input" ? ", Chatty asked you something" : launcherWorking ? ", working" : ""}`}
-      title={!ready ? "Chatty · no AI access available" : launcherNeedsYou ? "Chatty · a change needs your OK (C)" : launcherPhase === "waiting_input" ? "Chatty · asked you something (C)" : launcherWorking ? "Chatty · working (C)" : "Chatty (C)"} onclick={() => void openPanel()}>
+    <button bind:this={launcher} type="button" class="chatty-launcher" aria-label={`Open Chatty${!ready ? ", no AI access available" : launcherNeedsYou && launcherPhase === "waiting_input" ? ", Chatty asked you something" : launcherNeedsYou ? ", a change needs your OK" : launcherWorking ? ", working" : ""}`}
+      title={!ready ? "Chatty · no AI access available" : launcherNeedsYou && launcherPhase === "waiting_input" ? "Chatty · asked you something (C)" : launcherNeedsYou ? "Chatty · a change needs your OK (C)" : launcherWorking ? "Chatty · working (C)" : "Chatty (C)"} onclick={() => void openPanel()}>
       <ChattyMascot size={42} {pose} />
-      {#if !ready}<span class="offline" aria-hidden="true"></span>{:else if launcherNeedsYou || launcherPhase === "waiting_input"}<span class="needs-you" aria-hidden="true">!</span>{:else if launcherWorking}<span class="working" aria-hidden="true"></span>{/if}
+      {#if !ready}<span class="offline" aria-hidden="true"></span>{:else if launcherNeedsYou}<span class="needs-you" aria-hidden="true">!</span>{:else if launcherWorking}<span class="working" aria-hidden="true"></span>{/if}
     </button>
     {/if}
   {:else}

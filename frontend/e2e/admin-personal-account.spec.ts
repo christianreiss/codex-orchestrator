@@ -132,5 +132,5 @@ test('failed device revocation preserves the device and a visible failure', asyn
   await page.getByRole('button', { name: 'Revoke device', exact: true }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'Could not confirm revocation' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Revoke Personal phone', exact: true })).toBeVisible();
-  await expect(page.getByText('Paired', { exact: true })).toBeVisible();
+  await expect(page.getByText('Paired', { exact: true })).toHaveCount(0);
 });

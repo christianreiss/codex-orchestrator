@@ -192,7 +192,7 @@ test("inline choices answer the current prompt with its id and version; busy age
   await openAgents(page);
   const needs = list(page, "Needs you");
   await expect(needs.getByRole("group", { name: "Answer Bruno" })).toHaveCount(0);
-  await expect(needs.locator("li").filter({ hasText: "Bruno" })).toContainText("Answer when Bruno is ready");
+  await expect(needs.locator("li").filter({ hasText: "Bruno" })).toContainText("Open the conversation to type an answer");
   state.holdAnswer = true;
   await needs.getByRole("group", { name: "Answer Quinn" }).getByRole("button", { name: "Approve", exact: true }).click();
   await expect(needs.getByRole("status")).toHaveText("Sending answer…");

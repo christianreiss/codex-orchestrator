@@ -9,23 +9,19 @@
   let { role, label, class: className }: Props = $props();
 
   /**
-   * Shared Badge variants only (DESIGN.md VIS-1/VIS-4): owner is the solid
-   * primary badge (apex role, emphasis not hue), admin the soft destructive,
-   * fleet_operator warning, trusted_user info. viewer and user are neutral
-   * (secondary/outline), as is any unknown role. The label always names the
-   * role, so color is never the only cue.
+   * Shared Badge variants only (DESIGN.md VIS-1/VIS-4). A role is an
+   * attribute, not a fault, so no role uses a status hue: owner is the solid
+   * primary badge (apex role, weight not hue), admin and the operating roles
+   * are secondary, viewer and user outline, as is any unknown role. The label
+   * always names the role.
    */
   function variantFor(r: string | null | undefined): BadgeVariant {
     switch ((r ?? "").toLowerCase()) {
       case "owner":
         return "default";
       case "admin":
-        return "danger";
       case "fleet_operator":
-        return "warning";
       case "trusted_user":
-        return "info";
-      case "viewer":
         return "secondary";
       default:
         return "outline";

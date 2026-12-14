@@ -12,7 +12,8 @@ import { ENGINE_HOST_FIELDS, type Engine } from '../../util/engine.js';
 import { daemonAccess } from './access.js';
 import { type DaemonPermissionMode } from './permission-mode.js';
 export interface PortalDaemonInput {
-  deviceId: string;
+  /** The companion device that follows the conversation; absent when the console sends it. */
+  deviceId?: string;
   content: string;
   author: string;
   metadata?: ChatMetadata;

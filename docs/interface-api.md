@@ -2134,7 +2134,13 @@ All four engine config GET/store routes share the revision contract: `revision` 
     claim until that turn ends.
   - `POST /admin/agent-sessions/{id}/prompts/{promptId}/answer` —
     `{client_message_id, answer, version?}`, `202`. Answering also clears the
-    session's outstanding attention notice.
+    session's outstanding attention notice. When the Portal session belongs to
+    a host-daemon session that is not running (`idle` or `waiting`, the console's
+    "Sleeping"), the answer wakes it instead: it is sent as a daemon turn that
+    carries `promptId` and `version`, as `POST /companion/v1/agents/{id}/prompts/{promptId}/answer`
+    does, and the response is `{operation_id, session_id, message_id}` with
+    `message_id` equal to `operation_id`. A retry with the same
+    `client_message_id` stays on that path once the turn has started.
   - `POST /admin/agent-sessions/{id}/close` — `{client_message_id, note?}`;
     queues a cooperative close for the agent to honour, `202`.
   - `POST /admin/agent-sessions/{id}/close/force` — `{client_message_id, note?}`;

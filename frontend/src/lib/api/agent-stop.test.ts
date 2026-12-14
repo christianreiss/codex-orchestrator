@@ -139,3 +139,12 @@ describe("ask to close and force end", () => {
     assert.equal((await stop.createAgentStop().forceEnd(plain)).title, "Already ended");
   });
 });
+
+describe("requestCloseOf", () => {
+  it("mirrors the server rule: ended, already requested, not listening", () => {
+    assert.deepEqual(stop.requestCloseOf({ ended_at: "2026-11-30T00:00:00Z", relay_ready: true }), { allowed: false, reason: "session_ended" });
+    assert.deepEqual(stop.requestCloseOf({ close: { state: "pending" }, relay_ready: true }), { allowed: false, reason: "close_already_requested" });
+    assert.deepEqual(stop.requestCloseOf({ relay_ready: false }), { allowed: false, reason: "agent_not_listening" });
+    assert.deepEqual(stop.requestCloseOf({ relay_ready: true }), { allowed: true, reason: null });
+  });
+});

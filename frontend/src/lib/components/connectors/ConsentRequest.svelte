@@ -48,6 +48,9 @@
     preview.mutate({ scope, fingerprint: JSON.stringify(scope), request });
   }
   const request = $derived(page.url.searchParams.get("request"));
+  const isReviewed = $derived(!!reviewed && reviewed.request === request && reviewed.input === JSON.stringify(consentScope));
+  /** Why "Authorize connection" is disabled, so the button is never silent (check 4). */
+  const authorizeBlock = $derived(!c.policy.enabled ? "Connector access is off in the administrator policy." : !isReviewed ? "Review the effective permissions first." : null);
   const consent = createQuery(
     () => {
       const id = request;
@@ -125,11 +128,8 @@
         </p>{/if}
       <div class="mt-4 flex gap-2">
         <Button
-          disabled={approve.isPending ||
-            !c.policy.enabled ||
-            !reviewed ||
-            reviewed.request !== request ||
-            reviewed.input !== JSON.stringify(consentScope)}
+          disabled={approve.isPending || authorizeBlock !== null}
+          aria-describedby={authorizeBlock ? "authorize-block" : undefined}
           onclick={() => { approving = true; approve.mutate(true); }}
           >Authorize connection</Button
         ><Button
@@ -138,6 +138,7 @@
           onclick={() => { approving = false; approve.mutate(false); }}>Deny</Button
         >
       </div>
+      {#if authorizeBlock}<p id="authorize-block" class="mt-2 text-body-sm text-muted-foreground">{authorizeBlock}</p>{/if}
     </fieldset>
     {#if approve.isPending}<p class="mt-2" role="status">
         {approving ? "Authorizing reviewed permissions…" : "Denying connection…"}

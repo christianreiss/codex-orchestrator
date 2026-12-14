@@ -194,6 +194,16 @@ test("a busy agent takes messages, but its question waits until it is ready", as
   await page.reload();
   const bar = page.getByRole("region", { name: "Question", exact: true });
   await expect(bar.getByRole("button", { name: "Merge" })).toBeDisabled();
+  await expect(bar).toContainText("typed text goes through now");
+  // Typed text is taken: the server holds it and delivers it as the answer to the open question.
+  await expect(bar.getByRole("button", { name: "Type answer" })).toBeEnabled();
+  await page.getByLabel("Message this agent").fill("Merge after lunch");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect.poll(() => state.posts.some((post) => post.path.endsWith("/messages") && post.body.content === "Merge after lunch")).toBe(true);
+  expect(state.posts.some((post) => post.path.includes("/prompts/"))).toBe(false);
+  // A buttons-only question has nothing to type: it waits for the agent.
+  state.row = session({ relay_ready: false, presence: "idle", receiver, pending_prompt: { id: "q2", version: 1, question: "Merge now?", options: [], answer_mode: "buttons", choices: [{ label: "Merge", value: "merge" }], created_at: ago(1_000) } });
+  await page.reload();
   await expect(bar).toContainText("Answer when Dora is ready");
   await expect(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
 });
@@ -277,6 +287,22 @@ test("Stop agent… uses the native stop with its receipt when the wrapper offer
   await expect(dialog).toContainText("Dora on build-02.example.test");
   await dialog.getByRole("button", { name: "Stop agent", exact: true }).click();
   await expect(dialog).toContainText("Process exited");
+});
+
+test("Stop agent… says why a close cannot reach a busy agent instead of offering it", async ({ page }) => {
+  const state = await fixtures(page);
+  const receiver = { generation: "g", protocol: "claude-hooks-v1", native_session_id: "n", state: "busy", failure: null, heartbeat_at: ago(1_000), sources: [{ source: "portal", state: "busy", delivery_id: null, delivered_at: null, acknowledged_at: null, latency_ms: null }] };
+  state.row = session({ relay_ready: false, presence: "idle", receiver });
+  await open(page);
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Stop agent…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Can't ask this agent to close" });
+  await expect(dialog).toContainText("Dora is not listening");
+  await expect(dialog).toContainText("It is busy");
+  await expect(dialog).not.toContainText("queued");
+  await expect(dialog.getByRole("button", { name: "Ask to close" })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Cancel", exact: true })).toBeFocused();
+  expect(state.posts.some((post) => post.path.endsWith("/close"))).toBe(false);
 });
 
 test("Stop agent… asks to close when no process control is known, and reports it in the dialog", async ({ page }) => {

@@ -108,6 +108,20 @@ export function stateCaption(phase: ChattyPhase | null, ready: boolean): string 
 }
 
 /**
+ * Whether the request waits on the operator: a question, or a change whose proposal has not expired.
+ * The one rule behind the Current row, the panel header and the launcher mark.
+ */
+export function needsYou(phase: ChattyPhase | null | undefined, pendingExpired = false): boolean {
+  return phase === "waiting_input" || (phase === "waiting_confirmation" && !pendingExpired);
+}
+
+/** Whether the newest change card still waiting for an OK has run past its expiry at `now`. */
+export function proposalExpired(events: readonly ChattyEvent[], active: ChattyActive | null | undefined, now: number): boolean {
+  const card = timeline(events).findLast((i) => i.type === "action" && cardStateOf(i.event, i.results, active) === "pending");
+  return card?.type === "action" && !!card.event.body.expires_at && Date.parse(card.event.body.expires_at) <= now;
+}
+
+/**
  * The current request's state for the panel header and the page's Current row: one label and one tone.
  * `attention` (primary) when it waits for the operator, `working` otherwise; null when nothing runs.
  */
@@ -115,7 +129,7 @@ export function requestState(active: ChattyActive | null | undefined, pendingExp
   const phase = phaseOf(active);
   if (!phase) return null;
   if (phase === "waiting_confirmation" && pendingExpired) return { label: "The proposal expired", tone: "working" };
-  return { label: stateCaption(phase, true), tone: phase === "waiting_confirmation" || phase === "waiting_input" ? "attention" : "working" };
+  return { label: stateCaption(phase, true), tone: needsYou(phase, pendingExpired) ? "attention" : "working" };
 }
 
 const OUTCOME_OF_STATUS: Record<string, ChattyOutcome> = {

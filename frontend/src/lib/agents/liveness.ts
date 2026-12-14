@@ -96,6 +96,15 @@ export function canAnswer(agent: LivenessRow, daemon?: DaemonLink | null): boole
   return value === "now" || value === "wakes";
 }
 
+/**
+ * Whether typed text answers an open question of a busy agent. The server holds a
+ * plain message for a busy agent and delivers it as the answer to the one open
+ * question (`freeTextPrompt`), so only a buttons-only question has to wait.
+ */
+export function canAnswerText(agent: LivenessRow, daemon?: DaemonLink | null, answerMode?: string | null): boolean {
+  return sendability(agent, daemon) === "waits" && answerMode !== "buttons";
+}
+
 /** The one state word of a row and the conversation header. */
 export function agentState(agent: LivenessRow, daemon?: DaemonLink | null, now = Date.now()): AgentState {
   const value = liveness(agent, daemon);

@@ -12,6 +12,8 @@ import {
   agentPrompts,
   companionDaemonFollows,
   companionFollows,
+  agentMessages,
+  hostDaemonOperations,
   hosts,
 } from '../../src/db/schema.js';
 import { OwnerCompanionPush } from '../../src/services/companion/push-owner.js';
@@ -21,6 +23,7 @@ import type { OwnedTableName } from '../../src/control-plane/state/catalog.js';
 import { encrypt } from '../../src/security/secret-box.js';
 import { CompanionDevices } from '../../src/services/companion/devices.js';
 import { registerAgentPortalAdminHostRoutes } from '../../src/routes/agent-portal/admin-host.js';
+import { registerAdminAgentSessionsRoutes } from '../../src/routes/admin/agent-sessions/index.js';
 import { registerCompanionRoutes } from '../../src/routes/companion/index.js';
 import { HostDaemonService } from '../../src/services/host-daemon/service.js';
 import { daemonSettingsSchema } from '../../src/services/host-daemon/policy.js';
@@ -110,10 +113,14 @@ describe.skipIf(!handle)('companion remote conversations with MySQL', () => {
     );
     token = connection.token;
     deviceId = connection.device_id;
-    app.decorate('requireAdmin', async () => {});
+    app.decorateRequest('admin', undefined as never);
+    app.decorate('requireAdmin', async (req) => {
+      (req as unknown as { admin: unknown }).admin = { user: { id: userId, name: 'Console operator', username: 'operator', accessLevel: 'owner' } };
+    });
     await app.register(envelopePlugin);
     await registerCompanionRoutes(app, ctx);
     await registerAgentPortalAdminHostRoutes(app, ctx);
+    await registerAdminAgentSessionsRoutes(app, ctx);
     await app.ready();
   });
   afterAll(async () => {
@@ -365,6 +372,63 @@ describe.skipIf(!handle)('companion remote conversations with MySQL', () => {
     expect(read.statusCode, read.body).toBe(200);
     expect(read.json().data.agents.find((s: { id: string }) => s.id === logical).unread_reply_count).toBe(0);
     expect((await snapshot()).find(s => s.id === logical)).toMatchObject({ read_cursor: card.reply_cursor, unread_reply_count: 0 });
+  });
+  it('answers an open question of a sleeping conversation from the console through the daemon', async () => {
+    // The companion answer above left a queued operation; run it to the next open question.
+    const op = (await daemon.offer(hostId, generation))!;
+    await daemon.accept(hostId, op.operation_id, op.claim_id);
+    const [stored] = await raw.select().from(hosts).where(eq(hosts.id, hostId));
+    const reg = (
+      await app.inject({
+        method: 'POST',
+        url: '/host/agent-sessions',
+        headers: { 'x-api-key': stored!.apiKey },
+        payload: {
+          engine: 'codex', username: 'root', cwd: '/tmp', invocation_kind: 'peer_delivery',
+          upstream_session_id: 'native-test', resumed: true, session_id: randomUUID(),
+          bridge_token: randomBytes(32).toString('base64url'), daemon_operation_id: op.operation_id,
+          daemon_claim_id: op.claim_id, agent_address: `agent:${address}`,
+          binding_generation: op.binding_generation, continuity: 'native',
+        },
+      })
+    ).json();
+    await portal.addAgentEvent(
+      reg.session_id,
+      reg.bridge_token,
+      {
+        clientEventId: randomUUID(), source: 'bridge', type: 'waiting_input',
+        payload: { prompt_id: randomUUID(), question: 'Which branch?', allow_answer: true, summary: 'Choose a branch.' },
+      },
+      hostId,
+    );
+    await portal.finishAgent(reg.session_id, reg.bridge_token, { status: 'completed', summary: 'Waiting' }, hostId);
+    await daemon.complete(hostId, op.operation_id, op.claim_id, {
+      status: 'completed', reply: 'Which branch?', upstream_session_id: 'native-test',
+    });
+    const card = (await snapshot()).find((s) => s.id === logical)!;
+    expect(card).toMatchObject({ remote_status: 'waiting', liveness: 'sleeping' });
+    const prompt = card.pending_prompt as { id: string; version: number };
+    // The Portal session's CLI has exited, so only a daemon turn can carry the answer.
+    const clientMessageId = randomUUID();
+    const answer = () =>
+      app.inject({
+        method: 'POST',
+        url: `/admin/agent-sessions/${reg.session_id}/prompts/${prompt.id}/answer`,
+        payload: { client_message_id: clientMessageId, answer: 'main', version: prompt.version },
+      });
+    const first = await answer();
+    expect(first.statusCode, first.body).toBe(202);
+    const body = first.json().data ?? first.json();
+    expect(body.message_id).toBe(body.operation_id);
+    expect((await raw.select().from(agentPrompts).where(eq(agentPrompts.id, prompt.id)))[0]?.status).toBe('answered');
+    const [queued] = await raw.select().from(hostDaemonOperations).where(eq(hostDaemonOperations.id, body.operation_id));
+    expect(queued).toMatchObject({ sessionId: logical, status: 'queued' });
+    // The daemon owns the answer: nothing was queued on the dead Portal session.
+    expect(await raw.select().from(agentMessages).where(eq(agentMessages.sessionId, reg.session_id))).toHaveLength(0);
+    // A lost response is retried with the same id once the turn is already running.
+    const again = await answer();
+    expect(again.statusCode, again.body).toBe(202);
+    expect((again.json().data ?? again.json()).operation_id).toBe(body.operation_id);
   });
   it('does not expose transcript or start rights after a role downgrade', async () => {
     await patch('adminUsers', userId, { accessLevel: 'viewer' });

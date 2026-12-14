@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 const presentationModule: string = "./presentation.ts";
-const { timeline, turns, turnMeta, reasonText, noticeText, phaseOf, stateCaption, outcomeOf, previewOf, runSummary, retryText, isLive, LEGACY_STEP } =
+const { needsYou, proposalExpired, timeline, turns, turnMeta, reasonText, noticeText, phaseOf, stateCaption, outcomeOf, previewOf, runSummary, retryText, isLive, LEGACY_STEP } =
   (await import(presentationModule)) as typeof import("./presentation");
 
 const ev = (id: number, kind: string, body: Record<string, unknown>, runId: string | null = "run") => ({ id, kind, runId, createdAt: "2026-11-29T12:00:00Z", body });
@@ -94,5 +94,22 @@ describe("Chatty turns", () => {
     // Only an unknown outcome: never "Changes I already made", never "Nothing was changed".
     assert.doesNotMatch(run("unknown").text, /already made|Nothing was changed/);
     assert.match(run("unknown").text, /can't tell whether the change/);
+  });
+});
+
+describe("needsYou: one rule for the Current row, the header and the launcher", () => {
+  it("counts a question and a live proposal, never an expired one or a running request", () => {
+    assert.equal(needsYou("waiting_input"), true);
+    assert.equal(needsYou("waiting_input", true), true);
+    assert.equal(needsYou("waiting_confirmation"), true);
+    assert.equal(needsYou("waiting_confirmation", true), false);
+    for (const phase of ["queued", "thinking", "tool", null] as const) assert.equal(needsYou(phase), false, String(phase));
+  });
+  it("finds an expired proposal from the events, as the panel does", () => {
+    const active = { id: "run", status: "waiting_confirmation", phase: "waiting_confirmation", pending_action_id: "a1", generation: 1, steps: 0 } as never;
+    const events = [ev(1, "action", { id: "a1", status: "pending", description: "Set the engines", expires_at: "2026-11-29T12:05:00Z" })] as never;
+    assert.equal(proposalExpired(events, active, Date.parse("2026-11-29T12:04:00Z")), false);
+    assert.equal(proposalExpired(events, active, Date.parse("2026-11-29T12:06:00Z")), true);
+    assert.equal(proposalExpired([], active, Date.now()), false);
   });
 });
