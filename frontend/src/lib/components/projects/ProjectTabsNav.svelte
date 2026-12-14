@@ -5,16 +5,16 @@
 
   type Props = {
     slug: string;
-    /** Open board cards, notes plus files, and open reports; a tab shows its count only when it is above zero. */
-    counts?: { board?: number; documents?: number; reports?: number };
+    /** Open reports; a tab shows its count only when it is above zero. Board and Documents carry none: a total nobody acts on reads as work waiting. */
+    counts?: { reports?: number };
   };
   let { slug, counts }: Props = $props();
 
   const root = $derived(resolve(`projects/${encodeURIComponent(slug)}`));
   const badge = (n: number | undefined) => (n && n > 0 ? n : undefined);
   const items = $derived([
-    { label: "Board", href: `${root}/board`, badge: badge(counts?.board) },
-    { label: "Documents", href: `${root}/documents`, badge: badge(counts?.documents) },
+    { label: "Board", href: `${root}/board` },
+    { label: "Documents", href: `${root}/documents` },
     { label: "Reports", href: `${root}/reports`, badge: badge(counts?.reports) },
     { label: "Changelog", href: `${root}/changelog` },
     { label: "Design review", href: `${root}/slop` },

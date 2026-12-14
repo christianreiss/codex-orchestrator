@@ -25,7 +25,7 @@
   // `status` once had no writer anywhere, so every item ever filed was still open. A review inbox that cannot be closed is a list nobody reads.
   const STATUSES: ProjectFeedbackStatus[] = ["open", "acknowledged", "resolved", "dismissed"];
   const sentence = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
-  const STATUS_BADGE: Record<ProjectFeedbackStatus, BadgeVariant> = { open: "secondary", acknowledged: "default", resolved: "success", dismissed: "outline" };
+  const STATUS_BADGE: Record<ProjectFeedbackStatus, BadgeVariant> = { open: "info", acknowledged: "secondary", resolved: "success", dismissed: "outline" };
   const TYPE_BADGE: Record<ProjectFeedbackType, BadgeVariant> = { feature: "outline", bug: "outline", note: "outline", issue: "outline", test: "outline" };
   const statusOf = (entry: ProjectFeedback): ProjectFeedbackStatus => entry.status ?? "open";
 
