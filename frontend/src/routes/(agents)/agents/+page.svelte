@@ -27,12 +27,16 @@
   const host = createConversationHost(() => agents.view === "graph"
     ? (agents.chatOpen ? agents.chatId : null)
     : (page.url.searchParams.get("session") ?? page.url.searchParams.get("remote")));
+  // The Graph says the Chats list's state words, from the same rows and daemon join (AGENTS-14).
+  const rowById = $derived(new Map(host.join.rows.map((row) => [row.id, row])));
+  agents.stateSource = () => ({ row: (id) => rowById.get(id), link: (row) => host.link(row), now: host.now });
   const summary = $derived(agents.summary);
+  // Transport counts recover by themselves: plain numbers, no tones (C1, AGENTS-13).
   const stats = $derived([
     { label: "connections", value: summary.communicators, hint: "Connections are communicators" },
     { label: "agents", value: summary.agents },
-    { label: "via a connection", value: summary.attributed, tone: "success" as const },
-    ...(summary.stale > 0 ? [{ label: "link quiet", value: summary.stale, tone: "warning" as const }] : []),
+    { label: "via a connection", value: summary.attributed },
+    ...(summary.stale > 0 ? [{ label: "link quiet", value: summary.stale }] : []),
     { label: "parent unknown", value: summary.unattributed, hint: "No current communicator evidence; includes retained offline sessions, not proof of direct connections" },
   ]);
   const chats = $derived(agents.view === "live");
@@ -98,7 +102,8 @@
     <!-- Below lg the inspector is a fixed bottom card (max 55dvh): reserve room so content can scroll clear of it. -->
     <div class={cn("min-w-0 flex-1", chats ? "flex min-h-0 flex-col" : "space-y-4", agents.selectedItem && "max-lg:pb-[55dvh]")}>
       {#if agents.view === "graph"}
-        <StatStrip items={stats} />
+        <!-- Only counts that were read: no zeros while loading, denied or failed (INT-6, AGENTS-15). -->
+        {#if agents.topology.data}<StatStrip items={stats} />{/if}
         <GraphView {agents} {host} />
       {:else}
         <AgentsWorkspace
@@ -117,5 +122,6 @@
 
 {#if host.canRemoteManage}
   <StartAgentSheet bind:open={agents.startOpen} hostId={agents.startHost} hosts={host.daemonHosts.data?.hosts ?? []}
-    stale={host.daemonHosts.isError || !host.daemonHosts.dataUpdatedAt || $wsStatus !== "open"} onstarted={started} />
+    stale={host.daemonHosts.isError || !host.daemonHosts.dataUpdatedAt} onrefresh={() => void host.daemonHosts.refetch()}
+    refreshing={host.daemonHosts.isFetching} onstarted={started} />
 {/if}

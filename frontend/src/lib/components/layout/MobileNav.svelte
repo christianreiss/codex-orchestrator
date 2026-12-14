@@ -13,6 +13,7 @@
   import InsecureApprovalsNavAlert from "./InsecureApprovalsNavAlert.svelte";
   import AgentsNavBadge from "./AgentsNavBadge.svelte";
   import { insecureApprovalsPendingQuery } from "#lib/api/overview.ts";
+  import { actionableRequests } from "#lib/components/hosts/access-requests.ts";
   import Menu from "@lucide/svelte/icons/menu";
   import LogOut from "@lucide/svelte/icons/log-out";
   import Keyboard from "@lucide/svelte/icons/keyboard";
@@ -23,7 +24,7 @@
   // See Sidebar: engine-specific destinations are annotated, never hidden.
   const fleet = useFleetEngines();
   const pendingApprovals = insecureApprovalsPendingQuery();
-  const approvalsAlert = $derived((pendingApprovals.data?.requests?.length ?? 0) > 0 || pendingApprovals.isError);
+  const approvalsAlert = $derived(actionableRequests(pendingApprovals.data?.requests).length > 0 || pendingApprovals.isError);
   const menuActive = $derived([...MOBILE_NAV_OVERFLOW, ...NAV_FOOTER].some((item) => isActive(item, path)));
   // The bar links straight to the frequent hubs. The sheet mirrors the desktop
   // rail: every hub in rail order with its pages beneath it (a one-page hub is

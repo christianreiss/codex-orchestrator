@@ -19,6 +19,8 @@ describe("agents verdict", () => {
     assert.equal(verdictText(agentsVerdict({ ...ok, list: { roomsFailed: true, notSent: 0, current: true } })!), "Could not check rooms · 1 agent working · 2 live");
     assert.equal(verdictText(agentsVerdict({ ...ok, list: { roomsFailed: false, notSent: 1, current: true } })!), "Nothing needs you as of the last read · 1 not sent · 1 agent working · 2 live");
     assert.equal(agentsVerdict({ ...ok, list: { roomsFailed: false, notSent: 0, current: false } })!.lead.text, "Nothing needs you as of the last read");
+    // A lost response is "not confirmed", never "not sent" (AGENTS-07).
+    assert.equal(verdictText(agentsVerdict({ ...ok, list: { roomsFailed: false, notSent: 0, notConfirmed: 1, current: true } })!), "Nothing needs you as of the last read · 1 not confirmed · 1 agent working · 2 live");
   });
   it("never reads an unloaded list as calm", () => {
     assert.equal(verdictText(agentsVerdict({ status: "error" })!), "Could not check agents");

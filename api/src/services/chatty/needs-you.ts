@@ -11,6 +11,7 @@
  *
  * Pure: no I/O here; the route gathers the rows with the operator's capabilities.
  */
+import { actionableRequestCount, type AccessRequestFacts } from '../access-request-rule.js';
 
 export type NeedsYouId = 'approvals' | 'agents' | 'runner' | 'accounts' | 'resets' | 'stops';
 export type Source<T> = { status: 'hidden' } | { status: 'error' } | { status: 'ok'; value: T };
@@ -19,7 +20,8 @@ export interface NeedsYouInput {
   agents: Source<number>;
   runner: Source<number>;
   /** Accounts whose login needs attention; near quota is not counted (owner decision 2026-12-04). */
-  accounts: Source<{ attention: number; renew?: number | null }>;
+  /** `engine`: the first listed engine in Accounts tab order, the tab the row opens. */
+  accounts: Source<{ attention: number; renew?: number | null; engine?: string | null }>;
   /** Claude banked resets of switched-on engines: expiring within 10 days (`firstExpiry`: the soonest end), and worth using now. Absent: hidden. */
   resets?: Source<{ expiring: number; useNow: number; firstExpiry?: string | null }>;
   stops: Source<number>;
@@ -69,20 +71,21 @@ function row(id: NeedsYouId, input: NeedsYouInput): NeedsYouRow | null {
       const s = input.agents;
       if (s.status !== 'ok' || s.value <= 0) return null;
       const n = s.value;
-      return { id, count: n, tone: 'warning', href: '/agents', text: `${n} ${plural(n, 'agent is', 'agents are')} waiting for your answer` };
+      return { id, count: n, tone: 'warning', href: '/agents', text: `${n} ${plural(n, 'agent needs', 'agents need')} you` };
     }
     case 'runner': {
       const s = input.runner;
       if (s.status !== 'ok' || s.value <= 0) return null;
       const n = s.value;
-      return { id, count: n, tone: 'danger', href: '/dashboard?tab=runner', text: `${n} ${plural(n, 'engine fails', 'engines fail')} the credential check` };
+      return { id, count: n, tone: 'danger', href: '/dashboard#runner', text: `${n} ${plural(n, 'engine fails', 'engines fail')} the credential check` };
     }
     case 'accounts': {
       const s = input.accounts;
       if (s.status !== 'ok' || s.value.attention <= 0) return null;
-      const { attention: n, renew } = s.value;
+      const { attention: n, renew, engine = null } = s.value;
       const single = n === 1 && typeof renew === 'number' && Number.isInteger(renew) && renew > 0;
-      return { id, count: n, tone: 'danger', href: single ? `/accounts?login=${renew}` : '/accounts', text: `${n} account ${plural(n, 'sign-in needs', 'sign-ins need')} attention` };
+      const href = single ? `/accounts?login=${renew}` : engine ? `/accounts?engine=${engine}` : '/accounts';
+      return { id, count: n, tone: 'danger', href, text: `${n} account ${plural(n, 'sign-in needs', 'sign-ins need')} attention` };
     }
     case 'resets': {
       const s = input.resets ?? HIDDEN;
@@ -125,6 +128,12 @@ export function startersCalm(state: NeedsYouState, input: NeedsYouInput): boolea
   return state.calm && ORDER.some((id) => sourceOf(input, id).status === 'ok');
 }
 
+// ── Access requests (hosts/access-requests.ts) ──────────────────────────────
+/** `GET /admin/insecure-approvals/pending` rows that wait on the operator: pending, the host still polling, not expired. */
+export function approvalsSignal(requests: readonly AccessRequestFacts[], now: number): number {
+  return actionableRequestCount(requests, now);
+}
+
 // ── Accounts (account-state.ts) ─────────────────────────────────────────────
 type Row = Record<string, unknown>;
 const obj = (value: unknown): Row => (value && typeof value === 'object' ? (value as Row) : {});
@@ -136,7 +145,9 @@ function loginHealthOf(a: Row, now: number): string {
   const expires = typeof a.access_expires_at === 'string' ? Date.parse(a.access_expires_at) : NaN;
   return Number.isFinite(expires) && expires <= now ? 'unchecked' : 'ok';
 }
-const needsAttention = (a: Row, now: number) => ['rejected', 'failed'].includes(loginHealthOf(a, now));
+/** account-view.ts `needsAttention`: an account being removed is no task. */
+const ACCOUNT_TAB_ORDER = ['codex', 'claude', 'grok', 'kimi'] as const;
+const needsAttention = (a: Row, now: number) => a.state !== 'removing' && ['rejected', 'failed'].includes(loginHealthOf(a, now));
 const loginNeedsRenewal = (a: Row, now: number) => loginHealthOf(a, now) === 'rejected';
 /**
  * The Overview's accounts signal over `GET /admin/accounts` rows of switched-on engines: accounts
@@ -146,7 +157,9 @@ const loginNeedsRenewal = (a: Row, now: number) => loginHealthOf(a, now) === 're
 export function accountsSignal(rows: readonly unknown[], enabledEngines: readonly string[], canLogin: boolean, now: number) {
   const listed = rows.map(obj).filter((a) => enabledEngines.includes(String(a.engine)) && needsAttention(a, now));
   const renew = listed.length === 1 && loginNeedsRenewal(listed[0]!, now) && canLogin ? Number(listed[0]!.id) : null;
-  return { attention: listed.length, renew };
+  // Accounts tab order is the fleet's engine order (frontend constants/engines.ts `ENGINES`).
+  const engine = ACCOUNT_TAB_ORDER.find((candidate) => listed.some((a) => a.engine === candidate)) ?? null;
+  return { attention: listed.length, renew, engine };
 }
 
 /** A banked reset this close to its end is listed: 10 days (frontend account-state.ts `BANKED_EXPIRY_WARN_MS`). */
@@ -166,7 +179,7 @@ export function resetsSignal(rows: readonly unknown[], enabledEngines: readonly 
         expiring += left;
         first = Math.min(first, end);
       }
-      if (obj(g.advice).state === 'use_now') useNow += 1;
+      if (obj(g.advice).state === 'use_now') useNow += left;
     }
   }
   return { expiring, useNow, firstExpiry: Number.isFinite(first) ? new Date(first).toISOString() : null };
@@ -208,7 +221,7 @@ export function runnerSignal(runner: unknown, enabledEngines: readonly string[])
 /** What a starter sends: an ordinary question about the row's subject, answered from live reads. */
 const PROMPTS: Record<NeedsYouId, string> = {
   approvals: 'Which hosts are asking for access, and what should I check before allowing them?',
-  agents: 'Which agents are waiting for my answer, and what do they need from me?',
+  agents: 'Which agents need me, and for what?',
   runner: 'Why does the credential check fail, and how do I fix it?',
   accounts: 'Which account sign-ins need attention, and what should I do about it?',
   resets: 'Which Claude accounts hold banked resets, when do they expire, and when should I use them?',
@@ -243,7 +256,7 @@ export function pageStarters(page: string | undefined, kind: string | undefined)
     case 'accounts': return [q('How much quota is left on each engine?'), q('Which accounts need a new login?')];
     case 'workflows': return [q('Which workflow runs need attention?')];
     case 'settings': return [q("What do Chatty's settings control?")];
-    case 'agents': return [q('Which agents are waiting on me?')];
+    case 'agents': return [q('Which agents need me?')];
     default: return [q('How much quota is left on each engine?'), q('What changed in the fleet today?')];
   }
 }

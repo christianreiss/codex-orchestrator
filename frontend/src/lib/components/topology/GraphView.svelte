@@ -81,10 +81,10 @@
       <div class="relative min-w-0">
         <div class={agents.fullscreen ? "h-[calc(100dvh-6rem)] min-w-0" : "h-[62vh] min-h-[24rem] min-w-0 lg:h-[calc(100dvh-22rem)]"}>
           {#if agents.layout === "radial"}
-            <TopologyGraph {clouds} bind:this={agents.graph} server={topology.data?.server} model={agents.visibleModel} selectedId={agents.selectedId} query={agents.search} onselect={(id) => agents.select(id)} />
+            <TopologyGraph {clouds} bind:this={agents.graph} server={topology.data?.server} model={agents.visibleModel} selectedId={agents.selectedId} query={agents.search} onselect={(id) => agents.select(id)} stateOf={agents.stateOf} />
           {:else}
             <div class="h-full overflow-y-auto pr-1">
-              <TopologyList model={agents.visibleModel} selectedId={agents.selectedId} query={agents.search} onselect={(id) => agents.select(id)} />
+              <TopologyList model={agents.visibleModel} selectedId={agents.selectedId} query={agents.search} onselect={(id) => agents.select(id)} stateOf={agents.stateOf} />
             </div>
           {/if}
         </div>

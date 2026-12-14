@@ -14,6 +14,7 @@ import { listConsoleAccounts } from '../accounts/index.js';
 import { withSleepingLiveness } from '../../../services/companion/remote.js';
 import {
   accountsSignal,
+  approvalsSignal,
   resetsSignal,
   agentsSignal,
   needsYou,
@@ -60,7 +61,7 @@ export function createStartersReader(ctx: RouteContext, log: FastifyRequest['log
     let listing: ReturnType<typeof listConsoleAccounts> | null = null;
     const consoleAccounts = () => (listing ??= listConsoleAccounts(ctx));
     const sources: NeedsYouInput = {
-      approvals: await read(can('hosts.read'), async () => (await insecure.listPending()).length),
+      approvals: await read(can('hosts.read'), async () => approvalsSignal(await insecure.listPending(), now)),
       agents: await read(can('agent_portal.read'), async () => {
         if (!(await portal.isEnabled())) return null; // the module is off: hidden, like the Overview
         const snapshot = await portal.listAgentsSnapshot();

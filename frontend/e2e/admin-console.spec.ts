@@ -660,9 +660,9 @@ test("Overview lists what needs you, counted like the owning pages and linked to
   expect(rows).toEqual([
     // The only request is answered in place; its name still links to the access panel.
     ["build-01.example.test is asking for access", "/admin/hosts?insecure=1"],
-    ["1 agent is waiting for your answer", "/admin/agents"],
+    ["1 agent needs you", "/admin/agents"],
     // build-02's open access closes by itself: plain status on Hosts, not a row (C1).
-    ["1 engine fails the credential check", "/admin/dashboard?tab=runner"],
+    ["1 engine fails the credential check", "/admin/dashboard#runner"],
     // Only the broken login waits on the operator: neither claude-2 at 92 % nor Grok's one account at 95 % is listed.
     ["1 account sign-in needs attention", "/admin/accounts?login=1"], // its login needs renewal
     ["1 banked reset expires within 10 days, in 8 d 12 h", "/admin/accounts?engine=claude"],
@@ -719,6 +719,22 @@ test("Overview lists what needs you, counted like the owning pages and linked to
   await expect(page.getByRole("banner").getByRole("link", { name: /open access/i })).toHaveCount(0);
   await list.getByRole("link", { name: /is asking for access/ }).click();
   await expect(page.getByRole("dialog", { name: "Open access" })).toBeVisible();
+});
+
+test("Overview Refresh re-reads everything the page shows while live updates are off", async ({ page }) => {
+  // Live updates are off in these fixtures (`ws/info` disabled): Refresh is the only way the page gets current (OVERVIEW-15).
+  const reads = new Map<string, number>();
+  await installFixtures(page, (path) => { reads.set(path, (reads.get(path) ?? 0) + 1); return undefined; });
+  await page.goto("/admin/dashboard");
+  // Needs you (access requests, agents, stopped sessions), the notices (setup status) and the sections.
+  const paths = ["/admin/insecure-approvals/pending", "/admin/agent-sessions", "/admin/quota-stops", "/admin/setup/status", "/admin/overview", "/admin/accounts", "/admin/runner"];
+  await expect.poll(() => paths.filter((path) => !reads.get(path))).toEqual([]);
+  const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+  await expect(refresh).toBeEnabled();
+  await expect(page.getByText(/^Updated /).first()).toBeVisible();
+  const before = new Map(paths.map((path) => [path, reads.get(path)!]));
+  await refresh.click();
+  await expect.poll(() => paths.filter((path) => reads.get(path)! <= before.get(path)!)).toEqual([]);
 });
 
 test("the access box opens on its decision; its key hint shows only while the keys work", async ({ page }) => {

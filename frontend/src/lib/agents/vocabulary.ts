@@ -25,9 +25,9 @@ export interface Vocabulary {
   delivery: Record<DeliveryKind | "waking", Term>;
   delivery_reason: Record<string, Term>;
   room_recipient: Record<RoomRecipientState, Term>;
-  needs_kind: Record<NeedsKind | "plan" | "not_sent", Term>;
+  needs_kind: Record<NeedsKind | "plan", Term>;
   section: Record<Section, Term>;
-  marker: Record<"open_question" | "continue", Term>;
+  marker: Record<"open_question" | "continue" | "not_sent" | "not_confirmed", Term>;
 }
 export type Group = keyof Vocabulary;
 

@@ -20,8 +20,6 @@
     entry: AgentRow | RoomRow;
     /** The Needs-you reason when this row stands in Needs you. */
     need?: AgentNeed | null;
-    /** A send to this agent the server did not confirm ("Not sent to …"). */
-    notSent?: boolean;
     now: number;
     selected?: boolean;
     /** The viewer may read transcript text (summaries, previews). */
@@ -37,7 +35,7 @@
     onopen: () => void;
     onanswer?: (choice: InlineChoice) => void;
   };
-  let { entry, need = null, notSent = false, now, selected = false, reveal = true, canReply = false, answer = null, busy = false, id, controls, onopen, onanswer }: Props = $props();
+  let { entry, need = null, now, selected = false, reveal = true, canReply = false, answer = null, busy = false, id, controls, onopen, onanswer }: Props = $props();
 
   const agent = $derived(entry.type === "agent" ? entry.agent : null);
   const room = $derived(entry.type === "room" ? entry.room : null);
@@ -67,9 +65,13 @@
     return Date.parse(message.created_at) >= previewAt ? term("delivery", message.delivery.state) ?? "" : "";
   });
   const unread = $derived(entry.unread);
+  /** This browser's last send to the agent did not go through: a line on its own row, never a Needs-you item (AGENTS-07). */
+  const sendIssue = $derived(entry.type === "agent" ? entry.sendIssue ?? null : null);
+  const notSent = $derived(sendIssue === "not_sent");
   const ring = $derived(({
     working: "ring-2 ring-primary ring-offset-2 ring-offset-card motion-safe:animate-pulse",
-    busy: "ring-2 ring-warning ring-offset-2 ring-offset-card",
+    // Busy resolves itself (held messages go out when the turn ends): muted, not warning (C1, AGENTS-10).
+    busy: "ring-2 ring-muted-foreground/40 ring-offset-2 ring-offset-card",
     paused: "ring-1 ring-border ring-offset-2 ring-offset-card",
     offline: "ring-1 ring-muted-foreground/50 ring-offset-2 ring-offset-card",
   } as Record<string, string>)[state ?? ""] ?? "");
@@ -103,24 +105,27 @@
           {#if unread > 0 && agent}<span class="h-2.5 w-2.5 shrink-0 self-center rounded-full bg-primary" data-unread><span class="sr-only">{" · new reply"}</span></span>
           {:else if unread > 0}<span class="grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-primary px-1.5 text-caption font-semibold text-primary-foreground">{unread > 99 ? "99+" : unread}<span class="sr-only">{" unread"}</span></span>{/if}
         </span>
-        <span class="mt-0.5 block text-caption {choices.length ? 'whitespace-normal break-words' : 'truncate'} {need ? 'text-warning-muted-foreground' : notSent ? 'text-destructive' : 'text-muted-foreground'}">
-          <!-- Needs-you and not-sent rows say the state word too: visibly unless it is Ready, always for assistive tech. -->
-          {#if notSent}
-            {#if stateWord}<span class={state === "ready" ? "sr-only" : ""}>{`${working} · `}</span>{/if}<span class="font-medium">{term("needs_kind", "not_sent", { values: { agent: name } })}</span>{" · open the conversation to retry"}
-          {:else if need}
+        <span class="mt-0.5 block text-caption {choices.length ? 'whitespace-normal break-words' : 'truncate'} {need ? 'text-warning-muted-foreground' : 'text-muted-foreground'}">
+          <!-- Needs-you rows say the state word too: visibly unless it is Ready, always for assistive tech. -->
+          {#if need}
             {#if stateWord}<span class={state === "ready" ? "sr-only" : ""}>{`${working} · `}</span>{/if}<span class="font-medium">{needWord}</span>{#if needText}{": "}{needText}{/if}
           {:else if room && entry.type === "room"}
             {roomSummary(room, entry.online, entry.members, entry.working)}{#if roomLastEvent(room)}{" · "}{roomLastEvent(room)}{/if}
           {:else if entry.type === "agent" && state === "ended" && entry.daemon?.continuable}
             {stateWord}{" · "}<span class="font-medium text-foreground">{term("marker", "continue")}</span>{" on "}{hostShort(entry.daemon.host?.fqdn ?? agent?.host)}
           {:else if entry.type === "agent" && entry.openQuestion}
-            <span class="font-medium text-warning-muted-foreground">{term("marker", "open_question")}</span>{" · "}{stateWord}
+            <!-- Muted: the server refuses an answer now, and the question rejoins Needs you when the agent returns (C1, AGENTS-11). -->
+            <!-- "answer when <agent> returns" only where it has gone (Offline, Ended); a row that still works or sleeps says the short marker. -->
+            <span class="font-medium">{term("marker", "open_question", dim ? { length: "long", values: { agent: name } } : {})}</span>{" · "}{working}
           {:else if state === "ready"}
             {#if lastYou || preview}<span class="sr-only">{`${stateWord} · `}</span>{/if}{#if lastYou}{`You · ${lastYou}`}{:else}{preview || stateWord}{/if}
           {:else}
-            <span class="{state === 'working' ? 'font-medium text-primary' : state === 'busy' ? 'text-warning-muted-foreground' : ''}">{working}</span>{#if lastYou}{` · You · ${lastYou}`}{:else if preview}{` · ${preview}`}{/if}
+            <span class="{state === 'working' ? 'font-medium text-primary' : ''}">{working}</span>{#if lastYou}{` · You · ${lastYou}`}{:else if preview}{` · ${preview}`}{/if}
           {/if}
         </span>
+        {#if sendIssue}
+          <span class="mt-0.5 block truncate text-caption font-medium {notSent ? 'text-destructive' : 'text-warning-muted-foreground'}" data-send-issue={sendIssue}>{term("marker", sendIssue, { length: "long" })}</span>
+        {/if}
       </span>
     </button>
     {#if need && (choices.length || blockedAnswer || answer || longQuestion)}

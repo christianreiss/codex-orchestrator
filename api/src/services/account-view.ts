@@ -183,7 +183,12 @@ export function loginHealthOf(account: AccountRow, now: number): LoginHealth {
   return Number.isFinite(expires) && expires <= now ? 'unchecked' : 'ok';
 }
 
+/**
+ * A login that only a person can repair (sign in again, or fix the failed check). An account being
+ * removed is not counted: renewing a login that is about to go is no task (audit OVERVIEW-12).
+ */
 export function needsAttention(account: AccountRow, now: number): boolean {
+  if (account.state === 'removing') return false;
   const health = loginHealthOf(account, now);
   return health === 'rejected' || health === 'failed';
 }

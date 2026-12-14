@@ -98,10 +98,16 @@ export interface InsecureApprovalRequest {
   requested_at?: string | null;
   updated_at?: string | null;
   status: string;
+  /** When the server auto-denies it if nobody answers. */
+  expires_at?: string | null;
+  /** True while the host polls for the answer: someone is waiting. */
+  live?: boolean;
 }
 
 export interface InsecureApprovalsPending {
   requests: InsecureApprovalRequest[];
+  /** How many requests wait on the operator (the server's `isActionableRequest`; hosts/access-requests.ts). */
+  needs_operator?: number;
 }
 
 export const overviewKeys = {

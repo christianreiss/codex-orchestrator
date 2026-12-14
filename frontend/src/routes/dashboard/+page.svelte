@@ -13,12 +13,12 @@
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { PageShell, Section, StateBlock, Timestamp } from "#lib/components/page/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
-  import { accountsKeys, accountsQuery, paceQuery } from "#lib/api/accounts.ts";
+  import { accountsQuery, paceQuery } from "#lib/api/accounts.ts";
   import { createRunnerStateQuery } from "#lib/api/runner.ts";
   import { overviewQuery } from "#lib/api/overview.ts";
-  import { hostsKeys, hostsListQueryOptions, hostStatusKind } from "#lib/api/hosts.ts";
+  import { hostsListQueryOptions, hostStatusKind } from "#lib/api/hosts.ts";
   import type { HostsListResponse } from "#lib/api/types.ts";
-  import { agentSessionKeys, agentSessionsQueryOptions, type AgentSessionsResponse } from "#lib/api/agentSessions.ts";
+  import { agentSessionsQueryOptions, type AgentSessionsResponse } from "#lib/api/agentSessions.ts";
   import { authStore } from "#lib/stores/auth.ts";
   import { enginePools } from "#lib/components/accounts/account-state.ts";
   import { paceEngines } from "#lib/components/accounts/pace.ts";
@@ -27,6 +27,7 @@
   import { overviewVerdict } from "#lib/components/dashboard/overview-verdict.ts";
   import { agentCounts } from "#lib/components/dashboard/overview.ts";
   import { createNeedsYou } from "#lib/components/dashboard/needs-you-state.svelte.ts";
+  import { isOverviewRead, oldestRead } from "#lib/components/dashboard/overview-reads.ts";
   import CapacityNotice from "#lib/components/dashboard/CapacityNotice.svelte";
   import OnboardingNotice from "#lib/components/dashboard/OnboardingNotice.svelte";
   import NeedsYou from "#lib/components/dashboard/NeedsYou.svelte";
@@ -42,8 +43,9 @@
   import { scrollToAnchor } from "#lib/utils/anchor.ts";
 
   const qc = useQueryClient();
-  // Same key as the fleet store, so Refresh re-reads which engines belong to the fleet.
-  const engineState = engineActiveQuery();
+  // Same key as the fleet store, mounted here so Refresh (every active Overview read) re-reads which
+  // engines belong to the fleet.
+  engineActiveQuery();
   const overview = overviewQuery();
   const accounts = accountsQuery();
   const runner = createRunnerStateQuery();
@@ -52,27 +54,27 @@
   // updates) refetch in the background about every second on a busy fleet; showing each one
   // made the freshness line and the button flicker. The timestamp moves when new data lands.
   let refreshing = $state(false);
-  // Freshness of what the page shows: the older of the two snapshots (0 = never loaded).
-  const updatedAt = $derived(
-    overview.dataUpdatedAt && accounts.dataUpdatedAt ? Math.min(overview.dataUpdatedAt, accounts.dataUpdatedAt) : 0,
-  );
+  // Freshness of what the page shows: the oldest read it renders (0 = none loaded), Needs you and
+  // the notices included, so "Updated" never calls a page current while part of it is old (INT-6).
+  let updatedAt = $state(0);
+  $effect(() => {
+    const cache = qc.getQueryCache();
+    const measure = () => { updatedAt = oldestRead(cache.findAll({ type: "active" })); };
+    measure();
+    return cache.subscribe(measure);
+  });
   async function refresh() {
     refreshing = true;
     try {
-      await Promise.all([
-        overview.refetch(), accounts.refetch(), runner.refetch(), engineState.refetch(),
-        // The fleet tier and the pace read these; refetch them only where they are mounted.
-        qc.refetchQueries({ queryKey: hostsKeys.list(), exact: true, type: "active" }),
-        qc.refetchQueries({ queryKey: agentSessionKeys.list, exact: true, type: "active" }),
-        qc.refetchQueries({ queryKey: accountsKeys.pace(), exact: true, type: "active" }),
-      ]);
+      // Every read the page renders, mounted ones only: Refresh matters most while live updates are down.
+      await qc.refetchQueries({ type: "active", predicate: (query) => isOverviewRead(query.queryKey) });
     } finally {
       refreshing = false;
     }
   }
 
-  // The Overview had Provider/Engines/Runner tabs. Their links (`?tab=runner` from Needs you and
-  // Chatty, `?tab=engines#engines` from Engines) still land on the matching section.
+  // The Overview had Provider/Engines/Runner tabs. Their links (`?tab=runner` from older bookmarks,
+  // `?tab=engines#engines` from Engines) still land on the matching section.
   const LEGACY_TABS: Record<string, string> = { runner: "runner", engines: "engines", provider: "usage" };
   $effect(() => {
     const target = LEGACY_TABS[page.url.searchParams.get("tab") ?? ""];

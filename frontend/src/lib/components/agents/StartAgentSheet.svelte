@@ -25,11 +25,18 @@
     /** Preselected host (`?host=<id>`, a host page, a graph node). */
     hostId?: number;
     hosts: DaemonHost[];
-    /** The host list could not be read or is not current: starting waits for a refresh. */
+    /**
+     * The host list could not be read or never loaded: starting waits for a refresh, which the
+     * sheet offers itself. A dropped live link is not stale (INT-6: staleness never blocks).
+     */
     stale: boolean;
+    /** Re-read the host list (`host-daemons`); the sheet's **Refresh hosts** (AGENTS-09). */
+    onrefresh: () => void;
+    /** The host list is being re-read. */
+    refreshing?: boolean;
     onstarted: (sessionId: string) => void;
   };
-  let { open = $bindable(false), hostId: preselected, hosts, stale, onstarted }: Props = $props();
+  let { open = $bindable(false), hostId: preselected, hosts, stale, onrefresh, refreshing = false, onstarted }: Props = $props();
 
   const canManage = $derived($authStore.can("agent_messaging.manage"));
   const fleet = useFleetEngines();
@@ -93,7 +100,12 @@
         <label class="flex items-start gap-2 text-body-sm"><Checkbox class="mt-0.5" bind:checked={planFirst} disabled={!!planReason} aria-describedby="start-plan-help" /><span>Plan first, then wait for my approval</span></label>
         <p id="start-plan-help" class="text-caption text-muted-foreground">{planReason || "The agent runs in native plan mode, proposes a plan and asks you to approve, reject or revise it before it changes anything."}</p>
       </fieldset>
-      {#if startReason}<p role="status" class="text-body-sm text-muted-foreground">{startReason}</p>{/if}
+      {#if startReason}
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <p role="status" class="min-w-0 flex-1 text-body-sm text-muted-foreground">{startReason}</p>
+          {#if stale && canManage}<Button type="button" variant="outline" size="sm" aria-disabled={refreshing} onclick={() => { if (!refreshing) onrefresh(); }}>{refreshing ? "Refreshing…" : "Refresh hosts"}</Button>{/if}
+        </div>
+      {/if}
       {#if start.error}<p role="alert" class="text-body-sm text-destructive">{start.error.message} Your instruction is kept. Retry sends the same request.</p>{/if}
       <Button type="submit" class="w-full" disabled={!!startReason || !title.trim() || !prompt.trim() || start.isPending}>{start.isPending ? "Starting…" : "Start agent"}</Button>
     </form>

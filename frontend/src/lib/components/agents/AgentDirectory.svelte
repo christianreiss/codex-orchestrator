@@ -30,7 +30,7 @@
   import InboxRow from "./InboxRow.svelte";
   import InboxSection from "./InboxSection.svelte";
   import type { ListFilter } from "./inbox-text";
-  import { buildInbox, type AgentNeed, type AgentRow, type FailedSendInfo, type InboxEntry, type InlineChoice } from "#lib/agents/inbox.ts";
+  import { buildInbox, type AgentNeed, type AgentRow, type InboxEntry, type InlineChoice, type SendIssue } from "#lib/agents/inbox.ts";
   import { agentState, workingSince } from "#lib/agents/liveness.ts";
   import type { DaemonLink } from "#lib/agents/daemon.ts";
   import { roomWorkingMembers } from "#lib/agents/room-delivery.ts";
@@ -50,12 +50,14 @@
     /** Rooms from `view=live` (Current) and `view=history` (Recent). */
     liveRooms: RoomList;
     historyRooms: RoomList;
-    /** Sends whose outcome the server never confirmed, per session id. */
-    failedSends: FailedSendInfo[];
+    /** This browser's sends that did not go through, per session id (a line on the agent's row). */
+    sendIssues: Readonly<Record<string, SendIssue>>;
     /** The agent list is a current read over an open live link ("Nothing needs you" may show). */
     fresh: boolean;
-    /** Some listed agent needs the operator, filtered out or not (the workspace counts all rows). */
-    anyNeeds: boolean;
+    /** Agent sessions are on; off, nothing is in Needs you (as the rail badge). */
+    sessionsEnabled: boolean;
+    /** Listed agents that need the operator, filtered out or not (the workspace counts all rows by the badge's rule). */
+    needsTotal: number;
     /** A direct send or answer is in flight; inline answers wait for it. */
     sending: boolean;
     /** The agent list failed to load and nothing is known. */
@@ -84,8 +86,8 @@
     onautoopen?: (id: string) => void;
   };
   let {
-    sessions, daemonLinks, unread, liveRooms, historyRooms, failedSends, fresh, sessionsUnavailable,
-    anyNeeds, sending, list, onlist, search = $bindable(""), engine = $bindable("all"),
+    sessions, daemonLinks, unread, liveRooms, historyRooms, sendIssues, fresh, sessionsUnavailable,
+    sessionsEnabled, needsTotal, sending, list, onlist, search = $bindable(""), engine = $bindable("all"),
     now, selectedId, selectedRoom, agentOpen, canReply, onanswer,
     onselectclient, onselectroom, onretryrooms, onmorerooms, onsearchmessages, onnewroom, onstart, onautoopen,
   }: Props = $props();
@@ -103,25 +105,28 @@
     agents,
     rooms: matchingRooms(liveRooms.rooms, search, engine),
     historyRooms: list === "recent" ? matchingRooms(historyRooms.rooms, search, engine) : [],
-    failedSends,
+    sendIssues,
+    sessionsEnabled,
     roomActivity,
     daemonLinks,
     unreadAgents: unread,
     now,
   }));
-  const byId = $derived(new Map(sessions.map((row) => [row.id, row])));
   const current = $derived(inbox.needsYou.length + inbox.working.length + inbox.ready.length);
   const rooms = $derived(list === "recent" ? historyRooms : liveRooms);
   const fleet = useFleetEngines();
   // Below lg search and the engine filter sit behind one control; a narrowed list keeps them open.
   let filtersOpen = $state(false);
   const narrowed = $derived(filtered || list === "recent");
-  const nothingNeedsYou = $derived(fresh && !anyNeeds && !liveRooms.error && failedSends.length === 0 && inbox.needsYou.length === 0 && current > 0);
+  const issues = $derived(Object.keys(sendIssues).length);
+  const nothingNeedsYou = $derived(fresh && needsTotal === 0 && !liveRooms.error && issues === 0 && inbox.needsYou.length === 0 && current > 0);
+  /** Needs-you rows a search or engine filter hides (AGENTS-05c): said at the top, with Clear filters. */
+  const hiddenNeeds = $derived(filtered ? Math.max(0, needsTotal - inbox.needsYou.length) : 0);
 
   // Direction A: the list leads with Needs you; from lg its first agent may open beside it (the workspace's rule).
   $effect(() => {
-    const first = inbox.needsYou.find((item) => item.type === "agent");
-    if (first?.type === "agent" && list === "current" && !filtered) onautoopen?.(first.agent.id);
+    const first = inbox.needsYou[0];
+    if (first && list === "current" && !filtered) onautoopen?.(first.agent.id);
   });
 
   let answers = $state<Record<string, Answer>>({});
@@ -136,16 +141,16 @@
     const next = { ...answers };
     // No failed send on record means the server answered and did not deliver it.
     if (ok) delete next[id];
-    else next[id] = { prompt, state: "failed", message: failedSends.some((send) => send.conversation === id)
+    else next[id] = { prompt, state: "failed", message: sendIssues[id] === "not_confirmed"
       ? "Your answer was not confirmed. Open the conversation to check and retry."
       : "Your answer was not delivered. Open the conversation to retry." };
     answers = next;
     await keepFocus();
   }
   function resetFilters() { search = ""; engine = "all"; }
-  /** A Needs-you or not-sent row reads its state word like every other agent row. */
+  /** A Needs-you row reads its state word, and any send that did not go through, like every other agent row. */
   function agentEntry(key: string, agent: AgentSessionRow, daemon: AgentNeed["daemon"], since: number | null): AgentRow {
-    return { type: "agent", key, agent, daemon, state: agentState(agent, daemon, now), unread: unread[agent.id] ?? 0, lastActivity: since, workingSince: workingSince(agent), openQuestion: false };
+    return { type: "agent", key, agent, daemon, state: agentState(agent, daemon, now), unread: unread[agent.id] ?? 0, lastActivity: since, workingSince: workingSince(agent), openQuestion: false, sendIssue: sendIssues[agent.id] ?? null };
   }
 </script>
 
@@ -183,21 +188,18 @@
   <div class="min-h-0 flex-1 overflow-y-auto p-2 max-sm:pt-0.5">
     {#if list === "current"}
       {#if nothingNeedsYou}<p class="px-3 pb-1 pt-1 text-caption text-muted-foreground">Nothing needs you right now.</p>{/if}
+      {#if hiddenNeeds > 0}
+        <p class="flex flex-wrap items-center gap-x-2 px-3 pb-1 pt-1 text-caption text-warning-muted-foreground" data-hidden-needs>
+          <span class="font-medium">{hiddenNeeds} more {hiddenNeeds === 1 ? "needs" : "need"} you</span><span aria-hidden="true">·</span><button type="button" class="min-h-8 text-primary underline pointer-coarse:min-h-11" onclick={resetFilters}>Clear filters</button>
+        </p>
+      {/if}
       {#if inbox.needsYou.length}
         <InboxSection id="inbox-needs-you" title={term("section", "needs_you") ?? "Needs you"} count={inbox.needsYou.length} tone="attention">
           {#each inbox.needsYou as item (item.key)}
-            {#if item.type === "agent"}
-              <InboxRow entry={agentEntry(item.key, item.agent, item.daemon, item.since)} need={item} {now} {reveal} selected={item.agent.id === selectedId}
-                canReply={canReply(item.agent)} busy={sending} answer={answers[item.agent.id]?.prompt === item.needs.prompt_id ? answers[item.agent.id] : null}
-                controls={agentOpen ? "client-detail" : undefined}
-                onopen={() => onselectclient(item.agent.id)} onanswer={(choice) => answer(item, choice)} />
-            {:else}
-              {@const target = byId.get(item.conversation)}
-              {#if target}
-                <InboxRow id="send-{item.conversation}" entry={agentEntry(item.key, target, daemonLinks.get(target.id) ?? null, item.since)}
-                  notSent {now} {reveal} selected={target.id === selectedId} onopen={() => onselectclient(target.id)} />
-              {/if}
-            {/if}
+            <InboxRow entry={agentEntry(item.key, item.agent, item.daemon, item.since)} need={item} {now} {reveal} selected={item.agent.id === selectedId}
+              canReply={canReply(item.agent)} busy={sending} answer={answers[item.agent.id]?.prompt === item.needs.prompt_id ? answers[item.agent.id] : null}
+              controls={agentOpen ? "client-detail" : undefined}
+              onopen={() => onselectclient(item.agent.id)} onanswer={(choice) => answer(item, choice)} />
           {/each}
         </InboxSection>
       {/if}
@@ -211,7 +213,7 @@
           {#each inbox.ready as entry (entry.key)}{@render row(entry)}{/each}
         </InboxSection>
       {/if}
-      {#if current === 0 && failedSends.length === 0 && !sessionsUnavailable}
+      {#if current === 0 && !sessionsUnavailable}
         {#if filtered}
           {@render noMatch()}
         {:else if !(canReadRooms && liveRooms.loading)}

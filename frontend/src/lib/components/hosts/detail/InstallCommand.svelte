@@ -2,8 +2,10 @@
   import { formatDateTime } from "#lib/utils/format.ts";
   import { Textarea } from "#lib/components/ui/textarea/index.ts";
   /**
-   * "Get install command" (mint installer): the header's one primary action and the
-   * Fix for most problems. Exposes `mint()` so the Needs-attention list can trigger it.
+   * The header's install command (mint installer). Primary, "Get install command", only while the
+   * host is not installed yet, the one state in which it is the next step; for a host that was
+   * seen it is an outline "Reinstall…", since nothing needs doing (C1, NAV-3, HOSTS-21).
+   * Exposes `mint()` so the Needs-attention list can trigger it.
    *
    * A reinstall does not change the host's IP binding, so the dialog shows it and
    * offers its two remedies (roaming, release) next to the command: a host that
@@ -23,6 +25,7 @@
     createMintInstallerMutation,
     createReleaseIpBindingMutation,
     createRoamingToggleMutation,
+    hostStatusKind,
   } from "#lib/api/hosts.ts";
   import { authStore } from "#lib/stores/auth.ts";
   import { readOnlyReason } from "#lib/auth/capabilities.ts";
@@ -50,6 +53,7 @@
   let result = $state<InstallerInfo | null>(null);
 
   const canManage = $derived($authStore.can("hosts.manage"));
+  const notInstalled = $derived(!host || hostStatusKind(host) === "not-installed");
   const bound = $derived(Boolean(host?.ip4 || host?.ip6));
   // Same rule as the server: a bound host accepts another address only while
   // roaming, or while an insecure host's approval window is open.
@@ -79,8 +83,9 @@
 </script>
 
 {#if !hideTrigger}
-  <Button onclick={mint} disabled={!canManage || mutation.isPending} title={canManage ? "Mint installer: a one-time command that installs or updates the host agent" : readOnlyReason("hosts.manage")}>
-    <Download class="h-4 w-4" /> {mutation.isPending ? "Working…" : "Get install command"}
+  <Button variant={notInstalled ? "default" : "outline"} onclick={mint} disabled={!canManage || mutation.isPending}
+    title={!canManage ? readOnlyReason("hosts.manage") : notInstalled ? "Mint installer: a one-time command that installs the host agent" : "Mint installer: a one-time command that reinstalls or updates the host agent; it replaces any earlier command"}>
+    <Download class="h-4 w-4" /> {mutation.isPending ? "Working…" : notInstalled ? "Get install command" : "Reinstall…"}
   </Button>
 {/if}
 

@@ -6,6 +6,7 @@
  * testable and the page stays a thin shell.
  */
 import type { Topology, TopologyAgent, TopologyCommunicator, TopologyDisconnect } from "#lib/api/topology.ts";
+import { presenceState } from "#lib/topology/agent-state.ts";
 
 /** How long a node that has left stays on screen, faded, before it is dropped. */
 export const GHOST_TTL_MS = 12_000;
@@ -179,14 +180,15 @@ export function graphModel(snapshot: Topology | undefined, state: GhostState, no
 export type ActionPhase = "confirm" | "pending" | "done" | "error";
 
 export interface TopologyFilters { engine: string; status: string; host: string }
-export function filterGraph(model: GraphModel, filters: TopologyFilters, collapsed: Set<string>): GraphModel {
+/** `filters.status` is an `agent_state` code; `stateOf` gives a node's (the Chats join when the page has it). */
+export function filterGraph(model: GraphModel, filters: TopologyFilters, collapsed: Set<string>, stateOf: (node: TopologyAgent) => string = presenceState): GraphModel {
   const communicators = model.communicators.filter(({ node }) =>
     (filters.host === "all" || String(node.host_id) === filters.host));
   const parents = new Set(communicators.map(item => item.node.id));
   const agents = model.agents.filter(({ node }) =>
     (filters.host === "all" || String(node.host_id) === filters.host) &&
     (filters.engine === "all" || node.engine === filters.engine) &&
-    (filters.status === "all" || node.presence === filters.status) &&
+    (filters.status === "all" || stateOf(node) === filters.status) &&
     (node.association.parent_id === "server" || parents.has(node.association.parent_id)) &&
     !collapsed.has(node.association.parent_id));
   return { communicators, agents };

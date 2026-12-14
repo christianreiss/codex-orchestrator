@@ -5,6 +5,7 @@
   import { cn } from "#lib/utils/cn.ts";
   import ShieldAlert from "@lucide/svelte/icons/shield-alert";
   import { insecureApprovalsPendingQuery } from "#lib/api/overview.ts";
+  import { actionableRequests } from "#lib/components/hosts/access-requests.ts";
 
   /**
    * Alerting navigation row for hosts waiting on an insecure-window approval.
@@ -21,7 +22,8 @@
   const onOverview = $derived(page.url.pathname.replace(base, "") === "/dashboard");
 
   const pending = insecureApprovalsPendingQuery();
-  const pendingCount = $derived(pending.data?.requests?.length ?? 0);
+  // Requests nobody waits on any more stay in the access box, but are no call to action.
+  const pendingCount = $derived(actionableRequests(pending.data?.requests).length);
   const pendingError = $derived(pending.isError);
 
   const rowClass = $derived(

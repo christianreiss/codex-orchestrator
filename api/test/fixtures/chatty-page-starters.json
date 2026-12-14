@@ -11,7 +11,7 @@
     { "page": "accounts", "questions": ["How much quota is left on each engine?", "Which accounts need a new login?"] },
     { "page": "workflows", "questions": ["Which workflow runs need attention?"] },
     { "page": "settings", "questions": ["What do Chatty's settings control?"] },
-    { "page": "agents", "questions": ["Which agents are waiting on me?"] },
+    { "page": "agents", "questions": ["Which agents need me?"] },
     { "page": "dashboard", "questions": ["How much quota is left on each engine?", "What changed in the fleet today?"] },
     { "page": "assistant", "questions": ["How much quota is left on each engine?", "What changed in the fleet today?"] }
   ]

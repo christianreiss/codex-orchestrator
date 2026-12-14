@@ -133,7 +133,10 @@ test('a host without credentials shows plain information, and the header button 
   await expect(row('Claude')).toContainText('No credentials yet');
   await expect(page.getByText('No credentials received yet')).toHaveCount(0);
   await expect(page.getByText('Nothing needs attention.')).toBeVisible();
-  await page.getByRole('button', { name: 'Get install command' }).click();
+  // An installed host needs no install: the header offers a plain outline reinstall (HOSTS-21).
+  await expect(page.getByRole('button', { name: 'Get install command' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Reinstall…' })).not.toHaveClass(/bg-primary/);
+  await page.getByRole('button', { name: 'Reinstall…' }).click();
   await expect(page.getByRole('dialog')).toContainText('Install command');
   await expect(page.getByLabel('Command', { exact: true })).toHaveValue(/install\/t/);
   expect(writes.some(w => w.path === '/admin/hosts/1/installer')).toBe(true);
@@ -152,6 +155,9 @@ test('a host that was never installed reads "Not installed yet", not Offline, an
   await expect(item).toBeVisible();
   // One next step, not a second line about credentials the install will deliver.
   await expect(page.getByRole('switch', { name: 'Codex engine', exact: true }).locator('xpath=ancestor::div[contains(@class,"border-b")][1]')).not.toContainText('No credentials yet');
+  // Not installed yet: the header's install command is the page's primary action (HOSTS-21).
+  await expect(page.getByRole('button', { name: 'Get install command' })).toHaveClass(/bg-primary/);
+  await expect(page.getByRole('button', { name: 'Reinstall…' })).toHaveCount(0);
   await item.getByRole('button', { name: /^Show install command/ }).click();
   await expect(page.getByRole('dialog')).toContainText('Install command');
   expect(writes.some(w => w.path === '/admin/hosts/1/installer')).toBe(true);
@@ -184,7 +190,7 @@ test('an open temporary-access window is not a warning; it is closed from the Ac
 test('the header action and the Fix share one install-command dialog', async ({ page }) => {
   await fixture(page);
   await page.goto('/admin/hosts/1');
-  await page.getByRole('button', { name: 'Get install command' }).click();
+  await page.getByRole('button', { name: 'Reinstall…' }).click();
   await expect(page.getByRole('dialog')).toContainText('Install command');
   await page.getByRole('button', { name: 'Close', exact: true }).first().click();
   await expect(page.getByRole('dialog')).toBeHidden();

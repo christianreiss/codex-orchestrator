@@ -4,10 +4,18 @@
  * Pure; the list component renders it.
  *
  * Needs you is the server's S5 `needs_operator`, never re-derived from
- * prompts, notices or attention. Only listed agents (live, or a sleeping
- * daemon conversation) and live rooms are in Current. An offline agent with an
- * open question is not in Needs you (the server refuses `agent_offline`); it
- * leads Recent with the "Open question" marker (PLAN §6 decision 4).
+ * prompts, notices or attention, and its membership is the one listing rule the
+ * Overview, Chatty and the rail badge count with (`needsOperatorListed`: the
+ * row's server `liveness`). The client's daemon join only words the row and
+ * places the others: listed agents (live, or a sleeping daemon conversation)
+ * and live rooms are in Current. An agent with an open question that the
+ * server does not list is not in Needs you (the server refuses
+ * `agent_offline`); it leads Recent with the muted "Open question" marker
+ * (PLAN §6 decision 4, audit AGENTS-05 and AGENTS-11).
+ *
+ * A send of this browser that the server refused ("Not sent") or never
+ * confirmed ("Not confirmed") is a line on the agent's own row, wherever the
+ * row is, and never a Needs-you item or count (audit AGENTS-07).
  *
  * Host access requests, account sign-ins and uncertain starts stay out (PLAN §6
  * decision 2): the Overview, the top bar and the Start sheet own them.
@@ -41,17 +49,14 @@ export interface AgentNeed {
   since: number | null;
 }
 
-/** A send the server refused for good ("Not sent to X"); the browser holds it, there is no outbox. */
-export interface FailedSendNeed {
-  type: "not_sent";
-  key: string;
-  kind: "not_sent";
-  sendId: string;
-  conversation: string;
-  errorCode: string | null;
-  since: number | null;
-}
-export type NeedsYouItem = AgentNeed | FailedSendNeed;
+export type NeedsYouItem = AgentNeed;
+
+/**
+ * This browser's last send to an agent, when it did not go through: `not_sent` the server refused
+ * it for good, `not_confirmed` the response was lost (it may have arrived; sending again retries
+ * the same request). The browser holds it; there is no outbox.
+ */
+export type SendIssue = "not_sent" | "not_confirmed";
 
 export interface AgentRow {
   type: "agent";
@@ -62,8 +67,10 @@ export interface AgentRow {
   unread: number;
   lastActivity: number | null;
   workingSince: number | null;
-  /** Recent only: an offline or ended agent whose question is still open. */
+  /** An agent the server does not list whose question is still open (answer when it returns). */
   openQuestion: boolean;
+  /** This browser's last send to it did not go through. */
+  sendIssue?: SendIssue | null;
 }
 export interface RoomRow {
   type: "room";
@@ -84,8 +91,6 @@ export interface InboxModel {
   recent: InboxEntry[];
 }
 
-export interface FailedSendInfo { sendId: string; conversation: string; errorCode: string | null; createdAt: number | null }
-
 export interface InboxInput {
   agents: readonly AgentSessionRow[];
   /** `/admin/host-daemons` hosts, for the daemon join and Sleeping; null while unknown. */
@@ -98,7 +103,13 @@ export interface InboxInput {
   rooms?: readonly ChatRoom[];
   /** Rooms from `view=history`, for Recent. */
   historyRooms?: readonly ChatRoom[];
-  failedSends?: readonly FailedSendInfo[];
+  /** This browser's sends that did not go through, per session id. */
+  sendIssues?: Readonly<Record<string, SendIssue>>;
+  /**
+   * Agent sessions are on (`/admin/agent-sessions` `enabled`). Off, nothing is in Needs you,
+   * as the rail badge and the Overview count nothing (audit AGENTS-05e). Default on.
+   */
+  sessionsEnabled?: boolean;
   /** Unread replies per session id (local, PLAN §6 decision 6). */
   unreadAgents?: Readonly<Record<string, number>>;
   /** Unread events per room id; the room's own `unread` otherwise. */
@@ -107,8 +118,8 @@ export interface InboxInput {
   roomActivity?: Readonly<Record<string, number>>;
 }
 
-/** Needs-you kinds in severity order: blocker, question (plan variant), unsent message, notice, attention. */
-export const NEEDS_YOU_ORDER: readonly NeedsYouKind[] = ["blocker", "question", "not_sent", "notice", "attention"];
+/** Needs-you kinds in severity order: blocker, question (plan variant), notice, attention. */
+export const NEEDS_YOU_ORDER: readonly NeedsYouKind[] = ["blocker", "question", "notice", "attention"];
 
 const time = (value: string | null | undefined): number | null => {
   const at = value ? Date.parse(value) : NaN;
@@ -154,6 +165,18 @@ export function needsOperatorListed(row: Pick<AgentSessionRow, "liveness" | "rea
   return listed && row.needs_operator != null;
 }
 
+/**
+ * What the empty conversation pane says about agents that need the operator: they lead the
+ * Current list, or a filter or the Recent list hides them (audit AGENTS-05c). Empty at zero.
+ */
+export function needsPaneText(total: number, shown: number, list: "current" | "recent"): string {
+  if (total <= 0) return "";
+  const lead = total === 1 ? "1 agent needs you." : `${total} agents need you.`;
+  if (list === "recent") return `${lead} Show Current to see ${total === 1 ? "it" : "them"}.`;
+  if (shown >= total) return `${lead} They lead the list.`;
+  return shown > 0 ? `${lead} Filters hide ${total - shown}; clear them to see all.` : `${lead} Clear filters to see ${total === 1 ? "it" : "them"}.`;
+}
+
 /** How many listed agents need the operator. */
 export function countNeedsOperator(rows: readonly Pick<AgentSessionRow, "liveness" | "read_only" | "needs_operator">[]): number {
   return rows.filter(needsOperatorListed).length;
@@ -196,6 +219,8 @@ export function buildInbox(input: InboxInput): InboxModel {
     const listing = liveness(agent, daemon);
     const listed = listing === "live" || listing === "sleeping";
     const need = needsOperator(agent);
+    // The server's listing decides Needs you, as for every other count of it.
+    const counted = input.sessionsEnabled !== false && needsOperatorListed(agent);
     const row: AgentRow = {
       type: "agent",
       key: `agent:${agent.id}`,
@@ -205,11 +230,11 @@ export function buildInbox(input: InboxInput): InboxModel {
       unread: input.unreadAgents?.[agent.id] ?? 0,
       lastActivity: time(agent.last_event_at) ?? time(agent.started_at),
       workingSince: workingSince(agent),
-      openQuestion: !listed && need !== null && needsKind(need) === "question",
+      openQuestion: !counted && need !== null && needsKind(need) === "question",
+      sendIssue: input.sendIssues?.[agent.id] ?? null,
     };
     if (listing !== "live") recent.push(row);
-    if (!listed) continue;
-    if (need) {
+    if (need && counted) {
       const kind = needsKind(need);
       needsYou.push({
         type: "agent",
@@ -226,6 +251,7 @@ export function buildInbox(input: InboxInput): InboxModel {
       });
       continue;
     }
+    if (!listed) continue;
     (row.state === "working" ? working : ready).push(row);
   }
 
@@ -237,10 +263,6 @@ export function buildInbox(input: InboxInput): InboxModel {
     (row.working > 0 ? working : ready).push(row);
   }
   for (const room of input.historyRooms ?? []) if (room.id?.trim()) recent.push(roomRow(room, input));
-
-  for (const send of input.failedSends ?? []) {
-    needsYou.push({ type: "not_sent", key: `send:${send.sendId}`, kind: "not_sent", sendId: send.sendId, conversation: send.conversation, errorCode: send.errorCode, since: send.createdAt });
-  }
 
   return {
     needsYou: needsYou.sort(needsOrder),

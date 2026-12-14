@@ -18,6 +18,8 @@
   import QuickVmDialog from "#lib/components/hosts/QuickVmDialog.svelte";
   import { loadFailure } from "#lib/api/access-denied.ts";
   import { authStore } from "#lib/stores/auth.ts";
+  import { actionableRequests } from "#lib/components/hosts/access-requests.ts";
+  import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
 
   const hosts = hostsListQuery();
   const approvals = insecureApprovalsQuery();
@@ -25,14 +27,14 @@
   // A request is actionable while it is pending, unexpired and its host is still polling.
   const waiting = $derived(
     new Set(
-      (approvals.data?.requests ?? [])
-        .filter((r) => r.status === "pending" && r.live !== false && (!r.expires_at || Date.parse(r.expires_at) > Date.now()))
-        .map((r) => r.host_id),
+      actionableRequests(approvals.data?.requests).map((r) => r.host_id),
     ),
   );
+  const fleet = useFleetEngines();
   const list = new HostsListState(
     () => hosts.data?.hosts ?? [],
     () => waiting,
+    () => $fleet.enabled,
   );
 
   // One sentence in place of the count strip (VRD-1), from the same counts as the groups below.

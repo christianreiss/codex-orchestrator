@@ -100,6 +100,10 @@ The only source of state colour in screens; literal colours are not allowed.
 
 Presence marks on avatars: Working = pulsing primary ring (alpha 0.6–1.0, 2 s; static with animations
 off), Ready = green dot, Busy = amber outline, Sleeping = hollow idle dot, Offline/Ended = dimmed avatar.
+`docs/contracts/agent-states.json` now gives Busy and the "Open question" marker the muted tone
+(operator rule C1: held messages go out when the turn ends), and the web console follows it; the app
+still shows Busy in the warning tone until it is aligned. "Not sent" is a delivery word, not a Needs
+you kind, in the contract (`needs_kind.not_sent` was removed; the app never read it).
 
 ## Type (`Type.kt`)
 

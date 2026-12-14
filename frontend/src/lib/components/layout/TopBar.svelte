@@ -57,12 +57,15 @@
   // A detail page names its object (a host's FQDN) once it has loaded.
   const breadcrumbs = $derived(getBreadcrumbs(path, $pageLabel?.path === page.url.pathname ? $pageLabel.label : undefined));
   // Connected is the normal state and takes no room; only a connection that
-  // may leave the page stale claims a chip ("Live state transport").
+  // may leave the page stale claims a chip ("Live state transport"). Connecting
+  // and a dropped link repair themselves (the client reconnects with backoff),
+  // so they are neutral information, never a warning or failure (operator rule
+  // C1); only "Updates paused", which needs a reload, keeps the warning tone.
   const wsState = $derived.by(() => {
     if ($wsStatus === "open") return null;
-    if ($wsStatus === "idle") return { tone: "warning" as const, label: "Connecting", tooltip: "Waiting for live updates" };
-    if ($wsStatus === "connecting") return { tone: "warning" as const, label: "Connecting", tooltip: "Connecting to live updates" };
-    if ($wsStatus === "closed") return { tone: "danger" as const, label: "Disconnected", tooltip: "Live updates disconnected; displayed information may be stale" };
+    if ($wsStatus === "idle") return { tone: "neutral" as const, label: "Connecting", tooltip: "Waiting for live updates" };
+    if ($wsStatus === "connecting") return { tone: "neutral" as const, label: "Connecting", tooltip: "Connecting to live updates" };
+    if ($wsStatus === "closed") return { tone: "neutral" as const, label: "Reconnecting · data may be stale", tooltip: "Live updates dropped and reconnect by themselves; displayed information may be stale until then" };
     return { tone: "warning" as const, label: "Updates paused", tooltip: "Live updates are disabled; reload to refresh displayed information" };
   });
   // A connection that settles within the grace period never shows a chip, so

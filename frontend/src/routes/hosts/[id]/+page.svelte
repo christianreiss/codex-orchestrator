@@ -7,6 +7,7 @@
   import { hostAttention } from "#lib/components/hosts/hostAttention.ts";
   import { hostDetailVerdict } from "#lib/components/hosts/hosts-verdict.ts";
   import { accessDenied } from "#lib/api/access-denied.ts";
+  import { actionableRequests } from "#lib/components/hosts/access-requests.ts";
   import HostStatusStrip from "#lib/components/hosts/detail/HostStatusStrip.svelte";
   import SettingsDisclosure from "#lib/components/hosts/detail/SettingsDisclosure.svelte";
   import AccessSection from "#lib/components/hosts/detail/AccessSection.svelte";
@@ -42,9 +43,7 @@
   // One attention list feeds the verdict sentence and "Needs attention".
   const approvals = insecureApprovalsQuery();
   const waiting = $derived(
-    (approvals.data?.requests ?? []).some(
-      (r) => r.host_id === host?.id && r.status === "pending" && r.live !== false && (!r.expires_at || Date.parse(r.expires_at) > now),
-    ),
+    actionableRequests(approvals.data?.requests, now).some((r) => r.host_id === host?.id),
   );
   const items = $derived(host ? hostAttention(host, { pendingApproval: waiting, now }) : []);
   const verdict = $derived(

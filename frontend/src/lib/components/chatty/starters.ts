@@ -19,7 +19,7 @@ export function pageQuestions(page: string | undefined, kind: string | undefined
     case "accounts": return ["How much quota is left on each engine?", "Which accounts need a new login?"];
     case "workflows": return ["Which workflow runs need attention?"];
     case "settings": return ["What do Chatty's settings control?"];
-    case "agents": return ["Which agents are waiting on me?"];
+    case "agents": return ["Which agents need me?"];
     default: return ["How much quota is left on each engine?", "What changed in the fleet today?"];
   }
 }

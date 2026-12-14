@@ -88,10 +88,14 @@ describe("agent-states vocabulary", () => {
     assert.equal(term("delivery", "waiting", { length: "long", values: { agent: "deploy-bot" } }), "Waiting for deploy-bot · busy, delivers when free");
     assert.equal(term("delivery", "failed", { length: "long", values: { reason: term("delivery_reason", "session_ended") ?? "" } }), "Not delivered: agent ended");
     assert.equal(term("delivery", "expired", { locale: "de" }), "Abgelaufen, nicht zugestellt");
-    assert.equal(term("needs_kind", "not_sent"), "Not sent to");
-    assert.equal(term("needs_kind", "not_sent", { values: { agent: "alpha" } }), "Not sent to alpha");
+    assert.equal(term("marker", "open_question", { length: "long", values: { agent: "alpha" } }), "Open question · answer when alpha returns");
+    assert.equal(term("marker", "not_confirmed", { length: "long" }), "Not confirmed · open to retry");
     assert.equal(term("delivery", "teleported"), null);
-    assert.deepEqual(look("agent_state", "busy"), { glyph: "outline", tone: "warning" });
+    // Busy and an open question nobody can answer now resolve themselves: muted (C1, AGENTS-10/-11).
+    assert.deepEqual(look("agent_state", "busy"), { glyph: "outline", tone: "muted" });
+    assert.deepEqual(look("marker", "open_question"), { glyph: "question", tone: "muted" });
+    assert.deepEqual(look("marker", "not_sent"), { glyph: "alert", tone: "destructive" });
+    assert.deepEqual(look("marker", "not_confirmed"), { glyph: "alert", tone: "warning" });
     assert.equal(look("agent_state", "nope"), null);
   });
 });

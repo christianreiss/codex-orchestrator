@@ -13,11 +13,14 @@
   import { SimpleSelect } from "#lib/components/ui/select/index.ts";
   import { agentSessionKeys } from "#lib/api/agentSessions.ts";
   import type { AgentsView } from "./agents-view.svelte";
+  import { AGENT_STATE_ORDER } from "#lib/topology/agent-state.ts";
+  import { term } from "#lib/agents/vocabulary.ts";
 
   let { agents }: { agents: AgentsView } = $props();
 
   const client = useQueryClient();
-  const statuses = $derived([...new Set(agents.model.agents.map((a) => a.node.presence))]);
+  // The Chats list's state words, in its order (AGENTS-14).
+  const statuses = $derived(AGENT_STATE_ORDER.filter((state) => agents.model.agents.some((a) => agents.stateOf(a.node) === state) || agents.status === state));
   const hosts = $derived([...new Map([...agents.model.communicators, ...agents.model.agents].map((a) => [a.node.host_id, a.node.host])).entries()]);
   const count = $derived(
     agents.view === "graph" && agents.topology.data
@@ -38,7 +41,7 @@
 {#snippet filters()}
   <SimpleSelect aria-label="Engine" id="client-engine" value={agents.engine} onValueChange={(value) => (agents.engine = value as typeof agents.engine)} options={[{ value: "all", label: "All engines" }, ...$fleet.enabled.map((engine) => ({ value: engine, label: engineLabel(engine) }))]} />
   {#if agents.view === "graph"}
-    <SimpleSelect aria-label="Filter status" bind:value={agents.status} options={[{ value: "all", label: "All statuses" }, ...statuses.map((status) => ({ value: status, label: status }))]} />
+    <SimpleSelect aria-label="Filter status" bind:value={agents.status} options={[{ value: "all", label: "All statuses" }, ...statuses.map((status) => ({ value: status, label: term("agent_state", status) ?? status }))]} />
     <SimpleSelect aria-label="Filter host" bind:value={agents.host} options={[{ value: "all", label: "All hosts" }, ...hosts.map(([id, host]) => ({ value: String(id), label: host }))]} />
     <SegmentedControl
       label="View"

@@ -18,15 +18,20 @@ conversation's timeline and is not listed. It resolves by itself once its cause
 is over, and **Mark resolved** on the note closes it earlier), **Working** and **Ready**: live agents,
 sleeping remote sessions (they wake on your message) and shared rooms with an online
 member. **Recent** ("Show conversations: Current · Recent") holds offline and ended
-agents, an offline agent's open question (marked "Open question") and closed rooms;
+agents, an offline agent's open question (marked "Open question · answer when
+<agent> returns"; it rejoins Needs you by itself) and closed rooms;
 their chats stay readable. A question with up to three choices can be answered right
 in its row. Every row says one state word (Working, Ready, Busy · messages wait,
 Sleeping · wakes on message, Offline, Ended). The same Needs you count appears on the
-Overview, on the Agents entry in the sidebar and phone tab bar, and in Chatty.
+Overview, on the Agents entry in the sidebar and phone tab bar, and in Chatty; when a
+search or engine filter hides some of them, the top of the list says "N more need you"
+with **Clear filters**. A message that did not go through stays on its agent's row:
+"Not sent" when the server refused it, "Not confirmed" when the answer was lost and it
+may have arrived (open the conversation to edit, retry or discard it).
 
 ## Agent session settings
 
-The agent session settings (**Settings → Agents**, `/settings#agents`) control the existing shared master
+The agent session settings (**Settings → Agents → Agent sessions**, `/settings#agent-sessions`) control the existing shared master
 switch and show queue health. The switch is seeded off and requires
 `PUBLIC_BASE_URL`; disabling it cancels pending operator input and closes relays.
 It does not stop the native local CLI. Setup calls this module **Agent sessions**.
@@ -36,7 +41,8 @@ It does not stop the native local CLI. Setup calls this module **Agent sessions*
 Remote (host-daemon) sessions are ordinary rows of the list; there is no separate
 view. **Start agent** (shown with `agent_messaging.manage`) opens one sheet: choose a
 host and engine, supply a title and instruction, optionally a working directory and
-"Plan first". A sleeping session wakes on your next message ("Waking agent…"); an
+"Plan first". When the host list could not be read, the sheet says so and offers
+**Refresh hosts**. A sleeping session wakes on your next message ("Waking agent…"); an
 ended one with a native transcript offers **Continue** ("Starts the session again on
 <host>"). **Stop agent…** in the conversation's More menu asks for confirmation in a
 dialog naming the session and host. `/agents?remote=<id>` opens a remote session
@@ -113,6 +119,8 @@ Open the **Graph** view of the Agents page (`/agents?view=graph`; previously Liv
 **Start agent** on a communicator fills in its host; the toolbar action lets you choose any eligible host. A queued start appears as a pending remote session until the host actually starts it. Filters, collapsed branches, centering and fullscreen make larger fleets easier to navigate.
 
 The server link is solid for reported **Persistent** runtime, dashed for **On demand**, and dotted when the mode is **Unknown**. Connection health is separate. Old reports are labeled as last reported rather than assumed current.
+
+Agents in the Graph say the same state word as in Chats (Ready, Busy · messages wait, Sleeping · wakes on message …), and the status filter offers those words. A quiet link, an agent that is not taking messages right now and a wrapper behind the rollout target ("update pending") are shown in grey: each of them sorts itself out. The counts above the graph appear only once the graph was read.
 
 **Ask to close** is cooperative. **Stop the process** uses the owning wrapper when supported (cxx 0.9.85), sending TERM and escalating to KILL after five seconds. The dialog waits for the wrapper’s exit receipt; **unknown** means no recent receipt, not success. Recovery of the stopped execution is disabled. **End the session record**, under More actions, changes the server record without signaling the process. Communicator disconnect and communicator stop have their own separate effects and confirmation dialogs.
 

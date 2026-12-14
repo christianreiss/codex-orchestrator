@@ -118,7 +118,10 @@ test("a live connection that never settles still claims a chip after the grace p
   await page.goto("/admin/dashboard");
   const header = page.locator("header").filter({ has: page.getByRole("navigation", { name: "Breadcrumb" }) });
   await expect(header.getByRole("status")).not.toHaveText("Live updates connected");
-  await expect(header.getByRole("button", { name: /^(Connecting: Connecting to live updates|Disconnected: Live updates disconnected; displayed information may be stale)$/ })).toBeVisible();
+  const chip = header.getByRole("button", { name: /^(Connecting: Connecting to live updates|Reconnecting · data may be stale: Live updates dropped and reconnect by themselves; displayed information may be stale until then)$/ });
+  await expect(chip).toBeVisible();
+  // It repairs itself, so it is information, not a warning or failure (C1, OVERVIEW-17).
+  await expect(chip).not.toHaveClass(/destructive|warning/);
 });
 
 

@@ -133,8 +133,8 @@ test("disconnecting a communicator names the target and its agents, then reports
   await page.getByRole("button", { name: "Disconnect this communicator…" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByText("web01.example").first()).toBeVisible();
-  await expect(dialog.getByText("Raffaela · Claude · listening")).toBeVisible();
-  await expect(dialog.getByText("Britta · Codex · listening")).toBeVisible();
+  await expect(dialog.getByText("Raffaela · Claude · Ready")).toBeVisible();
+  await expect(dialog.getByText("Britta · Codex · Ready")).toBeVisible();
   await expect(dialog.getByText(/redials within 1–30 s/)).toBeVisible();
   await dialog.getByLabel(/Note for the audit record/).fill("stuck sync");
   await dialog.getByRole("button", { name: "Disconnect", exact: true }).click();
@@ -275,6 +275,41 @@ test("a reconnect is stated only when the owner's identity proves it", async ({ 
   await expect(dialog.getByText("Unverified:")).toHaveCount(0);
 });
 
+
+test("the Graph says the Chats state words in muted tones, and its strip only counts what it read (AGENTS-13..15)", async ({ page }) => {
+  const state = await fixtures(page);
+  // Paused: connected without a relay. A quiet communicator and a quiet link recover by themselves.
+  Object.assign(state.topology.agents[1], { presence: "idle", relay_ready: false });
+  state.topology.communicators[0].health = "stale";
+  state.topology.counts = { ...state.topology.counts, stale: 1 };
+  // A preference saved before the state words (a raw presence code) falls back to all statuses.
+  await page.addInitScript(() => localStorage.setItem("topology-view-v1:1", JSON.stringify({ view: "radial", filters: { engine: "all", status: "listening", host: "all" } })));
+  // A wrapper behind the rollout target updates by itself once its agents are idle.
+  await page.route("**/admin/wrapper/rollout", (route) => route.fulfill({ json: { enabled: true, rollout: { status: "completed", target_version: "9.9.9", from_version: "0.9.76", admitted_host_ids: [4] } } }));
+  await open(page);
+  await expect(page.getByLabel("Filter status")).toHaveText("All statuses");
+  const strip = page.locator("dl", { has: page.locator("dt", { hasText: "via a connection" }) });
+  await expect(strip).toContainText(/1\s*link quiet/);
+  await expect(strip.locator('[class*="text-success"], [class*="text-warning"]')).toHaveCount(0);
+  await page.locator(`[data-node="${C1}"] .hit`).click();
+  const details = page.getByRole("complementary", { name: "Selection details" });
+  await expect(details.getByText("Gone quiet", { exact: true })).not.toHaveClass(/warning/);
+  const pending = details.getByText("update pending · cxx 9.9.9", { exact: true });
+  await expect(pending).toBeVisible();
+  await expect(pending).not.toHaveClass(/warning/);
+  await chooseOption(page.getByLabel("Filter status"), "Paused · can't take messages");
+  // Two communicators and the one paused agent.
+  await expect(page.locator("[data-node]")).toHaveCount(3);
+});
+
+test("the Graph strip is not shown when the topology could not be read (AGENTS-15)", async ({ page }) => {
+  await fixtures(page);
+  await page.route("**/admin/topology", (route) => route.fulfill({ status: 500, json: { status: "error", message: "Topology unavailable" } }));
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto("/admin/agents?view=graph");
+  await expect(page.getByText(/The topology could not be loaded/)).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator("dt", { hasText: "via a connection" })).toHaveCount(0);
+});
 
 test("filters, collapses and persists preferences", async ({ page }) => {
   await fixtures(page); await open(page);
@@ -560,7 +595,7 @@ test('retained offline sessions are not described as direct active connections',
   await details.getByText('Session details', { exact: true }).click();
   await expect(details).toContainText('This does not prove a direct connection.');
   await expect(details).toContainText('its retained record is not an active server connection');
-  await expect(page.locator(`[data-node="${A3}"]`)).toHaveAttribute('aria-label', /offline, communicator not established/);
+  await expect(page.locator(`[data-node="${A3}"]`)).toHaveAttribute('aria-label', /Offline, communicator not established/);
 });
 
 for (const grouping of ['host', 'scopes']) test(`migrates saved ${grouping} grouping and keeps separate worktrees out of a cloud`, async ({ page }) => {
