@@ -16,6 +16,8 @@
     <string name="hosts_status_ready">Bereit</string>
     <string name="hosts_status_busy">Ausgelastet</string>
     <string name="hosts_status_setting_up">Wird eingerichtet</string>
+    <string name="hosts_status_not_installed">Noch nicht installiert</string>
+    <string name="hosts_install_next">Führ den Installationsbefehl auf dem Rechner aus</string>
     <string name="hosts_status_offline">Offline</string>
     <string name="hosts_status_problem">Problem</string>
     <string name="hosts_status_no_remote_start">Kein Fernstart</string>

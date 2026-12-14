@@ -70,8 +70,20 @@ fun hostStatus(host: Host): HostStatusCode {
     }
 }
 
-/** "Needs attention" on the Hosts screen: offline or a problem. */
-fun needsAttention(host: Host): Boolean = hostStatus(host).let { it == HostStatusCode.Offline || it == HostStatusCode.Problem }
+/**
+ * A host that was added but never made contact: the install command has not run on it yet (console `not-installed`).
+ * Only the fleet view says so: a daemon-less host without a live connection is `offline`, and one never seen has no
+ * `last_seen_at`. It is a next step, not a failure.
+ */
+fun notInstalled(host: Host): Boolean =
+    host.status == HostStatusCode.Offline && host.daemon == null && host.health == null && host.lastSeenAt.isNullOrBlank()
+
+/**
+ * "Needs attention" on the Hosts screen holds calls to action only (operator rule C1, console `hostAttention`): an
+ * access request from the host waiting for an answer, or a host not installed yet. Offline, a closed access window or
+ * a daemon problem repair themselves on the host's next run and show in the row's status instead.
+ */
+fun needsAttention(host: Host, waitingRequest: Boolean): Boolean = waitingRequest || notInstalled(host)
 
 /** Ready, then busy, then the rest; alphabetical by FQDN within each group. */
 val hostOrder: Comparator<Host> = compareBy<Host>({
@@ -81,11 +93,12 @@ val hostOrder: Comparator<Host> = compareBy<Host>({
 /** The summary line ("6 ready · 1 busy · 1 offline"): counts per status, zero counts left out. */
 fun hostSummary(hosts: List<Host>): Map<HostStatusCode, Int> = hosts.groupingBy(::hostStatus).eachCount()
 
-/** Needs attention first by severity (problem, then offline), then alphabetical by FQDN. */
-val attentionOrder: Comparator<Host> = compareBy<Host>({ if (hostStatus(it) == HostStatusCode.Problem) 0 else 1 }, { it.fqdn.orEmpty().lowercase() }, { it.hostId })
+/** Needs attention: hosts waiting for an access decision first, then those not installed yet; alphabetical by FQDN within each. */
+fun attentionOrder(waiting: Set<Long>): Comparator<Host> =
+    compareBy<Host>({ if (it.hostId in waiting) 0 else 1 }, { it.fqdn.orEmpty().lowercase() }, { it.hostId })
 
-/** The Hosts badge: hosts that are offline or have a problem (error, blocked, wrong user). */
-fun hostsWithProblems(hosts: List<Host>): Int = hosts.count(::needsAttention)
+/** The Hosts badge: the hosts in "Needs attention", by the same rule ([waiting]: hosts with a live access request). */
+fun hostsNeedingYou(hosts: List<Host>, waiting: Set<Long>): Int = hosts.count { needsAttention(it, it.hostId in waiting) }
 
 /**
  * The reasons the host detail explains, each with its repair line: every known reason of the host, in the

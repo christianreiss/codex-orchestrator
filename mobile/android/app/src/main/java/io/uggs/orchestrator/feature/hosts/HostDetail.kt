@@ -79,19 +79,20 @@ fun ColumnScope.HostDetailContent(detail: HostDetailModel, state: HostsUiState, 
     var confirmStop by rememberSaveable { mutableStateOf<String?>(null) }
 
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s3)) {
-        HostAvatar(row.status)
+        HostAvatar(hostRowStatusTone(row))
         Column(Modifier.weight(1f)) {
             Text(row.shortName, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (row.fqdn != null && row.fqdn != row.shortName) Text(row.fqdn, style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3)
         }
     }
-    StatusChip(hostStatusLabel(row.status), hostStatusTone(row.status), Modifier.testTag("host-detail-status"), icon = hostStatusIcon(row.status))
+    StatusChip(hostRowStatusLabel(row), hostRowStatusTone(row), Modifier.testTag("host-detail-status"), icon = hostRowStatusIcon(row))
 
     // Status: every reason and what to do about it. A ready host has nothing to add to its chip.
     val offline = row.status == HostStatusCode.Offline
     val lastSeen = when {
         row.lastSeenAt != null && (offline || !row.daemon) -> stringResource(R.string.hosts_last_seen, agoText(now, row.lastSeenAt))
+        row.notInstalled -> stringResource(R.string.hosts_install_next)
         row.lastSeenAt == null && offline -> stringResource(R.string.hosts_never_seen)
         else -> null
     }

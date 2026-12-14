@@ -40,7 +40,8 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.uggs.orchestrator.R
 import io.uggs.orchestrator.app.SessionGraph
-import io.uggs.orchestrator.domain.hostsWithProblems
+import io.uggs.orchestrator.core.model.Capability
+import io.uggs.orchestrator.domain.hostsNeedingYou
 import io.uggs.orchestrator.navigation.AppNavigator
 import io.uggs.orchestrator.navigation.HostsRoute
 import io.uggs.orchestrator.navigation.ListDetail
@@ -61,6 +62,7 @@ import io.uggs.orchestrator.ui.components.contentWidth
 import io.uggs.orchestrator.ui.theme.MaxWidth
 import io.uggs.orchestrator.ui.theme.Space
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -193,11 +195,11 @@ private fun HostsList(state: HostsUiState, vm: HostsViewModel, nav: AppNavigator
                 }
             }
             if (model.attention.isNotEmpty()) {
-                item(key = "h-attention") { SectionHeader(stringResource(R.string.hosts_section_attention), Modifier.contentWidth(MaxWidth.List), count = model.attention.size, tone = StatusTone.Error) }
+                item(key = "h-attention") { SectionHeader(stringResource(R.string.hosts_section_attention), Modifier.contentWidth(MaxWidth.List), count = model.attention.size, tone = StatusTone.Attention) }
                 items(model.attention, key = { "a:${it.id}" }) { row -> Row(row, state, vm, nav, twoPane) }
             }
             if (model.windows.isNotEmpty() || model.fleetWindowUntil != null) {
-                item(key = "h-access") { SectionHeader(stringResource(R.string.hosts_section_access), Modifier.contentWidth(MaxWidth.List), count = model.windows.size + (if (model.fleetWindowUntil != null) 1 else 0), tone = StatusTone.Warning) }
+                item(key = "h-access") { SectionHeader(stringResource(R.string.hosts_section_access), Modifier.contentWidth(MaxWidth.List), count = model.windows.size + (if (model.fleetWindowUntil != null) 1 else 0), tone = StatusTone.Neutral) }
                 model.fleetWindowUntil?.let { until ->
                     item(key = "fleet") {
                         FleetWindowRow(until, state.now, state.online, state.canManageAccess, busy = state.fleetDialog?.busy == true, onEnd = vm::askEndFleet,
@@ -232,8 +234,15 @@ private fun Row(row: HostRowModel, state: HostsUiState, vm: HostsViewModel, nav:
     )
 }
 
-/** The Hosts badge: the number of hosts with a problem. */
-fun hostsBadge(session: SessionGraph): Flow<NavBadge> = session.hosts.hosts
-    .map { resource -> resource.data?.snapshot?.hosts?.let(::hostsWithProblems) ?: 0 }
-    .distinctUntilChanged()
-    .map { count -> if (count > 0) NavBadge.Count(count) else NavBadge.None }
+/**
+ * The Hosts badge: the hosts in "Needs attention", by the same rule as the section (a waiting access request this
+ * device may answer, or a host not installed yet). Offline hosts and problems that repair themselves never count.
+ */
+fun hostsBadge(session: SessionGraph): Flow<NavBadge> =
+    combine(session.hosts.hosts, session.approvals.snapshot, session.me.me) { hosts, approvals, me ->
+        val list = hosts.data?.snapshot?.hosts ?: return@combine 0
+        val manage = me.data?.can(Capability.HOSTS_ACCESS) == true
+        hostsNeedingYou(list, requestsByHost(approvals.data?.takeIf { manage }, System.currentTimeMillis()).keys)
+    }
+        .distinctUntilChanged()
+        .map { count -> if (count > 0) NavBadge.Count(count, StatusTone.Attention) else NavBadge.None }

@@ -2,6 +2,7 @@ package io.uggs.orchestrator
 
 import android.Manifest
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -153,8 +154,17 @@ class HostsUiTest {
         openHosts()
         compose.waitForTag("hosts-summary")
         compose.screenshot("hosts-overview")
-        // db01 is offline: it leads under "Needs attention" with its last contact.
+        // "Needs attention" holds calls to action only (operator rule C1): edge's waiting access request first, then new01,
+        // never contacted, with its next step (the order is HostsModelTest's). db01 is offline: plain status, in the hosts below.
+        compose.showInHosts("host:11")
+        compose.showInHosts("host:13")
+        compose.onNode(hasText(context.getString(R.string.hosts_status_not_installed), substring = true) and hasAnyAncestor(hasTestTag("host:13")), useUnmergedTree = true).assertExists()
+        compose.onNode(hasText(context.getString(R.string.hosts_install_next), substring = true) and hasAnyAncestor(hasTestTag("host:13")), useUnmergedTree = true).assertExists()
         compose.showInHosts("host:9")
+        // The badge counts exactly the two calls to action.
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(hasTestTag("nav-badge-count") and hasAnyAncestor(hasTestTag("nav-hosts")) and hasContentDescription("2"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
         // legacy has no daemon: listed with "No remote start", no Start button, no dead button either.
         compose.showInHosts("host:10")
         compose.onNode(hasText(context.getString(R.string.hosts_reason_no_daemon), substring = true) and hasAnyAncestor(hasTestTag("host:10")), useUnmergedTree = true).assertExists()

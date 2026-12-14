@@ -18,6 +18,8 @@
     <string name="hosts_status_ready">Ready</string>
     <string name="hosts_status_busy">Busy</string>
     <string name="hosts_status_setting_up">Setting up</string>
+    <string name="hosts_status_not_installed">Not installed yet</string>
+    <string name="hosts_install_next">Run the install command on the machine</string>
     <string name="hosts_status_offline">Offline</string>
     <string name="hosts_status_problem">Problem</string>
     <string name="hosts_status_no_remote_start">No remote start</string>

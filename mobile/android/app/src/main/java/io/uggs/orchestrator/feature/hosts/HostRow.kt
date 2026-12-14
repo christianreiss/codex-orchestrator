@@ -68,13 +68,13 @@ fun HostRow(
     onReview: ((Long) -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    val status = hostStatusLabel(row.status)
+    val status = hostRowStatusLabel(row)
     val detail = rowDetail(row, now)
     val large = Layout.largeText
     val startable = canStart && row.startable
     InboxRow(
         title = row.shortName,
-        avatar = { HostAvatar(row.status) },
+        avatar = { HostAvatar(hostRowStatusTone(row)) },
         modifier = modifier.testTag("host:${row.id}"),
         selected = selected,
         emphasized = false,
@@ -100,7 +100,7 @@ fun HostRow(
                 // Logos alone never take a line of their own: they close the status line (AN7 R1-22).
                 val logosOnStatusLine = engines.isNotEmpty() && running == null && access == null && !review
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s2), verticalArrangement = Arrangement.spacedBy(Space.s1), itemVerticalAlignment = Alignment.CenterVertically) {
-                    RowStatus(status, detail, hostStatusTone(row.status), hostStatusIcon(row.status), selected)
+                    RowStatus(status, detail, hostRowStatusTone(row), hostRowStatusIcon(row), selected)
                     if (logosOnStatusLine) logos()
                 }
                 if (!logosOnStatusLine && (engines.isNotEmpty() || running != null || access != null || review)) {
@@ -121,6 +121,7 @@ fun HostRow(
 @Composable
 private fun rowDetail(row: HostRowModel, now: Long): String? = when {
     row.status == HostStatusCode.Offline && row.lastSeenAt != null -> stringResource(R.string.hosts_last_seen, agoText(now, row.lastSeenAt))
+    row.notInstalled -> stringResource(R.string.hosts_install_next)
     row.status == HostStatusCode.Offline && !row.daemon -> stringResource(R.string.hosts_never_seen)
     row.status == HostStatusCode.NoRemoteStart && !row.daemon -> stringResource(R.string.hosts_reason_no_daemon)
     row.reason != null && row.status != HostStatusCode.Ready -> hostReasonText(row.reason)
@@ -169,8 +170,8 @@ private fun StartButton(row: HostRowModel, online: Boolean, selected: Boolean, o
 
 /** The host's 40 dp avatar: the server glyph on the status tone's container. */
 @Composable
-fun HostAvatar(status: HostStatusCode, modifier: Modifier = Modifier) {
-    val colors = hostStatusTone(status).colors()
+fun HostAvatar(tone: StatusTone, modifier: Modifier = Modifier) {
+    val colors = tone.colors()
     Box(modifier.size(Size.AvatarRow).background(colors.container, CircleShape), contentAlignment = Alignment.Center) {
         Icon(AppIcons.Hosts, null, Modifier.size(Size.AvatarGlyph), tint = colors.onContainer)
     }

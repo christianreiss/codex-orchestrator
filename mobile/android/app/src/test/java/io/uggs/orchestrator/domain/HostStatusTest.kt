@@ -61,12 +61,21 @@ class HostStatusTest {
     @Test fun sectionsAndOrder() {
         val hosts = listOf(
             host("""{"id":1,"fqdn":"zeta","status":"ready"}"""), host("""{"id":2,"fqdn":"alpha","status":"busy"}"""),
-            host("""{"id":3,"fqdn":"beta","status":"offline"}"""), host("""{"id":4,"fqdn":"alpha2","status":"ready"}"""),
+            host("""{"id":3,"fqdn":"beta","status":"offline","last_seen_at":"2026-10-26T08:00:00Z"}"""), host("""{"id":4,"fqdn":"alpha2","status":"ready"}"""),
         )
         assertEquals(listOf("alpha2", "zeta", "alpha", "beta"), hosts.sortedWith(hostOrder).map { it.fqdn })
         assertEquals(mapOf(HostStatusCode.Ready to 2, HostStatusCode.Busy to 1, HostStatusCode.Offline to 1), hostSummary(hosts))
-        assertTrue(needsAttention(hosts[2]))
-        assertFalse(needsAttention(hosts[0]))
+        // Calls to action only (operator rule C1): offline is plain status; a waiting request or a host never contacted counts.
+        assertFalse(needsAttention(hosts[2], waitingRequest = false))
+        assertFalse(needsAttention(hosts[0], waitingRequest = false))
+        assertTrue(needsAttention(hosts[0], waitingRequest = true))
+        val fresh = host("""{"id":5,"fqdn":"new","status":"offline","daemon":null,"last_seen_at":null}""")
+        assertTrue(notInstalled(fresh))
+        assertTrue(needsAttention(fresh, waitingRequest = false))
+        // Seen once, or with a daemon: offline, not "not installed".
+        assertFalse(notInstalled(host("""{"id":6,"fqdn":"old","status":"offline","last_seen_at":"2026-10-26T08:00:00Z"}""")))
+        assertFalse(notInstalled(host("""{"id":7,"fqdn":"d","status":"offline","daemon":{"state":"offline"}}""")))
+        assertFalse(notInstalled(host("""{"id":8,"fqdn":"p","status":"problem","reasons":["host_access_blocked"]}""")))
     }
 
     @Test fun remoteStatusCodes() {
