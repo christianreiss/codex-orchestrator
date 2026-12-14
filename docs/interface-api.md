@@ -7322,7 +7322,7 @@ See [Workflows](workflows.md) for state transitions, recovery and delivery. All 
 - `GET /admin/workflow-runs/:id/report` — Read the live or frozen final report.
 - `GET /admin/workflow-runs/:id/tasks/:taskId` — Read task attempts and evidence.
 - `POST /admin/workflow-runs/:id/control` — Configure a pending run, pause/resume/block, request cancellation or recover coordinator according to actor authority.
-- `POST /admin/workflow-runs/:id/prepare-cancel` — Cancel an unstarted preparation; preserves required evaluation state.
+- `POST /admin/workflow-runs/:id/prepare-cancel` — Cancel an unstarted preparation. A run that never started completes at once (D-21): status `completed`, outcome `canceled`, `open_items: []`, every criterion `unverified` with reason "Canceled before execution", tasks skipped (`run_ended`), a final evaluation `{version: 1, decision: "no_change", reason: "Canceled before execution"}` and a frozen report; pending invitations are revoked and the group closed. The event (`run.prepared_cancel`, or `run.request_cancel` when its coordinator cancels a pending run) carries `before_execution: true`. A later recovery, task update or evaluation is refused with 409 `workflow_run_completed`.
 
 Run reads (`GET /admin/workflow-runs`, `…/:id`, `…/:id/report`) add these fields to the
 run view, so the console shows names and facts instead of identifiers or guesses:
@@ -7337,6 +7337,12 @@ run view, so the console shows names and facts instead of identifiers or guesses
   the latest pause or block of a `paused` or `blocked` run, `null` in every other status.
 - Each `members[]` entry carries `fqdn`, the host name captured when the binding joined
   (older members resolve it from the host row; `null` when the host is gone).
+- `coordinator_connected: boolean | null` (list items and single-run reads, D-20): whether
+  the coordinator's exact native process is attached now, the proof every coordinator
+  mutation needs; `null` without a coordinator or once completed. `attention` is
+  `"coordinator_not_connected"` while it is `false`, else `null`. The list orders such runs
+  first, then by `created_at` descending (before the page is cut). Presence is in memory and
+  publishes no workflow event, so the console polls open runs every 30 s.
 
 New runs expose `preparation: {phase, revision, notes, questions, summary, confirmation}`.
 They stay `pending` throughout `clarifying` → `awaiting_confirmation` → `ready`;

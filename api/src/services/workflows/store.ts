@@ -386,6 +386,16 @@ function connected(sessionId: string | null, binding: number | null, instanceId:
       nativeClaimAttachment(workflowOwnerRuntime(), session, instanceId),
   );
 }
+/**
+ * Whether an open run's coordinator is connected right now (D-20): its exact
+ * native process is attached, the same proof every coordinator mutation needs
+ * (`coordinator`). Null when the run has no coordinator yet or is completed.
+ * Call it inside a workflow read or command.
+ */
+export function coordinatorConnected(run: Pick<Run, 'status' | 'coordinatorAddressId' | 'coordinatorSessionId' | 'coordinatorBindingGeneration' | 'coordinatorNativeInstanceId'>): boolean | null {
+  if (run.status === 'completed' || !run.coordinatorAddressId) return null;
+  return connected(run.coordinatorSessionId, run.coordinatorBindingGeneration, run.coordinatorNativeInstanceId);
+}
 export const claimConnected = (t: Task) =>
   connected(t.claimSessionId, t.claimBindingGeneration, t.claimNativeInstanceId);
 const sameCoordinatorConnection = (ctx: Session, run: Run) =>

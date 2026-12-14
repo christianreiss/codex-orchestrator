@@ -12,8 +12,9 @@
   import * as Table from "#lib/components/ui/table/index.ts";
   import WorkflowStatus from "#lib/components/workflows/WorkflowStatus.svelte";
   import WorkflowAvailability from "#lib/components/workflows/WorkflowAvailability.svelte";
-  import { statusLabel, evaluationLabel } from "#lib/components/workflows/helpers.ts";
+  import { statusLabel, evaluationLabel, canceledBeforeExecution } from "#lib/components/workflows/helpers.ts";
   import { engineLabel } from "#lib/constants/engines.ts";
+  import { WarningIcon } from "#lib/verdict/tone-icons.ts";
   const canRead = $derived($authStore.can("workflows.read")), canSeeAgents = $derived($authStore.can("agent_messaging.read"));
   // `cursor` rides along in the URL so Back from a run restores the page; any other filter resets it.
   const filterState = new UrlFilters({ search: "", workflow_id: "", status: "", outcome: "", agent_address_id: "", evaluation: "", cursor: "" });
@@ -21,7 +22,8 @@
   let seen = untrack(() => criteria);
   $effect(() => { const now = criteria; if (now !== seen) { seen = now; filterState.values.cursor = ""; } });
   const filterValues = $derived({ ...filterState.values });
-  const list = createQuery(() => ({ queryKey: workflowRunKeys.list(filterValues), queryFn: ({ signal }: { signal: AbortSignal }) => workflowsApi.runList(filterValues, signal), enabled: canRead, placeholderData: keepPreviousData }));
+  // Polled: a coordinator that disconnects changes no run row, so no event would refresh the list (D-20).
+  const list = createQuery(() => ({ queryKey: workflowRunKeys.list(filterValues), queryFn: ({ signal }: { signal: AbortSignal }) => workflowsApi.runList(filterValues, signal), enabled: canRead, placeholderData: keepPreviousData, refetchInterval: 30_000 }));
   const workflows = createQuery(() => ({ queryKey: workflowKeys.list({}), queryFn: ({ signal }: { signal: AbortSignal }) => workflowsApi.list({}, signal), enabled: canRead }));
   const addresses = agentMessagingAddressesQuery(() => canSeeAgents);
   const statuses = ["pending", "running", "paused", "blocked", "evaluating", "completed"];
@@ -31,7 +33,7 @@
   const agentOptions = $derived(choose("All participants", (addresses.data?.addresses ?? []).map((a) => ({ value: a.id, label: `${a.name || a.alias || a.username} · ${engineLabel(a.engine)}` }))));
   const only = (value: string, options: { value: string; label: string }[]) => (value && !options.some((o) => o.value === value) ? [...options, { value, label: value }] : options);
 </script>
-<PageShell title="Workflow runs" description="Follow active work, resolve uncertainty and inspect completed reports." width="wide">
+<PageShell title="Workflow runs" description="Runs whose coordinator is not connected come first, then the newest." width="wide">
   {#snippet actions()}<Button href={resolve("workflows")} variant="outline">Workflow catalog</Button>{/snippet}
   {#if !canRead}<StateBlock state="denied" message="Workflow access required" capability="workflows.read" />{:else}
     <WorkflowAvailability />
@@ -47,7 +49,7 @@
     </Toolbar>
     <DataTable items={list.data?.items} loading={list.isFetching} error={list.error} onRetry={() => list.refetch()} caption="Workflow runs" emptyTitle="No runs prepared" emptyDescription="Choose a workflow to prepare its first run." filtered={filterState.active} onClearFilters={() => filterState.clear()}>
       {#snippet head()}<Table.Head>Run</Table.Head><Table.Head>Progress</Table.Head><Table.Head>Outcome</Table.Head><Table.Head>Evaluation</Table.Head><Table.Head>Updated</Table.Head>{/snippet}
-      {#snippet row(run)}<Table.Row><Table.Cell><a class="font-medium underline underline-offset-4" href={resolve(`workflows/runs/${run.run_id}`)}>{run.title}</a><p class="mt-1 text-body-sm text-muted-foreground">{run.workflow_title ?? run.workflow_slug ?? "Workflow"} · v{run.workflow_version}</p></Table.Cell><Table.Cell><WorkflowStatus value={run.status} />{#if run.status === "pending" && run.preparation}<p class="mt-1 text-body-sm text-muted-foreground">{run.preparation.phase === "clarifying" ? "Questions to clarify" : run.preparation.phase === "awaiting_confirmation" ? "Awaiting confirmation" : "Ready to execute"}</p>{/if}</Table.Cell><Table.Cell>{#if run.outcome}<WorkflowStatus value={run.outcome} />{:else}<span class="text-body-sm text-muted-foreground">Work not finished</span>{/if}</Table.Cell><Table.Cell>{evaluationLabel(run.evaluation, run.status)}</Table.Cell><Table.Cell><Timestamp value={run.updated_at} /></Table.Cell></Table.Row>{/snippet}
+      {#snippet row(run)}<Table.Row><Table.Cell><a class="font-medium underline underline-offset-4" href={resolve(`workflows/runs/${run.run_id}`)}>{run.title}</a><p class="mt-1 text-body-sm text-muted-foreground">{run.workflow_title ?? run.workflow_slug ?? "Workflow"} · v{run.workflow_version}</p></Table.Cell><Table.Cell><WorkflowStatus value={run.status} />{#if run.coordinator_connected === false}<p class="mt-1 inline-flex items-center gap-1 text-body-sm font-medium text-warning" data-testid="run-coordinator-lost"><WarningIcon class="h-3.5 w-3.5" aria-hidden="true" />Coordinator not connected</p>{/if}{#if run.status === "pending" && run.preparation}<p class="mt-1 text-body-sm text-muted-foreground">{run.preparation.phase === "clarifying" ? "Questions to clarify" : run.preparation.phase === "awaiting_confirmation" ? "Awaiting confirmation" : "Ready to execute"}</p>{/if}</Table.Cell><Table.Cell>{#if run.outcome}<WorkflowStatus value={run.outcome} />{:else}<span class="text-body-sm text-muted-foreground">Work not finished</span>{/if}</Table.Cell><Table.Cell>{evaluationLabel(run.evaluation, run.status, canceledBeforeExecution(run))}</Table.Cell><Table.Cell><Timestamp value={run.updated_at} /></Table.Cell></Table.Row>{/snippet}
     </DataTable>
     <div class="flex gap-2">{#if filterState.values.cursor}<Button variant="outline" onclick={() => (filterState.values.cursor = "")}>First page</Button>{/if}{#if list.data?.next_cursor != null}<Button variant="outline" onclick={() => (filterState.values.cursor = String(list.data!.next_cursor))}>Next page</Button>{/if}</div>
   {/if}

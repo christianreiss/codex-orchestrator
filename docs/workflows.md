@@ -117,14 +117,25 @@ outcomes.
 
 Finishing work requires a result and assessment of every goal criterion.
 Evaluation is mandatory before a run becomes completed, including failed and
-canceled runs. The coordinator records either a justified decision to leave the
+canceled runs, with one exception (operator decision D-21): a run canceled before
+it ever started (`prepare-cancel`, or `request_cancel` on a pending run) completes at
+once with outcome `canceled` and a final `no_change` evaluation whose reason is
+"Canceled before execution". Nothing ran, so there is no evidence to assess and no
+agent is asked for an evaluation; its tasks are skipped, pending invitations
+revoked and the group closed as at any finalization. The coordinator records either a justified decision to leave the
 workflow unchanged or an improved document with a reason. Improvements publish
 automatically using version compare-and-swap. A conflicting head leaves the
 evaluation open for reconciliation; it never silently overwrites another change.
 Goal criteria cannot be weakened by improvement.
 
 Finalization stores the evaluation and report, publishes any new version, closes
-pending invitations and makes the group read-only atomically. A crash before
+pending invitations and makes the group read-only atomically.
+
+A run whose coordinator is not connected (operator decision D-20) cannot continue
+or be evaluated by anyone. The run reads say so (`coordinator_connected: false`,
+`attention: "coordinator_not_connected"`), the runs list puts such runs first, and
+the run page opens with "Coordinator not connected" and an "Assign coordinator"
+action that leads to operator recovery. A crash before
 finalization remains visible as unfinished evaluation. The old run always
 retains its original pinned instruction.
 

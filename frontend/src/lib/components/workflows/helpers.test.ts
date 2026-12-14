@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 const modulePath: string = "./helpers.ts";
-const {newWorkflowDocument, validateDraft, moveTask, safeWorkflowUrl, dropBlankLines, mapServerIssues, evaluationLabel, formatDuration, controlErrorText, WORKFLOW_SLUG, WORKFLOW_LIMITS} = await import(modulePath) as typeof import("./helpers");
+const {newWorkflowDocument, validateDraft, moveTask, safeWorkflowUrl, dropBlankLines, mapServerIssues, evaluationLabel, canceledBeforeExecution, formatDuration, controlErrorText, WORKFLOW_SLUG, WORKFLOW_LIMITS} = await import(modulePath) as typeof import("./helpers");
 const valid = () => { const d = newWorkflowDocument(); d.title = "Verify"; d.goal.statement = "Produce a verified artifact"; d.goal.success_criteria[0].text = "Hash matches"; d.tasks[0].title = "Build"; d.tasks[0].instructions = "Build and hash"; d.tasks[0].acceptance_criteria = ["Hash recorded"]; return d; };
 describe("workflow editing", () => {
   it("accepts no knowledge and one task, while requiring one verifiable goal", () => { assert.deepEqual(validateDraft(valid()), {}); const d=valid(); d.goal.success_criteria=[]; assert.ok(validateDraft(d).criteria); d.tasks=[]; assert.ok(validateDraft(d).tasks); });
@@ -30,6 +30,11 @@ describe("workflow editing", () => {
   it("labels the evaluation from the evaluation row, never as not due once the work ended", () => {
     assert.equal(evaluationLabel({ status: "final" }, "completed"), "Finalized"); assert.equal(evaluationLabel({ status: "draft" }, "evaluating"), "Draft saved");
     assert.equal(evaluationLabel({ status: "pending" }, "evaluating"), "Awaiting evaluation"); assert.equal(evaluationLabel(null, "running"), "Not due yet");
+    // D-21: a run canceled before execution closes without an evaluation.
+    assert.equal(evaluationLabel({ status: "final" }, "completed", true), "Not needed");
+    assert.equal(canceledBeforeExecution({ status: "completed", outcome: "canceled", started_at: null }), true);
+    assert.equal(canceledBeforeExecution({ status: "completed", outcome: "canceled", started_at: "2026-12-01T10:00:00Z" }), false);
+    assert.equal(canceledBeforeExecution({ status: "evaluating", outcome: "canceled", started_at: null }), false);
   });
   it("formats an execution time in hours and minutes", () => { assert.equal(formatDuration(45), "45 sec"); assert.equal(formatDuration(125), "2 min 5 sec"); assert.equal(formatDuration(7500), "2 h 5 min"); });
   it("advises a reload only for a version conflict", () => {

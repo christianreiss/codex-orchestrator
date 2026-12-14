@@ -355,7 +355,8 @@ describe.skipIf(!handle)('durable workflows on real MySQL', { timeout: 30000 }, 
         },
         admin,
       );
-      expect(canceled).toMatchObject({ status: 'evaluating', outcome: 'canceled' });
+      // Canceled before execution: completed at once, no agent needed (D-21), also with messaging off.
+      expect(canceled).toMatchObject({ status: 'completed', outcome: 'canceled' });
       await settings.set('agent_messaging_enabled', '1');
       expect((await adminService.state()).unavailable_reason).toBeNull();
     } finally {
@@ -659,6 +660,29 @@ describe.skipIf(!handle)('durable workflows on real MySQL', { timeout: 30000 }, 
       { code: 'workflow_idempotency_conflict' },
     );
   });
+  it('reports a coordinator that is not connected and lists its run first (D-20)', async () => {
+    const { w, run } = await setup();
+    const later = await call('run_create', { workflow_id: w.workflow_id, title: 'Prepared later', inputs: {} }, admin);
+    runIds.push(later.run_id);
+    const order = async () => ((await service.runList({ workflow_id: w.workflow_id })) as Result).items.map((r: Result) => r.run_id);
+    expect(await service.runGet(run.run_id)).toMatchObject({ coordinator_connected: true, attention: null });
+    // No coordinator yet: nothing to report.
+    expect(await service.runGet(later.run_id)).toMatchObject({ coordinator_connected: null, attention: null });
+    expect(await order()).toEqual([later.run_id, run.run_id]);
+    try {
+      natives.get(a.session_id!)!.detach();
+      expect(await service.runGet(run.run_id)).toMatchObject({ coordinator_connected: false, attention: 'coordinator_not_connected' });
+      expect((await service.report(run.run_id)) as Result).toMatchObject({ coordinator_connected: false, attention: 'coordinator_not_connected' });
+      const listed = ((await service.runList({ workflow_id: w.workflow_id })) as Result).items;
+      expect(listed.map((r: Result) => r.run_id)).toEqual([run.run_id, later.run_id]);
+      expect(listed[0]).toMatchObject({ coordinator_connected: false, attention: 'coordinator_not_connected' });
+    } finally {
+      await connect(a.session_id!);
+    }
+    // Back: the plain order, and nothing to do.
+    expect(await service.runGet(run.run_id)).toMatchObject({ coordinator_connected: true, attention: null });
+    expect(await order()).toEqual([later.run_id, run.run_id]);
+  });
   it('holds the claim of a lost process, however long, until the coordinator removes that member', async () => {
     const { run } = await setup();
     await join(run.run_id);
@@ -746,13 +770,15 @@ describe.skipIf(!handle)('durable workflows on real MySQL', { timeout: 30000 }, 
     expect(listed.workflow_slug).toBe(report.workflow_slug);
     expect(w.workflow_id).toBe(report.workflow_id);
   });
-  it('lists the evaluation of a prepared cancellation as pending, not as not due', async () => {
+  it('lists a run canceled before execution as completed with a final evaluation, not as waiting for one (D-21)', async () => {
     const { w } = await setup();
     const pending = await call('run_create', { workflow_id: w.workflow_id, title: 'Prepared', inputs: {} }, admin);
     runIds.push(pending.run_id);
     await call('prepare_cancel', { run_id: pending.run_id, expected_run_version: 1, reason: 'Not needed' }, admin);
     const listed = ((await service.runList({})) as Result).items.find((r: Result) => r.run_id === pending.run_id);
-    expect(listed.evaluation).toMatchObject({ status: 'pending', applied_version: null });
+    expect(listed).toMatchObject({ status: 'completed', outcome: 'canceled', started_at: null, open_items: [] });
+    expect(listed.evaluation).toMatchObject({ status: 'final', applied_version: null });
+    expect(((await service.runList({ evaluation: 'pending' })) as Result).items.some((r: Result) => r.run_id === pending.run_id)).toBe(false);
   });
   it('retains evaluation drafts on version conflict and finalizes only one revision', async () => {
     const { w, run, finish } = await successRun();
@@ -1018,7 +1044,7 @@ describe.skipIf(!handle)('durable workflows on real MySQL', { timeout: 30000 }, 
       await connect(a.session_id!);
     }
   });
-  it('prepared cancellation remains evaluation-pending and archive retains history', async () => {
+  it('prepared cancellation completes without an evaluation and archive retains history', async () => {
     const { w } = await setup();
     const pending = await call(
       'run_create',
@@ -1031,7 +1057,7 @@ describe.skipIf(!handle)('durable workflows on real MySQL', { timeout: 30000 }, 
       { run_id: pending.run_id, expected_run_version: 1, reason: 'No longer required' },
       admin,
     );
-    expect(cancel.status).toBe('evaluating');
+    expect(cancel.status).toBe('completed');
     expect(cancel.outcome).toBe('canceled');
     await call(
       'archive',
@@ -1048,7 +1074,7 @@ describe.skipIf(!handle)('durable workflows on real MySQL', { timeout: 30000 }, 
       call('run_create', { workflow_id: w.workflow_id, title: 'Cannot run', inputs: {} }, admin),
     ).rejects.toMatchObject({ code: 'workflow_archived' });
     expect((await service.get(w.workflow_id)).status).toBe('archived');
-    expect(((await service.report(pending.run_id)) as Result).evaluation.status).toBe('pending');
+    expect(((await service.report(pending.run_id)) as Result).evaluation.status).toBe('final');
   });
   it('rejects actor spoofing fields and never exposes claim secrets through any read projection', async () => {
     const { w, run } = await setup();
@@ -1230,7 +1256,7 @@ describe.skipIf(!handle)('durable workflows on real MySQL', { timeout: 30000 }, 
     expect(complete.evaluation.draft.decision).toBe('no_change');
     expect((await service.get(first.w.workflow_id)).version).toBe(2);
   });
-  it('keeps invitation/member state separate and finalizes prepared cancellation through explicit recovery', async () => {
+  it('keeps invitation/member state separate and closes a prepared cancellation without recovery or evaluation', async () => {
     const hook: WorkflowCollaboration = {
       lock: async () => {},
       resolveTarget: async (_tx, id) => [a, b].find((actor) => actor.address_id === id)!,
@@ -1297,51 +1323,47 @@ describe.skipIf(!handle)('durable workflows on real MySQL', { timeout: 30000 }, 
         },
         admin,
       ),
-    ).rejects.toMatchObject({ code: 'workflow_agent_required' });
-    const recovered = (await collaborative.mutate(
-      'run_control',
-      {
-        client_request_id: randomUUID(),
-        run_id: prepared.run_id,
-        expected_run_version: cancel.version,
-        action: 'coordinator_recover',
-        target_address_id: a.address_id,
-        reason: 'Evaluate canceled preparation',
-      },
-      admin,
-    )) as Result;
-    const completed = (await collaborative.mutate(
-      'run_evaluate',
-      {
-        client_request_id: randomUUID(),
-        run_id: prepared.run_id,
-        expected_run_version: recovered.version,
-        coordinator_generation: recovered.coordinator.generation,
-        action: 'finalize',
-        expected_evaluation_version: 1,
-        evaluation: {
-          findings: [],
-          lessons: [],
-          decision: 'no_change',
-          reason: 'Canceled before execution; no workflow defect',
+    ).rejects.toMatchObject({ code: 'workflow_run_completed' });
+    // Nothing ran, so nothing is left to recover or evaluate (D-21): the run is closed.
+    expect(cancel).toMatchObject({ status: 'completed', outcome: 'canceled', started_at: null, open_items: [] });
+    await expect(
+      collaborative.mutate(
+        'run_control',
+        {
+          client_request_id: randomUUID(),
+          run_id: prepared.run_id,
+          expected_run_version: cancel.version,
+          action: 'coordinator_recover',
+          target_address_id: a.address_id,
+          reason: 'Evaluate canceled preparation',
         },
-      },
-      a,
-    )) as Result;
-    expect(completed).toMatchObject({ status: 'completed', outcome: 'canceled', started_at: null });
+        admin,
+      ),
+    ).rejects.toMatchObject({ code: 'workflow_run_completed' });
+    const read = (await service.runGet(prepared.run_id)) as Result;
+    expect(read.evaluation).toMatchObject({ status: 'final', version: 1, draft: { decision: 'no_change', reason: 'Canceled before execution' } });
     const snapshot = ((await service.report(prepared.run_id)) as Result).report;
     expect(snapshot.tasks.every((t: Result) => t.status === 'skipped' && t.skip_reason === 'run_ended')).toBe(
       true,
     );
+    expect(snapshot).toMatchObject({ outcome: 'canceled', evaluation: { version: 1, decision: 'no_change', reason: 'Canceled before execution', applied_version: null } });
   });
-  it('lets its coordinator cancel an unstarted preparation while preserving notes and evaluation', async () => {
+  it('lets its coordinator cancel an unstarted preparation, keeping its notes and closing it without an evaluation (D-21)', async () => {
     const { run } = await setup(document(), false);
     await call('run_note', { run_id: run.run_id, kind: 'note', text: 'Imported inventory remains available' });
     const fresh = await service.runGet(run.run_id) as Result;
     const canceled = await call('run_control', { run_id: run.run_id, expected_run_version: fresh.version,
       coordinator_generation: fresh.coordinator.generation, action: 'request_cancel', reason: 'Operator chose direct inventory' });
-    expect(canceled).toMatchObject({ status: 'evaluating', outcome: 'canceled', started_at: null });
-    expect(JSON.stringify(await service.events(run.run_id))).toContain('Imported inventory remains available');
+    expect(canceled).toMatchObject({ status: 'completed', outcome: 'canceled', started_at: null });
+    const events = JSON.stringify(await service.events(run.run_id));
+    expect(events).toContain('Imported inventory remains available');
+    expect(events).toContain('"before_execution":true');
+    // Its coordinator gets no evaluation to do.
+    await expect(call('run_evaluate', {
+      run_id: run.run_id, expected_run_version: canceled.version, coordinator_generation: fresh.coordinator.generation,
+      action: 'finalize', expected_evaluation_version: 1,
+      evaluation: { findings: [], lessons: [], decision: 'no_change', reason: 'Late' },
+    })).rejects.toMatchObject({ code: 'workflow_run_completed' });
   });
   it('clarifies partial typed inputs and follow-ups before versioned explicit approval', async () => {
     const doc = document();

@@ -19,7 +19,12 @@ export function formatDuration(seconds: number) {
   return h ? `${h} h ${m} min` : m ? `${m} min ${s} sec` : `${s} sec`;
 }
 /** The run list's evaluation column, from the evaluation row the server reports (null: none yet). */
-export function evaluationLabel(evaluation: { status?: string } | null | undefined, runStatus: string) {
+/** A run canceled before execution (D-21): completed, outcome canceled, never started. */
+export const canceledBeforeExecution = (run: { status: string; outcome: string | null; started_at?: string | null }): boolean =>
+  run.status === "completed" && run.outcome === "canceled" && !run.started_at;
+export function evaluationLabel(evaluation: { status?: string } | null | undefined, runStatus: string, neverStarted = false) {
+  // A run canceled before it ever started closes without an evaluation (D-21).
+  if (evaluation?.status === "final" && neverStarted) return "Not needed";
   if (evaluation?.status === "final") return "Finalized";
   if (evaluation?.status === "draft") return "Draft saved";
   if (evaluation?.status === "pending" || runStatus === "evaluating") return "Awaiting evaluation";

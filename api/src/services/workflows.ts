@@ -32,6 +32,7 @@ import {
   publish,
   requireAgent,
   runView,
+  coordinatorConnected,
   compactRunMutation,
   taskView,
   type Session,
@@ -56,6 +57,16 @@ function runLabels(state: OwnedState, run: { workflowId: string; workflowVersion
     workflow_slug: state.table('workflows').get(run.workflowId)?.slug ?? null,
     workflow_title: (state.table('workflowVersions').get(run.workflowVersionId)?.document as WorkflowDocument | undefined)?.title ?? null,
   };
+}
+/**
+ * The coordinator fact of the run reads (D-20): `coordinator_connected` (null
+ * without a coordinator or once completed) and `attention`, which names what the
+ * operator has to do: `coordinator_not_connected` while nobody can continue or
+ * evaluate the run.
+ */
+function coordinatorFacts(run: Parameters<typeof coordinatorConnected>[0]) {
+  const connected = coordinatorConnected(run);
+  return { coordinator_connected: connected, attention: connected === false ? 'coordinator_not_connected' as const : null };
 }
 function evaluationSummary(state: OwnedState, runId: string) {
   const e = state.table('workflowRunEvaluations').by('runId', runId)[0];
@@ -323,7 +334,7 @@ export class WorkflowsService {
             extra = await membership(ctx, run, input as MutationInput<'membership'>, this.deps.collaboration);
             break;
           case 'prepare_cancel':
-            await prepareCancel(ctx, run, input as MutationInput<'prepare_cancel'>);
+            await prepareCancel(ctx, run, input as MutationInput<'prepare_cancel'>, this.deps.collaboration);
             break;
           default:
             throw new NotFoundError('Workflow operation not found');
@@ -465,6 +476,7 @@ export class WorkflowsService {
         search: z.string().max(255).optional(),
       })
       .parse(body);
+    return withWorkflowRead(this.deps.db, async () => {
     const state=workflowState(this.deps.db);
     let memberRuns: string[] | undefined;
     if (input.agent_address_id) {
@@ -472,12 +484,16 @@ export class WorkflowsService {
       memberRuns = rows.map((m) => m.runId);
       if (!memberRuns.length) return { enabled: await this.isEnabled(), items: [], next_cursor: null };
     }
-    const rows=[...state.table('workflowRuns').all()].filter(r=>(!input.workflow_id||r.workflowId===input.workflow_id)&&(!input.status||r.status===input.status)&&(!input.evaluation||r.status===(input.evaluation==='pending'?'evaluating':'completed'))&&(!input.search||r.title.toLocaleLowerCase().includes(input.search.toLocaleLowerCase()))&&(!input.outcome||r.outcome===input.outcome)&&(!memberRuns||memberRuns.includes(r.id))).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)||a.id.localeCompare(b.id)).slice(input.cursor,input.cursor+input.limit+1);
+    const rows=[...state.table('workflowRuns').all()].filter(r=>(!input.workflow_id||r.workflowId===input.workflow_id)&&(!input.status||r.status===input.status)&&(!input.evaluation||r.status===(input.evaluation==='pending'?'evaluating':'completed'))&&(!input.search||r.title.toLocaleLowerCase().includes(input.search.toLocaleLowerCase()))&&(!input.outcome||r.outcome===input.outcome)&&(!memberRuns||memberRuns.includes(r.id))).map(r=>({r,facts:coordinatorFacts(r)}))
+      // Runs whose coordinator is not connected first (D-20): nobody can continue them until the
+      // operator assigns one. Then newest first, as before.
+      .sort((a,b)=>Number(b.facts.coordinator_connected===false)-Number(a.facts.coordinator_connected===false)||b.r.createdAt.localeCompare(a.r.createdAt)||a.r.id.localeCompare(b.r.id)).slice(input.cursor,input.cursor+input.limit+1);
     return {
       enabled: await this.isEnabled(),
-      items: rows.slice(0, input.limit).map((r) => ({ ...runView(r, this.baseUrl), ...runLabels(state, r), evaluation: evaluationSummary(state, r.id) })),
+      items: rows.slice(0, input.limit).map(({ r, facts }) => ({ ...runView(r, this.baseUrl), ...runLabels(state, r), ...facts, evaluation: evaluationSummary(state, r.id) })),
       next_cursor: rows.length > input.limit ? input.cursor + input.limit : null,
     };
+    });
   }
   async runGet(runId: string, body: unknown = {}) {
     const options = pageSchema
@@ -485,6 +501,7 @@ export class WorkflowsService {
       .parse(body);
     if (options.task_id) return this.taskDetail(runId, options.task_id, options);
     if (options.section === 'events') return this.events(runId, options);
+    return withWorkflowRead(this.deps.db, async () => {
     const state=workflowState(this.deps.db);
     const run=state.table('workflowRuns').get(runId);
     if (!run) throw new NotFoundError('Run not found', 'workflow_run_not_found');
@@ -500,6 +517,7 @@ export class WorkflowsService {
       enabled: await this.isEnabled(),
       ...runView(run, this.baseUrl),
       ...runLabels(state, run),
+      ...coordinatorFacts(run),
       server_time: now,
       task_counts: taskCounts(state.table('workflowRunTasks').by('runId',runId)),
       last_control: await this.lastControl(run),
@@ -526,6 +544,7 @@ export class WorkflowsService {
           }
         : null,
     };
+    });
   }
   /** The latest operator or coordinator pause/block while the run still waits on it; the reason lives in the event. */
   private async lastControl(run: { id: string; status: string }) {
