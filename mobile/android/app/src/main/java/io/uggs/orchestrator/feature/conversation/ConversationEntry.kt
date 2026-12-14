@@ -41,6 +41,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -198,8 +199,10 @@ private fun ConversationScreen(vm: ConversationViewModel, nav: AppNavigator, inP
         // The composer stays while the first load fails: sends queue in the outbox as they do offline.
         if (ui.body == BodyState.Ready || ui.body == BodyState.Loading || ui.body is BodyState.Failed) {
             StaleStrip(ui, onRetry = vm::refresh)
-            ui.decision?.let { DecisionBar(it, vm, ui.composer.answering, focus) }
-            Composer(ui, vm, media, focus, onAttach = { sheet = Sheet.Attach }, Modifier.padding(bottom = padding.calculateBottomPadding()))
+            ComposerFirst(
+                decision = ui.decision?.let { decision -> { DecisionBar(decision, vm, ui.composer.answering, focus) } },
+                composer = { Composer(ui, vm, media, focus, onAttach = { sheet = Sheet.Attach }, Modifier.padding(bottom = padding.calculateBottomPadding())) },
+            )
         } else Box(Modifier.padding(bottom = padding.calculateBottomPadding()))
     }
 
@@ -415,5 +418,26 @@ private fun ConversationSkeleton() {
         }
         Spacer(Modifier.height(Space.s3))
         line(0.85f); line(0.65f)
+    }
+}
+
+/**
+ * The decision bar above the composer, with the composer measured first: a Column hands out space in
+ * declaration order, so in a short window (a tablet in landscape at large text with the keyboard up) the bar's
+ * 40 % share left the composer a 14 dp sliver. The composer keeps its whole height; the bar gets what is left,
+ * still within its own cap, and scrolls its question inside (its choices stay pinned).
+ */
+@Composable
+private fun ComposerFirst(decision: (@Composable () -> Unit)?, composer: @Composable () -> Unit) {
+    Layout(contents = listOf(decision ?: {}, composer)) { (bar, field), constraints ->
+        val loose = constraints.copy(minHeight = 0)
+        val fields = field.map { it.measure(loose) }
+        val fieldHeight = fields.sumOf { it.height }
+        val bars = bar.map { it.measure(loose.copy(maxHeight = (constraints.maxHeight - fieldHeight).coerceAtLeast(0))) }
+        val width = if (constraints.hasBoundedWidth) constraints.maxWidth else (fields + bars).maxOfOrNull { it.width } ?: 0
+        layout(width, (bars.sumOf { it.height } + fieldHeight).coerceIn(constraints.minHeight, constraints.maxHeight)) {
+            var y = 0
+            (bars + fields).forEach { it.placeRelative(0, y); y += it.height }
+        }
     }
 }

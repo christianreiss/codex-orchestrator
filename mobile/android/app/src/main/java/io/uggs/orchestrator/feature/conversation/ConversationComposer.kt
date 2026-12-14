@@ -88,6 +88,11 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -212,12 +217,27 @@ internal fun DecisionBar(decision: DecisionUi, vm: ConversationViewModel, answer
         // Only the question scrolls (a fade at each edge that hides text says there is more, AN7 R1-23); "Show question", the choices,
         // "Type an answer" and the plan button stay pinned below it, so they are on screen with a long question and
         // the keyboard open (FR-34). The pinned part is measured first and takes what it needs of the cap.
-        Column(Modifier.padding(Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+        BoxWithConstraints {
+        // A short window (a tablet in landscape at large text with the keyboard up, where the composer keeps its
+        // whole height first) has no room for the heading on its own line: the label moves into the question's
+        // first line and the padding shrinks, so the question still shows beside its choices.
+        val headingLabel = stringResource(R.string.chat_decision_heading)
+        val full = with(density) {
+            Space.s4 * 2 + MaterialTheme.typography.sectionHeader.lineHeight.toDp() + MaterialTheme.typography.bodyLarge.lineHeight.toDp() * 2 + Space.s2 * 2 + Size.TouchMin
+        }
+        val compact = decision.question.isNotBlank() && maxHeight < full
+        Column(Modifier.padding(horizontal = Space.s4, vertical = if (compact) Space.s2 else Space.s4).testTag(if (compact) "decision-compact" else "decision-full"),
+            verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             if (decision.promptId.isNotBlank()) {
                 Column(Modifier.weight(1f, fill = false).scrollFades(scroll, tone.container).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
-                    Text(stringResource(R.string.chat_decision_heading), Modifier.semantics { heading() }, style = MaterialTheme.typography.sectionHeader)
+                    if (!compact) Text(headingLabel, Modifier.semantics { heading() }, style = MaterialTheme.typography.sectionHeader)
                     if (decision.question.isNotBlank()) {
-                        Text(decision.question, style = MaterialTheme.typography.bodyLarge, maxLines = if (expanded) Int.MAX_VALUE else 2,
+                        val text = if (!compact) AnnotatedString(decision.question) else buildAnnotatedString {
+                            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(headingLabel) }
+                            append("  ")
+                            append(decision.question)
+                        }
+                        Text(text, style = MaterialTheme.typography.bodyLarge, maxLines = if (expanded) Int.MAX_VALUE else 2,
                             overflow = TextOverflow.Ellipsis, onTextLayout = { if (!expanded) overflow = it.hasVisualOverflow })
                     }
                 }
@@ -256,6 +276,7 @@ internal fun DecisionBar(decision: DecisionUi, vm: ConversationViewModel, answer
                     Text(stringResource(R.string.chat_approve_plan))
                 }
             }
+        }
         }
     }
 }

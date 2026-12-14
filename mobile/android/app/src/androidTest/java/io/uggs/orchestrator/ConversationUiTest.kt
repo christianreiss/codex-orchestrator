@@ -434,6 +434,12 @@ class ConversationUiTest {
         val bar = compose.onNodeWithTag("decision-bar").fetchSemanticsNode().boundsInWindow
         Assert.assertTrue("the bar is ${bar.height} px high, the keyboard leaves $keyboard px", bar.height <= keyboard * 0.4f + slack)
         assertAboveKeyboard("composer-field", "answer-chip")
+        // The composer keeps its whole height in a short window (a tablet in landscape at font 2 squeezed it to 14 dp).
+        val touchMin = context.resources.displayMetrics.density * 48 - 1
+        for (tag in listOf("composer-field", "composer-send")) {
+            val h = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().size.height
+            Assert.assertTrue("$tag is $h px high, a touch target needs $touchMin", h >= touchMin)
+        }
         // Typing folds the question to its first two lines, from its first word, with the way back in (AN7 R1-23).
         compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("decision-toggle") and hasText(string(R.string.chat_show_question), substring = true)).fetchSemanticsNodes().isNotEmpty() }
         compose.onNode(hasText("Step 1: check", substring = true) and hasAnyAncestor(hasTestTag("decision-bar")), useUnmergedTree = true).assertIsDisplayed()
