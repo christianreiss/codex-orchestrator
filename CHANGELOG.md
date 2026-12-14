@@ -1,6 +1,6 @@
-# 2026-12-13
+# 2026-12-14
 
-**Later the same day: server and cxx 0.9.255**
+**Server and cxx 0.9.255**
 
 - **Engines:**
   - The runner image runs Claude Code 2.1.346, Grok Build 1.0.112 and Kimi Code 2.10.0. Codex stays at 0.177.3; 0.177.4 changed only its terminal UI. The Claude refresh request was re-checked offline against a local mock and is unchanged.
@@ -21,6 +21,8 @@
   - `agent_reply` states one rule for answering coordination messages.
   - Supervisor reminders no longer ask for a result on work that can no longer take one. They point to `agent_send` and stop once the worker has sent the outcome.
 - **Model tiers:** a Codex or Claude model added to the registry from now on takes its family's tier when you have placed that family and all its older members share one tier, instead of its registry tier. The console shows it as inherited, and you can still place it yourself. Models that exist today, GPT-6.3 Astra included, keep their current tier, and an existing model you left unplaced counts at that tier.
+
+# 2026-12-13
 
 **Later the same day: server and cxx 0.9.254**
 
