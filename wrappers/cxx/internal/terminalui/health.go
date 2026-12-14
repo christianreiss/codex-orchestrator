@@ -20,7 +20,7 @@ const (
 type HealthDot struct {
 	Name    string // "api", "auth", "skills", "mcp", "runner"
 	Tone    Tone
-	Updated bool // true => render an "updated this run" marker (⬆)
+	Updated bool // true => render an "updated this run" marker (↑)
 }
 
 // PrintHealthRow renders a shape-and-colour encoded health summary. Colour is

@@ -208,7 +208,7 @@ func buildPacedBar(caps Caps, pct, width int, elapsed float64, atLimit bool) str
 	return bar.String()
 }
 
-// QuotaReasonRow prints a ⚠ or ⛔ note line in yellow/red.
+// PrintQuotaReason prints a warning (!) or failure (×) note line in its tone.
 func PrintQuotaReason(w io.Writer, caps Caps, sym, text string, tone Tone) {
 	col := tonePalette(caps, tone)
 	icon := sym

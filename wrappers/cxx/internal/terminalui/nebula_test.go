@@ -18,8 +18,8 @@ func nebulaTestCaps(columns int, profile colorprofile.Profile) Caps {
 		Palette:   richPalette(profile),
 		BannerSym: BannerGlyphs{
 			BoxTL: "╭", BoxTR: "╮", BoxBL: "╰", BoxBR: "╯", BoxH: "─", BoxV: "│",
-			BarFill: "━", BarEmpty: "─", DotOK: "●", DotWarn: "●", DotFail: "●", DotUp: "⬆",
-			IconOK: "✅", IconWarn: "⚠", IconFail: "⛔", IconSpark: "⚡",
+			BarFill: "━", BarEmpty: "─", DotOK: "●", DotWarn: "●", DotFail: "●", DotUp: "↑",
+			IconOK: "✓", IconWarn: "!", IconFail: "×",
 		},
 	}
 }

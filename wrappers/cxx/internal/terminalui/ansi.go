@@ -75,24 +75,23 @@ type Caps struct {
 
 // BannerGlyphs swaps the box/bar glyphs to ASCII on dumb terminals.
 type BannerGlyphs struct {
-	Fill      string // █
-	Empty     string // ░
-	BoxTL     string // ╭
-	BoxTR     string // ╮
-	BoxBL     string // ╰
-	BoxBR     string // ╯
-	BoxH      string // ─
-	BoxV      string // │
-	BarFill   string // █
-	BarEmpty  string // ░
-	DotOK     string // ●
-	DotWarn   string // ●
-	DotFail   string // ●
-	DotUp     string // ⬆ (this run synced)
-	IconOK    string // ✅
-	IconWarn  string // ⚠
-	IconFail  string // ⛔
-	IconSpark string // ⚡
+	Fill     string // █
+	Empty    string // ░
+	BoxTL    string // ╭
+	BoxTR    string // ╮
+	BoxBL    string // ╰
+	BoxBR    string // ╯
+	BoxH     string // ─
+	BoxV     string // │
+	BarFill  string // █
+	BarEmpty string // ░
+	DotOK    string // ●
+	DotWarn  string // ●
+	DotFail  string // ●
+	DotUp    string // ↑ (this run synced)
+	IconOK   string // ✓ (ASCII ok)
+	IconWarn string // ! (ASCII warn)
+	IconFail string // × (ASCII FAIL)
 }
 
 // forceMinimal is the process-wide --minimal switch. The flag is parsed once
@@ -181,8 +180,8 @@ func detectTerminalCaps(fd int, adminTheme string) Caps {
 		BoxTL: "╭", BoxTR: "╮", BoxBL: "╰", BoxBR: "╯", BoxH: "─", BoxV: "│",
 		BarFill: "━", BarEmpty: "─",
 		DotOK: "●", DotWarn: "●", DotFail: "●",
-		DotUp:  "⬆",
-		IconOK: "✅", IconWarn: "⚠", IconFail: "⛔", IconSpark: "⚡",
+		DotUp:  "↑",
+		IconOK: "✓", IconWarn: "!", IconFail: "×",
 	}
 	if dumb || !utf8 {
 		g = BannerGlyphs{
@@ -191,7 +190,7 @@ func detectTerminalCaps(fd int, adminTheme string) Caps {
 			BarFill: "#", BarEmpty: "-",
 			DotOK: "*", DotWarn: "*", DotFail: "*",
 			DotUp:  "^",
-			IconOK: "OK", IconWarn: "WARN", IconFail: "FAIL", IconSpark: "S",
+			IconOK: "ok", IconWarn: "warn", IconFail: "FAIL",
 		}
 	}
 

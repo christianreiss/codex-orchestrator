@@ -25,8 +25,8 @@ func goldenCaps(columns int, colour bool) Caps {
 			Fill: "█", Empty: "░",
 			BoxTL: "╭", BoxTR: "╮", BoxBL: "╰", BoxBR: "╯", BoxH: "─", BoxV: "│",
 			BarFill: "━", BarEmpty: "─",
-			DotOK: "●", DotWarn: "●", DotFail: "●", DotUp: "⬆",
-			IconOK: "✅", IconWarn: "⚠", IconFail: "⛔", IconSpark: "⚡",
+			DotOK: "●", DotWarn: "●", DotFail: "●", DotUp: "↑",
+			IconOK: "✓", IconWarn: "!", IconFail: "×",
 		},
 	}
 	if colour {
