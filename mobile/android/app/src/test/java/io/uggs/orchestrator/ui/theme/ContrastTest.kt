@@ -79,6 +79,9 @@ class ContrastTest {
     /** The warning-class and danger-class colours: a persona must stay apart from them under colour-vision deficiency too. */
     private fun PaletteScheme.alarms() = linkedMapOf("attention" to attention, "warning" to warning, "error" to error)
 
+    /** Success, primary (links, "Working") and the muted inks: a persona must not collapse onto them under colour-vision deficiency. */
+    private fun PaletteScheme.quiet() = linkedMapOf("ok" to ok, "primary" to primary, "idle" to idle, "onSurfaceVariant" to onSurfaceVariant, "outline" to outline)
+
     /** Every tier an avatar or logo is drawn on: the six surfaces and the selected-row tint. */
     private fun PaletteScheme.tiers() = surfaces + secondaryContainer
 
@@ -153,6 +156,18 @@ class ContrastTest {
         }
     }
 
+    @Test fun underColourVisionDeficiencyEveryEngineStaysApartFromSuccessPrimaryAndMutedInk() {
+        // Claude's old violet against primary under deuteranopia was 1.1 (review 2, P1-11).
+        assertTrue(Contrast.worstCvdDeltaE(0xFFB486F3, Palette.Dark.primary) < 2.0)
+        schemes().forEach { (theme, pair) ->
+            val (scheme, personas) = pair
+            val quiet = personas.all().flatMap { (engine, colour) ->
+                scheme.quiet().map { (other, value) -> "$theme $engine vs $other" to Contrast.worstCvdDeltaE(colour, value) }
+            }.filter { it.second < CVD_QUIET_MIN }
+            assertTrue("engine colours under CVD ΔE $CVD_QUIET_MIN from success, primary or muted ink: $quiet", quiet.isEmpty())
+        }
+    }
+
     @Test fun everyEngineColourReachesThreeToOneOnEveryTierAlsoAsALogoOnItsOwnTint() {
         schemes().forEach { (theme, pair) ->
             val (scheme, personas) = pair
@@ -166,14 +181,14 @@ class ContrastTest {
     }
 
     @Test fun grokMarginsAreRecorded() {
-        // Grok re-picked (#78794E light, #9B9931 dark); the margins of the decision, measured on this app's tokens.
+        // Grok light re-picked again (#78775E; dark #9B9931 unchanged) for the success floor; the margins, measured on this app's tokens.
         val (light, dark) = Palette.Light to Palette.Dark
         val lg = Palette.Engine.LIGHT.grok; val dg = Palette.Engine.DARK.grok
-        assertEquals(3.10, light.tiers().minOf { Contrast.ratio(lg, over(lg, it, Palette.ENGINE_TINT_ALPHA)) }, 0.01)
+        assertEquals(3.12, light.tiers().minOf { Contrast.ratio(lg, over(lg, it, Palette.ENGINE_TINT_ALPHA)) }, 0.01)
         assertEquals(3.28, dark.tiers().minOf { Contrast.ratio(dg, over(dg, it, Palette.ENGINE_TINT_ALPHA)) }, 0.01)
-        assertEquals(17.66, Contrast.deltaE2000(lg, light.warning), 0.05)
+        assertEquals(19.07, Contrast.deltaE2000(lg, light.warning), 0.05)
         assertEquals(18.89, Contrast.deltaE2000(dg, dark.warning), 0.05)
-        assertEquals(10.86, light.alarms().values.minOf { Contrast.worstCvdDeltaE(lg, it) }, 0.05)
+        assertEquals(15.06, light.alarms().values.minOf { Contrast.worstCvdDeltaE(lg, it) }, 0.05)
         assertEquals(12.52, dark.alarms().values.minOf { Contrast.worstCvdDeltaE(dg, it) }, 0.05)
         // Before the re-pick: Android's own olive against its warning amber, protanopia (dark) 0.90.
         assertTrue(Contrast.deltaE2000(0xFFC0CA48, 0xFFF2C14E, Contrast.Cvd.Protan) < 1.0)
@@ -182,9 +197,10 @@ class ContrastTest {
     private companion object {
         const val CVD_ALARM_MIN = 8.0
         const val CVD_PERSONA_MIN = 6.0
+        const val CVD_QUIET_MIN = 6.0
         val CONTRACT = mapOf(
-            "light" to linkedMapOf("codex" to 0xFF0E7C86, "claude" to 0xFF7A35B6, "grok" to 0xFF78794E, "kimi" to 0xFF9C1C6B),
-            "dark" to linkedMapOf("codex" to 0xFF2CC3CE, "claude" to 0xFFB486F3, "grok" to 0xFF9B9931, "kimi" to 0xFFDF86BB),
+            "light" to linkedMapOf("codex" to 0xFF007C8F, "claude" to 0xFF6F2E9E, "grok" to 0xFF78775E, "kimi" to 0xFF9D155E),
+            "dark" to linkedMapOf("codex" to 0xFF3FC4DE, "claude" to 0xFF9D74FB, "grok" to 0xFF9B9931, "kimi" to 0xFFCD79C2),
         )
     }
 }

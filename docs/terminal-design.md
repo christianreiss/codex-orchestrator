@@ -112,17 +112,17 @@ The values are the dark column of `docs/contracts/status-terms.json` (`personas`
 
 | Persona | Terminal (dark) | Canvas / surface / active surface | ΔE2000 to success / warning / destructive / primary / muted |
 | --- | --- | --- | --- |
-| Codex teal | `#2CC3CE` | 9.02 / 8.30 / 6.62 | 29.0 / 44.1 / 67.3 / 23.9 / 26.6 |
-| Claude violet | `#B486F3` | 7.03 / 6.47 / 5.16 | 51.8 / 60.0 / 31.2 / 23.3 / 17.1 |
+| Codex teal | `#3FC4DE` | 9.35 / 8.60 / 6.86 | 35.4 / 46.2 / 62.4 / 19.4 / 25.7 |
+| Claude violet | `#9D74FB` | 5.82 / 5.35 / 4.27 | 54.6 / 63.9 / 34.2 / 22.3 / 18.4 |
 | Grok olive | `#9B9931` | 6.43 / 5.92 / 4.72 | 23.7 / 20.9 / 44.5 / 59.3 / 38.4 |
-| Kimi magenta | `#DF86BB` | 7.60 / 7.00 / 5.58 | 72.9 / 51.1 / 18.2 / 36.2 / 22.8 |
+| Kimi magenta | `#CD79C2` | 6.54 / 6.02 / 4.80 | 76.4 / 56.1 / 22.7 / 34.5 / 20.6 |
 
-Between personas the closest pair is Claude and Kimi at ΔE 16.7; all other pairs are 37 or more. `persona_palette_test.go` holds the constraint set the console and the phone app share:
+Between personas the closest pair is Claude and Kimi at ΔE 16.1; all other pairs are 34 or more. `persona_palette_test.go` holds the constraint set the console and the phone app share:
 
 - every persona equals the contract's dark value (`TestPersonaPaletteEqualsTheContract` compares with the file whenever it is in the tree);
 - at least 4.5:1 on the canvas and 3:1 on every surface it is drawn on;
 - ΔE2000 15 or more from success, warning, destructive, primary, the muted ink, the text colour and every other persona;
-- under a colour-vision simulation (Machado, Oliveira and Fernandes 2009, severity 1.0, protan, deutan and tritan, linear RGB, clamped) ΔE2000 8 or more from warning and destructive and 6 or more between personas. The thinnest margins are Kimi to destructive under tritanopia (8.6), Codex to Kimi under deuteranopia (6.6), Grok to destructive under deuteranopia (10.1) and Grok to warning under protanopia (13.0).
+- under a colour-vision simulation (Machado, Oliveira and Fernandes 2009, severity 1.0, protan, deutan and tritan, linear RGB, clamped) ΔE2000 8 or more from warning and destructive, and 6 or more from success, primary, the muted ink and the other personas. The thinnest margins are Claude to primary under deuteranopia (6.2; the earlier violet `#B486F3` measured 1.1 there), Kimi to the muted ink under deuteranopia (6.3), Codex to Kimi under deuteranopia (6.4), Codex to success under tritanopia (6.7) and Grok to destructive under deuteranopia (10.1).
 
 The arithmetic is pinned by Sharma, Wu and Dalal's test pairs 1, 2, 7 and 11 and by the simulation anchor `#C4C84A` against `#FABD42` under protanopia, 0.82 (the old Grok olive, which collided with the warning amber).
 

@@ -1,5 +1,5 @@
 {
-  "description": "One status vocabulary and one engine palette for the web console, the Android app and the terminal (cxx), beside agent-states.json, which keeps the agent and delivery words. Direction B of the phase 6 design review: every surface opens with one verdict sentence and states its facts in the same order (`fact_order`). Texts are sentence case; `glyph` and `tone` are semantic names (tick, warning, cross; success, warning, danger, info, muted), not icon or token names. Persona hexes are the per-theme engine identity colours and the single source for every client: the console, the Android app and the terminal render exactly these hexes and test against this file; a future client that cannot render an exact hex may differ by at most CIEDE2000 5. Each one must stay >= 3:1 on every surface it is drawn on; >= 15 (CIEDE2000) from every status colour, every quiet ink, the body text and the other personas; and, under simulated protanopia, deuteranopia and tritanopia (Machado, Oliveira and Fernandes 2009, severity 1, on linear RGB clamped to [0,1]), >= 8 from every warning and danger colour and >= 6 from the other personas. Operator rule C1: a glyph or a warning tone appears only where the operator must act, so the normal state (Online), states that resolve themselves (Offline, open access, a hot pace) and requests the policy makes itself are plain words or muted.",
+  "description": "One status vocabulary and one engine palette for the web console, the Android app and the terminal (cxx), beside agent-states.json, which keeps the agent and delivery words. Direction B of the phase 6 design review: every surface opens with one verdict sentence and states its facts in the same order (`fact_order`). Texts are sentence case; `glyph` and `tone` are semantic names (tick, warning, cross; success, warning, danger, info, muted), not icon or token names. Persona hexes are the per-theme engine identity colours and the single source for every client: the console, the Android app and the terminal render exactly these hexes and test against this file; a future client that cannot render an exact hex may differ by at most CIEDE2000 5. Each one must stay >= 3:1 on every surface it is drawn on; >= 15 (CIEDE2000) from every status colour, every quiet ink, the body text and the other personas; and, under simulated protanopia, deuteranopia and tritanopia (Machado, Oliveira and Fernandes 2009, severity 1, on linear RGB clamped to [0,1]), >= 8 from every warning and danger colour and >= 6 from success, primary, every muted ink and the other personas. Operator rule C1: a glyph or a warning tone appears only where the operator must act, so the normal state (Online), states that resolve themselves (Offline, open access, a hot pace) and requests the policy makes itself are plain words or muted.",
   "version": 1,
   "fact_order": ["verdict", "needs_you", "quota", "activity"],
   "glyphs": {
@@ -8,10 +8,10 @@
     "cross": { "unicode": "×", "ascii": "X", "tone": "danger" }
   },
   "personas": {
-    "codex": { "name": "Codex", "light": "#0e7c86", "dark": "#2cc3ce", "hue": "teal" },
-    "claude": { "name": "Claude", "light": "#7a35b6", "dark": "#b486f3", "hue": "violet" },
-    "grok": { "name": "Grok", "light": "#78794e", "dark": "#9b9931", "hue": "olive" },
-    "kimi": { "name": "Kimi Code", "light": "#9c1c6b", "dark": "#df86bb", "hue": "magenta" }
+    "codex": { "name": "Codex", "light": "#007c8f", "dark": "#3fc4de", "hue": "teal" },
+    "claude": { "name": "Claude", "light": "#6f2e9e", "dark": "#9d74fb", "hue": "violet" },
+    "grok": { "name": "Grok", "light": "#78775e", "dark": "#9b9931", "hue": "olive" },
+    "kimi": { "name": "Kimi Code", "light": "#9d155e", "dark": "#cd79c2", "hue": "magenta" }
   },
   "groups": {
     "attention": {

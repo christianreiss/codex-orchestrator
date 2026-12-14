@@ -112,7 +112,7 @@ function cvdDeltaE(a: string, b: string): { value: number; kind: Deficiency } {
  * other personas (gate 15); the worst simulated deficiency against warning and danger (gate 8) and
  * against the other personas (gate 6).
  */
-const GROK_MARGINS = { light: { contrast: 3.8, normal: 17.8, cvdStatus: 10.4, cvdPersonas: 20.3 }, dark: { contrast: 4.8, normal: 20.9, cvdStatus: 10.1, cvdPersonas: 15.7 } };
+const GROK_MARGINS = { light: { contrast: 3.9, normal: 19.7, cvdStatus: 14.5, cvdPersonas: 14.8 }, dark: { contrast: 4.8, normal: 20.9, cvdStatus: 10.1, cvdPersonas: 18.8 } };
 describe("colour arithmetic shared with the Android and terminal palette tests", () => {
   it("matches Sharma, Wu and Dalal's CIEDE2000 test pairs 1, 2, 7 and 11", () => {
     const pairs: Array<[Lab, Lab, number]> = [
@@ -201,7 +201,7 @@ describe("neutral theme contrast", () => {
       }
     }
   });
-  it("keeps every persona apart from warning and danger (>= 8) and from each other (>= 6) under colour-vision deficiency", (t) => {
+  it("keeps every persona apart from warning and danger (>= 8), from success, primary and quiet ink (>= 6) and from each other (>= 6) under colour-vision deficiency", (t) => {
     for (const [mode, tokens] of Object.entries({ light, dark })) {
       for (const persona of PERSONAS) {
         const value = tokenHex(tokens[`persona-${persona}`]!);
@@ -213,16 +213,19 @@ describe("neutral theme contrast", () => {
           const { value: d, kind } = cvdDeltaE(value, tokenHex(tokens[`persona-${other}`]!));
           assert.ok(d >= 6, `${mode} ${persona} vs ${other} (${kind}): ΔE ${d.toFixed(1)} < 6`);
         }
-        // Not gated (personas never carry status alone: glyph and word rule); logged for review.
+        // Success, the primary (link and "Working") blue and the quiet inks: a persona beside a link or a
+        // muted word must not collapse onto it (review 2, P1-11: Claude dark vs primary was 1.1, deutan).
         for (const [name, other] of [["success", tokens.success!], ["primary", tokens.primary!], ...quietInks(mode, tokens)] as Array<[string, string]>) {
           const { value: d, kind } = cvdDeltaE(value, tokenHex(other));
           t.diagnostic(`${mode} ${persona} vs ${name}: CVD ΔE ${d.toFixed(1)} (${kind})`);
+          assert.ok(d >= 6, `${mode} ${persona} vs ${name} (${kind}): ΔE ${d.toFixed(1)} < 6`);
         }
       }
     }
   });
-  it("records the margins of the chosen Grok pair (#78794E light, #9B9931 dark)", () => {
-    // Computed 2026-12-14 with this file's arithmetic; a later token change that eats a margin fails here.
+  it("records the margins of the chosen Grok pair (#78775E light, #9B9931 dark)", () => {
+    // Computed 2026-12-14 with this file's arithmetic (light re-picked for the success floor, review 2
+    // P1-11); a later token change that eats a margin fails here.
     const grok = { light: light["persona-grok"]!, dark: dark["persona-grok"]! };
     const margins = Object.fromEntries(Object.entries(grok).map(([mode, value]) => {
       const tokens = mode === "light" ? light : dark;
