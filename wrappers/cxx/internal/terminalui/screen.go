@@ -50,6 +50,10 @@ type ScreenInput struct {
 
 	ResultLabel string
 	ResultTone  Tone
+	// ActionPath is a file the result tells the user to repair. It is printed
+	// whole on its own line after the card ("path | …" in the compact form),
+	// never ellipsized or split inside the frame, so it can be copied.
+	ActionPath string
 	Theme       string
 	// Animate asks for the warp-in entrance. Only interactive launches set
 	// it; it still needs the nebula skin, a terminal on stdin and no opt-out.
@@ -324,6 +328,9 @@ func printBootScreen(w io.Writer, in ScreenInput, caps Caps) {
 		renderToneTextLimited(c, resultTone, in.ResultLabel, 3)
 	}
 	c.bottom()
+	if path := CleanInline(in.ActionPath); path != "" {
+		fmt.Fprintln(w, "Path: "+path)
+	}
 }
 
 // concurrentResultAlreadyShown avoids repeating the exact pause explanation in
@@ -582,6 +589,9 @@ func printMinimalScreen(w io.Writer, in ScreenInput, caps Caps) {
 	}
 	if in.ResultLabel != "" {
 		printPlainLineLimited(w, caps, "result | "+PlainInline(in.ResultLabel), 3)
+	}
+	if path := PlainInline(in.ActionPath); path != "" {
+		printPlainLine(w, caps, "path | "+path)
 	}
 }
 

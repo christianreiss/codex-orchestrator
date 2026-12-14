@@ -108,3 +108,25 @@ func TestMinimalRecordsAreNeverWrapped(t *testing.T) {
 		}
 	}
 }
+
+// A path the user is told to repair is printed whole after the card, never
+// ellipsized or split inside the frame (FR-11).
+func TestActionPathIsPrintedWholeAfterTheCard(t *testing.T) {
+	path := "/home/someone/" + strings.Repeat("deeply-nested-directory/", 6) + "clx.json"
+	in := ScreenInput{Prefix: "clx", EngineName: "claude", Dots: []HealthDot{{Name: "config", Tone: ToneFail}},
+		ResultLabel: "config=unreadable. Reinstall or repair the signed wrapper config, then run `clx status` again.",
+		ResultTone:  ToneFail, ActionPath: path}
+
+	var rich bytes.Buffer
+	printBootScreen(&rich, in, goldenCaps(80, true))
+	lines := strings.Split(strings.TrimSuffix(StripANSI(rich.String()), "\n"), "\n")
+	if got := lines[len(lines)-1]; got != "Path: "+path {
+		t.Fatalf("last line = %q, want the whole path after the card:\n%s", got, StripANSI(rich.String()))
+	}
+
+	var plain bytes.Buffer
+	printMinimalScreen(&plain, in, MinimalCaps(goldenCaps(40, false)))
+	if !strings.Contains(plain.String(), "\npath | "+path+"\n") {
+		t.Fatalf("minimal output lost the whole path:\n%s", plain.String())
+	}
+}

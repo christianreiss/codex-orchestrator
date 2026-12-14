@@ -780,7 +780,7 @@ func TestUnreadableConfigCommandsAreStructuredActionableAndSanitized(t *testing.
 			t.Fatalf("status exit = %d, want 1; stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 		}
 		out := stdout.String()
-		for _, want := range []string{"cdx | status=blocked", "health | config=fail", "config=unreadable", "cdx status"} {
+		for _, want := range []string{"cdx | status=blocked", "health | config=fail", "config=unreadable", "cdx status", "\npath | /"} {
 			if !strings.Contains(out, want) {
 				t.Fatalf("blocked status missing %q:\n%s", want, out)
 			}

@@ -1079,7 +1079,8 @@ func configLoadFailure(sub, engine, path, wrapperVersion string, loadErr error, 
 			Dots: []ui.HealthDot{
 				{Name: "config", Tone: ui.ToneFail},
 			},
-			ResultLabel: fmt.Sprintf("config=unreadable. Reinstall or repair the signed wrapper config, then run `%s status` again. Path: %s. Cause: %s.", engine, configPath, detail),
+			ResultLabel: fmt.Sprintf("config=unreadable. Reinstall or repair the signed wrapper config, then run `%s status` again. Cause: %s.", engine, detail),
+			ActionPath:  path,
 			ResultTone:  ui.ToneFail,
 		}
 		if minimal {

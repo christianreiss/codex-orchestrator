@@ -440,7 +440,9 @@ ASCII with local-to-target versions. The measured exit footer uses the real
 process exit, duration, Claude version, and auth-upload result; an auth failure
 cannot hide under a green exit-zero headline. Dynamic values are terminal-
 control stripped and width-bounded. Boot/status result text is capped at three
-rendered lines on a terminal. The compact status form is one record per
+rendered lines on a terminal; a file the result asks the user to repair is
+printed whole after the card as `Path: …` (`path | …` in the compact form).
+The compact status form is one record per
 physical line: redirects and `--minimal` never wrap a record, and only a dumb
 terminal display wraps it with indented continuation lines. Narrow update rows
 retain the outcome before version
