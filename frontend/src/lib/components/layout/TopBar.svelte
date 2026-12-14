@@ -57,9 +57,10 @@
     const fleet = insecureSummary.data?.fleet_window;
     return fleet?.open ? (fleet.until ?? null) : null;
   });
-  // The end as a local clock time ("Fleet open until 14:30 CET"), not a countdown (D-14); the
-  // date joins it when the window ends on another day. The chip leaves at that instant even if
-  // the summary has not been refetched yet.
+  // The end as a local clock time ("Fleet open until 14:30"), not a countdown (D-14); the date
+  // joins it when the window ends on another day. The visible words leave the zone out to keep
+  // the bar on one row; the name and title keep it. The chip leaves at that instant even if the
+  // summary has not been refetched yet.
   let fleetWindowEnded = $state(false);
   $effect(() => {
     const end = fleetWindowUntil ? Date.parse(fleetWindowUntil) : NaN;
@@ -71,7 +72,8 @@
   const fleetWindowEnd = $derived.by(() => {
     if (!fleetWindowUntil || fleetWindowEnded) return null;
     const end = new Date(fleetWindowUntil);
-    return end.toDateString() === new Date().toDateString() ? formatTime(end) : formatDateTime(end);
+    const format = end.toDateString() === new Date().toDateString() ? formatTime : formatDateTime;
+    return { zoned: format(end), shown: format(end, { zone: false }) };
   });
   const path = $derived(page.url.pathname.replace(base, "") || "/");
   // A detail page names its object (a host's FQDN) once it has loaded.
@@ -154,8 +156,8 @@
     {/if}
     {#if fleetWindowEnd}
       <!-- Opens the access panel on the fleet window card, where Close now is. -->
-      <a href={resolve("hosts?insecure=fleet")} class={cn(chip, tones.neutral)} aria-label={`Fleet open until ${fleetWindowEnd}`} title={`Every host has open access until ${fleetWindowEnd}`}>
-        <LockOpen class="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="max-sm:hidden">Fleet open until <span class="tabular-nums">{fleetWindowEnd}</span></span><span class="sm:hidden @max-[16rem]:hidden" aria-hidden="true">Fleet open</span>
+      <a href={resolve("hosts?insecure=fleet")} class={cn(chip, tones.neutral)} aria-label={`Fleet open until ${fleetWindowEnd.zoned}`} title={`Every host has open access until ${fleetWindowEnd.zoned}`}>
+        <LockOpen class="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="max-sm:hidden">Fleet open until <span class="tabular-nums">{fleetWindowEnd.shown}</span></span><span class="sm:hidden @max-[16rem]:hidden" aria-hidden="true">Fleet open</span>
       </a>
     {/if}
     {#if blockedReports > 0}

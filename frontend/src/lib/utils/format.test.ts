@@ -124,6 +124,11 @@ describe("formatDateTime / formatTime", () => {
     assert.equal(formatTime(1_793_909_884, { locale: "en-GB", timeZone: "UTC" }), "20:18 UTC");
   });
 
+  it("leaves the zone out only when asked", () => {
+    assert.equal(formatTime(AT, { locale: "en-GB", timeZone: "Europe/Berlin", zone: false }), "21:18");
+    assert.equal(formatDateTime(AT, { locale: "en-GB", timeZone: "Europe/Berlin", zone: false }), "5 Nov 2026, 21:18");
+  });
+
   it("is empty for missing input instead of 'Invalid Date'", () => {
     assert.equal(formatDateTime(null), "");
     assert.equal(formatTime("garbage"), "");

@@ -2305,9 +2305,16 @@ test("the fleet-wide access chip names the end time and lands on the fleet windo
   await page.goto("/admin/activity");
   const chip = page.getByRole("banner").getByRole("link", { name: /^Fleet open until / });
   await expect(chip).toBeVisible();
-  // The browser's own clock words for that instant ("14:30 CET", "02:30 PM GMT+1"), as the shared time helper writes them.
-  const clock = await page.evaluate((at) => new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", timeZoneName: "short" }).format(new Date(at)), until);
-  await expect(chip).toContainText(`Fleet open until ${clock}`);
+  // The browser's own clock words for that instant ("14:30", "02:30 PM"), as the shared time helper
+  // writes them; the zone stays in the name. Late in the evening the end falls on the next day and
+  // the date joins the time, so only the clock words are pinned.
+  const [clock, zoned] = await page.evaluate((at) => [
+    new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" }).format(new Date(at)),
+    new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", timeZoneName: "short" }).format(new Date(at)),
+  ], until);
+  await expect(chip).toContainText(clock);
+  expect(await chip.getAttribute("aria-label")).toMatch(/^Fleet open until /);
+  expect((await chip.getAttribute("aria-label"))!.endsWith(zoned)).toBe(true);
   // Plain status, not a warning (C1): no warning or danger tone, and no ticking seconds.
   await expect(chip).not.toHaveClass(/warning|destructive/);
   await expect(chip).not.toContainText(/\d+m \d{2}s/);
@@ -2322,13 +2329,18 @@ test("the fleet-wide access chip names the end time and lands on the fleet windo
   await expect(card.getByRole("button", { name: "Close now" })).toBeEnabled();
   await expect(page).toHaveURL(/\/admin\/hosts$/);
   await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  // The Windows tab was for that visit: the next opening starts at Requests.
+  await page.evaluate(() => window.dispatchEvent(new Event("codex:open-insecure-approvals")));
+  await expect(dialog.getByRole("tab", { name: /^Requests/ })).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
   // A phone keeps the short words; the accessible name still says until when.
   const name = (await chip.getAttribute("aria-label"))!;
-  expect(name).toContain(clock);
   await page.setViewportSize({ width: 390, height: 844 });
   const phoneChip = page.getByRole("banner").getByRole("link", { name, exact: true });
   await expect(phoneChip.getByText("Fleet open", { exact: true })).toBeVisible();
-  await expect(phoneChip.getByText(`Fleet open until ${clock}`)).toBeHidden();
+  await expect(phoneChip.getByText(/^Fleet open until/)).toBeHidden();
 });
 
 test("open access on a host is plain status: no top-bar chip; the access link opens the panel on a direct load", async ({ page }) => {
