@@ -45,8 +45,9 @@ describe("needs you", () => {
     const one = needsYou({ ...base, accounts: ok({ attention: 1, renew: 7 }) });
     assert.equal(one.rows[0]!.href, "/accounts?login=7");
     assert.equal(one.rows[0]!.text, "1 account sign-in needs attention");
-    // Several accounts, or no renewal id: the list itself.
-    assert.equal(needsYou({ ...base, accounts: ok({ attention: 2, renew: 7 }) }).rows[0]!.href, "/accounts");
+    // Several accounts, or no renewal id: the tab of the first listed engine (OVERVIEW-10), else the list.
+    assert.equal(needsYou({ ...base, accounts: ok({ attention: 2, renew: 7, engine: "kimi" }) }).rows[0]!.href, "/accounts?engine=kimi");
+    assert.equal(needsYou({ ...base, accounts: ok({ attention: 1, renew: null, engine: "grok" }) }).rows[0]!.href, "/accounts?engine=grok");
     assert.equal(needsYou({ ...base, accounts: ok({ attention: 1, renew: null }) }).rows[0]!.href, "/accounts");
   });
 
@@ -81,7 +82,7 @@ describe("needs you", () => {
       [
         ["approvals", 1, "/hosts?insecure=1"],
         ["agents", 3, "/agents"],
-        ["runner", 1, "/dashboard?tab=runner"],
+        ["runner", 1, "/dashboard#runner"],
         ["accounts", 2, "/accounts"],
       ],
     );

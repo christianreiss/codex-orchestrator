@@ -10,7 +10,7 @@
 import type { ProviderAccount } from "../../api/accounts";
 import type { AgentSessionRow } from "../../api/agentSessions";
 import type { RunnerStatus } from "../../api/runner";
-import type { Engine } from "../../constants/engines";
+import { ENGINES, type Engine } from "../../constants/engines";
 import { BANKED_EXPIRY_WARN_MS, liveGrants, loginNeedsRenewal, needsAttention } from "../accounts/account-state";
 import { countNeedsOperator } from "../../agents/inbox";
 import { failedRunnerEngines } from "./runner-state";
@@ -24,7 +24,9 @@ export function accountsSignal(accounts: readonly ProviderAccount[], isEnabled: 
   const listed = accounts.filter((account) => isEnabled(account.engine) && needsAttention(account));
   // One account whose login needs renewal: the row opens its renewal directly.
   const renew = listed.length === 1 && loginNeedsRenewal(listed[0]!) && canLogin ? listed[0]!.id : null;
-  return { attention: listed.length, renew };
+  // The Accounts tab to land on: the first listed engine in tab order; the tab captions show the rest.
+  const engine = ENGINES.find((candidate) => listed.some((account) => account.engine === candidate)) ?? null;
+  return { attention: listed.length, renew, engine };
 }
 
 /** Claude banked resets of switched-on engines: resets expiring within 10 days (and the soonest of those ends), and resets the server advises using now. */

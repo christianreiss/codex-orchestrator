@@ -71,8 +71,8 @@
     }
   }
 
-  // The Overview had Provider/Engines/Runner tabs. Their links (`?tab=runner` from Needs you and
-  // Chatty, `?tab=engines#engines` from Engines) still land on the matching section.
+  // The Overview had Provider/Engines/Runner tabs. Their links (`?tab=runner` from older bookmarks,
+  // `?tab=engines#engines` from Engines) still land on the matching section.
   const LEGACY_TABS: Record<string, string> = { runner: "runner", engines: "engines", provider: "usage" };
   $effect(() => {
     const target = LEGACY_TABS[page.url.searchParams.get("tab") ?? ""];

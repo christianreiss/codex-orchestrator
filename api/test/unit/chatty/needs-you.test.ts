@@ -70,7 +70,7 @@ describe('Chatty starters: the Overview Needs-you rules on the server', () => {
   it('never lists open access (it closes by itself, C1) and counts the single account to renew like the Overview', () => {
     expect(needsYou(emptyInput()).rows.map((row) => row.id)).not.toContain('access');
     const renew = accountsSignal([fixture.accounts[3]], ['claude'], true, now);
-    expect(renew).toEqual({ attention: 1, renew: 4 });
+    expect(renew).toEqual({ attention: 1, renew: 4, engine: 'claude' });
     expect(needsYou({ ...emptyInput(), accounts: ok(renew) }).rows[0]!.href).toBe('/accounts?login=4');
     expect(accountsSignal([fixture.accounts[3]], ['claude'], false, now).renew).toBeNull();
   });
@@ -78,7 +78,7 @@ describe('Chatty starters: the Overview Needs-you rules on the server', () => {
   it('does not list an account for being near quota, and lists banked resets from 10 days before they end', () => {
     // codex 1 is at 90 % and the only codex account: full, but nobody is waited on.
     const full = accountsSignal([fixture.accounts[0]], ['codex'], true, now);
-    expect(full).toEqual({ attention: 0, renew: null });
+    expect(full).toEqual({ attention: 0, renew: null, engine: null });
     expect(needsYou({ ...emptyInput(), accounts: ok(full) })).toEqual({ rows: [], failed: [], calm: true });
     const grant = (ends_at: string) => [{ engine: 'claude', banked_resets: { grants: [{ state: 'usable', resets_left: 1, ends_at }] } }];
     expect(resetsSignal(grant('2026-12-09T14:00:00.000Z'), ['claude'], now)).toMatchObject({ expiring: 1, firstExpiry: '2026-12-09T14:00:00.000Z' });
@@ -89,7 +89,7 @@ describe('Chatty starters: the Overview Needs-you rules on the server', () => {
     // At 75 % with a 20-point reserve: the pool score (95) is at the ceiling, the account only kept for the operator.
     const reserved = { ...fixture.accounts[0], pool: { ...(fixture.accounts[0] as { pool?: object }).pool, score: 95, used: 75, reserve_percent: 20 }, reserve_percent: 20 };
     const signal = accountsSignal([reserved], ['codex'], true, now);
-    expect(signal).toEqual({ attention: 0, renew: null });
+    expect(signal).toEqual({ attention: 0, renew: null, engine: null });
     expect(needsYou({ ...emptyInput(), accounts: ok(signal) }).rows).toEqual([]);
   });
 

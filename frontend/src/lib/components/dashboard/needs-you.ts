@@ -41,9 +41,11 @@ export interface NeedsYouInput {
    * Accounts of switched-on engines whose login needs attention (sign-in needed or login failed).
    * `renew`: the id of the one listed account whose login needs renewal, when it is the only one
    * listed and the operator may sign in from the console; the row then opens its renewal
-   * (`/accounts?login=<id>`).
+   * (`/accounts?login=<id>`). `engine`: the first listed engine in Accounts tab order; the row
+   * otherwise opens that tab (`/accounts?engine=<engine>`), whose caption and the other tabs'
+   * captions name the accounts.
    */
-  accounts: Source<{ attention: number; renew?: number | null }>;
+  accounts: Source<{ attention: number; renew?: number | null; engine?: string | null }>;
   /**
    * Claude banked resets of switched-on engines: expiring within 10 days (`firstExpiry`: the soonest
    * of those ends), and worth using now. Absent: hidden.
@@ -120,14 +122,15 @@ function row(id: NeedsYouId, input: NeedsYouInput): NeedsYouRow | null {
       const source = input.runner;
       if (source.status !== "ok" || source.value <= 0) return null;
       const n = source.value;
-      return { id, count: n, tone: "danger", href: "/dashboard?tab=runner", text: `${n} ${plural(n, "engine fails", "engines fail")} the credential check` };
+      return { id, count: n, tone: "danger", href: "/dashboard#runner", text: `${n} ${plural(n, "engine fails", "engines fail")} the credential check` };
     }
     case "accounts": {
       const source = input.accounts;
       if (source.status !== "ok" || source.value.attention <= 0) return null;
-      const { attention: n, renew } = source.value;
+      const { attention: n, renew, engine = null } = source.value;
       const single = n === 1 && typeof renew === "number" && Number.isInteger(renew) && renew > 0;
-      return { id, count: n, tone: "danger", href: single ? `/accounts?login=${renew}` : "/accounts", text: `${n} account ${plural(n, "sign-in needs", "sign-ins need")} attention` };
+      const href = single ? `/accounts?login=${renew}` : engine ? `/accounts?engine=${engine}` : "/accounts";
+      return { id, count: n, tone: "danger", href, text: `${n} account ${plural(n, "sign-in needs", "sign-ins need")} attention` };
     }
     case "resets": {
       const source = input.resets ?? HIDDEN;

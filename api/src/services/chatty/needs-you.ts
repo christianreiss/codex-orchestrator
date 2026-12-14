@@ -20,7 +20,8 @@ export interface NeedsYouInput {
   agents: Source<number>;
   runner: Source<number>;
   /** Accounts whose login needs attention; near quota is not counted (owner decision 2026-12-04). */
-  accounts: Source<{ attention: number; renew?: number | null }>;
+  /** `engine`: the first listed engine in Accounts tab order, the tab the row opens. */
+  accounts: Source<{ attention: number; renew?: number | null; engine?: string | null }>;
   /** Claude banked resets of switched-on engines: expiring within 10 days (`firstExpiry`: the soonest end), and worth using now. Absent: hidden. */
   resets?: Source<{ expiring: number; useNow: number; firstExpiry?: string | null }>;
   stops: Source<number>;
@@ -76,14 +77,15 @@ function row(id: NeedsYouId, input: NeedsYouInput): NeedsYouRow | null {
       const s = input.runner;
       if (s.status !== 'ok' || s.value <= 0) return null;
       const n = s.value;
-      return { id, count: n, tone: 'danger', href: '/dashboard?tab=runner', text: `${n} ${plural(n, 'engine fails', 'engines fail')} the credential check` };
+      return { id, count: n, tone: 'danger', href: '/dashboard#runner', text: `${n} ${plural(n, 'engine fails', 'engines fail')} the credential check` };
     }
     case 'accounts': {
       const s = input.accounts;
       if (s.status !== 'ok' || s.value.attention <= 0) return null;
-      const { attention: n, renew } = s.value;
+      const { attention: n, renew, engine = null } = s.value;
       const single = n === 1 && typeof renew === 'number' && Number.isInteger(renew) && renew > 0;
-      return { id, count: n, tone: 'danger', href: single ? `/accounts?login=${renew}` : '/accounts', text: `${n} account ${plural(n, 'sign-in needs', 'sign-ins need')} attention` };
+      const href = single ? `/accounts?login=${renew}` : engine ? `/accounts?engine=${engine}` : '/accounts';
+      return { id, count: n, tone: 'danger', href, text: `${n} account ${plural(n, 'sign-in needs', 'sign-ins need')} attention` };
     }
     case 'resets': {
       const s = input.resets ?? HIDDEN;
@@ -144,6 +146,7 @@ function loginHealthOf(a: Row, now: number): string {
   return Number.isFinite(expires) && expires <= now ? 'unchecked' : 'ok';
 }
 /** account-view.ts `needsAttention`: an account being removed is no task. */
+const ACCOUNT_TAB_ORDER = ['codex', 'claude', 'grok', 'kimi'] as const;
 const needsAttention = (a: Row, now: number) => a.state !== 'removing' && ['rejected', 'failed'].includes(loginHealthOf(a, now));
 const loginNeedsRenewal = (a: Row, now: number) => loginHealthOf(a, now) === 'rejected';
 /**
@@ -154,7 +157,9 @@ const loginNeedsRenewal = (a: Row, now: number) => loginHealthOf(a, now) === 're
 export function accountsSignal(rows: readonly unknown[], enabledEngines: readonly string[], canLogin: boolean, now: number) {
   const listed = rows.map(obj).filter((a) => enabledEngines.includes(String(a.engine)) && needsAttention(a, now));
   const renew = listed.length === 1 && loginNeedsRenewal(listed[0]!, now) && canLogin ? Number(listed[0]!.id) : null;
-  return { attention: listed.length, renew };
+  // Accounts tab order is the fleet's engine order (frontend constants/engines.ts `ENGINES`).
+  const engine = ACCOUNT_TAB_ORDER.find((candidate) => listed.some((a) => a.engine === candidate)) ?? null;
+  return { attention: listed.length, renew, engine };
 }
 
 /** A banked reset this close to its end is listed: 10 days (frontend account-state.ts `BANKED_EXPIRY_WARN_MS`). */
