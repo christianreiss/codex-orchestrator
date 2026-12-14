@@ -39,19 +39,25 @@ func TestAgentStatesMatchTheSharedContract(t *testing.T) {
 	}
 }
 
-func TestRawStatesMapThroughTheContract(t *testing.T) {
-	for _, tc := range []struct{ presence, activity, word string }{
-		{"listening", "", "Ready"}, {"listening", "working", "Working"}, {"online", "", "Busy · messages wait"},
-		{"online", "working", "Working"}, {"resumable", "", "Ended"}, {"offline", "", "Offline"}, {"disabled", "", "Paused · can't take messages"},
-		{"bogus", "", "Unknown"},
+// Only presences that mean one contract state map onto it; `online` without
+// work and `disabled` are not guessed into Busy or Paused but keep their raw
+// code.
+func TestRawStatesMapThroughTheContractWithoutGuessing(t *testing.T) {
+	for _, tc := range []struct {
+		presence string
+		work     float64
+		word     string
+	}{
+		{"listening", 0, "Ready"}, {"listening", 2, "Working"}, {"online", 1, "Working"},
+		{"resumable", 0, "Ended"}, {"offline", 0, "Offline"},
+		{"online", 0, "online"}, {"disabled", 0, "disabled"}, {"bogus\x1b[2J", 0, "bogus2J"}, {"", 0, "unknown"},
 	} {
-		if got := agentStateWord(agentStateFromPresence(tc.presence, tc.activity)); got != tc.word {
-			t.Errorf("presence %q activity %q = %q, want %q", tc.presence, tc.activity, got, tc.word)
+		row := map[string]any{"presence": tc.presence}
+		if tc.work > 0 {
+			row["accepted_work"] = tc.work
 		}
-	}
-	for raw, want := range map[string]string{"idle": "Ready", "working": "Working", "waiting": "Needs you", "unknown": "Unknown"} {
-		if got := agentStateWord(raw); got != want {
-			t.Errorf("activity %q = %q, want %q", raw, got, want)
+		if got := agentStateWord(agentRowState(row)); got != tc.word {
+			t.Errorf("presence %q work %v = %q, want %q", tc.presence, tc.work, got, tc.word)
 		}
 	}
 }
@@ -59,12 +65,17 @@ func TestRawStatesMapThroughTheContract(t *testing.T) {
 func TestAgentListTextOpensWithTheSummary(t *testing.T) {
 	var out bytes.Buffer
 	writeAgentListText(&out, map[string]any{"addresses": []any{
-		map[string]any{"name": "(Claudia) Task", "engine": "claude", "fqdn": "biest", "presence": "listening"},
-		map[string]any{"alias": "build", "engine": "codex", "fqdn": "docker03", "presence": "offline"},
+		map[string]any{"name": "(Ada) Task", "engine": "claude", "fqdn": "ws01.example.org", "presence": "listening"},
+		map[string]any{"alias": "build", "engine": "codex", "fqdn": "ci01.example.org", "presence": "offline"},
+		map[string]any{"alias": "review", "engine": "grok", "fqdn": "ci01.example.org", "presence": "online"},
+		map[string]any{"alias": "night", "engine": "kimi", "fqdn": "ci02.example.org", "presence": "disabled"},
 	}})
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
-	if lines[0] != "2 agents: 1 ready · 1 offline" || !strings.Contains(lines[1], "Ready") || !strings.Contains(lines[2], "Offline") {
+	if lines[0] != "4 agents: 1 ready · 1 offline · 1 disabled · 1 online" || !strings.Contains(lines[1], "Ready") || !strings.Contains(lines[2], "Offline") || !strings.Contains(lines[3], "online") || !strings.Contains(lines[4], "disabled") {
 		t.Fatalf("unexpected text:\n%s", out.String())
+	}
+	if strings.Contains(out.String(), "Busy") || strings.Contains(out.String(), "Paused") {
+		t.Fatalf("a raw presence was guessed into a contract state:\n%s", out.String())
 	}
 }
 

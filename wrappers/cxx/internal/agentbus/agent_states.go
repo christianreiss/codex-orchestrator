@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sort"
 	"strings"
 
 	"golang.org/x/term"
@@ -12,9 +13,7 @@ import (
 // agentStates is the terminal's copy of the "agent_state" group of
 // docs/contracts/agent-states.json, the one vocabulary the web console and the
 // phone app already share. A parity test holds this table against the file, so
-// the words cannot drift. Codes are the contract's; the server's raw presence
-// and activity codes map onto them below, and an unknown raw code reads
-// "Unknown" rather than a guess.
+// the words cannot drift.
 var agentStates = map[string]struct{ Short, Long string }{
 	"working":  {"Working", "Working {duration}"},
 	"ready":    {"Ready", "Ready"},
@@ -25,60 +24,59 @@ var agentStates = map[string]struct{ Short, Long string }{
 	"ended":    {"Ended", "Ended"},
 }
 
-// agentStateFromPresence maps an address presence (`agent_list` rows) and,
-// when the row carries one, the agent's reported activity onto a contract
-// code. Activity wins over presence only while the address is present.
-func agentStateFromPresence(presence, activity string) string {
-	switch presence {
-	case "listening":
-		if activity == "working" {
-			return "working"
+// agentRowState maps one `agent_list` address row onto a contract code. The
+// row carries the server's raw presence (listening, online, resumable,
+// offline, disabled) and, from the host inventory, accepted_work; only some
+// of them mean one contract state without a guess:
+//
+//	listening                        -> ready
+//	listening/online + accepted work -> working
+//	resumable                        -> ended
+//	offline                          -> offline
+//
+// `online` without work is Busy or Paused in the contract and the row cannot
+// say which; `disabled` has no contract word. Both, and any code this wrapper
+// does not know, return "" with the raw presence, which the list prints as it
+// is instead of a guess.
+func agentRowState(row map[string]any) (code, raw string) {
+	raw = strings.TrimSpace(firstString(row, "presence"))
+	switch raw {
+	case "listening", "online":
+		if work, _ := row["accepted_work"].(float64); work > 0 {
+			return "working", raw
 		}
-		return "ready"
-	case "online":
-		// A wrapper is behind the address but not listening: the server
-		// holds messages until it is free.
-		if activity == "working" {
-			return "working"
+		if raw == "listening" {
+			return "ready", raw
 		}
-		return "busy"
 	case "resumable":
-		return "ended"
+		return "ended", raw
 	case "offline":
-		return "offline"
-	case "disabled":
-		return "paused"
+		return "offline", raw
 	}
-	return ""
+	return "", raw
 }
 
-// agentStateWord is the words for one state code. It also reads the raw
-// activity codes of activity.go: idle is Ready, and waiting (an agent blocked
-// on the operator) is the section "Needs you" of the same contract.
-func agentStateWord(code string) string {
-	switch code {
-	case "waiting":
-		return "Needs you"
-	case "idle":
-		code = "ready"
-	}
+// agentStateWord is the contract's word for a code; an unmapped row keeps its
+// raw presence, or "unknown" when it has none.
+func agentStateWord(code, raw string) string {
 	if state, ok := agentStates[code]; ok {
 		return state.Short
 	}
-	return "Unknown"
+	if raw = cleanRaw(raw); raw != "" {
+		return raw
+	}
+	return "unknown"
 }
 
-// agentRowState is the contract code of one `agent_list` address row.
-func agentRowState(row map[string]any) string {
-	presence, _ := row["presence"].(string)
-	activity := ""
-	if a, ok := row["activity"].(map[string]any); ok {
-		activity, _ = a["state"].(string)
-	}
-	if code := agentStateFromPresence(presence, activity); code != "" {
-		return code
-	}
-	return ""
+// cleanRaw keeps a raw server code printable: letters, digits, '_' and '-'.
+func cleanRaw(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '_', r == '-':
+			return r
+		}
+		return -1
+	}, s)
 }
 
 // writeAgentListText prints a verdict-first summary and one row per agent.
@@ -94,20 +92,31 @@ func writeAgentListText(w io.Writer, out map[string]any) {
 		if !ok {
 			continue
 		}
-		code := agentRowState(row)
-		counts[code]++
+		word := agentStateWord(agentRowState(row))
+		counts[word]++
 		name := firstString(row, "name", "alias", "address")
-		lines = append(lines, line{name, firstString(row, "engine"), agentStateWord(code), firstString(row, "fqdn")})
+		lines = append(lines, line{name, firstString(row, "engine"), word, firstString(row, "fqdn")})
 	}
 	if len(lines) == 0 {
 		fmt.Fprintln(w, "No agents listed.")
 		return
 	}
 	var parts []string
-	for _, code := range []string{"working", "ready", "busy", "paused", "sleeping", "offline", "ended", ""} {
-		if n := counts[code]; n > 0 {
-			parts = append(parts, fmt.Sprintf("%d %s", n, strings.ToLower(agentStateWord(code))))
+	for _, code := range []string{"working", "ready", "busy", "paused", "sleeping", "offline", "ended"} {
+		word := agentStates[code].Short
+		if n := counts[word]; n > 0 {
+			parts = append(parts, fmt.Sprintf("%d %s", n, strings.ToLower(word)))
+			delete(counts, word)
 		}
+	}
+	// Raw presence codes the contract has no word for, in a stable order.
+	var rest []string
+	for word := range counts {
+		rest = append(rest, word)
+	}
+	sort.Strings(rest)
+	for _, word := range rest {
+		parts = append(parts, fmt.Sprintf("%d %s", counts[word], word))
 	}
 	fmt.Fprintf(w, "%d agents: %s\n", len(lines), strings.Join(parts, " · "))
 	width := [3]int{}
