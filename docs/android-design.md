@@ -242,7 +242,9 @@ sentence case, never all-caps (`SectionHeader`, `Typography.sectionHeader`).
     an open access window and daemon problems are not counted; Offline stays a plain status word.
   - The Hosts list leads with the verdict, in the console's words and fact order (`hostsVerdict`): "2 hosts need
     attention" with the attention `!` glyph in the attention tone, or "Nothing needs attention" in muted ink, then
-    the muted facts "3 offline · 5 of 9 online". The per-status counts ("ready · busy · without remote start") are
+    the muted facts "3 offline · 5 of 9 online". Offline means seen before and gone now (D-24, the console's
+    Offline filter): a host not installed yet waits under Needs attention and counts as neither offline nor
+    online, so the facts never call it offline while its row says "Not installed yet". The per-status counts ("ready · busy · without remote start") are
     gone (slop review A-2).
   - **Open access** (slop review A-3, D-R3) is no counted section, card or chip. The host row says it in muted
     words ("Open access · until 2:53 PM"); End and Extend +1 h live in the host detail (Access). The fleet window
