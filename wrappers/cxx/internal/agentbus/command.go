@@ -109,15 +109,17 @@ func runList(args []string, stdout, stderr io.Writer) error {
 	var fqdns fqdnFlag
 	flags.Var(&fqdns, "fqdn", "only agents on this host fqdn (repeatable or comma-separated, up to 50)")
 	online := flags.Bool("online", false, "exclude offline addresses")
-	_ = flags.Bool("json", true, "JSON output (always enabled)")
+	_ = flags.Bool("json", true, "raw JSON (the default unless stdout is a terminal)")
 	if err := clihelp.Parse(flags, args, stdout); err != nil {
 		return err
 	}
 	if flags.NArg() != 0 {
 		return fmt.Errorf("unexpected arguments: %s", strings.Join(flags.Args(), " "))
 	}
+	jsonAsked := false
+	flags.Visit(func(f *flag.Flag) { jsonAsked = jsonAsked || f.Name == "json" })
 	if *scope == "host" || !insideManagedLifecycle() {
-		return runHostList(flags, *engine, *online, stdout)
+		return runHostList(flags, *engine, *online, stdout, wantsAgentText(stdout, jsonAsked))
 	}
 	client, err := sessionClientFromEnv(30 * time.Second)
 	if err != nil {
@@ -136,6 +138,10 @@ func runList(args []string, stdout, stderr io.Writer) error {
 	out, err := client.listPeers(context.Background(), body)
 	if err != nil {
 		return err
+	}
+	if wantsAgentText(stdout, jsonAsked) {
+		writeAgentListText(stdout, out)
+		return nil
 	}
 	return writeJSON(stdout, out)
 }
@@ -187,7 +193,7 @@ func (f *fqdnFlag) Set(value string) error {
 // lifecycle (or with --scope host) it lists only this host's registered agents
 // through the signed host config. Fleet routing flags cannot apply to it, so
 // they are refused instead of silently dropped.
-func runHostList(flags *flag.FlagSet, engine string, online bool, stdout io.Writer) error {
+func runHostList(flags *flag.FlagSet, engine string, online bool, stdout io.Writer, text bool) error {
 	var refused []string
 	flags.Visit(func(f *flag.Flag) {
 		switch f.Name {
@@ -211,6 +217,10 @@ func runHostList(flags *flag.FlagSet, engine string, online bool, stdout io.Writ
 	out, err := listHostWithConfig(ctx, cfg, engine, !online)
 	if err != nil {
 		return err
+	}
+	if text {
+		writeAgentListText(stdout, out)
+		return nil
 	}
 	return writeJSON(stdout, out)
 }

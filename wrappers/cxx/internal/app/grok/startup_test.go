@@ -45,13 +45,18 @@ func TestStartupScreenUsesActualLaunchAndServerEvidence(t *testing.T) {
 	if ui.Model != "grok-4.5" || ui.Effort != "xhigh" || ui.Theme != "dark" || ui.HostFQDN != "current.example" || !ui.Insecure || ui.APICalls != 12345 {
 		t.Fatalf("launch metadata missing: %+v", ui)
 	}
-	if ui.EngineTarget != "1.0.47" || ui.WrapperTarget != "0.9.13" || ui.ResultTone != terminalui.ToneWarn {
+	if ui.EngineTarget != "1.0.47" || ui.WrapperTarget != "0.9.13" || ui.EngineTone != terminalui.ToneDim || ui.WrapperTone != terminalui.ToneDim {
 		t.Fatalf("update targets missing: %+v", ui)
+	}
+	// Updates install themselves and the open access window expires on its
+	// own: information, so the card stays Ready with nothing under Needs you.
+	if tone, needs := terminalui.Verdict(ui); tone != terminalui.ToneOK || len(needs) != 0 {
+		t.Fatalf("self-repairing state raised the verdict: %q %+v", tone, needs)
 	}
 	if ui.BrowserOS || len(ui.QuotaRows) != 0 || ui.QuotaWarn != "" || ui.QuotaBlock != "" || ui.QuotaNote == "" {
 		t.Fatalf("invented provider/browser facts: %+v", ui)
 	}
-	want := []terminalui.HealthDot{{Name: "api", Tone: terminalui.ToneOK}, {Name: "auth", Tone: terminalui.ToneOK}, {Name: "skills", Tone: terminalui.ToneOK}, {Name: "config", Tone: terminalui.ToneOK, Updated: true}, {Name: "runner", Tone: terminalui.ToneOK}, {Name: "mcp", Tone: terminalui.ToneDim}}
+	want := []terminalui.HealthDot{{Name: "api", Tone: terminalui.ToneOK}, {Name: "auth", Tone: terminalui.ToneOK}, {Name: "skills", Tone: terminalui.ToneOK}, {Name: "config", Tone: terminalui.ToneOK, Updated: true}, {Name: "mcp", Tone: terminalui.ToneDim}}
 	if !reflect.DeepEqual(ui.Dots, want) {
 		t.Fatalf("health evidence: %+v", ui.Dots)
 	}
@@ -138,7 +143,7 @@ func TestStartupCurrentVersionsAndUnknownQuotaRemainReady(t *testing.T) {
 	in.Auth.Versions.ClientVersionOverride = textPointer("1.0.46")
 	in.EngineVersion = "1.0.47"
 	in.Auth.Versions.ClientVersionEnforceExact = true
-	if ui := startupScreen(in); ui.EngineTarget != "1.0.46" || ui.EngineTone != terminalui.ToneWarn {
+	if ui := startupScreen(in); ui.EngineTarget != "1.0.46" || ui.EngineTone != terminalui.ToneDim {
 		t.Fatalf("exact downgrade target omitted: %+v", ui)
 	}
 }
@@ -158,7 +163,7 @@ func TestStartupUnprobedResourcesAndMCPStayUnknown(t *testing.T) {
 	}
 	in.StatusOnly, in.Minimal = true, true
 	ui = startupScreen(in)
-	if !ui.SkipBanner || len(ui.Dots) != 4 {
+	if !ui.SkipBanner || len(ui.Dots) != 3 {
 		t.Fatalf("status advertised a sync: %+v", ui)
 	}
 	for _, dot := range ui.Dots {
@@ -344,7 +349,7 @@ func TestDoctorSummaryDisplaysLiveMetadataWithoutTouchingCredentials(t *testing.
 	if err := status(context.Background(), in.Config, client, true, options{minimal: true}, &out); err != nil {
 		t.Fatalf("%v: %s", err, out.String())
 	}
-	for _, wanted := range []string{"cgx |", "grok=1.0.46->1.0.47", "model=grok-4.6/high", "calls=12,345", "health | api=ok | auth=ok | runner=ok | mcp=unknown", "quota | Subscription quota usage is unavailable."} {
+	for _, wanted := range []string{"cgx |", "grok=1.0.46->1.0.47", "model=grok-4.6/high", "calls=12,345", "health | api=ok | auth=ok | mcp=unknown", "quota | Subscription quota usage is unavailable."} {
 		if !strings.Contains(out.String(), wanted) {
 			t.Fatalf("doctor summary omitted %q: %s", wanted, out.String())
 		}

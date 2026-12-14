@@ -70,8 +70,9 @@ other request POST /sync/bootstrap engine=codex
 --- stderr
 cdx wrapper: 0.9.900 up to date
 cdx | status=blocked | host=<hostname> | codex=9.9.9 | wrapper=0.9.900
-health | api=fail | auth=fail | skills=warn | config=unknown
-result | API offline and cached auth.json older than allowed window.
+result | API offline and cached auth.json older than allowed window: run cdx doctor
+needs_you | API offline and cached auth.json older than allowed window: run cdx doctor
+health | api=fail | auth=fail | skills=retries | config=unknown
 === pending login refused
 exit 1
 binary unchanged

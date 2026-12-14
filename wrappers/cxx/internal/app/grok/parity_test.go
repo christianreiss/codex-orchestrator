@@ -78,8 +78,9 @@ func TestSyncInstallsNativeSkillsAndAdvertisesTheirDigests(t *testing.T) {
 	if len(requests) != 2 || requests[0].Skills["afk"] != "" || requests[1].Skills["afk"] != sha(skill) {
 		t.Fatalf("digests not advertised for If-None-Match: %+v", requests)
 	}
-	if dot := resourceDot("skills", first.Skills); dot.Tone != terminalui.ToneWarn {
-		t.Fatalf("partial skill failure shown as %s", dot.Tone)
+	// Retried on the next sync: information with its note, not a warning.
+	if dot := resourceDot("skills", first.Skills); dot.Tone != terminalui.ToneDim || dot.Note != terminalui.RetriesNote {
+		t.Fatalf("partial skill failure shown as %+v", dot)
 	}
 }
 

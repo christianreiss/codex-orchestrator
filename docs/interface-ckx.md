@@ -43,7 +43,7 @@ engine diagnostics.
 | Receiver protocol id | `kimi-hooks-v1` |
 | Activity source | `kimi-hooks` |
 | Wrapper config file / env | `ckx.json`, `CKX_CONFIG_PATH`; env prefix `CKX_`; binary override `CKX_KIMI_BIN` |
-| Terminal theme colour | amber (`#f59e0b` family); frontend token `--persona-kimi` |
+| Terminal theme colour | Kimi magenta (`#DF86BB`, the left rule and the prefix); the console and the phone app use the same persona set; frontend token `--persona-kimi` |
 
 ### Native model capabilities
 
@@ -1014,8 +1014,7 @@ or reconnect does not reset the immediate-delivery budget.
 provider account, confirmed session name, model-policy rewrite, host daemon and
 communicator state render inside the card instead of as separate startup lines.
 
-A truecolor terminal shows this card in the launchpad's nebula
-skin, and an interactive launch plays a short warp-in; both are described in
+A truecolor terminal shows this card in its truecolor skin, and an interactive launch plays a short warp-in; both are described in
 `docs/interface-cdx.md`, other terminals keep the plain card. Kimi bars carry no forecast ghost because Kimi readings have no projection.
 
 Kimi uses the shared Portal messaging contract. Send `important: true` on `agent_portal_say` or `agent_receiver_reply` for a red inline highlight. The first successful `agent_receiver_reply` finishes the instruction; interim acknowledgements go to `agent_portal_say`. See [Agent chat](agent-chat.md#finishing-an-instruction).

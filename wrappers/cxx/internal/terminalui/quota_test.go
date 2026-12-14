@@ -193,40 +193,31 @@ func TestProjectETAReturnsTimeToHundredOnlyWhenProjectionCrosses(t *testing.T) {
 	}
 }
 
-func TestClassifyPctThresholdsAndDefaults(t *testing.T) {
+// A quota figure is coloured by consequence: room left is primary at every
+// level, because near the limit resets by itself; only a window at its limit
+// while no account has room (the launch is blocked) takes the danger colour.
+func TestQuotaToneByConsequence(t *testing.T) {
 	cases := []struct {
-		name  string
-		pct   int
-		warn  int
-		block int
-		want  Tone
+		name   string
+		pct    int
+		block  int
+		noRoom bool
+		want   Tone
 	}{
-		{"default empty", 0, 0, 0, ToneOK},
-		{"default below warn", 79, 0, 0, ToneOK},
-		{"default at warn", 80, 0, 0, ToneWarn},
-		{"default below block", 94, 0, 0, ToneWarn},
-		{"default at block", 95, 0, 0, ToneFail},
-		{"default above block", 100, 0, 0, ToneFail},
-		{"default negative", -10, 0, 0, ToneOK},
-
-		{"warn defaulted, block explicit, below warn", 79, 0, 90, ToneOK},
-		{"warn defaulted, block explicit, at warn", 80, 0, 90, ToneWarn},
-		{"warn defaulted, block explicit, at block", 90, 0, 90, ToneFail},
-
-		{"warn explicit, block defaulted, at warn", 50, 50, 0, ToneWarn},
-		{"warn explicit, block defaulted, below block", 94, 50, 0, ToneWarn},
-		{"warn explicit, block defaulted, at block", 95, 50, 0, ToneFail},
-
-		{"explicit below warn", 49, 50, 70, ToneOK},
-		{"explicit at warn", 50, 50, 70, ToneWarn},
-		{"explicit below block", 69, 50, 70, ToneWarn},
-		{"explicit at block", 70, 50, 70, ToneFail},
+		{"empty", 0, 0, false, ToneOK},
+		{"near the limit is information", 94, 0, false, ToneOK},
+		{"at the default limit with room elsewhere", 95, 0, false, ToneOK},
+		{"over the limit with room elsewhere", 100, 0, false, ToneOK},
+		{"near the limit, no room", 94, 0, true, ToneOK},
+		{"at the default limit, no room", 95, 0, true, ToneFail},
+		{"explicit limit below, no room", 69, 70, true, ToneOK},
+		{"explicit limit reached, no room", 70, 70, true, ToneFail},
+		{"negative", -10, 0, true, ToneOK},
 	}
-
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := classifyPct(c.pct, c.warn, c.block); got != c.want {
-				t.Errorf("classifyPct(%d, %d, %d) = %q want %q", c.pct, c.warn, c.block, got, c.want)
+			if got := quotaTone(c.pct, c.block, c.noRoom); got != c.want {
+				t.Errorf("quotaTone(%d, %d, %t) = %q want %q", c.pct, c.block, c.noRoom, got, c.want)
 			}
 		})
 	}
@@ -253,7 +244,7 @@ func TestBuildBarFillRoundsAndClamps(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			bar := buildBar(caps, c.pct, c.width, 0, 0)
+			bar := buildBar(caps, c.pct, c.width, ToneOK)
 			filled := strings.Count(bar, "#")
 			empty := strings.Count(bar, "-")
 			if filled != c.want || filled+empty != c.width {

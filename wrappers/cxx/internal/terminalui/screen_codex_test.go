@@ -29,9 +29,9 @@ func TestPrintBootScreenRichIsAtAGlanceAndResponsive(t *testing.T) {
 	printBootScreen(&buf, in, caps)
 	out := buf.String()
 	for _, want := range []string{
-		"CDX", "CODEX ORCHESTRATOR", "ATTENTION", "workstation.example",
+		"CDX", "Needs attention", "workstation.example",
 		"gpt-5.6-terra/ultra", "BrowserOS", "codex 0.144.1", "wrapper 0.6.44",
-		"→ 0.6.45", "api", "auth", "runner", "QUOTA", "73%", "ACTIVITY", "1,234",
+		"→ 0.6.45", "api", "auth", "runner", "Quota", "73%", "Activity", "1,234",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("rich screen missing %q:\n%s", want, out)
@@ -137,11 +137,12 @@ func TestRichConcurrentScreenKeepsHealthAtAGlance(t *testing.T) {
 	var buf bytes.Buffer
 	printBootScreen(&buf, ScreenInput{
 		Concurrent: true, ConcurrentNote: "Managed content sync paused; auth freshness remains active.",
-		Dots:        []HealthDot{{Name: "api", Tone: ToneOK}, {Name: "auth", Tone: ToneWarn}},
+		// The local auth write waits for the other session: information.
+		Dots:        []HealthDot{{Name: "api", Tone: ToneOK}, {Name: "auth", Tone: ToneDim}},
 		ResultLabel: "Managed content sync paused; auth freshness remains active.",
 	}, caps)
 	plain := StripANSI(buf.String())
-	for _, want := range []string{"SYNC PAUSED", "auth freshness remains", "active.", "api", "auth"} {
+	for _, want := range []string{"Sync paused", "auth freshness remains", "active.", "api", "auth"} {
 		if !strings.Contains(buf.String(), want) {
 			t.Fatalf("concurrent screen missing %q:\n%s", want, buf.String())
 		}

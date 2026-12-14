@@ -7,7 +7,7 @@
     "api/", "docs/contracts/", "frontend/", "public/admin/", "scripts/slop-grep.sh"
   ],
   "wrappers": [
-    "wrappers/"
+    "docs/contracts/", "wrappers/"
   ],
   "images": [
     ".dockerignore", "Dockerfile", "README.md", "advisor/", "api/", "docs/", "frontend/", "media-worker/", "public/", "runner/", "scripts/smoke-image.sh", "slop-worker/", "wrappers/README.md"

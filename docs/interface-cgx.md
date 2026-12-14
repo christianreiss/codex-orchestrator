@@ -425,7 +425,7 @@ before launching. The binary comes from `CGX_GROK_BIN`, the read-only
 
 On an attended terminal, `cxx` with no arguments opens the engine/model/effort
 picker described in `docs/interface-cdx.md` ("Bare `cxx` launchpad"), including
-its presentations (nebula on truecolor terminals, cards elsewhere),
+its card presentation,
 `CXX_REDUCED_MOTION=1`, `NO_COLOR` and minimal output. Its launch is
 `cgx run --model M --reasoning-effort E`, so the boot card stays, and `c` adds
 `--continue`. Grok has no interactive session picker, because its bare `--resume`
@@ -924,7 +924,7 @@ an unset key reads as on, and a session still moves only when every lease of its
 ## Startup and checks
 
 `cgx` prints the shared startup card before the native UI, with the effective
-model/effort, installed and target versions, API/auth/runner health, measured
+model/effort, installed and target versions, API/auth health, measured
 content-sync outcomes, and the server's fleet sync activity. Actual native
 model and effort options override the displayed settings. Grok quota usage
 shows the stored billing-period reset when that reset is still in the future,
@@ -2684,6 +2684,5 @@ or reconnect does not reset the immediate-delivery budget.
 provider account, confirmed session name, model-policy rewrite, host daemon and
 communicator state render inside the card instead of as separate startup lines.
 
-A truecolor terminal shows this card in the launchpad's nebula
-skin, and an interactive launch plays a short warp-in; both are described in
+A truecolor terminal shows this card in its truecolor skin, and an interactive launch plays a short warp-in; both are described in
 `docs/interface-cdx.md`, other terminals keep the plain card. Grok reports no quota bars, so the skin shows only frame, header and sections.

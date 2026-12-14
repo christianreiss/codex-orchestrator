@@ -1485,6 +1485,7 @@ func cmdStatus(ctx context.Context, cfg *config.Config, wrapperVersion string, s
 	if logoutHold {
 		state.ResultLabel = "Explicitly logged out locally; run `clx login` to sign in again."
 		state.ResultTone = ui.ToneFail
+		state.NeedsYou = append(state.NeedsYou, terminalui.SignInNeed("clx"))
 	}
 	if minimal {
 		ui.PrintMinimalScreen(stdout, state)
@@ -1494,7 +1495,7 @@ func cmdStatus(ctx context.Context, cfg *config.Config, wrapperVersion string, s
 			fmt.Fprintln(stdout, line)
 		}
 	}
-	if state.ResultTone == ui.ToneFail {
+	if ui.Verdict(state) == ui.ToneFail {
 		return 1
 	}
 	return 0

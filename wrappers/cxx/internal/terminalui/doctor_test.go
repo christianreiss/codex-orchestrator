@@ -16,7 +16,7 @@ func TestPrintDoctorRichCardIsResponsiveAndSanitized(t *testing.T) {
 	out := buf.String()
 	plain := StripANSI(out)
 
-	for _, want := range []string{"CDX", "DOCTOR", "CHECKS", "GUIDANCE", "1 check failed", "✓", "!", "×"} {
+	for _, want := range []string{"CDX", "DOCTOR", "Checks", "Guidance", "1 check failed", "✓", "!", "×"} {
 		if !strings.Contains(plain, want) {
 			t.Fatalf("doctor card missing %q:\n%s", want, plain)
 		}
@@ -24,7 +24,7 @@ func TestPrintDoctorRichCardIsResponsiveAndSanitized(t *testing.T) {
 	if strings.Contains(out, "\x1b[99m") || !strings.Contains(plain, "reachable owned value") {
 		t.Fatalf("dynamic terminal controls were not sanitized:\n%q", out)
 	}
-	if strings.Index(plain, "1 check failed") > strings.Index(plain, "CHECKS") {
+	if strings.Index(plain, "1 check failed") > strings.Index(plain, "Checks") {
 		t.Fatal("actionable verdict must precede diagnostic details")
 	}
 	assertDoctorLinesFit(t, out, caps.Columns)

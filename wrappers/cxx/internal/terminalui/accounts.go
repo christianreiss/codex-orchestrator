@@ -30,7 +30,7 @@ func accountMarker(caps Caps, a QuotaAccount) string {
 		return "*"
 	case a.Bound:
 		if neb := newNebula(caps); neb != nil {
-			return paintBold(neb.hot, "●")
+			return paintBold(neb.accent, "●")
 		}
 		return "●"
 	case a.Target && ascii:
@@ -82,7 +82,9 @@ func accountUsageStyled(caps Caps, a QuotaAccount, w usageWidths) string {
 		if v == nil {
 			return caps.Palette.Dim + text + caps.Palette.Reset + pad
 		}
-		return tonePalette(caps, classifyPct(*v, a.WarnAtPct, a.BlockAtPct)) + text + caps.Palette.Reset + pad
+		// By consequence: one account at its limit is information while the
+		// pool has room; its note says "at limit" in words.
+		return consequencePalette(caps, ToneOK) + text + caps.Palette.Reset + pad
 	}
 	return caps.Palette.Dim + "5h " + caps.Palette.Reset + cell(a.Short, w.short) + caps.Palette.Dim + "  7d " + caps.Palette.Reset + cell(a.Weekly, w.weekly)
 }

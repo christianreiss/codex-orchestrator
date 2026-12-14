@@ -320,7 +320,7 @@ func preview(engine, scene string, minimal bool) {
 		HostFQDN: "ws01.example.net", Model: model, Effort: "high", APICalls: 1284,
 		Dots: []cdx.HealthDot{
 			{Name: "api", Tone: cdx.ToneOK}, {Name: "auth", Tone: cdx.ToneOK},
-			{Name: "runner", Tone: cdx.ToneOK}, {Name: "agents", Tone: cdx.ToneOK, Updated: true},
+			{Name: "agents", Tone: cdx.ToneOK, Updated: true},
 			{Name: "config", Tone: cdx.ToneOK}, {Name: "skills", Tone: cdx.ToneOK},
 		},
 		QuotaRows: []cdx.QuotaRow{
@@ -332,18 +332,27 @@ func preview(engine, scene string, minimal bool) {
 	}
 	switch scene {
 	case "attention":
-		in.Dots[4].Tone = cdx.ToneWarn
+		// Needs you without blocking: the host waits for an access answer.
+		// Everything else here repairs itself and stays plain information:
+		// a config sync that retries, a hot 5h window, a wrapper update.
+		in.Insecure = true
+		in.Dots[1].Tone = cdx.ToneWarn
+		in.Dots[3].Tone, in.Dots[3].Note = cdx.ToneDim, terminalui.RetriesNote
 		in.QuotaRows[0].Used = 86
-		in.QuotaWarn = "5h usage is high; reset in 2h 18m."
-		in.ResultLabel, in.ResultTone = "Config sync failed; local configuration retained. Run `"+prefix+" doctor` for details.", cdx.ToneWarn
+		if engine != "grok" { // Grok reports no quota windows
+			in.QuotaWarn = "5-hour quota high (86% used; resets in 2h 18m)"
+		}
+		in.WrapperTone, in.WrapperTarget = cdx.ToneDim, "0.8.1"
+		in.NeedsYou = []terminalui.NeedItem{terminalui.AccessRequestNeed(in.HostFQDN)}
 	case "blocked":
+		// One fault, one remedy: the failed sign-in names its command once.
 		in.Dots[1].Tone = cdx.ToneFail
-		in.ResultLabel, in.ResultTone = "Authentication was rejected. Restore credentials before launching.", cdx.ToneFail
+		in.NeedsYou = []terminalui.NeedItem{terminalui.SignInNeed(prefix)}
 	case "concurrent":
 		in.Concurrent = true
 		in.ConcurrentNote = "Managed content sync paused; auth freshness remains active."
 		in.ResultLabel = in.ConcurrentNote
-		for i := 3; i < len(in.Dots); i++ {
+		for i := 2; i < len(in.Dots); i++ {
 			in.Dots[i].Tone, in.Dots[i].Updated = cdx.ToneDim, false
 		}
 	case "stale":
@@ -367,7 +376,7 @@ func preview(engine, scene string, minimal bool) {
 	if engine == "grok" || engine == "kimi" {
 		// Grok and Kimi render through terminalui directly, as their real
 		// wrappers do; without this Kimi fell through to the Codex card.
-		input := terminalui.ScreenInput{Prefix: prefix, EngineName: engine, WrapperVersion: in.WrapperVersion, EngineVersion: version, HostFQDN: in.HostFQDN, Model: model, Effort: in.Effort, Dots: in.Dots, SessionRows: in.SessionRows, Concurrent: in.Concurrent, ConcurrentNote: in.ConcurrentNote, ResultLabel: in.ResultLabel, ResultTone: in.ResultTone, QuotaAccounts: in.QuotaAccounts}
+		input := terminalui.ScreenInput{Prefix: prefix, EngineName: engine, WrapperVersion: in.WrapperVersion, WrapperTone: in.WrapperTone, WrapperTarget: in.WrapperTarget, EngineVersion: version, HostFQDN: in.HostFQDN, Insecure: in.Insecure, Model: model, Effort: in.Effort, Dots: in.Dots, SessionRows: in.SessionRows, Concurrent: in.Concurrent, ConcurrentNote: in.ConcurrentNote, ResultLabel: in.ResultLabel, ResultTone: in.ResultTone, QuotaAccounts: in.QuotaAccounts, QuotaWarn: in.QuotaWarn, QuotaBlock: in.QuotaBlock, NeedsYou: in.NeedsYou}
 		if engine == "kimi" {
 			input.QuotaRows = in.QuotaRows
 		}
@@ -387,8 +396,8 @@ func preview(engine, scene string, minimal bool) {
 		input := clx.ScreenInput{
 			WrapperVersion: in.WrapperVersion, WrapperTone: in.WrapperTone,
 			ClaudeVersion: version, ClaudeTone: in.CodexTone,
-			HostFQDN: in.HostFQDN, Model: model, Effort: in.Effort, APICalls: in.APICalls,
-			Dots: in.Dots, QuotaRows: in.QuotaRows, QuotaWarn: in.QuotaWarn, QuotaBlock: in.QuotaBlock, QuotaAccounts: in.QuotaAccounts,
+			HostFQDN: in.HostFQDN, Insecure: in.Insecure, Model: model, Effort: in.Effort, APICalls: in.APICalls,
+			NeedsYou: in.NeedsYou, Dots: in.Dots, QuotaRows: in.QuotaRows, QuotaWarn: in.QuotaWarn, QuotaBlock: in.QuotaBlock, QuotaAccounts: in.QuotaAccounts,
 			SessionRows: in.SessionRows, Concurrent: in.Concurrent, ConcurrentNote: in.ConcurrentNote,
 			ResultLabel: in.ResultLabel, ResultTone: in.ResultTone, BypassPermissions: scene == "security",
 			Animate: animate,

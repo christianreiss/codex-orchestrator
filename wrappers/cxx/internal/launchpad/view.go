@@ -48,7 +48,7 @@ func (p *picker) accent(engine string) string {
 	case config.EngineClaude:
 		return p.caps.Palette.Violet
 	case config.EngineGrok:
-		return p.caps.Palette.Green
+		return p.caps.Palette.Cyan
 	case config.EngineKimi:
 		return p.caps.Palette.Amber
 	}
@@ -69,9 +69,6 @@ func (p *picker) View() tea.View {
 func (p *picker) render() string {
 	p.legend = false
 	if p.width > 0 && p.height > 0 {
-		if p.nebula() {
-			return p.renderNebula()
-		}
 		return p.renderObsidian()
 	}
 	var lines []string
@@ -80,7 +77,7 @@ func (p *picker) render() string {
 	}
 	footer := []string{"", p.footer()}
 	if p.notice != "" {
-		footer = append(footer, p.paint(p.caps.Palette.Yellow, p.notice))
+		footer = append(footer, p.noticeLine(p.notice))
 	}
 
 	if len(p.engines) == 1 {

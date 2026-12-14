@@ -21,20 +21,29 @@ func nodePosition(t *testing.T, view string) (int, int) {
 	return 0, 0
 }
 
+// The origin never moves while a grid reveals. With three engines it is the
+// compass's own origin; with four the ↑ card sits above it on the compass,
+// so the grid's origin is the top row the grid grows from.
 func TestDirectionalGridsKeepCompassOriginDuringReveal(t *testing.T) {
-	for _, key := range []string{"left", "right", "down"} {
-		t.Run(key, func(t *testing.T) {
-			p := newPicker([]Engine{codexEngine(), claudeEngine(), grokEngine(), kimiEngine()}, nil, terminalui.Caps{UTF8: true, IsTTY: true})
-			p.Update(tea.WindowSizeMsg{Width: 240, Height: 40})
-			row, col := nodePosition(t, p.render())
-			press(t, p, key)
-			for p.frame = 0; p.frame <= p.doneFrames(); p.frame++ {
-				gotRow, gotCol := nodePosition(t, p.render())
-				if gotRow != row || gotCol != col {
-					t.Fatalf("frame %d: origin=(%d,%d), want (%d,%d)", p.frame, gotRow, gotCol, row, col)
+	for _, n := range []int{3, 4} {
+		for _, key := range []string{"left", "right", "down"} {
+			t.Run(fmt.Sprintf("%d/%s", n, key), func(t *testing.T) {
+				p := newPicker(allEngines()[:n], nil, terminalui.Caps{UTF8: true, IsTTY: true})
+				p.Update(tea.WindowSizeMsg{Width: 240, Height: 40})
+				row, col := nodePosition(t, p.render())
+				press(t, p, key)
+				if n == 4 {
+					p.frame = 0
+					row, col = nodePosition(t, p.render())
 				}
-			}
-		})
+				for p.frame = 0; p.frame <= p.doneFrames(); p.frame++ {
+					gotRow, gotCol := nodePosition(t, p.render())
+					if gotRow != row || gotCol != col {
+						t.Fatalf("frame %d: origin=(%d,%d), want (%d,%d)", p.frame, gotRow, gotCol, row, col)
+					}
+				}
+			})
+		}
 	}
 }
 

@@ -2,7 +2,7 @@
 │ CGX                                                           WRAPPER HELP │
 │ Fleet-managed Grok launcher and sync wrapper.                              │
 │                                                                            │
-│ COMMANDS ───────────────────────────────────────────────────────────────── │
+│ Commands ───────────────────────────────────────────────────────────────── │
 │ login                            Sign in through native subscription       │
 │                                  OAuth, upload to the central owner, and   │
 │                                  erase temporary credentials.              │
@@ -29,7 +29,7 @@
 │                                  preserving native history and unwrapped   │
 │                                  credentials.                              │
 │                                                                            │
-│ GLOBAL FLAGS ───────────────────────────────────────────────────────────── │
+│ Global flags ───────────────────────────────────────────────────────────── │
 │ -W, --wrapper-version            Print this wrapper's version.             │
 │ --config FILE                    Use a signed Grok host configuration.     │
 │ --skip-boot                      Suppress the wrapper's banner and footer. │
@@ -45,6 +45,6 @@
 │                                  check.                                    │
 │ -4                               Prefer IPv4 for orchestrator connections. │
 │                                                                            │
-│ HELP ROUTING ───────────────────────────────────────────────────────────── │
+│ Help routing ───────────────────────────────────────────────────────────── │
 │ --help opens Grok help; --wrapper-help opens this wrapper surface.         │
 ╰────────────────────────────────────────────────────────────────────────────╯

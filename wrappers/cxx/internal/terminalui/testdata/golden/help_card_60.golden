@@ -2,7 +2,7 @@
 │ CDX                                       WRAPPER HELP │
 │ Fleet-managed Codex launcher and sync wrapper.         │
 │                                                        │
-│ COMMANDS ───────────────────────────────────────────── │
+│ Commands ───────────────────────────────────────────── │
 │ cdx [run] [args...]                                    │
 │   Sync managed state, then launch Codex.               │
 │ cdx status                                             │
@@ -11,13 +11,13 @@
 │   List the account pool, enrol an account or choose    │
 │   the next launch.                                     │
 │                                                        │
-│ GLOBAL FLAGS ───────────────────────────────────────── │
+│ Global flags ───────────────────────────────────────── │
 │ --wrapper-help                                         │
 │   Show wrapper commands and flags.                     │
 │ --minimal                                              │
 │   Portable output: no colour, no boxes.                │
 │                                                        │
-│ HELP ROUTING ───────────────────────────────────────── │
+│ Help routing ───────────────────────────────────────── │
 │ --help opens Codex help; --wrapper-help opens this     │
 │ wrapper surface.                                       │
 ╰────────────────────────────────────────────────────────╯

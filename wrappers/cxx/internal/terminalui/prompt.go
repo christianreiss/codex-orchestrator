@@ -429,14 +429,14 @@ func cleanDetails(details []string) []string {
 // that passes on both, and accent or status colour only ever appears as a
 // chip behind dark text.
 func promptTheme(caps Caps, prefix string) huh.Theme {
-	accentHex := hexOrange
+	accentHex := hexPersonaCodex
 	switch {
 	case caps.Theme == ThemeAmber || strings.EqualFold(prefix, "ckx"):
-		accentHex = "#f59e0b"
+		accentHex = hexPersonaKimi
 	case caps.Theme == ThemeViolet || strings.EqualFold(prefix, "clx"):
-		accentHex = hexViolet
+		accentHex = hexPersonaClaude
 	case caps.Theme == ThemeCyan || caps.Theme == ThemeGreen || strings.EqualFold(prefix, "cgx"):
-		accentHex = hexCyan
+		accentHex = hexPersonaGrok
 	case caps.Theme == ThemePink:
 		accentHex = hexPink
 	}

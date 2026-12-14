@@ -298,18 +298,16 @@ The header Appearance menu applies light, dark, or system mode immediately and s
 
 ## Bare `cxx` launchpad
 
-The Obsidian presentation has dark engine cards, directional
-light transitions, segmented effort controls and cached weekly bars. Small
-terminals use a compact viewport. `CXX_REDUCED_MOTION=1` keeps the interface
-still; ASCII/minimal and `NO_COLOR` output remain available.
+The launchpad has one card presentation at every colour depth: dark engine
+cards on a cross, so each card sits where its arrow points, a sentence-case
+title, segmented effort controls and cached weekly bars. Warnings carry `!` and
+words, every text cell reads at 4.5:1 on its own background, and nothing moves
+while idle. Small terminals use a compact viewport in the same order.
+`CXX_REDUCED_MOTION=1` turns the short reveal off; ASCII/minimal and
+`NO_COLOR` output remain available.
 
 The compass shows no cursor: each engine carries the arrow
-that opens it and only the `enter` target carries `↵`. Truecolor terminals of
-at least 76×23 show the nebula presentation: borderless engine clouds around a
-centre star, a faint model tree below each engine, and a camera pan in the
-arrow's direction into the engine's page, where the model tree and the effort
-bars sit side by side. Other terminals show cards with the same key caps,
-model tree and effort bars.
+that opens it and only the `enter` target carries `↵`.
 
 Each engine’s model list is sorted by capability tier, strongest first, preserving
 catalog order within each tier and the previous selection.
@@ -732,7 +730,7 @@ visible with a choice to load the latest values or discard the draft.
      `/run/user/<uid>` systemd-user bus environment when cron omitted it.
    - When a host already has an active wrapper run, the concurrent guard still
      skips managed content/update writes, but performs
-     the auth freshness check and keeps API/auth/runner health visible. The
+     the auth freshness check and keeps API/auth health visible. The
      outcome says `SYNC PAUSED`, not the over-broad `READ ONLY`; an explicit
      `--allow-concurrent-sync` remains the write-enabled escape hatch. This is
      normal contention requiring no operator action, so its status is neutral;
@@ -740,9 +738,9 @@ visible with a choice to load the latest values or discard the draft.
    - Final Codex and Claude credential uploads share one 15-second deadline across retries; an individual verification may use the remaining budget. The runner image must support the configured probe model: binary health alone does not prove model compatibility.
    - Wrapper post-run auth upload compares both `last_refresh` and local `auth.json` SHA-256; content changes with unchanged timestamps are still pushed so fleet hosts can consume updated auth promptly.
    - Wrapper self-update re-exec preserves original argv for subcommands (for example `cdx resume`) and snapshots original argc separately, so empty-argv restarts fall back cleanly without `set -u` empty-array crashes on older bash builds such as CentOS 7 / XCP-NG hosts.
-   - `cdx`, `clx`, `cgx` and `ckx` share one responsive terminal dashboard: outcome, host/security/model context, local-to-target versions, semantic health glyphs, quota/activity, and the final result fit within the detected width. Redirects, dumb/narrow terminals, and `--minimal` use stable ANSI-free ASCII; explicit minimal mode also covers wrapper help, status, doctor, cron/peer-update progress, and the measured exit footer. Wrapper-only presentation flags are consumed before an upstream help passthrough. Boot/status result text is control-sequence stripped, width-bounded, and capped at three lines; diagnostic causes/paths are bounded separately, and narrow update rows preserve the outcome before version metadata.
+   - `cdx`, `clx`, `cgx` and `ckx` share one responsive terminal dashboard in the console's order (verdict and first next step, Needs you, quota, activity, one-line system; see `docs/terminal-design.md`): verdict, host/model context, local-to-target versions, semantic health glyphs, quota/activity and the result fit within the detected width. Redirects, dumb/narrow terminals, and `--minimal` use stable ANSI-free ASCII; explicit minimal mode also covers wrapper help, status, doctor, cron/peer-update progress, and the measured exit footer. Wrapper-only presentation flags are consumed before an upstream help passthrough. Boot/status result text is control-sequence stripped, width-bounded, and capped at three lines; diagnostic causes/paths are bounded separately, and narrow update rows preserve the outcome before version metadata.
    - All terminal rendering lives in `internal/terminalui`: one visual system,
-     amber/configured pink for Codex and violet for Claude.
+     the canonical persona colours (Codex teal, Claude violet, Grok olive, Kimi magenta; the configured pink theme replaces Codex's).
      Hidden boot reports skip presentation-only CLI version probes. Claude
      reuses verified bundled skills for health, retaining the list fallback
      for older servers. Stored Claude quota reports reach boot/status

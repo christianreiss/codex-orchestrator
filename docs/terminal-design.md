@@ -1,0 +1,194 @@
+# Terminal design
+
+The binding design standard for what `cdx`, `clx`, `cgx`, `ckx` and `cxx` print: the launch card, `status`, `doctor`, notices, prompts and `cxx agent list`. Browser surfaces follow `DESIGN.md`, the phone app follows `docs/android-design.md`; this file is the terminal's counterpart and shares their words, status colours and persona colours. A change to terminal output that departs from a rule here writes the amendment into this file in the same commit.
+
+Code: `wrappers/cxx/internal/terminalui` (one renderer for all four engines). Tests that hold these rules are named per rule.
+
+## 1. Order of facts
+
+Every card tells its facts in one order, the console Overview's order:
+
+1. **Verdict.** The title line carries the verdict word on the right. When something waits for the operator, the next line is the first item of Needs you; otherwise it is one verdict sentence. Both sit in the first three lines of the card (TD-1; `TestGoldenBootCardVerdictFirst`, enforced).
+2. **Needs you.** The numbered list of next steps, most blocking first: `Needs you  1. × Sign in again: run clx login`, then `2.`, `3.` hanging under it. The section's name leads its first line instead of a rule, so step 1 stays on line 3. Absent when nothing waits.
+3. **Quota.** Rows coloured by consequence, then the account pool, the pace line and quota notes.
+4. **Activity.** The session counters, spelled out.
+5. **System.** One line while every check passes; the versions and every check once one does not.
+
+The host and model context is one dim line under the verdict. The card never repeats a fact: a launch problem is a Needs you item, not also a footer line.
+
+### The operator rule (TD-10)
+
+A warning, a count or a highlighted item exists only when the operator has to do something. What repairs itself on the next run or expires on its own is plain information in the muted ink, with its words:
+
+| Information, never a warning | Shown as |
+| --- | --- |
+| A config, skills or agents sync that failed and retries | the check's dot `· config retries`; `config=retries` in compact output |
+| A wrapper or CLI update | `codex 0.144.1 → 0.145.0` in the muted ink |
+| Pace, a hot window, a full window while another account has room, a forecast | the quota row and its words (`at limit · reset 2h 18m`); a `notice |` record |
+| An open access window | `needs approval` in the context line |
+| A credential the server has not checked yet, or re-checks | the `auth` dot in the muted ink |
+
+None of these enters Needs you or raises the verdict. The verdict and `status=` are computed from the Needs-you list alone (`terminalui.Verdict`, `needs.go`), never from a caller's warning tone; a command's exit status follows the same verdict. A failing result that blocks the launch still blocks.
+
+**One fault, one remedy.** A blocking result that names its command (``API unreachable; run `cdx doctor`.``) is the one step for every failing check it explains: the card does not add `doctor` for the auth dot and `sync` for the config dot beside it. Every generic remedy of a check is `doctor`; no failure gets two commands (`TestOneFaultOneRemedy`).
+
+What stays in Needs you: an access request waiting for an answer or denied, a sign-in that failed or is missing, native settings the wrapper could not read, a wrapper config that cannot be used, an orchestrator that is not reachable, a pool with no account left, a host daemon or communicator problem, and permissions bypassed for this run (an explicit, safety-relevant choice).
+
+### Credential check
+
+`versions.runner_state` carries the fleet's verdict on the engine's canonical credential (the console's **Credential check**), and `null` on a fresh install. The host user cannot fix the fleet's credential, so the card shows no `runner` dot and no warning for it, whatever the value; `null` is never a warning (`TestBuildShowsNoRunnerDotForAnyCredentialVerdict`). This host's own credential is the `auth` dot, which follows the server's live check of the credential the host launches with. The fleet verdict belongs to the console.
+
+```
+╭────────────────────────────────────────────────────────────────────────────╮
+│ CLX  /  CLAUDE                                                   × Blocked │
+│ Needs you  1. × Sign in again: run clx login                               │
+│            2. × Use another account or wait for the reset: run clx         │
+│                 accounts                                                   │
+│                                                                            │
+│ ws01.example.net · trusted host · gpt-6-astra/high · 1.3K calls            │
+│                                                                            │
+│ Quota ──────────────────────────────────────────────────────────────────── │
+│ 5-hour      100%  ████████████████┃██████████████  at limit · reset 2h 18m │
+│ ...                                                                        │
+```
+
+## 2. Vocabulary
+
+One word set across the console, the phone app and the terminal. The terminal uses sentence case everywhere; shouting labels (`READY`, `SYSTEM`) are gone.
+
+| Concept | Terminal word | Notes |
+| --- | --- | --- |
+| Session verdict | `Ready` · `Needs attention` · `Blocked` | Same tone tokens as the console. `Sync paused` (dim) replaces the verdict while a concurrent launch holds the content lock. |
+| Anything waiting on the operator | `Needs you` | Section label of the card; `needs_you |` record in compact output. |
+| Access request | `Access request` | "ws01 is asking for access; answer at <console page> or on your phone". Never "enable this host window". |
+| Host trust | `trusted host` · `needs approval` | Never "secure" or "insecure" in text. The machine field `security=insecure` of `--minimal` stays. |
+| Sign in | `Sign in again: run <prefix> login`, `Sign-in failed: run <prefix> doctor` | "Sign in" is the verb, "sign-in" the state. The command is `<prefix> login`. |
+| Quota windows | `5-hour`, `Weekly`, `Monthly` as row labels | The contract's `quota_window` words. Compact output and the account rows keep the keys `5h`, `7d`, `weekly`. |
+| Fleet credential | `Credential check` | A console fact; the card shows none (section 1). |
+| Pace | the server's words: On course · Too hot · Room to spare | |
+| Agent state | the words of `docs/contracts/agent-states.json` | See section 7. |
+| Activity counters | `running here`, `hosts in the last 30 min`, `syncs today (UTC)`, `syncs this month (UTC)` | The compact form keeps the keys `local procs`, `hosts 30m`, `syncs UTC day`, `syncs UTC month`. |
+| Checks | `Passed` · `Warning` · `Failed` | ASCII fallback `ok`, `warn`, `FAIL`. |
+
+Section labels: `Needs you`, `Quota`, `Activity`, `System` (and a doctor's `Checks`, `Guidance`). A `Needs you` item reads `<what>: run <command>` or just `<what>`; the command is never wrapped in backticks on the card.
+
+## 3. Glyphs
+
+One set, no emoji (TD-2):
+
+| Meaning | UTF-8 | ASCII |
+| --- | --- | --- |
+| passed, ready | `✓` | `OK` |
+| warning, needs attention | `!` | `!` |
+| failed, blocked | `×` | `X` |
+| unknown, quiet | `·` | `-` |
+| updated this run | `↑` | `^` |
+
+Colour is never the only signal: every tone carries its glyph and its word. Frame and bar glyphs (`╭╮╰╯│─`, `█▏▎▍▌▋▊▉░┃▸▌`) are graphics and fall back to `+ - |` and `#` on ASCII terminals.
+
+## 4. Colour
+
+### Tokens
+
+Status colours are the console's dark-theme tokens and nothing else may express status:
+
+| Token | Hex | On the card canvas |
+| --- | --- | --- |
+| success | `#2FC666` | 8.64:1 |
+| warning | `#FABD42` | 11.43:1 |
+| destructive | `#ED7878` | 6.95:1 |
+| primary (info) | `#61A6FA` | 7.67:1 |
+| muted ink | `#8B90A5` | 6.10:1 |
+| text | `#E5E9F0` | 15.86:1 |
+| canvas | `#0B0E14` | |
+
+Quota is coloured by **consequence** (TD-3): room left is primary blue at every level, because a window near or at its limit resets by itself. Only a window at its limit while no account of the engine has room, which blocks the launch, is destructive. A full window says so in words (`at limit`), never in colour alone. Never success green, never a gradient.
+
+### Personas
+
+The engine persona is the one identity colour of an engine, the same on the console and the phone app. On the terminal it appears in two places only: the left rule of every card and the prefix (`CLX`) (TD-4).
+
+The values are the dark column of `docs/contracts/status-terms.json` (`personas`), exactly; the terminal draws on its own dark canvas only, so it never uses the light column.
+
+| Persona | Terminal (dark) | Canvas / surface / active surface | ΔE2000 to success / warning / destructive / primary / muted |
+| --- | --- | --- | --- |
+| Codex teal | `#2CC3CE` | 9.02 / 8.30 / 6.62 | 29.0 / 44.1 / 67.3 / 23.9 / 26.6 |
+| Claude violet | `#B486F3` | 7.03 / 6.47 / 5.16 | 51.8 / 60.0 / 31.2 / 23.3 / 17.1 |
+| Grok olive | `#9B9931` | 6.43 / 5.92 / 4.72 | 23.7 / 20.9 / 44.5 / 59.3 / 38.4 |
+| Kimi magenta | `#DF86BB` | 7.60 / 7.00 / 5.58 | 72.9 / 51.1 / 18.2 / 36.2 / 22.8 |
+
+Between personas the closest pair is Claude and Kimi at ΔE 16.7; all other pairs are 37 or more. `persona_palette_test.go` holds the constraint set the console and the phone app share:
+
+- every persona equals the contract's dark value (`TestPersonaPaletteEqualsTheContract` compares with the file whenever it is in the tree);
+- at least 4.5:1 on the canvas and 3:1 on every surface it is drawn on;
+- ΔE2000 15 or more from success, warning, destructive, primary, the muted ink, the text colour and every other persona;
+- under a colour-vision simulation (Machado, Oliveira and Fernandes 2009, severity 1.0, protan, deutan and tritan, linear RGB, clamped) ΔE2000 8 or more from warning and destructive and 6 or more between personas. The thinnest margins are Kimi to destructive under tritanopia (8.6), Codex to Kimi under deuteranopia (6.6), Grok to destructive under deuteranopia (10.1) and Grok to warning under protanopia (13.0).
+
+The arithmetic is pinned by Sharma, Wu and Dalal's test pairs 1, 2, 7 and 11 and by the simulation anchor `#C4C84A` against `#FABD42` under protanopia, 0.82 (the old Grok olive, which collided with the warning amber).
+
+The managed pink theme (`auto-pink`, `bright-pink`, `dark-pink`) is an admin opt-in that replaces Codex's teal; it is not a persona.
+
+CVD against success, primary and muted is logged, not gated: a persona colour never carries a status and a status never relies on colour. The prefix is a word, the verdict has a glyph and a word.
+
+16-colour terminals reach two personas (Codex cyan, Claude bright magenta) at 4.5:1 beside the status slots. Grok and Kimi use the text colour there: xterm's olive slot 33 is the yellow beside the warning slot 93, and no free slot reaches 4.5:1 on black (94 is 4.43, 35 is 4.48). Their prefix and the card's words carry the identity.
+
+## 5. Light and dark contract
+
+The wrapper never asks the terminal for its background (an OSC 11 query can block and can leave a late answer in the engine's input). Instead (TD-5):
+
+- Every coloured line paints the dark canvas `#0B0E14` and the text colour behind itself and ends with a full reset, so the card reads the same on a white and on a black terminal. Only the dark-theme values above are ever drawn. `TestCardsAreReadableOnLightAndDarkTerminals` replays every surface on a white and on a black terminal and fails below 4.5:1.
+- Output that draws on the terminal's own background (arrow-key menus) uses the terminal's foreground or the mid grey `#767676` (4.5:1 on white and on black); a persona or status colour appears there only as a chip behind dark text.
+- `NO_COLOR`, `TERM=dumb`, pipes and `--minimal` carry no escape sequence and no background. The meaning is identical: words and glyphs, never colour alone.
+
+## 6. Compact output (`--minimal`, pipes, logs)
+
+One record per physical line, never wrapped (TD-6; `scripts/check-terminal-ui.py`, `TestMinimalOrderPutsTheVerdictFirstAndKeepsRecordsWhole`). A record is `<key> | field=value | …` with a lowercase key of one or two words. The order follows the card:
+
+`<prefix> | status=…` (header) · `result | …` (the verdict sentence: the first Needs-you item, or the ready sentence) · `needs_you | …` (one record per item) · `quota |`, `account |`, `pace |` · `activity |` · `communicator |` · `health |` · `warning |`, `notice |`, `blocked |` · `path |`.
+
+`status=` carries the stable machine values `ready`, `attention`, `blocked` and follows the Needs-you list (TD-10): a sync that retries, an update or a hot quota window reads `ready`. A near-quota note is a `notice |` record, a sync that retries reads `config=retries` in `health |`, and there is no `runner=` field. Keys and fields are not renamed with the display words.
+
+## 7. Agent states
+
+`cxx agent list` prints raw JSON when stdout is not a terminal or `--json` is given. At a terminal it prints a summary line and one row per agent, and maps the server's raw codes through the `agent_state` group of `docs/contracts/agent-states.json` (TD-7; `TestAgentStatesMatchTheSharedContract`):
+
+Only a presence that means one contract state maps onto it. The listing carries the server's raw `presence` and, from the host inventory, `accepted_work`:
+
+| Raw code | Word |
+| --- | --- |
+| presence `listening` | Ready |
+| presence `listening` or `online`, `accepted_work` above 0 | Working |
+| presence `resumable` | Ended |
+| presence `offline` | Offline |
+| presence `online` without work | the raw code `online` (Busy or Paused in the contract; the row cannot say which) |
+| presence `disabled` | the raw code `disabled` (no contract word) |
+| anything else | the raw code, or `unknown` when there is none (never a guess) |
+
+The summary line counts the contract words first, then each raw code (`4 agents: 1 ready · 1 offline · 1 disabled · 1 online`; `TestRawStatesMapThroughTheContractWithoutGuessing`).
+
+## 8. Launchpad
+
+The launchpad (`cxx` without arguments) is one card renderer at every colour depth; there is no second skin (TD-11; `internal/launchpad/clean_test.go`):
+
+- The title is sentence case, `cxx / launchpad`. No per-letter gradient, no letter-spaced capitals, no starfield, no glow, no idle animation; the only motion is the short reveal when a grid opens.
+- The compass is a cross, so every card sits where its arrow points: ↑ top, ← and → beside the origin, ↓ bottom. Every list follows the same order (↑, ←, →, ↓), including the compact list and the navigation line, with or without colour. A terminal too short for the cross gets the compact list.
+- Weekly usage is information in the engine's colour at every level, said in words (`week 100% used`).
+- A warning carries the glyph and its words in every variant (`! not installed`); progress and confirmations are plain words.
+- Every text cell reads at 4.5:1 on its own cell background: the canvas, a card surface or a key cap. The border colour draws frames only, never text; a dead key keeps the muted ink.
+- A coloured launchpad paints one full rectangle: every row and every column of the terminal.
+
+## 9. Rules at a glance
+
+| ID | Rule | Held by |
+| --- | --- | --- |
+| TD-1 | The verdict word and the first next step are in the first three lines of the card. | `TestGoldenBootCardVerdictFirst`, `TestVerdictFirstAtEveryWidth` |
+| TD-2 | One tick, warning and cross set; no emoji; colour never the only signal. | `TestStatusIconsAreTheCardGlyphs`, `check-terminal-ui.py` |
+| TD-3 | Quota is coloured by consequence: primary while there is room anywhere, destructive only when the launch is blocked. | `TestQuotaFillIsColouredByConsequence`, `TestQuotaToneByConsequence` |
+| TD-4 | The persona colour appears on the left rule and the prefix only; the values equal the contract and pass the shared constraint set. | `TestThemesResolveToPersonaColours`, `TestEngineIdentityChangesOnlyAccentAndPrefix`, `TestPersonaPaletteIsDistinctFromStatusAndEachOther`, `TestPersonaPaletteEqualsTheContract` |
+| TD-5 | Every coloured line paints the canvas; 4.5:1 on a white and a black terminal. | `TestCardsAreReadableOnLightAndDarkTerminals` |
+| TD-6 | Compact output is one record per line, verdict second, stable `status=` values. | `TestMinimalRecordsAreNeverWrapped`, `check-terminal-ui.py` |
+| TD-7 | Agent states use the shared contract's words and never guess one. | `TestAgentStatesMatchTheSharedContract`, `TestRawStatesMapThroughTheContractWithoutGuessing` |
+| TD-8 | The card's order is verdict, Needs you, quota, activity, system. | `TestCardKeepsTheConsoleOrder` |
+| TD-9 | System is one line while nothing is wrong. | `TestSystemIsOneLineUntilSomethingIsWrong` |
+| TD-10 | Only what the operator has to do is a warning; the verdict, `status=` and the exit status come from the Needs-you list; one fault, one remedy. | `TestSelfRepairingStatesStayReady`, `TestOneFaultOneRemedy`, `TestMinimalNeedsYouRecords` |
+| TD-11 | The launchpad is one card renderer: sentence-case title, arrows where their cards are, glyph and word for warnings, 4.5:1 per cell, a full canvas. | `TestLaunchpadHasNoDecorativeSkin`, `TestArrowKeysMatchCardPositions`, `TestLaunchpadWarningsCarryAGlyph`, `TestLaunchpadTextReadsOnItsOwnBackground`, `TestLaunchpadPaintsAFullCanvasRectangle` |

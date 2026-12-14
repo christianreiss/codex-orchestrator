@@ -111,11 +111,18 @@ func TestObsidianMotionPolicyAndImmediateInput(t *testing.T) {
 			t.Fatal("portable output scheduled animation")
 		}
 	}
+	// The compass is still: no idle light, no redraw while nothing moves.
 	p = newPicker([]Engine{codexEngine(), claudeEngine()}, nil, terminalui.Caps{IsTTY: true, UTF8: true})
-	if p.Init() == nil {
-		t.Fatal("idle light missing")
+	if cmd := p.Init(); cmd != nil {
+		if _, ok := cmd().(frameMsg); ok {
+			t.Fatal("the compass animates while idle")
+		}
 	}
 	press(t, p, "left")
+	frames(p)
+	if _, cmd := p.Update(frameMsg{gen: p.gen}); cmd != nil {
+		t.Fatal("a settled grid kept ticking")
+	}
 	old := p.gen
 	press(t, p, "down")
 	press(t, p, "right")
@@ -359,8 +366,8 @@ func TestHubCardsMarkOnlyTheEnterTarget(t *testing.T) {
 		p.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 		raw := p.render()
 		out := ansi.Strip(raw)
-		if p.nebula() || strings.Contains(raw, "48;2;") {
-			t.Fatalf("%s: 256 colours rendered the nebula", tc.name)
+		if strings.Contains(raw, "48;2;") {
+			t.Fatalf("%s: 256 colours rendered 24-bit colour", tc.name)
 		}
 		if strings.Contains(out, "◆") {
 			t.Fatalf("%s: hub still draws a focus marker:\n%s", tc.name, out)
@@ -378,7 +385,7 @@ func TestHubCardsMarkOnlyTheEnterTarget(t *testing.T) {
 				t.Fatalf("%s: ↵ off the enter target: %q", tc.name, line)
 			}
 		}
-		if dead := strings.Contains(raw, pal.Border+" ↵ "); dead == tc.live {
+		if dead := strings.Contains(raw, pal.Dim+" ↵ "); dead == tc.live {
 			t.Fatalf("%s: ↵ dimmed = %v, want %v", tc.name, dead, !tc.live)
 		}
 		if got := strings.Contains(out, "├┄") || strings.Contains(out, "└┄"); got != tc.tree {

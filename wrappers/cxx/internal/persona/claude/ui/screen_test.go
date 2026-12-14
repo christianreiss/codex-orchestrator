@@ -9,7 +9,7 @@ import (
 func TestPersonaScreenKeepsEngineFieldsAndQuota(t *testing.T) {
 	var out bytes.Buffer
 	PrintMinimalScreen(&out, ScreenInput{ClaudeVersion: "1.2.3", ClaudeTarget: "1.2.4", QuotaRows: []QuotaRow{{Label: "weekly", Used: 45, Stale: true}}, QuotaWarn: "Last report needs refresh."})
-	for _, want := range []string{"claude=1.2.3->1.2.4", "quota | weekly=45%", "stale=true", "warning | Last report needs refresh."} {
+	for _, want := range []string{"claude=1.2.3->1.2.4", "quota | weekly=45%", "stale=true", "notice | Last report needs refresh."} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("persona adapter dropped %q: %s", want, out.String())
 		}

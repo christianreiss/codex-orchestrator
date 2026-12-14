@@ -18,8 +18,9 @@ func TestHealthUsesNormalizedAuthAndVerificationEvidence(t *testing.T) {
 	}{
 		{name: "offline casing", status: " OFFLINE ", wantAPI: ui.ToneFail, wantAuth: ui.ToneFail},
 		{name: "valid casing", status: " VALID ", verification: "verified", wantAPI: ui.ToneOK, wantAuth: ui.ToneOK},
-		{name: "unknown verification", status: "valid", verification: "unknown", wantAPI: ui.ToneOK, wantAuth: ui.ToneWarn},
-		{name: "pending verification", status: "valid", verification: "pending", wantAPI: ui.ToneOK, wantAuth: ui.ToneWarn},
+		// The server re-checks on its own: not verified yet, never a warning.
+		{name: "unknown verification", status: "valid", verification: "unknown", wantAPI: ui.ToneOK, wantAuth: ui.ToneDim},
+		{name: "pending verification", status: "valid", verification: "pending", wantAPI: ui.ToneOK, wantAuth: ui.ToneDim},
 		{name: "failed verification", status: "valid", verification: "failed", wantAPI: ui.ToneOK, wantAuth: ui.ToneFail},
 		{name: "approval pending", status: "insecure_pending", wantAPI: ui.ToneOK, wantAuth: ui.ToneWarn},
 		{name: "local write failure", status: "valid", verification: "verified", authErr: errors.New("auth write failed"), wantAPI: ui.ToneOK, wantAuth: ui.ToneFail},
@@ -52,5 +53,23 @@ func TestQuotaBlockDoesNotHideAuthSyncFailure(t *testing.T) {
 	})
 	if got.ResultTone != ui.ToneFail || got.ResultLabel != "Sync failed: auth write failed." || got.QuotaBlock == "" {
 		t.Fatalf("quota block hid auth failure: %q %q", got.ResultTone, got.ResultLabel)
+	}
+}
+
+// An access request that waits for an answer, or was denied, is the first
+// thing the card tells the operator to do.
+func TestAccessRequestStatesAreNeedsYouItems(t *testing.T) {
+	withCodexVersion(t, "1.0.0")
+	for status, want := range map[string]string{"insecure_pending": "Access request is waiting", "insecure-denied": "was denied", "valid": ""} {
+		got := Build(context.Background(), Inputs{WrapperVersion: "1.0.0", StatusOnly: true, Auth: &orchestrator.AuthRetrieveResponse{Status: status}})
+		if want == "" {
+			if len(got.NeedsYou) != 0 {
+				t.Fatalf("%s: unexpected items %+v", status, got.NeedsYou)
+			}
+			continue
+		}
+		if len(got.NeedsYou) != 1 || !strings.Contains(got.NeedsYou[0].Text, want) {
+			t.Fatalf("%s: needs you = %+v, want %q", status, got.NeedsYou, want)
+		}
 	}
 }

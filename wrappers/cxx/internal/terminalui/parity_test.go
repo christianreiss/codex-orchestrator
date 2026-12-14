@@ -19,7 +19,7 @@ func TestEngineIdentityChangesOnlyAccentAndPrefix(t *testing.T) {
 		printBootScreen(&codex, in, caps)
 		in.Prefix = "clx"
 		printBootScreen(&claude, in, caps)
-		if got, want := strings.ReplaceAll(StripANSI(codex.String()), "CDX", "CLX"), StripANSI(claude.String()); got != want {
+		if got, want := strings.ReplaceAll(strings.ReplaceAll(StripANSI(codex.String()), "CDX", "CLX"), "cdx", "clx"), StripANSI(claude.String()); got != want {
 			t.Fatalf("engine-specific layout drift for %s:\n%s\n%s", tone, got, want)
 		}
 		if !strings.Contains(codex.String(), caps.Palette.Orange) || !strings.Contains(claude.String(), caps.Palette.Violet) {
@@ -49,7 +49,7 @@ func TestStaleQuotaIsDimAndExplicitInBothOutputModes(t *testing.T) {
 func TestConcurrentFailureRemainsBlocked(t *testing.T) {
 	var out bytes.Buffer
 	printBootScreen(&out, ScreenInput{Concurrent: true, ResultTone: ToneFail, ResultLabel: "Authentication was rejected."}, screenCaps(80))
-	if !strings.Contains(out.String(), "BLOCKED") || strings.Contains(out.String(), "SYNC PAUSED") {
+	if !strings.Contains(out.String(), "Blocked") || strings.Contains(out.String(), "Sync paused") {
 		t.Fatalf("concurrent marker hid refusal: %s", out.String())
 	}
 }
@@ -82,11 +82,31 @@ func TestStandardStartupWithFourQuotaWindowsFitsOneScreen(t *testing.T) {
 	}
 }
 
+// The card spells quota windows the contract's way; compact output keeps
+// the machine keys.
+func TestQuotaWindowsUseTheContractSpelling(t *testing.T) {
+	for label, want := range map[string]string{"5h": "5-hour", "weekly": "Weekly", "monthly": "Monthly", "⚡ 5h": "⚡ 5-hour", "7d": "Weekly", "30m": "30m"} {
+		if got := quotaDisplayLabel(label); got != want {
+			t.Errorf("quotaDisplayLabel(%q) = %q, want %q", label, got, want)
+		}
+	}
+	for label, want := range map[string]string{"5h": "5-hour", "weekly": "weekly", "7d": "weekly", "monthly": "monthly"} {
+		if got := QuotaWindowProse(label); got != want {
+			t.Errorf("QuotaWindowProse(%q) = %q, want %q", label, got, want)
+		}
+	}
+	var out bytes.Buffer
+	PrintMinimalScreen(&out, ScreenInput{Prefix: "cdx", QuotaRows: []QuotaRow{{Label: "5h", Used: 3}}})
+	if !strings.Contains(out.String(), "quota | 5h=3%") {
+		t.Fatalf("compact output renamed its key:\n%s", out.String())
+	}
+}
+
 func TestQuotaWindowLabelsRemainCompleteAcrossWidths(t *testing.T) {
 	for _, width := range []int{34, 42, 74} {
 		caps := screenCaps(width + 6)
 		lines := formatQuotaLines(caps, QuotaRow{Label: "⚡ weekly", Used: 21, ResetAfter: 5 * 24 * time.Hour}, width)
-		if !strings.Contains(strings.Join(lines, "\n"), "⚡ weekly") {
+		if !strings.Contains(strings.Join(lines, "\n"), "⚡ Weekly") {
 			t.Fatalf("quota window label was clipped at %d columns: %q", width, lines)
 		}
 		for _, line := range lines {
@@ -175,10 +195,10 @@ func TestSectionDividerIsALabelledRuleAndOutcomeHasABullet(t *testing.T) {
 	var out bytes.Buffer
 	printBootScreen(&out, ScreenInput{Prefix: "cdx", EngineName: "codex", ResultTone: ToneOK, ResultLabel: "Ready.", Dots: []HealthDot{{Name: "api", Tone: ToneOK}}}, caps)
 	plain := StripANSI(out.String())
-	if !strings.Contains(plain, "SYSTEM "+strings.Repeat(caps.BannerSym.BoxH, 3)) {
+	if !strings.Contains(plain, "System "+strings.Repeat(caps.BannerSym.BoxH, 3)) {
 		t.Fatalf("section label is not followed by a rule:\n%s", plain)
 	}
-	if !strings.Contains(plain, caps.BannerSym.DotOK+" READY") {
+	if !strings.Contains(plain, caps.BannerSym.IconOK+" Ready") {
 		t.Fatalf("outcome lost its status bullet:\n%s", plain)
 	}
 }

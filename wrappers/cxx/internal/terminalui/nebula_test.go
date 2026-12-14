@@ -71,7 +71,7 @@ func TestNebulaCardKeepsPlainGeometry(t *testing.T) {
 					t.Fatalf("%s@%d line %d: nebula width %d, plain %d (cap %d)\nplain: %q\nneb:   %q", name, columns, i+1, nw, pw, columns, StripANSI(pl[i]), StripANSI(nl[i]))
 				}
 			}
-			if !strings.Contains(neb.String(), "38;2;") || !strings.Contains(neb.String(), "▪") {
+			if !strings.Contains(neb.String(), "38;2;") || !strings.Contains(neb.String(), HexRGB(hexPersonaClaude).FG()) {
 				t.Fatalf("%s@%d: truecolor card lacks the skin", name, columns)
 			}
 		}

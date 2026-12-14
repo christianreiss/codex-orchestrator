@@ -1,6 +1,7 @@
 package launchpad
 
 import (
+	"io"
 	"strings"
 	"testing"
 
@@ -24,14 +25,73 @@ func TestEveryLaunchpadLayoutPaintsItsCanvas(t *testing.T) {
 			if size[0] > 0 {
 				p.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 			}
-			if p.nebula() {
-				continue // paints a background into every cell itself
-			}
 			for i, line := range strings.Split(p.render(), "\n") {
 				if strings.Contains(line, "\x1b[") && !strings.HasPrefix(line, pal.Canvas) {
 					t.Fatalf("%v %dx%d line %d is coloured without the canvas: %q", profile, size[0], size[1], i+1, line)
 				}
 			}
 		}
+	}
+}
+
+// frames renders until the reveal settles.
+func frames(p *picker) []string {
+	out := []string{p.render()}
+	for i := 0; i < 64 && p.moving(); i++ {
+		p.Update(frameMsg{gen: p.gen})
+		out = append(out, p.render())
+	}
+	return out
+}
+
+func allEngines() []Engine {
+	return []Engine{codexEngine(), claudeEngine(), grokEngine(), kimiEngine()}
+}
+
+// A truecolor terminal gets the card renderer in 24-bit colour; there is no
+// second skin with a starfield, glow or gradient title.
+func TestTrueColorProfileUpgradesThePalette(t *testing.T) {
+	caps := terminalui.Caps{IsTTY: true, UTF8: true, Palette: terminalui.RichPalette(colorprofile.ANSI256)}
+	p := newPicker([]Engine{codexEngine(), claudeEngine()}, nil, caps)
+	p.Update(tea.ColorProfileMsg{Profile: colorprofile.TrueColor})
+	p.Update(tea.WindowSizeMsg{Width: 132, Height: 36})
+	out := p.render()
+	if !strings.Contains(out, "48;2;") || !strings.Contains(out, "╭") {
+		t.Fatal("truecolor profile did not reach the card renderer")
+	}
+	plain := newPicker([]Engine{codexEngine()}, nil, terminalui.Caps{IsTTY: true, UTF8: true, NoColor: true})
+	plain.Update(tea.ColorProfileMsg{Profile: colorprofile.TrueColor})
+	if plain.caps.Palette.Reset != "" {
+		t.Fatal("truecolor profile painted a NO_COLOR picker")
+	}
+}
+
+func TestTmuxNeedsItsOwnTrueColor(t *testing.T) {
+	detect, probe := detectProfile, tmuxProfile
+	t.Cleanup(func() { detectProfile, tmuxProfile = detect, probe })
+	detectProfile = func(io.Writer, []string) colorprofile.Profile { return colorprofile.TrueColor }
+	const sock = "TMUX=/tmp/tmux-1000/default,1234,0"
+	for _, tc := range []struct {
+		env  []string
+		tmux colorprofile.Profile
+		want colorprofile.Profile
+	}{
+		{[]string{"COLORTERM=truecolor"}, colorprofile.NoTTY, colorprofile.TrueColor},
+		{[]string{"COLORTERM=truecolor", sock}, colorprofile.TrueColor, colorprofile.TrueColor},
+		{[]string{"COLORTERM=truecolor", sock}, colorprofile.ANSI256, colorprofile.ANSI256},
+		{[]string{"COLORTERM=truecolor", "TMUX="}, colorprofile.ANSI256, colorprofile.TrueColor},
+	} {
+		tmuxProfile = func([]string) colorprofile.Profile { return tc.tmux }
+		if got := terminalProfile(io.Discard, tc.env); got != tc.want {
+			t.Errorf("env %v, tmux %v: profile %v, want %v", tc.env, tc.tmux, got, tc.want)
+		}
+	}
+	detectProfile = func(io.Writer, []string) colorprofile.Profile { return colorprofile.ANSI256 }
+	tmuxProfile = func([]string) colorprofile.Profile {
+		t.Fatal("tmux probed without a truecolor claim")
+		return colorprofile.Unknown
+	}
+	if got := terminalProfile(io.Discard, []string{sock}); got != colorprofile.ANSI256 {
+		t.Fatalf("256-colour terminal in tmux became %v", got)
 	}
 }

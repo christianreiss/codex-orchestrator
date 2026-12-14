@@ -82,9 +82,11 @@ func Build(ctx context.Context, in Inputs) ui.ScreenInput {
 	} else if !in.SkipVersionProbe {
 		codexVer = codex.Version(ctx)
 	}
+	// An unknown or outdated version is information: the managed update
+	// installs the target on its own (operator rule, terminalui/needs.go).
 	codexTone := ui.ToneOK
 	if unknownVersion(codexVer) {
-		codexTone = ui.ToneWarn
+		codexTone = ui.ToneDim
 	}
 	codexTarget := ""
 
@@ -96,7 +98,7 @@ func Build(ctx context.Context, in Inputs) ui.ScreenInput {
 	}
 	wrapperTone := ui.ToneOK
 	if unknownVersion(wrapperVer) {
-		wrapperTone = ui.ToneWarn
+		wrapperTone = ui.ToneDim
 	}
 	wrapperTarget := ""
 
@@ -160,11 +162,11 @@ func Build(ctx context.Context, in Inputs) ui.ScreenInput {
 		}
 		if auth.Versions != nil {
 			if target := clientTarget(auth.Versions); shouldShowClientTarget(codexVer, target, auth.Versions.ClientVersionEnforceExact) {
-				codexTone = ui.ToneWarn
+				codexTone = ui.ToneDim
 				codexTarget = target
 			}
 			if auth.Versions.WrapperVersion != nil && wrapperVer != "" && wrapperVer != *auth.Versions.WrapperVersion {
-				wrapperTone = ui.ToneWarn
+				wrapperTone = ui.ToneDim
 				wrapperTarget = *auth.Versions.WrapperVersion
 			}
 		}
@@ -226,16 +228,15 @@ func Build(ctx context.Context, in Inputs) ui.ScreenInput {
 		effort = selection
 	}
 
+	// Only a blocked launch sets the tone here. Everything that repairs itself
+	// (an open access window, near quota and forecasts, a resource sync that
+	// retries, an update) is information; what needs the operator comes from
+	// the checks and the items below (terminalui/needs.go).
 	if in.AuthErr != nil {
 		result = fmt.Sprintf("Sync failed: %s.", operatorerror.Summary(in.AuthErr, "cdx"))
 		resultTone = ui.ToneFail
-	} else if insecure {
-		if in.AuthSynced {
-			result = "Synced on insecure host; auth refreshed."
-		} else {
-			result = "Ready on insecure host."
-		}
-		resultTone = ui.ToneWarn
+	} else if insecure && in.AuthSynced {
+		result = "Synced on a host that needs approval; auth refreshed."
 	}
 	if blockText != "" {
 		if auth != nil && auth.QuotaHardFail {
@@ -244,40 +245,12 @@ func Build(ctx context.Context, in Inputs) ui.ScreenInput {
 			}
 			resultTone = ui.ToneFail
 		} else {
+			// Advisory: the launch goes ahead and the window resets by itself.
 			warnText = blockText
 			blockText = ""
-			if resultTone != ui.ToneFail {
-				result = "Quota limit reached (advisory only; launch not blocked)."
-				resultTone = ui.ToneWarn
-			}
-		}
-	} else if forecastTone == ui.ToneFail && resultTone == ui.ToneOK {
-		result = "Quota forecast crosses the configured limit before reset."
-		resultTone = ui.ToneWarn
-	} else if forecastTone == ui.ToneWarn && resultTone == ui.ToneOK {
-		result = "Quota forecast approaches the configured limit before reset."
-		resultTone = ui.ToneWarn
-	} else if warnText != "" && resultTone == ui.ToneOK {
-		result = quotaWarningResult(warnText)
-		resultTone = ui.ToneWarn
-	}
-	if resourceSyncWarning(in) && resultTone == ui.ToneOK {
-		result = "Attention — resource sync incomplete; launch continuing."
-		resultTone = ui.ToneWarn
-	}
-	worst := worstTone(dots, codexTone, wrapperTone)
-	switch worst {
-	case ui.ToneFail:
-		if resultTone != ui.ToneFail {
-			result = "Attention required; run `cdx doctor`."
-			resultTone = ui.ToneFail
-		}
-	case ui.ToneWarn:
-		if resultTone == ui.ToneOK {
-			result = "Ready with warnings; run `cdx doctor` for details."
-			resultTone = ui.ToneWarn
 		}
 	}
+	_ = forecastTone
 
 	// The fleet master switch outranks every other verdict: nothing else on
 	// this screen matters while the administrator has the engine switched off.
@@ -290,7 +263,16 @@ func Build(ctx context.Context, in Inputs) ui.ScreenInput {
 		theme = *cfg.EngineOptions.AdminThemeHint
 	}
 
+	var needs []terminalui.NeedItem
+	if auth != nil {
+		if item, ok := terminalui.AccessNeedForStatus(auth.Status, fqdn); ok {
+			needs = append(needs, item)
+		} else if terminalui.NeedsSignIn(auth.Status, auth.VerificationState) && in.AuthErr == nil {
+			needs = append(needs, terminalui.SignInNeed("cdx"))
+		}
+	}
 	return ui.ScreenInput{
+		NeedsYou:       needs,
 		WrapperVersion: wrapperVer,
 		WrapperTone:    wrapperTone,
 		WrapperTarget:  wrapperTarget,
@@ -318,13 +300,6 @@ func Build(ctx context.Context, in Inputs) ui.ScreenInput {
 		ResultTone:     resultTone,
 		Theme:          theme,
 	}
-}
-
-func quotaWarningResult(warning string) string {
-	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(warning)), "chatgpt quota telemetry") || strings.HasPrefix(strings.ToLower(strings.TrimSpace(warning)), "chatgpt quota window") {
-		return "Quota telemetry needs attention."
-	}
-	return "Quota is approaching the configured limit."
 }
 
 func clientTarget(v *orchestrator.VersionSummary) string {
@@ -388,10 +363,11 @@ func buildDots(auth *orchestrator.AuthRetrieveResponse, in Inputs) []ui.HealthDo
 	case "valid", "ok", "current", "unchanged":
 		authTone = ui.ToneOK
 	case "outdated", "updated":
+		// An outdated copy that did not sync this run is refreshed on the next.
 		if in.AuthSynced {
 			authTone = ui.ToneOK
 		} else {
-			authTone = ui.ToneWarn
+			authTone = ui.ToneDim
 		}
 	case "missing", "upload_required":
 		authTone = ui.ToneWarn
@@ -401,8 +377,7 @@ func buildDots(auth *orchestrator.AuthRetrieveResponse, in Inputs) []ui.HealthDo
 		authTone = ui.ToneWarn
 	default:
 		// Fail closed: "offline"/"error"/"" and any status this wrapper
-		// doesn't recognize yet must not render as a healthy green dot,
-		// mirroring the RunnerState default-fail handling below.
+		// doesn't recognize yet must not render as a healthy green dot.
 		authTone = ui.ToneFail
 	}
 	// A live-verification failure overrides the digest-derived tone: the token
@@ -412,8 +387,9 @@ func buildDots(auth *orchestrator.AuthRetrieveResponse, in Inputs) []ui.HealthDo
 	case "failed":
 		authTone = ui.ToneFail
 	case "unknown", "pending", "stale":
+		// The server re-checks on its own: not verified yet, not a warning.
 		if authTone == ui.ToneOK {
-			authTone = ui.ToneWarn
+			authTone = ui.ToneDim
 		}
 	}
 	if in.AuthErr != nil {
@@ -426,32 +402,22 @@ func buildDots(auth *orchestrator.AuthRetrieveResponse, in Inputs) []ui.HealthDo
 	}
 	if !in.StatusOnly {
 		dots = append(dots,
-			ui.HealthDot{Name: "skills", Tone: resourceTone(in.SkillsSync), Updated: resourceUpdated(in.SkillsSync)},
-			ui.HealthDot{Name: "config", Tone: resourceTone(in.ConfigSync), Updated: resourceUpdated(in.ConfigSync)},
+			ui.HealthDot{Name: "skills", Tone: resourceTone(in.SkillsSync), Updated: resourceUpdated(in.SkillsSync), Note: resourceNote(in.SkillsSync)},
+			ui.HealthDot{Name: "config", Tone: resourceTone(in.ConfigSync), Updated: resourceUpdated(in.ConfigSync), Note: resourceNote(in.ConfigSync)},
 		)
 	}
-	if auth.Versions != nil && auth.Versions.RunnerState != nil {
-		rt := ui.ToneOK
-		switch strings.ToLower(strings.TrimSpace(*auth.Versions.RunnerState)) {
-		case "ok", "fresh", "verified":
-			rt = ui.ToneOK
-		case "stale":
-			rt = ui.ToneWarn
-		case "fail", "broken", "":
-			// Runner failure blocks new canonical stores, not retrieve/launch.
-			// Show attention without falsely declaring this run blocked.
-			rt = ui.ToneWarn
-		default:
-			rt = ui.ToneWarn
-		}
-		dots = append(dots, ui.HealthDot{Name: "runner", Tone: rt})
-	}
+	// No runner dot: versions.runner_state now carries the fleet's credential
+	// verdict for the engine, which a host user cannot fix; this host's own
+	// credential is the auth dot (verification_state). See
+	// docs/terminal-design.md, "Credential check".
 	return dots
 }
 
+// resourceTone: a sync that failed is retried on the next run, so it is
+// information (with the "retries" note), never a warning.
 func resourceTone(state ResourceSync) ui.Tone {
 	if state.Err != nil {
-		return ui.ToneWarn
+		return ui.ToneDim
 	}
 	if !state.Checked {
 		return ui.ToneDim
@@ -459,33 +425,16 @@ func resourceTone(state ResourceSync) ui.Tone {
 	return ui.ToneOK
 }
 
+// resourceNote marks a failed sync as retried on the next run.
+func resourceNote(state ResourceSync) string {
+	if state.Err != nil {
+		return terminalui.RetriesNote
+	}
+	return ""
+}
+
 func resourceUpdated(state ResourceSync) bool {
 	return state.Checked && state.Err == nil && state.Updated
-}
-
-func resourceSyncWarning(in Inputs) bool {
-	return in.SkillsSync.Err != nil || in.ConfigSync.Err != nil
-}
-
-func worstTone(dots []ui.HealthDot, extra ...ui.Tone) ui.Tone {
-	worst := ui.ToneOK
-	visit := func(t ui.Tone) {
-		switch t {
-		case ui.ToneFail:
-			worst = ui.ToneFail
-		case ui.ToneWarn:
-			if worst != ui.ToneFail {
-				worst = ui.ToneWarn
-			}
-		}
-	}
-	for _, dot := range dots {
-		visit(dot.Tone)
-	}
-	for _, tone := range extra {
-		visit(tone)
-	}
-	return worst
 }
 
 // quotaLimits are the bar thresholds: the fleet quota limit (100 when the
@@ -580,9 +529,9 @@ func buildQuotaFor(auth *orchestrator.AuthRetrieveResponse, poolHeadroom bool) (
 			return
 		}
 		if *used >= limitPct && blockText == "" {
-			blockText = fmt.Sprintf("%s quota reached (%d%% used%s)", strings.TrimSpace(label), *used, quotaResetDetail(row.ResetAfter))
+			blockText = fmt.Sprintf("%s quota reached (%d%% used%s)", terminalui.QuotaWindowName(label), *used, quotaResetDetail(row.ResetAfter))
 		} else if *used >= warnAt && warnText == "" && !poolHeadroom {
-			warnText = fmt.Sprintf("%s quota high (%d%% used%s)", strings.TrimSpace(label), *used, quotaResetDetail(row.ResetAfter))
+			warnText = fmt.Sprintf("%s quota high (%d%% used%s)", terminalui.QuotaWindowName(label), *used, quotaResetDetail(row.ResetAfter))
 		}
 	}
 

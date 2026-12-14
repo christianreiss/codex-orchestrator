@@ -26,9 +26,9 @@ func TestPrintBootScreenRichIsAtAGlanceAndResponsiveClaude(t *testing.T) {
 	}, caps)
 	out := buf.String()
 	for _, want := range []string{
-		"CLX", "CODEX ORCHESTRATOR", "ATTENTION", "workstation.example",
+		"CLX", "Needs attention", "workstation.example",
 		"claude-sonnet-5/high", "claude 2.1.206", "wrapper 0.6.44", "→ 0.6.45",
-		"api", "auth", "runner", "ACTIVITY", "local procs", "1,234", "SECURITY", "Bypass permissions active",
+		"api", "auth", "runner", "Activity", "running here", "1,234", "Needs you", "Bypass permissions are on",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("rich screen missing %q:\n%s", want, out)
@@ -69,7 +69,10 @@ func TestPrintMinimalScreenIsStableAndLogSafeClaude(t *testing.T) {
 	out := buf.String()
 	for _, want := range []string{
 		"clx | status=attention", "host=host.example", "claude=2.1.206", "wrapper=0.6.44",
-		"health | api=ok", "activity | hosts 30m=7 | syncs UTC day=21", "warning | bypass permissions active (--dangerously-skip-permissions)", "result | Ready.",
+		"health | api=ok", "activity | hosts 30m=7 | syncs UTC day=21", "warning | bypass permissions active (--dangerously-skip-permissions)",
+		// The verdict's sentence is its first Needs-you item, never a "Ready"
+		// beside status=attention.
+		"result | Bypass permissions are on for this run",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("minimal screen missing %q:\n%s", want, out)
@@ -132,11 +135,12 @@ func TestRichConcurrentScreenKeepsHealthAtAGlanceClaude(t *testing.T) {
 	var buf bytes.Buffer
 	printBootScreen(&buf, ScreenInput{Prefix: "clx", EngineName: "claude",
 		Concurrent: true, ConcurrentNote: "Managed content sync paused; auth freshness remains active.",
-		Dots:        []HealthDot{{Name: "api", Tone: ToneOK}, {Name: "auth", Tone: ToneWarn}},
+		// The local auth write waits for the other session: information.
+		Dots:        []HealthDot{{Name: "api", Tone: ToneOK}, {Name: "auth", Tone: ToneDim}},
 		ResultLabel: "Managed content sync paused; auth freshness remains active.",
 	}, caps)
 	plain := StripANSI(buf.String())
-	for _, want := range []string{"SYNC PAUSED", "auth freshness remains", "active.", "api", "auth"} {
+	for _, want := range []string{"Sync paused", "auth freshness remains", "active.", "api", "auth"} {
 		if !strings.Contains(buf.String(), want) {
 			t.Fatalf("concurrent screen missing %q:\n%s", want, buf.String())
 		}
@@ -206,10 +210,10 @@ func TestBypassPermissionsUsesWarningSemanticsClaude(t *testing.T) {
 	var buf bytes.Buffer
 	printBootScreen(&buf, ScreenInput{Prefix: "clx", EngineName: "claude", BypassPermissions: true, ResultLabel: "Ready with warning."}, caps)
 	plain := StripANSI(buf.String())
-	if !strings.Contains(plain, "! Bypass permissions active") {
+	if !strings.Contains(plain, "! Bypass permissions are on") {
 		t.Fatalf("bypass warning marker missing:\n%s", plain)
 	}
-	if strings.Contains(plain, "× Bypass permissions active") {
+	if strings.Contains(plain, "× Bypass permissions are on") {
 		t.Fatalf("bypass advisory rendered as failure:\n%s", plain)
 	}
 }

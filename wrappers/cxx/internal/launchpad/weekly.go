@@ -58,12 +58,8 @@ func (p *picker) weeklyNotice(i int) string {
 		return ""
 	}
 	q := p.engines[i].Weekly
-	text, fresh := weeklyText(q, time.Now())
-	if fresh && *q.Used >= 100 {
-		return p.paint(p.caps.Palette.Red, text)
-	}
-	if fresh && *q.Used >= 85 {
-		return p.paint(p.caps.Palette.Yellow, text)
-	}
+	// Weekly usage resets by itself: information at every level, said in
+	// words, never a warning colour (docs/terminal-design.md).
+	text, _ := weeklyText(q, time.Now())
 	return p.dim(text)
 }

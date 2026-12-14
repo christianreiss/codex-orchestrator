@@ -80,10 +80,10 @@ func TestQuotaPaceRendersRichAndMinimalAndIsAbsentWithoutIt(t *testing.T) {
 // terminal that is a real display still wraps, with indented continuations.
 func TestMinimalRecordsAreNeverWrapped(t *testing.T) {
 	in := goldenScreen("clx", "claude", true)
-	in.ResultLabel = strings.Repeat("the result keeps going ", 8) + "until it ends."
+	in.ResultLabel, in.ResultTone = strings.Repeat("the result keeps going ", 8)+"until it ends.", ToneFail
 	var out bytes.Buffer
 	printMinimalScreen(&out, in, MinimalCaps(Caps{IsTTY: true, UTF8: true, Columns: 40}))
-	keys := []string{"clx |", "health |", "quota |", "account |", "activity |", "blocked |", "result |"}
+	keys := []string{"clx |", "result |", "needs_you |", "health |", "quota |", "account |", "activity |", "blocked |", "result |"}
 	for _, line := range strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n") {
 		ok := false
 		for _, k := range keys {
@@ -93,7 +93,7 @@ func TestMinimalRecordsAreNeverWrapped(t *testing.T) {
 			t.Fatalf("line is not a whole record: %q\n%s", line, out.String())
 		}
 	}
-	if !strings.Contains(out.String(), "until it ends.") {
+	if !strings.Contains(out.String(), "until it ends") {
 		t.Fatalf("result record was cut:\n%s", out.String())
 	}
 

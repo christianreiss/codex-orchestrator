@@ -21,7 +21,7 @@ func TestLaunchInfoRendersInsideTheRichCard(t *testing.T) {
 		var buf bytes.Buffer
 		printBootScreen(&buf, launchScreen(), screenCaps(cols))
 		out := StripANSI(buf.String())
-		for _, want := range []string{"session Anke", "gpt-6.2-sol/medium", "(policy: gpt-6.1-sol → gpt-6.2-sol)", "normal lane · ChatGPT", "✓ daemon", "✓ communicator", "communicator running · pid 1436", "Ready - all systems operational."} {
+		for _, want := range []string{"session Anke", "gpt-6.2-sol/medium", "(policy: gpt-6.1-sol → gpt-6.2-sol)", "normal lane · ChatGPT", "3 checks passed", "communicator running · pid 1436", "Ready - all systems operational."} {
 			if !strings.Contains(out, want) {
 				t.Fatalf("cols=%d missing %q:\n%s", cols, want, out)
 			}
@@ -59,7 +59,7 @@ func TestLaunchProblemEscalatesOKCardWithoutContradiction(t *testing.T) {
 		if !strings.Contains(out, "daemon update pending") || strings.Contains(out, "all systems operational") {
 			t.Fatalf("rich=%v problem not escalated:\n%s", rich, out)
 		}
-		if rich && !strings.Contains(out, "ATTENTION") {
+		if rich && !strings.Contains(out, "Needs attention") {
 			t.Fatalf("badge not escalated:\n%s", out)
 		}
 	}
