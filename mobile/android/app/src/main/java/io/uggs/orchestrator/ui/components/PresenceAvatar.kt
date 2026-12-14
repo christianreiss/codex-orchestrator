@@ -103,7 +103,7 @@ fun RoomAvatar(online: Int, total: Int, working: Boolean, modifier: Modifier = M
 private fun PresenceRing(presence: Presence?, size: Dp) {
     val ringColor = when (presence) {
         Presence.Working -> MaterialTheme.colorScheme.primary // Working = pulsing primary ring (docs/android-design.md, status roles).
-        Presence.Busy -> AppTheme.status.warning
+        Presence.Busy -> MaterialTheme.colorScheme.onSurfaceVariant // muted: Busy needs nothing from the operator (C1)
         else -> return
     }
     val pulse = if (presence == Presence.Working && rememberAnimationsEnabled()) {

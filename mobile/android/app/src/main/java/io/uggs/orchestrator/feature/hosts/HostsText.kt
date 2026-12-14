@@ -31,8 +31,9 @@ fun hostStatusLabel(status: HostStatusCode): String = stringResource(when (statu
 })
 
 fun hostStatusTone(status: HostStatusCode): StatusTone = when (status) {
-    HostStatusCode.Ready -> StatusTone.Ok
-    HostStatusCode.Busy -> StatusTone.Warning
+    // Ready and Busy are plain words (operator rule C1): nothing for the operator to do, so no colour and no tick.
+    HostStatusCode.Ready -> StatusTone.Neutral
+    HostStatusCode.Busy -> StatusTone.Neutral
     HostStatusCode.SettingUp -> StatusTone.Info
     // Offline is plain status (operator rule C1): the host comes back on its next run; it is never red and never counted.
     HostStatusCode.Offline -> StatusTone.Neutral
@@ -40,8 +41,8 @@ fun hostStatusTone(status: HostStatusCode): StatusTone = when (status) {
     HostStatusCode.NoRemoteStart, HostStatusCode.Unknown -> StatusTone.Neutral
 }
 
-fun hostStatusIcon(status: HostStatusCode): ImageVector = when (status) {
-    HostStatusCode.Ready -> AppIcons.Ok
+fun hostStatusIcon(status: HostStatusCode): ImageVector? = when (status) {
+    HostStatusCode.Ready -> null
     HostStatusCode.Busy -> AppIcons.Clock
     HostStatusCode.SettingUp -> AppIcons.Refresh
     HostStatusCode.Offline -> AppIcons.Offline
@@ -57,7 +58,7 @@ fun hostRowStatusLabel(row: HostRowModel): String =
 
 fun hostRowStatusTone(row: HostRowModel): StatusTone = if (row.notInstalled) StatusTone.Info else hostStatusTone(row.status)
 
-fun hostRowStatusIcon(row: HostRowModel): ImageVector = if (row.notInstalled) AppIcons.Terminal else hostStatusIcon(row.status)
+fun hostRowStatusIcon(row: HostRowModel): ImageVector? = if (row.notInstalled) AppIcons.Terminal else hostStatusIcon(row.status)
 
 @Composable @ReadOnlyComposable
 fun hostReasonText(reason: HostReason): String = stringResource(when (reason) {
@@ -95,8 +96,9 @@ fun hostReasonTone(reason: HostReason): StatusTone = when (reason) {
     HostReason.AccessBlocked, HostReason.MessagingDisabled, HostReason.UserMismatch, HostReason.DaemonError, HostReason.NoEngine -> StatusTone.Error
     HostReason.HeartbeatExpired, HostReason.Reconnecting -> StatusTone.Idle
     HostReason.Installing -> StatusTone.Info
-    HostReason.EnginesPartial, HostReason.WindowClosed, HostReason.Busy -> StatusTone.Warning
-    HostReason.Unknown -> StatusTone.Neutral
+    HostReason.EnginesPartial, HostReason.WindowClosed -> StatusTone.Warning
+    // Busy ends when the running work does (operator rule C1).
+    HostReason.Busy, HostReason.Unknown -> StatusTone.Neutral
 }
 
 @Composable @ReadOnlyComposable
@@ -163,8 +165,7 @@ fun agentStateText(state: AgentState): String = stringResource(when (state) {
 
 fun agentStateTone(state: AgentState): StatusTone = when (state) {
     AgentState.Working -> StatusTone.Working
-    AgentState.Ready -> StatusTone.Ok
-    AgentState.Busy -> StatusTone.Warning
+    AgentState.Ready, AgentState.Busy -> StatusTone.Neutral
     AgentState.Sleeping, AgentState.Offline, AgentState.Ended -> StatusTone.Idle
 }
 

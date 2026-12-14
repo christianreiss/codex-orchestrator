@@ -45,12 +45,15 @@ fun usageTone(code: UsageCode): QuotaTone = when (code) {
 
 /**
  * The engine's pool badge (console `poolState` tones), except "no usable account": the console paints it
- * amber, but here it is red like the summary strip and the tab badge, the most severe pool state.
+ * amber, but here it is red like the summary strip and the tab badge, the most severe pool state. "Near quota" is
+ * plain information (operator rule C1): it resolves at the reset, and only an account that blocks work is a warning.
  */
 fun poolTone(code: PoolCode): QuotaTone = when (code) {
     PoolCode.Ok -> QuotaTone.Ok
     PoolCode.LoginsAttention, PoolCode.NoUsable -> QuotaTone.Danger
-    PoolCode.LoginsUnchecked, PoolCode.PoolNearQuota, PoolCode.NearQuota -> QuotaTone.Warning
+    PoolCode.LoginsUnchecked -> QuotaTone.Warning
+    // Near quota ends at the next reset and the pool answers meanwhile: said in words, never in a warning tone (C1).
+    PoolCode.PoolNearQuota, PoolCode.NearQuota -> QuotaTone.Neutral
     PoolCode.Unknown -> QuotaTone.Neutral
 }
 

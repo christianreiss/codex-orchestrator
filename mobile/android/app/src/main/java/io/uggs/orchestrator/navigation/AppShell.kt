@@ -193,7 +193,7 @@ private fun ShellContent(
                     // The list pane lives outside the NavHost so it keeps its state while the detail changes;
                     // it uses the activity's ViewModelStore, like the Inbox entry does on phones (see InboxScope).
                     Box(Modifier.width(listWidth).fillMaxHeight().testTag("pane-list")) {
-                        InboxScope { InboxEntry(session, navigator, openKey, canStart) }
+                        InboxScope { InboxEntry(session, navigator, openKey, canStart, autoOpenFirst = true) }
                     }
                     VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }

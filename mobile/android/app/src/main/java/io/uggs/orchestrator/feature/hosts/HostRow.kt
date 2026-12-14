@@ -74,7 +74,7 @@ fun HostRow(
     val startable = canStart && row.startable
     InboxRow(
         title = row.shortName,
-        avatar = { HostAvatar(hostRowStatusTone(row)) },
+        avatar = { HostAvatar() },
         modifier = modifier.testTag("host:${row.id}"),
         selected = selected,
         emphasized = false,
@@ -135,13 +135,13 @@ private fun rowDetail(row: HostRowModel, now: Long): String? = when {
  * and only the glyph keeps the tone (still glyph + word).
  */
 @Composable
-private fun RowStatus(label: String, detail: String?, tone: StatusTone, icon: ImageVector, selected: Boolean) {
+private fun RowStatus(label: String, detail: String?, tone: StatusTone, icon: ImageVector?, selected: Boolean) {
     val large = Layout.largeText
     val word = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else tone.colors().foreground
     Row(verticalAlignment = if (large) Alignment.Top else Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
         // The glyph scales with the text and is centred on the first line, also when the status wraps (FR-33).
         val line = with(LocalDensity.current) { MaterialTheme.typography.bodyMedium.lineHeight.toDp() }
-        Box(Modifier.height(line), contentAlignment = Alignment.Center) {
+        if (icon != null) Box(Modifier.height(line), contentAlignment = Alignment.Center) {
             Icon(icon, null, Modifier.size(glyphSize(Size.IconInline)), tint = tone.colors().foreground)
         }
         Text(
@@ -168,10 +168,10 @@ private fun StartButton(row: HostRowModel, online: Boolean, selected: Boolean, o
     }
 }
 
-/** The host's 40 dp avatar: the server glyph on the status tone's container. */
+/** The host's 40 dp avatar: the server glyph on one neutral container, never a status hue (the status is the word beside it). */
 @Composable
-fun HostAvatar(tone: StatusTone, modifier: Modifier = Modifier) {
-    val colors = tone.colors()
+fun HostAvatar(modifier: Modifier = Modifier) {
+    val colors = StatusTone.Neutral.colors()
     Box(modifier.size(Size.AvatarRow).background(colors.container, CircleShape), contentAlignment = Alignment.Center) {
         Icon(AppIcons.Hosts, null, Modifier.size(Size.AvatarGlyph), tint = colors.onContainer)
     }
@@ -179,7 +179,8 @@ fun HostAvatar(tone: StatusTone, modifier: Modifier = Modifier) {
 
 @Composable
 private fun AccessChip(label: String) {
-    val colors = StatusTone.Warning.colors()
+    // An open access window closes by itself: plain information, neutral (operator rule C1).
+    val colors = StatusTone.Neutral.colors()
     Surface(Modifier.clearAndSetSemantics { contentDescription = label }, shape = AppShape.Chip, color = colors.container, contentColor = colors.onContainer) {
         Row(Modifier.heightIn(min = Size.ChipCompact).padding(horizontal = Space.s2, vertical = Space.half), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
             Icon(AppIcons.Lock, null, Modifier.size(glyphSize(Size.Glyph)))
