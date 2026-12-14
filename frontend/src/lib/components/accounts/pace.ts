@@ -19,7 +19,7 @@ export const EXCLUSION_WORDS: Record<PaceExclusion, string> = {
   paused: "paused",
   removing: "being removed",
   unverified: "not verified",
-  login_required: "login required",
+  login_required: "sign-in needed",
   unlimited: "unlimited",
   no_reading: "no reading",
   reset_passed: "reset passed, no new reading",

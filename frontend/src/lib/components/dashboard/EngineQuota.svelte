@@ -148,7 +148,7 @@
   {@const pool = entry.pool}
   {@const p = paced.get(entry.engine)}
   <!-- Below 1280 px six columns do not fit beside the sidebar: the row is a block of two columns
-       (engine | logins, the two bars, next reset | pace); on a phone only the bars share a line. -->
+       (engine | sign-ins, the two bars, next reset | pace); on a phone only the bars share a line. -->
   <Table.Row data-testid="engine-quota" data-engine={entry.engine} class="max-xl:!grid max-xl:grid-cols-2 max-xl:gap-x-4">
     <Table.Cell class="align-top max-sm:col-span-2">
       <a href={resolve(`accounts?engine=${entry.engine}`)} class="inline-flex items-center gap-2 font-medium hover:underline">

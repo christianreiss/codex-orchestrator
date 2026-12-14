@@ -143,7 +143,7 @@
     <Dialog.Header>
       <Dialog.Title>{title}</Dialog.Title>
       <Dialog.Description>
-        {#if dialog?.kind === "renew" && target}Use the provider login of {signInName(target)}{target.provider_email && displayName(target) !== target.provider_email ? ` (account “${displayName(target)}”)` : ""}. Sign in here, or upload a new login.{" "}{/if}Credentials are verified before they can be assigned to clients.
+        {#if dialog?.kind === "renew" && target}Use the provider sign-in of {signInName(target)}{target.provider_email && displayName(target) !== target.provider_email ? ` (account “${displayName(target)}”)` : ""}. Sign in here, or upload new credentials.{" "}{/if}Credentials are verified before they can be assigned to clients.
       </Dialog.Description>
     </Dialog.Header>
     {#if credentials && credentials.kind === "add"}
@@ -195,7 +195,7 @@
   open={dialog?.kind === "pause"}
   title={target ? `Pause ${displayName(target)}?` : "Pause account?"}
   description={target
-    ? `New sessions stop using this account. ${target.sessions.length ? `Its ${target.sessions.length === 1 ? "running session moves" : `${target.sessions.length} running sessions move`} to another account whose login is proven as soon as their wrapper can switch (Claude: with the next model request); with no proven account they stay and the scope is flagged.` : "No session is using it right now."} Resume it at any time.`
+    ? `New sessions stop using this account. ${target.sessions.length ? `Its ${target.sessions.length === 1 ? "running session moves" : `${target.sessions.length} running sessions move`} to another account whose sign-in is proven as soon as their wrapper can switch (Claude: with the next model request); with no proven account they stay and the scope is flagged.` : "No session is using it right now."} Resume it at any time.`
     : "New sessions stop using this account."}
   confirmLabel="Pause account"
   {busy}

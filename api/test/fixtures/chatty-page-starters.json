@@ -8,7 +8,7 @@
     { "page": "workflows", "kind": "workflow_run", "questions": ["Where does this run stand?", "Is anything blocking this run?"] },
     { "page": "accounts", "kind": "account", "questions": ["How much quota is left on this account?"] },
     { "page": "hosts", "questions": ["Which hosts need attention?", "Which hosts have not checked in lately?"] },
-    { "page": "accounts", "questions": ["How much quota is left on each engine?", "Which accounts need a new login?"] },
+    { "page": "accounts", "questions": ["How much quota is left on each engine?", "Which accounts need a new sign-in?"] },
     { "page": "workflows", "questions": ["Which workflow runs need attention?"] },
     { "page": "settings", "questions": ["What do Chatty's settings control?"] },
     { "page": "agents", "questions": ["Which agents need me?"] },

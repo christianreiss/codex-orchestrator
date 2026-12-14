@@ -174,12 +174,12 @@
           {/if}
           {#if expiry?.state === "expired" || expiry?.state === "expiring"}
             <p class={cn("w-full text-body-sm max-sm:order-last", expiry.state === "expired" ? "text-destructive" : "text-warning")}>
-              {expiry.state === "expired" ? "Claude login expired" : `Claude login expires in ${expiry.days_remaining} ${expiry.days_remaining === 1 ? "day" : "days"}`}
+              {expiry.state === "expired" ? "Claude sign-in expired" : `Claude sign-in expires in ${expiry.days_remaining} ${expiry.days_remaining === 1 ? "day" : "days"}`}
               {#if expiry.expires_at}(<time datetime={expiry.expires_at}>{formatDateTime(expiry.expires_at)}</time>){/if}.
               Run <code>/login</code> in Claude launched through <code>clx</code>.
             </p>
           {:else if expiry?.state === "unknown"}
-            <p class="w-full text-body-sm text-muted-foreground max-sm:order-last">Claude login expiry unknown.</p>
+            <p class="w-full text-body-sm text-muted-foreground max-sm:order-last">Claude sign-in expiry unknown.</p>
           {/if}
         </li>
       {/each}

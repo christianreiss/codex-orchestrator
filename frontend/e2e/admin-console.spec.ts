@@ -2069,7 +2069,7 @@ test("Claude login expiry remains visible with successful verification and clear
     await page.setViewportSize({ width, height: 1000 });
     await page.goto("/admin/dashboard");
     const card = page.getByRole("list", { name: "Credential check by engine" }).getByRole("listitem").filter({ hasText: "Claude" });
-    await expect(card).toContainText("Claude login expires in 3 days");
+    await expect(card).toContainText("Claude sign-in expires in 3 days");
     await expect(card.getByText("OK", { exact: true })).toBeVisible();
     await expect(card.locator('time[datetime="2026-09-18T12:00:00.000Z"]')).toBeVisible();
     await expect(card).toContainText("Run /login in Claude launched through clx.");
@@ -2080,14 +2080,14 @@ test("Claude login expiry remains visible with successful verification and clear
   configured = false;
   await page.reload();
   const claude = page.getByRole("list", { name: "Credential check by engine" }).getByRole("listitem").filter({ hasText: "Claude" });
-  await expect(claude).toContainText("Claude login expires in 3 days");
+  await expect(claude).toContainText("Claude sign-in expires in 3 days");
   expiryState = "expired";
   await page.reload();
-  await expect(claude).toContainText("Claude login expired");
+  await expect(claude).toContainText("Claude sign-in expired");
   expiryState = "ok";
   // Canonical renewal publishes a state transition; quiet pages never poll.
   await publish("control_state.changed", { tables: ["versions"] });
-  await expect(claude).not.toContainText("Claude login expired", { timeout: 20_000 });
+  await expect(claude).not.toContainText("Claude sign-in expired", { timeout: 20_000 });
 });
 
 for (const mode of ["triage", "manage"] as const) {
@@ -2395,7 +2395,7 @@ test("Grok host provisioning names its missing credentials and opens subscriptio
   expect(registered).toMatchObject({ engines: ["grok"] });
   await expect(page.getByText("The fleet has no Grok credentials yet, so the host cannot sync until they are seeded.", { exact: false })).toBeVisible();
   await page.getByRole("button", { name: "Seed Grok credentials", exact: true }).click();
-  await expect(page.getByText("Grok subscription login JSON", { exact: true })).toBeVisible();
+  await expect(page.getByText("Grok subscription sign-in JSON", { exact: true })).toBeVisible();
   await expect(page.getByText("ChatGPT session auth JSON", { exact: true })).toHaveCount(0);
 });
 
@@ -2414,7 +2414,7 @@ test("setup saves a Grok-only fleet choice and offers subscription credentials",
   await page.getByRole("checkbox", { name: "Grok Hosts get the cgx alias.", exact: true }).click();
   await page.getByRole("button", { name: "Save and continue", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Provider credentials", exact: true })).toBeVisible();
-  await expect(page.getByText("Grok subscription login JSON", { exact: true })).toBeVisible();
+  await expect(page.getByText("Grok subscription sign-in JSON", { exact: true })).toBeVisible();
   await expect(page.getByText("xAI API key", { exact: true })).toHaveCount(0);
   expect(writes).toContainEqual({ last_step: "auth", engines: ["grok"] });
 });

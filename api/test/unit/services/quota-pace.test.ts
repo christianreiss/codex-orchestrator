@@ -310,7 +310,7 @@ describe('quota pace: accounts that are not counted', () => {
     expect(pace.waste.total).toBeCloseTo(52, 6);
     expect(pace.reasons).toContain('partial_coverage');
     expect(pace.confidence).toBe('low');
-    expect(pace.text.sentence).toContain('Not counted: Fresh (no reading), Old (reset passed, no new reading), Relogin (login required).');
+    expect(pace.text.sentence).toContain('Not counted: Fresh (no reading), Old (reset passed, no new reading), Relogin (sign-in needed).');
   });
 
   it('is unknown without a counted account and names what is missing', () => {

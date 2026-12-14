@@ -140,7 +140,7 @@
   {#if account.identity_known === false || !email}
     <div class={line}>
       <dt class={term}>Identity</dt>
-      <dd class="max-w-prose">{#if account.identity_known === false}Unknown: a later login cannot be matched to this account automatically. Use Replace credentials to record it.{:else}E-mail not known yet; recorded at the next login upload.{/if}</dd>
+      <dd class="max-w-prose">{#if account.identity_known === false}Unknown: a later sign-in cannot be matched to this account automatically. Use Replace credentials to record it.{:else}E-mail not known yet; recorded at the next sign-in upload.{/if}</dd>
     </div>
   {/if}
   {#if readNote}

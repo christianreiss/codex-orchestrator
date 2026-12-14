@@ -78,7 +78,7 @@ test('Kimi seeding uses a dedicated device login and complete canonical JSON', a
   await page.getByRole('main').locator('header').getByRole('button', { name: 'Add account', exact: true }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('radio', { name: 'Kimi Code', exact: true }).click();
-  const input = dialog.getByRole('textbox', { name: 'Kimi Code subscription login JSON', exact: true });
+  const input = dialog.getByRole('textbox', { name: 'Kimi Code subscription sign-in JSON', exact: true });
   const canonical = JSON.parse((await input.getAttribute('placeholder'))!);
   expect(canonical.kimi_code.scope).toBe('kimi-code');
   expect(canonical.kimi_code.refresh_token).toBeTruthy();

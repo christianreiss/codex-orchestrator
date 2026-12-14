@@ -171,7 +171,7 @@
     18,
     19
    ],
-   "detail": "5-hour average 26% over 20 of 22 usable accounts. Weekly average 35% over 20 of 22 usable accounts. Least used leaves out Account 8, Account 10: login not OK. Least used leaves out Account 9: login in use, not proven right now. No current reading for Account 24, Account 25: unknown until one arrives, never counted as its old figure or as 0%.",
+   "detail": "5-hour average 26% over 20 of 22 usable accounts. Weekly average 35% over 20 of 22 usable accounts. Least used leaves out Account 8, Account 10: sign-in not OK. Least used leaves out Account 9: sign-in in use, not proven right now. No current reading for Account 24, Account 25: unknown until one arrives, never counted as its old figure or as 0%.",
    "resets": [
     [
      3,
@@ -495,7 +495,7 @@
    "exhausted": null,
    "status": {
     "tone": "success",
-    "label": "Login OK",
+    "label": "Sign-in OK",
     "detail": "Verified, and its access token is still valid.",
     "times": [
      {
@@ -514,7 +514,7 @@
    },
    "statusNoUsage": {
     "tone": "success",
-    "label": "Login OK",
+    "label": "Sign-in OK",
     "detail": "Verified, and its access token is still valid.",
     "times": [
      {
@@ -593,7 +593,7 @@
    "exhausted": null,
    "status": {
     "tone": "success",
-    "label": "Login OK",
+    "label": "Sign-in OK",
     "detail": "Verified, and its access token is still valid.",
     "times": [
      {
@@ -612,7 +612,7 @@
    },
    "statusNoUsage": {
     "tone": "success",
-    "label": "Login OK",
+    "label": "Sign-in OK",
     "detail": "Verified, and its access token is still valid.",
     "times": [
      {
@@ -691,7 +691,7 @@
    "exhausted": null,
    "status": {
     "tone": "success",
-    "label": "Login OK",
+    "label": "Sign-in OK",
     "detail": "Verified, and its access token is still valid. Near quota; other accounts of this engine have headroom.",
     "times": [
      {
@@ -710,7 +710,7 @@
    },
    "statusNoUsage": {
     "tone": "success",
-    "label": "Login OK",
+    "label": "Sign-in OK",
     "detail": "Verified, and its access token is still valid.",
     "times": [
      {
@@ -790,7 +790,7 @@
    "status": {
     "tone": "neutral",
     "label": "Paused",
-    "detail": "Not used for new sessions; running sessions move to another account whose login is proven.",
+    "detail": "Not used for new sessions; running sessions move to another account whose sign-in is proven.",
     "times": [
      {
       "label": "Last checked",
@@ -802,7 +802,7 @@
    "statusOff": {
     "tone": "neutral",
     "label": "Paused",
-    "detail": "Not used for new sessions; running sessions move to another account whose login is proven.",
+    "detail": "Not used for new sessions; running sessions move to another account whose sign-in is proven.",
     "times": [
      {
       "label": "Last checked",
@@ -814,7 +814,7 @@
    "statusNoUsage": {
     "tone": "neutral",
     "label": "Paused",
-    "detail": "Not used for new sessions; running sessions move to another account whose login is proven.",
+    "detail": "Not used for new sessions; running sessions move to another account whose sign-in is proven.",
     "times": [
      {
       "label": "Last checked",
@@ -827,7 +827,7 @@
     "login": {
      "tone": "neutral",
      "label": "Paused",
-     "detail": "Not used for new sessions; running sessions move to another account whose login is proven.",
+     "detail": "Not used for new sessions; running sessions move to another account whose sign-in is proven.",
      "times": [
       {
        "label": "Last checked",
@@ -843,7 +843,7 @@
     "login": {
      "tone": "neutral",
      "label": "Paused",
-     "detail": "Not used for new sessions; running sessions move to another account whose login is proven.",
+     "detail": "Not used for new sessions; running sessions move to another account whose sign-in is proven.",
      "times": [
       {
        "label": "Last checked",
@@ -980,7 +980,7 @@
    "exhausted": null,
    "status": {
     "tone": "danger",
-    "label": "Login failed",
+    "label": "Sign-in failed",
     "detail": "Bad token. Sign in again as Account 6, or replace the credentials.",
     "times": [
      {
@@ -992,7 +992,7 @@
    },
    "statusOff": {
     "tone": "danger",
-    "label": "Login failed",
+    "label": "Sign-in failed",
     "detail": "Bad token. Sign in again as Account 6, or replace the credentials.",
     "times": [
      {
@@ -1004,7 +1004,7 @@
    },
    "statusNoUsage": {
     "tone": "danger",
-    "label": "Login failed",
+    "label": "Sign-in failed",
     "detail": "Bad token. Sign in again as Account 6, or replace the credentials.",
     "times": [
      {
@@ -1017,7 +1017,7 @@
    "rowStatus": {
     "login": {
      "tone": "danger",
-     "label": "Login failed",
+     "label": "Sign-in failed",
      "detail": "Bad token. Sign in again as Account 6, or replace the credentials.",
      "times": [
       {
@@ -1033,7 +1033,7 @@
    "rowStatusOff": {
     "login": {
      "tone": "danger",
-     "label": "Login failed",
+     "label": "Sign-in failed",
      "detail": "Bad token. Sign in again as Account 6, or replace the credentials.",
      "times": [
       {
@@ -1089,7 +1089,7 @@
    "status": {
     "tone": "warning",
     "label": "Not verified yet",
-    "detail": "Waiting for the first check of this login.",
+    "detail": "Waiting for the first check of this sign-in.",
     "times": [],
     "signIn": false
    },
@@ -1103,7 +1103,7 @@
    "statusNoUsage": {
     "tone": "warning",
     "label": "Not verified yet",
-    "detail": "Waiting for the first check of this login.",
+    "detail": "Waiting for the first check of this sign-in.",
     "times": [],
     "signIn": false
    },
@@ -1111,7 +1111,7 @@
     "login": {
      "tone": "warning",
      "label": "Not verified yet",
-     "detail": "Waiting for the first check of this login.",
+     "detail": "Waiting for the first check of this sign-in.",
      "times": [],
      "signIn": false
     },
@@ -1172,7 +1172,7 @@
    "status": {
     "tone": "danger",
     "label": "Sign-in needed",
-    "detail": "Claude Code on mail.example could not refresh this login: the provider rejected it. Sign in again as Account 8; nothing is moved onto it until then.",
+    "detail": "Claude Code on mail.example could not refresh this sign-in: the provider rejected it. Sign in again as Account 8; nothing is moved onto it until then.",
     "times": [
      {
       "label": "Rejected",
@@ -1192,7 +1192,7 @@
    "statusOff": {
     "tone": "danger",
     "label": "Sign-in needed",
-    "detail": "Claude Code on mail.example could not refresh this login: the provider rejected it. Sign in again as Account 8; nothing is moved onto it until then.",
+    "detail": "Claude Code on mail.example could not refresh this sign-in: the provider rejected it. Sign in again as Account 8; nothing is moved onto it until then.",
     "times": [
      {
       "label": "Rejected",
@@ -1212,7 +1212,7 @@
    "statusNoUsage": {
     "tone": "danger",
     "label": "Sign-in needed",
-    "detail": "Claude Code on mail.example could not refresh this login: the provider rejected it. Sign in again as Account 8; nothing is moved onto it until then.",
+    "detail": "Claude Code on mail.example could not refresh this sign-in: the provider rejected it. Sign in again as Account 8; nothing is moved onto it until then.",
     "times": [
      {
       "label": "Rejected",
@@ -1233,7 +1233,7 @@
     "login": {
      "tone": "danger",
      "label": "Sign-in needed",
-     "detail": "Claude Code on mail.example could not refresh this login: the provider rejected it. Sign in again as Account 8; nothing is moved onto it until then.",
+     "detail": "Claude Code on mail.example could not refresh this sign-in: the provider rejected it. Sign in again as Account 8; nothing is moved onto it until then.",
      "times": [
       {
        "label": "Rejected",
@@ -1257,7 +1257,7 @@
     "login": {
      "tone": "danger",
      "label": "Sign-in needed",
-     "detail": "Claude Code on mail.example could not refresh this login: the provider rejected it. Sign in again as Account 8; nothing is moved onto it until then.",
+     "detail": "Claude Code on mail.example could not refresh this sign-in: the provider rejected it. Sign in again as Account 8; nothing is moved onto it until then.",
      "times": [
       {
        "label": "Rejected",
@@ -1321,7 +1321,7 @@
    "exhausted": null,
    "status": {
     "tone": "neutral",
-    "label": "Login in use",
+    "label": "Sign-in in use",
     "detail": "Its access token expired 10 min ago; the host using it renews it and uploads the new one. Until then it is not used as a switch target; sessions on it carry on.",
     "times": [
      {
@@ -1344,7 +1344,7 @@
    },
    "statusNoUsage": {
     "tone": "neutral",
-    "label": "Login in use",
+    "label": "Sign-in in use",
     "detail": "Its access token expired 10 min ago; the host using it renews it and uploads the new one. Until then it is not used as a switch target; sessions on it carry on.",
     "times": [
      {
@@ -1361,7 +1361,7 @@
    "rowStatus": {
     "login": {
      "tone": "neutral",
-     "label": "Login in use",
+     "label": "Sign-in in use",
      "detail": "Its access token expired 10 min ago; the host using it renews it and uploads the new one. Until then it is not used as a switch target; sessions on it carry on.",
      "times": [
       {
@@ -1441,8 +1441,8 @@
    "exhausted": null,
    "status": {
     "tone": "warning",
-    "label": "Login not checked",
-    "detail": "Last checked 10 h ago; a check proves a login for 30 minutes, so it is not used as a switch target until a check proves it.",
+    "label": "Sign-in not checked",
+    "detail": "Last checked 10 h ago; a check proves a sign-in for 30 minutes, so it is not used as a switch target until a check proves it.",
     "times": [
      {
       "label": "Last checked",
@@ -1464,8 +1464,8 @@
    },
    "statusNoUsage": {
     "tone": "warning",
-    "label": "Login not checked",
-    "detail": "Last checked 10 h ago; a check proves a login for 30 minutes, so it is not used as a switch target until a check proves it.",
+    "label": "Sign-in not checked",
+    "detail": "Last checked 10 h ago; a check proves a sign-in for 30 minutes, so it is not used as a switch target until a check proves it.",
     "times": [
      {
       "label": "Last checked",
@@ -1481,8 +1481,8 @@
    "rowStatus": {
     "login": {
      "tone": "warning",
-     "label": "Login not checked",
-     "detail": "Last checked 10 h ago; a check proves a login for 30 minutes, so it is not used as a switch target until a check proves it.",
+     "label": "Sign-in not checked",
+     "detail": "Last checked 10 h ago; a check proves a sign-in for 30 minutes, so it is not used as a switch target until a check proves it.",
      "times": [
       {
        "label": "Last checked",
@@ -1551,7 +1551,7 @@
    "exhausted": null,
    "status": {
     "tone": "warning",
-    "label": "Login not recently checked",
+    "label": "Sign-in not recently checked",
     "detail": "Not proven right now: its last check is older than 30 minutes. It is not used as a switch target until a check proves it; sessions already on it carry on.",
     "times": [
      {
@@ -1570,7 +1570,7 @@
    },
    "statusNoUsage": {
     "tone": "warning",
-    "label": "Login not recently checked",
+    "label": "Sign-in not recently checked",
     "detail": "Not proven right now: its last check is older than 30 minutes. It is not used as a switch target until a check proves it; sessions already on it carry on.",
     "times": [
      {
@@ -1583,7 +1583,7 @@
    "rowStatus": {
     "login": {
      "tone": "warning",
-     "label": "Login not recently checked",
+     "label": "Sign-in not recently checked",
      "detail": "Not proven right now: its last check is older than 30 minutes. It is not used as a switch target until a check proves it; sessions already on it carry on.",
      "times": [
       {
@@ -1652,7 +1652,7 @@
    "exhausted": null,
    "status": {
     "tone": "success",
-    "label": "Login OK",
+    "label": "Sign-in OK",
     "detail": "Proven to work; running sessions may move here.",
     "times": [
      {
@@ -1671,7 +1671,7 @@
    },
    "statusNoUsage": {
     "tone": "success",
-    "label": "Login OK",
+    "label": "Sign-in OK",
     "detail": "Proven to work; running sessions may move here.",
     "times": [
      {
@@ -1781,7 +1781,7 @@
    },
    "statusNoUsage": {
     "tone": "success",
-    "label": "Login OK",
+    "label": "Sign-in OK",
     "detail": "Verified, and its access token is still valid.",
     "times": [
      {
@@ -1889,7 +1889,7 @@
    "exhausted": null,
    "status": {
     "tone": "success",
-    "label": "Login OK",
+    "label": "Sign-in OK",
     "detail": "Verified, and its access token is still valid.",
     "times": [
      {
@@ -1908,7 +1908,7 @@
    },
    "statusNoUsage": {
     "tone": "success",
-    "label": "Login OK",
+    "label": "Sign-in OK",
     "detail": "Verified, and its access token is still valid.",
     "times": [
      {
@@ -2025,7 +2025,7 @@
    "exhausted": null,
    "status": {
     "tone": "success",
-    "label": "Login OK",
+    "label": "Sign-in OK",
     "detail": "Verified, and its access token is still valid.",
     "times": [
      {
@@ -2044,7 +2044,7 @@
    },
    "statusNoUsage": {
     "tone": "success",
-    "label": "Login OK",
+    "label": "Sign-in OK",
     "detail": "Verified, and its access token is still valid.",
     "times": [
      {
@@ -2147,7 +2147,7 @@
    "exhausted": null,
    "status": {
     "tone": "success",
-    "label": "Login OK",
+    "label": "Sign-in OK",
     "detail": "Verified, and its access token is still valid.",
     "times": [
      {
@@ -2166,7 +2166,7 @@
    },
    "statusNoUsage": {
     "tone": "success",
-    "label": "Login OK",
+    "label": "Sign-in OK",
     "detail": "Verified, and its access token is still valid.",
     "times": [
      {
@@ -2284,7 +2284,7 @@
    "exhausted": null,
    "status": {
     "tone": "success",
-    "label": "Login OK",
+    "label": "Sign-in OK",
     "detail": "Verified, and its access token is still valid.",
     "times": [
      {
@@ -2303,7 +2303,7 @@
    },
    "statusNoUsage": {
     "tone": "success",
-    "label": "Login OK",
+    "label": "Sign-in OK",
     "detail": "Verified, and its access token is still valid.",
     "times": [
      {
@@ -2421,7 +2421,7 @@
    "exhausted": null,
    "status": {
     "tone": "success",
-    "label": "Login OK",
+    "label": "Sign-in OK",
     "detail": "Verified, and its access token is still valid.",
     "times": [
      {
@@ -2440,7 +2440,7 @@
    },
    "statusNoUsage": {
     "tone": "success",
-    "label": "Login OK",
+    "label": "Sign-in OK",
     "detail": "Verified, and its access token is still valid.",
     "times": [
      {
@@ -2558,7 +2558,7 @@
    "exhausted": null,
    "status": {
     "tone": "success",
-    "label": "Login OK",
+    "label": "Sign-in OK",
     "detail": "Verified, and its access token is still valid.",
     "times": [
      {
@@ -2577,7 +2577,7 @@
    },
    "statusNoUsage": {
     "tone": "success",
-    "label": "Login OK",
+    "label": "Sign-in OK",
     "detail": "Verified, and its access token is still valid.",
     "times": [
      {
@@ -2689,7 +2689,7 @@
    "exhausted": null,
    "status": {
     "tone": "success",
-    "label": "Login OK",
+    "label": "Sign-in OK",
     "detail": "Verified, and its access token is still valid.",
     "times": [
      {
@@ -2708,7 +2708,7 @@
    },
    "statusNoUsage": {
     "tone": "success",
-    "label": "Login OK",
+    "label": "Sign-in OK",
     "detail": "Verified, and its access token is still valid.",
     "times": [
      {
@@ -2799,7 +2799,7 @@
    "exhausted": null,
    "status": {
     "tone": "success",
-    "label": "Login OK",
+    "label": "Sign-in OK",
     "detail": "Verified, and its access token is still valid.",
     "times": [
      {
@@ -2818,7 +2818,7 @@
    },
    "statusNoUsage": {
     "tone": "success",
-    "label": "Login OK",
+    "label": "Sign-in OK",
     "detail": "Verified, and its access token is still valid.",
     "times": [
      {
@@ -2907,7 +2907,7 @@
    "exhausted": null,
    "status": {
     "tone": "success",
-    "label": "Login OK",
+    "label": "Sign-in OK",
     "detail": "Verified, and its access token is still valid.",
     "times": [
      {
@@ -2926,7 +2926,7 @@
    },
    "statusNoUsage": {
     "tone": "success",
-    "label": "Login OK",
+    "label": "Sign-in OK",
     "detail": "Verified, and its access token is still valid.",
     "times": [
      {
@@ -3005,7 +3005,7 @@
    "exhausted": null,
    "status": {
     "tone": "success",
-    "label": "Login OK",
+    "label": "Sign-in OK",
     "detail": "Verified, and its access token is still valid.",
     "times": [
      {
@@ -3024,7 +3024,7 @@
    },
    "statusNoUsage": {
     "tone": "success",
-    "label": "Login OK",
+    "label": "Sign-in OK",
     "detail": "Verified, and its access token is still valid.",
     "times": [
      {
@@ -3103,7 +3103,7 @@
    "exhausted": null,
    "status": {
     "tone": "success",
-    "label": "Login OK",
+    "label": "Sign-in OK",
     "detail": "Verified, and its access token is still valid.",
     "times": [
      {
@@ -3122,7 +3122,7 @@
    },
    "statusNoUsage": {
     "tone": "success",
-    "label": "Login OK",
+    "label": "Sign-in OK",
     "detail": "Verified, and its access token is still valid.",
     "times": [
      {
@@ -3201,7 +3201,7 @@
    "exhausted": null,
    "status": {
     "tone": "success",
-    "label": "Login OK",
+    "label": "Sign-in OK",
     "detail": "Verified, and its access token is still valid.",
     "times": [
      {
@@ -3220,7 +3220,7 @@
    },
    "statusNoUsage": {
     "tone": "success",
-    "label": "Login OK",
+    "label": "Sign-in OK",
     "detail": "Verified, and its access token is still valid.",
     "times": [
      {
@@ -3291,7 +3291,7 @@
    "exhausted": null,
    "status": {
     "tone": "success",
-    "label": "Login OK",
+    "label": "Sign-in OK",
     "detail": "Verified, and its access token is still valid.",
     "times": [
      {
@@ -3310,7 +3310,7 @@
    },
    "statusNoUsage": {
     "tone": "success",
-    "label": "Login OK",
+    "label": "Sign-in OK",
     "detail": "Verified, and its access token is still valid.",
     "times": [
      {
@@ -3390,7 +3390,7 @@
    "exhausted": null,
    "status": {
     "tone": "success",
-    "label": "Login OK",
+    "label": "Sign-in OK",
     "detail": "Verified, and its access token is still valid. Near quota; other accounts of this engine have headroom.",
     "times": [
      {
@@ -3409,7 +3409,7 @@
    },
    "statusNoUsage": {
     "tone": "success",
-    "label": "Login OK",
+    "label": "Sign-in OK",
     "detail": "Verified, and its access token is still valid.",
     "times": [
      {
@@ -3488,7 +3488,7 @@
    "exhausted": null,
    "status": {
     "tone": "success",
-    "label": "Login OK",
+    "label": "Sign-in OK",
     "detail": "Verified, and its access token is still valid.",
     "times": [
      {
@@ -3507,7 +3507,7 @@
    },
    "statusNoUsage": {
     "tone": "success",
-    "label": "Login OK",
+    "label": "Sign-in OK",
     "detail": "Verified, and its access token is still valid.",
     "times": [
      {
@@ -3586,7 +3586,7 @@
    "exhausted": null,
    "status": {
     "tone": "success",
-    "label": "Login OK",
+    "label": "Sign-in OK",
     "detail": "Verified, and its access token is still valid.",
     "times": [
      {
@@ -3605,7 +3605,7 @@
    },
    "statusNoUsage": {
     "tone": "success",
-    "label": "Login OK",
+    "label": "Sign-in OK",
     "detail": "Verified, and its access token is still valid.",
     "times": [
      {
@@ -3680,7 +3680,7 @@
    "exhausted": null,
    "status": {
     "tone": "success",
-    "label": "Login OK",
+    "label": "Sign-in OK",
     "detail": "Verified, and its access token is still valid. Near quota; other accounts of this engine have headroom.",
     "times": [
      {
@@ -3699,7 +3699,7 @@
    },
    "statusNoUsage": {
     "tone": "success",
-    "label": "Login OK",
+    "label": "Sign-in OK",
     "detail": "Verified, and its access token is still valid.",
     "times": [
      {
@@ -3774,7 +3774,7 @@
    "exhausted": null,
    "status": {
     "tone": "success",
-    "label": "Login OK",
+    "label": "Sign-in OK",
     "detail": "Verified, and its access token is still valid.",
     "times": [
      {
@@ -3793,7 +3793,7 @@
    },
    "statusNoUsage": {
     "tone": "success",
-    "label": "Login OK",
+    "label": "Sign-in OK",
     "detail": "Verified, and its access token is still valid.",
     "times": [
      {
@@ -3864,7 +3864,7 @@
    "exhausted": null,
    "status": {
     "tone": "success",
-    "label": "Login OK",
+    "label": "Sign-in OK",
     "detail": "Verified, and its access token is still valid.",
     "times": [
      {
@@ -3883,7 +3883,7 @@
    },
    "statusNoUsage": {
     "tone": "success",
-    "label": "Login OK",
+    "label": "Sign-in OK",
     "detail": "Verified, and its access token is still valid.",
     "times": [
      {
@@ -3954,7 +3954,7 @@
    "exhausted": null,
    "status": {
     "tone": "success",
-    "label": "Login OK",
+    "label": "Sign-in OK",
     "detail": "Verified, and its access token is still valid.",
     "times": [
      {
@@ -3973,7 +3973,7 @@
    },
    "statusNoUsage": {
     "tone": "success",
-    "label": "Login OK",
+    "label": "Sign-in OK",
     "detail": "Verified, and its access token is still valid.",
     "times": [
      {
@@ -4052,7 +4052,7 @@
    "exhausted": null,
    "status": {
     "tone": "success",
-    "label": "Login OK",
+    "label": "Sign-in OK",
     "detail": "Verified, and its access token is still valid.",
     "times": [
      {
@@ -4071,7 +4071,7 @@
    },
    "statusNoUsage": {
     "tone": "success",
-    "label": "Login OK",
+    "label": "Sign-in OK",
     "detail": "Verified, and its access token is still valid.",
     "times": [
      {

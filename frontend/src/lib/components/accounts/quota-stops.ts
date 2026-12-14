@@ -10,9 +10,9 @@ import type { QuotaStop } from "../../api/quota-stops";
 const LAST_ERROR: Record<string, string> = {
   quota_continue_superseded: "a new turn started first, so the continuation was not sent",
   quota_switch_late: "the switch to another account did not happen in time",
-  auth_switch_late: "the switch away from the rejected login did not happen in time",
+  auth_switch_late: "the switch away from the rejected sign-in did not happen in time",
   auth_session_ended: "the session ended before it could continue",
-  auth_rejected: "the provider rejected the login again",
+  auth_rejected: "the provider rejected the sign-in again",
 };
 
 /** The stop's state as the operator reads it. */

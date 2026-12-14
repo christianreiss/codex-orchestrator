@@ -1170,7 +1170,7 @@ Suspending an engine keeps everything; *destroy* removes it from every host.
   live-verifiable upload) becomes the verified head again. Account rows carry
   `access_expires_at` for every engine and state and `login_health`
   (`GET /admin/accounts`), so the console shows a verified login whose access
-  token expired as "Login not checked" (or "Login in use" while sessions on a
+  token expired as "Sign-in not checked" (or "Sign-in in use" while sessions on a
   host run on it, see Companion API 2 › Accounts › `in_use`), and a rejected
   one as "Sign-in needed" with `login_rejected_host` / `login_rejected_at`. Codex has no such report:
   see `docs/interface-cdx.md`.
@@ -5520,7 +5520,7 @@ their routes, fields, defaults and error codes. Clients treat an absent field as
 
 `GET /companion/v1/accounts` (device bearer; `admin.read` + `auth.read_metadata`, checked before and after the read like `/quotas`). `/companion/v1/quotas` is unchanged. Live: the `quotas` scope.
 
-- **Source.** The console's account rows (`GET /admin/accounts`: listing + `pool` + `drain`), built by `ProviderAccountsService.list(engine, { decryptBodies: false })`: like every listing it never writes (since 0.9.254 removing accounts are retired by the write paths and the `provider-drain` owner worker, not by a listing) and no credential body is read or decrypted. Without a body the row loses the Claude plan name, the Codex e-mail when `provider_email` is empty, and the access expiry of a Claude/Codex head whose metadata lacks it; such a head reads `login_health: unchecked` ("Login not checked"), never `ok`. The default `list()` and `GET /admin/accounts` are unchanged.
+- **Source.** The console's account rows (`GET /admin/accounts`: listing + `pool` + `drain`), built by `ProviderAccountsService.list(engine, { decryptBodies: false })`: like every listing it never writes (since 0.9.254 removing accounts are retired by the write paths and the `provider-drain` owner worker, not by a listing) and no credential body is read or decrypted. Without a body the row loses the Claude plan name, the Codex e-mail when `provider_email` is empty, and the access expiry of a Claude/Codex head whose metadata lacks it; such a head reads `login_health: unchecked` ("Sign-in not checked"), never `ok`. The default `list()` and `GET /admin/accounts` are unchanged.
 - **Derivation.** `api/src/services/account-view.ts` is the one rule source for the API and the console: the console's `frontend/src/lib/components/accounts/account-state.ts` imports it and adds the words, while this route emits the codes; `test/unit/companion/accounts-parity.test.ts` runs the same rows through both. Engines switched off fleet-wide, and engines without an account, are omitted, so `engine_off` is never sent. Pace comes from the owner pace cache only (`null` while it is cold after a boot; the pace worker fills it), so this read never computes pace either.
 - **Response.** `generated_at`; `attention {level: none|warning|critical, count}`: `critical` when an engine's pool is `logins_attention` or `no_usable`, `warning` when any pool is not `ok` or its pace is `too_hot`; `count` = engines needing attention. `engines[]` in fleet order (codex, claude, grok, kimi):
   - `engine`, `ceiling_percent` (the hand-over ceiling the console's Cooldown uses, `drain_ceiling_percent`; null for Grok), `stops_open` (open quota stops of the engine).
@@ -5557,15 +5557,15 @@ Login codes, evaluated in this order (console `accountStatus`; the row status sh
 |---|---|---|
 | `removing` | Removing | `state == removing` |
 | `rejected` | Sign-in needed | `login_health == rejected` |
-| `failed` | Login failed | `login_health == failed` |
+| `failed` | Sign-in failed | `login_health == failed` |
 | `paused` | Paused | `state == paused` |
 | `engine_off` | Engine off | engine switched off (never sent here) |
 | `pending` | Not verified yet | `login_health == pending` |
 | `limit` | Usage limit reached | provider refusal holds (one-part status only; never sent here, the row carries it as `usage.code: cooldown_refused`) |
-| `in_use` | Login in use (tone `neutral`) | `login_health == unchecked`, and evidence the login works (console `loginInUse`, server `account-view.ts`): enabled, `verification_state == verified`, no `refresh_state: login_required`, `refresh_expires_at` not passed, at least one session on a real host (the runner, host 0, does not count), `login_checked_at` within 6 h 15 min (the verification worker's longest re-check interval plus 15 min grace, `account-login-health.ts`), and `proof_gap` either `access_expired` with a known `access_expires_at` no more than 20 min in the past, or `check_stale`. It is still not proven and never a switch target; it is not counted in `logins_unchecked` and ranks 2 |
-| `unchecked` | Login not checked | `login_health == unchecked` (and not `in_use`) |
-| `unproven` | Login not recently checked | login OK but `proven: false` |
-| `ok` | Login OK | otherwise |
+| `in_use` | Sign-in in use (tone `neutral`) | `login_health == unchecked`, and evidence the login works (console `loginInUse`, server `account-view.ts`): enabled, `verification_state == verified`, no `refresh_state: login_required`, `refresh_expires_at` not passed, at least one session on a real host (the runner, host 0, does not count), `login_checked_at` within 6 h 15 min (the verification worker's longest re-check interval plus 15 min grace, `account-login-health.ts`), and `proof_gap` either `access_expired` with a known `access_expires_at` no more than 20 min in the past, or `check_stale`. It is still not proven and never a switch target; it is not counted in `logins_unchecked` and ranks 2 |
+| `unchecked` | Sign-in not checked | `login_health == unchecked` (and not `in_use`) |
+| `unproven` | Sign-in not recently checked | login OK but `proven: false` |
+| `ok` | Sign-in OK | otherwise |
 
 Usage codes (console `usageState`): `cooldown_refused` (Cooldown, `until` = back), `draining` (Draining, `until` = ends), `drain_waiting` (Draining, `until` = back when known), `drain_queued` (Drain queued), `drain_done` (Drain done, `until` = done), `cooldown_ceiling` (Cooldown at or over `ceiling_percent`, `until` = latest reset over it), `reserve` (Reserve: only the account's quota reserve puts it at `ceiling_percent`, the raw use is below it; `until` = latest reset over it), `active` (Active). Rows carry `reserve_percent` (0 without a reserve); the app can mark `100 - reserve_percent` on the provider windows. Pool codes (console `poolState`): `logins_attention` ("N logins need attention"; a rejected or failed login, never one of an account in state `removing`), `no_usable`, `logins_unchecked` ("N logins not checked"; an `in_use` login is not counted), `pool_near_quota`, `near_quota`, `ok`.
 

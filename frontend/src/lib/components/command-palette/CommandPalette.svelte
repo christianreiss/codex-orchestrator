@@ -59,7 +59,7 @@
         void goto(resolve("assistant"));
       } }];
     });
-    // "Renew login" for each account, opening its renewal on Accounts. With no query only the
+    // "Renew sign-in" for each account, opening its renewal on Accounts. With no query only the
     // accounts whose login needs renewal are offered, so the palette does not list the whole pool.
     sources.push(async (query) => {
       const auth = get(authStore);
@@ -74,7 +74,7 @@
         .slice(0, 12)
         .map((account): PaletteCommand => ({
           id: `renew-login:${account.id}`,
-          label: `Renew login: ${displayName(account)}`,
+          label: `Renew sign-in: ${displayName(account)}`,
           description: `${engineLabel(account.engine)} account${loginNeedsRenewal(account) ? " · sign-in needed" : ""}`,
           group: "Actions",
           icon: KeyRound,

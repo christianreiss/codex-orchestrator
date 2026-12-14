@@ -53,7 +53,7 @@
   const change = createMutation(() => ({
     mutationFn: (input: { scope: AccountScope; account_id: number }) => accountsApi.switchScope({ engine, host_id: input.scope.host_id, scope_id: input.scope.scope_id, account_id: input.account_id }),
     onMutate: () => { switchError = null; },
-    onSuccess: () => { target = null; toast.success("Switch requested. Sessions take the new login with their next model request, also mid-turn; older wrappers wait for a gap between turns or a pause."); },
+    onSuccess: () => { target = null; toast.success("Switch requested. Sessions take the new sign-in with their next model request, also mid-turn; older wrappers wait for a gap between turns or a pause."); },
     // Beside the form (INT-5); a target whose login could not be proven gets its own message.
     onError: (error, input) => { switchError = unprovenMoveMessage(error, nameOf(input.account_id)) ?? error.message; toast.error(switchError); },
     onSettled: () => { void qc.invalidateQueries({ queryKey: accountsKeys.scopes(engine) }); void qc.invalidateQueries({ queryKey: accountsKeys.all() }); },
@@ -104,7 +104,7 @@
             <div class="mb-1 grid gap-0.5" data-testid="scope-attention" role="status">
               <span><Badge variant="danger">Stuck: no proven account</Badge></span>
               <span class="text-caption text-foreground">
-                {scope.account_label} cannot carry on{scope.attention.bound_proof_gap ? ` (${proofGapText(scope.attention.bound_proof_gap)})` : ""}, and no other account's login is proven, so the sessions stay where they are. Sign in again, or verify another account.
+                {scope.account_label} cannot carry on{scope.attention.bound_proof_gap ? ` (${proofGapText(scope.attention.bound_proof_gap)})` : ""}, and no other account's sign-in is proven, so the sessions stay where they are. Sign in again, or verify another account.
                 Raised <Timestamp value={scope.attention.at} />.
               </span>
               <!-- Both remedies the sentence names, on the row that raises it. -->
@@ -151,13 +151,13 @@
       <Dialog.Header>
         <Dialog.Title>Switch {target?.host_fqdn ?? "scope"} to another account</Dialog.Title>
         <Dialog.Description>
-          Now on {target?.account_label}. With cxx 0.9.222 the switch applies at once, also in the middle of a turn: each session's next model request uses the new login, and a request already in flight finishes on the old one. Older wrappers wait for a gap between turns, or for a pause. It moves all {target?.sessions ?? 0} {target?.sessions === 1 ? "session" : "sessions"} of this user on this host. Each session rebuilds its prompt cache once.
+          Now on {target?.account_label}. With cxx 0.9.222 the switch applies at once, also in the middle of a turn: each session's next model request uses the new sign-in, and a request already in flight finishes on the old one. Older wrappers wait for a gap between turns, or for a pause. It moves all {target?.sessions ?? 0} {target?.sessions === 1 ? "session" : "sessions"} of this user on this host. Each session rebuilds its prompt cache once.
         </Dialog.Description>
       </Dialog.Header>
       <div class="my-4 grid gap-1.5">
         <Label for="scope-switch-target">New account</Label>
         <SimpleSelect id="scope-switch-target" class="w-full" bind:value={choice} placeholder={options.length ? "Choose an account" : "No other verified account"} options={options} disabled={options.length === 0} />
-        <p class="text-body-sm text-muted-foreground">Only enabled, verified {label} accounts are offered. One whose login is not proven right now is checked first; if that check fails, nothing moves.</p>
+        <p class="text-body-sm text-muted-foreground">Only enabled, verified {label} accounts are offered. One whose sign-in is not proven right now is checked first; if that check fails, nothing moves.</p>
         {#if switchError}<p class="text-body-sm text-destructive" role="alert" data-testid="scope-switch-error">{switchError}</p>{/if}
       </div>
       <Dialog.Footer>

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { readFileSync } from "node:fs";
 import type { ProviderAccount } from "../../api/accounts";
 
 const mod: string = "./account-state.ts";
@@ -28,13 +29,13 @@ describe("account status", () => {
     assert.equal(accountStatus(login, true).signIn, true);
     assert.match(accountStatus(login, true).detail, /Sign in again as Account 1/);
     const failed = accountStatus(account({ id: 2, verification_state: "failed", verification_reason: "bad token" }), true);
-    assert.deepEqual([failed.label, failed.tone, failed.signIn], ["Login failed", "danger", true]);
+    assert.deepEqual([failed.label, failed.tone, failed.signIn], ["Sign-in failed", "danger", true]);
     assert.match(failed.detail, /^Bad token\. Sign in again as Account 2/);
     assert.equal(accountStatus(account({ id: 3, state: "paused" }), true).label, "Paused");
     assert.equal(accountStatus(account({ id: 3, state: "paused" }), true).tone, "neutral");
     assert.equal(accountStatus(account({ id: 4 }), false).label, "Engine off");
     assert.equal(accountStatus(account({ id: 5, state: "removing" }), true).label, "Removing");
-    assert.deepEqual([accountStatus(account({ id: 6 }), true).label, accountStatus(account({ id: 6 }), true).tone], ["Login OK", "success"]);
+    assert.deepEqual([accountStatus(account({ id: 6 }), true).label, accountStatus(account({ id: 6 }), true).tone], ["Sign-in OK", "success"]);
     assert.equal(accountStatus(account({ id: 7, verification_state: "pending" }), true).label, "Not verified yet");
   });
   it("reads a host-reported login rejection as Sign-in needed, naming the host and the account to use", () => {
@@ -44,7 +45,7 @@ describe("account status", () => {
     });
     const status = accountStatus(rejected, true, false, now);
     assert.deepEqual([status.tone, status.label, status.signIn], ["danger", "Sign-in needed", true]);
-    assert.equal(status.detail, "Claude Code on mail.example could not refresh this login: the provider rejected it. Sign in again as chris@example.test; nothing is moved onto it until then.");
+    assert.equal(status.detail, "Claude Code on mail.example could not refresh this sign-in: the provider rejected it. Sign in again as chris@example.test; nothing is moved onto it until then.");
     assert.deepEqual(status.times, [{ label: "Rejected", at: "2026-11-29T07:55:00Z" }, { label: "Access token expired", at: "2026-11-26T09:00:00Z" }]);
     assert.equal(needsAttention(rejected), true);
     assert.equal(signInName(rejected), "chris@example.test");
@@ -53,23 +54,23 @@ describe("account status", () => {
   it("incident 2026-11-29: a verified login whose access token expired days ago is never OK", () => {
     const idle = account({ id: 1, label: "Private", access_expires_at: "2026-11-26T09:00:00Z", verification_checked_at: "2026-11-26T05:00:00Z", login_health: "unchecked" });
     const status = accountStatus(idle, true, false, now);
-    assert.deepEqual([status.tone, status.label, status.signIn], ["warning", "Login not checked", false]);
+    assert.deepEqual([status.tone, status.label, status.signIn], ["warning", "Sign-in not checked", false]);
     assert.match(status.detail, /not used as a switch target/);
     assert.deepEqual(status.times.map((t) => t.label), ["Last checked", "Access token expired"]);
     assert.equal(needsAttention(idle), false);
     // An older server without login_health: the console derives the same verdict.
     const legacy = { ...idle, login_health: undefined };
     assert.equal(loginHealthOf(legacy, now), "unchecked");
-    assert.equal(accountStatus(legacy, true, false, now).label, "Login not checked");
+    assert.equal(accountStatus(legacy, true, false, now).label, "Sign-in not checked");
     assert.equal(loginHealthOf(account({ id: 2, access_expires_at: "2026-11-29T20:00:00Z" }), now), "ok");
     assert.equal(loginHealthOf(account({ id: 3, access_expires_at: null }), now), "ok");
     // The server's verdict wins over the derivation.
-    assert.equal(accountStatus(account({ id: 4, login_health: "unchecked", access_expires_at: "2026-11-29T20:00:00Z" }), true, false, now).label, "Login not checked");
+    assert.equal(accountStatus(account({ id: 4, login_health: "unchecked", access_expires_at: "2026-11-29T20:00:00Z" }), true, false, now).label, "Sign-in not checked");
   });
   it("puts near quota and refresh state into the explanation, not into a second badge", () => {
     const high = account({ id: 3, usage: { ...account({ id: 3 }).usage, short_used_percent: 95 } });
     assert.equal(isNearQuota(high), true);
-    assert.equal(accountStatus(high, true).label, "Login OK");
+    assert.equal(accountStatus(high, true).label, "Sign-in OK");
     assert.match(accountStatus(high, true).detail, /Near quota\.$/);
     assert.match(accountStatus(high, true, true).detail, /other accounts of this engine have headroom/);
     assert.match(accountStatus(account({ id: 4, engine: "grok", refresh_state: "refreshing" }), true).detail, /Credential refresh: refreshing/);
@@ -205,7 +206,7 @@ describe("account groups", () => {
     ];
     const [pool] = enginePools(accounts);
     assert.equal(pool.best?.label, "Bay");
-    assert.match(poolDetailText(pool), /Least used leaves out Private: login not OK\./);
+    assert.match(poolDetailText(pool), /Least used leaves out Private: sign-in not OK\./);
     const [broken] = enginePools([...accounts, row(4, 10, 10, { label: "Old", login_health: "rejected" })]);
   });
 
@@ -255,7 +256,7 @@ describe("account drains and usage-limit refusals", () => {
   it("never reads a draining account as near quota, alone or in a pool", () => {
     const draining = account({ id: 1, usage: high, drain: drain(), drain_max_percent: 95 });
     assert.equal(isNearQuota(draining), false);
-    assert.equal(accountStatus(draining, true).label, "Login OK");
+    assert.equal(accountStatus(draining, true).label, "Sign-in OK");
     assert.deepEqual(drainBadge(draining), { label: "Draining", detail: "Draining to 95% weekly · now 71%.", times: [{ label: "Ends", at: "2026-11-30T00:00:00Z" }] });
     const pool = enginePools([draining, account({ id: 2, usage: high })])[0]!;
     assert.deepEqual(pool.high.map((a) => a.id), [2]);
@@ -282,7 +283,7 @@ describe("account drains and usage-limit refusals", () => {
     const ended = account({ id: 1, drain: drain({ state: "ended", phase: "ended", ended_reason: "stopped", ended_at: "2026-11-28T12:00:00Z" }) });
     assert.deepEqual(drainEndedNote(ended), { text: "Drain ended: stopped", at: "2026-11-28T12:00:00Z" });
     assert.equal(drainBadge(ended), null);
-    assert.equal(accountStatus(ended, true).label, "Login OK");
+    assert.equal(accountStatus(ended, true).label, "Sign-in OK");
   });
 
   it("gives a drain as short facts for the detail row, with one note where no figure says it", () => {
@@ -358,7 +359,7 @@ describe("account drains and usage-limit refusals", () => {
     const refused = account({ id: 1, quota_exhausted: { at: "2026-11-28T09:00:00Z", until: "2026-11-28T14:00:00Z", window: "short", source: "provider_reset" } });
     const status = accountStatus(refused, true, false, now);
     assert.deepEqual([status.label, status.times, status.tone], ["Usage limit reached", [{ label: "Back", at: "2026-11-28T14:00:00Z" }], "warning"]);
-    assert.equal(accountStatus(refused, true, false, Date.parse("2026-11-28T15:00:00Z")).label, "Login OK");
+    assert.equal(accountStatus(refused, true, false, Date.parse("2026-11-28T15:00:00Z")).label, "Sign-in OK");
   });
 });
 
@@ -381,11 +382,11 @@ describe("login proof", () => {
     assert.equal(loginOkUnproven(stale), true);
     assert.equal(loginUnchecked(stale), true);
     const status = accountStatus(stale, true);
-    assert.deepEqual([status.label, status.tone], ["Login not recently checked", "warning"]);
+    assert.deepEqual([status.label, status.tone], ["Sign-in not recently checked", "warning"]);
     assert.match(status.detail, /older than 30 minutes/);
     // Proven, or an older server without `proven`: OK.
-    assert.equal(accountStatus(account({ id: 2, login_health: "ok", proven: true }), true).label, "Login OK");
-    assert.equal(accountStatus(account({ id: 3, login_health: "ok" }), true).label, "Login OK");
+    assert.equal(accountStatus(account({ id: 2, login_health: "ok", proven: true }), true).label, "Sign-in OK");
+    assert.equal(accountStatus(account({ id: 3, login_health: "ok" }), true).label, "Sign-in OK");
     // A paused account is never a target anyway: its badge stays Paused.
     assert.equal(accountStatus(account({ id: 4, state: "paused", login_health: "ok", proven: false }), true).label, "Paused");
   });
@@ -397,7 +398,7 @@ describe("login proof", () => {
     assert.equal(proofGapText("something_new"), "something new");
   });
   it("says a paused account moves its sessions to a proven account", () => {
-    assert.match(accountStatus(account({ id: 1, state: "paused" }), true).detail, /running sessions move to another account whose login is proven/);
+    assert.match(accountStatus(account({ id: 1, state: "paused" }), true).detail, /running sessions move to another account whose sign-in is proven/);
   });
 });
 
@@ -406,18 +407,18 @@ describe("refused moves and verify outcomes", () => {
   it("explains a move onto an unproven login", () => {
     assert.equal(
       unprovenMoveMessage(conflict("account_switch_target_unproven", { proof_gap: "access_expired", live_check: "unverifiable" }), "Private"),
-      "Private's login could not be proven just now (its access token expired and checking it would spend the refresh token a host may still use; its access token has expired or expires within 15 minutes). Nothing moved.",
+      "Private's sign-in could not be proven just now (its access token expired and checking it would spend the refresh token a host may still use; its access token has expired or expires within 15 minutes). Nothing moved.",
     );
     assert.equal(
       unprovenMoveMessage(conflict("account_drain_target_unproven", { proof_gap: "check_stale", live_check: "unavailable" }), "Bay"),
-      "Bay's login could not be proven just now (the check could not run; its last check is older than 30 minutes). Nothing moved.",
+      "Bay's sign-in could not be proven just now (the check could not run; its last check is older than 30 minutes). Nothing moved.",
     );
     assert.equal(unprovenMoveMessage(conflict("account_switch_target_unavailable", {}), "X"), null);
     assert.equal(unprovenMoveMessage(new Error("boom"), "X"), null);
   });
   it("reports the live check's real outcome", () => {
     const v = (code: string, extra: Record<string, unknown> = {}) => verifyOutcome({ verification_state: "verified", live_check: { ok: code === "proven", code, reason: null, ...extra } }, "Private", "me@example.test");
-    assert.deepEqual(v("proven"), { tone: "success", message: "Private: login works." });
+    assert.deepEqual(v("proven"), { tone: "success", message: "Private: sign-in works." });
     assert.equal(v("rejected").tone, "error");
     assert.match(v("login_required").message, /Sign in again as me@example\.test/);
     assert.equal(v("unverifiable").tone, "info");
@@ -433,12 +434,12 @@ describe("refused moves and verify outcomes", () => {
   it("adds what the quota read after the check did", () => {
     const v = (usage: { outcome: "read" | "skipped" | "failed"; reason?: string | null }) =>
       verifyOutcome({ verification_state: "verified", live_check: { ok: true, code: "proven", reason: null }, usage }, "Private", "me@example.test");
-    assert.deepEqual(v({ outcome: "read" }), { tone: "success", message: "Private: login works. Quota updated." });
+    assert.deepEqual(v({ outcome: "read" }), { tone: "success", message: "Private: sign-in works. Quota updated." });
     assert.match(v({ outcome: "skipped", reason: "access_expired" }).message, /Quota not read: its access token has expired/);
     assert.match(v({ outcome: "failed", reason: "provider_http_429" }).message, /quota could not be read \(provider_http_429\)/);
     // A login that cannot work, or a paused account: the login message alone.
-    assert.equal(v({ outcome: "skipped", reason: "login_not_usable" }).message, "Private: login works.");
-    assert.equal(v({ outcome: "skipped", reason: "not_enabled" }).message, "Private: login works.");
+    assert.equal(v({ outcome: "skipped", reason: "login_not_usable" }).message, "Private: sign-in works.");
+    assert.equal(v({ outcome: "skipped", reason: "not_enabled" }).message, "Private: sign-in works.");
   });
 });
 
@@ -525,7 +526,7 @@ describe("server read after a reset", () => {
   });
 });
 
-describe("Login in use (operator report 2026-11-30)", () => {
+describe("Sign-in in use (operator report 2026-11-30)", () => {
   // The clock now: enginePools judges with Date.now().
   const now = Date.now();
   const at = (minutes: number) => new Date(now + minutes * 60_000).toISOString();
@@ -536,24 +537,24 @@ describe("Login in use (operator report 2026-11-30)", () => {
   it("(a) Private: token expires in 8 min, checked a minute ago, 5 sessions: neutral, not counted", () => {
     const priv = unchecked({ id: 1, label: "Private", proof_gap: "access_expired", access_expires_at: at(8), ...checked(-1), sessions: sessions(3, 3, 4, 4, 5) });
     const status = accountStatus(priv, true, false, now);
-    assert.deepEqual([status.tone, status.label, status.signIn], ["neutral", "Login in use", false]);
+    assert.deepEqual([status.tone, status.label, status.signIn], ["neutral", "Sign-in in use", false]);
     assert.equal(status.detail, "Its access token expires in 8 min; a host using it renews it and uploads the new one. Until then it is not used as a switch target; sessions on it carry on.");
     assert.deepEqual(status.times.map((t) => t.label), ["Last checked", "Access token expires"]);
     assert.equal(loginUnchecked(priv, now), false);
     const row = rowStatus(priv, true, new Map(), false, now);
-    assert.deepEqual([row.login.label, row.usage?.label], ["Login in use", "Active"]);
+    assert.deepEqual([row.login.label, row.usage?.label], ["Sign-in in use", "Active"]);
     // The header does not count it; it is still never the least-used pick.
     const dls = account({ id: 2, label: "Bay", login_health: "ok", proven: true });
     const [pool] = enginePools([priv, dls]);
     assert.equal(pool.unchecked.length, 0);
     assert.equal(pool.best?.label, "Bay");
-    assert.match(poolDetailText(pool), /Least used leaves out Private: login in use, not proven right now\./);
+    assert.match(poolDetailText(pool), /Least used leaves out Private: sign-in in use, not proven right now\./);
   });
 
   it("(b) expired 10 min ago with sessions on one host: in use, says so", () => {
     const a = unchecked({ id: 1, proof_gap: "access_expired", access_expires_at: at(-10), ...checked(-25), sessions: sessions(3) });
     const status = accountStatus(a, true, false, now);
-    assert.deepEqual([status.tone, status.label], ["neutral", "Login in use"]);
+    assert.deepEqual([status.tone, status.label], ["neutral", "Sign-in in use"]);
     assert.match(status.detail, /^Its access token expired 10 min ago; the host using it renews it and uploads the new one\./);
     assert.deepEqual(status.times.map((t) => t.label), ["Last checked", "Access token expired"]);
   });
@@ -561,7 +562,7 @@ describe("Login in use (operator report 2026-11-30)", () => {
   it("(c) incident 2026-11-29: expired three days ago, nobody on it: still a warning", () => {
     const a = unchecked({ id: 1, label: "Private", proof_gap: "access_expired", access_expires_at: at(-3 * 1440), ...checked(-3 * 1440 - 60) });
     const status = accountStatus(a, true, false, now);
-    assert.deepEqual([status.tone, status.label], ["warning", "Login not checked"]);
+    assert.deepEqual([status.tone, status.label], ["warning", "Sign-in not checked"]);
     assert.match(status.detail, /^Its access token expired 3 days ago, so it is not used as a switch target until a check proves it\. A host that uses it renews it; if the provider refuses, it shows Sign-in needed\.$/);
     assert.equal(loginUnchecked(a, now), true);
     const [pool] = enginePools([a, account({ id: 2, label: "Bay", login_health: "ok" })]);
@@ -570,21 +571,21 @@ describe("Login in use (operator report 2026-11-30)", () => {
   it("(d) expired 30 min ago, with sessions: past the 20-minute grace, a warning", () => {
     const a = unchecked({ id: 1, proof_gap: "access_expired", access_expires_at: at(-30), ...checked(-60), sessions: sessions(3) });
     assert.equal(loginInUse(a, now), false);
-    assert.deepEqual([accountStatus(a, true, false, now).tone, accountStatus(a, true, false, now).label], ["warning", "Login not checked"]);
+    assert.deepEqual([accountStatus(a, true, false, now).tone, accountStatus(a, true, false, now).label], ["warning", "Sign-in not checked"]);
   });
 
   it("(e) a single Codex account, check 40 min ago, in use: neutral", () => {
     const codex = unchecked({ id: 2, engine: "codex", label: "ChatGPT", proof_gap: "check_stale", access_expires_at: at(4 * 1440), ...checked(-40), sessions: sessions(6) });
     const status = accountStatus(codex, true, false, now);
-    assert.deepEqual([status.tone, status.label], ["neutral", "Login in use"]);
+    assert.deepEqual([status.tone, status.label], ["neutral", "Sign-in in use"]);
     assert.equal(status.detail, "Checked 40 min ago and in use. It is re-checked before anything is moved onto it.");
   });
 
   it("(f) check_stale without sessions: a warning whose words match the check age", () => {
     const a = unchecked({ id: 2, engine: "codex", proof_gap: "check_stale", access_expires_at: at(4 * 1440), ...checked(-40) });
     const status = accountStatus(a, true, false, now);
-    assert.deepEqual([status.tone, status.label], ["warning", "Login not checked"]);
-    assert.equal(status.detail, "Last checked 40 min ago; a check proves a login for 30 minutes, so it is not used as a switch target until a check proves it.");
+    assert.deepEqual([status.tone, status.label], ["warning", "Sign-in not checked"]);
+    assert.equal(status.detail, "Last checked 40 min ago; a check proves a sign-in for 30 minutes, so it is not used as a switch target until a check proves it.");
     assert.doesNotMatch(status.detail, /for a while/);
   });
 
@@ -606,13 +607,13 @@ describe("Login in use (operator report 2026-11-30)", () => {
     assert.equal(loginInUse(unchecked({ id: 1, ...base, state: "paused", sessions: sessions(3) }), now), false);
     // Inside the proof margin, nobody on it: a warning that says the expiry, not "for a while".
     const idle = accountStatus(unchecked({ id: 1, ...base }), true, false, now);
-    assert.equal(idle.label, "Login not checked");
+    assert.equal(idle.label, "Sign-in not checked");
     assert.match(idle.detail, /^Its access token expires in 8 min, too soon to count as proven/);
-    assert.equal(accountStatus(unchecked({ id: 1, proof_gap: "never_checked" }), true, false, now).detail, "Nothing has checked this login yet, so it is not used as a switch target until a check proves it.");
+    assert.equal(accountStatus(unchecked({ id: 1, proof_gap: "never_checked" }), true, false, now).detail, "Nothing has checked this sign-in yet, so it is not used as a switch target until a check proves it.");
     // Kimi/Grok: the server renews their short tokens and counts the login as proven while login_health reads unchecked.
     const kimi = accountStatus(account({ id: 9, engine: "kimi", login_health: "unchecked", proven: true, proof_gap: null, access_expires_at: at(10), ...checked(-2) }), true, false, now);
-    assert.equal(kimi.label, "Login not checked");
-    assert.equal(kimi.detail, "The server counts this login as proven, but its access token expires within 15 minutes, so it is not shown as OK until a renewed token is stored.");
+    assert.equal(kimi.label, "Sign-in not checked");
+    assert.equal(kimi.detail, "The server counts this sign-in as proven, but its access token expires within 15 minutes, so it is not shown as OK until a renewed token is stored.");
     assert.doesNotMatch(kimi.detail, /Not proven/);
   });
 });
@@ -666,5 +667,26 @@ describe("pool resets", () => {
   it("says nothing without a known reset, and lists no order for a single one", () => {
     const pool = enginePools([weekly(1, "Private", null), weekly(2, "Other", "2026-12-03T07:30:00Z")])[0]!;
     assert.equal(poolResetOrderText(pool, now), "");
+  });
+});
+
+describe("sign-in vocabulary (docs/contracts/status-terms.json, P2-10)", () => {
+  const contract = JSON.parse(readFileSync(new URL("../../../../../docs/contracts/status-terms.json", import.meta.url), "utf8")) as { groups: { sign_in: Record<string, { en: string }> } };
+  const now = Date.parse("2026-11-29T08:00:00Z");
+  const states: ProviderAccount[] = [
+    account({ id: 1, login_health: "ok", proven: true }),
+    account({ id: 2, verification_state: "failed", verification_reason: "probe failed" }),
+    account({ id: 3, login_health: "unchecked", proven: false, proof_gap: "never_checked" }),
+    account({ id: 4, login_health: "unchecked", proven: false, proof_gap: "check_stale", login_checked_at: "2026-11-29T07:59:00Z", sessions: [{ id: "s", host_id: 3, expires_at: "2026-11-29T08:05:00Z" }] }),
+    account({ id: 5, login_health: "ok", proven: false }),
+  ];
+  it("names a proven sign-in with the contract's words", () => {
+    assert.equal(accountStatus(states[0]!, true, false, now).label, contract.groups.sign_in.ok!.en);
+  });
+  it("never calls a provider sign-in a login, in the label or its sentence", () => {
+    for (const state of states) {
+      const status = accountStatus(state, true, false, now);
+      assert.doesNotMatch(`${status.label} ${status.detail}`, /\blogin\b/i, `account ${state.id}: ${status.label}`);
+    }
   });
 });

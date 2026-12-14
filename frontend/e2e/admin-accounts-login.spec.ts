@@ -184,7 +184,7 @@ for (const view of [{ theme: "light", width: 1440 }, { theme: "dark", width: 320
     await shot(page, `login-codex-device-${view.theme}-${view.width}`);
     // Approval in the browser: the server stores the login and says so.
     await advance(mock, emit, attempt({ mode: "add", engine: "codex", account_id: 2, account_label: "Team", state: "stored", result: { account_id: 2, account_label: "Team", account_created: false, canonical_generation: 9, verification_state: "verified" } }));
-    await expect(dialog.getByRole("alert").filter({ hasText: "Codex credentials verified" })).toContainText("This login belongs to Team already in the pool, so that existing account was refreshed");
+    await expect(dialog.getByRole("alert").filter({ hasText: "Codex credentials verified" })).toContainText("This sign-in belongs to Team already in the pool, so that existing account was refreshed");
   });
 }
 
@@ -322,10 +322,10 @@ test("the command palette offers the renewal of a login that needs it, and a new
   await page.getByRole("button", { name: "Account menu for Operator" }).waitFor();
   await page.keyboard.press("ControlOrMeta+k");
   // With no query only the login that needs renewal is offered.
-  await expect(page.getByRole("option", { name: /Renew login: ops@example\.test/ })).toBeVisible();
-  await expect(page.getByRole("option", { name: /Renew login: Team/ })).toHaveCount(0);
+  await expect(page.getByRole("option", { name: /Renew sign-in: ops@example\.test/ })).toBeVisible();
+  await expect(page.getByRole("option", { name: /Renew sign-in: Team/ })).toHaveCount(0);
   await expect(page.getByRole("option", { name: /Sign in to a provider account/ })).toBeVisible();
-  await page.getByRole("option", { name: /Renew login: ops@example\.test/ }).click();
+  await page.getByRole("option", { name: /Renew sign-in: ops@example\.test/ }).click();
   await expect(page).toHaveURL(/\/admin\/accounts$/);
   await expect(page.getByRole("dialog").getByRole("heading", { name: "Sign in as ops@example.test" })).toBeVisible();
 });

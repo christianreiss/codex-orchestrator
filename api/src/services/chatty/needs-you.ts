@@ -253,7 +253,7 @@ export function pageStarters(page: string | undefined, kind: string | undefined)
   }
   switch (page) {
     case 'hosts': return [q('Which hosts need attention?'), q('Which hosts have not checked in lately?')];
-    case 'accounts': return [q('How much quota is left on each engine?'), q('Which accounts need a new login?')];
+    case 'accounts': return [q('How much quota is left on each engine?'), q('Which accounts need a new sign-in?')];
     case 'workflows': return [q('Which workflow runs need attention?')];
     case 'settings': return [q("What do Chatty's settings control?")];
     case 'agents': return [q('Which agents need me?')];

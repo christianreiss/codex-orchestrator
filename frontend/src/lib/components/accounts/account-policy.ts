@@ -110,7 +110,7 @@ export function switchTargets(
     .filter((account) => account.engine === engine && account.state === "enabled" && account.verification_state === "verified" && account.id !== currentId)
     .map((account) => {
       const name = account.email && account.email !== account.label ? `${account.label} (${account.email})` : account.label;
-      return { value: String(account.id), label: account.proven === false ? `${name}, login checked first` : name };
+      return { value: String(account.id), label: account.proven === false ? `${name}, sign-in checked first` : name };
     });
 }
 
@@ -136,7 +136,7 @@ export function boundReasonText(reason: string | null | undefined): string | nul
 
 /** Why a pending switch was withdrawn, finishing "Switch to X withdrawn: …". */
 const WITHDRAWALS: Record<string, string> = {
-  target_unproven: "its login is not proven right now",
+  target_unproven: "its sign-in is not proven right now",
   target_unavailable: "the account is no longer enabled and verified",
   readings: "the readings that asked for it no longer hold",
   expired: "it waited 24 hours without being applied",
