@@ -68,10 +68,12 @@ private val LightScheme = Palette.Light.toColorScheme(dark = false)
 private val DarkScheme = Palette.Dark.toColorScheme(dark = true)
 private val LightStatus = Palette.Light.toStatusColors()
 private val DarkStatus = Palette.Dark.toStatusColors()
-private val Engines = EngineColors(c(Palette.Engine.CODEX), c(Palette.Engine.CLAUDE), c(Palette.Engine.GROK), c(Palette.Engine.KIMI), Color(0xFF767680))
+private fun Palette.Personas.toColors(unknown: Long) = EngineColors(c(codex), c(claude), c(grok), c(kimi), c(unknown))
+private val LightEngines = Palette.Engine.LIGHT.toColors(Palette.Light.outline)
+private val DarkEngines = Palette.Engine.DARK.toColors(Palette.Dark.outline)
 
 val LocalStatusColors = staticCompositionLocalOf { LightStatus }
-val LocalEngineColors = staticCompositionLocalOf { Engines }
+val LocalEngineColors = staticCompositionLocalOf { LightEngines }
 val LocalDarkTheme = staticCompositionLocalOf { false }
 
 /** Accessors for the app's own tokens next to `MaterialTheme`. */
@@ -107,7 +109,7 @@ fun OrchestratorTheme(appearance: Appearance = Appearance.System, content: @Comp
     }
     CompositionLocalProvider(
         LocalStatusColors provides if (dark) DarkStatus else LightStatus,
-        LocalEngineColors provides Engines,
+        LocalEngineColors provides if (dark) DarkEngines else LightEngines,
         LocalDarkTheme provides dark,
     ) {
         MaterialTheme(colorScheme = if (dark) DarkScheme else LightScheme, typography = AppTypography, shapes = AppShapes, content = content)

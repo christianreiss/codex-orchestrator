@@ -32,10 +32,13 @@ fun loginTone(login: AccountLogin?): QuotaTone = when (login?.code) {
     LoginCode.Unknown, null -> QuotaTone.Neutral
 }
 
-/** The usage half of a row status: what the account is doing now. */
+/**
+ * The usage half of a row status: what the account is doing now. A cooldown ends by itself and new sessions use
+ * the other accounts meanwhile, so it is plain information (operator rule C1), not a warning.
+ */
 fun usageTone(code: UsageCode): QuotaTone = when (code) {
     UsageCode.Active -> QuotaTone.Info
-    UsageCode.CooldownRefused, UsageCode.CooldownCeiling -> QuotaTone.Warning
+    UsageCode.CooldownRefused, UsageCode.CooldownCeiling -> QuotaTone.Neutral
     UsageCode.Draining, UsageCode.DrainWaiting -> QuotaTone.Info
     UsageCode.DrainQueued, UsageCode.DrainDone, UsageCode.Unknown -> QuotaTone.Neutral
 }
@@ -51,12 +54,22 @@ fun poolTone(code: PoolCode): QuotaTone = when (code) {
     PoolCode.Unknown -> QuotaTone.Neutral
 }
 
-/** The pace chip (console `VERDICTS`): expiring quota is information, not a fault. */
+/**
+ * The pace (console `VERDICTS`): a forecast, resolved by the next reset and by the account switch, so every verdict is
+ * plain information (operator rule C1). "Too hot" is said in words, never in a warning tone.
+ */
 fun paceTone(verdict: PaceVerdict): QuotaTone = when (verdict) {
     PaceVerdict.Room -> QuotaTone.Info
-    PaceVerdict.TooHot -> QuotaTone.Warning
-    PaceVerdict.OnCourse, PaceVerdict.NoData, PaceVerdict.Unknown -> QuotaTone.Neutral
+    PaceVerdict.TooHot, PaceVerdict.OnCourse, PaceVerdict.NoData, PaceVerdict.Unknown -> QuotaTone.Neutral
 }
+
+/**
+ * Whether another account of the engine still has room (console `quota_colour`, `docs/contracts/status-terms.json`):
+ * the server's pool code says so. A bar takes warning or danger only when this is false; a full account of an engine
+ * with room is the pool working, drawn in the calm primary.
+ */
+fun engineHasRoom(engine: EngineAccounts): Boolean =
+    engine.pool?.code.let { it != PoolCode.NearQuota && it != PoolCode.PoolNearQuota && it != PoolCode.NoUsable }
 
 /** How a window is labelled: "5h", "7d", "Monthly", "Period", "Emulated 8h", "Month total". */
 sealed interface WindowLabel {
@@ -159,56 +172,54 @@ fun rowWindows(account: Account): Pair<UsageWindow?, UsageWindow?> =
 fun extraWindows(account: Account): List<UsageWindow> = account.windows.filter { it.slot != "short" && it.slot != "long" }
 
 /**
- * An engine block needs attention when its pool is not OK or its pace runs too hot. A pool code this app does
- * not know is neutral, as its chip; the server's `attention.level` still raises the badge when it is real.
+ * An engine needs the operator when only the operator can fix it (operator rule C1): a sign-in that was rejected or
+ * failed, or no usable account. A hot pace, near quota and a cooldown resolve by themselves and are plain information.
  */
-fun engineNeedsAttention(engine: EngineAccounts): Boolean {
+fun engineNeedsYou(engine: EngineAccounts): Boolean {
+    val pool = engine.pool?.code
+    return pool == PoolCode.LoginsAttention || pool == PoolCode.NoUsable || engine.accounts.any(::loginNeedsYou)
+}
+
+/** Plain information about an engine: its pool is not OK for a reason that resolves by itself, or its pace runs hot. */
+fun engineNotice(engine: EngineAccounts): Boolean {
     val pool = engine.pool?.code ?: PoolCode.Ok
-    return (pool != PoolCode.Ok && pool != PoolCode.Unknown) || engine.pace?.verdict == PaceVerdict.TooHot ||
-        engine.accounts.any(::loginNeedsYou)
+    return !engineNeedsYou(engine) && ((pool != PoolCode.Ok && pool != PoolCode.Unknown) || engine.pace?.verdict == PaceVerdict.TooHot)
 }
 
 /** A login that needs a sign-in or failed: red on the badge, and named on the summary strip. */
 fun loginNeedsYou(account: Account): Boolean =
     account.login?.signIn == true || account.login?.code == LoginCode.Rejected || account.login?.code == LoginCode.Failed
 
-/** The summary line: "All engines OK" or "2 need attention · Claude pace too hot". */
-data class QuotaSummary(val attention: Int, val hotEngines: List<String>, val firstProblemEngine: String?) {
-    val allOk: Boolean get() = attention == 0
+/**
+ * The summary line: the engines that need the operator (red strip, "Claude: 1 sign-in needs attention"), else a plain
+ * "Nothing needs you" with the engines worth knowing about ("Claude: pace too hot") in muted words.
+ */
+data class QuotaSummary(val needsYou: List<String>, val notices: List<String>, val hotEngines: List<String>) {
+    val allOk: Boolean get() = needsYou.isEmpty()
+    val firstProblemEngine: String? get() = needsYou.firstOrNull()
 }
 
-fun quotaSummary(snapshot: AccountsSnapshot): QuotaSummary {
-    val problems = snapshot.engines.filter(::engineNeedsAttention)
-    return QuotaSummary(problems.size, snapshot.engines.filter { it.pace?.verdict == PaceVerdict.TooHot }.map { it.engine }, problems.firstOrNull()?.engine)
-}
+fun quotaSummary(snapshot: AccountsSnapshot): QuotaSummary = QuotaSummary(
+    needsYou = snapshot.engines.filter(::engineNeedsYou).map { it.engine },
+    notices = snapshot.engines.filter(::engineNotice).map { it.engine },
+    hotEngines = snapshot.engines.filter { it.pace?.verdict == PaceVerdict.TooHot }.map { it.engine },
+)
 
-/** The Quotas tab badge. */
-enum class QuotaAlert { None, Warning, Danger }
+/** The Quotas tab badge: a red dot only when the operator can act; nothing else raises it (operator rule C1). */
+enum class QuotaAlert { None, Danger }
 
 /**
  * Red when any login needs a sign-in or failed, or an engine has no usable account (server `attention.level`
- * `critical`); amber when a pool is near quota or its pace runs hot (`warning`). The server's level is taken
- * as is; the per-account and per-pool checks only cover a server that sends no level.
+ * `critical`). Near quota and a hot pace (server level `warning`) resolve by themselves and raise no badge.
  */
 fun quotaAlert(snapshot: AccountsSnapshot?): QuotaAlert {
     if (snapshot == null) return QuotaAlert.None
-    val accounts = snapshot.engines.flatMap { it.accounts }
-    val danger = snapshot.attention?.level == "critical" ||
-        accounts.any(::loginNeedsYou) ||
-        snapshot.engines.any { it.pool?.code == PoolCode.NoUsable || it.pool?.code == PoolCode.LoginsAttention }
-    if (danger) return QuotaAlert.Danger
-    val warning = snapshot.attention?.level == "warning" || snapshot.engines.any(::engineNeedsAttention)
-    return if (warning) QuotaAlert.Warning else QuotaAlert.None
+    val danger = snapshot.attention?.level == "critical" || snapshot.engines.any(::engineNeedsYou)
+    return if (danger) QuotaAlert.Danger else QuotaAlert.None
 }
 
-/**
- * The summary strip's tone: the badge's alert first, so a green "All engines OK" never sits under a red or
- * amber badge (a server `attention.level` with no engine to name gives a warning strip, not an OK one).
- */
-fun summaryAlert(snapshot: AccountsSnapshot): QuotaAlert {
-    val alert = quotaAlert(snapshot)
-    return if (alert == QuotaAlert.None && !quotaSummary(snapshot).allOk) QuotaAlert.Warning else alert
-}
+/** The summary strip's tone, the same rule as the badge, so the strip and the badge never disagree. */
+fun summaryAlert(snapshot: AccountsSnapshot): QuotaAlert = quotaAlert(snapshot)
 
 /**
  * "Room now 2 of 3": the pace's `with_room` of `counted`, only when something is counted and at least one

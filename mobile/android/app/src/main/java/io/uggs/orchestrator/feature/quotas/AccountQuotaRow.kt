@@ -67,7 +67,7 @@ const val CHIP_MAX_LINES = 3
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun AccountQuotaRow(account: Account, now: Long, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun AccountQuotaRow(account: Account, now: Long, onClick: () -> Unit, modifier: Modifier = Modifier, calm: Boolean = false) {
     val primary = MaterialTheme.colorScheme.primary
     val high = MaterialTheme.colorScheme.surfaceContainerHigh
     val inUse = stringResource(R.string.quotas_in_use)
@@ -100,7 +100,7 @@ fun AccountQuotaRow(account: Account, now: Long, onClick: () -> Unit, modifier: 
             LoginStatus(account)
             account.usage?.let { UsageStatus(it, now) }
         }
-        AccountWindows(account, now)
+        AccountWindows(account, now, calm)
     }
 }
 
@@ -114,11 +114,17 @@ fun LoginStatus(account: Account, modifier: Modifier = Modifier) {
     else StatusChip(label, tone, modifier.testTag("login:${account.id}"), maxLines = CHIP_MAX_LINES)
 }
 
-/** The usage half: "Active", "Cooldown · back 16:40", "Draining → 80%", "Drain queued", "Drain done". */
+/**
+ * The usage half: "Active", "Cooldown · back 16:40", "Draining → 80%", "Drain queued", "Drain done". A neutral state
+ * (a cooldown ends by itself) is plain words; only a state with a tone gets a chip.
+ */
 @Composable
 fun UsageStatus(usage: AccountUsage, now: Long, modifier: Modifier = Modifier) {
+    val tone = usageTone(usage.code).status()
+    val tagged = modifier.testTag("usage:${usage.code.wire.ifEmpty { "unknown" }}")
     // The chip wraps instead of cutting its only variable part, the time ("Cooldown · wieder ab 17:…").
-    StatusChip(usageText(usage, now), usageTone(usage.code).status(), modifier.testTag("usage:${usage.code.wire.ifEmpty { "unknown" }}"), icon = usageIcon(usage.code), maxLines = CHIP_MAX_LINES)
+    if (tone == StatusTone.Neutral) StatusWord(usageText(usage, now), tone, tagged, icon = usageIcon(usage.code), maxLines = CHIP_MAX_LINES)
+    else StatusChip(usageText(usage, now), tone, tagged, icon = usageIcon(usage.code), maxLines = CHIP_MAX_LINES)
 }
 
 private fun usageIcon(code: UsageCode) = when (code) {
@@ -141,8 +147,9 @@ fun usageText(usage: AccountUsage, now: Long): String {
 }
 
 /** The row's windows: stacked on phones, side by side on wide windows at normal text size. */
+/** [calm]: another account of the engine has room, so a high reading is drawn in the calm primary. */
 @Composable
-fun AccountWindows(account: Account, now: Long) {
+fun AccountWindows(account: Account, now: Long, calm: Boolean = false) {
     if (account.unlimited) {
         StatusWord(stringResource(R.string.quotas_unlimited), StatusTone.Ok, Modifier.testTag("unlimited:${account.id}"), icon = AppIcons.Check)
         return
@@ -156,15 +163,22 @@ fun AccountWindows(account: Account, now: Long) {
     val sideBySide = Layout.windowClass != WindowClass.Compact && LocalDensity.current.fontScale <= SIDE_BY_SIDE_MAX_SCALE && windows.size == 2
     if (sideBySide) {
         Row(horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
-            windows.forEach { WindowMeter(it, now, Modifier.weight(1f)) }
+            windows.forEach { WindowMeter(it, now, Modifier.weight(1f), calm = calm) }
         }
     } else {
-        Column(verticalArrangement = Arrangement.spacedBy(Space.s3)) { windows.forEach { WindowMeter(it, now) } }
+        Column(verticalArrangement = Arrangement.spacedBy(Space.s3)) { windows.forEach { WindowMeter(it, now, calm = calm) } }
     }
 }
 
-/** The bar colour from the server's level; the console thresholds only when a server sends none. */
-fun meterLevel(window: UsageWindow, now: Long): UsageLevel = when (barLevel(window, now)) {
+/**
+ * The bar colour by consequence (console `quota_colour`): [calm] (another account of the engine has room) keeps a
+ * high reading in the calm primary; otherwise the server's level, the console thresholds only when it sends none.
+ */
+fun meterLevel(window: UsageWindow, now: Long, calm: Boolean = false): UsageLevel = serverMeterLevel(window, now).let {
+    if (calm && (it == UsageLevel.Warning || it == UsageLevel.Danger)) UsageLevel.Ok else it
+}
+
+private fun serverMeterLevel(window: UsageWindow, now: Long): UsageLevel = when (barLevel(window, now)) {
     ServerLevel.Ok -> UsageLevel.Ok
     ServerLevel.Warn -> UsageLevel.Warning
     ServerLevel.Critical -> UsageLevel.Danger
@@ -184,7 +198,7 @@ private fun fallbackLevel(percent: Double) = when {
 
 /** One window: label, reset and percentage over an 8 dp bar, plus "last known · 43 h ago" or "reset passed". */
 @Composable
-fun WindowMeter(window: UsageWindow, now: Long, modifier: Modifier = Modifier, showReset: Boolean = true) {
+fun WindowMeter(window: UsageWindow, now: Long, modifier: Modifier = Modifier, showReset: Boolean = true, calm: Boolean = false) {
     val label = windowLabelText(windowLabel(window))
     val reading = windowReading(window, now)
     val percent = when (reading) {
@@ -214,7 +228,7 @@ fun WindowMeter(window: UsageWindow, now: Long, modifier: Modifier = Modifier, s
         val namedReset = reset?.let { stringResource(R.string.quotas_time_resets, it) }
         val below = LocalDensity.current.fontScale > SIDE_BY_SIDE_MAX_SCALE
         UsageMeter(
-            label, percent, fraction, meterLevel(window, now), reset = if (below) namedReset else reset,
+            label, percent, fraction, meterLevel(window, now, calm), reset = if (below) namedReset else reset,
             description = listOfNotNull(label, spokenPercent, namedReset).joinToString(", "),
             // An old reading is drawn faded next to its "last known" caption.
             muted = reading is WindowReading.Stale,

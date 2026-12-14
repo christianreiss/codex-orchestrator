@@ -45,7 +45,7 @@ sealed interface ActionState {
 }
 
 /** Why an action failed, worded by the screen. */
-enum class InboxProblem { Offline, Stop, Follow, RoomMode, MarkRead, Start }
+enum class InboxProblem { Offline, Stop, Follow, RoomMode, MarkRead, Start, Approval }
 
 /** One-off effects the screen consumes once (snackbar, navigation). */
 sealed interface InboxEffect {
@@ -55,6 +55,8 @@ sealed interface InboxEffect {
     data class Stopped(val agentId: String) : InboxEffect
     /** A failed send was discarded: the screen offers "Undo" until it calls [InboxViewModel.commitDiscard]. */
     data class Discarded(val sendId: String) : InboxEffect
+    /** An access request was answered from its row: the screen confirms in a snackbar (the row is gone). */
+    data class AccessDecided(val allowed: Boolean, val host: String, val until: Long?) : InboxEffect
 }
 
 /** How long a discarded send stays recoverable when the screen never answers (it left before the snackbar ended). */
@@ -133,6 +135,8 @@ class InboxViewModel(private val session: SessionGraph, private val ledger: Unre
 
     /** Idempotency keys of stop taps, kept for a retry after a lost answer. */
     private val stopKeys = mutableMapOf<String, String>()
+    /** Idempotency keys of access decisions per request and decision, so a retry after a lost answer is a replay. */
+    private val approvalKeys = mutableMapOf<String, String>()
 
     private fun setAction(key: String, value: ActionState?) = actionState.update { if (value == null) it - key else it + (key to value) }
     private fun running(key: String) = actionState.value[key] == ActionState.Running
@@ -174,6 +178,29 @@ class InboxViewModel(private val session: SessionGraph, private val ledger: Unre
                     if (result.kind != io.uggs.orchestrator.core.network.FailureKind.Definitive) effectChannel.trySend(InboxEffect.Problem(InboxProblem.Offline))
                 }
                 null -> setAction(key, null)
+            }
+        }
+    }
+
+    /**
+     * "Allow for 1 hour" or "Deny" on an access request's row: the same call the approval sheet makes with its
+     * default duration, the same key on a retry. A definitive answer (done, gone, already decided) removes the row
+     * through the repository; a failure keeps it and says why.
+     */
+    fun decideAccess(request: io.uggs.orchestrator.core.model.AccessRequest, host: String, allow: Boolean, minutes: Int) {
+        val key = "approval:${request.id}"
+        if (running(key)) return
+        setAction(key, ActionState.Running)
+        val idempotency = approvalKeys.getOrPut("${request.id}:$allow") { Idempotency.newKey() }
+        viewModelScope.launch {
+            val answer = if (allow) session.approvals.approve(request.id, minutes, idempotency) else session.approvals.deny(request.id, idempotency)
+            when {
+                answer is ApiResult.Ok -> {
+                    setAction(key, null)
+                    effectChannel.trySend(InboxEffect.AccessDecided(allow, host, if (allow) Clock.System.now() + minutes * 60_000L else null))
+                }
+                answer is ApiResult.Err && (answer.error is io.uggs.orchestrator.core.network.AppError.NotFound || answer.error is io.uggs.orchestrator.core.network.AppError.Conflict) -> setAction(key, null)
+                else -> setAction(key, ActionState.Failed(InboxProblem.Approval))
             }
         }
     }

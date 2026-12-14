@@ -15,5 +15,7 @@
   "daemon":null,"access":null,"pending_requests":0,"last_seen_at":"__NOW__"},
  {"id":11,"fqdn":"edge.example.org","short_name":"edge","status":"no_remote_start","reasons":["insecure_window_closed"],"secure":false,"engines":["claude"],
   "daemon":{"state":"ready","slots_total":1,"slots_free":1,"sessions_running":0,"startable":false,"default_cwd":"/srv/edge"},
-  "access":{"open":false,"until":null,"fleet":false},"pending_requests":__PENDING_11__,"last_seen_at":"__NOW__"}
+  "access":{"open":false,"until":null,"fleet":false},"pending_requests":__PENDING_11__,"last_seen_at":"__NOW__"},
+ {"id":13,"fqdn":"new01.example.org","short_name":"new01","status":"offline","reasons":[],"secure":true,"engines":[],
+  "daemon":null,"access":null,"pending_requests":0,"last_seen_at":null}
 ]}

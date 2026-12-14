@@ -95,9 +95,12 @@ class QuotasUiTest {
         Assert.assertFalse(exists("engine:grok"))
         Assert.assertFalse(exists("engine:kimi"))
         compose.onNodeWithText("main@example.org").assertIsDisplayed()
-        compose.onNodeWithTag("account:11").assert(hasDescription(days(7) + ", " + pct(33)))
-        // One pace too hot: the summary says so and names the engine.
+        compose.onNodeWithTag("account:11").assert(hasDescription(weekly() + ", " + pct(33)))
+        // One pace too hot and one account in cooldown while the other has room: nothing needs the operator. The summary
+        // says so in plain words and names the hot engine; no banner, no badge (operator rule C1).
+        compose.onNodeWithTag("quotas-summary").assert(hasText(str(R.string.quotas_summary_ok), substring = true))
         compose.onNodeWithTag("quotas-summary").assert(hasText(str(R.string.quotas_summary_hot, "Claude"), substring = true))
+        Assert.assertFalse("no badge for what resolves by itself", badge("warning") || badge("error"))
         compose.screenshot("quotas-normal")
     }
 
@@ -110,7 +113,7 @@ class QuotasUiTest {
         compose.onNodeWithTag("account:22").assert(hasDescription(hours(5) + ", " + pct(42) + ", " + str(R.string.quotas_time_resets, str(R.string.quotas_reset_in, str(R.string.quotas_duration_hm, 1, 20)))))
         // The weekly reset is three days away: weekday and time instead of a countdown.
         val weekly = QuotaTimes.weekdayTime(answeredAt + 3 * 86_400_000L, locale)
-        compose.onNodeWithTag("account:22").assert(hasDescription(days(7) + ", " + pct(51) + ", " + str(R.string.quotas_time_resets, weekly)))
+        compose.onNodeWithTag("account:22").assert(hasDescription(weekly() + ", " + pct(51) + ", " + str(R.string.quotas_time_resets, weekly)))
         compose.onNodeWithTag("pace:claude").assert(hasDescription(str(R.string.quotas_pace_a11y, str(R.string.quotas_pace_too_hot))))
         compose.onNodeWithTag("room-now:claude").assert(hasText(str(R.string.quotas_room_now, 1, 2)))
         compose.onNodeWithTag("pool-line:claude").assert(hasText(str(R.string.quotas_line_weekly, pct(61)) + " · " + str(R.string.quotas_line_least_used, "work@acme.example", pct(51))))
@@ -204,7 +207,9 @@ class QuotasUiTest {
 
     @Test fun grokAndKimiWindowsAndMonthTotals() {
         openQuotas("quotas/accounts-grok-kimi.json")
-        waitForBadge("warning")
+        compose.waitForTag("engine:grok")
+        // Kimi is near quota: plain status, no tab badge (operator rule C1).
+        Assert.assertFalse("near quota raises no badge", badge("warning") || badge("error"))
         scrollTo("account:41")
         compose.onNodeWithTag("account:41").assert(hasDescription(str(R.string.quotas_window_period) + ", " + pct(37)))
         compose.onNodeWithTag("account:42").assert(hasText(context.getString(R.string.quotas_note_waiting), substring = true))
@@ -470,7 +475,7 @@ class QuotasUiTest {
     private fun plural(id: Int, count: Int): String = context.resources.getQuantityString(id, count, count)
     private fun pct(value: Int) = str(R.string.quotas_percent, value)
     private fun hours(value: Int) = str(R.string.quotas_window_hours, value)
-    private fun days(value: Int) = str(R.string.quotas_window_days, value)
+    private fun weekly() = str(R.string.quotas_window_weekly)
 
     private fun hasDescription(text: String, substring: Boolean = true) = SemanticsMatcher("contentDescription contains \"$text\"") { node ->
         val all = node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() + node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }

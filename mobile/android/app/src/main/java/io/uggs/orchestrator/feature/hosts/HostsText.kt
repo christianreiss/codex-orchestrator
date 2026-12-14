@@ -34,7 +34,8 @@ fun hostStatusTone(status: HostStatusCode): StatusTone = when (status) {
     HostStatusCode.Ready -> StatusTone.Ok
     HostStatusCode.Busy -> StatusTone.Warning
     HostStatusCode.SettingUp -> StatusTone.Info
-    HostStatusCode.Offline -> StatusTone.Error // android-design.md › Status tones: an offline host is Error (AN7 R1-21).
+    // Offline is plain status (operator rule C1): the host comes back on its next run; it is never red and never counted.
+    HostStatusCode.Offline -> StatusTone.Neutral
     HostStatusCode.Problem -> StatusTone.Error
     HostStatusCode.NoRemoteStart, HostStatusCode.Unknown -> StatusTone.Neutral
 }
@@ -46,8 +47,17 @@ fun hostStatusIcon(status: HostStatusCode): ImageVector = when (status) {
     HostStatusCode.Offline -> AppIcons.Offline
     HostStatusCode.Problem -> AppIcons.Error
     HostStatusCode.NoRemoteStart -> AppIcons.Terminal
-    HostStatusCode.Unknown -> AppIcons.Attention
+    HostStatusCode.Unknown -> AppIcons.Info
 }
+
+/** The row's status word: "Not installed yet" for a host never contacted (console `not-installed`), else the status. */
+@Composable @ReadOnlyComposable
+fun hostRowStatusLabel(row: HostRowModel): String =
+    if (row.notInstalled) stringResource(R.string.hosts_status_not_installed) else hostStatusLabel(row.status)
+
+fun hostRowStatusTone(row: HostRowModel): StatusTone = if (row.notInstalled) StatusTone.Info else hostStatusTone(row.status)
+
+fun hostRowStatusIcon(row: HostRowModel): ImageVector = if (row.notInstalled) AppIcons.Terminal else hostStatusIcon(row.status)
 
 @Composable @ReadOnlyComposable
 fun hostReasonText(reason: HostReason): String = stringResource(when (reason) {

@@ -58,6 +58,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ColorFilter
@@ -136,14 +140,35 @@ fun PairingEntry(graph: AppGraph, notice: SessionEnd?, onFinished: () -> Unit, m
  */
 @Composable
 fun rememberPairingViewModel(graph: AppGraph): PairingViewModel {
-    val defaultName = remember { defaultDeviceName() }
+    val context = LocalContext.current
+    val defaultName = remember { defaultDeviceName(context) }
     return viewModel(key = "pairing") { PairingViewModel(graph, defaultName) }
 }
 
-private fun defaultDeviceName(): String {
-    val maker = Build.MANUFACTURER.orEmpty().replaceFirstChar { it.uppercase() }
-    val model = Build.MODEL.orEmpty()
-    return (if (model.startsWith(maker, ignoreCase = true)) model else "$maker $model").trim().ifBlank { "Android" }.take(PairingViewModel.MAX_NAME)
+private fun defaultDeviceName(context: android.content.Context): String {
+    val set = runCatching { android.provider.Settings.Global.getString(context.contentResolver, "device_name") }.getOrNull()
+    val tablet = context.resources.configuration.smallestScreenWidthDp >= 600
+    return friendlyDeviceName(set, Build.MANUFACTURER.orEmpty(), Build.MODEL.orEmpty(), tablet).take(PairingViewModel.MAX_NAME)
+}
+
+/**
+ * The name the console's device list shows (FR-16): what the owner called the device in system settings, else the
+ * model when it reads as a name ("Pixel 8"), else "<Maker> phone" or "<Maker> tablet" instead of a raw model code
+ * ("sdk_gphone64_x86_64", "SM-S928B").
+ */
+fun friendlyDeviceName(deviceName: String?, manufacturer: String, model: String, tablet: Boolean): String {
+    deviceName?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+    val maker = manufacturer.trim().replaceFirstChar { it.uppercase() }
+    val code = model.trim()
+    // A code has no space and mixes digits with capitals, dashes or underscores ("SM-S928B", "sdk_gphone64_x86_64").
+    val looksLikeCode = code.isNotEmpty() && !code.contains(' ') && (code.contains('_') || code.contains('-') || code.count(Char::isDigit) >= 3 || code.all { !it.isLowerCase() })
+    val kind = if (tablet) "tablet" else "phone"
+    return when {
+        code.isEmpty() -> "${maker.ifEmpty { "Android" }} $kind"
+        looksLikeCode -> if (maker.isEmpty()) "Android $kind" else "$maker $kind"
+        code.startsWith(maker, ignoreCase = true) -> code
+        else -> "$maker $code".trim()
+    }
 }
 
 /**
@@ -237,10 +262,16 @@ private fun Notice(text: String, tone: StatusTone) {
     val colors = tone.colors()
     Surface(Modifier.fillMaxWidth().testTag("pair-notice"), shape = AppShape.Card, color = colors.container, contentColor = colors.onContainer) {
         Row(Modifier.padding(Space.s4), horizontalArrangement = Arrangement.spacedBy(Space.s3)) {
-            Icon(if (tone == StatusTone.Error) AppIcons.Error else AppIcons.Attention, null, Modifier.size(Size.Icon))
+            Icon(if (tone == StatusTone.Error) AppIcons.Error else AppIcons.Info, null, Modifier.size(Size.Icon))
             Text(text, style = MaterialTheme.typography.bodyMedium)
         }
     }
+}
+
+/** Masks the pasted pairing text as bullets, one per character, so the caret still maps 1:1. */
+internal object PairingTextMask : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText =
+        TransformedText(AnnotatedString(text.text.map { if (it == '\n') it else '•' }.joinToString("")), OffsetMapping.Identity)
 }
 
 @Composable
@@ -255,6 +286,8 @@ private fun EnterCodeStep(state: PairingUiState, onText: (String) -> Unit, onSub
             Modifier.fillMaxWidth().heightIn(min = 140.dp).testTag("pair-code-field"),
             label = { Text(stringResource(R.string.pair_code_label)) },
             textStyle = MaterialTheme.typography.bodyMedium.monospace,
+            // The pairing text carries a one-time sign-in: once pasted it is masked, never shown as raw JSON.
+            visualTransformation = if (state.pastedText.isEmpty()) VisualTransformation.None else PairingTextMask,
             isError = state.codeError != null,
             supportingText = state.codeError?.let { { Text(codeErrorText(it)) } },
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),

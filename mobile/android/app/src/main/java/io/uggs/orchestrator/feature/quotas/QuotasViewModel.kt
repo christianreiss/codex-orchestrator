@@ -308,13 +308,12 @@ class QuotasViewModel(private val session: SessionGraph, private val clock: () -
     override fun onCleared() { session.sync.setVisible(LiveScopes.QUOTAS, false) }
 }
 
-/** The Quotas tab badge: red or amber dot; nothing while the server cannot send accounts. */
+/** The Quotas tab badge: a red dot only when the operator can act (a sign-in, no usable account); nothing while the server cannot send accounts. */
 fun quotasNavBadge(me: Me?, data: AccountsData?): NavBadge {
     if (me != null && (me.accountsProtocol ?: 0) < 1) return NavBadge.None
     if (data == null || !data.supported) return NavBadge.None
     return when (quotaAlert(data.snapshot)) {
         QuotaAlert.Danger -> NavBadge.Dot(StatusTone.Error)
-        QuotaAlert.Warning -> NavBadge.Dot(StatusTone.Warning)
         QuotaAlert.None -> NavBadge.None
     }
 }

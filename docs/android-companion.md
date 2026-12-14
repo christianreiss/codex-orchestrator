@@ -27,9 +27,9 @@ only when the device has its capability:
 
 | Destination | Job | Capability | Badge |
 |---|---|---|---|
-| **Chats** | direct agent chats, rooms and pending requests | `agent_portal.read`, `agent_messaging.read` or `hosts.activate_insecure` | number of items in Pending |
-| **Quotas** | multi-account usage per engine | `admin.read` + `auth.read_metadata` | dot: "!" (error) when a login needs a sign-in or failed, or an engine has no usable account; small amber dot when a pool is near quota or its pace is too hot |
-| **Hosts** | fleet health, open access, start agents | `admin.read` | number of hosts that are offline or have a problem |
+| **Chats** | direct agent chats, rooms and what needs you | `agent_portal.read`, `agent_messaging.read` or `hosts.activate_insecure` | number of items in Needs you |
+| **Quotas** | multi-account usage per engine | `admin.read` + `auth.read_metadata` | "!" (error) when a sign-in is needed or failed, or an engine has no usable account; nothing for near quota, a hot pace or a cooldown, which resolve by themselves |
+| **Hosts** | fleet health, open access, start agents | `admin.read` | number of hosts in Needs attention: a waiting access request or a host not installed yet |
 
 - With only one destination left, the navigation is hidden. A route the device may not open shows
   "Not available for this device", never another screen.
@@ -82,18 +82,29 @@ At large text, Retry sits under the sentence.
 
 ## Chats
 
-- **Agents** opens by default and lists each live or sleeping direct chat once, newest conversation activity
-  first. The row shows the agent’s initial and presence mark, name and task, time, unread count and a
-  preview. A current question or blocker appears in the preview. Tapping the row opens the chat.
+- **Agents** opens by default: one list in sections, as on the console. **Needs you** comes first and holds
+  approvals, questions, blockers, explicit attention requests, failed sends, starts with unknown outcomes
+  and accounts that require sign-in (below). Under it come **Working**, **Ready** (also a busy agent, whose
+  word says "messages wait") and **Recent** (sleeping daemon chats; offline and ended chats would land
+  there too, but the list shows only live and sleeping agents, so they stay in Search › Recent). Each
+  live or sleeping direct chat is listed once, newest conversation activity first within its section, and
+  an agent that needs you is listed only under Needs you. The row shows the agent's engine logo on its
+  persona tint with the presence mark (the same avatar as the chat header), name and task, time, unread count
+  and a preview. Tapping the row opens the chat. A section with no rows has no header. When nothing needs you
+  and the list is current, the first section title ends in "Nothing needs you", on the title's baseline (at
+  large text on its own row above it); it is not shown while the link is down, after a failed read, or while a
+  message, start or request waits.
 - **Rooms** lists active project, host and group rooms by recent activity. Each row shows the room name,
   the online member count and the latest event.
-- **Pending** lists approvals, questions, blockers, explicit attention requests, failed sends, starts with
-  unknown outcomes and accounts that require sign-in. Items are ordered by severity and then oldest first.
-  Questions with up to three choices can be answered here. The tab and the Chats navigation badge show
-  the same outstanding count. An informational notice stays in its conversation. Reading a reply clears
-  its unread count. Resolving a blocker clears the pending item once the server confirms it.
+- **Needs you** (the first section of Agents; there is no separate tab) lists approvals, questions,
+  blockers, explicit attention requests, failed sends, starts with unknown outcomes and accounts that
+  require sign-in. Items are ordered by severity and then oldest first. Questions with up to three choices
+  can be answered here. The section count and the Chats navigation badge show the same outstanding count.
+  An informational notice stays in its conversation. Reading a reply clears its unread count. Resolving a
+  blocker clears the item once the server confirms it. The Agents tab is there for every device, also one
+  that may only read rooms or approve access, because Needs you also carries access requests.
 - A long press opens actions for that conversation, including Mark read, Notifications, Open host and
-  Stop where supported. The agent and room tabs follow the device’s read permissions.
+  Stop where supported. The Rooms tab follows the device’s read permission.
 - An empty agent list offers Start agent and Recent chats. Each tab keeps its scroll position and shows
   loading and retry states for the data it uses. Pull to refresh updates the underlying snapshots.
 
@@ -123,7 +134,11 @@ One screen for direct chats and rooms.
   The action resolves that notice on the server. Its retained message remains in history,
   and a new notice from the same agent is handled independently.
 - **Decision bar:** while a question is pending, a bar above the composer shows it with its choices
-  (48 dp) and "Type answer". Plan sessions show "Approve plan" there.
+  (48 dp) and "Type answer". Plan sessions show "Approve plan" there. The composer keeps its whole height
+  first; the bar takes at most 40 % of what the keyboard leaves and scrolls its question inside. When that
+  leaves no room for the heading and one whole line of the question beside the choices (large text with the
+  keyboard up, on a phone or a tablet in landscape), the "Question" label moves into the question's first
+  line, so at least one line of the question always shows.
 - **Composer:** `+` (Photos via the Photo Picker, Camera, File), the text field (up to 6 lines), and mic or
   send. The field is never disabled for transport reasons: offline sends queue. Sending is off only for
   ended, read-only or offline conversations and without `agent_portal.manage`; the footer says why and
@@ -169,15 +184,20 @@ reply → Replied, `failed` → failed.
 From `GET /companion/v1/accounts`. The server computes every code with the console's rules, and the app
 translates them (EN and DE). The list is read-only; the detail sheet can act on an account (below).
 
-- **Summary line:** "All engines OK", or the count of problems; a tap scrolls to the first.
+- **Summary line** (operator rule C1): a red strip only for what the operator must do (a sign-in, an engine
+  without a usable account), naming the engine; a tap scrolls to it. Otherwise one muted line without a
+  container: "Nothing needs you · Claude: pace too hot · 1 account in cooldown until 8:10".
 - **One block per engine** in server order (Codex, Claude, Grok, Kimi; switched-off engines are absent).
   The header has the logo, the pool badge (OK, Near quota, Pool near quota, No usable account, N logins
-  need attention, N logins not checked), the pace chip (Room to spare, On course, Too hot, No data) and a
-  muted line with the weekly average, the least-used account and the usable count.
-- **Account row:** name; login and usage status (Active, Cooldown · back 16:40, Draining → 80 %, Drain
-  queued, Drain done); the short and long window bars with percentage and relative reset. Bars turn
-  amber at 80 % and red at 95 %, like the console. A stale reading says "last known · 43 h ago". No reading
-  shows "—", never 0 %. An account in use has a primary rail on its leading edge.
+  need attention, N logins not checked), the pace as plain words (Room to spare, On course, Too hot, Usage
+  unavailable) and a muted line with the weekly average, the least-used account and the usable count.
+- **Account row:** name; login and usage status (Active, Cooldown · back 16:40 as plain words, Draining →
+  80 %, Drain queued, Drain done); the short and long window bars, named as the console names them ("5-hour",
+  "Weekly", "Monthly"; DE "5-Stunden", "Wöchentlich", "Monatlich"), with percentage and relative reset. Bars
+  are coloured by consequence, like the console: amber at 80 % and red at 95 % (or the server's level) only
+  while no account of the engine has room; while another has room, a full account stays in the calm primary.
+  A stale reading says "last known · 43 h ago". No reading shows "—", never 0 %. An account in use has a
+  primary rail on its leading edge.
 - **Tap a row:** the detail sheet (login detail, sessions and hosts, drain, both windows with absolute and
   relative reset, Kimi month totals, pace) and "Open in console".
 - **Account actions** (1.0.3; operator decision 2026-12-11, which supersedes the earlier read-only decision
@@ -206,7 +226,9 @@ translates them (EN and DE). The list is read-only; the detail sheet can act on 
 ## Hosts
 
 - **Summary line:** counts per status with zero counts left out, "6 ready · 1 busy · 1 offline".
-- **Status:** Ready, Busy, Setting up, Offline, Problem, No remote start. The fleet view's `status` wins.
+- **Status:** Ready, Busy, Setting up, Offline, Problem, No remote start, and "Not installed yet" for a host
+  that was added but never made contact (offline, no daemon, no last contact). The fleet view's `status` wins.
+  Offline is a plain word, never red.
   For daemon-only cards the server's precedence applies to the health reasons
   (`domain/HostStatus.kt`):
   - Problem: blocked, messaging off, wrong user.
@@ -217,13 +239,15 @@ translates them (EN and DE). The list is read-only; the detail sheet can act on 
   - Busy: no free capacity.
   - Ready.
 - **Sections:**
-  - **Needs attention:** Offline and Problem hosts, problems first, then alphabetical.
+  - **Needs attention** (operator rule C1, the console's `hostAttention`): calls to action only. Hosts with a
+    waiting access request this device may answer come first, then hosts not installed yet ("Run the install
+    command on the machine"), alphabetical within each.
   - **Open access:**
     - The per-host windows, with the time left, End and Extend +1 h.
     - The fleet window "All hosts", with "End access for all hosts" behind a confirmation.
     - A host that is open only through the fleet window points there.
-  - **Hosts:** every other host. Hosts waiting for an access decision come first, then Ready, Busy and the
-    rest, alphabetical by FQDN.
+  - **Hosts:** every other host, offline and problem hosts included: Ready, Busy and the rest, alphabetical by
+    FQDN.
 - **Host row:**
   - Short name, domain, status glyph and word.
   - The one reason, or the free slots ("2 of 4 free").
@@ -243,8 +267,8 @@ translates them (EN and DE). The list is read-only; the detail sheet can act on 
   - Your agents here: open, or Stop behind a confirmation.
   - Start agent here and Open in console.
   - On phones it is a sheet; at ≥ 840 dp it is the right pane, with "Select a host" until one is chosen.
-- **Hosts badge:** the number of hosts in Needs attention (`hostsWithProblems`). Waiting access requests
-  appear in Chats › Pending.
+- **Hosts badge:** the number of hosts in Needs attention, by the section's own rule (`hostsNeedingYou`).
+  Waiting access requests also appear in Chats › Needs you.
 - **Start sheet** (`feature/start`):
   - Host: startable hosts only, with their free slots. With none: "No host can start an agent right now"
     and Open Hosts.
@@ -257,11 +281,15 @@ translates them (EN and DE). The list is read-only; the detail sheet can act on 
   - Plan first, when the host and engine offer it. It needs a task.
   - Errors stay in the sheet with the inputs.
   - Any 4xx except 408 and 429 is final.
-  - A 5xx, a timeout or a lost answer becomes "No answer yet". It shows in the sheet and in Chats › Pending, with
+  - A 5xx, a timeout or a lost answer becomes "No answer yet". It shows in the sheet and in Chats › Needs you, with
     Check again (same `client_message_id`, which the server answers with the original operation) and
     Discard.
   - After a 202 the conversation opens.
-- **Approval sheet** (from Chats › Pending, a host row, the host detail or the notification):
+- **In Chats › Needs you** an access request is answered on its row with the console's verb: "Allow for
+  1 hour" (the sheet's default duration, kept until the shared default is decided, FR-04), "Deny", and
+  "Other duration…", which opens the sheet. The decision reuses its idempotency key on a retry; offline the
+  row says "Reconnect to answer".
+- **Approval sheet** (from "Other duration…", a host row, the host detail or the notification):
   - Host, address, engine, when it asked, and how long the host keeps waiting.
   - Duration chips 15 min / 1 h / 8 h, with 1 h selected.
   - "Allow for 1 hour" (the chosen duration spelled out) and Deny.
@@ -283,7 +311,9 @@ may still be listed in the console (Account › Companion devices).
 
 ## Pairing
 
-Full screens, no dialogs: Welcome (Scan QR, Enter code, "Where do I get this?"), Scan, Confirm (server
+Full screens, no dialogs: Welcome (Scan QR, Paste pairing text, "Where do I get this?"), Scan, Paste
+(the text from the console's "Copy pairing code"; the field is labelled "Pairing text" and masks the text once
+pasted, so the one-time sign-in and the raw JSON are never shown; the JSON itself is still accepted), Confirm (server
 host, editable device name; `pairing_invalid` reads "This code expired or was used"), the notification
 permission (rationale; "Not now" allowed), then Chats. Pairing codes come from the console:
 Account → Companion devices → Pair companion device. The QR is valid for five minutes.
@@ -325,7 +355,7 @@ per installation, also when nothing is paired, so a pairing made later always ne
   push or a fresh snapshot removes a handled approval or question from every device.
 - Approvals time out at their expiry and quota warnings at the reset. A refetch below the threshold
   cancels the warning.
-- Actions: Deny and Review on approvals (no Allow without the sheet), up to three answer buttons and a
+- Actions: Deny and Review on approvals (no Allow from the shade: allowing happens in the app, on the Needs you row or in the sheet, which show host and address), up to three answer buttons and a
   typed reply on questions, Reply and Mark read on replies. Every action except Mark read needs an
   unlocked device. The lock screen shows "<agent> replied" without the text.
 - Actions write an outbox item and never call the network from the receiver. The open conversation is
@@ -513,7 +543,7 @@ configuration and restart the API. The companion tables are additive, so an olde
 
 - 1.0.3 (2026-12-11) adds account actions to the Quotas sheet: drain (start, change, stop), pause and
   resume, verify, reserve and per-account quota limits, with the "Manage accounts" permission in Settings.
-- 1.0.2 (2026-12-03) opens on direct agent chats, adds Rooms and Pending and lets you resolve notices in the chat.
+- 1.0.2 (2026-12-03) opens on direct agent chats, adds Rooms and Pending and lets you resolve notices in the chat. (Pending became the Needs you section of Agents in Direction A of the overhaul.)
 - 1.0.1 (2026-12-01) displays Markdown tables in conversations with aligned, horizontally scrollable columns.
 
 - 1.0.0 (2026-11-30): rebuild on Companion API 2 (Inbox, Quotas, Hosts; live-only lists; server delivery

@@ -67,13 +67,14 @@ class InboxPresentationTest {
 
     @Test fun theFirstAvailableTabFollowsTheDeviceReadPermissions() {
         val standard = buildInboxUi(sources())
-        assertEquals(listOf(InboxTab.Agents, InboxTab.Rooms, InboxTab.Open), standard.tabs)
+        assertEquals(listOf(InboxTab.Agents, InboxTab.Rooms), standard.tabs)
         val roomsOnly = buildInboxUi(sources(me("""["agent_messaging.read"]""")))
-        assertEquals(listOf(InboxTab.Rooms, InboxTab.Open), roomsOnly.tabs)
+        // Agents stays first: its "Needs you" section also holds access requests, failed sends and sign-ins.
+        assertEquals(listOf(InboxTab.Agents, InboxTab.Rooms), roomsOnly.tabs)
         assertTrue(roomsOnly.model.agents.isEmpty())
         assertEquals(0, roomsOnly.needsYouCount)
         val approvalsOnly = buildInboxUi(sources(me("""["hosts.activate_insecure"]""")))
-        assertEquals(listOf(InboxTab.Open), approvalsOnly.tabs)
+        assertEquals(listOf(InboxTab.Agents), approvalsOnly.tabs)
         assertTrue(approvalsOnly.model.agents.isEmpty())
     }
 

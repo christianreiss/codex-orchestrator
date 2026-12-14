@@ -11,7 +11,7 @@ import io.uggs.orchestrator.core.model.HostAccess
 import io.uggs.orchestrator.core.model.HostDaemon
 import io.uggs.orchestrator.core.model.HostStatusCode
 import io.uggs.orchestrator.domain.HostReason
-import io.uggs.orchestrator.domain.hostsWithProblems
+import io.uggs.orchestrator.domain.hostsNeedingYou
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -32,12 +32,25 @@ class HostsModelTest {
     private val windowed = Host(id = 5, fqdn = "ci.example.org", status = HostStatusCode.Ready, access = HostAccess(open = true, until = at(1_800_000)),
         daemon = HostDaemon(startable = true))
 
-    @Test fun problemsLeadAndTheSummaryCountsEveryStatus() {
+    @Test fun needsAttentionHoldsCallsToActionOnlyAndTheSummaryCountsEveryStatus() {
+        // Offline and a problem that repairs itself are plain status (operator rule C1): nothing needs the operator.
         val model = buildHostsModel(listOf(ready, offline, problem, legacy), null, null, now)
-        assertEquals(listOf(3L, 2L), model.attention.map { it.id })
-        assertEquals(listOf(1L, 4L), model.hosts.map { it.id })
+        assertEquals(emptyList<Long>(), model.attention.map { it.id })
+        assertEquals(listOf(1L, 2L, 3L, 4L), model.hosts.map { it.id })
         assertEquals(listOf(HostStatusCode.Ready to 1, HostStatusCode.NoRemoteStart to 1, HostStatusCode.Offline to 1, HostStatusCode.Problem to 1), model.summary)
-        assertEquals(2, hostsWithProblems(listOf(ready, offline, problem, legacy)))
+        assertEquals(0, hostsNeedingYou(listOf(ready, offline, problem, legacy), emptySet()))
+    }
+
+    @Test fun aWaitingRequestLeadsThenAHostNotInstalledYet() {
+        val fresh = Host(id = 6, fqdn = "new01.example.org", status = HostStatusCode.Offline)
+        val asking = AccessRequest(id = 51, hostId = 1, live = true, expiresAt = at(600_000))
+        val model = buildHostsModel(listOf(fresh, ready, offline), null, ApprovalsSnapshot(requests = listOf(asking)), now)
+        assertEquals(listOf(1L, 6L), model.attention.map { it.id })
+        assertTrue(model.attention.last().notInstalled)
+        assertFalse(model.attention.first().notInstalled)
+        assertEquals(listOf(2L), model.hosts.map { it.id })
+        // The badge counts the same hosts as the section.
+        assertEquals(2, hostsNeedingYou(listOf(fresh, ready, offline), setOf(1L)))
     }
 
     @Test fun aHostWithoutDaemonIsListedAndCannotStart() {
@@ -56,11 +69,12 @@ class HostsModelTest {
         assertNull(model.hosts.single().requestId)
     }
 
-    @Test fun aHostWaitingForAnAccessDecisionLeadsTheHostsSection() {
+    @Test fun aHostWaitingForAnAccessDecisionMovesToNeedsAttention() {
         val asking = AccessRequest(id = 50, hostId = 4, live = true, expiresAt = at(600_000))
         val model = buildHostsModel(listOf(ready, legacy, windowed), null, ApprovalsSnapshot(requests = listOf(asking)), now)
-        assertEquals(4L, model.hosts.first().id)
-        assertEquals(50L, model.hosts.first().requestId)
+        assertEquals(4L, model.attention.single().id)
+        assertEquals(50L, model.attention.single().requestId)
+        assertEquals(listOf(5L, 1L), model.hosts.map { it.id })
     }
 
     @Test fun aWindowOfAnUnlistedHostWithoutNameGetsNoRawId() {

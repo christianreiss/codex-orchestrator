@@ -39,6 +39,7 @@ import io.uggs.orchestrator.core.model.UsageCode
 import io.uggs.orchestrator.core.model.UsageWindow
 import io.uggs.orchestrator.core.time.RelativeTime
 import io.uggs.orchestrator.core.time.epochMillis
+import io.uggs.orchestrator.domain.engineHasRoom
 import io.uggs.orchestrator.domain.WindowReading
 import io.uggs.orchestrator.domain.accountName
 import io.uggs.orchestrator.domain.extraWindows
@@ -89,7 +90,7 @@ fun AccountSheet(
             Section(R.string.quotas_sheet_login) { LoginSection(account, now) }
             Section(R.string.quotas_sheet_usage) { UsageSection(engine, account, now) }
             Section(R.string.quotas_sheet_sessions) { SessionsSection(engine, account) }
-            Section(R.string.quotas_sheet_windows) { WindowsSection(account, now) }
+            Section(R.string.quotas_sheet_windows) { WindowsSection(account, now, calm = engineHasRoom(engine)) }
             account.paceMark?.let { mark -> Section(R.string.quotas_sheet_pace) { PaceMark(mark, account.paceMarkKind) } }
             // Large text: only "Open in console" stays pinned; the note and the account actions scroll with the details.
             if (largeText) { ManageNote(state.manage); if (state.canManage) AccountActionButtons(engine.engine, account, state, actions) }
@@ -265,7 +266,7 @@ private fun SessionsSection(engine: EngineAccounts, account: Account) {
 }
 
 @Composable
-private fun WindowsSection(account: Account, now: Long) {
+private fun WindowsSection(account: Account, now: Long, calm: Boolean) {
     if (account.unlimited) { StatusWord(stringResource(R.string.quotas_unlimited), StatusTone.Ok, icon = AppIcons.Check); return }
     val (short, long) = rowWindows(account)
     val windows = listOfNotNull(short, long) + extraWindows(account)
@@ -273,14 +274,14 @@ private fun WindowsSection(account: Account, now: Long) {
         Body(noteText(account.note)?.let { stringResource(it) } ?: stringResource(R.string.quotas_note_no_reading))
         return
     }
-    windows.forEach { window -> SheetWindow(window, now) }
+    windows.forEach { window -> SheetWindow(window, now, calm) }
 }
 
 @Composable
-private fun SheetWindow(window: UsageWindow, now: Long) {
+private fun SheetWindow(window: UsageWindow, now: Long, calm: Boolean) {
     Column(verticalArrangement = Arrangement.spacedBy(Space.s1)) {
         // The line below states the reset absolute and relative, so the meter does not repeat it.
-        WindowMeter(window, now, showReset = false)
+        WindowMeter(window, now, showReset = false, calm = calm)
         epochMillis(window.resetsAt)?.let { at ->
             val relative = RelativeTime.between(now, at)
             val words = if (relative.past) stringResource(R.string.quotas_reset_passed) else stringResource(R.string.quotas_reset_in, durationText(relative))

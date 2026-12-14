@@ -18,8 +18,8 @@ import io.uggs.orchestrator.navigation.DeepLinks
  * The buttons of the app's notifications. Every action but "Mark read" needs
  * the device unlocked (`setAuthenticationRequired`, from Android 12; below it [NotificationActionReceiver] refuses
  * them while the device is locked): an answer, a typed reply or a deny can steer work.
- * Approvals offer Deny and Review only; allowing access always goes through the approval sheet, which
- * shows the host and address. Actions reach [NotificationActionReceiver], which only writes an outbox op.
+ * Approvals offer Deny and Review only: allowing goes through the app, on the Needs you row (which shows the host and
+ * address) or in the approval sheet. Actions reach [NotificationActionReceiver], which only writes an outbox op.
  */
 object NotificationActions {
     const val REMOTE_INPUT = "io.uggs.orchestrator.reply_text"

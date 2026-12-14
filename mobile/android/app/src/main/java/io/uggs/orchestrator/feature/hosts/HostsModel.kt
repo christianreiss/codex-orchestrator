@@ -26,6 +26,7 @@ import io.uggs.orchestrator.domain.liveApproval
 import io.uggs.orchestrator.domain.liveFleetWindow
 import io.uggs.orchestrator.domain.liveWindow
 import io.uggs.orchestrator.domain.needsAttention
+import io.uggs.orchestrator.domain.notInstalled
 import io.uggs.orchestrator.domain.primaryHostReason
 
 /*
@@ -54,6 +55,8 @@ data class HostRowModel(
     val startable: Boolean,
     val daemon: Boolean,
     val lastSeenAt: Long?,
+    /** Added but never contacted: the next step is the install command on the machine. */
+    val notInstalled: Boolean = false,
 )
 
 /** An open per-host access window ("until 14:20 · 31 min left"). */
@@ -74,9 +77,9 @@ data class WindowModel(
 data class HostsModel(
     /** Counts per status in the summary order (ready, busy, setting up, no remote start, offline, problem); zero counts left out. */
     val summary: List<Pair<HostStatusCode, Int>>,
-    /** Offline, error, blocked or wrong user; problems first. */
+    /** Calls to action only: a waiting access request (first), or a host not installed yet. */
     val attention: List<HostRowModel>,
-    /** Every other host: hosts waiting for an access decision first, then ready, busy and the rest, alphabetical within each group. */
+    /** Every other host: ready, busy and the rest, alphabetical within each group. */
     val hosts: List<HostRowModel>,
     val windows: List<WindowModel>,
     /** The fleet window's deadline while it is open. */
@@ -107,7 +110,7 @@ val SUMMARY_ORDER = listOf(HostStatusCode.Ready, HostStatusCode.Busy, HostStatus
 fun hostDomain(fqdn: String?): String? = fqdn?.trim()?.substringAfter('.', "")?.takeIf { it.isNotBlank() }
 
 /** The live requests per host, soonest expiry first (the row opens the one that runs out first). */
-private fun requestsByHost(approvals: ApprovalsSnapshot?, now: Long): Map<Long, AccessRequest> =
+fun requestsByHost(approvals: ApprovalsSnapshot?, now: Long): Map<Long, AccessRequest> =
     approvals?.requests.orEmpty().filter { liveApproval(it, now) && it.hostId != null }
         .sortedBy { epochMillis(it.expiresAt) ?: Long.MAX_VALUE }
         .groupBy { it.hostId!! }.mapValues { it.value.first() }
@@ -127,6 +130,7 @@ fun hostRow(host: Host, request: AccessRequest?, now: Long): HostRowModel = Host
     startable = host.canStart,
     daemon = host.daemon != null || host.health != null,
     lastSeenAt = epochMillis(host.lastSeenAt),
+    notInstalled = notInstalled(host),
 )
 
 /**
@@ -156,13 +160,13 @@ fun accessWindows(hosts: List<Host>, hostsFleet: FleetWindow?, approvals: Approv
 
 fun buildHostsModel(hosts: List<Host>, hostsFleet: FleetWindow?, approvals: ApprovalsSnapshot?, now: Long): HostsModel {
     val requests = requestsByHost(approvals, now)
-    val (problems, others) = hosts.partition(::needsAttention)
+    val (problems, others) = hosts.partition { needsAttention(it, it.hostId in requests) }
     val counts = hosts.groupingBy(::hostStatus).eachCount()
     val (windows, fleetUntil) = accessWindows(hosts, hostsFleet, approvals, now)
     return HostsModel(
         summary = SUMMARY_ORDER.mapNotNull { status -> counts[status]?.takeIf { it > 0 }?.let { status to it } } +
             counts.filterKeys { it !in SUMMARY_ORDER }.map { it.key to it.value },
-        attention = problems.sortedWith(attentionOrder).map { hostRow(it, requests[it.hostId], now) },
+        attention = problems.sortedWith(attentionOrder(requests.keys)).map { hostRow(it, requests[it.hostId], now) },
         hosts = others.sortedWith(compareBy<Host> { requests[it.hostId] == null }.then(hostOrder)).map { hostRow(it, requests[it.hostId], now) },
         windows = windows,
         fleetWindowUntil = fleetUntil,

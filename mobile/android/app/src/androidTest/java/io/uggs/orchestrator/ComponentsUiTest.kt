@@ -1,6 +1,16 @@
 package io.uggs.orchestrator
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import org.junit.Assert
+import io.uggs.orchestrator.ui.components.AppIcons
+import io.uggs.orchestrator.harness.touchTargets
+import androidx.compose.ui.platform.testTag
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -42,5 +52,28 @@ class ComponentsUiTest {
         compose.setContent { OrchestratorTheme { SettingsAvatarButton({}, "C") } }
         compose.onNodeWithTag("settings-avatar").assertContentDescriptionEquals(context.getString(R.string.settings_title))
         compose.onNodeWithTag("settings-avatar-badge", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    /** Must-fix 9: the capture-time measurement finds crowded 24 dp controls and passes Material buttons side by side. */
+    @Test fun theTouchTargetMeasurementFindsASmallControl() {
+        compose.setContent {
+            OrchestratorTheme {
+                Column {
+                    // Two 24 dp controls side by side: neither gets a whole 48 dp target.
+                    Row {
+                        Box(Modifier.size(24.dp).clickable {}.testTag("tiny-a"))
+                        Box(Modifier.size(24.dp).clickable {}.testTag("tiny-b"))
+                    }
+                    // Material buttons keep their 48 dp, also next to each other.
+                    Row {
+                        IconButton({}, Modifier.testTag("icon-a")) { Icon(AppIcons.Close, "Close") }
+                        IconButton({}, Modifier.testTag("icon-b")) { Icon(AppIcons.Copy, "Copy") }
+                    }
+                }
+            }
+        }
+        val (checked, small) = compose.touchTargets()
+        Assert.assertEquals(4, checked)
+        Assert.assertEquals(listOf("tiny-a 24.0 x 24.0 dp, crowded by tiny-b", "tiny-b 24.0 x 24.0 dp, crowded by tiny-a"), small.sorted())
     }
 }

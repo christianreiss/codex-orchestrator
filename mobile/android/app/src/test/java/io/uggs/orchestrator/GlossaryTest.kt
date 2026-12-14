@@ -1,5 +1,6 @@
 package io.uggs.orchestrator
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -14,12 +15,12 @@ class GlossaryTest {
 
     private val german = listOf(
         "\\bAgents\\b", "Posteingang", "Unterhaltung", "Konferenz", "Login", "Operator", "Betreiber", "Flotte",
-        "Cache", "Companion-Dienst", "entfernte Sitzung", "Telefon",
+        "Cache", "Companion-Dienst", "entfernte Sitzung", "Telefon", "\\bJSON\\b",
     ).map { Regex(it) }
 
     private val english = listOf(
         "fleet", "caches?", "cached", "companion service", "conferences?", "logins?", "operators?", "conversations?",
-        "remote sessions?", "phones?",
+        "remote sessions?", "phones?", "JSON",
     ).map { Regex("\\b$it\\b", RegexOption.IGNORE_CASE) }
 
     /** Console menu labels the pairing help quotes verbatim; they are the console's words, not the app's. */
@@ -51,5 +52,29 @@ class GlossaryTest {
             }
         }
         if (problems.isNotEmpty()) fail("Banned terms (see docs/android-design.md › Terms):\n" + problems.joinToString("\n"))
+    }
+
+    private fun value(dir: String, file: String, key: String): String =
+        Regex("<string\\s+name=\"$key\"[^>]*>(.*?)</string>").find(File(resDir(), "$dir/$file").readText())!!.groupValues[1]
+
+    /** What waits on the reader is "Needs you": no Chats or access string calls it "pending" (a sign-in check may still be). */
+    @Test fun theQueueIsNeedsYouNotPending() {
+        val texts = listOf("strings_inbox.xml", "strings_approvals.xml", "strings_push.xml").flatMap { texts(File(resDir(), "values/$it")) }
+        val pending = texts.filter { Regex("\\bpending\\b", RegexOption.IGNORE_CASE).containsMatchIn(it.second) }
+        assertTrue("the queue is Needs you, not pending: $pending", pending.isEmpty())
+    }
+
+    /** One spelling per quota window and one access verb, as `docs/contracts/status-terms.json` (shared with the console). */
+    @Test fun quotaWindowsAndTheAccessVerbFollowTheContract() {
+        assertEquals("%1\$d-hour", value("values", "strings_quotas.xml", "quotas_window_hours"))
+        assertEquals("Weekly", value("values", "strings_quotas.xml", "quotas_window_weekly"))
+        assertEquals("Monthly", value("values", "strings_quotas.xml", "quotas_window_monthly"))
+        assertEquals("%1\$d-Stunden", value("values-de", "strings_quotas.xml", "quotas_window_hours"))
+        assertEquals("Wöchentlich", value("values-de", "strings_quotas.xml", "quotas_window_weekly"))
+        assertEquals("Monatlich", value("values-de", "strings_quotas.xml", "quotas_window_monthly"))
+        assertEquals("Allow for %s", value("values", "strings_approvals.xml", "approval_allow"))
+        assertEquals("Zulassen für %s", value("values-de", "strings_approvals.xml", "approval_allow"))
+        assertEquals("Deny", value("values", "strings_approvals.xml", "approval_deny"))
+        assertEquals("Ablehnen", value("values-de", "strings_approvals.xml", "approval_deny"))
     }
 }

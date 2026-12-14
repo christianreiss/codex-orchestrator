@@ -354,6 +354,10 @@ private fun durationShort(minutes: Int): String = stringResource(when (minutes) 
     else -> R.string.approval_duration_60
 })
 
+/** "1 hour": a duration as the Allow button says it; the Needs you row uses it for the default. */
+@Composable
+internal fun approvalDurationLong(minutes: Int): String = durationLong(minutes)
+
 @Composable
 private fun durationLong(minutes: Int): String = stringResource(when (minutes) {
     15 -> R.string.approval_duration_15_long

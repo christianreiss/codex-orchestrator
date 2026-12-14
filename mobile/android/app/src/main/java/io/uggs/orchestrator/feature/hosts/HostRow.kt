@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -22,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -37,6 +39,7 @@ import io.uggs.orchestrator.R
 import io.uggs.orchestrator.core.model.HostStatusCode
 import io.uggs.orchestrator.ui.components.AppIcons
 import io.uggs.orchestrator.ui.components.Engine
+import io.uggs.orchestrator.ui.components.glyphSize
 import io.uggs.orchestrator.ui.components.EngineLogo
 import io.uggs.orchestrator.ui.components.InboxRow
 import io.uggs.orchestrator.ui.components.Layout
@@ -65,13 +68,13 @@ fun HostRow(
     onReview: ((Long) -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    val status = hostStatusLabel(row.status)
+    val status = hostRowStatusLabel(row)
     val detail = rowDetail(row, now)
     val large = Layout.largeText
     val startable = canStart && row.startable
     InboxRow(
         title = row.shortName,
-        avatar = { HostAvatar(row.status) },
+        avatar = { HostAvatar(hostRowStatusTone(row)) },
         modifier = modifier.testTag("host:${row.id}"),
         selected = selected,
         emphasized = false,
@@ -97,7 +100,7 @@ fun HostRow(
                 // Logos alone never take a line of their own: they close the status line (AN7 R1-22).
                 val logosOnStatusLine = engines.isNotEmpty() && running == null && access == null && !review
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s2), verticalArrangement = Arrangement.spacedBy(Space.s1), itemVerticalAlignment = Alignment.CenterVertically) {
-                    RowStatus(status, detail, hostStatusTone(row.status), hostStatusIcon(row.status), selected)
+                    RowStatus(status, detail, hostRowStatusTone(row), hostRowStatusIcon(row), selected)
                     if (logosOnStatusLine) logos()
                 }
                 if (!logosOnStatusLine && (engines.isNotEmpty() || running != null || access != null || review)) {
@@ -118,6 +121,7 @@ fun HostRow(
 @Composable
 private fun rowDetail(row: HostRowModel, now: Long): String? = when {
     row.status == HostStatusCode.Offline && row.lastSeenAt != null -> stringResource(R.string.hosts_last_seen, agoText(now, row.lastSeenAt))
+    row.notInstalled -> stringResource(R.string.hosts_install_next)
     row.status == HostStatusCode.Offline && !row.daemon -> stringResource(R.string.hosts_never_seen)
     row.status == HostStatusCode.NoRemoteStart && !row.daemon -> stringResource(R.string.hosts_reason_no_daemon)
     row.reason != null && row.status != HostStatusCode.Ready -> hostReasonText(row.reason)
@@ -135,7 +139,11 @@ private fun RowStatus(label: String, detail: String?, tone: StatusTone, icon: Im
     val large = Layout.largeText
     val word = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else tone.colors().foreground
     Row(verticalAlignment = if (large) Alignment.Top else Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
-        Icon(icon, null, Modifier.size(Size.IconInline), tint = tone.colors().foreground)
+        // The glyph scales with the text and is centred on the first line, also when the status wraps (FR-33).
+        val line = with(LocalDensity.current) { MaterialTheme.typography.bodyMedium.lineHeight.toDp() }
+        Box(Modifier.height(line), contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(glyphSize(Size.IconInline)), tint = tone.colors().foreground)
+        }
         Text(
             buildAnnotatedString {
                 withStyle(MaterialTheme.typography.labelLarge.toSpanStyle().copy(color = word)) { append(label) }
@@ -162,8 +170,8 @@ private fun StartButton(row: HostRowModel, online: Boolean, selected: Boolean, o
 
 /** The host's 40 dp avatar: the server glyph on the status tone's container. */
 @Composable
-fun HostAvatar(status: HostStatusCode, modifier: Modifier = Modifier) {
-    val colors = hostStatusTone(status).colors()
+fun HostAvatar(tone: StatusTone, modifier: Modifier = Modifier) {
+    val colors = tone.colors()
     Box(modifier.size(Size.AvatarRow).background(colors.container, CircleShape), contentAlignment = Alignment.Center) {
         Icon(AppIcons.Hosts, null, Modifier.size(Size.AvatarGlyph), tint = colors.onContainer)
     }
@@ -174,7 +182,7 @@ private fun AccessChip(label: String) {
     val colors = StatusTone.Warning.colors()
     Surface(Modifier.clearAndSetSemantics { contentDescription = label }, shape = AppShape.Chip, color = colors.container, contentColor = colors.onContainer) {
         Row(Modifier.heightIn(min = Size.ChipCompact).padding(horizontal = Space.s2, vertical = Space.half), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
-            Icon(AppIcons.Lock, null, Modifier.size(Size.Glyph))
+            Icon(AppIcons.Lock, null, Modifier.size(glyphSize(Size.Glyph)))
             Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
         }
     }
@@ -191,7 +199,7 @@ private fun RequestChip(hostId: Long, onClick: () -> Unit) {
         shape = AppShape.Chip, color = colors.container, contentColor = colors.onContainer,
     ) {
         Row(Modifier.heightIn(min = Size.Chip).padding(horizontal = Space.s3), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
-            Icon(AppIcons.Shield, null, Modifier.size(Size.IconInline))
+            Icon(AppIcons.Shield, null, Modifier.size(glyphSize(Size.IconInline)))
             Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
         }
     }

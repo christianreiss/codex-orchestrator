@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.PriorityHigh
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Lock
@@ -78,7 +79,10 @@ object AppIcons {
 
     // Status glyphs (always with a word).
     val Ok: ImageVector = Icons.Rounded.CheckCircle
-    val Attention: ImageVector = Icons.Rounded.Info
+    /** Needs you: the "!" every surface uses for it (`docs/contracts/status-terms.json` glyphs). */
+    val Attention: ImageVector = Icons.Rounded.PriorityHigh
+    /** Plain information (a notice, a server setting): never the Needs-you glyph. */
+    val Info: ImageVector = Icons.Rounded.Info
     val Warning: ImageVector = Icons.Rounded.WarningAmber
     val Error: ImageVector = Icons.Rounded.ErrorOutline
     val Offline: ImageVector = Icons.Rounded.WifiOff

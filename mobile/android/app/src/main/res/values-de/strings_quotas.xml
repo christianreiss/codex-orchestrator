@@ -2,7 +2,7 @@
     <string name="quotas_updated_at">Stand %1$s</string>
     <string name="quotas_refresh_a11y">Stand %1$s. Aktualisieren</string>
     <string name="quotas_refresh">Aktualisieren</string>
-    <string name="quotas_summary_ok">Alle Engines in Ordnung</string>
+    <string name="quotas_summary_ok">Nichts braucht dich</string>
     <plurals name="quotas_summary_attention">
         <item quantity="one">%d Engine braucht Aufmerksamkeit</item>
         <item quantity="other">%d Engines brauchen Aufmerksamkeit</item>
@@ -39,10 +39,10 @@
     </plurals>
     <string name="quotas_unknown">Unbekannt</string>
 
-    <string name="quotas_pace_room">Viel Luft</string>
+    <string name="quotas_pace_room">Luft übrig</string>
     <string name="quotas_pace_on_course">Im Plan</string>
     <string name="quotas_pace_too_hot">Zu schnell</string>
-    <string name="quotas_pace_no_data">Keine Daten</string>
+    <string name="quotas_pace_no_data">Nutzung nicht verfügbar</string>
     <string name="quotas_pace_a11y">Tempo: %1$s</string>
     <string name="quotas_room_now">%1$d von %2$d Konten mit Reserve</string>
 
@@ -76,11 +76,12 @@
     <string name="quotas_usage_drain_queued">Aufbrauchen geplant</string>
     <string name="quotas_usage_drain_done">Aufbrauchen fertig</string>
 
-    <string name="quotas_window_hours">%1$d\u00A0Std.</string>
-    <string name="quotas_window_days">%1$d\u00A0Tage</string>
-    <string name="quotas_window_monthly">Monat</string>
+    <string name="quotas_window_hours">%1$d-Stunden</string>
+    <string name="quotas_window_days">%1$d-Tage</string>
+    <string name="quotas_window_weekly">Wöchentlich</string>
+    <string name="quotas_window_monthly">Monatlich</string>
     <string name="quotas_window_period">Zeitraum</string>
-    <string name="quotas_window_emulated">%1$d-Std.-Fenster (geschätzt)</string>
+    <string name="quotas_window_emulated">%1$d-Stunden (geschätzt)</string>
     <string name="quotas_window_emulated_plain">Geschätzt</string>
     <string name="quotas_window_month_total">Monat gesamt</string>
     <string name="quotas_window_month_code">Monat · Coding</string>

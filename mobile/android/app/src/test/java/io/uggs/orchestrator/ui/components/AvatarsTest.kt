@@ -1,13 +1,10 @@
 package io.uggs.orchestrator.ui.components
 
-import io.uggs.orchestrator.ui.theme.Contrast
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.util.UUID
 
 /**
- * Carried from 0.x `ChatAvatarsTest`: the three avatar cases. Its three room-recipient and
+ * Carried from 0.x `ChatAvatarsTest`: the initials cases (the hashed avatar colour is gone: one avatar rule). Its three room-recipient and
  * recent-chat cases moved with their logic to `domain/RoomDeliveryTest` and `domain/InboxBuilderTest`.
  */
 class AvatarsTest {
@@ -28,15 +25,5 @@ class AvatarsTest {
         assertEquals("Cle", joined["3"])
         val left = freezeInitials(joined, mapOf("3" to "Clemens"))
         assertEquals(mapOf("3" to "Cle"), left)
-    }
-
-    @Test fun avatarColoursAreStableAndKeepWhiteInitialsAccessible() {
-        val ids = (0 until 300).map { UUID.nameUUIDFromBytes("agent-$it".toByteArray()).toString() }
-        ids.forEach { id ->
-            assertEquals(avatarColorArgb(id), avatarColorArgb(id.uppercase()))
-            assertTrue("contrast for $id", Contrast.ratio(avatarColorArgb(id), 0xFFFFFFFF.toInt()) >= 4.5)
-        }
-        assertTrue("hues spread", ids.map(::avatarColorArgb).toSet().size > 100)
-        assertEquals(21.0, Contrast.ratio(0xFF000000.toInt(), 0xFFFFFFFF.toInt()), 0.01)
     }
 }

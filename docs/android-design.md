@@ -11,8 +11,17 @@ no longer apply anywhere.
 
 ## Principles
 
-1. **Agent chats first.** Open on a contact list of agents ordered by recent conversation activity.
-   Rooms and pending requests have their own tabs. Each tab keeps its position when the user returns.
+1. **Agent chats first.** Open on one list of agents in sections: Needs you, Working, Ready, Recent (the
+   console's AGT-1), each ordered by recent conversation activity. Requests that need the user (questions,
+   access requests, failed sends, sign-ins) are the first section, not a tab. Rooms have their own tab. Each
+   tab keeps its position when the user returns.
+
+   *Amendment, overhaul phase 6 (Direction A, GOV-1): this replaces "Rooms and pending requests have their own
+   tabs". The Pending tab is gone; what was in it is the Needs you section, so a user sees what needs them
+   above the fold on the screen they open on. When nothing waits, "Nothing needs you" closes the first section's
+   title on the same baseline (on its own row above it at large text), so the phone keeps its nine rows. An access request is answered on its row with the console's verb:
+   "Allow for 1 hour" (the approval sheet's default; the shared default waits for FR-04), "Deny" and "Other
+   duration…", which opens the sheet.*
 2. **Live contacts.** List live and sleeping agents. Earlier conversations remain reachable through
    Search › Recent, notifications and `orchestrator://chat/{key}`.
 3. **Words, not infrastructure.** No user-visible text names receivers, relays, daemons, slots, the fleet,
@@ -27,9 +36,10 @@ One word per thing, in every user-visible string of both locales. German uses th
 | English | German | Means |
 | --- | --- | --- |
 | agent, agents | Agent, Agenten | one running agent session |
-| Chats | Chats | the first destination, opening on Agents (Agenten) |
+| Chats | Chats | the first destination, opening on Agents (Agenten): one list in the sections above |
 | Rooms | Räume | active group, project and host rooms |
-| Pending | Offen | outstanding requests and actions |
+| Needs you | Braucht dich | everything waiting on the user: questions, blockers, access requests, failed sends, starts with an unknown outcome, sign-ins. Replaces "Pending / Offen" (overhaul phase 6, GOV-1); the console says the same. "Pending" is no longer an app term |
+| Working · Ready · Recent | Arbeitet · Bereit · Zuletzt | the other sections of Chats: agents mid-turn; agents that can take a message now (also busy ones, whose word says so); conversations at rest (sleeping) |
 | chat, chats | der Chat, die Chats | one conversation with an agent or in a room |
 | room; Close room; This room is closed; Closed | Raum; Raum schließen; Dieser Raum ist geschlossen; Geschlossen | a multi-agent room and its end |
 | turn; Deliver during the current turn; · now | Turn; Noch im laufenden Turn zustellen; · sofort | one agent turn, and a room question shown to a busy agent at its next step instead of after that turn (`chat_deliver_now`, recipients menu, only with `room_send_timing_protocol`) |
@@ -75,8 +85,26 @@ plan's first values (same hue), and dark `idle` is lighter. The plan values stay
 containers, on `surfaceContainerHigh` or on `secondaryContainer` (the selected-row tint).
 
 - `outlineVariant` is for dividers and the usage-bar track only (see Exceptions).
-- **Engine identity:** Codex #10A37F, Claude #D97757, Grok #6B7280, Kimi #3B82F6. Used as a 16 % avatar tint
-  behind the engine logo and as the quota header accent, always together with the logo.
+- **Engine identity** (overhaul phase 6, the hybrid direction): one persona set shared byte for byte with the
+  console (`--persona-*`) and the terminal (`hexPersona*`), checked against `docs/contracts/status-terms.json`:
+
+  | Engine | Light | Dark |
+  |---|---|---|
+  | Codex (teal) | #0E7C86 | #2CC3CE |
+  | Claude (violet) | #7A35B6 | #B486F3 |
+  | Grok (olive) | #78794E | #9B9931 |
+  | Kimi (magenta) | #9C1C6B | #DF86BB |
+
+  `ContrastTest` requires, in each theme: at least 3:1 on every surface step and on `secondaryContainer`, also as
+  the logo on its own tint; CIEDE2000 ≥ 15 from every status foreground (ok, attention, warning, error, idle), the
+  muted ink, the outline, body text, the primary and the other engines; and, simulated for protan, deutan and
+  tritan vision (Machado 2009, severity 1.0, in linear RGB), ΔE ≥ 8 from attention, warning and error and ≥ 6
+  between engines. Grok was re-picked for that floor: the earlier olive `#C0CA48` was under ΔE 1 from the amber
+  warning for protan vision. Grok's margins are recorded in the test (light 3.10:1, ΔE 17.7 from warning, CVD 10.9;
+  dark 3.28:1, 18.9, 12.5).
+  Used as a 12 % avatar tint behind the engine logo (`Palette.ENGINE_TINT_ALPHA`; at 16 % the light Grok logo
+  fell to 2.96:1 on its own tint over `secondaryContainer`) and as the quota header accent, always together
+  with the logo. A persona colour means engine identity only, never a state.
   Small inline logos (16 dp, host rows and chips) stay monochrome in `onSurfaceVariant`: at that size the
   shape names the engine and a tint would read as a status colour.
 - Outlined buttons (answer chips, secondary actions) draw their edge in `outline` via
@@ -90,13 +118,18 @@ The only source of state colour in screens; literal colours are not allowed.
 | Tone | Glyph | Colour | Used for |
 |---|---|---|---|
 | `Ok` | check circle | status.ok | Ready, OK, Active |
-| `Attention` | info | status.attention | Needs you: questions, approvals, sign-ins |
-| `Warning` | warning | status.warning | Busy, near quota, pace too hot |
-| `Error` | error | error | failures, not sent, offline host |
+| `Attention` | "!" (`AppIcons.Attention`) | status.attention | Needs you: questions, approvals, sign-ins; the same "!" as the console and the terminal |
+| `Warning` | warning | status.warning | Busy |
+| `Error` | error | error | failures, not sent, a sign-in or no usable account (Quotas) |
 | `Idle` | bedtime | status.idle | Sleeping, paused |
 | `Working` | clock / pulsing ring | primary on primaryContainer | Working |
 | `Info` | — | primary on **secondaryContainer** | quiet facts (quieter than errors in dark) |
-| `Neutral` | — | onSurfaceVariant on surfaceContainerHigh | everything else |
+| `Neutral` | — | onSurfaceVariant on surfaceContainerHigh | everything else, including what resolves by itself: an offline host, a hot pace, near quota, a cooldown |
+
+**Operator rule C1:** a warning colour, a count or a highlight exists only when the operator must act. What
+repairs or resolves itself (offline, an open access window, a hot pace, near quota, a cooldown) is a plain
+status word: neutral tone, no chip, no banner, no badge. The "i" glyph (`AppIcons.Info`) is for plain notices
+only, never for Needs you.
 
 Presence marks on avatars: Working = pulsing primary ring (alpha 0.6–1.0, 2 s; static with animations
 off), Ready = green dot, Busy = amber outline, Sleeping = hollow idle dot, Offline/Ended = dimmed avatar.
@@ -146,16 +179,25 @@ sentence case, never all-caps (`SectionHeader`, `Typography.sectionHeader`).
   At large text, Retry goes under the sentence.
 - `InboxRow`: the one row of the Inbox, Search and Hosts lists (anatomy below). The selected row in a
   two-pane window is tinted `secondaryContainer` and announced as selected.
-- `PresenceAvatar`, `RoomAvatar`, `InitialsAvatar`, `EngineLogo`.
+- `PresenceAvatar`, `RoomAvatar`, `EngineLogo`. One avatar rule: an agent is always its engine logo on the
+  persona tint (`PresenceAvatar`), in the list and in the chat header alike; there are no initials on hashed
+  hues, which read as a state or an engine they are not.
 - `StatusChip` (filled, glyph + word), `StatusWord` (unboxed), `HostChip`.
 - `DeliveryLabel`: delivery glyph + word (§ delivery vocabulary in `android-companion.md`). A visible word
   is the node's description; a glyph alone carries the word as its state description.
-- `UsageBar`: 8 dp bar on the `outlineVariant` track; warning at 80 %, danger at 95 %; "no reading" is an
-  outlined empty track, never 0 %.
+- `UsageBar`: 8 dp bar on the `outlineVariant` track; "no reading" is an outlined empty track, never 0 %.
+  Coloured by consequence, as the console's `quota_colour`: warning (server `warn`, else 80 %) and danger
+  (`critical`, else 95 %) only while no account of the engine has room (server pool `near_quota`,
+  `pool_near_quota` or `no_usable`); while another account has room a full bar stays the calm primary and the
+  account says why in words ("Cooldown · back 16:40").
 - `SectionHeader`, `Skeleton` rows, the empty/error states in `States.kt`, `Dialogs`. `ConfirmDialog`
   shows a spinner and its busy word ("Wird gestoppt…") in the confirm button while the action runs.
 - Status lines read "Word · fact" with the Inbox separator (" · "), e.g. a host row's
   "Offline · Zuletzt gesehen vor 2 Std.".
+- **Status and engine glyphs scale with text** (FR-33): a status glyph or engine logo beside a word is sized
+  `glyphSize(base)`, the base times the font scale up to 1.5, so at 2.0 it stays at least 0.75 of the cap height
+  of the word and sits centred on the word's first line (`StatusChip`, `StatusWord`, host status lines, engine
+  logos beside text). Logos inside a fixed 40 dp avatar do not scale.
 - A badge is never colour alone: the Settings avatar's badge carries "!" and the button names the reason.
 - `AppIcons`: every icon (Material Symbols Rounded). Screens never import `Icons.*`.
 
@@ -166,12 +208,16 @@ sentence case, never all-caps (`SectionHeader`, `Typography.sectionHeader`).
                                second line: question · working · "You: …" + delivery · last message
 ```
 
-- Direct chat rows use the agent’s initial with a presence mark. An unnamed agent uses its engine icon.
+- Agent rows use the engine logo on its persona tint with a presence mark, the same avatar as the chat header.
   The host is shown in chat details. Room rows use a group glyph, member counts and the last event.
 - At font scale ≥ 1.3 (`Layout.largeText`) the avatar is top-aligned, the title may take three lines, the
   time moves to its own line and side-by-side layouts stack.
 - Text on fixed-size chrome (navigation labels and badges, the room avatar badge) grows only up to 1.3×
   (`cappedSp`) and stays on one line. The same words are in the content description.
+- **Chat header** (FR-32): the title wraps to two lines in the app bar, which grows to hold it and the status
+  line. At font scale ≥ 1.3 the bar keeps only the avatar and back arrow, and the whole title (up to four
+  lines) and the status sit in a strip under it; the host is in the agent info sheet, not a chip. The composer
+  keeps the mic beside Send while text exists, so dictation appends to it.
 
 ## Navigation and window classes
 
@@ -183,9 +229,16 @@ sentence case, never all-caps (`SectionHeader`, `Typography.sectionHeader`).
 
 - Destinations in order: **Chats · Quotas · Hosts**, each only with its capability; none when only one
   is left. Each pane has its own top bar.
-- **Badges:** Chats shows the outstanding count from Pending (attention tone). Quotas = a dot: a larger error badge
-  with "!" for a sign-in, a failed login or an engine without a usable account; a small amber dot for
-  near quota or a hot pace. Hosts = count of hosts in Needs attention, by the console's rule: only calls to action, which are a waiting access request and a host that was never contacted (run the install command). Offline, an open access window, credentials and versions are not counted; Offline stays a status of its own. (Parity target: the code still counts offline or problem hosts through `hostsWithProblems` until it is aligned.) Waiting approvals count towards Pending.
+- **Badges** (operator rule C1: only what the operator can act on):
+  - Chats shows the count of the Needs you section (attention tone).
+  - Quotas shows an error badge with "!" for a sign-in, a failed sign-in or an engine without a usable account,
+    and nothing else: near quota, a hot pace and a cooldown resolve by themselves.
+  - Hosts shows the count of hosts in Needs attention (attention tone), by the console's rule (`hostAttention`):
+    only calls to action, which are a waiting access request this device may answer and a host not installed
+    yet (added, never contacted: offline, no daemon, no last contact; its row says "Not installed yet · Run the
+    install command on the machine"). The section and the badge use one function (`hostsNeedingYou`). Offline,
+    an open access window and daemon problems are not counted; Offline stays a plain status word.
+  - Waiting approvals count towards Needs you as well.
 - The Settings avatar ends every top-level app bar; Search sits in the Chats app bar. Agents provides the extended Start agent button.
 
 ## Motion (`Motion.kt`)
@@ -220,6 +273,13 @@ font scale 1.0 and 2.0, and run through the fleet slop review before release.
 frames into labelled contact sheets for the review. `compose.screenshot` waits until no node moves (the
 keyboard slides in after Compose reports idle), and tests that change the window put the capture's
 window back instead of resetting it.
+
+Every frame is also a touch-target measurement (must-fix 9): `compose.screenshot` checks each control with a
+click action that is wholly on screen. Compose widens every hit area under 48 dp to 48 dp, so the measure is
+crowding: the control's 48 × 48 dp target, centred on its laid-out bounds, must not reach into another control
+that is not its ancestor or descendant (WCAG 2.5.8 spacing). The list of offenders goes beside the frame as
+`<frame>.targets.txt` ("n below 48.0 dp of m controls") and fails the test when it is not empty. `TOUCH_TARGETS=report` only writes the lists. The review sets also carry dark frames
+of Chats, a conversation, an access request, Quotas and pairing.
 
 ## Exceptions
 

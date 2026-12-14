@@ -1,7 +1,7 @@
 package io.uggs.orchestrator.ui.theme
 
 /**
- * The colour token table ("calm operations console"): slate neutrals, one indigo accent,
+ * The colour token table ("calm operations console"): slate neutrals, one signal-blue accent,
  * status by shape plus tone. Plain ARGB values so the contrast test runs on the JVM without Compose.
  *
  * Deviation from the plan table (reported in AN0b): the light `ok`, `attention`, `warning` and `idle`
@@ -36,8 +36,8 @@ data class PaletteScheme(
 
 object Palette {
     val Light = PaletteScheme(
-        primary = 0xFF3B4FD8, onPrimary = 0xFFFFFFFF,
-        primaryContainer = 0xFFDFE2FF, onPrimaryContainer = 0xFF0B1A73,
+        primary = 0xFF0A54CD, onPrimary = 0xFFFFFFFF,
+        primaryContainer = 0xFFD9E3FF, onPrimaryContainer = 0xFF001B3F,
         secondary = 0xFF5A5D72, onSecondary = 0xFFFFFFFF,
         secondaryContainer = 0xFFDFE1F9, onSecondaryContainer = 0xFF171B2C,
         tertiary = 0xFF75546F, onTertiary = 0xFFFFFFFF,
@@ -46,7 +46,7 @@ object Palette {
         surfaceContainerLowest = 0xFFFFFFFF, surfaceContainerLow = 0xFFF4F5FA, surfaceContainer = 0xFFEEEFF5,
         surfaceContainerHigh = 0xFFE8E9F0, surfaceContainerHighest = 0xFFE2E3EA,
         onSurface = 0xFF1A1B21, onSurfaceVariant = 0xFF45464F,
-        inverseSurface = 0xFF2F3036, inverseOnSurface = 0xFFF2F0F7, inversePrimary = 0xFFBAC3FF,
+        inverseSurface = 0xFF2F3036, inverseOnSurface = 0xFFF2F0F7, inversePrimary = 0xFF61A6FA,
         outline = 0xFF767680, outlineVariant = 0xFFC6C6D0,
         error = 0xFFBA1A1A, onError = 0xFFFFFFFF, errorContainer = 0xFFFFDAD6, onErrorContainer = 0xFF93000A,
         ok = 0xFF1B7347, okContainer = 0xFFCDEFD9, onOkContainer = 0xFF0A3820,
@@ -56,17 +56,17 @@ object Palette {
     )
 
     val Dark = PaletteScheme(
-        primary = 0xFFBAC3FF, onPrimary = 0xFF102089,
-        primaryContainer = 0xFF2B3CB8, onPrimaryContainer = 0xFFDFE2FF,
+        primary = 0xFF61A6FA, onPrimary = 0xFF00274F,
+        primaryContainer = 0xFF0D3270, onPrimaryContainer = 0xFFD6E4FF,
         secondary = 0xFFC3C5DD, onSecondary = 0xFF2C2F42,
-        secondaryContainer = 0xFF3F4357, onSecondaryContainer = 0xFFDFE1F9,
+        secondaryContainer = 0xFF343849, onSecondaryContainer = 0xFFDFE1F9,
         tertiary = 0xFFE4BADA, onTertiary = 0xFF43273F,
         tertiaryContainer = 0xFF5C3D57, onTertiaryContainer = 0xFFFFD7F5,
         surface = 0xFF121318, surfaceDim = 0xFF121318, surfaceBright = 0xFF38393F,
         surfaceContainerLowest = 0xFF0D0E13, surfaceContainerLow = 0xFF1A1B21, surfaceContainer = 0xFF1E1F25,
         surfaceContainerHigh = 0xFF292A30, surfaceContainerHighest = 0xFF34343B,
         onSurface = 0xFFE3E1E9, onSurfaceVariant = 0xFFC6C5D0,
-        inverseSurface = 0xFFE3E1E9, inverseOnSurface = 0xFF2F3036, inversePrimary = 0xFF3B4FD8,
+        inverseSurface = 0xFFE3E1E9, inverseOnSurface = 0xFF2F3036, inversePrimary = 0xFF0A54CD,
         outline = 0xFF90909A, outlineVariant = 0xFF45464F,
         error = 0xFFFFB4AB, onError = 0xFF690005, errorContainer = 0xFF93000A, onErrorContainer = 0xFFFFDAD6,
         ok = 0xFF7FD8A1, okContainer = 0xFF0F5132, onOkContainer = 0xFFCDEFD9,
@@ -75,15 +75,29 @@ object Palette {
         idle = 0xFFB4B6C2,
     )
 
-    /** Engine identity (avatar tint at [ENGINE_TINT_ALPHA] plus the logo; quota header accent). Never colour alone. */
+    /**
+     * Engine identity (avatar tint at [ENGINE_TINT_ALPHA] plus the logo; quota header accent). Never colour alone.
+     * One persona set for the console, the terminal and this app (`docs/contracts/status-terms.json` `personas`):
+     * Codex teal, Claude violet, Grok olive, Kimi magenta, one value per theme, byte-identical on every surface.
+     * Grok was re-picked so it no longer collapses onto the warning amber under protanopia and deuteranopia.
+     * `ContrastTest` checks the whole matrix: 3:1 on every surface tier (also as a logo on its own tint),
+     * CIEDE2000 >= 15 from every status colour, muted ink, body text, primary and each other, and under simulated
+     * colour-vision deficiency >= 8 from warning-class and danger-class colours and >= 6 from each other.
+     */
+    data class Personas(val codex: Long, val claude: Long, val grok: Long, val kimi: Long)
+
     object Engine {
-        const val CODEX = 0xFF10A37F
-        const val CLAUDE = 0xFFD97757
-        const val GROK = 0xFF6B7280
-        const val KIMI = 0xFF3B82F6
+        val LIGHT = Personas(codex = 0xFF0E7C86, claude = 0xFF7A35B6, grok = 0xFF78794E, kimi = 0xFF9C1C6B)
+        val DARK = Personas(codex = 0xFF2CC3CE, claude = 0xFFB486F3, grok = 0xFF9B9931, kimi = 0xFFDF86BB)
     }
 
-    const val ENGINE_TINT_ALPHA = 0.16f
+    fun personas(dark: Boolean) = if (dark) Engine.DARK else Engine.LIGHT
+
+    /**
+     * The avatar's persona tint. 0.12, not 0.16: at 0.16 the light Grok logo on its own tint over the selected-row
+     * tint (`secondaryContainer`) read 2.96:1, under the 3:1 a graphic needs; at 0.12 every logo keeps 3.1:1.
+     */
+    const val ENGINE_TINT_ALPHA = 0.12f
 
     /**
      * Every text/background pair the app draws, per scheme, for the contrast test: status foregrounds on

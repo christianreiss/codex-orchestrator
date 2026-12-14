@@ -31,8 +31,8 @@
     <string name="push_severity_critical">critical</string>
     <string name="push_severity_blocker">blocker</string>
 
-    <string name="push_approval_host">%1$s asks for access</string>
-    <string name="push_approval_unknown_host">A host asks for access</string>
+    <string name="push_approval_host">%1$s is asking for access</string>
+    <string name="push_approval_unknown_host">A host is asking for access</string>
     <string name="push_approval_from">from %1$s</string>
     <string name="push_approval_expires">expires %1$s</string>
     <string name="push_approval_hint">Review to allow it, or deny it here.</string>
@@ -75,8 +75,8 @@
     <string name="push_quota_title">%1$s quota</string>
     <string name="push_quota_public">An account is near its quota</string>
     <string name="push_quota_window_short">Short window</string>
-    <string name="push_quota_window_weekly">Weekly window</string>
-    <string name="push_quota_window_monthly">Monthly window</string>
+    <string name="push_quota_window_weekly">Weekly</string>
+    <string name="push_quota_window_monthly">Monthly</string>
     <string name="push_quota_used">%1$s: %2$d%% used</string>
     <string name="push_quota_used_plain">%1$d%% used</string>
     <string name="push_quota_resets">resets %1$s</string>

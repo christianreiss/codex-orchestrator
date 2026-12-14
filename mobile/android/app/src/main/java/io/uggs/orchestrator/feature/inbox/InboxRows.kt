@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -49,7 +51,6 @@ import io.uggs.orchestrator.ui.components.AppIcons
 import io.uggs.orchestrator.ui.components.DeliveryLabel
 import io.uggs.orchestrator.ui.components.Engine
 import io.uggs.orchestrator.ui.components.InboxRow
-import io.uggs.orchestrator.ui.components.InitialsAvatar
 import io.uggs.orchestrator.ui.components.Layout
 import io.uggs.orchestrator.ui.components.PresenceAvatar
 import io.uggs.orchestrator.ui.components.RoomAvatar
@@ -92,14 +93,12 @@ fun AgentInboxRow(row: InboxEntry.AgentRow, own: OwnLine?, selected: Boolean, no
     }
     val description = joinLine(stateWord(row.state).takeUnless { stateVisible }, row.unread.takeIf { it > 0 }?.let { unreadReplies(it) })
     val lead = agentTitleLead(agent)
-    val initial = (lead ?: agent.launchName)?.firstOrNull(Char::isLetterOrDigit)?.uppercase()
     InboxRow(
         title = agentTitleText(agent),
         titleLead = lead,
-        avatar = {
-            if (initial == null) PresenceAvatar(engine, presenceOf(row.state), contentDescription = engine.label)
-            else InitialsAvatar(initial, agent.id, presence = presenceOf(row.state), contentDescription = engine.label)
-        },
+        // One avatar per agent, as in the conversation header: the engine logo on its persona tint. Never an initial on a
+        // hashed hue, which read as a state or an engine it is not.
+        avatar = { PresenceAvatar(engine, presenceOf(row.state), contentDescription = engine.label) },
         modifier = modifier.testTag("agent:${agent.id}"),
         time = rowTime(row.lastActivity, now),
         unread = row.unread,
@@ -307,29 +306,59 @@ private fun StatusTone.defaultIconOrNull(): ImageVector? = when (this) {
     else -> null
 }
 
-/** A host asking for access: tap or Review opens the approval sheet. */
+/**
+ * A host asking for access: the decision is on the row, as on the console. "Allow for 1 hour" uses the approval
+ * sheet's default duration, Deny is Deny, and "Other duration…" (or a tap on the row) opens the sheet. The line under
+ * the expiry says where the request comes from, so allowing is an informed tap.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ApprovalRow(item: NeedsYouItem.Approval, now: Long, onReview: () -> Unit, modifier: Modifier = Modifier) {
+fun ApprovalRow(
+    item: NeedsYouItem.Approval,
+    now: Long,
+    allowFor: String,
+    online: Boolean,
+    deciding: Boolean,
+    failed: Boolean,
+    onAllow: () -> Unit,
+    onDeny: () -> Unit,
+    onOther: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val request = item.request
     val host = hostShortName(request.fqdn) ?: stringResource(R.string.inbox_approval_unknown_host)
     val expires = io.uggs.orchestrator.core.time.epochMillis(request.expiresAt)?.let { at ->
         val minutes = ((at - now + 59_999) / 60_000).coerceAtLeast(1)
         stringResource(R.string.inbox_approval_expires, stringResource(R.string.inbox_duration_min, minutes.toInt()))
     }
+    val enabled = online && !deciding
     InboxRow(
         title = stringResource(R.string.inbox_approval_title, host),
         avatar = { ToneAvatar(AppIcons.Shield, StatusTone.Attention) },
         modifier = modifier.testTag("approval:${request.id}"),
         time = rowTime(item.since, now),
         emphasized = true,
-        onClick = onReview,
+        onClick = onOther,
         supporting = {
-            // The expiry is the urgency: its own line first. Review sits under the text like the other Needs-you
-            // actions, so title, expiry and the requesting address get the full width at every text size.
+            // The expiry is the urgency: its own line first, then where the request comes from; the buttons sit under
+            // both, so title, expiry and address get the full width at every text size.
             Column(verticalArrangement = Arrangement.spacedBy(Space.s1)) {
                 expires?.let { Text(it, Modifier.testTag("approval-expires:${request.id}"), style = MaterialTheme.typography.bodyMedium, color = StatusTone.Attention.colors().foreground) }
-                RowSupportingText(joinLine(request.requestIp?.let { stringResource(R.string.inbox_approval_from, it) }, request.fqdn?.takeIf { it != host }))
-                FilledTonalButton(onReview, Modifier.heightIn(min = Size.TouchMin).testTag("review:${request.id}")) { Text(stringResource(R.string.inbox_review)) }
+                RowSupportingText(joinLine(request.requestIp?.let { stringResource(R.string.inbox_approval_from, it) }, request.fqdn?.takeIf { it != host }), Modifier.testTag("approval-from:${request.id}"))
+                FlowRow(Modifier.padding(top = Space.s1), horizontalArrangement = Arrangement.spacedBy(Space.s2), verticalArrangement = Arrangement.spacedBy(Space.s1)) {
+                    Button(onAllow, Modifier.heightIn(min = Size.TouchMin).testTag("approval-allow:${request.id}"), enabled = enabled) {
+                        if (deciding) CircularProgressIndicator(Modifier.size(Size.IconSmall), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                        else ActionText(stringResource(R.string.approval_allow, allowFor))
+                    }
+                    OutlinedButton(onDeny, Modifier.heightIn(min = Size.TouchMin).testTag("approval-deny:${request.id}"), enabled = enabled, border = outlinedButtonBorder(enabled),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                        ActionText(stringResource(R.string.approval_deny))
+                    }
+                    TextButton(onOther, Modifier.heightIn(min = Size.TouchMin).testTag("approval-other:${request.id}"), enabled = !deciding) { ActionText(stringResource(R.string.inbox_approval_other)) }
+                }
+                if (!online) Text(stringResource(R.string.inbox_approval_offline), Modifier.testTag("approval-offline:${request.id}"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (failed) Text(stringResource(R.string.inbox_approval_failed), Modifier.testTag("approval-failed:${request.id}").semantics { liveRegion = LiveRegionMode.Polite },
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
             }
         },
     )

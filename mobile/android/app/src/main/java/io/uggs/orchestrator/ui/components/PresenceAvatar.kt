@@ -24,14 +24,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.uggs.orchestrator.ui.theme.AppTheme
 import io.uggs.orchestrator.ui.theme.Motion
 import io.uggs.orchestrator.ui.theme.Palette
@@ -50,7 +48,7 @@ private const val RING_GAP_DP = 2f
 private const val RING_WIDTH_DP = 2f
 
 /**
- * The 40 dp row avatar (32 dp in an app bar): the engine logo on a 16 % engine-colour tint, with the
+ * The 40 dp row avatar (32 dp in an app bar): the engine logo on a 12 % engine-colour tint (Palette.ENGINE_TINT_ALPHA), with the
  * presence mark. The ring is drawn outside the circle, so rows reserve [size] + 6 dp.
  */
 @Composable
@@ -70,7 +68,7 @@ fun PresenceAvatar(
                 .background(engineColor.copy(alpha = Palette.ENGINE_TINT_ALPHA), CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            EngineLogo(engine, size = size * 0.55f, tint = if (AppTheme.isDark) engineColor else engineColor.darken())
+            EngineLogo(engine, size = size * 0.55f, tint = engineColor, glyph = false)
         }
         PresenceDot(presence, Modifier.align(Alignment.BottomEnd), size)
     }
@@ -98,19 +96,6 @@ fun RoomAvatar(online: Int, total: Int, working: Boolean, modifier: Modifier = M
             val badgeSp = cappedSp(12f)
             Text("$online/$total", Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = badgeSp, fontWeight = FontWeight.SemiBold), maxLines = 1, softWrap = false)
         }
-    }
-}
-
-/** An initials avatar (room members): a stable colour per id with white initials at ≥ 4.5:1. */
-@Composable
-fun InitialsAvatar(initials: String, id: String, modifier: Modifier = Modifier, size: Dp = Size.AvatarRow, presence: Presence? = null, contentDescription: String? = null) {
-    val semantics = if (contentDescription != null) Modifier.clearAndSetSemantics { this.contentDescription = contentDescription } else Modifier.clearAndSetSemantics {}
-    Box(modifier.then(semantics).size(size + 6.dp), contentAlignment = Alignment.Center) {
-        PresenceRing(presence, size)
-        Box(Modifier.size(size).background(Color(avatarColorArgb(id)), CircleShape), contentAlignment = Alignment.Center) {
-            Text(initials, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, fontSize = (size.value * if (initials.length > 2) .30f else .38f).sp)
-        }
-        PresenceDot(presence, Modifier.align(Alignment.BottomEnd), size)
     }
 }
 
@@ -144,5 +129,3 @@ private fun PresenceDot(presence: Presence?, modifier: Modifier, size: Dp) {
     }
 }
 
-/** Engine colours are mid-tones; on the light tint the logo is drawn a little darker to stay legible (≥ 3:1). */
-private fun Color.darken(factor: Float = 0.78f) = Color(red * factor, green * factor, blue * factor, alpha)
