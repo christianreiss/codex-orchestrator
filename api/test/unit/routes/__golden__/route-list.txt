@@ -722,9 +722,9 @@ POST /admin/hosts/:id/release-ip-binding
 POST /admin/hosts/:id/reverse-dns
 POST /admin/hosts/:id/roaming
 POST /admin/hosts/:id/rtk/:engine
-POST /admin/hosts/:id/temporary
 POST /admin/hosts/:id/secure
 POST /admin/hosts/:id/session-housekeeping/:engine
+POST /admin/hosts/:id/temporary
 POST /admin/hosts/:id/vip
 POST /admin/hosts/:id/wrapper-canary
 POST /admin/hosts/insecure/disable-all
