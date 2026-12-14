@@ -5,7 +5,12 @@ import { inspectCredential } from './auth-generation.js';
 import { assessLoginExpiry, type LoginExpiry } from './login-expiry.js';
 import { ServiceUnavailableError, ValidationError } from '../http/errors.js';
 import type { Env } from '../env.js';
-import { resolvePooledCanonicalPayload, type RunnerValidationService } from './runner-validation.js';
+import {
+  resolveEngineCredentialVerdict,
+  resolvePooledCanonicalPayload,
+  type EngineCredentialState,
+  type RunnerValidationService,
+} from './runner-validation.js';
 import type { CanonicalAuthStoreService } from './canonical-auth-store.js';
 import { ENGINE_CLAUDE, ENGINE_CODEX, ENGINE_GROK, ENGINE_KIMI, ENGINE_LABELS, parseEngine, type Engine } from '../util/engine.js';
 import type { Database } from '../db/client.js';
@@ -115,6 +120,8 @@ export interface RunnerProxyDeps {
   readTelemetry: RunnerTelemetryReader;
   /** Enabled provider accounts of an engine (`enabledProviderAccountIds`). */
   poolAccountIds: (engine: Engine) => Promise<number[]>;
+  /** The account's display name, to name a failed credential. */
+  accountLabel?: (accountId: number) => string | null;
 }
 
 export function createSeedTokenStore(db: Database): SeedTokenStore {
@@ -135,6 +142,11 @@ export function createRunnerTelemetryReader(db: Database): RunnerTelemetryReader
   return async () => {
     const owner=ownerRuntimeFor(db);owner.assertOwner();return new Map(owner.state.snapshot().settings.all().map(row=>[row.name,row.version]));
   };
+}
+
+/** Names an account for a failed credential check; `null` once the account is gone. */
+export function createAccountLabelReader(db: Database): (accountId: number) => string | null {
+  return (accountId) => ownerRuntimeFor(db).state.snapshot().accounts.get(accountId)?.label || null;
 }
 
 /**
@@ -313,19 +325,13 @@ export class RunnerProxyService {
       this.canonicalStatus(ENGINE_GROK),
       this.canonicalStatus(ENGINE_KIMI),
     ]);
-    const codexCanonical = codexAuth.verified;
-    const claudeCanonical = claudeAuth.verified;
-    const codex = normalizeRunnerEngineStatus(runnerEngineStatus(map, ''), 'Codex', codexCanonical);
-    const claude = normalizeRunnerEngineStatus(
-      runnerEngineStatus(map, '_claude'),
-      'Claude',
-      claudeCanonical,
-    );
+    const codex = normalizeRunnerEngineStatus(runnerEngineStatus(map, ''), 'Codex', codexAuth);
+    const claude = normalizeRunnerEngineStatus(runnerEngineStatus(map, '_claude'), 'Claude', claudeAuth);
     codex.login_expiry = codexAuth.expiry;
     claude.login_expiry = claudeAuth.expiry;
-    const grok = normalizeRunnerEngineStatus(runnerEngineStatus(map, '_grok'), 'Grok', grokAuth.verified);
+    const grok = normalizeRunnerEngineStatus(runnerEngineStatus(map, '_grok'), 'Grok', grokAuth);
     grok.login_expiry = grokAuth.expiry;
-    const kimi = normalizeRunnerEngineStatus(runnerEngineStatus(map, '_kimi'), 'Kimi', kimiAuth.verified);
+    const kimi = normalizeRunnerEngineStatus(runnerEngineStatus(map, '_kimi'), 'Kimi', kimiAuth);
     kimi.login_expiry = kimiAuth.expiry;
     const state = kimi.state === 'fail' || codex.state === 'fail' || claude.state === 'fail' || grok.state === 'fail'
       ? 'fail'
@@ -340,7 +346,7 @@ export class RunnerProxyService {
       last_error: state === 'fail' ? latestFailureLabel(codex, claude, grok, kimi) : null,
       last_result: { codex, claude, grok, kimi },
       engines: { codex, claude, grok, kimi },
-      ...canonicalStatusDetail(codexCanonical, claudeCanonical, grokAuth.verified, kimiAuth.verified),
+      ...canonicalStatusDetail(codexAuth.verified, claudeAuth.verified, grokAuth.verified, kimiAuth.verified),
     };
   }
 
@@ -350,26 +356,44 @@ export class RunnerProxyService {
   }
 
   /**
-   * Runner telemetry is historical metadata, whereas a green engine badge is
-   * a statement about auth that can be used now.  A fresh database has neither
-   * canonical payload nor telemetry; a reused database can retain telemetry
-   * after its canonical auth has been removed.  Only expose persisted `ok` /
-   * `fail` state when the current canonical row is verified and distributable.
+   * The engine's credential verdict over its serving credentials, not the
+   * telemetry: the worker writes telemetry from the primary head only, so it
+   * reads "fail" while another enabled account serves (OVERVIEW-05 case B),
+   * and a reused database can retain telemetry after its canonical auth was
+   * removed. Telemetry only dates a verdict that agrees with it.
    */
-  private async canonicalStatus(engine: Engine): Promise<{ verified: boolean; expiry: LoginExpiry }> {
+  private async canonicalStatus(engine: Engine): Promise<EngineCredential> {
     const validation = this.deps.runnerValidation;
-    const row = await this.pooledPayload(engine);
+    const verdict = await resolveEngineCredentialVerdict(validation, engine, await this.deps.poolAccountIds(engine));
+    const row = verdict.row;
     const auth = row ? validation.canonicalAuthFromPayload(row) : null;
     // A failed verification must not hide the selected login's expiry.
     const validated = validation.validateCanonicalPayload(row);
+    const verified = verdict.state === 'verified' && validated !== null && auth !== null;
+    const accountId = row?.accountId ?? null;
     return {
-      verified: row?.verificationState === 'verified' && validated !== null && auth !== null,
+      state: verified ? 'verified' : verdict.state === 'verified' ? 'none' : verdict.state,
+      verified,
+      checkedAt: row?.verificationCheckedAt ?? null,
+      reason: row?.verificationReason ?? null,
+      account: accountId === null ? null : (this.deps.accountLabel?.(accountId) ?? `account ${accountId}`),
       expiry:
         engine === ENGINE_CODEX
           ? { state: 'not_applicable', expires_at: null, days_remaining: null }
           : assessLoginExpiry(validated ? inspectCredential(validated.auth, engine) : null),
     };
   }
+}
+
+interface EngineCredential {
+  state: EngineCredentialState;
+  verified: boolean;
+  /** When the described credential was last checked. */
+  checkedAt: string | null;
+  reason: string | null;
+  /** Display name of the credential's account; null for an accountless head. */
+  account: string | null;
+  expiry: LoginExpiry;
 }
 
 function runVerdictDetail(
@@ -403,27 +427,44 @@ function runnerEngineStatus(map: Map<string, string>, suffix: '' | '_claude' | '
   };
 }
 
+const IDLE_ENGINE_STATUS: RunnerEngineStatus = {
+  state: 'idle',
+  last_check: null,
+  last_ok: null,
+  last_fail: null,
+  last_run: null,
+  last_error: null,
+};
+
+/**
+ * One engine's line: the verdict comes from the credentials, the times from
+ * telemetry where it agrees. A verified engine never shows the primary head's
+ * failure, and an engine whose every credential failed is "fail", not idle.
+ */
 function normalizeRunnerEngineStatus(
   status: ReturnType<typeof runnerEngineStatus>,
   label: 'Codex' | 'Claude' | 'Grok' | 'Kimi',
-  canonicalAuth: boolean,
+  credential: EngineCredential,
 ): RunnerEngineStatus {
-  if (!canonicalAuth) {
-    return {
-      state: 'idle',
-      last_check: null,
-      last_ok: null,
-      last_fail: null,
-      last_run: null,
-      last_error: null,
-    };
+  if (credential.state === 'verified') {
+    if (status.state === 'ok') {
+      return { ...status, last_run: latestIso(status.last_check, status.last_ok, status.last_fail), last_error: null };
+    }
+    const at = credential.checkedAt;
+    return { state: 'ok', last_check: at, last_ok: at, last_fail: null, last_run: at, last_error: null };
   }
-  const state = status.state ?? null;
-  const lastRun = latestIso(status.last_check, status.last_ok, status.last_fail);
+  if (credential.state !== 'failed') return { ...IDLE_ENGINE_STATUS };
+  const failedAt = credential.checkedAt ?? (status.state === 'fail' ? status.last_fail : null);
+  const lastOk = status.last_ok && (!failedAt || Date.parse(status.last_ok) < Date.parse(failedAt)) ? status.last_ok : null;
+  const subject = credential.account ? `${label} credential of ${credential.account}` : `${label} credential`;
   return {
-    ...status,
-    last_run: lastRun,
-    last_error: state === 'fail' && status.last_fail ? `${label} runner failed at ${status.last_fail}` : null,
+    state: 'fail',
+    last_check: failedAt,
+    last_ok: lastOk,
+    last_fail: failedAt,
+    last_run: latestIso(failedAt, lastOk),
+    // The time is `last_fail`; the line beside it already shows it.
+    last_error: `${subject} failed its check${credential.reason ? `: ${credential.reason}` : ''}`,
   };
 }
 

@@ -47,25 +47,27 @@ function valueOf(written: WrittenVersion[], name: string): string | undefined {
   return written.find((row) => row.name === name)?.version;
 }
 
-/** Feeds exactly the rows the writer produced back through the status reader. */
-async function readBackStatus(written: WrittenVersion[]): Promise<{
+/**
+ * Feeds exactly the rows the writer produced back through the status reader.
+ * The verdict comes from the engine's credential, so the written engine holds
+ * one in the written state; its check time is left unset so the times can only
+ * come from the telemetry rows under test. The other engine holds nothing.
+ */
+async function readBackStatus(written: WrittenVersion[], engine: Engine, state: RunnerTelemetryState): Promise<{
   codex: RunnerEngineStatus;
   claude: RunnerEngineStatus;
 }> {
   const db = createDbFake(new Map([[versionsTable, written.map((row) => ({ ...row }))]]));
+  const row = canonicalRow({ id: 1, engine, verificationState: state === 'ok' ? 'verified' : 'failed', checkedAt: null });
   const svc = makeRunnerProxy(readyRunnerEnv(), {
-    // Telemetry is projected only for engines that actually hold verified
-    // canonical auth, so both are present here; this suite is about the row
-    // names, not about the canonical gate.
-    runnerValidation: fakeRunnerValidation({
-      codex: canonicalRow({ id: 1, engine: ENGINE_CODEX }),
-      claude: canonicalRow({ id: 2, engine: ENGINE_CLAUDE }),
-    }),
+    runnerValidation: fakeRunnerValidation({ [engine]: row }),
     readTelemetry: createRunnerTelemetryReaderForFake(db as unknown as Database),
   });
   const status = await svc.status();
   return status.last_result as { codex: RunnerEngineStatus; claude: RunnerEngineStatus };
 }
+
+const IDLE = { state: 'idle', last_check: null, last_ok: null, last_fail: null };
 
 const CHECKED_AT = '2026-05-20T10:09:50Z';
 
@@ -132,43 +134,43 @@ describe('writeRunnerTelemetry', () => {
 
 describe('writeRunnerTelemetry round-trips through RunnerProxyService.status()', () => {
   it('hydrates only the codex engine from an ok write', async () => {
-    const { codex, claude } = await readBackStatus(await recordWrites(ENGINE_CODEX, 'ok', CHECKED_AT));
+    const { codex, claude } = await readBackStatus(await recordWrites(ENGINE_CODEX, 'ok', CHECKED_AT), ENGINE_CODEX, 'ok');
 
     expect(codex.state).toBe('ok');
     expect(codex.last_check).toBe(CHECKED_AT);
     expect(codex.last_ok).toBe(CHECKED_AT);
     expect(codex.last_fail).toBeNull();
-    expect(claude).toMatchObject({ state: null, last_check: null, last_ok: null, last_fail: null });
+    expect(claude).toMatchObject(IDLE);
   });
 
   it('hydrates only the codex engine from a fail write', async () => {
-    const { codex, claude } = await readBackStatus(await recordWrites(ENGINE_CODEX, 'fail', CHECKED_AT));
+    const { codex, claude } = await readBackStatus(await recordWrites(ENGINE_CODEX, 'fail', CHECKED_AT), ENGINE_CODEX, 'fail');
 
     expect(codex.state).toBe('fail');
     expect(codex.last_check).toBe(CHECKED_AT);
     expect(codex.last_fail).toBe(CHECKED_AT);
     expect(codex.last_ok).toBeNull();
-    expect(claude).toMatchObject({ state: null, last_check: null, last_ok: null, last_fail: null });
+    expect(claude).toMatchObject(IDLE);
   });
 
   it('hydrates only the claude engine from an ok write', async () => {
-    const { codex, claude } = await readBackStatus(await recordWrites(ENGINE_CLAUDE, 'ok', CHECKED_AT));
+    const { codex, claude } = await readBackStatus(await recordWrites(ENGINE_CLAUDE, 'ok', CHECKED_AT), ENGINE_CLAUDE, 'ok');
 
     expect(claude.state).toBe('ok');
     expect(claude.last_check).toBe(CHECKED_AT);
     expect(claude.last_ok).toBe(CHECKED_AT);
     expect(claude.last_fail).toBeNull();
-    expect(codex).toMatchObject({ state: null, last_check: null, last_ok: null, last_fail: null });
+    expect(codex).toMatchObject(IDLE);
   });
 
   it('hydrates only the claude engine from a fail write', async () => {
-    const { codex, claude } = await readBackStatus(await recordWrites(ENGINE_CLAUDE, 'fail', CHECKED_AT));
+    const { codex, claude } = await readBackStatus(await recordWrites(ENGINE_CLAUDE, 'fail', CHECKED_AT), ENGINE_CLAUDE, 'fail');
 
     expect(claude.state).toBe('fail');
     expect(claude.last_check).toBe(CHECKED_AT);
     expect(claude.last_fail).toBe(CHECKED_AT);
     expect(claude.last_ok).toBeNull();
-    expect(codex).toMatchObject({ state: null, last_check: null, last_ok: null, last_fail: null });
+    expect(codex).toMatchObject(IDLE);
   });
 });
 

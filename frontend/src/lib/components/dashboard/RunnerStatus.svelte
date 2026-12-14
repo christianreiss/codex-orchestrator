@@ -163,10 +163,9 @@
             {#if pending(engine)}<Loader2 class="h-4 w-4 animate-spin" />{/if}
             {pending(engine) ? "Checking…" : "Run credential check"}
           </Button>
+          <!-- The server names the failing account and the provider's reason; the time is beside "Checked". -->
           {#if status?.last_error && token === "fail"}
-            <p class="w-full break-words text-body-sm text-destructive max-sm:order-last">
-              {#if status.last_fail}{ENGINE_META[engine].label} runner failed {formatDateTime(status.last_fail)}{:else}{status.last_error}{/if}
-            </p>
+            <p class="w-full break-words text-body-sm text-destructive max-sm:order-last">{status.last_error}</p>
           {/if}
           {#if expiry?.state === "expired" || expiry?.state === "expiring"}
             <p class={cn("w-full text-body-sm max-sm:order-last", expiry.state === "expired" ? "text-destructive" : "text-warning")}>

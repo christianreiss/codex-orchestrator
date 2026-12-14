@@ -49,6 +49,9 @@ export interface CanonicalRowFake {
   lastRefresh: string;
   auth: Record<string, unknown>;
   verificationState?: 'pending' | 'verified' | 'failed';
+  /** When the row was last checked; defaults to `lastRefresh`. `null` means never. */
+  checkedAt?: string | null;
+  reason?: string | null;
 }
 
 export function canonicalRow(overrides: Partial<CanonicalRowFake> = {}): CanonicalRowFake {
@@ -84,7 +87,8 @@ export function fakeRunnerValidation(
         lastRefresh: row.lastRefresh,
         createdAt: row.lastRefresh,
         verificationState: row.verificationState ?? 'verified',
-        verificationCheckedAt: row.lastRefresh,
+        verificationCheckedAt: row.checkedAt === undefined ? row.lastRefresh : row.checkedAt,
+        verificationReason: row.reason ?? null,
       };
     },
     validateCanonicalPayload: (payload: unknown) => {

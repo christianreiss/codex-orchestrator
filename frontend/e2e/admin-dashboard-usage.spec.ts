@@ -347,7 +347,7 @@ test("a runner that cannot verify is named by its consequence, coloured by what 
   const checked = new Date(Date.now() - 15 * 60_000).toISOString();
   const ok = { state: "ok", last_check: checked, last_ok: checked };
   options.runner = { configured: true, ready: true, url: "http://runner/verify", detail: "configured", engines: {
-    codex: ok, claude: ok, grok: ok, kimi: { state: "fail", last_check: checked, last_ok: new Date(Date.now() - 2 * 86400_000).toISOString(), last_error: "Kimi runner failed" },
+    codex: ok, claude: ok, grok: ok, kimi: { state: "fail", last_check: checked, last_ok: new Date(Date.now() - 2 * 86400_000).toISOString(), last_error: "Kimi credential of Work failed its check: token expired" },
   } };
   await page.reload();
   await expect(cell.getByTestId("figure")).toHaveText("3 of 4");
@@ -359,7 +359,9 @@ test("a runner that cannot verify is named by its consequence, coloured by what 
   await expect(lines.filter({ hasText: "Codex" })).not.toContainText("last success");
   await expect(lines.filter({ hasText: "Kimi Code" })).toContainText("Failed");
   await expect(lines.filter({ hasText: "Kimi Code" })).toContainText("Checked 15 min ago · last success 48 h ago");
-  await expect(lines.filter({ hasText: "Kimi Code" })).toContainText("Kimi runner failed");
+  // The server names the account and the provider's reason (OVERVIEW-05).
+  await expect(lines.filter({ hasText: "Kimi Code" })).toContainText("Kimi credential of Work failed its check: token expired");
+  await expect(lines.filter({ hasText: "Kimi Code" })).not.toContainText("runner failed");
 });
 
 test("links from the former tabs land on their section", async ({ page }) => {

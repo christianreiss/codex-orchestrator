@@ -100,7 +100,7 @@ test("Credential check: a verdict always carries its age, and nothing reads OK b
   await overview(page, runnerOf({
     codex: { state: "ok", last_check: checked, last_ok: checked },
     claude: { state: "ok" },
-    grok: { state: "fail", last_fail: iso(12 * 60_000), last_error: "Grok runner failed" },
+    grok: { state: "fail", last_fail: iso(12 * 60_000), last_error: "Grok credential failed its check" },
     kimi: { state: "idle" },
   }));
   const lines = page.getByRole("list", { name: "Credential check by engine" }).getByRole("listitem");

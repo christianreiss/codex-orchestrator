@@ -7,7 +7,7 @@ import { InsecureWindowAdminService } from '../../../services/insecure-window-ad
 import { makeAdminEventsWriter } from '../../../services/admin-events-writer.js';
 import { createAgentPortalService } from '../../../services/agent-portal.js';
 import { listQuotaStops } from '../../../services/quota-stops.js';
-import { RunnerProxyService, createRunnerTelemetryReader, createSeedTokenStore } from '../../../services/runner-proxy.js';
+import { RunnerProxyService, createAccountLabelReader, createRunnerTelemetryReader, createSeedTokenStore } from '../../../services/runner-proxy.js';
 import { createRunnerValidationService, enabledProviderAccountIds } from '../../../services/runner-validation.js';
 import { createPooledAuthStoreService } from '../../../services/pooled-auth-store.js';
 import { createRunnerClient } from '../../../services/runner-client.js';
@@ -42,6 +42,7 @@ export function createStartersReader(ctx: RouteContext, log: FastifyRequest['log
     seedTokens: createSeedTokenStore(ctx.db),
     readTelemetry: createRunnerTelemetryReader(ctx.db),
     poolAccountIds: (engine) => enabledProviderAccountIds(ctx.db, engine),
+    accountLabel: createAccountLabelReader(ctx.db),
   });
   async function read<T>(allowed: boolean, fn: () => Promise<T | null>): Promise<Source<T>> {
     if (!allowed) return { status: 'hidden' };
