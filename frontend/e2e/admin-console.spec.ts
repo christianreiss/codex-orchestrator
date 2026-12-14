@@ -902,6 +902,27 @@ test("Overview: a near-quota engine on course explains it once; a stale pace is 
   await expect(stale).toHaveCount(0);
 });
 
+test("Overview Fleet strip: a figure whose refresh failed keeps its last value under a muted note, not an alert (C-8)", async ({ page }) => {
+  let fail = false;
+  await installFixtures(page);
+  await page.route("**/admin/hosts", (route) => (route.request().resourceType() === "document" ? route.fallback()
+    : fail ? route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ status: "error", message: "Hosts unavailable" }) })
+    : route.fallback()));
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto("/admin/dashboard");
+  await expect(page.getByTestId("health-hosts").getByTestId("figure")).toBeVisible({ timeout: 15_000 });
+  fail = true;
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  const note = page.getByTestId("fleet-problem-hosts");
+  await expect(note).toContainText("Last known; hosts did not refresh.", { timeout: 10_000 });
+  await expect(note).toHaveAttribute("role", "status");
+  await expect(note).toHaveClass(/text-muted-foreground/);
+  await expect(note.locator('svg[data-glyph="info"]')).toHaveCount(1);
+  fail = false;
+  await note.getByRole("button", { name: "Retry" }).click();
+  await expect(note).toHaveCount(0);
+});
+
 test("Overview quota pace says it could not load and recovers on Retry", async ({ page }) => {
   let fail = true;
   await page.route("**/admin/accounts", (route) => route.fulfill({ json: { accounts: oneAccountPerEngine(["claude"]) } }));

@@ -172,6 +172,8 @@ export interface RunnerSummary {
   state: "ready" | "unavailable" | "unconfigured" | "none";
   ok: number;
   failed: number;
+  /** Engines whose check is running now: neither a verdict nor "not checked yet". */
+  running: number;
   of: number;
   /** The newest check of any shown engine. */
   checkedAt: string | null;
@@ -181,13 +183,16 @@ export interface RunnerSummary {
  * The Fleet strip's credential-check figure. Only checked engines are counted: an engine that was
  * never checked has no verdict and is named beside the figure, never folded into "0 of 4" (C-1).
  */
-export function credentialFigure(r: Pick<RunnerSummary, "ok" | "failed" | "of">): { value?: string; word?: string; label: string; unchecked: number } {
+export function credentialFigure(r: Pick<RunnerSummary, "ok" | "failed" | "of"> & { running?: number }): { value?: string; word?: string; label: string; unchecked: number } {
   const checked = r.ok + r.failed;
-  const unchecked = Math.max(0, r.of - checked);
+  const running = r.running ?? 0;
+  const unchecked = Math.max(0, r.of - checked - running);
+  // A check in progress is neither a verdict nor "not checked yet": it is named on its own.
+  const rest = [unchecked ? `${unchecked} not checked yet` : "", running ? `${running} being checked` : ""].filter(Boolean).join(" · ");
   if (r.of === 0) return { word: "Nothing to check", label: "credential check", unchecked };
-  if (checked === 0) return { word: "Not checked yet", label: "credential check", unchecked };
-  if (unchecked === 0) return { value: `${r.ok} of ${r.of}`, label: "engines pass the credential check", unchecked };
-  return { value: `${r.ok} of ${checked}`, label: `checked ${checked === 1 ? "engine passes" : "engines pass"} the credential check · ${unchecked} not checked yet`, unchecked };
+  if (checked === 0) return { word: running ? "Checking" : "Not checked yet", label: rest && running ? `credential check · ${rest}` : "credential check", unchecked };
+  if (!rest) return { value: `${r.ok} of ${r.of}`, label: "engines pass the credential check", unchecked };
+  return { value: `${r.ok} of ${checked}`, label: `checked ${checked === 1 ? "engine passes" : "engines pass"} the credential check · ${rest}`, unchecked };
 }
 
 export function runnerSummary(runner: RunnerStatus | null, engines: readonly Engine[]): RunnerSummary {
@@ -201,6 +206,7 @@ export function runnerSummary(runner: RunnerStatus | null, engines: readonly Eng
     state,
     ok: tokens.filter((token) => token === "ok").length,
     failed: tokens.filter((token) => token === "fail").length,
+    running: tokens.filter((token) => token === "running").length,
     of: engines.length,
     checkedAt: checks.at(-1) ?? null,
   };

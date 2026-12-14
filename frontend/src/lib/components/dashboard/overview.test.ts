@@ -132,7 +132,7 @@ describe("fleet tier", () => {
     const runner = { configured: true, ready: true, url: null, detail: "", engines: {
       codex: { state: "ok", last_check: at(-2) }, claude: { state: "fail", last_check: at(-1) }, grok: { state: "ok", last_check: at(-0.5) },
     } };
-    assert.deepEqual(overview.runnerSummary(runner, ["codex", "claude"]), { state: "ready", ok: 1, failed: 1, of: 2, checkedAt: at(-1) });
+    assert.deepEqual(overview.runnerSummary(runner, ["codex", "claude"]), { state: "ready", ok: 1, failed: 1, running: 0, of: 2, checkedAt: at(-1) });
     assert.equal(overview.runnerSummary({ ...runner, configured: false }, ["codex"]).state, "unconfigured");
     assert.equal(overview.runnerSummary({ ...runner, ready: false }, ["codex"]).state, "unavailable");
     // No runner status at all is unknown, not "not configured".
@@ -147,6 +147,9 @@ describe("fleet tier", () => {
     // Nothing checked has no figure at all, never "0 of 0".
     assert.deepEqual(overview.credentialFigure({ ok: 0, failed: 0, of: 4 }), { word: "Not checked yet", label: "credential check", unchecked: 4 });
     assert.deepEqual(overview.credentialFigure({ ok: 0, failed: 0, of: 0 }), { word: "Nothing to check", label: "credential check", unchecked: 0 });
+    // A check in progress is named as such, never "not checked yet".
+    assert.deepEqual(overview.credentialFigure({ ok: 1, failed: 0, running: 1, of: 2 }), { value: "1 of 1", label: "checked engine passes the credential check · 1 being checked", unchecked: 0 });
+    assert.deepEqual(overview.credentialFigure({ ok: 0, failed: 0, running: 2, of: 4 }), { word: "Checking", label: "credential check · 2 not checked yet · 2 being checked", unchecked: 2 });
   });
 
   it("counts accounts, usable ones, login problems and paused ones", () => {

@@ -750,6 +750,10 @@ test("quota pace: a failed load offers Retry, keeps the last result as stale and
   await emit("quota.pace.updated", { engine: "claude", verdict: "hot" });
   const stale = page.getByTestId("pace-stale");
   await expect(stale).toContainText("Could not load quota pace, showing the last result; it may be stale.", { timeout: 10_000 });
+  // Polite and muted with the info glyph, never an amber alert: the next refresh repairs it (C-8).
+  await expect(stale).toHaveAttribute("role", "status");
+  await expect(stale).toHaveClass(/text-muted-foreground/);
+  await expect(stale.locator('svg[data-glyph="info"]')).toHaveCount(1);
   await expect(panel.getByText("Stale", { exact: true })).toBeVisible();
   await paceDetails(panel);
   await expect(panel.getByTestId("pace-sentence")).toContainText("Too hot: at 3.5 points/h");

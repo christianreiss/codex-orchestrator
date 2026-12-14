@@ -297,6 +297,11 @@ test("the Graph says the Chats state words in muted tones, and its strip only co
   const pending = details.getByText("update pending · cxx 9.9.9", { exact: true });
   await expect(pending).toBeVisible();
   await expect(pending).not.toHaveClass(/warning/);
+  // D-R1: an agent's Ready in the inspector is plain text in the text ink, never a success badge.
+  await page.locator(`[data-node="${A1}"] .hit`).click();
+  const ready = details.getByText("Ready", { exact: true }).first();
+  await expect(ready).toBeVisible();
+  await expect(ready).not.toHaveClass(/success/);
   await chooseOption(page.getByLabel("Filter status"), "Paused · can't take messages");
   // Two communicators and the one paused agent.
   await expect(page.locator("[data-node]")).toHaveCount(3);
