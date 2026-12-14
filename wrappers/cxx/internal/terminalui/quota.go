@@ -264,8 +264,9 @@ func buildPacedBar(caps Caps, pct, width int, elapsed float64, atLimit bool) str
 	if atLimit {
 		appendCells(filled, caps.BannerSym.BarFill, tonePalette(caps, ToneFail))
 	} else {
-		appendCells(min(target, filled), caps.BannerSym.BarFill, consequencePalette(caps, ToneOK))
-		appendCells(filled, caps.BannerSym.BarFill, tonePalette(caps, ToneWarn))
+		// The whole fill is the primary colour; pace is the tick and the
+		// muted note, never a second fill colour.
+		appendCells(filled, caps.BannerSym.BarFill, consequencePalette(caps, ToneOK))
 	}
 	appendCells(width, caps.BannerSym.BarEmpty, caps.Palette.Dim)
 	return bar.String()
@@ -447,7 +448,12 @@ func QuotaCompareLines(caps Caps, rows []QuotaCompare, width int) []string {
 		metaWidth = max(metaWidth, VisibleWidth(strings.Join(metas[i], sep)))
 	}
 	// label + gap + bar + gap + "100%" + gap + meta
-	barWidth := min(max(width-labelWidth-metaWidth-10, 10), 20)
+	// Keep every row's detail on its own line where it fits: the bar gives
+	// way down to 4 cells before any detail moves to a second line.
+	barWidth := min(width-labelWidth-metaWidth-10, 20)
+	if barWidth < 4 {
+		barWidth = 10
+	}
 	// The head row (label, bar, percentage) must fit on its own; on narrow
 	// terminals the bar shrinks and finally disappears rather than overflow.
 	barWidth = min(barWidth, width-labelWidth-8)

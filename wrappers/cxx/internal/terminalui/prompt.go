@@ -327,7 +327,7 @@ func confirmRich(ctx context.Context, caps Caps, in io.Reader, out io.Writer, q 
 		Affirmative("Yes").
 		Negative("No").
 		Value(&value)
-	if err := runForm(ctx, caps, in, out, q.Prefix, field, nil, "", "←/→ toggle • y yes • n no • enter submit"); err != nil {
+	if err := runForm(ctx, caps, in, out, q.Prefix, field, nil, "", "←/→ toggle · y yes · n no · enter submit · q cancel"); err != nil {
 		return false, err
 	}
 	answer := "No"
@@ -351,9 +351,9 @@ func printReceipt(out io.Writer, caps Caps, q Question, answer string) {
 // selectHint is the help line of a menu, drawn as a note on the canvas.
 func selectHint(hotkeys string) string {
 	if hotkeys == "" {
-		return "↑ up • ↓ down • enter choose"
+		return "↑ up · ↓ down · enter choose · q cancel"
 	}
-	return "↑ up • ↓ down • " + hotkeys + "/enter choose"
+	return "↑ up · ↓ down · " + hotkeys + "/enter choose · q cancel"
 }
 
 // hotkeyHelp names the hotkey range for the help line: "1-4".
@@ -381,15 +381,10 @@ func runForm(ctx context.Context, caps Caps, in io.Reader, out io.Writer, prefix
 	if width > maxCardWidth {
 		width = maxCardWidth
 	}
-	group := huh.NewGroup(field)
-	showHelp := true
-	if canvas := paintsCanvas(caps) && caps.Palette.Canvas != ""; canvas {
-		// huh joins its help items with a plain space the theme cannot paint,
-		// which would leave terminal-coloured specks on the canvas. The same
-		// hint is drawn as a note instead, which takes the canvas style.
-		group = huh.NewGroup(field, huh.NewNote().Description(hint))
-		showHelp = false
-	}
+	// The hint is a note, never huh's help line: huh joins its help items with
+	// a plain " • " the theme can neither paint nor change, which would leave
+	// terminal-coloured specks on the canvas and a bullet the design forbids.
+	group := huh.NewGroup(field, huh.NewNote().Description(hint))
 	form := huh.NewForm(group)
 	if filter != nil {
 		// WithProgramOptions replaces huh's option list, so it must run
@@ -402,7 +397,7 @@ func runForm(ctx context.Context, caps Caps, in io.Reader, out io.Writer, prefix
 		WithKeyMap(keys).
 		WithTheme(promptTheme(engineCaps(caps, prefix), prefix)).
 		WithWidth(width).
-		WithShowHelp(showHelp)
+		WithShowHelp(false)
 	err := form.RunWithContext(ctx)
 	switch {
 	case err == nil:
@@ -475,7 +470,7 @@ func promptTheme(caps Caps, prefix string) huh.Theme {
 		t.Focused.Card = t.Focused.Base
 		t.Focused.Title = lipgloss.NewStyle().Bold(true)
 		t.Focused.Description = lipgloss.NewStyle().Foreground(muted)
-		t.Focused.SelectSelector = lipgloss.NewStyle().Foreground(onAccent).Background(accent).SetString("❯").MarginRight(1)
+		t.Focused.SelectSelector = lipgloss.NewStyle().Foreground(onAccent).Background(accent).SetString("❯ ")
 		t.Focused.Option = lipgloss.NewStyle()
 		t.Focused.SelectedOption = lipgloss.NewStyle().Foreground(onAccent).Background(accent).Bold(true)
 		t.Focused.ErrorIndicator = t.Focused.ErrorIndicator.Foreground(onAccent).Background(fail)
@@ -486,7 +481,8 @@ func promptTheme(caps Caps, prefix string) huh.Theme {
 
 		t.Blurred = t.Focused
 		t.Blurred.Base = t.Focused.Base.BorderStyle(lipgloss.HiddenBorder())
-		t.Blurred.Card = t.Blurred.Base
+		t.Blurred.Card = t.Focused.Base // the hint note keeps the rail
+		t.FieldSeparator = lipgloss.NewStyle().SetString("\n")
 		t.Group.Title = t.Focused.Title
 		t.Group.Description = t.Focused.Description
 		t.Help.ShortKey = lipgloss.NewStyle().Foreground(muted)
@@ -512,7 +508,12 @@ func onCanvasTheme(t *huh.Styles, canvas, ink, muted color.Color) {
 	t.Focused.NoteTitle = plain(t.Focused.NoteTitle, muted)
 	t.Blurred = t.Focused
 	t.Blurred.Base = t.Focused.Base.BorderStyle(lipgloss.HiddenBorder()).BorderBackground(canvas)
-	t.Blurred.Card = t.Blurred.Base
+	// The hint is a blurred note under the focused field. It keeps the rail,
+	// and the fields sit on consecutive rows: the note's own blank first row
+	// is the only gap, painted like every other row (huh's default separator
+	// is an unpainted blank row that would cut the canvas in two).
+	t.Blurred.Card = t.Focused.Base
+	t.FieldSeparator = lipgloss.NewStyle().SetString("\n")
 	t.Group.Title = t.Focused.Title
 	t.Group.Description = t.Focused.Description
 	t.Help.ShortKey = plain(t.Help.ShortKey, muted)

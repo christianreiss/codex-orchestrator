@@ -46,18 +46,18 @@ func goldenDoctor(failing bool) DoctorReport {
 	r := DoctorReport{
 		Engine: "cdx", When: time.Date(2026, 9, 7, 12, 0, 0, 0, time.UTC),
 		Rows: []DoctorRow{
-			{Label: "config", Tone: ToneOK, Value: "signature verified; engine codex"},
-			{Label: "client", Tone: ToneOK, Value: "codex 0.144.1"},
-			{Label: "api", Tone: ToneOK, Value: "reachable in 42ms"},
-			{Label: "settings", Tone: ToneWarn, Value: "local settings changed since the last fleet sync"},
+			{Label: "Config", Tone: ToneOK, Value: "signature verified; engine codex"},
+			{Label: "Client", Tone: ToneOK, Value: "codex 0.144.1"},
+			{Label: "API", Tone: ToneOK, Value: "reachable in 42ms"},
+			{Label: "Settings", Tone: ToneWarn, Value: "local settings changed since the last fleet sync"},
 		},
 		Hints:  []string{"Run `cdx sync` to apply the managed settings, then retry `cdx doctor`."},
 		Result: DoctorRow{Label: "result", Tone: ToneWarn, Value: "One check needs attention; authentication is usable."},
 	}
 	if failing {
 		r.Rows = append(r.Rows,
-			DoctorRow{Label: "auth", Tone: ToneFail, Value: "credentials rejected by the server"},
-			DoctorRow{Label: "cron", Tone: ToneFail, Value: "no shared cxx schedule installed"})
+			DoctorRow{Label: "Auth", Tone: ToneFail, Value: "credentials rejected by the server"},
+			DoctorRow{Label: "Cron", Tone: ToneFail, Value: "no shared cxx schedule installed"})
 		r.Hints = append(r.Hints, "Run `cdx auth-upload` once the server is reachable.")
 		r.Result = DoctorRow{Label: "result", Tone: ToneFail, Value: "2 checks failed; the launch will not start."}
 	}

@@ -15,6 +15,6 @@ OK   SSH ENV   | session=local; TERM=xterm-golden
 OK   CLI       | codex=0.99.1; wrapper=1.2.3; <os>/<arch>
 GUIDANCE
 WARN HINT 1    | Install curl; some side-features need it.
-WARN HINT 2    | Repair recognized legacy PATH launchers with `cxx doctor --fix`; this works without API access.
+WARN HINT 2    | Repair recognized legacy PATH launchers with cxx doctor --fix; this works without API access.
 VERDICT
 FAIL RESULT    | 1 check failed

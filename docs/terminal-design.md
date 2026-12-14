@@ -10,9 +10,11 @@ Every card tells its facts in one order, the console Overview's order:
 
 1. **Verdict.** The title line carries the verdict word on the right. When something waits for the operator, the next line is the first item of Needs you; otherwise it is one verdict sentence. Both sit in the first three lines of the card (TD-1; `TestGoldenBootCardVerdictFirst`, enforced).
 2. **Needs you.** The numbered list of next steps, most blocking first: `Needs you  1. × Sign in again: run clx login`, then `2.`, `3.` hanging under it. The section's name leads its first line instead of a rule, so step 1 stays on line 3. Absent when nothing waits.
-3. **Quota.** Rows coloured by consequence, then the account pool, the pace line and quota notes.
+3. **Quota.** Rows coloured by consequence (the whole fill is the primary blue; pace is the `┃` tick, never a second fill colour, and only an at-limit bar that blocks the launch is the failure colour), then the account pool, the pace line and quota notes.
 4. **Activity.** The session counters, spelled out.
 5. **System.** One line while every check passes; the versions and every check once one does not.
+
+`Ready` carries the tick and the success colour only as the verdict word on the title line (D-R1). The sentence under it (`Managed state is current…`) and `N checks passed` are plain text in the text ink, with no tick.
 
 The host and model context is one dim line under the verdict. The card never repeats a fact: a launch problem is a Needs you item, not also a footer line.
 
@@ -23,7 +25,10 @@ A warning, a count or a highlighted item exists only when the operator has to do
 | Information, never a warning | Shown as |
 | --- | --- |
 | A config, skills or agents sync that failed and retries | the check's dot `· config retries`; `config=retries` in compact output |
-| A wrapper or CLI update | `codex 0.144.1 → 0.145.0` in the muted ink |
+| A wrapper or CLI update | `codex 0.144.1 → 0.145.0` in the muted ink; the notice is `· cdx sync  Codex updated a → b`, a muted `·`, never a green tick |
+| Another session is active and managed sync paused | `· cdx session  another session is active; managed sync paused`, muted, not a bold `!` |
+| Credentials removed on a host that needs approval | `· cdx auth  credentials removed: this host needs approval` (trust vocabulary; the word "insecure" never appears in user-facing text, `--minimal` keys stay) |
+| A doctor check the operator cannot act on (for example a config that syncs on the next run) | `· Config  …` in the muted ink, not `!`, and not counted; a `!` row always has a matching Guidance step (a `Hint`, or the report's Guidance list) |
 | Pace, a hot window, a full window while another account has room, a forecast | the quota row and its words (`at limit · reset 2h 18m`); a `notice |` record |
 | An open access window | `needs approval` in the context line |
 | A credential the server has not checked yet, or re-checks | the `auth` dot in the muted ink |
@@ -70,7 +75,7 @@ One word set across the console, the phone app and the terminal. The terminal us
 | Activity counters | `running here`, `hosts in the last 30 min`, `syncs today (UTC)`, `syncs this month (UTC)` | The compact form keeps the keys `local procs`, `hosts 30m`, `syncs UTC day`, `syncs UTC month`. |
 | Checks | `Passed` · `Warning` · `Failed` | ASCII fallback `ok`, `warn`, `FAIL`. |
 
-Section labels: `Needs you`, `Quota`, `Activity`, `System` (and a doctor's `Checks`, `Guidance`). A `Needs you` item reads `<what>: run <command>` or just `<what>`; the command is never wrapped in backticks on the card.
+Section labels: `Needs you`, `Quota`, `Activity`, `System` (and a doctor's `Checks`, `Guidance`). The doctor card is drawn like the launch card: `CDX  /  DOCTOR` with the verdict word at the right of the title line, sentence-case check names in the muted ink, a muted facts line (counts and the check date), and Guidance steps without backticks around commands. A `Needs you` item reads `<what>: run <command>` or just `<what>`; the command is never wrapped in backticks on the card.
 
 ## 3. Glyphs
 
@@ -138,7 +143,7 @@ The wrapper never asks the terminal for its background (an OSC 11 query can bloc
 
 - Every coloured line paints the dark canvas `#0B0E14` and the text colour behind itself and ends with a full reset, so the card reads the same on a white and on a black terminal. Only the dark-theme values above are ever drawn. `TestCardsAreReadableOnLightAndDarkTerminals` replays every surface on a white and on a black terminal and fails below 4.5:1.
 - Notices pad every line to the launch card's width (two columns short of the terminal, at most 92), so notices printed one after another form one surface instead of a patchwork of dark runs on a light terminal. `TestRichNoticesShareOneCanvasWidth`.
-- Arrow-key menus (the quota prompt) are drawn whole on the canvas like every coloured line: rail, header, options and hint take the canvas and the card ink, muted text the grey `#9AA3B5` (4.5:1 on the canvas), the rail the persona colour (3:1). The hint is drawn as a note because the prompt library joins its own help with a space the theme cannot paint. Without colour a menu uses the terminal's own foreground and no background. `TestPromptIsDrawnOnTheCanvas`.
+- Arrow-key menus (the quota prompt) are drawn whole on the canvas like every coloured line: rail, header, options and hint take the canvas and the card ink, muted text the grey `#9AA3B5` (4.5:1 on the canvas), the rail the persona colour (3:1). The menu is one rectangle: the rail runs through the options, the row before the hint and the hint note, and no row sits on the terminal's own background. The hint is always drawn as a note (never the library's help line, which joins with a bullet the theme cannot paint), reads `↑ up · ↓ down · 1-4/enter choose · q cancel` with `·`, and names the cancel key. The recommended option is preselected (D-R2): the prompt exists to offer that choice, switching is reversible, and Enter takes it. Both engine rows keep their detail on one line where it fits (the bar shrinks first). Without colour a menu uses the terminal's own foreground and no background. `TestPromptIsDrawnOnTheCanvas`, `TestSelectMenuIsOneRectangleOnTheCanvas`.
 - `NO_COLOR`, `TERM=dumb`, pipes and `--minimal` carry no escape sequence and no background. The meaning is identical: words and glyphs, never colour alone.
 
 ## 6. Compact output (`--minimal`, pipes, logs)
@@ -172,7 +177,7 @@ The summary line counts the contract words first, then each raw code (`4 agents:
 The launchpad (`cxx` without arguments) is one card renderer at every colour depth; there is no second skin (TD-11; `internal/launchpad/clean_test.go`):
 
 - The title is sentence case, `cxx / launchpad`. No per-letter gradient, no letter-spaced capitals, no starfield, no glow, no idle animation; the only motion is the short reveal when a grid opens.
-- The compass is a cross, so every card sits where its arrow points: ↑ top, ← and → beside the origin, ↓ bottom. Every list follows the same order (↑, ←, →, ↓), including the compact list and the navigation line, with or without colour. A terminal too short for the cross gets the compact list: the cross is measured from the cards' own heights, so at 80×24 four engines (each card with its ★ line) use the list, and three engines or an opened grid keep their cards. ↑ opens its grid above the centre with its stem down to the origin, ↓ below it, ← and → beside it; no grid opens in another engine's slot.
+- The compass is a cross, so every card sits where its arrow points: ↑ top, ← and → beside the origin, ↓ bottom. Every list follows the same order (↑, ←, →, ↓), including the compact list and the navigation line, with or without colour. The cards above and below the origin have free width beside them and grow to hold their model line instead of cutting it (`·…`); the row under a card is the canvas, with no shadow strip. When every card would only say `★ fleet default`, none shows it: the star appears only where it tells cards apart. A terminal too short for the cross gets the compact list: the cross is measured from the cards' own heights, so at 80×24 four engines (each card with its ★ line) use the list, and three engines or an opened grid keep their cards. ↑ opens its grid above the centre with its stem down to the origin, ↓ below it, ← and → beside it; no grid opens in another engine's slot.
 - Weekly usage is information in the engine's colour at every level, said in words (`week 100% used`).
 - A warning carries the glyph and its words in every variant (`! not installed`); progress and confirmations are plain words.
 - Every text cell reads at 4.5:1 on its own cell background: the canvas, a card surface or a key cap. The border colour draws frames only, never text; a dead key keeps the muted ink.

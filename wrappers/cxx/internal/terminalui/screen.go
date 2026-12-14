@@ -160,7 +160,13 @@ func printBootScreen(w io.Writer, in ScreenInput, caps Caps) {
 		// it. The section's name leads its first line instead of a rule.
 		renderNeeds(c, needs)
 	} else {
-		renderToneTextLimited(c, sentenceTone(in), verdictSentence(in, resultTone, needs), 3)
+		if tone := sentenceTone(in); tone == ToneOK {
+			// Ready is the verdict word's tick alone; the sentence under it
+			// is plain text in the text ink (D-R1).
+			renderPlainTextLimited(c, verdictSentence(in, resultTone, needs), 3)
+		} else {
+			renderToneTextLimited(c, tone, verdictSentence(in, resultTone, needs), 3)
+		}
 	}
 	if meta := packSeparatedPieces(contextPieces(in), c.inner, richSeparator(caps)); len(meta) > 0 {
 		c.line("")
@@ -328,13 +334,9 @@ func renderSystem(c card, in ScreenInput) {
 			parts = append(parts, strings.Join(updated, ", ")+" updated")
 		}
 		parts = append(parts, CleanInline(in.EngineName)+" "+strOr(CleanInline(in.EngineVersion), "—"), "wrapper "+strOr(CleanInline(in.WrapperVersion), "—"))
-		line := styleTone(caps, ToneOK, toneSymbol(caps, ToneOK, false)) + " "
-		for i, packed := range packSeparatedPieces(parts, c.inner-2, richSeparator(caps)) {
-			if i == 0 {
-				c.line(line + packed)
-			} else {
-				c.line("  " + packed)
-			}
+		// Plain text in the text ink: the tick belongs to the verdict word.
+		for _, packed := range packSeparatedPieces(parts, c.inner, richSeparator(caps)) {
+			c.line(packed)
 		}
 		return
 	}
@@ -472,6 +474,18 @@ func renderToneText(c card, tone Tone, text string) {
 
 func renderPlainText(c card, text string) {
 	for _, line := range WrapText(CleanInline(text), c.inner) {
+		c.line(line)
+	}
+}
+
+// renderPlainTextLimited prints wrapped text in the text ink, no symbol.
+func renderPlainTextLimited(c card, text string, maxLines int) {
+	text = CleanInline(text)
+	if text == "" {
+		return
+	}
+	available := max(1, c.inner)
+	for _, line := range limitWrappedLines(WrapText(text, available), maxLines, available, c.caps) {
 		c.line(line)
 	}
 }

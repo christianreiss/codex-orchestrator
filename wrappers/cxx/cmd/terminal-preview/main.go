@@ -229,12 +229,12 @@ func preview(engine, scene string, minimal bool) {
 		cdx.PrintDoctor(os.Stdout, caps, cdx.DoctorReport{
 			Engine: prefix, When: time.Date(2026, 9, 7, 12, 0, 0, 0, time.UTC),
 			Rows: []cdx.DoctorRow{
-				{Label: "config", Tone: cdx.ToneOK, Value: "signature verified; engine " + engine},
-				{Label: "client", Tone: cdx.ToneOK, Value: engine + " " + version},
-				{Label: "auth", Tone: cdx.ToneOK, Value: "credentials present and usable"},
-				{Label: "api", Tone: cdx.ToneOK, Value: "reachable in 42ms"},
-				{Label: "settings", Tone: cdx.ToneWarn, Value: "local settings changed since the last fleet sync"},
-				{Label: "cron", Tone: cdx.ToneOK, Value: "shared cxx schedule installed"},
+				{Label: "Config", Tone: cdx.ToneOK, Value: "signature verified; engine " + engine},
+				{Label: "Client", Tone: cdx.ToneOK, Value: engine + " " + version},
+				{Label: "Auth", Tone: cdx.ToneOK, Value: "credentials present and usable"},
+				{Label: "API", Tone: cdx.ToneOK, Value: "reachable in 42ms"},
+				{Label: "Settings", Tone: cdx.ToneWarn, Value: "local settings changed since the last fleet sync"},
+				{Label: "Cron", Tone: cdx.ToneOK, Value: "shared cxx schedule installed"},
 			},
 			Hints:  []string{"Run `" + prefix + " sync` to apply the managed settings, then retry `" + prefix + " doctor`."},
 			Result: cdx.DoctorRow{Label: "result", Tone: cdx.ToneWarn, Value: "One check needs attention; sign-in is usable."},
@@ -246,9 +246,9 @@ func preview(engine, scene string, minimal bool) {
 		return
 	case "notices":
 		for _, n := range []cdx.Notice{
-			{Prefix: prefix, Topic: cdx.TopicSync, Tone: cdx.ToneOK, Message: strings.ToUpper(engine[:1]) + engine[1:] + " updated 0.144.0 → " + version},
-			{Prefix: prefix, Topic: cdx.TopicAuth, Tone: cdx.ToneDim, Message: "insecure-host credentials purged"},
-			{Prefix: prefix, Topic: cdx.TopicSession, Tone: cdx.ToneWarn, Message: "another session is active; managed sync paused"},
+			{Prefix: prefix, Topic: cdx.TopicSync, Tone: cdx.ToneDim, Message: strings.ToUpper(engine[:1]) + engine[1:] + " updated 0.144.0 → " + version},
+			{Prefix: prefix, Topic: cdx.TopicAuth, Tone: cdx.ToneDim, Message: "credentials removed: this host needs approval"},
+			{Prefix: prefix, Topic: cdx.TopicSession, Tone: cdx.ToneDim, Message: "another session is active; managed sync paused"},
 			{Prefix: prefix, Topic: cdx.TopicUpload, Tone: cdx.ToneFail, Message: "server rejected the credential upload", Details: []string{"Retry with `" + prefix + " auth-upload` later."}},
 		} {
 			cdx.PrintNotice(os.Stdout, caps, n)
@@ -297,7 +297,7 @@ func preview(engine, scene string, minimal bool) {
 		answer, err := cdx.Select(ctx, caps, os.Stdin, os.Stdout, q, []cdx.Option{
 			{Key: "1", Label: verb("Codex (cdx)")}, {Key: "2", Label: verb("Claude (clx)")},
 			{Key: "3", Label: verb("Codex (cdx)") + ", remember today"}, {Key: "4", Label: verb("Claude (clx)") + ", remember today"},
-		}, map[bool]string{true: "2", false: "1"}[engine == "claude"])
+		}, map[bool]string{true: "1", false: "2"}[engine == "claude"])
 		if err != nil {
 			fmt.Fprintln(os.Stdout)
 			cdx.PrintNotice(os.Stdout, caps, cdx.Notice{Prefix: prefix, Topic: cdx.TopicQuota, Tone: cdx.ToneDim, Message: "cancelled; nothing started"})

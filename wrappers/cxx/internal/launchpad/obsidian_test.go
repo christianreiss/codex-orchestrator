@@ -429,3 +429,38 @@ func TestCardGridSeparatesModelAndEffort(t *testing.T) {
 		t.Fatalf("lit bar cells %d -> %d: bars do not follow the effort without colour", low, high)
 	}
 }
+
+// At 80x24 with four engines the cards above and below the origin have free
+// width beside them: their model line is whole, no card shows a repeated
+// "fleet default" that tells nothing, and no shadow strip is drawn.
+func TestFourEngineCompassUsesFreeWidthAndDropsEmptyDefaults(t *testing.T) {
+	p := newPicker([]Engine{codexEngine(), claudeEngine(), grokEngine(), kimiEngine()}, nil, terminalui.Caps{IsTTY: true, UTF8: true})
+	p.defaults = &defaultsFake{}
+	p.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	for i, key := range []string{"left", "right", "down", "up"} {
+		press(t, p, key)
+		loadFleetFor(p, i, p.engines[i])
+		press(t, p, "esc")
+	}
+	view := ansi.Strip(p.render())
+	if strings.Contains(view, "·…") || strings.Contains(view, "▀") {
+		t.Fatalf("model line cut or shadow strip drawn:\n%s", view)
+	}
+	if strings.Contains(view, "fleet default") {
+		t.Fatalf("every card at its default must show none:\n%s", view)
+	}
+	for _, line := range strings.Split(view, "\n") {
+		if w := ansi.StringWidth(line); w > 80 {
+			t.Fatalf("row %q is %d cells", line, w)
+		}
+	}
+}
+
+func loadFleetFor(p *picker, i int, e Engine) {
+	m := e.Models[p.cursors[i].model]
+	effort := ""
+	if p.cursors[i].effort < len(m.Efforts) {
+		effort = m.Efforts[p.cursors[i].effort]
+	}
+	loadDefault(p, FleetDefault{Engine: e.Name, Model: m.ID, Effort: effort})
+}

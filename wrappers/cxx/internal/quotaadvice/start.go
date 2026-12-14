@@ -216,7 +216,7 @@ func (u *Chooser) Choose(ctx context.Context, c *Comparison, current string, has
 			Body: append(terminalui.QuotaCompareLines(caps, bars, width), poolBody(caps, width, pools...)...),
 		}
 		var err error
-		selected, remember, err = u.pickProvider(ctx, caps, question, current, choices, c.Settings.RememberDay)
+		selected, remember, err = u.pickProvider(ctx, caps, question, current, recommended, choices, c.Settings.RememberDay)
 		if err != nil {
 			return Choice{Cancel: true}, nil
 		}

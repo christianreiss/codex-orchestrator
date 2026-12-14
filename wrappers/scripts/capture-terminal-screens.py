@@ -45,6 +45,7 @@ ENGINES = ("codex", "claude", "grok", "kimi")
 PREFIX = {"codex": "cdx", "claude": "clx", "grok": "cgx", "kimi": "ckx"}
 WIDTHS = (60, 80, 100)
 MODES = ("color", "nocolor", "minimal")
+ROWS = 60  # terminal height of every capture; --rows sets it (24 for a real 80x24 screen)
 
 # Preview scenes per engine; "all" scenes do not depend on the engine.
 ENGINE_SCENES = (
@@ -258,8 +259,10 @@ class Screen:
         return i + 2
 
     def csi(self, params, final):
-        private = params.startswith("?")
-        nums = [int(p) if p.isdigit() else 0 for p in params.lstrip("?>").split(";")] if params else []
+        # "CSI > 4;2 m" (modifyOtherKeys), "CSI = 1;1 u" (kitty keyboard) and
+        # "CSI ? 2026 $ p" are terminal-mode queries, never SGR or cursor moves.
+        private = params[:1] in ("?", ">", "=", "<") or "$" in params or (final == "u" and params != "")
+        nums = [int(p) if p.isdigit() else 0 for p in params.lstrip("?>=<").split(";")] if params else []
         arg = lambda k, d: (nums[k] if len(nums) > k and nums[k] else d)
         if private:
             return
@@ -523,7 +526,7 @@ def run_job(job, out, work, home):
     env.update(job.env_extra)
     if job.cwd:
         Path(job.cwd).mkdir(parents=True, exist_ok=True)
-    data = run_pty(job.argv, env, job.width, job.cwd or str(work))
+    data = run_pty(job.argv, env, job.width, job.cwd or str(work), rows=ROWS)
     base = out / job.stem
     base.parent.mkdir(parents=True, exist_ok=True)
     base.with_suffix(".ansi").write_bytes(data)
@@ -570,7 +573,10 @@ def main():
     ap.add_argument("--installer", type=Path, help="bin/install.sh")
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--jobs", type=int, default=8)
+    ap.add_argument("--rows", type=int, default=60, help="terminal height in rows (default 60)")
     args = ap.parse_args()
+    global ROWS
+    ROWS = args.rows
     args.out.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix="capture-terminal-"))
     try:

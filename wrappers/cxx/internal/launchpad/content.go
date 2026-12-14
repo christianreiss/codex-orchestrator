@@ -64,11 +64,25 @@ func (p *picker) engineLines(i, width int) []string {
 	if e.Disabled != "" {
 		lines = []string{p.fit(p.warn(e.Disabled), width), ""}
 	}
-	if p.defaults != nil {
+	if p.defaults != nil && !p.everyCardAtDefault() {
 		// Reserved even while unknown, so every block keeps one height.
 		lines = append(lines, p.hubDefault(i, width, true))
 	}
 	return lines
+}
+
+// everyCardAtDefault is true when every compass card would only say "fleet
+// default": the line then tells the cards apart from nothing, so none shows it.
+func (p *picker) everyCardAtDefault() bool {
+	if len(p.engines) < 2 {
+		return false
+	}
+	for i, e := range p.engines {
+		if e.Disabled != "" || p.fleetValue(i) == nil || !p.isDefaultPair(i) {
+			return false
+		}
+	}
+	return true
 }
 
 // ghostTree previews, faintly, the models engine i opens into: the branch

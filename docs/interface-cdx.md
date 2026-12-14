@@ -1086,7 +1086,7 @@ Codex auth recovery) render as arrow-key menus on a real terminal (`↑/↓`,
 `question → answer` receipt line in scrollback. Menu options with a
 single-character key also take that key as a hotkey, selecting without `Enter`.
 On an interactive terminal, the question shows one quota bar per eligible
-provider. Enter keeps the invoking engine. Under `TERM=dumb` the choices
+provider. Enter takes the recommended engine, which is preselected; switching is reversible and `q` cancels. Under `TERM=dumb` the choices
 appear as plain text with the same keys. Without an interactive terminal a
 launch can print a hint and continues on the requested engine. See
 [Choosing a provider](#choosing-a-provider-when-quota-is-under-pressure)
@@ -1904,8 +1904,8 @@ that alias’s choice for today when daily remembering and ask mode are enabled.
 Without a saved choice, the wrapper checks the current engine’s account pool.
 If it is under pressure, it compares fresh readings for eligible engines on
 the same host. The menu recommends the engine with the lowest pressure and
-offers each alternative that meets the configured gap. Enter keeps the requested
-engine. The bars show usage, projection where possible, reset time and reading
+offers each alternative that meets the configured gap. Enter takes the recommended
+engine, which is preselected; `q` cancels. The bars show usage, projection where possible, reset time and reading
 age. Multi-account pools also show their accounts and available headroom.
 
 The keys for this launch / “remember today” are OpenAI `1` / `3`, Claude `2` /

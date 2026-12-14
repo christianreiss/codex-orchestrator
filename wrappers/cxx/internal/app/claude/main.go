@@ -1035,7 +1035,7 @@ func ensureEngineForSync(ctx context.Context, cfg *config.Config, minimal bool, 
 		if minimal {
 			arrow = "->"
 		}
-		ui.Sayf(stderr, "clx", ui.ToneOK, ui.TopicSync, "Claude updated %s %s %s", res.CodexBefore, arrow, res.CodexVersion)
+		ui.Sayf(stderr, "clx", ui.ToneDim, ui.TopicSync, "Claude updated %s %s %s", res.CodexBefore, arrow, res.CodexVersion)
 	}
 	return 0
 }

@@ -30,7 +30,7 @@ const (
 // colour, a muted topic and the message, with detail lines hanging under the
 // message column:
 //
-//	✓ cdx sync    Codex updated 0.144.0 → 0.144.1
+//	· cdx sync    Codex updated 0.144.0 → 0.144.1
 //	! clx quota   Recommend Codex (cdx)
 //	              5-hour: 97% used; resets in 1h12m
 //

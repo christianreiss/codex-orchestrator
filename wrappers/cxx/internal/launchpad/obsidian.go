@@ -203,8 +203,10 @@ func (p *picker) onCanvas(lines []string) []string {
 func (p *picker) hubCards(body scene, mid, panelWidth int) int {
 	cards := make([][]string, len(p.engines))
 	trees := make([][]string, len(p.engines))
+	widths := make([]int, len(p.engines))
 	for i := range p.engines {
-		cards[i] = p.engineCard(i, panelWidth)
+		widths[i] = p.cardWidth(i, panelWidth, mid*2)
+		cards[i] = p.engineCard(i, widths[i])
 		if len(p.engines) < 3 {
 			trees[i] = p.ghostTree(i, panelWidth-4, len(body)-len(cards[i])-1)
 		}
@@ -213,7 +215,7 @@ func (p *picker) hubCards(body scene, mid, panelWidth int) int {
 	top := 0 // the row of the left and right cards
 	if len(p.engines) > 3 {
 		// ↑ is the top card; its stem runs down to the origin.
-		p.placeCard(body, mid-panelWidth/2, 0, cards[3], false)
+		p.placeCard(body, mid-widths[3]/2, 0, cards[3], false)
 		top = len(cards[3]) + 1
 	}
 	nodeRow := top + 1
@@ -241,8 +243,19 @@ func (p *picker) hubCards(body scene, mid, panelWidth int) int {
 	for y := nodeRow + 1; y < row; y++ {
 		body.put(mid, y, p.paint(stem, "│"))
 	}
-	p.placeCard(body, mid-panelWidth/2, row, cards[2], false)
+	p.placeCard(body, mid-widths[2]/2, row, cards[2], false)
 	return nodeRow
+}
+
+// cardWidth is engine i's compass card width. The side cards share panelWidth;
+// the cards above and below the origin have free space beside them, so they
+// grow to hold their model line instead of cutting it short.
+func (p *picker) cardWidth(i, panelWidth, total int) int {
+	if i < 2 || len(p.engines) < 3 {
+		return panelWidth
+	}
+	need := ansi.StringWidth(ansi.Strip(p.summary(i)))
+	return max(panelWidth, min(need+4, total-2))
 }
 
 // spatialOrder lists the compass slots top to bottom as the cross draws
@@ -282,14 +295,10 @@ func (p *picker) placeCard(body scene, x, y int, lines []string, stem bool) {
 	if len(lines) == 0 {
 		return
 	}
-	pal, row, w := p.caps.Palette, y+len(lines), ansi.StringWidth(lines[0])
-	switch {
-	case pal.Shadow != "" && stem:
-		body.put(x+1, row, p.paint(pal.Shadow, "▀▀")+p.paint(pal.Border, "│")+p.paint(pal.Shadow, strings.Repeat("▀", max(0, w-4))))
-	case pal.Shadow != "":
-		body.put(x+1, row, p.paint(pal.Shadow, strings.Repeat("▀", w-1)))
-	case stem:
-		body.put(x+3, row, p.paint(pal.Border, "│"))
+	// The row under a card is the canvas itself: a shadow strip darker than
+	// the canvas read as a second surface. Only a ghost tree's stem crosses it.
+	if stem {
+		body.put(x+3, y+len(lines), p.paint(p.caps.Palette.Border, "│"))
 	}
 }
 

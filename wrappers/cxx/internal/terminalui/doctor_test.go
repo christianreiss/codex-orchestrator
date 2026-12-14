@@ -117,3 +117,38 @@ func assertDoctorLinesFit(t *testing.T, output string, columns int) {
 		}
 	}
 }
+
+// D-R6: a check the operator cannot act on is muted information, a "!" row has
+// a Guidance step, and the card reads like the launch card: sentence-case
+// names, the verdict word at the right of the title line, no backticks.
+func TestDoctorCardReadsLikeTheLaunchCard(t *testing.T) {
+	caps := doctorRendererCaps(80)
+	render := func(r DoctorReport) []string {
+		var buf bytes.Buffer
+		PrintDoctor(&buf, caps, r)
+		return strings.Split(StripANSI(buf.String()), "\n")
+	}
+	self := DoctorReport{Engine: "cdx", Rows: []DoctorRow{
+		{Label: "Deps", Tone: ToneOK, Value: "available: curl"},
+		{Label: "Config", Tone: ToneWarn, Value: "no config.toml (will sync from server)"},
+	}, Result: DoctorRow{Label: "Result", Tone: ToneOK, Value: "All checks passed."}}
+	lines := strings.Join(render(self), "\n")
+	if strings.Contains(lines, "! Config") || !strings.Contains(lines, "· Config") || strings.Contains(lines, "Guidance") || strings.Contains(lines, "warning") {
+		t.Fatalf("a check without an operator step must be a muted note, not a warning:\n%s", lines)
+	}
+	if !strings.Contains(strings.Split(lines, "\n")[1], "✓ Ready") {
+		t.Fatalf("the verdict word belongs at the right of the title line:\n%s", lines)
+	}
+
+	acts := self
+	acts.Rows = append([]DoctorRow(nil), self.Rows...)
+	acts.Rows[1].Hint = "Run `cdx sync` to apply the managed settings."
+	acts.Result = DoctorRow{Label: "Result", Tone: ToneWarn, Value: "One check needs attention."}
+	lines = strings.Join(render(acts), "\n")
+	if !strings.Contains(lines, "! Config") || !strings.Contains(lines, "Run cdx sync to apply") || strings.Contains(lines, "`") {
+		t.Fatalf("a warning with a step keeps the mark, and commands carry no backticks:\n%s", lines)
+	}
+	if !strings.Contains(strings.Split(lines, "\n")[1], "Needs attention") || strings.Contains(lines, "CONFIG") {
+		t.Fatalf("title verdict or check-name case:\n%s", lines)
+	}
+}

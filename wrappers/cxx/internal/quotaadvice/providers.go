@@ -32,7 +32,13 @@ func providerFor(engine string) providerChoice {
 func personaPrefix(engine string) string { return providerFor(engine).prefix }
 func Name(engine string) string          { return providerFor(engine).name }
 
-func (u *Chooser) pickProvider(ctx context.Context, caps terminalui.Caps, question terminalui.Question, current string, choices map[string]bool, remember bool) (string, bool, error) {
+// pickProvider asks which provider starts. The recommended one is preselected:
+// the prompt exists to offer that choice, and switching is reversible. A
+// recommendation outside the offered choices falls back to the current one.
+func (u *Chooser) pickProvider(ctx context.Context, caps terminalui.Caps, question terminalui.Question, current, recommended string, choices map[string]bool, remember bool) (string, bool, error) {
+	if !choices[recommended] {
+		recommended = current
+	}
 	var once, today []terminalui.Option
 	for _, p := range providers {
 		if !choices[p.engine] {
@@ -47,7 +53,7 @@ func (u *Chooser) pickProvider(ctx context.Context, caps terminalui.Caps, questi
 			today = append(today, terminalui.Option{Key: p.today, Label: label + ", remember today"})
 		}
 	}
-	key, err := terminalui.Select(ctx, caps, u.Input, u.Output, question, append(once, today...), providerFor(current).once)
+	key, err := terminalui.Select(ctx, caps, u.Input, u.Output, question, append(once, today...), providerFor(recommended).once)
 	if err != nil {
 		return "", false, err
 	}

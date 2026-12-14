@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/colorprofile"
 )
@@ -461,6 +462,10 @@ func TestPromptIsDrawnOnTheCanvas(t *testing.T) {
 		for name, style := range map[string]lipgloss.Style{
 			"base": s.Focused.Base, "title": s.Focused.Title, "description": s.Focused.Description,
 			"option": s.Focused.Option, "note": s.Focused.NoteTitle, "help": s.Help.ShortDesc,
+			// The header (title and description above the options) and the
+			// blurred card the hint note is drawn in.
+			"group title": s.Group.Title, "group description": s.Group.Description,
+			"hint card": s.Blurred.Card, "blurred title": s.Blurred.Title, "blurred option": s.Blurred.Option,
 		} {
 			r, g, b, _ := style.GetBackground().RGBA()
 			if got := (RGB{float64(r >> 8), float64(g >> 8), float64(b >> 8)}); got != canvas {
@@ -477,5 +482,55 @@ func TestPromptIsDrawnOnTheCanvas(t *testing.T) {
 	plain := promptTheme(goldenCaps(80, false), "cdx").Theme(false)
 	if _, none := plain.Focused.Title.GetBackground().(lipgloss.NoColor); !none {
 		t.Error("a NO_COLOR prompt paints a background")
+	}
+}
+
+// The whole menu is one rectangle on the canvas: the header, the body rows,
+// the options, the row between the options and the hint, and the hint. A
+// cell on the terminal's own background shows as a grey strip on a light page.
+func TestSelectMenuIsOneRectangleOnTheCanvas(t *testing.T) {
+	canvas := HexRGB(HexCanvas)
+	for _, prefix := range []string{"cdx", "clx", "cgx", "ckx"} {
+		caps := goldenCaps(80, true)
+		accent := promptTheme(caps, prefix).Theme(false).Focused.SelectSelector.GetBackground()
+		ar, ag, ab, _ := accent.RGBA()
+		chip := RGB{float64(ar >> 8), float64(ag >> 8), float64(ab >> 8)}
+		value := "1"
+		field := huh.NewSelect[string]().
+			Title(richQuestionTitle(caps, Question{Prefix: prefix, Topic: TopicQuota, Title: "Recommend Claude (clx)"})).
+			Description(strings.TrimSuffix(canvasBlock(caps, "Codex  97%\nClaude  18%\n"), "\n")).
+			Options(huh.NewOption("1  Keep", "1"), huh.NewOption("2  Switch", "2")).
+			Value(&value)
+		form := huh.NewForm(huh.NewGroup(field, huh.NewNote().Description(selectHint("1-2")))).
+			WithTheme(promptTheme(caps, prefix)).WithWidth(70).WithShowHelp(false)
+		form.Init()
+		view := form.View()
+		// A bare unstyled last row is the viewport's own padding, which only
+		// exists outside a running program; the live frame is checked in the
+		// real-terminal captures.
+		if i := strings.LastIndex(view, "\n"); i >= 0 && !strings.Contains(view[i:], "\x1b") {
+			view = view[:i]
+		}
+		if strings.Contains(view, " • ") || !strings.Contains(StripANSI(view), "q cancel") {
+			t.Errorf("%s: the hint must use · and name the cancel key:\n%s", prefix, StripANSI(view))
+		}
+		for _, theme := range termThemes {
+			lines := replay(view, theme)
+			if len(lines) < 7 {
+				t.Fatalf("%s: menu too short:\n%s", prefix, StripANSI(view))
+			}
+			for y, line := range lines {
+				if len(line) == 0 {
+					t.Errorf("%s/%s row %d is empty, so it is unpainted:\n%s", prefix, theme.name, y, StripANSI(view))
+					continue
+				}
+				for x, cell := range line {
+					if cell.bg != canvas && cell.bg != chip {
+						t.Errorf("%s/%s cell %d,%d %q is on %s, not the canvas", prefix, theme.name, y, x, cell.glyph, hexOf(cell.bg))
+						break
+					}
+				}
+			}
+		}
 	}
 }

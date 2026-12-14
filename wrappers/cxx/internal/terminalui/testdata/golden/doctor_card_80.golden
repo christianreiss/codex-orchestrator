@@ -1,14 +1,14 @@
 ╭────────────────────────────────────────────────────────────────────────────╮
-│ CDX  DOCTOR                                               2026-09-07 12:00 │
-│ 3 passed  ·  1 warning                                                     │
+│ CDX  /  DOCTOR                                           ! Needs attention │
+│ 3 passed  ·  1 warning  ·  checked 2026-09-07 12:00                        │
 │ ! One check needs attention; authentication is usable.                     │
 │                                                                            │
 │ Checks ─────────────────────────────────────────────────────────────────── │
-│ ✓ CONFIG    signature verified; engine codex                               │
-│ ✓ CLIENT    codex 0.144.1                                                  │
+│ ✓ Config    signature verified; engine codex                               │
+│ ✓ Client    codex 0.144.1                                                  │
 │ ✓ API       reachable in 42ms                                              │
-│ ! SETTINGS  local settings changed since the last fleet sync               │
+│ ! Settings  local settings changed since the last fleet sync               │
 │                                                                            │
 │ Guidance ───────────────────────────────────────────────────────────────── │
-│ 1  Run `cdx sync` to apply the managed settings, then retry `cdx doctor`.  │
+│ 1  Run cdx sync to apply the managed settings, then retry cdx doctor.      │
 ╰────────────────────────────────────────────────────────────────────────────╯

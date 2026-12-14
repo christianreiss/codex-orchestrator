@@ -196,10 +196,10 @@ func Run(ctx context.Context, opts Options) (exitCode int, retErr error) {
 		if communicator.SyncManaged(cfg.Orchestrator.BaseURL) {
 			// The communicator serializes finite sync work while native sessions continue.
 		} else if opts.AllowConcurrentSync {
-			ui.Say(updateprogress.Output(ctx, os.Stderr), "clx", ui.ToneWarn, "session", "another session is active; concurrent sync explicitly enabled")
+			ui.Say(updateprogress.Output(ctx, os.Stderr), "clx", ui.ToneDim, "session", "another session is active; concurrent sync explicitly enabled")
 		} else {
 			concurrent = true
-			ui.Say(updateprogress.Output(ctx, os.Stderr), "clx", ui.ToneWarn, "session", "another session is active; managed content sync paused; auth freshness remains active")
+			ui.Say(updateprogress.Output(ctx, os.Stderr), "clx", ui.ToneDim, "session", "another session is active; managed content sync paused; auth freshness remains active")
 		}
 	} else {
 		defer lock.Release()

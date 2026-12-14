@@ -379,7 +379,7 @@ func runMode(args []string, stdout, stderr io.Writer, native bool, choices ...*q
 				ui.Say(stderr, "cdx", ui.ToneFail, "auth", "auth session cleanup after update: "+fmt.Sprint(finishErr))
 				exitCode = 1
 			} else if removed {
-				ui.Say(stderr, "cdx", ui.ToneDim, "auth", "insecure-host credentials purged")
+				ui.Say(stderr, "cdx", ui.ToneDim, "auth", "credentials removed: this host needs approval")
 			}
 		}()
 	}
@@ -442,7 +442,7 @@ func runMode(args []string, stdout, stderr io.Writer, native bool, choices ...*q
 		}
 		exit, removed, runErr := runHelpChild(ctx, cli, execArgs, stdout, stderr)
 		if removed {
-			ui.Say(stderr, "cdx", ui.ToneDim, "auth", "insecure-host credentials purged")
+			ui.Say(stderr, "cdx", ui.ToneDim, "auth", "credentials removed: this host needs approval")
 		}
 		if runErr != nil {
 			ui.Say(stderr, "cdx", ui.ToneFail, "help", fmt.Sprint(runErr))
@@ -616,7 +616,7 @@ func runMode(args []string, stdout, stderr io.Writer, native bool, choices ...*q
 				ui.Say(stderr, "cdx", ui.ToneFail, "auth", "auth session cleanup: "+fmt.Sprint(finishErr))
 				exitCode = 1
 			} else if removed {
-				ui.Say(stderr, "cdx", ui.ToneDim, "auth", "insecure-host credentials purged")
+				ui.Say(stderr, "cdx", ui.ToneDim, "auth", "credentials removed: this host needs approval")
 			}
 		}()
 		// A native utility under `run` (`codex mcp add …`) launches no session, so
@@ -839,7 +839,7 @@ func runMode(args []string, stdout, stderr io.Writer, native bool, choices ...*q
 					return 1
 				}
 				if removed {
-					ui.Say(stderr, "cdx", ui.ToneDim, ui.TopicAuth, "insecure-host credentials purged after "+sub)
+					ui.Say(stderr, "cdx", ui.ToneDim, ui.TopicAuth, "credentials removed after "+sub+": this host needs approval")
 				}
 				return code
 			}
@@ -1062,7 +1062,7 @@ func ensureEngineForSync(ctx context.Context, cfg *config.Config, minimal bool, 
 		if minimal {
 			arrow = "->"
 		}
-		ui.Sayf(stderr, "cdx", ui.ToneOK, ui.TopicSync, "Codex updated %s %s %s", res.CodexBefore, arrow, res.CodexVersion)
+		ui.Sayf(stderr, "cdx", ui.ToneDim, ui.TopicSync, "Codex updated %s %s %s", res.CodexBefore, arrow, res.CodexVersion)
 	}
 	return 0
 }
@@ -1406,7 +1406,7 @@ func cmdStatus(ctx context.Context, cfg *config.Config, wrapperVersion string, s
 			ui.Say(stderr, "cdx", ui.ToneFail, "status", "auth session cleanup: "+fmt.Sprint(err))
 			exitCode = 1
 		} else if removed {
-			ui.Say(stderr, "cdx", ui.ToneDim, "status", "insecure-host credentials purged")
+			ui.Say(stderr, "cdx", ui.ToneDim, "status", "credentials removed: this host needs approval")
 		}
 	}()
 	client, err := orchestrator.New(orchestrator.Options{
@@ -1709,7 +1709,7 @@ func cmdAuthUpload(ctx context.Context, cfg *config.Config, stdout, stderr io.Wr
 			ui.Say(stderr, "cdx", ui.ToneFail, "auth-upload", "auth session cleanup: "+fmt.Sprint(err))
 			exitCode = 1
 		} else if removed {
-			ui.Say(stderr, "cdx", ui.ToneDim, "auth-upload", "insecure-host credentials purged")
+			ui.Say(stderr, "cdx", ui.ToneDim, "auth-upload", "credentials removed: this host needs approval")
 		}
 	}()
 	client, err := orchestrator.New(orchestrator.Options{

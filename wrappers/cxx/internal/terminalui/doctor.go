@@ -5,6 +5,7 @@ import (
 	"io"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // DoctorRow is one diagnostic in a doctor report.
@@ -12,6 +13,10 @@ type DoctorRow struct {
 	Label string
 	Tone  Tone
 	Value string
+	// Hint is this check's own Guidance step. A warning row with neither a
+	// Hint nor a report-level Hints list has nothing the operator can do, so
+	// it is drawn as muted information, never as "!" (operator rule C1).
+	Hint string
 }
 
 // DoctorReport is the structured input to PrintDoctor.
@@ -34,6 +39,35 @@ func PrintDoctor(w io.Writer, caps Caps, report DoctorReport) {
 	printDoctorCard(w, caps, report)
 }
 
+// doctorRows returns the rows as the operator reads them: a warning without a
+// Guidance step to match is information, so it takes the muted tone. The
+// result row is judged the same way.
+func doctorRows(report DoctorReport) []DoctorRow {
+	rows := make([]DoctorRow, len(report.Rows))
+	for i, row := range report.Rows {
+		if row.Tone == ToneWarn && row.Hint == "" && len(report.Hints) == 0 {
+			row.Tone = ToneDim
+		}
+		rows[i] = row
+	}
+	return rows
+}
+
+// doctorHints is the Guidance list: the report's steps, then each check's own.
+// Commands are plain text: the card never wraps them in backticks.
+func doctorHints(report DoctorReport) []string {
+	var hints []string
+	for _, hint := range report.Hints {
+		hints = append(hints, PlainInline(strings.ReplaceAll(hint, "`", "")))
+	}
+	for _, row := range report.Rows {
+		if row.Hint != "" {
+			hints = append(hints, PlainInline(strings.ReplaceAll(row.Hint, "`", "")))
+		}
+	}
+	return hints
+}
+
 func printDoctorCard(w io.Writer, caps Caps, report DoctorReport) {
 	c := newFrame(w, caps)
 	engine := strings.ToUpper(CleanInline(report.Engine))
@@ -42,16 +76,21 @@ func printDoctorCard(w io.Writer, caps Caps, report DoctorReport) {
 	}
 	brand := caps.BannerColor() + engine + caps.Palette.Reset
 	title := caps.Palette.Bold + "DOCTOR" + caps.Palette.Reset
-	header := brand + "  " + title
-	when := formatDoctorTime(report.When)
-	if when != "" {
-		when = caps.Palette.Dim + when + caps.Palette.Reset
+	header := brand + caps.Palette.Dim + "  /  " + caps.Palette.Reset + title
+	rows := doctorRows(report)
+	hints := doctorHints(report)
+	// The verdict word sits at the right of the title line, as on the launch
+	// card; the date is a muted fact further down.
+	verdictTone := report.Result.Tone
+	if verdictTone == "" {
+		verdictTone = ToneOK
 	}
+	outcome := styleTone(caps, verdictTone, toneSymbol(caps, verdictTone, false)+" "+verdictWord(verdictTone))
 
 	c.top()
-	c.line(joinSides(header, when, c.inner, caps))
+	c.line(joinSides(header, outcome, c.inner, caps))
 	passed, warnings, failed := 0, 0, 0
-	for _, row := range report.Rows {
+	for _, row := range rows {
 		switch row.Tone {
 		case ToneFail:
 			failed++
@@ -72,38 +111,53 @@ func printDoctorCard(w io.Writer, caps Caps, report DoctorReport) {
 	if failed > 0 {
 		counts = append(counts, fmt.Sprintf("%d failed", failed))
 	}
-	c.line(caps.Palette.Dim + strings.Join(counts, richSeparator(caps)) + caps.Palette.Reset)
+	if when := formatDoctorTime(report.When); when != "" {
+		counts = append(counts, "checked "+when)
+	}
+	for _, line := range packSeparatedPieces(counts, c.inner, richSeparator(caps)) {
+		c.line(caps.Palette.Dim + line + caps.Palette.Reset)
+	}
 	if report.Result.Value != "" {
-		renderToneText(c, report.Result.Tone, report.Result.Value)
+		if report.Result.Tone == ToneOK || report.Result.Tone == "" {
+			// Ready is the verdict word's tick alone (D-R1).
+			renderPlainTextLimited(c, report.Result.Value, 0)
+		} else {
+			renderToneText(c, report.Result.Tone, report.Result.Value)
+		}
 	}
 	c.divider("Checks")
 
 	labelWidth := doctorLabelWidth(report)
-	for _, row := range report.Rows {
+	for _, row := range rows {
 		printDoctorCardRow(c, caps, labelWidth, row)
 	}
 
-	if len(report.Hints) > 0 || warnings > 0 || failed > 0 {
+	if len(hints) > 0 || warnings > 0 || failed > 0 {
 		c.divider("Guidance")
-		printDoctorCardGuidance(c, caps, report)
+		printDoctorCardGuidance(c, caps, report, hints)
 	}
 	c.bottom()
 }
 
 func printDoctorCardRow(c card, caps Caps, labelWidth int, row DoctorRow) {
-	label := strings.ToUpper(CleanInline(row.Label))
+	label := CleanInline(row.Label)
 	if label == "" {
-		label = "CHECK"
+		label = "Check"
+	}
+	if first := []rune(label); unicode.IsLower(first[0]) {
+		label = string(unicode.ToUpper(first[0])) + string(first[1:])
 	}
 	label = TruncateText(label, labelWidth, caps)
 	label = PadRight(label, labelWidth)
 
+	// Sentence-case names in the muted ink, like the launch card's facts; a
+	// passing check keeps its tick, information is a muted "·".
 	symbol := styleTone(caps, row.Tone, toneSymbol(caps, row.Tone, false))
-	styledLabel := caps.Palette.Bold + label + caps.Palette.Reset
+	styledLabel := caps.Palette.Dim + label + caps.Palette.Reset
 	prefix := symbol + " " + styledLabel + "  "
 	valueWidth := c.inner - VisibleWidth(prefix)
 	if valueWidth < 8 {
-		head := symbol + " " + caps.Palette.Bold + strings.TrimSpace(label) + caps.Palette.Reset
+		head := symbol + " " + caps.Palette.Dim + strings.TrimSpace(label) + caps.Palette.Reset
 		c.line(head)
 		for _, line := range WrapText(row.Value, c.inner) {
 			c.line(line)
@@ -121,18 +175,17 @@ func printDoctorCardRow(c card, caps Caps, labelWidth int, row DoctorRow) {
 	}
 }
 
-func printDoctorCardGuidance(c card, caps Caps, report DoctorReport) {
-	if len(report.Hints) == 0 {
-		message := "No action required."
-		tone := ToneOK
+func printDoctorCardGuidance(c card, caps Caps, report DoctorReport, hints []string) {
+	if len(hints) == 0 {
 		if report.Result.Tone == ToneWarn || report.Result.Tone == ToneFail {
-			message = "Review the warning and failure rows above."
-			tone = report.Result.Tone
+			tone := report.Result.Tone
+			printDoctorCardHint(c, caps, toneSymbol(caps, tone, false), tone, "Review the warning and failure rows above.")
+			return
 		}
-		printDoctorCardHint(c, caps, toneSymbol(caps, tone, false), tone, message)
+		renderPlainText(c, "No action required.")
 		return
 	}
-	for i, hint := range report.Hints {
+	for i, hint := range hints {
 		printDoctorCardHint(c, caps, fmt.Sprintf("%d", i+1), ToneWarn, hint)
 	}
 }
@@ -178,12 +231,13 @@ func printDoctorASCII(w io.Writer, caps Caps, report DoctorReport) {
 	printDoctorASCIIText(w, width, "CHECKS")
 
 	labelWidth := doctorLabelWidth(report)
-	for _, row := range report.Rows {
+	for _, row := range doctorRows(report) {
 		printDoctorASCIIRow(w, asciiCaps, width, labelWidth, row)
 	}
 
 	printDoctorASCIIText(w, width, "GUIDANCE")
-	if len(report.Hints) == 0 {
+	hints := doctorHints(report)
+	if len(hints) == 0 {
 		tone := ToneOK
 		message := "No action required."
 		if report.Result.Tone == ToneWarn || report.Result.Tone == ToneFail {
@@ -192,7 +246,7 @@ func printDoctorASCII(w io.Writer, caps Caps, report DoctorReport) {
 		}
 		printDoctorASCIIRow(w, asciiCaps, width, labelWidth, DoctorRow{Label: "Guide", Tone: tone, Value: message})
 	} else {
-		for i, hint := range report.Hints {
+		for i, hint := range hints {
 			printDoctorASCIIRow(w, asciiCaps, width, labelWidth, DoctorRow{Label: fmt.Sprintf("Hint %d", i+1), Tone: ToneWarn, Value: hint})
 		}
 	}

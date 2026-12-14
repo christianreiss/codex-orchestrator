@@ -264,7 +264,9 @@ func TestHotkeysFollowEngineAndRemember(t *testing.T) {
 	}{
 		{"codex", "1\n", "codex", false}, {"codex", "2\n", "claude", false},
 		{"codex", "3\n", "codex", true}, {"codex", "4\n", "claude", true},
-		{"codex", "\n", "codex", false},
+		// A bare Enter takes the recommended provider (D-R2): the prompt
+		// exists to offer that choice and switching is reversible.
+		{"codex", "\n", "claude", false},
 	} {
 		u, out := chooser(t, tc.answer)
 		got, err := u.Choose(context.Background(), comparison(), tc.current, false)
@@ -335,13 +337,13 @@ func TestRememberTodayAcrossAllEnginePairs(t *testing.T) {
 	}
 }
 
-func TestRankFreshEligibleAlternativesAndKeepOriginByDefault(t *testing.T) {
+func TestRankFreshEligibleAlternativesAndPreselectTheRecommendation(t *testing.T) {
 	u, out := chooser(t, "\n")
 	c := comparison()
 	c.Grok = observation(2, 18000, time.Hour)
 	c.Kimi = observation(4, 18000, time.Hour)
 	got, err := u.Choose(context.Background(), c, "codex", false)
-	if err != nil || got.Cancel || got.Engine != "codex" || !strings.Contains(out.String(), "Recommend Grok (cgx)") || !strings.Contains(out.String(), "[8]") {
+	if err != nil || got.Cancel || got.Engine != "grok" || !strings.Contains(out.String(), "Recommend Grok (cgx)") || !strings.Contains(out.String(), "[8]") || !strings.Contains(out.String(), "(Enter: 5)") {
 		t.Fatalf("ranked menu: %+v %v %s", got, err, out)
 	}
 	c.Grok.Status = "stale"

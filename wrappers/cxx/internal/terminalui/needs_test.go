@@ -5,6 +5,9 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/charmbracelet/colorprofile"
 )
 
 // compactRecord is the rule scripts/check-terminal-ui.py enforces: a compact
@@ -124,6 +127,16 @@ func TestQuotaFillIsColouredByConsequence(t *testing.T) {
 	}
 	if line := fill(100); !strings.Contains(line, info) || strings.Contains(line, fail) || !strings.Contains(StripANSI(line), "at limit") {
 		t.Fatalf("a full window with room elsewhere is information, said in words: %q", line)
+	}
+	// Ahead of the pace is still room left: the whole fill stays primary
+	// (TD-3); pace is the tick, in both renderers.
+	basic := goldenCaps(80, false)
+	basic.NoColor, basic.TrueColor, basic.Palette = false, false, richPalette(colorprofile.ANSI256)
+	for _, c := range []Caps{caps, basic} {
+		paced := strings.Join(formatQuotaLines(c, QuotaRow{Label: "5h", Used: 70, WindowDuration: 5 * time.Hour, ResetAfter: 4 * time.Hour}, 70), "")
+		if wp := tonePalette(c, ToneWarn); strings.Contains(paced, warn) || (wp != "" && strings.Contains(paced, wp)) {
+			t.Fatalf("a fill ahead of pace must not take the warning colour: %q", paced)
+		}
 	}
 	blocked := strings.Join(formatQuotaLines(caps, QuotaRow{Label: "5h", Used: 100, NoRoom: true}, 70), "")
 	if !strings.Contains(blocked, fail) {

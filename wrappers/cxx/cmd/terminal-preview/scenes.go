@@ -49,12 +49,12 @@ func doctorFailReport(engine, prefix, version string) cdx.DoctorReport {
 	return cdx.DoctorReport{
 		Engine: prefix, When: time.Date(2026, 9, 7, 12, 0, 0, 0, time.UTC),
 		Rows: []cdx.DoctorRow{
-			{Label: "config", Tone: cdx.ToneOK, Value: "signature verified; engine " + engine},
-			{Label: "client", Tone: cdx.ToneWarn, Value: engine + " " + version + " is older than the fleet target"},
-			{Label: "auth", Tone: cdx.ToneFail, Value: "credentials rejected by the server"},
-			{Label: "api", Tone: cdx.ToneFail, Value: "https://orchestrator.example.net unreachable: connection refused"},
-			{Label: "settings", Tone: cdx.ToneWarn, Value: "local settings changed since the last fleet sync"},
-			{Label: "cron", Tone: cdx.ToneFail, Value: "no shared cxx schedule installed"},
+			{Label: "Config", Tone: cdx.ToneOK, Value: "signature verified; engine " + engine},
+			{Label: "Client", Tone: cdx.ToneWarn, Value: engine + " " + version + " is older than the fleet target"},
+			{Label: "Auth", Tone: cdx.ToneFail, Value: "credentials rejected by the server"},
+			{Label: "API", Tone: cdx.ToneFail, Value: "https://orchestrator.example.net unreachable: connection refused"},
+			{Label: "Settings", Tone: cdx.ToneWarn, Value: "local settings changed since the last fleet sync"},
+			{Label: "Cron", Tone: cdx.ToneFail, Value: "no shared cxx schedule installed"},
 		},
 		Hints: []string{
 			"Check the network, then retry `" + prefix + " doctor`.",

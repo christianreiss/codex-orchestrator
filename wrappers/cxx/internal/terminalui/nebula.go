@@ -145,10 +145,6 @@ func (n *nebula) bar(s nebulaBarSpec) string {
 	var b strings.Builder
 	for i := 0; i < width; i++ {
 		col := fill
-		if level == ToneOK && s.Elapsed >= 0 && i > tick && i < full {
-			// Ahead of the pace: the overspent stretch takes the warning colour.
-			col = n.warn
-		}
 		if s.Stale {
 			col = n.muted.Mix(n.border, 0.3)
 		}

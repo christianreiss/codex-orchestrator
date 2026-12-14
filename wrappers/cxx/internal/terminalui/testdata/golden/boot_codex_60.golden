@@ -1,6 +1,6 @@
 ╭────────────────────────────────────────────────────────╮
 │ CDX  /  CODEX                                  ✓ Ready │
-│ ✓ Managed state is current. Ready to launch.           │
+│ Managed state is current. Ready to launch.             │
 │                                                        │
 │ ws01.example.net · trusted host · gpt-6-astra/high     │
 │ 1.3K calls                                             │
@@ -13,6 +13,6 @@
 │ running here 1    hosts in the last 30 min 8           │
 │                                                        │
 │ System ─────────────────────────────────────────────── │
-│ ✓ 5 checks passed  ·  agents updated  ·  codex 0.144.1 │
-│   wrapper 0.8.0                                        │
+│ 5 checks passed  ·  agents updated  ·  codex 0.144.1   │
+│ wrapper 0.8.0                                          │
 ╰────────────────────────────────────────────────────────╯

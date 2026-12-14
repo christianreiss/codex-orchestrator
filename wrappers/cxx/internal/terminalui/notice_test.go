@@ -238,3 +238,19 @@ func TestRichNoticesShareOneCanvasWidth(t *testing.T) {
 		}
 	}
 }
+
+// T-2: routine information (another session is active, a routine update) is a
+// muted "·", never a bold "!" or a green tick.
+func TestRoutineNoticesAreMutedInformation(t *testing.T) {
+	caps := goldenCaps(80, true)
+	for _, n := range []Notice{
+		{Prefix: "cdx", Topic: TopicSession, Tone: ToneDim, Message: "another session is active; managed sync paused"},
+		{Prefix: "cdx", Topic: TopicSync, Tone: ToneDim, Message: "Codex updated 0.144.0 → 0.144.1"},
+	} {
+		out := FormatNotice(caps, n)
+		plain := StripANSI(out)
+		if !strings.Contains(plain, "· cdx") || strings.ContainsAny(plain, "!✓") || strings.Count(out, caps.Palette.Bold) > 1 { // the engine badge is the only bold
+			t.Fatalf("a routine notice must be a muted note: %q", out)
+		}
+	}
+}

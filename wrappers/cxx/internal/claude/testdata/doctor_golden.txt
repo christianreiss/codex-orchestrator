@@ -16,6 +16,6 @@ OK   SSH ENV   | session=ssh; TERM=xterm-golden; TERM_PROGRAM=golden-term
 OK   CLI       | claude=2.9.1; wrapper=1.2.3; <os>/<arch>
 GUIDANCE
 WARN HINT 1    | Install curl; Claude Code requires it.
-WARN HINT 2    | Repair recognized legacy PATH launchers with `cxx doctor --fix`; this works without API access.
+WARN HINT 2    | Repair recognized legacy PATH launchers with cxx doctor --fix; this works without API access.
 VERDICT
 FAIL RESULT    | 2 checks failed
