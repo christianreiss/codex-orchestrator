@@ -6,6 +6,7 @@
   import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
   import { createHostEnginesMutation, hostEngines } from "#lib/api/hosts.ts";
   import type { HostDetail, HostEngine } from "#lib/api/types.ts";
+  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
   import { hostEngineInfo } from "../hostEngineInfo";
   import ToggleRow from "../ToggleRow.svelte";
   import { runQuiet } from "./actions";
@@ -46,15 +47,48 @@
   const enabledAssigned = $derived(assigned.filter((engine) => $fleet.isEnabled(engine)));
   const locked = (engine: HostEngine) => mutation.isPending || (assigned.includes(engine) && enabledAssigned.length <= 1);
 
-  async function set(engine: HostEngine, enabled: boolean): Promise<void> {
+  function nextEngines(engine: HostEngine, enabled: boolean): HostEngine[] {
     const current: HostEngine[] = assigned.length ? [...assigned] : ["codex"];
-    const next = enabled ? Array.from(new Set([...current, engine])) : current.filter((item) => item !== engine);
-    if (next.length === 0) return;
-    await runQuiet(mutation.mutateAsync({ id, engines: next }));
+    return enabled ? Array.from(new Set([...current, engine])) : current.filter((item) => item !== engine);
+  }
+
+  /**
+   * Turning an engine on is one click. Turning it off asks first, because the
+   * server ends that engine's agent work on this host at once (queued
+   * messages, open conversations and their conferences), not on the next run.
+   */
+  let removal = $state<{ engine: HostEngine; resolve: () => void; reject: (err: unknown) => void } | null>(null);
+  let removalOpen = $state(false);
+  let removalError = $state<string | null>(null);
+  const removalLabel = $derived(removal ? ENGINE_META[removal.engine].label : "");
+
+  function set(engine: HostEngine, enabled: boolean): Promise<void> {
+    const next = nextEngines(engine, enabled);
+    if (next.length === 0) return Promise.resolve();
+    if (enabled) return runQuiet(mutation.mutateAsync({ id, engines: next }));
+    removalError = null;
+    removalOpen = true;
+    return new Promise((resolve, reject) => (removal = { engine, resolve, reject }));
+  }
+  async function confirmRemoval(): Promise<void> {
+    if (!removal) return;
+    removalError = null;
+    try {
+      await mutation.mutateAsync({ id, engines: nextEngines(removal.engine, false) });
+      removal.resolve();
+      removal = null;
+      removalOpen = false;
+    } catch (err) {
+      removalError = `Could not turn off ${removalLabel}: ${(err instanceof Error && err.message) || "the server returned no reason"}`;
+    }
+  }
+  function cancelRemoval(): void {
+    removal?.reject(new Error("cancelled"));
+    removal = null;
   }
 </script>
 
-<Section title="Engines" description="Changes apply on the host's next agent run or scheduled maintenance tick.">
+<Section title="Engines" description="Turning an engine on applies on the host's next run. Any change voids install commands issued before it.">
   <div>
     {#each $fleet.enabled as engine (engine)}
       <ToggleRow
@@ -63,6 +97,7 @@
         note={note(engine)}
         checked={assigned.includes(engine)}
         disabled={locked(engine)}
+        controlled
         onchange={(v) => set(engine, v)}
       />
     {/each}
@@ -73,3 +108,16 @@
     </ul>
   {/if}
 </Section>
+
+<ConfirmDialog
+  bind:open={removalOpen}
+  title={`Turn off ${removalLabel} on ${host.fqdn}?`}
+  description={`Queued messages, open conversations and conferences of ${removalLabel} agents on this host end now. The host stops running ${removalLabel} on its next run, and install commands issued before this change stop working.`}
+  confirmLabel={`Turn off ${removalLabel}`}
+  busyLabel="Turning off…"
+  destructive
+  busy={mutation.isPending}
+  error={removalError}
+  onConfirm={confirmRemoval}
+  onClose={cancelRemoval}
+/>

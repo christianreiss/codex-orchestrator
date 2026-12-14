@@ -2149,7 +2149,12 @@ test("host engine switches support all seven combinations and preserve one enabl
   const all = ["Codex", "Claude", "Grok", "Kimi Code"];
   for (const target of [["Codex", "Grok"], ["Codex"], ["Codex", "Claude"], ["Claude"], ["Claude", "Grok"], all, ["Grok"]]) {
     for (const name of target) { const control = page.getByRole("switch", { name: `${name} engine`, exact: true }); if (!await control.isChecked()) await control.click(); await expect(control).toBeChecked(); }
-    for (const name of all.filter(name => !target.includes(name))) { const control = page.getByRole("switch", { name: `${name} engine`, exact: true }); if (await control.isChecked()) await control.click(); await expect(control).not.toBeChecked(); }
+    for (const name of all.filter(name => !target.includes(name))) {
+      const control = page.getByRole("switch", { name: `${name} engine`, exact: true });
+      // Turning an engine off ends its agent work now, so it asks first.
+      if (await control.isChecked()) { await control.click(); await page.getByRole("dialog").getByRole("button", { name: `Turn off ${name}`, exact: true }).click(); }
+      await expect(control).not.toBeChecked();
+    }
     if (target.length === 1) await expect(page.getByRole("switch", { name: `${target[0]} engine`, exact: true })).toBeDisabled();
   }
   expect(writes.length).toBeGreaterThanOrEqual(7);

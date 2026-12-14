@@ -187,7 +187,23 @@ test('changing an engine keeps the switched-off assignment the host carries', as
   await page.goto('/admin/hosts/1');
   await expect(page.getByRole('switch', { name: 'Grok engine', exact: true })).toHaveCount(0);
   await page.getByRole('switch', { name: 'Claude engine', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Turn off Claude on workstation.example.test?' }).getByRole('button', { name: 'Turn off Claude', exact: true }).click();
   await expect.poll(() => writes.find(w => w.path === '/admin/hosts/1/engines')?.value).toEqual({ engines: ['codex', 'grok', 'kimi'] });
+});
+
+test('turning an engine off asks first and a cancel leaves it on; turning one on is one click', async ({ page }) => {
+  // Turning an engine off ends its agent work on the host at once, not on the next run.
+  const { writes } = await fixture(page);
+  await page.goto('/admin/hosts/1');
+  const claude = page.getByRole('switch', { name: 'Claude engine', exact: true });
+  await claude.click();
+  const dialog = page.getByRole('dialog', { name: 'Turn off Claude on workstation.example.test?' });
+  await expect(dialog).toContainText('Queued messages, open conversations and conferences of Claude agents on this host end now.');
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(claude).toHaveAttribute('aria-checked', 'true');
+  expect(writes.filter(w => w.path === '/admin/hosts/1/engines')).toEqual([]);
+  await expect(page.getByText("Turning an engine on applies on the host's next run.", { exact: false })).toBeVisible();
 });
 
 test('turning VIP on names both effects and asks first; a cancel leaves it off', async ({ page }) => {
