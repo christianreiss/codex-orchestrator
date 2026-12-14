@@ -27,7 +27,7 @@ export function accountsSignal(accounts: readonly ProviderAccount[], isEnabled: 
   return { attention: listed.length, renew };
 }
 
-/** Claude banked resets of switched-on engines: resets expiring within 10 days (and the soonest of those ends), and grants the server advises using now. */
+/** Claude banked resets of switched-on engines: resets expiring within 10 days (and the soonest of those ends), and resets the server advises using now. */
 export function resetsSignal(accounts: readonly ProviderAccount[], isEnabled: (engine: Engine) => boolean, now = Date.now()) {
   let expiring = 0;
   let useNow = 0;
@@ -40,7 +40,8 @@ export function resetsSignal(accounts: readonly ProviderAccount[], isEnabled: (e
         expiring += grant.resets_left;
         first = Math.min(first, end);
       }
-      if (grant.advice?.state === "use_now") useNow += 1;
+      // Resets, not grants: one grant can hold several, and Accounts counts resets (OVERVIEW-14).
+      if (grant.advice?.state === "use_now") useNow += grant.resets_left;
     }
   }
   return { expiring, useNow, firstExpiry: Number.isFinite(first) ? new Date(first).toISOString() : null };

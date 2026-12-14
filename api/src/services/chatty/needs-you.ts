@@ -167,7 +167,7 @@ export function resetsSignal(rows: readonly unknown[], enabledEngines: readonly 
         expiring += left;
         first = Math.min(first, end);
       }
-      if (obj(g.advice).state === 'use_now') useNow += 1;
+      if (obj(g.advice).state === 'use_now') useNow += left;
     }
   }
   return { expiring, useNow, firstExpiry: Number.isFinite(first) ? new Date(first).toISOString() : null };
