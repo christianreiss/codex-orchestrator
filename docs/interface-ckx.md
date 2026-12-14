@@ -753,6 +753,9 @@ and reject controls requiring exact telemetry instead of inventing values.
 
 - No idle push: a message to an idle interactive Kimi session waits until the
   next prompt or turn end (shown as delivery timing `after_turn`).
+  The console still reads such a session as Ready (its receiver heartbeats while
+  idle); the wording "Ready · reads at the next prompt" is recorded in
+  `docs/engine-parity.md` and waits for a check against a live Kimi session.
 - No OS sandbox exists in Kimi; posture projects only `default_permission_mode`
   and `[[permission.rules]]`.
 - Gateway surface disabled by default (see Identity); no native stream-json usage or stop reason.
