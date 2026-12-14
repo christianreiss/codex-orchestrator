@@ -132,7 +132,6 @@ describe('SetupStatusService', () => {
       'auth_codex',
       'fleet_defaults',
       'first_host',
-      'first_sync',
       'server_cleanup',
     ]);
     expect(status.next_actions.find((action) => action.id === 'fleet_defaults')).toEqual({
@@ -163,11 +162,23 @@ describe('SetupStatusService', () => {
     expect(status.canonical_auth.grok).toBe(false);
   });
 
-  it('falls back to configured engines when the wizard answer is empty', async () => {
+  it('treats an empty wizard answer as "no engines yet" and asks for no credential', async () => {
     const db = installation({ versions: [wizardRow([])] });
     const status = await service(db, { DEFAULT_HOST_ENGINES: 'codex,claude' }).status();
 
-    expect(status.default_engines).toEqual(['codex', 'claude']);
+    expect(status.default_engines).toEqual([]);
+    expect(status.next_actions.filter((action) => action.id.startsWith('auth_'))).toEqual([]);
+    expect(status.next_actions.map((action) => action.id)).toContain('fleet_defaults');
+  });
+
+  it('labels the sign-in action in the operator vocabulary', async () => {
+    const status = await service(installation(), { DEFAULT_HOST_ENGINES: 'codex' }).status();
+    expect(status.next_actions.find((action) => action.id === 'auth_codex')?.label).toBe('Sign in to Codex');
+  });
+
+  it('names the fix in the origin mismatch warning', async () => {
+    const status = await service(installation(), { PUBLIC_BASE_URL: 'https://console.example.org' }).status('https://other.example.org');
+    expect(status.warnings.find((warning) => warning.startsWith('Browser origin'))).toContain('bin/install.sh --only urls');
   });
 
   it('marks fleet defaults complete only for a Codex client config row', async () => {
@@ -326,7 +337,8 @@ describe('SetupStatusService', () => {
     const memory = installation({ versions: rows }, { rowsPerTable: 10 });
     const status = await service(memory).status();
     expect(status.checks.at(-1)).toMatchObject({ id: 'capacity', ok: false, critical: false, detail: expect.stringContaining('8 of 10 rows in versions') });
-    expect(status.warnings).toContainEqual(expect.stringMatching(/^Record limit 80 % used/));
+    // One fact once: the check row carries it, not a second warning.
+    expect(status.warnings.some((warning) => warning.startsWith('Record limit'))).toBe(false);
     expect((await service(memory).readiness()).checks.map((check) => check.id)).not.toContain('capacity');
   });
 

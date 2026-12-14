@@ -19,6 +19,7 @@
   import { Alert, AlertDescription, AlertTitle } from "#lib/components/ui/alert/index.ts";
   import { agentsApi } from "#lib/api/agents.ts";
   import StepQueryState from "./StepQueryState.svelte";
+  import { resolve } from "$app/paths";
   import type { AgentPolicyComposition } from "#lib/api/types.ts";
 
   const qc = useQueryClient();
@@ -30,6 +31,10 @@
 
   const composition = $derived(doc.data?.builder_state ?? null);
   const modules = $derived(composition?.enabled_modules ?? []);
+  /** The builder's own names, so this list and Library › Agent rules agree. */
+  const moduleLabels = $derived(
+    new Map((doc.data?.builder_catalog?.modules ?? []).map((item) => [item.id, item.label] as const)),
+  );
 
   let houseRules = $state("");
   let loaded = false;
@@ -93,7 +98,7 @@
         <p class="text-body font-medium">Active modules</p>
         <div class="flex flex-wrap gap-1.5">
           {#each modules as id (id)}
-            <Badge variant="secondary" class="font-normal">{id.replace(/_/g, " ")}</Badge>
+            <Badge variant="secondary" class="font-normal">{moduleLabels.get(id) ?? id.replace(/_/g, " ")}</Badge>
           {/each}
         </div>
       </div>
@@ -109,7 +114,7 @@
       />
       <p class="text-body-sm text-muted-foreground">
         Appended to the policy every host receives. Leave blank to keep the default as-is;
-        the full builder lives on the Instructions page.
+        the full builder lives in <a href={resolve("library/agent-rules")} class="underline underline-offset-4">Library › Agent rules</a>.
       </p>
     </div>
   {/if}

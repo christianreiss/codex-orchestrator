@@ -128,6 +128,31 @@ test("password reset uses the authentication frame at phone width", async ({ pag
   await expectNoSeriousAxeFindings(page);
 });
 
+test("an expired reset link hides the form and offers a real link to a new one", async ({ page }) => {
+  await signedOut(page);
+  await page.route("**/admin/auth/password/reset", (route) =>
+    route.request().method() === "POST"
+      ? route.fulfill({ status: 409, json: { status: "error", code: "reset_token_invalid", message: "Reset token is invalid or expired" } })
+      : route.fallback(),
+  );
+  await page.goto("/admin/password/reset?token=old");
+  await page.getByLabel("New password", { exact: true }).fill("a-long-enough-password");
+  await page.getByLabel("Confirm new password").fill("a-long-enough-password");
+  await page.getByRole("button", { name: "Reset password" }).click();
+  await expect(page.getByText(/reset link has expired/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Reset password" })).toHaveCount(0);
+  await page.getByRole("link", { name: "Request a new link" }).click();
+  await expect(page).toHaveURL(/\/admin\/login\?reset=1$/);
+  await expect(page.getByRole("heading", { name: "Reset password", level: 1 })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Send reset link" })).toBeVisible();
+});
+
+test("a deep link signed out returns to the same page after sign-in", async ({ page }) => {
+  await signedOut(page);
+  await page.goto("/admin/hosts/12?tab=sync#log");
+  await expect(page).toHaveURL(/\/admin\/login\?next=%2Fhosts%2F12%3Ftab%3Dsync%23log$/);
+});
+
 for (const theme of ["light", "dark", "system"] as const) {
   for (const width of [320, 390, 768, 1440, 1920]) {
     test(`authentication frame reflows ${theme} ${width}`, async ({ page }, testInfo) => {

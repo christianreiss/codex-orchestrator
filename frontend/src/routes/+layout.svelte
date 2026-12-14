@@ -138,8 +138,11 @@
       if (!state.enforced && currentPath !== "/setup") {
         void goto(resolve("setup"), { replace: true });
       } else if (!state.loading && state.enforced && !state.authenticated && !isStandalone) {
-        const connectorReturn = currentPath === "/connectors" && window.location.search ? `?next=${encodeURIComponent(currentPath + window.location.search)}` : "";
-        void goto(resolve(`login${connectorReturn}`), { replace: true });
+        // Every deep link comes back after sign-in; the login page's own guard
+        // keeps `next` to a single-slash base-relative path.
+        const target = currentPath + window.location.search + window.location.hash;
+        const returnTo = currentPath === "/" || currentPath === "/dashboard" ? "" : `?next=${encodeURIComponent(target)}`;
+        void goto(resolve(`login${returnTo}`), { replace: true });
       } else if (!state.loading && state.authenticated && !isStandalone && actorId !== null && !checkingSetup && !setupRedirected(actorId)) {
         // Check first-run setup in the background: infrastructure probes must
         // not hold up authenticated pages. Remember successful checks once per

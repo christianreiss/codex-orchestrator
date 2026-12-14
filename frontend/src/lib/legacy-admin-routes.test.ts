@@ -12,7 +12,11 @@ describe("legacy admin destinations", () => {
     assert.equal(settingsLegacyTarget(q("tab=engines")), "/engines");
     assert.equal(settingsLegacyTarget(q("tab=fleet-policy")), "/settings");
     assert.equal(settingsLegacyTarget(q("tab=claude-config")), "/engines#claude-client");
-    assert.equal(settingsLegacyTarget(q("tab=availability")), "/api-keys");
+    assert.equal(settingsLegacyTarget(q("tab=availability")), "/api-keys?tab=routing#service-availability");
+    assert.equal(settingsLegacyTarget(q("tab=general")), "/api-keys?tab=routing#service-availability");
+    assert.equal(settingsLegacyTarget(q(), "#api-state"), "/api-keys?tab=routing#api-state");
+    assert.equal(settingsLegacyTarget(q(), "#claude-engine"), "/api-keys?tab=routing#claude-engine");
+    assert.equal(settingsLegacyTarget(q(), "#openai-engine"), "/api-keys?tab=routing#backend-settings");
     assert.equal(settingsLegacyTarget(q(), "#log-retention"), "/settings#retention");
     // Current rows are resolved by the page, not redirected.
     assert.equal(settingsLegacyTarget(q(), "#auto-update"), null);

@@ -88,7 +88,7 @@ test('override badges link to Hosts and say when every host follows a setting', 
 test('legacy settings bookmarks redirect to their new section', async ({ page }) => {
   const shared = state(); await fixture(page, shared);
   await page.goto('/admin/settings?tab=fleet-policy'); await expect(page).toHaveURL(/\/admin\/settings$/);
-  await page.goto('/admin/settings?tab=general'); await expect(page).toHaveURL(/\/admin\/api-keys$/);
+  await page.goto('/admin/settings?tab=general'); await expect(page).toHaveURL(/\/admin\/api-keys\?tab=routing#service-availability$/);
   await page.goto('/admin/settings#log-retention'); await expect(page).toHaveURL(/\/admin\/settings(\?group=retention)?#retention$/);
 });
 test('immediate controls save, reload and recover after failure', async ({ page }) => {

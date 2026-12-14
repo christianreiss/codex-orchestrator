@@ -177,7 +177,8 @@ export class SetupStatusService {
     const ownerCreated = users.length > 0;
     const syncedHosts = hostRows.filter((row) => Boolean(row.codex || row.claude || row.grok || row.kimi)).length;
     const configuredEngines = parseEnginesInput(this.env.DEFAULT_HOST_ENGINES, [ENGINE_CODEX]);
-    const chosenEngines = wizard.engines && wizard.engines.length > 0 ? wizard.engines : configuredEngines;
+    // `[]` is an answer ("no engines yet"): it asks for no credential. Only `null` (never asked) falls back to the env default.
+    const chosenEngines = wizard.engines ?? configuredEngines;
     // Engines switched off fleet-wide are neither offered as defaults nor
     // reported as setup work still to do.
     const fleet = await whenDb(() => readFleetEngineState(this.db), ALL_ENGINES_ENABLED);
@@ -185,17 +186,16 @@ export class SetupStatusService {
     const defaultEngines = usableEngines.length > 0 ? usableEngines : chosenEngines;
     const warnings: string[] = [];
     if (publicBaseUrl && requestOrigin && normalizeOrigin(requestOrigin) !== normalizeOrigin(publicBaseUrl)) {
-      warnings.push(`Browser origin ${normalizeOrigin(requestOrigin)} differs from PUBLIC_BASE_URL ${normalizeOrigin(publicBaseUrl)}.`);
+      warnings.push(`Browser origin ${normalizeOrigin(requestOrigin)} differs from PUBLIC_BASE_URL ${normalizeOrigin(publicBaseUrl)}. Open the console at PUBLIC_BASE_URL, or run bin/install.sh --only urls (public URL) or --only tls (proxy networks).`);
     }
     const capacity = ownerStateWarnings(owner.state.snapshot(), owner.state.limits);
-    warnings.push(...capacity.map((warning) => `Record limit ${warning.text}`));
     if (!ownerCreated) warnings.push('The first-owner claim is open. Do not expose this installation publicly until an owner is created.');
 
     const nextActions = [
       ...defaultEngines.filter((engine) => fleet[engine]).map((engine) => ({
         id: `auth_${engine}`,
         complete: ({ codex: codexAuth, claude: claudeAuth, grok: grokAuth, kimi: kimiAuth })[engine] === 'verified',
-        label: `Seed canonical ${ENGINE_LABELS[engine]} authentication`,
+        label: `Sign in to ${ENGINE_LABELS[engine]}`,
         // The wizard's auth step, not /admin/api-keys — that page manages proxy
         // bearer keys and has never had any canonical-auth UI, so this link
         // used to send the operator somewhere the task could not be done.
@@ -208,7 +208,6 @@ export class SetupStatusService {
         href: '/admin/setup?step=defaults',
       },
       { id: 'first_host', complete: hostRows.length > 0, label: 'Register the first host', href: '/admin/hosts?dialog=new-host' },
-      { id: 'first_sync', complete: syncedHosts > 0, label: 'Confirm the first successful host sync', href: '/admin/hosts' },
       // On from the start on new installations; an upgraded one decides for itself.
       ...([{
         id: 'server_cleanup',
