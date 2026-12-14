@@ -32,9 +32,13 @@ export function feedbackRow(r: FeedbackItem): ReportRow {
     id: r.id,
     title: r.title,
     badges: [
-      { label: r.priority, variant: r.priority === "critical" ? "destructive" : r.priority === "high" ? "warning" : "outline" },
+      // Priority only when it asks for attention; version, review and delivery are
+      // machine states that settle on the next check. Only a publication that needs
+      // the operator (reconcile it or check it again) is worth a chip.
+      ...(r.priority === "critical" || r.priority === "high" ? [{ label: r.priority, variant: r.priority === "critical" ? ("destructive" as const) : ("warning" as const) }] : []),
       { label: r.type },
-      ...(r.pipeline ? [{ label: r.pipeline.version_state }, { label: humanize(r.pipeline.review_state) }, { label: humanize(r.pipeline.delivery_state) }] : []),
+      ...(r.pipeline?.delivery_state === "uncertain" ? [{ label: "Needs reconcile", variant: "warning" as const }] : []),
+      ...(r.pipeline?.delivery_state === "failed" ? [{ label: "Check failed", variant: "warning" as const }] : []),
       { label: humanize(r.status), variant: r.status === "resolved" ? "success" : "secondary" },
     ],
     meta: r.component,

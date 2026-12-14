@@ -15,7 +15,7 @@
 {#if check}
   <section aria-label="GitHub review" class="space-y-2 border-y py-4">
     <h4 class="text-body font-semibold">GitHub review</h4>
-    <p class="text-body-sm">Version: {check.version_state} · Review: {humanize(check.review_state)} · Delivery: {humanize(check.delivery_state)}</p>
+    <p class="text-body-sm">Version: {humanize(check.version_state)} · Review: {humanize(check.review_state)} · Delivery: {humanize(check.delivery_state)}</p>
     {#if check.reason}<p class="whitespace-pre-wrap break-words text-body-sm">{check.reason}</p>{/if}
     {#if check.github_url}<a class="break-all text-body-sm underline" href={check.github_url} target="_blank" rel="noreferrer">{check.delivery_state === 'sent' ? 'Confirmed publication' : 'Related issue'}: {check.github_url}</a>{/if}
     {#if check.checked_at}<p class="text-body-sm">AI review <Timestamp value={check.checked_at} /></p>{/if}

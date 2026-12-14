@@ -20,6 +20,7 @@
   import RowActions from "#lib/components/data-table/RowActions.svelte";
   import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
   import NewProjectDialog from "#lib/components/projects/NewProjectDialog.svelte";
+  import ModuleOffNotice from "#lib/components/feedback/ModuleOffNotice.svelte";
   import ProjectSettingsSheet from "#lib/components/projects/ProjectSettingsSheet.svelte";
   import { PROJECT_SORTS, visibleProjects, type ProjectSort } from "#lib/components/projects/project-list.ts";
   import { SimpleSelect } from "#lib/components/ui/select/index.ts";
@@ -145,7 +146,10 @@
     {/snippet}
   </Toolbar>
 
-  <div class:opacity-60={!enabled}>
+  {#if stateQuery.data && !enabled}
+    <ModuleOffNotice>Project coordination is off. Agents cannot create or update projects; the list stays readable. Turn it on with the switch above.</ModuleOffNotice>
+  {/if}
+  <div>
     <DataTable
       items={listQuery.data ? rows : undefined}
       loading={listQuery.isLoading}

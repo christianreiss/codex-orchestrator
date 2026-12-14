@@ -15,6 +15,7 @@
   import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.ts";
   import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
   import ProjectTabsNav from "#lib/components/projects/ProjectTabsNav.svelte";
+  import ProjectModuleNotice from "#lib/components/projects/ProjectModuleNotice.svelte";
   import ProjectAboutSheet from "#lib/components/projects/ProjectAboutSheet.svelte";
   import { ApiError } from "#lib/api/client.ts";
   import { archiveProject, deleteProject, fetchProjectSummary, projectKeys, unarchiveProject } from "#lib/api/projects.ts";
@@ -61,11 +62,10 @@
   const about = $derived((project?.about ?? {}) as Record<string, unknown>);
   const title = $derived(typeof about.title === "string" && about.title ? about.title : slug);
   const blurb = $derived(typeof about.description === "string" ? about.description : "");
-  const counts = $derived({
-    board: project?.counts?.open_todos,
-    documents: (project?.counts?.notes ?? 0) + (project?.counts?.files ?? 0),
-    reports: project?.feedback_by_type?.status_open ?? undefined,
-  });
+  // Only a count the operator has to act on earns a tab badge: open reports.
+  const counts = $derived({ reports: project?.feedback_by_type?.status_open ?? undefined });
+  const tab = $derived(page.url.pathname.split("/").at(-1) ?? "");
+  const offModule = $derived(tab === "board" ? "board" : tab === "slop" ? "slop" : tab === "changelog" ? "changelog" : null);
 </script>
 
 <PageShell {title} width="wide" description={blurb || (slug !== title ? slug : undefined)}>
@@ -98,7 +98,9 @@
   <ProjectTabsNav {slug} {counts} />
 
   <section aria-labelledby="project-section-heading" class="min-w-0 space-y-4">
-    <h2 id="project-section-heading" class="text-base font-semibold">{section}</h2>
+    <!-- The selected tab already names the section; the heading stays for screen readers. -->
+    <h2 id="project-section-heading" class="sr-only">{section}</h2>
+    {#if offModule}{#key offModule}<ProjectModuleNotice module={offModule} />{/key}{/if}
     {@render children?.()}
   </section>
 </PageShell>

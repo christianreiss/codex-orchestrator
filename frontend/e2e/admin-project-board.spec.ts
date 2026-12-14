@@ -82,3 +82,17 @@ test("card actions menu works from the keyboard on a held card", async ({ page }
   await expect(page.getByRole("dialog").getByLabel("Title", { exact: true })).toHaveValue("Capture baseline");
   expect(errors).toEqual([]);
 });
+
+test("a claim whose holder is gone is a warning with a visible Force release; over-WIP stays quiet", async ({ page }) => {
+  await serve(page);
+  await page.goto(BOARD);
+  const held = cardArticle(page, "Capture baseline");
+  await expect(held.getByText(/not connected/)).toBeVisible();
+  await expect(held.getByRole("button", { name: "Force release", exact: true })).toBeVisible();
+  // A card nobody holds has nothing to release.
+  await expect(cardArticle(page, "Refresh runner image").getByRole("button", { name: "Force release", exact: true })).toHaveCount(0);
+  // The Coding column is over its limit, but the limit is advisory: its count is not drawn as an error.
+  const count = page.getByText(/^\d+\/\d+$/).first();
+  await expect(count).toBeVisible();
+  await expect(count).not.toHaveClass(/destructive/);
+});

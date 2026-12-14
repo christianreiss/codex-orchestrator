@@ -161,6 +161,8 @@ export interface ChangelogEntry {
   created_at: string;
   updated_at: string;
   score?: number;
+  /** Number and title of the card `card_id` names; only the cross-project timeline fills it. */
+  card?: { number: number; title: string } | null;
 }
 
 export interface ChangelogListResponse {

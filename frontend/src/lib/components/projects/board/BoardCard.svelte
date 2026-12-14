@@ -5,6 +5,7 @@
   import { Button } from "#lib/components/ui/button/index.ts";
   import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.ts";
   import MoreHorizontal from "@lucide/svelte/icons/more-horizontal";
+  import Ban from "@lucide/svelte/icons/ban";
   import type { BoardCard, BoardColumn } from "#lib/api/types.ts";
 
   type Props = {
@@ -23,10 +24,12 @@
       ? [card.claim.username, card.claim.host].filter(Boolean).join(" on ")
       : null,
   );
+  // Only a claim whose holder is gone needs the operator: the others release by themselves.
+  const notConnected = $derived(held && card.claim?.ownership_state === "uncertain");
   const targets = $derived(columns.filter((column) => column.id !== card.column?.id));
 
   const waiting = $derived(card.waiting_on ?? []);
-  // A due date only earns attention when it is close or past.
+  // A due date only earns attention once it is past.
   const dueState = $derived.by(() => {
     if (!card.due_at) return null;
     const due = Date.parse(card.due_at);
@@ -74,7 +77,8 @@
   </div>
 
   {#if card.blocked_reason}
-    <p class="mt-2 text-body-sm text-destructive">{card.blocked_reason}</p>
+    <!-- The agents that own the card handle a block; the operator only reads why. -->
+    <p class="mt-2 flex items-start gap-1.5 text-body-sm text-muted-foreground"><Ban class="mt-0.5 size-3.5 shrink-0" aria-hidden="true" /><span class="min-w-0 break-words">{card.blocked_reason}</span></p>
   {/if}
 
   {#if waiting.length > 0}
@@ -88,19 +92,20 @@
       <Badge variant="outline">{label}</Badge>
     {/each}
     {#if card.due_at}
-      <Badge variant={dueState === "overdue" ? "destructive" : dueState === "soon" ? "default" : "outline"}>
+      <Badge variant={dueState === "overdue" ? "destructive" : "outline"}>
         <span>due <Timestamp value={card.due_at} /></span>
       </Badge>
     {/if}
     {#if held}
       <!-- A holder whose process is gone does not release by itself: that is what
            tells an operator whether to wait or to force a release. -->
-      <Badge variant="secondary">
+      <Badge variant={notConnected ? "warning" : "secondary"}>
         <span>
           {card.claim?.role ?? "held"} · {holder}
-          {#if card.claim?.ownership_state === "uncertain"}· not connected{/if}
+          {#if notConnected}· not connected{/if}
         </span>
       </Badge>
+      {#if notConnected}<Button variant="outline" size="sm" class="h-6 px-2 text-caption" onclick={onRelease}>Force release</Button>{/if}
     {:else if card.claim?.release_reason}
       <span class="text-caption text-muted-foreground">{card.claim.release_reason}</span>
     {/if}

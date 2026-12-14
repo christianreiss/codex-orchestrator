@@ -37,8 +37,9 @@
   const versionState = $derived(f.version);
   const reviewState = $derived(f.review);
   const deliveryState = $derived(f.delivery);
+  // The default view lists open reports; choosing anything else counts as a filter.
   function clearFilters() {
-    Object.assign(f, { q: "", status: "", type: "", priority: "", component: "", version: "", review: "", delivery: "" });
+    Object.assign(f, { q: "", status: "open", type: "", priority: "", component: "", version: "", review: "", delivery: "" });
     offset = 0;
   }
   let offset = $state(0);
@@ -51,7 +52,10 @@
     query: search || undefined, status: status || undefined, type: type || undefined,
     priority: priority || undefined, component: component || undefined, limit: PAGE, offset,
   });
-  const filtered = $derived(Boolean(search || status || type || priority || component || versionState || reviewState || deliveryState));
+  const filtered = $derived(Boolean(search || status !== "open" || type || priority || component || versionState || reviewState || deliveryState));
+  const nothingOpen = $derived(status === "open" && !search && !type && !priority && !component && !versionState && !reviewState && !deliveryState);
+  let moreOpen = $state(false);
+  const showMore = $derived(moreOpen || Boolean(versionState || reviewState || deliveryState));
   // A new filter always starts at the first page.
   $effect(() => { void [search, status, type, priority, component, versionState, reviewState, deliveryState]; offset = 0; });
 
@@ -59,6 +63,9 @@
   const listQuery = createQuery(
     () => ({ queryKey: feedbackKeys.list(listFilters), queryFn: () => feedbackApi.list(listFilters) }),
   );
+  // The same query as the top-bar chip, so the two numbers always agree.
+  const summaryQuery = createQuery(() => ({ queryKey: [...feedbackKeys.summary], queryFn: () => feedbackApi.summary() }));
+  const openCount = $derived(nothingOpen && summaryQuery.data ? `${summaryQuery.data.open} open` : undefined);
   const enabled = $derived(stateQuery.data?.enabled ?? false);
   const refresh = () => qc.invalidateQueries({ queryKey: feedbackKeys.all });
 
@@ -97,14 +104,18 @@
 
   <FeedbackSettings {canManage} reportingEnabled={enabled} />
 
-  <Toolbar bind:search={f.q} searchPlaceholder="Search reports" filtersActive={filtered} onClearFilters={clearFilters}>
+  <Toolbar bind:search={f.q} searchPlaceholder="Search reports" count={openCount} filtersActive={filtered} onClearFilters={clearFilters}>
     {#snippet filters()}
       <FilterSelect label="Filter status" bind:value={f.status} options={feedbackStatuses} allLabel="All statuses" />
       <FilterSelect label="Filter type" bind:value={f.type} options={feedbackTypes} allLabel="All types" />
       <FilterSelect label="Filter priority" bind:value={f.priority} options={feedbackPriorities} allLabel="All priorities" />
-      <FilterSelect label="Filter version" bind:value={f.version} options={["old_version", "recent", "unknown"]} allLabel="All versions" />
-      <FilterSelect label="Filter review" bind:value={f.review} options={["pending", "needs_retest", "new", "known", "fixed", "discarded", "unclear"]} allLabel="All reviews" />
-      <FilterSelect label="Filter delivery" bind:value={f.delivery} options={["local", "pending", "sent", "uncertain", "failed"]} allLabel="All delivery states" />
+      <Button variant={deliveryState === "uncertain" ? "secondary" : "outline"} size="sm" aria-pressed={deliveryState === "uncertain"} onclick={() => (f.delivery = deliveryState === "uncertain" ? "" : "uncertain")}>Needs reconcile</Button>
+      <Button variant="ghost" size="sm" aria-expanded={showMore} onclick={() => (moreOpen = !showMore)}>{showMore ? "Fewer filters" : "More filters"}</Button>
+      {#if showMore}
+        <FilterSelect label="Filter version" bind:value={f.version} options={["old_version", "recent", "unknown"]} allLabel="All versions" />
+        <FilterSelect label="Filter review" bind:value={f.review} options={["pending", "needs_retest", "new", "known", "fixed", "discarded", "unclear"]} allLabel="All reviews" />
+        <FilterSelect label="Filter delivery" bind:value={f.delivery} options={["local", "pending", "sent", "uncertain", "failed"]} allLabel="All delivery states" />
+      {/if}
       <Input bind:value={f.component} placeholder="Component" aria-label="Filter component" class="w-36" />
     {/snippet}
   </Toolbar>
@@ -120,6 +131,8 @@
         onSelect={select}
         {filtered}
         onClearFilters={clearFilters}
+        {nothingOpen}
+        onShowAll={() => (f.status = "")}
         emptyTitle="No reports yet"
         emptyDescription={enabled ? "Agents and administrators can file reports here." : "Agent reporting is off. Existing reports stay available."}
       >

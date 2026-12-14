@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { afterEach, describe, it } from "node:test";
 
+import type { ChangesPage } from "./logs";
 import type { AdminAuditLogRow, HostFqdnSummary } from "./types";
 
 // `logs.ts` reaches the network only through the real `./client`, so `fetch` is
@@ -18,7 +19,7 @@ registerHooks({
 // import needs the ".ts" extension that TypeScript rejects on a static import;
 // hiding it behind a variable keeps both happy. Types come from the cast.
 const logsModule: string = "./logs.ts";
-const { buildHostLabelMap, eventLogsQuery, hostsForLogsQuery } = (await import(
+const { buildHostLabelMap, changesQuery, hostsForLogsQuery } = (await import(
   logsModule
 )) as typeof import("./logs");
 
@@ -54,35 +55,34 @@ afterEach(() => {
   globalThis.fetch = realFetch;
 });
 
-describe("eventLogsQuery", () => {
-  it("requests and keys the default limit", async () => {
-    const urls = captureFetch({ status: "ok", data: { logs: [eventRow] } });
-    const options = eventLogsQuery();
+describe("changesQuery", () => {
+  const filter = { q: "", host: "all", window: "all", prefix: "", page: 1, pageSize: 50 };
 
-    assert.deepEqual(options.queryKey, ["logs", "events", { limit: 200 }]);
-    assert.deepEqual(await queryFnOf<AdminAuditLogRow[]>(options)(), [eventRow]);
-    assert.deepEqual(urls, ["/admin/logs?limit=200"]);
+  it("asks the server for the page and leaves default filters out", async () => {
+    const urls = captureFetch({ status: "ok", data: { logs: [eventRow], total: 9, action_groups: [{ value: "host", count: 9 }], oldest_at: "2026-01-01T00:00:00Z" } });
+    const page = await queryFnOf<ChangesPage>(changesQuery(filter))();
+
+    assert.deepEqual(urls, ["/admin/logs?limit=50&offset=0"]);
+    assert.deepEqual(page, { rows: [eventRow], total: 9, actionGroups: [{ value: "host", count: 9 }], oldestAt: "2026-01-01T00:00:00Z" });
   });
 
-  it("requests and keys an explicit limit", async () => {
+  it("sends filters and the page offset, so older entries are found by the server", async () => {
     const urls = captureFetch({ status: "ok", data: { logs: [] } });
-    const options = eventLogsQuery(50);
+    await queryFnOf<ChangesPage>(changesQuery({ q: "needle", host: "system", window: "7d", prefix: "host", page: 3, pageSize: 50 }))();
 
-    assert.deepEqual(options.queryKey, ["logs", "events", { limit: 50 }]);
-    assert.deepEqual(await queryFnOf<AdminAuditLogRow[]>(options)(), []);
-    assert.deepEqual(urls, ["/admin/logs?limit=50"]);
+    assert.deepEqual(urls, ["/admin/logs?limit=50&offset=100&q=needle&host=system&window=7d&prefix=host"]);
   });
 
-  it("yields [] for a non-array logs value", async () => {
+  it("keys the query by every filter", () => {
+    assert.notDeepEqual(changesQuery(filter).queryKey, changesQuery({ ...filter, window: "7d" }).queryKey);
+    assert.notDeepEqual(changesQuery(filter).queryKey, changesQuery({ ...filter, page: 2 }).queryKey);
+  });
+
+  it("tolerates a non-array logs value and a null body", async () => {
     captureFetch({ status: "ok", data: { logs: "none" } });
-
-    assert.deepEqual(await queryFnOf<AdminAuditLogRow[]>(eventLogsQuery())(), []);
-  });
-
-  it("yields [] for a null body", async () => {
+    assert.deepEqual((await queryFnOf<ChangesPage>(changesQuery(filter))()).rows, []);
     captureFetch(null);
-
-    assert.deepEqual(await queryFnOf<AdminAuditLogRow[]>(eventLogsQuery())(), []);
+    assert.deepEqual((await queryFnOf<ChangesPage>(changesQuery(filter))()).rows, []);
   });
 });
 

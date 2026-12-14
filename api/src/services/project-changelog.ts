@@ -53,6 +53,8 @@ export interface ChangelogEntryView {
   created_at: string;
   updated_at: string;
   score?: number;
+  /** The card's number and title; only the admin cross-project timeline fills it. */
+  card?: { number: number; title: string } | null;
 }
 
 export interface ChangelogActor {
@@ -259,13 +261,22 @@ export class ProjectChangelogService {
     };
   }
 
+  /** Adds the card number and title that `card_id` names, so a timeline can show "#12 Title" instead of an id. */
+  private withCards(entries: ChangelogEntryView[]): ChangelogEntryView[] {
+    const cards = this.snapshot().table('coordProjectCards');
+    return entries.map((entry) => {
+      const card = entry.card_id ? cards.get(entry.card_id) : undefined;
+      return { ...entry, card: card ? { number: card.cardNumber, title: card.title } : null };
+    });
+  }
+
   /** Cross-project listing for the admin timeline. */
   async listFleet(
     raw: ChangelogSearchOptions = {},
   ): Promise<{ entries: ChangelogEntryView[]; next_before_id: number | null }> {
     if (str(raw.query)) {
       const found = await this.search({ ...raw, preview: raw.preview ?? true });
-      return { entries: found.entries, next_before_id: null };
+      return { entries: this.withCards(found.entries), next_before_id: null };
     }
     const projectId = raw.slug ? (await this.projects._resolveProject(raw.slug)).id : null;
     const opts = this.normalizeListOptions(raw);
@@ -273,7 +284,7 @@ export class ProjectChangelogService {
     const rows = await this.listRows(projectId, opts, limit);
     const slugs = await this.projectSlugs(rows.map((r) => r.projectId));
     return {
-      entries: rows.map((row) => this.view(row, slugs.get(row.projectId) ?? '', raw.preview ?? true)),
+      entries: this.withCards(rows.map((row) => this.view(row, slugs.get(row.projectId) ?? '', raw.preview ?? true))),
       next_before_id: rows.length === limit ? rows[rows.length - 1]!.id : null,
     };
   }

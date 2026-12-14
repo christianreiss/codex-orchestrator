@@ -128,6 +128,24 @@ describe('project changelog under the exclusive owner', () => {
     }
   });
 
+  it('names the card on the cross-project timeline, and only there', async () => {
+    const h = fixture();
+    try {
+      await h.service.append('alpha', { title: 'With card', card_id: CARD_A }, HOST_A);
+      await h.service.append('alpha', { title: 'No card' }, HOST_A);
+      const fleet = await h.service.listFleet({});
+      expect(fleet.entries.map((e) => [e.title, e.card])).toEqual([
+        ['No card', null],
+        ['With card', { number: 1, title: 'card' }],
+      ]);
+      const searched = await h.service.listFleet({ query: 'card' });
+      expect(searched.entries.find((e) => e.title === 'With card')?.card).toEqual({ number: 1, title: 'card' });
+      expect((await h.service.list('alpha')).entries.every((e) => !('card' in e))).toBe(true);
+    } finally {
+      h.close();
+    }
+  });
+
   it('validates card ownership, kind and size limits', async () => {
     const h = fixture();
     try {

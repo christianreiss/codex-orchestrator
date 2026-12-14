@@ -36,4 +36,19 @@ describe("feedbackRow", () => {
     assert.deepEqual(row.badges.map((b) => [b.label, b.variant]), [["critical", "destructive"], ["bug", undefined], ["resolved", "success"]]);
     assert.equal(row.note, "System");
   });
+
+  it("shows priority only when it is high or critical", () => {
+    assert.deepEqual(feedbackRow(report({ priority: "normal" })).badges.map((b) => b.label), ["bug", "open"]);
+    assert.deepEqual(feedbackRow(report({ priority: "low" })).badges.map((b) => b.label), ["bug", "open"]);
+    assert.deepEqual(feedbackRow(report({ priority: "high" })).badges.map((b) => b.label), ["high", "bug", "open"]);
+  });
+
+  it("keeps version, review and delivery states off the row unless the operator must act", () => {
+    const pipeline = (delivery_state: string) =>
+      ({ version_state: "old_version", review_state: "needs_retest", delivery_state }) as unknown as FeedbackItem["pipeline"];
+    const labels = (state: string) => feedbackRow(report({ priority: "normal", pipeline: pipeline(state) })).badges.map((b) => b.label);
+    for (const quiet of ["local", "pending", "sent"]) assert.deepEqual(labels(quiet), ["bug", "open"]);
+    assert.deepEqual(labels("uncertain"), ["bug", "Needs reconcile", "open"]);
+    assert.deepEqual(labels("failed"), ["bug", "Check failed", "open"]);
+  });
 });

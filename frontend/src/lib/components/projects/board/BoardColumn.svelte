@@ -24,7 +24,8 @@
         </p>
       {/if}
     </div>
-    <Badge variant={column.over_wip ? "destructive" : "secondary"} class="shrink-0">
+    <!-- The limit is advisory: moves are never refused, so an over-limit column reads "5/3" in the same tone. -->
+    <Badge variant="secondary" class="shrink-0">
       {column.card_count}{#if column.wip_limit}/{column.wip_limit}{/if}
     </Badge>
   </header>
