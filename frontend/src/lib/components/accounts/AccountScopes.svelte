@@ -86,6 +86,8 @@
         <Table.Cell class="text-body-sm">
           {@const pausing = scopePauseStatus({ pending: scope.account_switch !== null, sessions: scope.sessions, pause: scope.pause })}
           {@const withdrawal = !scope.account_switch && scope.last_withdrawal ? withdrawalText(scope.last_withdrawal, nameOf, proofGapText) : null}
+          <!-- The reflowed row has no column header: name the value the way "Sessions:" does. -->
+          <span class="text-muted-foreground sm:hidden" data-testid="scope-switch-label">Pending switch:{" "}</span>
           {#if scope.attention?.kind === "no_proven_target"}
             <!-- Stated in words; the danger tone only supports it (VIS-4). -->
             <div class="mb-1 grid gap-0.5" data-testid="scope-attention" role="status">

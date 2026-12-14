@@ -106,7 +106,7 @@ export function engineReading(pool: Pick<EnginePool, "usable">): { oldest: strin
   return { oldest, stale: read.some((account) => account.usage.stale) };
 }
 
-/** The logins of one engine in a phrase. `problem` marks the only case the row shows as a badge. */
+/** The sign-ins of one engine in a phrase. `problem` marks the only case the row shows as a badge. */
 export interface EngineLogins {
   text: string;
   tone: "danger" | "warning" | "default";
@@ -117,7 +117,7 @@ export function engineLogins(pool: EnginePool): EngineLogins {
   const total = pool.accounts.length;
   if (pool.attention.length) {
     const n = pool.attention.length;
-    return { text: `${n} ${n === 1 ? "login needs" : "logins need"} attention`, tone: "danger", problem: true };
+    return { text: `${n} ${n === 1 ? "sign-in needs" : "sign-ins need"} attention`, tone: "danger", problem: true };
   }
   if (!pool.usable.length) return { text: "No usable account", tone: "warning", problem: true };
   if (pool.unchecked.length) return { text: `${pool.unchecked.length} not checked`, tone: "warning", problem: true };
@@ -160,9 +160,9 @@ export function agentCounts(sessions: readonly AgentSessionRow[], now = Date.now
 }
 
 /**
- * Login verification over the switched-on engines. `state` is the shared runner's own: `none` while
+ * Credential check over the switched-on engines. `state` is the shared runner's own: `none` while
  * the server reported no runner status (unknown, never "not configured"), `unconfigured` without a
- * runner URL (a setup state: existing logins keep serving, new ones cannot be stored), `unavailable`
+ * runner URL (a setup state: existing credentials keep serving, new ones cannot be stored), `unavailable`
  * for a configured runner that cannot run (its shared secret is missing).
  */
 export interface RunnerSummary {
@@ -190,7 +190,7 @@ export function runnerSummary(runner: RunnerStatus | null, engines: readonly Eng
   };
 }
 
-/** Accounts of switched-on engines: how many, how many can take work, and the login problems. */
+/** Accounts of switched-on engines: how many, how many can take work, and the sign-in problems. */
 export function accountCounts(pools: readonly EnginePool[]): { total: number; usable: number; attention: number; paused: number } {
   const accounts: ProviderAccount[] = pools.flatMap((pool) => pool.accounts);
   return {

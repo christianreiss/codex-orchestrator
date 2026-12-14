@@ -3,7 +3,7 @@
   import { resolve } from "$app/paths";
   import { PageShell, StateBlock, Timestamp } from "#lib/components/page/index.ts";
   import { CopyButton } from "#lib/components/ui/copy-button/index.ts";
-  import { hostDetailQuery, hostLastSeen, hostStatusKind } from "#lib/api/hosts.ts";
+  import { HOST_STATUS_PILL, hostDetailQuery, hostLastSeen, hostStatusKind } from "#lib/api/hosts.ts";
   import StatusPill from "#lib/components/hosts/StatusPill.svelte";
   import AccessSection from "#lib/components/hosts/detail/AccessSection.svelte";
   import AdvancedSection from "#lib/components/hosts/detail/AdvancedSection.svelte";
@@ -32,11 +32,7 @@
     return () => clearInterval(timer);
   });
   let installer = $state<InstallCommand>();
-  const STATUS = {
-    online: { tone: "online", label: "Online" },
-    offline: { tone: "offline", label: "Offline" },
-    "auth-missing": { tone: "warning", label: "Auth missing" },
-  } as const;
+  const STATUS = HOST_STATUS_PILL;
 </script>
 
 {#if detail.isLoading}

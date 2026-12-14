@@ -6,6 +6,7 @@
  * never proves native client liveness.
  */
 import { createMutation, createQuery, useQueryClient, type CreateMutationOptions } from "@tanstack/svelte-query";
+import { accessDenied } from "./access-denied";
 import { get } from "svelte/store";
 import { api } from "./client";
 import { authStore } from "../stores/auth";
@@ -83,7 +84,8 @@ export function agentSessionsQueryOptions() {
   return {
     queryKey: agentSessionKeys.list,
     queryFn: ({ signal }: { signal: AbortSignal }) => boundedGet<AgentSessionsResponse>("/admin/agent-sessions", signal),
-    retry: 1,
+    // A 403 will not change on retry: it ends the placeholder at once ("No access").
+    retry: (failures: number, error: unknown) => !accessDenied(error) && failures < 1,
   };
 }
 

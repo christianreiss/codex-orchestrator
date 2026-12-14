@@ -120,7 +120,8 @@
   // Codex only: an API key is a real value an operator can type; a ChatGPT
   // session is a pair of opaque JWTs that only ever come from
   // ~/.codex/auth.json, so that path keeps the paste/upload textarea.
-  let uploadMode = $state<UploadMode>("apikey");
+  // The fleet is built around subscriptions, so the session is the default.
+  let uploadMode = $state<UploadMode>("chatgpt");
   let apiKey = $state("");
   let payload = $state("");
   let fileBusy = $state(false);
@@ -422,12 +423,12 @@
           class="flex flex-wrap gap-x-4 gap-y-2"
         >
           <label class="flex items-center gap-2 text-body">
-            <RadioGroupItem value="apikey" id="{idPrefix}-seed-upload-mode-apikey" />
-            API key
-          </label>
-          <label class="flex items-center gap-2 text-body">
             <RadioGroupItem value="chatgpt" id="{idPrefix}-seed-upload-mode-chatgpt" />
             ChatGPT session
+          </label>
+          <label class="flex items-center gap-2 text-body">
+            <RadioGroupItem value="apikey" id="{idPrefix}-seed-upload-mode-apikey" />
+            API key
           </label>
         </RadioGroup>
       </div>
@@ -444,7 +445,7 @@
           placeholder="sk-…"
         />
         <p class="text-body-sm text-muted-foreground">
-          Stored as the host's canonical credential, the same key you'd put in
+          Stored as the fleet's Codex credential, the same key you'd put in
           <code class="font-mono">OPENAI_API_KEY</code>.
         </p>
       </div>

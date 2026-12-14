@@ -63,7 +63,7 @@ test("manages a Claude-only pool and shows each quota separately", async ({ page
   await expect(page.getByTestId("summary-usage")).toContainText("Weekly 40% avg");
   await expect(page.getByTestId("summary-usage")).toContainText("least used Claude Alpha 20%");
   await expect(page.getByTestId("account-group")).toHaveCount(0);
-  await expect(page.getByRole("columnheader")).toHaveText(["Account", "Login", "Now", "5-hour", "Weekly", "Banked", "Actions"]);
+  await expect(page.getByRole("columnheader")).toHaveText(["Account", "Sign-in", "Now", "5-hour", "Weekly", "Banked", "Actions"]);
   await expect(rowOf(page, /Claude Alpha/)).toBeVisible();
   await expect(rowOf(page, /Claude Beta/)).toBeVisible();
   await expect(rowOf(page, /Claude Gamma/)).toBeVisible();

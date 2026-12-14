@@ -1,8 +1,9 @@
 <script lang="ts">
   /**
-   * The verification runner (the sidecar that checks provider logins before they are stored) as
-   * the Overview's reference list: one line per switched-on engine with its state, when it was
-   * checked and a manual "Run verification". The fleet band above already says whether the runner
+   * The credential check (the runner sidecar that checks a stored credential with the provider
+   * before it is stored) as the Overview's reference list: one line per switched-on engine with
+   * its state, when it was checked ("Checked 15 min ago", "Not checked yet") and a manual "Run
+   * credential check". An account's own sign-in state is a different thing and lives in Accounts. The fleet band above already says whether the runner
    * is ready and how many engines verify, so a ready runner has no status strip and a healthy line
    * repeats nothing: "OK" is plain text, the last success is named only when it is not the last
    * check, and a badge appears only for a failure or a running check. A runner that cannot verify
@@ -27,7 +28,7 @@
     type RunnerStatus,
   } from "#lib/api/runner.ts";
   import { ENGINE_META, type Engine } from "#lib/constants/engines.ts";
-  import { runnerEngineStatus, runnerToken } from "./runner-state";
+  import { runnerCheckedAt, runnerEngineStatus, runnerToken } from "./runner-state";
   import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
   import { cn } from "#lib/utils/cn.ts";
   import { formatDateTime } from "#lib/utils/format.ts";
@@ -46,7 +47,7 @@
   const anyRunning = $derived($fleet.enabled.some((engine) => pending(engine)));
 
   // Only a runner that cannot verify is called out. Without a runner URL that is the installation's
-  // setup (warning); a configured runner that cannot run is a failure. Both block new logins.
+  // setup (warning); a configured runner that cannot run is a failure. Both block storing new credentials.
   const down = $derived.by<{ label: string; variant: BadgeVariant } | null>(() => {
     if (!runner || (runner.configured && runner.ready)) return null;
     return runner.configured ? { label: "Unavailable", variant: "danger" } : { label: "Not configured", variant: "warning" };
@@ -72,14 +73,16 @@
     unconfigured: { label: "Not configured", muted: true },
     running: { label: "Running", badge: "secondary" },
     disabled: { label: "Disabled fleet-wide", muted: true },
-    idle: { label: "Not checked", muted: true },
+    idle: { label: "Not checked yet", muted: true },
   };
 
-  const checkedAt = (status: RunnerEngineStatus | null): string | null => status?.last_check ?? status?.last_run ?? null;
+  /** The time a row's verdict stands on: a failure's own time, otherwise the newest check. */
+  const checkedAt = (status: RunnerEngineStatus | null, token: string): string | null =>
+    (token === "fail" ? status?.last_fail : null) ?? status?.last_check ?? status?.last_run ?? runnerCheckedAt(status);
   /** The last success, unless it is the check already shown (within a minute of it). */
-  function earlierSuccess(status: RunnerEngineStatus | null): string | null {
+  function earlierSuccess(status: RunnerEngineStatus | null, token: string): string | null {
     const ok = status?.last_ok ?? null;
-    const checked = checkedAt(status);
+    const checked = checkedAt(status, token);
     if (!ok || !checked) return ok;
     const gap = Math.abs(Date.parse(ok) - Date.parse(checked));
     return Number.isFinite(gap) && gap < 60_000 ? null : ok;
@@ -90,9 +93,9 @@
     mutationFor(engine).mutate(undefined, {
       onSuccess: (data: RunnerRunResult) =>
         data.status === "ok"
-          ? toast.success(`${label} runner verification ok`)
-          : toast.error(data.reason || data.detail || `${label} runner verification failed`),
-      onError: (err: Error) => toast.error(err.message || `${label} runner trigger failed`),
+          ? toast.success(`${label} credential check ok`)
+          : toast.error(data.reason || data.detail || `${label} credential check failed`),
+      onError: (err: Error) => toast.error(err.message || `${label} credential check could not start`),
     });
   }
 
@@ -101,7 +104,7 @@
 </script>
 
 {#if $fleet.enabled.length === 0}
-  <StateBlock state="disabled" message="All engines are disabled fleet-wide" description="Enable an engine to run login verification.">
+  <StateBlock state="disabled" message="All engines are disabled fleet-wide" description="Enable an engine to run a credential check.">
     {#snippet action()}<Button variant="outline" href={resolve("engines")}>Configure engines</Button>{/snippet}
   </StateBlock>
 {:else if state.isPending}
@@ -119,20 +122,20 @@
           <Badge variant="warning" title={state.error?.message ?? "Runner status may be stale"}>Stale</Badge>
         {/if}
         <span class="min-w-0 flex-1 basis-48 break-words text-body-sm text-muted-foreground">
-          {#if down}New logins cannot be stored; verified logins keep serving.{#if runner.detail}{" "}{runner.detail}.{/if}{:else}Showing the last runner state.{/if}
+          {#if down}New credentials cannot be stored; credentials already checked keep serving.{#if runner.detail}{" "}{runner.detail}.{/if}{:else}Showing the last runner state.{/if}
         </span>
         {#if state.isError}
           <Button size="sm" variant="outline" onclick={() => state.refetch()} disabled={state.isFetching}>Retry runner state</Button>
         {/if}
       </div>
     {/if}
-    <ul class="divide-y text-body" aria-label="Verification by engine">
+    <ul class="divide-y text-body" aria-label="Credential check by engine">
       {#each $fleet.enabled as engine (engine)}
         {@const status = statusOf(engine)}
         {@const token = tokenFor(engine)}
         {@const view = TOKENS[token]}
-        {@const checked = checkedAt(status)}
-        {@const success = earlierSuccess(status)}
+        {@const checked = checkedAt(status, token)}
+        {@const success = earlierSuccess(status, token)}
         {@const expiry = engine === "claude" ? status?.login_expiry : undefined}
         <li class="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1">
           <span class="flex shrink-0 items-center gap-2 font-medium sm:w-24">
@@ -147,7 +150,7 @@
             <span class={cn("text-body", view.muted && "text-muted-foreground")}>{view.label}</span>
           {/if}
           <span class="min-w-0 flex-1 text-body-sm text-muted-foreground max-sm:order-last max-sm:basis-full">
-            {#if checked}Checked <Timestamp value={checked} compact />{:else if token !== "idle" && token !== "unconfigured"}Never checked{/if}{#if success}{checked ? " · last" : "Last"} success <Timestamp value={success} compact />{:else if token === "fail" && !status?.last_ok}{" · no success recorded"}{/if}
+            {#if token === "ok" || token === "fail"}{#if checked}Checked <Timestamp value={checked} compact />{:else}Time not recorded{/if}{/if}{#if success}{token === "ok" || token === "fail" ? " · last" : "Last"} success <Timestamp value={success} compact />{:else if token === "fail" && !status?.last_ok}{" · no success recorded"}{/if}
           </span>
           <Button
             size="sm"
@@ -155,10 +158,10 @@
             class="max-sm:ml-auto"
             onclick={() => run(engine)}
             disabled={disabledRun(engine)}
-            aria-label={pending(engine) ? `Verifying the ${ENGINE_META[engine].label} runner` : `Run verification of the ${ENGINE_META[engine].label} runner`}
+            aria-label={pending(engine) ? `Checking the ${ENGINE_META[engine].label} credential` : `Run credential check of the ${ENGINE_META[engine].label} runner`}
           >
             {#if pending(engine)}<Loader2 class="h-4 w-4 animate-spin" />{/if}
-            {pending(engine) ? "Verifying…" : "Run verification"}
+            {pending(engine) ? "Checking…" : "Run credential check"}
           </Button>
           {#if status?.last_error && token === "fail"}
             <p class="w-full break-words text-body-sm text-destructive max-sm:order-last">

@@ -66,17 +66,24 @@ export function hostAttention(host: HostListItem | HostDetail, ctx: AttentionCon
     });
   }
 
-  if (hostStatusKind(host, ctx.now) === "offline") {
+  const kind = hostStatusKind(host, ctx.now);
+  if (kind === "not-installed") {
+    // Never contacted: the next step, not a failure. Offline is reserved for a host that has been seen.
+    items.push({ id: "not-installed", tone: "info", text: "Run the install command on the machine", hint: INSTALL_HINT, fix: "install" });
+  } else if (kind === "offline") {
     const seen = hostLastSeen(host);
-    items.push({ id: "offline", tone: "warning", text: seen ? `Offline, last contact ${relativeTime(seen)}` : "Offline, no contact yet" });
+    items.push({ id: "offline", tone: "warning", text: seen ? `Offline, last contact ${relativeTime(seen)}` : "Offline" });
   }
 
-  if (host.authed === false) {
-    items.push({ id: "auth-none", tone: "info", text: "No credentials received yet", hint: INSTALL_HINT, fix: "install" });
-  } else if (host.auth_outdated) {
-    items.push({ id: "auth-stale", tone: "info", text: "Credentials are older than the fleet's", hint: INSTALL_HINT, fix: "install" });
-  } else if (!hostHasRequiredAuth(host)) {
-    items.push({ id: "auth-partial", tone: "info", text: "Some engines have no credentials yet", hint: INSTALL_HINT, fix: "install" });
+  // The install step above already covers a never-contacted host's missing credentials.
+  if (kind !== "not-installed") {
+    if (host.authed === false) {
+      items.push({ id: "auth-none", tone: "info", text: "No credentials received yet", hint: INSTALL_HINT, fix: "install" });
+    } else if (host.auth_outdated) {
+      items.push({ id: "auth-stale", tone: "info", text: "Credentials are older than the fleet's", hint: INSTALL_HINT, fix: "install" });
+    } else if (!hostHasRequiredAuth(host)) {
+      items.push({ id: "auth-partial", tone: "info", text: "Some engines have no credentials yet", hint: INSTALL_HINT, fix: "install" });
+    }
   }
 
   let wrapperOutdated = false;

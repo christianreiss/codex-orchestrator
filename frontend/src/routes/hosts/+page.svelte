@@ -85,7 +85,7 @@
   {/snippet}
 
   <Toolbar bind:search={list.search} searchPlaceholder="Search hosts" count={list.filtered ? `${list.rows.length} of ${list.counts.total}` : undefined}>
-    {#snippet filters()}<HostsFilters state={list} />{/snippet}
+    {#snippet filters()}<HostsFilters state={list} loaded={hosts.data !== undefined} />{/snippet}
   </Toolbar>
 
   <HostsTable

@@ -79,9 +79,8 @@
 {:else}
   <div class="space-y-6">
     <p class="text-body text-muted-foreground">
-      One credential per engine serves the whole fleet. Each is checked with the provider
-      before it is stored, so a bad value fails here instead of on a host later. Paste it
-      below and press <strong>Save and continue</strong>.
+      Each credential is checked with the provider before it is stored, so a bad value fails
+      here instead of on a host later. Paste or upload one below, then continue.
     </p>
 
     {#each engines as engine (engine)}
@@ -91,7 +90,7 @@
           {#if verified(engine)}
             <Badge variant="success">Verified</Badge>
           {:else}
-            <Badge variant="outline">Not seeded</Badge>
+            <Badge variant="outline">Not added yet</Badge>
           {/if}
         </header>
 

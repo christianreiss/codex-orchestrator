@@ -31,7 +31,7 @@ export interface NeedsYouInput {
   agents: Source<number>;
   /** Open per-host temporary access windows, and the fleet-wide window's deadline. */
   access: Source<{ windows: number; fleetUntil: string | null }>;
-  /** Switched-on engines whose login verification is failing. */
+  /** Switched-on engines whose credential check is failing. */
   runner: Source<number>;
   /**
    * Accounts of switched-on engines whose login needs attention (sign-in needed or login failed).
@@ -86,7 +86,7 @@ const SOURCE_LABEL: Record<NeedsYouId, string> = {
   approvals: "access requests",
   agents: "waiting agents",
   access: "temporary access",
-  runner: "verification runner",
+  runner: "engine credentials",
   accounts: "accounts",
   resets: "banked resets",
   stops: "stopped sessions",
@@ -130,14 +130,14 @@ function row(id: NeedsYouId, input: NeedsYouInput): NeedsYouRow | null {
       const source = input.runner;
       if (source.status !== "ok" || source.value <= 0) return null;
       const n = source.value;
-      return { id, count: n, tone: "danger", href: "/dashboard?tab=runner", text: `${n} ${plural(n, "engine fails", "engines fail")} login verification` };
+      return { id, count: n, tone: "danger", href: "/dashboard?tab=runner", text: `${n} ${plural(n, "engine fails", "engines fail")} the credential check` };
     }
     case "accounts": {
       const source = input.accounts;
       if (source.status !== "ok" || source.value.attention <= 0) return null;
       const { attention: n, renew } = source.value;
       const single = n === 1 && typeof renew === "number" && Number.isInteger(renew) && renew > 0;
-      return { id, count: n, tone: "danger", href: single ? `/accounts?login=${renew}` : "/accounts", text: `${n} account ${plural(n, "login needs", "logins need")} attention` };
+      return { id, count: n, tone: "danger", href: single ? `/accounts?login=${renew}` : "/accounts", text: `${n} account ${plural(n, "sign-in needs", "sign-ins need")} attention` };
     }
     case "resets": {
       const source = input.resets ?? HIDDEN;

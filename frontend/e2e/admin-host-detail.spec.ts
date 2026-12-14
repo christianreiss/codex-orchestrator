@@ -115,6 +115,36 @@ test('Fix on a host without credentials produces the install command', async ({ 
   expect(writes.some(w => w.path === '/admin/hosts/1/installer')).toBe(true);
 });
 
+test('a host that was never installed reads "Not installed yet", not Offline, and its next step is the install command', async ({ page }) => {
+  const { host, writes } = await fixture(page, false, true, false, false);
+  await page.route('**/admin/hosts/1/detail', route => route.fulfill({ json: { status: 'ok', data: {
+    host: { ...host, presence: 'offline', presence_heartbeat_at: null, presence_observed_at: null, last_contact_at: null, last_refresh: null },
+  } } }));
+  await page.goto('/admin/hosts/1');
+  const pill = page.locator('main').getByText('Not installed yet', { exact: true });
+  await expect(pill).toBeVisible();
+  await expect(page.locator('main').getByText('Offline', { exact: true })).toHaveCount(0);
+  const item = page.getByRole('listitem').filter({ hasText: 'Run the install command on the machine' });
+  await expect(item).toHaveAttribute('data-tone', 'info');
+  // One next step, not a second line about credentials the install will deliver.
+  await expect(page.getByRole('list', { name: 'Problems on this host' })).not.toContainText('No credentials received yet');
+  await item.getByRole('button', { name: /^Fix/ }).click();
+  await expect(page.getByRole('dialog')).toContainText('Install command');
+  expect(writes.some(w => w.path === '/admin/hosts/1/installer')).toBe(true);
+});
+
+test('a host that was seen and is gone is Offline, as a warning', async ({ page }) => {
+  const { host } = await fixture(page);
+  const seen = new Date(Date.now() - 3 * 3_600_000).toISOString();
+  await page.route('**/admin/hosts/1/detail', route => route.fulfill({ json: { status: 'ok', data: {
+    host: { ...host, presence: 'offline', presence_heartbeat_at: null, presence_observed_at: null, last_contact_at: seen },
+  } } }));
+  await page.goto('/admin/hosts/1');
+  await expect(page.locator('main').getByText('Offline', { exact: true })).toBeVisible();
+  await expect(page.locator('main').getByText('Not installed yet')).toHaveCount(0);
+  await expect(page.getByRole('listitem').filter({ hasText: /Offline, last contact/ })).toHaveAttribute('data-tone', 'warning');
+});
+
 test('the header action and the Fix share one install-command dialog', async ({ page }) => {
   await fixture(page);
   await page.goto('/admin/hosts/1');

@@ -100,7 +100,7 @@ describe("engine logins", () => {
     assert.deepEqual(overview.engineLogins(pool([account(1, "codex"), account(2, "codex")])), { text: "2 of 2 OK", tone: "default", problem: false });
     assert.deepEqual(overview.engineLogins(pool([account(1, "codex")])), { text: "OK", tone: "default", problem: false });
     const broken = pool([account(1, "codex", {}, { refresh_state: "login_required", login_health: "rejected" }), account(2, "codex")]);
-    assert.deepEqual(overview.engineLogins(broken), { text: "1 login needs attention", tone: "danger", problem: true });
+    assert.deepEqual(overview.engineLogins(broken), { text: "1 sign-in needs attention", tone: "danger", problem: true });
     const none = pool([account(1, "codex", {}, { state: "paused" })]);
     assert.deepEqual(overview.engineLogins(none), { text: "No usable account", tone: "warning", problem: true });
   });

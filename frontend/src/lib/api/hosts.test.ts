@@ -65,6 +65,7 @@ const {
   hostLastSeenMs,
   hostMatchesFilter,
   hostStatusKind,
+  HOST_STATUS_PILL,
   hostStatusLabel,
   isInsecureWindowActive,
   createHostEnginesMutation,
@@ -588,5 +589,29 @@ describe("parseSecretScopeDraft", () => {
   it("splits on lines and commas, trims and drops blanks", () => {
     assert.deepEqual(parseSecretScopeDraft(" tower.* \n\n gh-pat, wiki ,\n"), ["tower.*", "gh-pat", "wiki"]);
     assert.deepEqual(parseSecretScopeDraft("   \n"), []);
+  });
+});
+
+describe("a host that was never installed", () => {
+  const fresh = (overrides: Partial<HostListItem> = {}) =>
+    makeHost({ presence: "offline", presence_heartbeat_at: null, last_contact_at: null, authed: false, ...overrides });
+
+  it("is not installed yet, never offline, until its first contact", () => {
+    assert.equal(hostStatusKind(fresh(), NOW), "not-installed");
+    assert.equal(hostStatusLabel(fresh()), "Not installed yet");
+    // Seen once and gone: that is Offline.
+    assert.equal(hostStatusKind(fresh({ last_contact_at: iso(NOW - 3600_000) }), NOW), "offline");
+    // Online (a live connection) with no stored contact time is online.
+    assert.equal(hostStatusKind(makeHost({ presence_source: "connection", presence: "online", last_contact_at: null }), NOW), "online");
+  });
+
+  it("stays in the Offline bucket so the chips add up, and is not online", () => {
+    assert.equal(hostMatchesFilter(fresh(), "offline", NOW), true);
+    assert.equal(hostMatchesFilter(fresh(), "online", NOW), false);
+  });
+
+  it("renders as the neutral info pill", () => {
+    assert.deepEqual(HOST_STATUS_PILL["not-installed"], { tone: "info", label: "Not installed yet" });
+    assert.equal(HOST_STATUS_PILL.offline.tone, "offline");
   });
 });

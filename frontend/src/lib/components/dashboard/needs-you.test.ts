@@ -30,7 +30,7 @@ describe("needs you", () => {
   it("names a failed signal instead of counting it as zero", () => {
     const state = needsYou({ ...quiet, runner: { status: "error" }, approvals: ok(2) });
     assert.equal(state.calm, false);
-    assert.deepEqual(state.failed, [{ id: "runner", label: "verification runner" }]);
+    assert.deepEqual(state.failed, [{ id: "runner", label: "engine credentials" }]);
     assert.deepEqual(state.rows.map((entry) => entry.id), ["approvals"]);
   });
 
@@ -38,7 +38,7 @@ describe("needs you", () => {
     const base = { approvals: ok(0), agents: ok(0), access: ok({ windows: 0, fleetUntil: null }), runner: ok(0) };
     const one = needsYou({ ...base, accounts: ok({ attention: 1, renew: 7 }) });
     assert.equal(one.rows[0]!.href, "/accounts?login=7");
-    assert.equal(one.rows[0]!.text, "1 account login needs attention");
+    assert.equal(one.rows[0]!.text, "1 account sign-in needs attention");
     // Several accounts, or no renewal id: the list itself.
     assert.equal(needsYou({ ...base, accounts: ok({ attention: 2, renew: 7 }) }).rows[0]!.href, "/accounts");
     assert.equal(needsYou({ ...base, accounts: ok({ attention: 1, renew: null }) }).rows[0]!.href, "/accounts");
@@ -84,7 +84,7 @@ describe("needs you", () => {
     assert.equal(state.rows[0]!.text, "1 host is waiting for temporary access approval");
     assert.equal(state.rows[1]!.text, "3 agents are waiting for your answer");
     // Only logins that need attention: no "near quota" half and no split behind the count.
-    assert.equal(state.rows[4]!.text, "2 account logins need attention");
+    assert.equal(state.rows[4]!.text, "2 account sign-ins need attention");
     assert.equal(state.rows[4]!.detail, undefined);
     assert.equal(state.rows[4]!.tone, "danger");
   });

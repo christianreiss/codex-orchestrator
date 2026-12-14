@@ -91,14 +91,14 @@ function row(id: NeedsYouId, input: NeedsYouInput): NeedsYouRow | null {
       const s = input.runner;
       if (s.status !== 'ok' || s.value <= 0) return null;
       const n = s.value;
-      return { id, count: n, tone: 'danger', href: '/dashboard?tab=runner', text: `${n} ${plural(n, 'engine fails', 'engines fail')} login verification` };
+      return { id, count: n, tone: 'danger', href: '/dashboard?tab=runner', text: `${n} ${plural(n, 'engine fails', 'engines fail')} the credential check` };
     }
     case 'accounts': {
       const s = input.accounts;
       if (s.status !== 'ok' || s.value.attention <= 0) return null;
       const { attention: n, renew } = s.value;
       const single = n === 1 && typeof renew === 'number' && Number.isInteger(renew) && renew > 0;
-      return { id, count: n, tone: 'danger', href: single ? `/accounts?login=${renew}` : '/accounts', text: `${n} account ${plural(n, 'login needs', 'logins need')} attention` };
+      return { id, count: n, tone: 'danger', href: single ? `/accounts?login=${renew}` : '/accounts', text: `${n} account ${plural(n, 'sign-in needs', 'sign-ins need')} attention` };
     }
     case 'resets': {
       const s = input.resets ?? HIDDEN;
@@ -236,8 +236,8 @@ const PROMPTS: Record<NeedsYouId, string> = {
   approvals: 'Which hosts are waiting for temporary access approval, and what should I check before approving?',
   agents: 'Which agents are waiting for my answer, and what do they need from me?',
   access: 'Which temporary access windows are open right now, and should any of them be closed?',
-  runner: 'Why does login verification fail, and how do I fix it?',
-  accounts: 'Which account logins need attention, and what should I do about it?',
+  runner: 'Why does the credential check fail, and how do I fix it?',
+  accounts: 'Which account sign-ins need attention, and what should I do about it?',
   resets: 'Which Claude accounts hold banked resets, when do they expire, and when should I use them?',
   stops: 'Which sessions stopped at a usage limit, and can they resume?',
 };
