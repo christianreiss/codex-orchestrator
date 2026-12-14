@@ -454,6 +454,7 @@ export async function registerAdminConfigRoutes(app: FastifyInstance, ctx: Route
       // bypass posture will not reach them. Claude Code refuses to start as root
       // in bypassPermissions, so those hosts are served `auto` instead.
       root_hosts: await policyProfiles.rootHostNames(),
+      root_host_refs: await policyProfiles.rootHostRefs(),
     };
   });
 

@@ -50,12 +50,17 @@ export class RulesPostureState {
    * describes what hosts are served right now, not a draft.
    */
   rootClampWarning = $derived.by(() => {
-    const rootHosts = this.profilesStore.data?.root_hosts ?? [];
+    const refs = this.profilesStore.data?.root_host_refs ?? [];
+    const count = refs.length || (this.profilesStore.data?.root_hosts ?? []).length;
     if (!this.defaultProfile || this.defaultProfile.claude_permission_mode !== "bypassPermissions") return null;
-    if (rootHosts.length === 0) return null;
-    const named = rootHosts.slice(0, 3).join(", ");
-    const rest = rootHosts.length > 3 ? ` and ${rootHosts.length - 3} more` : "";
-    return `${rootHosts.length} host${rootHosts.length === 1 ? "" : "s"} run their agent as root (${named}${rest}). Claude Code refuses to start as root in bypassPermissions, so those hosts are served "auto" instead — reads and edits are auto-approved and everything else is vetted by a classifier. Run the agent as a non-root user to get the full bypass.`;
+    if (count === 0) return null;
+    const shown = refs.slice(0, 3);
+    return {
+      summary: `${count} host${count === 1 ? " runs its agent" : "s run their agent"} as root:`,
+      hosts: shown,
+      more: Math.max(0, count - shown.length),
+      consequence: `Claude Code refuses to start as root in bypassPermissions, so ${count === 1 ? "that host is" : "those hosts are"} served "auto" instead: reads and edits are auto-approved and everything else is vetted by a classifier. Run the agent as a non-root user to get the full bypass.`,
+    };
   });
 
   private saveLevelsStore = createMutation(() => ({

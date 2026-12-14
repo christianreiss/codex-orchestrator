@@ -1,5 +1,7 @@
 <script lang="ts">
   /** Security level and response verbosity: each saved on its own, apart from the document. */
+  import { resolve } from "$app/paths";
+  import { authStore } from "#lib/stores/auth.ts";
   import DraftGuard from "#lib/components/page/DraftGuard.svelte";
   import { Button } from "#lib/components/ui/button/index.ts";
   import AddressFormPanel from "#lib/components/settings/AddressFormPanel.svelte";
@@ -10,6 +12,7 @@
   import type { RulesPreviewState } from "./rules-preview.svelte";
 
   let { posture, preview }: { posture: RulesPostureState; preview: RulesPreviewState } = $props();
+  const canManage = $derived($authStore.can("content.manage"));
 </script>
 
 <DraftGuard dirty={posture.levelsDirty || posture.verbosityDirty || posture.addressFormDirty} />
@@ -22,7 +25,7 @@
   <SecurityLevelsPanel
     catalog={posture.securityCatalog}
     levels={posture.draftLevels ?? posture.securityCatalog?.default_levels ?? ({} as SecurityLevels)}
-    disabled={!posture.defaultProfile || posture.savingLevels}
+    disabled={!posture.defaultProfile || posture.savingLevels || !canManage}
     onChange={(next) => (posture.draftLevels = next)}
     blockCount={preview.activePreviewMode === "effective" ? preview.axisBlockCount : undefined}
     highlightedAxes={preview.highlightedAxes}
@@ -31,7 +34,16 @@
   {#if posture.rootClampWarning}
     <div class="rounded-md border border-warning/40 bg-warning-muted px-3 py-2">
       <p class="text-body-sm font-medium text-warning-muted-foreground">Bypass permissions cannot reach every host</p>
-      <p class="mt-1 text-body-sm text-muted-foreground">{posture.rootClampWarning}</p>
+      <p class="mt-1 text-body-sm text-muted-foreground">
+        {posture.rootClampWarning.summary}
+        {#each posture.rootClampWarning.hosts as host, index (host.id)}
+          <a class="font-medium text-foreground underline-offset-4 hover:underline focus-visible:underline" href={resolve(`hosts/${host.id}`)}>{host.fqdn}</a>{index < posture.rootClampWarning.hosts.length - 1 ? ", " : ""}
+        {/each}
+        {#if posture.rootClampWarning.more > 0}
+          and <a class="font-medium text-foreground underline-offset-4 hover:underline focus-visible:underline" href={resolve("hosts")}>{posture.rootClampWarning.more} more in Hosts</a>
+        {/if}.
+        {posture.rootClampWarning.consequence}
+      </p>
     </div>
   {/if}
   {#if posture.levelsDirty}
@@ -44,7 +56,7 @@
   <ResponseVerbosityPanel
     level={posture.draftVerbosity}
     levels={posture.verbosityLevelOptions}
-    disabled={posture.savedVerbosity === null || posture.savingVerbosity}
+    disabled={posture.savedVerbosity === null || posture.savingVerbosity || !canManage}
     onChange={(next) => (posture.draftVerbosity = next)}
   />
   {#if posture.verbosityDirty}
@@ -57,7 +69,7 @@
   <AddressFormPanel
     form={posture.draftAddressForm}
     options={posture.addressFormOptions}
-    disabled={posture.savedAddressForm === null || posture.savingAddressForm}
+    disabled={posture.savedAddressForm === null || posture.savingAddressForm || !canManage}
     onChange={(next) => (posture.draftAddressForm = next)}
   />
   {#if posture.addressFormDirty}

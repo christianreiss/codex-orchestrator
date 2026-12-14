@@ -86,6 +86,8 @@ export const agentPolicyProfilesApi = {
     catalog: SecurityLevelCatalog;
     /** Hosts whose agent user is root, which a bypass posture cannot reach. */
     root_hosts: string[];
+    /** The same hosts with the id the console links to. */
+    root_host_refs?: Array<{ id: number; fqdn: string }>;
   }> {
     return api.get("/admin/agent-policy-profiles");
   },

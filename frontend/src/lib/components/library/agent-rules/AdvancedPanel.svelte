@@ -5,10 +5,12 @@
    * applies to the whole fleet at once and does not save a version.
    */
   import { untrack } from "svelte";
+  import { authStore } from "#lib/stores/auth.ts";
   import { cn } from "#lib/utils/cn.ts";
   import { GENERATION_MODES, type RulesDocState } from "./rules-doc.svelte";
 
   let { doc }: { doc: RulesDocState } = $props();
+  const canManage = $derived($authStore.can("content.manage"));
   // Opens by itself only when the fleet is already off the default path; after that it is the operator's.
   let open = $state(untrack(() => doc.generationMode !== "managed"));
 </script>
@@ -28,7 +30,8 @@
           <button
             type="button"
             aria-pressed={doc.generationMode === option.id}
-            disabled={doc.modePending || doc.generationMode === option.id}
+            disabled={doc.modePending || doc.generationMode === option.id || !canManage}
+            title={canManage ? undefined : "Needs content.manage"}
             onclick={() => doc.setGenerationMode(option.id)}
             class={cn(
               "h-8 rounded-md px-3 text-body-sm transition-colors disabled:cursor-default",

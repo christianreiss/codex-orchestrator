@@ -38,6 +38,12 @@ export class RulesDocState {
   }
 
   baseline = $state("");
+  /**
+   * The version a save created while the fleet was locked to an older one. Hosts
+   * keep getting the locked version, so the page says so beside the save state
+   * until the fleet is served the latest again.
+   */
+  savedWhileLockedId = $state<number | null>(null);
   private submitted = "";
   get saveError() { return this.saveStore.error ?? this.composeStore.error ?? this.modeStore.error; }
   get saved() { return this.saveStore.isSuccess; }
@@ -94,7 +100,13 @@ export class RulesDocState {
         this.baseline = this.submitted;
         this.serverSha = result.sha256 ?? null;
         if (this.builderMode) this.content = this.composedDraft;
-        toast.success(result.status === "unchanged" ? "No changes to save" : `Stored version #${result.version_id ?? "?"}`);
+        const servedId = this.data?.served_id ?? this.data?.active_id ?? null;
+        if (result.status !== "unchanged" && this.data?.mode === "locked" && result.version_id != null && result.version_id !== servedId) {
+          this.savedWhileLockedId = result.version_id;
+          toast.warning(`Saved as #${result.version_id}. Hosts still get #${servedId ?? "?"} (locked).`);
+        } else {
+          toast.success(result.status === "unchanged" ? "No changes to save" : `Stored version #${result.version_id ?? "?"}`);
+        }
         void this.qc.invalidateQueries({ queryKey: ["agents"] });
       },
       onError: (err: unknown) => toast.error(err instanceof ApiError ? err.message : "Failed to save"),
@@ -130,9 +142,23 @@ export class RulesDocState {
   get modePending() {
     return this.modeStore.isPending;
   }
+  /** The mode awaiting the operator's confirmation, set only while the draft has unsaved edits. */
+  modeConfirmTarget = $state<AgentsGenerationMode | null>(null);
+  modeConfirmOpen = $state(false);
   setGenerationMode(mode: AgentsGenerationMode) {
-    if (this.dirty && !window.confirm("Changing generation mode can replace the current draft. Continue?")) return;
+    if (mode === this.generationMode) return;
+    if (this.dirty) {
+      this.modeConfirmTarget = mode;
+      this.modeConfirmOpen = true;
+      return;
+    }
     this.modeStore.mutate(mode);
+  }
+  confirmGenerationMode() {
+    const mode = this.modeConfirmTarget;
+    this.modeConfirmOpen = false;
+    this.modeConfirmTarget = null;
+    if (mode) this.modeStore.mutate(mode);
   }
 
   constructor() {

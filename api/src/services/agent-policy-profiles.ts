@@ -221,6 +221,14 @@ export class AgentPolicyProfilesService {
    * before the selection is made rather than leaving the operator to discover it
    * from a peer that never answered.
    */
+  /** The same hosts as `rootHostNames`, with the id the console links to; sorted by fqdn. */
+  async rootHostRefs(): Promise<Array<{ id: number; fqdn: string }>> {
+    const state=this.snapshot();
+    const seen=new Map<number,string>();
+    for(const row of state.table('hostUsers').by('username','root')){const host=state.hosts.get(row.hostId);if(host)seen.set(row.hostId,host.fqdn);}
+    return [...seen.entries()].map(([id,fqdn])=>({id,fqdn})).sort((a,b)=>a.fqdn<b.fqdn?-1:a.fqdn>b.fqdn?1:0);
+  }
+
   async rootHostNames(): Promise<string[]> {
     const state=this.snapshot();return [...new Set(state.table('hostUsers').by('username','root').flatMap(row=>{const host=state.hosts.get(row.hostId);return host?[host.fqdn]:[];}))].sort();
   }

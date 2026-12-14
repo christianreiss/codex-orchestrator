@@ -1,0 +1,146 @@
+import { expect, test } from "@playwright/test";
+import { CAPABILITIES } from "../src/lib/auth/capabilities";
+import { fixture, installFixtures, user } from "./admin-fixtures";
+
+// The agent-rules page and the Library lists/editors: what is served while
+// locked, which controls stay in every generation mode, what a deleted
+// document offers, and what a read-only role sees.
+
+const lockedAgents = (extra: Record<string, unknown> = {}) => ({
+  ...fixture("/admin/agents"),
+  mode: "locked",
+  served_id: 54,
+  active_id: 55,
+  latest_id: 55,
+  versions: [
+    { id: 55, updated_at: "2026-08-02T08:00:00Z", size_bytes: 84, sha256: "a".repeat(64), is_latest: true, is_served: false },
+    { id: 54, updated_at: "2026-08-01T08:00:00Z", size_bytes: 80, sha256: "b".repeat(64), is_latest: false, is_served: true },
+  ],
+  ...extra,
+});
+
+test("a locked fleet offers Serve latest, and a save while locked says hosts still get the locked version", async ({ page }) => {
+  let mode: "locked" | "latest" = "locked";
+  const serves: unknown[] = [];
+  await installFixtures(page, (path, body) => {
+    if (path === "/admin/agents") return mode === "locked" ? lockedAgents() : { ...lockedAgents(), mode, served_id: 55 };
+    if (path === "/admin/agents/store") return { status: "created", version_id: 56, sha256: "c".repeat(64) };
+    if (path === "/admin/agents/serve") {
+      serves.push(body);
+      mode = "latest";
+      return { ...lockedAgents(), mode, served_id: 56 };
+    }
+  });
+  await page.goto("/admin/library/agent-rules");
+  const lock = page.getByRole("button", { name: "Locked at #54 · Serve latest" });
+  await expect(lock).toBeVisible({ timeout: 15_000 });
+
+  await page.locator("#agents-custom-instructions").fill("Prefer small diffs.");
+  await page.getByRole("button", { name: "Save agent rules", exact: true }).click();
+  // Before the fix this toasted "Stored version #56" and left nothing behind.
+  const note = page.getByRole("status").filter({ hasText: "Saved as #56. Hosts still get #54 (locked)." });
+  await expect(note).toBeVisible();
+
+  await note.getByRole("button", { name: "Serve latest", exact: true }).click();
+  await expect.poll(() => serves).toEqual([{ mode: "latest", version_id: null }]);
+  await expect(note).toHaveCount(0);
+  await expect(page.getByText("serving latest", { exact: true })).toBeVisible();
+});
+
+test("the posture controls stay on the page in Manual mode, and the root-clamp hosts link to their pages", async ({ page }) => {
+  await installFixtures(page, (path) => {
+    if (path === "/admin/agents") return { ...fixture(path), generation_mode: "manual" };
+    if (path === "/admin/agent-policy-profiles") {
+      const base = fixture(path) as { profiles: Array<Record<string, unknown>> };
+      return {
+        ...base,
+        profiles: base.profiles.map((profile) => ({ ...profile, claude_permission_mode: "bypassPermissions" })),
+        root_hosts: ["web01.example.org"],
+        root_host_refs: [{ id: 7, fqdn: "web01.example.org" }],
+      };
+    }
+  });
+  await page.goto("/admin/library/agent-rules");
+  await expect(page.getByRole("heading", { name: "Hand-written Markdown" })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("heading", { name: "How cautious agents are" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "web01.example.org" })).toHaveAttribute("href", /\/hosts\/7$/);
+});
+
+test("switching the generation mode with unsaved edits asks first, in a dialog that names the fleet-wide change", async ({ page }) => {
+  const modes: unknown[] = [];
+  await installFixtures(page, (path, body) => {
+    if (path === "/admin/agents-generation-mode" && body) { modes.push(body); return { status: "ok", mode: "off", modes: ["managed", "manual", "off"] }; }
+  });
+  await page.goto("/admin/library/agent-rules");
+  await page.locator("#agents-custom-instructions").fill("Edited but not saved.");
+  await page.getByText("Document generation mode").click();
+  await page.getByRole("button", { name: "Disabled", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Switch the whole fleet to Disabled?" });
+  await expect(dialog).toContainText("whole fleet at once");
+  expect(modes).toEqual([]);
+  await dialog.getByRole("button", { name: "Switch to Disabled", exact: true }).click();
+  await expect.poll(() => modes).toHaveLength(1);
+});
+
+test("History says Versions to keep and what 0 does", async ({ page }) => {
+  await installFixtures(page);
+  await page.goto("/admin/library/agent-rules");
+  await page.getByRole("button", { name: "History & publishing", exact: true }).click();
+  await expect(page.getByLabel("Versions to keep")).toBeVisible();
+  await expect(page.getByText("0 keeps every version.")).toBeVisible();
+});
+
+test("a deleted skill shows deleted and offers Restore instead of Delete", async ({ page }) => {
+  const stores: Array<Record<string, unknown>> = [];
+  const detail = { slug: "old-skill", display_name: "Old skill", description: "Gone", manifest: "# Old\n", sha256: "d".repeat(64), deleted_at: "2026-08-01T08:00:00Z", status: "ok" };
+  await installFixtures(page, (path, body) => {
+    if (path === "/admin/skills/old-skill") return detail;
+    if (path === "/admin/skills/store") { stores.push(body as Record<string, unknown>); return { status: "updated", slug: "old-skill", sha256: "d".repeat(64) }; }
+    if (path === "/admin/skills") return { skills: [detail, { slug: "live", display_name: "Live", description: "Fine", status: "ok" }] };
+  });
+  await page.goto("/admin/library/skills/old-skill");
+  await expect(page.getByRole("heading", { name: "Old skill", level: 1 })).toBeVisible({ timeout: 15_000 });
+  await page.getByText("Document metadata and options").click();
+  await expect(page.getByText("deleted", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("active", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Delete skill", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Restore skill", exact: true }).click();
+  await expect.poll(() => stores).toHaveLength(1);
+  expect(stores[0]).toMatchObject({ slug: "old-skill", manifest: "# Old\n" });
+});
+
+test("the list has a Source column and shows no chip on a healthy row", async ({ page }) => {
+  await installFixtures(page, (path) => {
+    if (path === "/admin/skills") return { skills: [
+      { slug: "live", display_name: "Live", description: "Fine", status: "ok" },
+      { slug: "gone", display_name: "Gone", description: "Deleted", deleted_at: "2026-08-01T08:00:00Z" },
+    ] };
+  });
+  await page.goto("/admin/library");
+  await expect(page.getByRole("columnheader", { name: /Source/ })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("columnheader", { name: /Status/ })).toHaveCount(0);
+  await expect(page.getByText("active", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("deleted", { exact: true })).toHaveCount(1);
+});
+
+test("the breadcrumb calls the type Reply styles", async ({ page }) => {
+  await installFixtures(page, (path) => {
+    if (path === "/admin/claude/output-styles/concise") return { slug: "concise", display_name: "Concise", description: "Short", body: "Be brief.", sha256: "e".repeat(64), frontmatter: {} };
+  });
+  await page.goto("/admin/library/output-styles/concise");
+  await expect(page.getByRole("navigation", { name: /breadcrumb/i }).getByText("Reply styles")).toBeVisible({ timeout: 15_000 });
+});
+
+test("a role without content.manage sees the write controls disabled", async ({ page }) => {
+  await installFixtures(page, (path) => {
+    if (path === "/admin/auth/status") {
+      return { authenticated: true, enforced: true, user: { ...user, roles: ["viewer"] }, roles: ["viewer"], capabilities: CAPABILITIES.filter((capability) => capability.endsWith(".read")) };
+    }
+  });
+  await page.goto("/admin/library/agent-rules");
+  const save = page.getByRole("button", { name: "Save agent rules", exact: true });
+  await expect(save).toBeDisabled({ timeout: 15_000 });
+  await expect(page.getByText("Read-only: your role cannot change the Library.")).toBeVisible();
+  await page.goto("/admin/library");
+  await expect(page.getByRole("button", { name: "New skill" })).toHaveCount(0);
+});
