@@ -54,13 +54,13 @@
     const families = shortenedFamilies(query.data.policy, draft);
     if (!families.length) return void save.mutate(draft);
     askError = null;
-    try { shortenAsk = { families, preview: await candidate.mutateAsync(draft) }; shortenOpen = true; }
+    try { shortenAsk = { families, preview: await candidate.mutateAsync(draft) }; save.reset(); shortenOpen = true; }
     catch (err) { askError = `Could not count what the shorter periods delete, so nothing was saved: ${(err instanceof Error && err.message) || "the server returned no reason"}`; }
   }
   async function askArm() {
     if (!query.data) return;
     askError = null;
-    try { armAsk = await candidate.mutateAsync({ ...query.data.policy, armed: true }); armOpen = true; }
+    try { armAsk = await candidate.mutateAsync({ ...query.data.policy, armed: true }); arm.reset(); armOpen = true; }
     catch (err) { askError = `Could not count what automatic cleanup deletes first, so it stays off: ${(err instanceof Error && err.message) || "the server returned no reason"}`; }
   }
   const shortenCount = $derived(shortenAsk ? eligibleCount(shortenAsk.families, shortenAsk.preview.families) : 0);

@@ -46,6 +46,7 @@ test("a shorter inactive-host window names the hosts it removes; a longer one sa
   await save.click();
   await expect(ask).toHaveCount(0);
   await expect.poll(() => writes.at(-1)).toEqual({ path: "save", body: { inactivity_days: 45 } });
+  await expect(prune).toContainText("remove after 45 days");
 
   // A preview that fails saves nothing.
   failPreview = true;

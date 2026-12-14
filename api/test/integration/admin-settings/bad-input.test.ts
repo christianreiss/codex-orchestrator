@@ -42,6 +42,8 @@ const BAD: Array<{ method: 'POST' | 'PUT'; url: string; payload: unknown; param:
   { method: 'POST', url: '/admin/quota-mode', payload: { hard_fail: true, limit_percent: 'abc' }, param: 'limit_percent' },
   { method: 'POST', url: '/admin/quota-mode', payload: { hard_fail: true, week_partition: 9 }, param: 'week_partition' },
   { method: 'POST', url: '/admin/prune-policy', payload: { inactivity_days: 'abc' }, param: 'inactivity_days' },
+  { method: 'POST', url: '/admin/prune-policy/preview', payload: { inactivity_days: 'abc' }, param: 'inactivity_days' },
+  { method: 'POST', url: '/admin/prune-policy/preview', payload: { inactivity_days: 61 }, param: 'inactivity_days' },
   { method: 'POST', url: '/admin/communicator/api-version', payload: { min_api: 'abc' }, param: 'min_api' },
   { method: 'POST', url: '/admin/api/surfaces/nope', payload: {}, param: 'surface' },
   { method: 'POST', url: '/admin/api/surfaces/grok', payload: { disabled: 'x' }, param: 'disabled' },

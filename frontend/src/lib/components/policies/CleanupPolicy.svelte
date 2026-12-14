@@ -66,6 +66,7 @@
       const preview = await api.post<Preview>(`/admin/${kind}/preview`, { inactivity_days: next });
       if (!Number.isInteger(preview?.would_remove) || !Array.isArray(preview.hosts)) throw new Error("the server sent no host count");
       ask = { days: next, preview };
+      saveMutation.reset();
       askOpen = true;
     } catch (err) {
       previewError = `Could not count the hosts this would remove, so nothing was saved: ${(err instanceof Error && err.message) || "the server returned no reason"}`;

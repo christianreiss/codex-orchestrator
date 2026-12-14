@@ -84,7 +84,7 @@
   function submit(): void {
     if (!canManage || conflict || !valid) return;
     const saved = query.data?.[engine];
-    if (saved && housekeepingNarrows(saved, draft)) { askOpen = true; return; }
+    if (saved && housekeepingNarrows(saved, draft)) { save.reset(); askOpen = true; return; }
     save.mutate(draft);
   }
   const save = createMutation(() => ({ mutationFn: (value: Policy) => api.post<Effective>(`${endpoint}/${engine}`, value),
@@ -156,5 +156,10 @@
   destructive
   busy={save.isPending}
   error={save.isError ? `Save failed: ${save.error.message}` : null}
-  onConfirm={async () => { await save.mutateAsync(draft); askOpen = false; }}
+  onConfirm={async () => {
+    // The rule changed while the question was open: close it; the card names the conflict.
+    if (conflict) { askOpen = false; return; }
+    await save.mutateAsync(draft);
+    askOpen = false;
+  }}
 />
