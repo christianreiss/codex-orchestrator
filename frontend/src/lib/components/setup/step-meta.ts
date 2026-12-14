@@ -45,7 +45,7 @@ export function stepMeta(step: SetupStep, ctx: StepMetaContext): StepMeta {
     case "auth":
       return {
         title: "Provider credentials",
-        description: "One credential per engine, checked with the provider before it is stored.",
+        description: "One credential per engine serves the whole fleet.",
         skippable: true,
         nextLabel: ctx.authHasInput ? "Save and continue" : "Continue",
       };

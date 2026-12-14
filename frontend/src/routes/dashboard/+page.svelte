@@ -1,8 +1,8 @@
 <script lang="ts">
   /**
    * Overview: an operator's five-second read. First what is waiting on the operator (Needs you),
-   * then the fleet at a glance (hosts, agents, accounts, login verification), then each engine's
-   * quota pool and pace. Login verification and engine installs follow as reference; every part
+   * then the fleet at a glance (hosts, agents, accounts, credential check), then each engine's
+   * quota pool and pace. Credential check and engine installs follow as reference; every part
    * links to the page that owns it.
    */
   import { tick, untrack } from "svelte";
@@ -26,7 +26,7 @@
   import RunnerStatus from "#lib/components/dashboard/RunnerStatus.svelte";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import Plus from "@lucide/svelte/icons/plus";
-  import { loadFailure } from "#lib/api/access-denied.ts";
+  import { accessDenied, loadFailure } from "#lib/api/access-denied.ts";
   import { engineActiveQuery } from "#lib/api/settings.ts";
   import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
   import { scrollToAnchor } from "#lib/utils/anchor.ts";
@@ -109,13 +109,13 @@
 
     {#if allDisabled}
       <Section id="usage" title="Engines">
-        <StateBlock state="disabled" message="All engines are disabled fleet-wide" description="Quota, login verification and engine installs appear for switched-on engines. Retained accounts remain available in Accounts.">
+        <StateBlock state="disabled" message="All engines are disabled fleet-wide" description="Quota, credential check and engine installs appear for switched-on engines. Retained accounts remain available in Accounts.">
           {#snippet action()}<Button variant="outline" href={resolve("engines")}>Configure engines</Button>{/snippet}
         </StateBlock>
       </Section>
     {:else}
       <Section id="usage" title="Quota by engine" description="Each engine's accounts judged as one pool, its next reset and whether the current pace fits. Every account is listed in Accounts.">
-        {#snippet actions()}<Button size="sm" variant="outline" href={resolve("accounts")}>Open Accounts</Button>{/snippet}
+        {#snippet actions()}{#if !accessDenied(accounts.error)}<Button size="sm" variant="outline" href={resolve("accounts")}>Open Accounts</Button>{/if}{/snippet}
         <EngineQuota
           accounts={accountRows}
           loading={accounts.isPending}
@@ -125,7 +125,7 @@
       </Section>
 
       <div class="grid gap-8 xl:grid-cols-2">
-        <Section id="runner" title="Login verification" description="The runner checks a login before it is stored.">
+        <Section id="runner" title="Credential check" description="The runner checks a credential with the provider before it is stored.">
           <RunnerStatus />
         </Section>
 
@@ -141,7 +141,8 @@
               />
             </div>
           {/if}
-          <EngineTable overview={overview.data} loading={overview.isPending} />
+          <!-- The error block above already says why there is no snapshot; a second "unavailable" line would repeat it. -->
+          {#if overview.data || !overview.isError}<EngineTable overview={overview.data} loading={overview.isPending} />{/if}
         </Section>
       </div>
     {/if}

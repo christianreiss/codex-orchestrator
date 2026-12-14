@@ -1,0 +1,189 @@
+import { expect, test, type Page } from "@playwright/test";
+import { installFixtures } from "./admin-fixtures";
+
+/**
+ * Phase 6 truth fixes (console): what the Hosts list, the Overview and the account scopes say must be
+ * what is true. A host that was never installed is not a failure (FR-06), a credential check always
+ * carries its age (FR-07), unavailable data is "not available" and never 0 (FR-08), a 403 reads
+ * "No access" once and offers no Retry (FR-09), the reflowed scope row keeps its label (FR-43).
+ */
+const iso = (msAgo: number) => new Date(Date.now() - msAgo).toISOString();
+
+function host(id: number, fqdn: string, extra: Record<string, unknown>) {
+  const stamp = iso(0);
+  return {
+    id, fqdn, status: "active", authed: true, auth_outdated: false, engines: "codex", engines_list: ["codex"],
+    canonical_digest: "0123456789abcdef", secure: true, vip: false, allow_roaming_ips: false, insecure_enabled_until: null,
+    ip4: `192.0.2.${id}`, ip6: null, created_at: stamp, updated_at: stamp, last_refresh: stamp, client_version: "1.0.0",
+    engine_readiness: { codex: { state: "ready", reasons: [], cli_version: "1.0.0", cli_target: "1.0.0", wrapper_version: "1", wrapper_target: "1" } },
+    ...extra,
+  };
+}
+
+const hosts = () => [
+  host(1, "online.example.test", { presence: "online", presence_heartbeat_at: iso(0), presence_observed_at: iso(0), presence_fresh_seconds: 45, last_contact_at: iso(0) }),
+  host(2, "gone.example.test", { presence: "offline", last_contact_at: iso(3 * 3_600_000) }),
+  host(3, "fresh.example.test", { presence: "offline", last_contact_at: null, authed: false, canonical_digest: null }),
+];
+
+async function hostsPage(page: Page, serve: (route: import("@playwright/test").Route) => Promise<void> | void) {
+  await installFixtures(page);
+  await page.route("**/admin/hosts", (route) => (route.request().resourceType() === "document" ? route.fallback() : serve(route)));
+  await page.goto("/admin/hosts");
+}
+
+test("Hosts: a never-contacted host is Not installed yet and does not count as needing attention", async ({ page }) => {
+  await hostsPage(page, (route) => route.fulfill({ json: { status: "ok", data: { hosts: hosts() } } }));
+  const row = (name: string) => page.getByRole("row", { name: new RegExp(name) });
+  await expect(row("fresh.example.test")).toContainText("Not installed yet");
+  await expect(row("fresh.example.test")).not.toContainText("Offline");
+  await expect(row("gone.example.test")).toContainText("Offline");
+  await expect(row("gone.example.test")).toContainText("Offline, last contact");
+  const chips = page.getByRole("group", { name: "Show hosts" });
+  // Offline still means "not online", so the chips add up; only the seen-and-gone host needs attention.
+  await expect(chips.getByRole("button", { name: /^All hosts/ })).toContainText("3");
+  await expect(chips.getByRole("button", { name: /^Offline/ })).toContainText("2");
+  await expect(chips.getByRole("button", { name: /^Needs attention/ })).toContainText("1");
+});
+
+test("Hosts: a failed load shows Not available in the filter chips, never 0", async ({ page }) => {
+  await hostsPage(page, (route) => route.fulfill({ status: 500, json: { status: "error", message: "Database unavailable" } }));
+  await expect(page.getByText("Could not load hosts", { exact: false })).toBeVisible();
+  const chips = page.getByRole("group", { name: "Show hosts" });
+  for (const name of [/^All hosts/, /^Online/, /^Offline/, /^Needs attention/]) {
+    const chip = chips.getByRole("button", { name });
+    await expect(chip.getByRole("img", { name: "Not available" })).toBeVisible();
+    await expect(chip).not.toContainText("0");
+  }
+});
+
+const runnerOf = (engines: Record<string, unknown>) => ({ runner: { configured: true, ready: true, detail: "configured", engines } });
+async function overview(page: Page, runner: unknown, extra: (path: string) => unknown = () => undefined) {
+  await installFixtures(page, (path) => (path === "/admin/runner" ? (runner as Record<string, unknown>) : (extra(path) as Record<string, unknown> | undefined)));
+  await page.goto("/admin/dashboard");
+  await expect(page.getByRole("heading", { name: "Overview", level: 1 })).toBeVisible();
+}
+
+test("Credential check: a verdict always carries its age, and nothing reads OK beside Never checked", async ({ page }) => {
+  const checked = iso(15 * 60_000);
+  await overview(page, runnerOf({
+    codex: { state: "ok", last_check: checked, last_ok: checked },
+    claude: { state: "ok" },
+    grok: { state: "fail", last_fail: iso(12 * 60_000), last_error: "Grok runner failed" },
+    kimi: { state: "idle" },
+  }));
+  const lines = page.getByRole("list", { name: "Credential check by engine" }).getByRole("listitem");
+  await expect(page.getByRole("heading", { name: "Credential check", level: 2 })).toBeVisible();
+  await expect(lines.filter({ hasText: "Codex" })).toContainText("OK");
+  await expect(lines.filter({ hasText: "Codex" })).toContainText("Checked 15 min ago");
+  await expect(lines.filter({ hasText: "Claude" })).toContainText("Not checked yet");
+  await expect(lines.filter({ hasText: "Claude" })).not.toContainText("OK");
+  await expect(lines.filter({ hasText: "Grok" })).toContainText("Failed");
+  await expect(lines.filter({ hasText: "Grok" })).toContainText("Checked 12 min ago");
+  await expect(lines.filter({ hasText: "Kimi Code" })).toContainText("Not checked yet");
+  await expect(page.locator("section#runner")).not.toContainText("Never checked");
+  await expect(page.locator("main")).not.toContainText(/login verification/i);
+  // The band agrees with the lines: one of four checked OK, one failing, and the newest check is dated.
+  const cell = page.getByTestId("health-runner");
+  await expect(cell.getByTestId("figure")).toHaveText("1 of 4");
+  await expect(cell).toContainText("Credential check");
+  await expect(cell).not.toContainText("No check recorded");
+});
+
+test("Credential check band says Not checked yet when nothing was checked", async ({ page }) => {
+  await overview(page, runnerOf({ codex: { state: "idle" }, claude: { state: "idle" }, grok: { state: "idle" }, kimi: { state: "idle" } }));
+  const cell = page.getByTestId("health-runner");
+  await expect(cell).toContainText("Not checked yet");
+  await expect(cell).not.toContainText("No check recorded");
+});
+
+test("Overview: an account's sign-in problem is not called a login verification failure", async ({ page }) => {
+  const account = { id: 1, engine: "codex", label: "ChatGPT", state: "enabled", verification_state: "failed", verification_reason: null, verification_checked_at: iso(0), generation: 1, sessions: [], login_health: "rejected", refresh_state: "login_required",
+    usage: { supported: true, stale: false, fetched_at: iso(0), short_used_percent: 10, short_resets_at: null, weekly_used_percent: 10, weekly_resets_at: null } };
+  await overview(page, runnerOf({ codex: { state: "ok", last_check: iso(60_000) } }), (path) => (path === "/admin/accounts" ? { accounts: [account] } : undefined));
+  await expect(page.getByTestId("health-accounts")).toContainText("1 sign-in needs attention");
+  await expect(page.getByTestId("engine-logins").first()).toContainText("1 sign-in needs attention");
+  await expect(page.getByRole("columnheader", { name: "Sign-in" })).toBeVisible();
+});
+
+test("Overview: a 403 reads No access once per cell, with no Retry and no link to a page that is closed", async ({ page }) => {
+  await installFixtures(page);
+  const deny = (route: import("@playwright/test").Route) =>
+    route.request().resourceType() === "document" ? route.fallback() : route.fulfill({ status: 403, json: { status: "error", message: "Forbidden", required_capability: "settings.read" } });
+  for (const path of ["**/admin/hosts", "**/admin/accounts", "**/admin/agent-sessions", "**/admin/overview", "**/admin/runner", "**/admin/accounts/pace*"]) await page.route(path, deny);
+  await page.goto("/admin/dashboard");
+  await expect(page.getByRole("heading", { name: "Overview", level: 1 })).toBeVisible();
+  const band = page.getByTestId("fleet-health");
+  for (const id of ["health-hosts", "health-agents", "health-accounts", "health-runner"]) {
+    const cell = band.getByTestId(id);
+    await expect(cell.getByText("No access", { exact: true })).toBeVisible();
+    await expect(cell.getByRole("button", { name: "Retry" })).toHaveCount(0);
+    await expect(cell).not.toContainText("Could not load");
+    // A terminal state, not a skeleton that waits for a retry.
+    await expect(cell.getByRole("status", { name: "Loading" })).toHaveCount(0);
+  }
+  const usage = page.locator("section#usage");
+  await expect(usage.getByRole("heading", { name: "No access", exact: true })).toHaveCount(1);
+  await expect(usage.getByRole("link", { name: "Open Accounts" })).toHaveCount(0);
+  await expect(page.locator("section#engines")).not.toContainText("Engine coverage is unavailable");
+});
+
+test("Accounts: the reflowed scope row keeps the Pending switch label", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  const at = iso(10 * 60_000);
+  const quiet = { pausable: true, blocked_by: [], round: null, last: null, retry_at: null };
+  const scope = { host_id: 1, host_fqdn: "quiet.test", scope_id: "scope-1", account_id: 1, account_label: "Claude Alpha", binding_generation: 3, sessions: 2, bound_at: at,
+    bound_reason: "policy", previous_account_id: null, account_switch: null, pause: quiet, attention: null, last_withdrawal: null };
+  await installFixtures(page, (path) => {
+    if (path === "/admin/accounts/scopes") return [scope] as unknown as Record<string, unknown>;
+    if (path === "/admin/accounts") return { accounts: [{ id: 1, engine: "claude", label: "Claude Alpha", state: "enabled", verification_state: "verified", verification_reason: null, verification_checked_at: at, generation: 1, sessions: [],
+      usage: { supported: true, stale: false, fetched_at: at, short_used_percent: 10, short_resets_at: null, weekly_used_percent: 10, weekly_resets_at: null } }] };
+    return undefined;
+  });
+  await page.goto("/admin/accounts?engine=claude");
+  const row = page.getByRole("row", { name: /quiet\.test/ });
+  await expect(row.getByTestId("scope-switch-label")).toBeVisible();
+  await expect(row).toContainText("Pending switch: None");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(row.getByTestId("scope-switch-label")).toBeHidden();
+});
+
+async function setupAt(page: Page, step: string) {
+  await installFixtures(page, (path) => {
+    if (path === "/admin/setup/status") return {
+      setup_complete: true, critical_complete: true, owner_created: true, checks: [], next_actions: [],
+      canonical_auth: { codex: false, claude: false, grok: false, kimi: false }, default_engines: ["codex"],
+      wizard: { engines: ["codex"], last_step: step, completed_at: null, dismissed_at: null },
+    };
+    return undefined;
+  });
+  await page.goto(`/admin/setup?step=${step}`);
+}
+
+test("Setup credentials: one description, a visible-label hint, plain badge and a subscription default", async ({ page }) => {
+  await setupAt(page, "auth");
+  const main = page.locator("main");
+  await expect(main.getByRole("heading", { name: "Provider credentials", exact: true })).toBeVisible();
+  // The step description and the intro say different things, not the same sentence twice.
+  expect(await main.getByText("One credential per engine", { exact: false }).count()).toBe(1);
+  // The hint names no button the user cannot see yet.
+  await expect(main).not.toContainText("press Save and continue");
+  await expect(main.getByText("Not added yet", { exact: true })).toBeVisible();
+  await expect(main).not.toContainText("Not seeded");
+  await main.getByRole("tab", { name: "Upload", exact: true }).click();
+  // Codex defaults to the subscription session, not an API key.
+  await expect(main.getByRole("radio", { name: "ChatGPT session" })).toBeChecked();
+  await expect(main.getByText("OpenAI API key", { exact: true })).toHaveCount(0);
+  await main.getByRole("radio", { name: "API key" }).click();
+  await expect(main.getByText("Stored as the fleet's Codex credential", { exact: false })).toBeVisible();
+  await expect(main).not.toContainText("Stored as the host's canonical credential");
+});
+
+test("Setup host step says Optional once, and collaboration names Agents, not Active Clients", async ({ page }) => {
+  await setupAt(page, "host");
+  const main = page.locator("main");
+  await expect(main.getByText("Optional", { exact: false })).toHaveCount(1);
+  await setupAt(page, "collaboration");
+  await expect(page.getByText("Active Clients")).toHaveCount(0);
+  await expect(page.getByText("through Agents and the Android app", { exact: false })).toBeVisible();
+});

@@ -12,7 +12,7 @@
   import { cn } from "#lib/utils/cn.ts";
   import SortableHead from "#lib/components/data-table/SortableHead.svelte";
   import { hostDaemonsQuery } from "#lib/api/hostDaemons.ts";
-  import { hostLastSeen, hostStatusKind, isInsecureWindowActive } from "#lib/api/hosts.ts";
+  import { HOST_STATUS_PILL, hostLastSeen, hostStatusKind, isInsecureWindowActive } from "#lib/api/hosts.ts";
   import { accessDenied, errorText } from "#lib/api/access-denied.ts";
   import Timestamp from "#lib/components/page/Timestamp.svelte";
   import DaemonIndicator from "./DaemonIndicator.svelte";
@@ -37,11 +37,7 @@
     { field: "last_refresh", label: "Last contact" },
   ] as const;
   const daemons = hostDaemonsQuery();
-  const STATUS = {
-    online: { tone: "online", label: "Online" },
-    offline: { tone: "offline", label: "Offline" },
-    "auth-missing": { tone: "warning", label: "Auth missing" },
-  } as const;
+  const STATUS = HOST_STATUS_PILL;
 
   function open(event: MouseEvent, id: number): void {
     // Real links and buttons inside the row keep their own behaviour.

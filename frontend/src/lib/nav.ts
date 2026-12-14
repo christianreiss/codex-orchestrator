@@ -113,7 +113,7 @@ export interface Breadcrumb {
 export const NAV: NavItem[] = [
   {
     id: "overview", group: "overview", route: "/dashboard", label: "Overview",
-    description: "What needs you, then provider usage, engines and login verification", keywords: ["home", "health", "usage", "attention", "needs you", "dashboard"], icon: LayoutDashboard,
+    description: "What needs you, then provider usage, engines and the credential check", keywords: ["home", "health", "usage", "attention", "needs you", "dashboard"], icon: LayoutDashboard,
   },
   {
     id: "hosts", group: "hosts", route: "/hosts", label: "Hosts",

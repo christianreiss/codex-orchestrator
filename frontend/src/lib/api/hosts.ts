@@ -555,7 +555,12 @@ export function hostCxxWrapperState(
   return { display: reported.find(Boolean) ?? "—", drift: false };
 }
 
-export type HostStatusKind = "online" | "offline" | "auth-missing";
+/**
+ * `not-installed` is a host that has never made an authenticated contact: it was
+ * added but the install command has not run yet. It is a next step, not a failure,
+ * so it is never `offline`.
+ */
+export type HostStatusKind = "online" | "offline" | "not-installed" | "auth-missing";
 
 function parseHostTime(value: string | null | undefined): number | null {
   if (!value) return null;
@@ -589,6 +594,7 @@ export function hostHasRequiredAuth(
 
 export function hostStatusKind(host: HostListItem | HostDetail, nowMs = Date.now()): HostStatusKind {
   const raw = (host.status ?? "").toLowerCase();
+  if (raw !== "disabled" && host.presence !== "online" && hostLastSeenMs(host) === null) return "not-installed";
   if (raw === "offline" || raw === "stale" || raw === "disabled") return "offline";
   if (host.presence !== "online") return "offline";
   if (host.presence_source === "connection") return "online";
@@ -601,9 +607,18 @@ export function hostStatusKind(host: HostListItem | HostDetail, nowMs = Date.now
   return "offline";
 }
 
+/** The status pill each kind renders as; one table for the list, the detail page and Chatty. */
+export const HOST_STATUS_PILL = {
+  online: { tone: "online", label: "Online" },
+  offline: { tone: "offline", label: "Offline" },
+  "not-installed": { tone: "info", label: "Not installed yet" },
+  "auth-missing": { tone: "warning", label: "Auth missing" },
+} as const satisfies Record<HostStatusKind, { tone: string; label: string }>;
+
 export function hostStatusLabel(host: HostListItem): string {
   const kind = hostStatusKind(host);
   if (kind === "online") return "Online";
+  if (kind === "not-installed") return "Not installed yet";
   if (kind === "auth-missing") return "Auth missing";
   return "Offline";
 }
@@ -629,8 +644,11 @@ export function hostMatchesFilter(
       return true;
     case "online":
       return hostStatusKind(host, nowMs) === "online";
-    case "offline":
-      return hostStatusKind(host, nowMs) === "offline";
+    case "offline": {
+      // A host that was never installed is not online, so it stays in the Offline bucket (the chips add up to All).
+      const kind = hostStatusKind(host, nowMs);
+      return kind === "offline" || kind === "not-installed";
+    }
     case "secure":
       return host.secure === true;
     case "insecure":

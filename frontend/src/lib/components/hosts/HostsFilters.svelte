@@ -7,7 +7,8 @@
   import { cn } from "#lib/utils/cn.ts";
   import { FLAG_OPTIONS, STATUS_OPTIONS, type HostsListState } from "./hostsListState.svelte";
 
-  let { state: list }: { state: HostsListState } = $props();
+  /** `loaded` is false while the list has no data (loading, or a failed load): a count is then unknown, never 0. */
+  let { state: list, loaded = true }: { state: HostsListState; loaded?: boolean } = $props();
   const count = (id: string): number | undefined =>
     id === "all" ? list.counts.total : id === "online" ? list.counts.online : id === "offline" ? list.counts.offline : id === "attention" ? list.counts.attention : undefined;
 </script>
@@ -25,7 +26,11 @@
       onclick={() => list.setStatus(option.id)}
     >
       {option.label}
-      <span class={cn("tabular-nums", active ? "text-primary-foreground/80" : "text-muted-foreground")}>{count(option.id)}</span>
+      {#if loaded}
+        <span class={cn("tabular-nums", active ? "text-primary-foreground/80" : "text-muted-foreground")}>{count(option.id)}</span>
+      {:else}
+        <span class={cn(active ? "text-primary-foreground/80" : "text-muted-foreground")} role="img" aria-label="Not available">—</span>
+      {/if}
     </button>
   {/each}
 </div>

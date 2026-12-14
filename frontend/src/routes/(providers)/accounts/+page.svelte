@@ -244,7 +244,7 @@
     {/snippet}
     {#snippet head()}
       <Table.Head>Account</Table.Head>
-      <Table.Head>Login</Table.Head>
+      <Table.Head>Sign-in</Table.Head>
       <Table.Head>Now</Table.Head>
       <Table.Head>5-hour</Table.Head>
       <Table.Head>Weekly</Table.Head>

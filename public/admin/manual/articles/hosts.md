@@ -16,7 +16,7 @@ The host list is narrowed by a segmented status filter and a **More filters** me
 - **All hosts** — the full fleet, unfiltered.
 - **Online** — hosts whose computed status is "online" (see *Online status* below).
 - **Offline** — hosts whose computed status is "offline".
-- **Needs attention** — hosts with at least one warning in their *Needs attention* list (see *Host detail page* below): a host that is offline, an open temporary-access window, a waiting access request, or missing credentials. The count and the status filter use the same definition, and a host with nothing to report shows an empty cell.
+- **Needs attention** — hosts with at least one warning in their *Needs attention* list (see *Host detail page* below): a host that is offline after having been seen, an open temporary-access window, or a waiting access request. Missing credentials and a host that was never installed are informational and never counted. The count and the status filter use the same definition, and a host with nothing to report shows an empty cell.
 
 The **More filters** menu holds attribute filters that can be combined with each other and with the status filter (a host must match every ticked one); the menu shows how many are active:
 
@@ -80,10 +80,10 @@ The page title is the hostname. The header's primary action is **Get install com
 The first block on the page lists what is wrong with this host, each item with an inline button (warnings first; informational items follow). Items are derived client-side from fields already in the host payload. Only what stops the host from working is a warning:
 
 - an access request is waiting (**Review** opens the temporary access dialog);
-- no credentials received yet (**Fix** gets a fresh install command);
+- informational, not counted: a host that was never contacted shows **Not installed yet** with "Run the install command on the machine" (**Fix** gets a fresh install command), and a host that has been seen but has no credentials yet shows "No credentials received yet" (same Fix);
 - informational, not counted: credentials older than the fleet's, some engines without credentials yet, a CLI or host agent (`cxx`) that is not at the target version or differs between engines (all of these repair themselves at the host's next run, so a stale host is not shown as a problem), temporary access is open (**Close** ends the window now), and an engine switched off fleet-wide (**Open Engines**).
 
-An offline host and an open temporary-access window are warnings too, so the list and the host table agree. With nothing to report it reads "Nothing needs attention." Only the warnings feed the *Needs attention* column and status filter of the host list.
+An offline host (one that has been seen before) and an open temporary-access window are warnings too, so the list and the host table agree. With nothing to report it reads "Nothing needs attention." Only the warnings feed the *Needs attention* column and status filter of the host list.
 
 ### Engines, access, and advanced controls
 

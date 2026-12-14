@@ -13,7 +13,8 @@
   type Props = { host: HostDetail; id: string };
   let { host, id }: Props = $props();
 
-  const problem = $derived(hostStatusKind(host) === "offline" || host.curl_insecure === true);
+  // A host that never connected may be blocked by its network settings, so the section opens for it too.
+  const problem = $derived(hostStatusKind(host) !== "online" || host.curl_insecure === true);
   // Open once per host when a problem points here; after that the operator's toggle wins.
   let open = $state(false);
   let seeded: string | null = null;

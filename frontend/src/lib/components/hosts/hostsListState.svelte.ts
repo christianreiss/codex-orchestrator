@@ -122,7 +122,7 @@ export class HostsListState {
   counts = $derived({
     total: this.all.length,
     online: this.all.filter((r) => hostStatusKind(r.host, this.now) === "online").length,
-    offline: this.all.filter((r) => hostStatusKind(r.host, this.now) === "offline").length,
+    offline: this.all.filter((r) => hostMatchesFilter(r.host, "offline", this.now)).length,
     attention: this.all.filter((r) => r.attention > 0).length,
   });
 

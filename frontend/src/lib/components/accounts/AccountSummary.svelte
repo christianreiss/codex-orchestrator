@@ -59,7 +59,7 @@
 <!-- One status line, not a grid of boxes: grey label, the value, its grey aside; no rules around it. -->
 <dl class="flex flex-wrap items-baseline gap-x-6 gap-y-1 text-body-sm" data-testid="account-summary" aria-label="Summary">
   <div class="flex flex-wrap items-baseline gap-x-1.5" data-testid="summary-logins">
-    <dt class="text-muted-foreground">Logins</dt>
+    <dt class="text-muted-foreground">Sign-in</dt>
     <dd class={cn("font-medium", tones[login.tone])}>{login.value}</dd>
     {#if login.sub}<dd class="text-muted-foreground">({login.sub})</dd>{/if}
   </div>

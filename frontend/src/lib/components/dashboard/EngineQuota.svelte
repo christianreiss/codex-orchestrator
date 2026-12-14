@@ -19,7 +19,7 @@
   import { DataTable, StateBlock, Timestamp } from "#lib/components/page/index.ts";
   import { ENGINE_META, engineLabel, type Engine } from "#lib/constants/engines.ts";
   import { paceQuery, type PaceVerdict, type ProviderAccount } from "#lib/api/accounts.ts";
-  import { loadFailure } from "#lib/api/access-denied.ts";
+  import { accessDenied, loadFailure } from "#lib/api/access-denied.ts";
   import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
   import { periodElapsedPercent } from "#lib/utils/format.ts";
   import { cn } from "#lib/utils/cn.ts";
@@ -91,12 +91,12 @@
   key={(row) => row.engine}
   caption="Quota by engine"
   emptyTitle="No accounts for switched-on engines"
-  emptyDescription="Add a login for a switched-on engine in Accounts."
+  emptyDescription="Add an account for a switched-on engine in Accounts."
 >
   {#snippet emptyAction()}<Button variant="outline" href={resolve("accounts")}>Go to Accounts</Button>{/snippet}
   {#snippet head()}
     <Table.Head>Engine</Table.Head>
-    <Table.Head>Logins</Table.Head>
+    <Table.Head>Sign-in</Table.Head>
     <Table.Head class="w-52">5-hour</Table.Head>
     <Table.Head class="w-52">Weekly</Table.Head>
     <Table.Head>Next reset</Table.Head>
@@ -107,7 +107,7 @@
   {/snippet}
 </DataTable>
 
-{#if pace.isError && !pace.data}
+{#if pace.isError && !pace.data && !(accessDenied(error) && accessDenied(pace.error))}
   <div class="mt-2">
     <StateBlock state="error" cause={pace.error} message={String(loadFailure(pace.error, "Could not load quota pace") ?? "Could not load quota pace")} onRetry={() => pace.refetch()} />
   </div>
@@ -161,7 +161,7 @@
     <Table.Cell class="align-top max-sm:col-span-2" data-testid="engine-logins">
       {#if pool}
         {@const logins = engineLogins(pool)}
-        <span class="text-caption text-muted-foreground xl:hidden">Logins: </span>
+        <span class="text-caption text-muted-foreground xl:hidden">Sign-in: </span>
         {#if logins.problem}
           <Badge variant={logins.tone === "danger" ? "danger" : "warning"} class="whitespace-nowrap">{logins.text}</Badge>
         {:else}

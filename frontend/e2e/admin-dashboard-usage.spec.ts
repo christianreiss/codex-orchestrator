@@ -160,7 +160,7 @@ test("unknown, unavailable and login-required accounts never show zero quota", a
   await expect(engineRow(page, "claude").getByTestId("engine-short")).toHaveText("Quota not reported");
   // A login that needs a sign-in still counts as usable (the Accounts rule); it has no reading, never 0 %.
   await expect(engineRow(page, "grok").getByTestId("engine-short")).toHaveText("No reading yet");
-  await expect(engineRow(page, "grok").getByTestId("engine-logins")).toContainText("1 login needs attention");
+  await expect(engineRow(page, "grok").getByTestId("engine-logins")).toContainText("1 sign-in needs attention");
   await expect(engineRow(page, "kimi").getByTestId("engine-short")).toHaveText("No reading yet");
   await expect(quota(page)).not.toContainText("0%");
 });
@@ -238,9 +238,9 @@ for (const engine of ENGINES) test(`disabled ${engine} is absent from every Over
   await expect(installs.locator("tbody tr")).toHaveCount(3);
   await expect(installs.getByRole("cell", { name: ENGINE_META[engine].label, exact: true })).toHaveCount(0);
   await expect(page.locator("section#engines").getByRole("link", { name: "Configure engines", exact: true })).toHaveAttribute("href", "/admin/engines");
-  const verification = page.getByRole("list", { name: "Verification by engine" });
+  const verification = page.getByRole("list", { name: "Credential check by engine" });
   await expect(verification.getByRole("listitem")).toHaveCount(3);
-  await expect(verification.getByRole("button", { name: `Run verification of the ${ENGINE_META[engine].label} runner`, exact: true })).toHaveCount(0);
+  await expect(verification.getByRole("button", { name: `Run credential check of the ${ENGINE_META[engine].label} runner`, exact: true })).toHaveCount(0);
   if (engine === "grok") {
     await page.locator("section#engines").screenshot({ path: info.outputPath("disabled-grok-engines-390-light.png") });
     await page.locator("section#runner").screenshot({ path: info.outputPath("disabled-grok-runner-390-light.png") });
@@ -267,7 +267,7 @@ test("late engine state filters retained Grok accounts and live re-enable restor
     await expect(quota(page).locator("tbody tr")).toHaveCount(enabled ? 4 : 3);
     await expect(accountsFigure(page)).toHaveText(enabled ? "4" : "3");
     await expect(page.getByRole("table", { name: "Engine installs and latest versions" }).locator("tbody tr")).toHaveCount(enabled ? 4 : 3);
-    await expect(page.getByRole("list", { name: "Verification by engine" }).getByRole("listitem")).toHaveCount(enabled ? 4 : 3);
+    await expect(page.getByRole("list", { name: "Credential check by engine" }).getByRole("listitem")).toHaveCount(enabled ? 4 : 3);
   }
 });
 
@@ -292,7 +292,7 @@ test("all engines disabled has one management path and no operational rows", asy
   const section = page.locator("section#usage");
   await expect(section.getByRole("heading", { name: "All engines are disabled fleet-wide" })).toBeVisible();
   await expect(page.getByRole("main").getByRole("table")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /Run verification of the .* runner/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Run credential check of the .* runner/ })).toHaveCount(0);
   await expect(section.getByRole("link", { name: "Configure engines", exact: true })).toHaveAttribute("href", "/admin/engines");
   await section.screenshot({ path: info.outputPath("all-disabled.png") });
   await info.attach("all-disabled-accessibility", { body: await section.ariaSnapshot(), contentType: "text/plain" });
@@ -320,12 +320,12 @@ test("a runner that cannot verify is named by its consequence, coloured by what 
   await page.goto("/admin/dashboard");
   await expect(cell.getByTestId("state-word")).toHaveText("Not configured");
   await expect(cell.getByTestId("figure")).toHaveCount(0);
-  await expect(cell.getByTestId("health-attention")).toHaveText("New logins cannot be stored");
+  await expect(cell.getByTestId("health-attention")).toHaveText("New credentials cannot be stored");
   await expect(cell.getByTestId("health-attention")).toHaveClass(/text-warning/);
   await expect(strip).toContainText("Not configured");
-  await expect(strip).toContainText("New logins cannot be stored; verified logins keep serving. AUTH_RUNNER_URL is not set.");
+  await expect(strip).toContainText("New credentials cannot be stored; credentials already checked keep serving. AUTH_RUNNER_URL is not set.");
   await expect(page.locator("section#runner .bg-destructive")).toHaveCount(0);
-  await expect(page.locator("section").filter({ has: page.getByRole("heading", { name: "Needs you", level: 2 }) })).not.toContainText("login verification");
+  await expect(page.locator("section").filter({ has: page.getByRole("heading", { name: "Needs you", level: 2 }) })).not.toContainText("credential check");
 
   // Configured but unable to run is a failure, under one word in the band and the section.
   options.runner = { configured: true, ready: false, url: "http://runner/verify", detail: "AUTH_RUNNER_SHARED_SECRET missing" };
@@ -353,7 +353,7 @@ test("a runner that cannot verify is named by its consequence, coloured by what 
   await expect(cell.getByTestId("figure")).toHaveText("3 of 4");
   await expect(cell.getByTestId("health-attention")).toHaveText("1 engine fails");
   await expect(strip).toHaveCount(0);
-  const lines = page.getByRole("list", { name: "Verification by engine" }).getByRole("listitem");
+  const lines = page.getByRole("list", { name: "Credential check by engine" }).getByRole("listitem");
   await expect(lines.filter({ hasText: "Codex" })).toContainText("Checked 15 min ago");
   await expect(lines.filter({ hasText: "Codex" }).getByText("OK", { exact: true })).toBeVisible();
   await expect(lines.filter({ hasText: "Codex" })).not.toContainText("last success");

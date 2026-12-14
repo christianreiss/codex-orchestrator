@@ -62,5 +62,5 @@ export function accessSignal(
   };
 }
 
-/** Switched-on engines whose login verification is failing. */
+/** Switched-on engines whose credential check is failing. */
 export const runnerSignal = (runner: RunnerStatus | null, enabled: readonly Engine[]) => failedRunnerEngines(runner, enabled).length;

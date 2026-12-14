@@ -98,7 +98,7 @@
       id="setup-portal"
       class="rounded-md border"
       label="Agent sessions"
-      description="Record running agents and exchange messages through Active Clients and the Android app. Operator text remains ordinary user input with existing permission boundaries."
+      description="Record running agents and exchange messages through Agents and the Android app. Operator text remains ordinary user input with existing permission boundaries."
       checked={portalOn}
       onCheckedChange={(v) => (portalOn = v)}
     />
