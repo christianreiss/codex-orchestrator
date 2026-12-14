@@ -14,6 +14,8 @@ import type { InsecureApprovalsPending } from "#lib/api/overview.ts";
 import { accountsQuery } from "#lib/api/accounts.ts";
 import { quotaStopsQuery } from "#lib/api/quota-stops.ts";
 import { createRunnerStateQuery } from "#lib/api/runner.ts";
+import { agentMessagingStateQuery } from "#lib/api/agentMessaging.ts";
+import { stuckWakeUpsQuery } from "#lib/api/schedules.ts";
 import { ApiError } from "#lib/api/client.ts";
 import { accountsSignal, agentsSignal, resetsSignal, runnerSignal } from "./needs-you-signals";
 import { actionableRequests } from "../hosts/access-requests";
@@ -37,6 +39,8 @@ export function createNeedsYou(): NeedsYouReads {
   const canReadHosts = $derived(auth.can("hosts.read"));
   const canReadAgents = $derived(auth.can("agent_portal.read"));
   const canReadStops = $derived(auth.can("agent_messaging.read"));
+  // Fresh-start approvals and stuck wake-ups: only for an operator who may release them (D-12).
+  const canRelease = $derived(auth.can("agent_messaging.read") && auth.can("agent_messaging.manage"));
 
   // Same keys as the rail alert, top bar, Agents, Accounts and Runner views.
   const approvals = insecureApprovalsPendingQuery();
@@ -45,6 +49,10 @@ export function createNeedsYou(): NeedsYouReads {
   // Same key as the Accounts section; quota.stops.changed keeps it current.
   const stops = quotaStopsQuery(() => canReadStops);
   const sessions = createQuery<AgentSessionsResponse>(() => ({ ...agentSessionsQueryOptions(), enabled: canReadAgents }));
+  // Same key as the Messaging page; agent_messaging.queue.changed keeps it current.
+  const messaging = agentMessagingStateQuery(() => canRelease);
+  // schedules.changed keeps it current.
+  const wakes = stuckWakeUpsQuery(() => canRelease);
 
   type Readable<D> = { isPending: boolean; isError: boolean; error?: unknown; data: D | undefined };
   function read<D, T>(allowed: boolean, query: Readable<D>, pick: (data: D) => T): Source<T> {
@@ -66,6 +74,8 @@ export function createNeedsYou(): NeedsYouReads {
       accounts: read(auth.can("auth.read_metadata"), accounts, (data) => accountsSignal(data.accounts ?? [], fleetState.isEnabled, auth.can("auth.login"))),
       resets: read(auth.can("auth.read_metadata"), accounts, (data) => resetsSignal(data.accounts ?? [], fleetState.isEnabled)),
       stops: read(canReadStops, stops, (data) => data.actionable_count ?? data.open_count ?? 0),
+      freshStarts: read(canRelease, messaging, (data) => data.needs_fresh_start ?? 0),
+      wakes: read(canRelease, wakes, (data) => data.needs_operator ?? 0),
     }),
   );
 
@@ -81,6 +91,8 @@ export function createNeedsYou(): NeedsYouReads {
         accounts: () => accounts.refetch(),
         resets: () => accounts.refetch(),
         stops: () => stops.refetch(),
+        freshStarts: () => messaging.refetch(),
+        wakes: () => wakes.refetch(),
       };
       for (const entry of list.failed) void refetch[entry.id]();
     },

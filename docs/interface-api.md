@@ -5573,7 +5573,7 @@ Usage codes (console `usageState`): `cooldown_refused` (Cooldown, `until` = back
 
 ## Agent Wake / Cron schedules
 
-- `GET /admin/schedules` — paginated definitions (`limit` 1..200, default 100; `after=next_cursor`), without prompts. Each carries `last_run: {status, reason, at}|null` (the newest run, `reason` is its last error code and `at` its due time). Requires `agent_messaging.read`; an HTML request serves the SPA.
+- `GET /admin/schedules` — paginated definitions (`limit` 1..200, default 100; `after=next_cursor`), without prompts. Each carries `last_run: {status, reason, at}|null` (the newest run, `reason` is its last error code and `at` its due time). Each also carries `needs_operator: boolean`, and the response a top-level `needs_operator: number` counted over every wake-up rather than the page: a wake-up stuck until an operator acts, either paused with `recovery_limit_reached` or switched on with a newest run `blocked` by `schedule_host_not_persistent`, `native_session_missing` or `schedule_transcript_missing` (`services/schedules/attention.ts`; the Overview's Needs you and Chatty's starters read it with `limit=1`). Requires `agent_messaging.read`; an HTML request serves the SPA.
 - `GET /admin/schedules/:id` — definition including prompt and latest 100 executions. Requires `agent_messaging.read`.
 - `POST /admin/schedules` — create; requires `agent_messaging.manage`.
 - `PATCH /admin/schedules/:id` — partial update with required current `version`; stale versions return `409 schedule_version_conflict`. Requires `agent_messaging.manage`.

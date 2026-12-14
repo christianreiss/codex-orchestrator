@@ -98,6 +98,28 @@ describe("needs you", () => {
     assert.deepEqual(needsYou({ ...quiet, runner: ok("none") }).rows, []);
   });
 
+  it("lists work waiting for a fresh-start approval and stuck wake-ups only when readable (D-12)", () => {
+    const state = needsYou({ ...quiet, agents: ok(1), stops: ok(1), freshStarts: ok(2), wakes: ok(1) });
+    // Released work sits beside the agents it blocks; a stuck wake-up waits for its next due time, so it comes last.
+    assert.deepEqual(state.rows.map(({ id, count, href, tone }) => [id, count, href, tone]), [
+      ["agents", 1, "/agents", "warning"],
+      ["freshStarts", 2, "/agent-messaging?view=deliveries&needs=fresh_start", "warning"],
+      ["stops", 1, "/accounts#quota-stops", "warning"],
+      ["wakes", 1, "/schedules", "warning"],
+    ]);
+    assert.equal(state.rows[1]!.text, "2 work items wait for a fresh-start approval");
+    assert.equal(state.rows[3]!.text, "1 wake-up is stuck until you act");
+    assert.equal(needsYou({ ...quiet, freshStarts: ok(1) }).rows[0]!.text, "1 work item waits for a fresh-start approval");
+    assert.equal(needsYou({ ...quiet, wakes: ok(3) }).rows[0]!.text, "3 wake-ups are stuck until you act");
+    // Nothing waiting, or an operator who may not release them: no row, and calm stays calm.
+    assert.equal(needsYou({ ...quiet, freshStarts: ok(0), wakes: ok(0) }).calm, true);
+    assert.equal(needsYou({ ...quiet, freshStarts: { status: "hidden" }, wakes: { status: "hidden" } }).calm, true);
+    assert.deepEqual(needsYou({ ...quiet, freshStarts: { status: "error" }, wakes: { status: "error" } }).failed, [
+      { id: "freshStarts", label: "fresh-start approvals" },
+      { id: "wakes", label: "wake-ups" },
+    ]);
+  });
+
   it("lists open quota stops after accounts, and leaves them out when hidden", () => {
     const state = needsYou({ ...quiet, accounts: ok({ attention: 1 }), stops: ok(2) });
     assert.deepEqual(state.rows.map(({ id, count, href }) => [id, count, href]), [

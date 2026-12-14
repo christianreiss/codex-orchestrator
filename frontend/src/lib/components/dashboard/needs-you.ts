@@ -9,12 +9,14 @@
  * (Quota by engine and Accounts show them; nothing there waits on a person)
  * and unclaimed feedback reports (owner decisions 2026-12-04), and open access:
  * it closes by itself when its time runs out, so it is plain status on Hosts
- * (operator decision C1, 2026-12-14).
+ * (operator decision C1, 2026-12-14). Work waiting for a fresh-start approval
+ * and stuck wake-ups are listed only for an operator who may release them
+ * (operator decision D-12, 2026-12-14).
  *
  * Pure and import-free at runtime so `node --test` can load it.
  */
 
-export type NeedsYouId = "approvals" | "agents" | "runner" | "accounts" | "resets" | "stops";
+export type NeedsYouId = "approvals" | "agents" | "freshStarts" | "runner" | "accounts" | "resets" | "stops" | "wakes";
 
 /**
  * One signal as the page can read it. `hidden`: this operator may not read
@@ -53,6 +55,16 @@ export interface NeedsYouInput {
   resets?: Source<{ useNow: number; inWindow: number }>;
   /** Sessions stopped at a usage limit that wait for a resume or "Mark handled" (open quota stops). Absent: hidden. */
   stops?: Source<number>;
+  /**
+   * Work settled because its native transcript is gone, waiting for an operator's one fresh-start
+   * approval (`GET /admin/agent-messaging/state` `needs_fresh_start`). Absent: hidden.
+   */
+  freshStarts?: Source<number>;
+  /**
+   * Wake-ups stuck until an operator acts: stopped after repeated failed recoveries, or blocked by
+   * their own configuration (`GET /admin/schedules` `needs_operator`). Absent: hidden.
+   */
+  wakes?: Source<number>;
 }
 
 export type NeedsYouTone = "danger" | "warning" | "info";
@@ -84,7 +96,7 @@ export interface NeedsYouState {
 export const NEEDS_YOU_LIMIT = 8;
 
 /** Rows appear in this order: what expires or blocks someone first. */
-const ORDER: readonly NeedsYouId[] = ["approvals", "agents", "runner", "accounts", "resets", "stops"];
+const ORDER: readonly NeedsYouId[] = ["approvals", "agents", "freshStarts", "runner", "accounts", "resets", "stops", "wakes"];
 
 const SOURCE_LABEL: Record<NeedsYouId, string> = {
   approvals: "access requests",
@@ -93,10 +105,12 @@ const SOURCE_LABEL: Record<NeedsYouId, string> = {
   accounts: "accounts",
   resets: "banked resets",
   stops: "stopped sessions",
+  freshStarts: "fresh-start approvals",
+  wakes: "wake-ups",
 };
 
 const HIDDEN: Source<never> = { status: "hidden" };
-const sourceOf = (input: NeedsYouInput, id: NeedsYouId): Source<unknown> => (id === "stops" ? (input.stops ?? HIDDEN) : id === "resets" ? (input.resets ?? HIDDEN) : input[id]);
+const sourceOf = (input: NeedsYouInput, id: NeedsYouId): Source<unknown> => input[id] ?? HIDDEN;
 
 const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
 
@@ -150,6 +164,18 @@ function row(id: NeedsYouId, input: NeedsYouInput): NeedsYouRow | null {
       if (source.status !== "ok" || source.value <= 0) return null;
       const n = source.value;
       return { id, count: n, tone: "warning", href: "/accounts#quota-stops", text: `${n} ${plural(n, "session stopped", "sessions stopped")} at a usage limit ${plural(n, "waits", "wait")} for a resume` };
+    }
+    case "freshStarts": {
+      const source = input.freshStarts ?? HIDDEN;
+      if (source.status !== "ok" || source.value <= 0) return null;
+      const n = source.value;
+      return { id, count: n, tone: "warning", href: "/agent-messaging?view=deliveries&needs=fresh_start", text: `${n} work ${plural(n, "item waits", "items wait")} for a fresh-start approval` };
+    }
+    case "wakes": {
+      const source = input.wakes ?? HIDDEN;
+      if (source.status !== "ok" || source.value <= 0) return null;
+      const n = source.value;
+      return { id, count: n, tone: "warning", href: "/schedules", text: `${n} ${plural(n, "wake-up is", "wake-ups are")} stuck until you act` };
     }
   }
 }

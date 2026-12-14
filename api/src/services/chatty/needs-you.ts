@@ -13,7 +13,7 @@
  */
 import { actionableRequestCount, type AccessRequestFacts } from '../access-request-rule.js';
 
-export type NeedsYouId = 'approvals' | 'agents' | 'runner' | 'accounts' | 'resets' | 'stops';
+export type NeedsYouId = 'approvals' | 'agents' | 'freshStarts' | 'runner' | 'accounts' | 'resets' | 'stops' | 'wakes';
 export type Source<T> = { status: 'hidden' } | { status: 'error' } | { status: 'ok'; value: T };
 export interface NeedsYouInput {
   approvals: Source<number>;
@@ -26,6 +26,10 @@ export interface NeedsYouInput {
   /** Claude banked resets of switched-on engines the server advises spending: now, or in a recommended window. Absent: hidden. */
   resets?: Source<{ useNow: number; inWindow: number }>;
   stops: Source<number>;
+  /** Work waiting for an operator's one fresh-start approval (`countNeedsFreshStart`). Absent: hidden. */
+  freshStarts?: Source<number>;
+  /** Wake-ups stuck until an operator acts (`scheduleNeedsOperator`, D-12). Absent: hidden. */
+  wakes?: Source<number>;
 }
 export type NeedsYouTone = 'danger' | 'warning' | 'info';
 export interface NeedsYouRow {
@@ -43,7 +47,7 @@ export interface NeedsYouState {
 }
 
 export const NEEDS_YOU_LIMIT = 8;
-const ORDER: readonly NeedsYouId[] = ['approvals', 'agents', 'runner', 'accounts', 'resets', 'stops'];
+const ORDER: readonly NeedsYouId[] = ['approvals', 'agents', 'freshStarts', 'runner', 'accounts', 'resets', 'stops', 'wakes'];
 const SOURCE_LABEL: Record<NeedsYouId, string> = {
   approvals: 'access requests',
   agents: 'waiting agents',
@@ -51,10 +55,12 @@ const SOURCE_LABEL: Record<NeedsYouId, string> = {
   accounts: 'accounts',
   resets: 'banked resets',
   stops: 'stopped sessions',
+  freshStarts: 'fresh-start approvals',
+  wakes: 'wake-ups',
 };
 const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
 const HIDDEN: Source<never> = { status: 'hidden' };
-const sourceOf = (input: NeedsYouInput, id: NeedsYouId): Source<unknown> => (id === 'resets' ? (input.resets ?? HIDDEN) : input[id]);
+const sourceOf = (input: NeedsYouInput, id: NeedsYouId): Source<unknown> => input[id] ?? HIDDEN;
 
 function row(id: NeedsYouId, input: NeedsYouInput): NeedsYouRow | null {
   switch (id) {
@@ -106,6 +112,18 @@ function row(id: NeedsYouId, input: NeedsYouInput): NeedsYouRow | null {
       if (s.status !== 'ok' || s.value <= 0) return null;
       const n = s.value;
       return { id, count: n, tone: 'warning', href: '/accounts#quota-stops', text: `${n} ${plural(n, 'session stopped', 'sessions stopped')} at a usage limit ${plural(n, 'waits', 'wait')} for a resume` };
+    }
+    case 'freshStarts': {
+      const s = input.freshStarts ?? HIDDEN;
+      if (s.status !== 'ok' || s.value <= 0) return null;
+      const n = s.value;
+      return { id, count: n, tone: 'warning', href: '/agent-messaging?view=deliveries&needs=fresh_start', text: `${n} work ${plural(n, 'item waits', 'items wait')} for a fresh-start approval` };
+    }
+    case 'wakes': {
+      const s = input.wakes ?? HIDDEN;
+      if (s.status !== 'ok' || s.value <= 0) return null;
+      const n = s.value;
+      return { id, count: n, tone: 'warning', href: '/schedules', text: `${n} ${plural(n, 'wake-up is', 'wake-ups are')} stuck until you act` };
     }
   }
 }
@@ -237,6 +255,8 @@ const PROMPTS: Record<NeedsYouId, string> = {
   accounts: 'Which account sign-ins need attention, and what should I do about it?',
   resets: 'Which Claude banked resets are worth using now or in their window, and how do I use them?',
   stops: 'Which sessions stopped at a usage limit, and can they resume?',
+  freshStarts: 'Which work items wait for a fresh-start approval, and what does approving one do?',
+  wakes: 'Which wake-ups are stuck, and what do I need to change?',
 };
 export interface NeedsYouStarter {
   id: NeedsYouId;

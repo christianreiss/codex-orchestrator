@@ -14,6 +14,8 @@
     ]
   },
   "stops": 1,
+  "fresh_starts": 2,
+  "wakes": 1,
   "agents": {
     "description": "Counted: listed (liveness live and not read-only, or sleeping) with needs_operator set, and a question only while it can be answered now (operator decision D-13): sleeping wakes on it, a ready receiver (relay_ready) takes it, a busy agent whose receiver holds messages takes a typed answer unless the question is buttons-only. Not counted: a10 (busy, buttons-only) and a12 (paused: no receiver holds messages); a13's blocker counts although it is paused. No presence fallback, no derivation from pending_prompt, notices or attention.",
     "sessions": [
@@ -57,10 +59,12 @@
     "rows": [
       { "id": "approvals", "count": 2, "tone": "warning", "href": "/hosts?insecure=1", "text": "2 hosts are asking for access" },
       { "id": "agents", "count": 6, "tone": "warning", "href": "/agents", "text": "6 agents need you" },
+      { "id": "freshStarts", "count": 2, "tone": "warning", "href": "/agent-messaging?view=deliveries&needs=fresh_start", "text": "2 work items wait for a fresh-start approval" },
       { "id": "runner", "count": 1, "tone": "danger", "href": "/dashboard#runner", "text": "The credential check cannot run: new credentials cannot be stored" },
       { "id": "accounts", "count": 2, "tone": "danger", "href": "/accounts?engine=claude", "text": "2 account sign-ins need attention" },
       { "id": "resets", "count": 3, "tone": "warning", "href": "/accounts?engine=claude", "text": "2 banked resets are worth using now", "detail": "1 banked reset is worth using in its window" },
-      { "id": "stops", "count": 1, "tone": "warning", "href": "/accounts#quota-stops", "text": "1 session stopped at a usage limit waits for a resume" }
+      { "id": "stops", "count": 1, "tone": "warning", "href": "/accounts#quota-stops", "text": "1 session stopped at a usage limit waits for a resume" },
+      { "id": "wakes", "count": 1, "tone": "warning", "href": "/schedules", "text": "1 wake-up is stuck until you act" }
     ]
   }
 }

@@ -37,6 +37,7 @@ describe("Needs you parity fixture", () => {
     const state = needsYou({
       approvals: ok(approvals), agents: ok(agents), runner: ok(runner),
       accounts: ok(accounts), resets: ok(resets), stops: ok(fixture.stops),
+      freshStarts: ok(fixture.fresh_starts), wakes: ok(fixture.wakes),
     });
     assert.deepEqual(state.rows, fixture.expected.rows);
   });

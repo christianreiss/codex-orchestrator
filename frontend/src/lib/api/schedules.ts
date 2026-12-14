@@ -26,6 +26,14 @@ export interface Schedule {
   updated_at?: string;
   /** Newest run, list only. */
   last_run?: { status: string; reason: string | null; at: string } | null;
+  /** List only: stuck until an operator acts (the server's `scheduleNeedsOperator`, D-12). */
+  needs_operator?: boolean;
+}
+export interface ScheduleList {
+  schedules: Schedule[];
+  next_cursor: string | null;
+  /** Wake-ups stuck until an operator acts, counted over the whole list, not this page. */
+  needs_operator?: number;
 }
 export interface ScheduleRun {
   id: string;
@@ -49,11 +57,19 @@ export function schedulesQuery(after: () => string | undefined) {
     return {
       queryKey: [...scheduleKeys.all, "list", value],
       queryFn: () =>
-        apiFetch<{ schedules: Schedule[]; next_cursor: string | null }>(
+        apiFetch<ScheduleList>(
           "/admin/schedules" + (value ? "?after=" + value : ""),
         ),
     };
   });
+}
+/** The count of stuck wake-ups for the Overview's Needs you: one row is enough to carry it. */
+export function stuckWakeUpsQuery(enabled: () => boolean) {
+  return createQuery(() => ({
+    queryKey: [...scheduleKeys.all, "needs-operator"],
+    enabled: enabled(),
+    queryFn: () => apiFetch<ScheduleList>("/admin/schedules?limit=1"),
+  }));
 }
 export function scheduleQuery(id: () => string) {
   return createQuery(() => {

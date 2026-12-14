@@ -272,9 +272,10 @@ function queryString(params: Record<string, string | number | undefined>): strin
   return query ? `?${query}` : "";
 }
 
-export function agentMessagingStateQuery() {
+export function agentMessagingStateQuery(enabled: () => boolean = () => true) {
   return createQuery<AgentMessagingState>(() => ({
     queryKey: agentMessagingKeys.state,
+    enabled: enabled(),
     queryFn: () => api.get<AgentMessagingState>("/admin/agent-messaging/state"),
   }));
 }

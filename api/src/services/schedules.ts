@@ -16,6 +16,7 @@ import { isEngine } from '../util/engine.js';
 import { messagingHostEligible } from './agent-messaging/eligibility.js';
 import { wsPublisher } from '../ws/publisher.js';
 import { nextOccurrence, scheduleInput, type ScheduleInput } from './schedules/timing.js';
+import { scheduleNeedsOperator } from './schedules/attention.js';
 import { sha256Hex } from '../security/hash.js';
 
 type Schedule = typeof agentSchedules.$inferSelect;
@@ -55,13 +56,20 @@ export class SchedulesService {
       .parse(args);
     const owner = ownerRuntimeFor(this.db);
     owner.assertOwner(); const state = owner.state.snapshot();
-    const rows = state.table('agentSchedules').all().filter(row => !row.deletedAt && (!after || row.id > after) && !state.table('agentWatchdogs').by('scheduleId', row.id).length).sort((a,b) => a.id.localeCompare(b.id)).slice(0, limit + 1);
+    const all = state.table('agentSchedules').all().filter(row => !row.deletedAt && !state.table('agentWatchdogs').by('scheduleId', row.id).length);
+    const rows = all.filter(row => !after || row.id > after).sort((a,b) => a.id.localeCompare(b.id)).slice(0, limit + 1);
     // The newest run, so a wake-up whose runs keep stopping on its configuration shows it in the list.
     const lastRun = (id: string) => {
       const run = [...state.table('agentScheduleRuns').by('scheduleId', id)].sort((a, b) => b.dueAt.localeCompare(a.dueAt) || b.createdAt.localeCompare(a.createdAt))[0];
       return run ? { status: run.status, reason: run.lastError, at: run.dueAt } : null;
     };
-    return { schedules: rows.slice(0, limit).map(row => ({ ...this.view(row), last_run: lastRun(row.id) })), next_cursor: rows.length > limit ? rows[limit - 1]!.id : null };
+    // Counted over every wake-up, not this page: the Overview reads it with limit=1 (D-12).
+    const needsOperator = all.filter(row => scheduleNeedsOperator(row, lastRun(row.id))).length;
+    return {
+      schedules: rows.slice(0, limit).map(row => { const run = lastRun(row.id); return { ...this.view(row), last_run: run, needs_operator: scheduleNeedsOperator(row, run) }; }),
+      next_cursor: rows.length > limit ? rows[limit - 1]!.id : null,
+      needs_operator: needsOperator,
+    };
   }
   private async load(db: Pick<Database, 'select'>, id: string) {
     const owner = ownerRuntimeFor(db);

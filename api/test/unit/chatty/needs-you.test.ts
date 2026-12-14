@@ -38,6 +38,8 @@ describe('Chatty starters: the Overview Needs-you rules on the server', () => {
       accounts: ok(accounts),
       resets: ok(resets),
       stops: ok(fixture.stops),
+      freshStarts: ok(fixture.fresh_starts),
+      wakes: ok(fixture.wakes),
     });
     expect(state.rows).toEqual(fixture.expected.rows);
     // Starters carry the Overview's own sentence and count, plus a prompt; no tool names.
@@ -46,6 +48,21 @@ describe('Chatty starters: the Overview Needs-you rules on the server', () => {
     for (const starter of starters) expect(starter.prompt).not.toMatch(/\b[a-z]+_[a-z_]+\b/);
   });
 
+  it('lists fresh-start approvals and stuck wake-ups like the Overview, and hides them when not readable (D-12)', () => {
+    const hidden = { status: 'hidden' } as const;
+    const base: NeedsYouInput = { approvals: hidden, agents: hidden, runner: hidden, accounts: hidden, stops: ok(0) };
+    const state = needsYou({ ...base, freshStarts: ok(1), wakes: ok(2) });
+    expect(state.rows.map((r) => [r.id, r.count, r.href, r.text])).toEqual([
+      ['freshStarts', 1, '/agent-messaging?view=deliveries&needs=fresh_start', '1 work item waits for a fresh-start approval'],
+      ['wakes', 2, '/schedules', '2 wake-ups are stuck until you act'],
+    ]);
+    expect(needsYouStarters(state).map((s) => s.prompt)).toEqual([
+      'Which work items wait for a fresh-start approval, and what does approving one do?',
+      'Which wake-ups are stuck, and what do I need to change?',
+    ]);
+    expect(needsYou({ ...base, freshStarts: hidden, wakes: hidden }).calm).toBe(true);
+    expect(needsYou({ ...base, wakes: { status: 'error' } }).failed).toEqual([{ id: 'wakes', label: 'wake-ups' }]);
+  });
   it('hides zero and unreadable signals, names failed ones and is calm only when everything answered', () => {
     const quiet: NeedsYouInput = {
       approvals: ok(0), agents: ok(0), runner: ok('ready'),

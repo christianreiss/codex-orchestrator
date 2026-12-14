@@ -939,6 +939,24 @@ test("Overview quota pace says it could not load and recovers on Retry", async (
   await expect(section.getByRole("alert")).toHaveCount(0);
 });
 
+test("Overview lists work waiting for a fresh-start approval and stuck wake-ups, only for an operator who may release them (D-12)", async ({ page }) => {
+  let capabilities: string[] | null = null;
+  await installFixtures(page, (path) => {
+    if (path === "/admin/auth/status" && capabilities) return { ...fixture(path), capabilities };
+    if (path === "/admin/agent-messaging/state") return { ...fixture(path), needs_fresh_start: 2 };
+    if (path === "/admin/schedules") return { schedules: [], next_cursor: null, needs_operator: 1 };
+  });
+  await page.goto("/admin/dashboard");
+  const list = page.getByRole("list", { name: "Needs you" });
+  await expect(list.getByRole("link", { name: "2 work items wait for a fresh-start approval" })).toHaveAttribute("href", "/admin/agent-messaging?view=deliveries&needs=fresh_start");
+  await expect(list.getByRole("link", { name: "1 wake-up is stuck until you act" })).toHaveAttribute("href", "/admin/schedules");
+  // A role that may read messaging but not release work sees neither row and no count of them.
+  capabilities = ["admin.read", "settings.read", "auth.read_metadata", "agent_messaging.read"];
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Overview", level: 1 })).toBeVisible();
+  await expect(page.locator("section").filter({ has: page.getByRole("heading", { name: "Needs you", level: 2 }) })).not.toContainText(/fresh-start|wake-up/);
+});
+
 test("Overview names a signal it could not read instead of calling the fleet calm", async ({ page }) => {
   await page.route("**/admin/runner", (route) => route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ status: "error", message: "Runner proxy down" }) }));
   await page.goto("/admin/dashboard");

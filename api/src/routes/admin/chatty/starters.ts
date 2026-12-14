@@ -12,6 +12,8 @@ import { createPooledAuthStoreService } from '../../../services/pooled-auth-stor
 import { createRunnerClient } from '../../../services/runner-client.js';
 import { listConsoleAccounts } from '../accounts/index.js';
 import { withSleepingLiveness } from '../../../services/companion/remote.js';
+import { countNeedsFreshStart } from '../../../services/agent-messaging/fresh-start-queue.js';
+import { SchedulesService } from '../../../services/schedules.js';
 import {
   accountsSignal,
   approvalsSignal,
@@ -71,6 +73,9 @@ export function createStartersReader(ctx: RouteContext, log: FastifyRequest['log
       accounts: await read(can('auth.read_metadata'), async () => accountsSignal(await consoleAccounts(), enabled, can('auth.login'), now)),
       resets: await read(can('auth.read_metadata'), async () => resetsSignal(await consoleAccounts(), enabled)),
       stops: await read(can('agent_messaging.read'), async () => (await listQuotaStops(ctx.db, { all: false })).actionable_count),
+      // Only for an operator who may release them (D-12), as on the Overview.
+      freshStarts: await read(can('agent_messaging.read') && can('agent_messaging.manage'), async () => countNeedsFreshStart(ctx.db)),
+      wakes: await read(can('agent_messaging.read') && can('agent_messaging.manage'), async () => (await new SchedulesService(ctx.db, ctx.keyring).list({ limit: 1 })).needs_operator),
     };
     const state = needsYou(sources);
     return {
