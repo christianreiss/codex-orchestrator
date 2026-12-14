@@ -10,6 +10,8 @@ for (const width of [320, 390, 1440]) {
     await installFixtures(page);
     for (const [path, role, name, item] of [["/admin/hosts", "group", "Show hosts", "button"], ["/admin/accounts", "tablist", "Engines", "[role=tab]"]] as const) {
       await page.goto(path);
+      // Phones keep the host filters behind one control in the title row.
+      if (path === "/admin/hosts" && width < 640) await page.getByRole("button", { name: "Search and filter hosts" }).click();
       const group = page.getByRole(role, { name, exact: true });
       await expect(group).toBeVisible();
       await expect.poll(() => group.evaluate((element, item) => {
@@ -75,14 +77,14 @@ test("account totals distinguish unavailable data from a confirmed empty pool", 
   await expect(page.getByRole("status", { name: "Loading", exact: true }).first()).toBeVisible();
   await expect(summary).toHaveCount(0);
   release();
-  await expect(page.getByText("Account backend unavailable", { exact: true })).toBeVisible();
+  await expect(page.getByText("Could not load accounts: Account backend unavailable", { exact: true })).toBeVisible();
   await expect(summary).toHaveCount(0);
   await expect(empty).toHaveCount(0);
   await page.unroute("**/admin/accounts");
   await page.getByRole("button", { name: "Retry", exact: true }).click();
   // A confirmed empty pool is said once, by the table; there is nothing to sum up above it.
   await expect(empty).toBeVisible();
-  await expect(page.getByText("Account backend unavailable", { exact: true })).toHaveCount(0);
+  await expect(page.getByText(/Account backend unavailable/)).toHaveCount(0);
   await expect(summary).toHaveCount(0);
 });
 

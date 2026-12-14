@@ -128,11 +128,11 @@ test('closed-window daemon remains online and can be opened from host details', 
     if(path==='/admin/insecure-approvals/pending') return json({requests:[]});
     return json(SECTION_FIXTURES.has(path) ? adminFixture(path) : {});
   });
-  await page.goto('/admin/hosts/1');
+  await page.goto('/admin/hosts/1#settings');
   await page.getByTestId('host-advanced').locator(':scope > summary').click();
   await expect(page.getByText('Daemon · Online · access blocked')).toBeVisible();
   await expect(page.getByRole('link', {name:'Start agent on this host'})).toHaveAttribute('href', '/admin/agents?host=1');
-  await page.getByRole('button',{name:'Open access window',exact:true}).click();
+  await page.getByRole('button',{name:'Open access for remote starts',exact:true}).click();
   await expect(page.getByText(/^Access until /)).toBeVisible();
   expect(grants).toBe(1);
   await expect(page.getByText('Daemon · Ready')).toBeVisible();

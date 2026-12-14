@@ -93,6 +93,13 @@ hits=$(grep -rnE --include='*.svelte' "${excludes[@]}" --exclude-dir=ui -- '<tex
   | grep -v 'slop-ok' || true)
 report "Native <textarea> (use Textarea from ui/textarea)" "$hits"
 
+# One vocabulary for host access (DESIGN.md INT-6): "access request" and "open access". Retired words in
+# shown text: temporary access, an access/approval/insecure window, "Login" for a sign-in. Comment
+# lines (//, *, /*, <!--) are skipped; identifiers do not match because they have no space.
+hits=$(grep -rnE --include='*.svelte' --include='*.ts' "${excludes[@]}" -- '[Tt]emporary[ -]access|([Aa]ccess|[Aa]pproval|[Ii]nsecure) window|>[[:space:]]*Login[[:space:]]*<|"Login"' "$@" 2>>"$scan_errors" \
+  | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(//|\*|/\*|<!--)|slop-ok' || true)
+report "Retired access or sign-in wording (say access request, open access, Sign-in)" "$hits"
+
 # Removed focus outline without a replacement on the same line.
 hits=$(grep -rnE "${includes[@]}" "${excludes[@]}" -- 'outline-none|outline:[[:space:]]*(none|0)[[:space:]]*;' "$@" 2>>"$scan_errors" \
   | grep -vE 'focus-visible|focus-within|focus:ring|data-\[(selected|highlighted)|slop-ok' || true)

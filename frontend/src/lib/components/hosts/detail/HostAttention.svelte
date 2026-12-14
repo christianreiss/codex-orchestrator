@@ -1,24 +1,18 @@
 <script lang="ts">
-  /** "Needs attention": the calls to action for this host, each with its button. Always the first block. */
+  /**
+   * "Needs attention": the calls to action for this host, each with the button named for what it
+   * does (C1: a waiting access request, or the install command for a never-contacted host). The
+   * first block under the status strip; the page states the same list in its verdict sentence.
+   */
   import CircleCheck from "@lucide/svelte/icons/circle-check";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import { Section } from "#lib/components/page/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
-  import { insecureApprovalsQuery } from "#lib/api/insecure.ts";
-  import type { HostDetailResponse } from "#lib/api/types.ts";
-  import { hostAttention, type AttentionItem } from "../hostAttention";
+  import type { AttentionItem } from "../hostAttention";
 
-  type Props = { data: HostDetailResponse; onInstall: () => void };
-  let { data, onInstall }: Props = $props();
-
-  const approvals = insecureApprovalsQuery();
-
-  const waiting = $derived(
-    (approvals.data?.requests ?? []).some(
-      (r) => r.host_id === data.host.id && r.status === "pending" && r.live !== false && (!r.expires_at || Date.parse(r.expires_at) > Date.now()),
-    ),
-  );
-  const items = $derived(hostAttention(data.host, { pendingApproval: waiting }));
+  /** `items` come from the page, which states the same list in its verdict sentence. */
+  type Props = { items: AttentionItem[]; onInstall: () => void };
+  let { items, onInstall }: Props = $props();
 
   function fix(item: AttentionItem): void {
     if (item.fix === "install") onInstall();
@@ -38,7 +32,7 @@
             <p class="text-body">{item.text}</p>
             <p class="text-body-sm text-muted-foreground">{item.hint}</p>
           </div>
-          <Button size="sm" aria-label={`${item.action}: ${item.text}`} title={item.hint} onclick={() => fix(item)}>{item.action}</Button>
+          <Button size="sm" class="pointer-coarse:min-h-11" aria-label={`${item.action}: ${item.text}`} title={item.hint} onclick={() => fix(item)}>{item.action}</Button>
         </li>
       {/each}
     </ul>

@@ -193,7 +193,7 @@ test('administrator can release an active claim with a reason', async ({ page })
 test('the top bar shows unhandled reports and links to them', async ({ page }) => {
   await fixture(page);
   await page.goto('/admin/dashboard');
-  const badge = page.getByRole('link', { name: '1 open report nobody has claimed' });
+  const badge = page.getByRole('link', { name: '1 report nobody has claimed' });
   await expect(badge).toBeVisible();
   await badge.click();
   await expect(page).toHaveURL(/\/admin\/reports$/);

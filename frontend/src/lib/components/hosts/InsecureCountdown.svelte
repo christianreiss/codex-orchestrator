@@ -4,9 +4,11 @@
 
   type Props = {
     until: string | null | undefined;
+    /** Words before the time inside the chip ("Open"), so the countdown never stands unlabelled. */
+    label?: string;
     class?: string;
   };
-  let { until, class: className }: Props = $props();
+  let { until, label, class: className }: Props = $props();
 
   let now = $state(Date.now());
   let interval: ReturnType<typeof setInterval> | null = null;
@@ -43,11 +45,11 @@
 {#if active}
   <span
     class={cn(
-      "inline-flex items-center gap-1 rounded-md border border-warning/25 bg-warning-muted px-1.5 py-0.5 font-mono text-body-sm text-warning-muted-foreground",
+      "inline-flex items-center gap-1 rounded-md border bg-muted px-1.5 py-0.5 font-mono text-body-sm text-foreground",
       className,
     )}
   >
-    {display}
+    {#if label}<span class="font-sans">{label}</span>{/if}{display}
   </span>
 {:else}
   <span class={cn("text-muted-foreground", className)}>—</span>

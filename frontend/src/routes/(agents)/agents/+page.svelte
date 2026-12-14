@@ -1,7 +1,16 @@
 <script lang="ts">
   import { page } from "$app/state";
   import { goto } from "$app/navigation";
+  import Network from "@lucide/svelte/icons/network";
+  import MessagesSquare from "@lucide/svelte/icons/messages-square";
+  import Plus from "@lucide/svelte/icons/plus";
   import { PageShell, StatStrip } from "#lib/components/page/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { countNeedsOperator } from "#lib/agents/inbox.ts";
+  import { agentCounts } from "#lib/components/dashboard/overview.ts";
+  import { agentsVerdict, type ListFacts } from "#lib/components/agents/agents-verdict.ts";
+  import { accessDenied } from "#lib/api/access-denied.ts";
   import AgentsWorkspace from "#lib/components/agents/AgentsWorkspace.svelte";
   import StartAgentSheet from "#lib/components/agents/StartAgentSheet.svelte";
   import { createConversationHost } from "#lib/components/agents/conversation-host.svelte.ts";
@@ -27,6 +36,19 @@
     { label: "parent unknown", value: summary.unattributed, hint: "No current communicator evidence; includes retained offline sessions, not proof of direct connections" },
   ]);
   const chats = $derived(agents.view === "live");
+  // One sentence over the same reads as the list (VRD-1); the Needs you count is the server's rule.
+  const sessions = $derived(host.sessions);
+  const verdict = $derived.by(() => {
+    if (sessions.data) {
+      if (sessions.data.enabled === false) return agentsVerdict({ status: "off" });
+      const rows = sessions.data.sessions ?? [];
+      return agentsVerdict({ status: "ok", needs: countNeedsOperator(rows), ...agentCounts(rows, host.now), list: chats ? listFacts : { roomsFailed: false, notSent: 0, current: $wsStatus === "open" && !sessions.isError } });
+    }
+    if (sessions.isError) return agentsVerdict({ status: accessDenied(sessions.error) ? "denied" : "error" });
+    return agentsVerdict({ status: "pending" });
+  });
+  const canStart = $derived($authStore.can("agent_messaging.manage"));
+  let listFacts = $state<ListFacts | null>(null);
   // On a phone an open conversation takes the whole screen.
   const conversationOpen = $derived(chats && ["session", "remote", "room"].some((key) => page.url.searchParams.has(key)));
 
@@ -53,13 +75,24 @@
 
 <PageShell
   title="Agents"
-  description={chats ? undefined : "Who is running, what they are working on, and how each one connects to the server."}
+  {verdict}
+  inlineActions
+  phoneVerdict={chats ? "hidden" : "lead"}
   class={cn(chats && "chat-workspace agents-chat h-full gap-2", conversationOpen && "max-lg:[&>header]:sr-only")}
   width="wide"
 >
-  <div class={conversationOpen ? "max-lg:hidden" : ""}>
-    <AgentsToolbar {agents} />
-  </div>
+  {#snippet actions()}
+    <!-- One view switch, as a page action: Chats is the page, Graph the topology (NAV-4). -->
+    <Button variant="outline" class="max-sm:w-11 max-sm:px-0" aria-label={chats ? "Show graph" : "Show chats"} aria-pressed={!chats} onclick={() => agents.setView(chats ? "graph" : "live")}>
+      {#if chats}<Network class="h-4 w-4" />{:else}<MessagesSquare class="h-4 w-4" />{/if}<span class="max-sm:hidden">{chats ? "Graph" : "Chats"}</span>
+    </Button>
+    {#if canStart}<Button class="max-sm:w-11 max-sm:px-0" aria-haspopup="dialog" aria-label="Start agent" onclick={() => agents.startAgent()}><Plus class="h-4 w-4" /><span class="max-sm:hidden">Start agent</span></Button>{/if}
+  {/snippet}
+  {#if !chats}
+    <div class={conversationOpen ? "max-lg:hidden" : ""}>
+      <AgentsToolbar {agents} />
+    </div>
+  {/if}
 
   <div class={cn("lg:flex lg:gap-4", chats ? "flex min-h-0 flex-1" : "lg:items-start")}>
     <!-- Below lg the inspector is a fixed bottom card (max 55dvh): reserve room so content can scroll clear of it. -->
@@ -70,6 +103,7 @@
       {:else}
         <AgentsWorkspace
           {host}
+          bind:facts={listFacts}
           bind:search={agents.search}
           bind:engine={agents.engine}
           oninspect={(id) => agents.select(id)}

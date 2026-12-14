@@ -11,7 +11,7 @@
    * installer and wrapper — it says nothing about trust.
    */
   export const HOST_OPTIONS: { id: HostOption; key: string; label: string; desc: string }[] = [
-    { id: "trusted", key: "1", label: "Trusted", desc: "No approval window" },
+    { id: "trusted", key: "1", label: "Trusted", desc: "Never asks for access" },
     { id: "curl_insecure", key: "2", label: "Skip TLS verification", desc: "For self-signed certificates" },
     { id: "temporary", key: "3", label: "Temporary", desc: "Expires after 2 hours" },
     { id: "vip", key: "4", label: VIP_LABEL, desc: VIP_NOTE },

@@ -134,6 +134,29 @@ test("client directory exposes both engines, searchable work, and accessible ava
   await page.screenshot({ path: test.info().outputPath("active-clients-desktop.png"), fullPage: true });
 });
 
+test.describe("Agents on a phone (coarse pointer)", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+  test("the list starts within 200 px: the sections say what the verdict would, and search waits behind one control", async ({ page }) => {
+    const state = await fixtures(page);
+    // One agent asks a question, as in the measured default state.
+    const since = new Date().toISOString();
+    Object.assign(state.sessions[0], {
+      pending_prompt: { id: "p1", version: 1, question: "Merge now?", options: [], created_at: since },
+      needs_operator: { kind: "question", since, summary: "Merge now?", prompt_id: "p1", prompt_version: 1, answer_mode: "both", choices: [] },
+    });
+    await page.goto("/admin/agents");
+    await expect(page.getByRole("list", { name: /^Needs you/ })).toBeVisible({ timeout: 15_000 });
+    const first = page.getByRole("region", { name: "Conversation list" }).locator("li").first();
+    await expect(first).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("verdict")).toBeHidden();
+    await expect(page.getByLabel("Find a conversation")).toBeHidden();
+    expect(await first.evaluate((li) => li.getBoundingClientRect().top + window.scrollY)).toBeLessThanOrEqual(200);
+    // From 640 px the verdict sentence is back above the list.
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await expect(page.getByTestId("verdict")).toBeVisible();
+  });
+});
+
 test("Current sorts live agents into Working and Ready; offline and ended ones wait in Recent", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const state = await fixtures(page);
@@ -460,6 +483,8 @@ for (const width of [1440, 390]) {
     await expect(page.locator(`#client-${CLAUDE} [data-agent-state="working"]`)).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await page.screenshot({ path: test.info().outputPath(`active-clients-cards-${width}.png`), fullPage: true });
+    // Below lg search sits behind one control in the list header.
+    if (width < 1024) await page.getByRole("button", { name: "Find and filter conversations" }).click();
     await page.getByLabel("Find a conversation").fill("Vivienne Verified codex");
     await expect(page.locator(`#client-${CODEX}`)).toBeVisible();
     await expect(page.locator(`#client-${CLAUDE}`)).toHaveCount(0);
@@ -503,7 +528,8 @@ test("session settings live in Policies and disabled clients link there", async 
 });
 
 test("questions with an answer mode lead Needs you and answer inline with stable values",async({page})=>{
-  await page.setViewportSize({ width: 1440, height: 1000 });
+  // Below lg nothing opens by itself, so the row keeps its inline answer (from lg the first Needs-you conversation opens).
+  await page.setViewportSize({ width: 900, height: 1000 });
   const state=await fixtures(page);state.sessions[0].pending_prompt={id:CODEX,version:1,question:'Deploy this change?',answer_mode:'buttons',choices:[{label:'Approve deployment',value:'approve'}],options:[],created_at:new Date().toISOString()};
   await open(page);
   const needs=page.getByRole('list',{name:/^Needs you 1$/});

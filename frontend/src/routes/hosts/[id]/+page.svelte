@@ -1,10 +1,14 @@
 <script lang="ts">
   import { page } from "$app/state";
   import { resolve } from "$app/paths";
-  import { PageShell, StateBlock, Timestamp } from "#lib/components/page/index.ts";
-  import { CopyButton } from "#lib/components/ui/copy-button/index.ts";
-  import { HOST_STATUS_PILL, hostDetailQuery, hostLastSeen, hostStatusKind } from "#lib/api/hosts.ts";
-  import StatusPill from "#lib/components/hosts/StatusPill.svelte";
+  import { PageShell, StateBlock } from "#lib/components/page/index.ts";
+  import { hostDetailQuery } from "#lib/api/hosts.ts";
+  import { insecureApprovalsQuery } from "#lib/api/insecure.ts";
+  import { hostAttention } from "#lib/components/hosts/hostAttention.ts";
+  import { hostDetailVerdict } from "#lib/components/hosts/hosts-verdict.ts";
+  import { accessDenied } from "#lib/api/access-denied.ts";
+  import HostStatusStrip from "#lib/components/hosts/detail/HostStatusStrip.svelte";
+  import SettingsDisclosure from "#lib/components/hosts/detail/SettingsDisclosure.svelte";
   import AccessSection from "#lib/components/hosts/detail/AccessSection.svelte";
   import AdvancedSection from "#lib/components/hosts/detail/AdvancedSection.svelte";
   import AgentInstructions from "#lib/components/hosts/detail/AgentInstructions.svelte";
@@ -16,6 +20,8 @@
   import NetworkSection from "#lib/components/hosts/detail/NetworkSection.svelte";
   import SecretScope from "#lib/components/hosts/detail/SecretScope.svelte";
   import { hostEngines } from "#lib/api/hosts.ts";
+  import { engineLabel } from "#lib/constants/engines.ts";
+  import type { HostDetail } from "#lib/api/types.ts";
   import { setPageLabel } from "#lib/stores/page-label.ts";
 
   const id = $derived(page.params.id ?? "");
@@ -32,7 +38,29 @@
     return () => clearInterval(timer);
   });
   let installer = $state<InstallCommand>();
-  const STATUS = HOST_STATUS_PILL;
+
+  // One attention list feeds the verdict sentence and "Needs attention".
+  const approvals = insecureApprovalsQuery();
+  const waiting = $derived(
+    (approvals.data?.requests ?? []).some(
+      (r) => r.host_id === host?.id && r.status === "pending" && r.live !== false && (!r.expires_at || Date.parse(r.expires_at) > now),
+    ),
+  );
+  const items = $derived(host ? hostAttention(host, { pendingApproval: waiting, now }) : []);
+  const verdict = $derived(
+    hostDetailVerdict(items, approvals.data !== undefined ? "ok" : approvals.isError ? (accessDenied(approvals.error) ? "denied" : "error") : "pending"),
+  );
+
+  /** What the folded settings hold, in values, so the summary answers "how is it set up?". */
+  function settingsSummary(h: HostDetail): string {
+    const parts = [
+      hostEngines(h).map(engineLabel).join(", ") || "No engine",
+      h.secure ? "Trusted" : "Untrusted",
+      h.allow_roaming_ips ? "Allows IP changes" : (h.ip4 ?? h.ip6 ?? null),
+      h.vip ? "Priority host" : null,
+    ];
+    return parts.filter(Boolean).join(" · ");
+  }
 </script>
 
 {#if detail.isLoading}
@@ -43,29 +71,27 @@
     <a href={resolve("hosts")} class="text-body-sm underline">Back to all hosts</a>
   </PageShell>
 {:else}
-  {@const status = STATUS[hostStatusKind(host, now)]}
-  <PageShell title={host.fqdn} monoTitle width="narrow">
+  <PageShell title={host.fqdn} monoTitle width="narrow" {verdict}>
     {#snippet actions()}
       <InstallCommand bind:this={installer} {id} fqdn={host.fqdn} curlInsecure={host.curl_insecure} {host} />
     {/snippet}
-    {#snippet subheader()}
-      <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-body-sm text-muted-foreground">
-        <StatusPill tone={status.tone} label={status.label} />
-        <span>Last contact <Timestamp value={hostLastSeen(host)} fallback="never" /></span>
-        <CopyButton value={host.fqdn} label="Copy FQDN" copiedLabel="Copied" variant="ghost" size="sm" toastMessage="FQDN copied" />
-      </div>
-    {/snippet}
+    {#snippet subheader()}<HostStatusStrip {host} {now} />{/snippet}
 
-    <HostAttention data={detail.data} onInstall={() => void installer?.mint()} />
-    <div class="grid gap-x-10 gap-y-6 md:grid-cols-2">
-      <EnginesSection {host} {id} />
-      <AccessSection {host} {id} />
-    </div>
-    <NetworkSection {host} {id} />
-    {#key id}<AgentInstructions {id} fqdn={host.fqdn} />{/key}
-    {#key id}<SecretScope {id} />{/key}
-    <AdvancedSection data={detail.data} {id} />
-    {#key id}<RtkSettings hostId={id} engines={hostEngines(host)} />{/key}
+    <HostAttention {items} onInstall={() => void installer?.mint()} />
+    <!-- Every setting is folded under one summary that names the values; a deep link inside opens it. -->
+    {#key id}
+      <SettingsDisclosure id="settings" title="Settings" summary={settingsSummary(host)} testId="host-settings">
+        <div class="grid gap-x-10 gap-y-6 md:grid-cols-2">
+          <EnginesSection {host} {id} />
+          <AccessSection {host} {id} />
+        </div>
+        <NetworkSection {host} {id} />
+        <AgentInstructions {id} fqdn={host.fqdn} />
+        <SecretScope {id} />
+        <AdvancedSection data={detail.data} {id} />
+        <RtkSettings hostId={id} engines={hostEngines(host)} />
+      </SettingsDisclosure>
+    {/key}
     <DeleteHost {id} fqdn={host.fqdn} />
   </PageShell>
 {/if}

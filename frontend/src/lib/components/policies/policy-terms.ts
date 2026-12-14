@@ -24,7 +24,7 @@ export const POLICY_TERMS: Readonly<Record<string, PolicyTerms>> = {
   "host-spawn": { group: "hosts", label: "Let agents set up new hosts", terms: ["System Spawn", "provision", "installer", "vip"] },
   "auto-update": { group: "hosts", label: "Update hosts automatically", terms: ["auto-update", "autoupdate", "upgrade", "versions"] },
   "reverse-dns": { group: "hosts", label: "Look up host names", terms: ["reverse DNS", "ptr", "dns"] },
-  "insecure-approval": { group: "hosts", label: "Allow temporary-access requests", terms: ["insecure-host approvals", "insecure", "access window", "approval"] },
+  "insecure-approval": { group: "hosts", label: "Allow access requests", terms: ["insecure-host approvals", "insecure", "access window", "temporary access", "approval"] }, // slop-ok: search synonyms for the old words
   "prune-policy": { group: "hosts", label: "Remove inactive hosts", terms: ["prune policy", "inactivity", "stale hosts"] },
   "api-keys-in-chat": { group: "agents", label: "Tell agents how to treat keys pasted in chat", terms: ["API keys in chat", "secrets in chat"] },
   "model-tier-check": { group: "agents", label: "Agents check their model against the task", terms: ["model-tier self-check", "tier", "underclassed"] },

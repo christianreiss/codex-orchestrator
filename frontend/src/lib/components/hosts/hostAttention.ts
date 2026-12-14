@@ -4,7 +4,7 @@
  * that was never contacted, whose next step is to run the install command.
  *
  * Everything that repairs itself on the host's next run or update is not here:
- * offline and an open temporary-access window show in the Status column,
+ * offline and open access show in the Status column,
  * missing, stale or partial credentials, old versions and fleet-disabled
  * engines are plain information on the detail page (`hostEngineInfo.ts`).
  * None of them is a warning, and none raises the count.
@@ -38,7 +38,7 @@ export function hostAttention(host: HostListItem | HostDetail, ctx: AttentionCon
     items.push({
       id: "access-request",
       text: "Waiting for your approval to connect",
-      action: "Review",
+      action: "Review request",
       hint: "Opens the access requests so you can allow or deny it.",
       fix: "review-access",
     });
@@ -47,7 +47,7 @@ export function hostAttention(host: HostListItem | HostDetail, ctx: AttentionCon
     items.push({
       id: "not-installed",
       text: "Run the install command on the machine",
-      action: "Install command",
+      action: "Show install command",
       hint: "Gets a fresh install command to run on the host.",
       fix: "install",
     });

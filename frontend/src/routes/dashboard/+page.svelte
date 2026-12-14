@@ -1,32 +1,42 @@
 <script lang="ts">
   /**
-   * Overview: an operator's five-second read. First what is waiting on the operator (Needs you),
-   * then the fleet at a glance (hosts, agents, accounts, credential check), then each engine's
-   * quota pool and pace. Credential check and engine installs follow as reference; every part
-   * links to the page that owns it.
+   * Overview: an operator's five-second read, in the order every surface shares (Direction B):
+   * one verdict sentence under the title, then what is waiting on the operator (Needs you), then
+   * each engine's quota pool and pace, then the fleet's activity as one strip (hosts, agents,
+   * accounts, credential check). Credential check and engine installs follow as reference; every
+   * part links to the page that owns it.
    */
   import { tick, untrack } from "svelte";
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
-  import { useQueryClient } from "@tanstack/svelte-query";
+  import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { PageShell, Section, StateBlock, Timestamp } from "#lib/components/page/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
-  import { accountsKeys, accountsQuery } from "#lib/api/accounts.ts";
+  import { accountsKeys, accountsQuery, paceQuery } from "#lib/api/accounts.ts";
   import { createRunnerStateQuery } from "#lib/api/runner.ts";
   import { overviewQuery } from "#lib/api/overview.ts";
-  import { hostsKeys } from "#lib/api/hosts.ts";
-  import { agentSessionKeys } from "#lib/api/agentSessions.ts";
+  import { hostsKeys, hostsListQueryOptions, hostStatusKind } from "#lib/api/hosts.ts";
+  import type { HostsListResponse } from "#lib/api/types.ts";
+  import { agentSessionKeys, agentSessionsQueryOptions, type AgentSessionsResponse } from "#lib/api/agentSessions.ts";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { enginePools } from "#lib/components/accounts/account-state.ts";
+  import { paceEngines } from "#lib/components/accounts/pace.ts";
+  import { engineLabel } from "#lib/constants/engines.ts";
+  import { readout } from "#lib/verdict/verdict.ts";
+  import { overviewVerdict } from "#lib/components/dashboard/overview-verdict.ts";
+  import { agentCounts } from "#lib/components/dashboard/overview.ts";
+  import { createNeedsYou } from "#lib/components/dashboard/needs-you-state.svelte.ts";
   import CapacityNotice from "#lib/components/dashboard/CapacityNotice.svelte";
   import OnboardingNotice from "#lib/components/dashboard/OnboardingNotice.svelte";
   import NeedsYou from "#lib/components/dashboard/NeedsYou.svelte";
-  import FleetHealth from "#lib/components/dashboard/FleetHealth.svelte";
+  import FleetStrip from "#lib/components/dashboard/FleetStrip.svelte";
   import EngineQuota from "#lib/components/dashboard/EngineQuota.svelte";
   import EngineTable from "#lib/components/dashboard/EngineTable.svelte";
   import RunnerStatus from "#lib/components/dashboard/RunnerStatus.svelte";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import Plus from "@lucide/svelte/icons/plus";
-  import { accessDenied, loadFailure } from "#lib/api/access-denied.ts";
+  import { accessDenied, errorText, loadFailure } from "#lib/api/access-denied.ts";
   import { engineActiveQuery } from "#lib/api/settings.ts";
   import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
   import { scrollToAnchor } from "#lib/utils/anchor.ts";
@@ -81,31 +91,86 @@
 
   const accountRows = $derived(accounts.data?.accounts);
   const fleet = useFleetEngines();
+
+  // The verdict sentence reads what the sections below read, under the same keys.
+  const needs = createNeedsYou();
+  const auth = $derived($authStore);
+  const hosts = createQuery<HostsListResponse>(() => ({ ...hostsListQueryOptions(), enabled: auth.can("hosts.read") }));
+  const sessions = createQuery<AgentSessionsResponse>(() => ({ ...agentSessionsQueryOptions(), enabled: auth.can("agent_portal.read") }));
+  const pace = paceQuery();
+  let now = $state(Date.now());
+  $effect(() => {
+    const timer = setInterval(() => { now = Date.now(); }, 30_000);
+    return () => clearInterval(timer);
+  });
+  const verdict = $derived(overviewVerdict({
+    needs: needs.list,
+    hosts: readout(auth.can("hosts.read"), hosts, (data) => {
+      const list = data.hosts ?? [];
+      return { total: list.length, online: list.filter((host) => hostStatusKind(host, now) === "online").length };
+    }),
+    agents: sessions.data?.enabled === false ? { status: "hidden" } : readout(auth.can("agent_portal.read"), sessions, (data) => agentCounts(data.sessions ?? [], now)),
+    quota: readout(auth.can("auth.read_metadata") && $fleet.enabled.length > 0, accounts, (data) => {
+      const paced = new Map(paceEngines(pace.data, $fleet.enabled).map((p) => [p.engine, p.verdict]));
+      return enginePools((data.accounts ?? []).filter((account) => $fleet.isEnabled(account.engine)))
+        .map((pool) => ({ label: engineLabel(pool.engine), verdict: paced.get(pool.engine) ?? null, noRoom: pool.nearQuota, pooled: pool.pooled }));
+    }),
+  }));
   // Every engine suspended: one recovery path instead of an empty quota table, runner and install list.
   const allDisabled = $derived($fleet.known && $fleet.enabled.length === 0);
+
+  // One outage, said once (must-fix 7): when every read this page makes has failed and none has data
+  // to show, the server is down for all of them. One page-level failure names it and what is not
+  // shown, with one Retry; the sections make no claims of their own.
+  const failedHard = (q: { isError: boolean; data: unknown; error: unknown }) => q.isError && q.data === undefined && !accessDenied(q.error);
+  const outage = $derived.by(() => {
+    const reads = [overview, accounts, runner, ...(auth.can("hosts.read") ? [hosts] : []), ...(auth.can("agent_portal.read") ? [sessions] : [])];
+    if (!reads.every(failedHard) || needs.list.rows.length > 0) return null;
+    return errorText(overview.error) ?? "the server returned no reason";
+  });
+  let retrying = $state(false);
+  async function retryAll() {
+    retrying = true;
+    try {
+      needs.retry();
+      await refresh();
+    } finally {
+      retrying = false;
+    }
+  }
 </script>
 
-<PageShell title="Overview" description="What needs you, how the fleet is doing and how much quota each engine has left.">
+{#snippet freshness()}
+  {#if updatedAt}
+    <span class="text-body-sm text-muted-foreground">{#if refreshing}Refreshing…{:else}Updated <Timestamp value={updatedAt} live />{/if}</span>
+  {/if}
+  <Button variant="outline" class="pointer-coarse:min-h-11" onclick={refresh} disabled={refreshing}>
+    <RefreshCw class="h-4 w-4 {refreshing ? 'animate-spin' : ''}" /> Refresh
+  </Button>
+  <Button href={resolve("hosts?dialog=new-host")} class="pointer-coarse:min-h-11"><Plus class="h-4 w-4" /> Add host</Button>
+{/snippet}
+
+<PageShell title="Overview" verdict={outage ? null : verdict} inlineActions phoneVerdict="lead">
   {#snippet actions()}
-    {#if updatedAt}
-      <span class="text-body-sm text-muted-foreground">{#if refreshing}Refreshing…{:else}Updated <Timestamp value={updatedAt} live />{/if}</span>
-    {/if}
-    <Button variant="outline" onclick={refresh} disabled={refreshing}>
-      <RefreshCw class="h-4 w-4 {refreshing ? 'animate-spin' : ''}" /> Refresh
-    </Button>
-    <Button href={resolve("hosts?dialog=new-host")}><Plus class="h-4 w-4" /> Add host</Button>
+    <!-- On a phone Needs you comes first; freshness and the page actions follow it. -->
+    <div class="flex flex-wrap items-center gap-2 max-md:hidden">{@render freshness()}</div>
   {/snippet}
 
+  {#if outage}
+    <div data-testid="overview-outage">
+      <StateBlock state="error" message={`Could not load the Overview: ${outage.replace(/\.$/, "")}.`} onRetry={retryAll} busy={retrying} />
+      <p class="mt-2 text-body-sm text-muted-foreground">Access requests, waiting agents, quota, hosts, agents, accounts and the credential check are not shown until the server answers.</p>
+    </div>
+  {:else}
   <div class="flex flex-col gap-8">
-    <NeedsYou />
+    <div class="flex flex-col gap-3">
+      <NeedsYou {needs} />
+      <div class="flex flex-wrap items-center gap-2 md:hidden">{@render freshness()}</div>
+    </div>
 
     <CapacityNotice />
 
     <OnboardingNotice />
-
-    <Section id="fleet" title="Fleet">
-      <FleetHealth />
-    </Section>
 
     {#if allDisabled}
       <Section id="usage" title="Engines">
@@ -123,7 +188,15 @@
           onRetry={() => accounts.refetch()}
         />
       </Section>
+    {/if}
 
+    <!-- Activity comes after quota (the shared fact order); what needs you is said above, once. -->
+    <Section id="fleet" title="Fleet">
+      <!-- Quota by engine and Credential check name their own failed read with Retry; the strip says "—" for those. -->
+      <FleetStrip namedElsewhere={allDisabled ? [] : ["accounts", "runner"]} />
+    </Section>
+
+    {#if !allDisabled}
       <div class="grid gap-8 xl:grid-cols-2">
         <Section id="runner" title="Credential check" description="The runner checks a credential with the provider before it is stored.">
           <RunnerStatus />
@@ -147,4 +220,5 @@
       </div>
     {/if}
   </div>
+  {/if}
 </PageShell>

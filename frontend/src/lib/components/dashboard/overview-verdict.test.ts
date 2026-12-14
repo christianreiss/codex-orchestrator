@@ -1,0 +1,72 @@
+import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
+import { describe, it } from "node:test";
+
+registerHooks({ resolve(specifier, context, nextResolve) { return nextResolve(/^\.\.?\//.test(specifier) && !/\.[a-z]+$/.test(specifier) ? `${specifier}.ts` : specifier, context); } });
+const verdictModule: string = "./overview-verdict.ts";
+const textModule: string = "../../verdict/verdict.ts";
+const { overviewVerdict } = (await import(verdictModule)) as typeof import("./overview-verdict");
+const { verdictText } = (await import(textModule)) as typeof import("../../verdict/verdict");
+
+type Input = Parameters<typeof overviewVerdict>[0];
+const calm: Input["needs"] = { rows: [], failed: [], denied: [], pending: false };
+const base: Input = {
+  needs: calm,
+  hosts: { status: "ok", value: { total: 8, online: 5 } },
+  agents: { status: "ok", value: { live: 2, working: 1 } },
+  quota: { status: "ok", value: [{ label: "Codex", verdict: "on_course", noRoom: false }] },
+};
+const row = (count: number, tone: "warning" | "danger" = "warning") => ({ id: "agents" as const, count, tone, text: "", href: "/agents" });
+
+describe("Overview verdict", () => {
+  it("leads with the Needs you count, then quota, then activity", () => {
+    const verdict = overviewVerdict({
+      ...base,
+      needs: { ...calm, rows: [row(1), row(2)] },
+      quota: { status: "ok", value: [{ label: "Claude", verdict: "hot", noRoom: false }, { label: "Codex", verdict: "on_course", noRoom: false }] },
+    });
+    assert.equal(verdictText(verdict), "3 things need you · Claude pace too hot · 5 of 8 hosts online · 1 agent working");
+    assert.equal(verdict.lead.tone, "warning");
+  });
+  it("takes the danger tone when any row is a failure", () => {
+    assert.equal(overviewVerdict({ ...base, needs: { ...calm, rows: [row(1, "danger")] } }).lead.tone, "danger");
+  });
+  it("is calm only when every readable signal answered and none waits", () => {
+    const verdict = overviewVerdict(base);
+    assert.equal(verdict.lead.text, "Nothing needs you");
+    assert.equal(verdict.lead.tone, "ok");
+    assert.equal(verdictText(verdict), "Nothing needs you · quota on course · 5 of 8 hosts online · 1 agent working");
+  });
+  it("names an unreadable signal instead of claiming calm", () => {
+    const verdict = overviewVerdict({ ...base, needs: { ...calm, failed: [{ id: "approvals", label: "access requests" }, { id: "agents", label: "waiting agents" }] } });
+    assert.equal(verdict.lead.text, "Could not check access requests and waiting agents");
+    assert.equal(verdict.lead.tone, "warning");
+  });
+  it("never claims calm past a refused read", () => {
+    const verdict = overviewVerdict({ ...base, needs: { ...calm, denied: [{ id: "accounts", label: "accounts" }] } });
+    assert.equal(verdict.lead.text, "Nothing you can see needs you");
+    assert.notEqual(verdict.lead.tone, "ok");
+  });
+  it("says it is still checking while a signal is pending", () => {
+    assert.equal(overviewVerdict({ ...base, needs: { ...calm, pending: true } }).lead.text, "Checking what needs you…");
+  });
+  it("names a pool with no room before a hot pace, once per engine", () => {
+    const verdict = overviewVerdict({ ...base, quota: { status: "ok", value: [{ label: "Grok", verdict: "hot", noRoom: true }, { label: "Claude", verdict: "hot", noRoom: false }, { label: "Codex", verdict: "on_course", noRoom: true, pooled: true }] } });
+    assert.deepEqual(verdict.parts.slice(0, 3).map((part) => part.text), ["Grok near quota", "Codex has no room left", "Claude pace too hot"]);
+    // One tone source (quotaParts, C1): only no room left warns; a hot pace settles by itself.
+    assert.deepEqual(verdict.parts.slice(0, 3).map((part) => part.tone), ["warning", "warning", "muted"]);
+  });
+  it("never shows a zero for what it could not read", () => {
+    const verdict = overviewVerdict({ ...base, hosts: { status: "error" }, agents: { status: "error" }, quota: { status: "error" } });
+    assert.equal(verdictText(verdict), "Nothing needs you · quota unavailable · hosts unavailable · agents unavailable");
+    assert.doesNotMatch(verdictText(verdict), /\b0\b/);
+  });
+  it("leaves out what is pending, refused or hidden", () => {
+    const verdict = overviewVerdict({ ...base, hosts: { status: "pending" }, agents: { status: "denied" }, quota: { status: "hidden" } });
+    assert.equal(verdictText(verdict), "Nothing needs you");
+  });
+  it("leaves out agents when none is live and says when there are no hosts", () => {
+    const verdict = overviewVerdict({ ...base, hosts: { status: "ok", value: { total: 0, online: 0 } }, agents: { status: "ok", value: { live: 0, working: 0 } } });
+    assert.equal(verdictText(verdict), "Nothing needs you · quota on course · no hosts yet");
+  });
+});

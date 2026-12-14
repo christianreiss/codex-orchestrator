@@ -99,7 +99,8 @@
             </div>
           {/if}
           {#if scope.account_switch}
-            <Badge variant="warning">To {scope.account_switch.account_label}</Badge>{#if scope.account_switch.account_email && scope.account_switch.account_email !== scope.account_switch.account_label}<span class="text-caption text-muted-foreground">{" "}{scope.account_switch.account_email}</span>{/if}
+            <!-- A pending switch applies itself; nothing waits on the operator, so it is plain words (C1). -->
+            <span class="font-medium" data-testid="scope-switch">To {scope.account_switch.account_label}</span>{#if scope.account_switch.account_email && scope.account_switch.account_email !== scope.account_switch.account_label}<span class="text-caption text-muted-foreground">{" "}{scope.account_switch.account_email}</span>{/if}
             <div class="text-caption text-muted-foreground">
               Requested by {switchReasonText(scope.account_switch.reason)}{#if scope.account_switch.requested_at}{" "}<Timestamp value={scope.account_switch.requested_at} />{/if}{#if !scope.pause?.round}, not applied yet{/if}
             </div>

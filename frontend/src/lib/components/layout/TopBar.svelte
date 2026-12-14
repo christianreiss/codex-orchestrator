@@ -3,7 +3,7 @@
   import { createQuery } from "@tanstack/svelte-query";
   import * as Tooltip from "#lib/components/ui/tooltip/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
-  import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
+  import LockOpen from "@lucide/svelte/icons/lock-open";
   import Inbox from "@lucide/svelte/icons/inbox";
   import Search from "@lucide/svelte/icons/search";
   import Pause from "@lucide/svelte/icons/pause";
@@ -16,7 +16,6 @@
   import { pageLabel } from "#lib/stores/page-label.ts";
   import { commandPalette } from "#lib/stores/command-palette.ts";
   import { insecureSummaryQuery } from "#lib/api/insecure.ts";
-  import { isInsecureWindowActive } from "#lib/api/hosts.ts";
   import { wsStatus } from "#lib/stores/ws-status.ts";
   import { feedbackApi, feedbackKeys } from "#lib/api/feedback.ts";
   import { authStore } from "#lib/stores/auth.ts";
@@ -45,14 +44,11 @@
   );
   const openReports = $derived(canReadFeedback ? (feedbackSummary.data?.open ?? 0) : 0);
 
-  // Temporary access comes from the fleet-wide summary (kept current by the
-  // `host.updated` and `insecure.*` invalidations), so the badge is right on
-  // every route and on a direct load, not only after visiting /hosts. Windows
-  // are counted with the Hosts page's own rule.
+  // Open access closes by itself, so it is plain status, never a warning (operator rule C1): a
+  // host's open access shows on Hosts only; open access for all hosts is a state of the whole
+  // fleet and keeps one neutral chip on every route, from the fleet-wide summary (kept current by
+  // the `host.updated` and `insecure.*` invalidations).
   const insecureSummary = insecureSummaryQuery();
-  const activeWindows = $derived((insecureSummary.data?.hosts ?? []).filter((host) => isInsecureWindowActive(host)).length);
-  // A fleet-wide auto-allow outranks the per-host count: it is a state of the
-  // whole fleet.
   const fleetWindowUntil = $derived.by(() => {
     const fleet = insecureSummary.data?.fleet_window;
     return fleet?.open ? (fleet.until ?? null) : null;
@@ -88,8 +84,9 @@
 
   // Every top-bar control shares one geometry: 36 px high, 16 px glyph, 4 px
   // corners. Status chips differ only by tone (DESIGN.md §4, shell layout).
-  const chip = "inline-flex h-9 shrink-0 items-center gap-1.5 rounded border px-2 text-body-sm font-medium outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring";
+  const chip = "inline-flex min-h-9 pointer-coarse:min-h-11 shrink-0 items-center gap-1.5 rounded border px-2 text-body-sm font-medium outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring";
   const tones = {
+    neutral: "border-input bg-background text-foreground hover:bg-muted",
     info: "border-info/30 bg-info-muted text-info-muted-foreground hover:border-info/60",
     warning: "border-warning/30 bg-warning-muted text-warning-muted-foreground hover:border-warning/60",
     danger: "border-destructive/40 bg-destructive-muted text-destructive-muted-foreground hover:border-destructive/70",
@@ -97,7 +94,7 @@
 </script>
 
 <header class="sticky top-0 z-30 flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b bg-card px-4 py-1 md:px-6">
-  <nav class={breadcrumbs.length > 1 ? "min-w-0 flex-1 basis-full sm:basis-40" : "min-w-0 flex-1 basis-24 sm:basis-40"} aria-label="Breadcrumb">
+  <nav class={breadcrumbs.length > 1 ? "min-w-0 flex-1 basis-full sm:basis-40" : "min-w-0 flex-1 basis-16 sm:basis-40"} aria-label="Breadcrumb">
     <ol class="min-w-0 break-words text-body leading-relaxed">
       {#each breadcrumbs as crumb, index (crumb.label + index)}
         {#if index > 0}
@@ -105,7 +102,7 @@
         {/if}
         <li class="inline break-words">
           {#if crumb.route}
-            <a href={resolve(crumb.route.slice(1))} class="rounded-sm text-muted-foreground underline underline-offset-4 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">{crumb.label}</a>
+            <a href={resolve(crumb.route.slice(1))} class="rounded-sm text-muted-foreground underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:items-center underline-offset-4 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">{crumb.label}</a>
           {:else}
             <span class="font-semibold text-foreground" aria-current="page" title={crumb.label}>{crumb.label}</span>
           {/if}
@@ -130,22 +127,18 @@
       </Tooltip.Provider>
     {/if}
     {#if fleetWindowUntil}
-      <a href={resolve("hosts?insecure=1")} class={cn(chip, tones.danger)}>
-        <AlertTriangle class="h-4 w-4 shrink-0" aria-hidden="true" /><span class="max-sm:sr-only">Fleet open</span><span class="sm:hidden" aria-hidden="true">Open</span><span class="sr-only">(temporary access)</span><InsecureCountdown until={fleetWindowUntil} class="hidden border-0 bg-transparent p-0 font-sans tabular-nums text-current sm:inline" />
-      </a>
-    {:else if activeWindows > 0}
-      <a href={resolve("hosts?insecure=1")} class={cn(chip, tones.warning)} aria-label={`${activeWindows} access ${activeWindows === 1 ? "window" : "windows"} open (temporary access)`}>
-        <AlertTriangle class="h-4 w-4 shrink-0" aria-hidden="true" /><span class="tabular-nums">{activeWindows}</span> <span class="hidden sm:inline">access {activeWindows === 1 ? "window" : "windows"}</span>
+      <a href={resolve("hosts?insecure=1")} class={cn(chip, tones.neutral)}>
+        <LockOpen class="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="max-sm:sr-only">Open access for all hosts</span><span class="sm:hidden" aria-hidden="true">All hosts open</span><InsecureCountdown until={fleetWindowUntil} class="hidden border-0 bg-transparent p-0 font-sans tabular-nums text-current sm:inline" />
       </a>
     {/if}
     {#if openReports > 0}
       <a
         href={resolve("reports")}
         class={cn(chip, tones.info)}
-        aria-label={`${openReports} open ${openReports === 1 ? "report" : "reports"} nobody has claimed`}
-        title={`${openReports} open ${openReports === 1 ? "report" : "reports"} nobody has claimed`}
+        aria-label={`${openReports} ${openReports === 1 ? "report" : "reports"} nobody has claimed`}
+        title={`${openReports} ${openReports === 1 ? "report" : "reports"} nobody has claimed`}
       >
-        <Inbox class="h-4 w-4 shrink-0" aria-hidden="true" /><span class="tabular-nums">{openReports}</span> <span class="hidden sm:inline">open</span>
+        <Inbox class="h-4 w-4 shrink-0" aria-hidden="true" /><span class="tabular-nums">{openReports}</span> {openReports === 1 ? "report" : "reports"}
       </a>
     {/if}
     <!-- Rightmost and always present, so it never moves when a chip appears. -->

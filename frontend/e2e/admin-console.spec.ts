@@ -501,13 +501,93 @@ test("Overview counts hosts and stored accounts", async ({ page }) => {
     : undefined);
   await page.goto("/admin/dashboard");
   const hosts = page.getByTestId("health-hosts");
-  await expect(hosts.getByRole("link", { name: "Hosts", exact: true })).toHaveAttribute("href", "/admin/hosts");
-  // The Hosts page's own list, not the overview snapshot's total.
-  await expect(hosts.getByTestId("figure")).toHaveText(String((fixture("/admin/hosts") as { hosts: unknown[] }).hosts.length));
+  // The Hosts page's own list, not the overview snapshot's total; the figure links to its owner.
+  const total = (fixture("/admin/hosts") as { hosts: unknown[] }).hosts.length;
+  await expect(hosts.getByTestId("figure")).toHaveText(new RegExp(`^\\d+ of ${total}$`));
+  await expect(hosts.getByTestId("figure")).toHaveAttribute("href", "/admin/hosts");
   const accounts = page.getByTestId("health-accounts");
-  await expect(accounts.getByRole("link", { name: "Accounts", exact: true })).toHaveAttribute("href", "/admin/accounts");
-  await expect(accounts.getByTestId("figure")).toHaveText("3");
-  await expect(accounts).toContainText("2 usable · 1 paused or being removed");
+  await expect(accounts.getByTestId("figure")).toHaveAttribute("href", "/admin/accounts");
+  await expect(accounts.getByTestId("figure")).toHaveText("2 of 3");
+  await expect(accounts).toContainText("accounts usable");
+});
+
+test.describe("Overview on a phone (coarse pointer)", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+  test("the verdict keeps only its lead below 640 px, so Needs you starts in the first screen at 320 px and 200 % text", async ({ page }) => {
+    await page.goto("/admin/dashboard");
+    await expect(page.getByRole("heading", { name: "Needs you", level: 2 })).toBeVisible();
+    await expect(page.getByTestId("verdict-lead")).toBeVisible();
+    // The parts (hosts online, agents working, ...) are said by the sections right below.
+    const parts = page.getByTestId("verdict").getByTestId("verdict-part");
+    for (const part of await parts.all()) await expect(part).toBeHidden();
+    await page.setViewportSize({ width: 320, height: 844 });
+    await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+    const top = await page.getByRole("heading", { name: "Needs you", level: 2 }).evaluate((h) => h.getBoundingClientRect().top + window.scrollY);
+    expect(top).toBeLessThan(844);
+    // From 640 px the whole sentence is back.
+    await page.setViewportSize({ width: 1280, height: 900 });
+    for (const part of await parts.all()) await expect(part).toBeVisible();
+  });
+  test("the breadcrumb link and the skip link are 44 px targets under a coarse pointer", async ({ page }) => {
+    await page.goto("/admin/hosts/1");
+    const crumb = page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Hosts" });
+    await expect(crumb).toBeVisible();
+    const box = (await crumb.boundingBox())!;
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.width).toBeGreaterThanOrEqual(44);
+    expect((await page.locator("a.skip-link").boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  });
+
+  test("Quota by engine stacks its cells without overlap (a coarse pointer's 48 px cell height does not apply to a stacked cell)", async ({ page }) => {
+    await page.goto("/admin/dashboard");
+    const rows = page.getByRole("table", { name: "Quota by engine" }).locator("tr[data-engine]");
+    await expect(rows.first()).toBeVisible();
+    for (const row of await rows.all()) {
+      const boxes = await row.locator(":scope > td").evaluateAll((cells) => cells.filter((cell) => cell.getBoundingClientRect().height > 0).map((cell) => {
+        const r = cell.getBoundingClientRect();
+        return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, content: cell.scrollHeight - cell.clientHeight };
+      }));
+      // No cell's content spills out of it, and no two cells share any area.
+      for (const box of boxes) expect(box.content).toBeLessThanOrEqual(1);
+      for (const [i, a] of boxes.entries()) for (const b of boxes.slice(i + 1)) {
+        const overlap = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1 && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1;
+        expect(overlap).toBe(false);
+      }
+    }
+  });
+});
+
+test("Overview: one outage is said once, with one Retry, and the sections make no claims", async ({ page }) => {
+  const shell = new Set(["/admin/auth/status", "/admin/theme", "/admin/ws/info", "/admin/setup/status", "/admin/engines/state"]);
+  await installFixtures(page);
+  await page.route("**/admin/**", async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname.replace(/\/admin\/engines\/active$/, "/admin/engines/state");
+    if (!request.headers().accept?.includes("application/json") || request.method() !== "GET" || shell.has(path)) return route.fallback();
+    return route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ status: "error", message: "The database did not answer in time." }) });
+  });
+  await page.goto("/admin/dashboard");
+  const outage = page.getByTestId("overview-outage");
+  await expect(outage).toContainText("Could not load the Overview: The database did not answer in time.");
+  await expect(page.getByRole("main").getByRole("button", { name: "Retry" })).toHaveCount(1);
+  await expect(page.getByRole("heading", { name: "Quota by engine" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Needs you" })).toHaveCount(0);
+  await expect(page.getByTestId("verdict")).toHaveCount(0);
+});
+
+test("Overview: a failed accounts read is named once in Quota by engine", async ({ page }) => {
+  await installFixtures(page);
+  await page.route("**/admin/accounts", async (route) => {
+    if (!route.request().headers().accept?.includes("application/json")) return route.fallback();
+    return route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ status: "error", message: "The database did not answer in time." }) });
+  });
+  await page.goto("/admin/dashboard");
+  const quota = page.locator("#usage");
+  await expect(quota.getByText(/Could not load provider accounts/)).toBeVisible();
+  await expect(quota.getByText(/The database did not answer in time/)).toHaveCount(1);
+  await expect(quota.getByRole("button", { name: /Retry/ })).toHaveCount(1);
+  // The strip says "—" and does not name the failure a second time.
+  await expect(page.getByTestId("fleet-problem-accounts")).toHaveCount(0);
 });
 
 test("Overview says calmly when nothing needs you", async ({ page }) => {
@@ -515,12 +595,14 @@ test("Overview says calmly when nothing needs you", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Needs you", level: 2 })).toBeVisible();
   await expect(page.getByText("Nothing needs you right now.", { exact: true })).toBeVisible();
   await expect(page.getByRole("list", { name: "Waiting on you" })).toHaveCount(0);
-  // It comes first: above the fleet band, which sits above the quota table. No tabs.
+  // The verdict sentence says the same, calmly, with a tick; then the shared order: Needs you, quota, activity. No tabs.
+  await expect(page.getByTestId("verdict-lead")).toHaveText("Nothing needs you");
+  await expect(page.getByTestId("verdict")).toHaveAttribute("data-tone", "ok");
   const needsYou = await page.getByRole("heading", { name: "Needs you", level: 2 }).boundingBox();
-  const fleet = await page.getByRole("list", { name: "Fleet at a glance" }).boundingBox();
   const quota = await page.getByRole("heading", { name: "Quota by engine", level: 2 }).boundingBox();
-  expect(needsYou!.y).toBeLessThan(fleet!.y);
-  expect(fleet!.y).toBeLessThan(quota!.y);
+  const fleet = await page.getByTestId("fleet-health").boundingBox();
+  expect(needsYou!.y).toBeLessThan(quota!.y);
+  expect(quota!.y).toBeLessThan(fleet!.y);
   await expect(page.getByRole("tablist")).toHaveCount(0);
 });
 
@@ -570,15 +652,16 @@ test("Overview lists what needs you, counted like the owning pages and linked to
   });
   await page.goto("/admin/dashboard");
   const list = page.getByRole("list", { name: "Waiting on you" });
-  await expect(list.getByRole("link")).toHaveCount(6);
+  await expect(list.getByRole("link")).toHaveCount(5);
   // The soonest end is a live time with its exact instant, not a frozen phrase (INT-6).
   await expect(list.getByRole("link", { name: /banked reset/ }).locator("time")).toHaveAttribute("datetime", bankedEnd);
   const rows = await list.getByRole("link").evaluateAll((links) =>
     links.map((link) => [link.textContent?.replace(/\s+/g, " ").trim(), link.getAttribute("href")]));
   expect(rows).toEqual([
-    ["1 host is waiting for temporary access approval", "/admin/hosts?insecure=1"],
+    // The only request is answered in place; its name still links to the access panel.
+    ["build-01.example.test is asking for access", "/admin/hosts?insecure=1"],
     ["1 agent is waiting for your answer", "/admin/agents"],
-    ["1 temporary access window is open", "/admin/hosts?insecure=1"],
+    // build-02's open access closes by itself: plain status on Hosts, not a row (C1).
     ["1 engine fails the credential check", "/admin/dashboard?tab=runner"],
     // Only the broken login waits on the operator: neither claude-2 at 92 % nor Grok's one account at 95 % is listed.
     ["1 account sign-in needs attention", "/admin/accounts?login=1"], // its login needs renewal
@@ -586,6 +669,9 @@ test("Overview lists what needs you, counted like the owning pages and linked to
   ]);
   await expect(list).not.toContainText("near quota");
   await expect(list).not.toContainText("feedback");
+  await expect(list).not.toContainText(/open access/i);
+  // One Needs-you glyph on every row, whatever its tone (one vocabulary).
+  await expect(list.locator(":scope > li").filter({ has: page.locator("svg[data-glyph='needs-you']") })).toHaveCount(5);
   // Near quota stays where quota is read: Grok's row says so in words.
   await expect(page.getByRole("table", { name: "Quota by engine" }).locator('tr[data-engine="grok"]')).toContainText("Near quota");
   // The rail's Agents hub counts the same agent as the Overview row (one rule, agents/inbox.ts).
@@ -598,8 +684,9 @@ test("Overview lists what needs you, counted like the owning pages and linked to
   await expect(tabs.getByTestId("agents-tab-badge")).toHaveText("1");
   await expect(tabs.getByRole("link", { name: /^Agents \(1 agent needs you\)$/ })).toBeVisible();
   await page.setViewportSize({ width: 1280, height: 720 });
-  // The fleet band counts the same waiting agent; the quota table judges Claude as one pool.
-  await expect(page.getByTestId("health-agents")).toContainText("1 waiting for you");
+  // The verdict sentence counts what the list counts; the quota table judges Claude as one pool.
+  // One per row: the request, the agent, the engine, the sign-in and the banked reset.
+  await expect(page.getByTestId("verdict-lead")).toHaveText("5 things need you");
   const claude = page.getByRole("table", { name: "Quota by engine" }).locator('tr[data-engine="claude"]');
   await expect(claude.getByTestId("engine-accounts")).toHaveText("2 accounts · 1 session");
   await expect(claude.getByTestId("engine-logins")).toContainText("2 of 2 OK");
@@ -620,14 +707,81 @@ test("Overview lists what needs you, counted like the owning pages and linked to
   // The broken Codex login is the row's one badge.
   const codex = page.getByRole("table", { name: "Quota by engine" }).locator('tr[data-engine="codex"]');
   await expect(codex.getByTestId("engine-logins")).toContainText("1 sign-in needs attention");
-  await expect(page.getByTestId("health-accounts")).toContainText("1 sign-in needs attention");
+  await expect(page.getByRole("list", { name: "Waiting on you" })).toContainText("1 account sign-in needs attention");
   await expect(page.getByText("Nothing needs you right now.")).toHaveCount(0);
   // A waiting request opens its own triage box; dismissed, the row still leads to the access panel.
   await expect(page.getByRole("dialog", { name: "build-01.example.test is asking for access" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await list.getByRole("link", { name: /waiting for temporary access approval/ }).click();
-  await expect(page.getByRole("dialog", { name: "Insecure access" })).toBeVisible();
+  await expect(list.getByRole("group", { name: "Answer the access request from build-01.example.test" }).getByRole("button")).toHaveText(["Allow for 8 hours", "Deny"]);
+  // One fact, one place: on the Overview neither the rail nor the top bar repeats the request or the open access.
+  await expect(page.getByRole("link", { name: /^Access requests:/ })).toHaveCount(0);
+  await expect(page.getByRole("banner").getByRole("link", { name: /open access/i })).toHaveCount(0);
+  await list.getByRole("link", { name: /is asking for access/ }).click();
+  await expect(page.getByRole("dialog", { name: "Open access" })).toBeVisible();
+});
+
+test("the access box opens on its decision; its key hint shows only while the keys work", async ({ page }) => {
+  const soon = new Date(Date.now() + 240_000).toISOString();
+  await installFixtures(page, (path) => path === "/admin/insecure-approvals/pending"
+    ? { requests: [{ id: 7, host_id: 1, fqdn: "build-01.example.test", request_ip: "203.0.113.9", status: "pending", live: true, requested_at: new Date().toISOString(), expires_at: soon }] }
+    : undefined);
+  await page.goto("/admin/dashboard");
+  const dialog = page.getByRole("dialog", { name: "build-01.example.test is asking for access" });
+  await expect(dialog).toBeVisible();
+  // Initial focus is the decision, not Copy (must-fix 8).
+  await expect(dialog.getByRole("button", { name: "Allow for 8 hours" })).toBeFocused();
+  await expect(dialog.getByTestId("access-keys-hint")).toHaveText("Enter allow, D deny");
+  // The deadline is labelled.
+  await expect(dialog).toContainText(/Denied in \d+:\d{2}/);
+  // On Copy the keys keep Copy's meaning, so no hint.
+  await dialog.getByRole("button", { name: "Copy FQDN build-01.example.test" }).focus();
+  await expect(dialog.getByTestId("access-keys-hint")).toHaveCount(0);
+  // On Deny, Enter denies.
+  await dialog.getByRole("button", { name: "Deny" }).focus();
+  await expect(dialog.getByTestId("access-keys-hint")).toHaveText("Enter deny");
+});
+
+test("Overview answers the only access request and the only short question in place", async ({ page }) => {
+  const soon = new Date(Date.now() + 600_000).toISOString();
+  const sessions = fixture("/admin/agent-sessions") as { sessions: Record<string, unknown>[] };
+  let requests = [{ id: 7, host_id: 1, fqdn: "build-01.example.test", request_ip: "203.0.113.9", status: "pending", live: true, requested_at: new Date().toISOString(), expires_at: soon }];
+  const asking = { ...sessions.sessions[0], liveness: "live", read_only: false, presence: "listening", relay_ready: true,
+    pending_prompt: { id: "p1", version: 3, question: "Merge now?", options: [], choices: [{ label: "Merge", value: "merge" }, { label: "Wait", value: "wait" }], answer_mode: "buttons", created_at: new Date().toISOString() },
+    needs_operator: { kind: "question", since: new Date().toISOString(), summary: "Merge now?", prompt_id: "p1", prompt_version: 3, answer_mode: "buttons", choices: ["Merge", "Wait"] } };
+  await installFixtures(page, (path) => {
+    if (path === "/admin/insecure-approvals/pending") return { requests };
+    if (path === "/admin/agent-sessions") return { ...sessions, sessions: [asking] };
+    return undefined;
+  });
+  const approved: string[] = [];
+  await page.route("**/admin/insecure-approvals/7/approve", async (route) => {
+    approved.push(route.request().postData() ?? "");
+    requests = [];
+    await route.fulfill({ json: { status: "ok" } });
+  });
+  const answered: unknown[] = [];
+  await page.route("**/admin/agent-sessions/*/prompts/p1/answer", async (route) => {
+    answered.push(route.request().postDataJSON());
+    await route.fulfill({ status: 409, json: { status: "error", code: "prompt_version_conflict", message: "The question changed" } });
+  });
+  await page.goto("/admin/dashboard");
+  // The automatic access box would cover the page; the row is the subject here.
+  await expect(page.getByRole("dialog", { name: "build-01.example.test is asking for access" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  const list = page.getByRole("list", { name: "Waiting on you" });
+  const access = list.getByRole("group", { name: "Answer the access request from build-01.example.test" });
+  await expect(list).toContainText("from 203.0.113.9");
+  await access.getByRole("button", { name: "Allow for 8 hours" }).click();
+  await expect.poll(() => approved.length).toBe(1);
+  await expect(access).toHaveCount(0);
+  // The question's choices sit under the whole question; a refusal stays beside the row (INT-5).
+  const answer = list.getByRole("group", { name: /^Answer / });
+  await expect(answer.getByRole("button")).toHaveText(["Merge", "Wait"]);
+  await answer.getByRole("button", { name: "Merge", exact: true }).click();
+  await expect.poll(() => answered.length).toBe(1);
+  expect(answered[0]).toMatchObject({ answer: "merge", version: 3, metadata: { choice_value: "merge" } });
+  await expect(list.getByRole("alert")).toContainText("Not sent");
 });
 
 test("Overview shows each engine's quota pace, links to Accounts and keeps it out of Needs you", async ({ page }, info) => {
@@ -696,8 +850,12 @@ test("Overview names a signal it could not read instead of calling the fleet cal
   await page.goto("/admin/dashboard");
   await expect(page.getByRole("alert").filter({ hasText: "Could not check engine credentials" })).toBeVisible();
   await expect(page.getByText("Nothing needs you right now.")).toHaveCount(0);
-  // The fleet band and the verification section name the same failure, each with its own Retry.
-  await expect(page.getByTestId("health-runner")).toContainText("Could not load the credential check.");
+  // The verdict names it too; the fleet strip shows "—" (never 0) and leaves the failure to the
+  // Credential check section, which names it with its own Retry: one line per region, not two.
+  await expect(page.getByTestId("verdict-lead")).toHaveText("Could not check engine credentials");
+  await expect(page.getByTestId("health-runner").getByTestId("figure")).toHaveText(/^—/);
+  await expect(page.getByTestId("fleet-problem-runner")).toHaveCount(0);
+  await expect(page.locator("#runner")).toContainText("Could not load runner state: Runner proxy down");
   await page.unroute("**/admin/runner");
   const needsYou = page.locator("section").filter({ has: page.getByRole("heading", { name: "Needs you", level: 2 }) });
   await needsYou.getByRole("button", { name: "Retry", exact: true }).click();
@@ -1162,11 +1320,11 @@ test("operator tables use the full workspace and the mobile menu retains all rou
   await expect(dialog).toHaveCount(0);
 });
 
-test("hosts list leads with a one-line fleet strip and a compact table", async ({ page }) => {
+test("hosts list leads with one verdict sentence and a compact table", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/admin/hosts");
   await expect(page.getByRole("heading", { name: "Hosts", level: 1 })).toBeVisible();
-  await expect(page.getByText("need attention", { exact: true })).toBeVisible();
+  await expect(page.getByTestId("verdict")).toContainText(/ online$/);
   await expect(page.getByRole("button", { name: "Add host", exact: true })).toBeVisible();
 
   const hostRow = page.getByRole("row").filter({ hasText: "console.example.test" });
@@ -1179,9 +1337,12 @@ test("hosts list leads with a one-line fleet strip and a compact table", async (
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload();
-  // Under 640 px each host is a card instead of a table row.
+  // Under 640 px each host is a card instead of a table row; search and filters wait behind one control.
   const hostCard = page.getByRole("listitem").filter({ hasText: "console.example.test" });
   await expect(hostCard).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Search hosts" })).toBeHidden();
+  await page.getByRole("button", { name: "Search and filter hosts" }).click();
+  await expect(page.getByRole("textbox", { name: "Search hosts" })).toBeVisible();
   await expect(hostCard).toContainText("192.0.2.20");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
@@ -1305,7 +1466,7 @@ test("project detail and standalone approval keep their task-focused layouts", a
   await expectNoSeriousAxeFindings(page);
 });
 
-test("host detail orders problems, engines and access before a collapsed Advanced block", async ({ page }) => {
+test("host detail leads with status and what to do, settings and Advanced collapsed", async ({ page }) => {
   await page.goto("/admin/hosts/1");
   await expect(page.getByRole("heading", { name: "console.example.test", level: 1 })).toBeVisible();
   // The breadcrumb names the host rather than its id, and the name does not linger.
@@ -1319,15 +1480,20 @@ test("host detail orders problems, engines and access before a collapsed Advance
   await expect(page.getByRole("heading", { name: "console.example.test", level: 1 })).toBeVisible();
   await expect(page.getByRole("tab")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Get install command" })).toBeVisible();
+  // A status strip, then one "Needs attention" list, then every setting folded under a summary of values.
+  await expect(page.getByRole("definition").filter({ hasText: "Not installed yet" })).toBeVisible();
   const headings = await page.locator("main").getByRole("heading", { level: 2 }).allTextContents();
-  expect(headings.slice(0, 6)).toEqual(["Needs attention", "Engines", "Access", "Agent instructions", "Secret scope", "Delete host"]);
+  expect(headings.slice(0, 2)).toEqual(["Needs attention", "Delete host"]);
+  await expect(page.getByTestId("host-settings")).not.toHaveAttribute("open", "");
+  await page.getByTestId("host-settings").locator(":scope > summary").click();
+  expect((await page.locator("main").getByRole("heading", { level: 2 }).allTextContents()).slice(0, 6)).toEqual(["Needs attention", "Engines", "Access", "Agent instructions", "Secret scope", "Delete host"]);
   const advanced = page.getByTestId("host-advanced");
   await expect(advanced).not.toHaveAttribute("open", "");
   await advanced.locator(":scope > summary").click();
   for (const name of ["Per-host exceptions", "Fleet behaviour and integrations"]) {
     await expect(page.getByRole("heading", { name, level: 3 })).toBeVisible();
   }
-  // Network overrides have their own section after Access; this host is offline, so it is already open.
+  // Network overrides sit inside Settings after Access; this host never connected, so it is already open.
   await expect(page.getByTestId("host-network")).toHaveAttribute("open", "");
   await expect(page.getByRole("heading", { name: "Network and IP", level: 3 })).toBeVisible();
   await expect(page.getByText("Reverse DNS lookup", { exact: true })).toBeVisible();
@@ -1504,18 +1670,19 @@ test("control dashboard is accessible with both engines at desktop and mobile si
     await page.setViewportSize({ width, height: 1000 });
     await page.goto("/admin/dashboard");
     await expect(page.getByRole("heading", { name: "Overview", level: 1 })).toBeVisible({ timeout: 15_000 });
-    // One page, no tabs: Needs you, Fleet, Quota by engine, then the credential check and engine installs.
+    // One page, no tabs, in the shared order: Needs you, Quota by engine, Fleet, then the credential check and engine installs.
     await expect(page.getByRole("tab")).toHaveCount(0);
     expect(await page.evaluate(() => [...document.querySelectorAll("main section")].map((section) => section.querySelector(":scope > div > div > h2")?.textContent?.trim()).filter(Boolean)))
-      .toEqual(["Needs you", "Fleet", "Quota by engine", "Credential check", "Engine installs"]);
+      .toEqual(["Needs you", "Quota by engine", "Fleet", "Credential check", "Engine installs"]);
     await expect(page.getByRole("table", { name: "Quota by engine" }).getByRole("meter")).toHaveCount(3);
     const engines = page.getByRole("table", { name: "Engine installs and latest versions" });
     await expect(engines.getByRole("row", { name: /Codex/ })).toContainText("9 of 12");
     await expect(engines.getByRole("row", { name: /Claude/ })).toContainText("8 of 12");
     await expect(engines.getByRole("row", { name: /Grok/ })).toContainText("No data");
     await expect(page.getByText("No CLI version reported by 1 host.", { exact: false })).toBeVisible();
-    // The fleet band says one of the switched-on engines fails; its heading leads to the section that says why.
-    await expect(page.getByTestId("health-runner")).toContainText("1 engine fails");
+    // The fleet strip counts the engines that pass, with the check's age; the section below says why one fails.
+    await expect(page.getByTestId("health-runner")).toContainText("engines pass the credential check");
+    await expect(page.getByTestId("health-runner").getByTestId("since")).toBeVisible();
     const claudeRunner = page.getByRole("list", { name: "Credential check by engine" }).getByRole("listitem").filter({ hasText: "Claude" });
     await expect(claudeRunner).toContainText("Canonical credentials need verification");
     await expect(page.getByRole("link", { name: "Add host" })).toBeVisible();
@@ -1957,7 +2124,7 @@ for (const mode of ["triage", "manage"] as const) {
     requests = [...requests, request(3)];
     broadcast("insecure.requested");
     for (const client of clients) await expect(client.getByRole("dialog")).toContainText("host3.example.test");
-    await page.getByRole("dialog").getByRole("button", { name: "Approve for 8 hours" }).first().click();
+    await page.getByRole("dialog").getByRole("button", { name: "Allow for 8 hours" }).first().click();
     for (const client of clients) await expect(client.getByRole("dialog")).toBeVisible();
     await expect(page.getByRole("dialog").getByRole("button", { name: "Deny", exact: true })).toHaveCount(1);
     await page.getByRole("dialog").getByRole("button", { name: "Deny", exact: true }).click();
@@ -1980,42 +2147,36 @@ test("the fleet-wide access chip reads as separate words", async ({ page }) => {
     : undefined);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/admin/dashboard");
-  await expect(page.getByRole("banner").getByRole("link", { name: /^Fleet open \(temporary access\) \d+m \d{2}s$/ })).toBeVisible();
+  await expect(page.getByRole("banner").getByRole("link", { name: /^Open access for all hosts \d+m \d{2}s$/ })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.getByRole("banner").getByRole("link", { name: "Fleet open (temporary access)", exact: true })).toBeVisible();
+  const chip = page.getByRole("banner").getByRole("link", { name: "Open access for all hosts", exact: true });
+  await expect(chip).toBeVisible();
+  // Plain status, not a warning (C1): no warning or danger tone.
+  await expect(chip).not.toHaveClass(/warning|destructive/);
 });
 
-test("temporary access is counted on every route and its link opens the panel on a direct load", async ({ page }) => {
+test("open access on a host is plain status: no top-bar chip; the access link opens the panel on a direct load", async ({ page }) => {
   const until = new Date(Date.now() + 600_000).toISOString();
   await installFixtures(page, (path) => path === "/admin/hosts/insecure"
     ? {
-        count: 2, active: 2, domains: [], domains_active: 0, fleet_window: { open: false, until: null, opened_at: null },
-        hosts: [
-          { id: 1, fqdn: "build-01.example.test", active: true, insecure_enabled_until: until, secure: false },
-          // Only in its grace period: the Hosts page does not count it as open either.
-          { id: 2, fqdn: "build-02.example.test", active: true, insecure_enabled_until: new Date(Date.now() - 60_000).toISOString(), secure: false },
-        ],
+        count: 1, active: 1, domains: [], domains_active: 0, fleet_window: { open: false, until: null, opened_at: null },
+        hosts: [{ id: 1, fqdn: "build-01.example.test", active: true, insecure_enabled_until: until, secure: false }],
       }
     : undefined);
-  // The badge counts the open window without the Hosts page ever being visited.
-  await page.goto("/admin/dashboard");
-  const badge = page.getByRole("banner").getByRole("link", { name: "1 access window open (temporary access)" });
-  await expect(badge).toHaveAttribute("href", "/admin/hosts?insecure=1");
+  // It closes by itself, so nothing waits on the operator (C1): no chip on any route.
+  await page.goto("/admin/activity");
+  await expect(page.getByRole("heading", { name: "Activity", level: 1 })).toBeVisible();
+  await expect(page.getByRole("banner").getByRole("link", { name: /open access/i })).toHaveCount(0);
   // A directly loaded access link opens the panel, then drops the parameter so
   // a reload does not reopen it.
   await page.goto("/admin/hosts?insecure=1");
-  await expect(page.getByRole("dialog", { name: "Insecure access" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Open access" })).toBeVisible();
   await expect(page).toHaveURL(/\/admin\/hosts$/);
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.reload();
   await expect(page.getByRole("heading", { name: "Hosts", level: 1 })).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  // The same link followed from another page lands in the panel too.
-  await page.goto("/admin/activity");
-  await badge.click();
-  await expect(page.getByRole("dialog", { name: "Insecure access" })).toBeVisible();
-  await expect(page).toHaveURL(/\/admin\/hosts$/);
 });
 
 
@@ -2151,6 +2312,7 @@ test("host engine switches support all seven combinations and preserve one enabl
     if (path === "/admin/hosts/1/detail") return { ...detail, host };
   });
   await page.goto("/admin/hosts/1");
+  await page.getByTestId("host-settings").locator(":scope > summary").click();
   await expect(page.getByRole("switch", { name: "Grok engine", exact: true })).toBeChecked();
   await expect(page.getByRole("switch", { name: "Grok engine", exact: true })).toBeDisabled();
   const all = ["Codex", "Claude", "Grok", "Kimi Code"];

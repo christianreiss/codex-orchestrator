@@ -18,6 +18,7 @@
   import { CopyButton } from "#lib/components/ui/copy-button/index.ts";
   import RowActions, { type RowAction } from "#lib/components/data-table/RowActions.svelte";
   import { Section, DataTable, Timestamp } from "#lib/components/page/index.ts";
+  import { loadFailure } from "#lib/api/access-denied.ts";
   import { isOpenStop, quotaStopResumePlan, quotaStopSessionText, quotaStopStateText, quotaStopWindowText } from "./quota-stops";
 
   const canRead = $derived($authStore.can("agent_messaging.read"));
@@ -61,19 +62,20 @@
   const engineName = (stop: QuotaStop) => (stop.engine in ENGINE_META ? ENGINE_META[stop.engine as keyof typeof ENGINE_META].label : stop.engine);
 </script>
 
-<!-- Only something to act on is shown; a load failure still says so. -->
+<!-- Only something to act on is shown; a load failure still says so, without claiming that any session stopped. -->
 {#if canRead && (stops.length > 0 || query.isError)}
+  {@const unread = query.isError && stops.length === 0}
   <Section
     id="quota-stops"
-    title="Sessions stopped at a usage limit"
-    description="The account policy and automatic resume did not continue these. Resume them here, or mark them handled."
+    title={unread ? "Stopped sessions" : "Sessions stopped at a usage limit"}
+    description={unread ? undefined : "The account policy and automatic resume did not continue these. Resume them here, or mark them handled."}
   >
     <DataTable
       reflow
       sticky={false}
       items={stops}
       loading={query.isPending}
-      error={query.error ?? null}
+      error={loadFailure(query.error, "Could not load stopped sessions")}
       onRetry={() => query.refetch()}
       key={(stop) => stop.id}
       emptyTitle="No stopped sessions"

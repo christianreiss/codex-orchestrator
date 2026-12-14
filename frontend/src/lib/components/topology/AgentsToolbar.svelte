@@ -1,32 +1,24 @@
 <script lang="ts">
   /**
-   * The one filter row of the Agents page. One switch picks what the page
-   * shows (Chats, Graph), one engine filter serves both, and one "Start agent"
-   * opens the Start agent sheet in either view.
+   * The Graph view's filter row. The Chats/Graph switch and "Start agent" are page actions in the
+   * title row (Direction B); the Chats list carries its own engine filter.
    */
   import { engineLabel } from "#lib/constants/engines.ts";
   import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
   import { useQueryClient } from "@tanstack/svelte-query";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
-  import Plus from "@lucide/svelte/icons/plus";
   import { Toolbar } from "#lib/components/page/index.ts";
   import SegmentedControl from "#lib/components/page/SegmentedControl.svelte";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { SimpleSelect } from "#lib/components/ui/select/index.ts";
-  import { authStore } from "#lib/stores/auth.ts";
   import { agentSessionKeys } from "#lib/api/agentSessions.ts";
   import type { AgentsView } from "./agents-view.svelte";
 
   let { agents }: { agents: AgentsView } = $props();
 
   const client = useQueryClient();
-  const canManage = $derived($authStore.can("agent_messaging.manage"));
   const statuses = $derived([...new Set(agents.model.agents.map((a) => a.node.presence))]);
   const hosts = $derived([...new Map([...agents.model.communicators, ...agents.model.agents].map((a) => [a.node.host_id, a.node.host])).entries()]);
-  const section = $derived(agents.view === "graph" ? "graph" : "chats");
-  function show(next: "chats" | "graph") {
-    agents.setView(next === "graph" ? "graph" : "live");
-  }
   const count = $derived(
     agents.view === "graph" && agents.topology.data
       ? `${agents.visibleModel.agents.length} of ${agents.model.agents.length} agents`
@@ -44,15 +36,6 @@
 </script>
 
 {#snippet filters()}
-  <SegmentedControl
-    label="Agents view"
-    value={section}
-    onChange={show}
-    options={[
-      { value: "chats", label: "Chats", hint: "Agents, remote sessions, rooms and conferences" },
-      { value: "graph", label: "Graph", hint: "How agents connect to the server (topology)" },
-    ]}
-  />
   <SimpleSelect aria-label="Engine" id="client-engine" value={agents.engine} onValueChange={(value) => (agents.engine = value as typeof agents.engine)} options={[{ value: "all", label: "All engines" }, ...$fleet.enabled.map((engine) => ({ value: engine, label: engineLabel(engine) }))]} />
   {#if agents.view === "graph"}
     <SimpleSelect aria-label="Filter status" bind:value={agents.status} options={[{ value: "all", label: "All statuses" }, ...statuses.map((status) => ({ value: status, label: status }))]} />
@@ -77,7 +60,6 @@
   {#if agents.view === "graph"}<Button size="sm" variant="outline" aria-label="Refresh agents" disabled={agents.topology.isFetching} onclick={refresh}>
     <RefreshCw class="h-4 w-4 {agents.topology.isFetching ? 'animate-spin motion-reduce:animate-none' : ''}" /> Refresh
   </Button>{/if}
-  {#if canManage}<Button size="sm" aria-haspopup="dialog" onclick={() => agents.startAgent()}><Plus class="h-4 w-4" /> Start agent</Button>{/if}
 {/snippet}
 
 {#if agents.view === "live"}

@@ -41,9 +41,9 @@
   {#if query.error}<StateBlock state={query.data ? "stale" : "error"} cause={query.error} message={`Could not load remote settings: ${query.error.message}.`} onRetry={() => void query.refetch()} retryLabel="Retry remote settings" />{/if}
   {#if query.data?.access && !query.data.access.secure}
     <div class="flex flex-wrap items-center gap-3 rounded-md bg-muted/40 px-3 py-2 text-body">
-      <span>{query.data.access.allowed ? `Access until ${formatDateTime(query.data.access.enabled_until!)}` : 'Access window closed'}</span>
+      <span>{query.data.access.allowed ? `Access until ${formatDateTime(query.data.access.enabled_until!)}` : 'Access closed'}</span>
       {#if !query.data.access.allowed && $authStore.can('hosts.activate_insecure')}
-        <Button variant="outline" size="sm" disabled={enableAccess.isPending} onclick={openAccess}>Open access window</Button>
+        <Button variant="outline" size="sm" disabled={enableAccess.isPending} onclick={openAccess}>Open access for remote starts</Button>
       {/if}
       {#if enableAccess.error}<p role="alert" class="text-destructive">{enableAccess.error.message}</p>{/if}
     </div>
@@ -83,7 +83,7 @@
   </form>
   <details class="border-t pt-3 text-body-sm text-muted-foreground">
     <summary class="cursor-pointer">Installation & access</summary>
-    <p class="mt-2 leading-relaxed">Remote starts require fleet Agent Messaging and host access. Keeping the communicator running alone permits communication and sync. Running and waiting sessions renew an open access window until their deadline. The first installation is <code>sudo cxx daemon install</code>. After that, a cxx update, wrapper sync or engine start updates the service (on unprivileged hosts through passwordless <code>sudo -n</code>) and restarts it only once no remote start or delivery is running. Where sudo needs a password, the launch card on the host says so once per version.</p>
+    <p class="mt-2 leading-relaxed">Remote starts require fleet Agent Messaging and host access. Keeping the communicator running alone permits communication and sync. Running and waiting sessions keep the host's access open until their deadline. The first installation is <code>sudo cxx daemon install</code>. After that, a cxx update, wrapper sync or engine start updates the service (on unprivileged hosts through passwordless <code>sudo -n</code>) and restarts it only once no remote start or delivery is running. Where sudo needs a password, the launch card on the host says so once per version.</p>
     {#if query.data?.spawn}<p class="mt-2 break-all">Provisioned by VIP host {query.data.spawn.sourceHostId} · {query.data.spawn.operationId}</p>{/if}
   </details>
 </section>

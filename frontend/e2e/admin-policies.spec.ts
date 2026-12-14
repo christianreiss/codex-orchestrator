@@ -97,7 +97,7 @@ test('immediate controls save, reload and recover after failure', async ({ page 
   await expect(toggle).toBeEnabled(); shared.fail = 'auto-update'; await toggle.click();
   await expect(page.locator('#auto-update')).toContainText('Save failed'); await expect(toggle).not.toBeChecked(); await expect(toggle).toBeEnabled();
   shared.fail = ''; await toggle.click(); await expect(toggle).toBeChecked(); await expect(toggle).toBeEnabled();
-  const approval = page.getByRole('switch', { name: 'Allow temporary-access requests', exact: true });
+  const approval = page.getByRole('switch', { name: 'Allow access requests', exact: true });
   await approval.click(); await expect(approval).toBeChecked();
   await page.goto('/admin/settings?group=agents');
   const chat = page.getByRole('switch', { name: 'Tell agents how to treat keys pasted in chat', exact: true });

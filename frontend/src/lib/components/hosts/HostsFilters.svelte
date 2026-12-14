@@ -5,10 +5,17 @@
   import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { cn } from "#lib/utils/cn.ts";
-  import { FLAG_OPTIONS, STATUS_OPTIONS, type HostsListState } from "./hostsListState.svelte";
+  import { FLAG_OPTIONS, STATUS_OPTIONS, type HostsListState, type SortField } from "./hostsListState.svelte";
 
   /** `loaded` is false while the list has no data (loading, or a failed load): a count is then unknown, never 0. */
   let { state: list, loaded = true }: { state: HostsListState; loaded?: boolean } = $props();
+  /** Phone order choices; on wider screens the table headers sort and "Group by state" restores the groups. */
+  const ORDERS: ReadonlyArray<{ field: SortField; label: string }> = [
+    { field: "group", label: "By state" },
+    { field: "fqdn", label: "Name" },
+    { field: "attention", label: "Needs attention" },
+    { field: "last_refresh", label: "Last contact" },
+  ];
   const count = (id: string): number | undefined =>
     id === "all" ? list.counts.total : id === "online" ? list.counts.online : id === "offline" ? list.counts.offline : id === "attention" ? list.counts.attention : undefined;
 </script>
@@ -53,3 +60,21 @@
     {/each}
   </DropdownMenu.Content>
 </DropdownMenu.Root>
+
+<div class="flex w-full flex-wrap items-center gap-1.5 text-body-sm sm:hidden" role="group" aria-label="Sort hosts">
+  <span class="text-muted-foreground">Sort</span>
+  {#each ORDERS as option (option.field)}
+    {@const active = list.sortField === option.field}
+    <button
+      type="button"
+      class={cn("inline-flex min-h-9 items-center gap-1 rounded-md border px-2.5 py-1 pointer-coarse:min-h-11", active ? "border-primary/40 bg-primary/10 font-medium text-foreground" : "border-input text-muted-foreground")}
+      aria-pressed={active}
+      onclick={() => list.setSort(option.field)}
+    >
+      {option.label}{#if active && option.field !== "group"}<span aria-hidden="true">{list.sortDir === "asc" ? "↑" : "↓"}</span>{/if}
+    </button>
+  {/each}
+</div>
+{#if !list.grouped}
+  <Button variant="ghost" class="max-sm:hidden" onclick={() => list.setSort("group")}>Group by state</Button>
+{/if}

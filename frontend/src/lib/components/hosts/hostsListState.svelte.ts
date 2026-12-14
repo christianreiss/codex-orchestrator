@@ -1,7 +1,10 @@
 /**
  * URL-synced state for the hosts list: one status filter, optional attribute
- * filters ("More filters"), search and sort. Construct it during component
- * init (it registers an effect for the debounced search).
+ * filters ("More filters"), search and sort. Without a `sort` parameter the rows
+ * are grouped by attention (Needs attention, Offline, Online;
+ * host-groups.ts); choosing a sort turns the grouping off, and "Group by state"
+ * (`setSort("group")`) turns it back on. Construct it during component init (it
+ * registers an effect for the debounced search).
  */
 import { page } from "$app/state";
 import { goto } from "$app/navigation";
@@ -14,10 +17,11 @@ import {
 } from "#lib/api/hosts.ts";
 import type { HostListItem } from "#lib/api/types.ts";
 import { attentionCount, hostAttention, type AttentionItem } from "./hostAttention";
+import { compareGrouped, hostGroup, type HostGroupId } from "./host-groups";
 
 export type StatusFilter = "all" | "online" | "offline" | "attention";
 export type FlagFilter = "vip" | "roaming" | "secure" | "insecure" | "unprovisioned";
-export type SortField = "fqdn" | "last_refresh" | "attention";
+export type SortField = "group" | "fqdn" | "last_refresh" | "attention";
 export type SortDir = "asc" | "desc";
 
 export const STATUS_OPTIONS: Array<{ id: StatusFilter; label: string }> = [
@@ -37,12 +41,13 @@ export const FLAG_OPTIONS: Array<{ id: FlagFilter; label: string; hint: string }
 
 const STATUS_IDS = STATUS_OPTIONS.map((o) => o.id);
 const FLAG_IDS = FLAG_OPTIONS.map((o) => o.id);
-const SORT_FIELDS: SortField[] = ["fqdn", "last_refresh", "attention"];
+const SORT_FIELDS: SortField[] = ["group", "fqdn", "last_refresh", "attention"];
 
 export interface HostRow {
   host: HostListItem;
   items: AttentionItem[];
   attention: number;
+  group: HostGroupId;
 }
 
 function matchesQuery(h: HostListItem, q: string): boolean {
@@ -101,8 +106,8 @@ export class HostsListState {
   });
 
   sortField = $derived.by<SortField>(() => {
-    const f = page.url.searchParams.get("sort") ?? "fqdn";
-    return (SORT_FIELDS as string[]).includes(f) ? (f as SortField) : "fqdn";
+    const f = page.url.searchParams.get("sort") ?? "group";
+    return (SORT_FIELDS as string[]).includes(f) ? (f as SortField) : "group";
   });
 
   sortDir = $derived.by<SortDir>(() => (page.url.searchParams.get("dir") === "desc" ? "desc" : "asc"));
@@ -112,9 +117,12 @@ export class HostsListState {
     const pending = this.#pending();
     return this.#hosts().map((host) => {
       const items = hostAttention(host, { pendingApproval: pending.has(host.id), now: this.now });
-      return { host, items, attention: attentionCount(items) };
+      return { host, items, attention: attentionCount(items), group: hostGroup(items, hostStatusKind(host, this.now)) };
     });
   });
+
+  /** True when the rows come in attention groups (no explicit sort). */
+  grouped = $derived(this.sortField === "group");
 
   counts = $derived({
     total: this.all.length,
@@ -138,6 +146,7 @@ export class HostsListState {
       return !q || matchesQuery(r.host, q);
     });
     const dir = this.sortDir === "asc" ? 1 : -1;
+    if (this.grouped) return list.sort((a, b) => compareGrouped({ ...a, name: a.host.fqdn }, { ...b, name: b.host.fqdn }));
     return list.sort((a, b) => {
       if (this.sortField === "last_refresh") {
         const av = hostLastSeenMs(a.host);
@@ -182,9 +191,9 @@ export class HostsListState {
   }
 
   setSort(field: SortField): void {
-    const dir: SortDir = this.sortField === field ? (this.sortDir === "asc" ? "desc" : "asc") : "asc";
+    const dir: SortDir = field !== "group" && this.sortField === field ? (this.sortDir === "asc" ? "desc" : "asc") : "asc";
     this.#patch((url) => {
-      if (field === "fqdn") url.searchParams.delete("sort");
+      if (field === "group") url.searchParams.delete("sort");
       else url.searchParams.set("sort", field);
       if (dir === "asc") url.searchParams.delete("dir");
       else url.searchParams.set("dir", dir);

@@ -149,9 +149,39 @@ test("Current groups Needs you, Working and Ready by the server's fields; Recent
   await expect(row(page, ID.offline)).toHaveAttribute("aria-current", "true");
   await expect(page.getByRole("region", { name: "Session timeline" })).toBeVisible();
   await page.goBack();
-  await expect(page).not.toHaveURL(/session=/);
-  await expect(page.getByRole("region", { name: "Session timeline" })).toHaveCount(0);
+  await expect(page).not.toHaveURL(new RegExp(`session=${ID.offline}`));
+  // From lg the first entry holds the first Needs-you conversation, opened in place of the bare list.
+  await expect(page).toHaveURL(new RegExp(`session=${ID.blocker}`));
   await expect(row(page, ID.offline)).not.toHaveAttribute("aria-current", "true");
+});
+
+test("from lg the first Needs-you conversation opens beside the list, once, without a history entry or a focus move", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await fixture(page);
+  await page.goto("/admin/dashboard");
+  await page.goto("/admin/agents");
+  await expect(page).toHaveURL(new RegExp(`session=${ID.blocker}`));
+  await expect(row(page, ID.blocker)).toHaveAttribute("aria-current", "true");
+  await expect(page.getByRole("region", { name: "Session timeline" })).toBeVisible();
+  // Focus stays where the page put it, not in the conversation.
+  expect(await page.evaluate(() => document.activeElement?.closest("#client-detail") === null)).toBe(true);
+  // It replaced the entry: Back leaves the page.
+  await page.goBack();
+  await expect(page).toHaveURL(/\/admin\/dashboard/);
+  await page.goForward();
+  await expect(page).toHaveURL(new RegExp(`session=${ID.blocker}`));
+  // An explicit selection wins, and a bare list after a choice is the operator's: it is not reopened.
+  await page.goto(`/admin/agents?session=${ID.working}`);
+  await expect(row(page, ID.working)).toHaveAttribute("aria-current", "true");
+  await expect(page).not.toHaveURL(new RegExp(`session=${ID.blocker}`));
+  // Below lg the list stays a list.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/admin/agents");
+  await expect(row(page, ID.blocker)).toBeVisible();
+  await expect(page).not.toHaveURL(/session=/);
+  // The phone list starts high: header, filter row, list switch and search, then the rows.
+  const first = await page.getByRole("region", { name: "Conversation list" }).locator("li").first().boundingBox();
+  expect(first!.y).toBeLessThanOrEqual(260);
 });
 
 test("inline choices answer the current prompt with its id and version; busy agents defer", async ({ page }) => {

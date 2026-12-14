@@ -11,7 +11,7 @@ const examples = JSON.parse(readFileSync(new URL("../../../../e2e/quota-pace-exa
 it("names every verdict in words with a matching badge tone", () => {
   assert.deepEqual(pace.VERDICTS.room, { label: "Room to spare", variant: "info" });
   assert.deepEqual(pace.VERDICTS.on_course, { label: "On course", variant: "secondary" });
-  assert.deepEqual(pace.VERDICTS.hot, { label: "Too hot", variant: "warning" });
+  assert.deepEqual(pace.VERDICTS.hot, { label: "Too hot", variant: "secondary" });
   assert.deepEqual(pace.VERDICTS.unknown, { label: "Usage unavailable", variant: "outline" });
 });
 

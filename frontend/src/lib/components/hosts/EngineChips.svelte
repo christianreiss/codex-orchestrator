@@ -8,10 +8,10 @@
    */
   import { ENGINE_META } from "#lib/constants/engines.ts";
   import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
-  import type { HostListItem, HostEngineReadinessReason } from "#lib/api/types.ts";
+  import type { HostDetail, HostListItem, HostEngineReadinessReason } from "#lib/api/types.ts";
   import { hostEngines } from "#lib/api/hosts.ts";
 
-  let { host }: { host: HostListItem } = $props();
+  let { host }: { host: HostListItem | HostDetail } = $props();
   const fleet = useFleetEngines();
   // A switched-off engine is not part of the fleet: it is left out even
   // though the host keeps the assignment for a later re-enable.

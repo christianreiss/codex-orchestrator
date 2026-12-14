@@ -13,7 +13,6 @@ import type { RunnerStatus } from "../../api/runner";
 import type { Engine } from "../../constants/engines";
 import { BANKED_EXPIRY_WARN_MS, liveGrants, loginNeedsRenewal, needsAttention } from "../accounts/account-state";
 import { countNeedsOperator } from "../../agents/inbox";
-import { isInsecureWindowActive } from "../../api/insecure-window";
 import { failedRunnerEngines } from "./runner-state";
 
 /**
@@ -49,18 +48,6 @@ export function resetsSignal(accounts: readonly ProviderAccount[], isEnabled: (e
 
 /** Listed agents (live or sleeping) whose server `needs_operator` is set. */
 export const agentsSignal = (sessions: readonly AgentSessionRow[]) => countNeedsOperator(sessions);
-
-/** Open per-host temporary access windows, and the fleet-wide window's deadline. */
-export function accessSignal(
-  hosts: ReadonlyArray<{ secure?: boolean; insecure_enabled_until?: string | null }>,
-  fleetWindow: { open?: boolean; until?: string | null } | null | undefined,
-  now = Date.now(),
-) {
-  return {
-    windows: hosts.filter((host) => isInsecureWindowActive(host, now)).length,
-    fleetUntil: fleetWindow?.open ? (fleetWindow.until ?? null) : null,
-  };
-}
 
 /** Switched-on engines whose credential check is failing. */
 export const runnerSignal = (runner: RunnerStatus | null, enabled: readonly Engine[]) => failedRunnerEngines(runner, enabled).length;

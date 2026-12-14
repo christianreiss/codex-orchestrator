@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import fixture from '../../fixtures/needs-you-parity.json' with { type: 'json' };
 import pageFixture from '../../fixtures/chatty-page-starters.json' with { type: 'json' };
 import {
-  accessSignal,
   accountsSignal,
   agentsSignal,
   needsYou,
@@ -20,13 +19,11 @@ const now = Date.parse(fixture.now);
 describe('Chatty starters: the Overview Needs-you rules on the server', () => {
   it('derives the same counts and rows as the console from the shared parity fixture', () => {
     const agents = agentsSignal(fixture.agents.sessions);
-    const access = accessSignal(fixture.access.hosts, fixture.access.fleet_window, now);
     const runner = runnerSignal(fixture.runner, fixture.enabled_engines);
     const accounts = accountsSignal(fixture.accounts, fixture.enabled_engines, fixture.can_login, now);
     const resets = resetsSignal(fixture.accounts, fixture.enabled_engines, now);
-    expect({ agents, access, runner, accounts, resets }).toEqual({
+    expect({ agents, runner, accounts, resets }).toEqual({
       agents: fixture.expected.agents,
-      access: fixture.expected.access,
       runner: fixture.expected.runner,
       accounts: fixture.expected.accounts,
       resets: fixture.expected.resets,
@@ -34,7 +31,6 @@ describe('Chatty starters: the Overview Needs-you rules on the server', () => {
     const state = needsYou({
       approvals: ok(fixture.approvals),
       agents: ok(agents),
-      access: ok(access),
       runner: ok(runner),
       accounts: ok(accounts),
       resets: ok(resets),
@@ -49,7 +45,7 @@ describe('Chatty starters: the Overview Needs-you rules on the server', () => {
 
   it('hides zero and unreadable signals, names failed ones and is calm only when everything answered', () => {
     const quiet: NeedsYouInput = {
-      approvals: ok(0), agents: ok(0), access: ok({ windows: 0, fleetUntil: null }), runner: ok(0),
+      approvals: ok(0), agents: ok(0), runner: ok(0),
       accounts: ok({ attention: 0, renew: null }), stops: ok(0),
     };
     expect(needsYou(quiet)).toEqual({ rows: [], failed: [], calm: true });
@@ -61,16 +57,15 @@ describe('Chatty starters: the Overview Needs-you rules on the server', () => {
 
   it('lets the starters call the list clear only when at least one signal was read', () => {
     const hidden = { status: 'hidden' as const };
-    const none: NeedsYouInput = { approvals: hidden, agents: hidden, access: hidden, runner: hidden, accounts: hidden, stops: hidden };
+    const none: NeedsYouInput = { approvals: hidden, agents: hidden, runner: hidden, accounts: hidden, stops: hidden };
     expect(needsYou(none).calm).toBe(true); // the Overview's rule
     expect(startersCalm(needsYou(none), none)).toBe(false);
     const one: NeedsYouInput = { ...none, stops: ok(0) };
     expect(startersCalm(needsYou(one), one)).toBe(true);
   });
 
-  it('counts the fleet-wide access window and the single account to renew like the Overview', () => {
-    const fleetOpen = accessSignal([], { open: true, until: '2026-11-29T15:00:00.000Z' }, now);
-    expect(needsYou({ ...emptyInput(), access: ok(fleetOpen) }).rows[0]).toMatchObject({ id: 'access', count: 1, tone: 'danger', text: 'Fleet-wide temporary access is open' });
+  it('never lists open access (it closes by itself, C1) and counts the single account to renew like the Overview', () => {
+    expect(needsYou(emptyInput()).rows.map((row) => row.id)).not.toContain('access');
     const renew = accountsSignal([fixture.accounts[3]], ['claude'], true, now);
     expect(renew).toEqual({ attention: 1, renew: 4 });
     expect(needsYou({ ...emptyInput(), accounts: ok(renew) }).rows[0]!.href).toBe('/accounts?login=4');
@@ -109,7 +104,7 @@ describe('Chatty starters: the Overview Needs-you rules on the server', () => {
 
 function emptyInput(): NeedsYouInput {
   return {
-    approvals: { status: 'hidden' }, agents: { status: 'hidden' }, access: { status: 'hidden' }, runner: { status: 'hidden' },
+    approvals: { status: 'hidden' }, agents: { status: 'hidden' }, runner: { status: 'hidden' },
     accounts: { status: 'hidden' }, stops: { status: 'hidden' },
   };
 }

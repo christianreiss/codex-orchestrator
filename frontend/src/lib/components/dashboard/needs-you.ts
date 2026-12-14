@@ -7,12 +7,14 @@
  * Version drift and stale credentials are deliberately left out: they are
  * maintenance, not something waiting on a person. So are accounts near quota
  * (Quota by engine and Accounts show them; nothing there waits on a person)
- * and unclaimed feedback reports (owner decisions 2026-12-04).
+ * and unclaimed feedback reports (owner decisions 2026-12-04), and open access:
+ * it closes by itself when its time runs out, so it is plain status on Hosts
+ * (operator decision C1, 2026-12-14).
  *
  * Pure and import-free at runtime so `node --test` can load it.
  */
 
-export type NeedsYouId = "approvals" | "agents" | "access" | "runner" | "accounts" | "resets" | "stops";
+export type NeedsYouId = "approvals" | "agents" | "runner" | "accounts" | "resets" | "stops";
 
 /**
  * One signal as the page can read it. `hidden`: this operator may not read
@@ -29,12 +31,10 @@ export type Source<T> =
   | { status: "ok"; value: T };
 
 export interface NeedsYouInput {
-  /** Hosts waiting for a temporary access approval. */
+  /** Hosts asking for access (an access request waiting for Allow or Deny). */
   approvals: Source<number>;
   /** Agents in the Chats list waiting on the operator's answer. */
   agents: Source<number>;
-  /** Open per-host temporary access windows, and the fleet-wide window's deadline. */
-  access: Source<{ windows: number; fleetUntil: string | null }>;
   /** Switched-on engines whose credential check is failing. */
   runner: Source<number>;
   /**
@@ -86,12 +86,11 @@ export interface NeedsYouState {
 export const NEEDS_YOU_LIMIT = 8;
 
 /** Rows appear in this order: what expires or blocks someone first. */
-const ORDER: readonly NeedsYouId[] = ["approvals", "agents", "access", "runner", "accounts", "resets", "stops"];
+const ORDER: readonly NeedsYouId[] = ["approvals", "agents", "runner", "accounts", "resets", "stops"];
 
 const SOURCE_LABEL: Record<NeedsYouId, string> = {
   approvals: "access requests",
   agents: "waiting agents",
-  access: "temporary access",
   runner: "engine credentials",
   accounts: "accounts",
   resets: "banked resets",
@@ -109,28 +108,13 @@ function row(id: NeedsYouId, input: NeedsYouInput): NeedsYouRow | null {
       const source = input.approvals;
       if (source.status !== "ok" || source.value <= 0) return null;
       const n = source.value;
-      return { id, count: n, tone: "warning", href: "/hosts?insecure=1", text: `${n} ${plural(n, "host is", "hosts are")} waiting for temporary access approval` };
+      return { id, count: n, tone: "warning", href: "/hosts?insecure=1", text: `${n} ${plural(n, "host is", "hosts are")} asking for access` };
     }
     case "agents": {
       const source = input.agents;
       if (source.status !== "ok" || source.value <= 0) return null;
       const n = source.value;
       return { id, count: n, tone: "warning", href: "/agents", text: `${n} ${plural(n, "agent is", "agents are")} waiting for your answer` };
-    }
-    case "access": {
-      const source = input.access;
-      if (source.status !== "ok") return null;
-      const { windows, fleetUntil } = source.value;
-      if (fleetUntil) {
-        return {
-          id, count: windows + 1, tone: "danger", href: "/hosts?insecure=1",
-          text: windows > 0
-            ? `Fleet-wide temporary access is open, plus ${windows} host ${plural(windows, "window", "windows")}`
-            : "Fleet-wide temporary access is open",
-        };
-      }
-      if (windows <= 0) return null;
-      return { id, count: windows, tone: "warning", href: "/hosts?insecure=1", text: `${windows} temporary access ${plural(windows, "window is", "windows are")} open` };
     }
     case "runner": {
       const source = input.runner;

@@ -21,11 +21,14 @@
   import { wsStatus } from "#lib/stores/ws-status.ts";
   import AgentDirectory from "./AgentDirectory.svelte";
   import type { ListFilter } from "./inbox-text";
+  import type { ListFacts } from "./agents-verdict";
   import { countNeedsOperator } from "#lib/agents/inbox.ts";
   import DirectConversation from "./DirectConversation.svelte";
   import type { ConversationHost } from "./conversation-host.svelte";
 
   type Props = {
+    /** What the page's verdict sentence needs beyond the session list: the same inputs as the list's calm rule (AGT-2). */
+    facts?: ListFacts | null;
     /** The page's conversation host; its selection is this page's URL (`?session=`, `?remote=`). */
     host: ConversationHost;
     /** Directory filters, owned by the Agents page toolbar. */
@@ -36,7 +39,7 @@
     /** Open the Start agent sheet; absent when the operator may not start agents. */
     onstart?: () => void;
   };
-  let { host, search = $bindable(""), engine = $bindable("all"), oninspect, onstart }: Props = $props();
+  let { host, search = $bindable(""), engine = $bindable("all"), facts = $bindable(null), oninspect, onstart }: Props = $props();
   const sessions = $derived(host.sessions);
   const conversationState = $derived(host.conversation);
   const canManage = $derived(host.canManage);
@@ -80,6 +83,9 @@
   // Staleness informs, it never blocks sending (INT-6): the server answers with a delivery or a refusal.
   const dataTime = $derived(sessions.dataUpdatedAt ? formatTime(sessions.dataUpdatedAt) : "");
   const failedSends = $derived(Object.keys(conversationState.failedSends).map((id) => ({ sendId: id, conversation: id, errorCode: null, createdAt: null })));
+  $effect(() => {
+    facts = { roomsFailed: canReadRooms && liveRooms.isError, notSent: failedSends.length, current: Boolean(sessions.data) && !sessions.isError && $wsStatus === "open" };
+  });
 
   /** A daemon conversation is addressed by its daemon session (`?remote=`), so it survives a rebinding of its Portal session. */
   function linkFor(id: string) {
@@ -111,6 +117,27 @@
     if (id) document.getElementById(`client-${id}`)?.focus();
   }
   const needCount = $derived(countNeedsOperator(sessions.data?.sessions ?? []));
+
+  /*
+   * AGT-10, from lg (1024 px): when the page opens with nothing selected, the first Needs-you
+   * agent opens beside the list. It replaces the history entry, keeps focus and scroll where they
+   * are, and is decided once per visit: closing the conversation never reopens it.
+   */
+  let autoOpenSettled = false;
+  const SELECTION = ['session', 'remote', 'room'];
+  function autoOpen(id: string) {
+    if (autoOpenSettled) return;
+    autoOpenSettled = true;
+    if (SELECTION.some((key) => page.url.searchParams.has(key))) return;
+    if (!window.matchMedia('(min-width: 1024px)').matches) return;
+    const { key, value } = linkFor(id);
+    const url = new URL(page.url.href);
+    url.searchParams.set(key, value);
+    void goto(url, { replace: true, reset: false });
+  }
+  // A first read with nothing waiting settles it too, so a question arriving later never pulls the view.
+  $effect(() => { if (sessions.data && needCount === 0) autoOpenSettled = true; });
+  $effect(() => { if (SELECTION.some((key) => page.url.searchParams.has(key))) autoOpenSettled = true; });
 </script>
 <DraftGuard preserveOnSamePath dirty={conversationState.dirty || Object.values(roomDrafts).some((draft) => draft.text.trim().length > 0 || draft.uploads.length > 0)} />
 
@@ -166,6 +193,7 @@
         onmorerooms={() => list === 'recent' ? historyRooms.fetchNextPage() : liveRooms.fetchNextPage()}
         onsearchmessages={() => messageSearchOpen = true}
         onnewroom={() => newRoomOpen = true}
+        onautoopen={autoOpen}
         {onstart}
       />
 

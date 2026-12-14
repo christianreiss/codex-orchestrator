@@ -617,7 +617,9 @@ describe("a host that was never installed", () => {
 
   it("renders as the neutral info pill", () => {
     assert.deepEqual(HOST_STATUS_PILL["not-installed"], { tone: "info", label: "Not installed yet" });
-    assert.equal(HOST_STATUS_PILL.offline.tone, "offline");
+    // C1: neither the normal state nor a self-resolving one is a warning.
+    assert.equal(HOST_STATUS_PILL.online.tone, "plain");
+    assert.equal(HOST_STATUS_PILL.offline.tone, "muted");
   });
 });
 
@@ -631,7 +633,7 @@ describe("hostAttention: calls to action only", () => {
 
   it("holds an access request, with Review", () => {
     const items = hostAttention(makeHost(), { pendingApproval: true, now: NOW });
-    assert.deepEqual(items.map((item) => [item.id, item.fix, item.action]), [["access-request", "review-access", "Review"]]);
+    assert.deepEqual(items.map((item) => [item.id, item.fix, item.action]), [["access-request", "review-access", "Review request"]]);
     assert.equal(items[0].text, "Waiting for your approval to connect");
     assert.equal(attentionCount(items), 1);
   });
@@ -639,7 +641,7 @@ describe("hostAttention: calls to action only", () => {
   it("holds a never-contacted host as Install command", () => {
     const fresh = makeHost({ presence: "offline", presence_heartbeat_at: null, last_contact_at: null, authed: false });
     const items = hostAttention(fresh, { now: NOW });
-    assert.deepEqual(items.map((item) => [item.id, item.fix, item.action, item.text]), [["not-installed", "install", "Install command", "Run the install command on the machine"]]);
+    assert.deepEqual(items.map((item) => [item.id, item.fix, item.action, item.text]), [["not-installed", "install", "Show install command", "Run the install command on the machine"]]);
     assert.equal(attentionCount(items), 1);
   });
 

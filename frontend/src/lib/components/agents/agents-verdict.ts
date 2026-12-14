@@ -1,0 +1,31 @@
+/**
+ * The Agents page's verdict sentence (Direction B, VRD-1): agents that need you, counted by the
+ * server's rule (`countNeedsOperator`, the same as Overview, the rail and the Needs you tab), then
+ * activity. "1 agent needs you · 3 agents working · 5 live".
+ *
+ * Pure; `node --test` loads it with the console's extension-less import hook.
+ */
+import { attentionLead, plural, type Verdict, type VerdictPart } from "../../verdict/verdict";
+
+/** The list's own inputs to its calm rule (AGT-2): rooms read, unconfirmed sends, a live link. */
+export interface ListFacts { roomsFailed: boolean; notSent: number; current: boolean }
+
+export type AgentsRead =
+  | { status: "pending" } | { status: "error" } | { status: "denied" } | { status: "off" }
+  | { status: "ok"; needs: number; live: number; working: number; list?: ListFacts | null };
+
+export function agentsVerdict(read: AgentsRead): Verdict | null {
+  if (read.status === "denied") return null;
+  if (read.status === "off") return { lead: { text: "Agent sessions are off", tone: "muted" }, parts: [] };
+  if (read.status === "pending") return { lead: attentionLead({ waiting: 0, danger: false, failed: [], denied: [], pending: true }), parts: [] };
+  if (read.status === "error") return { lead: attentionLead({ waiting: 0, danger: false, failed: ["agents"], denied: [], pending: false }), parts: [] };
+  const list = read.list ?? null;
+  let lead = attentionLead({ waiting: read.needs, danger: false, failed: list?.roomsFailed ? ["rooms"] : [], denied: [], pending: false, noun: ["agent needs you", "agents need you"] });
+  // Calm only after a current read over a live link with nothing unconfirmed (the list's rule).
+  if (lead.tone === "ok" && (list?.notSent || (list && !list.current))) lead = { text: "Nothing needs you as of the last read", tone: "muted" };
+  const parts: VerdictPart[] = [];
+  if (list?.notSent) parts.push({ text: `${list.notSent} not sent`, tone: "warning" });
+  if (read.live > 0) parts.push({ text: `${plural(read.working, "agent", "agents")} working`, tone: "muted" }, { text: `${read.live} live`, tone: "muted" });
+  else parts.push({ text: "no agent online", tone: "muted" });
+  return { lead, parts };
+}

@@ -60,7 +60,7 @@ export const ANSWER = [
 export const CALM_STARTERS = { needs_you: [], failed: [], calm: true, page: [{ label: 'Which hosts need attention?', prompt: 'Which hosts need attention?' }, { label: 'Which hosts have not checked in lately?', prompt: 'Which hosts have not checked in lately?' }] };
 export const BUSY_STARTERS = {
   needs_you: [
-    { id: 'approvals', label: '2 hosts are waiting for temporary access approval', prompt: 'Which hosts are waiting for temporary access approval, and what should I check before approving?', count: 2, tone: 'warning' },
+    { id: 'approvals', label: '2 hosts are asking for access', prompt: 'Which hosts are asking for access, and what should I check before allowing them?', count: 2, tone: 'warning' },
     { id: 'runner', label: '1 engine fails the credential check', prompt: 'Which engine fails the credential check, and how do I fix it?', count: 1, tone: 'danger' },
     { id: 'accounts', label: '3 account sign-ins need attention', prompt: 'Which account sign-ins need attention, and what should I do about it?', count: 3, tone: 'danger' },
   ],

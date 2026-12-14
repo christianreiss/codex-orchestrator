@@ -4,12 +4,13 @@
    * left before each account resets. Every number and sentence comes from the server's pace
    * cache (`GET /admin/accounts/pace` and its chart, `GET /admin/accounts/pace/chart`); this view
    * only formats them. At a glance, in every state: the verdict with one server sentence saying how
-   * long the pool lasts, three facts, then the chart (each account and the pool average from 7 days
-   * back to 7 days ahead, with every reset). The rate band, the full server sentence, the
+   * long the pool lasts and three facts. The chart (each account and the pool average from 7 days
+   * back to 7 days ahead, with every reset) sits behind "Show pace forecast" so the accounts table
+   * leads the page (Direction A); a link to `#pace-<engine>` opens it. The rate band, the full server sentence, the
    * per-account lists and the method sit behind "Pace details". Caveats (low confidence, a policy
    * that is not expiring-first) stay visible beside the sentence.
    */
-  import { tick, untrack } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { page } from "$app/state";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import { cn } from "#lib/utils/cn.ts";
@@ -73,6 +74,18 @@
     const failure = loadFailure(error, "Could not load the quota chart");
     return typeof failure === "string" ? `${failure.replace(/\.$/, "")}.` : "Could not load the quota chart: no access.";
   }
+
+  // The forecast is folded until asked for; a link to this engine's pace (the Overview's) opens it.
+  let forecastOpen = $state<Record<string, boolean>>({});
+  function openForHash(): void {
+    const match = /^#pace-([a-z]+)$/.exec(location.hash);
+    if (match) forecastOpen = { ...forecastOpen, [match[1]]: true };
+  }
+  onMount(() => {
+    openForHash();
+    window.addEventListener("hashchange", openForHash);
+    return () => window.removeEventListener("hashchange", openForHash);
+  });
 
   /** The policy form follows the engine tab, so a link for another engine switches to its tab. */
   function policyHref(engine: Engine): string {
@@ -152,25 +165,33 @@
         {/snippet}
         <!-- The answer first (how long the pool lasts) in every state, then the picture behind it. -->
         {@render verdictRow()}
-        {#if chart}
-          {#if charts.isError}
-            <p class="text-body-sm text-muted-foreground" data-testid="pace-chart-stale">
-              The chart could not be refreshed; it shows the last result.
-              <Button size="sm" variant="outline" class="ml-1" onclick={() => retryChart(p.engine)} aria-disabled={charts.isFetching}>Retry chart</Button>
-            </p>
-          {/if}
-          <PaceChart {chart} engineName={engineLabel(p.engine)} />
-        {:else}
-          {#if charts.isPending}
-            <!-- As tall as the loaded chart with its legend and key, so nothing jumps when it arrives. -->
-            <div class="h-[22rem] animate-pulse rounded-md bg-muted" aria-hidden="true"></div>
-          {:else if charts.isError}
-            <p class="text-body-sm text-muted-foreground" data-testid="pace-chart-error">
-              {chartFailure(charts.error)}
-              <Button size="sm" variant="outline" class="ml-1" onclick={() => retryChart(p.engine)} aria-disabled={charts.isFetching}>Retry chart</Button>
-            </p>
-          {/if}
-        {/if}
+        <Collapsible.Root open={forecastOpen[p.engine] ?? false} onOpenChange={(open) => (forecastOpen = { ...forecastOpen, [p.engine]: open })}>
+          <Collapsible.Trigger class="group -ml-2 flex min-h-9 pointer-coarse:min-h-11 items-center gap-1.5 rounded-md px-2 text-body-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring" data-testid="pace-forecast-toggle">
+            <ChevronRight class="h-4 w-4 transition-transform group-data-[state=open]:rotate-90" aria-hidden="true" />
+            Show pace forecast
+          </Collapsible.Trigger>
+          <Collapsible.Content class="space-y-3 pb-2 pt-1">
+            {#if chart}
+              {#if charts.isError}
+                <p class="text-body-sm text-muted-foreground" data-testid="pace-chart-stale">
+                  The chart could not be refreshed; it shows the last result.
+                  <Button size="sm" variant="outline" class="ml-1" onclick={() => retryChart(p.engine)} aria-disabled={charts.isFetching}>Retry chart</Button>
+                </p>
+              {/if}
+              <PaceChart {chart} engineName={engineLabel(p.engine)} />
+            {:else}
+              {#if charts.isPending}
+                <!-- As tall as the loaded chart with its legend and key, so nothing jumps when it arrives. -->
+                <div class="h-[22rem] animate-pulse rounded-md bg-muted" aria-hidden="true"></div>
+              {:else if charts.isError}
+                <p class="text-body-sm text-muted-foreground" data-testid="pace-chart-error">
+                  {chartFailure(charts.error)}
+                  <Button size="sm" variant="outline" class="ml-1" onclick={() => retryChart(p.engine)} aria-disabled={charts.isFetching}>Retry chart</Button>
+                </p>
+              {/if}
+            {/if}
+          </Collapsible.Content>
+        </Collapsible.Root>
 
         {#if p.assumes_expiring_first}
           <p class="text-body-sm text-muted-foreground" data-testid="pace-strategy-note">
@@ -180,7 +201,7 @@
         {/if}
 
         <Collapsible.Root>
-          <Collapsible.Trigger class="group -ml-2 flex min-h-9 items-center gap-1.5 rounded-md px-2 text-body-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
+          <Collapsible.Trigger class="group -ml-2 flex min-h-9 pointer-coarse:min-h-11 items-center gap-1.5 rounded-md px-2 text-body-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
             <ChevronRight class="h-4 w-4 transition-transform group-data-[state=open]:rotate-90" aria-hidden="true" />
             Pace details
           </Collapsible.Trigger>
@@ -294,7 +315,7 @@
             </dl>
 
             <Collapsible.Root>
-              <Collapsible.Trigger class="group -ml-2 flex min-h-9 items-center gap-1.5 rounded-md px-2 text-body-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
+              <Collapsible.Trigger class="group -ml-2 flex min-h-9 pointer-coarse:min-h-11 items-center gap-1.5 rounded-md px-2 text-body-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
                 <ChevronRight class="h-4 w-4 transition-transform group-data-[state=open]:rotate-90" aria-hidden="true" />
                 How this is calculated
               </Collapsible.Trigger>

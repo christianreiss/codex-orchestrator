@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { installOwnerUpdates } from "./owner-stream";
-import { paceExample } from "./admin-fixtures";
+import { installFixtures, paceExample } from "./admin-fixtures";
 
 const reset = "2026-10-01T12:00:00Z";
 function account(id: number, engine: "claude" | "codex" | "grok" | "kimi", label: string, percent: number | null) {
@@ -53,6 +53,22 @@ async function choose(page: Page, row: ReturnType<typeof rowOf>, label: string, 
   await row.getByRole("button", { name: `Actions for ${label}` }).click();
   await page.getByRole("menuitem", { name: item, exact: true }).click();
 }
+
+test("a failed load names what failed and claims no stopped sessions", async ({ page }) => {
+  const shell = new Set(["/admin/auth/status", "/admin/theme", "/admin/ws/info", "/admin/setup/status", "/admin/engines/state"]);
+  await installFixtures(page);
+  await page.route("**/admin/**", async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname.replace(/\/admin\/engines\/active$/, "/admin/engines/state");
+    if (!request.headers().accept?.includes("application/json") || request.method() !== "GET" || shell.has(path)) return route.fallback();
+    return route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ status: "error", message: "The database did not answer in time." }) });
+  });
+  await page.goto("/admin/accounts");
+  await expect(page.getByText("Could not load accounts: The database did not answer in time.")).toBeVisible();
+  await expect(page.getByText("Could not load stopped sessions: The database did not answer in time.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Stopped sessions" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sessions stopped at a usage limit" })).toHaveCount(0);
+});
 
 test("manages a Claude-only pool and shows each quota separately", async ({ page }) => {
   const writes = await fixtures(page);
@@ -150,10 +166,11 @@ test("one tab per engine scopes the list, the pace and the policy, and keeps eng
   await page.goto("/admin/accounts");
   const tabs = page.getByRole("tablist", { name: "Engines" });
   // Fleet engine order; Claude is still the default tab because it has accounts.
-  // An engine without accounts shows no count.
-  await expect(tabs.getByRole("tab")).toHaveText([/^Codex\s*$/, /^Claude\s*3\s*$/, /^Grok\s*1/, /^Kimi Code\s*$/]);
-  // A tab whose engine has a broken login says so beyond the dot.
-  await expect(tabs.getByRole("tab", { name: /Grok/ })).toContainText("1 needs attention");
+  // An engine without accounts shows no count and says so; the tab row is the engine strip (Direction B).
+  await expect(tabs.getByRole("tab")).toHaveText([/^\s*Codex\s*No accounts\s*$/, /^\s*Claude\s*3\b/, /^\s*Grok\s*1/, /^\s*Kimi Code\s*No accounts\s*$/]);
+  // A tab whose engine has a broken login says so in words, with a glyph; the dot is identity only.
+  await expect(tabs.getByRole("tab", { name: /Grok/ }).getByTestId("engine-tab-state")).toContainText("1 needs you");
+  await expect(tabs.getByRole("tab", { name: /Grok/ }).locator("span.rounded-full")).toHaveClass(/bg-persona-grok/);
   await expect(rowOf(page, /Claude Alpha/)).toBeVisible();
   await expect(rowOf(page, /Grok Primary/)).toHaveCount(0);
   await tabs.getByRole("tab", { name: /^Codex/ }).click();
@@ -214,7 +231,10 @@ test("accounts that need attention are counted and marked on their engine tab; t
   await fixtures(page, true, [resetting(10, "ChatGPT Plus", 3), broken, resetting(11, "ChatGPT Work", 1)]);
   await page.goto("/admin/accounts");
   const codex = page.getByRole("tab", { name: /^Codex/ });
-  await expect(codex).toContainText("1 needs attention");
+  await expect(codex).toContainText("1 needs you");
+  // The strip carries the pool's next reset too, and the verdict sentence counts the same sign-in.
+  await expect(codex).toContainText("resets in 1d");
+  await expect(page.getByTestId("verdict-lead")).toHaveText("1 sign-in needs you");
   await codex.click();
   await expect(rowOf(page, /ChatGPT Plus/)).toBeVisible();
   await expect(rowOf(page, /ChatGPT Team/)).toContainText("Sign-in needed");
@@ -516,6 +536,9 @@ for (const mobile of [false, true]) {
     await expect(row("resting.test")).toContainText("None");
     await expect(row("resting.test").getByTestId("scope-pause-status")).toHaveCount(0);
     await expect(row("pausing.test")).toContainText("To Claude Gamma");
+    // It applies itself: plain words, no warning badge (C1).
+    await expect(row("pausing.test").getByTestId("scope-switch")).toHaveText("To Claude Gamma");
+    await expect(row("pausing.test").locator(".bg-warning-muted")).toHaveCount(0);
     await expect(row("pausing.test").getByTestId("scope-pause-status")).toHaveText("Pausing sessions: 2 of 3 paused.");
     await expect(row("pausing.test")).not.toContainText("not applied yet");
     await expect(row("old-session.test").getByTestId("scope-pause-status")).toContainText("Cannot pause for this switch: 1 session of 3 was started before pausing was available");
@@ -717,4 +740,17 @@ test("quota pace: a failed load offers Retry, keeps the last result as stale and
   await stale.getByRole("button", { name: "Retry quota pace" }).click();
   await expect(page.getByTestId("pace-stale")).toHaveCount(0);
   await expect(panel.getByText("Stale", { exact: true })).toHaveCount(0);
+});
+
+for (const covered of [true, false]) test(`a full window says At limit and when it comes back, in danger only when no account covers it (covered: ${covered})`, async ({ page }) => {
+  const soon = new Date(Date.now() + (2 * 60 + 53) * 60_000).toISOString();
+  const row = account(20, "codex", "ChatGPT Full", 100);
+  const full = { ...row, usage: { ...row.usage, short_resets_at: soon, weekly_used_percent: 40, weekly_resets_at: new Date(Date.now() + 3 * 86_400_000).toISOString() } };
+  // Covered: another Codex account has room, so the pool works on; alone, nothing takes over.
+  await fixtures(page, true, covered ? [full, account(21, "codex", "ChatGPT Room", 10)] : [full]);
+  await page.goto("/admin/accounts?engine=codex");
+  const limit = rowOf(page, /ChatGPT Full/).getByTestId("usage-limit").first();
+  await expect(limit).toHaveText(/^At limit · back in 2 hours 5[23] minutes$/);
+  if (covered) await expect(limit).not.toHaveClass(/text-destructive/);
+  else await expect(limit).toHaveClass(/text-destructive/);
 });

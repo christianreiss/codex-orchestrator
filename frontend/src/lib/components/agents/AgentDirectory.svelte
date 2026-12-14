@@ -2,16 +2,24 @@
   import type { Engine } from "../../constants/engines";
   import StateBlock from "#lib/components/page/StateBlock.svelte";
   /**
-   * The Agents list (PLAN §1.1): Current shows Needs you, Working and Ready;
-   * Recent shows offline and ended conversations and inactive rooms. Sleeping
-   * conversations stay in Current (Ready): a message wakes them.
+   * The Agents list (AGT-1, one list with sections): Current shows Needs you,
+   * Working and Ready; Recent shows offline and ended conversations and inactive
+   * rooms. Sleeping conversations stay in Current (Ready): a message wakes them.
    * Sections, order and the listing rule come from the inbox model; this
-   * component lays them out and handles inline answers.
+   * component lays them out and handles inline answers. One header row holds the
+   * Current/Recent filter and the list's actions; search and the engine filter
+   * sit under it from lg and behind one "Search and filter" control below lg, so
+   * the first row starts near the top on a phone.
    */
   import { tick } from "svelte";
   import PlusIcon from "@lucide/svelte/icons/plus";
   import SearchIcon from "@lucide/svelte/icons/search";
   import BotIcon from "@lucide/svelte/icons/bot";
+  import SlidersHorizontal from "@lucide/svelte/icons/sliders-horizontal";
+  import { SimpleSelect } from "#lib/components/ui/select/index.ts";
+  import { engineLabel } from "#lib/constants/engines.ts";
+  import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
+  import { cn } from "#lib/utils/cn.ts";
   import { matchingRooms, type ChatRoom } from "#lib/api/roomChats.ts";
   import type { AgentSessionRow } from "#lib/api/agentSessions.ts";
   import SegmentedControl from "#lib/components/page/SegmentedControl.svelte";
@@ -72,12 +80,14 @@
     onnewroom: () => void;
     /** Open the Start agent sheet; absent when the operator may not start agents. */
     onstart?: () => void;
+    /** The first Needs-you agent of the unfiltered Current list; the workspace decides whether to open it. */
+    onautoopen?: (id: string) => void;
   };
   let {
     sessions, daemonLinks, unread, liveRooms, historyRooms, failedSends, fresh, sessionsUnavailable,
     anyNeeds, sending, list, onlist, search = $bindable(""), engine = $bindable("all"),
     now, selectedId, selectedRoom, agentOpen, canReply, onanswer,
-    onselectclient, onselectroom, onretryrooms, onmorerooms, onsearchmessages, onnewroom, onstart,
+    onselectclient, onselectroom, onretryrooms, onmorerooms, onsearchmessages, onnewroom, onstart, onautoopen,
   }: Props = $props();
 
   const canReadRooms = $derived($authStore.can("agent_messaging.read"));
@@ -102,7 +112,17 @@
   const byId = $derived(new Map(sessions.map((row) => [row.id, row])));
   const current = $derived(inbox.needsYou.length + inbox.working.length + inbox.ready.length);
   const rooms = $derived(list === "recent" ? historyRooms : liveRooms);
+  const fleet = useFleetEngines();
+  // Below lg search and the engine filter sit behind one control; a narrowed list keeps them open.
+  let filtersOpen = $state(false);
+  const narrowed = $derived(filtered || list === "recent");
   const nothingNeedsYou = $derived(fresh && !anyNeeds && !liveRooms.error && failedSends.length === 0 && inbox.needsYou.length === 0 && current > 0);
+
+  // Direction A: the list leads with Needs you; from lg its first agent may open beside it (the workspace's rule).
+  $effect(() => {
+    const first = inbox.needsYou.find((item) => item.type === "agent");
+    if (first?.type === "agent" && list === "current" && !filtered) onautoopen?.(first.agent.id);
+  });
 
   let answers = $state<Record<string, Answer>>({});
   async function answer(need: AgentNeed, choice: InlineChoice) {
@@ -130,20 +150,29 @@
 </script>
 
 <section class="min-h-0 min-w-0 flex-col lg:border-r {agentOpen || selectedRoom ? 'hidden lg:flex' : 'flex'}" aria-label="Conversation list">
-  <div class="flex flex-wrap items-center gap-2 border-b px-3 py-2">
-    <h2 id="shared-room-heading" tabindex="-1" class="mr-auto text-body-sm font-semibold">Conversations</h2><!-- slop-ok: programmatic focus target (tabindex=-1) -->
+  <!-- One header row: the heading (read, not shown below 640 px), the Current/Recent filter and the list's actions. -->
+  <div class="flex flex-wrap items-center gap-2 border-b px-3 py-2 max-sm:px-2 max-sm:py-0">
+    <h2 id="shared-room-heading" tabindex="-1" class="mr-auto text-body-sm font-semibold max-sm:sr-only">Conversations</h2><!-- slop-ok: programmatic focus target (tabindex=-1) -->
     <!-- A filter on this list (URL `list=recent`), not a second view switch. -->
     <SegmentedControl label="Show conversations" value={list} onChange={onlist} options={[
       { value: "current", label: "Current", hint: "Agents and rooms online now" },
       { value: "recent", label: "Recent", hint: "Offline and ended conversations and closed rooms" },
     ]} />
-    <!-- Search and New stay together at the row's end when a narrow directory wraps the header. -->
+    <!-- Search, New and the filter control stay together at the row's end when a narrow directory wraps the header. -->
     <div class="ml-auto flex items-center">
-      {#if $authStore.can("agent_messaging.reveal_content")}<Button variant="ghost" size="icon" aria-label="Search messages" title="Search messages" aria-haspopup="dialog" onclick={onsearchmessages}><SearchIcon class="h-4 w-4" /></Button>{/if}
-      {#if $authStore.can("agent_messaging.manage")}<Button variant="ghost" size="icon" aria-label="New conversation" title="New conversation: a room or conference" onclick={onnewroom}><PlusIcon class="h-4 w-4" /></Button>{/if}
+      {#if $authStore.can("agent_messaging.reveal_content")}<Button variant="ghost" size="icon" class="pointer-coarse:size-11" aria-label="Search messages" title="Search messages" aria-haspopup="dialog" onclick={onsearchmessages}><SearchIcon class="h-4 w-4" /></Button>{/if}
+      {#if $authStore.can("agent_messaging.manage")}<Button variant="ghost" size="icon" class="pointer-coarse:size-11" aria-label="New conversation" title="New conversation: a room or conference" onclick={onnewroom}><PlusIcon class="h-4 w-4" /></Button>{/if}
+      <Button variant="ghost" size="icon" class="lg:hidden pointer-coarse:size-11" aria-label="Find and filter conversations" aria-expanded={filtersOpen || narrowed} aria-controls="conversation-filters" onclick={() => (filtersOpen = !filtersOpen)}>
+        <span class="relative"><SlidersHorizontal class="h-4 w-4" />{#if narrowed}<span class="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-primary" aria-hidden="true"></span>{/if}</span>
+      </Button>
     </div>
   </div>
-  <div class="px-2 pt-2"><Input bind:value={search} aria-label="Find a conversation" placeholder="Find a conversation" /></div>
+  <div id="conversation-filters" class={cn("flex flex-wrap items-center gap-2 px-2 pt-2", !(filtersOpen || narrowed) && "max-lg:hidden")}>
+    <Input bind:value={search} aria-label="Find a conversation" placeholder="Find a conversation" class="min-w-40 flex-1" />
+    {#if $fleet.enabled.length > 1}
+      <SimpleSelect aria-label="Engine" id="client-engine" value={engine} onValueChange={(value) => (engine = value as typeof engine)} options={[{ value: "all", label: "All engines" }, ...$fleet.enabled.map((item) => ({ value: item, label: engineLabel(item) }))]} />
+    {/if}
+  </div>
   {#if canReadRooms && rooms.error}
     <!-- A fixed hint above the list, never a list row. -->
     <div role="alert" class="mx-2 mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-warning/30 bg-warning-muted px-3 py-2 text-caption">
@@ -151,7 +180,7 @@
       <Button variant="outline" size="sm" onclick={onretryrooms}>Retry rooms</Button>
     </div>
   {/if}
-  <div class="min-h-0 flex-1 overflow-y-auto p-2">
+  <div class="min-h-0 flex-1 overflow-y-auto p-2 max-sm:pt-0.5">
     {#if list === "current"}
       {#if nothingNeedsYou}<p class="px-3 pb-1 pt-1 text-caption text-muted-foreground">Nothing needs you right now.</p>{/if}
       {#if inbox.needsYou.length}

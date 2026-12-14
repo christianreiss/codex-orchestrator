@@ -66,10 +66,10 @@
     });
   });
 
-  // Colour by consequence: only a pool running dry warns. Quota that expires unused is information
-  // (the detail line says how much), so "Room to spare" reads like "On course".
+  // Colour by consequence: only a pool with no room left warns ("No account has room"). A hot pace
+  // settles at the next reset and quota that expires unused is information, so both read in ink.
   const VERDICT_TONE: Record<PaceVerdict, string> = {
-    hot: "text-warning",
+    hot: "text-foreground",
     room: "text-foreground",
     on_course: "text-foreground",
     unknown: "text-muted-foreground",
@@ -207,10 +207,12 @@
     <Table.Cell class="align-top max-sm:col-span-2" data-testid="engine-pace">
       {#if p}
         {@const verdict = VERDICTS[p.verdict] ?? VERDICTS.unknown}
-        {@const detail = paceDetail(p, verdict.label)}
+        {@const detail = paceDetail(p, verdict.label, pool?.nearQuota ?? false)}
         <span class="text-caption text-muted-foreground xl:hidden">Pace: </span>
         <a href={resolve(`accounts?engine=${entry.engine}#pace-${entry.engine}`)} class={cn("text-body font-medium underline-offset-2 hover:underline", VERDICT_TONE[p.verdict] ?? VERDICT_TONE.unknown)}>{verdict.label}<span class="sr-only">, quota pace details for {meta.label} in Accounts</span></a>
         {#if detail}<p class="mt-0.5 text-caption text-muted-foreground">{detail}</p>{/if}
+        <!-- A full bar beside "On course" is no contradiction when the window resets first: say so (FR-14). -->
+        {#if pool?.nearQuota && (p.verdict === "on_course" || p.verdict === "room")}<p class="mt-0.5 text-caption text-muted-foreground" data-testid="pace-explains">Resets before it runs out</p>{/if}
       {:else if pace.isPending && pool}
         <Skeleton class="h-4 w-20" />
       {:else}

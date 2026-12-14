@@ -1,5 +1,5 @@
 {
-  "description": "One set of raw response rows and the Needs-you rows both the Overview (frontend needs-you-signals.ts + needs-you.ts) and Chatty's starters (api services/chatty/needs-you.ts) must derive from them. Grok is switched off fleet-wide. Accounts: only a login that needs attention is listed (claude 4 rejected, kimi 5 failed); codex 1 at 90 % and claude 3 at 85 % are near quota and deliberately not listed. Banked resets: claude accounts 3 and 4 hold three resets ending within 10 days (in 1 d 20 h, 2 d 23 h and 8 d 20 h), one advised for now; the one ending in March is too far off and Grok's is ignored. Off-schedule resets (codex accounts 1 and 2, grok) are never listed: they are news, not an action (owner decision 2026-12-04).",
+  "description": "One set of raw response rows and the Needs-you rows both the Overview (frontend needs-you-signals.ts + needs-you.ts) and Chatty's starters (api services/chatty/needs-you.ts) must derive from them. Grok is switched off fleet-wide. Accounts: only a login that needs attention is listed (claude 4 rejected, kimi 5 failed); codex 1 at 90 % and claude 3 at 85 % are near quota and deliberately not listed. Banked resets: claude accounts 3 and 4 hold three resets ending within 10 days (in 1 d 20 h, 2 d 23 h and 8 d 20 h), one advised for now; the one ending in March is too far off and Grok's is ignored. Off-schedule resets (codex accounts 1 and 2, grok) are never listed: they are news, not an action (owner decision 2026-12-04). Open access is never listed either: it closes by itself (operator decision C1, 2026-12-14).",
   "now": "2026-11-29T14:00:00.000Z",
   "enabled_engines": ["codex", "claude", "kimi"],
   "can_login": true,
@@ -19,14 +19,6 @@
       { "id": "a9", "liveness": "live", "read_only": false, "presence": "idle", "needs_operator": { "kind": "vote", "since": null } }
     ]
   },
-  "access": {
-    "hosts": [
-      { "secure": false, "insecure_enabled_until": "2026-11-29T14:10:00.000Z" },
-      { "secure": false, "insecure_enabled_until": "2026-11-29T13:59:00.000Z" },
-      { "secure": true, "insecure_enabled_until": "2026-11-29T14:10:00.000Z" }
-    ],
-    "fleet_window": { "open": false, "until": null }
-  },
   "runner": {
     "configured": true,
     "ready": true,
@@ -43,14 +35,12 @@
   ],
   "expected": {
     "agents": 4,
-    "access": { "windows": 1, "fleetUntil": null },
     "runner": 2,
     "accounts": { "attention": 2, "renew": null },
     "resets": { "expiring": 3, "useNow": 1, "firstExpiry": "2026-12-01T10:00:00.000Z" },
     "rows": [
-      { "id": "approvals", "count": 2, "tone": "warning", "href": "/hosts?insecure=1", "text": "2 hosts are waiting for temporary access approval" },
+      { "id": "approvals", "count": 2, "tone": "warning", "href": "/hosts?insecure=1", "text": "2 hosts are asking for access" },
       { "id": "agents", "count": 4, "tone": "warning", "href": "/agents", "text": "4 agents are waiting for your answer" },
-      { "id": "access", "count": 1, "tone": "warning", "href": "/hosts?insecure=1", "text": "1 temporary access window is open" },
       { "id": "runner", "count": 2, "tone": "danger", "href": "/dashboard?tab=runner", "text": "2 engines fail the credential check" },
       { "id": "accounts", "count": 2, "tone": "danger", "href": "/accounts", "text": "2 account sign-ins need attention" },
       { "id": "resets", "count": 3, "tone": "warning", "href": "/accounts?engine=claude", "text": "3 banked resets expire within 10 days", "detail": "1 banked reset is worth using now", "until": "2026-12-01T10:00:00.000Z", "untilLead": "the first" },

@@ -20,7 +20,7 @@ for (const width of [320, 390, 768, 1440]) for (const theme of ["light", "dark"]
     await shell(page);
     await page.goto(`/admin/projects/${LONG}/board`);
     const header = page.locator("header").filter({ has: page.getByRole("navigation", { name: "Breadcrumb" }) });
-    await expect(header.getByRole("link", { name: "1234 open reports nobody has claimed" })).toBeVisible();
+    await expect(header.getByRole("link", { name: "1234 reports nobody has claimed" })).toBeVisible();
     const crumbs = header.getByRole("navigation", { name: "Breadcrumb" });
     await expect(crumbs).toContainText("Board");
     // Labels must wrap rather than be clipped inside an overflowing element.
@@ -80,13 +80,13 @@ test("appearance selection is announced and a failed save remains visible after 
 test("top-bar controls share one height and the healthy live connection takes no room", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await shell(page);
-  await page.route("**/admin/hosts/insecure", route => route.fulfill({ json: { hosts: [{ id: 1, fqdn: "build-01.example.test", active: true, insecure_enabled_until: new Date(Date.now() + 600_000).toISOString(), secure: false }], fleet_window: { open: false, until: null } } }));
-  await page.goto("/admin/dashboard");
+  await page.route("**/admin/hosts/insecure", route => route.fulfill({ json: { hosts: [], fleet_window: { open: true, until: new Date(Date.now() + 600_000).toISOString() } } }));
+  await page.goto("/admin/activity");
   const header = page.locator("header").filter({ has: page.getByRole("navigation", { name: "Breadcrumb" }) });
   const controls = [
     header.getByRole("button", { name: "Updates paused: Live updates are disabled; reload to refresh displayed information", exact: true }),
-    header.getByRole("link", { name: "1 access window open (temporary access)", exact: true }),
-    header.getByRole("link", { name: "1234 open reports nobody has claimed", exact: true }),
+    header.getByRole("link", { name: /^Open access for all hosts/ }),
+    header.getByRole("link", { name: "1234 reports nobody has claimed", exact: true }),
     header.getByRole("button", { name: /^(Open command palette|Search fleet & commands)/ }).locator("visible=true"),
   ];
   const heights = new Set<number>();

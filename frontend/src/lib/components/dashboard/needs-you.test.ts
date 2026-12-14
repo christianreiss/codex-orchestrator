@@ -13,7 +13,6 @@ const ok = <T>(value: T) => ({ status: "ok" as const, value });
 const quiet: Input = {
   approvals: ok(0),
   agents: ok(0),
-  access: ok({ windows: 0, fleetUntil: null }),
   runner: ok(0),
   accounts: ok({ attention: 0 }),
 };
@@ -42,7 +41,7 @@ describe("needs you", () => {
   });
 
   it("opens the renewal of the one account whose login needs it", () => {
-    const base = { approvals: ok(0), agents: ok(0), access: ok({ windows: 0, fleetUntil: null }), runner: ok(0) };
+    const base = { approvals: ok(0), agents: ok(0), runner: ok(0) };
     const one = needsYou({ ...base, accounts: ok({ attention: 1, renew: 7 }) });
     assert.equal(one.rows[0]!.href, "/accounts?login=7");
     assert.equal(one.rows[0]!.text, "1 account sign-in needs attention");
@@ -73,7 +72,6 @@ describe("needs you", () => {
     const state = needsYou({
       approvals: ok(1),
       agents: ok(3),
-      access: ok({ windows: 2, fleetUntil: null }),
       runner: ok(1),
       accounts: ok({ attention: 2 }),
     });
@@ -83,17 +81,16 @@ describe("needs you", () => {
       [
         ["approvals", 1, "/hosts?insecure=1"],
         ["agents", 3, "/agents"],
-        ["access", 2, "/hosts?insecure=1"],
         ["runner", 1, "/dashboard?tab=runner"],
         ["accounts", 2, "/accounts"],
       ],
     );
-    assert.equal(state.rows[0]!.text, "1 host is waiting for temporary access approval");
+    assert.equal(state.rows[0]!.text, "1 host is asking for access");
     assert.equal(state.rows[1]!.text, "3 agents are waiting for your answer");
     // Only logins that need attention: no "near quota" half and no split behind the count.
-    assert.equal(state.rows[4]!.text, "2 account sign-ins need attention");
-    assert.equal(state.rows[4]!.detail, undefined);
-    assert.equal(state.rows[4]!.tone, "danger");
+    assert.equal(state.rows[3]!.text, "2 account sign-ins need attention");
+    assert.equal(state.rows[3]!.detail, undefined);
+    assert.equal(state.rows[3]!.tone, "danger");
   });
 
   it("lists open quota stops after accounts, and leaves them out when hidden", () => {
@@ -108,13 +105,12 @@ describe("needs you", () => {
     assert.deepEqual(needsYou({ ...quiet, stops: { status: "error" } }).failed, [{ id: "stops", label: "stopped sessions" }]);
   });
 
-  it("puts a fleet-wide access window in the temporary access row", () => {
-    const fleetOnly = needsYou({ ...quiet, access: ok({ windows: 0, fleetUntil: "2026-11-20T12:00:00Z" }) }).rows[0]!;
-    assert.equal(fleetOnly.text, "Fleet-wide temporary access is open");
-    assert.equal(fleetOnly.tone, "danger");
-    const both = needsYou({ ...quiet, access: ok({ windows: 1, fleetUntil: "2026-11-20T12:00:00Z" }) }).rows[0]!;
-    assert.equal(both.text, "Fleet-wide temporary access is open, plus 1 host window");
-    assert.equal(both.count, 2);
+  it("never lists open access: it closes by itself, so it is plain status on Hosts (C1)", () => {
+    // The input has no open-access signal at all; a stray one is ignored.
+    const withAccess = { ...quiet, access: ok({ windows: 2, fleetUntil: "2026-11-20T12:00:00Z" }) } as Input;
+    const state = needsYou(withAccess);
+    assert.deepEqual(state.rows, []);
+    assert.equal(state.calm, true);
   });
 });
 

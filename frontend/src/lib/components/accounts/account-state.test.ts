@@ -8,7 +8,7 @@ const {
   loginHealthOf, drainBadge, configuredReserve, reservePercent, usageCells, signInName, poolDetailText,
   runningDrainElsewhere, loginOkUnproven, loginUnchecked, proofLine, proofGapText, unprovenMoveMessage, verifyOutcome,
   rowStatus, usageState, sessionsText, readingAge, serverReadNote, loginInUse,
-  poolResets, poolResetOrderText, untilPrecise, drainFacts,
+  poolResets, poolResetOrderText, untilPrecise, drainFacts, windowFull,
 } = (await import(mod)) as typeof import("./account-state");
 
 function account(patch: Partial<ProviderAccount> & { id: number }): ProviderAccount {
@@ -83,6 +83,10 @@ describe("account status", () => {
 });
 
 describe("account row cells", () => {
+  it("calls a window full at 100 % and over, never below or without a reading", () => {
+    assert.deepEqual([99.9, 100, 104, null, undefined].map(windowFull), [false, true, true, false, false]);
+  });
+
   it("maps windows to the two fixed columns and never shows a missing reading as zero", () => {
     const claude = usageCells(account({ id: 1, usage: { fetched_at: null, stale: true, short_used_percent: null, short_resets_at: null, weekly_used_percent: 86, weekly_resets_at: "2026-11-29T15:00:00Z" } }));
     assert.deepEqual(claude.short, { label: null, used: null, reset: null });

@@ -74,7 +74,7 @@
 
 <dl class="grid gap-y-3 whitespace-normal text-body-sm sm:pl-6">
   <div class={line}>
-    <dt class={term}>Login</dt>
+    <dt class={term}>Sign-in</dt>
     <dd class="min-w-0" data-testid="account-login-detail">
       <div class={facts}>
         <span class={cn(state, tone[status.tone])}>{status.label}</span>

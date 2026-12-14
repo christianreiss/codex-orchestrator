@@ -228,7 +228,7 @@
   }
 
   function approveOne(id: number): Promise<void> {
-    return resolve(id, "approved", "Approved", approve.mutateAsync({ id }));
+    return resolve(id, "approved", "Allowed", approve.mutateAsync({ id }));
   }
 
   function denyOne(id: number): Promise<void> {
@@ -300,19 +300,40 @@
 
   const single = $derived(mode === "triage" && actionable.length === 1 ? actionable[0] : null);
 
+  // The keys work while focus is on the dialog itself or on one of the request's decision buttons
+  // (data-decision); on any other control (Copy, a popover, a link) they keep that control's meaning,
+  // so the hint shows only while they are live.
+  let focusTarget = $state<HTMLElement | null>(null);
+  const keysTarget = (el: HTMLElement | null): "decision" | "dialog" | null => {
+    if (!el) return null;
+    if (el.closest("[data-decision]")) return "decision";
+    if (el.closest("input, textarea, select, button, a, [contenteditable], [role='dialog'] [role='dialog']")) return null;
+    return "dialog";
+  };
+  const keysLive = $derived(!!single && !approvingAll && keysTarget(focusTarget) !== null);
+
   function onKeydown(e: KeyboardEvent): void {
     if (!single || approvingAll || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
-    const el = e.target as HTMLElement | null;
-    if (el?.closest("input, textarea, select, button, a, [contenteditable], [role='dialog'] [role='dialog']")) {
-      return;
-    }
+    const where = keysTarget(e.target as HTMLElement | null);
+    if (!where) return;
     if (e.key === "Enter") {
+      // On a decision button Enter presses that button (Allow or Deny) natively.
+      if (where === "decision") return;
       e.preventDefault();
       void approveOne(single.id);
     } else if (e.key === "d" || e.key === "D") {
       e.preventDefault();
       askDeny(single);
     }
+  }
+
+  /** Initial focus on the decision, not on Copy: the first actionable request's Allow button. */
+  function focusDecision(event: Event): void {
+    if (mode !== "triage") return;
+    const allow = document.querySelector<HTMLElement>("[data-decision='allow']:not([disabled])");
+    if (!allow) return;
+    event.preventDefault();
+    allow.focus();
   }
 
   // Resolutions that happened anywhere — another operator's tab, a domain sweep,
@@ -365,7 +386,7 @@
   }
 
   const title = $derived.by(() => {
-    if (mode === "manage") return "Insecure access";
+    if (mode === "manage") return "Open access";
     if (actionable.length === 1) return `${actionable[0].fqdn || "A host"} is asking for access`;
     if (actionable.length > 1) return `${actionable.length} hosts are asking for access`;
     return "Access requests";
@@ -387,20 +408,10 @@
       <div class="flex items-start justify-between gap-3">
         <div class="min-w-0 space-y-1">
           <p class="flex items-center gap-2">
-            <span class="relative flex h-2 w-2 shrink-0" aria-hidden="true">
-              {#if req.live && !req.ghost}
-                <span
-                  class="absolute inline-flex h-full w-full animate-ping rounded-full bg-success opacity-60 motion-reduce:animate-none"
-                ></span>
-                <span class="relative inline-flex h-2 w-2 rounded-full bg-success"></span>
-              {:else}
-                <span class="relative inline-flex h-2 w-2 rounded-full bg-muted-foreground/40"></span>
-              {/if}
-            </span>
             <span class="min-w-0 break-all font-mono text-base font-semibold" class:line-through={req.ghost}>
               {req.fqdn || "Unknown host"}
             </span>
-            {#if req.fqdn}<CopyButton value={req.fqdn} variant="ghost" size="icon" class="h-7 w-7 shrink-0" aria-label={`Copy FQDN ${req.fqdn}`} toastMessage="FQDN copied" />{/if}
+            {#if req.fqdn}<CopyButton value={req.fqdn} variant="ghost" size="icon" class="h-7 w-7 shrink-0 pointer-coarse:-my-2 pointer-coarse:size-11" aria-label={`Copy FQDN ${req.fqdn}`} toastMessage="FQDN copied" />{/if}
           </p>
           <p class="text-body-sm text-muted-foreground">
             {req.live ? "Waiting in a terminal" : "Nobody is waiting on this one"}{req.request_ip
@@ -419,15 +430,15 @@
             class:text-muted-foreground={left >= 60_000}
             title="Denied automatically when this runs out"
           >
-            {clock(left)}
+            Denied in {clock(left)}
           </span>
         {/if}
       </div>
 
       {#if !req.ghost}
         <div class="flex flex-wrap items-center gap-2">
-          <Button size="sm" class="grow sm:grow-0" disabled={approvingAll} onclick={() => approveOne(req.id)}>
-            <Check class="h-3.5 w-3.5" /> Approve for 8 hours
+          <Button size="sm" class="grow sm:grow-0" data-decision="allow" disabled={approvingAll} onclick={() => approveOne(req.id)}>
+            <Check class="h-3.5 w-3.5" /> Allow for 8 hours
           </Button>
           <AllowDomainPopover
             {domain}
@@ -440,7 +451,7 @@
                 allowDomain.mutateAsync({ id: req.id, duration_minutes, permanent }),
               )}
           />
-          <Button size="sm" variant="ghost" class="ml-auto" disabled={approvingAll} onclick={() => askDeny(req)}>
+          <Button size="sm" variant="ghost" class="ml-auto" data-decision="deny" disabled={approvingAll} onclick={() => askDeny(req)}>
             <X class="h-3.5 w-3.5" /> Deny
           </Button>
         </div>
@@ -479,12 +490,12 @@
 {/snippet}
 
 <Dialog.Root bind:open onOpenChange={handleOpenChange}>
-  <Dialog.Content size="lg" onkeydown={onKeydown}>
+  <Dialog.Content size="lg" onkeydown={onKeydown} onOpenAutoFocus={focusDecision} onfocusin={(e: FocusEvent) => (focusTarget = e.target as HTMLElement | null)}>
     <Dialog.Header>
       <Dialog.Title class="pr-8">{title}</Dialog.Title>
       <Dialog.Description>
         {#if mode === "triage"}
-          Approving lets the host fetch credentials for 8 hours. Requests nobody answers are denied
+          Allowing lets the host fetch credentials for 8 hours. Requests nobody answers are denied
           after 5 minutes.
         {:else}
           Requests, hosts with an open window, and domains that are let in without asking.
@@ -499,8 +510,8 @@
 
       <footer class="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
         <div class="flex items-center gap-3 text-body-sm text-muted-foreground">
-          {#if single}
-            <span><kbd class="rounded border px-1">Enter</kbd> approve, <kbd class="rounded border px-1">D</kbd> deny</span>
+          {#if keysLive}
+            <span data-testid="access-keys-hint">{#if focusTarget?.closest("[data-decision='deny']")}<kbd class="rounded border px-1">Enter</kbd> deny{:else}<kbd class="rounded border px-1">Enter</kbd> allow, <kbd class="rounded border px-1">D</kbd> deny{/if}</span>
           {/if}
           {#if notifPermission === "default"}
             <button
@@ -516,7 +527,7 @@
           <Button size="sm" variant="ghost" onclick={() => (mode = "manage")}>Manage access</Button>
           {#if actionable.length > 1 || approvingAll}
             <Button size="sm" variant="outline" disabled={approvingAll} onclick={askApproveAll}>
-              {approvingAll ? "Approving…" : `Approve all ${actionable.length}`}
+              {approvingAll ? "Allowing…" : `Allow all ${actionable.length}`}
             </Button>
           {/if}
         </div>
@@ -588,7 +599,7 @@
                           label="Extend"
                           variant="outline"
                           size="sm"
-                          heading="Extend insecure window"
+                          heading="Extend open access"
                           confirmLabel="Extend"
                           onConfirm={(duration_minutes) =>
                             run(
@@ -677,10 +688,10 @@
 
 <ConfirmDialog
   bind:open={approveAllOpen}
-  title={`Approve ${approveAllIds.length} access requests?`}
+  title={`Allow ${approveAllIds.length} access requests?`}
   description={`Each of these ${approveAllIds.length} hosts may fetch credentials for 8 hours. Requests that time out or are resolved elsewhere before their turn are skipped.`}
-  confirmLabel={`Approve ${approveAllIds.length}`}
-  busyLabel="Approving…"
+  confirmLabel={`Allow ${approveAllIds.length}`}
+  busyLabel="Allowing…"
   busy={approvingAll}
   onConfirm={approveAll}
 />

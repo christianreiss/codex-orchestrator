@@ -1,104 +1,132 @@
 <script lang="ts">
   /**
-   * The Overview's "Needs you" list (see needs-you.ts for what is counted).
-   * Every query here is one the owning page or the shell already runs, under
-   * the same key, so this adds no polling and no event listener of its own:
-   * the shared live-update invalidations keep it current.
+   * The Overview's "Needs you" list (see needs-you.ts for what is counted). The page owns the reads
+   * (`createNeedsYou`), so its verdict sentence and this list say the same counts.
    */
   import { resolve } from "$app/paths";
-  import { createQuery } from "@tanstack/svelte-query";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import CircleCheck from "@lucide/svelte/icons/circle-check";
-  import Info from "@lucide/svelte/icons/info";
-  import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
+    import CircleAlert from "@lucide/svelte/icons/circle-alert";
   import { Section, Timestamp } from "#lib/components/page/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
-  import { authStore } from "#lib/stores/auth.ts";
-  import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
-  import { insecureApprovalsPendingQuery } from "#lib/api/overview.ts";
-  import { insecureSummaryQuery } from "#lib/api/insecure.ts";
-  import { agentSessionsQueryOptions, type AgentSessionsResponse } from "#lib/api/agentSessions.ts";
-  import { accountsQuery } from "#lib/api/accounts.ts";
-  import { quotaStopsQuery } from "#lib/api/quota-stops.ts";
-  import { createRunnerStateQuery } from "#lib/api/runner.ts";
-  import { accessSignal, accountsSignal, agentsSignal, resetsSignal, runnerSignal } from "./needs-you-signals";
-  import { needsYou, type NeedsYouId, type Source } from "./needs-you";
   import { cn } from "#lib/utils/cn.ts";
-  import { ApiError } from "#lib/api/client.ts";
+  import type { NeedsYouReads } from "./needs-you-state.svelte";
+  import { useQueryClient } from "@tanstack/svelte-query";
+  import { authStore } from "#lib/stores/auth.ts";
+  import type { NeedsYouId } from "./needs-you";
+  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
+  import { createApproveInsecureMutation, createDenyInsecureMutation } from "#lib/api/insecure.ts";
+  import { overviewKeys } from "#lib/api/overview.ts";
+  import { agentSessionKeys, sendMutation } from "#lib/api/agentSessions.ts";
+  import { refusal, refusedOnArrival } from "#lib/components/agents/conversation-gate.ts";
+  import { agentName } from "#lib/components/agents/session-text.ts";
+  import { quickAccess, quickAnswer } from "./needs-you-quick";
 
+  let { needs }: { needs: NeedsYouReads } = $props();
+  const list = $derived(needs.list);
+
+  // Direction A: the row's one action in place. Allow/Deny keeps the console's one-click duration (8 hours).
+  const qc = useQueryClient();
+  const approve = createApproveInsecureMutation(qc);
+  const deny = createDenyInsecureMutation(qc);
+  const send = sendMutation();
   const auth = $derived($authStore);
-  const fleet = useFleetEngines();
+  const canAnswerHere = $derived(auth.can("agent_portal.manage") && auth.can("agent_portal.reveal_transcript"));
+  const asking = $derived(needs.requests ? quickAccess(needs.requests) : null);
+  const answer = $derived(needs.sessions ? quickAnswer(needs.sessions, canAnswerHere) : null);
 
-  const canReadHosts = $derived(auth.can("hosts.read"));
-  const canReadAgents = $derived(auth.can("agent_portal.read"));
-  const canReadStops = $derived(auth.can("agent_messaging.read"));
+  /** One in-place action at a time; its outcome stays beside the row (INT-5). */
+  let acting = $state<string | null>(null);
+  let outcome = $state<{ row: NeedsYouId; tone: "error" | "unknown"; text: string } | null>(null);
+  let denyOpen = $state(false);
 
-  // Same keys as the rail alert, top bar, Agents, Accounts and Runner views.
-  const approvals = insecureApprovalsPendingQuery();
-  const access = insecureSummaryQuery();
-  const accounts = accountsQuery();
-  const runner = createRunnerStateQuery();
-  // Same key as the Accounts section; quota.stops.changed keeps it current.
-  const stops = quotaStopsQuery(() => canReadStops);
-  const sessions = createQuery<AgentSessionsResponse>(
-    () => ({ ...agentSessionsQueryOptions(), enabled: canReadAgents }),
-  );
-
-  type Readable<D> = { isPending: boolean; isError: boolean; error?: unknown; data: D | undefined };
-  function read<D, T>(allowed: boolean, query: Readable<D>, pick: (data: D) => T): Source<T> {
-    if (!allowed) return { status: "hidden" };
-    if (query.isError && query.error instanceof ApiError && query.error.status === 403) return { status: "denied" };
-    if (query.isError) return { status: "error" };
-    if (query.data === undefined) return { status: "pending" };
-    return { status: "ok", value: pick(query.data) };
+  async function act(row: NeedsYouId, label: string, work: () => Promise<string | null>, refresh: readonly unknown[]): Promise<void> {
+    if (acting) return;
+    acting = label;
+    outcome = null;
+    try {
+      const refused = await work();
+      if (refused) outcome = { row, tone: "error", text: refused };
+    } catch (error) {
+      const text = refusal(error);
+      outcome = text
+        ? { row, tone: "error", text }
+        : { row, tone: "unknown", text: "The server did not confirm this. Check the owning page before trying again." };
+    } finally {
+      acting = null;
+      void qc.invalidateQueries({ queryKey: refresh as unknown[] });
+    }
   }
-
-  const list = $derived(
-    needsYou({
-      approvals: read(canReadHosts, approvals, (data) => data.requests?.length ?? 0),
-      agents: sessions.data?.enabled === false
-        ? { status: "hidden" }
-        : read(canReadAgents, sessions, (data) => agentsSignal(data.sessions ?? [])),
-      access: read(canReadHosts, access, (data) => accessSignal(data.hosts ?? [], data.fleet_window)),
-      runner: read(auth.can("admin.read"), runner, (data) => runnerSignal(data.runner, $fleet.enabled)),
-      accounts: read(auth.can("auth.read_metadata"), accounts, (data) => accountsSignal(data.accounts ?? [], $fleet.isEnabled, auth.can("auth.login"))),
-      resets: read(auth.can("auth.read_metadata"), accounts, (data) => resetsSignal(data.accounts ?? [], $fleet.isEnabled)),
-      stops: read(canReadStops, stops, (data) => data.actionable_count ?? data.open_count ?? 0),
-    }),
-  );
+  const allow = () => {
+    const id = asking?.request.id;
+    if (id !== undefined) void act("approvals", "Allowing…", async () => { await approve.mutateAsync({ id }); return null; }, overviewKeys.insecure);
+  };
+  const confirmDeny = () => {
+    denyOpen = false;
+    const id = asking?.request.id;
+    if (id !== undefined) void act("approvals", "Denying…", async () => { await deny.mutateAsync({ id }); return null; }, overviewKeys.insecure);
+  };
+  const choose = (value: string, label: string) => {
+    const target = answer;
+    if (!target) return;
+    void act("agents", `Sending "${label}"…`, async () => {
+      const result = await send.mutateAsync({ id: target.agent.id, content: value, prompt: target.prompt, metadata: { choice_value: value } });
+      return refusedOnArrival(result, agentName(target.agent), Date.now());
+    }, agentSessionKeys.list);
+  };
 
   const failedText = $derived(new Intl.ListFormat("en", { type: "conjunction" }).format(list.failed.map((entry) => entry.label)));
   const deniedText = $derived(new Intl.ListFormat("en", { type: "conjunction" }).format(list.denied.map((entry) => entry.label)));
-
-  function retry(): void {
-    const refetch: Record<NeedsYouId, () => unknown> = {
-      approvals: () => approvals.refetch(),
-      agents: () => sessions.refetch(),
-      access: () => access.refetch(),
-      runner: () => runner.refetch(),
-      accounts: () => accounts.refetch(),
-      resets: () => accounts.refetch(),
-      stops: () => stops.refetch(),
-    };
-    for (const entry of list.failed) void refetch[entry.id]();
-  }
+  const retry = () => needs.retry();
 </script>
 
 <Section title="Needs you">
   {#if list.rows.length}
     <ul class="divide-y rounded-md border" aria-label="Waiting on you">
       {#each list.rows as row (row.id)}
+        {@const quick = row.id === "approvals" && asking ? "access" : row.id === "agents" && answer ? "answer" : null}
+        {#if quick}
+          <li class="flex items-start gap-3 px-3 py-2.5 text-body" data-tone={row.tone} data-quick={quick}>
+            <CircleAlert class="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" data-glyph="needs-you" />
+            <div class="min-w-0 flex-1">
+              {#if quick === "access" && asking}
+                <a href={resolve(row.href.slice(1))} class="inline-flex items-center rounded-sm font-medium underline-offset-2 [overflow-wrap:anywhere] hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11">
+                  <span><span class="font-mono">{asking.request.fqdn || "A host"}</span> is asking for access</span>
+                </a>
+                <span class="block text-body-sm text-muted-foreground">
+                  {asking.request.live === false ? "Nobody is waiting on it" : "Waiting in a terminal"}{asking.request.request_ip ? `, from ${asking.request.request_ip}` : ""}{#if asking.request.requested_at}, asked <Timestamp value={asking.request.requested_at} live />{/if}
+                </span>
+                <div class="mt-2 flex flex-wrap items-center gap-2" role="group" aria-label={`Answer the access request from ${asking.request.fqdn}`}>
+                  <Button size="sm" class="pointer-coarse:min-h-11" disabled={acting !== null} onclick={allow}>Allow for 8 hours</Button>
+                  <Button size="sm" variant="outline" class="pointer-coarse:min-h-11 pointer-coarse:min-w-11" disabled={acting !== null} onclick={() => (denyOpen = true)}>Deny</Button>
+                  {#if acting}<span class="text-body-sm text-muted-foreground" role="status">{acting}</span>{/if}
+                </div>
+              {:else if quick === "answer" && answer}
+                <a href={resolve(`agents?session=${encodeURIComponent(answer.agent.id)}`)} class="inline-flex items-center rounded-sm font-medium underline-offset-2 [overflow-wrap:anywhere] hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11">
+                  {agentName(answer.agent)} asks
+                </a>
+                <span class="block whitespace-normal break-words text-body-sm text-muted-foreground">{answer.question}</span>
+                <div class="mt-2 flex flex-wrap items-center gap-2" role="group" aria-label={`Answer ${agentName(answer.agent)}`}>
+                  {#each answer.choices as choice (choice.value)}
+                    <Button size="sm" variant="outline" class="pointer-coarse:min-h-11 pointer-coarse:min-w-11" disabled={acting !== null} onclick={() => choose(choice.value, choice.label)}>{choice.label}</Button>
+                  {/each}
+                  {#if acting}<span class="text-body-sm text-muted-foreground" role="status">{acting}</span>{/if}
+                </div>
+              {/if}
+              {#if outcome && outcome.row === row.id}
+                <p role="alert" class={cn("mt-1 text-body-sm", outcome.tone === "error" ? "text-destructive" : "text-warning")}>{outcome.text}</p>
+              {/if}
+            </div>
+          </li>
+        {:else}
         <li>
           <a
             href={resolve(row.href.slice(1))}
             class="flex items-center gap-3 px-3 py-2.5 text-body outline-hidden transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             data-tone={row.tone}
           >
-            {#if row.tone === "info"}
-              <Info class="h-4 w-4 shrink-0 text-info" aria-hidden="true" />
-            {:else}
-              <TriangleAlert class={cn("h-4 w-4 shrink-0", row.tone === "danger" ? "text-destructive" : "text-warning")} aria-hidden="true" />
-            {/if}
+            <!-- One Needs-you glyph for every row (the verdict lead's "!"); the tone only repeats the words. -->
+            <CircleAlert class={cn("h-4 w-4 shrink-0", row.tone === "danger" ? "text-destructive" : row.tone === "info" ? "text-info" : "text-warning")} aria-hidden="true" data-glyph="needs-you" />
             <span class="min-w-0 flex-1">
               <span class="block">{row.text}{#if row.until}, {#if row.untilLead}{row.untilLead}{" "}{/if}<Timestamp value={row.until} compact live />{/if}</span>
               {#if row.detail}<span class="block text-body-sm text-muted-foreground">{row.detail}</span>{/if}
@@ -106,6 +134,7 @@
             <ChevronRight class="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           </a>
         </li>
+        {/if}
       {/each}
     </ul>
   {/if}
@@ -125,3 +154,12 @@
     <p class="text-body-sm text-muted-foreground">Checking what needs you…</p>
   {/if}
 </Section>
+
+<ConfirmDialog
+  bind:open={denyOpen}
+  title={`Deny ${asking?.request.fqdn || "this host"}?`}
+  description="The waiting request is refused and the host gets no credentials now. It has to ask again for access."
+  confirmLabel="Deny access"
+  destructive
+  onConfirm={confirmDeny}
+/>

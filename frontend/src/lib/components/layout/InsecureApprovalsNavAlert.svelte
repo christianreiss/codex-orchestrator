@@ -1,5 +1,7 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
+  import { page } from "$app/state";
+  import { base } from "#lib/utils/base-path.ts";
   import { cn } from "#lib/utils/cn.ts";
   import ShieldAlert from "@lucide/svelte/icons/shield-alert";
   import { insecureApprovalsPendingQuery } from "#lib/api/overview.ts";
@@ -15,6 +17,8 @@
     onnavigate?: () => void;
   };
   let { variant = "rail", onnavigate }: Props = $props();
+  // On the Overview, Needs you lists the request with Allow and Deny in place (one fact, one place).
+  const onOverview = $derived(page.url.pathname.replace(base, "") === "/dashboard");
 
   const pending = insecureApprovalsPendingQuery();
   const pendingCount = $derived(pending.data?.requests?.length ?? 0);
@@ -34,22 +38,22 @@
     type="button"
     class={cn(rowClass, "border-destructive/40 bg-destructive-muted text-destructive-muted-foreground hover:bg-destructive-muted/80")}
     onclick={() => pending.refetch()}
-    title="The temporary access (insecure window) check failed, so hosts waiting on approval may not be shown. Click to retry."
+    title="Access requests could not be checked, so hosts asking for access may not be shown. Click to retry."
   >
     <ShieldAlert class="h-4 w-4 shrink-0" />
     <span class="min-w-0 break-words md:max-lg:sr-only">Access check failed</span>
     <span class="ml-auto text-caption font-normal md:max-lg:hidden">Retry</span>
   </button>
-{:else if pendingCount > 0}
+{:else if pendingCount > 0 && !onOverview}
   <a
     href={resolve("hosts?insecure=1")}
     class={cn(rowClass, "border-warning/30 bg-warning-muted text-warning-muted-foreground hover:bg-warning-muted/80")}
-    aria-label={pendingCount === 1 ? "1 host waiting for temporary access approval" : `${pendingCount} hosts waiting for temporary access approval`}
-    title="Review temporary access (insecure window) requests"
+    aria-label={pendingCount === 1 ? "Access requests: 1 host is asking for access" : `Access requests: ${pendingCount} hosts are asking for access`}
+    title="Review access requests"
     onclick={() => onnavigate?.()}
   >
     <ShieldAlert class="h-4 w-4 shrink-0" />
-    <span class="min-w-0 break-words md:max-lg:sr-only">Temporary access requests</span>
+    <span class="min-w-0 break-words md:max-lg:sr-only">Access requests</span>
     <span class="ml-auto grid h-5 min-w-5 place-items-center rounded-full bg-warning md:max-lg:hidden px-1.5 text-caption tabular-nums text-warning-foreground">{pendingCount}</span>
   </a>
 {/if}

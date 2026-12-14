@@ -38,7 +38,16 @@ test("Hosts: a never-contacted host is Not installed yet and does not count as n
   await expect(row("fresh.example.test")).toContainText("Not installed yet");
   await expect(row("fresh.example.test")).not.toContainText("Offline");
   await expect(row("gone.example.test")).toContainText("Offline");
+  // Said once: the status pill and Last contact carry it, not a third "Offline, last contact" line (FR-31).
   await expect(row("gone.example.test")).not.toContainText("Offline, last contact");
+  await expect(row("gone.example.test")).toContainText("3 hours ago");
+  // C1: Online is the normal state, plain words; Offline resolves itself, a muted pill without a warning or danger tone.
+  await expect(row("online.example.test").locator('[data-tone="plain"]')).toHaveText("Online");
+  await expect(row("gone.example.test").locator('[data-tone="muted"]')).toHaveText("Offline");
+  await expect(page.locator("tbody").locator(".bg-success-muted, .bg-destructive-muted")).toHaveCount(0);
+  // Grouped by state: the never-contacted host needs its install command; the seen-and-gone host is plain Offline.
+  const groups = await page.locator("tbody tr[data-group]").evaluateAll((rows) => rows.map((row) => row.textContent?.replace(/\s+/g, " ").trim()));
+  expect(groups).toEqual(["Needs attention 1", "Offline 1", "Online 1"]);
   const chips = page.getByRole("group", { name: "Show hosts" });
   // Offline still means "not online", so the chips add up. The never-installed host needs an operator
   // (its install command); the seen-and-gone host repairs itself and is not counted.
@@ -46,7 +55,7 @@ test("Hosts: a never-contacted host is Not installed yet and does not count as n
   await expect(chips.getByRole("button", { name: /^Offline/ })).toContainText("2");
   await expect(chips.getByRole("button", { name: /^Needs attention/ })).toContainText("1");
   await expect(row("fresh.example.test")).toContainText("Run the install command on the machine");
-  await expect(row("fresh.example.test").getByRole("button", { name: /^Install command/ })).toBeVisible();
+  await expect(row("fresh.example.test").getByRole("button", { name: /^Show install command/ })).toBeVisible();
 });
 
 test("Hosts: an offline host, an open window and a version-drifted host are not counted and show no call to action", async ({ page }) => {
@@ -63,11 +72,11 @@ test("Hosts: an offline host, an open window and a version-drifted host are not 
   await expect(chips.getByRole("button", { name: /^All hosts/ })).toContainText("4");
   await expect(chips.getByRole("button", { name: /^Needs attention/ })).toContainText("0");
   await expect(chips.getByRole("button", { name: /^Offline/ })).toContainText("1");
-  await expect(page.getByText("need attention", { exact: true }).locator("xpath=..")).toContainText("0");
+  await expect(page.getByTestId("verdict-lead")).toHaveText("Nothing needs attention");
   for (const name of ["gone", "window", "drift"]) {
     await expect(row(`${name}.example.test`)).not.toContainText("Offline, last contact");
-    await expect(row(`${name}.example.test`)).not.toContainText("Temporary access is open");
-    await expect(row(`${name}.example.test`).getByRole("button", { name: /^(Review|Install command)/ })).toHaveCount(0);
+    await expect(row(`${name}.example.test`)).not.toContainText("Access is open");
+    await expect(row(`${name}.example.test`).getByRole("button", { name: /^(Review request|Show install command)/ })).toHaveCount(0);
   }
   // Version drift reads as a plain engine name; the detail stays in the label and title.
   const engine = row("drift.example.test").getByRole("img", { name: /^Codex:/ });
@@ -114,25 +123,34 @@ test("Credential check: a verdict always carries its age, and nothing reads OK b
   await expect(lines.filter({ hasText: "Kimi Code" })).toContainText("Not checked yet");
   await expect(page.locator("section#runner")).not.toContainText("Never checked");
   await expect(page.locator("main")).not.toContainText(/login verification/i);
-  // The band agrees with the lines: one of four checked OK, one failing, and the newest check is dated.
+  // The fleet strip agrees with the lines: one of four checked OK, and the newest check is dated.
   const cell = page.getByTestId("health-runner");
   await expect(cell.getByTestId("figure")).toHaveText("1 of 4");
-  await expect(cell).toContainText("Credential check");
+  await expect(cell).toContainText("engines pass the credential check");
+  await expect(cell.getByTestId("since")).toContainText("checked 15 min ago");
   await expect(cell).not.toContainText("No check recorded");
 });
 
-test("Credential check band says Not checked yet when nothing was checked", async ({ page }) => {
+test("Credential check strip says not checked yet when nothing was checked", async ({ page }) => {
   await overview(page, runnerOf({ codex: { state: "idle" }, claude: { state: "idle" }, grok: { state: "idle" }, kimi: { state: "idle" } }));
   const cell = page.getByTestId("health-runner");
-  await expect(cell).toContainText("Not checked yet");
+  await expect(cell.getByTestId("since")).toHaveText(" · not checked yet");
   await expect(cell).not.toContainText("No check recorded");
+});
+
+test("Credential check strip never calls a verdict without a time not checked", async ({ page }) => {
+  await overview(page, runnerOf({ codex: { state: "fail" }, claude: { state: "idle" }, grok: { state: "idle" }, kimi: { state: "idle" } }));
+  const cell = page.getByTestId("health-runner");
+  await expect(cell.getByTestId("figure")).toHaveText("0 of 4");
+  await expect(cell.getByTestId("since")).toHaveText(" · time not recorded");
 });
 
 test("Overview: an account's sign-in problem is not called a login verification failure", async ({ page }) => {
   const account = { id: 1, engine: "codex", label: "ChatGPT", state: "enabled", verification_state: "failed", verification_reason: null, verification_checked_at: iso(0), generation: 1, sessions: [], login_health: "rejected", refresh_state: "login_required",
     usage: { supported: true, stale: false, fetched_at: iso(0), short_used_percent: 10, short_resets_at: null, weekly_used_percent: 10, weekly_resets_at: null } };
   await overview(page, runnerOf({ codex: { state: "ok", last_check: iso(60_000) } }), (path) => (path === "/admin/accounts" ? { accounts: [account] } : undefined));
-  await expect(page.getByTestId("health-accounts")).toContainText("1 sign-in needs attention");
+  await expect(page.getByRole("list", { name: "Waiting on you" })).toContainText("1 account sign-in needs attention");
+  await expect(page.getByTestId("verdict")).not.toContainText(/login/i);
   await expect(page.getByTestId("engine-logins").first()).toContainText("1 sign-in needs attention");
   await expect(page.getByRole("columnheader", { name: "Sign-in" })).toBeVisible();
 });

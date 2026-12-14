@@ -9,7 +9,8 @@ import type { EnginePace, PaceDemandBasis, PaceExclusion, PaceReason, PaceVerdic
 export const VERDICTS: Record<PaceVerdict, { label: string; variant: "info" | "secondary" | "warning" | "outline" }> = {
   room: { label: "Room to spare", variant: "info" },
   on_course: { label: "On course", variant: "secondary" },
-  hot: { label: "Too hot", variant: "warning" },
+  // A hot pace settles at the next reset: information, not a warning (operator rule C1).
+  hot: { label: "Too hot", variant: "secondary" },
   unknown: { label: "Usage unavailable", variant: "outline" },
 };
 

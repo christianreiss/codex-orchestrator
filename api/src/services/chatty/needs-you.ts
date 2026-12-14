@@ -12,12 +12,11 @@
  * Pure: no I/O here; the route gathers the rows with the operator's capabilities.
  */
 
-export type NeedsYouId = 'approvals' | 'agents' | 'access' | 'runner' | 'accounts' | 'resets' | 'stops';
+export type NeedsYouId = 'approvals' | 'agents' | 'runner' | 'accounts' | 'resets' | 'stops';
 export type Source<T> = { status: 'hidden' } | { status: 'error' } | { status: 'ok'; value: T };
 export interface NeedsYouInput {
   approvals: Source<number>;
   agents: Source<number>;
-  access: Source<{ windows: number; fleetUntil: string | null }>;
   runner: Source<number>;
   /** Accounts whose login needs attention; near quota is not counted (owner decision 2026-12-04). */
   accounts: Source<{ attention: number; renew?: number | null }>;
@@ -45,11 +44,10 @@ export interface NeedsYouState {
 }
 
 export const NEEDS_YOU_LIMIT = 8;
-const ORDER: readonly NeedsYouId[] = ['approvals', 'agents', 'access', 'runner', 'accounts', 'resets', 'stops'];
+const ORDER: readonly NeedsYouId[] = ['approvals', 'agents', 'runner', 'accounts', 'resets', 'stops'];
 const SOURCE_LABEL: Record<NeedsYouId, string> = {
   approvals: 'access requests',
   agents: 'waiting agents',
-  access: 'temporary access',
   runner: 'verification runner',
   accounts: 'accounts',
   resets: 'banked resets',
@@ -65,27 +63,13 @@ function row(id: NeedsYouId, input: NeedsYouInput): NeedsYouRow | null {
       const s = input.approvals;
       if (s.status !== 'ok' || s.value <= 0) return null;
       const n = s.value;
-      return { id, count: n, tone: 'warning', href: '/hosts?insecure=1', text: `${n} ${plural(n, 'host is', 'hosts are')} waiting for temporary access approval` };
+      return { id, count: n, tone: 'warning', href: '/hosts?insecure=1', text: `${n} ${plural(n, 'host is', 'hosts are')} asking for access` };
     }
     case 'agents': {
       const s = input.agents;
       if (s.status !== 'ok' || s.value <= 0) return null;
       const n = s.value;
       return { id, count: n, tone: 'warning', href: '/agents', text: `${n} ${plural(n, 'agent is', 'agents are')} waiting for your answer` };
-    }
-    case 'access': {
-      const s = input.access;
-      if (s.status !== 'ok') return null;
-      const { windows, fleetUntil } = s.value;
-      if (fleetUntil)
-        return {
-          id, count: windows + 1, tone: 'danger', href: '/hosts?insecure=1',
-          text: windows > 0
-            ? `Fleet-wide temporary access is open, plus ${windows} host ${plural(windows, 'window', 'windows')}`
-            : 'Fleet-wide temporary access is open',
-        };
-      if (windows <= 0) return null;
-      return { id, count: windows, tone: 'warning', href: '/hosts?insecure=1', text: `${windows} temporary access ${plural(windows, 'window is', 'windows are')} open` };
     }
     case 'runner': {
       const s = input.runner;
@@ -204,16 +188,6 @@ export function needsOperatorListed(session: unknown): boolean {
   return listed && a.needs_operator != null;
 }
 
-// ── Temporary access (api/hosts.ts isInsecureWindowActive) ──────────────────
-export function accessSignal(hosts: readonly unknown[], fleetWindow: { open?: boolean; until?: string | null } | undefined, now: number) {
-  const windows = hosts.map(obj).filter((h) => {
-    if (h.secure) return false;
-    const until = typeof h.insecure_enabled_until === 'string' ? Date.parse(h.insecure_enabled_until) : NaN;
-    return Number.isFinite(until) && until > now;
-  }).length;
-  return { windows, fleetUntil: fleetWindow?.open ? (fleetWindow.until ?? null) : null };
-}
-
 // ── Runner (dashboard/runner-state.ts) ──────────────────────────────────────
 function runnerToken(runner: Row | null, engine: string): string {
   if (!runner) return 'idle';
@@ -233,9 +207,8 @@ export function runnerSignal(runner: unknown, enabledEngines: readonly string[])
 // ── Starters ────────────────────────────────────────────────────────────────
 /** What a starter sends: an ordinary question about the row's subject, answered from live reads. */
 const PROMPTS: Record<NeedsYouId, string> = {
-  approvals: 'Which hosts are waiting for temporary access approval, and what should I check before approving?',
+  approvals: 'Which hosts are asking for access, and what should I check before allowing them?',
   agents: 'Which agents are waiting for my answer, and what do they need from me?',
-  access: 'Which temporary access windows are open right now, and should any of them be closed?',
   runner: 'Why does the credential check fail, and how do I fix it?',
   accounts: 'Which account sign-ins need attention, and what should I do about it?',
   resets: 'Which Claude accounts hold banked resets, when do they expire, and when should I use them?',

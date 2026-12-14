@@ -61,11 +61,13 @@ test('mobile sort labels stay inside their keyboard-operable buttons at 320px', 
   await page.setViewportSize({ width: 320, height: 850 });
   await fixture(page, shared);
   await page.goto('/admin/hosts');
+  // Phones keep search, filters and sort behind one control; the list starts grouped by state.
+  await page.getByRole('button', { name: 'Search and filter hosts' }).click();
   const sort = page.getByRole('group', { name: 'Sort hosts' });
   const name = sort.getByRole('button', { name: 'Name', exact: true });
   const attention = sort.getByRole('button', { name: 'Needs attention' });
   const lastContact = sort.getByRole('button', { name: 'Last contact' });
-  await expect(name).toHaveAttribute('aria-pressed', 'true');
+  await expect(sort.getByRole('button', { name: 'By state' })).toHaveAttribute('aria-pressed', 'true');
 
   const buttons = sort.getByRole('button');
   async function expectLabelsInsideButtons() {
@@ -105,6 +107,7 @@ function row(page: Page, fqdn: string) { return page.getByRole((page.viewportSiz
 for (const width of [390, 1440]) test(`engines are plain names that carry readiness in their label (${width}px)`, async ({ page }) => {
   const shared = state(); await page.setViewportSize({ width, height: 900 }); await fixture(page, shared); await page.goto('/admin/hosts?sort=status');
   await expect(row(page, 'secure.test')).toBeVisible({ timeout: 15000 });
+  if (width < 640) await page.getByRole('button', { name: 'Search and filter hosts' }).click();
   await expect(page.getByRole('button', { name: 'Status', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Name', exact: true })).toContainText('Name');
   await expect(row(page, 'secure.test').getByRole('img', { name: /^Codex: ready/ })).toHaveAttribute('data-state', 'ready');
