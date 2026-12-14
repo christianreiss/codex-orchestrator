@@ -18,10 +18,21 @@ export function formatDuration(seconds: number) {
   const total = Math.max(0, Math.floor(seconds)), h = Math.floor(total / 3600), m = Math.floor((total % 3600) / 60), s = total % 60;
   return h ? `${h} h ${m} min` : m ? `${m} min ${s} sec` : `${s} sec`;
 }
-/** The run list's evaluation column, from the evaluation row the server reports (null: none yet). */
+/**
+ * One look at the earliest future instant in `dueAts` (D-20): a coordinator's
+ * absence turns into an operator task by time alone, which no event reports.
+ * Not a poll: nothing is scheduled without such an instant. Returns the cleanup.
+ */
+export function recheckAt(dueAts: readonly (string | null | undefined)[] | undefined, refetch: () => unknown, now = Date.now()): (() => void) | undefined {
+  const due = (dueAts ?? []).map((at) => (at ? Date.parse(at) : NaN)).filter((at) => Number.isFinite(at) && at > now);
+  if (!due.length) return undefined;
+  const timer = setTimeout(() => void refetch(), Math.min(...due) - now + 1_000);
+  return () => clearTimeout(timer);
+}
 /** A run canceled before execution (D-21): completed, outcome canceled, never started. */
 export const canceledBeforeExecution = (run: { status: string; outcome: string | null; started_at?: string | null }): boolean =>
   run.status === "completed" && run.outcome === "canceled" && !run.started_at;
+/** The run list's evaluation column, from the evaluation row the server reports (null: none yet). */
 export function evaluationLabel(evaluation: { status?: string } | null | undefined, runStatus: string, neverStarted = false) {
   // A run canceled before it ever started closes without an evaluation (D-21).
   if (evaluation?.status === "final" && neverStarted) return "Not needed";

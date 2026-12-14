@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 const modulePath: string = "./helpers.ts";
-const {newWorkflowDocument, validateDraft, moveTask, safeWorkflowUrl, dropBlankLines, mapServerIssues, evaluationLabel, canceledBeforeExecution, formatDuration, controlErrorText, WORKFLOW_SLUG, WORKFLOW_LIMITS} = await import(modulePath) as typeof import("./helpers");
+const {newWorkflowDocument, validateDraft, moveTask, safeWorkflowUrl, dropBlankLines, mapServerIssues, evaluationLabel, canceledBeforeExecution, recheckAt, formatDuration, controlErrorText, WORKFLOW_SLUG, WORKFLOW_LIMITS} = await import(modulePath) as typeof import("./helpers");
 const valid = () => { const d = newWorkflowDocument(); d.title = "Verify"; d.goal.statement = "Produce a verified artifact"; d.goal.success_criteria[0].text = "Hash matches"; d.tasks[0].title = "Build"; d.tasks[0].instructions = "Build and hash"; d.tasks[0].acceptance_criteria = ["Hash recorded"]; return d; };
 describe("workflow editing", () => {
   it("accepts no knowledge and one task, while requiring one verifiable goal", () => { assert.deepEqual(validateDraft(valid()), {}); const d=valid(); d.goal.success_criteria=[]; assert.ok(validateDraft(d).criteria); d.tasks=[]; assert.ok(validateDraft(d).tasks); });
@@ -40,5 +40,22 @@ describe("workflow editing", () => {
   it("advises a reload only for a version conflict", () => {
     assert.match(controlErrorText("workflow_run_version_conflict", "x"), /Reload/); assert.match(controlErrorText("agent_messaging_binding_stale", "x"), /not connected/);
     assert.match(controlErrorText("workflow_wrapper_outdated", "x"), /cxx update/); assert.equal(controlErrorText("other", "raw"), "raw"); assert.match(controlErrorText("workflow_wrapper_outdated", "Update this agent"), /^Update this agent\. That agent/);
+  });
+});
+describe("coordinator recheck (D-20)", () => {
+  it("looks once at the earliest future instant, never without one", () => {
+    const now = Date.parse("2026-10-20T10:00:00Z");
+    assert.equal(recheckAt([null, undefined, "2026-10-20T09:59:00Z"], () => {}, now), undefined);
+    assert.equal(recheckAt(undefined, () => {}, now), undefined);
+    const realSet = globalThis.setTimeout;
+    let calls = 0, delay = -1;
+    (globalThis as { setTimeout: unknown }).setTimeout = ((fn: () => void, ms: number) => { delay = ms; fn(); return 0; }) as unknown;
+    try {
+      assert.equal(typeof recheckAt(["2026-10-20T10:05:00Z", "2026-10-20T10:02:00Z", null], () => { calls++; }, now), "function");
+      assert.equal(delay, 121_000);
+      assert.equal(calls, 1);
+    } finally {
+      globalThis.setTimeout = realSet;
+    }
   });
 });

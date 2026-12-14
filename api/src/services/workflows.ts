@@ -33,6 +33,7 @@ import {
   requireAgent,
   runView,
   coordinatorConnected,
+  coordinatorGoneAt,
   compactRunMutation,
   taskView,
   type Session,
@@ -60,13 +61,21 @@ function runLabels(state: OwnedState, run: { workflowId: string; workflowVersion
 }
 /**
  * The coordinator fact of the run reads (D-20): `coordinator_connected` (null
- * without a coordinator or once completed) and `attention`, which names what the
- * operator has to do: `coordinator_not_connected` while nobody can continue or
- * evaluate the run.
+ * without a coordinator or once completed; false the moment the process
+ * detaches) and `attention`, which names what the operator has to do:
+ * `coordinator_not_connected` once the coordinator is gone past the reconnect
+ * grace (`coordinatorGoneAt`), so a blip or an API restart is no warning.
+ * `attention_due_at` is when a detached coordinator will count as gone, so a
+ * reader can look again then instead of polling (presence publishes no event).
  */
-function coordinatorFacts(run: Parameters<typeof coordinatorConnected>[0]) {
-  const connected = coordinatorConnected(run);
-  return { coordinator_connected: connected, attention: connected === false ? 'coordinator_not_connected' as const : null };
+function coordinatorFacts(run: Parameters<typeof coordinatorConnected>[0], now = Date.now()) {
+  const goneAt = coordinatorGoneAt(run);
+  const gone = goneAt !== null && goneAt <= now;
+  return {
+    coordinator_connected: coordinatorConnected(run),
+    attention: gone ? 'coordinator_not_connected' as const : null,
+    attention_due_at: goneAt !== null && !gone ? new Date(goneAt).toISOString() : null,
+  };
 }
 function evaluationSummary(state: OwnedState, runId: string) {
   const e = state.table('workflowRunEvaluations').by('runId', runId)[0];
@@ -485,9 +494,9 @@ export class WorkflowsService {
       if (!memberRuns.length) return { enabled: await this.isEnabled(), items: [], next_cursor: null };
     }
     const rows=[...state.table('workflowRuns').all()].filter(r=>(!input.workflow_id||r.workflowId===input.workflow_id)&&(!input.status||r.status===input.status)&&(!input.evaluation||r.status===(input.evaluation==='pending'?'evaluating':'completed'))&&(!input.search||r.title.toLocaleLowerCase().includes(input.search.toLocaleLowerCase()))&&(!input.outcome||r.outcome===input.outcome)&&(!memberRuns||memberRuns.includes(r.id))).map(r=>({r,facts:coordinatorFacts(r)}))
-      // Runs whose coordinator is not connected first (D-20): nobody can continue them until the
+      // Runs whose coordinator is gone first (D-20): nobody can continue them until the
       // operator assigns one. Then newest first, as before.
-      .sort((a,b)=>Number(b.facts.coordinator_connected===false)-Number(a.facts.coordinator_connected===false)||b.r.createdAt.localeCompare(a.r.createdAt)||a.r.id.localeCompare(b.r.id)).slice(input.cursor,input.cursor+input.limit+1);
+      .sort((a,b)=>Number(b.facts.attention!==null)-Number(a.facts.attention!==null)||b.r.createdAt.localeCompare(a.r.createdAt)||a.r.id.localeCompare(b.r.id)).slice(input.cursor,input.cursor+input.limit+1);
     return {
       enabled: await this.isEnabled(),
       items: rows.slice(0, input.limit).map(({ r, facts }) => ({ ...runView(r, this.baseUrl), ...runLabels(state, r), ...facts, evaluation: evaluationSummary(state, r.id) })),

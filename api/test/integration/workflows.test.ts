@@ -660,23 +660,33 @@ describe.skipIf(!handle)('durable workflows on real MySQL', { timeout: 30000 }, 
       { code: 'workflow_idempotency_conflict' },
     );
   });
-  it('reports a coordinator that is not connected and lists its run first (D-20)', async () => {
+  it('reports a coordinator that is gone and lists its run first, but not a brief detach (D-20)', async () => {
     const { w, run } = await setup();
     const later = await call('run_create', { workflow_id: w.workflow_id, title: 'Prepared later', inputs: {} }, admin);
     runIds.push(later.run_id);
     const order = async () => ((await service.runList({ workflow_id: w.workflow_id })) as Result).items.map((r: Result) => r.run_id);
-    expect(await service.runGet(run.run_id)).toMatchObject({ coordinator_connected: true, attention: null });
+    expect(await service.runGet(run.run_id)).toMatchObject({ coordinator_connected: true, attention: null, attention_due_at: null });
     // No coordinator yet: nothing to report.
     expect(await service.runGet(later.run_id)).toMatchObject({ coordinator_connected: null, attention: null });
     expect(await order()).toEqual([later.run_id, run.run_id]);
     try {
+      // Detached: not connected, but inside the reconnect grace nothing needs the operator (C1).
       natives.get(a.session_id!)!.detach();
-      expect(await service.runGet(run.run_id)).toMatchObject({ coordinator_connected: false, attention: 'coordinator_not_connected' });
+      const detached = (await service.runGet(run.run_id)) as Result;
+      expect(detached).toMatchObject({ coordinator_connected: false, attention: null });
+      // When it will count as gone: the reconnect grace from now, so a reader can look again then.
+      expect(Date.parse(detached.attention_due_at) - Date.now()).toBeGreaterThan(4 * 60_000);
+      expect(Date.parse(detached.attention_due_at) - Date.now()).toBeLessThanOrEqual(5 * 60_000);
+      expect(await order()).toEqual([later.run_id, run.run_id]);
+      // Its session ended: gone, so the operator has to assign a coordinator.
+      await store(db.update(agentSessions).set({ endedAt: new Date().toISOString() }).where(eq(agentSessions.id, a.session_id!)));
+      expect(await service.runGet(run.run_id)).toMatchObject({ coordinator_connected: false, attention: 'coordinator_not_connected', attention_due_at: null });
       expect((await service.report(run.run_id)) as Result).toMatchObject({ coordinator_connected: false, attention: 'coordinator_not_connected' });
       const listed = ((await service.runList({ workflow_id: w.workflow_id })) as Result).items;
       expect(listed.map((r: Result) => r.run_id)).toEqual([run.run_id, later.run_id]);
       expect(listed[0]).toMatchObject({ coordinator_connected: false, attention: 'coordinator_not_connected' });
     } finally {
+      await store(db.update(agentSessions).set({ endedAt: null }).where(eq(agentSessions.id, a.session_id!)));
       await connect(a.session_id!);
     }
     // Back: the plain order, and nothing to do.

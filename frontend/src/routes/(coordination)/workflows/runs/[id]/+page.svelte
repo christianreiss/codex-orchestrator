@@ -18,14 +18,15 @@
   import WorkflowPreparation from "#lib/components/workflows/WorkflowPreparation.svelte";
   import WorkflowRunForm from "#lib/components/workflows/WorkflowRunForm.svelte";
   import WorkflowVersionDiff from "#lib/components/workflows/WorkflowVersionDiff.svelte";
-  import { canceledBeforeExecution, displayValue, safeWorkflowUrl, statusLabel, formatDuration } from "#lib/components/workflows/helpers.ts";
+  import { canceledBeforeExecution, recheckAt, displayValue, safeWorkflowUrl, statusLabel, formatDuration } from "#lib/components/workflows/helpers.ts";
   import { Alert, AlertDescription, AlertTitle } from "#lib/components/ui/alert/index.ts";
   import { WarningIcon } from "#lib/verdict/tone-icons.ts";
   import { reportText } from "#lib/components/workflows/report-text.ts";
   const canRead = $derived($authStore.can("workflows.read")), canRun = $derived($authStore.can("workflows.run")), canChat = $derived($authStore.can("agent_messaging.reveal_content"));
   const id = $derived(page.params.id ?? "");
-  // An open run is polled: a coordinator that disconnects changes no run row, so no event would say so (D-20).
-  const report = createQuery(() => ({ queryKey: workflowRunKeys.report(id), queryFn: () => workflowsApi.report(id), enabled: canRead, refetchInterval: (query: { state: { data?: { status: string } } }) => query.state.data && query.state.data.status !== "completed" ? 30_000 : false }));
+  const report = createQuery(() => ({ queryKey: workflowRunKeys.report(id), queryFn: () => workflowsApi.report(id), enabled: canRead }));
+  // A detached coordinator counts as gone after the reconnect grace, and no event says so (D-20): look once then.
+  $effect(() => recheckAt([report.data?.attention_due_at], () => report.refetch()));
   const events = createInfiniteQuery(() => ({ queryKey: workflowRunKeys.events(id), queryFn: ({ pageParam }: { pageParam: string | undefined }) => workflowsApi.events(id,pageParam), initialPageParam: undefined as string | undefined, getNextPageParam: (last: { next_cursor: string | number | null }) => last.next_cursor == null ? undefined : String(last.next_cursor), enabled: canRead }));
   const run = $derived(canRead ? report.data : undefined);
   const hostName = (fqdn: string | null | undefined) => fqdn || "Host not recorded";
@@ -43,10 +44,11 @@
   const needsAssignment = $derived(run?.status === "pending" && !run.coordinator);
   const lastControl = $derived(run && ["paused", "blocked"].includes(run.status) ? run.last_control ?? null : null);
   const operatorBlock = $derived(run?.status === "blocked" && lastControl?.actor.kind === "admin");
-  const hasOpenWork = $derived(!!run && (issues.length > 0 || unloadedIssues > 0 || needsAssignment || run.status === "evaluating" || !!run.cancel_requested || ["paused", "blocked"].includes(run.status)));
+  const hasOpenWork = $derived(!!run && (issues.length > 0 || unloadedIssues > 0 || needsAssignment || run.status === "evaluating" || (!!run.cancel_requested && run.status !== "completed") || ["paused", "blocked"].includes(run.status)));
   const preparationDefinition = $derived(run?.document ? { document: run.document, workflow_id: run.workflow_id, version: run.workflow_version } as WorkflowDefinition : null);
   const preparing = $derived(run?.status === "pending" && !!run.preparation);
-  const coordinatorLost = $derived(run?.coordinator_connected === false);
+  // The server raises it only once the coordinator is gone past the reconnect grace, never for a blip.
+  const coordinatorLost = $derived(run?.attention === "coordinator_not_connected");
   const neverRan = $derived(!!run && canceledBeforeExecution(run));
   let showDiff = $state(false);
   let openTasks = $state<string[]>([]), copied = $state(""), copyError = $state("");
@@ -84,7 +86,7 @@
       {#if needsAssignment}<p>Give the assignment below to an existing agent to continue preparation or start after confirmation. Preparation does not launch a session.</p>{/if}
       {#if ["paused", "blocked"].includes(run.status)}<div class="space-y-2"><p class="font-semibold">{#if lastControl}{lastControl.action === "block" ? "Blocked" : "Paused"} by {lastControl.actor.name ?? (lastControl.actor.kind === "admin" ? "an operator" : "an agent")} <Timestamp value={lastControl.at} />{lastControl.reason ? `: ${lastControl.reason}` : "."}{:else}{run.status === "blocked" ? "Blocked" : "Paused"}; no reason was recorded.{/if}</p><WorkflowResume {run} allowed={canRun && !report.isError} /></div>{/if}
       {#if run.status === "evaluating"}<p class="font-semibold">Evaluation pending</p><p>Work has ended. The coordinator must assess the evidence and either improve the workflow or explain why no change is needed before this run can complete.</p>{/if}
-      {#if run.cancel_requested}<p>Cancellation requested. Existing external work must be checked before its outcome can be recorded.</p>{/if}
+      {#if run.cancel_requested && run.status !== "completed"}<p>Cancellation requested. Existing external work must be checked before its outcome can be recorded.</p>{/if}
       {#if issues.length}<ul class="list-disc pl-5 space-y-2">{#each issues as issue}<li class="break-words"><WorkflowValue value={issue} /></li>{/each}</ul>{/if}
       {#if unloadedIssues}<p class="text-body-sm text-muted-foreground">{unloadedIssues} more {unloadedIssues === 1 ? "task has" : "tasks have"} issues among the tasks not loaded yet. Load more tasks to list them.</p>{/if}
       {#if taskRows.some(t => t.status === "uncertain")}<p>Uncertain attempts require reconciliation of the old process and target system before another attempt can start.</p>{/if}

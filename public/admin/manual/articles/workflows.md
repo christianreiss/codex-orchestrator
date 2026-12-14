@@ -88,7 +88,7 @@ when you need their details. **Raw JSON** preserves the exact recorded values.
 
 **Evaluating** means execution has ended but the final review is still open. It is the coordinator's next step and needs nothing from you unless the coordinator is gone.
 
-**Coordinator not connected** is the one state that needs you: the coordinator's process is gone, so nobody can continue or evaluate the run. Such runs come first in the runs list, and the report opens with the notice and **Assign coordinator**, which leads to the recovery form under **Run controls**. The state is checked every 30 seconds. When the same process reconnects (after a network drop, say), the notice goes away by itself; a restarted agent is a new process, so assign it (or another agent) as coordinator.
+**Coordinator not connected** is the one state that needs you: the coordinator's process has been gone for five minutes (or its session ended), so nobody can continue or evaluate the run. A shorter drop only shows as "Coordinator, not connected" under Participants. Such runs come first in the runs list, and the report opens with the notice and **Assign coordinator**, which leads to the recovery form under **Run controls**. The page looks again when the five minutes run out. When the same process reconnects (after a network drop, say), the notice goes away by itself; a restarted agent is a new process, so assign it (or another agent) as coordinator.
 
 A run canceled before it ever started is **Completed** at once with the outcome canceled. Nothing ran, so there is nothing to evaluate: the report says "Not needed" under Evaluation, and the list says the same.
 **Completed** means that review is stored; read the outcome to distinguish

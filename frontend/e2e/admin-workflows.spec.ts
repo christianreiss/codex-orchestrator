@@ -165,6 +165,9 @@ test("a run whose coordinator is not connected says so first, leads to recovery 
   await expect(page).toHaveURL(/#run-recovery$/);await expect(page.getByLabel("Reason for the recovery")).toBeVisible();
   await page.goto("/admin/workflows/runs");
   await expect(page.getByRole("row",{name:/Release 42 verification/}).getByTestId("run-coordinator-lost")).toHaveText("Coordinator not connected");
+  // Detached for a moment (inside the reconnect grace): plain words only, no notice.
+  report.attention=null;await page.goto(`/admin/workflows/runs/${RUN_ID}`);
+  await expect(page.getByText("Coordinator, not connected")).toBeVisible();await expect(page.getByTestId("coordinator-lost")).toHaveCount(0);
   // Connected again: no notice, no row mark.
   report.coordinator_connected=true;report.attention=null;await page.goto(`/admin/workflows/runs/${RUN_ID}`);
   await expect(page.getByText("Coordinator, connected now")).toBeVisible();await expect(page.getByTestId("coordinator-lost")).toHaveCount(0);
@@ -172,7 +175,8 @@ test("a run whose coordinator is not connected says so first, leads to recovery 
 });
 test("a run canceled before execution closes without an evaluation and ticks no execution step (D-21)",async({page})=>{
   const {state,report}=await fixtures(page);
-  Object.assign(report,{status:"completed",outcome:"canceled",started_at:null,finished_at:NOW,completed_at:NOW,coordinator:null,members:[],invitations:[],summary:"No longer required",open_items:[],results:{},
+  // As after its coordinator canceled it while pending: cancel_requested stays set on the closed run.
+  Object.assign(report,{status:"completed",outcome:"canceled",cancel_requested:true,started_at:null,finished_at:NOW,completed_at:NOW,coordinator:null,members:[],invitations:[],summary:"No longer required",open_items:[],results:{},
     criteria:[{id:"verified",status:"unverified",reason:"Canceled before execution",evidence_ids:[]}],
     evaluation:{version:1,status:"final",draft:{findings:[],lessons:[],decision:"no_change",reason:"Canceled before execution"},applied_version:null},
     tasks:report.tasks.map(t=>({...t,status:"skipped",skip_reason:"run_ended"})),
@@ -181,6 +185,7 @@ test("a run canceled before execution closes without an evaluation and ticks no 
   await expect(page.getByText("Canceled before execution · nothing ran, so there is nothing to evaluate.")).toBeVisible();
   await expect(page.getByTestId("evaluation-not-needed")).toHaveText("Not needed: the run was canceled before execution, so there is nothing to evaluate.");
   await expect(page.getByRole("heading",{name:"Acceptance checks"})).toHaveCount(0);
+  await expect(page.locator("#open-work")).toHaveCount(0);await expect(page.getByText("Cancellation requested.")).toHaveCount(0);
   const steps=page.getByRole("list",{name:"Workflow progress"});
   await expect(steps).toContainText("Not executed");await expect(steps.getByText("Complete:")).toHaveCount(0);// Canceled while clarifying: clarification, confirmation and execution never happened.
   await expect(steps.getByText("Skipped:")).toHaveCount(3);

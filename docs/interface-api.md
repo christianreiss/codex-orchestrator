@@ -7340,9 +7340,14 @@ run view, so the console shows names and facts instead of identifiers or guesses
 - `coordinator_connected: boolean | null` (list items and single-run reads, D-20): whether
   the coordinator's exact native process is attached now, the proof every coordinator
   mutation needs; `null` without a coordinator or once completed. `attention` is
-  `"coordinator_not_connected"` while it is `false`, else `null`. The list orders such runs
-  first, then by `created_at` descending (before the page is cut). Presence is in memory and
-  publishes no workflow event, so the console polls open runs every 30 s.
+  `"coordinator_not_connected"` once the coordinator is gone: its session ended or vanished,
+  or it has been detached for the 5-minute reconnect grace, counted no earlier than the owner
+  start (`holderGoneAt`); a short detach or an API restart raises nothing. Else `null`.
+  `attention_due_at` is the ISO time a detached coordinator will count as gone (`null` when
+  attached, already gone or without a coordinator): the grace runs out without any event, so
+  the console reads the run once more at that instant instead of polling; it also refreshes
+  run reads on `agent_portal.sessions.changed`. The list orders runs with that attention
+  first, then by `created_at` descending (before the page is cut).
 
 New runs expose `preparation: {phase, revision, notes, questions, summary, confirmation}`.
 They stay `pending` throughout `clarifying` → `awaiting_confirmation` → `ready`;

@@ -131,9 +131,10 @@ Goal criteria cannot be weakened by improvement.
 Finalization stores the evaluation and report, publishes any new version, closes
 pending invitations and makes the group read-only atomically.
 
-A run whose coordinator is not connected (operator decision D-20) cannot continue
-or be evaluated by anyone. The run reads say so (`coordinator_connected: false`,
-`attention: "coordinator_not_connected"`), the runs list puts such runs first, and
+A run whose coordinator is gone (operator decision D-20) cannot continue or be
+evaluated by anyone. The run reads say so (`coordinator_connected: false` at once,
+`attention: "coordinator_not_connected"` once it has been away for the 5-minute
+reconnect grace or its session ended), the runs list puts such runs first, and
 the run page opens with "Coordinator not connected" and an "Assign coordinator"
 action that leads to operator recovery. A crash before
 finalization remains visible as unfinished evaluation. The old run always

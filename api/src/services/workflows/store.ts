@@ -1,3 +1,4 @@
+import {holderGoneAt} from '../../control-plane/state/owner-liveness.js';
 import {nativeClaimAttachment} from '../../control-plane/state/resource-claims.js';
 import {workflowState,workflowOwnerContext,workflowOwnerRuntime,publishWorkflowRow,patchWorkflowRow} from './owner.js';
 import { randomUUID, randomBytes } from 'node:crypto';
@@ -395,6 +396,16 @@ function connected(sessionId: string | null, binding: number | null, instanceId:
 export function coordinatorConnected(run: Pick<Run, 'status' | 'coordinatorAddressId' | 'coordinatorSessionId' | 'coordinatorBindingGeneration' | 'coordinatorNativeInstanceId'>): boolean | null {
   if (run.status === 'completed' || !run.coordinatorAddressId) return null;
   return connected(run.coordinatorSessionId, run.coordinatorBindingGeneration, run.coordinatorNativeInstanceId);
+}
+/**
+ * Whether an open run's coordinator is gone, not just briefly detached (D-20):
+ * its session ended or vanished, or it has been away for the reconnect grace
+ * (`holderGoneAt`, which also waits that long after an owner restart). Only then
+ * does the operator have to act; a blip reattaches by itself (rule C1).
+ */
+export function coordinatorGoneAt(run: Parameters<typeof coordinatorConnected>[0]): number | null {
+  if (coordinatorConnected(run) !== false) return null;
+  return holderGoneAt(workflowOwnerRuntime(), workflowState(), run.coordinatorSessionId ?? '');
 }
 export const claimConnected = (t: Task) =>
   connected(t.claimSessionId, t.claimBindingGeneration, t.claimNativeInstanceId);
