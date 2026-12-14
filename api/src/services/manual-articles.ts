@@ -22,7 +22,6 @@ export interface ArticleMeta {
   tags?: string[];
   /** Reading order (lower first); articles without one sort last, by slug. */
   order?: number;
-  verified?: string;
   [key: string]: unknown;
 }
 

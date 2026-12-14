@@ -915,7 +915,6 @@ export interface ManualArticleSummary {
   section: string;
   summary: string;
   tags?: string[];
-  verified?: string;
 }
 
 export interface ManualManifest {

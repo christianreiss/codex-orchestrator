@@ -436,7 +436,9 @@ From a checkout of this repository, with Docker Compose v2, `curl`, `openssl`,
 bin/orchestrator setup
 ```
 
-That's it. The guided installer walks twelve steps: it generates every
+That's it. If you are not root, the installer may stop once and print a single
+`sudo chown` command for the data directory; run it and start the installer
+again. The guided installer walks twelve steps: it generates every
 installation-owned secret, wires TLS (ACME, your own certificate, self-signed,
 or none behind your proxy), builds installation-signed `cxx` binaries for Linux and macOS
 (amd64/arm64) and FreeBSD (amd64), provisions the database schema, starts the stack, creates

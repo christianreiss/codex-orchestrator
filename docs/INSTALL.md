@@ -48,16 +48,17 @@ Run the installer from a checkout of the `main` branch on the Docker host:
 ```bash
 git clone https://github.com/christianreiss/codex-orchestrator.git
 cd codex-orchestrator
-bin/install.sh
+bin/orchestrator setup
 ```
 
-That is the whole install. It takes an empty Docker host to a working console:
+That is the whole install. (Without root, the `dataroot` step may stop once and
+print a single `sudo chown` command; run it and start the installer again.) It takes an empty Docker host to a working console:
 generates every secret, creates the data directories, wires TLS, builds this
 installation's wrapper fleet, provisions the database schema, starts the stack,
 creates the first owner, and verifies readiness — printing `READY` and the
 console URL only when all of it passed.
 
-`bin/setup.sh` still works; it is a shim that runs this.
+`bin/orchestrator setup` runs `bin/install.sh`, so the flags and steps below apply to both, and the other `bin/orchestrator` commands (start, stop, update) use the same tool. `bin/setup.sh` still works too; it is a shim for the same installer.
 
 ### Steps
 
