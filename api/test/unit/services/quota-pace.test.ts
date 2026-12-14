@@ -5,6 +5,8 @@ import {
   paceBand,
   paceVerdict,
   simulatePool,
+  splitHot,
+  withBankedAction,
   type PaceAccountInput,
   type PaceInput,
   type SimAccount,
@@ -152,7 +154,7 @@ describe('quota pace: worked examples (design 2.5)', () => {
     expect(pace.band!.add_to_ceiling).toBeCloseTo(322 / 120 - 1.5, 4);
   });
 
-  it('case C, D = 3.5: Too hot, dry 64.9-72 h and 99.1-120 h', () => {
+  it('case C, D = 3.5: Tight, dry 64.9-72 h and 99.1-120 h, after Private refilled at 24 h', () => {
     const r = simulatePool(simAccounts, 3.5, NOW, H);
     expect(r.totalWaste).toBeCloseTo(0, 9);
     expect(r.dry.map((d) => [hoursOf(d.from), hoursOf(d.until)])).toEqual([
@@ -162,12 +164,28 @@ describe('quota pace: worked examples (design 2.5)', () => {
     expect(r.dryHours).toBeCloseTo(28, 6);
     const pace = buildEnginePace(workedPool({ private: 70, ics: 14 }), null);
     expect(pace.demand.per_hour).toBeCloseTo(3.5, 6);
-    expect(pace.verdict).toBe('hot');
+    // The first dry span starts 2 d 17 h out, after Private's reset at 24 h: Tight, not Too hot (D-17).
+    expect(pace.verdict).toBe('tight');
     expect(pace.text.sentence).toBe(
-      'Too hot: at 3.5 points/h the pool runs dry in 2 d 17 h, until Cod resets 7 h later. ' +
+      'Tight: at 3.5 points/h the pool runs dry in 2 d 17 h, until Cod resets 7 h later. ' +
         'Stay below 2.7 points/h (-0.82, about 1-2 fewer agents).',
     );
-    expect(pace.text.statusline).toBe('pool hot -0.8/h');
+    expect(pace.text.headline).toBe('Tight: dry in 2 d 17 h');
+    expect(pace.text.statusline).toBe('pool tight -0.8/h');
+    expect(pace.text.action).toBe('Run about 1-2 fewer agents.');
+  });
+
+  it('case C with Private resetting later: Too hot, because nothing refills before the pool runs dry', () => {
+    const base = workedPool({ private: 70, ics: 14 });
+    // Private's reset moves past the first dry span (64.9 h): no account refills before it.
+    const input = { ...base, accounts: [...base.accounts] };
+    input.accounts[0] = account(1, 'Private', 86, 100, rows(100, [-25, 16], [-61 / 60, 85], [-10 / 60, 86]), { sessions: 1 });
+    const pace = buildEnginePace(input, null);
+    expect(pace.dry.length).toBeGreaterThan(0);
+    expect(Date.parse(pace.dry[0]!.from) - NOW).toBeGreaterThan(24 * HOUR_MS);
+    expect(pace.verdict).toBe('hot');
+    expect(pace.text.headline).toMatch(/^Too hot: dry in /);
+    expect(pace.text.action).toMatch(/^Run about \d+(-\d+)? fewer agents?\.$/);
   });
 
   it('hysteresis: room holds at W = 12, falls to on course at W = 6 after the dwell', () => {
@@ -179,6 +197,54 @@ describe('quota pace: worked examples (design 2.5)', () => {
     const after = paceVerdict(m(6), { verdict: 'room', since }, NOW + 16 * 60_000);
     expect(after.verdict).toBe('on_course');
     expect(after.since).toBe(new Date(NOW + 16 * 60_000).toISOString());
+  });
+});
+
+describe('quota pace: Too hot or Tight (D-17)', () => {
+  const DAY = 24 * HOUR_MS;
+  it('is Too hot when the pool runs dry within 24 h, whatever the resets', () => {
+    expect(splitHot('hot', NOW + 23 * HOUR_MS, NOW + 2 * HOUR_MS, NOW)).toBe('hot');
+    expect(splitHot('hot', NOW, NOW + 2 * HOUR_MS, NOW)).toBe('hot');
+  });
+  it('is Too hot when the pool runs dry before the next weekly reset', () => {
+    expect(splitHot('hot', NOW + 5 * DAY, NOW + 6 * DAY, NOW)).toBe('hot');
+  });
+  it('is Tight when the pool runs dry more than 24 h out and after an account has refilled', () => {
+    expect(splitHot('hot', NOW + 2 * DAY, NOW + DAY, NOW)).toBe('tight');
+    expect(splitHot('tight', NOW + 2 * DAY, NOW + DAY, NOW)).toBe('tight');
+  });
+  it('is Tight when the hysteresis holds hot with no dry span left', () => {
+    expect(splitHot('hot', null, NOW + DAY, NOW)).toBe('tight');
+  });
+  it('leaves the other verdicts alone', () => {
+    for (const v of ['room', 'on_course', 'unknown'] as const) expect(splitHot(v, NOW, NOW, NOW)).toBe(v);
+  });
+  it('holds Tight with the same hysteresis as hot', () => {
+    const since = new Date(NOW).toISOString();
+    const m = { counted: 2, demand: 1.95, waste: 0, capacity: 100, dryHours: 0, ceiling: 2 };
+    expect(paceVerdict(m, { verdict: 'tight', since }, NOW + 20 * 60_000).verdict).toBe('hot');
+  });
+  it('steps Too hot down to Tight only after the dwell, and Tight up to Too hot at once', () => {
+    const input = workedPool({ private: 70, ics: 14 });
+    const since = new Date(NOW - 5 * 60_000).toISOString();
+    expect(buildEnginePace(input, { verdict: 'hot', since }).verdict).toBe('hot');
+    expect(buildEnginePace(input, { verdict: 'hot', since: new Date(NOW - 20 * 60_000).toISOString() }).verdict).toBe('tight');
+    const tight = buildEnginePace(input, { verdict: 'tight', since });
+    expect(tight).toMatchObject({ verdict: 'tight', verdict_since: since });
+  });
+  it('puts a banked reset worth spending first in the action', () => {
+    const pace = buildEnginePace(workedPool({ private: 70, ics: 14 }), null);
+    expect(withBankedAction(pace, 'Use it now on Cod: it saves about 7 h without capacity.').text.action).toBe(
+      'Banked reset: Use it now on Cod: it saves about 7 h without capacity.',
+    );
+    expect(withBankedAction(pace, null).text.action).toBe('Run about 1-2 fewer agents.');
+    const calm = buildEnginePace(workedPool(), null);
+    expect(withBankedAction(calm, 'Use it now.').text.action).toBeNull();
+  });
+  it('says "add an account" when the agents to stop are not known', () => {
+    const input = workedPool({ private: 70, ics: 14 });
+    input.accounts = input.accounts.map((a) => ({ ...a, sessions: 0 }));
+    expect(buildEnginePace(input, null).text.action).toBe('Add an account or run fewer agents.');
   });
 });
 

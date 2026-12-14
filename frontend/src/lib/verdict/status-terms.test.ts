@@ -12,7 +12,7 @@ const { groups } = contract;
 
 describe("status-terms contract: C1", () => {
   it("states that resolve themselves are plain or muted, never a warning", () => {
-    for (const [group, key] of [["attention", "nothing"], ["host_state", "online"], ["host_state", "offline"], ["access", "open"], ["access", "open_fleet"], ["pace", "hot"]] as const) {
+    for (const [group, key] of [["attention", "nothing"], ["host_state", "online"], ["host_state", "offline"], ["access", "open"], ["access", "open_fleet"], ["pace", "tight"]] as const) {
       const term = groups[group]?.[key];
       assert.ok(term, `missing ${group}.${key}`);
       assert.equal(term.glyph, null, `${group}.${key} carries a glyph`);
@@ -22,6 +22,9 @@ describe("status-terms contract: C1", () => {
   it("keeps the warning for what waits on the operator", () => {
     assert.equal(groups.access?.request?.tone, "warning");
     assert.equal(groups.attention?.needs_you?.tone, "warning");
+    // D-17: Too hot runs dry within 24 h or before the next weekly reset, so the operator acts.
+    assert.equal(groups.pace?.hot?.tone, "warning");
+    assert.equal(groups.pace?.hot?.glyph, "warning");
   });
   it("names hosts that need the operator with the Hosts page's one term", () => {
     assert.equal(groups.host_state?.needs_you?.en, "Needs attention");

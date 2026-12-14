@@ -1009,10 +1009,10 @@ export function oneAccountPerEngine(engines: readonly string[] = ["codex", "clau
 
 /**
  * Quota pace payloads computed by the server's `buildEnginePace` (worked examples: room, on_course,
- * hot and an unknown pool with no counted account). `labels` renames accounts everywhere,
+ * tight, hot and an unknown pool with no counted account). `labels` renames accounts everywhere,
  * server sentences included, so a payload can match a spec's own account fixtures.
  */
-export function paceExample(kind: "room" | "on_course" | "hot" | "unknown", changes: { engine?: string; labels?: Record<string, string> } = {}): PaceExample {
+export function paceExample(kind: "room" | "on_course" | "tight" | "hot" | "unknown", changes: { engine?: string; labels?: Record<string, string> } = {}): PaceExample {
   let text = JSON.stringify((JSON.parse(readFileSync("e2e/quota-pace-examples.json", "utf8")) as Record<string, unknown>)[kind]);
   for (const [from, to] of Object.entries(changes.labels ?? {})) text = text.split(from).join(to);
   const pace = JSON.parse(text) as PaceExample;

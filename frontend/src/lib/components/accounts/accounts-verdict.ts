@@ -8,7 +8,7 @@
 import { attentionLead, plural, type Verdict, type VerdictPart } from "../../verdict/verdict";
 import { quotaParts, quotaWords } from "../../verdict/quota";
 
-export type PaceCode = "hot" | "on_course" | "room" | "unknown";
+export type PaceCode = "hot" | "tight" | "on_course" | "room" | "unknown";
 
 /** What a tab and the sentence need of one engine's pool (`EnginePool` fits). */
 export interface PoolFacts {
@@ -34,7 +34,7 @@ export interface EngineTabState {
   reset: string | null;
 }
 
-const PACE_WORD: Record<PaceCode, string> = { room: "Room to spare", on_course: "On course", hot: "Too hot", unknown: "Usage unavailable" };
+const PACE_WORD: Record<PaceCode, string> = { room: "Room to spare", on_course: "On course", tight: "Tight", hot: "Too hot", unknown: "Usage unavailable" };
 
 /** "40m", "8h 40m", "1d 14h", "4d": the tab's short form of `untilPrecise`. */
 export function untilCompact(at: number, now: number): string {
@@ -54,8 +54,8 @@ export function engineTabState(pool: PoolFacts, now: number): EngineTabState {
   // Colour by consequence (quotaWarns): near quota that lasts until the reset is muted words.
   const quota = quotaWords({ verdict: pool.pace, noRoom: pool.nearQuota, atLimit: pool.atLimit, pooled: pool.pooled });
   if (quota) return { word: quota.text, tone: quota.warns ? "warning" : "muted", reset };
-  // A hot pace settles at the next reset; it is information, not a warning (C1).
-  if (pool.pace === "hot") return { word: PACE_WORD.hot, tone: "muted", reset };
+  // Too hot runs dry within 24 h or before the next weekly reset: the operator acts (D-17).
+  if (pool.pace === "hot") return { word: PACE_WORD.hot, tone: "warning", reset };
   return { word: pool.pace ? PACE_WORD[pool.pace] : null, tone: "muted", reset };
 }
 

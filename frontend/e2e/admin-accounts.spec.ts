@@ -642,12 +642,34 @@ test("quota pace: Room to spare names what expires, what is not counted and how 
   expect(errors).toEqual([]);
 });
 
+test("quota pace: Tight is plain information with its action, Too hot is a warning badge (D-17)", async ({ page }) => {
+  await fixtures(page);
+  let answer = { engines: { claude: pace("tight") } };
+  await servePace(page, () => answer);
+  const emit = await installOwnerUpdates(page);
+  await page.goto("/admin/accounts");
+  const panel = page.locator("#pace-claude");
+  const tight = panel.getByText("Tight", { exact: true });
+  await expect(tight).toBeVisible();
+  await expect(tight).not.toHaveClass(/warning/);
+  await expect(panel.getByTestId("pace-action")).toHaveText("Run about 1-2 fewer agents.");
+  await expect(page.getByRole("tab", { name: /Claude/ })).toContainText("Tight");
+  answer = { engines: { claude: pace("hot") } };
+  await emit("quota.pace.updated", { engine: "claude", verdict: "hot" });
+  const hot = panel.getByText("Too hot", { exact: true });
+  await expect(hot).toBeVisible();
+  await expect(hot).toHaveClass(/warning/);
+});
+
 test("quota pace: Too hot names the dry spans, and a non-expiring-first policy says losses will be higher", async ({ page }) => {
   await fixtures(page);
   await servePace(page, () => ({ engines: { claude: pace("hot", (p) => { p.strategy = "balanced"; p.assumes_expiring_first = true; }) } }));
   await page.goto("/admin/accounts");
   const panel = page.locator("#pace-claude");
   await expect(panel.getByText("Too hot", { exact: true })).toBeVisible();
+  // Too hot carries its action in the visible line, outside "Pace details" (D-17).
+  await expect(panel.getByTestId("pace-action")).toHaveText("Run about 1-2 fewer agents.");
+  await expect(panel.getByTestId("pace-action")).toBeVisible();
   await expect(panel.getByTestId("pace-headline")).toHaveCount(0);
   await expect(panel.getByTestId("pace-facts").locator("dd time")).toHaveAttribute("datetime", "2026-12-01T04:51:25.714Z");
   // The policy caveat stays beside the headline, outside the details.

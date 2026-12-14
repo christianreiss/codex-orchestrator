@@ -6,7 +6,10 @@
  *   - the forecast runs out before the reset: no usable account has headroom (`noRoom`) and the
  *     server's pace verdict is Too hot (it runs dry an hour or more before the window resets).
  * Near quota that lasts until the reset, or that has no forecast, is information: muted words,
- * because it settles by itself at the reset. A hot pace with headroom left is muted too.
+ * because it settles by itself at the reset. The pace word follows the server (D-17, 2026-12-14):
+ * Too hot (dry within 24 h or before the engine's next weekly reset) takes the warning tone in
+ * words, its bars stay as they are while there is headroom; Tight (a dry span after an account has
+ * refilled) is muted.
  *
  * Pure and import-free at runtime so `node --test` can load it.
  */
@@ -15,7 +18,7 @@ import type { VerdictPart } from "./verdict";
 export interface QuotaFact {
   label: string;
   /** The server's pace verdict code; null when the engine is not paced or the pace is not read yet. */
-  verdict: "hot" | "on_course" | "room" | "unknown" | null;
+  verdict: "hot" | "tight" | "on_course" | "room" | "unknown" | null;
   /** No usable account of the engine has headroom (the Accounts "near quota" pool rule). */
   noRoom: boolean;
   /** Every usable account of the engine is at its limit: nothing can take work now. */
@@ -26,7 +29,7 @@ export interface QuotaFact {
   href?: string;
 }
 
-export type QuotaConsequence = "at_limit" | "runs_out" | "near" | "hot" | "calm";
+export type QuotaConsequence = "at_limit" | "runs_out" | "near" | "hot" | "tight" | "calm";
 
 /** What an engine's quota means for the operator, worst first. */
 export function quotaConsequence(fact: Pick<QuotaFact, "verdict" | "noRoom" | "atLimit">): QuotaConsequence {
@@ -34,6 +37,7 @@ export function quotaConsequence(fact: Pick<QuotaFact, "verdict" | "noRoom" | "a
   if (fact.noRoom && fact.verdict === "hot") return "runs_out";
   if (fact.noRoom) return "near";
   if (fact.verdict === "hot") return "hot";
+  if (fact.verdict === "tight") return "tight";
   return "calm";
 }
 
@@ -59,8 +63,10 @@ export function quotaParts(facts: readonly QuotaFact[]): VerdictPart[] {
   const parts: VerdictPart[] = [
     ...of("at_limit").map((fact): VerdictPart => ({ text: fact.pooled ? `${fact.label} has no room left` : `${fact.label} at limit`, tone: "warning", ...link(fact) })),
     ...of("runs_out").map((fact): VerdictPart => ({ text: `${fact.label} runs out before the reset`, tone: "warning", ...link(fact) })),
+    // Too hot needs the operator (fewer agents, a banked reset, another account); Tight does not yet.
+    ...of("hot").map((fact): VerdictPart => ({ text: `${fact.label} pace too hot`, tone: "warning", ...link(fact) })),
     ...of("near").map((fact): VerdictPart => ({ text: `${fact.label} near quota`, tone: "muted", ...link(fact) })),
-    ...of("hot").map((fact): VerdictPart => ({ text: `${fact.label} pace too hot`, tone: "muted", ...link(fact) })),
+    ...of("tight").map((fact): VerdictPart => ({ text: `${fact.label} pace tight`, tone: "muted", ...link(fact) })),
   ];
   if (!parts.length && facts.some((fact) => fact.verdict === "on_course" || fact.verdict === "room")) {
     parts.push({ text: "quota on course", tone: "muted", ...(facts[0]?.href ? { href: facts[0].href } : {}) });

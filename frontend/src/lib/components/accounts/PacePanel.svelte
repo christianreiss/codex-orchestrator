@@ -4,7 +4,7 @@
    * left before each account resets. Every number and sentence comes from the server's pace
    * cache (`GET /admin/accounts/pace` and its chart, `GET /admin/accounts/pace/chart`); this view
    * only formats them. At a glance, in every state: the verdict with one server sentence saying how
-   * long the pool lasts and three facts. The chart (each account and the pool average from 7 days
+   * long the pool lasts, the server's action for a dry forecast (Too hot, Tight) and three facts. The chart (each account and the pool average from 7 days
    * back to 7 days ahead, with every reset) sits behind "Show pace forecast" so the accounts table
    * leads the page (Direction A); a link to `#pace-<engine>` opens it. The rate band, the full server sentence, the
    * per-account lists and the method sit behind "Pace details". Caveats (low confidence, a policy
@@ -145,6 +145,10 @@
               </InfoTip>
             {/if}
           </div>
+          {#if (p.verdict === "hot" || p.verdict === "tight") && p.text.action}
+            <!-- A dry forecast carries its action in the visible line, chart or not (D-17). -->
+            <p class={cn("max-w-prose text-body-sm", p.verdict === "hot" ? "font-medium text-foreground" : "text-muted-foreground")} data-testid="pace-action">{p.text.action}</p>
+          {/if}
           <dl class="grid max-w-xl grid-cols-[repeat(auto-fit,minmax(min(6rem,100%),1fr))] gap-x-4 gap-y-1 text-body-sm" data-testid="pace-facts">
             <!-- Each fact a column whose label takes the slack, so the values share one baseline when a label wraps. -->
             <div class="flex min-w-0 flex-col">

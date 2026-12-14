@@ -255,8 +255,10 @@ test("pace chart: a failed chart load keeps the pace and offers Retry", async ({
   const panel = page.locator(`#pace-${engine}`);
   await expect(panel.getByTestId("pace-chart-error")).toHaveText(/^\s*Could not load the quota chart: Chart unavailable\.\s*Retry chart\s*$/, { timeout: 15_000 });
   await expect(panel.getByRole("button", { name: "Retry chart" })).toBeVisible();
-  // Without the chart the verdict and the facts lead; the "Pool empty" fact carries the answer, no headline fragment.
-  await expect(panel.getByText("Too hot", { exact: true })).toBeVisible();
+  // Without the chart the verdict, its action and the facts lead; the "Pool empty" fact carries the answer, no headline fragment.
+  // The operator's pool runs dry days out, after an account has refilled: Tight (D-17).
+  await expect(panel.getByText("Tight", { exact: true })).toBeVisible();
+  await expect(panel.getByTestId("pace-action")).toBeVisible();
   await expect(panel.getByTestId("pace-headline")).toHaveCount(0);
   await expect(panel.getByTestId("pace-facts")).toContainText("Pool empty");
   await panel.screenshot({ path: shot(testInfo, "chart-error-1440-light.png") });

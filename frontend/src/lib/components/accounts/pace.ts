@@ -9,8 +9,10 @@ import type { EnginePace, PaceDemandBasis, PaceExclusion, PaceReason, PaceVerdic
 export const VERDICTS: Record<PaceVerdict, { label: string; variant: "info" | "secondary" | "warning" | "outline" }> = {
   room: { label: "Room to spare", variant: "info" },
   on_course: { label: "On course", variant: "secondary" },
-  // A hot pace settles at the next reset: information, not a warning (operator rule C1).
-  hot: { label: "Too hot", variant: "secondary" },
+  // A dry span after an account has refilled: the next readings may dissolve it (C1, D-17).
+  tight: { label: "Tight", variant: "secondary" },
+  // Dry within 24 h or before the next weekly reset: the operator has to act (D-17).
+  hot: { label: "Too hot", variant: "warning" },
   unknown: { label: "Usage unavailable", variant: "outline" },
 };
 

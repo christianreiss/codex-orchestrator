@@ -848,6 +848,8 @@ test("Overview shows each engine's quota pace, links to Accounts and keeps it ou
     // The verdict in words (VIS-4) and what the server's headline adds to it.
     await expect(pace("codex")).toContainText("Too hot");
     await expect(pace("codex")).toContainText("dry in 2 d 17 h");
+    // Too hot carries its action (D-17).
+    await expect(pace("codex").getByTestId("engine-pace-action")).toHaveText("Run about 1-2 fewer agents.");
     await expect(pace("claude")).toContainText("Room to spare");
     await expect(pace("grok")).toContainText("Usage unavailable");
     await expect(pace("kimi")).toContainText("On course");

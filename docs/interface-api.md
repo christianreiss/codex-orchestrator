@@ -3564,7 +3564,12 @@ the time to it) holds only when nothing expires at that rate; the bisection does
 runs dry and `D ≤ 0.95 × ceiling`; `room` when the waste is at least max(10 points, 10 % of the
 counted capacity), left below max(5, 5 %); `on_course` otherwise; `unknown` without a counted
 account or a rate. A displayed verdict holds 15 min, except a move to `hot` or `unknown` and a
-move away from `unknown`. The previous verdict lives in the owner's RAM (a restart starts from
+move away from `unknown`. After the hysteresis a dry verdict is split (operator decision D-17,
+2026-12-14, `splitHot`): `hot` (Too hot) when the first dry span starts within 24 h or before the
+engine's next weekly reset (the earliest current reset of a counted account, so nothing has
+refilled before the pool runs out); `tight` (Tight) when it starts later, after an account has
+refilled, and when the hysteresis holds the verdict with no dry span left. `tight` is held like
+`hot`; `hot` steps down to `tight` only after the 15 min. The previous verdict lives in the owner's RAM (a restart starts from
 the raw verdict). `confidence` is `low` with `reasons` (`partial_coverage`, `window_average`,
 `mixed_plans`, `aged_with_sessions`, `assumed_reset`); it never changes the verdict. The model assumes
 expiring-first routing; unless the policy is automatic reset_aware, `assumes_expiring_first` is
@@ -3583,7 +3588,7 @@ fleet-wide or without an account are omitted. A cold cache (right after boot) co
 
 ```
 { engine, computed_at, horizon_until, target_percent, strategy, assumes_expiring_first,
-  verdict: room|on_course|hot|unknown, raw_verdict, verdict_since, confidence: normal|low, reasons[],
+  verdict: room|on_course|tight|hot|unknown, raw_verdict, verdict_since, confidence: normal|low, reasons[],
   demand: {per_hour, basis: history_weighted|history_24h|history_partial|window_average|null, recent_per_hour,
            active_sessions, per_agent_per_hour},
   band: {floor_per_hour, ceiling_per_hour, add_to_floor, add_to_ceiling, agents_to_floor, agents_to_ceiling} | null,
@@ -3592,7 +3597,7 @@ fleet-wide or without an account are omitted. A cold cache (right after boot) co
   accounts: [{account_id, label, mark: ahead|behind|on_pace|null, mark_text, cell, long, short,
               expiring_points, required_per_hour}],
   excluded: [{account_id, label, reason}],
-  text: {headline, sentence, line, statusline, right_now} }
+  text: {headline, sentence, line, statusline, right_now, action} }
 long/short (WindowPace): {used_percent, observed_at, freshness: fresh|aged|reset_passed|assumed_reset|unavailable,
   resets_at, starts_at, elapsed, expected, delta, rate_per_hour,
   rate_basis: history|history_partial|window_average|null, required_per_hour, projected_own, reaches_target_at}
@@ -3603,12 +3608,17 @@ long/short (WindowPace): {used_percent, observed_at, freshness: fresh|aged|reset
 number of agents to stop to keep the pool from running dry. The hot sentence names a range
 whose upper end is that value (`about 1-2 fewer agents` for -2); both are null without a per-agent rate.
 
+`text.action` is the action of a dry forecast (`hot`, `tight`), for the always-visible line, and
+null otherwise: the Claude banked-reset advice when one is worth spending now or in a window
+(`Banked reset: <banked.line>`), else `Run about N fewer agents.` from the per-agent rate, else
+`Add an account or run fewer agents.`
+
 `mark` compares the long window with linear pace `T × elapsed` (±5 points); under expiring-first
 routing a late-reset account behind pace is intended, so the mark is descriptive only.
 `accounts[].expiring_points`, `long.resets_at` and `required_per_hour` answer "what will expire
 at this reset" for other consumers without re-deriving it. `cell` is at most 14 characters
 (`on pace`, `ahead +5`, `behind -12`, `expires 48`); `text.statusline` at most 24
-(`pool room +0.4/h`, `pool on course`, `pool hot -0.8/h`, `pool ?`). All text is English, as in
+(`pool room +0.4/h`, `pool on course`, `pool tight -0.8/h`, `pool hot -0.8/h`, `pool ?`). All text is English, as in
 the CLI.
 
 Host payloads (cache only; omitted on a cold cache):
@@ -3621,7 +3631,7 @@ Host payloads (cache only; omitted on a cold cache):
 - `quota_get` (`POST /host/agent-sessions/:id/agent-messaging/quota/get`): top-level
   `pace: {verdict, sentence, confidence, band: {floor_per_hour, ceiling_per_hour,
   demand_per_hour} | null, computed_at}` whenever cached, also for a single account. Advisory:
-  `room` means fanning out work is fine, `hot` means defer optional fan-out. It never says pause;
+  `room` means fanning out work is fine, `hot` and `tight` mean defer optional fan-out. It never says pause;
   `recommendation` keeps that meaning.
 
 #### Quota pace chart
@@ -5525,7 +5535,7 @@ their routes, fields, defaults and error codes. Clients treat an absent field as
 - **Response.** `generated_at`; `attention {level: none|warning|critical, count}`: `critical` when an engine's pool is `logins_attention` or `no_usable`, `warning` when any pool is not `ok` or its pace is `too_hot`; `count` = engines needing attention. `engines[]` in fleet order (codex, claude, grok, kimi):
   - `engine`, `ceiling_percent` (the hand-over ceiling the console's Cooldown uses, `drain_ceiling_percent`; null for Grok), `stops_open` (open quota stops of the engine).
   - `pool {code, tone: ok|warning|danger, count, accounts, usable, with_headroom, avg_short_percent, avg_weekly_percent, short_reporting, weekly_reporting, least_used {account_id, percent|null}|null, usage_line, draining_account_ids}`. `count` is the N of "N logins …" (or the high accounts for near quota). `usage_line` is the console's muted header line as numbers, null where the console shows none: `{window: weekly|short|null, percent, reporting, of, least_used, unread}` renders "Weekly 60% avg (1 of 2) · Least used Bay 15% · Private: not read since its reset"; `window: null` is "No usage reported yet". `least_used {account_id, percent}` is only an account with a current reading and an OK login, named only when there is a choice (two read accounts, or none unread beside it), else null. `unread [{account_id, reason: reset_passed|never_read}]` lists the usable accounts with an OK login but no current reading (a window past its reset scores as no reading, never as its old figure or 0 %), in the order to show them ("not read since its reset", then "no reading yet").
-  - `pace {verdict: room|on_course|too_hot|no_data, confidence: normal|low, since, with_room, counted, computed_at} | null`.
+  - `pace {verdict: room|on_course|too_hot|no_data, confidence: normal|low, since, with_room, counted, computed_at} | null`. The server's `tight` is sent as `too_hot` until the app knows the word (the app shows that verdict in neutral words).
   - `accounts[]` in the console's order (`sortAccounts`: by the next long reset — weekly, Grok's billing period — soonest first, accounts without a known reset (paused, removing, unlimited, unread or past) last, then by name; `rank` carries the urgency): `id`, `name` (`displayName`), `email` (provider e-mail or null), `label` (the stored label, null when it is a default label like "Claude 1"), `state`, `unlimited`, `rank` (0 attention, 1 paused/not checked/near quota, 2 other), `login {code, tone: success|warning|danger|neutral, proof_gap: bool, proof_gap_code, checked_at, rejected_host, access_expires_at, sign_in}`, `usage {code, until, target_percent, weekly_percent, waiting_reason} | null` (null: idle, removing or engine off), `sessions {count, hosts: [short host name], runner}`, `in_use`, `near_quota`, `pool_covered`, `usable`, `score`, `windows[]`, `note: unsupported|no_reading|waiting|null`, `server_read` (Claude: `read_by_server` when the newest reading came from the server's own read after a reset, else why that read failed: `no_window|access_expired|no_credentials|rejected|unavailable`; null otherwise), `pace_mark` (points ahead (+) or behind (−) linear pace on the long window, null when not counted or when its pace is assumed) and `pace_mark_kind: ahead|behind|on_pace|null`.
   - `windows[] {slot: short|long|extra, kind: five_hour|weekly|monthly|period|emulated|month_total|month_code, label_hours, emulated, used_percent|null, level: ok|warn|critical|none (≥ 80 warn, ≥ 95 critical, as the console bar), resets_at, reset_passed, observed_at, stale, reading_age {value, unit: min|h|days}|null}`. No reading is `used_percent: null` (show "—", never 0 %); Kimi's month totals are `extra`.
   - `scopes[] {id, host_id, host_short_name, account_id, bound_reason, pending_switch_account_id}` for live host scopes.

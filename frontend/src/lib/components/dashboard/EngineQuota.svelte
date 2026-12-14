@@ -68,10 +68,12 @@
     });
   });
 
-  // Colour by consequence: only a pool with no room left warns ("No account has room"). A hot pace
-  // settles at the next reset and quota that expires unused is information, so both read in ink.
+  // Colour by consequence (C1, D-17): Too hot runs dry within 24 h or before the next weekly reset,
+  // so the operator has to act; Tight (a dry span after a refill) and quota that expires unused are
+  // information and read in ink.
   const VERDICT_TONE: Record<PaceVerdict, string> = {
-    hot: "text-foreground",
+    hot: "text-warning",
+    tight: "text-foreground",
     room: "text-foreground",
     on_course: "text-foreground",
     unknown: "text-muted-foreground",
@@ -216,6 +218,8 @@
         <span class="text-caption text-muted-foreground xl:hidden">Pace: </span>
         <a href={resolve(`accounts?engine=${entry.engine}#pace-${entry.engine}`)} class={cn("text-body font-medium underline-offset-2 hover:underline", VERDICT_TONE[p.verdict] ?? VERDICT_TONE.unknown)}>{verdict.label}<span class="sr-only">, quota pace details for {meta.label} in Accounts</span></a>
         {#if detail}<p class="mt-0.5 text-caption text-muted-foreground">{detail}</p>{/if}
+        <!-- Too hot carries its action (D-17). -->
+        {#if p.verdict === "hot" && p.text.action}<p class="mt-0.5 text-caption text-foreground" data-testid="engine-pace-action">{p.text.action}</p>{/if}
         <!-- A full bar beside "On course" is no contradiction when the window resets first: say so (FR-14). -->
         {#if pool?.nearQuota && (p.verdict === "on_course" || p.verdict === "room")}<p class="mt-0.5 text-caption text-muted-foreground" data-testid="pace-explains">Resets before it runs out</p>{/if}
       {:else if pace.isPending && pool}

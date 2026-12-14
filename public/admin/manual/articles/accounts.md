@@ -60,7 +60,8 @@ Claude usage reports carry the account and session inherited from their native p
 
 For each engine, **quota pace** says whether the pool's current burn rate fits the quota left before each account resets. At a glance:
 
-- the verdict (**Room to spare**, **On course**, **Too hot** or **Usage unavailable**) and a short headline such as "52 points expire unused" or "dry in 2 d 17 h";
+- the verdict (**Room to spare**, **On course**, **Tight**, **Too hot** or **Usage unavailable**) and a short headline such as "52 points expire unused" or "dry in 2 d 17 h". **Too hot** means the pool runs dry within 24 hours or before the engine's next weekly reset, so you have to act; it is shown as a warning. **Tight** means it runs dry later, after an account has refilled; the next readings may still change that, so it is plain information;
+- for Too hot and Tight, what to do, always visible: spend a banked reset when one is worth it, run about N fewer agents, or add an account;
 - a band: the shaded range is the pool rate that uses everything that expires without running dry, and the tick is the current pace on the same scale;
 - three facts: **Expires unused**, **Runs dry** and **Room now (5 h)**.
 

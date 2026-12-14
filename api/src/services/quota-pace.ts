@@ -71,6 +71,11 @@ export const MARK_BAND_POINTS = 5;
 export const FLOOR_WASTE_TOLERANCE = 0.5;
 /** A displayed verdict holds at least this long, except a move to hot or unknown. */
 export const VERDICT_DWELL_MS = 15 * 60_000;
+/**
+ * A dry span that starts within this time is Too hot whatever the resets (operator decision
+ * D-17, 2026-12-14); one that starts later and after the engine's next weekly reset is Tight.
+ */
+export const HOT_WITHIN_MS = 24 * HOUR_MS;
 
 /** One stored reading of a window: when, how much, and which window (its reset). */
 export interface UsageRow {
@@ -522,6 +527,21 @@ export function rawPaceVerdict(m: PaceMetrics): PaceVerdict {
 }
 
 /**
+ * Too hot or Tight (operator decision D-17, 2026-12-14). The hysteresis decides whether the pool
+ * runs dry at all (`hot` in `paceVerdict`); this decides whether the operator has to act on it.
+ * Too hot: the first dry span starts within 24 h, or before the engine's next weekly reset (the
+ * earliest current reset of a counted account, so no account has refilled before the pool runs
+ * out). Tight: it starts later, after at least one account has refilled; the next readings may
+ * still dissolve it. A hot verdict held by the hysteresis with no dry span left is Tight.
+ */
+export function splitHot(verdict: PaceVerdict, firstDryFrom: number | null, nextResetAt: number | null, now: number): PaceVerdict {
+  if (verdict !== 'hot' && verdict !== 'tight') return verdict;
+  if (firstDryFrom === null) return 'tight';
+  if (firstDryFrom - now <= HOT_WITHIN_MS) return 'hot';
+  return nextResetAt !== null && firstDryFrom < nextResetAt ? 'hot' : 'tight';
+}
+
+/**
  * The displayed verdict with hysteresis. Escalation to hot is immediate and
  * hot is left only once nothing runs dry and demand is back below 95 % of the
  * ceiling; room is entered at max(10 points, 10 % of capacity) and left below
@@ -535,6 +555,8 @@ export function paceVerdict(
 ): { verdict: PaceVerdict; raw_verdict: PaceVerdict; since: string } {
   const raw = rawPaceVerdict(m);
   let candidate = raw;
+  // Tight is hot that is not urgent yet: the same hysteresis holds it.
+  if (previous?.verdict === 'tight') previous = { ...previous, verdict: 'hot' };
   if (previous && raw !== 'unknown' && raw !== 'hot') {
     if (previous.verdict === 'hot') {
       const cooled = m.dryHours <= 1e-6 && m.demand !== null && m.ceiling !== null && m.demand <= 0.95 * m.ceiling;
@@ -581,6 +603,7 @@ function listText(items: string[]): string {
 const VERDICT_WORDS: Record<PaceVerdict, string> = {
   room: 'Room to spare',
   on_course: 'On course',
+  tight: 'Tight',
   hot: 'Too hot',
   unknown: 'Usage unavailable',
 };
@@ -756,7 +779,18 @@ export function buildEnginePace(input: PaceInput, previous: PreviousVerdict | nu
     dryHours: result?.dryHours ?? 0,
     ceiling: band?.ceiling ?? null,
   };
-  const verdict = paceVerdict(metrics, previous, now);
+  const held = paceVerdict(metrics, previous, now);
+  // Too hot or Tight: when the first dry span starts, against the engine's next weekly reset.
+  const firstDry = result?.dry[0]?.from ?? null;
+  const nextReset = sim.length ? Math.min(...sim.map((s) => s.resetAt)) : null;
+  let shown = splitHot(held.verdict, firstDry, nextReset, now);
+  // Too hot steps down to Tight only after the dwell, as every other step down does.
+  if (shown === 'tight' && previous?.verdict === 'hot' && now - (parse(previous.since) ?? now) < VERDICT_DWELL_MS) shown = 'hot';
+  const verdict = {
+    verdict: shown,
+    raw_verdict: splitHot(held.raw_verdict, firstDry, nextReset, now),
+    since: previous && previous.verdict === shown ? previous.since : iso(now),
+  };
 
   const accounts: PaceAccount[] = counted.map((c) => {
     const base = {
@@ -886,6 +920,26 @@ function fewerText(over: number, perAgent: number | null): string {
   return `, about ${span} fewer agent${hi === 1 ? '' : 's'}`;
 }
 
+/**
+ * The action of a dry forecast, for the always-visible line: the agents to stop when the per-agent
+ * rate is known, else "add an account". `withBankedAction` puts a banked-reset advice first.
+ */
+function actionText(over: number, ceiling: number, perAgent: number | null): string {
+  if (perAgent !== null && over > 0) {
+    const x = over / perAgent;
+    const lo = Math.floor(x);
+    const hi = Math.ceil(x);
+    if (hi >= 1) return `Run about ${lo >= 1 && lo !== hi ? `${lo}-${hi}` : hi} fewer agent${hi === 1 ? '' : 's'}.`;
+  }
+  return over > 0 || ceiling <= 0 ? 'Add an account or run fewer agents.' : `Stay below ${rateText(ceiling)} points/h.`;
+}
+
+/** A banked reset worth spending now or in a window is the first action of a dry forecast (D-17). */
+export function withBankedAction(pace: EnginePace, bankedLine: string | null | undefined): EnginePace {
+  if (!bankedLine || (pace.verdict !== 'hot' && pace.verdict !== 'tight')) return pace;
+  return { ...pace, text: { ...pace.text, action: `Banked reset: ${bankedLine}` } };
+}
+
 export function paceText(p: Omit<EnginePace, 'text'>, ctx: TextContext): PaceText {
   const now = Date.parse(p.computed_at);
   const word = VERDICT_WORDS[p.verdict];
@@ -944,6 +998,7 @@ export function paceText(p: Omit<EnginePace, 'text'>, ctx: TextContext): PaceTex
       line: `${word}: ${why}`,
       statusline: 'pool ?',
       right_now,
+      action: null,
     };
   }
   const band = p.band;
@@ -954,26 +1009,40 @@ export function paceText(p: Omit<EnginePace, 'text'>, ctx: TextContext): PaceTex
   const ceilingPart = (lead: string) =>
     `${lead} ${rateText(band.ceiling_per_hour)} points/h (${signedRate(band.ceiling_per_hour - D)}${agentsText(band.ceiling_per_hour - D, ctx.perAgent, false, false)})`;
 
-  if (p.verdict === 'hot') {
+  if (p.verdict === 'hot' || p.verdict === 'tight') {
     const first = p.dry[0];
-    const from = first ? Date.parse(first.from) : now;
-    const until = first ? Date.parse(first.until) : now;
-    const owner = ctx.resetOwner(until) ?? horizonOwner ?? 'the next account';
-    const when =
-      from <= now + 60_000
-        ? `the pool is dry now, until ${owner} resets in ${spanText(until - now)}`
-        : `the pool runs dry in ${spanText(from - now)}, until ${owner} resets ${spanText(until - from)} later`;
     const over = D - band.ceiling_per_hour;
     const advice =
       band.ceiling_per_hour > 0
         ? ` Stay below ${rateText(band.ceiling_per_hour)} points/h (${signedRate(-over)}${fewerText(over, ctx.perAgent)}).`
         : '';
+    const statusline = `pool ${p.verdict} ${compactRate(band.ceiling_per_hour - D)}/h`;
+    const action = actionText(over, band.ceiling_per_hour, ctx.perAgent);
+    if (!first) {
+      // Held by the hysteresis: nothing runs dry now, but demand is not yet back below the ceiling.
+      return {
+        headline: word,
+        sentence: `${word}${partial ? ' on the counted accounts' : ''}: at ${rateText(D)} points/h the pool only just lasts.${advice}${notCounted}`,
+        line: `${word} at ${rateText(D)}/h; stay below ${rateText(band.ceiling_per_hour)}/h`,
+        statusline,
+        right_now,
+        action,
+      };
+    }
+    const from = Date.parse(first.from);
+    const until = Date.parse(first.until);
+    const owner = ctx.resetOwner(until) ?? horizonOwner ?? 'the next account';
+    const when =
+      from <= now + 60_000
+        ? `the pool is dry now, until ${owner} resets in ${spanText(until - now)}`
+        : `the pool runs dry in ${spanText(from - now)}, until ${owner} resets ${spanText(until - from)} later`;
     return {
       headline: `${word}: dry in ${from <= now + 60_000 ? 'now' : spanText(from - now)}`,
       sentence: `${word}${partial ? ' on the counted accounts' : ''}: at ${rateText(D)} points/h ${when}.${advice}${notCounted}`,
       line: `${word} at ${rateText(D)}/h: dry in ${from <= now + 60_000 ? 'now' : spanText(from - now)}; stay below ${rateText(band.ceiling_per_hour)}/h`,
-      statusline: `pool hot ${compactRate(band.ceiling_per_hour - D)}/h`,
+      statusline,
       right_now,
+      action,
     };
   }
 
@@ -990,6 +1059,7 @@ export function paceText(p: Omit<EnginePace, 'text'>, ctx: TextContext): PaceTex
       line: `${word}: ${W} points expire unused at ${rateText(D)}/h; ${rateText(band.floor_per_hour)}-${rateText(band.ceiling_per_hour)}/h uses them`,
       statusline: `pool room ${compactRate(band.floor_per_hour - D)}/h`,
       right_now,
+      action: null,
     };
   }
   // On course.
@@ -1001,5 +1071,6 @@ export function paceText(p: Omit<EnginePace, 'text'>, ctx: TextContext): PaceTex
     line: `${word} at ${rateText(D)}/h; up to ${rateText(band.ceiling_per_hour)}/h fits`,
     statusline: 'pool on course',
     right_now,
+    action: null,
   };
 }
