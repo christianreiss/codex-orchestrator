@@ -50,6 +50,16 @@
     { "id": 6, "engine": "grok", "state": "enabled", "verification_state": "failed", "login_health": "rejected", "usage": { "short_used_percent": 99, "weekly_used_percent": 99 }, "pool": { "usable": false, "score": 99 }, "drain": null, "quota_policy": { "unlimited": false }, "banked_resets": { "grants": [{ "grant_key": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff", "state": "usable", "resets_left": 1, "ends_at": "2026-11-30T10:00:00.000Z", "advice": { "state": "use_now" } }] }, "early_reset": { "engine": "grok", "account_id": 6, "detected_at": "2026-11-29T13:00:00.000Z", "observed_at": "2026-11-29T13:00:00.000Z", "resets": [{ "window": "long", "before": 99, "after": 0, "scheduled_reset_at": "2026-12-05T00:00:00.000Z", "new_reset_at": null }] } },
     { "id": 7, "engine": "kimi", "state": "removing", "verification_state": "failed", "login_health": "rejected", "usage": { "short_used_percent": null, "weekly_used_percent": null }, "pool": { "usable": false, "score": null }, "drain": null, "quota_policy": { "unlimited": false } }
   ],
+  "without_action": {
+    "description": "Operator decision D-8: the same signals for a role that may read but not act on access requests, agents and the credential check (NEEDS_YOU_ACTION). Those become neutral notices in words, without tone, glyph or count; the other rows stay. Chatty offers no starter for a notice.",
+    "act": { "approvals": false, "agents": false, "runner": false },
+    "rows": ["freshStarts", "accounts", "resets", "stops", "wakes"],
+    "notices": [
+      { "id": "approvals", "text": "2 hosts are asking an operator for access", "href": "/hosts?insecure=1" },
+      { "id": "agents", "text": "6 agents are waiting for an operator", "href": "/agents" },
+      { "id": "runner", "text": "The credential check cannot run until an operator fixes it", "href": "/dashboard#runner" }
+    ]
+  },
   "expected": {
     "approvals": 2,
     "agents": 6,

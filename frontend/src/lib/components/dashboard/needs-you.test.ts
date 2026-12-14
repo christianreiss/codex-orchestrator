@@ -4,7 +4,7 @@ import type { RunnerStatus } from "../../api/runner";
 
 const needsYouModule: string = "./needs-you.ts";
 const runnerModule: string = "./runner-state.ts";
-const { needsYou, NEEDS_YOU_LIMIT } = (await import(needsYouModule)) as typeof import("./needs-you");
+const { needsYou, NEEDS_YOU_LIMIT, NEEDS_YOU_ACTION } = (await import(needsYouModule)) as typeof import("./needs-you");
 const { failedRunnerEngines, runnerToken } = (await import(runnerModule)) as typeof import("./runner-state");
 
 type Input = import("./needs-you").NeedsYouInput;
@@ -19,7 +19,7 @@ const quiet: Input = {
 
 describe("needs you", () => {
   it("says nothing is pending only once every readable signal answered", () => {
-    assert.deepEqual(needsYou(quiet), { rows: [], failed: [], denied: [], pending: false, calm: true });
+    assert.deepEqual(needsYou(quiet), { rows: [], notices: [], failed: [], denied: [], pending: false, calm: true });
     assert.equal(needsYou({ ...quiet, agents: { status: "pending" } }).calm, false);
     assert.equal(needsYou({ ...quiet, agents: { status: "pending" } }).pending, true);
     // A signal this operator may not read is neither counted nor missing.
@@ -96,6 +96,23 @@ describe("needs you", () => {
     assert.equal(unset.text, "The credential check is not configured: new credentials cannot be stored");
     assert.equal(unset.tone, "warning");
     assert.deepEqual(needsYou({ ...quiet, runner: ok("none") }).rows, []);
+  });
+
+  it("turns what this operator may not act on into a neutral notice, keeping the list calm (D-8)", () => {
+    const state = needsYou({ ...quiet, approvals: ok(1), agents: ok(2), accounts: ok({ attention: 1 }), act: { approvals: false, agents: false } });
+    assert.deepEqual(state.rows.map((row) => row.id), ["accounts"]);
+    assert.deepEqual(state.notices, [
+      { id: "approvals", text: "1 host is asking an operator for access", href: "/hosts?insecure=1" },
+      { id: "agents", text: "2 agents are waiting for an operator", href: "/agents" },
+    ]);
+    // Notices alone leave nothing that needs this operator.
+    const only = needsYou({ ...quiet, agents: ok(1), act: { agents: false } });
+    assert.equal(only.calm, true);
+    assert.deepEqual(only.rows, []);
+    assert.equal(only.notices[0]!.text, "1 agent is waiting for an operator");
+    assert.equal(needsYou({ ...quiet, runner: ok("unconfigured"), act: { runner: false } }).notices[0]!.text, "The credential check waits for an operator to set it up");
+    // Every signal names the capability that acts on it.
+    assert.deepEqual(Object.keys(NEEDS_YOU_ACTION).sort(), ["accounts", "agents", "approvals", "freshStarts", "resets", "runner", "stops", "wakes"]);
   });
 
   it("lists work waiting for a fresh-start approval and stuck wake-ups only when readable (D-12)", () => {

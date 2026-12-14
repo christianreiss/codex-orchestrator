@@ -12,6 +12,7 @@
  * Pure: no I/O here; the route gathers the rows with the operator's capabilities.
  */
 import { actionableRequestCount, type AccessRequestFacts } from '../access-request-rule.js';
+import type { Capability } from '../../security/capabilities.js';
 
 export type NeedsYouId = 'approvals' | 'agents' | 'freshStarts' | 'runner' | 'accounts' | 'resets' | 'stops' | 'wakes';
 export type Source<T> = { status: 'hidden' } | { status: 'error' } | { status: 'ok'; value: T };
@@ -30,6 +31,25 @@ export interface NeedsYouInput {
   freshStarts?: Source<number>;
   /** Wake-ups stuck until an operator acts (`scheduleNeedsOperator`, D-12). Absent: hidden. */
   wakes?: Source<number>;
+  /** Whether this operator may act on each signal (`NEEDS_YOU_ACTION`); `false` makes it a neutral notice (D-8). Absent: may act. */
+  act?: Partial<Record<NeedsYouId, boolean>>;
+}
+
+/** The capability that acts on each signal (D-8), as the console's needs-you.ts. */
+export const NEEDS_YOU_ACTION: Record<NeedsYouId, Capability> = {
+  approvals: 'hosts.activate_insecure',
+  agents: 'agent_portal.manage',
+  freshStarts: 'agent_messaging.manage',
+  runner: 'settings.manage',
+  accounts: 'auth.login',
+  resets: 'auth.login',
+  stops: 'agent_messaging.manage',
+  wakes: 'agent_messaging.manage',
+};
+export interface NeedsYouNotice {
+  id: NeedsYouId;
+  text: string;
+  href: string;
 }
 export type NeedsYouTone = 'danger' | 'warning' | 'info';
 export interface NeedsYouRow {
@@ -42,6 +62,8 @@ export interface NeedsYouRow {
 }
 export interface NeedsYouState {
   rows: NeedsYouRow[];
+  /** What waits on an operator who may act when this one may not (D-8): no starter, never counted. */
+  notices: NeedsYouNotice[];
   failed: { id: NeedsYouId; label: string }[];
   calm: boolean;
 }
@@ -128,10 +150,27 @@ function row(id: NeedsYouId, input: NeedsYouInput): NeedsYouRow | null {
   }
 }
 
+function noticeText(entry: NeedsYouRow): string {
+  const n = entry.count;
+  switch (entry.id) {
+    case 'approvals': return `${n} ${plural(n, 'host is', 'hosts are')} asking an operator for access`;
+    case 'agents': return `${n} ${plural(n, 'agent is', 'agents are')} waiting for an operator`;
+    case 'runner': return entry.tone === 'danger' ? 'The credential check cannot run until an operator fixes it' : 'The credential check waits for an operator to set it up';
+    case 'accounts': return `${n} account ${plural(n, 'sign-in waits', 'sign-ins wait')} for an operator`;
+    case 'resets': return `${n} banked ${plural(n, 'reset waits', 'resets wait')} for an operator to use ${plural(n, 'it', 'them')}`;
+    case 'stops': return `${n} ${plural(n, 'session stopped', 'sessions stopped')} at a usage limit ${plural(n, 'waits', 'wait')} for an operator`;
+    case 'freshStarts': return `${n} work ${plural(n, 'item waits', 'items wait')} for an operator's fresh-start approval`;
+    case 'wakes': return `${n} ${plural(n, 'wake-up waits', 'wake-ups wait')} for an operator`;
+  }
+}
+
 export function needsYou(input: NeedsYouInput): NeedsYouState {
-  const rows = ORDER.map((id) => row(id, input)).filter((r): r is NeedsYouRow => r !== null).slice(0, NEEDS_YOU_LIMIT);
+  const waiting = ORDER.map((id) => row(id, input)).filter((r): r is NeedsYouRow => r !== null);
+  const mayAct = (r: NeedsYouRow) => input.act?.[r.id] !== false;
+  const rows = waiting.filter(mayAct).slice(0, NEEDS_YOU_LIMIT);
+  const notices = waiting.filter((r) => !mayAct(r)).map((r) => ({ id: r.id, text: noticeText(r), href: r.href }));
   const failed = ORDER.filter((id) => sourceOf(input, id).status === 'error').map((id) => ({ id, label: SOURCE_LABEL[id] }));
-  return { rows, failed, calm: rows.length === 0 && failed.length === 0 };
+  return { rows, notices, failed, calm: rows.length === 0 && failed.length === 0 };
 }
 
 /**

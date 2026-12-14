@@ -309,7 +309,8 @@ test("the fleet strip asks only for what the operator may read", async ({ page }
 });
 
 test("a runner that cannot verify is named by its consequence, coloured by what it is, and never shown as a figure", async ({ page }) => {
-  const capabilities = ["settings.read", "auth.read_metadata", "admin.read"];
+  // settings.manage: an operator who can fix the runner gets its colour and its Needs-you row (D-8).
+  const capabilities = ["settings.read", "settings.manage", "auth.read_metadata", "admin.read"];
   const options: { capabilities: string[]; runner: unknown } = { capabilities, runner: { configured: false, ready: false, url: null, detail: "AUTH_RUNNER_URL is not set" } };
   await fixtures(page, providers(), options);
   const cell = page.getByTestId("health-runner");

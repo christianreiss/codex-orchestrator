@@ -957,6 +957,38 @@ test("Overview lists work waiting for a fresh-start approval and stuck wake-ups,
   await expect(page.locator("section").filter({ has: page.getByRole("heading", { name: "Needs you", level: 2 }) })).not.toContainText(/fresh-start|wake-up/);
 });
 
+test("a role that may read but not act gets neutral words on the Overview and no badge in the rail (D-8)", async ({ page }) => {
+  const soon = new Date(Date.now() + 600_000).toISOString();
+  const sessions = fixture("/admin/agent-sessions") as { sessions: Record<string, unknown>[] };
+  const asking = { ...sessions.sessions[0], liveness: "live", read_only: false, relay_ready: true,
+    needs_operator: { kind: "blocker", since: new Date().toISOString(), summary: "Needs a decision" } };
+  // The fleet operator's reads, without answering agents or approving access (agent_portal.manage, hosts.activate_insecure).
+  const capabilities = ["admin.read", "settings.read", "auth.read_metadata", "hosts.read", "agent_portal.read", "agent_messaging.read"];
+  await installFixtures(page, (path) => {
+    if (path === "/admin/auth/status") return { ...fixture(path), capabilities };
+    if (path === "/admin/insecure-approvals/pending") return { requests: [{ id: 7, host_id: 1, fqdn: "build-01.example.test", status: "pending", live: true, requested_at: new Date().toISOString(), expires_at: soon }] };
+    if (path === "/admin/agent-sessions") return { ...sessions, sessions: [asking] };
+    if (path === "/admin/runner") return { runner: { configured: false, ready: false, url: null, detail: "AUTH_RUNNER_URL is not set" } };
+  });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto("/admin/dashboard");
+  const notices = page.getByTestId("needs-you-notices");
+  await expect(notices.getByRole("link", { name: "1 host is asking an operator for access" })).toHaveAttribute("href", "/admin/hosts?insecure=1");
+  await expect(notices.getByRole("link", { name: "1 agent is waiting for an operator" })).toHaveAttribute("href", "/admin/agents");
+  await expect(notices.getByRole("link", { name: "The credential check waits for an operator to set it up" })).toBeVisible();
+  // No tone, no glyph, no count: the list is calm for this operator and the verdict says so.
+  await expect(notices.locator("svg")).toHaveCount(0);
+  await expect(page.getByRole("list", { name: "Needs you" })).toHaveCount(0);
+  await expect(page.getByText("Nothing needs you right now.")).toBeVisible();
+  await expect(page.getByTestId("verdict-lead")).not.toContainText(/\d/);
+  await expect(page.getByTestId("health-runner").getByTestId("state-word")).not.toHaveClass(/text-warning/);
+  // No call to action in the shell: no Agents badge, no access alert on another page.
+  await page.goto("/admin/hosts");
+  await expect(page.getByTestId("agents-nav-badge")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /^Access requests:/ })).toHaveCount(0);
+  await expect(page.getByText("Access check failed")).toHaveCount(0);
+});
+
 test("Overview names a signal it could not read instead of calling the fleet calm", async ({ page }) => {
   await page.route("**/admin/runner", (route) => route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ status: "error", message: "Runner proxy down" }) }));
   await page.goto("/admin/dashboard");

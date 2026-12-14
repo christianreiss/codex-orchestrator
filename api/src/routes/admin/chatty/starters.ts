@@ -24,6 +24,8 @@ import {
   startersCalm,
   pageStarters,
   runnerSignal,
+  NEEDS_YOU_ACTION,
+  type NeedsYouId,
   type NeedsYouInput,
   type Source,
 } from '../../../services/chatty/needs-you.js';
@@ -76,6 +78,8 @@ export function createStartersReader(ctx: RouteContext, log: FastifyRequest['log
       // Only for an operator who may release them (D-12), as on the Overview.
       freshStarts: await read(can('agent_messaging.read') && can('agent_messaging.manage'), async () => countNeedsFreshStart(ctx.db)),
       wakes: await read(can('agent_messaging.read') && can('agent_messaging.manage'), async () => (await new SchedulesService(ctx.db, ctx.keyring).list({ limit: 1 })).needs_operator),
+      // A starter is a call to action: only for what this operator may act on (D-8).
+      act: Object.fromEntries((Object.keys(NEEDS_YOU_ACTION) as NeedsYouId[]).map((id) => [id, can(NEEDS_YOU_ACTION[id])])),
     };
     const state = needsYou(sources);
     return {

@@ -229,7 +229,8 @@ The server evaluates the Overview's "Needs you" signals (access approvals, agent
 waiting, work waiting for a fresh-start approval, a credential check that cannot run,
 accounts whose login needs attention, banked resets the server advises using now or in
 their window, quota stops, wake-ups stuck until the operator acts; the fresh-start and
-wake-up rows need `agent_messaging.manage`, as on the Overview) with
+wake-up rows need `agent_messaging.manage`, as on the Overview; a signal the operator may read
+but not act on, `NEEDS_YOU_ACTION`, gets no starter, operator decision D-8) with
 the operator's own read
 capabilities and returns each non-zero row with the Overview's sentence, count and
 tone plus a question to send (`needs_you`); a signal the role cannot read is

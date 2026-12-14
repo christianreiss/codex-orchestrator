@@ -161,6 +161,14 @@
   {:else if list.pending && !list.rows.length}
     <p class="text-body-sm text-muted-foreground">Checking what needs you…</p>
   {/if}
+  {#if list.notices.length}
+    <!-- What waits on an operator with a capability this one lacks (D-8): plain words, no tone, glyph or count. -->
+    <ul class="mt-2 space-y-1 text-body-sm text-muted-foreground" aria-label="Waiting for another operator" data-testid="needs-you-notices">
+      {#each list.notices as notice (notice.id)}
+        <li><a href={resolve(notice.href.slice(1))} class="rounded-sm underline-offset-2 [overflow-wrap:anywhere] hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">{notice.text}</a></li>
+      {/each}
+    </ul>
+  {/if}
 </Section>
 
 <ConfirmDialog

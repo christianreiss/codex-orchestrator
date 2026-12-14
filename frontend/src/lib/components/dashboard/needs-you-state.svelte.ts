@@ -19,7 +19,7 @@ import { stuckWakeUpsQuery } from "#lib/api/schedules.ts";
 import { ApiError } from "#lib/api/client.ts";
 import { accountsSignal, agentsSignal, resetsSignal, runnerSignal } from "./needs-you-signals";
 import { actionableRequests } from "../hosts/access-requests";
-import { needsYou, type NeedsYouId, type NeedsYouState, type Source } from "./needs-you";
+import { NEEDS_YOU_ACTION, needsYou, type NeedsYouId, type NeedsYouState, type Source } from "./needs-you";
 
 export interface NeedsYouReads {
   readonly list: NeedsYouState;
@@ -76,6 +76,8 @@ export function createNeedsYou(): NeedsYouReads {
       stops: read(canReadStops, stops, (data) => data.actionable_count ?? data.open_count ?? 0),
       freshStarts: read(canRelease, messaging, (data) => data.needs_fresh_start ?? 0),
       wakes: read(canRelease, wakes, (data) => data.needs_operator ?? 0),
+      // What this operator may not act on is a neutral notice, never a count (D-8).
+      act: Object.fromEntries((Object.keys(NEEDS_YOU_ACTION) as NeedsYouId[]).map((id) => [id, auth.can(NEEDS_YOU_ACTION[id])])),
     }),
   );
 

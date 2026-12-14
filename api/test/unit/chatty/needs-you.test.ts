@@ -46,6 +46,14 @@ describe('Chatty starters: the Overview Needs-you rules on the server', () => {
     const starters = needsYouStarters(state);
     expect(starters.map((s) => [s.id, s.count, s.label])).toEqual(fixture.expected.rows.map((r) => [r.id, r.count, r.text]));
     for (const starter of starters) expect(starter.prompt).not.toMatch(/\b[a-z]+_[a-z_]+\b/);
+    // D-8: what this role may not act on is a notice, and Chatty offers no starter for it.
+    const limited = needsYou({
+      approvals: ok(approvals), agents: ok(agents), runner: ok(runner), accounts: ok(accounts), resets: ok(resets), stops: ok(fixture.stops),
+      freshStarts: ok(fixture.fresh_starts), wakes: ok(fixture.wakes), act: fixture.without_action.act,
+    });
+    expect(limited.rows.map((r) => r.id)).toEqual(fixture.without_action.rows);
+    expect(limited.notices).toEqual(fixture.without_action.notices);
+    expect(needsYouStarters(limited).map((s) => s.id)).toEqual(fixture.without_action.rows);
   });
 
   it('lists fresh-start approvals and stuck wake-ups like the Overview, and hides them when not readable (D-12)', () => {
@@ -68,7 +76,7 @@ describe('Chatty starters: the Overview Needs-you rules on the server', () => {
       approvals: ok(0), agents: ok(0), runner: ok('ready'),
       accounts: ok({ attention: 0, renew: null }), stops: ok(0),
     };
-    expect(needsYou(quiet)).toEqual({ rows: [], failed: [], calm: true });
+    expect(needsYou(quiet)).toEqual({ rows: [], notices: [], failed: [], calm: true });
     const partial = needsYou({ ...quiet, agents: { status: 'hidden' }, runner: { status: 'error' }, stops: ok(2) });
     expect(partial.rows.map((r) => r.id)).toEqual(['stops']);
     expect(partial.failed).toEqual([{ id: 'runner', label: 'the credential runner' }]);
@@ -96,7 +104,7 @@ describe('Chatty starters: the Overview Needs-you rules on the server', () => {
     // codex 1 is at 90 % and the only codex account: full, but nobody is waited on.
     const full = accountsSignal([fixture.accounts[0]], ['codex'], true, now);
     expect(full).toEqual({ attention: 0, renew: null, engine: null });
-    expect(needsYou({ ...emptyInput(), accounts: ok(full) })).toEqual({ rows: [], failed: [], calm: true });
+    expect(needsYou({ ...emptyInput(), accounts: ok(full) })).toEqual({ rows: [], notices: [], failed: [], calm: true });
     const grant = (advice?: string) => [{ engine: 'claude', banked_resets: { grants: [{ state: 'usable', resets_left: 1, ends_at: '2026-11-30T14:00:00.000Z', ...(advice ? { advice: { state: advice } } : {}) }] } }];
     // Ending tomorrow is no task by itself (D-11): only use_now and window count.
     expect(resetsSignal(grant(), ['claude'])).toEqual({ useNow: 0, inWindow: 0 });

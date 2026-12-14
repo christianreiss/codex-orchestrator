@@ -13,8 +13,14 @@
  * and stuck wake-ups are listed only for an operator who may release them
  * (operator decision D-12, 2026-12-14).
  *
+ * A signal this operator may read but not act on is no call to action: it
+ * becomes a neutral notice ("1 agent is waiting for an operator") without a
+ * tone, a glyph or a count, and the verdict does not count it (operator
+ * decision D-8, 2026-12-14). `act` names those signals.
+ *
  * Pure and import-free at runtime so `node --test` can load it.
  */
+import type { Capability } from "../../auth/capabilities";
 
 export type NeedsYouId = "approvals" | "agents" | "freshStarts" | "runner" | "accounts" | "resets" | "stops" | "wakes";
 
@@ -65,6 +71,34 @@ export interface NeedsYouInput {
    * their own configuration (`GET /admin/schedules` `needs_operator`). Absent: hidden.
    */
   wakes?: Source<number>;
+  /**
+   * Whether this operator may act on each signal (`NEEDS_YOU_ACTION`). `false`: a waiting signal
+   * becomes a neutral notice instead of a row. Absent: may act.
+   */
+  act?: Partial<Record<NeedsYouId, boolean>>;
+}
+
+/**
+ * The capability that acts on each signal (D-8): answering an access request, answering an agent,
+ * fixing the server's credential check, renewing a sign-in, using a banked reset, resuming a
+ * stopped session, approving a fresh start, repairing a wake-up.
+ */
+export const NEEDS_YOU_ACTION: Record<NeedsYouId, Capability> = {
+  approvals: "hosts.activate_insecure",
+  agents: "agent_portal.manage",
+  freshStarts: "agent_messaging.manage",
+  runner: "settings.manage",
+  accounts: "auth.login",
+  resets: "auth.login",
+  stops: "agent_messaging.manage",
+  wakes: "agent_messaging.manage",
+};
+
+/** A signal waiting on someone with a capability this operator lacks: words only, linking to its page. */
+export interface NeedsYouNotice {
+  id: NeedsYouId;
+  text: string;
+  href: string;
 }
 
 export type NeedsYouTone = "danger" | "warning" | "info";
@@ -83,6 +117,8 @@ export interface NeedsYouRow {
 
 export interface NeedsYouState {
   rows: NeedsYouRow[];
+  /** Signals waiting on an operator who may act, when this one may not (D-8): never counted. */
+  notices: NeedsYouNotice[];
   /** Signals that could not be read: named, never shown as zero. */
   failed: { id: NeedsYouId; label: string }[];
   /** Signals the server refused to this operator: named, never retried. */
@@ -180,12 +216,30 @@ function row(id: NeedsYouId, input: NeedsYouInput): NeedsYouRow | null {
   }
 }
 
+/** The neutral words for a signal this operator may read but not act on (D-8). */
+function noticeText(entry: NeedsYouRow): string {
+  const n = entry.count;
+  switch (entry.id) {
+    case "approvals": return `${n} ${plural(n, "host is", "hosts are")} asking an operator for access`;
+    case "agents": return `${n} ${plural(n, "agent is", "agents are")} waiting for an operator`;
+    case "runner": return entry.tone === "danger" ? "The credential check cannot run until an operator fixes it" : "The credential check waits for an operator to set it up";
+    case "accounts": return `${n} account ${plural(n, "sign-in waits", "sign-ins wait")} for an operator`;
+    case "resets": return `${n} banked ${plural(n, "reset waits", "resets wait")} for an operator to use ${plural(n, "it", "them")}`;
+    case "stops": return `${n} ${plural(n, "session stopped", "sessions stopped")} at a usage limit ${plural(n, "waits", "wait")} for an operator`;
+    case "freshStarts": return `${n} work ${plural(n, "item waits", "items wait")} for an operator's fresh-start approval`;
+    case "wakes": return `${n} ${plural(n, "wake-up waits", "wake-ups wait")} for an operator`;
+  }
+}
+
 export function needsYou(input: NeedsYouInput): NeedsYouState {
-  const rows = ORDER.map((id) => row(id, input)).filter((entry): entry is NeedsYouRow => entry !== null).slice(0, NEEDS_YOU_LIMIT);
+  const waiting = ORDER.map((id) => row(id, input)).filter((entry): entry is NeedsYouRow => entry !== null);
+  const mayAct = (entry: NeedsYouRow) => input.act?.[entry.id] !== false;
+  const rows = waiting.filter(mayAct).slice(0, NEEDS_YOU_LIMIT);
+  const notices = waiting.filter((entry) => !mayAct(entry)).map((entry) => ({ id: entry.id, text: noticeText(entry), href: entry.href }));
   const failed = ORDER.filter((id) => sourceOf(input, id).status === "error").map((id) => ({ id, label: SOURCE_LABEL[id] }));
   const denied = ORDER.filter((id) => sourceOf(input, id).status === "denied").map((id) => ({ id, label: SOURCE_LABEL[id] }))
     // accounts and resets share one read; name the refused read once.
     .filter((entry, _, all) => !(entry.id === "resets" && all.some((other) => other.id === "accounts")));
   const pending = ORDER.some((id) => sourceOf(input, id).status === "pending");
-  return { rows, failed, denied, pending, calm: rows.length === 0 && failed.length === 0 && denied.length === 0 && !pending };
+  return { rows, notices, failed, denied, pending, calm: rows.length === 0 && failed.length === 0 && denied.length === 0 && !pending };
 }

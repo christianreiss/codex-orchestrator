@@ -26,6 +26,7 @@
   import { enginePools } from "#lib/components/accounts/account-state.ts";
   import { accountCounts, agentCounts } from "./overview";
   import { runnerHealth } from "./runner-state";
+  import { NEEDS_YOU_ACTION } from "./needs-you";
 
   type Props = {
     /** Reads whose failure another region of the page already names with its Retry: the strip shows "—" for them and no second line. */
@@ -86,7 +87,9 @@
     if (canRunner) list.push(item(runner, { href: $fleet.known && !$fleet.enabled.length ? resolve("engines") : "#runner", testId: "health-runner" }, "credential check", (data) => {
       // Only whether the check service runs (D-9): each engine's result is on Accounts.
       const health = runnerHealth(data.runner ?? null);
-      return { word: RUNNER_WORD[health], tone: health === "unavailable" ? "danger" : health === "unconfigured" ? "warning" : "default" };
+      // Coloured only for an operator who can fix it (D-8); for the others the word alone says it.
+      const tone = !auth.can(NEEDS_YOU_ACTION.runner) ? "default" : health === "unavailable" ? "danger" : health === "unconfigured" ? "warning" : "default";
+      return { word: RUNNER_WORD[health], tone };
     }));
     return list;
   });
