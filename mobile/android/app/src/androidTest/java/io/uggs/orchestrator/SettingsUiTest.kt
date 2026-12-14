@@ -147,7 +147,8 @@ class SettingsUiTest {
     @Test fun dictationIsNotSetUpWhenTheServerNamesNoService() {
         openSettings()
         scrollTo("settings-dictation")
-        compose.onNodeWithText(context.getString(R.string.settings_dictation_not_configured)).assertExists()
+        // The status word is announced through its content description (the visible text is cleared from the merged tree).
+        compose.onNode(androidx.compose.ui.test.hasContentDescription(context.getString(R.string.settings_dictation_not_configured))).assertExists()
         compose.onNodeWithTag("settings-dictation-test").assertIsNotEnabled()
     }
 
