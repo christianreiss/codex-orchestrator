@@ -721,6 +721,22 @@ test("Overview lists what needs you, counted like the owning pages and linked to
   await expect(page.getByRole("dialog", { name: "Open access" })).toBeVisible();
 });
 
+test("Overview Refresh re-reads everything the page shows while live updates are off", async ({ page }) => {
+  // Live updates are off in these fixtures (`ws/info` disabled): Refresh is the only way the page gets current (OVERVIEW-15).
+  const reads = new Map<string, number>();
+  await installFixtures(page, (path) => { reads.set(path, (reads.get(path) ?? 0) + 1); return undefined; });
+  await page.goto("/admin/dashboard");
+  // Needs you (access requests, agents, stopped sessions), the notices (setup status) and the sections.
+  const paths = ["/admin/insecure-approvals/pending", "/admin/agent-sessions", "/admin/quota-stops", "/admin/setup/status", "/admin/overview", "/admin/accounts", "/admin/runner"];
+  await expect.poll(() => paths.filter((path) => !reads.get(path))).toEqual([]);
+  const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+  await expect(refresh).toBeEnabled();
+  await expect(page.getByText(/^Updated /).first()).toBeVisible();
+  const before = new Map(paths.map((path) => [path, reads.get(path)!]));
+  await refresh.click();
+  await expect.poll(() => paths.filter((path) => reads.get(path)! <= before.get(path)!)).toEqual([]);
+});
+
 test("the access box opens on its decision; its key hint shows only while the keys work", async ({ page }) => {
   const soon = new Date(Date.now() + 240_000).toISOString();
   await installFixtures(page, (path) => path === "/admin/insecure-approvals/pending"
