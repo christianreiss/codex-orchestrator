@@ -34,7 +34,11 @@ export const feedbackListSchema = z.object({
   version_state: z.enum(versionStates).optional(),
   review_state: z.enum(reviewStates).optional(),
   delivery_state: z.enum(deliveryStates).optional(),
-  status: z.enum(FEEDBACK_STATUSES).optional(),
+  // One status, or several comma-separated (`open,blocked`, the console's default view).
+  status: z.preprocess(
+    (value) => (typeof value === 'string' ? [...new Set(value.split(',').map((part) => part.trim()))] : value),
+    z.array(z.enum(FEEDBACK_STATUSES)).min(1).max(FEEDBACK_STATUSES.length),
+  ).optional(),
   type: z.enum(FEEDBACK_TYPES).optional(),
   component: z.string().trim().min(1).max(100).optional(),
   priority: z.enum(FEEDBACK_PRIORITIES).optional(),

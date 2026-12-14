@@ -205,11 +205,13 @@ export class FeedbackService {
     const args = parseFeedback(feedbackListSchema, input);
     await this.expire();
     const owner = ownerRuntimeFor(this.db);
-    if (args.status && !terminal(args.status)) {
+    // Active reports live in the owner snapshot; a closed status is read from the table.
+    const statuses = args.status;
+    if (statuses && !statuses.some(terminal)) {
       const snapshot = owner.state.snapshot(), priority = ['critical', 'high', 'normal', 'low'];
       const rows = snapshot.table('feedbackItems').all().filter(row => {
         const pipeline = snapshot.table('feedbackPipeline').get(row.id);
-        return (!args.status || row.status === args.status) && (!args.type || row.type === args.type) && (!args.component || row.component === args.component) && (!args.priority || row.priority === args.priority)
+        return (statuses as readonly string[]).includes(row.status) && (!args.type || row.type === args.type) && (!args.component || row.component === args.component) && (!args.priority || row.priority === args.priority)
           && (!args.version_state || pipeline?.versionState === args.version_state) && (!args.review_state || pipeline?.reviewState === args.review_state) && (!args.delivery_state || pipeline?.deliveryState === args.delivery_state)
           && (!args.query || row.title.toLowerCase().includes(args.query.toLowerCase()) || String(row.report.description ?? '').toLowerCase().includes(args.query.toLowerCase()));
       }).sort((a,b) => priority.indexOf(a.priority) - priority.indexOf(b.priority) || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)).slice(args.offset, args.offset + args.limit + 1);
@@ -222,7 +224,7 @@ export class FeedbackService {
           args.review_state ? eq(feedbackPipeline.reviewState, args.review_state) : undefined,
           args.delivery_state ? eq(feedbackPipeline.deliveryState, args.delivery_state) : undefined,
         ))) : undefined,
-      args.status ? eq(feedbackItems.status, args.status) : undefined,
+      statuses ? inArray(feedbackItems.status, statuses) : undefined,
       args.type ? eq(feedbackItems.type, args.type) : undefined,
       args.component ? eq(feedbackItems.component, args.component) : undefined,
       args.priority ? eq(feedbackItems.priority, args.priority) : undefined,

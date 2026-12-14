@@ -108,6 +108,21 @@ describe.skipIf(!handle)('central feedback with real MySQL', () => {
     expect((await service.list({ type: 'feature', query: 'telemetry' }, actor)).feedback.map((r) => r.id)).toEqual([critical.id]);
   });
 
+  it('lists several comma-separated statuses at once, from the snapshot or the table', async () => {
+    const open = await submit({ title: 'multi-status open' });
+    const blocked = await submit({ title: 'multi-status blocked' });
+    await service.update({ id: blocked.id, expected_version: 1, status: 'blocked', reason: 'needs a decision' }, admin);
+    const dismissed = await submit({ title: 'multi-status dismissed' });
+    await service.update({ id: dismissed.id, expected_version: 1, status: 'dismissed', reason: 'not ours' }, admin);
+    const listed = async (status: string) => (await service.list({ status, query: 'multi-status', limit: 100 }, admin)).feedback.map((r) => r.id).sort();
+    // The console's default view: open and blocked, both active, read from the owner snapshot.
+    expect(await listed('open,blocked')).toEqual([open.id, blocked.id].sort());
+    // A closed member switches to the table read and still honours every member.
+    expect(await listed('blocked,dismissed')).toEqual([blocked.id, dismissed.id].sort());
+    expect(await listed('blocked')).toEqual([blocked.id]);
+    await expect(service.list({ status: 'open,closed' }, admin)).rejects.toMatchObject({ status: 422 });
+  });
+
   it('grants only one of two concurrent claims, including on the same host', async () => {
     const row = await submit();
     const results = await Promise.allSettled([acquire(row.id), acquire(row.id)]);

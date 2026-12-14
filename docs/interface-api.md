@@ -6851,9 +6851,9 @@ Claims are exclusive, token-fenced and renewable for 30 minutes. Updates check t
 - `POST /admin/feedback/preflight` — `{title,component?}`; reads baked build identity and searches open/closed upstream issues. Does not publish or pass the gate.
 - `POST /admin/feedback/:id/recheck` — `{expected_version}` queues a User-mode review of this local report, or reconciliation of an uncertain publication. Old developer reports require this explicit selection before entering the pipeline.
 - `GET /admin/feedback/state` — activation state (default off).
-- `GET /admin/feedback/summary` — `{open, in_progress, blocked}` counts for the console's top-bar indicator; expired claims are released first.
+- `GET /admin/feedback/summary` — `{open, in_progress, blocked}` counts for the console's top-bar chips (`open` as information, `blocked` as the call to decide); expired claims are released first.
 - `POST /admin/feedback/state` — set `{enabled:boolean}`; dynamic agent guidance follows on sync.
-- `GET /admin/feedback` — filtered, paginated inbox; HTML navigation serves the SPA.
+- `GET /admin/feedback` — filtered, paginated inbox; HTML navigation serves the SPA. `status` takes one status or several comma-separated (`status=open,blocked`, the console's default view); an unknown member is a `422`. The MCP `feedback_list` tool advertises a single status.
 - `POST /admin/feedback` — idempotent report submission.
 - `GET /admin/feedback/:id` — original report, current claim/outcome and history.
 - `POST /admin/feedback/:id` — version-checked triage/comment/outcome update.
