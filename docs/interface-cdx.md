@@ -1022,12 +1022,22 @@ remain engine-specific: Codex lanes/profiles do not appear in Claude help.
 
 Interactive terminals at least 40 columns wide receive the responsive card in
 the console's order (`docs/terminal-design.md`): the verdict word (`Ready`,
-`Needs attention`, `Blocked`) with the one verdict sentence and its first next
-step in the first three lines; the host/model context; `Needs you` (what waits
-for the operator on this host, each item with its tone glyph and command, absent
-when nothing waits); `Quota`; `Activity`; and `System`, one line
+`Needs attention`, `Blocked`) and, in the first three lines, the first next
+step: `Needs you  1. × Sign in again: run cdx login` (the numbered list of what
+waits for the operator on this host, most blocking first, each item with its tone
+glyph and one command), or the verdict sentence when nothing waits; the
+host/model context; `Quota`; `Activity`; and `System`, one line
 (`✓ 6 checks passed · codex 0.144.1 · wrapper 0.8.0`) while every check passes
-and the full versions and health dots when one does not. Status is never colour-only (`✓`, `!`, `×`, and update arrows remain
+and the full versions and health dots when one does not. Only what the operator
+has to do is a warning: a sync that retries (`· config retries`), a wrapper or CLI
+update, pace and a hot or full quota window while another account has room, an
+open access window and a credential the server has not checked yet are plain
+information, never a Needs-you item, and leave the verdict at `Ready`. The
+verdict, `status=` and the command's exit status are computed from the Needs-you
+list alone, and one failure names one remedy (`doctor`, never `doctor` and
+`sync` for the same fault). The fleet's verdict on the canonical credential
+(`versions.runner_state`) is a console fact: the card shows no `runner` dot.
+Status is never colour-only (`✓`, `!`, `×`, and update arrows remain
 meaningful with `NO_COLOR`). Redirects, dumb/narrow terminals, and `--minimal`
 use deterministic ASCII and include local-to-target versions. Dynamic API and
 error text is control-sequence stripped and width-bounded. Boot/status result
@@ -1098,16 +1108,16 @@ On a truecolor terminal (inside tmux only with its
 RGB/`Tc` feature, the launchpad's rule) the boot and status card wears a
 neutral frame whose left rule and prefix carry the engine's persona colour.
 Section labels are sentence case on a quiet rule; quota bars are coloured by
-consequence (room left is the primary blue, a hot window the warning colour,
-the limit the failure colour) with eighth-block precision, a bright `┃` pace
-marker, the stretch ahead of the pace in the warning colour and the forecast at
-reset as a faint `░` ghost up to the projected percentage (a failure-coloured
-`▸` at the end when it passes 100 %). Warnings carry a coloured `▌` stripe and
+consequence (room left is the primary blue at every level; only a window at its
+limit while no account has room, which blocks the launch, is the failure colour;
+a full window says `at limit` in words) with eighth-block precision, a bright `┃`
+pace marker and the forecast at reset as a faint `░` ghost up to the projected
+percentage. Warnings carry a coloured `▌` stripe and
 keep their `!`/`×` symbol. Visible widths, line counts and text are identical
 to the plain card; 256/16 colours, tmux without RGB, `NO_COLOR`, ASCII, `dumb`,
-redirects and `--minimal` keep the plain card. On 16-colour terminals Kimi's
-prefix uses the text colour: no fourth slot reaches 4.5:1 beside the status
-colours. An interactive launch (not
+redirects and `--minimal` keep the plain card. On 16-colour terminals Grok's
+and Kimi's prefixes use the text colour: no further slot reaches 4.5:1 beside
+the status colours. An interactive launch (not
 `status`) whose stdin and stderr are terminals, with a card shorter than the
 terminal, plays a ~250 ms warp-in: the
 card appears on its own lines, lit by a diagonal sweep, and ends byte-identical
@@ -1117,21 +1127,25 @@ the warp-in off.
 
 The compact form (`--minimal`, pipes) keeps one record per physical line and
 its keys; only the order and the words moved with the card. After the
-`<prefix> | status=… | …` header come `result | …` (the verdict sentence),
-`needs you | …` (one record per item not already a `warning |` record), the
-`quota`, `account` and `pace` records, `activity | …`, `communicator | …`,
-`health | …`, then `warning`, `notice` and `blocked` records and `path | …`.
-`status=` keeps its stable values `ready`, `attention` and `blocked`; the rich
-card's words are `Ready`, `Needs attention` and `Blocked`.
+`<prefix> | status=… | …` header come `result | …` (the verdict sentence: the
+first Needs-you item, or the ready sentence), `needs_you | …` (one record per
+item not already a `warning |` record), the `quota`, `account` and `pace`
+records, `activity | …`, `communicator | …`, `health | …`, then `warning`,
+`notice` and `blocked` records and `path | …`. `status=` keeps its stable values
+`ready`, `attention` and `blocked` and follows the Needs-you list; a near-quota
+note is a `notice |` record, a sync that retries reads `<check>=retries`, and
+`health |` has no `runner=` field. The rich card's words are `Ready`,
+`Needs attention` and `Blocked`.
 
 `cxx agent list` prints the raw server answer as JSON when stdout is not a
 terminal or `--json` is given. At a terminal it prints a verdict-first summary
 (`3 agents: 1 working · 1 ready · 1 offline`) and one row per agent, whose state
 word is the shared contract's (`docs/contracts/agent-states.json`: Working,
-Ready, Busy · messages wait, Paused, Sleeping, Offline, Ended). An address
-presence maps `listening` to Ready, `online` to Busy · messages wait,
-`resumable` to Ended, `offline` to Offline and `disabled` to Paused; an agent
-reporting work is Working; any code the table does not know reads Unknown.
+Ready, Busy · messages wait, Paused, Sleeping, Offline, Ended). Only a
+presence that means one contract state maps onto it: `listening` is Ready,
+`listening` or `online` with `accepted_work` is Working, `resumable` is Ended and
+`offline` is Offline. `online` without work (Busy or Paused, the row cannot say
+which), `disabled` and any unknown code keep their raw code instead of a guess.
 
 Suppressed boot screens skip the native CLI version subprocess used solely for
 presentation. Auth, quota, config, skills, and update policy still run; visible
@@ -1145,7 +1159,8 @@ and inspects the parsed managed MCP table (`mcp_servers.cdx` or the legacy
 `mcp_servers.codex-orchestrator`); matching text in malformed TOML is not green.
 
 Quota rows derive their window labels from the provider's `limit_seconds`
-(`5h`, `weekly`, or the corresponding day/hour/minute duration), preserve a
+(`5h`, `weekly`, or the corresponding day/hour/minute duration; the card spells
+them `5-hour` and `Weekly` like the console, compact output keeps the keys), preserve a
 real `0%` reading, and make warning/block copy say `reset unknown` when the
 provider supplies no reset.
 Cached reset countdowns age from `fetched_at`, with an absolute `reset_at`
@@ -1459,7 +1474,7 @@ participate in these leases and is the explicit coordination boundary.
 ## Startup sequence
 
 1. Load the signed config; refuse to proceed if the Ed25519 signature is invalid. `status`/`doctor` use the structured blocked report described above; other commands exit 2 with a concise sanitized error. A config past its `expires_at` (30 days after it was baked) is instead recovered in place: its signature is still valid, so the wrapper refetches with its own `orchestrator.base_url`/`api_key`, persists the replacement, reloads, and reports `signed config had expired; refreshed it from the orchestrator`. Expiry is checked only for the on-disk config, never for freshly fetched bytes, so a skewed host clock cannot refuse its own replacement. Immediately after the config loads (bounded to 150 ms), the wrapper reconciles its own `cdx -> cxx` alias and publishes `cxx` under its bare name into the PATH directory that holds the alias when `cxx` does not already resolve — a legacy transition install keeps the artifact off `PATH`, where the managed `cxx-agent` MCP command could not find it; an existing regular file of that name is never replaced. When `host.browseros_mcp_enabled=true`, the startup context shows a BrowserOS chip and synced `config.toml` contains the local BrowserOS HTTP MCP server entry.
-2. `flock` on `$XDG_RUNTIME_DIR/cdx.lock` (or `/tmp/cdx-<uid>.lock`) to enforce single-instance per host, then run the FQDN guard before any sync (`CODEX_ALLOW_FQDN_MISMATCH=1` is the explicit override). If the lock is held, the wrapper enters sync-paused mode for managed AGENTS/config/skills writes and wrapper/engine updates, and surfaces neutral `SYNC PAUSED` on the boot screen without hiding API/auth/runner health. It is normal contention that needs no operator action; warning colour is reserved for actionable conditions. The pause explanation appears once in SYSTEM; a distinct result/error still receives the normal footer. Auth remains active but follows the full replacement gate: materialize only verified canonical auth, preserve a newer usable local generation, require definitive-rejection authority for an older verified repair, and compare-and-swap against the request generation plus active-child lease. An absent or structurally unusable native auth file suppresses its cached digest and candidate, forcing canonical repair even during a sync-paused run; only the server's insecure-host window policy may block that repair. The explicit `--allow-concurrent-sync` escape hatch allows normal managed writes without the run lock and is visibly announced. The `cdx` lock is independent from `clx.lock`; Codex and Claude sessions must not pause each other's managed sync.
+2. `flock` on `$XDG_RUNTIME_DIR/cdx.lock` (or `/tmp/cdx-<uid>.lock`) to enforce single-instance per host, then run the FQDN guard before any sync (`CODEX_ALLOW_FQDN_MISMATCH=1` is the explicit override). If the lock is held, the wrapper enters sync-paused mode for managed AGENTS/config/skills writes and wrapper/engine updates, and surfaces neutral `SYNC PAUSED` on the boot screen without hiding API/auth health. It is normal contention that needs no operator action; warning colour is reserved for actionable conditions. The pause explanation appears once in SYSTEM; a distinct result/error still receives the normal footer. Auth remains active but follows the full replacement gate: materialize only verified canonical auth, preserve a newer usable local generation, require definitive-rejection authority for an older verified repair, and compare-and-swap against the request generation plus active-child lease. An absent or structurally unusable native auth file suppresses its cached digest and candidate, forcing canonical repair even during a sync-paused run; only the server's insecure-host window policy may block that repair. The explicit `--allow-concurrent-sync` escape hatch allows normal managed writes without the run lock and is visibly announced. The `cdx` lock is independent from `clx.lock`; Codex and Claude sessions must not pause each other's managed sync.
 3. Bundle sync (`POST /sync/bootstrap` with `include_auth=true`, `home`, `username`, AGENTS+config digests, and an optional `auth_candidate`) — auth + AGENTS + config in one round-trip. When a candidate is present, its auth/intent transaction remains locked across the bounded bundle request; an already committed same-generation logout omits it, while a distinct login clears old intent only after `auth_stored`/equivalent acceptance. Resource envelopes are unwrapped before local writes, so effective `CODEX_HOME/AGENTS.md` contains only the served `content` body and `CODEX_HOME/config.toml` the served body followed by the user's own MCP servers (see "Locally added MCP servers"). The `config` digest sent is the server text's digest while the file is unchanged since the last merge. There is no per-resource fallback: a 404/405/501 from the bundle endpoint is a visible, retryable sync failure like any other bundle error.
 4. Pass the bundle response through the typed decision matrix (`internal/orchestrator/auth_decide.go`). Handles `valid`, `outdated`, `updated`, `unchanged`, `missing`, `upload_required`, `disabled`, `invalid`, `insecure` (opens the in-place approval-pending box, 5 s refresh), `insecure-denied`, `concurrent`, and `offline` (uses cached `auth.json` within 24 h, or 7 d on secure hosts). Approval polling only repaints an interactive, non-dumb stderr with a measured width of at least 40 columns; other contexts fail immediately with guidance instead of hanging or emitting cursor controls. Every pointer to the console (approval box, refusals, IP-binding denial; all four wrappers) names this host's page, `<base_url>/admin/hosts/<id>` from the signed config, or "the Orchestrator console (Hosts, then this host)" when no config is loaded (`internal/consolelink`). Honours `versions.api_disabled` and `installation_id` mismatch as hard stops. A server `verification_state=failed` (the background runner worker reached ChatGPT and the canonical token did not authenticate) overrides any green digest status: the launch is refused with a re-login message and the boot-screen auth marker turns red. Startup does not wait on live runner verification; `/auth` and `/sync/bootstrap` expose the stored verdict but include canonical credential bytes only when it is `verified`. Pending/failed runner readbacks remain server-side quarantine and cannot be materialized. When ChatGPT quota metadata is available, the boot screen uses provider-duration labels, explicit unknown resets, the host-effective active lane, provider allow/limit flags, snapshot freshness, and a wrapped burn-rate projection. Current quota state can warn/block only for the active lane; projections remain advisory.
 4a. Interactive recovery: when credentials failed live verification, or are missing/upload-required with no usable recovery (including a definitively rejected candidate, or no local `auth.json` at all), interactive `cdx run` prompts before launch, runs `codex login` on acceptance, uploads the resulting effective `CODEX_HOME/auth.json` through `/auth command=store`, and re-runs the startup auth check. Launch proceeds only after the server accepts and verifies the new credentials. Non-interactive runs (cron, `--execute`) fail closed instead of opening a login flow. An unsafe runner rotation (`runner_updated_auth_invalid`) is also a hard stop even when the old local bytes still look usable.
@@ -1553,9 +1568,13 @@ TTYs, `TERM` is not `dumb`) opens a full-screen picker instead of printing usage
 Everywhere else (pipes, scripts, CI, no installed engine config) it prints usage
 on stderr and exits 2.
 
-- **Obsidian presentation.** Unicode terminals at 76 columns by
-  23 rows or larger show dark engine cards and directional connecting paths.
-  The compass draws no cursor: every card carries the key that
+- **Card presentation.** One card renderer serves every colour depth
+  (truecolor, 256 and 16 colours, `NO_COLOR`); there is no second skin. Unicode
+  terminals at 76 columns by 23 rows or larger (24 rows with four engines) show
+  dark engine cards and directional connecting paths under the sentence-case
+  title `cxx / launchpad`. The compass is a cross, so every card sits where its
+  arrow points: `↑` above the centre, `←` and `→` beside it, `↓` below. The
+  compass draws no cursor: every card carries the key that
   opens it (`←`, `→`, `↓`, `↑`; words in ASCII), and only the engine that
   `enter`, `c` and `r` start carries `↵` (dimmed when that engine cannot
   start). With at most two engines and enough height, each card hangs a faint
@@ -1565,51 +1584,28 @@ on stderr and exits 2.
   a tree whose trunk is lit down to the chosen model (`▸`), and effort bars rise
   with the level above the strip, lit up to the selected effort and flat beyond,
   so the choice reads without colour. One centred footer follows the cards: key chips (`enter`, `c`, `r`,
-  `d` in a grid, `q`), then the navigation keys, then the current notice; keys
-  that cannot act for the focused engine are dimmed. Smaller terminals and
-  ASCII/minimal output use a compact viewport with the same keys; its key row
+  `d` in a grid, `q`), then the navigation keys (in the cross's order, `↑` first),
+  then the current notice; keys that cannot act for the focused engine are dimmed
+  in the muted ink. A warning carries `!` and its words in every variant;
+  progress and confirmations are plain words. Smaller terminals and
+  ASCII/minimal output use a compact viewport with the same keys, listing the
+  engines top to bottom in the same order (`↑`, `←`, `→`, `↓`); its key row
   shortens labels before it drops them, so every key stays visible. Layout uses
   terminal cell widths and recalculates on resize without changing the selection.
+  Every text cell reads at 4.5:1 on its own background, and a coloured
+  launchpad paints one full canvas rectangle.
   Cached weekly usage is also drawn as a bar where space permits; stale/reset
   semantics remain unchanged, and the Grok card says `usage not reported`.
-  Color depth follows terminal capabilities. `NO_COLOR` keeps structural selection
-  markers without colors; minimal/ASCII output has no decorative animation.
-  Transitions last at most six frames (about 200 ms, 30 fps); the active top edge
-  has a slow traveling highlight while idle (at most 12 fps). Input, including
-  launch and cancellation, is handled immediately. `CXX_REDUCED_MOTION=1`
-  disables all selector animation without changing the layout. This variable is
-  local to the selector and is not part of the signed config or launch arguments.
-- **Nebula presentation.** When the colour profile Bubble Tea
-  detects is truecolor (24-bit; inside tmux only with its RGB/`Tc` feature) and
-  the terminal has at least 76 by 23 cells, the picker draws no boxes. Each
-  engine is a soft cloud in its colour, painted in half-block pixels over the
-  dark canvas; light filaments run from a centre star to each engine block; a
-  sparse star field fills the sky. The compass is literal here: Codex left,
-  Claude right, Grok below, Kimi Code above. Engine blocks show the same key
-  caps, `↵` target, choice, weekly bar and fleet default as the cards, and with
-  at most two engines the faint model tree below. Opening an engine pans the
-  camera in the arrow's direction (12 frames, about 400 ms, eased): the compass
-  slides out and fades, the chosen block and its cloud travel to the head of
-  the page, and the page slides in from the arrow's side. Every engine page has
-  one left-to-right layout: the `MODEL` tree with a lit trunk and a glowing band
-  under the chosen model, a filament to the `EFFORT` cloud on the right, whose
-  bars charge up after each change and whose glow grows hotter and brighter
-  with the level. `esc` pans back; input during a pan acts at once, so `enter`
-  launches mid-flight and `esc` reverses the flight. Idle motion is time-based:
-  the mist drifts and breathes in half-second steps, stars twinkle, light
-  pulses run along the filaments, the effort glow flickers (at most 6 Hz), and
-  after 30 seconds without a key the sky grows denser and the odd shooting star
-  crosses it; the next key ends this and still acts. Frames tick at 30 fps
-  while something moves and 12 fps otherwise; between idle frames about 2-3 %
-  of the cells change on average. Stars and streaks never draw over or beside
-  words. Title and footer stay in place throughout. 256- and 16-colour
-  terminals, `NO_COLOR`, minimal/ASCII output and smaller terminals keep the
-  cards or the compact viewport; `CXX_REDUCED_MOTION=1` keeps the nebula as a
-  still image and opens pages without a pan.
+  `NO_COLOR` keeps structural selection markers without colors; minimal/ASCII
+  output has no animation. The only motion is the reveal when a grid opens: at
+  most six frames (about 200 ms, 30 fps); nothing moves or redraws while idle.
+  Input, including launch and cancellation, is handled immediately.
+  `CXX_REDUCED_MOTION=1` disables the reveal without changing the layout. This
+  variable is local to the selector and is not part of the signed config or
+  launch arguments.
 - **Engines.** An engine appears when its own signed config verifies and assigns
   it. They sit on a compass in fixed order: Codex left (`←`), Claude right (`→`),
-  Grok below (`↓`), Kimi Code `↑` (above the centre in the nebula, lower right
-  on the cards), filtered to the engines present, so two engines use left and
+  Grok below (`↓`), Kimi Code above (`↑`), filtered to the engines present, so two engines use left and
   right. With one engine the compass is skipped. A fleet-suspended engine is not
   part of the fleet and is left out entirely (invoking its persona directly still
   explains the suspension); a Codex/Claude engine whose native CLI is missing is
@@ -1620,14 +1616,15 @@ on stderr and exits 2.
   account sync. Codex selects the weekly window by duration, not primary/secondary
   position; Claude uses its reported seven-day window. Readings retain the
   provider timestamp, show `stale` after 30 minutes, and become `week --` after
-  reset, on invalid/missing data, or for Grok. Fresh usage turns amber at 85% and
-  red at 100%. Zero is a measured value. The cache is scoped to the engine,
+  reset, on invalid/missing data, or for Grok. Usage resets by itself, so it is
+  information in the engine's colour at every level, said in words; it never
+  turns into a warning colour. Zero is a measured value. The cache is scoped to the engine,
   fleet, native home and last synced account, beside the account binding as
   `.cxx-account-<fleet-hash>.json.weekly.json` (0600). It stores usage and
   timestamps only. A new account lease may select a different account at launch;
   this notice is advisory and leaves existing quota enforcement unchanged.
 - **Model and effort.** Picking an engine animates a path into that engine's
-  grid (the nebula pans instead, see above). The card grid
+  grid. The card grid
   grows outward in the selected compass direction:
   the left grid and its effort branch extend left, the right grid extends right,
   and the bottom grid opens below a vertical stem. Labels remain readable and

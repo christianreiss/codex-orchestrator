@@ -384,7 +384,7 @@ Claude settings and MCP merges preserve unreadable or non-object user files and 
 | Subcommand | Purpose |
 |---|---|
 | `run` (default) | One Claude session; runs the full startup sequence first |
-| `status` / `--status` | Responsive local config + `/auth` round-trip (API, auth, and reported runner health) on stdout. Returned canonical credentials can seed/repair the local file but replace a fresher usable local login only when that exact candidate was definitively rejected and the canonical is verified; unreadable config/marker state and failed health return a structured non-zero report. |
+| `status` / `--status` | Responsive local config + `/auth` round-trip (API and auth health) on stdout. Returned canonical credentials can seed/repair the local file but replace a fresher usable local login only when that exact candidate was definitively rejected and the canonical is verified; unreadable config/marker state and failed health return a structured non-zero report. |
 | `doctor` / `--doctor` | Responsive self-diagnostic (config, paths, CLI, usable credentials, parsed settings/MCP state, HTTP reachability, latency, disk, cron) on stdout; an unreadable signed config is rendered as a blocked diagnostic instead of bypassing the terminal UI |
 | `login` (also `auth login`) | Sign in with Claude's own `auth login` inside the wrapper's auth journal, then upload the new credentials. Listed first in `--wrapper-help`; every wrapper hint names `clx login`. |
 | `auth-upload` | Stabilize and POST native `~/.claude/.credentials.json`; apply the authoritative response only if that native generation is still current |
@@ -497,7 +497,7 @@ failure remains non-fatal but changes the overall result to attention. In a
 concurrent launch, neutral `SYNC PAUSED` replaces the misleading read-only
 headline; normal contention needs no operator action and warning colour is
 reserved for actionable conditions. Managed content/update writes pause, auth
-freshness remains active, and the API/auth/runner health markers stay visible. The pause explanation appears
+freshness remains active, and the API/auth health markers stay visible. The pause explanation appears
 once in System; a distinct result/error still receives the normal footer.
 
 The context line shows the Claude launch model and effort. An explicit native
@@ -620,11 +620,8 @@ and inherited values are scrubbed at startup.
 
 `d` saves the selected model and persistent effort as the central Claude fleet default and stays in the selector. Session-only `max` is refused. Any active Claude-assigned host may save; host overrides retain precedence. See `docs/interface-cdx.md` for save states and offline behavior.
 
-The shared picker uses the Obsidian compass with dark cards, segmented effort
-controls and responsive small-terminal layouts; truecolor terminals get the
-nebula presentation instead (engine clouds,
-a camera pan into each engine's page, model tree beside effort bars); other
-terminals keep the cards. The same `CXX_REDUCED_MOTION=1`, `NO_COLOR` and
+The shared picker uses the compass cross with dark cards, segmented effort
+controls and responsive small-terminal layouts at every colour depth. The same `CXX_REDUCED_MOTION=1`, `NO_COLOR` and
 minimal-output behavior applies to all engines; see the presentation contract
 in `docs/interface-cdx.md`.
 
@@ -4149,6 +4146,5 @@ or reconnect does not reset the immediate-delivery budget.
 provider account, confirmed session name, model-policy rewrite, host daemon and
 communicator state render inside the card instead of as separate startup lines.
 
-A truecolor terminal shows this card in the launchpad's nebula
-skin, and an interactive launch plays a short warp-in; both are described in
+A truecolor terminal shows this card in its truecolor skin, and an interactive launch plays a short warp-in; both are described in
 `docs/interface-cdx.md`, other terminals keep the plain card. The forecast ghost in the 5-hour and weekly bars comes from the statusline projection that already prints `~N% at reset`.
