@@ -3,7 +3,7 @@ title: Dashboard
 summary: The Overview page: Needs you, the fleet band, quota by engine, credential check and engine installs, plus refresh recovery.
 section: Admin workspace
 verified: 2026-12-04
-sources: api/src/routes/admin/overview/index.ts, api/src/routes/admin/setup/index.ts, api/src/services/setup-status.ts, api/src/services/setup-wizard.ts, api/src/services/chatgpt-usage.ts, api/src/services/dashboard-stats.ts, api/src/services/runner-proxy.ts, api/src/services/runner-validation.ts, api/src/db/schema.ts, frontend/src/routes/dashboard/+page.svelte, frontend/src/lib/components/dashboard/NeedsYou.svelte, frontend/src/lib/components/dashboard/needs-you.ts, frontend/src/lib/components/dashboard/OnboardingNotice.svelte, frontend/src/lib/api/setup.ts, frontend/src/lib/components/dashboard/FleetHealth.svelte, frontend/src/lib/components/dashboard/EngineQuota.svelte, frontend/src/lib/components/dashboard/overview.ts, frontend/src/lib/components/dashboard/account-usage.ts, frontend/src/lib/components/accounts/account-state.ts, api/src/services/account-switch.ts, frontend/src/lib/components/dashboard/EngineTable.svelte, frontend/src/lib/components/dashboard/RunnerStatus.svelte, frontend/src/lib/nav.ts, frontend/src/lib/api/overview.ts, frontend/src/lib/api/runner.ts
+sources: api/src/routes/admin/overview/index.ts, api/src/routes/admin/setup/index.ts, api/src/services/setup-status.ts, api/src/services/setup-wizard.ts, api/src/services/chatgpt-usage.ts, api/src/services/dashboard-stats.ts, api/src/services/runner-proxy.ts, api/src/services/runner-validation.ts, api/src/db/schema.ts, frontend/src/routes/dashboard/+page.svelte, frontend/src/lib/components/dashboard/NeedsYou.svelte, frontend/src/lib/components/dashboard/needs-you.ts, frontend/src/lib/components/dashboard/OnboardingNotice.svelte, frontend/src/lib/api/setup.ts, frontend/src/lib/components/dashboard/FleetStrip.svelte, frontend/src/lib/components/dashboard/EngineQuota.svelte, frontend/src/lib/components/dashboard/overview.ts, frontend/src/lib/components/dashboard/account-usage.ts, frontend/src/lib/components/accounts/account-state.ts, api/src/services/account-switch.ts, frontend/src/lib/components/dashboard/EngineTable.svelte, frontend/src/lib/components/dashboard/RunnerStatus.svelte, frontend/src/lib/nav.ts, frontend/src/lib/api/overview.ts, frontend/src/lib/api/runner.ts
 ---
 
 # Dashboard
@@ -18,7 +18,7 @@ Links from before the redesign still work: `?tab=runner` scrolls to Credential c
 
 ## Fleet
 
-One band of four cells, each answering one question and linking to its owner. A cell you lack the read capability for is left out; one still loading shows a placeholder, one that failed says so with **Retry** (never 0), and one whose refresh failed keeps its last figures with a note.
+One strip of four figures, after quota, each answering one question in ink and linking to its owner; what needs you is said once, above, in the verdict and Needs you. A figure you lack the read capability for is left out; one still loading shows a placeholder, one that failed shows “—” with one line naming it and **Retry** (never 0), and one whose refresh failed keeps its last value with a note.
 
 - **Hosts**: how many hosts are registered, how many are online now and how many are offline, and how many need attention by the Hosts page's own rule (links to `/hosts?status=attention`).
 - **Agents**: live agent sessions, how many of them are working a turn and how many are idle, and how many are waiting for your answer. With agent sessions switched off the cell says so and links to the setting.
@@ -133,7 +133,7 @@ Failed first loads show an error and a retry control rather than a successful ze
 - frontend/src/lib/components/dashboard/OnboardingNotice.svelte (setup resume notice)
 - frontend/src/lib/api/setup.ts (`setupStatusQuery`, wizard mutation, `invalidateSetup`)
 - api/src/services/setup-status.ts, api/src/services/setup-wizard.ts (checks, next actions, progress blob)
-- frontend/src/lib/components/dashboard/FleetHealth.svelte (fleet band)
+- frontend/src/lib/components/dashboard/FleetStrip.svelte (fleet strip)
 - frontend/src/lib/components/dashboard/EngineQuota.svelte, frontend/src/lib/components/dashboard/overview.ts, frontend/src/lib/components/dashboard/account-usage.ts (Quota by engine: `poolQuotaRows`, windows, resets, logins, pace headline)
 - frontend/src/lib/components/accounts/account-state.ts (`enginePools`, `poolResets`, `nearQuotaCounted`: the pool-aware near-quota rule)
 - api/src/services/account-switch.ts (`poolPosition`: the pool score shared with live switching and `GET /admin/accounts`)
