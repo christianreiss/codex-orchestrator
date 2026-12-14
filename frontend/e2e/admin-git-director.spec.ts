@@ -78,6 +78,9 @@ test('Merge requests first, linked views, search, details and operator decisions
  await expect(page.getByRole('dialog')).toContainText('Session ended');
  await page.keyboard.press('Escape');
  await page.getByRole('button',{name:'Worktrees',exact:true}).click();
+ // History rows name their requester too ("… Beate · codex"); wait until the
+ // Worktrees view has replaced them before picking the registration row.
+ await expect(page.getByRole('button',{name:/deny main Paths overlap/})).toHaveCount(0);
  await page.getByRole('button',{name:/Beate · codex/}).click();
  await expect(page.getByRole('dialog')).toContainText('Held while its session is connected');
  await expect(page.getByRole('dialog')).toContainText('Owner disconnected');
