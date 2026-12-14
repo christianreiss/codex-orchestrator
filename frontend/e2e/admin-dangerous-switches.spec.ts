@@ -30,7 +30,7 @@ test("API traffic: Off asks once and says the console stops; the open tab turns 
   await traffic.click();
   const ask = page.getByRole("dialog", { name: "Turn off all API traffic?" });
   await expect(ask).toContainText("This console and sign-in stop too.");
-  await expect(ask).toContainText("Keep this tab open");
+  await expect(ask).toContainText("Stay on this page");
   await ask.getByRole("button", { name: "Cancel" }).click();
   await expect(traffic).toBeChecked();
   expect(writes).toEqual([]);
@@ -38,13 +38,18 @@ test("API traffic: Off asks once and says the console stops; the open tab turns 
   await traffic.click();
   await ask.getByRole("button", { name: "Turn off API traffic" }).click();
   await expect.poll(() => writes.map((w) => w.body)).toEqual([{ disabled: true }]);
-  // Now every route but the switch's own answers 503, as the server's kill switch does.
+  // Now every request but the switch's own answers 503, code chunks included, as the server's kill switch does.
   await page.route("**/admin/**", (route) =>
-    new URL(route.request().url()).pathname === "/admin/api/state" || !route.request().headers().accept?.includes("application/json")
+    new URL(route.request().url()).pathname === "/admin/api/state"
       ? route.fallback()
       : route.fulfill({ status: 503, json: { status: "error", code: "api_disabled", message: "API disabled by administrator" } }));
   const off = page.getByRole("switch", { name: "API traffic: Off" });
   await expect(off).not.toBeChecked();
+  // A background session recheck (here: the tab becoming visible) fails with 503 and must not take the switch away.
+  const statusReads = page.waitForResponse((response) => new URL(response.url()).pathname === "/admin/auth/status");
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  expect((await statusReads).status()).toBe(503);
+  await expect(off).toBeEnabled();
   await off.click();
   await expect(ask).toHaveCount(0);
   await expect.poll(() => writes.map((w) => w.body)).toEqual([{ disabled: true }, { disabled: false }]);

@@ -23,7 +23,7 @@
     if (query.isError) return `Failed to load: ${query.error?.message ?? "unknown"}`;
     const state = on
       ? "Hosts, gateways, MCP and this console are answered."
-      : "Off: every route answers 503, this console and sign-in included. This switch still works in a tab that stayed open.";
+      : "Off: every route answers 503, this console and sign-in included. This switch still works on a page that stayed open.";
     return canManage ? state : `${state} ${missingCapabilityReason("settings.manage")}`;
   });
 
@@ -55,5 +55,5 @@
   onConfirm={() => gate.confirm(() => mutation.mutateAsync(true), "Could not turn off API traffic")}
   onClose={() => gate.cancel()}
 >
-  <p class="text-body-sm">Keep this tab open: the switch keeps working here, so you can turn traffic back on. Reloading, a new tab or signing in again gets an error page until traffic is on.</p>
+  <p class="text-body-sm">Stay on this page: the switch keeps working here, so you can turn traffic back on. Opening another page, reloading or signing in again gets an error until traffic is on.</p>
 </ConfirmDialog>

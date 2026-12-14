@@ -446,7 +446,7 @@ Admin routes:
 ## API Kill Switch
 - `POST /admin/api/state` stores `api_disabled` in `versions`.
 - Guard runs before route dispatch: when enabled, every path returns `503` except exact path `/admin/api/state`.
-- Practical effect: UI/API routes, `/auth`, `/versions`, `/mcp`, installer/seed routes are all blocked until `/admin/api/state` is toggled back. That includes the console's own files and sign-in, so only a session that is already signed in can turn traffic back on (the console switch keeps working in a tab that stayed open). The console asks before turning traffic off and labels the switch **API traffic: On/Off**. There is no installer command to turn it back on.
+- Practical effect: UI/API routes, `/auth`, `/versions`, `/mcp`, installer/seed routes are all blocked until `/admin/api/state` is toggled back. That includes the console's own files and sign-in, so only a session that is already signed in can turn traffic back on (the console switch keeps working on a page that stayed open; moving to another page loads code that is blocked too). The console asks before turning traffic off and labels the switch **API traffic: On/Off**. There is no installer command to turn it back on.
 
 ## Live Updates (WebSocket)
 - `GET /admin/ws/info` (admin-auth protected) returns:
