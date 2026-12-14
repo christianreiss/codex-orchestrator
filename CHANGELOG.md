@@ -22,8 +22,11 @@ Console, terminal and Android app now share one set of status words, glyphs (✓
   - The Chats/Graph toggle and Start agent sit beside the title.
 - **Accounts:** the pace forecast is folded under its verdict. A hot pace or a pending switch is no longer a warning.
 - **Wording:** "access request" and "open access" replace "temporary access" and "insecure window", and the policy is "Allow access requests". The access box opens with "Allow for 8 hours" focused.
-- **Colours:** Grok (`#78794E` / `#9B9931`) and Kimi (`#9C1C6B` / `#DF86BB`) are re-picked so that engines stay apart from warning and danger colours under colour-vision deficiency. A test checks the console, terminal and app against the contract.
-- **Touch targets:** 44 px on the key pages for touch input.
+- **Colours:** the engine colours are re-picked so that each stays apart from warning, danger, success, links and muted text under colour-vision deficiency: Codex `#007C8F` / `#3FC4DE`, Claude `#6F2E9E` / `#9D74FB`, Grok `#78775E` / `#9B9931`, Kimi `#9D155E` / `#CD79C2` (light / dark). A test checks the console, terminal and app against the contract.
+- **Quiet states:** near quota is plain muted text unless no account has room or the forecast runs out before the reset. Daemon readiness reads Ready, Busy or Unavailable, and only Unavailable is red. "Nothing needs you" has no tick. Delivery "waiting" and "retrying" are muted. One icon per tone across the console.
+- **Fewer duplicates:** Hosts and Agents show no verdict beside a failure alert. One "Run credential check" button with a menu per engine. A host not installed yet has one install action. Agents on a phone has one search and one "+". No pace for an engine without an account.
+- **Small screens:** no sideways scroll at 320 px with 200 % text; the tab bar becomes icons and the top bar keeps one row. Every standalone control has a 44 px target under touch input.
+- **Sign-in:** "sign-in" replaces "login" on every surface, and Hosts reads "Open access · 5h 0m". The access countdown comes from the request itself.
 - **Settings and API keys:**
   - The host-override count is plain text.
   - The Endpoints dot lights only when a provider key is missing or the subscription spends quota. Engine-off notices link to Engines.
@@ -87,6 +90,10 @@ Console, terminal and Android app now share one set of status words, glyphs (✓
   - The app uses the console's words and glyphs. Pairing says "pairing text" and hides it once pasted.
   - The engine colours follow the shared palette.
   - The chat composer keeps its height under a long question.
+  - Busy, Ready, open access and near quota are plain muted words, and host avatars use one neutral colour.
+  - When nothing needs you, Chats starts its rows right under the tabs and says so in the title bar, so a phone shows 10 rows again.
+  - On a tablet the first chat that needs you opens by itself, once per visit.
+  - An access request is allowed for 8 hours, as on the console.
 - **Terminal (cxx 0.9.257):**
   - The start card warns only when you must act. Things that fix themselves are information: a sync that retries, updates, pace, or a full window while another account has room. The verdict, `status=` and the exit code all follow the Needs you list.
   - Needs you is a numbered list of steps, and every failure names one command.
@@ -94,6 +101,9 @@ Console, terminal and Android app now share one set of status words, glyphs (✓
   - Quota windows read 5-hour, Weekly and Monthly. Persona colours match the console.
   - The launchpad is one card design at every colour depth: no nebula and no idle animation, a cross-shaped compass whose arrows point at their cards, and warnings with `!` and a word.
   - `cxx agent list` no longer guesses a state.
+  - Notices, updates and the quota prompt use only `✓ ! × ·` and words. The quota prompt is drawn on the card, so it reads on light and dark terminals.
+  - At 80×24 with four engines the launchpad shows the list instead of a clipped card. ↑ Kimi opens above the centre.
+  - The footer reads "SIGN-IN FAILED", and the runner is called the credential check.
 - **Compatibility:**
   - `--minimal` records are reordered. The key is `needs_you |` (was `needs you |`), a quota notice is a `notice |` record, `health |` has no `runner=`, and a retrying sync reads `config=retries`.
   - The Chatty Needs you no longer lists open access.
@@ -105,6 +115,8 @@ Console, terminal and Android app now share one set of status words, glyphs (✓
   - The host detail adds `auto_update_override` and `insecure_window_minutes`.
   - `GET /admin/insecure-approvals/pending` adds `needs_operator`.
   - `POST /admin/agent-sessions/{id}/prompts/{promptId}/answer` wakes a sleeping daemon session.
+  - API Chatty and `--minimal` prose say "sign-in"; account codes and record keys are unchanged.
+  - `docs/contracts/status-terms.json` adds `access.allow.default_minutes` (480).
 
 **Later the same day: server (1.0 logic audit, first fixes)**
 
