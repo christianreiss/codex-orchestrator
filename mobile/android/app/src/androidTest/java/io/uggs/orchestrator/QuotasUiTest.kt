@@ -207,7 +207,9 @@ class QuotasUiTest {
 
     @Test fun grokAndKimiWindowsAndMonthTotals() {
         openQuotas("quotas/accounts-grok-kimi.json")
-        waitForBadge("warning")
+        compose.waitForTag("engine:grok")
+        // Kimi is near quota: plain status, no tab badge (operator rule C1).
+        Assert.assertFalse("near quota raises no badge", badge("warning") || badge("error"))
         scrollTo("account:41")
         compose.onNodeWithTag("account:41").assert(hasDescription(str(R.string.quotas_window_period) + ", " + pct(37)))
         compose.onNodeWithTag("account:42").assert(hasText(context.getString(R.string.quotas_note_waiting), substring = true))
