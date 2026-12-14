@@ -15,7 +15,7 @@
   import type { NeedsYouId } from "./needs-you";
   import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
   import { createApproveInsecureMutation, createDenyInsecureMutation } from "#lib/api/insecure.ts";
-  import { ACCESS_ALLOW_LABEL, ACCESS_ALLOW_MINUTES } from "#lib/components/hosts/access-decision.ts";
+  import { ACCESS_ALLOW_LABEL, ACCESS_ALLOW_MINUTES, ACCESS_DENY_LABEL } from "#lib/components/hosts/access-decision.ts";
   import { overviewKeys } from "#lib/api/overview.ts";
   import { agentSessionKeys, sendMutation } from "#lib/api/agentSessions.ts";
   import { refusal, refusedOnArrival } from "#lib/components/agents/conversation-gate.ts";
@@ -99,7 +99,7 @@
                 </span>
                 <div class="mt-2 flex flex-wrap items-center gap-2" role="group" aria-label={`Answer the access request from ${asking.request.fqdn}`}>
                   <Button size="sm" class="pointer-coarse:min-h-11" disabled={acting !== null} onclick={allow}>{ACCESS_ALLOW_LABEL}</Button>
-                  <Button size="sm" variant="outline" class="pointer-coarse:min-h-11 pointer-coarse:min-w-11" disabled={acting !== null} onclick={() => (denyOpen = true)}>Deny access</Button>
+                  <Button size="sm" variant="outline" class="pointer-coarse:min-h-11 pointer-coarse:min-w-11" disabled={acting !== null} onclick={() => (denyOpen = true)}>{ACCESS_DENY_LABEL}</Button>
                   {#if acting}<span class="text-body-sm text-muted-foreground" role="status">{acting}</span>{/if}
                 </div>
               {:else if quick === "answer" && answer}
@@ -167,7 +167,7 @@
   bind:open={denyOpen}
   title={`Deny ${asking?.request.fqdn || "this host"}?`}
   description="The waiting request is refused and the host gets no credentials now. It has to ask again for access."
-  confirmLabel="Deny access"
+  confirmLabel={ACCESS_DENY_LABEL}
   destructive
   onConfirm={confirmDeny}
 />

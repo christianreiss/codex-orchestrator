@@ -18,7 +18,7 @@
     <string name="approval_duration_60_long">1 hour</string>
     <string name="approval_duration_480_long">8 hours</string>
     <string name="approval_allow">Allow for %s</string>
-    <string name="approval_deny">Deny</string>
+    <string name="approval_deny">Deny access</string>
     <string name="approval_reconnect">Reconnect to review</string>
     <string name="approval_reconnect_body">The request may have been answered elsewhere. The buttons work again once the app is online.</string>
     <string name="approval_checking">Checking the request…</string>

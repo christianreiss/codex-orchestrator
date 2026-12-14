@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
 const mod: string = "./access-decision.ts";
-const { ACCESS_ALLOW_MINUTES, ACCESS_ALLOW_LABEL, durationWords, requestSpanMs, remainingFraction, unansweredSentence } = (await import(mod)) as typeof import("./access-decision");
+const { ACCESS_ALLOW_MINUTES, ACCESS_ALLOW_LABEL, ACCESS_DENY_LABEL, durationWords, requestSpanMs, remainingFraction, unansweredSentence } = (await import(mod)) as typeof import("./access-decision");
 
 describe("one access decision default (P1-10)", () => {
   it("is the contract's 480 minutes, said as 8 hours", () => {
@@ -11,6 +11,8 @@ describe("one access decision default (P1-10)", () => {
     assert.equal(contract.groups.access.allow.default_minutes, 480);
     assert.equal(ACCESS_ALLOW_MINUTES, 480);
     assert.equal(ACCESS_ALLOW_LABEL, "Allow for 8 hours");
+    // The contract's `access.deny`: the console and the Android app say the same words.
+    assert.equal(ACCESS_DENY_LABEL, "Deny access");
   });
   it("says durations in words", () => {
     assert.deepEqual([60, 90, 45, 1, 480].map(durationWords), ["1 hour", "1 hour 30 minutes", "45 minutes", "1 minute", "8 hours"]);

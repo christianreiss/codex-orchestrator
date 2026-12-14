@@ -22,6 +22,9 @@ export function durationWords(minutes: number): string {
   return [hours, mins].filter(Boolean).join(" ") || "0 minutes";
 }
 
+/** "Deny access": the contract's `access.deny`, the same words on the console and the Android app. */
+export const ACCESS_DENY_LABEL: string = terms.groups.access.deny.en;
+
 /** "Allow for 8 hours". */
 export const ACCESS_ALLOW_LABEL = `Allow for ${durationWords(ACCESS_ALLOW_MINUTES)}`;
 

@@ -74,7 +74,9 @@ class GlossaryTest {
         assertEquals("Monatlich", value("values-de", "strings_quotas.xml", "quotas_window_monthly"))
         assertEquals("Allow for %s", value("values", "strings_approvals.xml", "approval_allow"))
         assertEquals("Zulassen für %s", value("values-de", "strings_approvals.xml", "approval_allow"))
-        assertEquals("Deny", value("values", "strings_approvals.xml", "approval_deny"))
-        assertEquals("Ablehnen", value("values-de", "strings_approvals.xml", "approval_deny"))
+        assertEquals("Deny access", value("values", "strings_approvals.xml", "approval_deny"))
+        assertEquals("Zugriff ablehnen", value("values-de", "strings_approvals.xml", "approval_deny"))
+        assertEquals("Deny access", value("values", "strings_push.xml", "push_action_deny"))
+        assertEquals("Zugriff ablehnen", value("values-de", "strings_push.xml", "push_action_deny"))
     }
 }
