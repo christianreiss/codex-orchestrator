@@ -4145,9 +4145,11 @@ hash in `identity_key`); a default label becomes the account e-mail.
   `session_bound`, `enroll`, `accounts`; no token material).
 
 **Distribution policy** (`versions` key `account_policy_<engine>`):
-`{mode: auto|manual, strategy: balanced|exhaust|reset_aware, spread: eng|normal|locker, soft_ceiling, hard_ceiling, min_dwell_minutes, pause: off|on, pause_after_seconds, pause_hold_seconds}`,
-default `auto`/`balanced`/`normal`/90/99/15 and `off`/120/90 (see *Pause rounds* below). The band words are 10, 20 and 30 percentage points. The
-score is `max(short, weekly)` used percent.
+`{mode: auto|manual, strategy: balanced|exhaust|reset_aware, spread: eng|normal|locker, soft_ceiling, hard_ceiling, min_dwell_minutes, pause: off|on, pause_after_seconds, pause_hold_seconds, use_up_before_reset_hours}`,
+default `auto`/`balanced`/`normal`/90/99/15, `off`/120/90 (see *Pause rounds* below) and 24. The band words are 10, 20 and 30 percentage points. The
+score is `max(short, weekly)` used percent. The console calls `soft_ceiling` "Prefer below" and `hard_ceiling`
+"Use up to" (D-19); the wire names are unchanged. `use_up_before_reset_hours` (whole hours, 0–72, 0 off) is read
+by `reset_aware` only. A stored policy from before it reads with 24.
 - `balanced`: launches take the least used account; a running scope moves once its account is more than
   the band above the least used one. At or above `soft_ceiling` it moves to the least
   used account below `soft_ceiling` (ties: fewer sessions, then the lower ID), band or not; with none
@@ -4160,6 +4162,14 @@ score is `max(short, weekly)` used percent.
   - Order: accounts below `soft_ceiling`, then those below `hard_ceiling`; inside each group the earliest
     weekly reset first, then the lower score, fewer sessions and the lower ID. With nothing below
     `hard_ceiling` a launch takes the least used account.
+  - Use up before the reset (`use_up_before_reset_hours`, operator decision 2026-12-14): an account whose
+    proven weekly reset (below) is at most that many hours away counts with the first group up to
+    `hard_ceiling`, so the soft ceiling does not hold it back and the earliest reset goes first. Example:
+    soft 95, hard 100; an account at 97 % resetting tomorrow takes the launch before one at 25 % that resets
+    in six days. At or above `hard_ceiling` it is still skipped. Launches take such an account at any room; a
+    running scope moves onto it (after the dwell, or at once when leaving an account at the soft ceiling)
+    only with at least 5 points of room below `hard_ceiling`, and a scope already on it stays there past the
+    soft ceiling. The 5-hour ranking (`rankDeadline`) does not count as a reset here.
   - 5-hour accounts (`rankDeadline`): an account whose newest reading has a 5-hour window can
     spend only one window's worth at a time, and an unused window is lost. Measured on a Claude Max account,
     a full 5-hour window is about 25 weekly points. While such an account is less than one window ahead of

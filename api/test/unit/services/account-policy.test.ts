@@ -193,7 +193,9 @@ describe('reset-aware strategy with a 5-hour account (operator report 2026-12-09
 });
 
 describe('reset-aware strategy (use expiring quota first)', () => {
-  const p = policy({ strategy: 'reset_aware' });
+  // These pin the walk through the soft and hard ceiling; the near-reset rule is off here and has
+  // its own tests below (its default of 24 h would lift Wednesday's soft ceiling).
+  const p = policy({ strategy: 'reset_aware', use_up_before_reset_hours: 0 });
   // Tuesday 10:00 UTC. Offsets are hours from then.
   const tuesday = Date.parse('2026-11-24T10:00:00Z');
   const inHours = (hours: number) => new Date(tuesday + hours * 3_600_000).toISOString();
@@ -219,7 +221,7 @@ describe('reset-aware strategy (use expiring quota first)', () => {
     expect(parseStoredPolicy(JSON.stringify({ strategy: 'reset_aware' }))).toMatchObject({ mode: 'auto', strategy: 'reset_aware', soft_ceiling: 90, hard_ceiling: 99 });
     const stored = { mode: 'auto', strategy: 'exhaust', spread: 'eng', soft_ceiling: 80, hard_ceiling: 95, min_dwell_minutes: 30 } as const;
     // A policy stored before pause rounds existed reads with pausing off.
-    expect(parseStoredPolicy(JSON.stringify(stored))).toEqual({ ...stored, pause: 'off', pause_after_seconds: 120, pause_hold_seconds: 90, spread_points: 10 });
+    expect(parseStoredPolicy(JSON.stringify(stored))).toEqual({ ...stored, pause: 'off', pause_after_seconds: 120, pause_hold_seconds: 90, use_up_before_reset_hours: 24, spread_points: 10 });
     expect(parseStoredPolicy(JSON.stringify({ ...stored, pause: 'on', pause_hold_seconds: 301 })).pause).toBe('off');
     expect(parseStoredPolicy(JSON.stringify({ ...stored, pause: 'on', pause_after_seconds: 0, pause_hold_seconds: 30 }))).toMatchObject({ pause: 'on', pause_after_seconds: 0, pause_hold_seconds: 30, strategy: 'exhaust' });
     expect(parseStoredPolicy(JSON.stringify({ ...DEFAULT_ACCOUNT_POLICY }))).toEqual({ ...DEFAULT_ACCOUNT_POLICY, spread_points: 20 });
@@ -578,10 +580,13 @@ describe('account drains in the distribution policy', () => {
         const spread = [c(1, 92, 92, 3), c(2, 10, 10, 1), c(3, 80, 80, 2)];
         expect(rebalanceMove(p, 1, spread, longAgo, now, 95), strategy).toMatchObject({ reason: 'drain', target: { id: 3 } });
       }
-      // No drain: the soft-ceiling move still goes to Private, the account below the soft ceiling.
-      expect(rebalanceMove(prod([]), 8, pool, longAgo, now, 100)).toMatchObject({ reason: 'policy', target: { id: 1 } });
+      // No drain: the soft-ceiling move goes to Cod, whose weekly reset is 11 h away, so its last
+      // 5 points are used before they expire (use_up_before_reset_hours, 2026-12-14); with that
+      // rule off it goes to Private, the account below the soft ceiling.
+      expect(rebalanceMove(prod([]), 8, pool, longAgo, now, 100)).toMatchObject({ reason: 'policy', target: { id: 9 } });
+      expect(rebalanceMove({ ...prod([]), use_up_before_reset_hours: 0 }, 8, pool, longAgo, now, 100)).toMatchObject({ reason: 'policy', target: { id: 1 } });
       // A drain without room (at its target) is no target: the strategy decides.
-      expect(rebalanceMove(prod([drain(9, { target_percent: 95 })]), 8, pool, longAgo, now, 100)).toMatchObject({ reason: 'policy', target: { id: 1 } });
+      expect(rebalanceMove({ ...prod([drain(9, { target_percent: 95 })]), use_up_before_reset_hours: 0 }, 8, pool, longAgo, now, 100)).toMatchObject({ reason: 'policy', target: { id: 1 } });
     });
 
     it('prefers the open drain only with room for a running scope, else the strategy pick (report 2026-12-09)', () => {
@@ -760,5 +765,57 @@ describe('quota reserve', () => {
     expect(r.action).toBe('pause');
     expect(r.message).toContain('80%');
     expect(r.message).not.toContain('100%');
+  });
+});
+
+describe('reset-aware: use up an account near its weekly reset (use_up_before_reset_hours)', () => {
+  // Production on 2026-12-14: soft 95, hard 100; ICS at 98 % and Buffies at 95 % reset tomorrow,
+  // Private at 25 % in 6 days. New work went to Private and the last points of the others expired.
+  const p = policy({ strategy: 'reset_aware', soft_ceiling: 95, hard_ceiling: 100 });
+  const at = (hours: number) => new Date(now + hours * 3_600_000).toISOString();
+  const a = (id: number, score: number | null, resetIn: number | null) => ({ ...acct(id, score), weeklyResetsAt: resetIn === null ? null : at(resetIn) });
+
+  it('defaults to 24 hours and accepts 0 to 72', () => {
+    expect(parseStoredPolicy(null).use_up_before_reset_hours).toBe(24);
+    expect(parseStoredPolicy(JSON.stringify({ use_up_before_reset_hours: 0 })).use_up_before_reset_hours).toBe(0);
+    expect(parseStoredPolicy(JSON.stringify({ use_up_before_reset_hours: 72 })).use_up_before_reset_hours).toBe(72);
+    // Out of range: the stored policy is unreadable and falls back to the default.
+    expect(parseStoredPolicy(JSON.stringify({ strategy: 'reset_aware', use_up_before_reset_hours: 73 })).strategy).toBe('balanced');
+  });
+
+  it('a launch takes the account at 97 % that resets within the window before a fresh one at 25 %', () => {
+    expect(selectForLaunch(p, [a(1, 25, 144), a(2, 97, 20)], p.hard_ceiling, now)?.id).toBe(2);
+    // Among such accounts the earliest reset goes first.
+    expect(selectForLaunch(p, [a(1, 25, 144), a(2, 97, 20), a(3, 96, 10)], p.hard_ceiling, now)?.id).toBe(3);
+    // Off, or outside the window: the soft ceiling holds it back as before.
+    expect(selectForLaunch({ ...p, use_up_before_reset_hours: 0 }, [a(1, 25, 144), a(2, 97, 20)], p.hard_ceiling, now)?.id).toBe(1);
+    expect(selectForLaunch(p, [a(1, 25, 144), a(2, 97, 30)], p.hard_ceiling, now)?.id).toBe(1);
+    expect(selectForLaunch({ ...p, use_up_before_reset_hours: 48 }, [a(1, 25, 144), a(2, 97, 30)], p.hard_ceiling, now)?.id).toBe(2);
+  });
+
+  it('an account at the hard ceiling is still skipped', () => {
+    expect(selectForLaunch(p, [a(1, 25, 144), a(2, 100, 20)], p.hard_ceiling, now)?.id).toBe(1);
+    expect(resetAwareOrder(p, [a(2, 100, 2), a(1, 25, 144)], now).map((x) => x.id)).toEqual([1, 2]);
+  });
+
+  it('only a proven weekly reset counts, never a missing or implausible one', () => {
+    expect(selectForLaunch(p, [a(1, 25, 144), a(2, 97, null)], p.hard_ceiling, now)?.id).toBe(1);
+    // A reset in the past is no deadline.
+    expect(selectForLaunch(p, [a(1, 25, 144), a(2, 97, -2)], p.hard_ceiling, now)?.id).toBe(1);
+  });
+
+  it('a running scope moves onto it once the dwell has passed', () => {
+    const justBound = new Date(now - 60_000).toISOString();
+    expect(rebalanceTarget(p, 1, [a(1, 25, 144), a(2, 95, 20)], longAgo, now)?.id).toBe(2);
+    expect(rebalanceTarget(p, 1, [a(1, 25, 144), a(2, 95, 20)], justBound, now)).toBeNull();
+    // Before the change the soft ceiling kept it out.
+    expect(rebalanceTarget({ ...p, use_up_before_reset_hours: 0 }, 1, [a(1, 25, 144), a(2, 95, 20)], longAgo, now)).toBeNull();
+    // Not onto a full account.
+    expect(rebalanceTarget(p, 1, [a(1, 25, 144), a(2, 100, 20)], longAgo, now)).toBeNull();
+  });
+
+  it('a scope on it stays there past the soft ceiling instead of moving to a later reset', () => {
+    expect(rebalanceTarget(p, 2, [a(1, 25, 144), a(2, 97, 20)], longAgo, now)).toBeNull();
+    expect(rebalanceTarget({ ...p, use_up_before_reset_hours: 0 }, 2, [a(1, 25, 144), a(2, 97, 20)], longAgo, now)?.id).toBe(1);
   });
 });

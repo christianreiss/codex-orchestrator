@@ -41,6 +41,9 @@ const policySchema = z
     pause: z.enum(['off', 'on']),
     pause_after_seconds: z.number().int().min(0).max(3600),
     pause_hold_seconds: z.number().int().min(30).max(300),
+    // Reset-aware only: an account whose proven weekly reset is this close is
+    // used up to the hard ceiling, the soft ceiling does not hold it back. 0: off.
+    use_up_before_reset_hours: z.number().int().min(0).max(72),
   })
   .strict()
   .refine((p) => p.hard_ceiling >= p.soft_ceiling, { message: 'hard_ceiling must be at least soft_ceiling' });
@@ -160,6 +163,7 @@ export const DEFAULT_ACCOUNT_POLICY: StoredAccountPolicy = {
   pause: 'off',
   pause_after_seconds: 120,
   pause_hold_seconds: 90,
+  use_up_before_reset_hours: 24,
 };
 
 export const accountPolicyKey = (engine: Engine) => `account_policy_${engine}`;
@@ -726,14 +730,47 @@ function drainPull(
   return drainOrder(targets, now)[0] ?? null;
 }
 
-/** 0: below the soft ceiling, 1: below the hard ceiling, 2: at or above it. */
-function ceilingTier(policy: AccountPolicy, score: number | null): 0 | 1 | 2 {
-  return effective(score) < policy.soft_ceiling ? 0 : effective(score) < policy.hard_ceiling ? 1 : 2;
+/**
+ * Whether the soft ceiling no longer holds an account back (reset-aware,
+ * operator decision 2026-12-14): its proven weekly reset (`weeklyDeadline`,
+ * never a guess or the 5-hour ranking) is within `use_up_before_reset_hours`.
+ * The quota above the soft ceiling would expire unused at that reset, and
+ * live switching at the limit moves the sessions on when it runs out.
+ */
+export function usesUpBeforeReset(policy: Pick<AccountPolicy, 'use_up_before_reset_hours'>, account: { weeklyResetsAt?: string | null }, now: number): boolean {
+  const hours = policy.use_up_before_reset_hours ?? 0;
+  if (hours <= 0) return false;
+  const deadline = weeklyDeadline(account.weeklyResetsAt, now);
+  return deadline !== null && deadline - now <= hours * 3_600_000;
+}
+
+/**
+ * An account past its soft ceiling that only `usesUpBeforeReset` keeps in the
+ * first group, with less than RESET_ROOM_POINTS left below the hard ceiling: a
+ * launch takes it, a running scope does not move onto it (the rebuilt cache
+ * is not worth a few points; operator report 2026-12-09).
+ */
+function thinNearReset(policy: AccountPolicy, account: Pick<Ranked, 'score' | 'weeklyResetsAt'>, now: number): boolean {
+  const score = effective(account.score);
+  return score >= policy.soft_ceiling && score > policy.hard_ceiling - RESET_ROOM_POINTS && usesUpBeforeReset(policy, account, now);
+}
+
+/**
+ * 0: below the soft ceiling, 1: below the hard ceiling, 2: at or above it. An
+ * account near its weekly reset (`usesUpBeforeReset`) is 0 up to the hard ceiling.
+ */
+function ceilingTier(policy: AccountPolicy, account: Pick<Ranked, 'score' | 'weeklyResetsAt'>, now: number): 0 | 1 | 2 {
+  const score = effective(account.score);
+  if (score >= policy.hard_ceiling) return 2;
+  return score < policy.soft_ceiling || usesUpBeforeReset(policy, account, now) ? 0 : 1;
 }
 
 /**
  * The reset-aware order: accounts below the soft ceiling first, then those
- * below the hard ceiling, each group by weekly reset, earliest first. This is
+ * below the hard ceiling, each group by weekly reset, earliest first. An
+ * account whose proven weekly reset is within `use_up_before_reset_hours`
+ * counts with the first group up to the hard ceiling (`ceilingTier`), so its
+ * last points go before they expire. This is
  * earliest-deadline-first, which leaves the least quota to expire whatever the
  * demand turns out to be; the needed burn rate (unused share / time left) only
  * describes the urgency, sorting by it would strand a small early remainder
@@ -743,7 +780,7 @@ function ceilingTier(policy: AccountPolicy, score: number | null): 0 | 1 | 2 {
  */
 export function resetAwareOrder<T extends Ranked>(policy: AccountPolicy, accounts: T[], now: number): T[] {
   const key = (a: T) => {
-    const tier = ceilingTier(policy, a.score);
+    const tier = ceilingTier(policy, a, now);
     return { tier, deadline: tier === 2 ? Infinity : (rankDeadline(a, now) ?? Infinity) };
   };
   return accounts
@@ -829,7 +866,11 @@ function preferredTarget<T extends Ranked>(
     if (open.length) return open[0];
     headroom = unspent(policy, headroom);
   }
-  if (resetAware(policy)) return resetAwareOrder(policy, headroom, now)[0];
+  if (resetAware(policy)) {
+    // A running scope skips an account used up near its reset that has only a few points left.
+    const order = resetAwareOrder(policy, headroom, now);
+    return order.find((a) => !thinNearReset(policy, a, now)) ?? order[0];
+  }
   if (exhausts(policy))
     return (
       [...headroom].sort((a, b) => a.id - b.id).find((a) => effective(a.score) < policy.soft_ceiling) ??
@@ -851,17 +892,20 @@ function resetAwareMove(
   others: PolicyCandidate[],
   now: number,
 ): PolicyCandidate | null {
-  const tier = ceilingTier(policy, current.score);
+  const tier = ceilingTier(policy, current, now);
   // The order's own deadline (`rankDeadline`), so a launch pick is also where a running scope settles.
   const currentDeadline = rankDeadline(current, now) ?? Infinity;
   for (const target of resetAwareOrder(policy, others, now)) {
-    const targetTier = ceilingTier(policy, target.score);
+    const targetTier = ceilingTier(policy, target, now);
     if (targetTier === 2 || targetTier > tier) return null;
+    // A running scope goes onto an account past its soft ceiling (near its reset) only with
+    // RESET_ROOM_POINTS left: a few points are not worth a rebuilt cache. Launches take them.
+    if (targetTier < tier && thinNearReset(policy, target, now)) continue;
     if (targetTier < tier) return target;
     const deadline = rankDeadline(target, now);
     // Sorted by deadline: no later entry of this tier has an earlier one.
     if (deadline === null || currentDeadline - deadline < RESET_LEAD_MS) return null;
-    const limit = tier === 0 ? policy.soft_ceiling : policy.hard_ceiling;
+    const limit = tier === 0 && !usesUpBeforeReset(policy, target, now) ? policy.soft_ceiling : policy.hard_ceiling;
     const reset = weeklyDeadline(target.weeklyResetsAt, now) ?? deadline;
     if (reset - now >= RESET_HORIZON_MS && effective(target.score) <= limit - RESET_ROOM_POINTS) return target;
   }
@@ -973,8 +1017,9 @@ function strategyTarget(
   // account and cannot bounce straight back (the old one is at the ceiling).
   const atSoft = currentScore >= policy.soft_ceiling;
   if (dwelling && !atSoft) return null;
+  // Reset-aware: an account near its weekly reset counts as below the soft ceiling (`ceilingTier`).
   const belowSoft = (t: PolicyCandidate | null): PolicyCandidate | null =>
-    t && effective(t.score) < policy.soft_ceiling && effective(t.score) < accountCeiling(policy, t.id, ceiling) ? t : null;
+    t && (effective(t.score) < policy.soft_ceiling || (resetAware(policy) && usesUpBeforeReset(policy, t, now))) && effective(t.score) < accountCeiling(policy, t.id, ceiling) ? t : null;
   if (policy.strategy === 'reset_aware') {
     const target = resetAwareMove(policy, current, others, now);
     return dwelling ? belowSoft(target) : target;

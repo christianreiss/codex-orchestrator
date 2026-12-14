@@ -24,7 +24,7 @@ import { createRunnerValidationService } from '../../../src/services/runner-vali
 import { createPooledAuthStoreService } from '../../../src/services/pooled-auth-store.js';
 import { ProviderAccountsService } from '../../../src/services/provider-accounts.js';
 import { setClaudeIdentityFetch } from '../../../src/services/claude-identity.js';
-import { writeAccountPolicy } from '../../../src/services/account-policy.js';
+import { readAccountPolicy, writeAccountPolicy } from '../../../src/services/account-policy.js';
 import { AccountSwitchService, SWITCH_STALE_READING_MS } from '../../../src/services/account-switch.js';
 import { CLAUDE_READING_HOLD_MS, ClaudeUsageService, forgetClaudeReadingConfirmations } from '../../../src/services/claude-usage.js';
 import type { RunnerClient } from '../../../src/services/runner-client.js';
@@ -572,6 +572,16 @@ describe.skipIf(!handle)('Claude account pool hardening on MySQL', () => {
       const audits = await rows('account.policy.updated');
       expect(audits).toHaveLength(1);
       expect(audits[0]).toMatchObject({ engine: 'claude', actor: 'op@example.com', before: { mode: 'auto' }, after: { mode: 'manual' } });
+    });
+
+    it('stores the use-up window before a weekly reset, defaults it to 24 and refuses one past 72', async () => {
+      expect((await readAccountPolicy(owned, 'claude')).use_up_before_reset_hours).toBe(24);
+      const written = await writeAccountPolicy(owned, 'claude', { strategy: 'reset_aware', use_up_before_reset_hours: 6 }, 'op@example.com');
+      expect(written).toMatchObject({ strategy: 'reset_aware', use_up_before_reset_hours: 6 });
+      expect((await readAccountPolicy(owned, 'claude')).use_up_before_reset_hours).toBe(6);
+      await expect(writeAccountPolicy(owned, 'claude', { use_up_before_reset_hours: 73 })).rejects.toThrow();
+      await expect(writeAccountPolicy(owned, 'claude', { use_up_before_reset_hours: 1.5 })).rejects.toThrow();
+      expect((await rows('account.policy.updated')).at(-1)).toMatchObject({ after: { use_up_before_reset_hours: 6 } });
     });
 
     it('audits a request that is taken back', async () => {
