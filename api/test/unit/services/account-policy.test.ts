@@ -812,6 +812,10 @@ describe('reset-aware: use up an account near its weekly reset (use_up_before_re
     expect(rebalanceTarget({ ...p, use_up_before_reset_hours: 0 }, 1, [a(1, 25, 144), a(2, 95, 20)], longAgo, now)).toBeNull();
     // Not onto a full account.
     expect(rebalanceTarget(p, 1, [a(1, 25, 144), a(2, 100, 20)], longAgo, now)).toBeNull();
+    // Nor onto one with less than RESET_ROOM_POINTS (5) left below the hard ceiling: with soft 95 and
+    // hard 100 that is 95 % exactly. An account at 97 % still takes every launch (test above).
+    expect(rebalanceTarget(p, 1, [a(1, 25, 144), a(2, 97, 20)], longAgo, now)).toBeNull();
+    expect(rebalanceTarget({ ...p, soft_ceiling: 90 }, 1, [a(1, 25, 144), a(2, 94, 20)], longAgo, now)?.id).toBe(2);
   });
 
   it('a scope on it stays there past the soft ceiling instead of moving to a later reset', () => {
