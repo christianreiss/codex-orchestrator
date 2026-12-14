@@ -20,7 +20,8 @@ const arg = (name: string, fallback: string) => {
 };
 const OUT = resolve(arg("out", join(tmpdir(), "website-shots")));
 const WIDTHS = arg("widths", "320,768,1440").split(",").map(Number);
-const PAGES = [{ name: "de", file: "index.html" }, { name: "en", file: "en.html" }];
+// language.js sends an English browser from index.html to en.html unless the address says ?lang=de.
+const PAGES = [{ name: "de", file: "index.html?lang=de" }, { name: "en", file: "en.html" }];
 const TYPES: Record<string, string> = { ".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml", ".webp": "image/webp", ".woff2": "font/woff2" };
 
 const server = createServer((request, response) => {
@@ -52,6 +53,8 @@ try {
         const file = `${site.name}-${theme}-${width}.png`;
         await page.screenshot({ path: join(OUT, file), fullPage: true, animations: "disabled" });
         const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        const lang = await page.evaluate(() => document.documentElement.lang);
+        if (lang !== (site.name === "de" ? "de" : "en")) throw new Error(`${site.file} came up as lang=${lang} (redirected to ${page.url()})`);
         cards.push(`<figure data-w="${width}" data-t="${theme}"><a href="${file}"><img loading="lazy" src="${file}"></a><figcaption>${site.file} · ${theme} · ${width}px${overflow > 1 ? ` · <b class="w">horizontal overflow ${overflow}px</b>` : ""}</figcaption></figure>`);
         await page.close();
       }
