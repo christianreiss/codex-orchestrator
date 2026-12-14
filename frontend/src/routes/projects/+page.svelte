@@ -5,6 +5,8 @@
   import { resolve } from "$app/paths";
   import { createQuery, createMutation, useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { readOnlyReason } from "#lib/auth/capabilities.ts";
   import Plus from "@lucide/svelte/icons/plus";
   import Settings from "@lucide/svelte/icons/settings";
   import Trash2 from "@lucide/svelte/icons/trash-2";
@@ -75,6 +77,13 @@
   const rows = $derived(visibleProjects(projects, { query: search, showArchived, sort }));
   const deleteTitle = $derived(projectToDelete?.title || projectToDelete?.slug || "this project");
 
+  const canCreate = $derived($authStore.can("projects.manage"));
+  // Why "New project" cannot be used: a missing capability, or the module being off. Not while the state still loads.
+  const createBlocked = $derived(
+    !canCreate ? readOnlyReason("projects.manage").replace("Changing this", "Creating a project")
+      : stateQuery.data && !enabled ? "Turn on project coordination first (the switch above)." : null,
+  );
+
   function clearDialogParam(): void {
     if (page.url.searchParams.get("dialog") !== "new") return;
     const url = new URL(page.url.href);
@@ -87,6 +96,14 @@
   $effect(() => {
     const requested = page.url.searchParams.get("dialog") === "new";
     if (!requested) { handledDisabledRequest = false; return; }
+    if (!$authStore.can("projects.manage")) {
+      if (!handledDisabledRequest) {
+        handledDisabledRequest = true;
+        toast.info("Creating a project needs projects.manage.");
+        clearDialogParam();
+      }
+      return;
+    }
     if (stateQuery.isLoading || stateQuery.isError || !stateQuery.data) return;
     if (enabled) { dialogOpen = true; return; }
     if (!handledDisabledRequest) {
@@ -103,14 +120,15 @@
   toggle={{
     label: "Enable project coordination",
     checked: enabled,
-    disabled: !stateQuery.data || stateQuery.isError || stateQuery.isLoading || stateMutation.isPending,
+    disabled: !stateQuery.data || stateQuery.isError || stateQuery.isLoading || stateMutation.isPending || !$authStore.can("projects.manage"),
+    disabledReason: canCreate ? undefined : readOnlyReason("projects.manage"),
     onChange: (next) => stateMutation.mutate(next),
   }}
 >
   {#snippet actions()}
     <Button variant="outline" href={resolve("project-changelog")}><ScrollText class="h-4 w-4" /> Changelog</Button>
     <Button variant="outline" size="icon" aria-label="Project settings" onclick={() => (settingsOpen = true)}><Settings class="h-4 w-4" /></Button>
-    <Button onclick={() => (dialogOpen = true)} disabled={!enabled || stateQuery.isError || !stateQuery.data}><Plus class="h-4 w-4" /> New project</Button>
+    <Button onclick={() => (dialogOpen = true)} disabled={!canCreate || !enabled || stateQuery.isError || !stateQuery.data} title={createBlocked ?? undefined}><Plus class="h-4 w-4" /> New project</Button>
   {/snippet}
 
   {#if stateQuery.isError}<StateBlock state={stateQuery.data ? "stale" : "error"} cause={stateQuery.error} message={`Project coordination state unavailable: ${stateQuery.error.message}.`} description={stateQuery.data ? "Existing list data may be stale." : undefined} onRetry={() => stateQuery.refetch()} retryLabel="Retry coordination state" />{/if}
@@ -142,7 +160,8 @@
       caption="Projects"
     >
       {#snippet emptyAction()}
-        <Button variant="outline" disabled={!enabled} onclick={() => (dialogOpen = true)}><Plus class="h-4 w-4" /> Create project</Button>
+        <Button variant="outline" disabled={!canCreate || !enabled} title={createBlocked ?? undefined} onclick={() => (dialogOpen = true)}><Plus class="h-4 w-4" /> Create project</Button>
+        {#if createBlocked}<p class="mt-2 text-body-sm text-muted-foreground">{createBlocked}</p>{/if}
       {/snippet}
       {#snippet head()}
         <Table.Head>Project</Table.Head>

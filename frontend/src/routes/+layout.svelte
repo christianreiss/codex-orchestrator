@@ -199,8 +199,9 @@
       "/": () => searchModal.open(),
       Escape: () => commandPalette.close(),
       "?": () => window.dispatchEvent(new CustomEvent("codex:open-shortcuts")),
-      n: () => openNewHostSheet(),
-      c: () => window.dispatchEvent(new CustomEvent("codex:toggle-chatty")),
+      // Read at the keypress: a role that cannot register a host or use Chatty gets no shortcut for it.
+      n: () => { if (auth.can("hosts.security_transition")) openNewHostSheet(); },
+      c: () => { if (auth.can("chatty.use")) window.dispatchEvent(new CustomEvent("codex:toggle-chatty")); },
     });
   });
 </script>

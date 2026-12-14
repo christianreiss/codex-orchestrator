@@ -2,10 +2,14 @@
   import { onMount, onDestroy } from "svelte";
   import { browser } from "$app/env";
   import * as Dialog from "#lib/components/ui/dialog/index.ts";
+  import { authStore } from "#lib/stores/auth.ts";
+  import type { Capability } from "#lib/auth/capabilities.ts";
 
   interface ShortcutEntry {
     keys: string[];
     description: string;
+    /** Listed only for roles that hold it: the key does nothing otherwise. */
+    capability?: Capability;
   }
 
   interface ShortcutGroup {
@@ -18,7 +22,7 @@
     browser && typeof navigator !== "undefined" && /Mac|iPod|iPhone|iPad/.test(navigator.platform);
   const modKey = isMac ? "⌘" : "Ctrl";
 
-  const GROUPS: ShortcutGroup[] = [
+  const ALL_GROUPS: ShortcutGroup[] = [
     {
       title: "Navigation",
       entries: [
@@ -30,8 +34,8 @@
     {
       title: "Actions",
       entries: [
-        { keys: ["N"], description: "Register a new host" },
-        { keys: ["C"], description: "Open or close Chatty" },
+        { keys: ["N"], description: "Register a new host", capability: "hosts.security_transition" },
+        { keys: ["C"], description: "Open or close Chatty", capability: "chatty.use" },
       ],
     },
     {
@@ -41,6 +45,10 @@
       ],
     },
   ];
+
+  const GROUPS = $derived(
+    ALL_GROUPS.map((group) => ({ ...group, entries: group.entries.filter((entry) => !entry.capability || $authStore.can(entry.capability)) })).filter((group) => group.entries.length > 0),
+  );
 
   let open = $state(false);
 

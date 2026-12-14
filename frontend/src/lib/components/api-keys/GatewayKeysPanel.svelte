@@ -3,7 +3,10 @@
   import { page } from "$app/state";
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
+  import { toast } from "svelte-sonner";
   import { apiStateQuery } from "#lib/api/settings.ts";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { readOnlyReason } from "#lib/auth/capabilities.ts";
   import type { ApiKeyEngine } from "#lib/api/types.ts";
   import KeysList from "./KeysList.svelte";
   import NewKeyDialog from "./NewKeyDialog.svelte";
@@ -23,6 +26,12 @@
   // `?dialog=new&engine=…` deep link.
   $effect(() => {
     if (page.url.searchParams.get("dialog") !== "new") return;
+    // The dialog's route needs keys.manage; a link does not open what the button would not.
+    if (!$authStore.can("keys.manage")) {
+      toast.info(readOnlyReason("keys.manage").replace("Changing this", "Creating a key"));
+      clearDialogParam();
+      return;
+    }
     const requested = GATEWAY_SURFACES.find((entry) => entry.keys === page.url.searchParams.get("engine"))?.keys;
     if (requested) vendor = requested;
     openDialog(requested ?? "openai");

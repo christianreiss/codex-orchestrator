@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { authStore } from "#lib/stores/auth.ts";
+  import { readOnlyReason } from "#lib/auth/capabilities.ts";
   import { UrlFilters } from "#lib/utils/url-filters.svelte.ts";
   import type { Snapshot } from "./$types";
   import Timestamp from "#lib/components/page/Timestamp.svelte";
@@ -95,7 +97,7 @@
       <FilterSelect label="Filter type" bind:value={filterState.values.type} options={TYPES} allLabel="All types" />
     {/snippet}
     {#snippet actions()}
-      <Button onclick={() => (newOpen = true)}><Plus class="h-4 w-4" /> New report</Button>
+      <Button onclick={() => (newOpen = true)} disabled={!$authStore.can("projects.manage")} title={$authStore.can("projects.manage") ? undefined : readOnlyReason("projects.manage")}><Plus class="h-4 w-4" /> New report</Button>
     {/snippet}
   </Toolbar>
 

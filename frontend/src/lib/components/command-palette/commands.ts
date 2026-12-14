@@ -14,6 +14,7 @@
  * opens.
  */
 import type { Component } from "svelte";
+import type { Capability } from "#lib/auth/capabilities.ts";
 import type { QueryClient } from "@tanstack/svelte-query";
 import {
   Server,
@@ -82,6 +83,8 @@ export interface PaletteCommand {
   keywords?: string[];
   /** The one engine this command serves: not offered while that engine is switched off fleet-wide. */
   engine?: Engine;
+  /** Capabilities the command's route needs, all of them; without them it is not offered. */
+  capabilities?: readonly Capability[];
   run: () => void | Promise<void>;
 }
 
@@ -191,6 +194,7 @@ function buildActionCommands(): PaletteCommand[] {
   return [
     {
       id: "action:new-host",
+      capabilities: ["hosts.security_transition"],
       label: "Add host",
       description: "Register a machine and choose its engines",
       group: "Actions",
@@ -206,6 +210,7 @@ function buildActionCommands(): PaletteCommand[] {
     },
     {
       id: "action:quick-vm",
+      capabilities: ["hosts.manage"],
       label: "Quick VM",
       description: "Create a temporary host for a short-lived machine",
       group: "Actions",
@@ -222,6 +227,7 @@ function buildActionCommands(): PaletteCommand[] {
     },
     {
       id: "action:new-project",
+      capabilities: ["projects.manage"],
       label: "New project",
       description: "Create a shared workspace with a board, documents and reports",
       group: "Actions",
@@ -234,6 +240,7 @@ function buildActionCommands(): PaletteCommand[] {
     },
     {
       id: "action:provider-sign-in",
+      capabilities: ["auth.login", "auth.manage"],
       label: "Sign in to a provider account",
       description: "Add a subscription account by signing in from the console",
       group: "Actions",
@@ -246,6 +253,7 @@ function buildActionCommands(): PaletteCommand[] {
     },
     {
       id: "action:new-api-key",
+      capabilities: ["keys.manage"],
       label: "New API key",
       description: "Issue a key for an inference gateway",
       group: "Actions",
@@ -342,6 +350,11 @@ export const STATIC_COMMANDS: PaletteCommand[] = [
  */
 export function forFleet(commands: PaletteCommand[], isEnabled: (engine: Engine) => boolean): PaletteCommand[] {
   return commands.filter((command) => !command.engine || isEnabled(command.engine));
+}
+
+/** Drops the commands whose action the signed-in role cannot perform (they would end in a 403). */
+export function forRole(commands: PaletteCommand[], can: (capability: Capability) => boolean): PaletteCommand[] {
+  return commands.filter((command) => !command.capabilities || command.capabilities.every(can));
 }
 
 export function buildRecentCommands(ids: string[]): PaletteCommand[] {

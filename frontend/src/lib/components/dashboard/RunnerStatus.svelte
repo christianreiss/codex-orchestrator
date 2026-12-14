@@ -13,6 +13,8 @@
    */
   import { resolve } from "$app/paths";
   import { toast } from "svelte-sonner";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { readOnlyReason } from "#lib/auth/capabilities.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { Badge } from "#lib/components/ui/badge/index.ts";
   import { StateBlock, Timestamp } from "#lib/components/page/index.ts";
@@ -99,8 +101,10 @@
     });
   }
 
+  // The check route needs auth.manage; without it the button is off and says why.
+  const canRun = $derived($authStore.can("auth.manage"));
   const disabledRun = (engine: Engine) =>
-    anyRunning || !runner?.ready || state.isError || state.isPending || !$fleet.isEnabled(engine);
+    !canRun || anyRunning || !runner?.ready || state.isError || state.isPending || !$fleet.isEnabled(engine);
 </script>
 
 {#if $fleet.enabled.length === 0}
@@ -158,6 +162,7 @@
             class="max-sm:ml-auto"
             onclick={() => run(engine)}
             disabled={disabledRun(engine)}
+            title={canRun ? undefined : readOnlyReason("auth.manage")}
             aria-label={pending(engine) ? `Checking the ${ENGINE_META[engine].label} credential` : `Run credential check of the ${ENGINE_META[engine].label} runner`}
           >
             {#if pending(engine)}<Loader2 class="h-4 w-4 animate-spin" />{/if}

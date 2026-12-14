@@ -19,7 +19,7 @@
     /** `narrow` for forms and documents, `wide` for tables and boards. */
     width?: "narrow" | "default" | "wide";
     /** A module on/off switch rendered in the header (never above the content). */
-    toggle?: { label: string; checked: boolean; disabled?: boolean; onChange: (next: boolean) => void };
+    toggle?: { label: string; checked: boolean; disabled?: boolean; /** Why the switch is disabled, when the reason is a missing capability. */ disabledReason?: string; onChange: (next: boolean) => void };
     actions?: Snippet;
     /** Stat strip, tabs or filters that belong to the header block. */
     subheader?: Snippet;
@@ -51,7 +51,7 @@
     </div>
     <div class="flex min-w-0 flex-wrap items-center gap-2 md:max-w-[60%] md:justify-end">
       {#if toggle}
-        <label class="flex items-center gap-2 text-body-sm text-muted-foreground">
+        <label class="flex items-center gap-2 text-body-sm text-muted-foreground" title={toggle.disabled ? toggle.disabledReason : undefined}>
           {toggle.label}
           <Switch checked={toggle.checked} disabled={toggle.disabled} onCheckedChange={toggle.onChange} aria-label={toggle.label} />
         </label>

@@ -23,6 +23,7 @@
     buildDynamicSources,
     buildRecentCommands,
     forFleet,
+    forRole,
     groupOrder,
     type CommandGroup,
     type CommandSource,
@@ -176,7 +177,7 @@
   // dropped once the user is actively searching.
   const grouped = $derived.by(() => {
     const recent = query === "" && recentIds.length > 0 ? buildRecentCommands(recentIds) : [];
-    const all = [...forFleet([...recent, ...STATIC_COMMANDS], $fleet.isEnabled), ...dynamicCommands];
+    const all = [...forRole(forFleet([...recent, ...STATIC_COMMANDS], $fleet.isEnabled), $authStore.can), ...dynamicCommands];
     const map = new Map<CommandGroup, PaletteCommand[]>();
     for (const cmd of all) {
       const list = map.get(cmd.group) ?? [];

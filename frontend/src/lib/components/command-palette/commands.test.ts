@@ -130,7 +130,7 @@ const navModule: string = "#lib/nav.ts";
 const { NAV } = (await import(navModule)) as typeof import("#lib/nav.ts");
 
 const commandsModule: string = "./commands.ts";
-const { COMMAND_GROUPS, DEEP_NAV, STATIC_COMMANDS, buildDynamicSources, buildRecentCommands, forFleet, groupOrder } =
+const { COMMAND_GROUPS, DEEP_NAV, STATIC_COMMANDS, buildDynamicSources, buildRecentCommands, forFleet, forRole, groupOrder } =
   (await import(commandsModule)) as typeof import("./commands");
 
 interface SeedRows {
@@ -253,6 +253,17 @@ describe("switched-off engines", () => {
     assert.ok(ids.includes("deep:/engines?engine=codex#codex-native-settings"));
     assert.ok(ids.includes("deep:/engines#engine-state"));
     assert.equal(forFleet(STATIC_COMMANDS, () => true).length, STATIC_COMMANDS.length);
+  });
+
+  it("offers an action only to a role whose route accepts it", () => {
+    const ids = (held: string[]) => forRole(STATIC_COMMANDS, (capability) => held.includes(capability)).map((command) => command.id);
+    const actions = ["action:new-host", "action:quick-vm", "action:new-project", "action:provider-sign-in", "action:new-api-key"];
+    assert.deepEqual(actions.filter((id) => ids([]).includes(id)), []);
+    assert.deepEqual(actions.filter((id) => ids(["hosts.manage"]).includes(id)), ["action:quick-vm"]);
+    assert.deepEqual(actions.filter((id) => ids(["auth.login"]).includes(id)), [], "sign-in needs both capabilities");
+    assert.deepEqual(actions.filter((id) => ids(["auth.login", "auth.manage"]).includes(id)), ["action:provider-sign-in"]);
+    assert.ok(ids([]).includes("action:open-shortcuts"));
+    assert.equal(forRole(STATIC_COMMANDS, () => true).length, STATIC_COMMANDS.length);
   });
 
   it("names no engine in a description that is shown whichever engines are on", () => {

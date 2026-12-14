@@ -98,3 +98,8 @@ export function capabilityChecker(
 export function missingCapabilityReason(capability: Capability): string {
   return `Requires the ${capability} capability. Your account's role does not hold it.`;
 }
+
+/** The one-line note under a control a role may read but not change. */
+export function readOnlyReason(capability: Capability): string {
+  return `Read only. Changing this needs ${capability}.`;
+}

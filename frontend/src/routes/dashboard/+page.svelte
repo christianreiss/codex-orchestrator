@@ -147,7 +147,10 @@
   <Button variant="outline" class="pointer-coarse:min-h-11" onclick={refresh} disabled={refreshing}>
     <RefreshCw class="h-4 w-4 {refreshing ? 'animate-spin' : ''}" /> Refresh
   </Button>
-  <Button href={resolve("hosts?dialog=new-host")} class="pointer-coarse:min-h-11"><Plus class="h-4 w-4" /> Add host</Button>
+  <!-- Registering a host needs hosts.security_transition (owner and admin): other roles are not offered it. -->
+  {#if auth.can("hosts.security_transition")}
+    <Button href={resolve("hosts?dialog=new-host")} class="pointer-coarse:min-h-11"><Plus class="h-4 w-4" /> Add host</Button>
+  {/if}
 {/snippet}
 
 <PageShell title="Overview" verdict={outage ? null : verdict} inlineActions phoneVerdict="lead">

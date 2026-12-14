@@ -11,6 +11,7 @@
   import { Button } from "#lib/components/ui/button/index.ts";
   import { Input } from "#lib/components/ui/input/index.ts";
   import { authStore } from "#lib/stores/auth.ts";
+  import { readOnlyReason } from "#lib/auth/capabilities.ts";
   import FilterSelect from "#lib/components/feedback/FilterSelect.svelte";
   import NewReportDialog from "#lib/components/feedback/NewReportDialog.svelte";
   import ReportDetail from "#lib/components/feedback/ReportDetail.svelte";
@@ -83,12 +84,13 @@
     label: "Enable agent reports",
     checked: enabled,
     disabled: !canManage || stateMutation.isPending || stateQuery.isPending,
+    disabledReason: canManage ? undefined : readOnlyReason("feedback.manage"),
     onChange: (next) => stateMutation.mutate(next),
   }}
 >
   {#snippet actions()}
     <Button variant="outline" size="sm" onclick={() => void refresh()}><RefreshCw class="h-4 w-4" /> Refresh</Button>
-    <Button size="sm" disabled={!canManage} onclick={() => (newOpen = true)}><Plus class="h-4 w-4" /> New report</Button>
+    <Button size="sm" disabled={!canManage} title={canManage ? undefined : readOnlyReason("feedback.manage")} onclick={() => (newOpen = true)}><Plus class="h-4 w-4" /> New report</Button>
   {/snippet}
 
   {#if stateQuery.isError}<StateBlock state={stateQuery.data ? "stale" : "error"} cause={stateQuery.error} message={`Could not load the feedback state: ${stateQuery.error.message}.`} onRetry={() => stateQuery.refetch()} retryLabel="Retry feedback state" />{/if}
