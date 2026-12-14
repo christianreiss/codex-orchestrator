@@ -118,7 +118,7 @@
 
 <div class="space-y-5">
   <Alert>
-    <AlertTitle>Both are off until you turn them on</AlertTitle>
+    <AlertTitle>Neither is required</AlertTitle>
     <AlertDescription>
       Neither is required. They can be switched on later from their own pages, and turning
       one on here does not change anything about how agents authenticate.

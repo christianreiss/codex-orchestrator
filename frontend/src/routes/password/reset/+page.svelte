@@ -17,6 +17,8 @@
   let complete = $state(false);
   let confirmError = $state<string | null>(null);
   let error = $state<string | null>(null);
+  /** The server refused the token: expired, already used or unknown. The form cannot succeed. */
+  let tokenRefused = $state(false);
 
   async function submit() {
     error = null;
@@ -40,7 +42,8 @@
       newPassword = "";
       confirmPassword = "";
     } catch (err) {
-      error = err instanceof ApiError ? err.message : "Could not reset the password.";
+      if (err instanceof ApiError && err.code === "reset_token_invalid") tokenRefused = true;
+      else error = err instanceof ApiError ? err.message : "Could not reset the password.";
     } finally {
       submitting = false;
     }
@@ -50,13 +53,17 @@
 
 <AuthShell title="Choose a new password" description="Reset links are single-use and expire after 60 minutes.">
   <div class="space-y-4">
-    {#if error}
+    {#if error && !tokenRefused}
       <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>
     {/if}
 
     {#if complete}
       <Alert><AlertDescription>Your password has been reset. You can now sign in.</AlertDescription></Alert>
       <Button href={resolve("login")} class="w-full">Return to sign in</Button>
+    {:else if tokenRefused}
+      <Alert variant="destructive"><AlertDescription>This reset link has expired, was already used or is not valid. Request a new one.</AlertDescription></Alert>
+      <Button href={resolve("login?reset=1")} class="w-full">Request a new link</Button>
+      <Button variant="link" class="w-full" href={resolve("login")}>Back to sign in</Button>
     {:else if !token}
       <Alert variant="destructive"><AlertDescription>This reset link is missing its token. Request a new password reset link from the sign-in page.</AlertDescription></Alert>
       <Button href={resolve("login")} class="w-full">Return to sign in</Button>

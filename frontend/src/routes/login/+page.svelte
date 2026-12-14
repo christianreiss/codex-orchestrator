@@ -49,6 +49,8 @@
         void goto(landing(), { replace: true });
       }
     });
+    // `?reset=1` is the "Request a new link" target of an expired reset link.
+    if (page.url.searchParams.get("reset") === "1") phase = "reset";
     passkeySupported = typeof PublicKeyCredential !== "undefined";
     if (passkeySupported) {
       window.setTimeout(() => {

@@ -9,10 +9,10 @@
 
 /** Section hashes and `?tab=` values from the retired Settings hub. */
 const SETTINGS_SECTION_DESTINATIONS: Record<string, string> = {
-  "api-state": "/api-keys",
-  "openai-engine": "/api-keys",
+  "api-state": "/api-keys?tab=routing#api-state",
+  "openai-engine": "/api-keys?tab=routing#backend-settings",
   "engine-state": "/engines#engine-state",
-  "claude-engine": "/api-keys",
+  "claude-engine": "/api-keys?tab=routing#claude-engine",
   "agent-messaging": "/agent-messaging",
   "codex-model-defaults": "/engines#codex-defaults",
   "claude-model-defaults": "/engines#claude-defaults",
@@ -37,7 +37,7 @@ export function settingsLegacyTarget(search: URLSearchParams, hash = ""): string
     case "fleet-policy": return "/settings";
     case "claude-config": return "/engines#claude-client";
     case "availability":
-    case "general": return "/api-keys";
+    case "general": return "/api-keys?tab=routing#service-availability";
     default: return null;
   }
 }
