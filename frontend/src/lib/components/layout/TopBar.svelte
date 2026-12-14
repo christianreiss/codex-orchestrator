@@ -94,7 +94,7 @@
 </script>
 
 <header class="sticky top-0 z-30 flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b bg-card px-4 py-1 md:px-6">
-  <nav class={breadcrumbs.length > 1 ? "min-w-0 flex-1 basis-full sm:basis-40" : "min-w-0 flex-1 basis-24 sm:basis-40"} aria-label="Breadcrumb">
+  <nav class={breadcrumbs.length > 1 ? "min-w-0 flex-1 basis-full sm:basis-40" : "min-w-0 flex-1 basis-16 sm:basis-40"} aria-label="Breadcrumb">
     <ol class="min-w-0 break-words text-body leading-relaxed">
       {#each breadcrumbs as crumb, index (crumb.label + index)}
         {#if index > 0}

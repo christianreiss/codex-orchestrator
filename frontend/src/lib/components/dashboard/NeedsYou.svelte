@@ -91,8 +91,8 @@
             <TriangleAlert class="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
             <div class="min-w-0 flex-1">
               {#if quick === "access" && asking}
-                <a href={resolve(row.href.slice(1))} class="rounded-sm font-medium underline-offset-2 [overflow-wrap:anywhere] hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
-                  <span class="font-mono">{asking.request.fqdn || "A host"}</span> is asking for access
+                <a href={resolve(row.href.slice(1))} class="inline-flex items-center rounded-sm font-medium underline-offset-2 [overflow-wrap:anywhere] hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11">
+                  <span><span class="font-mono">{asking.request.fqdn || "A host"}</span> is asking for access</span>
                 </a>
                 <span class="block text-body-sm text-muted-foreground">
                   {asking.request.live === false ? "Nobody is waiting on it" : "Waiting in a terminal"}{asking.request.request_ip ? `, from ${asking.request.request_ip}` : ""}{#if asking.request.requested_at}, asked <Timestamp value={asking.request.requested_at} live />{/if}
@@ -103,7 +103,7 @@
                   {#if acting}<span class="text-body-sm text-muted-foreground" role="status">{acting}</span>{/if}
                 </div>
               {:else if quick === "answer" && answer}
-                <a href={resolve(`agents?session=${encodeURIComponent(answer.agent.id)}`)} class="rounded-sm font-medium underline-offset-2 [overflow-wrap:anywhere] hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
+                <a href={resolve(`agents?session=${encodeURIComponent(answer.agent.id)}`)} class="inline-flex items-center rounded-sm font-medium underline-offset-2 [overflow-wrap:anywhere] hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11">
                   {agentName(answer.agent)} asks
                 </a>
                 <span class="block whitespace-normal break-words text-body-sm text-muted-foreground">{answer.question}</span>
