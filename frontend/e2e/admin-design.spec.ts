@@ -5,6 +5,7 @@ import { join } from "node:path";
 const routes: { source: string; path: string }[] = JSON.parse(readFileSync("e2e/design-routes.json", "utf8"));
 import { fixture, installFixtures } from "./admin-fixtures";
 import { manualManifest } from "./manual-manifest";
+import { measurePage } from "../scripts/shots/measure.ts";
 
 const sizes = [{ width: 320, height: 844 }, { width: 390, height: 844 }, { width: 768, height: 1024 }, { width: 1440, height: 900 }, { width: 1920, height: 1080 }];
 const variants = ["/admin/library?type=commands", "/admin/library?type=output-styles", "/admin/library?type=memories", "/admin/library/subagents/design-fixture", "/admin/library/commands/design-fixture", "/admin/library/output-styles/design-fixture", "/admin/agents?view=graph", "/admin/agent-messaging?view=addresses", "/admin/agent-messaging?view=groups", "/admin/agent-messaging?view=deliveries"];
@@ -258,6 +259,41 @@ test("every page reflows at 320 px with 200 % text", async ({ browser }) => {
     });
     expect(lines, await figure.innerText()).toBe(1);
   }
+  await context.close();
+});
+
+// ACC-3 under a coarse pointer, the same rule the measure tool applies (npm run shots -- --measure): every
+// control that is not a link inside running text gives a 44 px target, on every page and in the denied
+// state too, where a page is reduced to its way back.
+test("standalone controls give 44 px targets under a coarse pointer on every page", async ({ browser }) => {
+  test.setTimeout(300_000);
+  const context = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+  const page = await context.newPage();
+  await installFixtures(page);
+  const small = async (path: string) => {
+    await expect.soft(page.locator("h1")).toHaveCount(1, { timeout: 10_000 });
+    await page.waitForTimeout(150);
+    const measured = await measurePage(page, path, 390, 1);
+    return (measured.smallTargets?.small ?? []).filter((t) => !t.inline).map((t) => `${t.tag} "${t.name}" ${t.width}x${t.height}`);
+  };
+  for (const path of [...routes.map((r) => r.path), ...variants]) {
+    if (SIGNED_OUT_PATHS.has(path)) continue;
+    await test.step(path, async () => {
+      await page.goto(path);
+      expect.soft(await small(path), `${path}: targets under 44 px`).toEqual([]);
+    });
+  }
+  await test.step("host detail without access", async () => {
+    await page.route("**/admin/hosts/1**", (route) => route.request().headers().accept?.includes("application/json")
+      ? route.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ status: "error", message: "Forbidden", required_capability: "hosts.read" }) })
+      : route.fallback());
+    await page.goto("/admin/hosts/1");
+    const back = page.getByRole("link", { name: "Back to all hosts" });
+    await expect(back).toBeVisible();
+    const box = await back.boundingBox();
+    expect(box!.height).toBeGreaterThanOrEqual(44);
+    expect.soft(await small("/admin/hosts/1"), "host detail 403: targets under 44 px").toEqual([]);
+  });
   await context.close();
 });
 

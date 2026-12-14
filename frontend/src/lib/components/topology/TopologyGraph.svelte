@@ -50,6 +50,18 @@
   const fit = $derived(Math.max(0.05, Math.min(width, height) / 2 / (layout.extent + 64)));
   const scale = $derived(fit * zoom);
 
+  // A node's transparent hit circle covers at least 44 CSS px on a coarse pointer at any zoom (ACC-3);
+  // its drawing keeps the graph's scale.
+  let coarse = $state(false);
+  $effect(() => {
+    const query = matchMedia("(any-pointer: coarse)");
+    coarse = query.matches;
+    const listener = () => (coarse = query.matches);
+    query.addEventListener("change", listener);
+    return () => query.removeEventListener("change", listener);
+  });
+  const hitRadius = (drawn: number) => (coarse ? Math.max(drawn, 22.5 / scale) : drawn);
+
   // ── motion: nodes glide to their slot; edges follow them ────────────────────
   let reduced = $state(false);
   let shown = $state<Record<string, { x: number; y: number }>>({});
@@ -433,7 +445,7 @@
           onpointerleave={() => (hoverId === id ? (hoverId = null) : null)}
         >
           <title>{describeCommunicator(item)}</title>
-          <circle r="32" class="hit" fill="transparent" />
+          <circle r={hitRadius(32)} class="hit" fill="transparent" />
           <circle r="34" class="halo" fill="none" stroke="hsl(var(--ring))" stroke-width="3" opacity={lit ? 1 : 0} />
           {#if state === "closing"}<circle r="30" fill="none" stroke="hsl(var(--destructive))" stroke-width="2" class="pulse" />{/if}
           <circle r="24" fill="hsl(var(--info) / .16)" stroke={healthColor(state)} stroke-width="2.75" stroke-dasharray={state === "live" ? undefined : "5 4"} />
@@ -476,7 +488,7 @@
           onpointerleave={() => (hoverId === id ? (hoverId = null) : null)}
         >
           <title>{describeAgent(item)}</title>
-          <circle r="21" class="hit" fill="transparent" />
+          <circle r={hitRadius(21)} class="hit" fill="transparent" />
           <circle r="22" class="halo" fill="none" stroke="hsl(var(--ring))" stroke-width="3" opacity={lit ? 1 : 0} />
           {#if item.node.presence === "working" && !item.ghost}<circle r="16" fill="none" stroke="hsl(var(--success))" stroke-width="1.5" class="pulse" />{/if}
           <circle r="16" fill="hsl(var(--card))" stroke={stateColor(stateOf(item.node))} stroke-width="2.25" stroke-dasharray={offline ? "3 3" : undefined} />

@@ -28,8 +28,10 @@
       </legend>
       <div class="flex flex-wrap gap-4">
         {#each choices as choice (choice.form)}
-          <label class="flex items-center gap-2 text-body-sm">
-            <input type="radio" name="address-form" value={choice.form} checked={form === choice.form} onchange={() => onChange(choice.form)} />
+          <!-- The whole label is the target (44 px on a coarse pointer); the native radio stays the control, drawn as a dot. -->
+          <label class="flex min-h-9 cursor-pointer items-center gap-2 text-body-sm pointer-coarse:min-h-11">
+            <input type="radio" name="address-form" value={choice.form} checked={form === choice.form} onchange={() => onChange(choice.form)} class="peer sr-only" />
+            <span class="grid size-4 shrink-0 place-items-center rounded-full border border-primary peer-checked:*:block peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2 peer-disabled:opacity-50" aria-hidden="true"><span class="hidden size-2 rounded-full bg-primary"></span></span>
             {choice.label}
           </label>
         {/each}

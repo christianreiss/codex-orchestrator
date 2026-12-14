@@ -409,7 +409,7 @@ API endpoints, downloaded user-authored files, generated provider payloads and t
 | Finding | Required disposition |
 | --- | --- |
 | `PageShell` descriptions use 13 px secondary text | Keep essential instructions out of the description (VIS-2); verify long identities wrap. |
-| Desktop control sizing exists, but universal coarse-pointer target compliance is not established | Audit actual hit areas; do not infer touch compliance from a 390 px screenshot. |
+| Coarse-pointer targets are measured, not universal by construction | `npm run shots -- --measure` checks every control of every captured route and state at 390 × 844 under a coarse pointer: 0 standalone controls under 44 px (2026-12-14). Standalone text links take `inline-flex` (the global coarse rule then gives 44 px); native radios are drawn inside a 44 px label; graph nodes and slider thumbs grow their transparent hit area, not their drawing. States the capture matrix does not build stay unaudited. |
 | Current route sweep covers registered destinations, not every dynamic route, wizard state or overlay | Expand acceptance matrix; record actual coverage rather than calling the existing sweep exhaustive. |
 
 ### Compatibility and architecture retained

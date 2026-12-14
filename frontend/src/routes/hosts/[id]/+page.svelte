@@ -67,7 +67,7 @@
 {:else if detail.isError || !host || !detail.data}
   <PageShell title="Host" width="narrow">
     <StateBlock state="error" cause={detail.error} message={`Could not load this host: ${detail.error?.message ?? "not found"}`} onRetry={() => void detail.refetch()} />
-    <a href={resolve("hosts")} class="text-body-sm underline">Back to all hosts</a>
+    <a href={resolve("hosts")} class="inline-flex items-center text-body-sm underline">Back to all hosts</a>
   </PageShell>
 {:else}
   <PageShell title={host.fqdn} monoTitle width="narrow" {verdict}>
