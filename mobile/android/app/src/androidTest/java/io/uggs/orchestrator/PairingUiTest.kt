@@ -10,6 +10,7 @@ import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -72,6 +73,9 @@ class PairingUiTest {
         compose.onNodeWithTag("pair-enter-code").performClick()
         waitFor("pairing-code")
         compose.onNodeWithTag("pair-code-field").performTextReplacement(server.pairingCode())
+        // The JSON is still accepted, but once pasted it is masked: neither the token nor the raw JSON is drawn.
+        val shown = compose.onNodeWithTag("pair-code-field").fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+        Assert.assertTrue("masked: $shown", shown.isNotEmpty() && shown.all { it == '•' })
         compose.screenshot("pairing-code")
         compose.onNodeWithTag("pair-continue").performClick()
         waitFor("pairing-confirm")

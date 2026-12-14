@@ -58,6 +58,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ColorFilter
@@ -258,10 +262,16 @@ private fun Notice(text: String, tone: StatusTone) {
     val colors = tone.colors()
     Surface(Modifier.fillMaxWidth().testTag("pair-notice"), shape = AppShape.Card, color = colors.container, contentColor = colors.onContainer) {
         Row(Modifier.padding(Space.s4), horizontalArrangement = Arrangement.spacedBy(Space.s3)) {
-            Icon(if (tone == StatusTone.Error) AppIcons.Error else AppIcons.Attention, null, Modifier.size(Size.Icon))
+            Icon(if (tone == StatusTone.Error) AppIcons.Error else AppIcons.Info, null, Modifier.size(Size.Icon))
             Text(text, style = MaterialTheme.typography.bodyMedium)
         }
     }
+}
+
+/** Masks the pasted pairing text as bullets, one per character, so the caret still maps 1:1. */
+internal object PairingTextMask : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText =
+        TransformedText(AnnotatedString(text.text.map { if (it == '\n') it else '•' }.joinToString("")), OffsetMapping.Identity)
 }
 
 @Composable
@@ -276,6 +286,8 @@ private fun EnterCodeStep(state: PairingUiState, onText: (String) -> Unit, onSub
             Modifier.fillMaxWidth().heightIn(min = 140.dp).testTag("pair-code-field"),
             label = { Text(stringResource(R.string.pair_code_label)) },
             textStyle = MaterialTheme.typography.bodyMedium.monospace,
+            // The pairing text carries a one-time sign-in: once pasted it is masked, never shown as raw JSON.
+            visualTransformation = if (state.pastedText.isEmpty()) VisualTransformation.None else PairingTextMask,
             isError = state.codeError != null,
             supportingText = state.codeError?.let { { Text(codeErrorText(it)) } },
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
