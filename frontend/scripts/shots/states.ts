@@ -222,7 +222,13 @@ export const VARIANTS: Variant[] = [
       await page.keyboard.press("Escape");
       await page.waitForTimeout(300);
     },
-    reached: async (page) => (await page.getByRole("list", { name: "Waiting on you" }).getByRole("link").count()) >= 5 },
+    reached: async (page) => (await page.getByRole("list", { name: "Needs you" }).getByRole("link").count()) >= 5 },
+  // One engine failed, three never checked: the Fleet strip counts the checked engine only (C-1).
+  { id: "credential-partial", only: ["/admin/dashboard"],
+    respond: (path) => (path === "/admin/runner"
+      ? { body: { runner: { configured: true, ready: true, url: "http://runner.example.net", detail: "", engines: { codex: { state: "fail", last_check: ago(600) } } } } }
+      : undefined),
+    reached: (page) => page.getByText("3 not checked yet", { exact: false }).first().isVisible() },
 
   // Overlays that have no route of their own, in their main states.
   { id: "add-host-sheet", only: ["/admin/hosts"], url: "/admin/hosts?add=1", reached: dialogShown("New host") },
@@ -290,6 +296,13 @@ export const VARIANTS: Variant[] = [
     return { body: { ...detail, host: { ...detail.host, status: "offline", presence: "offline", presence_source: null, presence_heartbeat_at: null, last_contact_at: quiet, last_refresh: quiet, claude_last_refresh: quiet } } };
   },
   reached: (page) => page.getByText("Offline", { exact: true }).first().isVisible() },
+  // Host detail for a host that never made contact: one install sentence and one button, the warning pill (C-7).
+  { id: "not-installed", only: ["/admin/hosts/1"], respond: (path, _method, _search, base) => {
+    if (path !== "/admin/hosts/1/detail") return undefined;
+    const detail = base() as { host: Record<string, unknown> };
+    return { body: { ...detail, host: { ...detail.host, status: "active", presence: "offline", presence_source: null, presence_heartbeat_at: null, presence_observed_at: null, last_contact_at: null, last_refresh: null, claude_last_refresh: null, grok_last_refresh: null, kimi_last_refresh: null } } };
+  },
+  reached: (page) => page.getByText("Not installed yet", { exact: true }).first().isVisible() },
 ];
 
 /** Known holes: states this first pass did not build. Listed in the report verbatim. */
