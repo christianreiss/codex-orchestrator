@@ -39,6 +39,49 @@ Console, terminal and Android app now share one set of status words, glyphs (✓
   - A mode switch with unsaved edits asks first. Root-clamp hosts link to their pages. "Versions to keep" (0 keeps all).
   - The Library has a "Source" column, and deleted items offer Restore. The managed-skill banner is neutral and Auto-update is disabled while its source is off.
   - Memories counts against the true total and keeps scope counts while a scope is off.
+- **Agents and Chatty:**
+  - Answering a sleeping agent's question from the console works again (before, it said "Not sent"), and so does Approve plan. A busy agent accepts a typed answer.
+  - Needs you on the Agents list follows the same rule as the badge, the Overview and Chatty, and is empty while Agent sessions are off. A filter that hides agents who need you says "N more need you · Clear filters".
+  - An unsent message sits on the agent's own row: "Not sent" or "Not confirmed · open to retry".
+  - Busy, Open question and the Graph's quiet links are muted. The Graph uses the Chats state words.
+  - The stop dialog says why a polite close cannot reach an agent. Start agent offers Refresh hosts.
+  - Chatty's row, header and launcher agree.
+- **Overview counts:**
+  - Only actionable access requests count, banked resets count by resets, and accounts being removed are left out.
+  - The rows link to the account, engine or credential check.
+  - Refresh re-reads everything shown, and "Updated" names the oldest read.
+  - A dropped live link reads "Reconnecting · data may be stale", in a neutral tone.
+- **Hosts:**
+  - Engine rows, exceptions and their count match what is stored, with the version beside its target.
+  - Auto-update and reverse DNS can go back to the fleet default.
+  - The access duration starts from the stored length, refuses 0 minutes and shows its end time.
+  - The install and delete dialogs say what is replaced or lost.
+  - "No credentials yet" counts only engines that are on.
+  - Search matches installed and pinned versions.
+  - A host not installed yet has one filled install button.
+- **Read-only roles:** they see "Read only. Changing this needs <capability>". The command palette, shortcuts, `?dialog=new` links and New project/report offer only what the role may do.
+- **Accounts:**
+  - Stops that are already resuming fold into one line.
+  - Stuck scopes offer Sign in and Verify another account.
+  - Auto-drain reads as inactive under Manual.
+- **People and connectors:**
+  - Roles, trust levels and an empty secrets store are neutral.
+  - Kimi Code is named correctly and set up through `mcp.json`. Revoking a connection asks first.
+  - External clients update "listening" by themselves.
+- **Activity, Feedback, Projects:**
+  - Activity searches and filters the whole log on the server; before, only the newest 500 entries were searched. It names the period it covers.
+  - Feedback rows show only priority, type, status and a reconcile hint.
+  - "fix" is no longer red in Changelog.
+  - Board and Documents counters are gone, and modules that are off say so.
+  - A disconnected board claim shows "Force release".
+- **Android app:**
+  - An access request is answered on its row in Chats.
+  - Quotas are coloured by consequence: a hot pace, near quota and cooldown are plain words, and no bar turns red while another account of the engine has room.
+  - The nav badge appears only when you must act.
+  - Hosts "Needs attention" lists only access requests and hosts not installed yet.
+  - The app uses the console's words and glyphs. Pairing says "pairing text" and hides it once pasted.
+  - The engine colours follow the shared palette.
+  - The chat composer keeps its height under a long question.
 - **Terminal (cxx 0.9.257):**
   - The start card warns only when you must act. Things that fix themselves are information: a sync that retries, updates, pace, or a full window while another account has room. The verdict, `status=` and the exit code all follow the Needs you list.
   - Needs you is a numbered list of steps, and every failure names one command.
@@ -52,6 +95,11 @@ Console, terminal and Android app now share one set of status words, glyphs (✓
   - `GET /admin/api/surfaces` `key_count` counts only keys in use.
   - `GET /admin/agent-policy-profiles` adds `root_host_refs`.
   - The per-scope `totals` of the memories graph ignore the scope selection.
+  - `GET /admin/logs` adds `offset`, `q`, `host`, `window`, `prefix`, `total`, `action_groups` and `oldest_at`.
+  - `GET /admin/project-changelog` adds `card`.
+  - The host detail adds `auto_update_override` and `insecure_window_minutes`.
+  - `GET /admin/insecure-approvals/pending` adds `needs_operator`.
+  - `POST /admin/agent-sessions/{id}/prompts/{promptId}/answer` wakes a sleeping daemon session.
 
 **Later the same day: server (1.0 logic audit, first fixes)**
 
