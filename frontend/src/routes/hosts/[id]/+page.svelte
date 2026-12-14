@@ -4,7 +4,6 @@
   import { PageShell, StateBlock } from "#lib/components/page/index.ts";
   import { hostDetailQuery } from "#lib/api/hosts.ts";
   import { insecureApprovalsQuery } from "#lib/api/insecure.ts";
-  import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
   import { hostAttention } from "#lib/components/hosts/hostAttention.ts";
   import { hostDetailVerdict } from "#lib/components/hosts/hosts-verdict.ts";
   import { accessDenied } from "#lib/api/access-denied.ts";
@@ -21,6 +20,8 @@
   import NetworkSection from "#lib/components/hosts/detail/NetworkSection.svelte";
   import SecretScope from "#lib/components/hosts/detail/SecretScope.svelte";
   import { hostEngines } from "#lib/api/hosts.ts";
+  import { engineLabel } from "#lib/constants/engines.ts";
+  import type { HostDetail } from "#lib/api/types.ts";
   import { setPageLabel } from "#lib/stores/page-label.ts";
 
   const id = $derived(page.params.id ?? "");
@@ -38,18 +39,28 @@
   });
   let installer = $state<InstallCommand>();
 
-  // One attention list feeds the verdict sentence and "What to do" (Direction C).
-  const fleet = useFleetEngines();
+  // One attention list feeds the verdict sentence and "Needs attention".
   const approvals = insecureApprovalsQuery();
   const waiting = $derived(
     (approvals.data?.requests ?? []).some(
       (r) => r.host_id === host?.id && r.status === "pending" && r.live !== false && (!r.expires_at || Date.parse(r.expires_at) > now),
     ),
   );
-  const items = $derived(host ? hostAttention(host, { pendingApproval: waiting, disabledEngines: $fleet.disabled }) : []);
+  const items = $derived(host ? hostAttention(host, { pendingApproval: waiting, now }) : []);
   const verdict = $derived(
     hostDetailVerdict(items, approvals.data !== undefined ? "ok" : approvals.isError ? (accessDenied(approvals.error) ? "denied" : "error") : "pending"),
   );
+
+  /** What the folded settings hold, in values, so the summary answers "how is it set up?". */
+  function settingsSummary(h: HostDetail): string {
+    const parts = [
+      hostEngines(h).map(engineLabel).join(", ") || "No engine",
+      h.secure ? "Trusted" : "Untrusted",
+      h.allow_roaming_ips ? "Allows IP changes" : (h.ip4 ?? h.ip6 ?? null),
+      h.vip ? "Priority host" : null,
+    ];
+    return parts.filter(Boolean).join(" · ");
+  }
 </script>
 
 {#if detail.isLoading}
@@ -66,21 +77,21 @@
     {/snippet}
     {#snippet subheader()}<HostStatusStrip {host} {now} />{/snippet}
 
-    <HostAttention {items} {id} onInstall={() => void installer?.mint()} />
-    <!-- Settings are collapsed (Direction C); network and advanced keep their own rules for opening. -->
+    <HostAttention {items} onInstall={() => void installer?.mint()} />
+    <!-- Every setting is folded under one summary that names the values; a deep link inside opens it. -->
     {#key id}
-      <SettingsDisclosure title="Settings" summary="Engines, access, agent instructions, secret scope, output filtering" testId="host-settings">
+      <SettingsDisclosure id="settings" title="Settings" summary={settingsSummary(host)} testId="host-settings">
         <div class="grid gap-x-10 gap-y-6 md:grid-cols-2">
           <EnginesSection {host} {id} />
           <AccessSection {host} {id} />
         </div>
+        <NetworkSection {host} {id} />
         <AgentInstructions {id} fqdn={host.fqdn} />
         <SecretScope {id} />
+        <AdvancedSection data={detail.data} {id} />
         <RtkSettings hostId={id} engines={hostEngines(host)} />
       </SettingsDisclosure>
     {/key}
-    <NetworkSection {host} {id} />
-    <AdvancedSection data={detail.data} {id} />
     <DeleteHost {id} fqdn={host.fqdn} />
   </PageShell>
 {/if}

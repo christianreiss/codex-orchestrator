@@ -38,15 +38,21 @@ export function verdictText(verdict: Verdict): string {
   return [verdict.lead, ...verdict.parts].map((part) => part.text).join(" · ");
 }
 
-/** The lead for a count of things waiting, the reads that failed and whether all answered. */
-export function attentionLead(input: { waiting: number; danger: boolean; failed: string[]; denied: string[]; pending: boolean; noun?: [string, string] }): VerdictPart {
+/**
+ * The lead for a count of things waiting, the reads that failed and whether all answered. `calm`
+ * replaces "Nothing needs you" where a page names its group differently (Hosts: "Nothing needs
+ * attention"); the refused-read and pending leads follow it.
+ */
+export function attentionLead(input: { waiting: number; danger: boolean; failed: string[]; denied: string[]; pending: boolean; noun?: [string, string]; calm?: string }): VerdictPart {
   const [one, many] = input.noun ?? ["thing needs you", "things need you"];
+  const calm = input.calm ?? "Nothing needs you";
+  const what = calm.replace(/^Nothing /, "");
   if (input.waiting > 0) return { text: plural(input.waiting, one, many), tone: input.danger ? "danger" : "warning" };
   if (input.failed.length) return { text: `Could not check ${list(input.failed)}`, tone: "warning" };
-  if (input.pending) return { text: "Checking what needs you…", tone: "muted" };
+  if (input.pending) return { text: `Checking what ${what}…`, tone: "muted" };
   // Something this operator may not read could be waiting: never claim that nothing is.
-  if (input.denied.length) return { text: "Nothing you can see needs you", tone: "muted" };
-  return { text: "Nothing needs you", tone: "ok" };
+  if (input.denied.length) return { text: `Nothing you can see ${what}`, tone: "muted" };
+  return { text: calm, tone: "ok" };
 }
 
 export function list(items: readonly string[]): string {

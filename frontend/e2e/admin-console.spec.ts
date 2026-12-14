@@ -1322,20 +1322,20 @@ test("host detail leads with status and what to do, settings and Advanced collap
   await expect(page.getByRole("heading", { name: "console.example.test", level: 1 })).toBeVisible();
   await expect(page.getByRole("tab")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Get install command" })).toBeVisible();
-  // Direction C: a status strip, then one "What to do" list, then the settings collapsed.
+  // A status strip, then one "Needs attention" list, then every setting folded under a summary of values.
   await expect(page.getByRole("definition").filter({ hasText: "Not installed yet" })).toBeVisible();
   const headings = await page.locator("main").getByRole("heading", { level: 2 }).allTextContents();
-  expect(headings.slice(0, 2)).toEqual(["What to do", "Delete host"]);
+  expect(headings.slice(0, 2)).toEqual(["Needs attention", "Delete host"]);
   await expect(page.getByTestId("host-settings")).not.toHaveAttribute("open", "");
   await page.getByTestId("host-settings").locator(":scope > summary").click();
-  expect((await page.locator("main").getByRole("heading", { level: 2 }).allTextContents()).slice(0, 6)).toEqual(["What to do", "Engines", "Access", "Agent instructions", "Secret scope", "Delete host"]);
+  expect((await page.locator("main").getByRole("heading", { level: 2 }).allTextContents()).slice(0, 6)).toEqual(["Needs attention", "Engines", "Access", "Agent instructions", "Secret scope", "Delete host"]);
   const advanced = page.getByTestId("host-advanced");
   await expect(advanced).not.toHaveAttribute("open", "");
   await advanced.locator(":scope > summary").click();
   for (const name of ["Per-host exceptions", "Fleet behaviour and integrations"]) {
     await expect(page.getByRole("heading", { name, level: 3 })).toBeVisible();
   }
-  // Network overrides have their own section after Access; this host is offline, so it is already open.
+  // Network overrides sit inside Settings after Access; this host never connected, so it is already open.
   await expect(page.getByTestId("host-network")).toHaveAttribute("open", "");
   await expect(page.getByRole("heading", { name: "Network and IP", level: 3 })).toBeVisible();
   await expect(page.getByText("Reverse DNS lookup", { exact: true })).toBeVisible();
@@ -1672,8 +1672,7 @@ test("host table engine chips show assignments and drop fleet-suspended engines 
     // Engines the host does not run get no chip at all.
     await expect(row.getByRole("img", { name: /^Grok:/ })).toHaveCount(0);
     await expect(row.getByRole("img", { name: /^Codex: ready/ }).filter({ visible: true })).toContainText("Codex");
-    // Readiness is a status glyph (a tick), never a coloured dot: a dot beside an engine means identity.
-    await expect(row.getByRole("img", { name: /^Codex: ready/ }).filter({ visible: true }).locator("svg").first()).toHaveClass(/text-success/);
+    await expect(row.getByRole("img", { name: /^Codex: ready/ }).filter({ visible: true }).locator("span")).toHaveCount(0);
     await expectNoSeriousAxeFindings(page);
   }
   suspended = true;

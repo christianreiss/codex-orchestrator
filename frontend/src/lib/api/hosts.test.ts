@@ -76,6 +76,11 @@ const {
   parseSecretScopeDraft,
 } = (await import(hostsModule)) as typeof import("./hosts");
 
+const attentionModule: string = "../components/hosts/hostAttention.ts";
+const { hostAttention, attentionCount } = (await import(attentionModule)) as typeof import("../components/hosts/hostAttention");
+const engineInfoModule: string = "../components/hosts/hostEngineInfo.ts";
+const { hostEngineInfo } = (await import(engineInfoModule)) as typeof import("../components/hosts/hostEngineInfo");
+
 const clientModule: string = CLIENT_STUB;
 const { calls } = (await import(clientModule)) as {
   calls: Array<{ method: string; path: string; body: unknown }>;
@@ -613,5 +618,72 @@ describe("a host that was never installed", () => {
   it("renders as the neutral info pill", () => {
     assert.deepEqual(HOST_STATUS_PILL["not-installed"], { tone: "info", label: "Not installed yet" });
     assert.equal(HOST_STATUS_PILL.offline.tone, "offline");
+  });
+});
+
+describe("hostAttention: calls to action only", () => {
+  const readiness = (state: "ready" | "attention", reasons: string[] = []) => ({ state, reasons, cli_version: "1", cli_target: "2", wrapper_version: "1", wrapper_target: "2" }) as never;
+  const ids = (host: HostListItem, ctx = {}) => hostAttention(host, { now: NOW, ...ctx }).map((item) => item.id);
+
+  it("is empty for a healthy host", () => {
+    assert.deepEqual(hostAttention(makeHost(), { now: NOW }), []);
+  });
+
+  it("holds an access request, with Review", () => {
+    const items = hostAttention(makeHost(), { pendingApproval: true, now: NOW });
+    assert.deepEqual(items.map((item) => [item.id, item.fix, item.action]), [["access-request", "review-access", "Review request"]]);
+    assert.equal(items[0].text, "Waiting for your approval to connect");
+    assert.equal(attentionCount(items), 1);
+  });
+
+  it("holds a never-contacted host as Install command", () => {
+    const fresh = makeHost({ presence: "offline", presence_heartbeat_at: null, last_contact_at: null, authed: false });
+    const items = hostAttention(fresh, { now: NOW });
+    assert.deepEqual(items.map((item) => [item.id, item.fix, item.action, item.text]), [["not-installed", "install", "Show install command", "Run the install command on the machine"]]);
+    assert.equal(attentionCount(items), 1);
+  });
+
+  it("can hold both at once: the request first", () => {
+    const fresh = makeHost({ presence: "offline", presence_heartbeat_at: null, last_contact_at: null });
+    assert.deepEqual(ids(fresh, { pendingApproval: true }), ["access-request", "not-installed"]);
+  });
+
+  it("does not hold an offline host or an open temporary-access window", () => {
+    assert.deepEqual(ids(makeHost({ presence: "offline", presence_heartbeat_at: null, last_contact_at: iso(NOW - 3 * 3600_000) })), []);
+    assert.deepEqual(ids(makeHost({ secure: false, insecure_enabled_until: iso(NOW + 600_000) })), []);
+  });
+
+  it("does not hold credentials, versions or fleet-disabled engines", () => {
+    assert.deepEqual(ids(makeHost({ authed: false })), []);
+    assert.deepEqual(ids(makeHost({ auth_outdated: true })), []);
+    assert.deepEqual(ids(makeHost({ engines: "codex,claude", engines_list: ["codex", "claude"], claude_canonical_digest: null })), []);
+    const drifted = makeHost({ engine_readiness: { ...makeHost().engine_readiness, codex: readiness("attention", ["cli_outdated", "wrapper_outdated"]) } });
+    assert.deepEqual(ids(drifted), []);
+    assert.deepEqual(ids(makeHost({ wrapper_version: "0.9.1", claude_wrapper_version: "0.9.2", engines: "codex,claude", engines_list: ["codex", "claude"] })), []);
+  });
+});
+
+describe("hostEngineInfo: plain information, never counted", () => {
+  const detail = (overrides: Partial<HostListItem> = {}) => makeHost(overrides) as unknown as import("./types").HostDetail;
+
+  it("is empty for a healthy host", () => {
+    assert.deepEqual(hostEngineInfo(detail(), [], NOW), []);
+  });
+
+  it("reads credentials, versions and fleet-disabled engines as notes", () => {
+    const base = makeHost();
+    const host = detail({
+      auth_outdated: true,
+      engines: "codex,grok",
+      engines_list: ["codex", "grok"],
+      engine_readiness: { ...base.engine_readiness, codex: { state: "attention", reasons: ["cli_outdated", "wrapper_outdated"], cli_version: "1", cli_target: "2", wrapper_version: "1", wrapper_target: "2" } as never },
+    });
+    const texts = hostEngineInfo(host, ["grok"], NOW).map((note) => note.text);
+    assert.deepEqual(texts, [
+      "Credentials are older than the fleet's. The host updates them on its next run.",
+      "Codex CLI is not at the target version",
+      "Host agent (cxx) is not at the target version",
+      "Grok is switched off fleet-wide, so this host does not run or sync it",
+    ]);
   });
 });

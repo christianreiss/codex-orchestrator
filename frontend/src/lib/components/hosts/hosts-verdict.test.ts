@@ -8,37 +8,39 @@ const textModule: string = "../../verdict/verdict.ts";
 const { hostsVerdict, hostDetailVerdict } = (await import(verdictModule)) as typeof import("./hosts-verdict");
 const { verdictText } = (await import(textModule)) as typeof import("../../verdict/verdict");
 
-const counts = { total: 9, online: 5, offline: 3, needsYou: 2, notInstalled: 1 };
+const counts = { total: 9, online: 5, offline: 3, attention: 2 };
 
 describe("hosts verdict", () => {
-  it("leads with the hosts that need you, then offline, not installed and online", () => {
+  it("leads with the hosts that need attention, then offline and online as plain status", () => {
     const verdict = hostsVerdict({ status: "ok", counts })!;
-    assert.equal(verdictText(verdict), "2 hosts need you · 3 offline · 1 not installed yet · 5 of 9 online");
+    assert.equal(verdictText(verdict), "2 hosts need attention · 3 offline · 5 of 9 online");
     assert.equal(verdict.lead.tone, "warning");
+    // Offline repairs itself when the host returns (C1): never a warning part.
+    assert.deepEqual(verdict.parts.map((part) => part.tone), ["muted", "muted"]);
   });
   it("is calm only when nothing waits, and keeps offline hosts in the sentence", () => {
-    const verdict = hostsVerdict({ status: "ok", counts: { ...counts, needsYou: 0 } })!;
-    assert.equal(verdictText(verdict), "Nothing needs you · 3 offline · 1 not installed yet · 5 of 9 online");
+    const verdict = hostsVerdict({ status: "ok", counts: { ...counts, attention: 0 } })!;
+    assert.equal(verdictText(verdict), "Nothing needs attention · 3 offline · 5 of 9 online");
     assert.equal(verdict.lead.tone, "ok");
   });
   it("never counts an unread list as 0", () => {
     assert.equal(verdictText(hostsVerdict({ status: "error" })!), "Could not check hosts");
-    assert.equal(verdictText(hostsVerdict({ status: "pending" })!), "Checking what needs you…");
+    assert.equal(verdictText(hostsVerdict({ status: "pending" })!), "Checking what needs attention…");
     assert.equal(hostsVerdict({ status: "denied" }), null);
   });
   it("says there are no hosts instead of calling an empty fleet calm", () => {
-    assert.equal(verdictText(hostsVerdict({ status: "ok", counts: { total: 0, online: 0, offline: 0, needsYou: 0, notInstalled: 0 } })!), "No hosts yet");
+    assert.equal(verdictText(hostsVerdict({ status: "ok", counts: { total: 0, online: 0, offline: 0, attention: 0 } })!), "No hosts yet");
   });
 });
 
 describe("host detail verdict", () => {
-  const item = (id: string, tone: "warning" | "info") => ({ id, tone, text: id });
-  it("counts warnings as what needs you and the rest as suggested steps", () => {
-    assert.equal(verdictText(hostDetailVerdict([item("offline", "warning"), item("auth-stale", "info"), item("agent-drift", "info")], "ok")), "1 thing needs you · 2 suggested steps");
-    assert.equal(verdictText(hostDetailVerdict([], "ok")), "Nothing needs you");
+  const item = { id: "not-installed" as const, text: "Run the install command on the machine", action: "Show install command", hint: "", fix: "install" as const };
+  it("counts each call to action, and nothing else", () => {
+    assert.equal(verdictText(hostDetailVerdict([item], "ok")), "1 thing needs attention");
+    assert.equal(verdictText(hostDetailVerdict([], "ok")), "Nothing needs attention");
   });
   it("names an access-request read that failed instead of calling the host calm", () => {
     assert.equal(verdictText(hostDetailVerdict([], "error")), "Could not check access requests");
-    assert.equal(verdictText(hostDetailVerdict([], "denied")), "Nothing you can see needs you");
+    assert.equal(verdictText(hostDetailVerdict([], "denied")), "Nothing you can see needs attention");
   });
 });

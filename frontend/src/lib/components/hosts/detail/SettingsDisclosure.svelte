@@ -2,14 +2,15 @@
   /**
    * The host's settings, collapsed under one summary (Direction C) so the page leads with status
    * and what to do. The content stays mounted while closed, so a draft survives a collapse. It
-   * opens by itself for a deep link to anything inside it (`#agent-instructions`), on load and on
-   * a later hash change; after that the operator's toggle wins.
+   * opens by itself for a deep link to itself (`#settings`) or to anything inside it
+   * (`#agent-instructions`), on load and on a later hash change; after that the operator's toggle
+   * wins.
    */
   import type { Snippet } from "svelte";
   import { onMount, tick } from "svelte";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
 
-  let { title, summary, testId, children }: { title: string; summary: string; testId: string; children: Snippet } = $props();
+  let { id, title, summary, testId, children }: { id?: string; title: string; summary: string; testId: string; children: Snippet } = $props();
   let open = $state(false);
   let root = $state<HTMLDetailsElement>();
 
@@ -26,6 +27,7 @@
     stopWatching();
     const id = location.hash.length > 1 ? decodeURIComponent(location.hash.slice(1)) : "";
     if (!id || !root) return;
+    if (id === root.id) { open = true; return; }
     const find = () => root?.querySelector<HTMLElement>(`[id="${CSS.escape(id)}"]`) ?? null;
     const target = find();
     if (target) { void reveal(target); return; }
@@ -40,7 +42,7 @@
   });
 </script>
 
-<details bind:this={root} bind:open class="group border-t pt-3" data-testid={testId}>
+<details {id} bind:this={root} bind:open class="group border-t pt-3" data-testid={testId}>
   <summary class="flex min-h-11 cursor-pointer list-none flex-wrap items-center gap-2 text-h2 [&::-webkit-details-marker]:hidden">
     <ChevronRight class="h-4 w-4 transition-transform group-open:rotate-90" aria-hidden="true" />
     {title}

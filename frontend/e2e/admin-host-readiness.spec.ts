@@ -104,7 +104,7 @@ test('mobile sort labels stay inside their keyboard-operable buttons at 320px', 
 
 // Under 640 px the hosts list renders one card per host instead of table rows.
 function row(page: Page, fqdn: string) { return page.getByRole((page.viewportSize()?.width ?? 1280) < 640 ? 'listitem' : 'row').filter({ has: page.getByText(fqdn, { exact: true }) }); }
-for (const width of [390, 1440]) test(`engine chips carry readiness (${width}px)`, async ({ page }) => {
+for (const width of [390, 1440]) test(`engines are plain names that carry readiness in their label (${width}px)`, async ({ page }) => {
   const shared = state(); await page.setViewportSize({ width, height: 900 }); await fixture(page, shared); await page.goto('/admin/hosts?sort=status');
   await expect(row(page, 'secure.test')).toBeVisible({ timeout: 15000 });
   if (width < 640) await page.getByRole('button', { name: 'Search and filter hosts' }).click();
@@ -120,8 +120,10 @@ for (const width of [390, 1440]) test(`engine chips carry readiness (${width}px)
   await expect(row(page, 'legacy.test').getByRole('img', { name: /^Codex: status unknown/ })).toHaveAttribute('data-state', 'attention');
   const dot = row(page, 'secure.test').getByRole('img', { name: /^Codex: ready/ });
   await expect(dot).toHaveAttribute('title', /CLI 1.2.3 \/ target 1.2.3 · cxx 0.9.40 \/ target 0.9.40/);
-  // Readiness is a status glyph, never a coloured dot (a dot beside an engine means identity).
-  await expect(dot.locator('svg').first()).toHaveClass(/text-success/);
+  // Plain names: no dot, no chip, no text about drift or credentials.
+  await expect(dot).toHaveText('Codex');
+  await expect(dot.locator('span')).toHaveCount(0);
+  await expect(row(page, 'secure.test').getByRole('img', { name: /^Grok: wrapper not at target/ })).toHaveText('Grok');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   expect((await new AxeBuilder({ page }).include('main').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
   await page.screenshot({ path: `test-results/host-readiness-${width}.png`, fullPage: true });

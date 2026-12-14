@@ -41,14 +41,45 @@ test("Hosts: a never-contacted host is Not installed yet and does not count as n
   // Said once: the status pill and Last contact carry it, not a third "Offline, last contact" line (FR-31).
   await expect(row("gone.example.test")).not.toContainText("Offline, last contact");
   await expect(row("gone.example.test")).toContainText("3 hours ago");
-  // Grouped by state: the never-contacted host sits under Not installed yet, never under Offline.
+  // Grouped by state: the never-contacted host needs its install command; the seen-and-gone host is plain Offline.
   const groups = await page.locator("tbody tr[data-group]").evaluateAll((rows) => rows.map((row) => row.textContent?.replace(/\s+/g, " ").trim()));
-  expect(groups).toEqual(["Offline 1", "Not installed yet 1", "Online 1"]);
+  expect(groups).toEqual(["Needs attention 1", "Offline 1", "Online 1"]);
   const chips = page.getByRole("group", { name: "Show hosts" });
-  // Offline still means "not online", so the chips add up; only the seen-and-gone host needs attention.
+  // Offline still means "not online", so the chips add up. The never-installed host needs an operator
+  // (its install command); the seen-and-gone host repairs itself and is not counted.
   await expect(chips.getByRole("button", { name: /^All hosts/ })).toContainText("3");
   await expect(chips.getByRole("button", { name: /^Offline/ })).toContainText("2");
   await expect(chips.getByRole("button", { name: /^Needs attention/ })).toContainText("1");
+  await expect(row("fresh.example.test")).toContainText("Run the install command on the machine");
+  await expect(row("fresh.example.test").getByRole("button", { name: /^Show install command/ })).toBeVisible();
+});
+
+test("Hosts: an offline host, an open window and a version-drifted host are not counted and show no call to action", async ({ page }) => {
+  const drift = { codex: { state: "attention", reasons: ["cli_outdated", "wrapper_outdated"], cli_version: "1.0.0", cli_target: "1.1.0", wrapper_version: "1", wrapper_target: "2" } };
+  const list = [
+    host(1, "online.example.test", { presence: "online", presence_heartbeat_at: iso(0), presence_observed_at: iso(0), presence_fresh_seconds: 45, last_contact_at: iso(0) }),
+    host(2, "gone.example.test", { presence: "offline", last_contact_at: iso(3 * 3_600_000) }),
+    host(3, "window.example.test", { presence: "online", presence_heartbeat_at: iso(0), presence_observed_at: iso(0), presence_fresh_seconds: 45, last_contact_at: iso(0), secure: false, insecure_enabled_until: new Date(Date.now() + 20 * 60_000).toISOString() }),
+    host(4, "drift.example.test", { presence: "online", presence_heartbeat_at: iso(0), presence_observed_at: iso(0), presence_fresh_seconds: 45, last_contact_at: iso(0), engine_readiness: drift, auth_outdated: true }),
+  ];
+  await hostsPage(page, (route) => route.fulfill({ json: { status: "ok", data: { hosts: list } } }));
+  const row = (name: string) => page.getByRole("row", { name: new RegExp(name) });
+  const chips = page.getByRole("group", { name: "Show hosts" });
+  await expect(chips.getByRole("button", { name: /^All hosts/ })).toContainText("4");
+  await expect(chips.getByRole("button", { name: /^Needs attention/ })).toContainText("0");
+  await expect(chips.getByRole("button", { name: /^Offline/ })).toContainText("1");
+  await expect(page.getByTestId("verdict-lead")).toHaveText("Nothing needs attention");
+  for (const name of ["gone", "window", "drift"]) {
+    await expect(row(`${name}.example.test`)).not.toContainText("Offline, last contact");
+    await expect(row(`${name}.example.test`)).not.toContainText("Temporary access is open");
+    await expect(row(`${name}.example.test`).getByRole("button", { name: /^(Review request|Show install command)/ })).toHaveCount(0);
+  }
+  // Version drift reads as a plain engine name; the detail stays in the label and title.
+  const engine = row("drift.example.test").getByRole("img", { name: /^Codex:/ });
+  await expect(engine).toHaveText("Codex");
+  await expect(engine).toHaveAttribute("title", /CLI not at target version/);
+  await expect(engine).not.toHaveClass(/border|bg-/);
+  await expect(engine.locator("span")).toHaveCount(0);
 });
 
 test("Hosts: a failed load shows Not available in the filter chips, never 0", async ({ page }) => {

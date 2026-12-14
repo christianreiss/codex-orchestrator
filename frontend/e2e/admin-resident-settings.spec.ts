@@ -30,7 +30,7 @@ test('residence is saved independently of remote starts and survives reload', as
     return json({});
   });
   const openAdvanced = () => page.getByTestId('host-advanced').locator(':scope > summary').click();
-  await page.goto('/admin/hosts/1');
+  await page.goto('/admin/hosts/1#settings');
   await openAdvanced();
   const residence = page.getByRole('switch',{name:'Keep communicator running'});
   const execution = page.getByRole('switch',{name:'Enable remote starts'});

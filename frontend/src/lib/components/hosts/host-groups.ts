@@ -1,41 +1,38 @@
 /**
- * The Hosts list's attention groups (Direction B): Needs you, Offline, Not installed yet, Online,
- * like the Android Hosts screen. A host lands in exactly one group, by its attention items:
+ * The Hosts list's groups: Needs attention, Offline, Online, like the Android Hosts screen. A host
+ * lands in exactly one group.
  *
- * - Needs you: something waits on the operator other than the host being offline (an access
- *   request, which leads, or open access). An offline host with a waiting request is here too.
- * - Offline: seen before and offline now.
- * - Not installed yet: never contacted; the next step, not a failure (FR-06).
+ * - Needs attention: the host has a call to action (`hostAttention`: a waiting access request, or a
+ *   never-contacted host whose next step is the install command). The group counts exactly what the
+ *   status filter, the sort and the verdict count (`attentionCount`), so the page has one number.
+ * - Offline: seen before and offline now. Plain status; the host repairs itself when it returns.
  * - Online: the rest.
  *
- * The groups do not redefine "needs attention" (`attentionCount`, which Overview and the status
- * filter count): Offline hosts still count there. Pure and import-free at runtime.
+ * Pure and import-free at runtime.
  */
+import type { HostStatusKind } from "#lib/api/hosts.ts";
 import type { AttentionItem } from "./hostAttention";
 
-export type HostGroupId = "needs-you" | "offline" | "not-installed" | "online";
+export type HostGroupId = "attention" | "offline" | "online";
 
 export const HOST_GROUPS: ReadonlyArray<{ id: HostGroupId; label: string }> = [
-  { id: "needs-you", label: "Needs you" },
+  { id: "attention", label: "Needs attention" },
   { id: "offline", label: "Offline" },
-  { id: "not-installed", label: "Not installed yet" },
   { id: "online", label: "Online" },
 ];
 
-export function hostGroup(items: readonly AttentionItem[]): HostGroupId {
-  if (items.some((item) => item.tone === "warning" && item.id !== "offline")) return "needs-you";
-  if (items.some((item) => item.id === "offline")) return "offline";
-  if (items.some((item) => item.id === "not-installed")) return "not-installed";
-  return "online";
+export function hostGroup(items: readonly AttentionItem[], kind: HostStatusKind): HostGroupId {
+  if (items.length > 0) return "attention";
+  return kind === "offline" ? "offline" : "online";
 }
 
-/** Inside Needs you a waiting access request comes first: it expires. */
+/** Inside Needs attention a waiting access request comes first: it expires. */
 export function groupRank(items: readonly AttentionItem[]): number {
   return items.some((item) => item.id === "access-request") ? 0 : 1;
 }
 
 /** Group order, then the request first, then the name. */
-export function compareGrouped<T extends { items: readonly AttentionItem[]; name: string }>(a: T, b: T): number {
-  const order = (row: T) => HOST_GROUPS.findIndex((group) => group.id === hostGroup(row.items));
+export function compareGrouped<T extends { items: readonly AttentionItem[]; group: HostGroupId; name: string }>(a: T, b: T): number {
+  const order = (row: T) => HOST_GROUPS.findIndex((group) => group.id === row.group);
   return order(a) - order(b) || groupRank(a.items) - groupRank(b.items) || a.name.localeCompare(b.name);
 }

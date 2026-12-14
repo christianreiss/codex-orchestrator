@@ -1,7 +1,7 @@
 /**
  * URL-synced state for the hosts list: one status filter, optional attribute
  * filters ("More filters"), search and sort. Without a `sort` parameter the rows
- * are grouped by attention (Needs you, Offline, Not installed yet, Online;
+ * are grouped by attention (Needs attention, Offline, Online;
  * host-groups.ts); choosing a sort turns the grouping off, and "Group by state"
  * (`setSort("group")`) turns it back on. Construct it during component init (it
  * registers an effect for the debounced search).
@@ -70,19 +70,17 @@ export class HostsListState {
   now = $state(Date.now());
   readonly #hosts: () => HostListItem[];
   readonly #pending: () => ReadonlySet<number>;
-  readonly #disabled: () => readonly string[];
 
   search = $state(page.url.searchParams.get("q") ?? "");
   #query = $state((page.url.searchParams.get("q") ?? "").trim().toLowerCase());
 
-  constructor(hosts: () => HostListItem[], pending: () => ReadonlySet<number>, disabled: () => readonly string[]) {
+  constructor(hosts: () => HostListItem[], pending: () => ReadonlySet<number>) {
     $effect(() => {
       const timer = setInterval(() => { this.now = Date.now(); }, 1000);
       return () => clearInterval(timer);
     });
     this.#hosts = hosts;
     this.#pending = pending;
-    this.#disabled = disabled;
     $effect(() => {
       const value = this.search.trim().toLowerCase();
       const timer = setTimeout(() => {
@@ -117,10 +115,9 @@ export class HostsListState {
   /** Every host with its attention items, unfiltered. */
   all = $derived.by<HostRow[]>(() => {
     const pending = this.#pending();
-    const disabled = this.#disabled();
     return this.#hosts().map((host) => {
-      const items = hostAttention(host, { pendingApproval: pending.has(host.id), disabledEngines: disabled, now: this.now });
-      return { host, items, attention: attentionCount(items), group: hostGroup(items) };
+      const items = hostAttention(host, { pendingApproval: pending.has(host.id), now: this.now });
+      return { host, items, attention: attentionCount(items), group: hostGroup(items, hostStatusKind(host, this.now)) };
     });
   });
 
@@ -129,8 +126,6 @@ export class HostsListState {
 
   counts = $derived({
     total: this.all.length,
-    needsYou: this.all.filter((r) => r.group === "needs-you").length,
-    notInstalled: this.all.filter((r) => r.group === "not-installed").length,
     online: this.all.filter((r) => hostStatusKind(r.host, this.now) === "online").length,
     offline: this.all.filter((r) => hostMatchesFilter(r.host, "offline", this.now)).length,
     attention: this.all.filter((r) => r.attention > 0).length,
@@ -151,7 +146,7 @@ export class HostsListState {
       return !q || matchesQuery(r.host, q);
     });
     const dir = this.sortDir === "asc" ? 1 : -1;
-    if (this.grouped) return list.sort((a, b) => compareGrouped({ items: a.items, name: a.host.fqdn }, { items: b.items, name: b.host.fqdn }));
+    if (this.grouped) return list.sort((a, b) => compareGrouped({ ...a, name: a.host.fqdn }, { ...b, name: b.host.fqdn }));
     return list.sort((a, b) => {
       if (this.sortField === "last_refresh") {
         const av = hostLastSeenMs(a.host);
