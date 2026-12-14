@@ -1,6 +1,7 @@
 ---
 title: Git Director
 section: Admin workspace
+order: 190
 summary: Fleet commit preferences, clone and worktree registry, merge leases and verdicts, the judge, and operator overrides.
 tags: [git, merge, worktree, coordination]
 verified: 2026-10-17

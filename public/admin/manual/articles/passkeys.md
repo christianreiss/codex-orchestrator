@@ -1,6 +1,8 @@
 ---
 title: Passkeys and passwords
 section: Admin access and identity
+order: 430
+summary: Registering and managing passkeys, passwords, and what to do when you are locked out.
 verified: 2026-12-12
 sources: api/src/services/admin-passkey.ts, api/src/services/admin-auth.ts, api/src/services/admin-password.ts, api/src/services/mailer.ts, api/src/routes/admin/auth/index.ts, api/src/db/schema.ts, api/src/security/password.ts, frontend/src/routes/account/+page.svelte, frontend/src/lib/components/account/PasswordForm.svelte, frontend/src/lib/components/account/PasskeyList.svelte, frontend/src/lib/constants/password.ts, frontend/src/lib/components/users/userSchema.ts
 ---

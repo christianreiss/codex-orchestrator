@@ -14,7 +14,7 @@
 
   const articles = $derived(manifestQuery.data?.articles ?? []);
 
-  // Featured: articles tagged "getting-started" if any, else the first
+  // Featured: articles tagged "getting-started" (in manifest order), else the first
   // article in each of the first four sections.
   const featured = $derived.by(() => {
     if (!articles.length) return [];
@@ -34,7 +34,7 @@
 
 <PageShell
   title="Manual"
-  description={`Operator reference, generated from the codebase.${articles.length ? ` ${articles.length} articles.` : ""}`}
+  description={`Operator reference.${articles.length ? ` ${articles.length} articles.` : ""}`}
 >
   <div class="grid grid-cols-1 gap-6 lg:grid-cols-[18rem_minmax(0,1fr)]">
     <ManualSidebar />

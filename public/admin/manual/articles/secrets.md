@@ -1,6 +1,7 @@
 ---
 title: Secrets
 section: Admin workspace
+order: 210
 summary: The fleet credential store: module switch, metadata table, audited reveal, host ownership, and the secret_* MCP tools.
 tags: [secrets, credentials, mcp]
 verified: 2026-10-17

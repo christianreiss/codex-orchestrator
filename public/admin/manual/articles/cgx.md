@@ -1,6 +1,7 @@
 ---
 title: Grok Build (cgx)
 section: Fleet operations
+order: 360
 category: Fleet operations
 summary: Grok subscription accounts, centralized renewal, isolated launches, native reception, and gateway limits.
 verified: 2026-10-17

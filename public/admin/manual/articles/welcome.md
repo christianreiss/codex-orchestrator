@@ -1,7 +1,9 @@
 ---
-
 title: Welcome to Orchestrator
 section: Orientation
+order: 10
+summary: What the orchestrator is, how the console is laid out, who can do what and a suggested reading path.
+tags: [getting-started]
 verified: 2026-11-05
 sources: README.md, api/src/server.ts, api/src/routes/admin/pages/static.ts, api/src/services/admin-auth.ts, api/src/http/plugins/auth-admin.ts, api/src/security/capabilities.ts, api/src/security/route-capabilities.ts, api/src/env.ts, frontend/src/lib/nav.ts, frontend/src/routes/+page.svelte, frontend/src/routes/setup/+page.svelte, frontend/src/routes/dashboard/+page.svelte, frontend/src/routes/(activity)/activity/+page.svelte, frontend/src/lib/components/layout/Sidebar.svelte, frontend/src/lib/components/layout/TopBar.svelte, frontend/src/lib/utils/shortcuts.ts, frontend/src/lib/components/shortcuts/ShortcutsModal.svelte, frontend/src/routes/+layout.svelte, wrappers/cxx
 ---
@@ -41,7 +43,7 @@ Manual, Account and Shortcuts sit at the foot of the sidebar. On a phone the bot
 
 The sidebar footer is one account row; it opens a menu with **Account**, **Password & passkeys**, **Companion devices** (sections of the single **Account** page: `/account`, `#security`, `#devices`), a quick **Light / Dark / System** switch, **Manual**, **Keyboard shortcuts**, and sign-out. On phones, Overview, Hosts, Projects, and Agents stay in the bottom bar; **Menu** opens the remaining destinations and account actions. Menu is highlighted when the current page belongs to that group.
 
-The top bar keeps fleet search on the right and shows status chips only when something needs attention (live updates degraded, unhandled reports) or a plain status worth knowing (access open for all hosts); the full theme options live in the **Appearance** section of **Account** (`/account#appearance`). Press `Ctrl`/`Cmd`+`K` or `/` to open the command palette, `?` for keyboard help, `n` to add a host, `c` to open or close Chatty, and `Esc` to close an overlay. Single-key shortcuts pause while you type in a form or editor. The palette groups results as Recent, Hosts, Navigation, Actions, Projects, Library, People, and Theme & session, includes destination descriptions, and can find shared engine controls by either **Codex** or **Claude**.
+The top bar keeps fleet search on the right and shows a chip only when there is something to know. A report nobody has claimed is the one thing that asks for you. Plain status keeps a neutral tone: **Open access for all hosts** (with its countdown) while the fleet-wide window is open, and **Connecting** or **Reconnecting · data may be stale** while live updates repair themselves; only **Updates paused**, which needs a reload, is a warning. A single host's open access is shown on Hosts, not here; the full theme options live in the **Appearance** section of **Account** (`/account#appearance`). Press `Ctrl`/`Cmd`+`K` or `/` to open the command palette, `?` for keyboard help, `n` to add a host, `c` to open or close Chatty, and `Esc` to close an overlay. Single-key shortcuts pause while you type in a form or editor. The palette groups results as Recent, Hosts, Navigation, Actions, Projects, Library, People, and Theme & session, includes destination descriptions, and can find shared engine controls by either **Codex** or **Claude**.
 
 ## The reading path we suggest
 

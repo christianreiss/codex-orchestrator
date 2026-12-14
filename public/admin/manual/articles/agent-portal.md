@@ -1,6 +1,7 @@
 ---
 title: Agents and agent sessions
 section: Admin workspace
+order: 120
 summary: Session settings, remote work, presence, Needs you, and instructing or closing an agent through the Agents page and Android.
 tags: [clients, sessions, android, afk]
 verified: 2026-10-19

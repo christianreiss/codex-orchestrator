@@ -1,6 +1,7 @@
 ---
 title: File Transfer
 section: Admin workspace
+order: 200
 summary: The expiring file pool agents hand each other: module switch, limits, held files, downloads, and the audit trail.
 tags: [transfers, files, mcp]
 verified: 2026-10-17

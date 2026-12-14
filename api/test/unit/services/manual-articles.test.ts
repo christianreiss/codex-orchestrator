@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, utimesSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { ManualStore, parseFrontmatter, splitFrontmatter } from '../../../src/services/manual-articles.js';
 import { searchManual } from '../../../src/services/manual-search.js';
@@ -70,6 +71,21 @@ describe('ManualStore', () => {
     expect(manifest.articles.map((a) => a.slug)).toEqual(['hosts', 'welcome']);
     expect(manifest.articles[0]?.title).toBe('Hosts');
     expect(manifest.articles[0]?.category).toBe('Operations');
+  });
+
+  it('sorts the manifest by the order key, then slug, with unordered articles last', () => {
+    const write = (slug: string, order?: number) =>
+      writeFileSync(
+        join(root, 'manual', 'articles', `${slug}.md`),
+        ['---', `title: ${slug}`, ...(order === undefined ? [] : [`order: ${order}`]), '---', 'body'].join('\n'),
+      );
+    write('aaa');
+    write('zeta', 10);
+    write('alpha', 20);
+    write('beta', 20);
+    write('zzz');
+    const manifest = new ManualStore(root).manifest();
+    expect(manifest.articles.map((a) => a.slug)).toEqual(['zeta', 'alpha', 'beta', 'aaa', 'zzz']);
   });
 
   it('refuses to load files whose slug fails the regex', () => {
@@ -154,5 +170,24 @@ describe('searchManual', () => {
     const store = new ManualStore(root);
     const hits = searchManual(store, 'orchestrator');
     expect(hits[0]?.snippet.toLowerCase()).toContain('orchestrator');
+  });
+});
+
+describe('shipped manual', () => {
+  const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
+  const articles = new ManualStore(join(repoRoot, 'public/admin')).manifest().articles;
+
+  it('gives every article a summary and an order', () => {
+    expect(articles.length).toBeGreaterThan(20);
+    for (const a of articles) {
+      expect(typeof a.summary === 'string' && a.summary.length > 0, `${a.slug} has no summary`).toBe(true);
+      expect(typeof a.order, `${a.slug} has no order`).toBe('number');
+    }
+  });
+
+  it('starts with the getting-started articles in reading order', () => {
+    const starters = articles.filter((a) => (a.tags ?? []).includes('getting-started')).map((a) => a.slug);
+    expect(starters).toEqual(['welcome', 'architecture', 'install']);
+    expect(articles[0]?.slug).toBe('welcome');
   });
 });

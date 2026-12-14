@@ -1,6 +1,8 @@
 ---
 title: Projects workspace
 section: Admin workspace
+order: 140
+summary: Projects: roster, notes, the card board, files, feedback, memories and the changelog that agents and operators share.
 verified: 2026-10-17
 sources: api/src/routes/admin/projects/index.ts, api/src/routes/admin/project-board/index.ts, api/src/services/projects.ts, api/src/services/project-drafts.ts, api/src/services/project-content.ts, api/src/services/project-board.ts, api/src/services/project-board-roles.ts, api/src/services/host-projects.ts, api/src/services/mcp-tools.ts, api/src/services/mcp-resources.ts, api/src/services/managed-coco-skill.ts, api/src/services/host-skills.ts, api/src/db/schema.ts, api/src/db/migrations/0003_add_coord_project_memories.sql, api/src/db/migrations/0026_add_project_board.sql, api/src/db/migrations/0031_project_file_encoding.sql, api/src/db/migrations/0032_project_card_scheduling.sql, api/src/services/project-file-encoding.ts, api/src/services/shared-memories.ts, api/src/db/migrations/0006_add_shared_memories.sql
 ---

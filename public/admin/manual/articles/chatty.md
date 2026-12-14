@@ -1,6 +1,8 @@
 ---
 title: Chatty administration assistant
 section: Admin workspace
+order: 130
+summary: The built-in administration assistant: using the panel, what it can administer, and where its boundary lies.
 verified: 2026-11-29
 sources: api/src/services/chatty/actions.ts, api/src/services/chatty/presentation.ts, api/src/services/chatty/decisions.ts, frontend/src/lib/components/chatty/Chatty.svelte, api/src/services/chatty/tools.ts, api/src/services/chatty/contracts.ts, api/src/services/chatty/coordinator.ts, api/src/services/chatty/owner-actions.ts, api/src/services/chatty/workflow-tools.ts, api/src/services/chatty/retention-tools.ts, api/src/services/chatty/quota-tools.ts, api/src/services/chatty/supervisor-tools.ts, api/src/services/chatty/handoff-tools.ts, api/src/services/chatty/elements.ts, api/src/services/chatty/surface-inventory.json, api/src/services/chatty/knowledge.ts
 ---

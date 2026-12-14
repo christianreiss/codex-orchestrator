@@ -1,6 +1,7 @@
 ---
 title: Workflows and shared runs
 section: Fleet operations
+order: 380
 summary: Reusable instructions, autonomous agent collaboration, durable results and automatic improvement.
 tags: [workflows, runs, agents, reports, collaboration]
 verified: 2026-10-20

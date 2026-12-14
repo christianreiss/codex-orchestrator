@@ -83,6 +83,21 @@ test("all manual articles render within the viewport", async ({ page }) => {
   }
 });
 
+test("the manual starts at Welcome and shows no server file path", async ({ page }) => {
+  await page.goto("/admin/manual");
+  const start = page.getByRole("region", { name: "Start here" }).or(page.locator("section", { has: page.getByRole("heading", { name: "Start here" }) }));
+  const links = start.getByRole("link");
+  await expect(links.first()).toContainText("Welcome to Orchestrator");
+  await expect(links).toHaveCount(3);
+  await expect(links.nth(1)).toContainText("Architecture at a glance");
+  await expect(links.nth(2)).toContainText("Installing and bootstrapping");
+  await expect(page.getByText("generated from the codebase")).toHaveCount(0);
+  await page.goto("/admin/manual/welcome");
+  await expect(page.locator("article .md-prose")).not.toBeEmpty();
+  await expect(page.getByText("Edit on disk")).toHaveCount(0);
+  await expect(page.getByText("public/admin/manual/articles")).toHaveCount(0);
+});
+
 test("draft survives rejection and navigation cancel, then clears only after save", async ({ page }) => {
   await page.goto("/admin/library/skills/design-fixture");
   const body = page.getByRole("textbox", { name: "Skill manifest" });

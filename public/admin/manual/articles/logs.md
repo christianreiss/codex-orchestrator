@@ -1,6 +1,7 @@
 ---
 title: Activity — configuration and system changes
 section: Admin workspace
+order: 230
 summary: Audit history and the SQL data it represents.
 verified: 2026-10-24
 sources: frontend/src/routes/(activity)/activity/+page.svelte, frontend/src/lib/components/logs/ChangesPanel.svelte, api/src/routes/admin/overview/index.ts, api/src/routes/admin/settings/index.ts, api/src/services/secrets.ts

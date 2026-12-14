@@ -1,9 +1,10 @@
 ---
 title: Subagents, Commands, and Output Styles
 section: Admin workspace
+order: 170
 summary: Claude-native collections: editing each kind, its frontmatter, and how clx writes and prunes them on hosts.
 tags: [claude, subagents, commands, output-styles]
-verified: 2026-10-17
+verified: 2026-12-14
 sources: api/src/routes/admin/config/index.ts, api/src/services/claude-artifacts.ts, api/src/services/claude-frontmatter.ts, api/src/services/host-claude-artifacts.ts, api/src/routes/auth/index.ts, api/src/security/route-capabilities.ts, frontend/src/routes/(library)/library/+page.svelte, frontend/src/routes/(library)/library/[type]/[name]/+page.svelte, frontend/src/lib/components/library/ArtifactEditor.svelte, frontend/src/lib/components/library/LibraryList.svelte, frontend/src/lib/api/claudeArtifacts.ts, frontend/src/lib/constants/models.ts, wrappers/cxx/internal/persona/claude/lifecycle/collections.go
 ---
 
@@ -19,7 +20,7 @@ Each Library list calls `GET /admin/claude/{kind}` (`content.read`) and links to
 | Command | `description`, `argument_hint`, `model`, `allowed_tools` |
 | Output style | `description` only |
 
-**Save** posts to `POST /admin/claude/{kind}/store` and **Delete** calls `DELETE /admin/claude/{kind}/{slug}` (a soft delete); both need `content.manage` (owner/admin). `:kind` is normalized by `api/src/services/claude-frontmatter.ts`, so singular and plural forms are both accepted in the URL. There is no import or export control on these pages — an artifact enters the fleet through the editor or the API.
+**Save** posts to `POST /admin/claude/{kind}/store` and **Delete** (after a confirmation) calls `DELETE /admin/claude/{kind}/{slug}`; both need `content.manage` (owner/admin). `:kind` is normalized by `api/src/services/claude-frontmatter.ts`, so singular and plural forms are both accepted in the URL. Delete is a soft delete: hosts stop receiving the item, and the editor then shows it as deleted with a **Restore** button (also: create it again with the same slug) that serves it again. There is no import or export control on these pages — an artifact enters the fleet through the editor or the API.
 
 Output-style rows matter beyond the page: the fleet's response-verbosity dial (see [Agent rules](/admin/manual/instructions)) applies a *named* output style, and Claude Code keys its registry by each artifact's frontmatter `name`, not its slug — `api/test/unit/contract/output-style-name-parity.test.ts` pins the emitted names to the seeded rows.
 

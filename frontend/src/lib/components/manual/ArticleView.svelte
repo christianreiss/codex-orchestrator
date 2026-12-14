@@ -93,8 +93,6 @@
     };
   });
 
-  const sourcePath = $derived(`public/admin/manual/articles/${slug}.md`);
-
   function jumpTo(event: MouseEvent, id: string) {
     event.preventDefault();
     const el = document.getElementById(id);
@@ -128,11 +126,6 @@
       <div bind:this={contentRef} class="md-prose" use:copyCodeBlocks={html}>
         {@html html}
       </div>
-
-      <footer class="mt-10 border-t border-border pt-3 text-body-sm text-muted-foreground">
-        Edit on disk:
-        <code class="rounded-md bg-muted px-1.5 py-0.5 text-foreground/80">{sourcePath}</code>
-      </footer>
     {/if}
   </article>
 

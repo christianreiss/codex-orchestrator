@@ -1,6 +1,8 @@
 ---
 title: Roles and capabilities
 section: Admin access and identity
+order: 410
+summary: Console roles and the capabilities behind them, and the authorization mode that applies them.
 verified: 2026-12-14
 sources: api/src/services/admin-auth.ts, api/src/services/admin-users.ts, api/src/control-plane/state/admin.ts, api/src/http/plugins/auth-admin.ts, api/src/http/plugins/capabilities.ts, api/src/security/capabilities.ts, api/src/security/route-capabilities.ts, api/src/security/authorization-mode.ts, api/src/routes/admin/auth/index.ts, api/src/routes/admin/users/index.ts, api/src/routes/admin/settings/index.ts, api/src/db/migrations/0022_set_authorization_mode.sql, frontend/src/lib/auth/capabilities.ts, frontend/src/lib/components/users/PeopleSection.svelte, frontend/src/lib/components/users/userSchema.ts, frontend/src/lib/components/policies/AuthorizationPolicy.svelte, frontend/src/lib/api/types.ts
 ---

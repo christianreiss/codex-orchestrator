@@ -20,6 +20,8 @@ export interface ArticleMeta {
   section?: string;
   summary?: string;
   tags?: string[];
+  /** Reading order (lower first); articles without one sort last, by slug. */
+  order?: number;
   verified?: string;
   [key: string]: unknown;
 }
@@ -105,12 +107,24 @@ export class ManualStore {
       version: isoOffsetSeconds(0, new Date(mtimeMs)),
       articles: Array.from(articles.values())
         .map((a) => a.meta)
-        .sort((a, b) => a.slug.localeCompare(b.slug)),
+        .sort(compareArticles),
     };
 
     this.cache = { dirMtimeMs: mtimeMs, manifest, articles };
     return this.cache;
   }
+}
+
+/**
+ * Reading order: the numeric `order:` front-matter key first (articles without
+ * one come last), then slug. The sidebar groups sections in first-seen order,
+ * so the order of an article's section follows from its lowest `order`.
+ */
+function compareArticles(a: ArticleMeta, b: ArticleMeta): number {
+  const ao = typeof a.order === 'number' ? a.order : Number.POSITIVE_INFINITY;
+  const bo = typeof b.order === 'number' ? b.order : Number.POSITIVE_INFINITY;
+  if (ao !== bo) return ao < bo ? -1 : 1;
+  return a.slug.localeCompare(b.slug);
 }
 
 function safeMtime(dir: string): number {

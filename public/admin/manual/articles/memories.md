@@ -1,9 +1,10 @@
 ---
 title: Memories and the Memory Atlas
 section: Admin workspace
+order: 150
 summary: Host, project, and shared memory in one graph or list, the inspector, and the ETag-guarded create, edit, append, and delete flows.
 tags: [memory, atlas, mcp]
-verified: 2026-10-17
+verified: 2026-12-14
 sources: api/src/services/managed-memory-routing.ts, wrappers/cxx/internal/memoryrouting/routing.go, api/src/routes/admin/memories/index.ts, api/src/services/admin-memory-catalog.ts, api/src/services/admin-memory-lifecycle.ts, api/src/services/shared-memories.ts, api/src/services/mcp-memories.ts, api/src/routes/admin/config/index.ts, api/src/security/capabilities.ts, api/src/security/route-capabilities.ts, frontend/src/routes/(library)/library/+page.svelte, frontend/src/lib/components/library/memories/MemoriesPanel.svelte, frontend/src/lib/components/library/memories/memories-state.svelte.ts, frontend/src/lib/ws/events.ts
 ---
 
@@ -45,7 +46,7 @@ The page reads `GET /admin/memories/graph` (`memory.read`) with the current scop
 - **Map** (the relationship graph) draws the newest 150 memories from the loaded page and refuses optional relationship layers above its density guard, saying so rather than drawing an unreadable canvas.
 - **List** keeps the complete loaded page, 25 rows at a time.
 
-Host, project, and tag filter choices are capped to the top 200 values and disclose when that cap is active. The list pages through the loaded window 25 rows at a time and the pager counts against the true number of matching memories; **Load next 500** appears only when the window is used up. The scope chips count what each scope would show with the other filters applied, even while the scope is switched off.
+Host, project, and tag filter choices are capped to the top 200 values and disclose when that cap is active. The list pages through the loaded window 25 rows at a time and the pager counts against the true number of matching memories; **Load next 500** appears only when the window is used up. The scope chips count what each scope would show with the other filters applied, even while the scope is switched off. Memories that belong to an engine switched off fleet-wide are left out of the list and the map; a note above them says how many are hidden and links to **Engines**, where switching the engine back on returns them.
 
 ## The inspector
 

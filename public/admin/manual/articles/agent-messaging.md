@@ -1,6 +1,7 @@
 ---
 title: Agent Messaging operations
 section: Fleet operations
+order: 390
 summary: Direct messages, opt-in groups and individual agent feeds across Codex, Claude, Grok, Kimi and Server, with delivery receipts and operator controls.
 tags: [agents, messaging, codex, claude, grok, kimi, groups, operations]
 verified: 2026-10-19

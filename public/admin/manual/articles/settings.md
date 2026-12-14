@@ -1,6 +1,8 @@
 ---
 title: Engines, Settings, and API keys
 section: Admin workspace
+order: 180
+summary: Engines, Settings and API keys: engine switches and defaults, fleet behaviour, policies, gateways and provider keys.
 verified: 2026-12-04
 sources: frontend/src/routes/(providers)/engines/+page.svelte, frontend/src/lib/components/provider-keys/ProviderKeysPanel.svelte, frontend/src/lib/components/api-keys/ExposedApisTable.svelte, frontend/src/lib/components/settings/EngineMasterSwitches.svelte, api/src/routes/admin/engines/index.ts, api/src/services/engine-switch.ts, frontend/src/routes/(access)/settings/+page.svelte, frontend/src/lib/components/settings/settings-anchors.ts, frontend/src/lib/components/settings/tabs/HostsTab.svelte, frontend/src/lib/components/settings/WrapperRolloutSection.svelte, api/src/services/host-override-counts.ts, frontend/src/lib/components/api-keys/GatewayKeysPanel.svelte, frontend/src/lib/components/api-keys/RoutingPanel.svelte, frontend/src/lib/legacy-admin-routes.ts, frontend/src/lib/components/policies/AuthorizationPolicy.svelte, frontend/src/lib/components/policies/TogglePolicy.svelte, frontend/src/lib/components/policies/CleanupPolicy.svelte, frontend/src/lib/components/authoring/HooksEditor.svelte, frontend/src/lib/constants/models.ts, frontend/src/lib/components/library/SkillSourceSheet.svelte, frontend/src/lib/api/skillSources.ts, frontend/src/lib/components/settings/QuickModelDefaults.svelte, frontend/src/lib/components/settings/ClaudeFleetSettings.svelte, frontend/src/lib/components/command-palette/commands.ts, api/src/routes/admin/settings/index.ts, api/src/routes/admin/config/index.ts, api/src/routes/admin/skill-sources/index.ts, api/src/services/mattpocock-skills.ts, api/src/ops/mattpocock-skills-worker.ts, api/src/services/model-defaults.ts, api/src/services/agents.ts, api/src/services/skills.ts, api/src/services/skill-provenance.ts, api/src/services/mcp-resources.ts, api/src/services/client-config.ts, api/src/services/config-normalizer.ts, api/src/services/client-versions.ts, api/src/services/host-auth.ts, api/src/db/migrations/0007_add_skill_provenance.sql, wrappers/cxx/internal/persona/claude/lifecycle/collections.go
 ---
@@ -256,7 +258,7 @@ Served to hosts as the `agents` block of `POST /sync/bootstrap`. Endpoints in `a
 - `POST /admin/agents/compose` — compose the builder's modules and custom instructions into a preview.
 - `GET /admin/agents/render`, `POST /admin/agents/render` — the effective per-host document.
 - `POST /admin/agents/store` — save a new version.
-- `POST /admin/agents/serve` — pick which version to serve (latest / pinned / none).
+- `POST /admin/agents/serve` — pick which version hosts are served: `latest`, or `locked` with a version id (the page says **Latest** and **Locked at version**; there is no third mode).
 - `POST /admin/agents/revert` — revert to an earlier version.
 - `POST /admin/agents/retention` — how many old versions to keep.
 - `DELETE /admin/agents/versions/{id}` — delete one version.

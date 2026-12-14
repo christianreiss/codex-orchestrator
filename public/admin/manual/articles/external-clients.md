@@ -1,6 +1,7 @@
 ---
 title: External clients
 section: Admin workspace
+order: 220
 summary: Bots and bridges outside the fleet that join agent messaging with their own key, name and trust level.
 tags: [external-clients, bots, messaging, trust]
 verified: 2026-12-05

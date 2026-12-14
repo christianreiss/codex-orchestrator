@@ -1,6 +1,8 @@
 ---
 title: MCP server and tools
 section: Integrations and reference
+order: 510
+summary: The MCP server hosts use: tools, resources, sessions and the memory, project, secret and skill surfaces.
 verified: 2026-10-17
 sources: api/src/services/mcp-server.ts, api/src/services/mcp-tools.ts, api/src/services/mcp-resources.ts, api/src/services/mcp-fs.ts, api/src/services/mcp-session.ts, api/src/services/mcp-memories.ts, api/src/services/shared-memories.ts, api/src/services/shared-memory-chunker.ts, api/src/services/memory-tags.ts, api/src/services/secrets.ts, api/src/services/git-director.ts, api/src/services/project-board.ts, api/src/services/agent-transfers.ts, api/src/ops/agent-transfers-worker.ts, api/src/services/host-skills.ts, api/src/services/host-projects.ts, api/src/services/managed-coco-skill.ts, api/src/services/managed-skill-manager.ts, api/src/services/skill-manifest.ts, api/src/routes/mcp/index.ts, api/src/services/client-config.ts, api/src/services/config-normalizer.ts, api/src/db/migrations/0003_add_coord_project_memories.sql, api/src/db/migrations/0006_add_shared_memories.sql, wrappers/cxx/internal/persona/claude/lifecycle/userconfig_merge.go, wrappers/cxx/internal/persona/claude/lifecycle/settings_merge.go
 ---

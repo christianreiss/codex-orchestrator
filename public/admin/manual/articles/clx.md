@@ -1,6 +1,8 @@
 ---
 title: clx — the Claude Code wrapper
 section: Fleet operations
+order: 350
+summary: The Claude Code wrapper: installation, subcommands, startup, authentication, auto-update, the settings deep-merge and Claude-native collections.
 verified: 2026-10-16
 sources: wrappers/cxx, api/src/routes/wrapper-v2/index.ts, api/src/routes/install/index.ts, api/src/routes/auth/index.ts, api/src/routes/host/index.ts, api/src/services/claude-artifacts.ts, api/src/services/client-config.ts, wrappers/schemas/host-config-v1.json
 ---
