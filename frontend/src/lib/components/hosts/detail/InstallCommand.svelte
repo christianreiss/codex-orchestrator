@@ -26,12 +26,19 @@
     createRoamingToggleMutation,
   } from "#lib/api/hosts.ts";
   import { autoCopyText } from "#lib/utils/clipboard.ts";
-  import type { HostDetail, InstallerInfo } from "#lib/api/types.ts";
+  import type { HostDetail, HostListItem, InstallerInfo } from "#lib/api/types.ts";
   import ToggleRow from "../ToggleRow.svelte";
   import { run, runQuiet } from "./actions";
 
-  type Props = { id: string; fqdn: string; curlInsecure?: boolean; host?: HostDetail };
-  let { id, fqdn, curlInsecure, host }: Props = $props();
+  type Props = {
+    id: string;
+    fqdn: string;
+    curlInsecure?: boolean;
+    host?: HostDetail | HostListItem;
+    /** Dialog only, no header button: the Hosts list opens it from a row's "Install command". */
+    hideTrigger?: boolean;
+  };
+  let { id, fqdn, curlInsecure, host, hideTrigger = false }: Props = $props();
 
   const qc = useQueryClient();
   const mutation = createMintInstallerMutation(qc);
@@ -68,9 +75,11 @@
   }
 </script>
 
-<Button onclick={mint} disabled={mutation.isPending} title="Mint installer: a one-time command that installs or updates the host agent">
-  <Download class="h-4 w-4" /> {mutation.isPending ? "Working…" : "Get install command"}
-</Button>
+{#if !hideTrigger}
+  <Button onclick={mint} disabled={mutation.isPending} title="Mint installer: a one-time command that installs or updates the host agent">
+    <Download class="h-4 w-4" /> {mutation.isPending ? "Working…" : "Get install command"}
+  </Button>
+{/if}
 
 <Dialog.Root bind:open>
   <Dialog.Content size="lg">

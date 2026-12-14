@@ -1656,7 +1656,7 @@ test("host table engine chips show assignments and drop fleet-suspended engines 
     // Engines the host does not run get no chip at all.
     await expect(row.getByRole("img", { name: /^Grok:/ })).toHaveCount(0);
     await expect(row.getByRole("img", { name: /^Codex: ready/ }).filter({ visible: true })).toContainText("Codex");
-    await expect(row.getByRole("img", { name: /^Codex: ready/ }).filter({ visible: true }).locator("span").first()).toHaveClass(/bg-success/);
+    await expect(row.getByRole("img", { name: /^Codex: ready/ }).filter({ visible: true }).locator("span")).toHaveCount(0);
     await expectNoSeriousAxeFindings(page);
   }
   suspended = true;

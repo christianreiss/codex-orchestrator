@@ -6,6 +6,7 @@
   import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
   import { createHostEnginesMutation, hostEngines } from "#lib/api/hosts.ts";
   import type { HostDetail, HostEngine } from "#lib/api/types.ts";
+  import { hostEngineInfo } from "../hostEngineInfo";
   import ToggleRow from "../ToggleRow.svelte";
   import { runQuiet } from "./actions";
 
@@ -40,6 +41,8 @@
   // host carries stays in `assigned`, so changing another engine keeps it.
   // The last switched-on engine cannot be removed: a host left with only a
   // switched-off engine could not run anything.
+  // Credentials, versions and fleet-disabled engines: facts to read here, never warnings.
+  const info = $derived(hostEngineInfo(host, $fleet.disabled));
   const enabledAssigned = $derived(assigned.filter((engine) => $fleet.isEnabled(engine)));
   const locked = (engine: HostEngine) => mutation.isPending || (assigned.includes(engine) && enabledAssigned.length <= 1);
 
@@ -64,4 +67,9 @@
       />
     {/each}
   </div>
+  {#if info.length > 0}
+    <ul class="mt-2 space-y-0.5 text-body-sm text-muted-foreground" aria-label="Engine and version details">
+      {#each info as note (note.id)}<li>{note.text}</li>{/each}
+    </ul>
+  {/if}
 </Section>
