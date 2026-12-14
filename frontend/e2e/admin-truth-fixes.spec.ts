@@ -244,3 +244,33 @@ test("Setup host step says Optional once, and collaboration names Agents, not Ac
   await expect(page.getByText("Active Clients")).toHaveCount(0);
   await expect(page.getByText("through Agents and the Android app", { exact: false })).toBeVisible();
 });
+
+test("Hosts: No credentials yet counts fleet-on engines only; search finds the installed and the pinned version (HOSTS-18)", async ({ page }) => {
+  const online = { presence: "online", presence_heartbeat_at: iso(0), presence_observed_at: iso(0), presence_fresh_seconds: 45, last_contact_at: iso(0) };
+  const list = [
+    host(1, "ready.example.test", online),
+    // Grok is switched off fleet-wide: its missing credential is suspended, not "no credentials yet".
+    host(2, "grok-off.example.test", { ...online, engines: "codex,grok", engines_list: ["codex", "grok"], grok_canonical_digest: null }),
+    host(3, "claude-missing.example.test", { ...online, engines: "codex,claude", engines_list: ["codex", "claude"], claude_canonical_digest: null }),
+    host(4, "pinned.example.test", { ...online, client_version: "1.4.0", client_version_override: "1.3.0" }),
+  ];
+  await installFixtures(page, (path) => path === "/admin/engines/state"
+    ? { engines: (["codex", "claude", "grok", "kimi"] as const).map((engine) => ({ engine, label: engine, enabled: engine !== "grok", updated_at: null, updated_by: null, assigned_hosts: 1 })) }
+    : undefined);
+  await page.route("**/admin/hosts", (route) => (route.request().resourceType() === "document" ? route.fallback() : route.fulfill({ json: { status: "ok", data: { hosts: list } } })));
+  const row = (name: string) => page.getByRole("row", { name: new RegExp(name) });
+
+  await page.goto("/admin/hosts?flag=unprovisioned");
+  await expect(row("claude-missing.example.test")).toBeVisible();
+  await expect(row("grok-off.example.test")).toHaveCount(0);
+  await expect(row("ready.example.test")).toHaveCount(0);
+  await page.getByRole("button", { name: /^More filters/ }).first().click();
+  await expect(page.getByRole("menu").getByText("No credentials yet", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  for (const version of ["1.4.0", "1.3.0"]) {
+    await page.goto(`/admin/hosts?q=${version}`);
+    await expect(row("pinned.example.test")).toBeVisible();
+    await expect(row("ready.example.test")).toHaveCount(0);
+  }
+});

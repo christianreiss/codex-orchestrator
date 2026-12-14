@@ -243,7 +243,7 @@ which names the exact `/wrapper/v2/bin/...` artifact for their platform.
 ## Post-install smoke test
 
 - The Overview page shows a **Resume setup** / **Finish setting up** notice while the wizard is unfinished and at least one next action is still open. It deep-links back to the step you stopped on; **Dismiss** hides it permanently.
-- From the admin UI, visit *Overview*. New hosts appear under *Hosts → More filters → Not signed in yet* (unprovisioned) until they complete a successful sync; after that they count as *Trusted hosts* (or *Untrusted hosts*, if you activated insecure mode on registration). Use the **Verification runner** section's **Run verification** button (one per engine) to confirm the runner is reachable; it calls `POST /admin/runner/run` for Codex or `/admin/runner/run-claude` for Claude.
+- From the admin UI, visit *Overview*. New hosts appear under *Hosts → More filters → No credentials yet* (unprovisioned) until they complete a successful sync; after that they count as *Trusted hosts* (or *Untrusted hosts*, if you activated insecure mode on registration). Use the **Verification runner** section's **Run verification** button (one per engine) to confirm the runner is reachable; it calls `POST /admin/runner/run` for Codex or `/admin/runner/run-claude` for Claude.
 - Click into any host to see its per-host baked config version, last auth digest, and IP binding state.
 
 ## Backups

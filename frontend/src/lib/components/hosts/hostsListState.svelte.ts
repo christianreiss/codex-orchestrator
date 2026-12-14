@@ -9,6 +9,7 @@
 import { page } from "$app/state";
 import { goto } from "$app/navigation";
 import {
+  hostEngines,
   hostLastSeenMs,
   hostMatchesFilter,
   hostStatusKind,
@@ -18,6 +19,7 @@ import {
 import type { HostListItem } from "#lib/api/types.ts";
 import { attentionCount, hostAttention, type AttentionItem } from "./hostAttention";
 import { compareGrouped, hostGroup, type HostGroupId } from "./host-groups";
+import { hostLacksCredentials, hostMatchesQuery } from "./host-list-match";
 
 export type StatusFilter = "all" | "online" | "offline" | "attention";
 export type FlagFilter = "vip" | "roaming" | "secure" | "insecure" | "unprovisioned";
@@ -36,7 +38,8 @@ export const FLAG_OPTIONS: Array<{ id: FlagFilter; label: string; hint: string }
   { id: "roaming", label: "Allows IP changes", hint: "roaming" },
   { id: "secure", label: "Trusted hosts", hint: "secure" },
   { id: "insecure", label: "Untrusted hosts", hint: "insecure" },
-  { id: "unprovisioned", label: "Not signed in yet", hint: "unprovisioned" },
+  // A fleet-on engine without a canonical credential (HOSTS-18); the URL id stays `unprovisioned`.
+  { id: "unprovisioned", label: "No credentials yet", hint: "unprovisioned" },
 ];
 
 const STATUS_IDS = STATUS_OPTIONS.map((o) => o.id);
@@ -50,37 +53,25 @@ export interface HostRow {
   group: HostGroupId;
 }
 
-function matchesQuery(h: HostListItem, q: string): boolean {
-  const hay = [
-    h.fqdn,
-    String(h.id),
-    h.ip4,
-    h.ip6,
-    h.client_version_override ?? h.client_version,
-    h.claude_client_version_override ?? h.claude_client_version,
-    h.grok_client_version_override ?? h.grok_client_version,
-    h.kimi_client_version_override ?? h.kimi_client_version,
-    h.status,
-    hostStatusLabel(h),
-  ];
-  return hay.some((v) => (v ?? "").toLowerCase().includes(q));
-}
 
 export class HostsListState {
   now = $state(Date.now());
   readonly #hosts: () => HostListItem[];
   readonly #pending: () => ReadonlySet<number>;
+  readonly #fleet: () => readonly string[];
 
   search = $state(page.url.searchParams.get("q") ?? "");
   #query = $state((page.url.searchParams.get("q") ?? "").trim().toLowerCase());
 
-  constructor(hosts: () => HostListItem[], pending: () => ReadonlySet<number>) {
+  /** `fleet`: the engines on fleet-wide; a switched-off engine's missing credential is not "No credentials yet". */
+  constructor(hosts: () => HostListItem[], pending: () => ReadonlySet<number>, fleet: () => readonly string[]) {
     $effect(() => {
       const timer = setInterval(() => { this.now = Date.now(); }, 1000);
       return () => clearInterval(timer);
     });
     this.#hosts = hosts;
     this.#pending = pending;
+    this.#fleet = fleet;
     $effect(() => {
       const value = this.search.trim().toLowerCase();
       const timer = setTimeout(() => {
@@ -142,8 +133,10 @@ export class HostsListState {
       } else if (this.status !== "all" && !hostMatchesFilter(r.host, this.status as HostFilterId, this.now)) {
         return false;
       }
-      if (!this.flags.every((flag) => hostMatchesFilter(r.host, flag, this.now))) return false;
-      return !q || matchesQuery(r.host, q);
+      if (!this.flags.every((flag) => flag === "unprovisioned"
+        ? hostLacksCredentials(r.host, hostEngines(r.host), this.#fleet())
+        : hostMatchesFilter(r.host, flag, this.now))) return false;
+      return !q || hostMatchesQuery(r.host, q, hostStatusLabel(r.host));
     });
     const dir = this.sortDir === "asc" ? 1 : -1;
     if (this.grouped) return list.sort((a, b) => compareGrouped({ ...a, name: a.host.fqdn }, { ...b, name: b.host.fqdn }));

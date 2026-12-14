@@ -24,9 +24,9 @@ The **More filters** menu holds attribute filters that can be combined with each
 - **Allows IP changes** (`roaming`) — hosts with IP re-binding enabled.
 - **Trusted hosts** (`secure`) — hosts where `secure = true`.
 - **Untrusted hosts** (`insecure`) — hosts where `secure = false`.
-- **Not signed in yet** (`unprovisioned`) — hosts missing the required canonical auth digest for their configured engine(s) (`hostHasRequiredAuth()` returns false). Usually a host that registered but never completed its first sync — but a host whose auth was cleared also lands here until it re-syncs.
+- **No credentials yet** (`unprovisioned`) — hosts where an engine that is switched on fleet-wide has no canonical credential yet. An engine switched off fleet-wide is suspended and not counted. Usually a host that registered but never completed its first sync — but a host whose auth was cleared also lands here until it re-syncs.
 
-A debounced search box (**Search hosts**; it matches hostname, host id, IP address, Codex/Claude/Grok/Kimi version including overrides, and status) sits above the table. The table columns are **Name**, **Status**, **Needs attention**, **Engines**, and **Last contact**; Name, Needs attention, and Last contact sort. **Engines** lists plain engine names (a fleet-disabled engine is left out); the version and readiness detail is in each name's label and tooltip. Filtering is entirely client-side, and the status, attribute, search, and sort choices are kept in the URL.
+A debounced search box (**Search hosts**; it matches hostname, host id, IP address, the Codex/Claude/Grok/Kimi version each host runs and the version it is pinned to, and status) sits above the table. The table columns are **Name**, **Status**, **Needs attention**, **Engines**, and **Last contact**; Name, Needs attention, and Last contact sort. **Engines** lists plain engine names (a fleet-disabled engine is left out); the version and readiness detail is in each name's label and tooltip. Filtering is entirely client-side, and the status, attribute, search, and sort choices are kept in the URL.
 
 > Note: `GET /admin/hosts/insecure` is a separate endpoint used exclusively by the access box (insecure access approvals) — it is not the backing query for the Untrusted hosts filter.
 
@@ -61,13 +61,13 @@ In the *New host* sheet these appear as **Hostname (FQDN)**, an **Options** grou
 
 Quick registration inputs (`POST /admin/hosts/quick-register`): `engines` and `duration_minutes` only.
 
-Both responses contain an install URL. Until the host completes its first sync it appears under the *Not signed in yet* filter (More filters).
+Both responses contain an install URL. Until the host completes its first sync it appears under the *No credentials yet* filter (More filters).
 
 ## Online status
 
 Online means connected now: the API requires a communicator connection or an agent heartbeat less than **45 seconds** old. The browser ages that evidence between refreshes, including when it loses its connection to the API. A daily cron run, an administrative setting change or a provider token refresh does not make a host online.
 
-**Last contact** is the last successful authenticated request from the host. It can be recent even when no communicator or agent is currently connected. Missing provider credentials are plain information in the host page's *Engines* section and the **Not signed in yet** filter, never a warning.
+**Last contact** is the last successful authenticated request from the host. It can be recent even when no communicator or agent is currently connected. Missing provider credentials are plain information in the host page's *Engines* section and the **No credentials yet** filter, never a warning.
 
 ## Host detail page
 

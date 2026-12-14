@@ -18,6 +18,7 @@
   import QuickVmDialog from "#lib/components/hosts/QuickVmDialog.svelte";
   import { loadFailure } from "#lib/api/access-denied.ts";
   import { actionableRequests } from "#lib/components/hosts/access-requests.ts";
+  import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
 
   const hosts = hostsListQuery();
   const approvals = insecureApprovalsQuery();
@@ -28,9 +29,11 @@
       actionableRequests(approvals.data?.requests).map((r) => r.host_id),
     ),
   );
+  const fleet = useFleetEngines();
   const list = new HostsListState(
     () => hosts.data?.hosts ?? [],
     () => waiting,
+    () => $fleet.enabled,
   );
 
   // One sentence in place of the count strip (VRD-1), from the same counts as the groups below.
