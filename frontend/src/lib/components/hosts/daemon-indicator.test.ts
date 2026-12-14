@@ -1,0 +1,23 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { daemonIndicator } from "./daemon-indicator.ts";
+
+const view = (state: "green" | "yellow" | "red", reasons: string[] = [], stale = false, accessBlocked = false) => daemonIndicator({ state, reasons, stale, accessBlocked });
+
+describe("daemon indicator (C1, engine_dot)", () => {
+  it("says Ready in plain words, with no tone", () => {
+    assert.deepEqual(view("green"), { state: "green", label: "Ready", tone: null });
+  });
+  it("mutes a daemon whose slots are all in use: it frees itself", () => {
+    assert.deepEqual(view("yellow", ["busy"]), { state: "yellow", label: "Busy", tone: "muted" });
+  });
+  it("mutes the other self-settling states and an unknown live status", () => {
+    for (const reasons of [["reconnecting"], ["installation_pending"], ["engines_partially_ready", "busy"]]) assert.equal(view("yellow", reasons).tone, "muted");
+    assert.deepEqual(view("green", [], true), { state: "yellow", label: "Limited", tone: "muted" });
+    assert.equal(view("green", [], false, true).tone, "muted");
+  });
+  it("keeps a tone only for a fault the operator has to fix", () => {
+    assert.deepEqual(view("red", ["heartbeat_expired"]), { state: "red", label: "Unavailable", tone: "danger" });
+    assert.equal(view("red", ["service_user_mismatch"], false, true).tone, "danger");
+  });
+});
