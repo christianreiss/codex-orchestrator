@@ -149,7 +149,7 @@
       <Table.Cell>
         <span class="inline-flex flex-wrap items-center gap-1.5">
           <StatusPill tone={STATUS[kind].tone} label={STATUS[kind].label} />
-          {#if isInsecureWindowActive(host)}<span title="Access is open; it closes by itself"><InsecureCountdown until={host.insecure_enabled_until} label="Open access · " /></span>{/if}
+          {#if isInsecureWindowActive(host)}<span title="Access is open; it closes by itself"><InsecureCountdown plain until={host.insecure_enabled_until} label="Open access · " /></span>{/if}
         </span>
       </Table.Cell>
       <Table.Cell class="max-w-[28rem]">
@@ -162,8 +162,9 @@
       <Table.Cell>
         <span class="flex flex-wrap items-center gap-2">
           <EngineChips {host} />
-          <DaemonIndicator host={daemons.data?.hosts.find((d) => d.host_id === host.id)} />
         </span>
+        <!-- The daemon is not a third engine: its own line, in the muted ink (C-5). -->
+        <DaemonIndicator host={daemons.data?.hosts.find((d) => d.host_id === host.id)} />
       </Table.Cell>
       <Table.Cell class="whitespace-nowrap text-muted-foreground">
         <Timestamp value={hostLastSeen(host)} fallback="Never" />
@@ -192,17 +193,15 @@
                   </span>
                   <span class="block truncate font-mono text-caption text-muted-foreground">{host.ip4 ?? host.ip6 ?? "no address"}</span>
                 </div>
-                <!-- max-w-full and a wrapping chip: "Open access · 5h 0m" fits a 320 px card at 200 % text. -->
-                <span class="inline-flex min-w-0 max-w-full flex-col items-end gap-1">
-                  <StatusPill tone={STATUS[kind].tone} label={STATUS[kind].label} />
-                  {#if isInsecureWindowActive(host)}<span class="max-w-full" title="Access is open; it closes by itself"><InsecureCountdown class="max-w-full flex-wrap" until={host.insecure_enabled_until} label="Open access · " /></span>{/if}
-                </span>
+                <StatusPill tone={STATUS[kind].tone} label={STATUS[kind].label} />
               </div>
+              <!-- Open access closes by itself: muted words on a line of their own, so the hostname keeps its width (C1, C-6). -->
+              {#if isInsecureWindowActive(host)}<p class="mt-1" title="Access is open; it closes by itself" data-testid="host-open-access"><InsecureCountdown plain until={host.insecure_enabled_until} label="Open access · " /></p>{/if}
               <!-- Engine chips keep a line of their own (FR-30). -->
               <div class="mt-2 flex flex-wrap items-center gap-2">
                 <EngineChips {host} />
-                <DaemonIndicator host={daemons.data?.hosts.find((d) => d.host_id === host.id)} />
               </div>
+              <DaemonIndicator host={daemons.data?.hosts.find((d) => d.host_id === host.id)} />
               <dl class="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-body-sm">
                 {#if items.length > 0}
                   <dt class="text-muted-foreground">Needs attention</dt>

@@ -86,6 +86,25 @@ test("Hosts: an offline host, an open window and a version-drifted host are not 
   await expect(engine.locator("span")).toHaveCount(0);
 });
 
+test("Hosts at 390 px: open access is muted words on a line of its own, and an offline hostname keeps one line (C-6)", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const until = new Date(Date.now() + 5 * 3_600_000).toISOString();
+  const list = [host(5, "build-07.example.org", { presence: "offline", last_contact_at: iso(3 * 3_600_000), secure: false, insecure_enabled_until: until })];
+  await hostsPage(page, (route) => route.fulfill({ json: { status: "ok", data: { hosts: list } } }));
+  const card = page.locator('li[data-host-id="5"]');
+  await expect(card).toContainText("Offline");
+  const open = card.getByTestId("host-open-access");
+  await expect(open).toContainText(/Open access · \d+h \d+m/);
+  // No pill: no border, no fill, the muted ink.
+  const words = open.locator("[data-plain]");
+  expect(await words.evaluate((element) => getComputedStyle(element).borderTopWidth)).toBe("0px");
+  await expect(words).toHaveClass(/text-muted-foreground/);
+  await expect(words).not.toHaveClass(/border|bg-muted/);
+  // The hostname is one line (one line box is about 20-24 px; two would be 40 or more).
+  const name = card.getByRole("link", { name: "build-07.example.org" });
+  expect((await name.boundingBox())!.height).toBeLessThan(34);
+});
+
 test("Hosts: a failed load shows Not available in the filter chips, never 0", async ({ page }) => {
   await hostsPage(page, (route) => route.fulfill({ status: 500, json: { status: "error", message: "Database unavailable" } }));
   await expect(page.getByText("Could not load hosts", { exact: false })).toBeVisible();

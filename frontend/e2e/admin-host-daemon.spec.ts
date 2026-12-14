@@ -88,6 +88,12 @@ test("daemon indicators are separate, enabled-only, and update live", async ({
   await expect(page.locator('[data-daemon-state="yellow"]:visible').first()).toContainText("Daemon · Busy");
   await expect(page.locator('[data-daemon-state="red"]:visible').first()).toHaveAttribute("data-tone", "danger");
   await expect(page.locator('[data-daemon-state="red"]:visible').first().locator('svg[data-glyph="cross"]')).toHaveCount(1);
+  // C-5: in the Engines cell the daemon is not a third engine: a line of its own (a direct child of
+  // the cell, below the engine names) in the muted ink; only the fault keeps its danger tone.
+  const ready = page.locator('[data-daemon-state="green"]:visible').first();
+  await expect(ready).toHaveClass(/text-muted-foreground/);
+  expect(await ready.evaluate((element) => element.parentElement?.tagName)).toBe("TD");
+  await expect(page.locator('[data-daemon-state="red"]:visible').first()).toHaveClass(/text-destructive/);
   const row = page
     .getByRole("row")
     .filter({ has: page.getByText("daemon-4.test", { exact: true }) });
@@ -138,6 +144,9 @@ test('closed-window daemon remains online and can be opened from host details', 
   await page.goto('/admin/hosts/1#settings');
   await page.getByTestId('host-advanced').locator(':scope > summary').click();
   await expect(page.getByText('Daemon · Online · access blocked')).toBeVisible();
+  // C-5: the host page spells the detail out as text, not only in a title or label.
+  await expect(page.getByTestId('daemon-detail')).toBeVisible();
+  await expect(page.getByTestId('daemon-detail')).toContainText('0 of 8 slots in use · Access closed · last contact');
   await expect(page.getByRole('link', {name:'Start agent on this host'})).toHaveAttribute('href', '/admin/agents?host=1');
   // The remote-sessions panel points at Access instead of carrying a second open button.
   await expect(page.getByRole('button',{name:'Open access for remote starts'})).toHaveCount(0);
@@ -146,6 +155,8 @@ test('closed-window daemon remains online and can be opened from host details', 
   await page.getByRole('button',{name:'Open',exact:true}).click();
   expect(grants).toBe(1);
   await expect(page.getByText('Daemon · Ready')).toBeVisible();
+  // D-R1: Ready on the host page is plain text in the text ink.
+  await expect(page.locator('[data-variant="detail"] p').first()).toHaveClass(/text-foreground/);
   // The link opens the Start agent sheet for this host on the Agents page.
   await page.getByRole('link', {name:'Start agent on this host'}).click();
   await expect(page.getByRole('dialog')).toBeVisible();
