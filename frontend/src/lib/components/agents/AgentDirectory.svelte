@@ -131,9 +131,12 @@
     else if (selectedId && sessions.length > 0) settled = inbox.needsYou.some((item) => item.type === "agent" && item.agent.id === selectedId) ? "needs" : "agents";
     else if (fresh || sessionsUnavailable || sessions.length > 0) settled = inbox.needsYou.length > 0 ? "needs" : "agents";
   });
-  // A room opened later (a link, the palette) shows its tab, and Back keeps it there.
-  $effect(() => { if (tab === null && selectedRoom) settled = "rooms"; });
-  const active = $derived<AgentTab>(tab === "rooms" && !canReadRooms ? "agents" : tab ?? settled ?? "agents");
+  // A room opened later from outside the list (a link, the palette) shows its tab; a row opened
+  // from Needs you keeps the reader on Needs you.
+  $effect(() => { if (tab === null && selectedRoom && settled !== "needs") settled = "rooms"; });
+  const picked = $derived<AgentTab>(tab ?? settled ?? "agents");
+  // Without room access there is no Rooms tab to land on.
+  const active = $derived<AgentTab>(picked === "rooms" && !canReadRooms ? "agents" : picked);
   const fleet = useFleetEngines();
   // Phones keep search and filters behind one control; a narrowed list keeps them open.
   let filtersOpen = $state(false);

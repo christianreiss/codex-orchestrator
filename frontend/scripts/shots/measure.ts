@@ -33,7 +33,7 @@ export function wanted(route: string, width: number): { rows: boolean; needsYou:
 export function inPlan(route: string, variantId: string, width: number): boolean {
   if (width === 390) return true;
   if (width === 320) return route === "/admin/dashboard";
-  if (width === 1440) return (route === "/admin/hosts" || route === "/admin/agents") && variantId === "default";
+  if (width === 1440) return (route === "/admin/hosts" || route === "/admin/agents") && (variantId === "default" || variantId === "tab-agents");
   return false;
 }
 
@@ -128,7 +128,12 @@ export function summarize(captures: MeasuredCapture[], context: Record<string, u
       "390x844": captures.filter((c) => c.route === "/admin/dashboard" && c.width === 390 && c.measure.needsYou && headline.includes(c.state)).map((c) => ({ state: c.state, ...c.measure.needsYou })),
       "320 at 200% text": captures.filter((c) => c.route === "/admin/dashboard" && c.width === 320 && c.measure.needsYou && headline.includes(c.state)).map((c) => ({ state: c.state, ...c.measure.needsYou })),
     },
-    rowsAboveFoldAt1440x900: { hosts: pick("/admin/hosts", 1440)?.measure.rows ?? null, agents: pick("/admin/agents", 1440)?.measure.rows ?? null },
+    rowsAboveFoldAt1440x900: {
+      hosts: pick("/admin/hosts", 1440)?.measure.rows ?? null, agents: pick("/admin/agents", 1440)?.measure.rows ?? null,
+      // The Agents list opens on Needs you when something waits; the Agents tab holds the rest.
+      agentsTab: pick("/admin/agents", 1440, "tab-agents")?.measure.rows ?? null,
+      agentsTabFirstRow: pick("/admin/agents", 1440, "tab-agents")?.measure.firstRow ?? null,
+    },
     smallTargetsAt390Coarse: {
       statesMeasured: Object.keys(smallByRoute).length,
       routesDefaultState: defaults.length,

@@ -48,7 +48,7 @@ function agents(): AgentSessionRow[] {
   ];
 }
 
-type Options = { reveal?: boolean; agents?: AgentSessionRow[]; failAgents?: boolean; failRooms?: boolean; failAnswer?: boolean; ws?: boolean };
+type Options = { reveal?: boolean; rooms?: boolean; agents?: AgentSessionRow[]; failAgents?: boolean; failRooms?: boolean; failAnswer?: boolean; ws?: boolean };
 async function fixture(page: Page, options: Options = {}) {
   const state = { agents: options.agents ?? agents(), answers: [] as Array<{ path: string; body: Record<string, unknown> }>, views: [] as string[], failAnswer: options.failAnswer ?? false, holdAnswer: false };
   const reveal = options.reveal ?? true;
@@ -63,7 +63,7 @@ async function fixture(page: Page, options: Options = {}) {
     const url = new URL(req.url());
     const path = url.pathname;
     const json = (body: unknown, status = 200) => route.fulfill({ status, json: body });
-    if (path === "/admin/auth/status") return json({ authenticated: true, enforced: true, user: { id: 1, username: "operator", roles: ["owner"] }, capabilities: ["agent_portal.read", "agent_messaging.read", ...(reveal ? ["agent_portal.manage", "agent_portal.reveal_transcript", "agent_messaging.manage", "agent_messaging.reveal_content"] : [])] });
+    if (path === "/admin/auth/status") return json({ authenticated: true, enforced: true, user: { id: 1, username: "operator", roles: ["owner"] }, capabilities: ["agent_portal.read", ...(options.rooms === false ? [] : ["agent_messaging.read"]), ...(reveal ? ["agent_portal.manage", "agent_portal.reveal_transcript", "agent_messaging.manage", "agent_messaging.reveal_content"] : [])] });
     if (path === "/admin/setup/status") return json({ setup_complete: true, critical_complete: true, checks: [], next_actions: [], wizard: { completed_at: ago(0), dismissed_at: null } });
     if (path === "/admin/ws/info") return json(options.ws === false ? { enabled: false } : { enabled: true, url: new URL("/inbox-ws", req.url()).href.replace(/^http/, "ws") });
     if (path === "/admin/host-daemons") return json({ hosts: [] });
@@ -191,6 +191,36 @@ test("inline choices answer the current prompt with its id and version; busy age
   await expect(needs.getByRole("alert")).toContainText("Your answer was not confirmed");
   await expect(page.locator(`#send-${ID.question}`)).toContainText(`Not sent to Quinn`);
   expect(state.answers.length).toBeGreaterThanOrEqual(2);
+});
+
+test("the default tab follows an opened conversation and is settled once", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await fixture(page);
+  const selected = (name: string) => page.getByRole("tablist", { name: "Conversations" }).getByRole("tab", { name: new RegExp(`^${name}`) });
+  // A link to an agent that is not waiting opens on Agents, with the row marked.
+  await openAgents(page, `?session=${ID.working}`);
+  await expect(selected("Agents")).toHaveAttribute("aria-selected", "true");
+  await expect(row(page, ID.working)).toHaveAttribute("aria-current", "true");
+  // A link to a room opens on Rooms.
+  await openAgents(page, `?room=${LIVE_ROOM}`);
+  await expect(selected("Rooms")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator(`#room-${LIVE_ROOM}`)).toHaveAttribute("aria-current", "true");
+  // Opening a row from Needs you keeps the reader on Needs you.
+  await openAgents(page);
+  await expect(selected("Needs you")).toHaveAttribute("aria-selected", "true");
+  await list(page, "Needs you").locator(`#client-${ID.question}`).click();
+  await expect(page).toHaveURL(new RegExp(`session=${ID.question}`));
+  await expect(selected("Needs you")).toHaveAttribute("aria-selected", "true");
+});
+
+test("without room access a room link lands on a tab that exists", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await fixture(page, { rooms: false });
+  await openAgents(page, `?room=${LIVE_ROOM}`);
+  const tabs = page.getByRole("tablist", { name: "Conversations" });
+  await expect(tabs.getByRole("tab")).toHaveCount(2);
+  await expect(tabs.getByRole("tab", { name: /^Agents/ })).toHaveAttribute("aria-selected", "true");
+  await expect(row(page, ID.working)).toBeVisible();
 });
 
 test("a viewer without transcript access sees the state without text or choices", async ({ page }) => {

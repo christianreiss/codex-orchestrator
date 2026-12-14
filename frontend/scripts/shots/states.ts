@@ -247,6 +247,7 @@ export const VARIANTS: Variant[] = [
       await page.waitForTimeout(400);
     },
     reached: dialogShown("Install command") },
+  { id: "tab-agents", only: ["/admin/agents"], url: "/admin/agents?tab=agents" },
   { id: "start-agent-sheet", only: ["/admin/agents"],
     act: async (page) => {
       await page.getByRole("button", { name: "Start agent" }).first().click();
