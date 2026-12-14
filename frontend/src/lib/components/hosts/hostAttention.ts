@@ -4,7 +4,7 @@
  * that was never contacted, whose next step is to run the install command.
  *
  * Everything that repairs itself on the host's next run or update is not here:
- * offline and an open temporary-access window show in the Status column,
+ * offline and open access show in the Status column,
  * missing, stale or partial credentials, old versions and fleet-disabled
  * engines are plain information on the detail page (`hostEngineInfo.ts`).
  * None of them is a warning, and none raises the count.
