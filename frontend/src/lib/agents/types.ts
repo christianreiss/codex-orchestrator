@@ -91,7 +91,7 @@ export type AgentState = "working" | "ready" | "busy" | "paused" | "sleeping" | 
 export type Section = "needs_you" | "working" | "ready" | "recent";
 
 /** What a Needs-you item is about, in severity order (PLAN §1.1). */
-export type NeedsYouKind = "blocker" | "question" | "not_sent" | "notice" | "attention";
+export type NeedsYouKind = "blocker" | "question" | "notice" | "attention";
 
 /** The delivery vocabulary of an own message: two local states, then S6. */
 export type DeliveryKind = "sending" | "not_sent" | "waking" | DeliveryState;

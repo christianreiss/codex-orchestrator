@@ -14,7 +14,9 @@ registerHooks({ resolve(specifier, context, nextResolve) { return nextResolve(/^
 const fixturesModule: string = "./test-fixtures.ts";
 const inboxModule: string = "./inbox.ts";
 const { NOW, at, agent, holdingReceiver, host, remote } = (await import(fixturesModule)) as typeof import("./test-fixtures");
-const { buildInbox, countNeedsOperator, inlineChoices, needsOperatorListed } = (await import(inboxModule)) as typeof import("./inbox");
+const { buildInbox, countNeedsOperator, inlineChoices, needsOperatorListed, needsPaneText } = (await import(inboxModule)) as typeof import("./inbox");
+const daemonModule: string = "./daemon.ts";
+const { joinDaemon } = (await import(daemonModule)) as typeof import("./daemon");
 type Model = ReturnType<typeof buildInbox>;
 type Need = Extract<Model["needsYou"][number], { type: "agent" }>;
 
@@ -137,7 +139,8 @@ describe("agents inbox", () => {
 
   it("lists a sleeping daemon conversation in Ready (and Recent) with its plan variant", () => {
     const bound = agent("p1", { liveness: "ended", ended_at: at(NOW - 3_600_000), read_only: true, relay_ready: false, upstream_session_id: "u1" });
-    const plan = agent("p2", { liveness: "ended", read_only: true, relay_ready: false, upstream_session_id: "u2", needs_operator: question() });
+    // The server's sleeping overlay marks the exactly bound waiting session "sleeping" (withSleepingLiveness).
+    const plan = agent("p2", { liveness: "sleeping", read_only: true, relay_ready: false, upstream_session_id: "u2", needs_operator: question() });
     const hosts = [host([remote("d1", { sessionId: "p1" }), remote("d2", { sessionId: "p2", addressId: "a2", status: "waiting", permissionMode: "plan" })], { max_parallel: 4 })];
     const model = buildInbox({ agents: [bound, plan], daemonHosts: hosts });
     assert.deepEqual(keys(model.ready), ["agent:p1"]);
@@ -191,12 +194,14 @@ describe("agents inbox", () => {
         agent("new", { last_event_at: at(NOW - 10_000) }),
         agent("unread", { last_event_at: at(NOW - 90_000) }),
       ],
-      failedSends: [{ sendId: "s1", conversation: "old", errorCode: "agent_offline", createdAt: NOW - 100 }],
+      sendIssues: { old: "not_sent", new: "not_confirmed" },
       historyRooms: [room("closed-room", { status: "closed", last_activity_at: at(NOW - 20_000) })],
       unreadAgents: { unread: 2 },
     });
-    assert.deepEqual(keys(model.needsYou), ["agent:blocked", "agent:q-old", "agent:q-new", "send:s1", "agent:note", "agent:att"]);
+    // A send that did not go through is a line on the agent's own row, not a Needs-you item (AGENTS-07).
+    assert.deepEqual(keys(model.needsYou), ["agent:blocked", "agent:q-old", "agent:q-new", "agent:note", "agent:att"]);
     assert.deepEqual(keys(model.ready), ["agent:unread", "agent:new", "agent:old"]);
+    assert.deepEqual(model.ready.map((r) => r.type === "agent" ? r.sendIssue : null), [null, "not_confirmed", "not_sent"]);
     assert.equal(model.ready[0]!.unread, 2);
     assert.deepEqual(keys(model.recent), ["room:closed-room"]);
   });
@@ -216,5 +221,41 @@ describe("agents inbox", () => {
     ];
     assert.equal(countNeedsOperator(rows), 4);
     assert.deepEqual(rows.filter(needsOperatorListed).map((r) => r.id), ["live-question", "live-blocker", "sleeping-notice", "future-kind"]);
+    // The list's Needs you is the same set (AGENTS-05).
+    assert.deepEqual(buildInbox({ agents: rows }).needsYou.map((item) => item.agent.id).sort(), rows.filter(needsOperatorListed).map((r) => r.id).sort());
+  });
+
+  it("keeps Needs you empty while agent sessions are off, as the badge does (AGENTS-05e)", () => {
+    const rows = [agent("q", { needs_operator: question() }), agent("w", { presence: "working" })];
+    const model = buildInbox({ agents: rows, sessionsEnabled: false });
+    assert.equal(model.needsYou.length, 0);
+    assert.deepEqual(keys(model.ready), ["agent:q"]);
+    assert.equal(buildInbox({ agents: rows }).needsYou.length, 1);
+  });
+
+  it("says where the agents that need you are when the list hides them (AGENTS-05c)", () => {
+    assert.equal(needsPaneText(0, 0, "current"), "");
+    assert.equal(needsPaneText(2, 2, "current"), "2 agents need you. They lead the list.");
+    assert.equal(needsPaneText(1, 0, "current"), "1 agent needs you. Clear filters to see it.");
+    assert.equal(needsPaneText(3, 1, "current"), "3 agents need you. Filters hide 2; clear them to see all.");
+    assert.equal(needsPaneText(2, 2, "recent"), "2 agents need you. Show Current to see them.");
+  });
+
+  it("counts Needs you by the server's liveness even where the daemon join words the row otherwise (AGENTS-05)", () => {
+    // (a) A running daemon session whose Portal session the server reads as offline: live on the client, not listed by the server.
+    const running = agent("run", { liveness: "offline", relay_ready: false, needs_operator: question() });
+    // (b) A daemon session bound by address to the newest earlier run (no exact session id): the server's
+    // sleeping overlay does not apply, so the run stays ended there, while the client calls it sleeping.
+    const earlier = agent("earlier", { liveness: "ended", read_only: true, relay_ready: false, upstream_session_id: "u9", needs_operator: question(), work: { ...agent("x").work, address: "agent:addr-9" } });
+    const hosts = [host([remote("d-run", { sessionId: "run", status: "running" }), remote("d-wait", { sessionId: null, addressId: "addr-9", status: "waiting" })], { max_parallel: 4 })];
+    const rows = [running, earlier, agent("asking", { needs_operator: question() })];
+    // One join for list and conversation, as the workspace builds it.
+    const join = joinDaemon(rows, hosts);
+    const model = buildInbox({ agents: join.rows, daemonLinks: join.links });
+    assert.equal(model.needsYou.length, countNeedsOperator(rows), "the list counts what the badge, Overview and Chatty count");
+    assert.deepEqual(model.needsYou.map((item) => item.agent.id), ["asking"]);
+    // The others keep their client words and place, with the muted open-question marker.
+    const placed = Object.fromEntries([...model.working, ...model.ready].map((r) => [r.key, r.type === "agent" ? [r.state, r.openQuestion] : null]));
+    assert.deepEqual(placed, { "agent:run": ["working", true], "agent:earlier": ["sleeping", true] });
   });
 });

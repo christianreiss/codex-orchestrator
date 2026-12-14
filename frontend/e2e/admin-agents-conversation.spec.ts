@@ -169,6 +169,8 @@ test("409 agent_offline is 'Not sent' with Edit and Discard; Discard offers an i
   await page.getByRole("button", { name: "Send", exact: true }).click();
   const line = page.locator('[data-local-send="not_sent"]');
   await expect(line).toContainText("Not sent: agent offline");
+  // The list says it on the agent's own row (AGENTS-07): a refusal was not sent, for good.
+  await expect(page.locator('[data-send-issue="not_sent"]')).toHaveText("Not sent · open to edit or discard");
   await expect(composer).toHaveValue("Deploy now");
   await line.getByRole("button", { name: "Edit" }).click();
   await expect(composer).toBeFocused();

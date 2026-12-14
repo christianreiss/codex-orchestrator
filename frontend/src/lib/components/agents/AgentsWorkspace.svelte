@@ -11,10 +11,11 @@
   import { tick } from "svelte";
   import { resolve } from "$app/paths";
   import BotIcon from "@lucide/svelte/icons/bot";
-  import PowerOffIcon from "@lucide/svelte/icons/power-off";
   import { page } from "$app/state";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { EmptyState } from "#lib/components/ui/empty-state/index.ts";
+  import { matchingAgents } from "#lib/agents/directory.ts";
+  import { errorText } from "#lib/api/access-denied.ts";
   import { Skeleton } from "#lib/components/ui/skeleton/index.ts";
   import { authStore } from "#lib/stores/auth.ts";
   import { formatTime } from "#lib/utils/format.ts";
@@ -22,7 +23,7 @@
   import AgentDirectory from "./AgentDirectory.svelte";
   import type { ListFilter } from "./inbox-text";
   import type { ListFacts } from "./agents-verdict";
-  import { countNeedsOperator } from "#lib/agents/inbox.ts";
+  import { countNeedsOperator, needsOperatorListed, needsPaneText, type SendIssue } from "#lib/agents/inbox.ts";
   import DirectConversation from "./DirectConversation.svelte";
   import type { ConversationHost } from "./conversation-host.svelte";
 
@@ -82,9 +83,12 @@
   const selected = $derived(host.selected);
   // Staleness informs, it never blocks sending (INT-6): the server answers with a delivery or a refusal.
   const dataTime = $derived(sessions.dataUpdatedAt ? formatTime(sessions.dataUpdatedAt) : "");
-  const failedSends = $derived(Object.keys(conversationState.failedSends).map((id) => ({ sendId: id, conversation: id, errorCode: null, createdAt: null })));
+  // This browser's last send per conversation, when it did not go through: refused for good, or its response was lost (AGENTS-07).
+  const sendIssues = $derived(Object.fromEntries(Object.entries(conversationState.local).flatMap(([id, line]): [string, SendIssue][] =>
+    line?.kind === "not_sent" ? [[id, "not_sent"]] : line?.kind === "unconfirmed" ? [[id, "not_confirmed"]] : [])));
   $effect(() => {
-    facts = { roomsFailed: canReadRooms && liveRooms.isError, notSent: failedSends.length, current: Boolean(sessions.data) && !sessions.isError && $wsStatus === "open" };
+    const issues = Object.values(sendIssues);
+    facts = { roomsFailed: canReadRooms && liveRooms.isError, notSent: issues.filter((issue) => issue === "not_sent").length, notConfirmed: issues.filter((issue) => issue === "not_confirmed").length, current: Boolean(sessions.data) && !sessions.isError && $wsStatus === "open" };
   });
 
   /** A daemon conversation is addressed by its daemon session (`?remote=`), so it survives a rebinding of its Portal session. */
@@ -116,7 +120,10 @@
     await tick();
     if (id) document.getElementById(`client-${id}`)?.focus();
   }
-  const needCount = $derived(countNeedsOperator(sessions.data?.sessions ?? []));
+  // The badge's rule over the server's rows (AGENTS-05): nothing while agent sessions are off.
+  const needCount = $derived(enabled ? countNeedsOperator(sessions.data?.sessions ?? []) : 0);
+  // The ones the list shows under its search and engine filter.
+  const shownNeeds = $derived(enabled ? matchingAgents(rows, search, engine).filter(needsOperatorListed).length : 0);
 
   /*
    * AGT-10, from lg (1024 px): when the page opens with nothing selected, the first Needs-you
@@ -146,11 +153,8 @@
     {#each Array(5) as _, i (i)}<div class="flex items-center gap-3"><Skeleton class="h-9 w-9 rounded-full" /><Skeleton class="h-9 flex-1 rounded-md" /></div>{/each}
   </div>
 {:else if sessions.isError && !sessions.data && !roomData?.enabled}
-  <div role="alert" class="rounded-md border border-destructive/30 bg-destructive/5 p-6">
-    <h2 class="font-semibold">Conversations could not be loaded</h2>
-    <p class="mt-1 text-body-sm text-muted-foreground">{sessions.error?.message ?? "The server is unreachable."}</p>
-    <Button class="mt-4" variant="outline" onclick={() => host.refresh()} disabled={sessions.isFetching}>Retry</Button>
-  </div>
+  <!-- INT-7: a 403 renders as "No access" naming the capability, without a Retry that cannot succeed (AGENTS-16). -->
+  <StateBlock state="error" cause={sessions.error} message={`Conversations could not be loaded: ${errorText(sessions.error) ?? "the server is unreachable."}`} onRetry={() => host.refresh()} busy={sessions.isFetching} />
 {:else}
   {#if sessions.isError || stale || (selected && host.feedState === "reconnecting")}
     <!-- One fixed strip, not a list item (INT-6): what is shown, and from when. Sending stays available. -->
@@ -160,11 +164,14 @@
     </div>
   {/if}
   {#if !enabled && !roomData?.enabled}
-    <EmptyState icon={PowerOffIcon} title="Agent sessions are off" description="Session registration is paused. Enable agent sessions in Fleet → Policies to record new sessions." />
-    {#if canManage}<a class="text-body-sm text-primary underline" href={resolve("settings#agents")}>Agent session settings</a>{/if}
+    <StateBlock state="disabled" message="Agent sessions are off" description="Turn on Agent sessions in Settings → Agents." action={canManage ? sessionSettings : undefined} />
   {:else if rows.length === 0 && !$authStore.can("agent_messaging.read")}
     <EmptyState icon={BotIcon} title="No conversations yet" description="A conversation appears when an agent registers its session. Agents that cannot reach the server appear after reconnecting." />
   {:else}
+    {#if !enabled}
+      <!-- Rooms stay on while agent sessions are off: say so once, above the list (AGENTS-05e, AGENTS-18). -->
+      <p class="mb-2 text-body-sm text-muted-foreground" data-sessions-off>Agent sessions are off. Turn on Agent sessions in Settings → Agents.{#if canManage}{" "}{@render sessionSettings()}{/if}</p>
+    {/if}
     <div class="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)] bg-card lg:grid-cols-[clamp(min(20rem,45%),26vw,26rem)_minmax(0,1fr)]">
       <AgentDirectory
         sessions={rows}
@@ -172,7 +179,7 @@
         unread={host.unread}
         liveRooms={roomList(liveRooms)}
         historyRooms={roomList(historyRooms)}
-        {failedSends}
+        {sendIssues}
         fresh={Boolean(sessions.data) && !sessions.isError && $wsStatus === "open"}
         sessionsUnavailable={sessions.isError && !sessions.data}
         {list}
@@ -183,7 +190,8 @@
         selectedId={selected?.id ?? null}
         {selectedRoom}
         agentOpen={Boolean(host.selectedId)}
-        anyNeeds={needCount > 0}
+        sessionsEnabled={enabled}
+        needsTotal={needCount}
         sending={conversationState.sending}
         canReply={(row) => host.canSend(row)}
         onanswer={(row, value) => conversationState.submit(row, value, true)}
@@ -220,12 +228,14 @@
         {:else if host.selectedId}
           <div class="flex-1 p-8"><StateBlock state="loading" rows={3} message="Loading conversation" /></div>
         {:else}
-          <div class="grid flex-1 place-content-center p-8 text-center"><BotIcon class="mx-auto h-8 w-8 text-muted-foreground/60" /><h2 class="mt-3 text-body-sm font-medium">Choose a conversation</h2><p class="mx-auto mt-1 max-w-xs text-caption leading-relaxed text-muted-foreground">{needCount > 0 ? `${needCount} ${needCount === 1 ? "agent needs" : "agents need"} you. They lead the list.` : "Pick one from the list to read or write."}</p></div>
+          <div class="grid flex-1 place-content-center p-8 text-center"><BotIcon class="mx-auto h-8 w-8 text-muted-foreground/60" /><h2 class="mt-3 text-body-sm font-medium">Choose a conversation</h2><p class="mx-auto mt-1 max-w-xs text-caption leading-relaxed text-muted-foreground">{needsPaneText(needCount, shownNeeds, list) || "Pick one from the list to read or write."}</p></div>
         {/if}
       </section>
     </div>
   {/if}
 {/if}
+
+{#snippet sessionSettings()}<a class="text-body-sm text-primary underline" href={resolve("settings#agent-sessions")}>Agent session settings</a>{/snippet}
 
 {#if $authStore.can('agent_messaging.reveal_content')}<MessageSearch bind:open={messageSearchOpen} onroom={id=>selectRoom(id)} onclient={id=>selectClient(id)}/>{/if}
 {#if $authStore.can('agent_messaging.manage')}<NewRoom bind:open={newRoomOpen} oncreated={id=>selectRoom(id)}/>{/if}

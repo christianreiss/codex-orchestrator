@@ -507,6 +507,9 @@ test("session settings live in Policies and disabled clients link there", async 
   expect(state.enabled).toBe(false);
   await page.goto("/admin/agents");
   await expect(page.getByRole("heading", { name: "Agent sessions are off", exact: true })).toBeVisible();
+  // The switch's real place, and a link to it rather than to its section (AGENTS-18).
+  await expect(page.getByText("Turn on Agent sessions in Settings → Agents.", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Agent session settings", exact: true })).toHaveAttribute("href", /\/settings#agent-sessions$/);
   await page.getByRole("link", { name: "Agent session settings", exact: true }).click();
   await expect(toggle).toBeVisible();
   await toggle.click();

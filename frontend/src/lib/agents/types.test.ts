@@ -24,7 +24,7 @@ const ROOM_STATES: Record<RoomRecipientState, true> = {
   not_reached: true, queued: true, delivering: true, delivered: true, working: true, answered: true, no_answer: true, expired: true, failed: true,
 };
 const NEEDS_KINDS: Record<NeedsKind, true> = { question: true, blocker: true, notice: true, attention: true };
-const NEEDS_YOU: Record<NeedsYouKind, true> = { blocker: true, question: true, not_sent: true, notice: true, attention: true };
+const NEEDS_YOU: Record<NeedsYouKind, true> = { blocker: true, question: true, notice: true, attention: true };
 const SECTIONS: Record<Section, true> = { needs_you: true, working: true, ready: true, recent: true };
 const SENDABILITY: Record<Sendability, true> = { now: true, waits: true, wakes: true, restarts: true, no: true };
 
@@ -35,8 +35,8 @@ describe("agents domain types", () => {
     assert.deepEqual(keys(SECTIONS), Object.keys(VOCABULARY.section).sort());
     // The vocabulary adds the daemon's "Waking agent…", which no S6 delivery carries.
     assert.deepEqual(keys(DELIVERY_KINDS), Object.keys(VOCABULARY.delivery).sort());
-    // needs_kind adds the plan variant and the local "Not sent to X".
-    assert.deepEqual(keys(NEEDS_KINDS), Object.keys(VOCABULARY.needs_kind).filter((code) => code !== "plan" && code !== "not_sent").sort());
+    // needs_kind adds the plan variant.
+    assert.deepEqual(keys(NEEDS_KINDS), Object.keys(VOCABULARY.needs_kind).filter((code) => code !== "plan").sort());
   });
 
   it("order every Needs-you kind once", () => {

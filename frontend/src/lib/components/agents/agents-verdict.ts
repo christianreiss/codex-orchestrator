@@ -7,8 +7,11 @@
  */
 import { attentionLead, plural, type Verdict, type VerdictPart } from "../../verdict/verdict";
 
-/** The list's own inputs to its calm rule (AGT-2): rooms read, unconfirmed sends, a live link. */
-export interface ListFacts { roomsFailed: boolean; notSent: number; current: boolean }
+/**
+ * The list's own inputs to its calm rule (AGT-2): rooms read, this browser's sends that did not go
+ * through (`notSent` refused, `notConfirmed` response lost, AGENTS-07), a live link.
+ */
+export interface ListFacts { roomsFailed: boolean; notSent: number; notConfirmed?: number; current: boolean }
 
 export type AgentsRead =
   | { status: "pending" } | { status: "error" } | { status: "denied" } | { status: "off" }
@@ -22,9 +25,10 @@ export function agentsVerdict(read: AgentsRead): Verdict | null {
   const list = read.list ?? null;
   let lead = attentionLead({ waiting: read.needs, danger: false, failed: list?.roomsFailed ? ["rooms"] : [], denied: [], pending: false, noun: ["agent needs you", "agents need you"] });
   // Calm only after a current read over a live link with nothing unconfirmed (the list's rule).
-  if (lead.tone === "ok" && (list?.notSent || (list && !list.current))) lead = { text: "Nothing needs you as of the last read", tone: "muted" };
+  if (lead.tone === "ok" && (list?.notSent || list?.notConfirmed || (list && !list.current))) lead = { text: "Nothing needs you as of the last read", tone: "muted" };
   const parts: VerdictPart[] = [];
   if (list?.notSent) parts.push({ text: `${list.notSent} not sent`, tone: "warning" });
+  if (list?.notConfirmed) parts.push({ text: `${list.notConfirmed} not confirmed`, tone: "warning" });
   if (read.live > 0) parts.push({ text: `${plural(read.working, "agent", "agents")} working`, tone: "muted" }, { text: `${read.live} live`, tone: "muted" });
   else parts.push({ text: "no agent online", tone: "muted" });
   return { lead, parts };

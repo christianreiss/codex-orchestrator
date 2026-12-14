@@ -5,7 +5,7 @@
     "agent_state": {
       "working": { "en_short": "Working", "en_long": "Working {duration}", "de_short": "Arbeitet", "de_long": "Arbeitet {duration}", "glyph": "ring", "tone": "primary" },
       "ready": { "en_short": "Ready", "en_long": "Ready", "de_short": "Bereit", "de_long": "Bereit", "glyph": "dot", "tone": "success" },
-      "busy": { "en_short": "Busy · messages wait", "en_long": "Busy · messages wait", "de_short": "Beschäftigt · Nachrichten warten", "de_long": "Beschäftigt · Nachrichten warten", "glyph": "outline", "tone": "warning" },
+      "busy": { "en_short": "Busy · messages wait", "en_long": "Busy · messages wait", "de_short": "Beschäftigt · Nachrichten warten", "de_long": "Beschäftigt · Nachrichten warten", "glyph": "outline", "tone": "muted", "source": "muted: held messages are delivered when the turn ends, nothing for the operator to do (operator rule C1, audit AGENTS-10)" },
       "paused": { "en_short": "Paused · can't take messages", "en_long": "Paused · can't take messages", "de_short": "Pausiert · nimmt keine Nachrichten an", "de_long": "Pausiert · nimmt keine Nachrichten an", "glyph": "outline", "tone": "muted", "source": "web: connected, the server holds nothing (docs/android-design.md 'Paused')" },
       "sleeping": { "en_short": "Sleeping · wakes on message", "en_long": "Sleeping · wakes on message", "de_short": "Schläft · wacht bei Nachricht auf", "de_long": "Schläft · wacht bei Nachricht auf", "glyph": "hollow_dot", "tone": "muted" },
       "offline": { "en_short": "Offline", "en_long": "Offline · last seen {time}", "de_short": "Offline", "de_long": "Offline · zuletzt gesehen {time}", "glyph": "hollow_ring", "tone": "muted" },
@@ -56,8 +56,7 @@
       "plan": { "en_short": "Plan waiting for approval", "en_long": "Plan waiting for approval", "de_short": "Plan wartet auf Freigabe", "de_long": "Plan wartet auf Freigabe", "glyph": "question", "tone": "attention", "source": "client: the question of an open plan-mode daemon session" },
       "blocker": { "en_short": "Blocked", "en_long": "Blocked", "de_short": "Blockiert", "de_long": "Blockiert", "glyph": "alert", "tone": "destructive" },
       "notice": { "en_short": "Notice", "en_long": "Notice", "de_short": "Hinweis", "de_long": "Hinweis", "glyph": "info", "tone": "warning" },
-      "attention": { "en_short": "Needs attention", "en_long": "Needs attention", "de_short": "Braucht Aufmerksamkeit", "de_long": "Braucht Aufmerksamkeit", "glyph": "info", "tone": "attention" },
-      "not_sent": { "en_short": "Not sent to {agent}", "en_long": "Not sent to {agent}", "de_short": "Nicht gesendet an {agent}", "de_long": "Nicht gesendet an {agent}", "glyph": "alert", "tone": "destructive", "source": "local: a send the server refused for good" }
+      "attention": { "en_short": "Needs attention", "en_long": "Needs attention", "de_short": "Braucht Aufmerksamkeit", "de_long": "Braucht Aufmerksamkeit", "glyph": "info", "tone": "attention" }
     },
     "section": {
       "needs_you": { "en_short": "Needs you", "en_long": "Needs you", "de_short": "Braucht dich", "de_long": "Braucht dich", "glyph": null, "tone": "attention" },
@@ -66,7 +65,9 @@
       "recent": { "en_short": "Recent", "en_long": "Recent", "de_short": "Zuletzt", "de_long": "Zuletzt", "glyph": null, "tone": "muted" }
     },
     "marker": {
-      "open_question": { "en_short": "Open question", "en_long": "Open question · answer when {agent} returns", "de_short": "Offene Frage", "de_long": "Offene Frage · antworten, wenn {agent} zurück ist", "glyph": "question", "tone": "attention", "source": "client: an offline or ended agent with an open question (Recent only)" },
+      "open_question": { "en_short": "Open question", "en_long": "Open question · answer when {agent} returns", "de_short": "Offene Frage", "de_long": "Offene Frage · antworten, wenn {agent} zurück ist", "glyph": "question", "tone": "muted", "source": "client: an agent the server does not list with an open question (Recent). Muted: the server refuses an answer now and the question rejoins Needs you when the agent returns (audit AGENTS-11)" },
+      "not_sent": { "en_short": "Not sent", "en_long": "Not sent · open to edit or discard", "de_short": "Nicht gesendet", "de_long": "Nicht gesendet · öffnen zum Bearbeiten oder Verwerfen", "glyph": "alert", "tone": "destructive", "source": "local: this browser's last send to the agent, refused for good; a line on the agent's own row, never a Needs-you item (audit AGENTS-07)" },
+      "not_confirmed": { "en_short": "Not confirmed", "en_long": "Not confirmed · open to retry", "de_short": "Nicht bestätigt", "de_long": "Nicht bestätigt · öffnen zum erneuten Senden", "glyph": "alert", "tone": "warning", "source": "local: this browser's last send to the agent lost its response and may have arrived; sending again retries the same request (audit AGENTS-07)" },
       "continue": { "en_short": "Continue", "en_long": "Ended · continue to start it again on {host}", "de_short": "Fortsetzen", "de_long": "Beendet · fortsetzen startet sie auf {host} neu", "glyph": "play", "tone": "muted", "source": "client: a closed or failed daemon session with a native transcript on a host that takes work (Recent only, PLAN §6 decision 8)" }
     }
   },

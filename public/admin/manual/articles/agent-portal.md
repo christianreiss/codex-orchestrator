@@ -18,15 +18,20 @@ conversation's timeline and is not listed. It resolves by itself once its cause
 is over, and **Mark resolved** on the note closes it earlier), **Working** and **Ready**: live agents,
 sleeping remote sessions (they wake on your message) and shared rooms with an online
 member. **Recent** ("Show conversations: Current · Recent") holds offline and ended
-agents, an offline agent's open question (marked "Open question") and closed rooms;
+agents, an offline agent's open question (marked "Open question · answer when
+<agent> returns"; it rejoins Needs you by itself) and closed rooms;
 their chats stay readable. A question with up to three choices can be answered right
 in its row. Every row says one state word (Working, Ready, Busy · messages wait,
 Sleeping · wakes on message, Offline, Ended). The same Needs you count appears on the
-Overview, on the Agents entry in the sidebar and phone tab bar, and in Chatty.
+Overview, on the Agents entry in the sidebar and phone tab bar, and in Chatty; when a
+search or engine filter hides some of them, the top of the list says "N more need you"
+with **Clear filters**. A message that did not go through stays on its agent's row:
+"Not sent" when the server refused it, "Not confirmed" when the answer was lost and it
+may have arrived (open the conversation to edit, retry or discard it).
 
 ## Agent session settings
 
-The agent session settings (**Settings → Agents**, `/settings#agents`) control the existing shared master
+The agent session settings (**Settings → Agents → Agent sessions**, `/settings#agent-sessions`) control the existing shared master
 switch and show queue health. The switch is seeded off and requires
 `PUBLIC_BASE_URL`; disabling it cancels pending operator input and closes relays.
 It does not stop the native local CLI. Setup calls this module **Agent sessions**.

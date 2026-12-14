@@ -48,7 +48,7 @@ function agents(): AgentSessionRow[] {
   ];
 }
 
-type Options = { reveal?: boolean; agents?: AgentSessionRow[]; failAgents?: boolean; failRooms?: boolean; failAnswer?: boolean; ws?: boolean };
+type Options = { reveal?: boolean; agents?: AgentSessionRow[]; failAgents?: boolean; denyAgents?: boolean; sessionsOff?: boolean; failRooms?: boolean; failAnswer?: boolean; ws?: boolean };
 async function fixture(page: Page, options: Options = {}) {
   const state = { agents: options.agents ?? agents(), answers: [] as Array<{ path: string; body: Record<string, unknown> }>, views: [] as string[], failAnswer: options.failAnswer ?? false, holdAnswer: false };
   const reveal = options.reveal ?? true;
@@ -70,12 +70,13 @@ async function fixture(page: Page, options: Options = {}) {
     if (path === "/admin/topology") return json(adminFixture(path));
     if (path === "/admin/agent-sessions") {
       if (options.failAgents) return json({ message: "Agent list unavailable" }, 503);
+      if (options.denyAgents) return json({ status: "error", code: "forbidden", message: "Forbidden", required_capability: "agent_portal.read" }, 403);
       const rows = withServerFields(state.agents).map((row) => reveal ? row : {
         // A viewer gets the state without text: no prompt, no summary, no choices.
         ...row, pending_prompt: null, preview: null,
         needs_operator: row.needs_operator ? { kind: row.needs_operator.kind, since: row.needs_operator.since } : null,
       });
-      return json({ enabled: true, generated_at: ago(0), timings: { heartbeat_fresh_seconds: 45, relay_fresh_seconds: 60 }, sessions: rows });
+      return json({ enabled: !options.sessionsOff, generated_at: ago(0), timings: { heartbeat_fresh_seconds: 45, relay_fresh_seconds: 60 }, sessions: rows });
     }
     if (path === "/admin/agent-messaging/chats") {
       const view = url.searchParams.get("view") ?? "";
@@ -120,6 +121,8 @@ test("Current groups Needs you, Working and Ready by the server's fields; Recent
   const ready = list(page, "Ready");
   await expect(ready.locator(`#client-${ID.ready}`)).toContainText("Rita · build-02");
   await expect(ready.locator(`#client-${ID.busy}`)).toContainText("Busy · messages wait");
+  // Busy resolves itself: muted words and ring, no warning tone (C1, AGENTS-10).
+  await expect(ready.locator(`#client-${ID.busy} [class*="warning"]`)).toHaveCount(0);
   await expect(ready.locator(`#client-${ID.sleeping}`)).toContainText("Sleeping · wakes on message");
   await expect(ready.locator(`#room-${LIVE_ROOM}`)).toContainText("1 of 2 online · Rita: Checks are green");
   await expect(ready.locator(`#room-${LIVE_ROOM}`)).toContainText("3 unread");
@@ -135,7 +138,9 @@ test("Current groups Needs you, Working and Ready by the server's fields; Recent
   await expect(page).toHaveURL(/list=recent/);
   const recent = list(page, "Recent");
   // An offline agent with an open question leads Recent with the marker, never Needs you.
-  await expect(recent.locator("li").first()).toContainText("Open question · Offline");
+  await expect(recent.locator("li").first()).toContainText("Open question · answer when Olga returns · Offline");
+  // Nobody can answer it now: muted, not attention (AGENTS-11).
+  await expect(recent.locator(`#client-${ID.offline} [class*="warning"]`)).toHaveCount(0);
   await expect(recent.locator(`#client-${ID.ended}`)).toContainText("Ended");
   await expect(recent.locator(`#client-${ID.sleeping}`)).toBeVisible();
   await expect(recent.locator(`#room-${HISTORY_ROOM}`)).toContainText("Ended");
@@ -205,8 +210,25 @@ test("inline choices answer the current prompt with its id and version; busy age
   state.failAnswer = true;
   await needs.getByRole("group", { name: "Answer Quinn" }).getByRole("button", { name: "Reject", exact: true }).click();
   await expect(needs.getByRole("alert")).toContainText("Your answer was not confirmed");
-  await expect(page.locator(`#send-${ID.question}`)).toContainText(`Not sent to Quinn`);
+  // A lost response is "Not confirmed" on the agent's own row, never a second Needs-you item (AGENTS-07).
+  await expect(row(page, ID.question).locator('[data-send-issue="not_confirmed"]')).toHaveText("Not confirmed · open to retry");
+  await expect(needs.locator("li")).toHaveCount(3);
   expect(state.answers.length).toBeGreaterThanOrEqual(2);
+});
+
+test("a search that hides agents that need you says how many, with Clear filters (AGENTS-05)", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await fixture(page);
+  await openAgents(page);
+  await expect(list(page, "Needs you").locator("li")).toHaveCount(2);
+  await page.getByRole("textbox", { name: "Find a conversation" }).fill("Rita");
+  await expect(list(page, "Needs you")).toHaveCount(0);
+  const hint = page.locator("[data-hidden-needs]");
+  await expect(hint).toContainText("2 more need you");
+  await hint.getByRole("button", { name: "Clear filters" }).click();
+  await expect(page.getByRole("textbox", { name: "Find a conversation" })).toHaveValue("");
+  await expect(list(page, "Needs you").locator("li")).toHaveCount(2);
+  await expect(hint).toHaveCount(0);
 });
 
 test("a viewer without transcript access sees the state without text or choices", async ({ page }) => {
@@ -260,6 +282,35 @@ test("empty and error states: no agent online, rooms that fail to load", async (
   await page.getByRole("button", { name: "Show recent", exact: true }).click();
   await expect(row(page, ID.ended)).toBeVisible();
   await expect(page.getByText("Nothing needs you")).toHaveCount(0);
+});
+
+test("with Agent sessions off and rooms on, nothing is in Needs you and the list says where to turn them on (AGENTS-05e, AGENTS-18)", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await fixture(page, { sessionsOff: true });
+  await openAgents(page);
+  const off = page.locator("[data-sessions-off]");
+  await expect(off).toContainText("Agent sessions are off. Turn on Agent sessions in Settings → Agents.");
+  await expect(off.getByRole("link", { name: "Agent session settings" })).toHaveAttribute("href", /\/settings#agent-sessions$/);
+  await expect(list(page, "Ready")).toBeVisible();
+  await expect(page.getByRole("list", { name: /^Needs you/ })).toHaveCount(0);
+});
+
+test("a failed list names the failure with Retry (AGENTS-16)", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await fixture(page, { failAgents: true, failRooms: true });
+  await openAgents(page);
+  const failed = page.getByRole("alert").filter({ hasText: "Conversations could not be loaded" });
+  await expect(failed).toContainText("Agent list unavailable");
+  await expect(failed.getByRole("button", { name: "Retry" })).toBeVisible();
+});
+
+test("a refused list says No access without Retry (AGENTS-16)", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await fixture(page, { denyAgents: true, failRooms: true });
+  await openAgents(page);
+  await expect(page.getByRole("heading", { name: "No access" })).toBeVisible();
+  await expect(page.getByText("You need the agent_portal.read capability.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Retry", exact: true })).toHaveCount(0);
 });
 
 for (const width of [1440, 1024, 390, 320]) {
