@@ -968,20 +968,20 @@ test("a role that may read but not act gets neutral words on the Overview and no
     if (path === "/admin/auth/status") return { ...fixture(path), capabilities };
     if (path === "/admin/insecure-approvals/pending") return { requests: [{ id: 7, host_id: 1, fqdn: "build-01.example.test", status: "pending", live: true, requested_at: new Date().toISOString(), expires_at: soon }] };
     if (path === "/admin/agent-sessions") return { ...sessions, sessions: [asking] };
-    if (path === "/admin/runner") return { runner: { configured: false, ready: false, url: null, detail: "AUTH_RUNNER_URL is not set" } };
+    if (path === "/admin/runner") return { runner: { configured: true, ready: false, url: "http://runner/verify", detail: "AUTH_RUNNER_SHARED_SECRET missing" } };
   });
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto("/admin/dashboard");
   const notices = page.getByTestId("needs-you-notices");
   await expect(notices.getByRole("link", { name: "1 host is asking an operator for access" })).toHaveAttribute("href", "/admin/hosts?insecure=1");
   await expect(notices.getByRole("link", { name: "1 agent is waiting for an operator" })).toHaveAttribute("href", "/admin/agents");
-  await expect(notices.getByRole("link", { name: "The credential check waits for an operator to set it up" })).toBeVisible();
+  await expect(notices.getByRole("link", { name: "The credential check cannot run until an operator fixes it" })).toBeVisible();
   // No tone, no glyph, no count: the list is calm for this operator and the verdict says so.
   await expect(notices.locator("svg")).toHaveCount(0);
   await expect(page.getByRole("list", { name: "Needs you" })).toHaveCount(0);
   await expect(page.getByText("Nothing needs you right now.")).toBeVisible();
   await expect(page.getByTestId("verdict-lead")).not.toContainText(/\d/);
-  await expect(page.getByTestId("health-runner").getByTestId("state-word")).not.toHaveClass(/text-warning/);
+  await expect(page.getByTestId("health-runner").getByTestId("state-word")).not.toHaveClass(/text-destructive/);
   // No call to action in the shell: no Agents badge, no access alert on another page.
   await page.goto("/admin/hosts");
   await expect(page.getByTestId("agents-nav-badge")).toHaveCount(0);

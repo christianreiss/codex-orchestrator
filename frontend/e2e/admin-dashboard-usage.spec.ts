@@ -316,8 +316,7 @@ test("a runner that cannot verify is named by its consequence, coloured by what 
   const cell = page.getByTestId("health-runner");
   const strip = page.locator("section#runner").getByTestId("runner-state");
 
-  // Not configured is how the installation is set up: a warning, in words, with the consequence. It blocks every new
-  // credential, so Needs you names it once, in the warning tone (D-9).
+  // Not configured is how the installation is set up: a warning, in words, with the consequence. Needs you stays calm.
   await page.goto("/admin/dashboard");
   await expect(cell.getByTestId("state-word")).toHaveText("Not configured");
   await expect(cell.getByTestId("figure")).toHaveCount(0);
@@ -325,11 +324,11 @@ test("a runner that cannot verify is named by its consequence, coloured by what 
   await expect(strip).toContainText("Not configured");
   await expect(strip).toContainText("New credentials cannot be stored; credentials already checked keep serving. AUTH_RUNNER_URL is not set.");
   await expect(page.locator("section#runner .bg-destructive")).toHaveCount(0);
+  await expect(page.locator("section").filter({ has: page.getByRole("heading", { name: "Needs you", level: 2 }) })).not.toContainText("credential check");
   const needsRunner = page.getByRole("list", { name: "Needs you" }).getByRole("link", { name: /credential check/ });
-  await expect(needsRunner).toHaveText("The credential check is not configured: new credentials cannot be stored");
-  await expect(needsRunner).toHaveAttribute("data-tone", "warning");
 
-  // Configured but unable to run is a failure, under one word in the strip and the section.
+  // Configured but unable to run is a failure, under one word in the strip and the section; it blocks every new
+  // credential until someone fixes the configuration, so Needs you names it once.
   options.runner = { configured: true, ready: false, url: "http://runner/verify", detail: "AUTH_RUNNER_SHARED_SECRET missing" };
   await page.reload();
   await expect(cell.getByTestId("state-word")).toHaveText("Unavailable");

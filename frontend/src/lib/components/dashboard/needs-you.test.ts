@@ -92,9 +92,8 @@ describe("needs you", () => {
   it("names the credential check only when the service itself cannot check (D-9)", () => {
     const down = needsYou({ ...quiet, runner: ok("unavailable") }).rows[0]!;
     assert.deepEqual(down, { id: "runner", count: 1, tone: "danger", href: "/dashboard#runner", text: "The credential check cannot run: new credentials cannot be stored" });
-    const unset = needsYou({ ...quiet, runner: ok("unconfigured") }).rows[0]!;
-    assert.equal(unset.text, "The credential check is not configured: new credentials cannot be stored");
-    assert.equal(unset.tone, "warning");
+    // Not configured is how the installation is set up, not something waiting on a person: calm.
+    assert.equal(needsYou({ ...quiet, runner: ok("unconfigured") }).calm, true);
     assert.deepEqual(needsYou({ ...quiet, runner: ok("none") }).rows, []);
   });
 
@@ -110,7 +109,7 @@ describe("needs you", () => {
     assert.equal(only.calm, true);
     assert.deepEqual(only.rows, []);
     assert.equal(only.notices[0]!.text, "1 agent is waiting for an operator");
-    assert.equal(needsYou({ ...quiet, runner: ok("unconfigured"), act: { runner: false } }).notices[0]!.text, "The credential check waits for an operator to set it up");
+    assert.equal(needsYou({ ...quiet, runner: ok("unavailable"), act: { runner: false } }).notices[0]!.text, "The credential check cannot run until an operator fixes it");
     // Every signal names the capability that acts on it.
     assert.deepEqual(Object.keys(NEEDS_YOU_ACTION).sort(), ["accounts", "agents", "approvals", "freshStarts", "resets", "runner", "stops", "wakes"]);
   });

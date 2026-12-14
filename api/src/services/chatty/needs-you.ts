@@ -100,12 +100,9 @@ function row(id: NeedsYouId, input: NeedsYouInput): NeedsYouRow | null {
     }
     case 'runner': {
       const s = input.runner;
-      if (s.status !== 'ok' || (s.value !== 'unavailable' && s.value !== 'unconfigured')) return null;
-      const down = s.value === 'unavailable';
-      return {
-        id, count: 1, tone: down ? 'danger' : 'warning', href: '/dashboard#runner',
-        text: `The credential check ${down ? 'cannot run' : 'is not configured'}: new credentials cannot be stored`,
-      };
+      // Only a configured check that cannot run waits on someone; not configured stays calm.
+      if (s.status !== 'ok' || s.value !== 'unavailable') return null;
+      return { id, count: 1, tone: 'danger', href: '/dashboard#runner', text: 'The credential check cannot run: new credentials cannot be stored' };
     }
     case 'accounts': {
       const s = input.accounts;
@@ -155,7 +152,7 @@ function noticeText(entry: NeedsYouRow): string {
   switch (entry.id) {
     case 'approvals': return `${n} ${plural(n, 'host is', 'hosts are')} asking an operator for access`;
     case 'agents': return `${n} ${plural(n, 'agent is', 'agents are')} waiting for an operator`;
-    case 'runner': return entry.tone === 'danger' ? 'The credential check cannot run until an operator fixes it' : 'The credential check waits for an operator to set it up';
+    case 'runner': return 'The credential check cannot run until an operator fixes it';
     case 'accounts': return `${n} account ${plural(n, 'sign-in waits', 'sign-ins wait')} for an operator`;
     case 'resets': return `${n} banked ${plural(n, 'reset waits', 'resets wait')} for an operator to use ${plural(n, 'it', 'them')}`;
     case 'stops': return `${n} ${plural(n, 'session stopped', 'sessions stopped')} at a usage limit ${plural(n, 'waits', 'wait')} for an operator`;

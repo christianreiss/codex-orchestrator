@@ -121,7 +121,8 @@ describe('Chatty starters: the Overview Needs-you rules on the server', () => {
     expect(runnerSignal({ ...runner, configured: false }, ['codex'])).toBe('unconfigured');
     expect(runnerSignal(null, ['codex'])).toBe('none');
     expect(runnerSignal({ ...runner, ready: false }, [])).toBe('ready');
-    expect(needsYou({ ...emptyInput(), runner: ok('unconfigured') }).rows[0]).toMatchObject({ tone: 'warning', count: 1 });
+    expect(needsYou({ ...emptyInput(), runner: ok('unavailable') }).rows[0]).toMatchObject({ tone: 'danger', count: 1 });
+    expect(needsYou({ ...emptyInput(), runner: ok('unconfigured') }).rows).toEqual([]);
   });
 
   it('never lists an account for its quota reserve', () => {
