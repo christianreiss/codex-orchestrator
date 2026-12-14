@@ -683,6 +683,9 @@ test("Overview lists what needs you, counted like the owning pages and linked to
   await expect(grokQuota).toContainText("Near quota");
   await expect(grokQuota.getByTestId("engine-quota-words")).toHaveAttribute("data-warns", "false");
   await expect(grokQuota.getByTestId("engine-quota-words")).toHaveClass(/text-muted-foreground/);
+  // The review's defect was the colour: Grok's bars stay primary, never warning or destructive.
+  await expect(grokQuota.locator(".bg-destructive, .bg-warning")).toHaveCount(0);
+  await expect(grokQuota.locator(".bg-primary").first()).toBeVisible();
   // An engine with no account has no pace to judge: Kimi says "No account" and no pace verdict (P2-7).
   const kimiQuota = page.getByRole("table", { name: "Quota by engine" }).locator('tr[data-engine="kimi"]');
   await expect(kimiQuota.getByTestId("engine-accounts")).toHaveText("No account");
@@ -1978,6 +1981,37 @@ test("the credential check is disabled for a role without auth.manage, and names
   await page.getByRole("button", { name: "More for the Codex credential check" }).click();
   await expect(page.getByRole("menuitem", { name: "Check Codex now" })).toHaveAttribute("data-disabled", "");
   await page.keyboard.press("Escape");
+});
+
+test("one Run credential check checks every switched-on engine in turn and goes on after a failure (P2-4)", async ({ page }) => {
+  await installFixtures(page, controlFixture);
+  const calls: string[] = [];
+  let inFlight = 0, overlapped = false;
+  await page.route(/\/admin\/runner\/run(-(claude|grok|kimi))?$/, async (route) => {
+    const engine = route.request().url().match(/run-(\w+)$/)?.[1] ?? "codex";
+    calls.push(engine);
+    if (++inFlight > 1) overlapped = true;
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    inFlight--;
+    // Claude fails; the loop still checks the engines after it.
+    await route.fulfill({ json: engine === "claude" ? { status: "fail", engine, reason: "Claude credential rejected" } : { status: "ok", engine } });
+  });
+  await page.goto("/admin/dashboard");
+  const runner = page.locator("section#runner");
+  const rows = runner.getByRole("list", { name: "Credential check by engine" }).getByRole("listitem");
+  await expect(rows.first()).toBeVisible();
+  const engines = await rows.count();
+  expect(engines).toBeGreaterThan(2);
+  const all = runner.getByRole("button", { name: "Run credential check for every engine" });
+  await all.click();
+  await expect(runner.getByRole("button", { name: "Checking credentials" })).toBeDisabled();
+  await expect.poll(() => calls.length).toBe(engines);
+  expect(calls[0]).toBe("codex");
+  expect(calls).toContain("claude");
+  expect(calls.indexOf("claude")).toBeLessThan(engines - 1);
+  expect(overlapped).toBe(false);
+  await expect(page.getByText("Claude credential rejected", { exact: true })).toBeVisible();
+  await expect(all).toBeEnabled();
 });
 
 for (const engine of ["codex", "claude", "grok", "kimi"] as const) {
