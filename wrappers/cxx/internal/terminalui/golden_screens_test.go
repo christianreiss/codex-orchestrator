@@ -2,6 +2,8 @@ package terminalui
 
 import (
 	"bytes"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -171,5 +173,53 @@ func TestGoldenWrapperHelp(t *testing.T) {
 	} {
 		got := render(func(b *bytes.Buffer) { PrintWrapperHelp(b, tc.caps, "cdx", "Codex", commands, flags) })
 		goldentest.Assert(t, tc.name, StripANSI(got))
+	}
+}
+
+// verdictFirstEnforced flips the verdict-first contract from "report" to
+// "fail". Today's boot card puts the verdict on line 2 but the first next step
+// (the result line) at the bottom; the redesign sets this to true.
+const verdictFirstEnforced = false
+
+// assertVerdictFirst checks that the verdict word and the first next step
+// both appear within the first three lines of the card. It returns the
+// 1-based lines where each was found (0 when absent).
+func assertVerdictFirst(t *testing.T, card, verdict, nextStep string) (verdictLine, stepLine int) {
+	t.Helper()
+	for i, line := range strings.Split(card, "\n") {
+		if verdictLine == 0 && strings.Contains(strings.ToLower(line), strings.ToLower(verdict)) {
+			verdictLine = i + 1
+		}
+		if stepLine == 0 && strings.Contains(line, nextStep) {
+			stepLine = i + 1
+		}
+	}
+	if verdictLine < 1 || verdictLine > 3 || stepLine < 1 || stepLine > 3 {
+		msg := fmt.Sprintf("verdict %q at line %d, first next step %q at line %d; both must be within lines 1-3", verdict, verdictLine, nextStep, stepLine)
+		if verdictFirstEnforced {
+			t.Fatal(msg)
+		}
+		t.Skip("verdict-first not yet true: " + msg)
+	}
+	return verdictLine, stepLine
+}
+
+func TestGoldenBootCardVerdictFirst(t *testing.T) {
+	warn := goldenScreen("cdx", "codex", false)
+	warn.Dots[4].Tone = ToneWarn
+	warn.ResultLabel, warn.ResultTone = "Config sync failed; local configuration retained.", ToneWarn
+	for _, tc := range []struct {
+		name    string
+		in      ScreenInput
+		verdict string
+	}{
+		{"ready", goldenScreen("cdx", "codex", false), "Ready"},
+		{"attention", warn, "Needs attention"},
+		{"blocked", goldenScreen("clx", "claude", true), "Blocked"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			card := StripANSI(render(func(b *bytes.Buffer) { printBootScreen(b, tc.in, goldenCaps(80, true)) }))
+			assertVerdictFirst(t, card, tc.verdict, tc.in.ResultLabel)
+		})
 	}
 }
