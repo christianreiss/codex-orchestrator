@@ -4,6 +4,7 @@
    * An operator can repeat the shared status check after repairing the host.
    */
   import CircleCheck from "@lucide/svelte/icons/circle-check";
+  import CircleAlert from "@lucide/svelte/icons/circle-alert";
   import CircleX from "@lucide/svelte/icons/circle-x";
   import { Alert, AlertDescription, AlertTitle } from "#lib/components/ui/alert/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
@@ -35,6 +36,8 @@
         return "bin/install.sh --only wrappers --force wrappers";
       case "public_base_url":
         return "bin/install.sh --only urls";
+      case "capacity":
+        return "Turn on automatic cleanup: Settings › Data retention";
       default:
         return "docker compose logs api";
     }
@@ -53,12 +56,15 @@
     {#each checks as check (check.id)}
       <li class="flex items-start justify-between gap-4 p-3 text-body">
         <span class="flex flex-wrap items-center gap-2">
-          <span class={`inline-flex items-center gap-1 text-body-sm font-medium ${check.ok ? "text-success" : "text-destructive"}`}>
-            {#if check.ok}<CircleCheck class="h-4 w-4" aria-hidden="true" /> Passed{:else}<CircleX class="h-4 w-4" aria-hidden="true" /> Failing{/if}
+          <span class={`inline-flex items-center gap-1 text-body-sm font-medium ${check.ok ? "text-success" : check.critical ? "text-destructive" : "text-warning-muted-foreground"}`}>
+            {#if check.ok}<CircleCheck class="h-4 w-4" aria-hidden="true" /> Passed{:else if check.critical}<CircleX class="h-4 w-4" aria-hidden="true" /> Failing{:else}<CircleAlert class="h-4 w-4" aria-hidden="true" /> Warning{/if}
           </span>
           <span class="font-medium">{check.label}</span>
         </span>
-        <span class="text-right text-body-sm text-muted-foreground">{check.detail}</span>
+        <span class="text-right text-body-sm text-muted-foreground">
+          {check.detail}
+          {#if !check.ok && !check.critical}<br /><span class="text-foreground">{remedy(check.id)}</span>{/if}
+        </span>
       </li>
     {/each}
   </ul>

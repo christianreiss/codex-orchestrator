@@ -111,7 +111,7 @@ export function defaultEnginesOf(status: SetupStatus | null | undefined): (Engin
 export function stepForAction(id: string): SetupStep | null {
   if (id.startsWith("auth_")) return "auth";
   if (id === "fleet_defaults") return "defaults";
-  if (id === "first_host" || id === "first_sync") return "host";
+  if (id === "first_host") return "host";
   return null;
 }
 
