@@ -160,7 +160,7 @@ fun ColumnScope.HostDetailContent(detail: HostDetailModel, state: HostsUiState, 
                             Text(stringResource(R.string.hosts_window_end))
                         }
                     }
-                    (ending as? HostAction.Failed ?: extending as? HostAction.Failed)?.let { ErrorLine(stringResource(R.string.hosts_window_failed, hostsErrorText(it.error))) }
+                    (ending as? HostAction.Failed ?: extending as? HostAction.Failed)?.let { ErrorLine(stringResource(R.string.hosts_window_failed, hostsErrorText(it.error)), Modifier.testTag("window-error:${row.id}")) }
                 }
             }
             access?.fleet == true && access.until != null -> Text(stringResource(R.string.hosts_detail_access_fleet, clockTime(access.until)), style = MaterialTheme.typography.bodyLarge)

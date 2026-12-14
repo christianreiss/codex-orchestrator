@@ -1,16 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="hosts_summary_ready">%d bereit</string>
-    <string name="hosts_summary_busy">%d ausgelastet</string>
-    <string name="hosts_summary_setting_up">%d in Einrichtung</string>
-    <string name="hosts_summary_no_remote_start">%d ohne Fernstart</string>
+    <plurals name="hosts_summary_attention">
+        <item quantity="one">%d Host braucht Aufmerksamkeit</item>
+        <item quantity="other">%d Hosts brauchen Aufmerksamkeit</item>
+    </plurals>
+    <string name="hosts_summary_calm">Nichts braucht Aufmerksamkeit</string>
     <string name="hosts_summary_offline">%d offline</string>
-    <string name="hosts_summary_problem">%d mit Problem</string>
-    <string name="hosts_summary_other">%d sonstige</string>
+    <string name="hosts_summary_online">%1$d von %2$d online</string>
     <string name="hosts_summary_separator">" · "</string>
 
     <string name="hosts_section_attention">Braucht Aufmerksamkeit</string>
-    <string name="hosts_section_access">Offener Zugriff</string>
     <string name="hosts_section_hosts">Hosts</string>
 
     <string name="hosts_status_ready">Bereit</string>
@@ -55,8 +54,9 @@
         <item quantity="one">%d Agent läuft</item>
         <item quantity="other">%d Agenten laufen</item>
     </plurals>
-    <string name="hosts_access_until">Zugriff bis %s</string>
-    <string name="hosts_access_requested">Zugriff angefragt</string>
+    <string name="hosts_access_until">Offener Zugriff · bis %s</string>
+    <string name="hosts_access_fleet_until">Offener Zugriff für alle Hosts · bis %s</string>
+    <string name="hosts_access_requested">Zugriffsanfrage</string>
     <string name="hosts_start">Starten</string>
     <string name="hosts_start_reconnect">Zum Starten neu verbinden</string>
     <string name="hosts_last_seen">Zuletzt gesehen %s</string>

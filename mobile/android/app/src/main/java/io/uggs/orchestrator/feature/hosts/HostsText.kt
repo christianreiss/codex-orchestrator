@@ -101,17 +101,6 @@ fun hostReasonTone(reason: HostReason): StatusTone = when (reason) {
     HostReason.Busy, HostReason.Unknown -> StatusTone.Neutral
 }
 
-@Composable @ReadOnlyComposable
-fun summaryPart(status: HostStatusCode, count: Int): String = stringResource(when (status) {
-    HostStatusCode.Ready -> R.string.hosts_summary_ready
-    HostStatusCode.Busy -> R.string.hosts_summary_busy
-    HostStatusCode.SettingUp -> R.string.hosts_summary_setting_up
-    HostStatusCode.NoRemoteStart -> R.string.hosts_summary_no_remote_start
-    HostStatusCode.Offline -> R.string.hosts_summary_offline
-    HostStatusCode.Problem -> R.string.hosts_summary_problem
-    HostStatusCode.Unknown -> R.string.hosts_summary_other
-}, count)
-
 /** "14:20" in the device's short time format. */
 fun clockTime(ms: Long): String = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(ms))
 

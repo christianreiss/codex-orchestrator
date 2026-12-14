@@ -11,7 +11,6 @@
     <string name="quotas_summary_hot">%1$s: pace too hot</string>
     <string name="quotas_summary_engine">%1$s: %2$s</string>
     <string name="quotas_summary_server">The server reports a problem</string>
-    <string name="quotas_pool_ok_accounts">Accounts OK</string>
     <string name="quotas_account_unnamed">Unnamed account</string>
     <string name="quotas_last_known_plain">last known</string>
     <string name="quotas_summary_show">Show the first problem</string>
@@ -70,7 +69,7 @@
     <string name="quotas_login_unchecked">Not checked for a while</string>
     <string name="quotas_login_in_use">In use</string>
     <string name="quotas_login_unproven">Not confirmed yet</string>
-    <string name="quotas_login_ok">OK</string>
+    <string name="quotas_login_ok">Sign-in OK</string>
 
     <!-- Usage (server usage.code; console usageState). -->
     <string name="quotas_usage_active">Active</string>

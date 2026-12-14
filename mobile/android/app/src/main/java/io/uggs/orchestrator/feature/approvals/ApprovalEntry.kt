@@ -39,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -63,7 +64,6 @@ import io.uggs.orchestrator.core.time.epochMillis
 import io.uggs.orchestrator.core.time.tick
 import io.uggs.orchestrator.data.RefreshReason
 import io.uggs.orchestrator.domain.liveApproval
-import io.uggs.orchestrator.feature.inbox.durationText
 import io.uggs.orchestrator.feature.hosts.agoText
 import io.uggs.orchestrator.feature.hosts.hostDomain
 import io.uggs.orchestrator.navigation.AppNavigator
@@ -258,7 +258,7 @@ private fun Review(
     epochMillis(request.expiresAt)?.let { until ->
         val left = until - now
         Text(
-            if (left < 10_000) stringResource(R.string.approval_expires_soon) else stringResource(R.string.approval_expires, durationText(left)),
+            if (left < 10_000) stringResource(R.string.approval_expires_soon) else waitMinutes(left).let { pluralStringResource(R.plurals.approval_expires, it, it) },
             Modifier.testTag("approval-expires"),
             style = MaterialTheme.typography.bodyMedium.tabular,
             color = if (left < 60_000) StatusTone.Warning.colors().foreground else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -349,6 +349,12 @@ private fun Notice(title: String, body: String, onClose: () -> Unit, tag: String
         TextButton(onClose, Modifier.heightIn(min = Size.TouchMin).align(Alignment.End).testTag("approval-close")) { Text(stringResource(R.string.approval_close)) }
     }
 }
+
+/**
+ * The minutes the host still waits, rounded up and at least 1: "Waits 10 more minutes", never "9m 59s" and never a "0s".
+ * Under 10 seconds the sheet says "Stops waiting in a moment" instead.
+ */
+internal fun waitMinutes(leftMs: Long): Int = ((leftMs + 59_999) / 60_000).toInt().coerceAtLeast(1)
 
 @Composable
 private fun durationShort(minutes: Int): String = stringResource(when (minutes) {

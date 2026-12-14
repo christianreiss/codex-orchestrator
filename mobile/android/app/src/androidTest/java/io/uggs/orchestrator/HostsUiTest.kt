@@ -119,8 +119,8 @@ internal fun ComposeTestRule.showInHosts(tag: String) {
 }
 
 /**
- * Hosts (AN4): fleet health with the hosts without a daemon, open access with End and
- * Extend, the fleet window behind a confirmation, offline and failure states. Carries the 0.x host-window
+ * Hosts (AN4): fleet health with the hosts without a daemon, open access as muted words on the row with End and
+ * Extend in the host detail, the fleet window behind a confirmation, offline and failure states. Carries the 0.x host-window
  * cases of CompanionUiTest under their names; runs on the tablet and, via capture.sh, in phone windows.
  */
 @RunWith(AndroidJUnit4::class)
@@ -218,20 +218,33 @@ class HostsUiTest {
 
     // ---- Carried from 0.x CompanionUiTest ----
 
-    @Test fun activeHostWindowShowsDomainHintAndCloses() {
+    /** Opens the detail of [id] (a sheet on phones, the right pane on tablets): End and Extend live there, not in the list. */
+    private fun openDetail(id: Long) {
+        compose.showInHosts("host:$id")
+        compose.onNodeWithTag("host:$id").performClick()
+        compose.waitForTag("host-detail")
+    }
+
+    @Test fun activeHostWindowIsMutedWordsInTheListAndClosesFromTheDetail() {
         openHosts()
-        compose.showInHosts("window:7")
+        // Open access is no section and no chip: the host row says it in muted words (slop review A-3, D-R3).
+        compose.showInHosts("access-open:7")
+        Assert.assertFalse("no counted Open access section", compose.has("fleet-window"))
+        compose.onNodeWithTag("access-open:7", useUnmergedTree = true).assertExists()
+        compose.screenshot("hosts-open-access-row")
+        openDetail(7)
+        compose.waitForTag("detail-end-window")
         compose.onNodeWithText(context.getString(R.string.hosts_window_domain, "*.example.org")).assertExists()
         compose.screenshot("hosts-open-access")
-        compose.onNodeWithTag("end-window:7").performClick()
-        compose.waitGone("window:7")
+        compose.onNodeWithTag("detail-end-window").performClick()
+        compose.waitGone("detail-end-window")
         Assert.assertEquals(1, server.requests("POST", "/hosts/7/insecure/disable").size)
     }
 
     @Test fun extendAddsAnHourAndConfirms() {
         openHosts()
-        compose.showInHosts("extend-window:7")
-        compose.onNodeWithTag("extend-window:7").performClick()
+        openDetail(7)
+        compose.onNodeWithTag("detail-extend-window").performScrollTo().performClick()
         compose.waitUntil(10_000) { server.requests("POST", "/hosts/7/insecure/enable").isNotEmpty() }
         Assert.assertEquals(60, JSONObject(server.requests("POST", "/hosts/7/insecure/enable").single().body).getInt("duration_minutes"))
         // The deadline's place differs by language: match the part before it.
@@ -239,15 +252,21 @@ class HostsUiTest {
         compose.waitUntil(10_000) { compose.onAllNodes(hasText(confirmation, substring = true)).fetchSemanticsNodes().isNotEmpty() }
     }
 
-    @Test fun fleetWindowRequiresConfirmationAndPreventsIndividualClose() {
+    @Test fun fleetWindowPreventsClosingAHostIndividually() {
+        fleet.fleetWindow = true
+        openHosts()
+        openDetail(7)
+        compose.onNodeWithTag("detail-end-window").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithText(context.getString(R.string.hosts_window_fleet_covered)).assertExists()
+        compose.screenshot("hosts-fleet-covered")
+    }
+
+    @Test fun fleetWindowIsAMutedLineAndRequiresConfirmation() {
         fleet.fleetWindow = true
         openHosts()
         compose.showInHosts("fleet-window")
-        compose.showInHosts("window:7")
-        compose.onNodeWithTag("end-window:7").assertIsNotEnabled()
-        compose.onNodeWithText(context.getString(R.string.hosts_window_fleet_covered)).assertExists()
+        compose.onNodeWithTag("fleet-window-text", useUnmergedTree = true).assertExists()
         compose.screenshot("hosts-fleet-window")
-        compose.showInHosts("fleet-window")
         compose.onNodeWithTag("end-fleet-window").performClick()
         compose.onNodeWithText(context.getString(R.string.hosts_fleet_confirm_title)).assertExists()
         Assert.assertTrue("nothing is sent before the confirmation", server.requests("POST", "/insecure/window/close").isEmpty())
@@ -274,37 +293,41 @@ class HostsUiTest {
 
     @Test fun externalWindowExpiryAndPermissionRevocationUpdateTheTab() {
         openHosts()
-        compose.showInHosts("window:7")
-        // Ended elsewhere: the next snapshot drops it.
+        compose.showInHosts("access-open:7")
+        // Ended elsewhere: the next snapshots drop it.
         fleet.window = false
         server.changed("approvals")
-        compose.waitGone("window:7")
+        server.changed("hosts")
+        compose.waitGone("access-open:7")
         // A window that runs out drops without an event.
         fleet.window = true
         fleet.windowUntilInMs = 6_000
         server.changed("approvals")
-        compose.showInHosts("window:7")
-        compose.waitGone("window:7", 25_000)
-        // Losing `hosts.activate_insecure`: open access is read-only (no End, no Extend).
+        server.changed("hosts")
+        compose.showInHosts("access-open:7")
+        compose.waitGone("access-open:7", 25_000)
+        // Losing `hosts.activate_insecure`: open access is read-only (no End, no Extend in the detail).
         fleet.windowUntilInMs = 50 * 60_000L
         server.me = JSONObject(Fixtures.read("hosts/me.json")).apply {
             put("capabilities", JSONArray((0 until getJSONArray("capabilities").length()).map { getJSONArray("capabilities").getString(it) }.filter { it != "hosts.activate_insecure" }))
         }.toString()
         server.changed("me")
         server.changed("hosts")
-        compose.showInHosts("window:7")
-        compose.waitUntil(10_000) { !compose.has("end-window:7") && !compose.has("extend-window:7") }
+        server.changed("approvals")
+        compose.showInHosts("access-open:7")
+        openDetail(7)
+        compose.waitUntil(10_000) { !compose.has("detail-end-window") && !compose.has("detail-extend-window") }
     }
 
     @Test fun offlineWindowsRemainVisibleWithDisabledActions() {
         openHosts()
-        compose.showInHosts("window:7")
+        openDetail(7)
+        compose.waitForTag("detail-end-window")
         server.liveBlocked.set(true)
         server.dropLive()
         compose.waitUntil(10_000) { compose.onAllNodes(hasText(context.getString(R.string.hosts_window_offline))).fetchSemanticsNodes().isNotEmpty() }
-        compose.showInHosts("window:7")
-        compose.onNodeWithTag("end-window:7").assertIsNotEnabled()
-        compose.onNodeWithTag("extend-window:7").assertIsNotEnabled()
+        compose.onNodeWithTag("detail-end-window").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithTag("detail-extend-window").assertIsNotEnabled()
         Assert.assertFalse("Start waits for the link", compose.has("start-host:7"))
         compose.screenshot("hosts-offline")
         server.liveBlocked.set(false)
@@ -313,28 +336,26 @@ class HostsUiTest {
     @Test fun failedWindowCloseKeepsTheWindowAndAllowsRetry() {
         fleet.disable = { CompanionTestServer.error(500, "internal") }
         openHosts()
-        compose.showInHosts("end-window:7")
-        compose.onNodeWithTag("end-window:7").performClick()
-        // The window card is one clickable node: its error line sits in the unmerged tree.
-        compose.waitUntil(15_000) { compose.onAllNodes(hasTestTag("window-error:7"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithTag("window:7").assertExists()
+        openDetail(7)
+        compose.onNodeWithTag("detail-end-window").performScrollTo().performClick()
+        compose.waitUntil(15_000) { compose.has("window-error:7") }
+        compose.onNodeWithTag("detail-end-window").assertExists()
         compose.screenshot("hosts-window-failed")
         fleet.disable = null
-        compose.showInHosts("end-window:7")
-        compose.onNodeWithTag("end-window:7").assertIsEnabled().performClick()
-        compose.waitGone("window:7")
+        compose.onNodeWithTag("detail-end-window").performScrollTo().assertIsEnabled().performClick()
+        compose.waitGone("detail-end-window")
         Assert.assertEquals(2, server.requests("POST", "/hosts/7/insecure/disable").size)
     }
 
     @Test fun pendingWindowCloseDisablesActionsAndPreventsDuplicateRequests() {
         fleet.disable = { window -> fleet.window = false; CompanionTestServer.ok("""{"host_id":$window}""").setBodyDelay(2, TimeUnit.SECONDS) }
         openHosts()
-        compose.showInHosts("end-window:7")
-        compose.onNodeWithTag("end-window:7").performClick()
+        openDetail(7)
+        compose.onNodeWithTag("detail-end-window").performScrollTo().performClick()
         compose.waitUntil(5_000) { server.requests("POST", "/hosts/7/insecure/disable").isNotEmpty() }
-        compose.onNodeWithTag("end-window:7").assertIsNotEnabled()
-        compose.onNodeWithTag("extend-window:7").assertIsNotEnabled()
-        compose.waitGone("window:7")
+        compose.onNodeWithTag("detail-end-window").assertIsNotEnabled()
+        compose.onNodeWithTag("detail-extend-window").assertIsNotEnabled()
+        compose.waitGone("detail-end-window")
         Assert.assertEquals(1, server.requests("POST", "/hosts/7/insecure/disable").size)
     }
 }

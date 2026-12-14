@@ -26,7 +26,6 @@ object Size {
     val AvatarBar = 32.dp
     val EngineLogoSmall = 16.dp
     val UsageBar = 8.dp
-    val InUseRail = 4.dp
     /** A glyph beside a label inside a chip (lock, clock). */
     val Glyph = 14.dp
     /** An icon inline with body or label text. */

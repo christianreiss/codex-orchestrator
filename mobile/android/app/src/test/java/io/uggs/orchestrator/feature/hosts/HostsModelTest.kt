@@ -32,12 +32,15 @@ class HostsModelTest {
     private val windowed = Host(id = 5, fqdn = "ci.example.org", status = HostStatusCode.Ready, access = HostAccess(open = true, until = at(1_800_000)),
         daemon = HostDaemon(startable = true))
 
-    @Test fun needsAttentionHoldsCallsToActionOnlyAndTheSummaryCountsEveryStatus() {
+    @Test fun needsAttentionHoldsCallsToActionOnlyAndTheSummaryCountsOfflineAndOnline() {
         // Offline and a problem that repairs itself are plain status (operator rule C1): nothing needs the operator.
         val model = buildHostsModel(listOf(ready, offline, problem, legacy), null, null, now)
         assertEquals(emptyList<Long>(), model.attention.map { it.id })
         assertEquals(listOf(1L, 2L, 3L, 4L), model.hosts.map { it.id })
-        assertEquals(listOf(HostStatusCode.Ready to 1, HostStatusCode.NoRemoteStart to 1, HostStatusCode.Offline to 1, HostStatusCode.Problem to 1), model.summary)
+        // The verdict's facts: only offline hosts are offline; the rest of the four are online (the console's "3 of 4 online").
+        assertEquals(1, model.offline)
+        assertEquals(3, model.online)
+        assertEquals(4, model.total)
         assertEquals(0, hostsNeedingYou(listOf(ready, offline, problem, legacy), emptySet()))
     }
 

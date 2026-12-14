@@ -30,7 +30,6 @@ import io.uggs.orchestrator.core.model.PoolCode
 import io.uggs.orchestrator.domain.PoolLine
 import io.uggs.orchestrator.domain.WindowLabel
 import io.uggs.orchestrator.domain.engineHasRoom
-import io.uggs.orchestrator.domain.engineNeedsYou
 import io.uggs.orchestrator.domain.paceTone
 import io.uggs.orchestrator.domain.poolLine
 import io.uggs.orchestrator.domain.poolTone
@@ -40,7 +39,6 @@ import io.uggs.orchestrator.ui.components.AppIcons
 import io.uggs.orchestrator.ui.components.Engine
 import io.uggs.orchestrator.ui.components.EngineLogo
 import io.uggs.orchestrator.ui.components.StatusChip
-import io.uggs.orchestrator.ui.components.StatusTone
 import io.uggs.orchestrator.ui.components.StatusWord
 import io.uggs.orchestrator.ui.components.color
 import io.uggs.orchestrator.ui.theme.AppShape
@@ -88,11 +86,9 @@ private fun EngineHeader(engine: EngineAccounts) {
                 Text(name, Modifier.semantics { heading() }, style = nameStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             val pool = engine.pool
-            // In a block that needs the operator for another reason (a sign-in) a loud green "OK" chip would read as
-            // "Claude: OK"; the quiet "Accounts OK" word lets the sign-in lead.
-            if (pool != null && pool.code == PoolCode.Ok && engineNeedsYou(engine)) {
-                StatusWord(stringResource(R.string.quotas_pool_ok_accounts), StatusTone.Ok, Modifier.testTag("pool:${engine.engine}"))
-            } else if (pool != null) {
+            // A pool that is fine says nothing: the sign-in is "Sign-in OK" in plain text on each account row, and a
+            // green mark per engine under "Nothing needs you" would claim success nobody asked for (operator rule C1).
+            if (pool != null && pool.code != PoolCode.Ok) {
                 StatusChip(poolText(pool.code, pool.count), poolTone(pool.code).status(), Modifier.testTag("pool:${engine.engine}"), maxLines = CHIP_MAX_LINES)
             }
         }

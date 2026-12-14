@@ -162,9 +162,9 @@ class InboxBuilderTest {
             """{"id":"question","relay_ready":true,"presence":"listening","pending_prompt":{"id":"p","question":"Deploy?","created_at":"${at(now - 5000)}"}}""",
         )
         val sections = model.sections.mapValues { (_, rows) -> rows.map { it.agent.id }.toSet() }
-        assertEquals(mapOf(ChatSection.Working to setOf("work"), ChatSection.Ready to setOf("ready", "busy"), ChatSection.Recent to setOf("sleepy")), sections)
+        assertEquals(mapOf(ChatSection.Working to setOf("work"), ChatSection.Ready to setOf("ready", "busy", "sleepy")), sections)
         assertEquals(listOf("agent:question"), needIds(model))
-        assertEquals("sections come in the order Working, Ready, Recent", ChatSection.entries, sections.keys.toList())
+        assertEquals("a sleeping agent is Ready, as in the console: nothing is Recent", listOf(ChatSection.Working, ChatSection.Ready), sections.keys.toList())
         assertEquals(5, model.agents.size)
     }
 

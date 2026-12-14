@@ -103,13 +103,13 @@ enum class ChatSection { Working, Ready, Recent }
 
 /**
  * The section of a direct chat that does not need the operator: Working; Ready (also a busy agent, whose state word
- * says "messages wait"); Recent for conversations at rest (sleeping daemon sessions, and offline or ended ones should
- * the listing rule ever admit them). A chat with an open question or blocker is listed under "Needs you" instead.
+ * says "messages wait", and a sleeping daemon session, which wakes on the next message: the console files it under
+ * Ready too); Recent only for offline or ended conversations, should the listing rule ever admit them. A chat with an open question or blocker is listed under "Needs you" instead.
  */
 fun chatSectionOf(row: InboxEntry.AgentRow): ChatSection? = if (row.need != null) null else when (row.state) {
     AgentState.Working -> ChatSection.Working
-    AgentState.Ready, AgentState.Busy -> ChatSection.Ready
-    AgentState.Sleeping, AgentState.Offline, AgentState.Ended -> ChatSection.Recent
+    AgentState.Ready, AgentState.Busy, AgentState.Sleeping -> ChatSection.Ready
+    AgentState.Offline, AgentState.Ended -> ChatSection.Recent
 }
 
 data class InboxModel(
