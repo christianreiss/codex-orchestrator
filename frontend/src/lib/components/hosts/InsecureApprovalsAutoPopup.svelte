@@ -6,6 +6,7 @@
   import type { Readable } from "svelte/store";
   import type { WsEvent } from "#lib/ws/client.ts";
   import { insecureApprovalsQuery } from "#lib/api/insecure.ts";
+  import { isActionableRequest } from "./access-requests";
   import { ghostCount, resolutions } from "#lib/stores/insecure-resolutions.ts";
   import InsecureApprovalsDialog, {
     type InsecureDialogMode,
@@ -48,7 +49,7 @@
   const pendingCount = $derived(pending.length);
   // A request only becomes actionable once the host is waiting. Resolved rows
   // can still be present in a cached read while the server refetch is in flight.
-  const waiting = $derived(pending.filter((r) => r.live !== false && !$resolutions.has(r.id)));
+  const waiting = $derived(pending.filter((r) => isActionableRequest(r, now) && !$resolutions.has(r.id)));
 
   // Short cooldown so a backlog replay or burst of requests doesn't spam audio.
   let lastSoundAt = 0;

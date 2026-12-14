@@ -28,6 +28,7 @@ import { parseReverseDnsModeInput, tinyintToModeString } from '../../../services
 import { hostEnginesList } from '../../../services/host-engine-policy.js';
 import { summarizeHostAgentsExtra } from '../../../services/host-agents-extra.js';
 import { parseSecretScope } from '../../../services/secret-scope.js';
+import { actionableRequestCount } from '../../../services/access-request-rule.js';
 import type { Host } from '../../../db/schema.js';
 import { ENGINE_CODEX, ENGINE_CLAUDE, ENGINE_GROK, ENGINE_KIMI, type Engine } from '../../../util/engine.js';
 
@@ -550,7 +551,9 @@ export async function registerAdminHostsRoutes(
     preHandler: [app.requireAdmin],
     handler: async () => {
       const rows = await insecure.listPending();
-      return { requests: rows };
+      // Every request stays listed (the access box shows the ones nobody waits on); the count is
+      // the ones that wait on the operator, under the rule every surface counts with.
+      return { requests: rows, needs_operator: actionableRequestCount(rows, Date.now()) };
     },
   });
 

@@ -16,6 +16,7 @@ import { quotaStopsQuery } from "#lib/api/quota-stops.ts";
 import { createRunnerStateQuery } from "#lib/api/runner.ts";
 import { ApiError } from "#lib/api/client.ts";
 import { accountsSignal, agentsSignal, resetsSignal, runnerSignal } from "./needs-you-signals";
+import { actionableRequests } from "../hosts/access-requests";
 import { needsYou, type NeedsYouId, type NeedsYouState, type Source } from "./needs-you";
 
 export interface NeedsYouReads {
@@ -56,7 +57,8 @@ export function createNeedsYou(): NeedsYouReads {
 
   const list = $derived(
     needsYou({
-      approvals: read(canReadHosts, approvals, (data) => data.requests?.length ?? 0),
+      // Only requests whose host still waits, unexpired: the rule of the access box and every other count.
+      approvals: read(canReadHosts, approvals, (data) => actionableRequests(data.requests).length),
       agents: sessions.data?.enabled === false
         ? { status: "hidden" }
         : read(canReadAgents, sessions, (data) => agentsSignal(data.sessions ?? [])),

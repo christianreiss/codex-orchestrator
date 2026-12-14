@@ -17,6 +17,7 @@
   import NewHostSheet from "#lib/components/hosts/NewHostSheet.svelte";
   import QuickVmDialog from "#lib/components/hosts/QuickVmDialog.svelte";
   import { loadFailure } from "#lib/api/access-denied.ts";
+  import { actionableRequests } from "#lib/components/hosts/access-requests.ts";
 
   const hosts = hostsListQuery();
   const approvals = insecureApprovalsQuery();
@@ -24,9 +25,7 @@
   // A request is actionable while it is pending, unexpired and its host is still polling.
   const waiting = $derived(
     new Set(
-      (approvals.data?.requests ?? [])
-        .filter((r) => r.status === "pending" && r.live !== false && (!r.expires_at || Date.parse(r.expires_at) > Date.now()))
-        .map((r) => r.host_id),
+      actionableRequests(approvals.data?.requests).map((r) => r.host_id),
     ),
   );
   const list = new HostsListState(

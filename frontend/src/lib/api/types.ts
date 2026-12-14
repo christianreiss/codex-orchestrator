@@ -838,6 +838,8 @@ export interface InsecureApprovalRequest {
 
 export interface InsecureApprovalsResponse {
   requests: InsecureApprovalRequest[];
+  /** How many requests wait on the operator (the server's `isActionableRequest`; hosts/access-requests.ts). */
+  needs_operator?: number;
 }
 
 export interface InstallerInfo {

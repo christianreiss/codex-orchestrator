@@ -3,7 +3,16 @@
   "now": "2026-11-29T14:00:00.000Z",
   "enabled_engines": ["codex", "claude", "kimi"],
   "can_login": true,
-  "approvals": 2,
+  "approvals": {
+    "description": "GET /admin/insecure-approvals/pending rows. Counted: pending, the host still polling (live), before expires_at. Not counted: nobody waits any more (3), past its auto-deny time (4), already answered (5). The Android app's liveApproval is the same rule.",
+    "requests": [
+      { "id": 1, "host_id": 11, "fqdn": "ws01.example.org", "status": "pending", "live": true, "requested_at": "2026-11-29T13:58:00.000Z", "expires_at": "2026-11-29T14:03:00.000Z" },
+      { "id": 2, "host_id": 12, "fqdn": "ws02.example.org", "status": "pending", "live": true, "requested_at": "2026-11-29T13:59:30.000Z", "expires_at": "2026-11-29T14:04:30.000Z" },
+      { "id": 3, "host_id": 13, "fqdn": "ws03.example.org", "status": "pending", "live": false, "requested_at": "2026-11-29T13:59:00.000Z", "expires_at": "2026-11-29T14:04:00.000Z" },
+      { "id": 4, "host_id": 14, "fqdn": "ws04.example.org", "status": "pending", "live": true, "requested_at": "2026-11-29T13:54:00.000Z", "expires_at": "2026-11-29T13:59:00.000Z" },
+      { "id": 5, "host_id": 15, "fqdn": "ws05.example.org", "status": "approved", "live": true, "requested_at": "2026-11-29T13:58:00.000Z", "expires_at": "2026-11-29T14:03:00.000Z" }
+    ]
+  },
   "stops": 1,
   "agents": {
     "description": "Counted: listed (liveness live and not read-only, or sleeping) with needs_operator set. No presence fallback, no derivation from pending_prompt, notices or attention.",
@@ -35,6 +44,7 @@
     { "id": 7, "engine": "kimi", "state": "removing", "verification_state": "failed", "login_health": "rejected", "usage": { "short_used_percent": null, "weekly_used_percent": null }, "pool": { "usable": false, "score": null }, "drain": null, "quota_policy": { "unlimited": false } }
   ],
   "expected": {
+    "approvals": 2,
     "agents": 4,
     "runner": 2,
     "accounts": { "attention": 2, "renew": null },

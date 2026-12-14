@@ -15,6 +15,7 @@ import type { AgentSessionRow } from "../../api/agentSessions";
 import type { InsecureApprovalRequest } from "../../api/overview";
 import { inlineChoices, needsOperatorListed, type InlineChoice } from "../../agents/inbox";
 import { canAnswer } from "../../agents/liveness";
+import { actionableRequests } from "../hosts/access-requests";
 
 /** AGT-4: a longer question is answered in the conversation. */
 export const QUICK_QUESTION_LIMIT = 280;
@@ -23,16 +24,17 @@ export interface QuickAccess {
   request: InsecureApprovalRequest & { expires_at?: string | null; live?: boolean };
 }
 
-/** The only actionable access request (pending, unexpired, its host still asking), or null. */
+/**
+ * The only actionable access request (pending, unexpired, its host still asking), or null. The
+ * others are filtered out first, so one waiting request beside one nobody waits on any more is
+ * still answered in place, as the row counts it (hosts/access-requests.ts).
+ */
 export function quickAccess(
   requests: readonly (InsecureApprovalRequest & { expires_at?: string | null; live?: boolean })[],
   now = Date.now(),
 ): QuickAccess | null {
-  if (requests.length !== 1) return null;
-  const request = requests[0]!;
-  if (request.status !== "pending" || request.live === false) return null;
-  if (request.expires_at && Date.parse(request.expires_at) <= now) return null;
-  return { request };
+  const actionable = actionableRequests(requests, now);
+  return actionable.length === 1 ? { request: actionable[0]! } : null;
 }
 
 export interface QuickAnswer {

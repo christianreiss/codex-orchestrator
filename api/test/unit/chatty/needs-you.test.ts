@@ -4,6 +4,7 @@ import pageFixture from '../../fixtures/chatty-page-starters.json' with { type: 
 import {
   accountsSignal,
   agentsSignal,
+  approvalsSignal,
   needsYou,
   needsYouStarters,
   pageStarters,
@@ -18,6 +19,8 @@ const now = Date.parse(fixture.now);
 
 describe('Chatty starters: the Overview Needs-you rules on the server', () => {
   it('derives the same counts and rows as the console from the shared parity fixture', () => {
+    const approvals = approvalsSignal(fixture.approvals.requests, now);
+    expect(approvals).toBe(fixture.expected.approvals);
     const agents = agentsSignal(fixture.agents.sessions);
     const runner = runnerSignal(fixture.runner, fixture.enabled_engines);
     const accounts = accountsSignal(fixture.accounts, fixture.enabled_engines, fixture.can_login, now);
@@ -29,7 +32,7 @@ describe('Chatty starters: the Overview Needs-you rules on the server', () => {
       resets: fixture.expected.resets,
     });
     const state = needsYou({
-      approvals: ok(fixture.approvals),
+      approvals: ok(approvals),
       agents: ok(agents),
       runner: ok(runner),
       accounts: ok(accounts),

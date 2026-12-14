@@ -202,7 +202,13 @@ function makeMocks() {
           resolved_at: null,
           updated_at: '2024-01-01T00:00:00Z',
           status: 'pending',
+          expires_at: new Date(Date.now() + 120_000).toISOString(),
+          live: true,
         },
+        // Listed for the access box, but nobody waits on it any more: no call to action.
+        { id: 2, host_id: 43, fqdn: 'gone.example.com', request_ip: '192.0.2.4', requested_at: '2024-01-01T00:00:00Z', resolved_at: null, updated_at: '2024-01-01T00:00:00Z', status: 'pending', expires_at: new Date(Date.now() + 120_000).toISOString(), live: false },
+        // Past its auto-deny time, before the sweep retired it.
+        { id: 3, host_id: 44, fqdn: 'late.example.com', request_ip: '192.0.2.5', requested_at: '2024-01-01T00:00:00Z', resolved_at: null, updated_at: '2024-01-01T00:00:00Z', status: 'pending', expires_at: new Date(Date.now() - 1_000).toISOString(), live: true },
       ];
     },
     approve: async (id: number, minutes: number | null) => {
@@ -672,8 +678,10 @@ describe('admin hosts routes', () => {
       const r = await app.inject({ method: 'GET', url: '/admin/insecure-approvals/pending' });
       expect(r.statusCode).toBe(200);
       const body = JSON.parse(r.payload);
-      expect(body.requests).toHaveLength(1);
+      // Every pending request is listed; only the one whose host still waits, unexpired, needs the operator (OVERVIEW-04).
+      expect(body.requests.map((request: { id: number }) => request.id)).toEqual([1, 2, 3]);
       expect(body.requests[0].host_id).toBe(42);
+      expect(body.needs_operator).toBe(1);
       await app.close();
     });
 

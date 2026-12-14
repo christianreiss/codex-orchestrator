@@ -28,6 +28,10 @@ describe("Needs you: access request in place", () => {
     assert.equal(quickAccess([request({ live: false })], NOW), null);
     assert.equal(quickAccess([], NOW), null);
   });
+  it("answers the one waiting request in place beside one nobody waits on, as the row counts it (OVERVIEW-04)", () => {
+    assert.equal(quickAccess([request({ id: 8, live: false }), request()], NOW)?.request.id, 7);
+    assert.equal(quickAccess([request(), request({ id: 9, expires_at: at(NOW - 1) })], NOW)?.request.id, 7);
+  });
 });
 
 describe("Needs you: agent answer in place", () => {

@@ -11,6 +11,7 @@
  *
  * Pure: no I/O here; the route gathers the rows with the operator's capabilities.
  */
+import { actionableRequestCount, type AccessRequestFacts } from '../access-request-rule.js';
 
 export type NeedsYouId = 'approvals' | 'agents' | 'runner' | 'accounts' | 'resets' | 'stops';
 export type Source<T> = { status: 'hidden' } | { status: 'error' } | { status: 'ok'; value: T };
@@ -123,6 +124,12 @@ export function needsYou(input: NeedsYouInput): NeedsYouState {
  */
 export function startersCalm(state: NeedsYouState, input: NeedsYouInput): boolean {
   return state.calm && ORDER.some((id) => sourceOf(input, id).status === 'ok');
+}
+
+// ── Access requests (hosts/access-requests.ts) ──────────────────────────────
+/** `GET /admin/insecure-approvals/pending` rows that wait on the operator: pending, the host still polling, not expired. */
+export function approvalsSignal(requests: readonly AccessRequestFacts[], now: number): number {
+  return actionableRequestCount(requests, now);
 }
 
 // ── Accounts (account-state.ts) ─────────────────────────────────────────────
