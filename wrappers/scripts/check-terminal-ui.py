@@ -23,6 +23,7 @@ import unicodedata
 
 
 SGR = re.compile(r"\x1b\[([0-9;]*)m")
+COMPACT_RECORD = re.compile(r"^[a-z][a-z0-9_]*( [a-z0-9_]+)? \| ")
 SCENES = ("startup", "attention", "blocked", "concurrent", "stale", "forecast", "doctor", "help", "session", "updates", "notices", "prompt")
 COLORS = {30: "#555766", 31: "#ef747b", 32: "#85ca97", 33: "#eac079", 34: "#88a9e8", 35: "#c79aee", 36: "#8bced7", 37: "#e2e5ed"}
 
@@ -85,6 +86,12 @@ def verify(output, width, mode):
     assert plain.strip(), "empty terminal output"
     assert not any(ord(char) < 32 and char != "\n" for char in plain), "unexpected terminal control sequence"
     for index, line in enumerate(plain.splitlines(), 1):
+        # Pipes and --minimal keep each compact status record
+        # (`<key> | field=value | ...`) on one physical line so it can be
+        # grepped, whatever its length (docs/interface-cdx.md). Everything
+        # else fits its width.
+        if mode in ("pipe", "minimal") and COMPACT_RECORD.match(line):
+            continue
         assert visible_width(line) <= width, f"line {index} exceeds {width} columns: {line!r}"
     lines = plain.splitlines()
     if lines and lines[0].startswith("╭"):

@@ -45,6 +45,9 @@ func main() {
 		previewLaunchpad(*engines, *minimal, *defaultsState, *last)
 		return
 	}
+	// --minimal in the wrappers switches every renderer to minimal output, not
+	// only the caps one call receives; do the same so the preview matches.
+	terminalui.SetForceMinimal(*minimal)
 	preview(*engine, *scene, *minimal)
 }
 
