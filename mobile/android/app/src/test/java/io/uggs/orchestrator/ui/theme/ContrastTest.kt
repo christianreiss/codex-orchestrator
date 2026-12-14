@@ -1,5 +1,7 @@
 package io.uggs.orchestrator.ui.theme
 
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -55,40 +57,134 @@ class ContrastTest {
     }
 
     @Test fun primaryAndPageAreTheBrandValues() {
-        assertEquals(0xFF3B4FD8, Palette.Light.primary)
-        assertEquals(0xFFBAC3FF, Palette.Dark.primary)
+        // Signal blue, the console's primary (phase 6, direction B).
+        assertEquals(0xFF0A54CD, Palette.Light.primary)
+        assertEquals(0xFF61A6FA, Palette.Dark.primary)
         assertEquals(0xFFFBFBFE, Palette.Light.surface)
         assertEquals(0xFF121318, Palette.Dark.surface)
     }
 
-    /** What an engine colour must stay apart from in one theme: the status tones, the muted ink, the primary. */
-    private fun statusColours(s: PaletteScheme) = mapOf(
-        "ok" to s.ok, "attention" to s.attention, "warning" to s.warning, "error" to s.error, "idle" to s.idle,
-        "onSurfaceVariant" to s.onSurfaceVariant, "primary" to s.primary,
+    // ---- Engine colours (personas): one constraint set with the console and terminal palette tests ----
+
+    private fun schemes() = listOf("light" to (Palette.Light to Palette.Engine.LIGHT), "dark" to (Palette.Dark to Palette.Engine.DARK))
+
+    private fun Palette.Personas.all() = linkedMapOf("codex" to codex, "claude" to claude, "grok" to grok, "kimi" to kimi)
+
+    /** Everything an engine colour must not be mistaken for: status colours, muted inks, the unknown-engine outline, body text, primary. */
+    private fun PaletteScheme.lookAlikes() = linkedMapOf(
+        "ok" to ok, "attention" to attention, "warning" to warning, "error" to error, "idle" to idle,
+        "onSurfaceVariant" to onSurfaceVariant, "outline" to outline, "onSurface" to onSurface, "primary" to primary,
     )
 
-    private fun engineFailures(scheme: PaletteScheme, engines: Palette.EnginePalette): List<String> = buildList {
-        engines.all.forEach { (name, colour) ->
-            // The logo is a graphic drawn in this colour on the page and the container steps: 3:1 (WCAG 1.4.11).
-            scheme.surfaces.forEachIndexed { i, bg -> if (Contrast.ratio(colour, bg) < Contrast.BOUNDARY_MIN) add("$name on surface$i ${Contrast.ratio(colour, bg)}") }
-            statusColours(scheme).forEach { (status, other) -> if (Contrast.deltaE2000(colour, other) < Contrast.DELTA_E_MIN) add("$name vs $status ${Contrast.deltaE2000(colour, other)}") }
+    /** The warning-class and danger-class colours: a persona must stay apart from them under colour-vision deficiency too. */
+    private fun PaletteScheme.alarms() = linkedMapOf("attention" to attention, "warning" to warning, "error" to error)
+
+    /** Every tier an avatar or logo is drawn on: the six surfaces and the selected-row tint. */
+    private fun PaletteScheme.tiers() = surfaces + secondaryContainer
+
+    /** [fg] at [alpha] over [bg], 8 bit per channel (the avatar's tint disc). */
+    private fun over(fg: Long, bg: Long, alpha: Float): Long {
+        fun ch(v: Long, shift: Int) = (v shr shift) and 0xFF
+        fun mix(shift: Int) = Math.round(alpha * ch(fg, shift) + (1 - alpha) * ch(bg, shift)).toLong()
+        return 0xFF000000 or (mix(16) shl 16) or (mix(8) shl 8) or mix(0)
+    }
+
+    @Test fun deltaE2000MatchesTheSharmaReferencePairs() {
+        // Sharma, Wu, Dalal 2005, Table 1 (pairs 1, 2, 7, 11), Lab inputs.
+        fun de(l1: Double, a1: Double, b1: Double, l2: Double, a2: Double, b2: Double) = Contrast.deltaE2000(Contrast.Lab(l1, a1, b1), Contrast.Lab(l2, a2, b2))
+        assertEquals(2.0425, de(50.0, 2.6772, -79.7751, 50.0, 0.0, -82.7485), 0.0001)
+        assertEquals(2.8615, de(50.0, 3.1571, -77.2803, 50.0, 0.0, -82.7485), 0.0001)
+        assertEquals(1.0000, de(50.0, 2.5, 0.0, 50.0, 3.2972, 0.0), 0.0001)
+        assertEquals(4.3065, de(50.0, 2.5, 0.0, 50.0, 0.0, -2.5), 0.0001)
+        assertEquals(0.0, Contrast.deltaE2000(0xFF123456, 0xFF123456), 0.0)
+    }
+
+    @Test fun theColourVisionSimulationIsWired() {
+        // The shared anchor of the three palette tests: the old olive Grok against the console's dark amber under protanopia.
+        assertEquals(0.82, Contrast.deltaE2000(0xFFC4C84A, 0xFFFABD42, Contrast.Cvd.Protan), 0.05)
+        // The simulation changes nothing for a grey.
+        assertEquals(0.0, Contrast.deltaE2000(0xFF808080, 0xFF808080, Contrast.Cvd.Deutan), 1e-9)
+        Contrast.Cvd.entries.forEach { cvd -> cvd.matrix.forEach { row -> assertEquals(1.0, row.sum(), 0.001) } }
+    }
+
+    @Test fun theEngineColoursAreTheContractValues() {
+        // docs/contracts/status-terms.json `personas`, byte-identical on the console, the terminal and here.
+        assertEquals(CONTRACT, mapOf("light" to Palette.Engine.LIGHT.all(), "dark" to Palette.Engine.DARK.all()))
+        // When the contract is in the tree, it is the source: the app must carry exactly its values.
+        val file = generateSequence(java.io.File(System.getProperty("user.dir")).absoluteFile) { it.parentFile }
+            .map { java.io.File(it, "docs/contracts/status-terms.json") }.firstOrNull { it.isFile } ?: return
+        val personas = kotlinx.serialization.json.Json.parseToJsonElement(file.readText()).jsonObject.getValue("personas").jsonObject
+        CONTRACT.forEach { (theme, engines) -> engines.forEach { (engine, value) ->
+            val hex = personas.getValue(engine).jsonObject.getValue(theme).jsonPrimitive.content
+            assertEquals("$theme $engine in ${file.path}", value, 0xFF000000 or hex.removePrefix("#").toLong(16))
+        } }
+    }
+
+    @Test fun everyEngineColourIsAtLeast15DeltaEFromStatusMutedInkBodyTextAndPrimary() {
+        schemes().forEach { (theme, pair) ->
+            val (scheme, personas) = pair
+            val failures = personas.all().flatMap { (engine, colour) ->
+                scheme.lookAlikes().map { (other, value) -> "$theme $engine vs $other" to Contrast.deltaE2000(colour, value) }
+            }.filter { it.second < Contrast.PERSONA_DELTA_E_MIN }
+            assertTrue("engine colours under ΔE ${Contrast.PERSONA_DELTA_E_MIN}: $failures", failures.isEmpty())
         }
-        engines.all.entries.toList().let { list -> list.forEachIndexed { i, a -> list.drop(i + 1).forEach { b ->
-            if (Contrast.deltaE2000(a.value, b.value) < Contrast.DELTA_E_MIN) add("${a.key} vs ${b.key} ${Contrast.deltaE2000(a.value, b.value)}")
-        } } }
     }
 
-    @Test fun engineColoursReachGraphicContrastAndStayFifteenDeltaEFromStatusInkAndEachOther() {
-        // The console set had Kimi 2.9 from warning and Grok 9.8 from success (FR-29); Android's own set had Kimi on primary.
-        val failed = engineFailures(Palette.Light, Palette.Engine.Light) + engineFailures(Palette.Dark, Palette.Engine.Dark)
-        assertTrue("engine colours too close or too faint: $failed", failed.isEmpty())
+    @Test fun everyEngineColourIsAtLeast15DeltaEFromEveryOtherEngine() {
+        schemes().forEach { (theme, pair) ->
+            val all = pair.second.all().entries.toList()
+            val failures = all.flatMapIndexed { i, a -> all.drop(i + 1).map { b -> "$theme ${a.key} vs ${b.key}" to Contrast.deltaE2000(a.value, b.value) } }
+                .filter { it.second < Contrast.PERSONA_DELTA_E_MIN }
+            assertTrue("engine pairs under ΔE ${Contrast.PERSONA_DELTA_E_MIN}: $failures", failures.isEmpty())
+        }
     }
 
-    @Test fun deltaEMatchesTheSharmaReferencePairs() {
-        // Reference pairs from Sharma, Wu and Dalal (2005), supplementary data: Lab (50,2.6772,-79.7751) vs (50,0,-82.7485) = 2.0425.
-        assertEquals(0.0, Contrast.deltaE2000(0xFF336699, 0xFF336699), 1e-9)
-        assertEquals(100.0, Contrast.deltaE2000(0xFF000000, 0xFFFFFFFF), 0.5)
-        // Console Kimi against warning (the collision this fixes): ΔE 2.9 per the friction report.
-        assertEquals(2.9, Contrast.deltaE2000(0xFF915108, 0xFF9D5407), 0.3)
+    @Test fun underColourVisionDeficiencyEveryEngineStaysApartFromWarningDangerAndTheOtherEngines() {
+        schemes().forEach { (theme, pair) ->
+            val (scheme, personas) = pair
+            val alarms = personas.all().flatMap { (engine, colour) ->
+                scheme.alarms().map { (other, value) -> "$theme $engine vs $other" to Contrast.worstCvdDeltaE(colour, value) }
+            }.filter { it.second < CVD_ALARM_MIN }
+            assertTrue("engine colours under CVD ΔE $CVD_ALARM_MIN from warning or danger: $alarms", alarms.isEmpty())
+            val all = personas.all().entries.toList()
+            val pairs = all.flatMapIndexed { i, a -> all.drop(i + 1).map { b -> "$theme ${a.key} vs ${b.key}" to Contrast.worstCvdDeltaE(a.value, b.value) } }
+                .filter { it.second < CVD_PERSONA_MIN }
+            assertTrue("engine pairs under CVD ΔE $CVD_PERSONA_MIN: $pairs", pairs.isEmpty())
+        }
+    }
+
+    @Test fun everyEngineColourReachesThreeToOneOnEveryTierAlsoAsALogoOnItsOwnTint() {
+        schemes().forEach { (theme, pair) ->
+            val (scheme, personas) = pair
+            val failures = personas.all().flatMap { (engine, colour) ->
+                scheme.tiers().flatMapIndexed { i, bg ->
+                    listOf("$theme $engine/tier$i" to Contrast.ratio(colour, bg), "$theme $engine on its tint/tier$i" to Contrast.ratio(colour, over(colour, bg, Palette.ENGINE_TINT_ALPHA)))
+                }
+            }.filter { it.second < Contrast.BOUNDARY_MIN }
+            assertTrue("engine colours under ${Contrast.BOUNDARY_MIN}:1: $failures", failures.isEmpty())
+        }
+    }
+
+    @Test fun grokMarginsAreRecorded() {
+        // Grok re-picked (#78794E light, #9B9931 dark); the margins of the decision, measured on this app's tokens.
+        val (light, dark) = Palette.Light to Palette.Dark
+        val lg = Palette.Engine.LIGHT.grok; val dg = Palette.Engine.DARK.grok
+        assertEquals(3.10, light.tiers().minOf { Contrast.ratio(lg, over(lg, it, Palette.ENGINE_TINT_ALPHA)) }, 0.01)
+        assertEquals(3.28, dark.tiers().minOf { Contrast.ratio(dg, over(dg, it, Palette.ENGINE_TINT_ALPHA)) }, 0.01)
+        assertEquals(17.66, Contrast.deltaE2000(lg, light.warning), 0.05)
+        assertEquals(18.89, Contrast.deltaE2000(dg, dark.warning), 0.05)
+        assertEquals(10.86, light.alarms().values.minOf { Contrast.worstCvdDeltaE(lg, it) }, 0.05)
+        assertEquals(12.52, dark.alarms().values.minOf { Contrast.worstCvdDeltaE(dg, it) }, 0.05)
+        // Before the re-pick: Android's own olive against its warning amber, protanopia (dark) 0.90.
+        assertTrue(Contrast.deltaE2000(0xFFC0CA48, 0xFFF2C14E, Contrast.Cvd.Protan) < 1.0)
+    }
+
+    private companion object {
+        const val CVD_ALARM_MIN = 8.0
+        const val CVD_PERSONA_MIN = 6.0
+        val CONTRACT = mapOf(
+            "light" to linkedMapOf("codex" to 0xFF0E7C86, "claude" to 0xFF7A35B6, "grok" to 0xFF78794E, "kimi" to 0xFF9C1C6B),
+            "dark" to linkedMapOf("codex" to 0xFF2CC3CE, "claude" to 0xFFB486F3, "grok" to 0xFF9B9931, "kimi" to 0xFFDF86BB),
+        )
     }
 }

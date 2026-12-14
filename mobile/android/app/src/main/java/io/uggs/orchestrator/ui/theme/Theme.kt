@@ -68,9 +68,9 @@ private val LightScheme = Palette.Light.toColorScheme(dark = false)
 private val DarkScheme = Palette.Dark.toColorScheme(dark = true)
 private val LightStatus = Palette.Light.toStatusColors()
 private val DarkStatus = Palette.Dark.toStatusColors()
-private fun Palette.EnginePalette.toColors() = EngineColors(c(codex), c(claude), c(grok), c(kimi), Color(0xFF767680))
-private val LightEngines = Palette.Engine.Light.toColors()
-private val DarkEngines = Palette.Engine.Dark.toColors()
+private fun Palette.Personas.toColors(unknown: Long) = EngineColors(c(codex), c(claude), c(grok), c(kimi), c(unknown))
+private val LightEngines = Palette.Engine.LIGHT.toColors(Palette.Light.outline)
+private val DarkEngines = Palette.Engine.DARK.toColors(Palette.Dark.outline)
 
 val LocalStatusColors = staticCompositionLocalOf { LightStatus }
 val LocalEngineColors = staticCompositionLocalOf { LightEngines }

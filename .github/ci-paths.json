@@ -19,7 +19,7 @@
     "plasmoid/"
   ],
   "android": [
-    "mobile/android/"
+    "docs/contracts/", "mobile/android/"
   ],
   "website": [
     "frontend/.npmrc", "frontend/package-lock.json", "frontend/package.json", "scripts/test-website-language.mjs", "website/"
