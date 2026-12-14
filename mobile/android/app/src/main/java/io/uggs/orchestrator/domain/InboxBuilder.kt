@@ -9,7 +9,7 @@ import io.uggs.orchestrator.core.model.RoomMember
 import io.uggs.orchestrator.core.time.epochMillis
 
 /*
- * The three chat lists: direct agents, rooms and pending requests.
+ * The Chats list (Needs you, Working, Ready, Recent) and the Rooms list.
  * Replaces 0.x MobileOverview.kt list rules. Operator rule: only live agents and sleeping
  * daemon sessions are listed, and only rooms with an online non-operator member; an offline agent with
  * an open question is not listed either (its push still arrives; Search › Recent opens it).
@@ -98,12 +98,29 @@ sealed interface InboxEntry {
     }
 }
 
+/** The sections of the Chats list below "Needs you", in the order they are shown (the console's AGT-1). */
+enum class ChatSection { Working, Ready, Recent }
+
+/**
+ * The section of a direct chat that does not need the operator: Working; Ready (also a busy agent, whose state word
+ * says "messages wait"); Recent for conversations at rest (sleeping daemon sessions, and offline or ended ones should
+ * the listing rule ever admit them). A chat with an open question or blocker is listed under "Needs you" instead.
+ */
+fun chatSectionOf(row: InboxEntry.AgentRow): ChatSection? = if (row.need != null) null else when (row.state) {
+    AgentState.Working -> ChatSection.Working
+    AgentState.Ready, AgentState.Busy -> ChatSection.Ready
+    AgentState.Sleeping, AgentState.Offline, AgentState.Ended -> ChatSection.Recent
+}
+
 data class InboxModel(
     val needsYou: List<NeedsYouItem> = emptyList(),
     val agents: List<InboxEntry.AgentRow> = emptyList(),
     val rooms: List<InboxEntry.RoomRow> = emptyList(),
 ) {
     val needsYouCount: Int get() = needsYou.size
+    /** The chats that do not need the operator, per section, newest first (empty sections are absent). */
+    val sections: Map<ChatSection, List<InboxEntry.AgentRow>> get() = agents.mapNotNull { row -> chatSectionOf(row)?.let { it to row } }
+        .groupBy({ it.first }, { it.second }).toSortedMap()
     val isEmpty: Boolean get() = needsYou.isEmpty() && agents.isEmpty() && rooms.isEmpty()
 }
 

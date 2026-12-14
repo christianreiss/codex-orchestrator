@@ -71,7 +71,8 @@ data class InboxSources(
 /** A scope whose last read failed; older data may still be on screen ([asOf]). */
 enum class InboxScope { Agents, Rooms, Approvals }
 
-enum class InboxTab { Agents, Rooms, Open }
+/** The two tabs of Chats: one list of agents in sections (Needs you first), and Rooms. */
+enum class InboxTab { Agents, Rooms }
 
 data class ScopeError(val scope: InboxScope, val error: AppError, val asOf: Long?)
 
@@ -118,10 +119,10 @@ data class InboxUiState(
     val now: Long = 0,
 ) {
     val needsYouCount: Int get() = model.needsYouCount
+    /** Agents is always there: its "Needs you" section also carries access requests, failed sends and sign-ins. */
     val tabs: List<InboxTab> get() = buildList {
-        if (Capability.PORTAL_READ in capabilities) add(InboxTab.Agents)
+        add(InboxTab.Agents)
         if (Capability.MESSAGING_READ in capabilities) add(InboxTab.Rooms)
-        add(InboxTab.Open)
     }
     /** Any pending start (in flight or with an unknown outcome): the FAB opens its card instead. */
     val startPending: Boolean get() = starting.isNotEmpty() || model.needsYou.any { it is NeedsYouItem.UnknownStart }
@@ -179,9 +180,8 @@ fun buildInboxUi(sources: InboxSources): InboxUiState {
     return InboxUiState(
         model = model,
         loadingTabs = if (me == null) InboxTab.entries.toSet() else buildSet {
-            if (agentsPending) add(InboxTab.Agents)
+            if (agentsPending || approvalsPending) add(InboxTab.Agents)
             if (sources.rooms.data == null && sources.rooms.error == null) add(InboxTab.Rooms)
-            if (agentsPending || approvalsPending) add(InboxTab.Open)
         },
         errors = errors,
         portalDisabled = sources.portalDisabled,

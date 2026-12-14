@@ -153,6 +153,21 @@ class InboxBuilderTest {
         assertEquals(listOf("agent:attention", "agent:question", "agent:ready"), ids(model.agents))
     }
 
+    @Test fun chatsFallIntoOneSectionEachAndAnAgentThatNeedsYouIsListedOnlyUnderNeedsYou() {
+        val model = inbox(
+            """{"id":"work","presence":"working","presence_source":"connection","relay_ready":true,"liveness":"live","activity":{"state":"working","expires_at":null}}""",
+            """{"id":"ready","relay_ready":true,"presence":"listening"}""",
+            """{"id":"busy","relay_ready":false,"presence":"listening"}""",
+            """{"id":"sleepy","daemon_session":true,"remote_status":"waiting","presence":"listening","relay_ready":true,"liveness":"sleeping"}""",
+            """{"id":"question","relay_ready":true,"presence":"listening","pending_prompt":{"id":"p","question":"Deploy?","created_at":"${at(now - 5000)}"}}""",
+        )
+        val sections = model.sections.mapValues { (_, rows) -> rows.map { it.agent.id }.toSet() }
+        assertEquals(mapOf(ChatSection.Working to setOf("work"), ChatSection.Ready to setOf("ready", "busy"), ChatSection.Recent to setOf("sleepy")), sections)
+        assertEquals(listOf("agent:question"), needIds(model))
+        assertEquals("sections come in the order Working, Ready, Recent", ChatSection.entries, sections.keys.toList())
+        assertEquals(5, model.agents.size)
+    }
+
     @Test fun rejectsExpiredOrMalformedApprovalsEvenBeforeTheNextPoll() {
         val nowMs = Instant.parse("2026-10-04T16:00:00Z").toEpochMilli()
         assertTrue(liveApproval(approval("""{"id":1,"live":true,"expires_at":"2026-10-04T16:00:01Z"}"""), nowMs))

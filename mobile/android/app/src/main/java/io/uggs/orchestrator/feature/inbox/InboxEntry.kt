@@ -49,6 +49,7 @@ import io.uggs.orchestrator.app.SessionGraph
 import io.uggs.orchestrator.core.model.Capability
 import io.uggs.orchestrator.data.UnreadSnapshot
 import io.uggs.orchestrator.data.outbox.ConversationKeys
+import io.uggs.orchestrator.domain.ChatSection
 import io.uggs.orchestrator.domain.InboxEntry as InboxRowEntry
 import io.uggs.orchestrator.domain.NeedsYouItem
 import io.uggs.orchestrator.domain.PendingStartInfo
@@ -60,8 +61,10 @@ import io.uggs.orchestrator.ui.components.ConfirmDialog
 import io.uggs.orchestrator.ui.components.EmptyState
 import io.uggs.orchestrator.ui.components.InlineError
 import io.uggs.orchestrator.ui.components.Layout
+import io.uggs.orchestrator.ui.components.SectionHeader
 import io.uggs.orchestrator.ui.components.SkeletonList
 import io.uggs.orchestrator.ui.components.StateAction
+import io.uggs.orchestrator.ui.components.StatusWord
 import io.uggs.orchestrator.ui.components.StatusTone
 import io.uggs.orchestrator.ui.components.cappedSp
 import io.uggs.orchestrator.ui.components.contentWidth
@@ -101,16 +104,13 @@ fun InboxEntry(session: SessionGraph, nav: AppNavigator, selectedKey: String?, c
     val tab = requestedTab.takeIf { it in tabs } ?: tabs.first()
     val agentsList = rememberLazyListState()
     val roomsList = rememberLazyListState()
-    val openList = rememberLazyListState()
     val listState = when (tab) {
         InboxTab.Agents -> agentsList
         InboxTab.Rooms -> roomsList
-        InboxTab.Open -> openList
     }
     // A room or agent opened from a notification or search also selects its list on a tablet.
     LaunchedEffect(selectedKey) {
-        if (selectedKey != null && requestedTab != InboxTab.Open)
-            requestedTab = if (ConversationKeys.isRoom(selectedKey)) InboxTab.Rooms else InboxTab.Agents
+        if (selectedKey != null) requestedTab = if (ConversationKeys.isRoom(selectedKey)) InboxTab.Rooms else InboxTab.Agents
     }
     val scope = rememberCoroutineScope()
     val currentNav by rememberUpdatedState(nav)
@@ -138,23 +138,23 @@ fun InboxEntry(session: SessionGraph, nav: AppNavigator, selectedKey: String?, c
         }
     }
 
-    val list = items(state, tab)
+    val list = items(state, tab, inlineAllClear = !Layout.largeText)
     val loading = tab in state.loadingTabs && list.isEmpty()
     val showStart = canStart && tab == InboxTab.Agents && (loading || list.isNotEmpty())
     val startPending = state.startPending
     val startLabel = stringResource(if (startPending) R.string.inbox_start_pending else R.string.inbox_start_agent)
     val onStart: () -> Unit = {
         if (startPending) {
-            requestedTab = InboxTab.Open
-            val index = items(state, InboxTab.Open).indexOfFirst { it is Item.Starting || (it is Item.Needs && it.item is NeedsYouItem.UnknownStart) }
-            if (index >= 0) scope.launch { openList.scrollToItem(index) }
+            requestedTab = InboxTab.Agents
+            val index = items(state, InboxTab.Agents).indexOfFirst { it is Item.Starting || (it is Item.Needs && it.item is NeedsYouItem.UnknownStart) }
+            if (index >= 0) scope.launch { agentsList.scrollToItem(index) }
         } else nav.startAgent()
     }
     // At large text a floating button covers row text and row actions wherever the list stands: Start moves into the
     // app bar there, and the list needs no room for it.
     val startInBar = Layout.largeText
     AppScaffold(
-        stringResource(if (tabs.size == 1) tab.label else R.string.nav_inbox), modifier.testTag("screen-inbox"),
+        stringResource(R.string.nav_inbox), modifier.testTag("screen-inbox"),
         actions = {
             if (showStart && startInBar) {
                 IconButton(onStart, Modifier.testTag("start-agent")) { Icon(if (startPending) AppIcons.Clock else AppIcons.Add, startLabel) }
@@ -177,8 +177,7 @@ fun InboxEntry(session: SessionGraph, nav: AppNavigator, selectedKey: String?, c
     ) { padding ->
         if (tabs.size > 1) PrimaryTabRow(selectedTabIndex = tabs.indexOf(tab), modifier = Modifier.contentWidth(MaxWidth.List)) {
             tabs.forEach { page ->
-                val label = if (page == InboxTab.Open && state.needsYouCount > 0) stringResource(R.string.inbox_open_count, state.needsYouCount)
-                    else stringResource(page.label)
+                val label = stringResource(page.label)
                 Tab(selected = page == tab, onClick = { requestedTab = page }, modifier = Modifier.testTag("inbox-tab-${page.name.lowercase()}"),
                     selectedContentColor = MaterialTheme.colorScheme.primary, unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     text = { Text(label, fontSize = cappedSp(14f), maxLines = 1) })
@@ -254,7 +253,6 @@ private fun quickTarget(state: InboxUiState, modes: Map<String, io.uggs.orchestr
 private val InboxTab.label: Int get() = when (this) {
     InboxTab.Agents -> R.string.inbox_tab_agents
     InboxTab.Rooms -> R.string.inbox_tab_rooms
-    InboxTab.Open -> R.string.inbox_tab_open
 }
 
 private sealed interface Item {
@@ -264,24 +262,52 @@ private sealed interface Item {
     data class Needs(val item: NeedsYouItem) : Item { override val key get() = item.key }
     data class Starting(val start: PendingStartInfo) : Item { override val key get() = "starting:${start.clientMessageId}" }
     data class Row(val entry: InboxRowEntry) : Item { override val key get() = entry.key }
+    /** A section title of the Chats list ("Needs you 2"). [allClear]: the all-clear sits at the end of this first header. */
+    data class Header(val section: ChatSectionKind, val count: Int, val allClear: Boolean = false) : Item { override val key get() = "section:${section.name}" }
+    /** "Nothing needs you" on its own row, where a header has no room for it (large text). */
+    data object AllClear : Item { override val key get() = "all-clear" }
 }
 
-private fun items(state: InboxUiState, tab: InboxTab): List<Item> = buildList {
+/** The sections of the Chats list in the order shown: Needs you, then the console's Working, Ready and Recent. */
+enum class ChatSectionKind(@androidx.annotation.StringRes val title: Int, val tone: StatusTone) {
+    NeedsYou(R.string.inbox_section_needs_you, StatusTone.Attention),
+    Working(R.string.inbox_section_working, StatusTone.Neutral),
+    Ready(R.string.inbox_section_ready, StatusTone.Neutral),
+    Recent(R.string.inbox_section_recent, StatusTone.Neutral),
+}
+
+/**
+ * "Nothing needs you" is said only from a current read over a live link: not while the link is down, not beside a
+ * failed read, not while a message, start or request waits.
+ */
+private fun allClear(state: InboxUiState): Boolean = state.linkLive && !state.portalDisabled && Capability.PORTAL_READ in state.capabilities &&
+    state.model.needsYou.isEmpty() && state.starting.isEmpty() && state.ownLines.isEmpty() && state.errors.none { it.scope != InboxScope.Rooms }
+
+private fun items(state: InboxUiState, tab: InboxTab, inlineAllClear: Boolean = true): List<Item> = buildList {
     state.errors.filter { when (tab) {
-        InboxTab.Agents -> it.scope == InboxScope.Agents
+        InboxTab.Agents -> it.scope != InboxScope.Rooms
         InboxTab.Rooms -> it.scope == InboxScope.Rooms
-        InboxTab.Open -> it.scope != InboxScope.Rooms
     } }.forEach { add(Item.Error(it)) }
     when (tab) {
         InboxTab.Agents -> {
             if (state.portalDisabled) add(Item.PortalOff)
-            state.model.agents.forEach { add(Item.Row(it)) }
-        }
-        InboxTab.Rooms -> state.model.rooms.forEach { add(Item.Row(it)) }
-        InboxTab.Open -> {
+            val needs = state.starting.size + state.model.needsYou.size
+            if (needs > 0) add(Item.Header(ChatSectionKind.NeedsYou, needs))
             state.starting.forEach { add(Item.Starting(it)) }
             state.model.needsYou.forEach { add(Item.Needs(it)) }
+            val sections = state.model.sections
+            val clear = allClear(state) && sections.isNotEmpty()
+            if (clear && !inlineAllClear) add(Item.AllClear)
+            var first = needs == 0
+            ChatSection.entries.forEach { section ->
+                val rows = sections[section].orEmpty()
+                if (rows.isEmpty()) return@forEach
+                add(Item.Header(ChatSectionKind.valueOf(section.name), rows.size, allClear = clear && inlineAllClear && first))
+                first = false
+                rows.forEach { add(Item.Row(it)) }
+            }
         }
+        InboxTab.Rooms -> state.model.rooms.forEach { add(Item.Row(it)) }
     }
 }
 
@@ -310,17 +336,16 @@ private fun InboxContent(
     }
     if (list.isEmpty()) {
         when (tab) {
-            InboxTab.Agents -> EmptyState(
+            // Without the right to read agents there is nothing to start or find: the one thing to say is the all-clear.
+            InboxTab.Agents -> if (Capability.PORTAL_READ !in state.capabilities) {
+                if (state.linkLive) EmptyState(stringResource(R.string.inbox_nothing_needs_you), Modifier.testTag("inbox-nothing-needs-you"), icon = AppIcons.Ok, tone = StatusTone.Neutral)
+            } else EmptyState(
                 stringResource(R.string.inbox_no_agents_title), Modifier.testTag("inbox-empty"), icon = AppIcons.Inbox,
                 body = stringResource(R.string.inbox_no_agents_body),
                 primary = if (canStart) StateAction(startLabel, onStart) else null,
                 secondary = StateAction(stringResource(R.string.inbox_open_recent)) { nav.openSearch() },
             )
             InboxTab.Rooms -> EmptyState(stringResource(R.string.inbox_no_rooms), Modifier.testTag("inbox-empty-rooms"), icon = AppIcons.Room)
-            InboxTab.Open -> EmptyState(
-                stringResource(if (state.linkLive) R.string.inbox_nothing_needs_you else R.string.inbox_no_cached_items),
-                Modifier.testTag("inbox-nothing-needs-you"), icon = AppIcons.Ok, tone = StatusTone.Neutral,
-            )
         }
         return
     }
@@ -333,6 +358,18 @@ private fun InboxContent(
     ) {
         items(list, key = { it.key }) { item ->
             val card = item is Item.Error || item is Item.PortalOff
+            if (item is Item.Header) {
+                SectionHeader(
+                    stringResource(item.section.title), Modifier.animateItem().testTag("section:${item.section.name.lowercase()}"),
+                    count = item.count, tone = item.section.tone,
+                    action = if (item.allClear) ({ NothingNeedsYou() }) else null,
+                )
+                return@items
+            }
+            if (item is Item.AllClear) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = Layout.gutter, vertical = Space.s2)) { NothingNeedsYou() }
+                return@items
+            }
             Box(Modifier.padding(horizontal = if (card) Layout.gutter else inset, vertical = Space.half).animateItem()) {
                 ItemContent(item, state, actions, selectedKey, nav, vm, onLongPress, onAnswer)
             }
@@ -362,6 +399,7 @@ private fun ItemContent(
             val asOf = item.error.asOf?.let { stringResource(R.string.inbox_as_of, DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it))) }
             InlineError(message, Modifier.padding(vertical = Space.s1).testTag("inbox-error:${item.error.scope.name.lowercase()}"), asOf = asOf, onRetry = vm::refresh)
         }
+        is Item.Header, Item.AllClear -> Unit
         Item.PortalOff -> PortalDisabled()
         is Item.Starting -> StartingRow(item.start.hostName, item.start.engine, Modifier.testTag(item.key))
         is Item.Row -> when (val entry = item.entry) {
@@ -397,6 +435,12 @@ private fun ItemContent(
             is NeedsYouItem.SignIn -> SignInRow(needs, onOpen = { nav.openQuotas(needs.account.engine, needs.account.accountId.toString()) })
         }
     }
+}
+
+/** The all-clear: a green tick and the words, tagged for tests. */
+@Composable
+private fun NothingNeedsYou(modifier: Modifier = Modifier) {
+    StatusWord(stringResource(R.string.inbox_nothing_needs_you), StatusTone.Ok, modifier.testTag("inbox-nothing-needs-you"), icon = AppIcons.Ok)
 }
 
 /** The portal is disabled on the server. */

@@ -4,6 +4,7 @@ import android.Manifest
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteractionsProvider
 import androidx.compose.ui.test.assert
@@ -252,7 +253,7 @@ class InboxUiTest {
         fleet.acceptAnswers("idle", "p1")
         InboxFleet.question(fleet.agent("idle"), "Choose a target.", "Staging", "Production")
         changed()
-        tab("open")
+        tab("agents")
         waitFor("choice:idle:staging")
         compose.onNodeWithText("Choose a target.").assertExists()
         compose.screenshot("inbox-needs-you")
@@ -295,6 +296,14 @@ class InboxUiTest {
             val bottom = compose.onNodeWithTag("inbox-list").fetchSemanticsNode().boundsInRoot.bottom
             Assert.assertTrue("the fifth row (with the session) fits fully", fifth.boundsInRoot.bottom <= bottom + 1f)
         }
+        // Measured for the overhaul report (criterion 3): the chat rows that sit whole inside the list, and where the first starts.
+        val listBounds = compose.onNodeWithTag("inbox-list").fetchSemanticsNode().boundsInRoot
+        val density = context.resources.displayMetrics.density
+        val whole = compose.onAllNodes(tagPrefix("agent:")).fetchSemanticsNodes()
+            .count { it.boundsInRoot.top >= listBounds.top - 1f && it.boundsInRoot.bottom <= listBounds.bottom + 1f }
+        val firstTop = (compose.onNodeWithTag("agent:$session").fetchSemanticsNode().boundsInRoot.top - listBounds.top) / density
+        android.util.Log.i("MEASURE", "inbox-dense font=$font listHeightDp=${(listBounds.bottom - listBounds.top) / density} wholeRows=$whole firstRowTopDp=$firstTop")
+        if (font <= 1.05f && (listBounds.bottom - listBounds.top) / density < 700f) Assert.assertTrue("a phone window keeps at least today's nine whole rows (was 9), got $whole", whole >= 9)
         compose.screenshot("inbox-dense")
         compose.onNodeWithTag("inbox-list").performScrollToKey("agent:dense-9")
         compose.onNodeWithTag("inbox-list").performTouchInput { swipeUp() }
@@ -327,7 +336,7 @@ class InboxUiTest {
         compose.onNodeWithTag("agent:$session").assertExists()
     }
 
-    @Test fun agentChatsOpenFirstAndKeepRoomsAndRequestsInTheirOwnTabs() {
+    @Test fun agentChatsOpenFirstWithRequestsInNeedsYouAndRoomsInTheirOwnTab() {
         val members = listOf(Triple("Claudia", "claude", true))
         fleet.rooms += InboxFleet.roomJson("room-1", "Release project", kind = "project", members = members)
         fleet.rooms += InboxFleet.roomJson("build-box", "Build host", kind = "host", members = members)
@@ -335,10 +344,11 @@ class InboxUiTest {
         start()
         Assert.assertFalse(compose.exists("room:room-1"))
         Assert.assertFalse(compose.exists("room:build-box"))
-        Assert.assertFalse(compose.exists("approval:42"))
-        tab("open")
+        // One list: the access request leads under Needs you, the agent follows in its own section.
         waitFor("approval:42")
-        Assert.assertFalse(compose.exists("agent:$session"))
+        waitFor("section:needsyou")
+        waitFor("section:ready")
+        Assert.assertTrue(compose.exists("agent:$session"))
         tab("rooms")
         waitFor("room:room-1")
         waitFor("room:build-box")
@@ -366,7 +376,7 @@ class InboxUiTest {
         waitFor("agent:important-working")
         Assert.assertFalse(compose.exists("agent:important-offline"))
         Assert.assertFalse(compose.exists("agent:important-ended"))
-        tab("open")
+        tab("agents")
         waitFor("agent:important-working")
     }
 
@@ -374,7 +384,7 @@ class InboxUiTest {
         val notice = JSONObject().put("id", "n1").put("severity", "important").put("summary", "Earlier update")
         val agent = fleet.agent(session).put("notices", JSONArray().put(notice)).put("attention", notice).put("needs_operator", JSONObject.NULL)
         start()
-        tab("open")
+        tab("agents")
         waitFor("inbox-nothing-needs-you")
         Assert.assertEquals(0, inboxBadgeCount())
         agent.put("needs_operator", JSONObject().put("kind", "question").put("summary", "Go ahead?"))
@@ -436,7 +446,7 @@ class InboxUiTest {
         compose.onNodeWithTag("inbox-list").performTouchInput { swipeDown() }
         compose.gone("inbox-error:agents", 20_000)
         compose.onNodeWithTag("agent:$session").assertExists()
-        tab("open")
+        tab("agents")
         waitFor("inbox-nothing-needs-you")
         Assert.assertEquals(1, unread()[session])
     }
@@ -462,7 +472,7 @@ class InboxUiTest {
     @Test fun authorizationsTabContainsWaitingRequestsAndBadgeWithoutChatRows() {
         fleet.approvals = true
         start()
-        tab("open")
+        tab("agents")
         waitFor("approval:42")
         compose.onNodeWithText(context.getString(R.string.inbox_approval_title, "waiting"), substring = true).assertExists()
         compose.onNode(hasContentDescription("1") and hasAnyAncestor(hasTestTag("nav-inbox")), useUnmergedTree = true).assertExists()
@@ -472,22 +482,46 @@ class InboxUiTest {
         waitFor("sheet-approval")
     }
 
+    @Test fun chatsComeInSectionsAndNothingNeedsYouIsSaidOnlyWhenNothingDoes() {
+        fleet.agents += InboxFleet.agentJson("work", "Wanda", "Build", state = "working", summary = "Compiling.")
+        fleet.agents += InboxFleet.agentJson("sleepy", "Sol", "Nightly", state = "sleeping", summary = "Done for today.")
+        start()
+        waitFor("section:working")
+        waitFor("section:ready")
+        waitFor("section:recent")
+        Assert.assertFalse("no Needs you section without a need", compose.exists("section:needsyou"))
+        // Each chat sits under its own header, in the order Working, Ready, Recent.
+        val top = { tag: String -> compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInWindow.top }
+        Assert.assertTrue(top("section:working") < top("agent:work") && top("agent:work") < top("section:ready"))
+        Assert.assertTrue(top("section:ready") < top("agent:$session") && top("agent:$session") < top("section:recent"))
+        Assert.assertTrue(top("section:recent") < top("agent:sleepy"))
+        waitFor("inbox-nothing-needs-you")
+        compose.screenshot("inbox-sections")
+        // A question moves its agent out of its section and into Needs you, and the all-clear goes.
+        InboxFleet.question(fleet.agent("work"), "Ship it?", "Yes", "Later")
+        changed()
+        waitFor("section:needsyou")
+        waitFor("choice:work:yes")
+        compose.gone("section:working")
+        compose.gone("inbox-nothing-needs-you")
+        Assert.assertEquals("one row for the agent, under Needs you", 1, compose.onAllNodes(hasTestTag("agent:work")).fetchSemanticsNodes().size)
+    }
+
     @Test fun anAskingAgentCountsAsOnlineButARequestAloneDoesNot() {
         fleet.agents.clear()
         fleet.agents += InboxFleet.question(InboxFleet.agentJson("idle", "Ida", "Idle helper"), "Choose a target.", "Staging", "Production")
         server.seedPairing(); launch()
         waitFor("agent:idle", 20_000)
-        tab("open")
+        tab("agents")
         waitFor("choice:idle:staging")
         compose.screenshot("inbox-question-alone")
-        // The outstanding request stays on Pending even when the agent tab is empty.
+        // The outstanding request stays under Needs you even when no agent is left to list.
         compose.waitUntil(10_000) { server.liveOpen() }
         fleet.agents.clear(); fleet.approvals = true
         changed(); changed("approvals")
         waitFor("approval:42", 15_000)
-        tab("agents")
-        waitFor("inbox-empty", 15_000)
-        Assert.assertFalse(compose.exists("approval:42"))
+        compose.gone("agent:idle")
+        Assert.assertFalse("no agent is listed, but a request is, so this is not the empty state", compose.exists("inbox-empty"))
         compose.screenshot("inbox-request-alone")
     }
 
@@ -497,7 +531,7 @@ class InboxUiTest {
         fleet.agents += InboxFleet.question(InboxFleet.agentJson("ask", "Asta", "Deploy plan", engine = "codex"), "Where should it go?", "Staging", "Production", "Both", mode = "multi")
         start()
         waitFor("agent:ask")
-        tab("open")
+        tab("agents")
         waitFor("choice:ask:staging")
         listOf("staging", "production", "both").forEach { compose.onNodeWithTag("choice:ask:$it").assertExists() }
         Assert.assertEquals("the agent is not also listed below", 1, compose.onAllNodesWithTag("agent:ask").fetchSemanticsNodes().size)
@@ -540,7 +574,7 @@ class InboxUiTest {
     @Test fun pullToRefreshRereadsEveryScope() {
         fleet.approvals = true
         start()
-        tab("open")
+        tab("agents")
         waitFor("approval:42")
         val agents = agentReads().size
         val rooms = server.requests("GET", "/rooms").size
@@ -597,7 +631,7 @@ class InboxUiTest {
         fleet.agents += InboxFleet.question(InboxFleet.agentJson("idle", "Ida", "Idle helper"), "Choose a target.", "Staging", "Production")
         server.respond("POST", "/agents/idle/prompts/p1/answer") { CompanionTestServer.error(409, "agent_offline") }
         start()
-        tab("open")
+        tab("agents")
         waitFor("choice:idle:staging")
         compose.onNodeWithTag("choice:idle:staging").performClick()
         compose.waitUntil(15_000) { tagged("failed-send:") }
@@ -606,7 +640,7 @@ class InboxUiTest {
         Assert.assertTrue(tagged("edit-send:"))
         Assert.assertFalse("the row is the feedback; no snackbar covers its buttons", compose.textExists("not accepted"))
         compose.screenshot("inbox-failed-send")
-        Assert.assertFalse("Pending has no Start button over its actions", compose.exists("start-agent"))
+        // The Start button floats over the list: the list keeps clear room under its last row, so every action stays reachable.
         val before = inboxBadgeCount()
         compose.onNodeWithTag("inbox-list").performScrollToNode(tagPrefix("discard-send:"))
         compose.onNode(tagPrefix("discard-send:")).performClick()

@@ -1,16 +1,17 @@
 <resources>
     <string name="inbox_tab_agents">Agenten</string>
+    <string name="inbox_section_needs_you">Braucht dich</string>
+    <string name="inbox_section_working">Arbeitet</string>
+    <string name="inbox_section_ready">Bereit</string>
+    <string name="inbox_section_recent">Zuletzt</string>
     <string name="inbox_tab_rooms">Räume</string>
-    <string name="inbox_tab_open">Offen</string>
-    <string name="inbox_open_count">Offen (%1$d)</string>
-    <string name="inbox_nothing_needs_you">Alles erledigt</string>
-    <string name="inbox_no_cached_items">Keine offenen Einträge gespeichert</string>
+    <string name="inbox_nothing_needs_you">Nichts braucht dich</string>
     <string name="inbox_no_rooms">Keine Räume mit Agenten online</string>
     <string name="inbox_no_agents_title">Kein Agent ist online</string>
     <string name="inbox_no_agents_body">Frühere Chats findest du unter Suche › Zuletzt.</string>
     <string name="inbox_open_recent">Letzte Chats</string>
     <string name="inbox_start_agent">Agent starten</string>
-    <string name="inbox_start_pending">Offenen Start anzeigen</string>
+    <string name="inbox_start_pending">Unbestätigten Start anzeigen</string>
     <string name="inbox_portal_disabled">Agent-Chats sind auf dem Server abgeschaltet.</string>
 
     <string name="inbox_error_agents">Agenten konnten nicht geladen werden</string>

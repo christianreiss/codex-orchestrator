@@ -1,17 +1,18 @@
 <resources>
     <!-- Owned by AN1 (feature/inbox). -->
     <string name="inbox_tab_agents">Agents</string>
+    <string name="inbox_section_needs_you">Needs you</string>
+    <string name="inbox_section_working">Working</string>
+    <string name="inbox_section_ready">Ready</string>
+    <string name="inbox_section_recent">Recent</string>
     <string name="inbox_tab_rooms">Rooms</string>
-    <string name="inbox_tab_open">Pending</string>
-    <string name="inbox_open_count">Pending (%1$d)</string>
-    <string name="inbox_nothing_needs_you">Nothing pending</string>
-    <string name="inbox_no_cached_items">No saved pending items</string>
+    <string name="inbox_nothing_needs_you">Nothing needs you</string>
     <string name="inbox_no_rooms">No rooms with an agent online</string>
     <string name="inbox_no_agents_title">No agent is online</string>
     <string name="inbox_no_agents_body">Find earlier chats in Search › Recent.</string>
     <string name="inbox_open_recent">Recent chats</string>
     <string name="inbox_start_agent">Start agent</string>
-    <string name="inbox_start_pending">Show pending start</string>
+    <string name="inbox_start_pending">Show unconfirmed start</string>
     <string name="inbox_portal_disabled">Agent chats are turned off on the server.</string>
 
     <string name="inbox_error_agents">Couldn\'t load agents</string>
@@ -20,7 +21,7 @@
     <string name="inbox_as_of">Showing data from %1$s</string>
 
     <!-- Needs you -->
-    <string name="inbox_approval_title">%1$s asks for access</string>
+    <string name="inbox_approval_title">%1$s is asking for access</string>
     <string name="inbox_approval_from">From %1$s</string>
     <string name="inbox_approval_expires">Expires in %1$s</string>
     <string name="inbox_approval_unknown_host">A host</string>
