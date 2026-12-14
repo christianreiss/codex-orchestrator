@@ -6,9 +6,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
-type Term = { en: string; glyph: string | null; tone: string | null };
-const contract = JSON.parse(readFileSync(new URL("../../../../docs/contracts/status-terms.json", import.meta.url), "utf8")) as { groups: Record<string, Record<string, Term>> };
-const { groups } = contract;
+type Term = { en: string; glyph: string | null; tone: string | null; note?: string };
+const contract = JSON.parse(readFileSync(new URL("../../../../docs/contracts/status-terms.json", import.meta.url), "utf8")) as { groups: Record<string, Record<string, Term>>; rules: Record<string, string> };
+const { groups, rules } = contract;
 
 describe("status-terms contract: C1", () => {
   it("states that resolve themselves are plain or muted, never a warning", () => {
@@ -25,6 +25,17 @@ describe("status-terms contract: C1", () => {
   });
   it("names hosts that need the operator with the Hosts page's one term", () => {
     assert.equal(groups.host_state?.needs_you?.en, "Needs attention");
+  });
+  it("keeps the Ready tick for the launch card's verdict word only (D-R1)", () => {
+    assert.equal(groups.launch?.ready?.glyph, "tick");
+    assert.match(groups.launch?.ready?.note ?? "", /verdict word in the terminal launch card's title line only/);
+    assert.match(groups.launch?.ready?.note ?? "", /plain text in the text ink/);
+    // The rule agrees with the note instead of contradicting it.
+    assert.match(rules.engine_dot ?? "", /Ready in plain text in the text ink/);
+    assert.match(rules.engine_dot ?? "", /launch\.ready/);
+  });
+  it("gives a host that is not installed yet the tone of its Needs attention verdict", () => {
+    assert.equal(groups.host_state?.not_installed?.tone, groups.host_state?.needs_you?.tone);
   });
   it("spells the quota windows once", () => {
     assert.deepEqual(Object.values(groups.quota_window ?? {}).map((term) => term.en), ["5-hour", "Weekly", "Monthly"]);

@@ -153,6 +153,10 @@ test('a host that was never installed reads "Not installed yet", not Offline, an
   await expect(page.locator('main').getByText('Offline', { exact: true })).toHaveCount(0);
   const item = page.getByRole('list', { name: 'Needs attention on this host' }).getByRole('listitem').filter({ hasText: 'Run the install command on the machine' });
   await expect(item).toBeVisible();
+  // One sentence and one button: no line restating what the button does.
+  await expect(item).not.toContainText('Gets a fresh install command');
+  // The pill takes the warning tone of its Needs attention verdict (contract host_state.not_installed).
+  await expect(pill).toHaveAttribute('data-tone', 'warning');
   // One next step, not a second line about credentials the install will deliver.
   await expect(page.getByRole('switch', { name: 'Codex engine', exact: true }).locator('xpath=ancestor::div[contains(@class,"border-b")][1]')).not.toContainText('No credentials yet');
   // Not installed yet: Needs attention holds the one install action ("Show install command"); the

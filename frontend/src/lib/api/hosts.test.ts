@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { describe, it } from "node:test";
 
@@ -615,8 +616,11 @@ describe("a host that was never installed", () => {
     assert.equal(hostMatchesFilter(fresh(), "online", NOW), false);
   });
 
-  it("renders as the neutral info pill", () => {
-    assert.deepEqual(HOST_STATUS_PILL["not-installed"], { tone: "info", label: "Not installed yet" });
+  it("renders in the contract's one tone, the warning of its Needs attention verdict", () => {
+    const contract = JSON.parse(readFileSync(new URL("../../../../docs/contracts/status-terms.json", import.meta.url), "utf8")) as { groups: { host_state: Record<string, { en: string; tone: string | null }> } };
+    const term = contract.groups.host_state.not_installed!;
+    assert.deepEqual(HOST_STATUS_PILL["not-installed"], { tone: term.tone, label: term.en });
+    assert.equal(term.tone, contract.groups.host_state.needs_you!.tone);
     // C1: neither the normal state nor a self-resolving one is a warning.
     assert.equal(HOST_STATUS_PILL.online.tone, "plain");
     assert.equal(HOST_STATUS_PILL.offline.tone, "muted");

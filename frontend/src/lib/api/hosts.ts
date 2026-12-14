@@ -621,7 +621,8 @@ export function hostStatusKind(host: HostListItem | HostDetail, nowMs = Date.now
 export const HOST_STATUS_PILL = {
   online: { tone: "plain", label: "Online" },
   offline: { tone: "muted", label: "Offline" },
-  "not-installed": { tone: "info", label: "Not installed yet" },
+  // A call to action (run the install command): the warning of its Needs attention verdict (contract `host_state.not_installed`).
+  "not-installed": { tone: "warning", label: "Not installed yet" },
   "auth-missing": { tone: "warning", label: "Auth missing" },
 } as const satisfies Record<HostStatusKind, { tone: string; label: string }>;
 
