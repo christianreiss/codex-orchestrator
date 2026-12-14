@@ -67,7 +67,7 @@
     }
   },
   "rules": {
-    "quota_colour": "By consequence: a bar takes warning or danger only when no account of the engine has room; a full account says so in words (At limit · back {time}).",
+    "quota_colour": "By consequence (C1): an engine's bars and words take warning or danger only when the operator has to act before the reset: no usable account has room left (every one at its limit), or the forecast runs out before the reset (no usable account has headroom and the pace is Too hot). Near quota that lasts until the reset, or has no forecast, is muted words (Near quota); a full account says so in words (At limit · back {time}).",
     "unavailable": "Unavailable is never 0: show — and say what could not be read.",
     "verdict": "No verdict word without its proof and age (OK · checked 4 min ago), and a 403 always reads No access.",
     "engine_dot": "A dot or tint beside an engine name means identity only, never readiness. Readiness is words: Ready in plain text, a state that settles by itself (busy, reconnecting, installing) muted, and a status glyph with its tone only for a fault the operator has to fix."

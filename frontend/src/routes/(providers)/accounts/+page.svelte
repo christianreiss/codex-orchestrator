@@ -26,7 +26,7 @@
   import PacePanel from "#lib/components/accounts/PacePanel.svelte";
   import QuotaStops from "#lib/components/accounts/QuotaStops.svelte";
   import {
-    displayName, enginePools, matchesSearch, needsAttention, poolCoveredIds, poolResets, signInName, sortAccounts, unprovenMoveMessage, verifyOutcome,
+    displayName, enginePools, matchesSearch, needsAttention, poolAtLimit, poolCoveredIds, poolResets, signInName, sortAccounts, unprovenMoveMessage, verifyOutcome,
   } from "#lib/components/accounts/account-state.ts";
   import { UrlFilters } from "#lib/utils/url-filters.svelte.ts";
   import { loginKeys, loginsApi } from "#lib/api/logins.ts";
@@ -98,7 +98,7 @@
     const next = entry ? poolResets({ usable: entry.accounts.filter((account) => account.state === "enabled") }, now)[0] : undefined;
     return {
       engine, label: ENGINE_META[engine].label, accounts: engineAccounts(engine).length, usable: entry?.usable.length ?? 0,
-      attention: engineAccounts(engine).filter(needsAttention).length + (engine === "claude" ? stuckScopes : 0), nearQuota: entry?.nearQuota ?? false, pooled: entry?.pooled ?? false,
+      attention: engineAccounts(engine).filter(needsAttention).length + (engine === "claude" ? stuckScopes : 0), nearQuota: entry?.nearQuota ?? false, atLimit: entry ? poolAtLimit(entry) : false, pooled: entry?.pooled ?? false,
       pace: paced.get(engine) ?? null, nextReset: next ? Date.parse(next.at) : null,
     };
   };

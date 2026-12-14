@@ -20,7 +20,7 @@
   import type { HostsListResponse } from "#lib/api/types.ts";
   import { agentSessionsQueryOptions, type AgentSessionsResponse } from "#lib/api/agentSessions.ts";
   import { authStore } from "#lib/stores/auth.ts";
-  import { enginePools } from "#lib/components/accounts/account-state.ts";
+  import { enginePools, poolAtLimit } from "#lib/components/accounts/account-state.ts";
   import { paceEngines } from "#lib/components/accounts/pace.ts";
   import { engineLabel } from "#lib/constants/engines.ts";
   import { readout } from "#lib/verdict/verdict.ts";
@@ -115,7 +115,7 @@
     quota: readout(auth.can("auth.read_metadata") && $fleet.enabled.length > 0, accounts, (data) => {
       const paced = new Map(paceEngines(pace.data, $fleet.enabled).map((p) => [p.engine, p.verdict]));
       return enginePools((data.accounts ?? []).filter((account) => $fleet.isEnabled(account.engine)))
-        .map((pool) => ({ label: engineLabel(pool.engine), verdict: paced.get(pool.engine) ?? null, noRoom: pool.nearQuota, pooled: pool.pooled }));
+        .map((pool) => ({ label: engineLabel(pool.engine), verdict: paced.get(pool.engine) ?? null, noRoom: pool.nearQuota, atLimit: poolAtLimit(pool), pooled: pool.pooled }));
     }),
   }));
   // Every engine suspended: one recovery path instead of an empty quota table, runner and install list.

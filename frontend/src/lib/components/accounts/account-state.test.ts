@@ -9,7 +9,7 @@ const {
   loginHealthOf, drainBadge, configuredReserve, reservePercent, usageCells, signInName, poolDetailText,
   runningDrainElsewhere, loginOkUnproven, loginUnchecked, proofLine, proofGapText, unprovenMoveMessage, verifyOutcome,
   rowStatus, usageState, sessionsText, readingAge, serverReadNote, loginInUse,
-  poolResets, poolResetOrderText, untilPrecise, drainFacts, windowFull,
+  poolResets, poolResetOrderText, untilPrecise, drainFacts, windowFull, poolAtLimit,
 } = (await import(mod)) as typeof import("./account-state");
 
 function account(patch: Partial<ProviderAccount> & { id: number }): ProviderAccount {
@@ -688,5 +688,15 @@ describe("sign-in vocabulary (docs/contracts/status-terms.json, P2-10)", () => {
       const status = accountStatus(state, true, false, now);
       assert.doesNotMatch(`${status.label} ${status.detail}`, /\blogin\b/i, `account ${state.id}: ${status.label}`);
     }
+  });
+});
+
+describe("pool at limit (quota_colour)", () => {
+  const at = (id: number, short: number, weekly = 10) => account({ id, usage: { fetched_at: null, stale: false, short_used_percent: short, short_resets_at: null, weekly_used_percent: weekly, weekly_resets_at: null } });
+  it("is true only when every usable account is at its limit", () => {
+    assert.equal(poolAtLimit(enginePools([at(1, 100), at(2, 30, 100)])[0]!), true);
+    assert.equal(poolAtLimit(enginePools([at(1, 100), at(2, 95)])[0]!), false, "one account at 95 % still has room");
+    assert.equal(poolAtLimit(enginePools([at(1, 95)])[0]!), false, "near quota is not at limit");
+    assert.equal(poolAtLimit({ usable: [] }), false, "no usable account is not a quota state");
   });
 });

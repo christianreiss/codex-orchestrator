@@ -677,8 +677,16 @@ test("Overview lists what needs you, counted like the owning pages and linked to
     await expect(item.locator("svg[data-glyph]")).toHaveAttribute("data-glyph", tone === "danger" ? "cross" : tone === "info" ? "info" : "warning");
   }
   await expect(list.locator("svg.lucide-triangle-alert")).toHaveCount(0);
-  // Near quota stays where quota is read: Grok's row says so in words.
-  await expect(page.getByRole("table", { name: "Quota by engine" }).locator('tr[data-engine="grok"]')).toContainText("Near quota");
+  // Near quota stays where quota is read: Grok's row says so in words. Its one account at 95 % lasts
+  // until the reset, so the words are muted and the bars keep the calm colour (quota_colour, P1-1).
+  const grokQuota = page.getByRole("table", { name: "Quota by engine" }).locator('tr[data-engine="grok"]');
+  await expect(grokQuota).toContainText("Near quota");
+  await expect(grokQuota.getByTestId("engine-quota-words")).toHaveAttribute("data-warns", "false");
+  await expect(grokQuota.getByTestId("engine-quota-words")).toHaveClass(/text-muted-foreground/);
+  // The verdict does not raise it either: no quota part takes the warning tone.
+  for (const part of await page.getByTestId("verdict").getByTestId("verdict-part").all()) {
+    if (/Grok/.test(await part.innerText())) await expect(part).toHaveAttribute("data-tone", "muted");
+  }
   // The rail's Agents hub counts the same agent as the Overview row (one rule, agents/inbox.ts).
   const rail = page.getByRole("navigation", { name: "Primary navigation" });
   await expect(rail.getByTestId("agents-nav-badge")).toHaveText("1");

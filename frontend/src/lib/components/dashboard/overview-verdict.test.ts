@@ -50,11 +50,23 @@ describe("Overview verdict", () => {
   it("says it is still checking while a signal is pending", () => {
     assert.equal(overviewVerdict({ ...base, needs: { ...calm, pending: true } }).lead.text, "Checking what needs you…");
   });
-  it("names a pool with no room before a hot pace, once per engine", () => {
-    const verdict = overviewVerdict({ ...base, quota: { status: "ok", value: [{ label: "Grok", verdict: "hot", noRoom: true }, { label: "Claude", verdict: "hot", noRoom: false }, { label: "Codex", verdict: "on_course", noRoom: true, pooled: true }] } });
-    assert.deepEqual(verdict.parts.slice(0, 3).map((part) => part.text), ["Grok near quota", "Codex has no room left", "Claude pace too hot"]);
-    // One tone source (quotaParts, C1): only no room left warns; a hot pace settles by itself.
-    assert.deepEqual(verdict.parts.slice(0, 3).map((part) => part.tone), ["warning", "warning", "muted"]);
+  it("names quota by consequence, worst first, once per engine", () => {
+    const verdict = overviewVerdict({ ...base, quota: { status: "ok", value: [
+      { label: "Grok", verdict: "on_course", noRoom: true },
+      { label: "Kimi Code", verdict: "hot", noRoom: true },
+      { label: "Claude", verdict: "hot", noRoom: false },
+      { label: "Codex", verdict: "on_course", noRoom: true, atLimit: true, pooled: true },
+    ] } });
+    assert.deepEqual(verdict.parts.slice(0, 4).map((part) => part.text), ["Codex has no room left", "Kimi Code runs out before the reset", "Grok near quota", "Claude pace too hot"]);
+    // One tone source (quotaWarns, quota_colour, C1): only no room at all or a forecast that runs out
+    // before the reset warns; near quota that lasts until the reset and a hot pace settle by themselves.
+    assert.deepEqual(verdict.parts.slice(0, 4).map((part) => part.tone), ["warning", "warning", "muted", "muted"]);
+  });
+  it("keeps a single account at 95 % that lasts until the reset out of the warning tone (review 2, P1-1)", () => {
+    for (const verdict of ["on_course", "room", "unknown", null] as const) {
+      const parts = overviewVerdict({ ...base, quota: { status: "ok", value: [{ label: "Grok", verdict, noRoom: true, pooled: false }] } }).parts;
+      assert.deepEqual(parts.filter((part) => part.text.startsWith("Grok")).map((part) => [part.text, part.tone]), [["Grok near quota", "muted"]], String(verdict));
+    }
   });
   it("never shows a zero for what it could not read", () => {
     const verdict = overviewVerdict({ ...base, hosts: { status: "error" }, agents: { status: "error" }, quota: { status: "error" } });

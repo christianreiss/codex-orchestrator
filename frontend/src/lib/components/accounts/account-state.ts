@@ -312,6 +312,14 @@ export function nearQuotaCounted(accounts: readonly ProviderAccount[]): Provider
   return enginePools(accounts).flatMap((pool) => (pool.nearQuota ? pool.high : []));
 }
 
+/**
+ * No account of the engine has room left: every usable account is at its limit (a window at or over
+ * 100 %), so nothing can take work until a reset. One of the two quota states that warn (`quotaWarns`).
+ */
+export function poolAtLimit(pool: Pick<EnginePool, "usable">): boolean {
+  return pool.usable.length > 0 && pool.usable.every((account) => (poolScore(account) ?? 0) >= 100);
+}
+
 /** Ids of accounts whose engine pool has headroom elsewhere, for the per-row status detail. */
 export const poolCoveredIds = (accounts: readonly ProviderAccount[], now = Date.now()): Set<number> => rules.poolCoveredIds(accounts, now);
 
