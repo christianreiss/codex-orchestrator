@@ -650,7 +650,8 @@ test("quota pace: Room to spare names what expires, what is not counted and how 
 
 test("quota pace: Too hot names the dry spans, and a non-expiring-first policy says losses will be higher", async ({ page }) => {
   await fixtures(page);
-  await servePace(page, () => ({ engines: { claude: pace("hot", (p) => { p.strategy = "balanced"; p.assumes_expiring_first = true; }) } }));
+  const line = "Use the weekly reset on Claude Beta now: it saves about 35 h without capacity.";
+  await servePace(page, () => ({ engines: { claude: pace("hot", (p) => { p.strategy = "balanced"; p.assumes_expiring_first = true; Object.assign(p, { banked: { advice: {}, line } }); }) } }));
   await page.goto("/admin/accounts");
   const panel = page.locator("#pace-claude");
   await expect(panel.getByText("Too hot", { exact: true })).toBeVisible();
@@ -658,6 +659,10 @@ test("quota pace: Too hot names the dry spans, and a non-expiring-first policy s
   await expect(panel.getByTestId("pace-facts").locator("dd time")).toHaveAttribute("datetime", "2026-12-01T04:51:25.714Z");
   // The policy caveat stays beside the headline, outside the details.
   await expect(panel.getByTestId("pace-strategy-note")).toBeVisible();
+  // The server's advice to spend a banked reset is the panel's call to action: visible, in warning tone (D-11).
+  await expect(panel.getByTestId("pace-banked")).toBeVisible();
+  await expect(panel.getByTestId("pace-banked")).toHaveText(`Banked reset: ${line}`);
+  await expect(panel.getByTestId("pace-banked").locator(".text-warning")).toHaveText("Banked reset:");
   const list = await paceDetails(panel);
   await expect(panel.getByTestId("pace-sentence")).toHaveText("Too hot: at 3.5 points/h the pool runs dry in 2 d 17 h, until Claude Beta resets 7 h later. Stay below 2.7 points/h (-0.82, about 1-2 fewer agents).");
   await expect(list.locator("dd").nth(1)).toHaveText("1.1 points/h, already reached at the current pace");

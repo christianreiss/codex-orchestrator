@@ -832,9 +832,9 @@ const STATE_WORDS: Record<BankedResetGrant["state"], string> = {
 };
 
 /**
- * A grant this close to its end is worth a warning tone here and a "Needs you" row on the Overview
- * (owner decision 2026-12-04: 10 days, was 72 h). The server ports it for Chatty's starters
- * (api/src/services/chatty/needs-you.ts).
+ * The 10-day expiry signal of the owner decision of 2026-12-04, reversed by decision D-11 (2026-12-14):
+ * an expiring reset nobody needs lapses harmlessly, so expiry no longer warns here. Kept exported only
+ * until the Overview's Needs you no longer reads it.
  */
 export const BANKED_EXPIRY_WARN_MS = 10 * 86_400_000;
 
@@ -856,18 +856,54 @@ export function heldText(grants: readonly BankedResetGrant[]): string {
   return [...byKind].map(([kind, n]) => kindCount(kind, n)).join(", ");
 }
 
+/**
+ * What the server advises doing with an account's banked resets now, when it advises acting: "Use now"
+ * (with `until`, the end of its corridor, for a weekly or full reset) or "Use" with the corridor. The
+ * most urgent item wins, in the server's order (use now first, then the earliest corridor; `pace.ts`).
+ * Null when no item acts: no advice yet (a cold pace cache), keep, keep until needed, not needed by the
+ * pool or not usable. Decision D-11: only this counts and colours; the expiry date never does.
+ */
+export interface BankedAction {
+  word: "Use now" | "Use";
+  /** "Use now": when its corridor closes (weekly or full reset only). */
+  until: string | null;
+  /** "Use": the hours the server recommends spending it in. */
+  corridor: { from: string; until: string } | null;
+  /** The server's own sentence for the item. */
+  text: string;
+}
+
+export function bankedAction(banked: BankedResets | null | undefined): BankedAction | null {
+  const acting = bankedGroups(banked).flatMap((group) => {
+    const first = group.grants[0]!;
+    const verdict = bankedVerdict({ kind: group.kind, state: group.state, use_requires_limit: first.use_requires_limit, percent_used: first.percent_used, advice: group.advice });
+    return verdict.act ? [{ verdict, text: group.advice?.text ?? "", now: group.advice?.state === "use_now" }] : [];
+  });
+  const from = (item: (typeof acting)[number]) => (item.verdict.corridor ? Date.parse(item.verdict.corridor.from) : -Infinity);
+  const best = acting.sort((a, b) => Number(b.now) - Number(a.now) || from(a) - from(b))[0];
+  if (!best) return null;
+  return best.now
+    ? { word: "Use now", until: best.verdict.corridor?.until ?? null, corridor: null, text: best.text }
+    : { word: "Use", until: null, corridor: best.verdict.corridor, text: best.text };
+}
+
 export interface BankedBadge {
   label: string;
   tone: "info" | "warning" | "outline";
-  /** The tooltip: what is held, until when. */
+  /** The tooltip: what is held, what the server advises, until when. */
   detail: string;
   expiresAt: string | null;
+  /** The server's advice to spend one now or in a corridor (`bankedAction`); the only warning. */
+  action: BankedAction | null;
 }
+
+const SPEND_WHERE = "Spend one on claude.ai (Settings → Usage) or with /limit-reset in Claude Code.";
 
 /**
  * The row badge: what the account holds and how soon the first one lapses ("1 reset · 3 d 4 h"),
- * warning-toned within 10 days. A never-checked account shows nothing here (its detail row says so);
- * one that likely holds a new campaign grant shows an outline "Reset not checked".
+ * warning-toned only when the server advises spending one now or in a corridor (D-11; the expiry is
+ * information). A never-checked account shows nothing here (its detail row says so); one that likely
+ * holds a new campaign grant shows an outline "Reset not checked".
  */
 export function bankedBadge(account: Pick<ProviderAccount, "banked_resets">, now = Date.now()): BankedBadge | null {
   const banked = account.banked_resets;
@@ -876,10 +912,11 @@ export function bankedBadge(account: Pick<ProviderAccount, "banked_resets">, now
   if (live.length) {
     const count = live.reduce((n, g) => n + g.resets_left, 0);
     const end = banked.next_expiry_at ? Date.parse(banked.next_expiry_at) : NaN;
-    const soon = Number.isFinite(end) && end - now <= BANKED_EXPIRY_WARN_MS;
+    const action = bankedAction(banked);
     const label = `${count} ${count === 1 ? "reset" : "resets"}${Number.isFinite(end) ? ` · ${untilPrecise(end, now)}` : ""}`;
-    const detail = `Banked: ${heldText(live)}.${Number.isFinite(end) ? ` The first expires in ${untilPrecise(end, now)}.` : ""} Use it on claude.ai (Settings → Usage) or with /limit-reset in Claude Code.`;
-    return { label, tone: soon ? "warning" : "info", detail, expiresAt: banked.next_expiry_at };
+    const advice = action ? ` ${action.text ? sentence(action.text) : `${action.word}.`} ${SPEND_WHERE}` : " Nothing to do now: the server does not advise spending one yet.";
+    const detail = `Banked: ${heldText(live)}.${advice}${Number.isFinite(end) ? ` The first expires in ${untilPrecise(end, now)}.` : ""}`;
+    return { label, tone: action ? "warning" : "info", detail, expiresAt: banked.next_expiry_at, action };
   }
   if (banked.likely_new_grant) {
     return {
@@ -887,6 +924,7 @@ export function bankedBadge(account: Pick<ProviderAccount, "banked_resets">, now
       tone: "outline",
       detail: `Another account received "${banked.likely_new_grant.label}" after this one was last checked; it likely has it too. It is checked when a session runs on it.`,
       expiresAt: null,
+      action: null,
     };
   }
   return null;
@@ -896,22 +934,23 @@ export function bankedBadge(account: Pick<ProviderAccount, "banked_resets">, now
 export const BANKED_EXPIRY_SHOW_MS = 30 * 86_400_000;
 
 /**
- * The Banked column of a Claude row: "4 resets" with "first expires in 6 d 12 h" when that is within
- * 30 days (warning within 10 days), "Not checked" (muted) when a campaign likely reached the account
- * after its last check, nothing otherwise.
+ * The Banked column of a Claude row: "4 resets", the server's verdict when it advises spending one
+ * ("Use now · until …" or "Use <corridor>", warning: the one call to action, D-11), and a muted
+ * "first expires in 6 d 12 h" caption within 30 days; "Not checked" (muted) when a campaign likely
+ * reached the account after its last check; nothing otherwise. The expiry never warns on its own.
  */
 export function bankedCell(
   account: Pick<ProviderAccount, "banked_resets">,
   now = Date.now(),
-): { text: string; caption: string; tone: "default" | "warning" | "muted"; detail: string; expiresAt: string | null } | null {
+): { text: string; caption: string; tone: "default" | "warning" | "muted"; detail: string; expiresAt: string | null; action: BankedAction | null } | null {
   const badge = bankedBadge(account, now);
   if (!badge) return null;
-  if (badge.tone === "outline") return { text: "Not checked", caption: "", tone: "muted", detail: badge.detail, expiresAt: null };
+  if (badge.tone === "outline") return { text: "Not checked", caption: "", tone: "muted", detail: badge.detail, expiresAt: null, action: null };
   const live = liveGrants(account.banked_resets);
   const count = live.reduce((n, g) => n + g.resets_left, 0);
   const end = badge.expiresAt ? Date.parse(badge.expiresAt) : NaN;
   const caption = Number.isFinite(end) && end - now <= BANKED_EXPIRY_SHOW_MS ? `first expires in ${untilPrecise(end, now)}` : "";
-  return { text: `${count} ${count === 1 ? "reset" : "resets"}`, caption, tone: badge.tone === "warning" ? "warning" : "default", detail: badge.detail, expiresAt: badge.expiresAt };
+  return { text: `${count} ${count === 1 ? "reset" : "resets"}`, caption, tone: badge.action ? "warning" : "default", detail: badge.detail, expiresAt: badge.expiresAt, action: badge.action };
 }
 
 // ── The expanded detail of an account row ────────────────────────────────────

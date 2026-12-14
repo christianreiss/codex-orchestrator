@@ -3,7 +3,7 @@ import { describe, it, test } from "node:test";
 import type { BankedResetGrant, BankedResets, ProviderAccount } from "../../api/accounts";
 
 const mod: string = "./account-state.ts";
-const { bankedBadge, earlyResetBadge, heldText, bankedGroups, bankedVerdict, corridorTrack, bankedEmpty, bankedStaleRead, earlyResetFacts, kindName } = (await import(mod)) as typeof import("./account-state");
+const { bankedAction, bankedBadge, bankedCell, earlyResetBadge, heldText, bankedGroups, bankedVerdict, corridorTrack, bankedEmpty, bankedStaleRead, earlyResetFacts, kindName } = (await import(mod)) as typeof import("./account-state");
 
 const NOW = Date.parse("2026-12-01T12:00:00Z");
 const at = (hours: number) => new Date(NOW + hours * 3_600_000).toISOString();
@@ -31,15 +31,33 @@ function account(id: number, b: BankedResets | null): ProviderAccount {
 }
 
 describe("banked resets", () => {
-  it("badges what is held and how soon it lapses, warning within 10 days", () => {
+  it("badges what is held and how soon it lapses; the expiry alone is never a warning (D-11)", () => {
     const far = account(1, banked({ grants: [grant({ kind: "fable" })], next_expiry_at: at(300) }));
     assert.deepEqual([bankedBadge(far, NOW)?.label, bankedBadge(far, NOW)?.tone], ["1 reset · 13 days", "info"]);
-    assert.match(bankedBadge(far, NOW)!.detail, /Banked: 1 Fable reset\. The first expires in 13 days\./);
-    // The edge is 10 days: the same window that lists the reset under "Needs you" on the Overview.
-    assert.equal(bankedBadge(account(1, banked({ grants: [grant({ kind: "fable" })], next_expiry_at: at(240) })), NOW)?.tone, "warning");
-    assert.equal(bankedBadge(account(1, banked({ grants: [grant({ kind: "fable" })], next_expiry_at: at(241) })), NOW)?.tone, "info");
-    const soon = account(2, banked({ grants: [grant({ ends_at: at(30) }), grant({ grant_key: "m".repeat(64), resets_left: 2, ends_at: at(90) })], next_expiry_at: at(30) }));
-    assert.deepEqual([bankedBadge(soon, NOW)?.label, bankedBadge(soon, NOW)?.tone], ["3 resets · 1 day 6 hours", "warning"]);
+    assert.match(bankedBadge(far, NOW)!.detail, /^Banked: 1 Fable reset\. Nothing to do now: the server does not advise spending one yet\. The first expires in 13 days\.$/);
+    // Expiring within a day and a half, the server says keep it (or has no advice yet): information, not a warning.
+    const hold = { state: "hold" as const, from: null, until: null, gain_hours: null, text: "Keep it." };
+    const soon = account(2, banked({ grants: [grant({ ends_at: at(30), advice: hold }), grant({ grant_key: "m".repeat(64), resets_left: 2, ends_at: at(90) })], next_expiry_at: at(30) }));
+    assert.deepEqual([bankedBadge(soon, NOW)?.label, bankedBadge(soon, NOW)?.tone, bankedBadge(soon, NOW)?.action], ["3 resets · 1 day 6 hours", "info", null]);
+    const unused = { state: "expires_unused" as const, from: at(5), until: at(9), gain_hours: 2, text: "Not needed by the pool." };
+    assert.equal(bankedCell(account(3, banked({ grants: [grant({ ends_at: at(30), advice: unused })], next_expiry_at: at(30) })), NOW)?.tone, "default");
+  });
+
+  it("warns only on the server's advice to spend one now or in a corridor, and words it", () => {
+    const useNow = { state: "use_now" as const, from: at(0), until: at(2), gain_hours: 30, text: "Use it now: the pool runs dry in 3 h." };
+    const window = { state: "window" as const, from: at(48), until: at(52), gain_hours: 12, text: "Use it between Thursday 12:00 and 16:00." };
+    const now = account(4, banked({ grants: [grant({ ends_at: at(300), advice: useNow })], next_expiry_at: at(300) }));
+    const cell = bankedCell(now, NOW)!;
+    assert.deepEqual([cell.text, cell.tone, cell.caption], ["1 reset", "warning", "first expires in 13 days"]);
+    assert.deepEqual(cell.action, { word: "Use now", until: at(2), corridor: null, text: useNow.text });
+    assert.match(cell.detail, /^Banked: 1 weekly reset\. Use it now: the pool runs dry in 3 h\. Spend one on claude\.ai \(Settings → Usage\) or with \/limit-reset in Claude Code\./);
+    const later = account(5, banked({ grants: [grant({ ends_at: at(100), advice: window })], next_expiry_at: at(100) }));
+    assert.deepEqual(bankedCell(later, NOW)?.action, { word: "Use", until: null, corridor: { from: at(48), until: at(52) }, text: window.text });
+    assert.equal(bankedCell(later, NOW)?.caption, "first expires in 4 days");
+    // Use now outranks a corridor; a Fable "Use now" has no corridor of its own (its `until` is the window's reset).
+    const both = banked({ grants: [grant({ ends_at: at(100), advice: window }), grant({ grant_key: "f".repeat(64), kind: "fable", ends_at: at(200), advice: { ...useNow, until: at(4) } })] });
+    assert.deepEqual(bankedAction(both), { word: "Use now", until: null, corridor: null, text: useNow.text });
+    assert.equal(bankedAction(banked({ grants: [grant({})] })), null, "no advice yet: nothing to act on");
   });
 
   it("shows nothing for spent or never-checked accounts, and an outline when a campaign likely reached it", () => {

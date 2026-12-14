@@ -4,7 +4,8 @@
    * the same ("3 × Fable reset"): what it is, the server's verdict as a word ("Use", "Keep") with the
    * recommended hours, and when it expires. A weekly or full reset's corridor is also drawn on a line
    * from now to the item's end; the hours beside it say the same, so the line is decoration to
-   * assistive technology. What a kind clears, each grant's title and end, and the server's own
+   * assistive technology. Only a verdict that acts ("Use now", "Use") is warning-toned: the expiry is
+   * information, because an unneeded reset lapses harmlessly (D-11). What a kind clears, each grant's title and end, and the server's own
    * sentence sit in the item's tooltip. An account that lists nothing says why in two or three words
    * (unknown is never none, INT-6).
    */
@@ -13,7 +14,7 @@
   import type { ProviderAccount } from "#lib/api/accounts.ts";
   import { formatDateTime, formatRange } from "#lib/utils/format.ts";
   import { cn } from "#lib/utils/cn.ts";
-  import { BANKED_EXPIRY_WARN_MS, bankedEmpty, bankedGroups, bankedStaleRead, bankedVerdict, corridorTrack, kindDetail, kindName } from "./account-state";
+  import { bankedEmpty, bankedGroups, bankedStaleRead, bankedVerdict, corridorTrack, kindDetail, kindName } from "./account-state";
 
   type Props = { account: ProviderAccount; accountName: string };
   let { account, accountName }: Props = $props();
@@ -25,7 +26,6 @@
     bankedGroups(banked).map((group) => {
       const first = group.grants[0]!;
       const verdict = bankedVerdict({ kind: group.kind, state: group.state, use_requires_limit: first.use_requires_limit, percent_used: first.percent_used, advice: group.advice });
-      const end = group.endsAt ? Date.parse(group.endsAt) : NaN;
       const text = group.advice?.text ?? "";
       // The server's sentence is shown only where no figure says why; it is always in the tooltip.
       const sentence = verdict.reason || verdict.corridor || verdict.best || text.replace(/\.$/, "").toLowerCase() === verdict.word.toLowerCase() ? "" : text;
@@ -33,7 +33,6 @@
         group, verdict, sentence,
         track: corridorTrack(verdict.corridor, group.endsAt),
         opens: verdict.corridor && Date.parse(verdict.corridor.from) > Date.now() + 60_000 ? verdict.corridor.from : null,
-        soon: Number.isFinite(end) && end - Date.now() <= BANKED_EXPIRY_WARN_MS,
         partial: group.total > group.count ? `${group.count} of ${group.total} left` : "",
       };
     }),
@@ -78,12 +77,12 @@
             </InfoTip>
           </div>
           <p class="banked-expiry whitespace-nowrap text-right">
-            {#if item.group.endsAt}<span class="text-muted-foreground">Expires</span> <Timestamp value={item.group.endsAt} compact class={cn(item.soon && "text-warning")} />{:else}<span class="text-muted-foreground">No end reported</span>{/if}
+            {#if item.group.endsAt}<span class="text-muted-foreground">Expires</span> <Timestamp value={item.group.endsAt} compact />{:else}<span class="text-muted-foreground">No end reported</span>{/if}
           </p>
           <p class="banked-titles col-span-2 min-w-0 text-caption text-muted-foreground" title={item.group.labels.join(" · ")}>{item.partial ? `${item.partial} · ` : ""}{item.group.labels.join(" · ")}</p>
           <div class="banked-verdict col-span-2 min-w-0" data-testid="banked-advice">
             <p>
-              <span class={cn(item.verdict.act && "font-medium")}>{item.verdict.word}</span>{#if item.verdict.corridor}{" "}{#if item.verdict.word === "Use now"}<span class="text-muted-foreground">until</span> <Timestamp value={item.verdict.corridor.until} compact />{:else}{@render span(item.verdict.corridor)}{/if}{/if}
+              <span class={cn(item.verdict.act && "font-medium text-warning")}>{item.verdict.word}</span>{#if item.verdict.corridor}{" "}{#if item.verdict.word === "Use now"}<span class="text-muted-foreground">until</span> <Timestamp value={item.verdict.corridor.until} compact />{:else}{@render span(item.verdict.corridor)}{/if}{/if}
             </p>
             {#if item.track || item.opens || item.verdict.reason || item.verdict.best || item.sentence || (item.group.state === "pending" && item.group.startsAt)}
               <p class="flex flex-wrap items-center gap-x-1.5 text-caption text-muted-foreground [&>.part:not(:last-child)]:after:ml-1.5 [&>.part:not(:last-child)]:after:content-['·']">
