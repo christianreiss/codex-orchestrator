@@ -148,7 +148,7 @@
     </DataTable>
   </section>
 
-  <TransferLimitsSection {moduleState} {canManage} />
+  <TransferLimitsSection {moduleState} {canManage} loadError={stateQuery.isError ? stateQuery.error : null} onRetry={() => void stateQuery.refetch()} />
 
   <details class="text-body-sm text-muted-foreground">
     <summary class="cursor-pointer select-none font-medium text-foreground">How shared files work</summary>

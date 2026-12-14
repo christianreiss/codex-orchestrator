@@ -9,13 +9,19 @@
   import { Input } from "#lib/components/ui/input/index.ts";
   import { Label } from "#lib/components/ui/label/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
-  import { DraftGuard, Section } from "#lib/components/page/index.ts";
+  import { DraftGuard, Section, StateBlock } from "#lib/components/page/index.ts";
   import { formatMib } from "#lib/utils/format.ts";
   import { formatDuration, transferLimitsMutation, type TransferState } from "#lib/api/transfers.ts";
 
   // Named `moduleState`, not `state`: a local called `state` shadows the `$state` rune.
-  type Props = { moduleState: TransferState | undefined; canManage: boolean };
-  let { moduleState, canManage }: Props = $props();
+  type Props = {
+    moduleState: TransferState | undefined;
+    canManage: boolean;
+    /** The state read failed: there are no limits to show or to save over. */
+    loadError?: unknown;
+    onRetry?: () => void;
+  };
+  let { moduleState, canManage, loadError = null, onRetry }: Props = $props();
 
   const mutation = transferLimitsMutation({
     onSuccess: () => toast.success("Limits saved"),
@@ -44,6 +50,8 @@
   });
 
   function save() {
+    // Never post the placeholder values: 0/0 would lift every limit.
+    if (saved === null) return;
     const sent = draft;
     mutation.mutate({
       default_ttl_seconds: Number(defaultTtlMinutes) * 60,
@@ -65,6 +73,14 @@
   title="Limits and usage"
   description="Every upload carries a TTL. The fleet clamps it to the maximum below and reports the deadline it actually granted. The default is what the guidance recommends, not a fallback."
 >
+  {#if saved === null}
+    <!-- Until the server's limits are known the form has nothing true to show, and saving would overwrite them. -->
+    {#if loadError}
+      <StateBlock state="error" message="Could not load the current limits" cause={loadError} {onRetry} />
+    {:else}
+      <StateBlock state="loading" rows={3} message="Loading limits" />
+    {/if}
+  {:else}
   <div class="space-y-1.5">
     <div class="flex items-baseline justify-between text-body-sm">
       <span class="text-muted-foreground">
@@ -97,7 +113,7 @@
     <div class="space-y-1">
       <Label for="transfer-max-file">Maximum file size (MiB)</Label>
       <Input id="transfer-max-file" class="max-w-xs" type="number" min="0" step="any" bind:value={maxFileMib} disabled={!canManage} />
-      <p class="text-caption text-muted-foreground">0 means unlimited; binary transfers have no fixed file-size cap.</p>
+      <p class="text-caption text-muted-foreground">0 means unlimited. Applies to every upload.</p>
     </div>
     <div class="space-y-1">
       <Label for="transfer-quota">Pool quota (MiB)</Label>
@@ -107,6 +123,7 @@
   </div>
 
   <div class="mt-3 flex justify-end">
-    <Button size="sm" onclick={save} disabled={!canManage || mutation.isPending}>{mutation.isPending ? "Saving…" : "Save limits"}</Button>
+    <Button size="sm" onclick={save} disabled={!canManage || saved === null || mutation.isPending}>{mutation.isPending ? "Saving…" : "Save limits"}</Button>
   </div>
+  {/if}
 </Section>

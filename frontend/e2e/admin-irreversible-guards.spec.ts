@@ -5,6 +5,23 @@ import { fixture, installFixtures, user } from "./admin-fixtures";
 // the console has not loaded: transfer limits, the account wipe and the
 // agent-rules serve mode.
 
+test("transfer limits wait for the server's values and never offer to save placeholders", async ({ page }) => {
+  let fail = true;
+  await installFixtures(page);
+  await page.route("**/admin/transfers/state", (route) =>
+    fail
+      ? route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ status: "error", error: { message: "database unavailable" } }) })
+      : route.fallback());
+  await page.goto("/admin/transfers");
+  // Before the fix the section showed 0/0 ("unlimited") and a live "Save limits" that posted them.
+  await expect(page.getByText("Could not load the current limits", { exact: false })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("button", { name: "Save limits", exact: true })).toHaveCount(0);
+  fail = false;
+  await page.getByRole("button", { name: /Retry/ }).last().click();
+  await expect(page.getByRole("button", { name: "Save limits", exact: true })).toBeEnabled();
+  await expect(page.getByText("0 means unlimited. Applies to every upload.", { exact: true })).toBeVisible();
+});
+
 const people = [
   { id: 1, username: "operator", name: "Console Operator", email: "operator@example.org", access_level: "owner", role: "owner", active: 1 },
   { id: 2, username: "second-owner", name: "Second Owner", email: "owner2@example.org", access_level: "owner", role: "owner", active: 1 },
