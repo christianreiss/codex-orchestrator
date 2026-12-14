@@ -150,10 +150,11 @@ test("one tab per engine scopes the list, the pace and the policy, and keeps eng
   await page.goto("/admin/accounts");
   const tabs = page.getByRole("tablist", { name: "Engines" });
   // Fleet engine order; Claude is still the default tab because it has accounts.
-  // An engine without accounts shows no count.
-  await expect(tabs.getByRole("tab")).toHaveText([/^Codex\s*$/, /^Claude\s*3\s*$/, /^Grok\s*1/, /^Kimi Code\s*$/]);
-  // A tab whose engine has a broken login says so beyond the dot.
-  await expect(tabs.getByRole("tab", { name: /Grok/ })).toContainText("1 needs attention");
+  // An engine without accounts shows no count and says so; the tab row is the engine strip (Direction B).
+  await expect(tabs.getByRole("tab")).toHaveText([/^\s*Codex\s*No accounts\s*$/, /^\s*Claude\s*3\b/, /^\s*Grok\s*1/, /^\s*Kimi Code\s*No accounts\s*$/]);
+  // A tab whose engine has a broken login says so in words, with a glyph; the dot is identity only.
+  await expect(tabs.getByRole("tab", { name: /Grok/ }).getByTestId("engine-tab-state")).toContainText("1 needs you");
+  await expect(tabs.getByRole("tab", { name: /Grok/ }).locator("span.rounded-full")).toHaveClass(/bg-persona-grok/);
   await expect(rowOf(page, /Claude Alpha/)).toBeVisible();
   await expect(rowOf(page, /Grok Primary/)).toHaveCount(0);
   await tabs.getByRole("tab", { name: /^Codex/ }).click();
@@ -214,7 +215,10 @@ test("accounts that need attention are counted and marked on their engine tab; t
   await fixtures(page, true, [resetting(10, "ChatGPT Plus", 3), broken, resetting(11, "ChatGPT Work", 1)]);
   await page.goto("/admin/accounts");
   const codex = page.getByRole("tab", { name: /^Codex/ });
-  await expect(codex).toContainText("1 needs attention");
+  await expect(codex).toContainText("1 needs you");
+  // The strip carries the pool's next reset too, and the verdict sentence counts the same sign-in.
+  await expect(codex).toContainText("resets in 1d");
+  await expect(page.getByTestId("verdict-lead")).toHaveText("1 sign-in needs you");
   await codex.click();
   await expect(rowOf(page, /ChatGPT Plus/)).toBeVisible();
   await expect(rowOf(page, /ChatGPT Team/)).toContainText("Sign-in needed");
@@ -717,4 +721,17 @@ test("quota pace: a failed load offers Retry, keeps the last result as stale and
   await stale.getByRole("button", { name: "Retry quota pace" }).click();
   await expect(page.getByTestId("pace-stale")).toHaveCount(0);
   await expect(panel.getByText("Stale", { exact: true })).toHaveCount(0);
+});
+
+for (const covered of [true, false]) test(`a full window says At limit and when it comes back, in danger only when no account covers it (covered: ${covered})`, async ({ page }) => {
+  const soon = new Date(Date.now() + (2 * 60 + 53) * 60_000).toISOString();
+  const row = account(20, "codex", "ChatGPT Full", 100);
+  const full = { ...row, usage: { ...row.usage, short_resets_at: soon, weekly_used_percent: 40, weekly_resets_at: new Date(Date.now() + 3 * 86_400_000).toISOString() } };
+  // Covered: another Codex account has room, so the pool works on; alone, nothing takes over.
+  await fixtures(page, true, covered ? [full, account(21, "codex", "ChatGPT Room", 10)] : [full]);
+  await page.goto("/admin/accounts?engine=codex");
+  const limit = rowOf(page, /ChatGPT Full/).getByTestId("usage-limit").first();
+  await expect(limit).toHaveText(/^At limit · back in 2 hours 5[23] minutes$/);
+  if (covered) await expect(limit).not.toHaveClass(/text-destructive/);
+  else await expect(limit).toHaveClass(/text-destructive/);
 });

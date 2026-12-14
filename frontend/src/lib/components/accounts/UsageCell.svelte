@@ -8,6 +8,10 @@
    * its age is in the caption. The reading's time, the pace mark (weekly), an off-schedule reset
    * and any emulation note sit in the cell's tooltip, and the detail row repeats them. An account
    * with a quota reserve gets a tick at 100 - reserve: from there on the quota is the operator's.
+   *
+   * This is the shared quota row anatomy (docs/contracts/status-terms.json `quota_colour`): label,
+   * bar, percent, "resets in", and one optional status sentence. A full window says so in words,
+   * "At limit · back in 2 hours 53 minutes", in danger only when nothing covers it (FR-14).
    */
   import { readingAge, untilPrecise, usageLevel, type UsageCell } from "./account-state";
   import { InfoTip } from "#lib/components/ui/tooltip/index.ts";
@@ -30,8 +34,10 @@
     calm?: boolean;
     /** The window came back before its scheduled reset within the last day. */
     early?: boolean;
+    /** Work continues past 100 % (a stale emulated window): no "At limit". */
+    allowed?: boolean;
   };
-  let { cell, column, short, accountName, staleSince = null, stale = false, notes = [], calm = false, early = false }: Props = $props();
+  let { cell, column, short, accountName, staleSince = null, stale = false, notes = [], calm = false, early = false, allowed = false }: Props = $props();
 
   const used = $derived(cell && typeof cell.used === "number" && Number.isFinite(cell.used) ? cell.used : null);
   const clamped = $derived(used === null ? 0 : Math.min(100, Math.max(0, used)));
@@ -48,10 +54,15 @@
     const at = cell?.reset ? Date.parse(cell.reset) : NaN;
     if (!Number.isFinite(at)) return "";
     // The same compact words as the summary ("2 d 5 h"), so one reset reads the same everywhere.
-    return at <= Date.now() ? "reset passed" : `resets in ${untilPrecise(at)}`;
+    if (at <= Date.now()) return "reset passed";
+    return `resets in ${untilPrecise(at)}`;
   });
+  // The one status sentence: a full window, coloured by consequence like the bar.
+  // A stale reading is the last known one, not a block: it keeps "resets in".
+  const atLimit = $derived(used !== null && used >= 100 && !stale && !allowed);
   const age = $derived(stale && used !== null ? readingAge(staleSince) : "");
-  const caption = $derived([cell?.label, early ? "reset early" : "", reset].filter(Boolean).join(" · "));
+  const caption = $derived([cell?.label, early ? "reset early" : "", atLimit ? "" : reset].filter(Boolean).join(" · "));
+  const limitText = $derived(atLimit ? ["At limit", reset.replace(/^resets in /, "back in ")].filter(Boolean).join(" · ") : "");
   const staleCaption = $derived(stale && used !== null ? (age ? `read ${age}` : "last known") : "");
   const tip = $derived(stale || notes.length > 0 || reserve > 0);
   const name = $derived(`${column}${cell?.label ? ` (${cell.label})` : ""} usage of ${accountName}: ${used === null ? "no reading" : `${Math.round(used)}%`}${reset ? `, ${reset}` : ""}${stale ? ", last known reading" : ""}${reserveText ? `, ${reserveText}` : ""}`);
@@ -81,8 +92,8 @@
         </span>
       {/if}
     </span>
-    {#if caption || staleCaption}
-      <span class="text-caption text-muted-foreground max-sm:pl-8">{caption}{#if caption && staleCaption}{" · "}{/if}{#if staleCaption}<span data-testid="usage-stale">{staleCaption}</span>{/if}</span>
+    {#if caption || staleCaption || limitText}
+      <span class="text-caption text-muted-foreground max-sm:pl-8">{caption}{#if limitText}{#if caption}{" · "}{/if}<span class={cn(!calm && "font-medium text-destructive")} data-testid="usage-limit">{limitText}</span>{/if}{#if (caption || limitText) && staleCaption}{" · "}{/if}{#if staleCaption}<span data-testid="usage-stale">{staleCaption}</span>{/if}</span>
     {/if}
   </span>
 {/snippet}

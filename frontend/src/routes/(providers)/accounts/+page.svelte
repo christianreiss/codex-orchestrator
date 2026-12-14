@@ -8,7 +8,13 @@
   import * as Table from "#lib/components/ui/table/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { hostsListQuery } from "#lib/api/hosts.ts";
-  import { accountsApi, accountsKeys, accountsQuery, type ProviderAccount } from "#lib/api/accounts.ts";
+  import { accountsApi, accountsKeys, accountsQuery, paceQuery, type ProviderAccount } from "#lib/api/accounts.ts";
+  import CircleAlert from "@lucide/svelte/icons/circle-alert";
+  import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
+  import { accessDenied } from "#lib/api/access-denied.ts";
+  import { paceEngines } from "#lib/components/accounts/pace.ts";
+  import { accountsVerdict, engineTabState, type PoolFacts } from "#lib/components/accounts/accounts-verdict.ts";
+  import { cn } from "#lib/utils/cn.ts";
   import { authStore } from "#lib/stores/auth.ts";
   import { ENGINE_META, isEngine, type Engine } from "#lib/constants/engines.ts";
   import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
@@ -20,7 +26,7 @@
   import PacePanel from "#lib/components/accounts/PacePanel.svelte";
   import QuotaStops from "#lib/components/accounts/QuotaStops.svelte";
   import {
-    displayName, enginePools, matchesSearch, needsAttention, poolCoveredIds, signInName, sortAccounts, unprovenMoveMessage, verifyOutcome,
+    displayName, enginePools, matchesSearch, needsAttention, poolCoveredIds, poolResets, signInName, sortAccounts, unprovenMoveMessage, verifyOutcome,
   } from "#lib/components/accounts/account-state.ts";
   import { UrlFilters } from "#lib/utils/url-filters.svelte.ts";
   import { loginKeys, loginsApi } from "#lib/api/logins.ts";
@@ -73,6 +79,32 @@
   const covered = $derived(poolCoveredIds(accounts));
   // A full account is the pool working while another account of the engine still has room.
   const calmFor = (account: ProviderAccount) => (pool?.headroom ?? []).some((other) => other.id !== account.id);
+
+  // The tab row is the engine strip (Direction B): each tab says what needs you, whether quota runs
+  // out or the pace word, and the next reset, so the engine in trouble shows before a tab is chosen.
+  const pace = paceQuery();
+  const paced = $derived(new Map(paceEngines(pace.data, $fleet.enabled).map((entry) => [entry.engine, entry.verdict])));
+  const poolsByEngine = $derived(new Map(enginePools(accounts).map((entry) => [entry.engine, entry])));
+  let now = $state(Date.now());
+  $effect(() => {
+    const timer = setInterval(() => { now = Date.now(); }, 60_000);
+    return () => clearInterval(timer);
+  });
+  const facts = (engine: Engine): PoolFacts => {
+    const entry = poolsByEngine.get(engine);
+    const next = entry ? poolResets({ usable: entry.accounts.filter((account) => account.state === "enabled") }, now)[0] : undefined;
+    return {
+      engine, label: ENGINE_META[engine].label, accounts: engineAccounts(engine).length, usable: entry?.usable.length ?? 0,
+      attention: engineAccounts(engine).filter(needsAttention).length, nearQuota: entry?.nearQuota ?? false, pooled: entry?.pooled ?? false,
+      pace: paced.get(engine) ?? null, nextReset: next ? Date.parse(next.at) : null,
+    };
+  };
+  const verdict = $derived(
+    query.data !== undefined
+      ? accountsVerdict({ status: "ok", pools: $fleet.enabled.map(facts) })
+      : query.isError ? accountsVerdict({ status: accessDenied(query.error) ? "denied" : "error" }) : accountsVerdict({ status: "pending" }),
+  );
+  const TAB_TONE = { danger: "text-destructive", warning: "text-warning", muted: "" } as const;
 
   const addDisabled = $derived($fleet.enabled.length === 0);
   const countLabel = $derived(query.data && filtersOn ? `${shown.length} of ${tabAccounts.length}` : "");
@@ -164,7 +196,7 @@
   });
 </script>
 
-<PageShell title="Accounts" description="Subscription accounts shared by the fleet. New sessions use verified accounts that still have quota." width="wide">
+<PageShell title="Accounts" {verdict} width="wide" inlineActions>
   {#snippet actions()}
     {#if canManage}<Button disabled={addDisabled} title={addDisabled ? "Enable an engine under Engines before adding an account." : undefined} onclick={() => (dialog = { kind: "add" })}>Add account</Button>{/if}
   {/snippet}
@@ -185,14 +217,24 @@
     <Tabs.Root value={tab} onValueChange={selectTab} class="flex flex-col gap-4">
       <!-- At 320 px the tabs scroll inside this strip, never the page. -->
       <div class="-m-1 max-w-full overflow-x-auto p-1">
-        <Tabs.List class="w-max justify-start" aria-label="Engines">
+        <Tabs.List class="w-max items-stretch justify-start" aria-label="Engines">
           {#each $fleet.enabled as engine (engine)}
             {@const mine = engineAccounts(engine)}
-            {@const broken = mine.filter(needsAttention).length}
-            <Tabs.Trigger value={engine} class="shrink-0 gap-1.5">
-              {ENGINE_META[engine].label}
-              {#if mine.length}<span class="tabular-nums text-muted-foreground">{mine.length}</span>{/if}
-              {#if broken}<span class="h-1.5 w-1.5 rounded-full bg-destructive" aria-hidden="true"></span><span class="sr-only">, {broken} {broken === 1 ? "needs" : "need"} attention</span>{/if}
+            {@const state = query.data ? engineTabState(facts(engine), now) : null}
+            <Tabs.Trigger value={engine} class="min-h-11 shrink-0 flex-col items-start justify-center gap-0.5 px-3 text-left" data-engine={engine}>
+              <span class="flex items-center gap-1.5">
+                <!-- The dot is the engine's identity (persona colour), never its state. -->
+                <span class={cn("h-2 w-2 shrink-0 rounded-full", ENGINE_META[engine].color)} aria-hidden="true"></span>
+                {ENGINE_META[engine].label}
+                {#if mine.length}<span class="tabular-nums text-muted-foreground">{mine.length}</span>{/if}
+              </span>
+              {#if state && (state.word || state.reset)}
+                <span class="flex items-center gap-1 text-caption font-normal text-muted-foreground" data-testid="engine-tab-state">
+                  {#if state.word}<span class={cn("inline-flex items-center gap-1", TAB_TONE[state.tone], state.tone !== "muted" && "font-medium")}>{#if state.tone === "danger"}<CircleAlert class="h-3 w-3" aria-hidden="true" />{:else if state.tone === "warning"}<TriangleAlert class="h-3 w-3" aria-hidden="true" />{/if}{state.word}</span>{/if}
+                  {#if state.word && state.reset}<span>·</span>{/if}
+                  {#if state.reset}<span class="tabular-nums">{state.reset}</span>{/if}
+                </span>
+              {/if}
             </Tabs.Trigger>
           {/each}
         </Tabs.List>
