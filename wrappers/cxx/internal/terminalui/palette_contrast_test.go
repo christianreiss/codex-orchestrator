@@ -184,8 +184,9 @@ func graphic(glyph string) bool {
 }
 
 type contrastScene struct {
-	name string
-	out  string
+	name    string
+	out     string
+	columns int
 }
 
 func contrastCaps(profile colorprofile.Profile, columns int) Caps {
@@ -202,8 +203,9 @@ func contrastScenes(profile colorprofile.Profile, columns int) []contrastScene {
 	add := func(name string, f func(*bytes.Buffer)) {
 		var b bytes.Buffer
 		f(&b)
-		scenes = append(scenes, contrastScene{fmt.Sprintf("%s @%d", name, columns), b.String()})
+		scenes = append(scenes, contrastScene{fmt.Sprintf("%s @%d", name, columns), b.String(), columns})
 	}
+	long := "Every account in the pool has reached its five-hour limit; the next window opens in forty-one minutes, or switch engines now."
 	for _, pe := range [][2]string{{"cdx", "codex"}, {"clx", "claude"}, {"cgx", "grok"}, {"ckx", "kimi"}} {
 		prefix, engine := pe[0], pe[1]
 		caps := contrastCaps(profile, columns)
@@ -224,6 +226,7 @@ func contrastScenes(profile colorprofile.Profile, columns int) []contrastScene {
 			for _, tone := range []Tone{ToneOK, ToneWarn, ToneFail, ToneDim} {
 				PrintNotice(b, caps, Notice{Prefix: prefix, Topic: TopicQuota, Tone: tone, Message: "Recommend Claude (clx)", Details: []string{"5h window: 97% used"}})
 			}
+			PrintNotice(b, caps, Notice{Prefix: prefix, Topic: TopicAuth, Tone: ToneFail, Message: long, Details: []string{long}})
 			PrintNotice(b, caps, Notice{Prefix: prefix, Topic: TopicStatus, Tone: ToneOK, Message: "agents", Table: [][]string{{"Engine", "Live", "Idle"}, {prefix, "2", "0"}}})
 		})
 		add(prefix+" progress", func(b *bytes.Buffer) {
@@ -236,6 +239,9 @@ func contrastScenes(profile colorprofile.Profile, columns int) []contrastScene {
 			PrintResult(b, c, "Ready.", ToneOK)
 			PrintResult(b, c, "Attention.", ToneWarn)
 			PrintResult(b, c, "Blocked.", ToneFail)
+			PrintResult(b, c, long, ToneFail)
+			PrintHealthRow(b, c, []HealthDot{{Name: "api", Tone: ToneOK}, {Name: "auth", Tone: ToneWarn}, {Name: "runner", Tone: ToneFail},
+				{Name: "mcp", Tone: ToneDim}, {Name: "skills", Tone: ToneOK, Updated: true}, {Name: "agents", Tone: ToneOK}, {Name: "config", Tone: ToneWarn}, {Name: "memory", Tone: ToneOK}})
 		})
 		add(prefix+" quota", func(b *bytes.Buffer) {
 			c := engineCaps(caps, prefix)
@@ -243,6 +249,7 @@ func contrastScenes(profile colorprofile.Profile, columns int) []contrastScene {
 			PrintQuotaRow(b, c, QuotaRow{Label: "weekly", Used: 50, ResetAfter: 48 * time.Hour, WindowDuration: 168 * time.Hour, Stale: true})
 			PrintQuotaReason(b, c, "", "weekly window nearly used", ToneWarn)
 			PrintQuotaReason(b, c, "", "weekly limit reached", ToneFail)
+			PrintQuotaReason(b, c, "", long, ToneWarn)
 		})
 		add(prefix+" updates", func(b *bytes.Buffer) {
 			fmt.Fprintln(b, UpdateComplete(caps, prefix, "wrapper", "0.9.256", true))
@@ -259,7 +266,7 @@ func contrastScenes(profile colorprofile.Profile, columns int) []contrastScene {
 			body := QuotaCompareLines(c, []QuotaCompare{
 				{Label: "cdx", Used: 97, Projected: 130, Window: 5 * time.Hour, ResetIn: time.Hour},
 				{Label: "clx", Used: 20, Window: 5 * time.Hour, ResetIn: 3 * time.Hour, Age: 10 * time.Minute},
-			}, columns-4)
+			}, PromptBodyWidth(c, prefix, TopicQuota))
 			printQuestionHeader(b, c, Question{Prefix: prefix, Topic: TopicQuota, Title: "Switch?", Body: body}, true)
 		})
 		add(prefix+" update run", func(b *bytes.Buffer) {
@@ -327,15 +334,24 @@ func TestCardsAreReadableOnLightAndDarkTerminals(t *testing.T) {
 	for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256, colorprofile.ANSI} {
 		pairs := map[pair]float64{}
 		scenes = scenes[:0]
-		for _, columns := range []int{40, 60, 80, 120} {
+		for _, columns := range []int{32, 40, 60, 80, 120} {
 			scenes = append(scenes, contrastScenes(profile, columns)...)
 		}
 		for _, scene := range scenes {
-			if !strings.Contains(scene.out, "\x1b[") {
+			// Under 40 columns most surfaces fall back to plain text.
+			if scene.columns >= 40 && !strings.Contains(scene.out, "\x1b[") {
 				t.Errorf("%v %s rendered no colour: %q", profile, scene.name, scene.out)
 			}
 			if where := bleed(scene.out, termThemes[0]); where != "" {
 				t.Errorf("%v %s: %s", profile, scene.name, where)
+			}
+			// A painted line wider than the terminal auto-wraps with the
+			// background set, and a scroll fills the new row with it. A
+			// line exactly as wide is reset before its newline.
+			for i, line := range strings.FieldsFunc(scene.out, func(r rune) bool { return r == '\n' || r == '\r' }) {
+				if strings.Contains(line, "\x1b[4") && VisibleWidth(line) > scene.columns {
+					t.Errorf("%v %s: painted line %d is %d cells on a %d-column terminal", profile, scene.name, i+1, VisibleWidth(line), scene.columns)
+				}
 			}
 			for _, theme := range termThemes {
 				worst, at := math.Inf(1), ""

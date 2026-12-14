@@ -38,7 +38,11 @@ func (row QuotaRow) elapsedFraction() (float64, bool) {
 // PrintQuotaRow renders one responsive quota row. Forecast/detail text stays
 // inline when it fits and reflows onto indented continuation lines otherwise.
 func PrintQuotaRow(w io.Writer, caps Caps, row QuotaRow) {
-	fmt.Fprint(w, canvasBlock(caps, strings.Join(formatQuotaLines(caps, row, 80), "\n")+"\n"))
+	width := 80
+	if caps.IsTTY && caps.Columns > 0 {
+		width = min(width, caps.Columns-1)
+	}
+	fmt.Fprint(w, canvasBlock(caps, strings.Join(formatQuotaLines(caps, row, width), "\n")+"\n"))
 }
 
 // formatQuotaLines adapts the graph to the available width. Usage and reset
@@ -219,7 +223,25 @@ func PrintQuotaReason(w io.Writer, caps Caps, sym, text string, tone Tone) {
 			icon = caps.BannerSym.IconFail
 		}
 	}
-	fmt.Fprintln(w, onCanvas(caps, "  "+col+icon+" "+text+caps.Palette.Reset))
+	printToneLines(w, caps, col, icon, text)
+}
+
+// printToneLines prints "  <icon> text" in one colour. A terminal wraps the
+// text under itself so no painted line runs past the edge; pipes and logs
+// keep one record per line.
+func printToneLines(w io.Writer, caps Caps, col, icon, text string) {
+	lead := "  " + icon + " "
+	lines := []string{text}
+	if caps.IsTTY && caps.Columns > 0 {
+		lines = WrapText(text, max(8, caps.Columns-1-VisibleWidth(lead)))
+	}
+	for i, line := range lines {
+		head := strings.Repeat(" ", VisibleWidth(lead))
+		if i == 0 {
+			head = lead
+		}
+		fmt.Fprintln(w, onCanvas(caps, col+head+line+caps.Palette.Reset))
+	}
 }
 
 func clampPct(v int) int {
