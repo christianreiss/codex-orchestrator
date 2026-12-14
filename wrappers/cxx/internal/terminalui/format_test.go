@@ -141,7 +141,7 @@ func TestProjectETA(t *testing.T) {
 
 func TestFormatQuotaLinesHonorProjectionTone(t *testing.T) {
 	caps := Caps{
-		Palette:   Palette{Bold: "\x1b[1m", Dim: "\x1b[2m", Reset: "\x1b[0m", Green: "\x1b[32m", Orange: "\x1b[33m", Red: "\x1b[31m"},
+		Palette:   Palette{Bold: "\x1b[1m", Dim: "\x1b[2m", Reset: "\x1b[0m", Green: "\x1b[32m", Orange: "\x1b[33m", Red: "\x1b[31m", OK: "\x1b[32m", Warn: "\x1b[33m", Fail: "\x1b[31m"},
 		BannerSym: BannerGlyphs{BarFill: "#", BarEmpty: "-"},
 	}
 	for _, tc := range []struct {

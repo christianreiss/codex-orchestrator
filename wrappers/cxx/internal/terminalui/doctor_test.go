@@ -99,6 +99,9 @@ func doctorRendererCaps(columns int) Caps {
 			Yellow: "\x1b[33m",
 			Orange: "\x1b[38;5;208m",
 			Red:    "\x1b[31m",
+			OK:     "\x1b[32m",
+			Warn:   "\x1b[38;5;208m",
+			Fail:   "\x1b[31m",
 		},
 		BannerSym: BannerGlyphs{
 			BoxTL: "╭", BoxTR: "╮", BoxBL: "╰", BoxBR: "╯", BoxH: "─", BoxV: "│",

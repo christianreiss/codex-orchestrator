@@ -70,7 +70,7 @@ func FormatNotice(caps Caps, n Notice) string {
 	if noticePlain(caps) {
 		return formatPlainNotice(caps, prefix, n) + formatNoticeTable(caps, n.Table)
 	}
-	return formatRichNotice(caps, prefix, n) + formatNoticeTable(caps, n.Table)
+	return canvasBlock(caps, formatRichNotice(caps, prefix, n)+formatNoticeTable(caps, n.Table))
 }
 
 // Table cells are sanitized before alignment. Unlike prose details, table

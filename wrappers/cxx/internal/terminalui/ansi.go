@@ -55,7 +55,14 @@ type Palette struct {
 	Blue          string
 	Magenta       string
 	Red           string
-	ClearLine     string
+	// Status colours (success, warning, failure, information) come from the
+	// console's dark design tokens and are drawn on the canvas only. The
+	// hues above stay persona accents (Green is also an accent theme).
+	OK        string
+	Warn      string
+	Fail      string
+	Info      string
+	ClearLine string
 }
 
 // Caps describes terminal capabilities relevant to rendering.
@@ -217,6 +224,21 @@ const (
 	hexMuted   = "#8B90A5"
 )
 
+// Status tokens, converted from the console's dark theme
+// (frontend/src/lib/styles/tokens.css) so the terminal and the console say
+// "warning" in the same colour. They are drawn on the card canvas, which is
+// the console's dark surface, never on the terminal's own background.
+const (
+	hexStatusOK   = "#2FC666" // .dark --success     142 62% 48%
+	hexStatusWarn = "#FABD42" // .dark --warning      40 95% 62%
+	hexStatusFail = "#ED7878" // .dark --destructive   0 76% 70%
+	hexStatusInfo = "#61A6FA" // .dark --info        213 94% 68%
+
+	// hexPromptMuted is the one grey that reads at 4.5:1 on white and on
+	// black, for prompt text drawn on the terminal's own background.
+	hexPromptMuted = "#767676"
+)
+
 // Exported design tokens for renderers that blend colours per cell, such as
 // the launchpad's nebula. richPalette draws from the same values.
 const (
@@ -260,6 +282,9 @@ func colourProfile() colorprofile.Profile {
 }
 
 func richPalette(p colorprofile.Profile) Palette {
+	if p <= colorprofile.ANSI {
+		return ansi16Palette()
+	}
 	fg := func(hex string) string { return sgrForeground(p, lipgloss.Color(hex)) }
 	bg := func(hex string) string { return ansi.Style{}.BackgroundColor(p.Convert(lipgloss.Color(hex))).String() }
 	return Palette{
@@ -279,6 +304,30 @@ func richPalette(p colorprofile.Profile) Palette {
 		Blue:      fg(hexBlue),
 		Magenta:   fg(hexMagenta),
 		Red:       fg(hexRed),
+		OK:        fg(hexStatusOK),
+		Warn:      fg(hexStatusWarn),
+		Fail:      fg(hexStatusFail),
+		Info:      fg(hexStatusInfo),
+		ClearLine: "\033[K",
+	}
+}
+
+// ansi16Palette names the 16-colour slots directly. Converting the 24-bit
+// tokens picks the nearest slot of xterm's default table, which turned the
+// card text and the muted grey into blues that are unreadable on the black
+// canvas. The terminal's theme decides the exact colours of these slots;
+// bright slots on black are the readable pairing in common themes.
+func ansi16Palette() Palette {
+	sgr := func(n string) string { return "\033[" + n + "m" }
+	return Palette{
+		Canvas: sgr("40"), Shadow: sgr("30"),
+		Surface: sgr("40"), SurfaceActive: sgr("44"),
+		Text: sgr("97"), Border: sgr("90"),
+		Bold: "\033[1m", Dim: sgr("37"), Reset: "\033[0m",
+		Green: sgr("92"), Yellow: sgr("93"), Orange: sgr("91"), Pink: sgr("95"),
+		Violet: sgr("95"), Cyan: sgr("96"), Amber: sgr("93"), Blue: sgr("94"),
+		Magenta: sgr("95"), Red: sgr("91"),
+		OK: sgr("92"), Warn: sgr("93"), Fail: sgr("91"), Info: sgr("96"),
 		ClearLine: "\033[K",
 	}
 }

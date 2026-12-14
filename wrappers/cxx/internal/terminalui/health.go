@@ -39,16 +39,16 @@ func PrintHealthRow(w io.Writer, caps Caps, dots []HealthDot) {
 	if len(pieces) == 0 {
 		return
 	}
-	fmt.Fprintln(w, "  "+strings.Join(pieces, "  "))
+	fmt.Fprintln(w, onCanvas(caps, "  "+strings.Join(pieces, "  ")))
 }
 
 func buildDot(caps Caps, d HealthDot) string {
-	col := caps.Palette.Green + caps.Palette.Bold
+	col := caps.Palette.OK + caps.Palette.Bold
 	switch d.Tone {
 	case ToneWarn:
-		col = caps.Palette.Yellow + caps.Palette.Bold
+		col = caps.Palette.Warn + caps.Palette.Bold
 	case ToneFail:
-		col = caps.Palette.Red + caps.Palette.Bold
+		col = caps.Palette.Fail + caps.Palette.Bold
 	case ToneDim:
 		col = caps.Palette.Dim
 	}
@@ -74,12 +74,12 @@ func PrintResult(w io.Writer, caps Caps, label string, tone Tone) {
 	if label == "" {
 		return
 	}
-	col := caps.Palette.Green + caps.Palette.Bold
+	col := caps.Palette.OK + caps.Palette.Bold
 	switch tone {
 	case ToneWarn:
-		col = caps.Palette.Yellow + caps.Palette.Bold
+		col = caps.Palette.Warn + caps.Palette.Bold
 	case ToneFail:
-		col = caps.Palette.Red + caps.Palette.Bold
+		col = caps.Palette.Fail + caps.Palette.Bold
 	}
-	fmt.Fprintln(w, "  "+col+toneSymbol(caps, tone, false)+" "+CleanInline(label)+caps.Palette.Reset)
+	fmt.Fprintln(w, onCanvas(caps, "  "+col+toneSymbol(caps, tone, false)+" "+CleanInline(label)+caps.Palette.Reset))
 }

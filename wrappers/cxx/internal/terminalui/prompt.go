@@ -120,7 +120,7 @@ func lineOptions(caps Caps, prefix string, options []Option, def string) string 
 			lines = append(lines, WrapText(line, width)...)
 			continue
 		}
-		lines = append(lines, line)
+		lines = append(lines, onCanvas(caps, line))
 	}
 	return strings.Join(lines, "\n") + " "
 }
@@ -139,17 +139,16 @@ func lineConfirm(caps Caps, q Question) string {
 	tone := questionTone(q)
 	lead := noticeGlyph(caps, tone) + " "
 	lines := WrapText(inlineFor(caps, q.Title)+" "+choice+":", width-VisibleWidth(lead))
-	var b strings.Builder
+	out := make([]string, len(lines))
 	for i, line := range lines {
+		head := strings.Repeat(" ", VisibleWidth(lead))
 		if i == 0 {
-			b.WriteString(tonePalette(caps, tone) + lead + p.Reset)
-		} else {
-			b.WriteString("\n" + strings.Repeat(" ", VisibleWidth(lead)))
+			head = tonePalette(caps, tone) + lead + p.Reset
 		}
 		line = strings.Replace(line, choice+":", p.Dim+choice+p.Reset+":", 1)
-		b.WriteString(p.Bold + line + p.Reset)
+		out[i] = onCanvas(caps, head+p.Bold+line+p.Reset)
 	}
-	return b.String() + " "
+	return strings.Join(out, "\n") + " "
 }
 
 // promptWidth leaves one cell for the cursor after the trailing space. Unlike
@@ -181,9 +180,11 @@ func printQuestionHeader(out io.Writer, caps Caps, q Question, titleInNotice boo
 		if len(q.Body) > 0 && !noticePlain(caps) {
 			PrintNotice(out, caps, Notice{Prefix: q.Prefix, Topic: q.Topic, Tone: questionTone(q), Message: q.Title})
 			pad := strings.Repeat(" ", noticeIndent(caps, q.Prefix, q.Topic))
+			var body strings.Builder
 			for _, line := range q.Body {
-				fmt.Fprintln(out, pad+line)
+				body.WriteString(pad + line + "\n")
 			}
+			fmt.Fprint(out, canvasBlock(caps, body.String()))
 			return
 		}
 		PrintNotice(out, caps, Notice{Prefix: q.Prefix, Topic: q.Topic, Tone: questionTone(q), Message: q.Title, Details: q.Details})
@@ -272,7 +273,9 @@ func selectRich(ctx context.Context, caps Caps, in io.Reader, out io.Writer, q Q
 	}
 	description := strings.Join(cleanDetails(q.Details), "\n")
 	if len(q.Body) > 0 {
-		description = strings.Join(q.Body, "\n")
+		// Body lines carry status colours; like every coloured line they
+		// sit on the canvas, not on the terminal's unknown background.
+		description = strings.TrimSuffix(canvasBlock(caps, strings.Join(q.Body, "\n")+"\n"), "\n")
 	}
 	field := huh.NewSelect[string]().
 		Title(richQuestionTitle(caps, q)).
@@ -413,6 +416,13 @@ func cleanDetails(details []string) []string {
 // promptTheme maps the wrapper design tokens onto huh so a prompt reads as
 // part of the same product as the boot card: engine accent for focus, muted
 // descriptions, and the shared green/red for the confirm buttons.
+//
+// huh never learns the terminal background (it does not ask, and asking
+// could leave a late reply in the engine's input), so its isDark is always
+// false. Every style therefore has to read on a white and on a black
+// terminal: ink is the terminal's own foreground, muted text is a mid grey
+// that passes on both, and accent or status colour only ever appears as a
+// chip behind dark text.
 func promptTheme(caps Caps, prefix string) huh.Theme {
 	accentHex := hexOrange
 	switch {
@@ -428,22 +438,22 @@ func promptTheme(caps Caps, prefix string) huh.Theme {
 	return huh.ThemeFunc(func(isDark bool) *huh.Styles {
 		t := huh.ThemeBase(isDark)
 		accent := lipgloss.Color(accentHex)
-		muted := lipgloss.Color(hexMuted)
-		ink := lipgloss.LightDark(isDark)(lipgloss.Color("#1F2330"), lipgloss.Color("#E6E8F0"))
-		chip := lipgloss.LightDark(isDark)(lipgloss.Color("#E6E8F0"), lipgloss.Color("#2A2E3B"))
+		muted := lipgloss.Color(hexPromptMuted)
 		onAccent := lipgloss.Color("#101218")
+		chipInk, chip := lipgloss.Color("#1F2330"), lipgloss.Color("#E6E8F0")
+		fail := lipgloss.Color(hexStatusFail)
 
 		t.Focused.Base = t.Focused.Base.BorderForeground(accent)
 		t.Focused.Card = t.Focused.Base
-		t.Focused.Title = lipgloss.NewStyle().Foreground(ink).Bold(true)
+		t.Focused.Title = lipgloss.NewStyle().Bold(true)
 		t.Focused.Description = lipgloss.NewStyle().Foreground(muted)
-		t.Focused.SelectSelector = lipgloss.NewStyle().Foreground(accent).SetString("❯ ")
-		t.Focused.Option = lipgloss.NewStyle().Foreground(ink)
-		t.Focused.SelectedOption = lipgloss.NewStyle().Foreground(accent).Bold(true)
-		t.Focused.ErrorIndicator = t.Focused.ErrorIndicator.Foreground(lipgloss.Color(hexRed))
-		t.Focused.ErrorMessage = t.Focused.ErrorMessage.Foreground(lipgloss.Color(hexRed))
+		t.Focused.SelectSelector = lipgloss.NewStyle().Foreground(onAccent).Background(accent).SetString("❯").MarginRight(1)
+		t.Focused.Option = lipgloss.NewStyle()
+		t.Focused.SelectedOption = lipgloss.NewStyle().Foreground(onAccent).Background(accent).Bold(true)
+		t.Focused.ErrorIndicator = t.Focused.ErrorIndicator.Foreground(onAccent).Background(fail)
+		t.Focused.ErrorMessage = t.Focused.ErrorMessage.Foreground(onAccent).Background(fail)
 		t.Focused.FocusedButton = t.Focused.FocusedButton.Foreground(onAccent).Background(accent).Bold(true)
-		t.Focused.BlurredButton = t.Focused.BlurredButton.Foreground(ink).Background(chip)
+		t.Focused.BlurredButton = t.Focused.BlurredButton.Foreground(chipInk).Background(chip)
 		t.Focused.Next = t.Focused.FocusedButton
 
 		t.Blurred = t.Focused
@@ -452,8 +462,8 @@ func promptTheme(caps Caps, prefix string) huh.Theme {
 		t.Group.Title = t.Focused.Title
 		t.Group.Description = t.Focused.Description
 		t.Help.ShortKey = lipgloss.NewStyle().Foreground(muted)
-		t.Help.ShortDesc = lipgloss.NewStyle().Foreground(muted).Faint(true)
-		t.Help.ShortSeparator = lipgloss.NewStyle().Foreground(muted).Faint(true)
+		t.Help.ShortDesc = lipgloss.NewStyle().Foreground(muted)
+		t.Help.ShortSeparator = lipgloss.NewStyle().Foreground(muted)
 		return t
 	})
 }

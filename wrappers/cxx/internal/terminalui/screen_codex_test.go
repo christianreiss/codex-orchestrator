@@ -101,7 +101,7 @@ func TestCompactScreenAndFooterRespectDetectedWidths(t *testing.T) {
 		t.Run(fmt.Sprintf("width_%d", width), func(t *testing.T) {
 			caps := screenCaps(width)
 			caps.Dumb, caps.UTF8 = true, false // a dumb terminal display wraps to its width; pipes never wrap (FR-40)
-			caps.Palette = Palette{Bold: "\x1b[1m", Reset: "\x1b[0m", Red: "\x1b[31m"}
+			caps.Palette = Palette{Bold: "\x1b[1m", Reset: "\x1b[0m", Red: "\x1b[31m", Fail: "\x1b[31m"}
 			input := ScreenInput{
 				HostFQDN:      strings.Repeat("very-long-host-", 8) + "é.example",
 				EngineVersion: strings.Repeat("0.144.1-long-", 5), WrapperVersion: "0.6.44",

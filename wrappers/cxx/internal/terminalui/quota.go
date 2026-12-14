@@ -38,9 +38,7 @@ func (row QuotaRow) elapsedFraction() (float64, bool) {
 // PrintQuotaRow renders one responsive quota row. Forecast/detail text stays
 // inline when it fits and reflows onto indented continuation lines otherwise.
 func PrintQuotaRow(w io.Writer, caps Caps, row QuotaRow) {
-	for _, line := range formatQuotaLines(caps, row, 80) {
-		fmt.Fprintln(w, line)
-	}
+	fmt.Fprint(w, canvasBlock(caps, strings.Join(formatQuotaLines(caps, row, 80), "\n")+"\n"))
 }
 
 // formatQuotaLines adapts the graph to the available width. Usage and reset
@@ -68,10 +66,9 @@ func formatQuotaLines(caps Caps, row QuotaRow, width int) []string {
 	tone := classifyPct(row.Used, row.WarnAtPct, row.BlockAtPct)
 	if row.Stale {
 		tone = ToneDim
-		caps.Palette.Green = caps.Palette.Dim
-		caps.Palette.Yellow = caps.Palette.Dim
-		caps.Palette.Orange = caps.Palette.Dim
-		caps.Palette.Red = caps.Palette.Dim
+		caps.Palette.OK = caps.Palette.Dim
+		caps.Palette.Warn = caps.Palette.Dim
+		caps.Palette.Fail = caps.Palette.Dim
 		caps.Palette.Bold = ""
 	}
 	pctCol := tonePalette(caps, tone)
@@ -222,7 +219,7 @@ func PrintQuotaReason(w io.Writer, caps Caps, sym, text string, tone Tone) {
 			icon = caps.BannerSym.IconFail
 		}
 	}
-	fmt.Fprintln(w, "  "+col+icon+" "+text+caps.Palette.Reset)
+	fmt.Fprintln(w, onCanvas(caps, "  "+col+icon+" "+text+caps.Palette.Reset))
 }
 
 func clampPct(v int) int {
@@ -254,13 +251,13 @@ func classifyPct(pct, warn, block int) Tone {
 func tonePalette(caps Caps, tone Tone) string {
 	switch tone {
 	case ToneWarn:
-		return caps.Palette.Orange + caps.Palette.Bold
+		return caps.Palette.Warn + caps.Palette.Bold
 	case ToneFail:
-		return caps.Palette.Red + caps.Palette.Bold
+		return caps.Palette.Fail + caps.Palette.Bold
 	case ToneDim:
 		return caps.Palette.Dim
 	default:
-		return caps.Palette.Green + caps.Palette.Bold
+		return caps.Palette.OK + caps.Palette.Bold
 	}
 }
 

@@ -9,7 +9,7 @@ import (
 
 func TestPacedQuotaBar(t *testing.T) {
 	caps := barCaps()
-	caps.Palette = Palette{Green: "\x1b[32m", Orange: "\x1b[33m", Red: "\x1b[31m", Reset: "\x1b[0m"}
+	caps.Palette = Palette{Green: "\x1b[32m", Orange: "\x1b[33m", Red: "\x1b[31m", Reset: "\x1b[0m", OK: "\x1b[32m", Warn: "\x1b[33m", Fail: "\x1b[31m"}
 	for _, tc := range []struct {
 		name                     string
 		used                     int

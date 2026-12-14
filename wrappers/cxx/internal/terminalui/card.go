@@ -82,13 +82,13 @@ func (c card) bottom() {
 // shadeFrame writes the buffered rows inside a glowing frame.
 func (c card) shadeFrame() {
 	g := c.caps.BannerSym
-	fmt.Fprintln(c.w, c.neb.edge(g.BoxTL, g.BoxH, g.BoxTR, c.width, true))
+	fmt.Fprintln(c.w, onCanvas(c.caps, c.neb.edge(g.BoxTL, g.BoxH, g.BoxTR, c.width, true)))
 	rows := *c.rows
 	for y, content := range rows {
 		left, right := c.neb.sides(y, len(rows))
-		fmt.Fprintln(c.w, paint(left, g.BoxV)+" "+content+" "+paint(right, g.BoxV))
+		fmt.Fprintln(c.w, onCanvas(c.caps, paint(left, g.BoxV)+" "+content+" "+paint(right, g.BoxV)))
 	}
-	fmt.Fprintln(c.w, c.neb.edge(g.BoxBL, g.BoxH, g.BoxBR, c.width, false))
+	fmt.Fprintln(c.w, onCanvas(c.caps, c.neb.edge(g.BoxBL, g.BoxH, g.BoxBR, c.width, false)))
 }
 
 func (c card) edge(left, right string) {
@@ -98,7 +98,7 @@ func (c card) edge(left, right string) {
 	if c.width-2 < accentWidth {
 		accentWidth = c.width - 2
 	}
-	fmt.Fprintln(c.w, c.caps.BannerColor()+left+strings.Repeat(c.caps.BannerSym.BoxH, accentWidth)+r+p+strings.Repeat(c.caps.BannerSym.BoxH, c.width-2-accentWidth)+right+r)
+	fmt.Fprintln(c.w, onCanvas(c.caps, c.caps.BannerColor()+left+strings.Repeat(c.caps.BannerSym.BoxH, accentWidth)+r+p+strings.Repeat(c.caps.BannerSym.BoxH, c.width-2-accentWidth)+right+r))
 }
 
 func (c card) divider(label string) {
@@ -127,7 +127,7 @@ func (c card) line(content string) {
 	}
 	p := c.caps.Palette.Dim
 	r := c.caps.Palette.Reset
-	fmt.Fprintln(c.w, p+c.caps.BannerSym.BoxV+r+" "+content+" "+p+c.caps.BannerSym.BoxV+r)
+	fmt.Fprintln(c.w, onCanvas(c.caps, p+c.caps.BannerSym.BoxV+r+" "+content+" "+p+c.caps.BannerSym.BoxV+r))
 }
 
 func fitStyled(s string, width int, caps Caps) string {

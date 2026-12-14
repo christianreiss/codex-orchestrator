@@ -1046,9 +1046,20 @@ lines hanging under the message. Topics are a fixed vocabulary (`auth`,
 `--minimal` keep the greppable plain form `cdx quota: message` on one physical
 line per record (details indented two spaces), so paths and tokens survive
 grep and copy/paste. The colour palette is authored as 24-bit design tokens and
-downsampled to the terminal's advertised depth (truecolor, 256 or 16 colours);
+downsampled to the terminal's advertised depth (truecolor, 256 colours; 16-colour
+terminals get fixed bright slots on black, whose exact colours their theme decides);
 whether colour is used at all is decided only by TTY, `TERM`, `NO_COLOR`
-and `--minimal`. `--version` output is identical for `cxx`, `cdx`, `clx`, `cgx` and `ckx`
+and `--minimal`. The wrapper never asks the terminal for its background colour.
+Instead every coloured line (cards, notices, progress, health, quota and update
+rows, line-mode prompts, the launchpad) paints the dark card canvas
+(`#0B0E14`) behind itself, so output reads the same on a white and on a black
+terminal; each painted line ends with a full reset, so the canvas never leaks
+past a line end or an erase. Status colours (success, warning, failure) are the
+console's dark-theme tokens and pass WCAG AA (4.5:1) on that canvas, as do the
+persona accents. Arrow-key menus draw on the terminal's own background: their
+text uses the terminal's foreground or a mid grey (`#767676`), and accent or
+failure colour appears only as a chip behind dark text. Plain output carries no
+escape sequence at all. `--version` output is identical for `cxx`, `cdx`, `clx`, `cgx` and `ckx`
 and stays plain text.
 
 Interactive questions (quota provider choice, “new session” confirmation,

@@ -452,6 +452,10 @@ doctor, cron/peer-update output, startup, and the exit footer. For upstream help
 passthrough, the wrapper consumes that presentation flag before executing
 Claude's supported help argv.
 
+Colour follows the same rules as cdx: every coloured line paints the dark card
+canvas behind itself and reads the same on white and black terminals, and the
+terminal is never asked for its background colour.
+
 Wrapper messages and interactive questions follow the shared
 notice and prompt grammar described in
 [interface-cdx.md → Terminal presentation](interface-cdx.md#terminal-presentation)

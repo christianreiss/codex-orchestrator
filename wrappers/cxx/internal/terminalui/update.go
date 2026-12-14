@@ -27,7 +27,7 @@ func UpdateComplete(caps Caps, engine, component, version string, restarting boo
 	if restarting {
 		status += updateText(caps, ", restarting…", ", restarting...")
 	}
-	return formatUpdate(caps, caps.Palette.Green+caps.Palette.Bold, updateGlyph(caps, "✓", "OK"), engine, component, normalizedVersion(version), status)
+	return formatUpdate(caps, caps.Palette.OK+caps.Palette.Bold, updateGlyph(caps, "✓", "OK"), engine, component, normalizedVersion(version), status)
 }
 
 // UpdateFailure renders an update failure without leaking ANSI escapes into
@@ -43,7 +43,7 @@ func UpdateFailure(caps Caps, engine, component, version string, err error) stri
 		}
 		status += ": " + err.Error()
 	}
-	return formatUpdate(caps, caps.Palette.Red+caps.Palette.Bold, updateGlyph(caps, "✗", "FAIL"), engine, component, normalizedVersion(version), status)
+	return formatUpdate(caps, caps.Palette.Fail+caps.Palette.Bold, updateGlyph(caps, "✗", "FAIL"), engine, component, normalizedVersion(version), status)
 }
 
 func formatUpdate(caps Caps, color, glyph, engine, component, version, status string) string {
@@ -86,7 +86,7 @@ func formatUpdate(caps Caps, color, glyph, engine, component, version, status st
 		columns = 80
 	}
 	if VisibleWidth(line) <= columns {
-		return line
+		return onCanvas(caps, line)
 	}
 	// On narrow terminals the outcome is more important than version
 	// metadata. Move it directly behind the glyph before truncation so
@@ -98,7 +98,7 @@ func formatUpdate(caps Caps, color, glyph, engine, component, version, status st
 	truncateCaps.Dumb = updateASCII(caps)
 	plain := TruncateText(StripANSI(line), columns, truncateCaps)
 	if color != "" {
-		return color + plain + reset
+		return onCanvas(caps, color+plain+reset)
 	}
 	return plain
 }

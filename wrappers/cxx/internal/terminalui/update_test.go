@@ -12,6 +12,9 @@ func TestUpdateLinesAreUniformAndColoured(t *testing.T) {
 		Palette: Palette{
 			Bold: "\033[1m", Dim: "\033[2m", Reset: "\033[0m",
 			Orange: "\033[38;5;208m", Green: "\033[32m", Red: "\033[31m",
+			OK:   "\033[32m",
+			Warn: "\033[38;5;208m",
+			Fail: "\033[31m",
 		},
 	}
 	cases := []struct {
@@ -47,7 +50,7 @@ func TestUpdateLinesUseAsciiInDumbTerminals(t *testing.T) {
 func TestUpdateLinesUseBoundedAsciiWhenRedirected(t *testing.T) {
 	caps := Caps{
 		UTF8: true, Columns: 48,
-		Palette: Palette{Bold: "\033[1m", Dim: "\033[2m", Reset: "\033[0m", Red: "\033[31m"},
+		Palette: Palette{Bold: "\033[1m", Dim: "\033[2m", Reset: "\033[0m", Red: "\033[31m", Fail: "\033[31m"},
 	}
 	line := UpdateFailure(caps, "cdx", "wrapper", "0.6.44", errors.New(strings.Repeat("broken ", 20)))
 	if strings.Contains(line, "\x1b") || strings.ContainsAny(line, "✗…") {

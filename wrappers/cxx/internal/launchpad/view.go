@@ -95,7 +95,7 @@ func (p *picker) render() string {
 		for _, line := range footer {
 			add(indent, line)
 		}
-		return strings.Repeat("\n", top) + strings.Join(lines, "\n")
+		return strings.Repeat("\n", top) + strings.Join(p.onCanvas(lines), "\n")
 	}
 
 	hub, nodeCol, hubWidth := p.hub()
@@ -121,7 +121,7 @@ func (p *picker) render() string {
 	for _, line := range footer {
 		add(indent, line)
 	}
-	return strings.Repeat("\n", top) + strings.Join(lines, "\n")
+	return strings.Repeat("\n", top) + strings.Join(p.onCanvas(lines), "\n")
 }
 
 func (p *picker) centre(width int) int {

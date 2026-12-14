@@ -138,7 +138,7 @@ func (r *UpdateRow) line(glyph, status string) string {
 	version := ansi.Truncate(inlineFor(r.caps, r.version), versionWidth, tail)
 	line := fmt.Sprintf("%s %-7s %-*s %s", glyph, inlineFor(r.caps, r.label), versionWidth, version, inlineFor(r.caps, status))
 	line = ansi.Truncate(line, max(1, r.caps.Columns-1), tail)
-	return r.caps.BannerColor() + line + r.caps.Palette.Reset
+	return onCanvas(r.caps, r.caps.BannerColor()+line+r.caps.Palette.Reset)
 }
 
 func (r *UpdateRow) Finish(tone Tone, version, status string) {

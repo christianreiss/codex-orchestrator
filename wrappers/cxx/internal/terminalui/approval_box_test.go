@@ -21,7 +21,7 @@ func (*resolvingApprovalChecker) CheckAuthStatus(context.Context) (string, strin
 }
 
 func TestPlainApprovalIsPortableForMinimalAndNoColor(t *testing.T) {
-	rich := Caps{IsTTY: true, UTF8: true, Columns: 48, Palette: Palette{Red: "\x1b[31m", Reset: "\x1b[0m"}}
+	rich := Caps{IsTTY: true, UTF8: true, Columns: 48, Palette: Palette{Red: "\x1b[31m", Reset: "\x1b[0m", Fail: "\x1b[31m"}}
 	if !usePlainApproval(rich, true) || !usePlainApproval(Caps{IsTTY: true, NoColor: true}, false) || usePlainApproval(rich, false) {
 		t.Fatal("plain approval selection does not honor minimal/NO_COLOR")
 	}
