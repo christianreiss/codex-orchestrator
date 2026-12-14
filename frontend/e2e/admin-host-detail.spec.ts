@@ -77,11 +77,12 @@ test('page order: problems first, then engines and access, Advanced collapsed, D
   expect((await page.locator('main').getByRole('heading', { level: 2 }).allTextContents()).slice(0, 6)).toEqual(['Needs attention', 'Engines', 'Access', 'Agent instructions', 'Secret scope', 'Delete host']);
   await expect(advanced(page)).not.toHaveAttribute('open', '');
   await expect(page.getByRole('heading', { name: 'Remote sessions', exact: true })).toBeHidden();
-  // Grok is switched off fleet-wide in the fixture: that is information with a link to Engines, not a failure.
-  await expect(page.getByRole('listitem').filter({ hasText: 'Grok is switched off fleet-wide' })).toBeVisible();
+  // Grok is switched off fleet-wide in the fixture: plain information in the Engines section, not a call to action.
+  await expect(page.getByRole('list', { name: 'Engine and version details' }).getByRole('listitem').filter({ hasText: 'Grok is switched off fleet-wide' })).toBeVisible();
+  await expect(page.getByText('Nothing needs attention.')).toBeVisible();
 });
 
-test('Needs attention reads engine readiness from the detail answer, not a compare with the fleet latest', async ({ page }) => {
+test('Engines reads readiness from the detail answer, not a compare with the fleet latest, and never as a warning', async ({ page }) => {
   const { host } = await fixture(page);
   const ready = (cli: string) => ({ state: 'ready', reasons: [], cli_version: cli, cli_target: cli, wrapper_version: '0.9.40', wrapper_target: '0.9.40' });
   // The detail answer carries readiness like the list (N-70). Claude is pinned to 2.3.4 while the
@@ -96,20 +97,22 @@ test('Needs attention reads engine readiness from the detail answer, not a compa
     overview: { versions: { client_version: '1.3.0', claude_version: '2.9.9', grok_version: '1.0.50', kimi_version: null } },
   } } }));
   await page.goto('/admin/hosts/1');
-  const attention = page.getByRole('list', { name: 'Problems on this host' });
-  await expect(attention.getByRole('listitem').filter({ hasText: 'Codex CLI is not at the target version' })).toBeVisible();
-  await expect(attention).not.toContainText('Claude is on');
-  await expect(attention).not.toContainText('the fleet is on');
+  const details = page.getByRole('list', { name: 'Engine and version details' });
+  await expect(details.getByRole('listitem').filter({ hasText: 'Codex CLI is not at the target version' })).toBeVisible();
+  await expect(details).not.toContainText('Claude is on');
+  await expect(details).not.toContainText('the fleet is on');
+  // Version drift repairs itself: it is information, so Needs attention stays empty.
+  await expect(page.getByText('Nothing needs attention.')).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Needs attention on this host' })).toHaveCount(0);
 });
 
-test('Fix on a host without credentials produces the install command', async ({ page }) => {
+test('a host without credentials shows plain information, and the header button produces the install command', async ({ page }) => {
   const { writes } = await fixture(page, false, true, false, false);
   await page.goto('/admin/hosts/1');
-  const item = page.getByRole('listitem').filter({ hasText: 'No credentials received yet' });
-  await expect(item).toBeVisible();
-  // cxx seeds credentials itself on its next run: shown, but never counted as needing attention.
-  await expect(item).toHaveAttribute('data-tone', 'info');
-  await item.getByRole('button', { name: /^Fix/ }).click();
+  // cxx seeds credentials itself on its next run: information in Engines, never a call to action.
+  await expect(page.getByRole('list', { name: 'Engine and version details' }).getByRole('listitem').filter({ hasText: 'No credentials received yet' })).toBeVisible();
+  await expect(page.getByText('Nothing needs attention.')).toBeVisible();
+  await page.getByRole('button', { name: 'Get install command' }).click();
   await expect(page.getByRole('dialog')).toContainText('Install command');
   await expect(page.getByLabel('Command', { exact: true })).toHaveValue(/install\/t/);
   expect(writes.some(w => w.path === '/admin/hosts/1/installer')).toBe(true);
@@ -124,16 +127,16 @@ test('a host that was never installed reads "Not installed yet", not Offline, an
   const pill = page.locator('main').getByText('Not installed yet', { exact: true });
   await expect(pill).toBeVisible();
   await expect(page.locator('main').getByText('Offline', { exact: true })).toHaveCount(0);
-  const item = page.getByRole('listitem').filter({ hasText: 'Run the install command on the machine' });
-  await expect(item).toHaveAttribute('data-tone', 'info');
+  const item = page.getByRole('list', { name: 'Needs attention on this host' }).getByRole('listitem').filter({ hasText: 'Run the install command on the machine' });
+  await expect(item).toBeVisible();
   // One next step, not a second line about credentials the install will deliver.
-  await expect(page.getByRole('list', { name: 'Problems on this host' })).not.toContainText('No credentials received yet');
-  await item.getByRole('button', { name: /^Fix/ }).click();
+  await expect(page.getByRole('list', { name: 'Engine and version details' })).not.toContainText('No credentials received yet');
+  await item.getByRole('button', { name: /^Install command/ }).click();
   await expect(page.getByRole('dialog')).toContainText('Install command');
   expect(writes.some(w => w.path === '/admin/hosts/1/installer')).toBe(true);
 });
 
-test('a host that was seen and is gone is Offline, as a warning', async ({ page }) => {
+test('a host that was seen and is gone is Offline in its status, and needs no attention', async ({ page }) => {
   const { host } = await fixture(page);
   const seen = new Date(Date.now() - 3 * 3_600_000).toISOString();
   await page.route('**/admin/hosts/1/detail', route => route.fulfill({ json: { status: 'ok', data: {
@@ -142,7 +145,19 @@ test('a host that was seen and is gone is Offline, as a warning', async ({ page 
   await page.goto('/admin/hosts/1');
   await expect(page.locator('main').getByText('Offline', { exact: true })).toBeVisible();
   await expect(page.locator('main').getByText('Not installed yet')).toHaveCount(0);
-  await expect(page.getByRole('listitem').filter({ hasText: /Offline, last contact/ })).toHaveAttribute('data-tone', 'warning');
+  // The status pill and last contact say it; the host repairs itself when it returns.
+  await expect(page.getByText('Nothing needs attention.')).toBeVisible();
+  await expect(page.getByText('Offline, last contact')).toHaveCount(0);
+});
+
+test('an open temporary-access window is not a warning; it is closed from the Access section', async ({ page }) => {
+  const { host } = await fixture(page);
+  const until = new Date(Date.now() + 20 * 60_000).toISOString();
+  await page.route('**/admin/hosts/1/detail', route => route.fulfill({ json: { status: 'ok', data: { host: { ...host, secure: false, insecure_enabled_until: until } } } }));
+  await page.goto('/admin/hosts/1');
+  await expect(page.getByText('Nothing needs attention.')).toBeVisible();
+  await expect(page.getByText('Temporary access is open until')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Close now' })).toBeVisible();
 });
 
 test('the header action and the Fix share one install-command dialog', async ({ page }) => {

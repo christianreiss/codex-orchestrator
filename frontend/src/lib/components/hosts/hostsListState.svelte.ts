@@ -65,19 +65,17 @@ export class HostsListState {
   now = $state(Date.now());
   readonly #hosts: () => HostListItem[];
   readonly #pending: () => ReadonlySet<number>;
-  readonly #disabled: () => readonly string[];
 
   search = $state(page.url.searchParams.get("q") ?? "");
   #query = $state((page.url.searchParams.get("q") ?? "").trim().toLowerCase());
 
-  constructor(hosts: () => HostListItem[], pending: () => ReadonlySet<number>, disabled: () => readonly string[]) {
+  constructor(hosts: () => HostListItem[], pending: () => ReadonlySet<number>) {
     $effect(() => {
       const timer = setInterval(() => { this.now = Date.now(); }, 1000);
       return () => clearInterval(timer);
     });
     this.#hosts = hosts;
     this.#pending = pending;
-    this.#disabled = disabled;
     $effect(() => {
       const value = this.search.trim().toLowerCase();
       const timer = setTimeout(() => {
@@ -112,9 +110,8 @@ export class HostsListState {
   /** Every host with its attention items, unfiltered. */
   all = $derived.by<HostRow[]>(() => {
     const pending = this.#pending();
-    const disabled = this.#disabled();
     return this.#hosts().map((host) => {
-      const items = hostAttention(host, { pendingApproval: pending.has(host.id), disabledEngines: disabled, now: this.now });
+      const items = hostAttention(host, { pendingApproval: pending.has(host.id), now: this.now });
       return { host, items, attention: attentionCount(items) };
     });
   });

@@ -2,7 +2,7 @@
 title: Hosts — secure, insecure, unprovisioned
 section: Fleet operations
 verified: 2026-11-05
-sources: api/src/routes/admin/hosts/index.ts, api/src/routes/auth/index.ts, api/src/routes/communicator.ts, api/src/routes/admin/overview/index.ts, api/src/routes/admin/settings/index.ts, api/src/services/host-management.ts, api/src/services/host-auth.ts, api/src/services/insecure-window.ts, api/src/services/insecure-window-admin.ts, api/src/services/insecure-fleet-window.ts, api/src/ops/insecure-fleet-window-worker.ts, api/src/security/route-capabilities.ts, api/src/db/schema.ts, frontend/src/routes/hosts/+page.svelte, frontend/src/routes/hosts/[id]/+page.svelte, frontend/src/lib/components/hosts/HostsFilters.svelte, frontend/src/lib/components/hosts/hostsListState.svelte.ts, frontend/src/lib/components/hosts/HostsActions.svelte, frontend/src/lib/components/hosts/detail/HostAttention.svelte, frontend/src/lib/components/hosts/hostAttention.ts, frontend/src/lib/components/hosts/InsecureApprovalsDialog.svelte, frontend/src/lib/components/hosts/InsecureApprovalsAutoPopup.svelte, frontend/src/lib/stores/insecure-resolutions.ts, frontend/src/lib/api/hosts.ts
+sources: api/src/routes/admin/hosts/index.ts, api/src/routes/auth/index.ts, api/src/routes/communicator.ts, api/src/routes/admin/overview/index.ts, api/src/routes/admin/settings/index.ts, api/src/services/host-management.ts, api/src/services/host-auth.ts, api/src/services/insecure-window.ts, api/src/services/insecure-window-admin.ts, api/src/services/insecure-fleet-window.ts, api/src/ops/insecure-fleet-window-worker.ts, api/src/security/route-capabilities.ts, api/src/db/schema.ts, frontend/src/routes/hosts/+page.svelte, frontend/src/routes/hosts/[id]/+page.svelte, frontend/src/lib/components/hosts/HostsFilters.svelte, frontend/src/lib/components/hosts/hostsListState.svelte.ts, frontend/src/lib/components/hosts/HostsActions.svelte, frontend/src/lib/components/hosts/detail/HostAttention.svelte, frontend/src/lib/components/hosts/hostAttention.ts, frontend/src/lib/components/hosts/hostEngineInfo.ts, frontend/src/lib/components/hosts/EngineChips.svelte, frontend/src/lib/components/hosts/InsecureApprovalsDialog.svelte, frontend/src/lib/components/hosts/InsecureApprovalsAutoPopup.svelte, frontend/src/lib/stores/insecure-resolutions.ts, frontend/src/lib/api/hosts.ts
 ---
 
 # Hosts — secure, insecure, unprovisioned
@@ -16,7 +16,7 @@ The host list is narrowed by a segmented status filter and a **More filters** me
 - **All hosts** — the full fleet, unfiltered.
 - **Online** — hosts whose computed status is "online" (see *Online status* below).
 - **Offline** — hosts whose computed status is "offline".
-- **Needs attention** — hosts with at least one warning in their *Needs attention* list (see *Host detail page* below): a host that is offline after having been seen, an open temporary-access window, or a waiting access request. Missing credentials and a host that was never installed are informational and never counted. The count and the status filter use the same definition, and a host with nothing to report shows an empty cell.
+- **Needs attention** — hosts with a call to action in their *Needs attention* list (see *Host detail page* below). There are exactly two: a waiting access request (button **Review**) and a host that was never contacted (**Not installed yet**: "Run the install command on the machine", button **Install command**, which opens the install dialog). Anything that repairs itself on the host's next run or update is not counted: an offline host and an open temporary-access window show in the Status column, and credentials and versions are plain information on the host page. The count, the sort and the status filter use the same definition, and a host with nothing to do shows an empty cell. **Offline** stays a status filter of its own.
 
 The **More filters** menu holds attribute filters that can be combined with each other and with the status filter (a host must match every ticked one); the menu shows how many are active:
 
@@ -26,7 +26,7 @@ The **More filters** menu holds attribute filters that can be combined with each
 - **Untrusted hosts** (`insecure`) — hosts where `secure = false`.
 - **Not signed in yet** (`unprovisioned`) — hosts missing the required canonical auth digest for their configured engine(s) (`hostHasRequiredAuth()` returns false). Usually a host that registered but never completed its first sync — but a host whose auth was cleared also lands here until it re-syncs.
 
-A debounced search box (**Search hosts**; it matches hostname, host id, IP address, Codex/Claude/Grok/Kimi version including overrides, and status) sits above the table. The table columns are **Name**, **Status**, **Needs attention**, **Engines**, and **Last contact**; Name, Needs attention, and Last contact sort. Filtering is entirely client-side, and the status, attribute, search, and sort choices are kept in the URL.
+A debounced search box (**Search hosts**; it matches hostname, host id, IP address, Codex/Claude/Grok/Kimi version including overrides, and status) sits above the table. The table columns are **Name**, **Status**, **Needs attention**, **Engines**, and **Last contact**; Name, Needs attention, and Last contact sort. **Engines** lists plain engine names (a fleet-disabled engine is left out); the version and readiness detail is in each name's label and tooltip. Filtering is entirely client-side, and the status, attribute, search, and sort choices are kept in the URL.
 
 > Note: `GET /admin/hosts/insecure` is a separate endpoint used exclusively by the temporary-access (insecure access) approvals panel — it is not the backing query for the Untrusted hosts filter.
 
@@ -65,7 +65,7 @@ Both responses contain an install URL. Until the host completes its first sync i
 
 Online means connected now: the API requires a communicator connection or an agent heartbeat less than **45 seconds** old. The browser ages that evidence between refreshes, including when it loses its connection to the API. A daily cron run, an administrative setting change or a provider token refresh does not make a host online.
 
-**Last contact** is the last successful authenticated request from the host. It can be recent even when no communicator or agent is currently connected. Missing provider credentials are shown separately under **Needs attention** and **Not signed in yet**.
+**Last contact** is the last successful authenticated request from the host. It can be recent even when no communicator or agent is currently connected. Missing provider credentials are plain information in the host page's *Engines* section and the **Not signed in yet** filter, never a warning.
 
 ## Host detail page
 
@@ -77,13 +77,12 @@ The page title is the hostname. The header's primary action is **Get install com
 
 ### Needs attention block
 
-The first block on the page lists what is wrong with this host, each item with an inline button (warnings first; informational items follow). Items are derived client-side from fields already in the host payload. Only what stops the host from working is a warning:
+The first block on the page lists the calls to action for this host, each with a button. There are exactly two, derived client-side from fields already in the host payload:
 
 - an access request is waiting (**Review** opens the temporary access dialog);
-- informational, not counted: a host that was never contacted shows **Not installed yet** with "Run the install command on the machine" (**Fix** gets a fresh install command), and a host that has been seen but has no credentials yet shows "No credentials received yet" (same Fix);
-- informational, not counted: credentials older than the fleet's, some engines without credentials yet, a CLI or host agent (`cxx`) that is not at the target version or differs between engines (all of these repair themselves at the host's next run, so a stale host is not shown as a problem), temporary access is open (**Close** ends the window now), and an engine switched off fleet-wide (**Open Engines**).
+- the host was never contacted: "Run the install command on the machine" (**Install command** gets a fresh install command).
 
-An offline host (one that has been seen before) and an open temporary-access window are warnings too, so the list and the host table agree. With nothing to report it reads "Nothing needs attention." Only the warnings feed the *Needs attention* column and status filter of the host list.
+With nothing to do it reads "Nothing needs attention." An offline host, an open temporary-access window, credentials that are missing, stale or partial, a CLI or host agent (`cxx`) that is not at the target version or differs between engines, and an engine switched off fleet-wide repair themselves or are shown elsewhere: they are never warnings and never counted. The *Engines* section lists the credential and version facts as plain text beneath the toggles, and the *Access* section keeps **Close now** for an open window.
 
 ### Engines, access, and advanced controls
 

@@ -209,8 +209,7 @@ sentence case, never all-caps (`SectionHeader`, `Typography.sectionHeader`).
   is left. Each pane has its own top bar.
 - **Badges:** Chats shows the outstanding count of the Needs you section (attention tone). Quotas = a dot: a larger error badge
   with "!" for a sign-in, a failed login or an engine without a usable account; a small amber dot for
-  near quota or a hot pace. Hosts = count of hosts in Needs attention (Offline, or Problem: blocked,
-  messaging off, wrong user, host service error, no engine ready; `hostsWithProblems`). Missing credentials never count, as on the console. Waiting approvals count towards Needs you.
+  near quota or a hot pace. Hosts = count of hosts in Needs attention, by the console's rule: only calls to action, which are a waiting access request and a host that was never contacted (run the install command). Offline, an open access window, credentials and versions are not counted; Offline stays a status of its own. (Parity target: the code still counts offline or problem hosts through `hostsWithProblems` until it is aligned.) Waiting approvals count towards Needs you.
 - The Settings avatar ends every top-level app bar; Search sits in the Chats app bar. Agents provides the extended Start agent button.
 
 ## Motion (`Motion.kt`)

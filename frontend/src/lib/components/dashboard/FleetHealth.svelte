@@ -76,7 +76,7 @@
     return {
       total: list.length,
       online: list.filter((host) => hostStatusKind(host, now) === "online").length,
-      attention: list.filter((host) => attentionCount(hostAttention(host, { pendingApproval: waiting.has(host.id), disabledEngines: $fleet.disabled, now })) > 0).length,
+      attention: list.filter((host) => attentionCount(hostAttention(host, { pendingApproval: waiting.has(host.id), now })) > 0).length,
     };
   }));
   const agentCell = $derived(cell(sessions, (data) => ({
