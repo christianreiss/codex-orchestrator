@@ -4,7 +4,7 @@
 
   type Props = {
     until: string | null | undefined;
-    /** Words before the time inside the chip ("Open"), so the countdown never stands unlabelled. */
+    /** Words before the time inside the chip ("Open access · "), so the countdown never stands unlabelled. */
     label?: string;
     class?: string;
   };
