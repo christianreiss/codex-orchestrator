@@ -57,6 +57,7 @@
   import { autoCopyText } from "#lib/utils/clipboard.ts";
   import { useFleetEngines, fleetDisabledTitle } from "#lib/engines/fleet-engines.ts";
   import type { HostRegisterResponse } from "#lib/api/types.ts";
+  import { ApiError } from "#lib/api/client.ts";
 
   type Props = {
     defaultEngines: HostFormEngine[];
@@ -85,9 +86,10 @@
   // An engine switched off fleet-wide is not part of the fleet: it gets no
   // card and cannot be added to a host (the server answers 409 anyway).
   const fleet = useFleetEngines();
-  // Registering a hostname that already exists replaces that host's key and
-  // options. The form looks it up in the host list (the Hosts page has it
-  // loaded already) and says so before anything is sent.
+  // Adding a hostname that is already registered is refused (D-3): the form
+  // sends `create_only`, and says so before anything is sent when the host
+  // list (the Hosts page has it loaded already) names it. A new key for an
+  // existing host is "Renew key…" on its page.
   const hostList = hostsListQuery();
   const spawn = hostSpawnQuery();
 
@@ -112,12 +114,16 @@
     engines = usable.length > 0 ? [...usable] : $fleet.enabled.slice(0, 1);
   });
 
+  /** A name the server refused as already registered (the list may not show it, e.g. a stale list). */
+  let refused = $state<{ key: string; id: number | string | null; fqdn: string } | null>(null);
+
   /** The registered host the typed hostname names, if any. */
   const existing = $derived.by(() => {
     const key = hostnameKey(fqdn);
     if (!key) return null;
     const match = (hostList.data?.hosts ?? []).find((host) => hostnameKey(host.fqdn ?? "") === key);
-    return match ? { id: match.id, fqdn: match.fqdn ?? fqdn.trim() } : null;
+    if (match) return { id: match.id as number | string | null, fqdn: match.fqdn ?? fqdn.trim() };
+    return refused?.key === key ? { id: refused.id, fqdn: refused.fqdn } : null;
   });
 
   /** The selection that would be registered: never a fleet-disabled engine. */
@@ -132,8 +138,8 @@
     return fqdn.trim() !== "";
   }
 
-  /** The already registered host this form would replace, or null for a new one. */
-  export function existingHost(): { id: number | string; fqdn: string } | null {
+  /** The already registered host the typed name names; the form will not register it. */
+  export function existingHost(): { id: number | string | null; fqdn: string } | null {
     return existing;
   }
 
@@ -174,9 +180,14 @@
       for (const issue of parsed.error.issues) errors[issue.path.join(".") || "_"] = issue.message;
       return null;
     }
+    if (existing) {
+      errors = { fqdn: "Already registered. Open the host to renew its key." };
+      return null;
+    }
     submitting = true;
     try {
       const data = await register.mutateAsync({
+        create_only: true,
         fqdn: parsed.data.fqdn,
         engines: parsed.data.engines,
         secure: options.includes("trusted"),
@@ -195,6 +206,13 @@
       );
       return data;
     } catch (err) {
+      if (err instanceof ApiError && err.code === "host_fqdn_conflict") {
+        const body = (err.body ?? {}) as { host_id?: number; fqdn?: string };
+        refused = { key: hostnameKey(parsed.data.fqdn), id: body.host_id ?? null, fqdn: body.fqdn ?? parsed.data.fqdn };
+        void qc.invalidateQueries({ queryKey: ["hosts"] });
+        errors = { fqdn: "Already registered. Open the host to renew its key." };
+        return null;
+      }
       toast.error(err instanceof Error ? err.message : "Registration failed");
       return null;
     } finally {
@@ -225,13 +243,14 @@
     {/snippet}
   </FormField>
   {#if existing}
-    <div id="{idPrefix}-fqdn-existing" role="status" class="rounded-md border border-warning/40 bg-warning-muted p-3 text-body-sm text-warning-muted-foreground">
+    <div id="{idPrefix}-fqdn-existing" role="status" class="rounded-md border p-3 text-body-sm">
       <p>
-        <span class="font-mono">{existing.fqdn}</span> is already registered. Registering it again gives it a new key (the
-        installed host stops working until the new install command runs), cancels its queued agent work and replaces its
-        options with the ones below.
+        <span class="font-mono">{existing.fqdn}</span> is already registered. Adding it again is not possible; to give it a
+        new key, open the host and use <strong>Renew key…</strong>.
       </p>
-      <a class="mt-1 inline-flex min-h-9 items-center font-medium underline underline-offset-4" href={resolve(`hosts/${existing.id}`)}>Open host</a>
+      {#if existing.id !== null}
+        <a class="mt-1 inline-flex min-h-9 items-center font-medium underline underline-offset-4" href={resolve(`hosts/${existing.id}`)}>Open host</a>
+      {/if}
     </div>
   {/if}
 
@@ -288,8 +307,8 @@
       {#if onCancel}
         <Button variant="ghost" type="button" onclick={onCancel}>Cancel</Button>
       {/if}
-      <Button type="submit" disabled={submitting}>
-        {submitting ? "Registering…" : existing ? "Replace key and reinstall" : "Register host"}
+      <Button type="submit" disabled={submitting || existing !== null}>
+        {submitting ? "Registering…" : "Register host"}
       </Button>
     </div>
   {/if}

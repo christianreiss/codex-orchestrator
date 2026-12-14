@@ -104,6 +104,9 @@ const enginesSchema = z
 
 const registerSchema = z.object({
   fqdn: z.string().min(1, 'fqdn is required'),
+  // The console's "Add host" sends true: a known name is refused (409
+  // host_fqdn_conflict) instead of silently getting a new key (D-3).
+  create_only: z.boolean().optional(),
   daemon_enabled: z.boolean().optional(),
   secure: booleanish.optional(),
   vip: booleanish.optional(),
@@ -303,7 +306,7 @@ export async function registerAdminHostsRoutes(
         reverse_dns_mode: mode,
         duration_minutes: body.duration_minutes ?? null,
         engines: body.engines,
-      });
+      }, { createOnly: body.create_only === true });
       if (body.daemon_enabled !== undefined) {
         const daemon = await daemonService.configureEnabled(host.id, body.daemon_enabled);
         await events.append('host.daemon.configured', {
@@ -319,6 +322,25 @@ export async function registerAdminHostsRoutes(
           admin_user_id: req.admin!.user.id,
         }, host.id);
       }
+      return {
+        host: { ...hostToWire(host), api_key: apiKeyPlain },
+        installer,
+      };
+    },
+  });
+
+  // ─── POST /admin/hosts/:id/rotate-key ───
+  // "Renew key…" on the host page (D-3): a new key and install command for an
+  // existing host, nothing else changed. Body `{ fqdn }` must name the host.
+  app.route({
+    method: 'POST',
+    url: '/admin/hosts/:id/rotate-key',
+    config:{ownerResponse:'committed-action'},
+    preHandler: app.requireAdmin,
+    handler: async (req) => {
+      const id = parseId((req.params as { id: string }).id);
+      const body = parseZod(z.object({ fqdn: z.string() }), req.body);
+      const { host, apiKeyPlain, installer } = await hostService.rotateKey(id, body.fqdn);
       return {
         host: { ...hostToWire(host), api_key: apiKeyPlain },
         installer,

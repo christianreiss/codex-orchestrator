@@ -14,6 +14,7 @@
   import AdvancedSection from "#lib/components/hosts/detail/AdvancedSection.svelte";
   import AgentInstructions from "#lib/components/hosts/detail/AgentInstructions.svelte";
   import DeleteHost from "#lib/components/hosts/detail/DeleteHost.svelte";
+  import RenewHostKey from "#lib/components/hosts/detail/RenewHostKey.svelte";
   import EnginesSection from "#lib/components/hosts/detail/EnginesSection.svelte";
   import HostAttention from "#lib/components/hosts/detail/HostAttention.svelte";
   import RtkSettings from "#lib/components/settings/RtkSettings.svelte";
@@ -91,6 +92,7 @@
         <RtkSettings hostId={id} engines={hostEngines(host)} />
       </SettingsDisclosure>
     {/key}
+    <RenewHostKey {id} fqdn={host.fqdn} trusted={host.secure} onRenewed={(info) => void installer?.show(info)} />
     <DeleteHost {id} fqdn={host.fqdn} />
   </PageShell>
 {/if}

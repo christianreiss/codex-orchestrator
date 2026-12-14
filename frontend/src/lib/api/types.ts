@@ -874,6 +874,8 @@ export interface HostInstallerPayload {
 
 export interface HostRegisterPayload {
   fqdn: string;
+  /** Refuse a known name (409 `host_fqdn_conflict`) instead of giving it a new key. */
+  create_only?: boolean;
   daemon_enabled?: boolean;
   secure?: boolean;
   vip?: boolean;

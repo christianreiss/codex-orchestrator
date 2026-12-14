@@ -44,7 +44,7 @@ The old header **Insecure access** badge button is gone; open windows show as a 
 
 ## Registering a host
 
-`POST /admin/hosts/register` creates the host row and returns an install token. It carries the `hosts.security_transition` capability — owner and admin only — because reusing an FQDN rotates the host key and generation-fences live Agent Messaging work. `POST /admin/hosts/quick-register` is the abbreviated form used by *Quick VM* and needs only `hosts.manage`, which a `fleet_operator` also holds.
+`POST /admin/hosts/register` creates the host row and returns an install token. It carries the `hosts.security_transition` capability — owner and admin only — because reusing an FQDN through the API rotates the host key and generation-fences live Agent Messaging work. The console sends `create_only`, so a known name is refused instead. `POST /admin/hosts/quick-register` is the abbreviated form used by *Quick VM* and needs only `hosts.manage`, which a `fleet_operator` also holds.
 
 Full registration inputs (`POST /admin/hosts/register`):
 
@@ -59,7 +59,7 @@ Full registration inputs (`POST /admin/hosts/register`):
 
 In the *New host* sheet these appear as **Hostname (FQDN)**, an **Options** group (**Trusted**, **Skip TLS verification**, **Temporary**, **Priority host (VIP)**, **Remote sessions (Linux service)**), and an **Engines** group (one card per engine that is switched on). One line under the engines says which keys toggle the options.
 
-**Registering a hostname that already exists** replaces that host rather than adding a second one: it gets a new key (the installed host stops working until the new install command runs on it), its queued agent work is cancelled and its options are replaced with the ones in the form. The sheet and the setup wizard notice the name as you type (case and surrounding spaces do not matter), show a warning with an **Open host** link, and the submit button reads **Replace key and reinstall** instead of **Register host**. After submitting, the result view is titled *Host key replaced*. Its **Delete host** button deletes the existing host and everything configured on it, so it asks you to type the hostname first, as it does for a host you just added.
+**A hostname that already exists** is refused: the sheet and the setup wizard notice the name as you type (case, surrounding spaces and a trailing dot do not matter), say it is already registered with an **Open host** link, and keep **Register host** disabled. The server refuses it too (`409 host_fqdn_conflict`), so a list that is not up to date changes nothing. To give an existing host a new key, open it and use **Renew key…** at the end of its page: you type the hostname, the old key stops working at once, and the install command dialog opens with the new command. Every other setting of the host stays. This is also the way out when **Reinstall…** reports that the stored key cannot be read.
 
 Quick registration inputs (`POST /admin/hosts/quick-register`): `engines` and `duration_minutes` only.
 
@@ -108,7 +108,7 @@ Below that, two sections sit side by side.
 
 Below Advanced, **Delete host** removes the host via `DELETE /admin/hosts/{id}` after a confirmation.
 
-Every mutation names a capability. Deleting a host, toggling its engines, flipping **Trusted host** (`secure`) and turning **Priority host (VIP)** on are `hosts.security_transition` (owner/admin); the open-access buttons are `hosts.activate_insecure` (owner, admin, fleet operator, trusted user); everything else on this page is `hosts.manage` (owner, admin, fleet operator). A section whose controls a role may not use is disabled and says "Read only. Changing this needs `<capability>`"; **Add host** and **Quick VM** are not offered at all to a role that cannot register or create a host (on the Hosts page, the Overview header, the command palette and the `N` shortcut).
+Every mutation names a capability. Deleting a host, renewing its key, toggling its engines, flipping **Trusted host** (`secure`) and turning **Priority host (VIP)** on are `hosts.security_transition` (owner/admin); the open-access buttons are `hosts.activate_insecure` (owner, admin, fleet operator, trusted user); everything else on this page is `hosts.manage` (owner, admin, fleet operator). A section whose controls a role may not use is disabled and says "Read only. Changing this needs `<capability>`"; **Add host** and **Quick VM** are not offered at all to a role that cannot register or create a host (on the Hosts page, the Overview header, the command palette and the `N` shortcut).
 
 ### Full mutations reference
 
@@ -132,6 +132,7 @@ Every mutation names a capability. Deleting a host, toggling its engines, flippi
 | Toggle BrowserOS MCP | `POST /admin/hosts/{id}/browseros-mcp` |
 | Toggle curl-insecure probe | `POST /admin/hosts/{id}/curl-insecure` |
 | Mint installer (Show install command, Reinstall…) | `POST /admin/hosts/{id}/installer` |
+| Renew key (Renew key…) | `POST /admin/hosts/{id}/rotate-key` |
 
 ## The insecure approval queue
 

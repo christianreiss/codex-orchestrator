@@ -30,12 +30,7 @@
   let form = $state<HostRegisterForm | null>(null);
   let result = $state<HostRegisterResponse | null>(null);
   let resultOptions = $state<HostOption[]>([]);
-  /**
-   * Whether the submitted hostname named a host that was already registered,
-   * taken when the form was sent: the list refreshes after registering, and
-   * would then report every new host as existing.
-   */
-  let replaced = $state(false);
+  // A known name is refused by the form (D-3); the sheet only creates hosts.
   const existing = $derived(form?.existingHost() ?? null);
   // Remount the form on reset so no field survives into the next host.
   let formKey = $state(0);
@@ -45,7 +40,6 @@
   function reset(): void {
     result = null;
     resultOptions = [];
-    replaced = false;
     formKey += 1;
   }
 
@@ -58,11 +52,9 @@
   async function submit(): Promise<void> {
     if (!form) return;
     const options = form.selectedOptions();
-    const replacing = form.existingHost() !== null;
     const data = await form.submit();
     if (data) {
       resultOptions = options;
-      replaced = replacing;
       result = data;
     }
   }
@@ -132,12 +124,10 @@
 <Sheet.Root bind:open onOpenChange={handleOpenChange}>
   <Sheet.Content side="right" class="w-full overflow-y-auto sm:max-w-md">
     <Sheet.Header>
-      <Sheet.Title>{result ? (replaced ? "Host key replaced" : "Host registered") : "New host"}</Sheet.Title>
+      <Sheet.Title>{result ? "Host registered" : "New host"}</Sheet.Title>
       <Sheet.Description>
         {result
-          ? replaced
-            ? "The installed host stops working until this install command runs on it. Progress shows up here as it happens."
-            : "Run the installer on the target machine. Progress shows up here as it happens."
+          ? "Run the installer on the target machine. Progress shows up here as it happens."
           : "Register a host, pick its options and the engines it should run."}
       </Sheet.Description>
     </Sheet.Header>
@@ -156,8 +146,8 @@
         {/key}
         <div class="flex justify-end gap-2 pt-6">
           <Button variant="ghost" onclick={() => handleOpenChange(false)} type="button">Cancel</Button>
-          <Button onclick={submit} disabled={form?.isBusy() ?? false}>
-            {form?.isBusy() ? "Registering…" : existing ? "Replace key and reinstall" : "Register host"}
+          <Button onclick={submit} disabled={(form?.isBusy() ?? false) || existing !== null}>
+            {form?.isBusy() ? "Registering…" : "Register host"}
           </Button>
         </div>
       </div>
@@ -204,9 +194,7 @@
 <ConfirmDialog
   bind:open={deleteOpen}
   title={`Delete ${result?.host?.fqdn ?? "this host"}?`}
-  description={replaced
-    ? "Deletes the existing host and everything configured on it, not only the key you just replaced. The machine loses access and its agent work ends."
-    : "Removes the registration you just created. Use this when the host was added by mistake; a machine that already ran the installer loses access."}
+  description="Removes the registration you just created. Use this when the host was added by mistake; a machine that already ran the installer loses access."
   requireText={result?.host?.fqdn ?? null}
   requireTextLabel="Type the hostname to confirm"
   confirmLabel="Delete host"

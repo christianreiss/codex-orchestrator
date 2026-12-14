@@ -108,6 +108,19 @@ export function createQuickRegisterMutation() {
   }));
 }
 
+/**
+ * "Renew key…" (D-3): a new key and install command for an existing host,
+ * nothing else changed. `fqdn` must name the host exactly; the server checks.
+ */
+export function createRotateHostKeyMutation(qc: QueryClient) {
+  return createMutation<HostRegisterResponse, ApiError, { id: number | string; fqdn: string }>(() => ({
+    mutationFn: ({ id, fqdn }) => api.post<HostRegisterResponse>(`/admin/hosts/${id}/rotate-key`, { fqdn }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: hostsKeys.all() });
+    },
+  }));
+}
+
 export function createDeleteHostMutation(qc: QueryClient) {
   return createMutation<void, ApiError, { id: number | string }>(() => ({
     mutationFn: ({ id }) => api.delete<void>(`/admin/hosts/${id}`),

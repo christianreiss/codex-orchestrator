@@ -112,3 +112,41 @@ describe('registration through the admin host service', () => {
     expect(host.insecureEnabledUntil ?? null).toBeNull();
   });
 });
+
+describe('D-3: Add host refuses a known name, Renew key changes only the key', () => {
+  const kept = { vip: 1, curlInsecure: 1, expiresAt: '2099-01-01T00:00:00.000Z', reverseDnsMode: 1 };
+
+  it.each([fqdn, fqdn.toUpperCase(), `${fqdn}.`, ` ${fqdn} `])('create_only refuses %j without touching the host', async (name) => {
+    const { fake, service } = harness([{ ...existingHost(), ...kept }]);
+    await expect(service.register({ fqdn: name, secure: true, vip: false }, { createOnly: true }))
+      .rejects.toMatchObject({ status: 409, code: 'host_fqdn_conflict', extra: { host_id: 7, fqdn } });
+    expect(fake.tables.get(hosts)).toHaveLength(1);
+    expect(fake.tables.get(hosts)?.[0]).toMatchObject({ apiKeyHash: oldHash, ...kept });
+    expect(fake.tables.get(adminEvents) ?? []).toEqual([]);
+  });
+
+  it('create_only still registers a new name', async () => {
+    const { fake, service } = harness([existingHost()]);
+    const { host } = await service.register({ fqdn: 'other.example.test' }, { createOnly: true });
+    expect(host.fqdn).toBe('other.example.test');
+    expect(fake.tables.get(hosts)).toHaveLength(2);
+  });
+
+  it('renews the key and keeps trust, VIP, TLS, expiry and engines, even when the old key cannot be read', async () => {
+    const { fake, service, keyring } = harness([{ ...existingHost(), ...kept, apiKeyEnc: 'sbox:v1:not-decryptable' }]);
+    const { host, apiKeyPlain, installer } = await service.rotateKey(7, fqdn);
+    const stored = fake.tables.get(hosts)?.[0];
+    expect(stored).toMatchObject({ id: 7, apiKeyHash: sha256Hex(apiKeyPlain), secure: 1, engines: 'codex,claude', ...kept });
+    expect(decrypt(String(stored!.apiKeyEnc), keyring)).toBe(apiKeyPlain);
+    expect(host.id).toBe(7);
+    expect(installer.command).toContain('/install/');
+    expect(fake.tables.get(adminEvents)).toContainEqual(expect.objectContaining({ type: 'host.key_rotated', hostId: 7 }));
+  });
+
+  it('refuses a name that is not exactly the host, and an unknown host', async () => {
+    const { fake, service } = harness([existingHost()]);
+    await expect(service.rotateKey(7, fqdn.toUpperCase())).rejects.toMatchObject({ status: 422, code: 'host_fqdn_mismatch' });
+    await expect(service.rotateKey(8, fqdn)).rejects.toMatchObject({ status: 404 });
+    expect(fake.tables.get(hosts)?.[0]).toMatchObject({ apiKeyHash: oldHash });
+  });
+});

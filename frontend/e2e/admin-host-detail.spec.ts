@@ -78,18 +78,18 @@ for (const width of [320, 1440]) for (const managedSessions of [2, null]) {
   });
 }
 
-test('page order: status, then what to do, settings and Advanced collapsed, Delete last, no tabs', async ({ page }) => {
+test('page order: status, then what to do, settings and Advanced collapsed, Renew key and Delete last, no tabs', async ({ page }) => {
   await fixture(page);
   await page.goto('/admin/hosts/1');
   await expect(page.getByRole('heading', { name: 'workstation.example.test', level: 1 })).toBeVisible();
   await expect(page.getByRole('tab')).toHaveCount(0);
   // Command output filtering is a collapsed one-line block, not a heading, until opened.
-  expect((await page.locator('main').getByRole('heading', { level: 2 }).allTextContents()).slice(0, 2)).toEqual(['Needs attention', 'Delete host']);
+  expect((await page.locator('main').getByRole('heading', { level: 2 }).allTextContents()).slice(0, 3)).toEqual(['Needs attention', 'Renew key', 'Delete host']);
   await expect(page.getByTestId('host-settings')).not.toHaveAttribute('open', '');
   // The folded summary names the values, not the section names.
   await expect(page.getByTestId('host-settings').locator(':scope > summary')).toContainText('Codex, Claude, Grok, Kimi Code · Trusted · 192.0.2.10');
   await page.getByTestId('host-settings').locator(':scope > summary').click();
-  expect((await page.locator('main').getByRole('heading', { level: 2 }).allTextContents()).slice(0, 6)).toEqual(['Needs attention', 'Engines', 'Access', 'Agent instructions', 'Secret scope', 'Delete host']);
+  expect((await page.locator('main').getByRole('heading', { level: 2 }).allTextContents()).slice(0, 7)).toEqual(['Needs attention', 'Engines', 'Access', 'Agent instructions', 'Secret scope', 'Renew key', 'Delete host']);
   await expect(advanced(page)).not.toHaveAttribute('open', '');
   await expect(page.getByRole('heading', { name: 'Remote sessions', exact: true })).toBeHidden();
   // Grok is switched off fleet-wide in the fixture: plain information in the Engines section, not a call to action.

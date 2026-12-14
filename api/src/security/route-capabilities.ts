@@ -206,6 +206,7 @@ export const ROUTE_CAPABILITIES: Readonly<Record<string, RouteGuard>> = {
   // approval that registers a host. Owner and admin only — this preserves the
   // gate these five carried before the capability layer existed.
   'POST /admin/hosts/register': cap('hosts.security_transition'),
+  'POST /admin/hosts/:id/rotate-key': cap('hosts.security_transition'),
   'DELETE /admin/hosts/:id': cap('hosts.security_transition'),
   'POST /admin/hosts/:id/engines': cap('hosts.security_transition'),
   'POST /admin/hosts/:id/secure': cap('hosts.security_transition'),

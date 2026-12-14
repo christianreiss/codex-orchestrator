@@ -30,6 +30,7 @@
   import { authStore } from "#lib/stores/auth.ts";
   import { readOnlyReason } from "#lib/auth/capabilities.ts";
   import { autoCopyText } from "#lib/utils/clipboard.ts";
+  import { ApiError } from "#lib/api/client.ts";
   import type { HostDetail, HostListItem, InstallerInfo } from "#lib/api/types.ts";
   import ToggleRow from "../ToggleRow.svelte";
   import { run, runQuiet } from "./actions";
@@ -73,12 +74,25 @@
     if (!canManage) return;
     try {
       const response = await mutation.mutateAsync({ id, curl_insecure: curlInsecure });
-      result = response.installer;
-      open = true;
-      await autoCopyText(response.installer.command, "Install command copied", "Install command ready");
+      await show(response.installer);
     } catch (err) {
+      // The stored key cannot be read: only a new key gives a new command (D-3).
+      if (err instanceof ApiError && err.code === "host_api_key_unavailable") {
+        toast.error("This host's key cannot be read, so no install command can be made", {
+          description: "Renew its key at the end of this page; that gives a new install command.",
+          action: { label: "Renew key…", onClick: () => document.getElementById("renew-host-key")?.focus() },
+        });
+        return;
+      }
       toast.error(err instanceof Error ? err.message : "Could not create the install command");
     }
+  }
+
+  /** Opens the dialog with a command made elsewhere (Renew key). */
+  export async function show(installer: InstallerInfo): Promise<void> {
+    result = installer;
+    open = true;
+    await autoCopyText(installer.command, "Install command copied", "Install command ready");
   }
 </script>
 
