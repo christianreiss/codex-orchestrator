@@ -180,17 +180,35 @@ export function resetsSignal(rows: readonly unknown[], enabledEngines: readonly 
 // ── Agents (frontend lib/agents/inbox.ts `countNeedsOperator`) ─────────────
 /**
  * Listed agents whose server S5 `needs_operator` is set: live and not
- * read-only, or sleeping. No presence fallback and no derivation from prompts
- * or notices; the snapshot row already carries the server's decision.
+ * read-only, or sleeping; a question only while the operator can answer it
+ * now (operator decision D-13). No presence fallback and no derivation from
+ * prompts or notices; the snapshot row already carries the server's decision.
  */
 export function agentsSignal(sessions: readonly unknown[]): number {
   return sessions.filter(needsOperatorListed).length;
 }
-/** One row of {@link agentsSignal}: listed (sleeping, or live and writable) with `needs_operator` set. */
+/**
+ * Console `questionAnswerable` (agents/liveness.ts `isQueueable`): sleeping wakes on the answer, a
+ * ready receiver takes it, a busy agent whose receiver holds messages takes a typed answer unless
+ * the question is buttons-only. A paused agent cannot be answered now.
+ */
+export function questionAnswerable(session: unknown): boolean {
+  const a = obj(session);
+  if (a.liveness === 'sleeping') return true;
+  if (a.liveness !== 'live' || a.read_only) return false;
+  if (a.relay_ready === true) return true;
+  const receiver = a.receiver && typeof a.receiver === 'object' ? obj(a.receiver) : null;
+  if (!receiver || receiver.failure) return false;
+  const sources = Array.isArray(receiver.sources) ? receiver.sources.map(obj) : null;
+  const holds = sources === null || sources.some((s) => s.source === 'portal');
+  return holds && obj(a.needs_operator).answer_mode !== 'buttons';
+}
+/** One row of {@link agentsSignal}: listed (sleeping, or live and writable) with `needs_operator` set; a question only while answerable. */
 export function needsOperatorListed(session: unknown): boolean {
   const a = obj(session);
   const listed = a.liveness === 'sleeping' || (a.liveness === 'live' && !a.read_only);
-  return listed && a.needs_operator != null;
+  if (!listed || a.needs_operator == null) return false;
+  return obj(a.needs_operator).kind !== 'question' || questionAnswerable(a);
 }
 
 // ── Runner (dashboard/runner-state.ts) ──────────────────────────────────────

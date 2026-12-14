@@ -34,7 +34,7 @@ class InboxPresentationTest {
         "activity":{"state":"idle"},"preview":{"summary":"Done.","created_at":"${at(now - 60_000)}"}}""")
     private val offline = agent("""{"id":"off","engine":"grok","presence":"offline","liveness":"offline",
         "pending_prompt":{"id":"p0","question":"Hidden?","options":["yes","no"]}}""")
-    private val asking = agent("""{"id":"ask","engine":"codex","presence":"listening","presence_source":"connection","liveness":"live",
+    private val asking = agent("""{"id":"ask","engine":"codex","presence":"listening","presence_source":"connection","liveness":"live","relay_ready":true,
         "pending_prompt":{"id":"p1","question":"Choose a target.","answer_mode":"single","choices":[{"label":"Staging","value":"staging"},{"label":"Prod","value":"prod"}]}}""")
 
     private fun sources(me: Me? = me(), outbox: OutboxSnapshot = OutboxSnapshot(), unread: Map<String, Int> = emptyMap()) = InboxSources(

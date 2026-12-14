@@ -15,9 +15,9 @@
   },
   "stops": 1,
   "agents": {
-    "description": "Counted: listed (liveness live and not read-only, or sleeping) with needs_operator set. No presence fallback, no derivation from pending_prompt, notices or attention.",
+    "description": "Counted: listed (liveness live and not read-only, or sleeping) with needs_operator set, and a question only while it can be answered now (operator decision D-13): sleeping wakes on it, a ready receiver (relay_ready) takes it, a busy agent whose receiver holds messages takes a typed answer unless the question is buttons-only. Not counted: a10 (busy, buttons-only) and a12 (paused: no receiver holds messages); a13's blocker counts although it is paused. No presence fallback, no derivation from pending_prompt, notices or attention.",
     "sessions": [
-      { "id": "a1", "liveness": "live", "read_only": false, "presence": "listening", "needs_operator": { "kind": "question", "since": "2026-11-29T13:59:00.000Z", "summary": "Merge now?", "prompt_id": "p1", "prompt_version": 1, "answer_mode": "both", "choices": ["Yes", "No"] }, "pending_prompt": { "id": "p1" } },
+      { "id": "a1", "liveness": "live", "read_only": false, "relay_ready": true, "presence": "listening", "needs_operator": { "kind": "question", "since": "2026-11-29T13:59:00.000Z", "summary": "Merge now?", "prompt_id": "p1", "prompt_version": 1, "answer_mode": "both", "choices": ["Yes", "No"] }, "pending_prompt": { "id": "p1" } },
       { "id": "a2", "liveness": "live", "read_only": false, "presence": "working", "needs_operator": { "kind": "blocker", "since": "2026-11-29T13:58:00.000Z", "summary": "Disk full", "severity": "blocker" }, "pending_prompt": null },
       { "id": "a3", "liveness": "live", "read_only": true, "presence": "listening", "needs_operator": { "kind": "question", "since": "2026-11-29T13:59:00.000Z" }, "pending_prompt": { "id": "p3" } },
       { "id": "a4", "liveness": "sleeping", "read_only": true, "presence": "listening", "needs_operator": { "kind": "notice", "since": "2026-11-29T13:00:00.000Z", "severity": "important" }, "pending_prompt": null },
@@ -25,7 +25,11 @@
       { "id": "a6", "liveness": "ended", "read_only": true, "presence": "ended", "needs_operator": { "kind": "attention", "since": "2026-11-29T13:00:00.000Z" }, "pending_prompt": null },
       { "id": "a7", "liveness": "live", "read_only": false, "presence": "listening", "needs_operator": null, "pending_prompt": { "id": "p7" }, "attention": { "severity": null } },
       { "id": "a8", "presence": "listening", "read_only": false, "needs_operator": { "kind": "question", "since": "2026-11-29T13:59:00.000Z" } },
-      { "id": "a9", "liveness": "live", "read_only": false, "presence": "idle", "needs_operator": { "kind": "vote", "since": null } }
+      { "id": "a9", "liveness": "live", "read_only": false, "presence": "idle", "needs_operator": { "kind": "vote", "since": null } },
+      { "id": "a10", "liveness": "live", "read_only": false, "relay_ready": false, "presence": "working", "receiver": { "failure": null, "sources": [{ "source": "portal" }] }, "needs_operator": { "kind": "question", "since": "2026-11-29T13:59:00.000Z", "answer_mode": "buttons", "choices": ["Yes", "No"] } },
+      { "id": "a11", "liveness": "live", "read_only": false, "relay_ready": false, "presence": "working", "receiver": { "failure": null, "sources": [{ "source": "portal" }] }, "needs_operator": { "kind": "question", "since": "2026-11-29T13:59:00.000Z", "answer_mode": "both", "choices": ["Yes", "No"] } },
+      { "id": "a12", "liveness": "live", "read_only": false, "relay_ready": false, "presence": "listening", "receiver": null, "needs_operator": { "kind": "question", "since": "2026-11-29T13:59:00.000Z", "answer_mode": "text" } },
+      { "id": "a13", "liveness": "live", "read_only": false, "relay_ready": false, "presence": "listening", "receiver": null, "needs_operator": { "kind": "blocker", "since": "2026-11-29T13:59:00.000Z", "severity": "blocker" } }
     ]
   },
   "runner": {
@@ -45,13 +49,13 @@
   ],
   "expected": {
     "approvals": 2,
-    "agents": 4,
+    "agents": 6,
     "runner": 2,
     "accounts": { "attention": 2, "renew": null, "engine": "claude" },
     "resets": { "useNow": 2, "inWindow": 1 },
     "rows": [
       { "id": "approvals", "count": 2, "tone": "warning", "href": "/hosts?insecure=1", "text": "2 hosts are asking for access" },
-      { "id": "agents", "count": 4, "tone": "warning", "href": "/agents", "text": "4 agents need you" },
+      { "id": "agents", "count": 6, "tone": "warning", "href": "/agents", "text": "6 agents need you" },
       { "id": "runner", "count": 2, "tone": "danger", "href": "/dashboard#runner", "text": "2 engines fail the credential check" },
       { "id": "accounts", "count": 2, "tone": "danger", "href": "/accounts?engine=claude", "text": "2 account sign-ins need attention" },
       { "id": "resets", "count": 3, "tone": "warning", "href": "/accounts?engine=claude", "text": "2 banked resets are worth using now", "detail": "1 banked reset is worth using in its window" },

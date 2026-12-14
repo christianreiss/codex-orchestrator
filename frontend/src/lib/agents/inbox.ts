@@ -24,7 +24,7 @@ import type { AgentSessionRow } from "../api/agentSessions";
 import type { DaemonHost } from "../api/hostDaemons";
 import type { ChatRoom } from "../api/roomChats";
 import { daemonLink, type DaemonLink } from "./daemon";
-import { agentState, canAnswer, liveness, workingSince } from "./liveness";
+import { agentState, canAnswer, isQueueable, liveness, workingSince } from "./liveness";
 import type { AgentState, NeedsKind, NeedsOperator, NeedsYouKind } from "./types";
 
 /** One answer the row offers inline (≤ 3 choices). */
@@ -67,7 +67,7 @@ export interface AgentRow {
   unread: number;
   lastActivity: number | null;
   workingSince: number | null;
-  /** An agent the server does not list whose question is still open (answer when it returns). */
+  /** An open question that is not in Needs you: the server does not list the agent (answer when it returns), or the agent cannot take the answer now (paused, or busy with a buttons-only question; D-13). */
   openQuestion: boolean;
   /** This browser's last send to it did not go through. */
   sendIssue?: SendIssue | null;
@@ -154,16 +154,39 @@ export function inlineChoices(agent: Pick<AgentSessionRow, "pending_prompt">, ne
 }
 
 /**
+ * Whether the operator can answer an agent's open question right now, from the session row alone
+ * (no daemon join, so the API port and the Android app judge the same row the same way): a
+ * sleeping daemon conversation wakes on the answer; a live, writable agent takes it when its
+ * receiver is ready; a busy agent whose server holds messages takes a typed answer, so only a
+ * buttons-only question has to wait. A paused agent (no receiver that holds messages) cannot be
+ * answered from the console.
+ */
+export function questionAnswerable(row: Pick<AgentSessionRow, "liveness" | "read_only" | "relay_ready" | "presence" | "receiver" | "activity" | "active_turn_started_at" | "needs_operator">): boolean {
+  if (row.liveness === "sleeping") return true;
+  if (row.liveness !== "live" || row.read_only) return false;
+  if (row.relay_ready === true) return true;
+  return isQueueable(row) && row.needs_operator?.answer_mode !== "buttons";
+}
+
+/**
  * The listing rule the Overview, Chatty's starters and the nav badge share
  * (PLAN WA7): a listed agent (live and writable, or sleeping) whose server
- * `needs_operator` is set. It reads the row's own `liveness`, so all three
- * count the same snapshot rows; the API port is `agentsSignal` in
- * api/src/services/chatty/needs-you.ts, held by api/test/fixtures/needs-you-parity.json.
+ * `needs_operator` is set, and for a question only while the operator can
+ * answer it now (operator decision D-13, 2026-12-14: a count without a
+ * possible action is noise; the question waits quietly under Working or
+ * Ready and joins Needs you by itself once it is answerable). It reads the
+ * row's own `liveness`, so all three count the same snapshot rows; the API
+ * port is `agentsSignal` in api/src/services/chatty/needs-you.ts, held by
+ * api/test/fixtures/needs-you-parity.json.
  */
-export function needsOperatorListed(row: Pick<AgentSessionRow, "liveness" | "read_only" | "needs_operator">): boolean {
+export function needsOperatorListed(row: NeedsRow): boolean {
   const listed = row.liveness === "sleeping" || (row.liveness === "live" && !row.read_only);
-  return listed && row.needs_operator != null;
+  if (!listed || row.needs_operator == null) return false;
+  return needsKind(row.needs_operator) !== "question" || questionAnswerable(row);
 }
+
+/** The parts of a session row the Needs-you rule reads. */
+export type NeedsRow = Pick<AgentSessionRow, "liveness" | "read_only" | "relay_ready" | "presence" | "receiver" | "activity" | "active_turn_started_at" | "needs_operator">;
 
 /**
  * What the empty conversation pane says about agents that need the operator: they lead the
@@ -178,7 +201,7 @@ export function needsPaneText(total: number, shown: number, list: "current" | "r
 }
 
 /** How many listed agents need the operator. */
-export function countNeedsOperator(rows: readonly Pick<AgentSessionRow, "liveness" | "read_only" | "needs_operator">[]): number {
+export function countNeedsOperator(rows: readonly NeedsRow[]): number {
   return rows.filter(needsOperatorListed).length;
 }
 
