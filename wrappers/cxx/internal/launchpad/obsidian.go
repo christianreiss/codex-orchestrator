@@ -94,14 +94,17 @@ func (p *picker) renderObsidian() string {
 	}
 	width = min(132, width)
 	bodyHeight := min(22, height-2-footerRows)
+	if bodyHeight < p.crossRows() {
+		// The cross does not fit: the compact list keeps the same order.
+		return p.renderCompact(width, height)
+	}
 	body := make(scene, bodyHeight)
 	mid := width / 2
 	panelWidth := mid - 7
 	nodeRow := 1
-	// A fixed origin is shared by hub, all three branches and every frame.
-	body.put(mid, nodeRow, p.bold(p.paint(p.accent(p.current().Name), "●")))
+	// One origin is shared by all branches and every frame of a stage.
 	if p.stage == stageHub {
-		p.hubCards(body, mid, panelWidth, nodeRow)
+		nodeRow = p.hubCards(body, mid, panelWidth)
 	} else {
 		x, y, w := 0, 0, panelWidth
 		switch {
@@ -127,9 +130,10 @@ func (p *picker) renderObsidian() string {
 		}
 		p.placeCard(body, x, y, p.modelCard(w, len(body)-y-1), false)
 	}
+	body.put(mid, nodeRow, p.bold(p.paint(p.accent(p.current().Name), "●")))
 	footer := p.footerLines(width) // after the cards: they decide p.legend
 	indent := max(0, (p.width-width)/2)
-	lines := []string{centerIn(p.bold("cxx")+p.dim("  /  L A U N C H P A D"), width), ""}
+	lines := []string{centerIn(p.compactTitle(), width), ""}
 	// The footer follows the content instead of sitting below empty body rows.
 	// The total stays fixed, so the title and origin never move.
 	rows := body.lines(width)
@@ -172,11 +176,12 @@ func (p *picker) onCanvas(lines []string) []string {
 	return lines
 }
 
-// hubCards lays out the compass: two cards beside the origin and, for three
-// or four engines, a second row below it joined by a stem. The cards are
-// equals: arrows open them directly, so none is drawn as if it had a cursor.
-// With one row of cards, each card's models hang below it as a faint tree.
-func (p *picker) hubCards(body scene, mid, panelWidth, nodeRow int) {
+// hubCards lays out the compass as a cross, so every card sits where its
+// arrow points: ← left and → right beside the origin, ↓ below it and, with
+// four engines, ↑ above it. The cards are equals: arrows open them directly,
+// so none is drawn as if it had a cursor. With one row of cards, each card's
+// models hang below it as a faint tree. It returns the origin's row.
+func (p *picker) hubCards(body scene, mid, panelWidth int) int {
 	cards := make([][]string, len(p.engines))
 	trees := make([][]string, len(p.engines))
 	for i := range p.engines {
@@ -185,41 +190,66 @@ func (p *picker) hubCards(body scene, mid, panelWidth, nodeRow int) {
 			trees[i] = p.ghostTree(i, panelWidth-4, len(body)-len(cards[i])-1)
 		}
 	}
+	stem := p.caps.Palette.Border
+	top := 0 // the row of the left and right cards
+	if len(p.engines) > 3 {
+		// ↑ is the top card; its stem runs down to the origin.
+		p.placeCard(body, mid-panelWidth/2, 0, cards[3], false)
+		top = len(cards[3]) + 1
+	}
+	nodeRow := top + 1
+	for y := max(0, top-1); y < nodeRow && len(p.engines) > 3; y++ {
+		body.put(mid, y, p.paint(stem, "│"))
+	}
 	x := []int{0, mid + 7}
 	for i := 0; i < min(2, len(p.engines)); i++ {
 		if len(trees[i]) > 0 {
 			// The tree's stem leaves the card under its key cap.
 			cards[i][len(cards[i])-1] = p.paint(p.caps.Palette.Border, "╰──┬"+strings.Repeat("─", panelWidth-5)+"╯")
 		}
-		p.placeCard(body, x[i], 0, cards[i], len(trees[i]) > 0)
-		body.panel(x[i]+3, len(cards[i])+1, trees[i])
+		p.placeCard(body, x[i], top, cards[i], len(trees[i]) > 0)
+		body.panel(x[i]+3, top+len(cards[i])+1, trees[i])
 	}
 	p.path(body, panelWidth, mid, nodeRow, false, 0)
 	if len(p.engines) > 1 {
 		p.path(body, mid+1, mid+7, nodeRow, true, 1)
 	}
 	if len(p.engines) < 3 {
-		return
+		return nodeRow
 	}
-	row := len(cards[0]) + 1 // below the first row's shadow
-	stem := p.caps.Palette.Border
-	end := row
-	if len(p.engines) > 3 {
-		end = row + 1
-	}
-	for y := nodeRow + 1; y < end; y++ {
+	// ↓ is the bottom card, below the origin.
+	row := top + len(cards[0]) + 1 // below the side cards' shadow
+	for y := nodeRow + 1; y < row; y++ {
 		body.put(mid, y, p.paint(stem, "│"))
 	}
-	if len(p.engines) == 3 {
-		p.placeCard(body, mid-panelWidth/2, row, cards[2], false)
-		return
+	p.placeCard(body, mid-panelWidth/2, row, cards[2], false)
+	return nodeRow
+}
+
+// spatialOrder lists the compass slots top to bottom as the cross draws
+// them: ↑, ←, →, ↓. Every list of engines follows it, so the up key is the
+// top entry and the down key the bottom one in every layout.
+func (p *picker) spatialOrder() []int {
+	var order []int
+	for _, slot := range []int{3, 0, 1, 2} {
+		if slot < len(p.engines) {
+			order = append(order, slot)
+		}
 	}
-	// Four engines: the stem meets a second crossbar on the lower headings.
-	p.placeCard(body, 0, row, cards[2], false)
-	p.placeCard(body, mid+7, row, cards[3], false)
-	p.path(body, panelWidth, mid, row+1, false, 2)
-	body.put(mid, row+1, p.paint(stem, "┴"))
-	p.path(body, mid+1, mid+7, row+1, true, 3)
+	return order
+}
+
+// crossRows is the height the compass needs: the side cards, the ↓ card and,
+// with four engines, the ↑ card, each card five rows and a shadow, the last
+// shadow may fall off the body.
+func (p *picker) crossRows() int {
+	switch {
+	case len(p.engines) > 3:
+		return 17
+	case len(p.engines) == 3:
+		return 11
+	}
+	return 0
 }
 
 // placeCard draws a card with its shadow row; stem keeps the shadow open
@@ -284,7 +314,7 @@ func (p *picker) chip(key string, live bool) string {
 	case pal.SurfaceActive == "":
 		return "[" + key + "]"
 	case !live:
-		return p.paint(pal.Border, " "+key+" ")
+		return p.dim(" " + key + " ")
 	}
 	return pal.SurfaceActive + pal.Text + pal.Bold + " " + key + " " + pal.Reset
 }
@@ -346,14 +376,11 @@ func (p *picker) card(content []string, rules map[int]cardRule, width int, activ
 	if active {
 		color = p.accent(engine)
 	}
-	// One low-contrast highlight traverses only the active top edge. No layout
-	// changes or text blinking; reduced motion renders a stationary light edge.
+	// The active edge lights up once, with the reveal; nothing travels along
+	// it afterwards.
 	var edge strings.Builder
 	for i := 0; i < width-2; i++ {
 		c := color
-		if active && p.animate && p.transition >= 6 && i == (p.glow/3)%(width-2) {
-			c = p.caps.Palette.Text
-		}
 		step := i
 		if p.stage == stageGrid && p.leftward() {
 			step = width - 3 - i
@@ -399,13 +426,11 @@ func (p *picker) quotaBar(i, width int) string {
 	if text == "week --" {
 		return p.dim(text)
 	}
+	// Weekly usage resets by itself: it is information in the engine's own
+	// colour at every level, never a warning (docs/terminal-design.md).
 	color := p.accent(e.Name)
 	if !fresh {
 		color = p.caps.Palette.Dim
-	} else if *e.Weekly.Used >= 100 {
-		color = p.caps.Palette.Red
-	} else if *e.Weekly.Used >= 85 {
-		color = p.caps.Palette.Yellow
 	}
 	n := min(12, max(0, width-ansi.StringWidth(text)-2))
 	if n < 3 {
@@ -428,7 +453,7 @@ func (p *picker) modelCard(width, height int) []string {
 		return p.card(append([]string{title, ""}, p.emptyState()...), nil, width, true, e.Name)
 	}
 	if e.Disabled != "" {
-		title += "  " + p.paint(p.caps.Palette.Yellow, e.Disabled)
+		title += "  " + p.warn(e.Disabled)
 	}
 	c := &p.cursors[p.focus]
 	content := []string{title, p.quotaBar(p.focus, inner)}
@@ -463,7 +488,7 @@ func (p *picker) emptyState() []string {
 	if reason == "" {
 		reason = noModelsReason
 	}
-	lines := []string{p.paint(p.caps.Palette.Yellow, reason)}
+	lines := []string{p.warn(reason)}
 	if reason == noModelsReason {
 		lines = append(lines, p.dim("Check Engines in the admin console."))
 	}
@@ -544,7 +569,8 @@ func (p *picker) actionsLine(width int) string {
 			if k.live {
 				chip = p.surface(chip, true)
 			} else {
-				chip = p.paint(p.caps.Palette.Border, chip)
+				// A dead key keeps readable ink; it only loses its raised cap.
+				chip = p.dim(chip)
 			}
 			label := k.label
 			if level.labels == 1 {
@@ -552,12 +578,8 @@ func (p *picker) actionsLine(width int) string {
 			}
 			switch {
 			case level.labels == 0:
-			case p.saving && k.key == "d":
-				chip += " " + p.paint(p.caps.Palette.Yellow, label) // pending, not idle
-			case k.live:
-				chip += " " + p.dim(label)
 			default:
-				chip += " " + p.paint(p.caps.Palette.Border, label)
+				chip += " " + p.dim(label)
 			}
 			parts[i] = chip
 		}
@@ -581,9 +603,9 @@ func (p *picker) navLine() string {
 	}
 	if p.stage == stageHub {
 		// Each key next to the engine it opens: these keys act at once.
-		keys := make([]string, len(p.engines))
-		for i, e := range p.engines {
-			keys[i] = p.slotKey(i) + " " + e.Label()
+		var keys []string
+		for _, i := range p.spatialOrder() {
+			keys = append(keys, p.slotKey(i)+" "+p.engines[i].Label())
 		}
 		return p.dim(strings.Join(keys, "   ") + legend)
 	}
@@ -601,6 +623,27 @@ func (p *picker) navLine() string {
 	return p.dim(strings.Join(nav, "   ") + legend)
 }
 
+// warn writes a warning the way every surface does: the glyph, then the
+// words, in the warning colour. Colour is never the only signal.
+func (p *picker) warn(text string) string {
+	if text == "" {
+		return ""
+	}
+	return p.paint(p.caps.Palette.Yellow, "! "+text)
+}
+
+// noticeLine styles a notice: progress and confirmations are plain words,
+// anything else the operator has to act on is a warning.
+func (p *picker) noticeLine(text string) string {
+	switch {
+	case text == "":
+		return ""
+	case text == savingNotice, strings.HasPrefix(text, "Fleet default saved"), strings.Contains(text, "has no session picker"):
+		return text
+	}
+	return p.warn(text)
+}
+
 // noticeText is the current notice, minus the saving notice the d key's own
 // label already carries.
 func (p *picker) noticeText() string {
@@ -615,7 +658,7 @@ func (p *picker) noticeText() string {
 const footerRows = 5
 
 func (p *picker) footerLines(width int) []string {
-	return []string{"", p.fit(p.actionsLine(width), width), p.fit(p.navLine(), width), p.fit(p.paint(p.caps.Palette.Yellow, p.noticeText()), width), ""}
+	return []string{"", p.fit(p.actionsLine(width), width), p.fit(p.navLine(), width), p.fit(p.noticeLine(p.noticeText()), width), ""}
 }
 func ansiStripText(s string) string { return ansi.Strip(s) }
 
@@ -637,7 +680,7 @@ func (p *picker) renderCompact(width, height int) string {
 	bottom := []string{p.fit(p.actionsLine(width), width)}
 	var notice []string
 	if text := p.noticeText(); text != "" {
-		notice = strings.Split(ansi.Wrap(p.paint(p.caps.Palette.Yellow, text), width, ""), "\n")
+		notice = strings.Split(ansi.Wrap(p.noticeLine(text), width, ""), "\n")
 	}
 	if nav := p.navLine(); nav != "" && len(bottom)+len(notice)+1+minimum <= height {
 		bottom = append(bottom, p.fit(nav, width))
@@ -653,7 +696,7 @@ func (p *picker) renderCompact(width, height int) string {
 	for i := range lines {
 		lines[i] = p.fit(lines[i], width)
 	}
-	return strings.Join(p.onCanvas(lines[:min(height, len(lines))]), "\n")
+	return strings.Join(p.onCanvas(p.fillRows(lines[:min(height, len(lines))])), "\n")
 }
 
 func (p *picker) compactTitle() string { return p.bold("cxx") + p.dim(" / launchpad") }
@@ -672,12 +715,13 @@ func (p *picker) compactHub(width, avail int) []string {
 		labelWidth = max(labelWidth, ansi.StringWidth(labels[i]))
 	}
 	var main, extra []string
-	for i, e := range p.engines {
+	for _, i := range p.spatialOrder() {
+		e := p.engines[i]
 		// No row is marked as selected: each key opens its engine at once.
 		marker, label := "  ", p.paint(p.accent(e.Name), padRight(labels[i], labelWidth))
 		detail := ansi.Strip(p.summary(i))
 		if e.Disabled != "" {
-			detail = p.paint(p.caps.Palette.Yellow, e.Disabled)
+			detail = p.warn(e.Disabled)
 		}
 		main = append(main, marker+label+"  "+detail)
 		note := ""
@@ -750,7 +794,7 @@ func (p *picker) compactGrid(width, avail int) []string {
 		return lines[max(0, len(lines)-max(1, avail)):]
 	}
 	if e.Disabled != "" {
-		header += "  " + p.paint(p.caps.Palette.Yellow, e.Disabled)
+		header += "  " + p.warn(e.Disabled)
 	} else {
 		header += "  " + p.weeklyNotice(p.focus)
 	}
@@ -842,7 +886,19 @@ func (p *picker) renderTiny(width, height int) string {
 		}
 	}
 	if p.notice != "" {
-		lines = append(lines, strings.Split(ansi.Wrap(p.notice, width, ""), "\n")...)
+		lines = append(lines, strings.Split(ansi.Wrap(p.noticeLine(p.notice), width, ""), "\n")...)
 	}
-	return strings.Join(p.onCanvas(lines[:min(height, len(lines))]), "\n")
+	return strings.Join(p.onCanvas(p.fillRows(lines[:min(height, len(lines))])), "\n")
+}
+
+// fillRows pads a painted layout to the terminal's height, so the canvas is
+// one full rectangle and never a strip with the terminal's own colour below.
+func (p *picker) fillRows(lines []string) []string {
+	if p.caps.Palette.Canvas == "" {
+		return lines
+	}
+	for len(lines) < p.height {
+		lines = append(lines, "")
+	}
+	return lines
 }

@@ -22,17 +22,8 @@ const (
 
 const (
 	frameInterval = time.Second / 30
-	idleInterval  = time.Second / 12
 	pathFrames    = 8
 	branchFrames  = 4
-	// The nebula's camera pan between compass and engine page, the meter's
-	// charge after an effort change and the glow band's slide after a model
-	// change are counted in 30 fps frames, so tests can step them.
-	panFrames    = 12
-	chargeFrames = 6
-	bandFrames   = 4
-	// standbyAfter is the quiet time before the sky livens up.
-	standbyAfter = 30 * time.Second
 )
 
 // Compass slots, filled in screen order by the engines present.
@@ -57,21 +48,9 @@ type picker struct {
 	frame      int // path and row reveal after entering the grid
 	branch     int // effort strip reveal after a model change
 	transition int // six frames, independent of catalog length
-	glow       int
 
-	// profile is the colour depth Bubble Tea renders with; the nebula needs
-	// truecolor (see useProfile).
+	// profile is the colour depth Bubble Tea renders with (see useProfile).
 	profile colorprofile.Profile
-	// pan is how many frames of panFrames the camera has travelled toward
-	// the engine page (panIn) or back to the compass, for compass slot
-	// panSlot. charge and band count frames since the effort or the model
-	// changed; bandFrom is the model row the glow band leaves.
-	pan, panSlot  int
-	panIn         bool
-	charge, band  int
-	bandFrom      int
-	clock         func() time.Time
-	born, lastKey time.Time
 
 	width, height int
 	caps          terminalui.Caps
@@ -105,11 +84,6 @@ func newPicker(engines []Engine, last *Selection, caps terminalui.Caps) *picker 
 	}
 	p.frame, p.branch = p.doneFrames(), branchFrames
 	p.transition = 6
-	p.pan, p.panSlot, p.panIn = panFrames, p.focus, p.stage == stageGrid
-	p.charge, p.band, p.bandFrom = chargeFrames, bandFrames, p.cursors[p.focus].model
-	p.clock = time.Now
-	p.born = p.clock()
-	p.lastKey = p.born
 	if len(p.current().Models) > 0 {
 		p.notice = p.current().Models[p.cursors[p.focus].model].Unavailable
 	}
@@ -149,23 +123,10 @@ func (p *picker) useProfile(profile colorprofile.Profile) {
 	}
 }
 
-// startPan turns the camera toward the engine page (in) or back to the
-// compass. Reversing mid-flight continues from where the camera is.
-func (p *picker) startPan(slot int, in bool) {
-	switch {
-	case !p.animate:
-		p.pan = panFrames
-	case p.pan < panFrames && p.panIn != in && p.panSlot == slot:
-		p.pan = panFrames - p.pan
-	default:
-		p.pan = 0
-	}
-	p.panSlot, p.panIn = slot, in
-}
-
-// moving reports whether a frame-counted effect still runs at 30 fps.
+// moving reports whether the reveal still runs at 30 fps. Nothing moves once
+// it settles: no idle animation, no glow.
 func (p *picker) moving() bool {
-	return p.transition < 6 || p.pan < panFrames || p.charge < chargeFrames || p.band < bandFrames
+	return p.transition < 6
 }
 
 func (p *picker) current() Engine { return p.engines[p.focus] }
@@ -174,18 +135,13 @@ func (p *picker) Init() tea.Cmd {
 	if p.stage == stageGrid {
 		return tea.Batch(p.restart(true), p.loadFleet())
 	}
-	var tick tea.Cmd
-	if p.animate {
-		tick = p.tick()
-	}
-	return tea.Batch(tick, p.prefetchFleet())
+	return p.prefetchFleet()
 }
 
 // restart replays the reveal animation; path=false replays only the branch.
 func (p *picker) restart(path bool) tea.Cmd {
 	if !p.animate {
 		p.frame, p.branch = p.doneFrames(), branchFrames
-		p.pan, p.charge, p.band = panFrames, chargeFrames, bandFrames
 		return nil
 	}
 	if path {
@@ -199,11 +155,7 @@ func (p *picker) restart(path bool) tea.Cmd {
 
 func (p *picker) tick() tea.Cmd {
 	gen := p.gen
-	interval := idleInterval
-	if p.moving() {
-		interval = frameInterval
-	}
-	return tea.Tick(interval, func(time.Time) tea.Msg { return frameMsg{gen: gen} })
+	return tea.Tick(frameInterval, func(time.Time) tea.Msg { return frameMsg{gen: gen} })
 }
 
 func (p *picker) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -221,19 +173,16 @@ func (p *picker) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.gen != p.gen || !p.animate || p.result != nil || p.cancelled {
 			return p, nil
 		}
-		p.glow = (p.glow + 1) % 720
 		if p.transition < 6 {
 			p.transition++
 			p.frame = min(p.doneFrames(), p.transition*p.doneFrames()/6)
 			p.branch = min(branchFrames, p.transition*branchFrames/6)
 		}
-		p.pan = min(panFrames, p.pan+1)
-		p.charge = min(chargeFrames, p.charge+1)
-		p.band = min(bandFrames, p.band+1)
+		if !p.moving() {
+			return p, nil // settled: no idle redraws
+		}
 		return p, p.tick()
 	case tea.KeyPressMsg:
-		// Any key ends standby, and the same key still does its job.
-		p.lastKey = p.clock()
 		return p.key(msg.String())
 	}
 	return p, nil
@@ -281,7 +230,6 @@ func (p *picker) key(k string) (tea.Model, tea.Cmd) {
 			return p.cancel()
 		}
 		p.stage = stageHub
-		p.startPan(p.focus, false)
 		return p, p.restart(false)
 	case "up", "k":
 		return p, p.moveModel(c, models, -1)
@@ -290,13 +238,11 @@ func (p *picker) key(k string) (tea.Model, tea.Cmd) {
 	case "left", "h":
 		if c.effort > 0 {
 			c.effort--
-			p.charge = 0
 			return p, p.restart(false)
 		}
 	case "right", "l":
 		if len(models) > 0 && c.effort < len(models[c.model].Efforts)-1 {
 			c.effort++
-			p.charge = 0
 			return p, p.restart(false)
 		}
 	}
@@ -310,7 +256,6 @@ func (p *picker) enter(slot int) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	p.stage = stageGrid
-	p.startPan(slot, true)
 	// A compass prefetch that found an older server said nothing; the grid
 	// says it once, as its own GET would have.
 	if state := p.fleet[p.current().Name]; state != nil && state.unavailable && p.notice == "" {
@@ -330,7 +275,6 @@ func (p *picker) moveModel(c *cursor, models []Model, delta int) tea.Cmd {
 	if efforts := models[c.model].Efforts; c.effort < len(efforts) {
 		want = efforts[c.effort]
 	}
-	p.bandFrom, p.band, p.charge = c.model, 0, 0
 	c.model = next
 	p.notice = models[next].Unavailable
 	c.effort = 0

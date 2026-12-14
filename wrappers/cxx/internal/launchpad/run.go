@@ -33,8 +33,8 @@ func Run(ctx context.Context, in io.Reader, out io.Writer, engines []Engine, las
 		p.defaults = defaults[0]
 	}
 	// Detect the colour depth once and hand the same value to the picker and
-	// to Bubble Tea: the picker draws the nebula only where the renderer
-	// really emits truecolor, and the first sized frame is right.
+	// to Bubble Tea: the picker's palette matches what the renderer really
+	// emits, and the first sized frame is right.
 	profile := terminalProfile(out, os.Environ())
 	p.useProfile(profile)
 	final, err := tea.NewProgram(p, tea.WithContext(ctx), tea.WithInput(in), tea.WithOutput(out), tea.WithColorProfile(profile)).Run()
@@ -83,8 +83,8 @@ var (
 // terminalProfile is Bubble Tea's colour detection plus one guard. Detect
 // trusts COLORTERM=truecolor without asking tmux, but inside tmux the colours
 // are re-encoded for the outer terminal, and without tmux's RGB (Tc) feature
-// 24-bit colour collapses into the 256-colour cube: the nebula's gradients
-// would turn into grey steps. So inside tmux, truecolor also needs tmux's word.
+// 24-bit colour collapses into the 256-colour cube and the exact design
+// tokens are lost. So inside tmux, truecolor also needs tmux's word.
 func terminalProfile(out io.Writer, env []string) colorprofile.Profile {
 	return terminalui.TmuxTrueColorGuard(detectProfile(out, env), env, tmuxProfile)
 }

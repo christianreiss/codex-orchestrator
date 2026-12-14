@@ -200,7 +200,7 @@ func TestFleetDefaultsStatusFitsTerminalViews(t *testing.T) {
 func TestFleetDefaultChipStates(t *testing.T) {
 	pal := terminalui.Palette{SurfaceActive: "\x1b[48;5;236m", Border: "\x1b[38;5;240m", Yellow: "\x1b[33m", Dim: "\x1b[2m", Reset: "\x1b[0m"}
 	caps := terminalui.Caps{IsTTY: true, UTF8: true, Palette: pal}
-	live, dimmed := pal.SurfaceActive+" d ", pal.Border+" d "
+	live, dimmed := pal.SurfaceActive+" d ", pal.Dim+" d "
 	for _, size := range [][2]int{{100, 30}, {72, 22}} {
 		p := newPicker([]Engine{codexEngine()}, nil, caps)
 		f := &defaultsFake{value: FleetDefault{Engine: "codex", Model: "gpt-6.1-sol", Effort: "high"}}

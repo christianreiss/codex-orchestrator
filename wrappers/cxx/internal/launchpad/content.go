@@ -7,9 +7,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// Content shared by the card and nebula skins. Builders style the foreground
-// only; each skin adds its own surfaces (cards) or light (nebula), so nothing
-// here stamps a rectangle into the nebula's field.
+// Content of the cards. Builders style the foreground only; the card adds
+// its own surfaces.
 
 var (
 	slotArrows = [4]string{"←", "→", "↓", "↑"}
@@ -42,7 +41,7 @@ func (p *picker) launchable(i int) bool {
 // engineHeading is a compass block's first row: the key that opens the
 // engine, its name and, on the engine enter starts, the ↵ mark at the far
 // edge. Every engine gets the same treatment; only ↵ tells the target apart.
-// key styles a key cap: cards raise it as a chip, the nebula lights it.
+// key styles a key cap: cards raise it as a chip.
 func (p *picker) engineHeading(i, width int, key func(k string, live bool) string) string {
 	e := p.engines[i]
 	name := p.bold(p.paint(p.accent(e.Name), e.Label()))
@@ -63,7 +62,7 @@ func (p *picker) engineLines(i, width int) []string {
 	e := p.engines[i]
 	lines := []string{p.fit(p.paint(p.caps.Palette.Text, ansi.Strip(p.summary(i))), width), p.quotaBar(i, width)}
 	if e.Disabled != "" {
-		lines = []string{p.fit(p.paint(p.caps.Palette.Yellow, e.Disabled), width), ""}
+		lines = []string{p.fit(p.warn(e.Disabled), width), ""}
 	}
 	if p.defaults != nil {
 		// Reserved even while unknown, so every block keeps one height.
@@ -167,7 +166,9 @@ func (p *picker) effortWindow(width int, hi func(string) string) (string, []effo
 	star := p.paint(accent, p.glyphs().star)
 	segment := func(i int) string {
 		if i == c.effort {
-			s := hi(p.bold(p.paint(accent, "["+efforts[i]+"]")))
+			// The raised surface, the brackets and bold mark the choice; the
+			// surface's own text colour keeps it readable at every depth.
+			s := hi(p.bold("[" + efforts[i] + "]"))
 			if efforts[i] == starred {
 				s += star
 			}
