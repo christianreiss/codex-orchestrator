@@ -92,7 +92,9 @@ func parse(args []string, selected string) (options, error) {
 	return o, nil
 }
 func Command(args []string, selected string, stdout, stderr io.Writer) int {
-	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
+	// --help is honoured at the transfer level and after put or get.
+	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") ||
+		len(args) == 2 && (args[0] == "put" || args[0] == "get") && (args[1] == "--help" || args[1] == "-h") {
 		fmt.Fprintln(stdout, usage)
 		return 0
 	}
