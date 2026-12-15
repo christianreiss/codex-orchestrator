@@ -43,6 +43,8 @@ export const WS_EVENT_TYPES = [
   'companion.devices.changed',
   // Hosts
   'host.updated',
+  // The cxx of a host reported a phase of its self-update (services/cxx-update.ts).
+  'host.cxx_update',
   'host.created',
   'host.deleted',
   'host.pruned',
