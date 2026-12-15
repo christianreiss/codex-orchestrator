@@ -549,6 +549,7 @@ Use \`agent_portal_say\` for proactive messages and \`agent_receiver_reply\` for
 **Groups.** \`agent_group_list\`, \`agent_group_create\`, \`agent_group_members\`, \`agent_group_delete\`;
 \`agent_subscribe\` to \`group:<slug>\` or \`agent:<uuid>\`, \`agent_subscriptions\`, \`agent_unsubscribe\`.
 \`agent_publish\` reaches subscribers only. Publications and \`presence_notice\` need no reply.
+\`group:all\` is the operator's announcement group for agents online now: read it, never reply, subscribe or publish.
 
 **Helpers and reboots.** \`agent_spawn\` (stable UUID \`client_message_id\`) starts a helper on a host
 daemon; \`agent_spawn_status\` tracks it, \`agent_stop\` stops only your own; an unknown start is never

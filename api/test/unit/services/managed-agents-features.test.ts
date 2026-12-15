@@ -348,7 +348,8 @@ describe('served document size budget', () => {
       // 2026-12-09: +200 for the native-child cleanup rule (feedback 09f237f6).
       // 2026-12-12: +100 for the server sender.
       // 2026-12-15: +100 for agent_processed (feedback b42fd40d).
-      expect(section('Agent Messaging').length).toBeLessThan(6_250);
+      // 2026-12-15: +130 for the sentence on group:all, the operator's announcement group.
+      expect(section('Agent Messaging').length).toBeLessThan(6_400);
       expect(section('Git Director').length).toBeLessThan(3_100);
       expect(section('File Transfer').length).toBeLessThan(1_400);
       // 2026-10-19: +50 to name `cxx-agent` as the server: agents searched the orchestrator MCP.
@@ -468,12 +469,15 @@ describe('served document byte invariance', () => {
     // 2026-12-15: card #3 board guidance in the Projects section: board_* via #coco, release the lease
     // after a move to To test, question_ask and inbox_get for durable questions.
     // 2026-12-15: the server releases a Git registration, merge lease and path/git claim of an agent offline 24 h.
+    // 2026-12-15: group:all is the operator's announcement group for agents online now: read it, never
+    // reply, subscribe or publish (the built-in group; operator decision).
     // 2026-12-15: guidance M2: the closing review runs only when the fleet failed the agent or could do
     // better (owner decision D2); "Native children" moved into the Child lane of the policy block; the
-    // Git Director's first duty is "Before you change a repository". Recomputed after merging the 24 h sentence.
-    expect(out.features_sha256).toBe('dad4917f9280ac6eb901a6595bc6fc58bcbb7f67280cb8a645ba5fc148d419e5');
-    expect(out.managed_sha256).toBe('aa4fda311047ba130d7af2d46437b6f4a4afba68ac06eb2da1fb699e3e689088');
-    expect(sha256(out.body)).toBe('45be20ed27679b335a1c1e387c130fc8d11c570dafa33bf984a4dbadd7ca3099');
+    // Git Director's first duty is "Before you change a repository". Recomputed after merging the 24 h
+    // release and group:all sentences.
+    expect(out.features_sha256).toBe('87193c3fab29fe38130a016898aeca48992f543eb82b0c1b3cc729a954118728');
+    expect(out.managed_sha256).toBe('93ba09a913d7930e96fcd63558f3e465cb71c47b03af7717ead3c9e18f7650c3');
+    expect(sha256(out.body)).toBe('1ba6b3723eabf7bd4a94881f7cdf7468e0fbf340d626597210137a5930a55c6b');
   });
 });
 

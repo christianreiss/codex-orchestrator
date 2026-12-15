@@ -33,6 +33,9 @@
  * is on or a host's agent drains an open plan, and +250 for the board line of the Projects section
  * (card #3), served only while the board is on. No cut elsewhere: every other section is pinned by
  * the byte-invariance digests.
+ * 2026-12-15: +150 for the two operator-approved sentences that landed together: the server's
+ * 24-hour offline release of Director state and the group:all announcement rule (33,200 B, the
+ * last value of the single ceiling, set on overhaul/rel-2 and replaced here).
  *
  * 2026-12-15: first ceilings, from the production profiles (M0). No served byte changed.
  * 2026-12-15: +1,382 B on every engine for guidance M2 (owner decisions D1 and D2): Work lanes
@@ -41,12 +44,14 @@
  * -7 B. Rules P-CONFIRM, L-* and S-REFLECT. Stage 1 recovers it once M3/M4 move text to Skills.
  * 2026-12-15: +113 B on every engine for the Git Director package's sentence that the server releases
  * what an agent offline for 24 h holds (rule SC-OFFLINE), merged from overhaul/rel-2.
+ * 2026-12-15: +116 B on every engine for the messaging package's group:all sentence (rule
+ * AM-GROUP-ALL), merged from overhaul/rel-2.
  */
 export const GUIDANCE_FLOOR_BYTES = 300;
 
 export const GUIDANCE_CEILINGS: Readonly<Record<string, Readonly<Record<string, number>>>> = {
-  fleet: { codex: 33_100, claude: 33_000, grok: 32_600, kimi: 32_500 },
-  'fleet-vip': { codex: 33_900, claude: 33_700, grok: 33_300, kimi: 33_200 },
-  'all-on': { codex: 34_900, claude: 34_600, grok: 34_200, kimi: 34_200 },
-  'all-on-standard': { codex: 35_700, claude: 35_500, grok: 35_100, kimi: 35_000 },
+  fleet: { codex: 33_200, claude: 33_100, grok: 32_700, kimi: 32_600 },
+  'fleet-vip': { codex: 34_100, claude: 33_800, grok: 33_400, kimi: 33_400 },
+  'all-on': { codex: 35_000, claude: 34_700, grok: 34_400, kimi: 34_300 },
+  'all-on-standard': { codex: 35_800, claude: 35_600, grok: 35_200, kimi: 35_100 },
 };

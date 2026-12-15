@@ -5,15 +5,18 @@
    */
   import { cn } from "#lib/utils/cn.ts";
 
-  type Option = { value: T; label: string; hint?: string };
+  /** `count` is a number the operator must act on (operator rule C1): shown beside the label, read as "N need you". */
+  type Option = { value: T; label: string; hint?: string; count?: number };
   type Props = {
     options: readonly Option[];
     value: T;
     label: string;
     onChange: (value: T) => void;
     class?: string;
+    /** Tighter segments below `sm`, so five of them share one phone row. */
+    compact?: boolean;
   };
-  let { options, value, label, onChange, class: className }: Props = $props();
+  let { options, value, label, onChange, class: className, compact = false }: Props = $props();
 </script>
 
 <!-- w-fit: as a grid or stretched flex item it keeps its own width instead of an empty track beside the options. -->
@@ -23,8 +26,8 @@
       type="button"
       title={option.hint}
       aria-pressed={value === option.value}
-      class="min-h-8 rounded px-3 text-body-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-xs aria-pressed:ring-1 aria-pressed:ring-border"
+      class="min-h-8 rounded text-body-sm {compact ? 'px-3 max-sm:px-2' : 'px-3'} font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-xs aria-pressed:ring-1 aria-pressed:ring-border"
       onclick={() => onChange(option.value)}
-    >{option.label}</button>
+    >{option.label}{#if option.count}<span class="ml-1 tabular-nums text-warning-muted-foreground" data-segment-count>{option.count}<span class="sr-only"> need you</span></span>{/if}</button>
   {/each}
 </div>

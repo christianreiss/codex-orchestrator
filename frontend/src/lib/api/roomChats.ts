@@ -13,6 +13,8 @@ export interface RoomMember {
 export interface ChatRoom {
   id: string;
   kind: "group" | "conference" | "host" | "project";
+  /** The built-in announcement group `group:all`: every agent is a member, only the operator posts. */
+  builtin?: "all";
   title: string;
   description: string;
   status: string;
@@ -99,8 +101,10 @@ export interface RoomPage {
  * counters. `active` is the default other surfaces and agent bridges use.
  */
 export type RoomListView = 'live' | 'history' | 'active' | 'all';
-export const roomOptions = (enabled = true, view: RoomListView = 'active') => ({
-  queryKey: [...roomKeys, view],
+/** The console's kind filter, applied by the server before paging (`kind-filter.ts`). */
+export type RoomListFilter = 'groups' | 'projects';
+export const roomOptions = (enabled = true, view: RoomListView = 'active', filter?: RoomListFilter) => ({
+  queryKey: filter ? [...roomKeys, view, filter] : [...roomKeys, view],
   initialPageParam: 0,
   queryFn: ({
     signal,
@@ -108,7 +112,7 @@ export const roomOptions = (enabled = true, view: RoomListView = 'active') => ({
   }: {
     signal: AbortSignal;
     pageParam: number;
-  }) => api.get<RoomPage>(`${roomRoot}?offset=${pageParam}&view=${view}`, { signal }),
+  }) => api.get<RoomPage>(`${roomRoot}?offset=${pageParam}&view=${view}${filter ? `&filter=${filter}` : ''}`, { signal }),
   getNextPageParam: (last: RoomPage) => last.next_offset ?? undefined,
   enabled,
 

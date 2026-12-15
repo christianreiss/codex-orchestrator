@@ -37,6 +37,7 @@ import {
   type Room,
   type RoomEvent,
   type RoomListView,
+  type RoomFilter,
 } from './contracts.js';
 import { lastEventView, roomCounts } from './live-view.js';
 
@@ -80,8 +81,8 @@ export class AgentRoomChat {
    * online and working counts and the newest event; admin and agent-bridge lists pass none
    * and keep their output.
    */
-  async list(actor: RoomActor, offset = 0, view: RoomListView = 'active', details?: RoomListDetails) {
-    const result = await this.directory(actor, offset, view);
+  async list(actor: RoomActor, offset = 0, view: RoomListView = 'active', details?: RoomListDetails, filter?: RoomFilter) {
+    const result = await this.directory(actor, offset, view, filter);
     if (!details || !result.enabled || !result.rooms.length) return result;
     const newest = await this.newestEvents(result.rooms.map((r) => r.id));
     return {
@@ -117,8 +118,8 @@ export class AgentRoomChat {
     }
     return out;
   }
-  private async directory(actor: RoomActor, offset: number, view: RoomListView) {
-    const owned=this.owned();return owned.list(actor,offset,view);
+  private async directory(actor: RoomActor, offset: number, view: RoomListView, filter?: RoomFilter) {
+    const owned=this.owned();return owned.list(actor,offset,view,filter);
   }
   private decode(row: typeof agentRoomEvents.$inferSelect): RoomEvent {
     return roomEventFromRow(JSON.parse(decrypt(row.bodyEnc, this.keyring)), row);

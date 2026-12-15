@@ -5,7 +5,6 @@ import { and, eq, sql } from 'drizzle-orm';
 import * as schema from '../../db/schema.js';
 import type { AgentSession } from '../../db/schema.js';
 import type { Json } from '../../control-plane/commands.js';
-import { ownerPresence } from '../../control-plane/presence.js';
 import {
   requireOwnerRuntime,
   mutateOwnerState,
@@ -28,7 +27,12 @@ import {
   MAX_AGENT_SUBSCRIPTIONS,
   MAX_TOPIC_SUBSCRIBERS,
 } from '../agent-messaging/groups.js';
-import { AGENT_MESSAGING_CONFERENCE_MEMBER_MESSAGE_CAP } from '../agent-messaging/constants.js';
+import {
+  AGENT_MESSAGING_BUILTIN_ALL_SLUG,
+  AGENT_MESSAGING_BUILTIN_GROUP_CODE,
+  AGENT_MESSAGING_CONFERENCE_MEMBER_MESSAGE_CAP,
+} from '../agent-messaging/constants.js';
+import { builtinGroupAddresses, sessionAttached } from '../agent-messaging/builtin-group.js';
 import type { AgentRoomChat, RoomActor } from './index.js';
 import {
   eventReactions,
@@ -52,6 +56,7 @@ import {
   type Room,
   type RoomMember,
   type RoomListView,
+  type RoomFilter,
   type RoomEvent,
 } from './contracts.js';
 import { isLiveRoom } from './live-view.js';
@@ -66,6 +71,14 @@ function isExternalAddress(snapshot: OwnerStateSnapshot, addressId: string): boo
 const terminal = new Set(['completed', 'dead', 'expired', 'canceled', 'ambiguous']);
 const authorKey = (actor: RoomActor, session: AgentSession | null) =>
   session ? 'agent:' + session.agentBusAddressId : 'admin:' + actor.adminId;
+/**
+ * The console's two room filters. `groups` are agent groups (`group:<slug>`, `all` included);
+ * `projects` are the shared rooms: scope rooms of hosts and projects, conferences and the
+ * operator's own rooms (groups with a `chat-` slug).
+ */
+const inFilter = (filter: RoomFilter | undefined, group: { slug: string }): boolean =>
+  !filter || (filter === 'groups') === !group.slug.startsWith('chat-');
+
 export class OwnedRoomChat {
   constructor(private readonly core: AgentRoomChat) {}
   private get owner() {
@@ -131,12 +144,7 @@ export class OwnedRoomChat {
             Number(
               (session?.adapterCapabilities as Record<string, unknown> | null)?.shared_room_chat_version ?? 0,
             ) >= 1,
-          reachable:
-            eligible &&
-            !!session &&
-            !session.endedAt &&
-            session.bindingGeneration === address.bindingGeneration &&
-            ownerPresence(this.owner).hasSession(session.id, session.bindingGeneration),
+          reachable: eligible && sessionAttached(this.owner, session, address),
         },
       ];
     });
@@ -166,11 +174,13 @@ export class OwnedRoomChat {
               id: m.agentAddressId,
               role: m.status === 'active' ? 'member' : m.status,
             }))
-          : snapshot
-              .table('agentBusSubscriptions')
-              .all()
-              .filter((s) => s.topic === 'group:' + group.slug)
-              .map((s) => ({ id: s.subscriberAddressId, role: 'member' })),
+          : group.slug === AGENT_MESSAGING_BUILTIN_ALL_SLUG
+            ? builtinGroupAddresses(snapshot).map((a) => ({ id: a.id, role: 'member' }))
+            : snapshot
+                .table('agentBusSubscriptions')
+                .all()
+                .filter((s) => s.topic === 'group:' + group.slug)
+                .map((s) => ({ id: s.subscriberAddressId, role: 'member' })),
       );
       if (managed)
         for (const member of members) {
@@ -185,6 +195,7 @@ export class OwnedRoomChat {
       result = {
         id,
         kind: 'group',
+        ...(group.slug === AGENT_MESSAGING_BUILTIN_ALL_SLUG ? { builtin: AGENT_MESSAGING_BUILTIN_ALL_SLUG } : {}),
         title: group.title,
         description: group.description ?? '',
         status: managed?.closed ? 'closed' : 'open',
@@ -292,13 +303,13 @@ export class OwnedRoomChat {
    * `view=live`: every group, conference and scope room is built and filtered first
    * (`isLiveRoom`), then sorted by last activity and paged, so pages stay full.
    */
-  private live(snapshot: OwnerStateSnapshot, actor: RoomActor, session: AgentSession | null, offset: number) {
+  private live(snapshot: OwnerStateSnapshot, actor: RoomActor, session: AgentSession | null, offset: number, filter?: RoomFilter) {
     const now = nowIso(),
       rooms: Room[] = [];
     for (const { id } of [
-      ...snapshot.table('agentBusGroups').all(),
-      ...snapshot.table('agentBusConferences').all(),
-      ...snapshot.table('agentScopes').all(),
+      ...snapshot.table('agentBusGroups').all().filter((g) => inFilter(filter, g)),
+      ...(filter === 'groups' ? [] : snapshot.table('agentBusConferences').all()),
+      ...(filter === 'groups' ? [] : snapshot.table('agentScopes').all()),
     ]) {
       let room: Room;
       try {
@@ -313,12 +324,12 @@ export class OwnedRoomChat {
     const more = rooms.length > offset + 50;
     return { enabled: true, rooms: rooms.slice(offset, offset + 50), has_more: more, next_offset: more ? offset + 50 : null };
   }
-  list(actor: RoomActor, offset = 0, view: RoomListView = 'active') {
+  list(actor: RoomActor, offset = 0, view: RoomListView = 'active', filter?: RoomFilter) {
     const snapshot = this.snapshot();
     if (snapshot.setting('agent_messaging_enabled') !== '1')
       return { enabled: false, rooms: [], has_more: false, next_offset: null };
     const session = this.authorize(snapshot, actor);
-    if (view === 'live') return this.live(snapshot, actor, session, offset);
+    if (view === 'live') return this.live(snapshot, actor, session, offset, filter);
     const ended = new Set(
         snapshot
           .table('agentBusConferences')
@@ -350,15 +361,17 @@ export class OwnedRoomChat {
         if (scope.kind === 'project' && scope.scopeKey === externalScope) scopes.add(scope.id);
     const ids = [
       ...snapshot.table('agentBusGroups').all().filter((group) => {
+        if (!inFilter(filter, group)) return false;
         const managed = ownedWorkflowRunGroup(snapshot, group.id);
+        if (session && group.slug === AGENT_MESSAGING_BUILTIN_ALL_SLUG) return view !== 'history';
         if (session && (managed
           ? !managed.members.some((m) => m.agentAddressId === address && m.sessionId === session.id && m.bindingGeneration === session.bindingGeneration)
           : !topics?.has(`group:${group.slug}`))) return false;
         return view === 'all' || (view === 'history' ? managed?.closed : !managed?.closed);
       }),
-      ...snapshot.table('agentBusConferences').all().filter((c) => (!seats || seats.has(c.id)) &&
-        (view === 'all' || (view === 'history' ? ended.has(c.id) : !ended.has(c.id)))),
-      ...(view === 'history' ? [] : snapshot.table('agentScopes').all().filter((scope) => !scopes || scopes.has(scope.id))),
+      ...(filter === 'groups' ? [] : snapshot.table('agentBusConferences').all().filter((c) => (!seats || seats.has(c.id)) &&
+        (view === 'all' || (view === 'history' ? ended.has(c.id) : !ended.has(c.id))))),
+      ...(view === 'history' || filter === 'groups' ? [] : snapshot.table('agentScopes').all().filter((scope) => !scopes || scopes.has(scope.id))),
     ].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
     const rooms: Room[] = [];
     for (const { id } of ids.slice(offset, offset + 50)) {
@@ -660,6 +673,8 @@ export class OwnedRoomChat {
     const body = roomManageSchema.parse(input);
     return this.operation(actor, body, async (ctx) => {
       const room = this.room(ctx.draft.view(), body.room_id);
+      if (room.builtin)
+        throw new ConflictError('The group all is built in: its members are every agent', AGENT_MESSAGING_BUILTIN_GROUP_CODE);
       if (ownedWorkflowRunGroup(ctx.draft.view(), room.id))
         throw new ConflictError('Manage this group through its workflow run', 'workflow_group_managed');
       if (!['group', 'conference'].includes(room.kind))
@@ -730,6 +745,12 @@ export class OwnedRoomChat {
       const room = this.room(ctx.draft.view(), body.room_id, session, true),
         author = authorKey(actor, session),
         digest = sha256Hex(JSON.stringify(roomSendDigestBody(body)));
+      // group:all takes the operator's announcements only, and only through publish: a room post would
+      // ask the whole fleet to answer, which an announcement never does.
+      if (room.builtin) {
+        if (session) throw new ForbiddenError('Only the operator posts to group:all', 'agent_messaging_group_operator_only');
+        throw new ConflictError('Announce to group:all with a publication, not a room post', AGENT_MESSAGING_BUILTIN_GROUP_CODE);
+      }
       const [existing] = await this.core.db
         .select()
         .from(schema.agentRoomEvents)

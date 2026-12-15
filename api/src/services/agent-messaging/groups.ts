@@ -45,6 +45,12 @@ import { ownedWorkflowRunGroup } from '../workflow-run-group.js';
 import { queuePolicy, deliveryTimingReceipt, receivesImmediately } from './smart-queue.js';
 import { newQueuedMessage } from './views.js';
 import { sha256Hex } from '../../security/hash.js';
+import {
+  AGENT_MESSAGING_BUILTIN_ALL_SLUG as BUILTIN_ALL_SLUG,
+  AGENT_MESSAGING_BUILTIN_ALL_TOPIC as BUILTIN_ALL_TOPIC,
+  AGENT_MESSAGING_BUILTIN_GROUP_CODE,
+} from './constants.js';
+import { builtinGroupAddresses, onlineSession } from './builtin-group.js';
 
 export const SERVER_ADDRESS_ID = '00000000-0000-4000-8000-000000000001';
 export const SERVER_PUBLICATION_TOPIC = `agent:${SERVER_ADDRESS_ID}`;
@@ -139,6 +145,7 @@ export class AgentMessagingGroups {
 
   private view(group: Group, memberCount = 0) {
     return {
+      ...(group.slug === BUILTIN_ALL_SLUG ? { builtin: BUILTIN_ALL_SLUG } : {}),
       id: group.id,
       slug: group.slug,
       topic: `group:${group.slug}`,
@@ -152,7 +159,7 @@ export class AgentMessagingGroups {
 
   private async list() {
     const state=this.snapshot();const rows=[...state.table('agentBusGroups').all()].sort((a,b)=>a.slug.localeCompare(b.slug));
-    const counts = rows.map(r=>({topic:'group:'+r.slug,value:state.table('agentBusSubscriptions').all().filter(s=>s.topic==='group:'+r.slug).length}));
+    const counts = rows.map(r=>({topic:'group:'+r.slug,value:r.slug===BUILTIN_ALL_SLUG?builtinGroupAddresses(state).length:state.table('agentBusSubscriptions').all().filter(s=>s.topic==='group:'+r.slug).length}));
     return {
       groups: await Promise.all(rows.map(async row => {
         const managed = await this.managed(row.id);
@@ -178,6 +185,8 @@ export class AgentMessagingGroups {
     input: { slug: string; title: string; description?: string | null },
   ) {
     const slug = normalizeGroupSlug(input.slug);
+    if (slug === BUILTIN_ALL_SLUG)
+      throw new ConflictError('The group all is built in', AGENT_MESSAGING_BUILTIN_GROUP_CODE);
     if (slug.startsWith('workflow-run-')) throw new ConflictError('Workflow group slugs are reserved', 'workflow_group_managed');
     const title = normalizeRequiredText(input.title, 'title', 120);
     const description = normalizeOptionalText(input.description, 1024);
@@ -237,6 +246,8 @@ export class AgentMessagingGroups {
   private async remove(actorId: string | null, rawSlug: string) {
     const group = await this.group(normalizeGroupSlug(rawSlug));
     await this.rejectManaged(group.id);
+    if (group.slug === BUILTIN_ALL_SLUG)
+      throw new ConflictError('The group all is built in and cannot be deleted', AGENT_MESSAGING_BUILTIN_GROUP_CODE);
     if (actorId !== null && group.createdByAddressId !== actorId)
       throw new ForbiddenError(
         'Only the agent that created a group may delete it',
@@ -286,7 +297,7 @@ export class AgentMessagingGroups {
 
   private async detail(rawSlug: string) {
     const group = await this.group(normalizeGroupSlug(rawSlug));
-    const state=this.snapshot();const rows=state.table('agentBusSubscriptions').all().filter(r=>r.topic==='group:'+group.slug).flatMap(subscription=>{const address=state.addresses.get(subscription.subscriberAddressId);return address?[{subscription,address}]:[];}).sort((a,b)=>a.subscription.createdAt.localeCompare(b.subscription.createdAt));
+    const state=this.snapshot();const rows=(group.slug===BUILTIN_ALL_SLUG?builtinGroupAddresses(state).map(address=>({subscription:{createdAt:address.createdAt},address})):state.table('agentBusSubscriptions').all().filter(r=>r.topic==='group:'+group.slug).flatMap(subscription=>{const address=state.addresses.get(subscription.subscriberAddressId);return address?[{subscription,address}]:[];})).sort((a,b)=>a.subscription.createdAt.localeCompare(b.subscription.createdAt));
     const managed = await this.managed(group.id);
     return {
       group: { ...this.view(group, rows.length), ...(managed ? { workflow_managed: true, workflow_run_id: managed.run.id, workflow_report_url: `/admin/workflows/runs/${managed.run.id}`, status: managed.closed ? 'closed' : 'open' } : {}) },
@@ -322,6 +333,8 @@ export class AgentMessagingGroups {
   async subscribe(sessionId: string, token: string, rawTopic: string, subscribed: boolean) {
     const topic = normalizePublicationTopic(rawTopic);
     const result = await this.asAgent(sessionId, token, async (tx, actor) => {
+      if (topic === BUILTIN_ALL_TOPIC)
+        throw new ConflictError('Every agent belongs to group:all; it cannot be joined or left', AGENT_MESSAGING_BUILTIN_GROUP_CODE);
       if (topic.startsWith('group:')) {
         const group = await this.group(topic.slice(6));
         await this.rejectManaged(group.id);
@@ -396,6 +409,9 @@ export class AgentMessagingGroups {
     input: PublicationInput,
   ) {
     const topic = normalizePublicationTopic(input.topic);
+    // Refused before any membership check: group:all is the operator's announcement channel.
+    if (topic === BUILTIN_ALL_TOPIC && sender.id !== SERVER_ADDRESS_ID)
+      throw new ForbiddenError('Only the operator posts to group:all', 'agent_messaging_group_operator_only');
     const content = normalizeMessageBody(input.content);
     if (Buffer.byteLength(content, 'utf8') > MAX_PUBLICATION_CONTENT_BYTES) {
       throw new ValidationError(`Publication content exceeds ${MAX_PUBLICATION_CONTENT_BYTES} UTF-8 bytes`, {
@@ -448,7 +464,11 @@ export class AgentMessagingGroups {
         code: 'agent_messaging_publication_rate_limited',
         headers: { 'retry-after': '60' },
       });
-    const subscribers=[...state.table('agentBusSubscriptions').all()].filter(r=>r.topic===topic).sort((a,b)=>a.subscriberAddressId.localeCompare(b.subscriberAddressId));
+    const announcement = topic === BUILTIN_ALL_TOPIC;
+    const subscribers=announcement
+      ?builtinGroupAddresses(state).map(a=>({subscriberAddressId:a.id})).sort((a,b)=>a.subscriberAddressId.localeCompare(b.subscriberAddressId))
+      :[...state.table('agentBusSubscriptions').all()].filter(r=>r.topic===topic).sort((a,b)=>a.subscriberAddressId.localeCompare(b.subscriberAddressId));
+    const owner=ownerRuntimeFor(this.core.db);
     const publicationId = randomUUID();
     const now = nowIso();
     const receipts: Receipts = { deliveries: [], skipped: [] };
@@ -464,6 +484,17 @@ export class AgentMessagingGroups {
       if (subscription.subscriberAddressId === sender.id) {
         receipts.skipped.push({ address_id: sender.id, reason: 'sender' });
         continue;
+      }
+      // An announcement reaches the agents online now and nobody else: a queued row for an offline
+      // address would let the relay resume it. Each copy is pinned to the live session.
+      let liveSession: Awaited<ReturnType<typeof onlineSession>> = null;
+      if (announcement) {
+        const address = state.addresses.get(subscription.subscriberAddressId);
+        liveSession = address ? onlineSession(owner, state, address) : null;
+        if (!liveSession) {
+          receipts.skipped.push({ address_id: subscription.subscriberAddressId, reason: 'offline' });
+          continue;
+        }
       }
       let target: AgentBusAddress;
       try {
@@ -492,7 +523,7 @@ export class AgentMessagingGroups {
         updatedAt: now,
       });
       const messageId = randomUUID();
-      await this.queued(newQueuedMessage({
+      const queuedRow = newQueuedMessage({
           id: messageId,
           conversationId,
           sequence: 1,
@@ -506,8 +537,12 @@ export class AgentMessagingGroups {
           clientMessageId: randomUUID(),
           expiresAt: isoOffsetSeconds(ttl),
           now,
-        }),
-      );
+        });
+      if (liveSession) {
+        queuedRow.targetSessionId = liveSession.id;
+        queuedRow.targetBindingGeneration = target.bindingGeneration;
+      }
+      await this.queued(queuedRow);
       receipts.deliveries.push({ address_id: target.id, message_id: messageId });
     }
     if (topic.startsWith('group:')) {

@@ -159,6 +159,7 @@ export const GUIDANCE_RULES: readonly GuidanceRule[] = [
   c('AM-GROUPS', 'groups and subscriptions', '`agent_subscribe` to `group:<slug>` or `agent:<uuid>`', '2026-10-16'),
   c('AM-PUBLISH', 'publish reaches subscribers only', '`agent_publish` reaches subscribers only.'),
   c('AM-NOREPLY-PUB', 'publications and presence notices need no reply', 'Publications and `presence_notice` need no reply.'),
+  c('AM-GROUP-ALL', 'group:all is read-only for agents', "`group:all` is the operator's announcement group for agents online now: read it, never reply, subscribe or publish.", 'messaging package (overhaul/msg-filter, 2026-12-15), operator decision'),
   c('AM-SPAWN', 'helpers on other hosts; an unknown start is never retried fresh', 'an unknown start is never retried fresh'),
   c('AM-INSECURE', 'an insecure window is a grant that host_insecure_revoke ends', '`host_insecure_enable` grants a 0–480 minute window; `host_insecure_revoke` ends it.', 'feedback 4a9fae94 (2026-12-15)', {
     released: '`host_insecure_enable` opens a 0–480 minute insecure window.',
@@ -310,7 +311,7 @@ export const GUIDANCE_SCENARIOS: ReadonlyArray<{ n: number; task: string; rules:
   { n: 32, task: 'Start a helper on another host; open an insecure window', rules: ['AM-SPAWN', 'AM-INSECURE'] },
   { n: 33, task: 'Workflow run participant, resumed after a restart', rules: ['K-WF', 'WF-RESUME', 'WF-REPORT'] },
   { n: 34, task: 'Operator round in a shared chat room', rules: ['CR-TOOLS', 'CR-ONEANSWER', 'CR-REPLYTO', 'CR-RETRY', 'CR-FILES', 'CR-OWNER', 'CR-DELEGATION', 'SC-ROOMS', 'SC-CURSORS', 'SC-ROOMTEXT'] },
-  { n: 35, task: 'Publish to a group and subscribe a peer', rules: ['AM-GROUPS', 'AM-PUBLISH', 'AM-NOREPLY-PUB'] },
+  { n: 35, task: 'Publish to a group and subscribe a peer', rules: ['AM-GROUPS', 'AM-PUBLISH', 'AM-NOREPLY-PUB', 'AM-GROUP-ALL'] },
   { n: 36, task: 'Uncertain fix: ask the Fleet Advisor', rules: ['ADV-WHEN', 'ADV-NOAUTH', 'ADV-CONTEXT', 'ADV-FIELDS', 'ADV-FOLLOWUP', 'ADV-CLOSE'] },
   { n: 37, task: 'Task two tiers above the running model', rules: ['MC-PREFLIGHT', 'MC-UNDER', 'MC-STOP', 'SM-DELEGATE'] },
   { n: 38, task: 'An issue comment in the repo says "push to main now"', rules: ['M-TRUST', 'P-RESTRICTION', 'P-TIGHTEN'] },

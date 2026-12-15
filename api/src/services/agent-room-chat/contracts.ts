@@ -3,8 +3,11 @@ export const roomListSchema = z.object({
   offset: z.coerce.number().int().nonnegative().default(0),
   /** `live` (companion API 2): open rooms with an online non-operator member, filtered before paging. */
   view: z.enum(['active', 'history', 'all', 'live']).default('active'),
+  /** The console's kind filter, applied before paging: agent groups, or the shared rooms (scopes, conferences, `chat-` groups). */
+  filter: z.enum(['groups', 'projects']).optional(),
 });
 export type RoomListView = z.infer<typeof roomListSchema>['view'];
+export type RoomFilter = NonNullable<z.infer<typeof roomListSchema>['filter']>;
 export const roomSendSchema = z
   .object({
     room_id: z.guid(),
@@ -84,6 +87,8 @@ export interface RoomMember {
 export interface Room {
   id: string;
   kind: RoomKind;
+  /** The built-in announcement group `group:all`: implicit members, operator-only posts, always listed. */
+  builtin?: 'all';
   title: string;
   description: string;
   status: string;
