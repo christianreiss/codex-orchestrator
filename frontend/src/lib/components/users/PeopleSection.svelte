@@ -182,7 +182,8 @@
         {#if canManage}<Button onclick={openAdd}><Plus class="h-4 w-4" />Add person</Button>{/if}
       {/snippet}
     </Toolbar>
-    {#if usersQuery.isSuccess && !hasOwner}
+    <!-- Only about a list that has rows: an empty answer says so once, below (C-11). -->
+    {#if usersQuery.isSuccess && users.length > 0 && !hasOwner}
       <Alert variant="warning" role="status" class="rounded-md px-3 py-2">
         <AlertDescription>No active account is the owner. Agents treat only the owner's room messages as instructions. {canManage ? "Edit the right person and choose the role Owner." : "An admin can choose the owner here."}</AlertDescription>
       </Alert>
@@ -196,8 +197,8 @@
       key={(u) => u.id}
       filtered={query !== ""}
       onClearFilters={() => filterState.clear()}
-      emptyTitle="No people"
-      emptyDescription="This should be unreachable while you are signed in."
+      emptyTitle="No people listed"
+      emptyDescription="The server sent an empty list, so your own account is missing from it too. Reload the page; if the list stays empty, sign out and in again."
       caption="Admin users"
     >
       {#snippet head()}
