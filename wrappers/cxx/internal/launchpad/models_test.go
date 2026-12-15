@@ -1,6 +1,7 @@
 package launchpad
 
 import (
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -253,6 +254,9 @@ func TestModelCrossTabOpensTheFullGrid(t *testing.T) {
 	for range e.Models {
 		press(t, p, "down")
 	}
+	if strings.Contains(ansi.Strip(p.navLine()), "esc back") {
+		t.Fatalf("the grid offers esc back on a model the cross cannot hold: %q", ansi.Strip(p.navLine()))
+	}
 	press(t, p, "esc")
 	if !p.cancelled {
 		t.Fatalf("esc on an unavailable model: stage %v, not cancelled", p.stage)
@@ -474,4 +478,19 @@ func TestModelCrossReadsTiersFromTheSignedCatalog(t *testing.T) {
 			t.Fatalf("tiers=%v: stage %v, want %v", tiers, p.stage, want)
 		}
 	}
+}
+
+// The cross as a plain-text screen at two sizes and in minimal mode.
+func TestModelCrossGolden(t *testing.T) {
+	variants := lpVariants()
+	fleet := &FleetDefault{Engine: "claude", Model: "claude-opus-5-5", Effort: "high"}
+	var b strings.Builder
+	for _, c := range []struct {
+		v    lpVariant
+		size [2]int
+	}{{variants[0], [2]int{100, 30}}, {variants[0], [2]int{80, 24}}, {variants[4], [2]int{80, 24}}} {
+		p := crossScreen(c.v, c.size, claudeFleet(), fleet)
+		fmt.Fprintf(&b, "== %s %dx%d ==\n%s\n", c.v.name, c.size[0], c.size[1], ansi.Strip(p.render()))
+	}
+	assertEngineFactsGolden(t, "model_cross.golden", b.String())
 }

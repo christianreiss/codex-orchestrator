@@ -126,6 +126,17 @@ func (p *picker) openCross() bool {
 	return true
 }
 
+// escToCross reports whether esc in the full grid returns to the cross:
+// only when the cross can hold the model chosen there. Otherwise esc quits,
+// as it did on a one-engine host before, and the grid does not say "back".
+func (p *picker) escToCross() bool {
+	if !p.crossReady || p.stage != stageGrid {
+		return false
+	}
+	_, ok := modelCross(p.current().Models, p.cursors[p.focus].model)
+	return ok
+}
+
 // selectSlot moves the selection to the model in slot. Each model keeps the
 // effort it was last shown with; a model not yet selected starts at its own
 // default effort.

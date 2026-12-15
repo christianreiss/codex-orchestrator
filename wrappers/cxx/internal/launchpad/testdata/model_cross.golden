@@ -1,0 +1,66 @@
+== truecolor 100x30 ==
+                                          cxx / launchpad                                           
+                                                                                                    
+                             ╭────────────────────────────────────────╮                             
+                             │  ↑  claude-fable-5-2                   │                             
+                             │ Tier 5 · medium                        │                             
+                             │                                        │                             
+                             ╰────────────────────────────────────────╯                             
+                                                  │                                                 
+ ╭────────────────────────────────────────╮       │      ╭────────────────────────────────────────╮ 
+ │  ←  claude-sonnet-5-5                  │───────●──────│  →  ▸ claude-opus-5-5               ↵  │ 
+ │ Tier 3 · medium                        │       │      │ Tier 4 · high                          │ 
+ │                                        │       │      │ ★ fleet default                        │ 
+ ╰────────────────────────────────────────╯       │      ╰────────────────────────────────────────╯ 
+                                                  │                                                 
+                             ╭────────────────────────────────────────╮                             
+                             │  ↓  claude-haiku-5-5                   │                             
+                             │ Tier 1 · medium                        │                             
+                             │                                        │                             
+                             ╰────────────────────────────────────────╯                             
+                                                                                                    
+                                           Claude  week --                                          
+                                                                                                    
+              enter  new    c  continue    r  resume    d  set fleet default    q  quit             
+                             ↑ ← → ↓ model   tab effort and all models                              
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+== truecolor 80x24 ==
+cxx / launchpad                                                                 
+Claude  week --                                                                 
+  claude-fable-5-2 (up)           Tier 5 · medium                               
+  claude-sonnet-5-5 (left)        Tier 3 · medium                               
+> claude-opus-5-5 (right, enter)  Tier 4 · high  ★ fleet default                
+  claude-haiku-5-5 (down)         Tier 1 · medium                               
+                                                                                
+ enter  new    c  continue    r  resume    d  set fleet default    q  quit      
+↑ ← → ↓ model   tab effort and all models                                       
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+== minimal 80x24 ==
+cxx / launchpad
+Claude  week --
+  claude-fable-5-2 (up)           Tier 5 - medium
+  claude-sonnet-5-5 (left)        Tier 3 - medium
+> claude-opus-5-5 (right, enter)  Tier 4 - high  * fleet default
+  claude-haiku-5-5 (down)         Tier 1 - medium
+
+ enter  new    c  continue    r  resume    d  set fleet default    q  quit
+up/left/right/down model   tab effort and all models

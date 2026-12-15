@@ -458,7 +458,7 @@ func (p *picker) footer() string {
 		if label, _, _ := p.defaultAction(); label != "" {
 			keys = append(keys, "d "+label)
 		}
-		if len(p.engines) > 1 || p.crossReady {
+		if len(p.engines) > 1 || p.escToCross() {
 			keys = append(keys, "esc back")
 		} else {
 			keys = append(keys, "q quit")

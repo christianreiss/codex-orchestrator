@@ -668,7 +668,7 @@ func (p *picker) navLine() string {
 			nav = []string{"up/down model", "left/right effort"}
 		}
 	}
-	if len(p.engines) > 1 || p.crossReady {
+	if len(p.engines) > 1 || p.escToCross() {
 		nav = append(nav, "esc back")
 	}
 	return p.dim(strings.Join(nav, "   ") + legend)
