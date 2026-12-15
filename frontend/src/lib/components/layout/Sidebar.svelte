@@ -4,7 +4,8 @@
   import { base } from "#lib/utils/base-path.ts";
   import { goto } from "$app/navigation";
   import { tick } from "svelte";
-  import { NAV_FOOTER, NAV_SECTIONS, isActive } from "#lib/nav.ts";
+  import { NAV_FOOTER, NAV_SECTIONS, isActive, navItemVisible } from "#lib/nav.ts";
+  import { usePlansNav } from "./plans-nav.ts";
   import { ACCOUNT_LINKS } from "./account-links";
   import { cn } from "#lib/utils/cn.ts";
   import { authStore } from "#lib/stores/auth.ts";
@@ -32,6 +33,8 @@
   const auth = $derived($authStore);
   // Engine-specific pages stay listed while their engine is off; the entry says so.
   const fleet = useFleetEngines();
+  const plansNav = usePlansNav();
+  const listed = (item: { gate?: "plans" }) => navItemVisible(item, { plans: plansNav.visible });
 
   // The registry's utility pages live in the account menu rather than as a
   // row of unlabeled icons; Appearance is the menu's own radio group.
@@ -91,7 +94,7 @@
             {#each section.hubs as hub (hub.id)}
               {@const Icon = hub.icon}
               {@const active = isActive(hub, path)}
-              {@const pages = active && hub.items.length > 1 ? hub.items : []}
+              {@const pages = active && hub.items.length > 1 ? hub.items.filter((item) => listed(item) || isActive(item, path)) : []}
               <li>
                 <Tooltip.Root>
                 <Tooltip.Trigger>

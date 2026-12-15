@@ -28,6 +28,7 @@ import {
   KeyRound,
   LayoutDashboard,
   Library,
+  ListChecks,
   Lock,
   MessageSquareShare,
   MessageSquareText,
@@ -82,6 +83,20 @@ export interface NavItem {
    * the content stays editable.
    */
   engine?: Engine;
+  /**
+   * A destination the rail lists only while its module has something to show
+   * (`navItemVisible`). The page itself, and the command palette, stay reachable:
+   * a module that is off keeps its switch on its own page.
+   */
+  gate?: NavGate;
+}
+
+/** The modules whose navigation entry follows the module's state. */
+export type NavGate = "plans";
+
+/** Whether the rail and the phone menu list `item`: ungated, or its module is on (or has plans) or it is the current page. */
+export function navItemVisible(item: Pick<NavItem, "gate">, open: Readonly<Partial<Record<NavGate, boolean>>>): boolean {
+  return !item.gate || open[item.gate] === true;
 }
 
 /** One rail entry: a set of related pages, listed under it while it is active. */
@@ -156,6 +171,10 @@ export const NAV: NavItem[] = [
     description: "Files agents hand each other, and when they expire", keywords: ["transfers", "file transfer", "file", "upload", "download", "artifact", "ttl", "expiry"], icon: FileUp,
   },
   { id: "workflows", group: "coordination", route: "/workflows", label: "Workflows", description: "Reusable instructions, shared runs and reports", keywords: ["tasks", "runs", "evaluation", "reports"], icon: Workflow },
+  {
+    id: "plans", group: "coordination", route: "/plans", label: "Plans",
+    description: "Long tasks: steps, decisions, ledger", keywords: ["plan", "steps", "decisions", "ledger", "coordinator", "long task", "review"], icon: ListChecks, gate: "plans",
+  },
   {
     id: "activity", group: "activity", route: "/activity", label: "Activity",
     description: "Configuration and system changes", keywords: ["audit", "logs", "events", "diagnostics", "troubleshooting"], icon: ScrollText,
@@ -304,6 +323,7 @@ function trailFor(pathname: string): Breadcrumb[] {
     if (segments[1] === "definitions") return [root, { label: humanize(segments[2] ?? "Definition") }];
     return [root, { label: "New workflow" }];
   }
+  if (pathname.startsWith("/plans/")) return detailTrail({ label: "Plans", route: "/plans" }, "Plan");
   if (pathname.startsWith("/hosts/")) return detailTrail({ label: "Hosts", route: "/hosts" }, `Host #${humanize(segments[1] ?? "")}`);
   if (pathname.startsWith("/projects/")) {
     const project = humanize(segments[1] ?? "");

@@ -68,6 +68,7 @@ const ICON_NAMES = [
   "SquareKanban",
   "SlidersHorizontal",
   "UserRoundCog",
+  "ListChecks",
   "Waypoints",
   "Workflow",
   "Zap",

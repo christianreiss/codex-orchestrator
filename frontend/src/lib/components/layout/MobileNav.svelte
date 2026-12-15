@@ -3,7 +3,8 @@
   import { resolve } from "$app/paths";
   import { base } from "#lib/utils/base-path.ts";
   import { ACCOUNT_LINKS } from "./account-links";
-  import { MOBILE_NAV_OVERFLOW, MOBILE_NAV_PRIMARY, NAV_FOOTER, NAV_SECTIONS, isActive } from "#lib/nav.ts";
+  import { MOBILE_NAV_OVERFLOW, MOBILE_NAV_PRIMARY, NAV_FOOTER, NAV_SECTIONS, isActive, navItemVisible } from "#lib/nav.ts";
+  import { usePlansNav } from "./plans-nav.ts";
   import { useFleetEngines, fleetDisabledTitle } from "#lib/engines/fleet-engines.ts";
   import { engineLabel } from "#lib/constants/engines.ts";
   import { cn } from "#lib/utils/cn.ts";
@@ -24,6 +25,7 @@
   let menuOpen = $state(false);
   // See Sidebar: engine-specific destinations are annotated, never hidden.
   const fleet = useFleetEngines();
+  const plansNav = usePlansNav();
   const pendingApprovals = insecureApprovalsPendingQuery();
   // The menu dot is a call to action: only for an operator who may answer a request (D-8).
   const approvalsAlert = $derived(auth.can("hosts.activate_insecure") && (actionableRequests(pendingApprovals.data?.requests).length > 0 || pendingApprovals.isError));
@@ -31,13 +33,13 @@
   // The bar links straight to the frequent hubs. The sheet mirrors the desktop
   // rail: every hub in rail order with its pages beneath it (a one-page hub is
   // a single entry), so every page is reachable on a phone.
-  const menuSections = [
+  const menuSections = $derived([
     ...NAV_SECTIONS.map((section) => ({
       ...section,
-      hubs: section.hubs.map((hub) => ({ ...hub, label: hub.items.length > 1 ? hub.label : "", menuItems: hub.items })),
+      hubs: section.hubs.map((hub) => { const items = hub.items.filter((item) => navItemVisible(item, { plans: plansNav.visible }) || isActive(item, path)); return { ...hub, label: items.length > 1 ? hub.label : "", menuItems: items }; }),
     })),
     { id: "utilities", label: "Utilities" as const, hubs: [{ id: "utilities", label: "", menuItems: NAV_FOOTER }] },
-  ];
+  ]);
 
   async function signOutFromMenu() {
     menuOpen = false;
