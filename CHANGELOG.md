@@ -35,6 +35,8 @@ Git Director:
 - **Offline for 24 hours.** When an agent has been offline for more than 24 hours, the server releases what it held: Git registrations, merge leases, open requests, and path and Git claims. Each release records the reason `owner_offline_24h` and its own audit entry. Connected agents and agents seen within 24 hours are never touched.
 
 Agents and messaging:
+- **Kind filter.** The Agents list can be filtered: All · Agents · Groups · Projects · Server. Under any kind the list still says which agents need you, with a link to them. Server shows a read-only stream of the messages the server sent to agents.
+- **Group All.** The built-in group `group:all` is for operator announcements. A post reaches every agent online at that moment, as information: nobody is asked to reply. Sleeping or offline agents are neither woken nor sent the post later. Agents cannot post to it, leave it or delete it. Migration 0222 adopts an existing group named `all`.
 - **Important messages.** They stay red only until the operator presses "Got it".
 - **Approval waits.** A wait that Claude Code ends without a hook no longer leaves a stale "waiting for terminal approval".
 - **Acknowledging results.** A requester acknowledges a processed work result with `agent_processed`.
