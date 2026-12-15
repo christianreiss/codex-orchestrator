@@ -66,6 +66,16 @@ describe.skipIf(!handle)('board dry-run parity', () => {
     board_claim_takeover: { actor: other.actor, code: 'claim_busy', input: { card: busy.number, observed_generation: holderLease.generation, mode: 'take', reason: 'Testing' } },
     board_comment_add: { actor: participantActor, code: 'forbidden', input: { card: working.number, body: 'Not in this lane' } },
     board_comment_edit: { actor: other.actor, code: 'forbidden', input: { comment_id: comment.id, body: 'Not mine', expected_revision: 1 } },
+    // P4 questions: refusals that need no recipients (the agent actors here have no stored address).
+    question_ask: { actor: participantActor, code: 'forbidden', input: { card: working.number, body: 'Not in this lane', recipient_ids: ['admin:1'] } },
+    question_reply: { actor: other.actor, code: 'not_found', input: { question_id: '00000000-0000-4000-8000-000000000000', body: 'Nobody asked' } },
+    question_answer_group: { actor: participantActor, code: 'validation_failed', input: { batch_key: 'not a key' } },
+    question_followup: { actor: other.actor, code: 'not_found', input: { question_id: '00000000-0000-4000-8000-000000000000', body: 'Again?', recipient_ids: ['admin:1'] } },
+    question_close: { actor: other.actor, code: 'not_found', input: { question_id: '00000000-0000-4000-8000-000000000000' } },
+    question_message_edit: { actor: other.actor, code: 'not_found', input: { message_id: '00000000-0000-4000-8000-000000000000', body: 'x', expected_revision: 1 } },
+    inbox_mark_read: { actor: participantActor, code: 'validation_failed', input: { message_ids: [] } },
+    inbox_record_handling: { actor: other.actor, code: 'not_found', input: { message_id: '00000000-0000-4000-8000-000000000000', expected_message_revision: 1, expected_handling_revision: 0, points: [] } },
+    inbox_answer_decision: { actor: participantActor, code: 'not_found', input: { message_id: '00000000-0000-4000-8000-000000000000', point_id: 'p', answer: 'B', expected_message_revision: 1, expected_handling_revision: 1 } },
   });
 
   const footprint = () => {
