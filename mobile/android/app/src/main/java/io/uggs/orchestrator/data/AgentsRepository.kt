@@ -48,6 +48,9 @@ data class FollowRequest(val followed: Boolean)
 data class FollowResponse(val followed: Boolean = false)
 
 @Serializable
+data class AcknowledgeImportantRequest(@kotlinx.serialization.SerialName("event_cursor") val eventCursor: Long)
+
+@Serializable
 data class ResolveNoticeRequest(@kotlinx.serialization.SerialName("notice_id") val noticeId: String, @kotlinx.serialization.SerialName("client_event_id") val clientEventId: String)
 
 /**
@@ -109,6 +112,11 @@ class AgentsRepository(
     suspend fun resolveNotice(session: String, noticeId: String, clientEventId: String): ApiResult<JsonObject> =
         api.send("POST", Endpoints.resolveNotice(session), ResolveNoticeRequest(noticeId, clientEventId), ResolveNoticeRequest.serializer(),
             JsonObject.serializer(), idempotencyKey = clientEventId)
+
+    /** "Got it" on an important message; the server keeps one receipt per message, whoever sends it how often. */
+    suspend fun acknowledgeImportant(session: String, eventCursor: Long, idempotencyKey: String): ApiResult<JsonObject> =
+        api.send("POST", Endpoints.acknowledgeImportant(session), AcknowledgeImportantRequest(eventCursor), AcknowledgeImportantRequest.serializer(),
+            JsonObject.serializer(), idempotencyKey = idempotencyKey)
 
     /** Permission loss or sign-out. */
     fun reset() { resource.reset(); disabled.value = false }

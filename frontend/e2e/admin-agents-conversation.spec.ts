@@ -146,6 +146,55 @@ test("an open supervision notice offers Mark resolved, which posts the resolve r
   await expect(new AxeBuilder({ page }).include("#client-detail").analyze().then((r) => r.violations.filter((v) => ["serious", "critical"].includes(v.impact ?? "")))).resolves.toEqual([]);
 });
 
+// 2026-12-15: an important message stayed red for good. It now asks once:
+// red until "Got it", then an ordinary message with a muted marker, also
+// after a reload. Opening and reading the conversation acknowledges nothing.
+test("an important message stays red until Got it, then reads as an ordinary message after a reload", async ({ page }) => {
+  const state = await fixtures(page);
+  const important = { cursor: ++cursor, session_id: ID, type: "assistant_message", source: "engine", payload: { text: "Release notes are ready: read them before you deploy.", important: true }, created_at: ago(60_000) };
+  const plain = { cursor: ++cursor, session_id: ID, type: "assistant_message", source: "engine", payload: { text: "Routine progress update." }, created_at: ago(50_000) };
+  const notice = "7d7d7d7d-7d7d-4d7d-8d7d-7d7d7d7d7d7d";
+  const noticed = { cursor: ++cursor, session_id: ID, type: "assistant_message", source: "engine", payload: { text: "Disk nearly full on build-02.", severity: "critical", notice_id: notice, important: true }, created_at: ago(40_000) };
+  state.row = session({ notices: [{ id: notice, severity: "critical", summary: "Disk nearly full on build-02.", since: ago(40_000) }] });
+  state.events = [important, plain, noticed];
+  const path = `/admin/agent-sessions/${ID}/important/acknowledge`;
+  await page.route(`**${path}`, async (route) => {
+    const body = route.request().postDataJSON() as { event_cursor: number };
+    state.posts.push({ path, body });
+    const receipt = { cursor: ++cursor, session_id: ID, type: "important_acknowledged", source: "portal", payload: { event_cursor: body.event_cursor }, created_at: new Date().toISOString() };
+    if (!state.events.some((e) => e.type === "important_acknowledged")) state.events = [...state.events, receipt];
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(receipt) });
+  });
+  await open(page);
+  const message = page.getByRole("article", { name: "Important message from Dora" }).filter({ hasText: "Release notes" });
+  await expect(message).toContainText("Release notes are ready");
+  await expect(message).toHaveClass(/border-destructive/);
+  await expect(page.getByRole("article", { name: "Message from Dora" }).filter({ hasText: "Routine progress" }).getByRole("button", { name: "Got it" })).toHaveCount(0);
+  await expect(new AxeBuilder({ page }).include("#client-detail").analyze().then((r) => r.violations.filter((v) => ["serious", "critical"].includes(v.impact ?? "")))).resolves.toEqual([]);
+  expect(state.posts.filter((post) => post.path === path)).toHaveLength(0);
+  // An open notice keeps its own action and its highlight.
+  const open_ = page.getByRole("article", { name: "Important message from Dora" }).filter({ hasText: "Disk nearly full" });
+  await expect(open_.getByRole("button", { name: "Mark resolved" })).toBeVisible();
+  await expect(open_.getByRole("button", { name: "Got it" })).toHaveCount(0);
+
+  // Keyboard only: focus the action and press Enter.
+  await message.getByRole("button", { name: "Got it" }).focus();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => state.posts.find((post) => post.path === path)?.body).toEqual({ event_cursor: important.cursor });
+  const settled = page.getByRole("article", { name: "Message from Dora" }).filter({ hasText: "Release notes are ready" });
+  await expect(settled).toBeVisible();
+  await expect(settled).not.toHaveClass(/border-destructive/);
+  await expect(settled.getByText("Important", { exact: true })).toBeVisible();
+  await expect(settled.getByRole("button", { name: "Got it" })).toHaveCount(0);
+  await expect(page.getByRole("article", { name: "Important message from Dora" }).filter({ hasText: "Release notes" })).toHaveCount(0);
+
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Dora", level: 2 })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("article", { name: "Message from Dora" }).filter({ hasText: "Release notes are ready" })).not.toHaveClass(/border-destructive/);
+  await expect(page.getByRole("article", { name: "Important message from Dora" }).filter({ hasText: "Release notes" })).toHaveCount(0);
+  expect(state.posts.filter((post) => post.path === path)).toHaveLength(1);
+});
+
 test("a message that answered the agent's question quotes it and jumps to it", async ({ page }) => {
   const state = await fixtures(page);
   const question = { cursor: ++cursor, session_id: ID, type: "waiting_input", source: "engine", payload: { prompt_id: "q-1", prompt_version: 1, question: "How wide is the shelf?", answer_mode: "both" }, created_at: ago(30_000) };

@@ -31,6 +31,9 @@ type ActivityHook struct {
 	Tool      string `json:"tool,omitempty"`
 	// Source is SessionStart's startup|resume|clear|compact; empty elsewhere.
 	Source string `json:"source,omitempty"`
+	// Transcript is the session's transcript path (subagent hooks carry the
+	// root's). The broker reads it only to see a pending approval end.
+	Transcript string `json:"transcript_path,omitempty"`
 	// Observer marks a poll from the receiver's activity loop, the one reader that
 	// pins its first sequence and reports to the server.
 	Observer bool `json:"observer,omitempty"`
@@ -152,10 +155,23 @@ func (b *Broker) activityHook(w http.ResponseWriter, raw []byte) {
 	}
 	if b.session.Engine == "claude" && b.approvals.native == b.nativeID &&
 		(h.NativeID == "" || h.NativeID == b.nativeID) && len(b.approvals.pending) > 0 {
+		b.approvals.reconcile()
+		// The root's own prompt ended without a hook (rejected, or blocked by
+		// Claude Code): it no longer waits, and the next root hook says what
+		// it does instead.
+		if len(b.approvals.pending) == 0 && b.hookActivityNativeID == b.nativeID &&
+			b.hookActivity.State == "waiting" && b.hookActivity.WaitReason != nil && *b.hookActivity.WaitReason == "approval" {
+			b.hookActivity = ActivityObservation{State: "idle", Source: b.hookActivity.Source}
+			b.hookActivityAt = time.Now()
+			a = b.hookActivity
+		}
+	}
+	if b.session.Engine == "claude" && b.approvals.native == b.nativeID &&
+		(h.NativeID == "" || h.NativeID == b.nativeID) && len(b.approvals.pending) > 0 {
 		approval := "approval"
 		a.State, a.WaitReason = "waiting", &approval
 		a.ApprovalID = b.approvals.noticeID
-		a.ApprovalNoticeDue = h.Observer && time.Since(b.approvals.since) >= 2*time.Minute
+		a.ApprovalNoticeDue = h.Observer && time.Since(b.approvals.since) >= approvalNoticeAfter
 	}
 	a.TurnProof = &proof
 	_ = json.NewEncoder(w).Encode(a)

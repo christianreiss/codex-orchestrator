@@ -91,6 +91,12 @@ data class ChatMessage(
     /** Notice severity for Portal `attention` / `waiting_input` items. */
     val severity: String? = null,
     val noticeId: String? = null,
+    /**
+     * An important message ([severity] set) that no longer asks for the operator: acknowledged
+     * ("Got it", an `important_acknowledged` receipt) or its notice resolved. It reads like any other
+     * message with a muted marker.
+     */
+    val acknowledged: Boolean = false,
 ) {
     companion object
 }
@@ -126,7 +132,21 @@ fun conversationEvents(events: List<TranscriptEvent>): List<TranscriptEvent> = e
  * (receipts, progress, empty messages), by the same rule as [conversationEvents]. [receipts] is the
  * `domain.receiptIndex` of the transcript; receipts are separate events.
  */
-fun ChatMessage.Companion.fromPortalEvent(event: TranscriptEvent, receipts: Map<String, String> = emptyMap()): ChatMessage? {
+/**
+ * Important messages the transcript settles: those the operator acknowledged (`important_acknowledged`,
+ * `payload.event_cursor`) and, by notice id, notices resolved (`attention_resolved`). A receipt always
+ * follows its message, so a loaded message has its receipt loaded too. Reading or replying settles nothing.
+ */
+data class SettledImportant(val acknowledged: Set<Long> = emptySet(), val resolvedNotices: Set<String> = emptySet()) {
+    fun settles(cursor: Long, noticeId: String?) = cursor in acknowledged || (noticeId != null && noticeId in resolvedNotices)
+}
+
+fun settledImportant(events: List<TranscriptEvent>): SettledImportant = SettledImportant(
+    events.filter { it.type == "important_acknowledged" }.mapNotNull { it.payload.long("event_cursor") }.toSet(),
+    events.filter { it.type == "attention_resolved" }.mapNotNull { it.payload.text("notice_id") }.toSet(),
+)
+
+fun ChatMessage.Companion.fromPortalEvent(event: TranscriptEvent, receipts: Map<String, String> = emptyMap(), settled: SettledImportant = SettledImportant()): ChatMessage? {
     if (!isConversationEvent(event)) return null
     val payload = event.payload
     val severity = if (payload.bool("important") == true) "important" else noticeSeverity(payload)
@@ -146,6 +166,7 @@ fun ChatMessage.Companion.fromPortalEvent(event: TranscriptEvent, receipts: Map<
         deliveries = messageId?.let { receipts[it] }?.let { listOf(ChatDelivery(null, it)) } ?: emptyList(),
         severity = severity,
         noticeId = if (severity != null) payload.text("notice_id") else null,
+        acknowledged = severity != null && settled.settles(event.cursor, payload.text("notice_id")),
     )
 }
 

@@ -38,6 +38,18 @@ class ChatHistoryCacheTest {
         assertEquals(4L, restored.cursor("chat"))
     }
 
+    @Test fun keepsTheAcknowledgementOfAnImportantMessage() {
+        // `after=` paging never returns the receipt again, so a restored chat must still have it.
+        val cache = ChatHistoryCache(owner)
+        cache.remember(agent(), listOf(event(1, payload = buildJsonObject { put("text", "Read this"); put("important", true) }),
+            event(2, type = "important_acknowledged", payload = buildJsonObject { put("event_cursor", 1) }),
+            event(3, type = "attention_resolved", payload = buildJsonObject { put("notice_id", "n1") }),
+            event(4, type = "attention_resolved", payload = buildJsonObject { put("summary", "Lifecycle chatter") })))
+        val restored = ChatHistoryCache(owner, cache.json())
+        assertEquals(listOf(1L, 2L, 3L), restored.events("chat").map { it.cursor })
+        assertEquals("important_acknowledged", restored.events("chat")[1].type)
+    }
+
     @Test fun restoresConfirmedHistoryWithoutLivePermissionsOrUnreadState() {
         val cache = ChatHistoryCache(owner)
         cache.remember(agent().copy(pendingPrompt = PendingPrompt(id = "question"), replyCursor = 9, unreadReplyCount = 4),

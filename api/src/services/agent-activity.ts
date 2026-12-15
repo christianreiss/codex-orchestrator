@@ -223,3 +223,17 @@ export function attentionApplies(payload: Record<string, unknown>, rawActivity: 
   return view.state === 'waiting' && view.wait_reason === 'approval' &&
     typeof payload.approval_id === 'string' && payload.approval_id === record(rawActivity)?.approval_id;
 }
+
+/**
+ * Whether an accepted report is positive evidence that the terminal-approval
+ * wait `approvalId` is over: the session works, is idle, waits for input or
+ * for another approval. With `approvalId` null: whether the report can be
+ * such evidence for any wait. `unknown` (expired, disconnected, unsupported)
+ * and an approval wait without an ID prove nothing.
+ */
+export function approvalWaitEnded(input: Pick<ActivityInput, 'state' | 'wait_reason' | 'approval_id'>, approvalId: string | null): boolean {
+  if (input.state === 'unknown') return false;
+  if (input.state === 'waiting' && input.wait_reason === 'approval')
+    return !!input.approval_id && (approvalId === null || input.approval_id !== approvalId);
+  return true;
+}

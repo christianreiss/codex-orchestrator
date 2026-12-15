@@ -2,8 +2,28 @@ import type { EventRow, PendingPrompt } from "./types";
 
 /** Current attention belongs in the action bar; stored events stay unchanged. */
 export function visibleTimeline(events: EventRow[], prompt: PendingPrompt | null): EventRow[] {
-  return events.filter((event) => !["message_accepted", "message_read", "message_processing"].includes(event.type) && (event.type !== "attention" || !!event.payload.severity) && event.type !== "attention_resolved"
+  return events.filter((event) => !["message_accepted", "message_read", "message_processing", "important_acknowledged"].includes(event.type) && (event.type !== "attention" || !!event.payload.severity) && event.type !== "attention_resolved"
     && !(event.type === "waiting_input" && prompt && event.payload.prompt_id === prompt.id && event.payload.prompt_version === prompt.version));
+}
+
+/** An agent marked the message important (`important: true`, or a notice `severity`). */
+export function isImportant(event: EventRow): boolean {
+  return event.payload.important === true || !!event.payload.severity;
+}
+
+/**
+ * Which important messages no longer ask for the operator: those he
+ * acknowledged ("Got it", an `important_acknowledged` receipt) and notices he
+ * or the server resolved. A receipt always follows its message, so a loaded
+ * message has its receipt loaded too. Reading or replying settles nothing.
+ */
+export function settledImportant(events: EventRow[]): { acknowledged: Set<number>; resolvedNotices: Set<string> } {
+  const acknowledged = new Set<number>(), resolvedNotices = new Set<string>();
+  for (const event of events) {
+    if (event.type === "important_acknowledged" && typeof event.payload.event_cursor === "number") acknowledged.add(event.payload.event_cursor);
+    if (event.type === "attention_resolved" && typeof event.payload.notice_id === "string") resolvedNotices.add(event.payload.notice_id);
+  }
+  return { acknowledged, resolvedNotices };
 }
 
 /** Consecutive bubbles from the same side merge while they stay this close. */

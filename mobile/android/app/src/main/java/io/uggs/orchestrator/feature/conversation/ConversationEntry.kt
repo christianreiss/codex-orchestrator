@@ -247,6 +247,7 @@ internal fun problemRes(problem: ConversationProblem): Int = when (problem) {
     ConversationProblem.Withdraw -> R.string.chat_problem_withdraw
     ConversationProblem.Answer -> R.string.chat_problem_answer
     ConversationProblem.ResolveNotice -> R.string.chat_problem_resolve
+    ConversationProblem.Acknowledge -> R.string.chat_problem_acknowledge
     ConversationProblem.Plan -> R.string.chat_problem_plan
     ConversationProblem.Attach -> R.string.chat_attach_unreadable
     ConversationProblem.Dictation -> R.string.chat_dictation_failed

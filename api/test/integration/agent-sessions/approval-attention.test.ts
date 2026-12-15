@@ -76,13 +76,13 @@ describe.skipIf(!handle)('terminal-approval attention and operator messages', ()
       live.receiver(generation);
     };
     await connect();
-    const report = (approvalId: string | null) =>
+    const report = (approvalId: string | null, state: 'working' | 'idle' | 'unknown' = 'working') =>
       service.reportActivity(id, registered.bridge_token, {
         generation,
         binding_generation: 2,
         native_session_id: native,
         sequence: ++sequence,
-        state: approvalId ? 'waiting' : 'working',
+        state: approvalId ? 'waiting' : state,
         wait_reason: approvalId ? 'approval' : null,
         source: 'claude-hooks',
         evidence_age_ms: 0,
@@ -93,7 +93,9 @@ describe.skipIf(!handle)('terminal-approval attention and operator messages', ()
       service.addAgentEvent(id, registered.bridge_token, { clientEventId: randomUUID(), type: 'attention', source: 'engine', payload });
     const reply = () => service.enqueueMessage(actor, { sessionId: id, clientMessageId: randomUUID(), content: 'Any news?' });
     const row = async () => (await service.listAgentsSnapshot()).sessions.find((s) => s.id === id)!;
-    return { id, connect, report, attention, reply, row };
+    const resolutions = async () =>
+      (await service.listEvents(id, 0, 500, true)).events.filter((e) => e.type === 'attention_resolved');
+    return { id, connect, report, attention, reply, row, resolutions };
   }
 
   it('keeps an approval wait in Needs you after an operator message, until the wait ends', async () => {
@@ -133,5 +135,51 @@ describe.skipIf(!handle)('terminal-approval attention and operator messages', ()
     await owner.sync();
     await s.connect();
     expect((await s.row()).needs_operator).toBeNull();
+  });
+
+  // 2026-12-15: a Claude broker kept a stopped subagent's wait and re-reported
+  // the same approval ID for hours. Once any accepted report shows the wait
+  // ended, the attention is closed for good, also across a restart.
+  it('closes the approval attention for good once activity shows the wait ended', async () => {
+    const s = await claudeSession();
+    const approvalId = randomUUID();
+    await s.report(approvalId);
+    await s.attention({ summary: 'Claude has been waiting for terminal approval for two minutes.', wait_reason: 'approval', approval_id: approvalId });
+    expect((await s.row()).needs_operator).toMatchObject({ kind: 'attention', wait_reason: 'approval' });
+
+    await s.report(null, 'idle');
+    expect(await s.row()).toMatchObject({ attention: null, needs_operator: null });
+    const resolved = await s.resolutions();
+    expect(resolved).toHaveLength(1);
+    expect(resolved[0]).toMatchObject({ source: 'server', payload: { summary: 'The terminal approval wait ended.' } });
+
+    // An older broker reports the finished wait again: it stays closed.
+    await s.report(approvalId);
+    expect(await s.row()).toMatchObject({ attention: null, needs_operator: null });
+    await owner.sync();
+    await s.connect();
+    await s.report(approvalId);
+    expect(await s.row()).toMatchObject({ attention: null, needs_operator: null });
+    await s.report(null);
+    expect(await s.resolutions()).toHaveLength(1);
+  });
+
+  it('keeps the approval attention open while activity proves nothing', async () => {
+    const s = await claudeSession();
+    const approvalId = randomUUID();
+    await s.report(approvalId);
+    await s.attention({ summary: 'Claude has been waiting for terminal approval for two minutes.', wait_reason: 'approval', approval_id: approvalId });
+
+    // Unknown (expired evidence, a restarted observer) hides it, but does not end the wait.
+    await s.report(null, 'unknown');
+    expect((await s.row()).needs_operator).toBeNull();
+    await s.report(approvalId);
+    expect((await s.row()).needs_operator).toMatchObject({ kind: 'attention', wait_reason: 'approval' });
+    expect(await s.resolutions()).toHaveLength(0);
+
+    // Another wait ends this one.
+    await s.report(randomUUID());
+    expect((await s.row()).needs_operator).toBeNull();
+    expect(await s.resolutions()).toHaveLength(1);
   });
 });

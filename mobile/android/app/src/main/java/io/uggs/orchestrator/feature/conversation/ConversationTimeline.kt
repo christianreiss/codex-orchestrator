@@ -71,6 +71,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.uggs.orchestrator.R
 import io.uggs.orchestrator.domain.timeline.ChatMessage
+import io.uggs.orchestrator.domain.timeline.MessageKey
 import io.uggs.orchestrator.domain.timeline.ReplyPreview
 import io.uggs.orchestrator.domain.timeline.StatusLine
 import io.uggs.orchestrator.feature.conversation.markdown.ChatMarkdown
@@ -262,7 +263,7 @@ private fun BubbleRow(row: ConversationRow.Bubble, ui: ConversationUi, vm: Conve
         } else {
             row.author?.let { Text(it, Modifier.padding(bottom = Space.s1), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             val severity = severityText(message.severity)
-            if (severity != null) {
+            if (severity != null && !message.acknowledged) {
                 val tone = if (message.severity == "important") StatusTone.Attention else StatusTone.Error
                 val colors = tone.colors()
                 // Errors fill the error container. An important notice is a neutral card with the attention glyph, so the
@@ -286,10 +287,24 @@ private fun BubbleRow(row: ConversationRow.Bubble, ui: ConversationUi, vm: Conve
                             }
                             TextButton(onClick = { vm.resolveNotice(noticeId) }, modifier = Modifier.testTag("resolve-notice:$noticeId"),
                                 enabled = noticeId !in ui.resolvingNotices) { Text(stringResource(R.string.chat_resolve_notice)) }
+                        } else {
+                            // The highlight lasts until the operator says he has read it; reading alone settles nothing.
+                            val cursor = (message.key as? MessageKey.PortalEvent)?.cursor
+                            if (cursor != null && ui.canAcknowledge) {
+                                ui.acknowledgeErrors[cursor]?.let { problem ->
+                                    Text(stringResource(problemRes(problem)), Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                        style = MaterialTheme.typography.bodyMedium)
+                                }
+                                TextButton(onClick = { vm.acknowledgeImportant(cursor) }, modifier = Modifier.testTag("acknowledge-important:$cursor"),
+                                    enabled = cursor !in ui.acknowledging) { Text(stringResource(R.string.chat_acknowledge_important)) }
+                            }
                         }
                     }
                 }
             } else Column(press.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+                // An acknowledged important message keeps a muted marker.
+                if (severity != null) Text(severity, Modifier.testTag("settled-important"), style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                 row.quote?.let { Quote(it) }
                 MessageBody(message, ui)
             }

@@ -53,6 +53,8 @@
     <string name="chat_back_to_inbox">Zurück zu den Chats</string>
     <string name="chat_resolve_notice">Als erledigt markieren</string>
     <string name="chat_problem_resolve">Der Hinweis konnte nicht als erledigt markiert werden. Versuch es erneut.</string>
+    <string name="chat_acknowledge_important">Verstanden</string>
+    <string name="chat_problem_acknowledge">Das konnte nicht gespeichert werden. Versuch es erneut.</string>
     <string name="chat_hidden_title">Nachrichten sind auf diesem Gerät verborgen</string>
     <string name="chat_hidden_body">Dieses Gerät sieht den Chat, aber nicht seine Nachrichten. Das lässt sich in der Konsole ändern.</string>
     <string name="chat_cached">Gespeicherte Nachrichten · wird aktualisiert…</string>

@@ -36,6 +36,8 @@ Metadata is encrypted in MySQL; file bytes are private on the store volume. Down
 
 Use `agent_portal_say` for proactive messages and `agent_receiver_reply` for an operator instruction. Both accept `important: true` to highlight the message red in chronological order. Follow preferences, unread counts and delivery behave like any other reply. Use `agent_portal_ask` for a question with answer controls.
 
+The red highlight lasts until the operator acknowledges the message with **Got it** (console or app); reading or replying does not. Afterwards it reads like any other message with a muted "Important" marker, on every device (`docs/interface-api.md` → *Agent chat: attachments and explicit attention*).
+
 Use `agent_portal_ask` with stable `client_event_id`, `prompt_id`, `answer_mode` and optional `choices`. The operator answers in the same conversation. Retain caller IDs on retry.
 
 An authorized unattended reboot continuation restores the original Portal reply/status and accepted-work correlation through its shared MCP owner, even without an automatic receiver. Continue with those original IDs; restoration neither submits the task again nor establishes readiness for new automatic deliveries.

@@ -55,6 +55,10 @@ data class ConversationUi(
     val openNoticeIds: Set<String> = emptySet(),
     val resolvingNotices: Set<String> = emptySet(),
     val noticeErrors: Map<String, ConversationProblem> = emptyMap(),
+    /** The operator may acknowledge important messages here ("Got it"). */
+    val canAcknowledge: Boolean = false,
+    val acknowledging: Set<Long> = emptySet(),
+    val acknowledgeErrors: Map<Long, ConversationProblem> = emptyMap(),
 )
 
 
@@ -207,4 +211,4 @@ sealed interface ConversationEffect {
     data object CameraPermission : ConversationEffect
 }
 
-enum class ConversationProblem { Offline, Follow, PushMode, Withdraw, Answer, ResolveNotice, Plan, Attach, Dictation, Generic }
+enum class ConversationProblem { Offline, Follow, PushMode, Withdraw, Answer, ResolveNotice, Acknowledge, Plan, Attach, Dictation, Generic }

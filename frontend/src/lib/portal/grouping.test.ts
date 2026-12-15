@@ -5,7 +5,7 @@ import type { EventRow } from "./types";
 // `node --test` strips types but resolves specifiers verbatim, so the runtime
 // import needs the ".ts" extension TypeScript rejects on a static import.
 const groupingModule: string = "./grouping.ts";
-const { buildTimeline, dayLabel, eventText, listTime, roleFor, visibleTimeline } = (await import(groupingModule)) as typeof import("./grouping");
+const { buildTimeline, dayLabel, eventText, isImportant, listTime, roleFor, settledImportant, visibleTimeline } = (await import(groupingModule)) as typeof import("./grouping");
 
 let cursor = 0;
 function event(type: string, at: string, payload: Record<string, unknown> = {}): EventRow {
@@ -173,5 +173,35 @@ describe("listTime", () => {
     assert.match(listTime("2026-08-10T12:34:00.000Z", now), /\d{1,2}:\d{2}/);
     assert.equal(listTime("2026-08-07T12:00:00.000Z", now), new Intl.DateTimeFormat(undefined, { weekday: "short" }).format(new Date("2026-08-07T12:00:00.000Z")));
     assert.doesNotMatch(listTime("2026-07-01T12:00:00.000Z", now), /:/);
+  });
+});
+
+describe("important messages", () => {
+  // 2026-12-15: an important message stayed red for good; nothing could end it.
+  it("settles only with an explicit acknowledgement or a resolved notice", () => {
+    const important = event("assistant_message", T(0), { text: "Read this first", important: true });
+    const notice = event("assistant_message", T(1), { text: "Disk nearly full", severity: "critical", notice_id: "n1" });
+    const plain = event("assistant_message", T(2), { text: "Routine" });
+    const reply = event("user_message", T(3), { text: "Seen" });
+    assert.equal(isImportant(important), true);
+    assert.equal(isImportant(notice), true);
+    assert.equal(isImportant(plain), false);
+
+    // Reading and replying acknowledge nothing.
+    const before = settledImportant([important, notice, plain, reply]);
+    assert.equal(before.acknowledged.size, 0);
+    assert.equal(before.resolvedNotices.size, 0);
+
+    const ack = event("important_acknowledged", T(4), { event_cursor: important.cursor });
+    const resolved = event("attention_resolved", T(5), { notice_id: "n1" });
+    const after = settledImportant([important, notice, plain, reply, ack, resolved]);
+    assert.deepEqual([...after.acknowledged], [important.cursor]);
+    assert.deepEqual([...after.resolvedNotices], ["n1"]);
+  });
+
+  it("never shows the acknowledgement receipt in the conversation", () => {
+    const important = event("assistant_message", T(0), { text: "Read this first", important: true });
+    const ack = event("important_acknowledged", T(1), { event_cursor: important.cursor });
+    assert.deepEqual(visibleTimeline([important, ack], null), [important]);
   });
 });
