@@ -33,7 +33,7 @@ describe('feedback regressions', () => {
     expect(overlaps(a, resourceSchema.parse({ kind: 'remote', fqdn: 'mx2.example.org', service: 'mail' }))).toBe(false);
     expect(() => resourceSchema.parse({ kind: 'remote', fqdn: 'https://mx1.example.org', service: 'mail' })).toThrow();
   });
-  it('blocks direct bridge, relay, MCP, unknown and health requests before their handlers', async () => {
+  it('blocks direct bridge, relay, MCP and unknown requests before their handlers, but not the health probe', async () => {
     const app = Fastify({ routerOptions: { ignoreTrailingSlash: true } });
     await app.register(envelopePlugin);
     let disabled = true;
@@ -42,11 +42,13 @@ describe('feedback regressions', () => {
     app.get('/admin/api/state', async () => ({ disabled }));
     app.get('/admin/*', async () => ({ spa: true }));
     try {
-      for (const path of ['/host/agent-sessions/id/receiver/claim', '/relay', '/mcp', '/healthz', '/unknown']) {
+      for (const path of ['/host/agent-sessions/id/receiver/claim', '/relay', '/mcp', '/unknown']) {
         const result = await app.inject({ method: 'POST', url: path });
         expect(result.statusCode).toBe(503);
         expect(result.json().code ?? result.json().error?.code).toBe('api_disabled');
       }
+      // The liveness probe stays up so a paused API is not restarted or failed by compose --wait.
+      expect((await app.inject({ method: 'POST', url: '/healthz' })).statusCode).toBe(200);
       expect((await app.inject('/admin/api/state?x=1')).statusCode).toBe(200);
       expect((await app.inject('/admin/api/state/')).statusCode).toBe(200);
       expect((await app.inject('/admin/api/state//')).statusCode).toBe(503);
