@@ -494,6 +494,12 @@ export interface EnginePool {
   attention: AccountRow[];
   /** Accounts whose access token expired and whose renewal by the server failed: no switch target until Verify proves them (`loginUnchecked`). */
   unchecked: AccountRow[];
+  /**
+   * Accounts with room whose sign-in is not proven when no proven account has room: the pool is
+   * stranded until the operator checks one (agents are told to pause). Counted in `unchecked`.
+   * Only when every such account needs the operator: a planned renewal, a sign-in in use or a stale check mends itself.
+   */
+  stranded: AccountRow[];
   draining: AccountRow[];
   avgShort: number | null;
   avgWeekly: number | null;
@@ -501,6 +507,10 @@ export interface EnginePool {
   shortReporting: number;
   weeklyReporting: number;
 }
+
+/** An unproven login that heals without the operator: a rejected one needs a new sign-in instead (attention), a planned renewal, a login in use and a stale check mend themselves (D-10). */
+const mendsItself = (account: AccountRow, now: number): boolean =>
+  needsAttention(account, now) || renewalPlanned(account, now) || loginInUse(account, now) || !accessExpiredGap(account, now);
 
 export function enginePools(accounts: readonly AccountRow[], now: number): EnginePool[] {
   const engines = [...new Set(accounts.map((account) => account.engine))].sort((a, b) => ENGINE_ORDER.indexOf(a) - ENGINE_ORDER.indexOf(b));
@@ -514,11 +524,14 @@ export function enginePools(accounts: readonly AccountRow[], now: number): Engin
     const ok = usable.filter((account) => loginHealthOf(account, now) === 'ok');
     const best = ok.filter((account) => poolScore(account) !== null).sort((a, b) => poolScore(a)! - poolScore(b)! || a.id - b.id)[0] ?? null;
     const unread = ok.filter((account) => poolScore(account) === null);
+    const stranded =
+      pooled && headroom.length > 0 && headroom.every((account) => account.proven === false && !mendsItself(account, now)) ? headroom : [];
+    const unchecked = mine.filter((account) => loginUnchecked(account, now) || stranded.includes(account));
     return {
       engine, accounts: mine, usable, pooled, headroom, high, best, unread,
       nearQuota: pooled ? headroom.length === 0 : high.length > 0,
       attention: mine.filter((account) => needsAttention(account, now)),
-      unchecked: mine.filter((account) => loginUnchecked(account, now)),
+      unchecked, stranded,
       draining: mine.filter(isDraining),
       avgShort: average(usable.map((account) => windowValue(account, 'short'))),
       avgWeekly: average(usable.map((account) => windowValue(account, 'weekly'))),
@@ -533,7 +546,7 @@ export type PoolCode = 'ok' | 'near_quota' | 'pool_near_quota' | 'no_usable' | '
 
 /**
  * The engine header's one badge (console `poolState`): logins first, then the pool rule.
- * `logins_unchecked` counts only `pool.unchecked`: accounts whose renewal failed, no switch target until checked.
+ * `logins_unchecked` counts only `pool.unchecked`: accounts whose renewal failed, or the stranded ones that hold the pool's only room; no switch target until checked.
  */
 export function poolState(pool: EnginePool): { code: PoolCode; tone: 'ok' | 'warning' | 'danger'; count: number } {
   if (pool.attention.length) return { code: 'logins_attention', tone: 'danger', count: pool.attention.length };

@@ -4568,7 +4568,10 @@ account lease.
 
 `recommendation` is `{action: continue|switch|pause, account_id, message}`: `pause` only when every
 usable account is at its limit, so one account near its quota does not tell agents to stop. QUOTA/1
-notices in a pool name the other accounts and carry the same recommendation.
+notices in a pool name the other accounts and carry the same recommendation. When an account with
+room is left out only because its sign-in is not proven (`proof_gap`), the `pause` message names it, says why and
+names the operator's fix ("ICS has room (49%) but its sign-in needs a check (its access token has expired): an
+operator runs Accounts → ICS → Verify") instead of calling it at its limit.
 
 Admin: `GET /admin/accounts/policy/:engine` and `POST /admin/accounts/policy/:engine` read/patch the policy (POST
 re-evaluates immediately). Both carry `auto_drain` (boolean; *Auto-drain* under *Account drain*): stored as the
@@ -5034,7 +5037,9 @@ C1, 2026-12-15: a sign-in becomes a warning only after a check or renewal failed
 
 `scheduled` and `overdue` are neutral words ("Renews at 08:10", "Renewal pending") and count nowhere:
 not in `pool.unchecked`/`logins_unchecked`, the Overview, `rank` or Needs you. `failed` is the one
-not-checked login that warns (`loginUnchecked`), with Verify as its action.
+not-checked login that warns (`loginUnchecked`), with Verify as its action. The other is a *stranded*
+account (`pool.stranded`, counted in `pool.unchecked`): a pooled engine whose only accounts with room have an unproven
+sign-in that no renewal or host in use mends. The row warns and carries Verify until the proof is fresh.
 
 ### Account drain
 

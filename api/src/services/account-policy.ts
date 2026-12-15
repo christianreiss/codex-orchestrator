@@ -538,6 +538,14 @@ interface Ranked {
   fiveHour?: boolean;
 }
 
+/** Why a sign-in is not proven (`proof_gap`), finishing "its sign-in needs a check: …". */
+const PROOF_GAP_WORDS: Record<string, string> = {
+  access_expired: 'its access token has expired',
+  check_stale: 'its last check is older than 30 minutes',
+  never_checked: 'it has never been checked',
+  not_verified: 'it is not verified',
+};
+
 /**
  * How soon a 5-hour account behind its weekly pace ranks in the reset-aware
  * order (`rankDeadline`): as if its week ended this soon.
@@ -1065,6 +1073,13 @@ export interface PoolAccountView {
   weekly?: number | null;
   /** The account has a 5-hour window on record (`rankDeadline`). */
   fiveHour?: boolean;
+  /**
+   * The account is enabled and verified but its sign-in is not proven right now, so it is no
+   * switch target (`usable` is false). The recommendation names it instead of calling it full.
+   */
+  unproven?: boolean;
+  /** Why it is not proven (`proof_gap`), for the sentence naming it. */
+  proofGap?: string | null;
 }
 
 export interface PoolRecommendation {
@@ -1191,12 +1206,29 @@ export function poolRecommendation(
           : `Account ${bound.label} is at ${usage(bound)}.`,
     };
   const best = poolHeadroomTarget(policy, accounts, bound.id, limitPercent);
-  if (!best)
+  if (!best) {
+    // An account with room that only lacks a proven sign-in is not at its limit: name it and the fix.
+    const ceiling = policyCeiling(policy, limitPercent);
+    const held = accounts.filter((a) => a.unproven && a.id !== bound.id && preferredTarget(policy, [{ ...a, usable: true }], ceiling));
+    if (held.length) {
+      const heldIds = new Set(held.map((a) => a.id));
+      const full = accounts.filter((a) => a.id !== bound.id && !heldIds.has(a.id)).map((a) => `${a.label} ${usage(a)}`);
+      const lines = held.map((a) => {
+        const why = a.proofGap ? (PROOF_GAP_WORDS[a.proofGap] ?? a.proofGap.replaceAll('_', ' ')) : 'it is not proven';
+        return `${a.label} has room (${pct(a.used !== undefined ? a.used : a.score)}) but its sign-in needs a check (${why}): an operator runs Accounts \u2192 ${a.label} \u2192 Verify`;
+      });
+      return {
+        action: 'pause',
+        account_id: null,
+        message: `Account ${bound.label} is at ${usage(bound)}; no account with a proven sign-in has room. ${lines.join('; ')}.${full.length ? ` At their limit: ${full.join(', ')}.` : ''}`,
+      };
+    }
     return {
       action: 'pause',
       account_id: null,
       message: `Account ${bound.label} is at ${usage(bound)}; every account in the pool is at its limit${pool ? ` (${pool})` : ''}.`,
     };
+  }
   const head = `Account ${bound.label} is at ${usage(bound)}; pool: ${pool}.`;
   if (!liveSwitch)
     return { action: 'continue', account_id: best.id, message: `${head} Keep working; the next launch uses the pool policy.` };

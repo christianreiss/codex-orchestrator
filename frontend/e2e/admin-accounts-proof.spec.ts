@@ -155,6 +155,31 @@ test("an expired login whose renewal failed is the one not-checked warning, with
   await expect(rowOf(page, /^Claude Gamma/).getByTestId("account-status")).toContainText("Not verified yet");
 });
 
+test("the only room left on an unproven sign-in warns on its row, with Verify beside it, until it is proven (2026-12-15)", async ({ page }) => {
+  // Operator report 2026-12-15, account ICS: 49 % weekly, access token expired, every other account full: agents were told to pause.
+  const expired = new Date(Date.now() - 40 * 60_000).toISOString();
+  const full = { supported: true, fetched_at: checked, checked_at: checked, stale: false, current_window: null, short_used_percent: 100, short_resets_at: reset, weekly_used_percent: 100, weekly_resets_at: reset };
+  const writes = await fixtures(page, {
+    accounts: [
+      account(1, "DLS", { usage: full }),
+      account(2, "Buffies", { usage: full }),
+      account(9, "ICS", {
+        login_health: "unchecked", proven: false, proof_gap: "access_expired", access_expires_at: expired, login_checked_at: expired, verification_checked_at: expired,
+        usage: { ...full, short_used_percent: 0, weekly_used_percent: 49 },
+      }),
+    ],
+  });
+  await page.goto("/admin/accounts?open=claude");
+  await expect(page.getByTestId("summary-logins").locator(".text-warning")).toHaveText("1 not usable as a switch target");
+  const row = rowOf(page, /^ICS/);
+  await expect(row.getByTestId("account-status")).toContainText("Sign-in not checked");
+  await expect(row.getByTestId("account-status").locator(".text-warning, [class*=warning]").first()).toBeVisible();
+  await row.getByRole("button", { name: "Verify the sign-in of ICS" }).click();
+  await expect.poll(() => writes.some((w) => w.method === "POST" && w.path === "/admin/accounts/9/verify")).toBe(true);
+  // The full accounts carry no such button or warning.
+  await expect(rowOf(page, /^DLS/).getByRole("button", { name: /Verify the sign-in/ })).toHaveCount(0);
+});
+
 test("a planned renewal reads Renews at its local time, neutral, and the header stays calm (2026-12-15)", async ({ page }) => {
   // Operator report 2026-12-15, account Buffies: the access token expired 5 min ago; the server renews it at expiry + 10 min.
   const expired = new Date(Date.now() - 5 * 60_000).toISOString();
