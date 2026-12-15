@@ -2,11 +2,16 @@ package io.uggs.orchestrator.data
 
 import io.uggs.orchestrator.core.model.HostStatusCode
 import io.uggs.orchestrator.core.model.Me
+import io.uggs.orchestrator.core.network.ApiResult
+import io.uggs.orchestrator.core.network.AppError
+import io.uggs.orchestrator.core.network.errorOrNull
 import io.uggs.orchestrator.support.MockApi
 import io.uggs.orchestrator.support.MockApi.Companion.error
 import io.uggs.orchestrator.support.MockApi.Companion.ok
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -48,6 +53,42 @@ class ReadRepositoriesTest {
         api.on("GET /approvals", error(500, "x"))
         repo.deny(8, "k")
         assertTrue(repo.snapshot.value.data!!.requests.none { it.id == 8L })
+    }
+
+    /** The server does not replay a decision: the operator's retry after a lost answer meets 409. */
+    @Test fun aRetriedAllowWhoseFirstAnswerWasLostIsReportedAsDecided() = runBlocking {
+        api.on("GET /approvals", ok(approvals))
+        api.on("POST /approvals/7/approve", MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+        val repo = ApprovalsRepository(api.client(), { admin }, { 1L })
+        repo.refresh(RefreshReason.Start)
+        api.on("GET /approvals", error(503, "offline"))
+        assertTrue("the answer was lost", repo.approve(7, 60, "key-1") is ApiResult.Err)
+        // The approval went through: request 7 is gone and host 3's window is open.
+        api.on("POST /approvals/7/approve", error(409, "conflict"))
+        api.on("GET /approvals", ok(approvals.replace("""{"id":7,""", """{"id":9,""")))
+        val retried = repo.approve(7, 60, "key-1")
+        assertTrue(retried.toString(), retried is ApiResult.Ok)
+        assertEquals("2026-11-29T12:00:00Z", (retried as ApiResult.Ok).value.enabledUntil)
+        assertEquals(setOf("key-1"), api.calls("POST /approvals/7/approve").map { it.getHeader("Idempotency-Key") }.toSet())
+    }
+
+    @Test fun aConflictStaysAlreadyHandledWithoutProofOfTheOwnAllow() = runBlocking {
+        val noWindow = approvals.replace("""{"id":7,""", """{"id":9,""").replace("""{"host_id":3,"enabled_until":"2026-11-29T12:00:00Z"}""", "")
+        api.on("GET /approvals", ok(approvals))
+        api.on("POST /approvals/7/approve", error(409, "conflict"))
+        api.on("POST /approvals/8/deny", error(409, "conflict"))
+        val repo = ApprovalsRepository(api.client(), { admin }, { 1L })
+        repo.refresh(RefreshReason.Start)
+        // A first tap that meets 409 was decided elsewhere, even with the window open.
+        assertTrue(repo.approve(7, 60, "first").errorOrNull() is AppError.Conflict)
+        // A retry without an open window (someone denied), or without a fresh list, proves nothing either.
+        api.on("GET /approvals", ok(noWindow))
+        assertTrue(repo.approve(7, 60, "first").errorOrNull() is AppError.Conflict)
+        api.on("GET /approvals", error(503, "offline"))
+        assertTrue(repo.approve(7, 60, "first").errorOrNull() is AppError.Conflict)
+        // A Deny leaves nothing on the server to prove it.
+        repo.deny(8, "deny")
+        assertTrue(repo.deny(8, "deny").errorOrNull() is AppError.Conflict)
     }
 
     @Test fun approvalsNeedTheirCapability() = runBlocking {

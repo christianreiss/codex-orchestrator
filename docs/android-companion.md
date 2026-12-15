@@ -290,7 +290,9 @@ translates them (EN and DE). The list is read-only; the detail sheet can act on 
 - **In Chats › Needs you** an access request is answered on its row with the console's verb: "Allow for
   8 hours" (the sheet's default duration, the console's too: `access.allow.default_minutes`), "Deny", and
   "Other duration…", which opens the sheet. The decision reuses its idempotency key on a retry; offline the
-  row says "Reconnect to answer".
+  row says "Reconnect to answer". The server does not replay a decision: a retried Allow whose first answer was
+  lost meets 409, and when the re-read list then shows the host's access window open, the app reports the
+  Allow as decided (with the window's end) instead of "Already handled". A 409 on Deny stays "Already handled".
 - **Approval sheet** (from "Other duration…", a host row, the host detail or the notification):
   - Host, address, engine, when it asked, and how long the host keeps waiting.
   - Duration chips 15 min / 1 h / 8 h, with 8 h selected (the console's default too, `access.allow.default_minutes`

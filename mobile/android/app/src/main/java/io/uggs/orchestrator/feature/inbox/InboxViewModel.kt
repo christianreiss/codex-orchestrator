@@ -205,7 +205,7 @@ class InboxViewModel(private val session: SessionGraph, private val ledger: Unre
             when {
                 answer is ApiResult.Ok -> {
                     setAction(key, null)
-                    effectChannel.trySend(InboxEffect.AccessDecided(allow, host, if (allow) Clock.System.now() + minutes * 60_000L else null))
+                    effectChannel.trySend(InboxEffect.AccessDecided(allow, host, if (allow) io.uggs.orchestrator.core.time.epochMillis(answer.value.enabledUntil) ?: (Clock.System.now() + minutes * 60_000L) else null))
                 }
                 answer is ApiResult.Err && (answer.error is io.uggs.orchestrator.core.network.AppError.NotFound || answer.error is io.uggs.orchestrator.core.network.AppError.Conflict) -> setAction(key, null)
                 else -> setAction(key, ActionState.Failed(InboxProblem.Approval))

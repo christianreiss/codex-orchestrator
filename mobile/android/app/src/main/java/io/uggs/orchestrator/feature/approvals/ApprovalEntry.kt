@@ -142,7 +142,7 @@ class ApprovalReview(private val session: SessionGraph, val id: Long, private va
             }
             sending = null
             when {
-                result is ApiResult.Ok -> decided = Decided(decision, if (decision == Decision.Allow) Clock.System.now() + minutes * 60_000L else null)
+                result is ApiResult.Ok -> decided = Decided(decision, if (decision == Decision.Allow) epochMillis(result.value.enabledUntil) ?: (Clock.System.now() + minutes * 60_000L) else null)
                 result is ApiResult.Err && (result.error is AppError.NotFound || result.error is AppError.Conflict) -> done = true
                 result is ApiResult.Err -> error = result.error
             }
