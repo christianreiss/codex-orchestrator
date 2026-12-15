@@ -3614,10 +3614,14 @@ long/short (WindowPace): {used_percent, observed_at, freshness: fresh|aged|reset
 number of agents to stop to keep the pool from running dry. The hot sentence names a range
 whose upper end is that value (`about 1-2 fewer agents` for -2); both are null without a per-agent rate.
 
-`text.action` is the action of a dry forecast (`hot`, `tight`), for the always-visible line, and
-null otherwise: the Claude banked-reset advice when one is worth spending now or in a window
-(`Banked reset: <banked.line>`), else `Run about N fewer agents.` from the per-agent rate, else
-`Add an account or run fewer agents.`
+`text.action` is the always-visible line of a dry forecast (`hot`, `tight`), and null otherwise:
+the Claude banked-reset advice when one is worth spending now or in a window
+(`Banked reset: <banked.line>`), else, for `hot`, the action `Run about N fewer agents.` from the
+per-agent rate, else `Add an account or run fewer agents.` (`Stay below R points/h.` when demand is
+not above the ceiling). `tight` refills before it runs dry, so it carries the same figures as a
+fact, never an imperative (C1): `The pool lasts with about N fewer agents.`, else
+`The pool does not last at this pace.` (`The pool lasts below R points/h.`). Its `sentence` and
+`line` say `It lasts below` / `lasts below` where `hot` says `Stay below` / `stay below`.
 
 `mark` compares the long window with linear pace `T × elapsed` (±5 points); under expiring-first
 routing a late-reset account behind pace is intended, so the mark is descriptive only.

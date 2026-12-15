@@ -434,11 +434,11 @@
     "excluded": [],
     "text": {
       "headline": "Tight: dry in 2 d 17 h",
-      "sentence": "Tight: at 3.5 points/h the pool runs dry in 2 d 17 h, until Cod resets 7 h later. Stay below 2.7 points/h (-0.82, about 1-2 fewer agents).",
-      "line": "Tight at 3.5/h: dry in 2 d 17 h; stay below 2.7/h",
+      "sentence": "Tight: at 3.5 points/h the pool runs dry in 2 d 17 h, until Cod resets 7 h later. It lasts below 2.7 points/h (-0.82, about 1-2 fewer agents).",
+      "line": "Tight at 3.5/h: dry in 2 d 17 h; lasts below 2.7/h",
       "statusline": "pool tight -0.8/h",
       "right_now": "5 h: Cod 16 % has room; Private and Bay have no 5-hour reading (not counted for right now).",
-      "action": "Run about 1-2 fewer agents."
+      "action": "The pool lasts with about 1-2 fewer agents."
     }
   },
   "hot": {

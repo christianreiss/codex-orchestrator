@@ -709,7 +709,7 @@ test("quota pace: Room to spare names what expires, what is not counted and how 
   expect(errors).toEqual([]);
 });
 
-test("quota pace: Tight is plain information with its action, Too hot is a warning badge (D-17)", async ({ page }) => {
+test("quota pace: Tight is plain information stated as a fact, Too hot is a warning badge with its action (D-17)", async ({ page }) => {
   await fixtures(page);
   let answer = { engines: { claude: pace("tight") } };
   await servePace(page, () => answer);
@@ -719,7 +719,8 @@ test("quota pace: Tight is plain information with its action, Too hot is a warni
   const tight = panel.getByText("Tight", { exact: true });
   await expect(tight).toBeVisible();
   await expect(tight).not.toHaveClass(/warning/);
-  await expect(panel.getByTestId("pace-action")).toHaveText("Run about 1-2 fewer agents.");
+  // A fact under Tight, never an imperative (C-7).
+  await expect(panel.getByTestId("pace-action")).toHaveText("The pool lasts with about 1-2 fewer agents.");
   await expect(page.getByRole("tab", { name: /Claude/ })).toContainText("Tight");
   answer = { engines: { claude: pace("hot") } };
   await emit("quota.pace.updated", { engine: "claude", verdict: "hot" });

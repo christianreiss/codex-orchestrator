@@ -921,17 +921,22 @@ function fewerText(over: number, perAgent: number | null): string {
 }
 
 /**
- * The action of a dry forecast, for the always-visible line: the agents to stop when the per-agent
- * rate is known, else "add an account". `withBankedAction` puts a banked-reset advice first.
+ * The always-visible line of a dry forecast. Too hot carries its action (D-17): the agents to stop
+ * when the per-agent rate is known, else "add an account". Tight is plain words (C1): the same
+ * figures said as a fact, no imperative, because the pool refills before it runs dry.
+ * `withBankedAction` puts a banked-reset advice first.
  */
-function actionText(over: number, ceiling: number, perAgent: number | null): string {
+function actionText(verdict: 'hot' | 'tight', over: number, ceiling: number, perAgent: number | null): string {
+  const hot = verdict === 'hot';
   if (perAgent !== null && over > 0) {
     const x = over / perAgent;
     const lo = Math.floor(x);
     const hi = Math.ceil(x);
-    if (hi >= 1) return `Run about ${lo >= 1 && lo !== hi ? `${lo}-${hi}` : hi} fewer agent${hi === 1 ? '' : 's'}.`;
+    const span = `${lo >= 1 && lo !== hi ? `${lo}-${hi}` : hi} fewer agent${hi === 1 ? '' : 's'}`;
+    if (hi >= 1) return hot ? `Run about ${span}.` : `The pool lasts with about ${span}.`;
   }
-  return over > 0 || ceiling <= 0 ? 'Add an account or run fewer agents.' : `Stay below ${rateText(ceiling)} points/h.`;
+  if (over > 0 || ceiling <= 0) return hot ? 'Add an account or run fewer agents.' : 'The pool does not last at this pace.';
+  return hot ? `Stay below ${rateText(ceiling)} points/h.` : `The pool lasts below ${rateText(ceiling)} points/h.`;
 }
 
 /** A banked reset worth spending now or in a window is the first action of a dry forecast (D-17). */
@@ -1012,18 +1017,20 @@ export function paceText(p: Omit<EnginePace, 'text'>, ctx: TextContext): PaceTex
   if (p.verdict === 'hot' || p.verdict === 'tight') {
     const first = p.dry[0];
     const over = D - band.ceiling_per_hour;
+    // Too hot advises; Tight states the same limit as a fact (C1).
     const advice =
       band.ceiling_per_hour > 0
-        ? ` Stay below ${rateText(band.ceiling_per_hour)} points/h (${signedRate(-over)}${fewerText(over, ctx.perAgent)}).`
+        ? ` ${p.verdict === 'hot' ? 'Stay below' : 'It lasts below'} ${rateText(band.ceiling_per_hour)} points/h (${signedRate(-over)}${fewerText(over, ctx.perAgent)}).`
         : '';
     const statusline = `pool ${p.verdict} ${compactRate(band.ceiling_per_hour - D)}/h`;
-    const action = actionText(over, band.ceiling_per_hour, ctx.perAgent);
+    const action = actionText(p.verdict, over, band.ceiling_per_hour, ctx.perAgent);
+    const limitWord = p.verdict === 'hot' ? 'stay below' : 'lasts below';
     if (!first) {
       // Held by the hysteresis: nothing runs dry now, but demand is not yet back below the ceiling.
       return {
         headline: word,
         sentence: `${word}${partial ? ' on the counted accounts' : ''}: at ${rateText(D)} points/h the pool only just lasts.${advice}${notCounted}`,
-        line: `${word} at ${rateText(D)}/h; stay below ${rateText(band.ceiling_per_hour)}/h`,
+        line: `${word} at ${rateText(D)}/h; ${limitWord} ${rateText(band.ceiling_per_hour)}/h`,
         statusline,
         right_now,
         action,
@@ -1039,7 +1046,7 @@ export function paceText(p: Omit<EnginePace, 'text'>, ctx: TextContext): PaceTex
     return {
       headline: `${word}: dry in ${from <= now + 60_000 ? 'now' : spanText(from - now)}`,
       sentence: `${word}${partial ? ' on the counted accounts' : ''}: at ${rateText(D)} points/h ${when}.${advice}${notCounted}`,
-      line: `${word} at ${rateText(D)}/h: dry in ${from <= now + 60_000 ? 'now' : spanText(from - now)}; stay below ${rateText(band.ceiling_per_hour)}/h`,
+      line: `${word} at ${rateText(D)}/h: dry in ${from <= now + 60_000 ? 'now' : spanText(from - now)}; ${limitWord} ${rateText(band.ceiling_per_hour)}/h`,
       statusline,
       right_now,
       action,
