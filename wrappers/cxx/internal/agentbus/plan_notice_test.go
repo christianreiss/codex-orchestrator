@@ -221,6 +221,23 @@ func TestGrokSessionStartCountsAsResumeAndRidesTheNextToolResult(t *testing.T) {
 	}
 }
 
+func TestGrokNeverPrintsEvenWithAClaudeSpelledPayload(t *testing.T) {
+	planSession(t, "grok")
+	planBroker(t, planDigestFixture("plan"))
+	var out bytes.Buffer
+	if err := reportNativeSession(strings.NewReader(`{"session_id":"native-session","sessionId":"native-session"}`), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Len() != 0 {
+		t.Fatalf("Grok SessionStart printed hook output: %q", out.String())
+	}
+	result := map[string]any{"content": []map[string]any{{"type": "text", "text": "original"}}}
+	prepareSessionNotices(mcpSuccess(json.RawMessage("8"), result), "grok", "plan-session", "agent_list").Commit()
+	if content := result["content"].([]map[string]any); len(content) != 2 || !strings.Contains(content[1]["text"].(string), planBriefFixture) {
+		t.Fatalf("brief not stored for Grok's tool result: %+v", content)
+	}
+}
+
 func TestAgentSelfAcknowledgesTheBriefItAlreadyShows(t *testing.T) {
 	planSession(t, "codex")
 	if err := plannotice.Observe("codex", "plan-session", planDigestFixture("plan"), planBriefFixture); err != nil {

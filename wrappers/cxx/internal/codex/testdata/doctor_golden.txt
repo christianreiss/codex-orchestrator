@@ -5,7 +5,7 @@ WARN Deps      | missing: curl
 OK   Paths     | codex=<bin>/codex; wrapper=<exe>
 WARN Launchers | canonical cxx unavailable: <exe>
 INFO Messaging | agent messages are not received automatically: session receivers and the host relay need the communicator (CXX_COMMUNICATOR_ENABLED=true on the server)
-INFO Plans     | plan brief re-injection: tool-result only: after a launch, resume or plan change, at the next cxx-agent tool result; compaction is not detected
+INFO Plans     | plan brief re-injection: tool-result only: after a launch or resume, at the next cxx-agent tool result; plan changes through agent_self and plan notices; compaction is not detected
 FAIL Auth      | invalid auth.json (no usable Codex token)
 OK   Config    | path=<home>/.codex/config.toml; 48 bytes; updated <1m
 OK   MCP       | configured

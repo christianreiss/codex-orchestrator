@@ -113,7 +113,8 @@ the wrapper. `cxx doctor` names the delivery class in its `Plans` row.
 Grok: compaction sends no signal and `SessionStart` carries no `source`, so every
 `SessionStart` (`cxx agent native-session`) of a session with a plan role counts
 as a resume: the brief is recorded with a new context epoch and rides the next
-`cxx-agent` tool result. The hook prints nothing, because Grok's `SessionStart`
+`cxx-agent` tool result. Grok has no poll hook: a later plan change arrives
+through `agent_self` and the server's plan notices only. The hook prints nothing, because Grok's `SessionStart`
 output contract has not been captured from a real session.
 
 ## Smart queue delivery v1

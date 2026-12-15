@@ -108,7 +108,7 @@ func reportNativeSession(stdin io.Reader, stdout io.Writer) error {
 		_ = client.receiver(ctx, "activity-hook", agentportal.ActivityHook{NativeID: input.SessionID, Event: "SessionStart", Source: input.Source}, nil)
 		cancel()
 	}
-	return reinjectPlan(stdout, claude, input.SessionID, input.Source, native)
+	return reinjectPlan(stdout, input.SessionID, input.Source, native)
 }
 
 // nativeReport is the broker's answer to a SessionStart report. A broker
@@ -138,14 +138,14 @@ func planContextLost(engine, source string) bool {
 //     the next prompt or tool result does not repeat it.
 //   - Kimi and Grok: recorded for this session; it rides the next prompt hook
 //     (Kimi) or cxx-agent tool result (both).
-func reinjectPlan(stdout io.Writer, claude bool, nativeID, source string, native nativeReport) error {
+func reinjectPlan(stdout io.Writer, nativeID, source string, native nativeReport) error {
 	if native.PlanDigest == "" || native.PlanBrief == "" {
 		return nil
 	}
+	// Decided by the managed engine, never by the payload's spelling: a Grok
+	// payload may carry session_id too, and Grok must not print.
 	engine := os.Getenv("CXX_AGENT_PORTAL_ENGINE")
-	if claude {
-		engine = "claude"
-	}
+	claude := engine == "claude"
 	session := os.Getenv(envSessionID)
 	epoch := nativeID + ":" + source + ":" + strconv.FormatInt(time.Now().UnixNano(), 10)
 	var err error

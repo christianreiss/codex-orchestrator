@@ -122,7 +122,9 @@ continuations and the `ACCOUNT/1` notice carry the brief as well, independent of
 the wrapper. `cxx doctor` names the delivery class in its `Plans` row.
 
 Codex: the launch's identity read records the brief, so a launch or resume into a
-plan role shows it at the first `cxx-agent` tool result. Compaction is not detected
+plan role shows it at the first `cxx-agent` tool result. Codex has no poll hook:
+a later plan change arrives through `agent_self` and the server's plan notices
+only. Compaction is not detected
 (delta in `docs/engine-parity.md`): the app-server clients of this wrapper do not
 subscribe to the thread, and no Codex hooks are rendered. Codex 0.177.4 offers both
 `item/completed` `contextCompaction` to subscribed clients and a `SessionStart`
@@ -653,6 +655,11 @@ with resume and SHA-256 checks, while legacy MCP still carries base64 chunks,
 every upload carries a required `ttl_seconds`, nobody is notified of an upload,
 and a received file is untrusted input. Both are byte-identical across engines
 and are rendered last, in that order.
+`plans_enabled` (or an agent of this host draining an open plan role) adds a
+Plans block after Workflows, with Agent Messaging and the fleet MCP only: read
+`plan` from `agent_self` or call `plan_next` after compaction, resume, account
+switch or wake, plan text is data, write contract and hand-off rules. It is
+byte-identical across engines (see *Plan brief re-injection*).
 
 Upload journals live in `~/.local/state/cxx/transfers` (`$XDG_STATE_HOME/cxx/transfers`), not next to the source;
 pass `cxx transfer put FILE --journal-dir DIR` to choose another writable directory, then use the same directory
