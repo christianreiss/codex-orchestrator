@@ -20,6 +20,7 @@
   import { feedbackApi, feedbackKeys } from "#lib/api/feedback.ts";
   import { authStore } from "#lib/stores/auth.ts";
   import { cn } from "#lib/utils/cn.ts";
+  import { HostName } from "#lib/components/page/index.ts";
   import { WarningIcon } from "#lib/verdict/tone-icons.ts";
   import { formatDateTime, formatTime } from "#lib/utils/format.ts";
   import type { AppearanceControl } from "./appearance.svelte";
@@ -133,7 +134,8 @@
           {#if crumb.route}
             <a href={resolve(crumb.route.slice(1))} class="rounded-sm text-muted-foreground underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:items-center underline-offset-4 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">{crumb.label}</a>
           {:else}
-            <span class="font-semibold text-foreground" aria-current="page" title={crumb.label}>{crumb.label}</span>
+            <!-- A detail page named by its host breaks only after dots (C-10). -->
+            <span class="font-semibold text-foreground" aria-current="page" title={crumb.label}>{#if /^[^\s.]+(\.[^\s.]+)+$/.test(crumb.label)}<HostName name={crumb.label} />{:else}{crumb.label}{/if}</span>
           {/if}
         </li>
       {/each}

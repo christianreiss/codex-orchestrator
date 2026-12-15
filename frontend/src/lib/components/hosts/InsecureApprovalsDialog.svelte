@@ -8,7 +8,7 @@
 </script>
 
 <script lang="ts">
-  import { StateBlock } from "#lib/components/page/index.ts";
+  import { HostName, StateBlock } from "#lib/components/page/index.ts";
   import * as Dialog from "#lib/components/ui/dialog/index.ts";
   import * as Tabs from "#lib/components/ui/tabs/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
@@ -411,8 +411,8 @@
       <div class="flex items-start justify-between gap-3">
         <div class="min-w-0 space-y-1">
           <p class="flex items-center gap-2">
-            <span class="min-w-0 break-all font-mono text-base font-semibold" class:line-through={req.ghost}>
-              {req.fqdn || "Unknown host"}
+            <span class="min-w-0 font-mono text-base font-semibold" class:line-through={req.ghost}>
+              {#if req.fqdn}<HostName name={req.fqdn} />{:else}Unknown host{/if}
             </span>
             {#if req.fqdn}<CopyButton value={req.fqdn} variant="ghost" size="icon" class="h-7 w-7 shrink-0 pointer-coarse:-my-2 pointer-coarse:size-11" aria-label={`Copy FQDN ${req.fqdn}`} toastMessage="FQDN copied" />{/if}
           </p>

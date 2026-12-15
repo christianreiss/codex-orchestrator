@@ -548,6 +548,29 @@ test.describe("Overview on a phone (coarse pointer)", () => {
       expect(lines).toBe(1);
     }
   });
+  test("hostnames break only after dots at 320 px and 200 % text: list, title and breadcrumb (C-10)", async ({ page }) => {
+    const long = "build-runner-01.eu-central.example.test";
+    await installFixtures(page, (path) => {
+      if (path === "/admin/hosts") { const list = fixture(path) as { hosts: Record<string, unknown>[] }; return { ...list, hosts: list.hosts.map((h, i) => (i === 0 ? { ...h, fqdn: long } : h)) }; }
+      return undefined;
+    });
+    await page.setViewportSize({ width: 320, height: 844 });
+    await page.goto("/admin/hosts");
+    await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+    const link = page.getByRole("link", { name: long }).first();
+    await expect(link).toBeVisible();
+    const unbroken = async (scope: import("@playwright/test").Locator) => scope.locator("[data-host-label]").evaluateAll((els) =>
+      els.map((el) => (el.getClientRects().length === 1 ? null : el.textContent)).filter(Boolean));
+    // Each label with its dot is one piece: "build-" / "runner-01." would be two rects.
+    expect(await unbroken(link)).toEqual([]);
+    expect(await link.locator("[data-host-label]").evaluateAll((els) => els.map((el) => el.textContent).join(""))).toBe(long);
+    await page.goto("/admin/hosts/1");
+    await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+    const title = page.getByRole("heading", { level: 1 });
+    await expect(title.locator("[data-host-label]").first()).toBeVisible();
+    expect(await unbroken(title)).toEqual([]);
+    expect(await unbroken(page.getByRole("navigation", { name: "Breadcrumb" }))).toEqual([]);
+  });
   test("the breadcrumb link and the skip link are 44 px targets under a coarse pointer", async ({ page }) => {
     await page.goto("/admin/hosts/1");
     const crumb = page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Hosts" });

@@ -7,6 +7,7 @@
    */
   import type { Snippet } from "svelte";
   import { cn } from "#lib/utils/cn.ts";
+  import HostName from "./HostName.svelte";
   import { Switch } from "#lib/components/ui/switch/index.ts";
   import VerdictLine from "#lib/verdict/VerdictLine.svelte";
   import type { Verdict } from "#lib/verdict/verdict.ts";
@@ -45,7 +46,8 @@
 <div class={cn("flex min-w-0 w-full flex-col gap-4", maxWidth[width], className)}>
   <header class={cn("flex justify-between gap-3", inlineActions ? "flex-row flex-wrap items-start max-md:gap-y-1" : "flex-col items-stretch md:flex-row md:items-start")}>
     <div class={cn("min-w-0 flex-1", inlineActions && "max-md:contents")}>
-      <h1 class={cn("text-h1 [overflow-wrap:anywhere]", monoTitle && "font-mono", inlineActions && "max-md:min-h-11 max-md:flex-1 max-md:content-center")}>{title}</h1>
+      <!-- A hostname title is drawn in label pieces (HostName); its accessible name stays the name itself. -->
+      <h1 aria-label={monoTitle ? title : undefined} class={cn("text-h1 [overflow-wrap:anywhere]", monoTitle && "font-mono", inlineActions && "max-md:min-h-11 max-md:flex-1 max-md:content-center")}>{#if monoTitle}<HostName name={title} />{:else}{title}{/if}</h1>
       {#if verdict}<VerdictLine {verdict} compact={phoneVerdict === "lead"} class={cn("mt-1 max-w-3xl", inlineActions && "max-md:order-last max-md:mt-0 max-md:w-full", phoneVerdict === "hidden" && "max-sm:hidden")} />
       {:else if description}<p class={cn("mt-0.5 max-w-2xl text-body-sm text-muted-foreground", inlineActions && "max-md:order-last max-md:mt-0 max-md:w-full")}>{description}</p>{/if}
     </div>

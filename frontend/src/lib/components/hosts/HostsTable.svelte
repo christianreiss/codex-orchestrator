@@ -4,7 +4,7 @@
   import { resolve } from "$app/paths";
   import Server from "@lucide/svelte/icons/server";
   import Plus from "@lucide/svelte/icons/plus";
-  import { DataTable, StateBlock } from "#lib/components/page/index.ts";
+  import { DataTable, StateBlock, HostName } from "#lib/components/page/index.ts";
   import * as Table from "#lib/components/ui/table/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { CopyButton } from "#lib/components/ui/copy-button/index.ts";
@@ -141,7 +141,7 @@
     <Table.Row class="cursor-pointer" onclick={(event: MouseEvent) => open(event, host.id)} data-host-id={host.id}>
       <Table.Cell class="w-1/4 max-w-[18rem] lg:min-w-48">
         <span class="flex items-start gap-1">
-          <a href={resolve(`hosts/${host.id}`)} aria-label={host.fqdn} class="block min-w-0 whitespace-normal font-mono font-medium [overflow-wrap:anywhere] hover:underline">{#each host.fqdn.split(".") as label, i}{#if i > 0}.<wbr />{/if}{label}{/each}</a>
+          <a href={resolve(`hosts/${host.id}`)} aria-label={host.fqdn} class="block min-w-0 whitespace-normal font-mono font-medium [overflow-wrap:anywhere] hover:underline"><HostName name={host.fqdn} /></a>
           <CopyButton value={host.fqdn} variant="ghost" size="icon" class="h-7 w-7 shrink-0" aria-label={`Copy FQDN ${host.fqdn}`} toastMessage="FQDN copied" />
         </span>
         <span class="block truncate font-mono text-caption text-muted-foreground">{host.ip4 ?? host.ip6 ?? "no address"}</span>
@@ -187,8 +187,9 @@
               <!-- Wraps: with large text the status moves under the name instead of squeezing it to one letter a line. -->
               <div class="flex flex-wrap items-start justify-between gap-2">
                 <div class="min-w-0 flex-1 basis-40">
-                  <span class="flex items-start gap-1">
-                    <a href={resolve(`hosts/${host.id}`)} class="block min-w-0 whitespace-normal font-mono font-medium [overflow-wrap:anywhere] hover:underline pointer-coarse:-my-2.5 pointer-coarse:py-2.5">{host.fqdn}</a>
+                  <!-- Wraps: a name that needs the whole line gets it and Copy moves under it, so a DNS label is not split (C-10). -->
+                  <span class="flex flex-wrap items-start gap-1">
+                    <a href={resolve(`hosts/${host.id}`)} aria-label={host.fqdn} class="block min-w-0 whitespace-normal font-mono font-medium [overflow-wrap:anywhere] hover:underline pointer-coarse:-my-2.5 pointer-coarse:py-2.5"><HostName name={host.fqdn} /></a>
                     <CopyButton value={host.fqdn} variant="ghost" size="icon" class="h-7 w-7 shrink-0 pointer-coarse:-my-2 pointer-coarse:size-11" aria-label={`Copy FQDN ${host.fqdn}`} toastMessage="FQDN copied" />
                   </span>
                   <span class="block truncate font-mono text-caption text-muted-foreground">{host.ip4 ?? host.ip6 ?? "no address"}</span>
