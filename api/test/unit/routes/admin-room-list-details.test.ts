@@ -41,6 +41,17 @@ describe('GET /admin/agent-messaging/chats details', () => {
     for (const call of list.mock.calls) expect(call).toHaveLength(3);
   });
 
+  it('passes the kind filter and the details with it, for any view', async () => {
+    const list = vi.spyOn(AgentRoomChat.prototype, 'list').mockResolvedValue(DIRECTORY as never);
+    vi.spyOn(AgentPortalService.prototype, 'isEnabled').mockResolvedValue(true);
+    vi.spyOn(AgentPortalService.prototype, 'listAgentsSnapshot').mockResolvedValue({ sessions: [] } as never);
+    const app = await appFor('owner');
+    await app.inject('/admin/agent-messaging/chats?view=all&filter=groups');
+    await app.inject('/admin/agent-messaging/chats?view=live&filter=projects');
+    expect(list.mock.calls.map((call) => [call[2], call[4]])).toEqual([['all', 'groups'], ['live', 'projects']]);
+    expect(list.mock.calls[0]![3]).toEqual({ working: new Set(), reveal: true });
+  });
+
   it.each(['live', 'history'])('passes working ids and the reveal grant for view=%s', async (view) => {
     const list = vi.spyOn(AgentRoomChat.prototype, 'list').mockResolvedValue(DIRECTORY as never);
     vi.spyOn(AgentPortalService.prototype, 'isEnabled').mockResolvedValue(true);

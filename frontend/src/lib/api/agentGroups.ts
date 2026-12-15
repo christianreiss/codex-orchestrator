@@ -11,6 +11,8 @@ export interface AgentGroup {
   description: string | null;
   topic: string;
   member_count: number;
+  /** The built-in announcement group `group:all`: every agent is a member, only the operator posts. */
+  builtin?: "all";
   workflow_managed?: boolean;
   workflow_run_id?: string;
   workflow_report_url?: string;

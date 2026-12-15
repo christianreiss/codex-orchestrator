@@ -6,6 +6,8 @@
   import RoomConversation from '#lib/components/portal/RoomConversation.svelte';
   import NewRoom from '#lib/components/portal/NewRoom.svelte';
   import MessageSearch from '#lib/components/portal/MessageSearch.svelte';
+  import ServerStream from './ServerStream.svelte';
+  import { parseKind, roomFilterOf, showsRooms, type KindFilter } from '#lib/agents/kind-filter.ts';
   import { roomOptions, emptyRoomDraft, type RoomDraft } from '#lib/api/roomChats.ts';
   import DraftGuard from "#lib/components/page/DraftGuard.svelte";
   import { tick } from "svelte";
@@ -51,26 +53,50 @@
     if (value === 'recent') url.searchParams.set('list', 'recent'); else url.searchParams.delete('list');
     await goto(url, { reset: false });
   }
+  // The kind filter (All · Agents · Groups · Projects · Server) is a filter on the one list, kept in the URL too.
+  const kind = $derived<KindFilter>(parseKind(page.url.searchParams.get('kind')));
+  async function setKind(value: KindFilter) {
+    const url = new URL(page.url.href);
+    if (value === 'all') url.searchParams.delete('kind'); else url.searchParams.set('kind', value);
+    await goto(url, { reset: false });
+  }
   const canReadRooms = $derived($authStore.can('agent_messaging.read'));
   // Current reads the server's live view (rooms with an online member); Recent its history view.
   const liveRooms = createInfiniteQuery(()=>roomOptions(canReadRooms, 'live'));
   const historyRooms = createInfiniteQuery(()=>roomOptions(canReadRooms && list === 'recent', 'history'));
+  // Groups and Projects page their own rooms (the server filters before paging, so a page is never empty
+  // behind another kind's rooms); Recent Groups lists every group that is not live, idle ones included.
+  const roomFilter = $derived(roomFilterOf(kind));
+  const kindLive = createInfiniteQuery(()=>roomOptions(canReadRooms && roomFilter !== undefined, 'live', roomFilter));
+  const kindRecent = createInfiniteQuery(()=>roomOptions(canReadRooms && roomFilter !== undefined && list === 'recent', kind === 'groups' ? 'all' : 'history', roomFilter));
   const roomData = $derived(liveRooms.data ? {enabled:liveRooms.data.pages[0]?.enabled, rooms:liveRooms.data.pages.flatMap(p=>p.rooms ?? []), has_more:liveRooms.hasNextPage} : undefined);
-  const roomList = (query: typeof liveRooms) => ({
-    rooms: query.data?.pages.flatMap(p => p.rooms ?? []) ?? [],
+  const roomList = (query: typeof liveRooms, without?: ReadonlySet<string>) => ({
+    rooms: query.data?.pages.flatMap(p => p.rooms ?? []).filter(room => !without?.has(room.id)) ?? [],
     enabled: Boolean(query.data?.pages[0]?.enabled),
     hasMore: query.hasNextPage,
     loading: query.isPending && query.fetchStatus !== 'idle',
     error: query.isError,
     fetchingMore: query.isFetchingNextPage,
   });
+  const kindRooms = $derived(roomFilter ? kindLive : liveRooms);
+  const kindHistory = $derived(roomFilter ? kindRecent : historyRooms);
+  const liveIds = $derived<ReadonlySet<string>>(new Set(kindLive.data?.pages.flatMap(p => p.rooms ?? []).map(room => room.id) ?? []));
   const selectedRoom = $derived(page.url.searchParams.get('room'));
+  // The read-only Server stream is the pane of the Server kind (`?stream=server`).
+  const streamOpen = $derived(page.url.searchParams.get('stream') === 'server');
+  async function selectStream(open: boolean) {
+    const url = new URL(page.url.href);
+    for (const name of ['room', 'session', 'remote']) url.searchParams.delete(name);
+    if (open) url.searchParams.set('stream', 'server'); else url.searchParams.delete('stream');
+    await goto(url, { reset: false });
+    if (!open) await tick().then(() => (document.getElementById('server-stream-row') ?? document.getElementById('shared-room-heading'))?.focus({ preventScroll: true }));
+  }
   $effect(()=>{if(selectedRoom&&!roomDrafts[selectedRoom])roomDrafts[selectedRoom]=emptyRoomDraft();});
   let newRoomOpen = $state(false), messageSearchOpen = $state(false);
   let roomDrafts = $state<Record<string,RoomDraft>>({});
   async function selectRoom(id: string | null) {
     const previousRoom = selectedRoom;
-    const url = new URL(page.url.href); url.searchParams.delete('session'); url.searchParams.delete('remote');
+    const url = new URL(page.url.href); url.searchParams.delete('session'); url.searchParams.delete('remote'); url.searchParams.delete('stream');
     if(id) url.searchParams.set('room',id); else url.searchParams.delete('room');
     await goto(url,{ reset: false });
     if(!id) await tick().then(()=>(document.getElementById(`room-${previousRoom}`) ?? document.getElementById('shared-room-heading'))?.focus({preventScroll:true}));
@@ -102,7 +128,7 @@
     const { key, value } = linkFor(id);
     if (page.url.searchParams.get(key) !== value) {
       const url = new URL(page.url.href);
-      for (const name of ['room', 'session', 'remote']) url.searchParams.delete(name);
+      for (const name of ['room', 'session', 'remote', 'stream']) url.searchParams.delete(name);
       url.searchParams.set(key, value);
       await goto(url, { reset: false });
     }
@@ -133,7 +159,7 @@
    * are, and is decided once per visit: closing the conversation never reopens it.
    */
   let autoOpenSettled = false;
-  const SELECTION = ['session', 'remote', 'room'];
+  const SELECTION = ['session', 'remote', 'room', 'stream'];
   function autoOpen(id: string) {
     if (autoOpenSettled) return;
     autoOpenSettled = true;
@@ -179,13 +205,17 @@
         sessions={rows}
         daemonLinks={host.join.links}
         unread={host.unread}
-        liveRooms={roomList(liveRooms)}
-        historyRooms={roomList(historyRooms)}
+        liveRooms={roomList(kindRooms)}
+        historyRooms={roomList(kindHistory, kind === 'groups' ? liveIds : undefined)}
         {sendIssues}
         fresh={Boolean(sessions.data) && !sessions.isError && $wsStatus === "open"}
         sessionsUnavailable={sessions.isError && !sessions.data}
         {list}
         onlist={setList}
+        {kind}
+        onkind={setKind}
+        {streamOpen}
+        onselectstream={() => selectStream(true)}
         bind:search
         bind:engine
         now={host.now}
@@ -199,16 +229,18 @@
         onanswer={(row, value) => conversationState.submit(row, value, true)}
         onselectclient={selectClient}
         onselectroom={selectRoom}
-        onretryrooms={() => { void liveRooms.refetch(); if (list === 'recent') void historyRooms.refetch(); }}
-        onmorerooms={() => list === 'recent' ? historyRooms.fetchNextPage() : liveRooms.fetchNextPage()}
+        onretryrooms={() => { void kindRooms.refetch(); if (list === 'recent') void kindHistory.refetch(); }}
+        onmorerooms={() => list === 'recent' ? kindHistory.fetchNextPage() : kindRooms.fetchNextPage()}
         onsearchmessages={() => messageSearchOpen = true}
         onnewroom={() => newRoomOpen = true}
         onautoopen={autoOpen}
         {onstart}
       />
 
-      <section class="min-h-0 min-w-0 flex-col {host.selectedId || selectedRoom ? 'flex' : 'hidden lg:flex'}" aria-label="Conversation view">
-        {#if selectedRoom && roomDrafts[selectedRoom]}
+      <section class="min-h-0 min-w-0 flex-col {host.selectedId || selectedRoom || streamOpen ? 'flex' : 'hidden lg:flex'}" aria-label="Conversation view">
+        {#if streamOpen}
+          <ServerStream onclose={() => selectStream(false)} />
+        {:else if selectedRoom && roomDrafts[selectedRoom]}
           {#key selectedRoom}<RoomConversation id={selectedRoom} bind:draft={roomDrafts[selectedRoom]} onclose={()=>selectRoom(null)}/>{/key}
         {:else if selected && host.shown}
           <DirectConversation

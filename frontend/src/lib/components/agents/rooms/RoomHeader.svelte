@@ -29,7 +29,7 @@
     room?.kind === "conference"
       ? "Conference"
       : room?.kind === "group"
-        ? "Group"
+        ? room.builtin ? "Built-in group" : "Group"
         : room?.kind === "host"
           ? "Host room"
           : room?.kind === "project"

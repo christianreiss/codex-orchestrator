@@ -15,12 +15,13 @@ export const roomParticipants = (room: Room): RoomMember[] => room.members.filte
 /**
  * `view=live`: the room takes messages, its deadline has not passed, and at least one
  * non-operator member is reachable (the same live-connection predicate as `members[].reachable`).
+ * The built-in group `all` is always live while it is open: it is the operator's standing announcement channel.
  */
 export function isLiveRoom(room: Room, now: string): boolean {
   return (
     LIVE_STATUSES.has(room.status) &&
     !(room.deadline_at && room.deadline_at <= now) &&
-    roomParticipants(room).some((m) => m.reachable)
+    (room.builtin !== undefined || roomParticipants(room).some((m) => m.reachable))
   );
 }
 

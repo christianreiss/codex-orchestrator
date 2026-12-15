@@ -384,7 +384,10 @@ describe('served document size budget', () => {
       // is on or a host's agent drains an open plan, and +250 for the board line of the Projects section
       // (card #3), served only while the board is on. No cut elsewhere: every other section is pinned by
       // the byte-invariance digests.
-      expect(Buffer.byteLength(out.body, 'utf8')).toBeLessThan(33_050);
+      // 2026-12-15: +150 for the two operator-approved sentences that landed together: the server's
+      // 24-hour offline release of Director state and the group:all announcement rule. The guidance
+      // restructuring (M1) replaces this single ceiling with a per-profile one.
+      expect(Buffer.byteLength(out.body, 'utf8')).toBeLessThan(33_200);
       expect(out.body).toContain('Before heavy work or large delegation call `quota_get`');
       expect(out.body).toContain('report unavailable and continue authorized work');
       expect(out.body).toContain('`#reboot-safe` before `agent_reboot`');
@@ -398,7 +401,8 @@ describe('served document size budget', () => {
       // 2026-12-09: +200 for the native-child cleanup rule (feedback 09f237f6).
       // 2026-12-12: +100 for the server sender.
       // 2026-12-15: +100 for agent_processed (feedback b42fd40d).
-      expect(section('Agent Messaging').length).toBeLessThan(6_250);
+      // 2026-12-15: +130 for the sentence on group:all, the operator's announcement group.
+      expect(section('Agent Messaging').length).toBeLessThan(6_400);
       expect(section('Git Director').length).toBeLessThan(3_100);
       expect(section('File Transfer').length).toBeLessThan(1_400);
       // 2026-10-19: +50 to name `cxx-agent` as the server: agents searched the orchestrator MCP.
@@ -514,9 +518,11 @@ describe('served document byte invariance', () => {
     // 2026-12-15: card #3 board guidance in the Projects section: board_* via #coco, release the lease
     // after a move to To test, question_ask and inbox_get for durable questions.
     // 2026-12-15: the server releases a Git registration, merge lease and path/git claim of an agent offline 24 h.
-    expect(out.features_sha256).toBe('a8efdcb7fd7b9f7acc76887d50d90b2e30e1ed4536627bccd0d2aca944b0d2b5');
-    expect(out.managed_sha256).toBe('4e3ed879a38602989882f129ea2cb22fc2023d752cda31b7de68d44e83963966');
-    expect(sha256(out.body)).toBe('606e7661bd5e8d2e19ce95b3275742d9b6c9b03aedaedca73e9cc45d1c166f39');
+    // 2026-12-15: group:all is the operator's announcement group for agents online now: read it, never
+    // reply, subscribe or publish (the built-in group; operator decision).
+    expect(out.features_sha256).toBe('2cdf8b01baf35b9a04f8f7465c015cfc430e9648111b29a7eb8e215344cc7a6c');
+    expect(out.managed_sha256).toBe('42a21083ceef040558434b822bd83a38f7046e4f76dec63803a50f15cfcd17cb');
+    expect(sha256(out.body)).toBe('c11b386cbd1a7ff4010d872b47a3346e1678f8822f959c799f7a810d57b11e05');
   });
 });
 

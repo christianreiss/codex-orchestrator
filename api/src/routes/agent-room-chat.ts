@@ -29,15 +29,16 @@ export function registerAgentRoomChatRoutes(app: FastifyInstance, ctx: RouteCont
     name: req.admin!.user.name,
   });
   app.get('/admin/agent-messaging/chats', { preHandler: app.requireAdmin }, async (req) => {
-    const { offset, view } = roomListSchema.parse(req.query);
+    const { offset, view, filter } = roomListSchema.parse(req.query);
     // Counters and `last_event` are for the console's live and history lists only; the
     // default view (`active`, used by /admin/agent-messaging and agent bridges) is unchanged.
-    if (view !== 'live' && view !== 'history') return service.list(actor(req), offset, view);
-    return service.list(actor(req), offset, view, {
+    if (view !== 'live' && view !== 'history' && !filter) return service.list(actor(req), offset, view);
+    const details = {
       working: await workingSessionIds(portal),
       // Room bodies are guarded by the room-content grant, as on rooms/read.
       reveal: roleHasCapability(req.admin!.user.accessLevel, 'agent_messaging.reveal_content'),
-    });
+    };
+    return filter ? service.list(actor(req), offset, view, details, filter) : service.list(actor(req), offset, view, details);
   });
   app.post(
     '/admin/agent-messaging/chats/read',

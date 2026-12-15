@@ -39,7 +39,7 @@
     closeOpen = $state(false);
   const runManaged = $derived(!!room?.workflow_managed || !!room?.workflow_run_id);
   const editable = $derived(
-    !!room && canWrite && !runManaged && room.status === "open" && ["group", "conference"].includes(room.kind),
+    !!room && canWrite && !runManaged && !room.builtin && room.status === "open" && ["group", "conference"].includes(room.kind),
   );
   async function manage(action: ManageAction, addressId?: string) {
     if (!(await onmanage(action, addressId))) return;
