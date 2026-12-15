@@ -3599,6 +3599,8 @@ export const plans = mysqlTable('plans', {
   coordinatorTokenHash: char('coordinator_token_hash', { length: 64 }),
   coordinatorGeneration: int('coordinator_generation').notNull().default(0),
   coordinatorDetachedAt: varchar('coordinator_detached_at', { length: 100 }),
+  // Migration 0213: a pending operator assignment `{address_id, by, at, reason?}`.
+  coordinatorAssignment: json('coordinator_assignment').$type<Record<string, unknown> | null>(),
   journalSeq: int('journal_seq').notNull().default(0),
   journalTail: json('journal_tail').$type<Record<string, unknown>[]>().notNull(),
   createdBy: json('created_by').$type<Record<string, unknown>>().notNull(),

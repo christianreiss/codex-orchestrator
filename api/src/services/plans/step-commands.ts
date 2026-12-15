@@ -14,6 +14,7 @@ import {
   type PlanHead,
   type PlanRules,
   type StepRow,
+  type StepInput,
   type StepStatus,
   type TokenRef,
   type planCheckInput,
@@ -60,7 +61,7 @@ function assertReady(work: PlanWork, plan: PlanHead, step: StepRow, force: boole
 }
 
 /** Revoke a step's active hand-offs of one purpose; `reported` marks the one that just wrote its result back. */
-function closeHandoffs(work: PlanWork, step: StepRow, purpose: 'work' | 'review', reported?: string): void {
+export function closeHandoffs(work: PlanWork, step: StepRow, purpose: 'work' | 'review', reported?: string): void {
   for (const handoff of work.byPlan('planHandoffs', step.planId)) {
     if (handoff.stepId !== step.id || handoff.purpose !== purpose || handoff.state !== 'active') continue;
     work.patch('planHandoffs', handoff.id, { state: handoff.id === reported ? 'reported' : 'revoked' });
@@ -301,6 +302,56 @@ export function reviewStep(work: PlanWork, caller: PlanCaller, args: z.infer<typ
   return planAck(work, plan.id, { kind: 'step', key: step.stepKey, revision: next.revision, status: next.status }, deps.baseUrl, { independence, complaints });
 }
 
+/**
+ * Open a complaint against a step (the coordinator's tool, the operator's route
+ * and a decision override share it). `reopen` (default) moves an accepted or
+ * reviewed step to `reopened`; `follow_up` keeps it and adds a step that depends
+ * on it, as a structural revision.
+ */
+export function stageComplaintOpen(
+  work: PlanWork,
+  plan: PlanHead,
+  step: StepRow,
+  actor: PlanActor,
+  input: { text: string; key?: string; mode?: 'reopen' | 'follow_up'; followUp?: StepInput },
+): { key: string; planRevision: number } {
+  const mode = input.mode ?? 'reopen';
+  const key = openComplaint(work, plan, step, actor, input.text, input.key);
+  const complaint = work.byPlan('planComplaints', plan.id).find((row) => row.complaintKey === key)!;
+  const head = work.get('plans', plan.id)!;
+  let revision = head.revision;
+  if (mode === 'follow_up') {
+    const followUp = input.followUp;
+    if (!followUp) throw planErrors.validation('follow_up mode needs follow_up {key, title, goal}', 'follow_up');
+    if (work.byPlan('planSteps', plan.id).some((row) => row.stepKey === followUp.key)) throw planErrors.validation(`Step ${followUp.key} exists`, 'follow_up.key');
+    const position = Math.max(0, ...work.byPlan('planSteps', plan.id).map((row) => row.position)) + 10;
+    const row = newStepRow(plan.id, { ...followUp, depends_on: [...new Set([step.stepKey, ...(followUp.depends_on ?? [])])] }, position, work.now);
+    work.insert('planSteps', row);
+    assertDependencies(work.byPlan('planSteps', plan.id).map((entry) => ({ stepKey: entry.stepKey, dependsOn: entry.dependsOn })));
+    work.patch('planComplaints', complaint.id, { followUpStepId: row.id });
+    revision = head.revision + 1;
+    work.patch('plans', plan.id, { revision });
+    const current = work.get('plans', plan.id)!;
+    work.cold('planRevisions', {
+      planId: plan.id,
+      revision,
+      kind: 'structural',
+      at: work.now,
+      actor: actor as unknown as Record<string, unknown>,
+      diff: { steps_added: [row.stepKey], complaint: key },
+      snapshot: JSON.stringify(structuralSnapshot(current, work.byPlan('planSteps', plan.id))),
+    });
+  } else {
+    const current = work.get('planSteps', step.id)!;
+    if (current.status === 'accepted' || current.status === 'review') {
+      if (current.status === 'review') closeHandoffs(work, current, 'review');
+      work.patch('planSteps', step.id, { status: 'reopened', revision: current.revision + 1 });
+    }
+  }
+  stageJournal(work, plan.id, actor, { kind: 'status', stepKey: step.stepKey, text: `complaint ${key} on ${step.stepKey} (${mode}): ${flat(input.text, 300)}` });
+  return { key, planRevision: revision };
+}
+
 export function complaintCommand(work: PlanWork, caller: PlanCaller, args: z.infer<typeof planComplaintInput>, deps: PlanDeps) {
   const plan = loadOpenPlan(work, args.plan);
   const role = resolveToken(work, plan, caller, args);
@@ -311,36 +362,8 @@ export function complaintCommand(work: PlanWork, caller: PlanCaller, args: z.inf
     const step = loadStep(work, plan, args.step);
     // Reviewers raise complaints through plan_review {verdict: reject, complaints}.
     requireCoordinator(role);
-    const mode = args.mode ?? 'reopen';
-    const key = openComplaint(work, plan, step, actor, args.text, args.complaint_key);
-    const complaint = work.byPlan('planComplaints', plan.id).find((row) => row.complaintKey === key)!;
-    let revision = plan.revision;
-    if (mode === 'follow_up') {
-      if (!args.follow_up) throw planErrors.validation('follow_up mode needs follow_up {key, title, goal}', 'follow_up');
-      if (work.byPlan('planSteps', plan.id).some((row) => row.stepKey === args.follow_up!.key)) throw planErrors.validation(`Step ${args.follow_up.key} exists`, 'follow_up.key');
-      const position = Math.max(0, ...work.byPlan('planSteps', plan.id).map((row) => row.position)) + 10;
-      const row = newStepRow(plan.id, { ...args.follow_up, depends_on: [...new Set([step.stepKey, ...(args.follow_up.depends_on ?? [])])] }, position, work.now);
-      work.insert('planSteps', row);
-      assertDependencies(work.byPlan('planSteps', plan.id).map((entry) => ({ stepKey: entry.stepKey, dependsOn: entry.dependsOn })));
-      work.patch('planComplaints', complaint.id, { followUpStepId: row.id });
-      revision = plan.revision + 1;
-      work.patch('plans', plan.id, { revision });
-      const current = work.get('plans', plan.id)!;
-      work.cold('planRevisions', {
-        planId: plan.id,
-        revision,
-        kind: 'structural',
-        at: work.now,
-        actor: actor as unknown as Record<string, unknown>,
-        diff: { steps_added: [row.stepKey], complaint: key },
-        snapshot: JSON.stringify(structuralSnapshot(current, work.byPlan('planSteps', plan.id))),
-      });
-    } else if (step.status === 'accepted' || step.status === 'review') {
-      if (step.status === 'review') closeHandoffs(work, step, 'review');
-      work.patch('planSteps', step.id, { status: 'reopened', revision: step.revision + 1 });
-    }
-    stageJournal(work, plan.id, actor, { kind: 'status', stepKey: step.stepKey, text: `complaint ${key} on ${step.stepKey} (${mode}): ${flat(args.text, 300)}` });
-    return planAck(work, plan.id, { kind: 'complaint', key, revision: 1, status: 'open' }, deps.baseUrl, { plan_revision: revision });
+    const opened = stageComplaintOpen(work, plan, step, actor, { text: args.text, key: args.complaint_key, mode: args.mode, followUp: args.follow_up });
+    return planAck(work, plan.id, { kind: 'complaint', key: opened.key, revision: 1, status: 'open' }, deps.baseUrl, { plan_revision: opened.planRevision });
   }
   requireCoordinator(role);
   if (!args.complaint) throw planErrors.validation(`${args.action} needs complaint`, 'complaint');

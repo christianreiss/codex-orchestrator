@@ -37,6 +37,10 @@ import { registerAgentPortalAdminHostRoutes } from '../../../src/routes/agent-po
 import { buildRouteApp } from '../../helpers/build-route-app.js';
 import { UnauthorizedError, ConflictError } from '../../../src/http/errors.js';
 import { wsPublisher } from '../../../src/ws/publisher.js';
+import { observeOwnerCommands } from '../../../src/control-plane/state/runtime.js';
+import { planAutoLedgerObserver } from '../../../src/services/plans/auto-ledger.js';
+import { PlansService } from '../../../src/services/plans.js';
+import { PLANS_ENABLED_FLAG } from '../../../src/services/plans/contract.js';
 const handle = await getTestDb();
 describe.skipIf(!handle)('scope coordination with real MySQL transactions', { timeout: 120000 }, () => {
   const env = loadTestEnv(),
@@ -562,6 +566,55 @@ describe.skipIf(!handle)('scope coordination with real MySQL transactions', { ti
       outcome: 'completed',
       reason: 'test completed',
     });
+  });
+  it('records a plan ledger entry inside the real claim and Git Director commands and verifies it in the commands that end them', async () => {
+    // The production owner starts this observer in bootstrap (trackPlans); this suite's SQL owner does not.
+    const stop = observeOwnerCommands(owner.runtime, planAutoLedgerObserver);
+    const settings = new SettingsService(owner.db);
+    await settings.setFlag(PLANS_ENABLED_FLAG, true);
+    const planIds: string[] = [];
+    const principals: string[] = [];
+    try {
+      const root = `/tmp/plan-ledger-${suffix}`;
+      const a = await register('codex', root);
+      const session = owner.runtime.state.snapshot().sessions.get(a.id)!;
+      const addressId = session.agentBusAddressId!;
+      const plans = new PlansService({ db: owner.db, keyring });
+      principals.push(`agent:${addressId}`);
+      const caller = { principal: `agent:${addressId}`, addressId, sessionId: a.id, bindingGeneration: session.bindingGeneration, hostId: host.id, engine: 'codex', revalidate() {} };
+      const plan = (await plans.create({
+        request_id: `req-${randomUUID()}`, title: 'Ledger proof', slug: `ledger-${suffix.slice(0, 8)}`,
+        requester: { kind: 'admin', id: '1', display: 'Operator' }, order: 'Prove the ledger.', rules: {}, start_state: {}, target: { statement: 'done' },
+        steps: [{ key: 'P1', title: 'One', goal: 'first' }],
+      }, { host: { id: host.id }, caller })) as { plan_id: string };
+      planIds.push(plan.plan_id);
+      const ledger = () => owner.runtime.state.snapshot().table('planLedgerEntries').by('planId', plan.plan_id);
+      const claim = await service.claims.acquire(a.id, a.token, {
+        purpose: 'plan ledger proof',
+        client_request_id: randomUUID(),
+        resources: [{ kind: 'path', host_id: host.id, path: root }, { kind: 'git', host_id: host.id, common_dir: root + '/.git', branch: 'main' }],
+      });
+      expect(claim.state).toBe('active');
+      const director = new GitDirectorService({ db: owner.db, settings });
+      await asAgent(a, () => director.register({ worktree_path: root, clone_dir: root + '/.git', repo_root: root, username: a.id, engine: 'codex', branch: 'feature' }, host));
+      expect(ledger().map((entry) => [entry.kind, entry.origin, entry.state, (entry.serverRef as { table: string }).table]).sort()).toEqual([
+        ['claim', 'auto', 'active', 'agent_resource_claims'],
+        ['worktree', 'auto', 'active', 'git_worktrees'],
+      ]);
+      expect(ledger().find((entry) => entry.kind === 'claim')!.serverRef).toEqual({ table: 'agent_resource_claims', id: claim.id });
+      await asAgent(a, () => director.release({ worktree_path: root, deregister: true }, host));
+      expect(ledger().find((entry) => entry.kind === 'worktree')).toMatchObject({ state: 'verified', verification: { method: 'server' } });
+      await service.claims.release(a.id, a.token, { claim_id: claim.id, outcome: 'completed', reason: 'test completed' });
+      expect(ledger().find((entry) => entry.kind === 'claim')).toMatchObject({ state: 'verified', verification: { method: 'server' } });
+    } finally {
+      stop();
+      await settings.setFlag(PLANS_ENABLED_FLAG, false);
+      if (planIds.length)
+        for (const table of ['plans', 'plan_steps', 'plan_handoffs', 'plan_complaints', 'plan_decisions', 'plan_ledger_entries', 'plan_checks', 'plan_journal', 'plan_revisions'])
+          await handle!.pool.query(`DELETE FROM ${table} WHERE ${table === 'plans' ? 'id' : 'plan_id'} IN (?)`, [planIds]);
+      if (principals.length) await handle!.pool.query('DELETE FROM control_plane_command_receipts WHERE principal IN (?)', [principals]);
+      await owner.sync();
+    }
   });
   it('hints when clone_dir was registered as the checkout root instead of the git common dir', async () => {
     const root = `/tmp/hint-root-${suffix}`;

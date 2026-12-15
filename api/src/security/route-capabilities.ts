@@ -638,6 +638,24 @@ export const ROUTE_CAPABILITIES: Readonly<Record<string, RouteGuard>> = {
   'POST /admin/agent-messaging/messages/:id/fresh-start': cap('agent_messaging.manage'),
   'POST /admin/agent-messaging/messages/:id/quota-retry': cap('agent_messaging.manage'),
   'POST /admin/agent-messaging/messages/:id/redrive': cap('agent_messaging.manage'),
+
+  // Plans (card #2): new surfaces, enforced by capability in both modes (S-02).
+  'GET /admin/plans/state': cap('plans.read'),
+  'PUT /admin/plans/state': cap('plans.manage'),
+  'GET /admin/plans': cap('plans.read'),
+  // The verbatim order is decrypted here only for plans.manage and the plan's console requester.
+  'GET /admin/plans/:id': cap('plans.read'),
+  'GET /admin/plans/:id/journal': cap('plans.read'),
+  'GET /admin/plans/:id/checks': cap('plans.read'),
+  'GET /admin/plans/:id/revisions/:rev': cap('plans.read'),
+  'POST /admin/plans/:id/steps/:step/review': cap('plans.review'),
+  'POST /admin/plans/:id/steps/:step/decline': cap('plans.review'),
+  'POST /admin/plans/:id/complaints': cap('plans.review'),
+  'POST /admin/plans/:id/decisions/:key/override': cap('plans.review'),
+  'POST /admin/plans/:id/coordinator': cap('plans.manage'),
+  'POST /admin/plans/:id/cancel': cap('plans.manage'),
+  'POST /admin/plans/:id/force-close': cap('plans.manage'),
+  'POST /admin/plans/:id/archive': cap('plans.manage'),
 };
 
 /** Path prefixes this inventory is responsible for. */

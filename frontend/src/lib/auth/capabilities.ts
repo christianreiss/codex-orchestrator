@@ -62,6 +62,9 @@ export const CAPABILITIES = [
   "external_clients.read",
   "external_clients.manage",
   "audit.read",
+  "plans.read",
+  "plans.review",
+  "plans.manage",
 ] as const;
 
 export type Capability = (typeof CAPABILITIES)[number];
