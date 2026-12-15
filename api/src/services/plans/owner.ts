@@ -11,8 +11,6 @@
  *   consumes no `request_id`;
  * - `replayed` is derived from the owner revision stored in the result.
  *
- * Convergence note: card #3 (board) builds the same contract. When its generic
- * dry-run runner lands, `runPlanCommand`'s dry-run branch should move onto it.
  */
 import { randomBytes } from 'node:crypto';
 import { eq } from 'drizzle-orm';
@@ -22,6 +20,7 @@ import type { OwnerStateSnapshot } from '../../control-plane/state/store.js';
 import type { StateRow } from '../../control-plane/state/catalog.js';
 import type { Json, Revision } from '../../control-plane/commands.js';
 import { sha256Hex } from '../../security/hash.js';
+import { ownerDryRun } from '../../control-plane/state/dry-run.js';
 import { nowIso } from '../../util/timestamp.js';
 import { planErrors, type HandoffRow, type PlanActor, type PlanHead, type StepRow, type TokenRef } from './contract.js';
 
@@ -142,21 +141,10 @@ export async function runPlanCommand<T extends Record<string, unknown>>(options:
   const { runtime, caller } = options;
   runtime.assertOwner();
   if (options.dryRun) {
-    const snapshot = runtime.state.snapshot();
-    caller.revalidate(snapshot);
-    const draft = runtime.state.begin(snapshot.revision);
-    const context: OwnerMutationContext = {
-      persistence: 'durable',
-      snapshot,
-      draft,
-      revision: { epoch: snapshot.revision.epoch, sequence: snapshot.revision.sequence + 1n },
-      write() {},
-      effect() {
-        throw new Error('A dry run cannot stage durable effects');
-      },
-    };
-    const result = await options.prepare(new PlanWork(context, nowIso(), true));
-    return { ...withoutTokens(result), dry_run: true };
+    caller.revalidate(runtime.state.snapshot());
+    // The shared dry-run runner (card #3): a draft of the current snapshot, discarded; effects are collected, not enqueued.
+    const run = await ownerDryRun(runtime, (context) => options.prepare(new PlanWork(context, nowIso(), true)));
+    return { ...withoutTokens(run.result), dry_run: true };
   }
   return executePlanCommand(runtime, {
     principal: caller.principal,

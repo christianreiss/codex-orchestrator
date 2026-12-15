@@ -7238,7 +7238,7 @@
       },
       {
         "name": "plan_decision",
-        "description": "Plan decisions, as coordinator. open records one (options, recommendation, blocks, batch_key). decide records your decision with a reason (rules.questions_policy decide_and_record); record_answer records an answer the operator gave you directly (text, quote); withdraw retires one. ask is refused until the server offers project questions. Settling unblocks steps blocked on the decision. Writes need request_id (8–64 of A–Z a–z 0–9 . _ : -): retry an uncertain call with the same id to get the stored result (replayed: true); use a new id for a new intent. dry_run: true checks authority, transition and fields without writing.",
+        "description": "Plan decisions, as coordinator. open records one (options, recommendation, blocks, batch_key). decide records your decision with a reason (rules.questions_policy decide_and_record); record_answer records an answer the operator gave you directly (text, quote); withdraw retires one. ask (decision, decisions or batch_key; needs a plan project and the project board) sends the decisions to the operator as board questions, a batch also as one portal prompt; the answer settles them and unblocks steps. Settling unblocks steps blocked on the decision. Writes need request_id (8–64 of A–Z a–z 0–9 . _ : -): retry an uncertain call with the same id to get the stored result (replayed: true); use a new id for a new intent. dry_run: true checks authority, transition and fields without writing.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -7267,6 +7267,15 @@
             "decision": {
               "type": "string",
               "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"
+            },
+            "decisions": {
+              "minItems": 1,
+              "maxItems": 25,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"
+              }
             },
             "expected_revision": {
               "type": "integer",

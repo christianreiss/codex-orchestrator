@@ -71,7 +71,9 @@ func claudeArgs(upstream, model string) []string {
 	if upstream != "" {
 		args = []string{"claude", "--skip-boot", "resume", upstream}
 	}
-	return append(append(args, "-p", "--output-format", "json"), option("--model", model)...)
+	// stream-json (which needs --verbose) instead of json: only it prints the
+	// run's rate_limit_event lines, the one usage signal a headless run has.
+	return append(append(args, "-p", "--output-format", "stream-json", "--verbose"), option("--model", model)...)
 }
 
 func grokArgs(upstream, model string) []string {
@@ -114,13 +116,31 @@ func parseGrokOutput(raw []byte) (reply, sessionID string) {
 }
 
 func parseClaudeOutput(raw []byte) (reply, sessionID string) {
-	var result struct {
+	type claudeResult struct {
+		Type      string `json:"type"`
 		Result    string `json:"result"`
 		SessionID string `json:"session_id"`
 		IsError   bool   `json:"is_error"`
 		Subtype   string `json:"subtype"`
 	}
-	if json.Unmarshal(bytes.TrimSpace(raw), &result) == nil && !result.IsError && (result.Subtype == "" || result.Subtype == "success") {
+	accept := func(r claudeResult) bool { return !r.IsError && (r.Subtype == "" || r.Subtype == "success") }
+	var result claudeResult
+	// One json object (older runs), else the stream-json lines: the last
+	// result event ends the turn.
+	if json.Unmarshal(bytes.TrimSpace(raw), &result) == nil {
+		if accept(result) {
+			return result.Result, result.SessionID
+		}
+		return "", ""
+	}
+	found := false
+	for _, line := range bytes.Split(raw, []byte("\n")) {
+		var event claudeResult
+		if json.Unmarshal(bytes.TrimSpace(line), &event) == nil && event.Type == "result" {
+			result, found = event, true
+		}
+	}
+	if found && accept(result) {
 		return result.Result, result.SessionID
 	}
 	return "", ""

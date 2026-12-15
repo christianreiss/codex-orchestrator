@@ -1,0 +1,1 @@
+{"type":"rate_limit_event","rate_limit_info":{"status":"allowed_warning","resetsAt":1797778800,"rateLimitType":"seven_day","utilization":0.74,"isUsingOverage":false,"unifiedWindows":{"seven_day":{"utilization":0.74,"resetsAt":1797778800}}},"uuid":"94bbe027-bb13-4af3-9083-a10c89394680","session_id":"c47d28e2-4093-4d0c-8a54-fd789c951caf"}

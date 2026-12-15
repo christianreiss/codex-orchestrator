@@ -821,6 +821,14 @@ They use the same signed secure-host check (`docs/interface-cdx.md` →
 `~/.kimi-code`). Binary lookup checks `CKX_KIMI_BIN`, the read-only
 `~/.ckx/state/kimi-bin` cache, and the native `kimi` on `PATH`.
 
+## Launch picker
+
+`ckx launch-picker [status|on|off]`, `--pick` and `--no-pick` open the Kimi model
+cross before an interactive `ckx` launch; contract and bypass rules in
+`docs/interface-cdx.md` ("Launch picker"). The choice starts as `ckx run -m M`
+(Kimi's effort travels as `CKX_LAUNCH_EFFORT`, as for the launchpad), so the boot
+card stays. `launch-picker` is a shared cxx command and not a row of the table above.
+
 ## Engine coverage check
 
 `api/test/unit/contract/engine-parity.test.ts` reads the TypeScript sources of the API and the

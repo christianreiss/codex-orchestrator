@@ -46,7 +46,7 @@ func TestNativeDiagnosticAndBridgeCallsDoNotInstallEntries(t *testing.T) {
 	for _, args := range [][]string{
 		{"native", "codex", "--", "--version"}, {"native", "grok", "--", "-v"},
 		{"native", "claude", "--", "mcp", "--help"}, {"agent", "mcp", "--auto"},
-		{"native-entry", "remove"}, {"--version"}, {"uninstall"},
+		{"native-entry", "remove"}, {"launch-picker", "on"}, {"--version"}, {"uninstall"},
 	} {
 		if shouldReconcileNativeEntries(args) {
 			t.Fatalf("diagnostic installed entries: %q", args)

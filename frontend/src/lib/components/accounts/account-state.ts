@@ -289,6 +289,11 @@ export interface EnginePool {
    * other unproven logins heal by themselves and are not counted.
    */
   unchecked: ProviderAccount[];
+  /**
+   * Accounts with room whose sign-in is not proven while no proven account has room: the pool is
+   * stranded until one is checked, and agents are told to pause. Part of `unchecked` (2026-12-15).
+   */
+  stranded: ProviderAccount[];
   /** Accounts with a running drain, for the group header. */
   draining: ProviderAccount[];
   /** Mean short / weekly window over the usable accounts reporting it, rounded; null when none does. */
@@ -886,9 +891,18 @@ export function usageState(account: ProviderAccount, hostNames: ReadonlyMap<numb
   }
 }
 
+/** Whether `account` is the room the engine's pool can only reach after its sign-in is checked (`EnginePool.stranded`). */
+export const isStranded = (account: ProviderAccount, peers: readonly ProviderAccount[], now = Date.now()): boolean =>
+  enginePools(peers.some((peer) => peer.id === account.id) ? peers : [...peers, account], now).some((pool) => pool.stranded.some((a) => a.id === account.id));
+
+/** The persistent note on a stranded account's row: it stays until a check proves the sign-in. */
+export const STRANDED_NOTE = "Every other account of this engine is at its limit, so this is the only room left, but nothing is moved onto it until its sign-in is checked. Agents are told to pause. Use Verify to check it now.";
+
 /** The two-part status of an account row: the login badge ("OK" when proven) and what the account is doing. */
-export function rowStatus(account: ProviderAccount, engineOn: boolean, hostNames: ReadonlyMap<number, string> = new Map(), poolCovered = false, now = Date.now()): RowStatus {
-  const login = accountStatus(account, engineOn, poolCovered, now, false);
+export function rowStatus(account: ProviderAccount, engineOn: boolean, hostNames: ReadonlyMap<number, string> = new Map(), poolCovered = false, now = Date.now(), stranded = false): RowStatus {
+  let login = accountStatus(account, engineOn, poolCovered, now, false);
+  // The one room left waits on the operator: a warning that stays until the proof is fresh (C1).
+  if (stranded && login.tone === "neutral" && login.label !== "Sign-in OK") login = { ...login, tone: "warning", detail: `${STRANDED_NOTE} ${login.detail}` };
   const ok = login.label === "Sign-in OK";
   const quiet = account.state === "removing" || !engineOn;
   return { login: ok ? { ...login, label: "OK" } : login, usage: quiet ? null : usageState(account, hostNames, now), sessions: account.sessions.length };

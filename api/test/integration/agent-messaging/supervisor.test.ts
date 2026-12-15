@@ -16,6 +16,7 @@ import { stageQueuedMessage } from '../../../src/control-plane/state/messages.js
 import { encrypt } from '../../../src/security/secret-box.js';
 import { replyOwnedMessage } from '../../../src/services/agent-messaging/owned-reply.js';
 import { processedOwnedWork } from '../../../src/services/agent-messaging/owned-processed.js';
+import { SERVER_ADDRESS_ID } from '../../../src/services/agent-messaging/groups.js';
 const handle = await getTestDb();
 describe.skipIf(!handle)('durable supervisor on isolated MySQL', () => {
   let f: ReturnType<typeof supervisorFixture>;
@@ -26,6 +27,18 @@ describe.skipIf(!handle)('durable supervisor on isolated MySQL', () => {
       const rows = f.fake.tables.get(table)!;
       await handle!.db.insert(table).values(rows as never);
     }
+    // Files that share a worker share its database, and an earlier file may have left the reserved Server
+    // address in it. Production hydrates every persisted address into the owner state, so do the same here;
+    // otherwise stageServerAddress sees no row in the draft and inserts a duplicate.
+    const leftover = await handle!.db.select().from(schema.agentBusAddresses)
+      .where(eq(schema.agentBusAddresses.id, SERVER_ADDRESS_ID));
+    if (leftover[0])
+      await mutateOwnerState(f.owner, {
+        kind: 'test.hydrate-server-address', payload: {}, prepare(ctx) {
+          ctx.draft.upsert('agentBusAddresses', leftover[0]!);
+          return null;
+        },
+      });
   });
   afterAll(async () => {
     if (f) {

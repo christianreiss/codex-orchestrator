@@ -44,7 +44,7 @@ func runNative(args []string, stdout, stderr io.Writer) int {
 }
 
 func shouldReconcileNativeEntries(args []string) bool {
-	if len(args) > 0 && args[0] == "native-entry" {
+	if len(args) > 0 && (args[0] == "native-entry" || args[0] == "launch-picker") {
 		return false
 	}
 	// Pure diagnostics and bridge/tool subprocesses must not install entrypoints.

@@ -85,6 +85,8 @@ type Sources struct {
 	// nil when unknown. Signed live_catalog_models entries (unverified models)
 	// are offered only when listed here; nil hides them.
 	LiveModels func(engine string) map[string]bool
+	// Only limits Discover to one engine (the launch picker of a persona).
+	Only string
 }
 
 // Discover lists the engines this host may launch, in screen order. An engine
@@ -94,6 +96,9 @@ type Sources struct {
 func Discover(src Sources) []Engine {
 	var out []Engine
 	for _, name := range engineOrder {
+		if src.Only != "" && name != src.Only {
+			continue
+		}
 		cfg, err := src.Load(name)
 		if err != nil || cfg == nil || !assigned(cfg, name) || cfg.EngineSuspended(name) {
 			continue

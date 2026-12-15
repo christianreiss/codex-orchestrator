@@ -288,6 +288,9 @@ test("an evidence board: a release asks for its parameters, and a rule missing t
   await dialog.getByRole("button", { name: "Release to test" }).click();
   await expect.poll(() => writes(posted, "board_card_transition").length).toBe(1);
   expect(writes(posted, "board_card_transition")[0]!.body).toMatchObject({ to: "to_test", params: { production_confirmed: true, release_version: "1.0.1" } });
+  // The dialog fades out after the move; a scan taken mid-fade reads blended colours as a contrast failure.
+  await expect(dialog).toBeHidden();
+  await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== "running"));
   const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
   expect(axe.violations.map((violation) => violation.id)).toEqual([]);
 });

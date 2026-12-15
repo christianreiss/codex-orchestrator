@@ -27,7 +27,7 @@
   import UsageCell from "./UsageCell.svelte";
   import AccountDetail from "./AccountDetail.svelte";
   import {
-    displayName, drainUnavailable, isDraining, liveDrain, rowStatus, serverReadNote, sessionsText, usageCells, type StatusTime,
+    displayName, drainUnavailable, isDraining, isStranded, rowStatus, serverReadNote, sessionsText, usageCells, type StatusTime,
     bankedCell, earlyResetBadge, earlyResetWindows,
     isNearQuota, atLimitWarns, quotaExhausted, usageSilenceText, usageSilenceWarns,
   } from "./account-state";
@@ -82,7 +82,8 @@
   const meta = $derived(ENGINE_META[account.engine]);
   const name = $derived(displayName(account));
   const email = $derived(account.provider_email ?? account.email ?? null);
-  const row = $derived(rowStatus(account, engineOn, hostNames, poolCovered));
+  const stranded = $derived(engineOn && peers.length > 0 && account.state === "enabled" && isStranded(account, peers));
+  const row = $derived(rowStatus(account, engineOn, hostNames, poolCovered, Date.now(), stranded));
   const status = $derived(row.login);
   const usageNow = $derived(row.usage);
   const cells = $derived(usageCells(account));
@@ -109,7 +110,6 @@
   const badgeVariant = { success: "success", warning: "warning", danger: "danger", neutral: "secondary" } as const;
   const offReason = $derived(engineOn ? undefined : fleetDisabledTitle(meta.label));
   const draining = $derived(isDraining(account));
-  const drainLive = $derived(liveDrain(account) !== null);
   const drainBlocked = $derived(offReason ?? drainUnavailable(account) ?? undefined);
   const BUSY_WORDS = { pause: "Pausing", resume: "Resuming", rename: "Renaming", remove: "Removing", verify: "Checking the sign-in" } as const;
   const busyReason = $derived(busy ? `${busyAction ? BUSY_WORDS[busyAction] : "A change"} of this account is still running` : undefined);
@@ -119,7 +119,8 @@
     ...(onDrain && account.drain_max_percent !== undefined
       ? [{ label: draining ? "Change drain…" : "Drain…", onClick: onDrain, disabled: busy || !!drainBlocked, reason: drainBlocked ?? busyReason }]
       : []),
-    ...(onStopDrain && drainLive ? [{ label: "Stop drain", onClick: onStopDrain, disabled: busy, reason: busyReason }] : []),
+    // Only the one running drain of the engine can be stopped; a finished one ("Drain done") hands back by itself.
+    ...(onStopDrain && draining ? [{ label: "Stop drain", onClick: onStopDrain, disabled: busy, reason: busyReason }] : []),
     { label: "Rename", onClick: onRename },
     // The row's button carries it while the login needs one; one action, one name.
     ...(onRenew && !showSignIn ? [{ label: "Sign in…", onClick: onRenew, disabled: !engineOn, reason: offReason }] : []),
@@ -244,6 +245,9 @@
     <div class="flex items-center justify-end gap-1">
       {#if showSignIn}
         <Button size="sm" variant="outline" class="h-8 whitespace-nowrap" aria-label={`Sign in for ${name}`} onclick={onRenew}>Sign in…</Button>
+      {/if}
+      {#if stranded && canManage && !showSignIn}
+        <Button size="sm" variant="outline" class="h-8 whitespace-nowrap" aria-label={`Verify the sign-in of ${name}`} disabled={busy} onclick={onVerify}>{busyAction === "verify" ? "Verifying…" : "Verify"}</Button>
       {/if}
       {#if canManage && account.state !== "removing"}<RowActions {actions} label={`Actions for ${name}`} />{/if}
     </div>
