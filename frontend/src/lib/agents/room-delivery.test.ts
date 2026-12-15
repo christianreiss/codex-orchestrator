@@ -46,6 +46,7 @@ describe("room recipient state (Android plan §1.6 rooms table)", () => {
     ["accepted", "accepted", false, true, "working"],
     // Shown to the member inside a batch of waiting messages.
     ["digested", "digested", false, false, "delivered"],
+    ["digested", "digested", false, true, "working"],
     ["completed", "completed", false, false, "no_answer"],
     ["expired", "expired", false, false, "expired"],
     ["dead", "dead", false, false, "failed"],
