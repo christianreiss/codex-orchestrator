@@ -189,6 +189,12 @@ func runClaude(ctx context.Context, o Options, r Result) (Result, error) {
 		if err = writeJSON(asidePath(o.Root), a); err != nil {
 			return r, err
 		}
+		if err = a.spareFenced(o.Root); err != nil {
+			return r, errors.Join(err, os.Remove(asidePath(o.Root)))
+		}
+		if len(a.Sessions) == 0 {
+			return complete(ctx, o, r)
+		}
 		keep, err := a.settle(ctx, o, p.Policy, &r)
 		if err != nil || r.Outcome == "skipped" {
 			return r, errors.Join(err, a.undo(o.Root))

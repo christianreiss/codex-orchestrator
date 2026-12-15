@@ -211,3 +211,48 @@ func TestClaudeResumeWithoutAUsableFenceGoesAhead(t *testing.T) {
 		})
 	}
 }
+
+// A launch that took its fence before the run (clx between HoldClaudeResume
+// and exec, not yet visible as a process) has looked for the record already
+// and will not wait. Its session is not moved at all: if it were, the resume
+// would find no transcript, exit and let go, and the run would delete it.
+func TestClaudeFenceHeldBeforeTheRunKeepsTheSessionInPlace(t *testing.T) {
+	root := t.TempDir()
+	claudeSession(t, root, idOld, 40)
+	claudeSession(t, root, idOther, 40)
+	release, err := HoldClaudeResume(context.Background(), root, []string{"--resume", idOld})
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := claudeOpts(root, testServer(), func() liveSessions { return open() })
+	movedWhileFenced := false
+	o.setAside = func() {
+		_, statErr := os.Stat(filepath.Join(root, "projects/p", idOld+".jsonl"))
+		movedWhileFenced = statErr != nil
+		release() // the resume ended
+	}
+	r, err := Run(context.Background(), o)
+	if err != nil || movedWhileFenced || r.Deleted != 1 {
+		t.Fatalf("run %+v %v, moved while fenced: %v", r, err, movedWhileFenced)
+	}
+	exists(t, filepath.Join(root, "projects/p", idOld+".jsonl"), true)
+	exists(t, filepath.Join(root, "projects/p", idOther+".jsonl"), false)
+	exists(t, asidePath(root), false)
+}
+
+// With every candidate fenced nothing is set aside and the run completes.
+func TestClaudeRunWithEveryCandidateFencedMovesNothing(t *testing.T) {
+	root := t.TempDir()
+	claudeSession(t, root, idOld, 40)
+	release, err := HoldClaudeResume(context.Background(), root, []string{"--resume", idOld})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	r, err := Run(context.Background(), claudeOpts(root, testServer(), func() liveSessions { return open() }))
+	if err != nil || r.Outcome != "completed" || r.Deleted != 0 {
+		t.Fatalf("run %+v %v", r, err)
+	}
+	exists(t, filepath.Join(root, "projects/p", idOld+".jsonl"), true)
+	exists(t, asidePath(root), false)
+}
