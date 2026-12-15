@@ -95,6 +95,27 @@ describe.skipIf(!handle)('evidence board workflow', () => {
     return get(card);
   };
 
+  /** A pending question on a card, staged directly: the question operations come with their own package. */
+  const seedQuestion = async (cardId: string) => {
+    const id = randomUUID();
+    await mutateOwnerState(owner.runtime, {
+      kind: 'test.board.question',
+      payload: { card: cardId, id },
+      prepare(ctx) {
+        const at = '2026-12-15T10:00:00.000Z';
+        stageInsert(ctx, 'boardQuestions', {
+          id, projectId: project.id, boardId: null, cardId, subjectKind: 'card', subjectId: cardId, authorId: agent.principalId,
+          kind: 'question', answerMode: 'text', choices: null, recommendedChoiceId: null, recommendedReason: null, batchKey: null, batchTitle: null,
+          state: 'open', outcome: null, outcomeChoiceId: null, outcomeNote: null, outcomeById: null, revision: 1, channel: 'mcp',
+          createdAt: at, updatedAt: at, closedAt: null, closedById: null,
+        });
+        stageInsert(ctx, 'boardQuestionRecipients', { questionId: id, recipientId: participantActor.principalId, status: 'pending', round: 1, requestedAt: at, answeredAt: null, answerMessageId: null, closedAt: null });
+        return { id };
+      },
+    });
+    return id;
+  };
+
   beforeAll(async () => {
     project = await seedProject(handle!.db);
     owner = await boardOwner(handle!.db);
@@ -227,6 +248,29 @@ describe.skipIf(!handle)('evidence board workflow', () => {
       const inTest = await drive(card, 'to_test');
       const early = await refusal('board_evidence_add', agent, { card: card.number, expected_revision: inTest.revision, lease: await lease(card), kind: 'qa', result: 'passed', body: 'x' });
       expect([early.boardCode, early.fieldErrors?.[0]?.next_step]).toEqual(['precondition_failed', expect.stringContaining('QA')]);
+      const inQa = await report('QA by the customer');
+      const ready = await drive(inQa, 'qa');
+      const customer = await refusal('board_evidence_add', participantActor, { card: inQa.number, expected_revision: ready.revision, kind: 'qa', result: 'passed', body: 'Looks fine to me' });
+      expect(customer.boardCode).toBe('forbidden');
+      expect((await get(inQa, [])).revision).toBe(ready.revision);
+    });
+
+    it('lets a decision cite only a question of its own card', async () => {
+      const card = await report('Decided');
+      const other = await report('Elsewhere');
+      const own = await seedQuestion(card.id);
+      const foreign = await seedQuestion(other.id);
+      const cite = async (questionId: string) => {
+        const current = await get(card, []);
+        return write<{ evidence: Evidence & { question_id: string | null } }>('board_evidence_add', agent, {
+          card: card.number, expected_revision: current.revision, lease: await lease(card), kind: 'decision', body: 'Customer chose the short form', question_id: questionId,
+        });
+      };
+      const current = await get(card, []);
+      const refused = await refusal('board_evidence_add', agent, { card: card.number, expected_revision: current.revision, lease: await lease(card), kind: 'decision', body: 'x', question_id: foreign });
+      expect([refused.boardCode, refused.ids]).toEqual(['not_found', [foreign]]);
+      expect((await get(card, [])).revision).toBe(current.revision);
+      expect((await cite(own)).evidence).toMatchObject({ kind: 'decision', question_id: own });
     });
 
     it('reopens from the archive keeping the history, and the new version needs its own evidence (AK 8)', async () => {
@@ -304,22 +348,7 @@ describe.skipIf(!handle)('evidence board workflow', () => {
       const card = await report('Asked about');
       const before = await get(card, ['allowed_actions']);
       // A pending question, staged directly: the question operations come with their own package.
-      await mutateOwnerState(owner.runtime, {
-        kind: 'test.board.question',
-        payload: { card: card.id },
-        prepare(ctx) {
-          const id = randomUUID();
-          const at = '2026-12-15T10:00:00.000Z';
-          stageInsert(ctx, 'boardQuestions', {
-            id, projectId: project.id, boardId: null, cardId: card.id, subjectKind: 'card', subjectId: card.id, authorId: agent.principalId,
-            kind: 'question', answerMode: 'text', choices: null, recommendedChoiceId: null, recommendedReason: null, batchKey: null, batchTitle: null,
-            state: 'open', outcome: null, outcomeChoiceId: null, outcomeNote: null, outcomeById: null, revision: 1, channel: 'mcp',
-            createdAt: at, updatedAt: at, closedAt: null, closedById: null,
-          });
-          stageInsert(ctx, 'boardQuestionRecipients', { questionId: id, recipientId: participantActor.principalId, status: 'pending', round: 1, requestedAt: at, answeredAt: null, answerMessageId: null, closedAt: null });
-          return { id };
-        },
-      });
+      await seedQuestion(card.id);
       const asking = await get(card, ['allowed_actions']);
       expect([asking.asking, asking.column, asking.revision]).toEqual([true, 'open', before.revision]);
       expect(asking.allowed_actions).toEqual(before.allowed_actions);
