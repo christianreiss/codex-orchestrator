@@ -1288,7 +1288,7 @@ Host resource sync (`/skills`, `/sync/bootstrap`) and cron routes resolve the sa
   - The managed `skill-manager` Skill documents the retrieve-before/write/verify-after flow.
 - Streamable HTTP MCP endpoint (`/mcp`, protocol `2025-03-26`) authenticates in `resolveHost()` (`api/src/routes/mcp/index.ts`): the presented credential is first checked as a short-lived MCP session token (`McpSessionService.verify`) and otherwise resolved as a host API key (`app.resolveHostFromKey`), after which non-`active` hosts are rejected.
   - A session token row names only its host, so every host API-key rotation (admin re-register and CLI/host registration, owner and SQL paths) deletes that host's MCP session tokens in the same transition that fences its bridges and relays; the re-rendered managed config carries a freshly minted token.
-  - It advertises host-safe `memory_*`, `shared_memory_*`, `skill_list`, `skill_retrieve`, `skill_store`, `skill_delete`, `resource_*`, `project_*` (including the board's `project_board_list` / `project_card_*`), `secret_*`, `git_*`, and `transfer_*` tools; `docs/MCP.md` is the per-tool catalog.
+  - It advertises host-safe `memory_*`, `shared_memory_*`, `skill_list`, `skill_retrieve`, `skill_store`, `skill_delete`, `resource_*`, `project_*` (including the deprecated board adapters `project_board_list` / `project_card_*`), `board_*`, `question_*` and `inbox_*` while the board is on, `secret_*`, `git_*`, and `transfer_*` tools; `docs/MCP.md` is the per-tool catalog.
   - `skill_list` accepts optional `query` (case-insensitive substring over slug, display name, description) and `compact: true` (only `slug`, `display_name`, `sha256`, `allow_implicit_invocation`, `uri` per entry); no arguments keeps the full listing.
   - `shared_memory_replace` (`slug` and `expected_sha256` required; optional `old_text` + `new_text` as a pair, `new_text` may be empty; optional `title`, `summary`, `tags`) applies one exact, unique text replacement and/or new labels server-side and persists it through the `shared_memory_write` path (same owner command, digest check, size limit, revision/restore ledger and audit entry); without the text pair it is a label-only change that leaves the body and `memory.sha256` unchanged. `expected_sha256` covers the body only, not the labels. Unsupplied labels and `metadata` are kept; `tags` replaces the list.
   - `old_text` matching zero or several times, half a text pair or nothing to change is a 422, a stale digest a `shared_memory_conflict`; the result carries `replacements` (1 or 0).
@@ -1345,7 +1345,12 @@ The dedicated WebSocket endpoints run their existing admission checks for both G
 - `GET /admin/ws/info` returns `enabled`, `url`, `last_event_id`, `heartbeat_seconds` and `backlog_limit`. A current admin session can open the push-only `/admin/ws` endpoint. Its `hello` frame carries the owner stream epoch, sequence, timestamp and `resync: true`. Published events carry `type`, `payload`, `ts`, `epoch` and `sequence`. The owner rechecks the active user and session on state changes and before delivering events. An absolute deadline closes an expired session even when the stream is idle. Heartbeat `ping` frames check ownership and require no session database query.
 - A committed `control_state.changed` event carries the changed owner tables and `authorization_mode_changed`. A change in authorization mode requires refreshing the session capabilities and invalidating protected data. Volatile presence updates emit no such event.
 
-  - The event-type catalog is the exported list in `api/src/ws/events.ts`, kept in lock-step with the frontend's `lib/ws/events.ts` by `api/test/unit/ws/event-invalidation-coverage.test.ts`. Families: logs (`log.*`), hosts (`host.*`), users, projects (`project.*` including the board's `project.card.*`), authoring (`agents.stored`, `skill.*`, `memory.*`, `shared_memory.*`, `claude_artifact.*`), provider keys, fleet secrets (`secret.*`), `settings.changed`, agent portal (`agent_portal.*`), agent messaging (`agent_messaging.*`), Git Director (`git_director.*`), file transfer (`transfers.changed` plus the operator actions `transfers.module_toggled` / `transfers.limits_changed` / `transfers.deleted`), usage, passkeys, the insecure window (`insecure.*`) and `toast`. Audit-only facts such as a secret reveal or a transfer download are recorded with `broadcast:false` and never appear on the socket.
+  - The event-type catalog is the exported list in `api/src/ws/events.ts`, kept in lock-step with the frontend's `lib/ws/events.ts` by `api/test/unit/ws/event-invalidation-coverage.test.ts`. Families: logs (`log.*`), hosts (`host.*`), users, projects (`project.*`), the project board (`board.*`, below; the 1.0 `project.card.*` events are retired), authoring (`agents.stored`, `skill.*`, `memory.*`, `shared_memory.*`, `claude_artifact.*`), provider keys, fleet secrets (`secret.*`), `settings.changed`, agent portal (`agent_portal.*`), agent messaging (`agent_messaging.*`), Git Director (`git_director.*`), file transfer (`transfers.changed` plus the operator actions `transfers.module_toggled` / `transfers.limits_changed` / `transfers.deleted`), usage, passkeys, the insecure window (`insecure.*`) and `toast`. Audit-only facts such as a secret reveal or a transfer download are recorded with `broadcast:false` and never appear on the socket.
+  - Project board events (card #3, `api/src/services/board/events.ts`), published after a board write committed, never for a replay or a dry-run; the board's owned tables also reach the console through `control_state.changed`:
+    - `board.card.changed` `{project, board_id, card_id, number, revision, change, changes}` — one per card the write touched; `change` is the first board event type of the write for that card (`card.moved`, `claim.acquired`, …), `changes` all of them in order.
+    - `board.question.changed` `{project, question_id, recipient_ids}` — a question was asked, answered, followed up, closed or edited.
+    - `board.inbox.changed` `{principal_ids}` — whose inbox a question change touched (recipients and the author).
+    - `board.import.progress` `{run_id, trigger, dry_run, step, total, index, project, counts, error, summary, at}` — the live steps of a board import, for the boot import and for preview and import from board settings (`api/src/services/board/import-progress.ts`). One run shares one `run_id`; `trigger` is `boot` or `console`; `dry_run` is true for a preview, which writes nothing. `step` is `started` (`total` projects in the run), `project` (project `index` of `total` begins; `project` is `{id, slug}`), `imported` (its import committed, or the preview found nothing in conflict; `counts` is the import report's `{boards_created, columns_created, cards_created, cards_updated, cards_unchanged, conflicts, renumbered, deps_created, deps_removed, leases_created}`), `conflicts` (as `imported`, but cards changed on both boards were left alone), `failed` (`error` is `{code, message}`) or `done` (`summary` is `{imported, conflicts, failed}`). Fields a step does not use are null; `at` is the step's time. The console folds these into the import view instead of invalidating a query.
   - Admin clients route published event types into targeted query domains
     (logs, hosts, projects, knowledge, access, fleet settings, messaging, and
     portal state) instead of full-page reloads. Unknown event types do not
@@ -1643,54 +1648,129 @@ All four engine config GET/store routes share the revision contract: `revision` 
     value, as `{secret, value}`. A `POST` deliberately: a `GET` can be
     prefetched by a browser, cached by an intermediary, and replayed out of
     history. Records a non-broadcast `secret.revealed` admin event.
-- **Project board** — cards as the unit of coordinated work on a project, with
-  claim/lease semantics mirroring the Git Director. A card carries a role and a
-  holder. Claims do not expire on silence or disconnect; they become uncertain
-  and stay held until their original owner or an operator releases them. A native card command
-  is checked against its authenticated session: a supplied `worktree_path` must
-  be the session's bound workspace (`git_root` or `cwd` from
-  `agent_context_update`, else the launch cwd, as for `git_register`) and a
-  supplied `username`/`engine` its own, else `409 card_identity_mismatch` with
-  `fields` naming each difference. Delivery to hosts is MCP-only
-  (`project_board_list`, `project_card_create`, `project_card_claim`,
-  `project_card_move`, `project_card_release`, `project_card_update`,
-  `project_card_get`). Advisory throughout: a role that does not match a lane
-  and an exceeded WIP limit both attach an advisory to a move that still
-  happens, and the only refusal is recording a claim somebody else holds. Reads
-  need `projects.read`, mutations `projects.manage`. Release notes retain their full
-  text in the project event log; row summaries are bounded to 255 characters
-  (`claim_release_reason`) and 500 characters (`blocked_reason`).
-  - An unfiltered fleet-wide `project_board_list` returns one compact entry per project with its board slug, column keys and counts, and own claims. Supplying a project slug or card filter returns detailed boards.
+- **Project board** — the strict work board of a project (card #3,
+  `api/src/services/board/`): idempotent writes with replay, per-card
+  revisions, fenced leases, dry-run, atomic batches, a gap-free change feed,
+  structured errors, addressed questions with a personal inbox, and two
+  templates (`free`: any lane to any lane with advisories; `evidence`: solution,
+  verifications, production-confirmed release, acceptance and QA per card
+  version). One op registry serves the MCP tools (`board_*`, `question_*`,
+  `inbox_*`; see `docs/MCP.md`) and the console routes below. Every op runs
+  for a principal: an agent (`agent:<address>`, MCP only, through the native
+  principal the cxx broker forwards), a console user (`admin:<id>`, with a
+  board role from the capabilities of their role: `projects.manage` → manage,
+  `projects.participate` → participate, else read), or the system (import,
+  lease expiry). Console and Chatty card changes need no lease proof: they use
+  the caller's own live lease or a short lease acquired and released inside the
+  one command, and answer `claim_busy` while someone else holds the card.
   - `GET /admin/project-board/state` — `{enabled, boards, cards, claimed,
-    updated_at}` for the `project_board_enabled` switch. It lives outside
-    `/admin/projects/…` because that tree routes `/admin/projects/{slug}` and a
-    project named `board` would shadow it.
+    updated_at, legacy_tool_use}` for the `project_board_enabled` switch
+    (default off). `legacy_tool_use` is the usage counter of the 1.0 tools
+    (below). The route lives outside `/admin/projects/…` because that tree
+    routes `/admin/projects/{slug}` and a project named `board` would shadow it.
   - `POST /admin/project-board/state` — `{enabled}` (boolean, `0`/`1`, or
-    `"true"`/`"false"`). While the module is off, `project_board_list` answers
-    disabled status/capabilities and the rest of the board tools throw; nothing
-    is dropped. `project_todo_*` keeps working either way — since migration 0026
-    todos are a view of the same cards, keyed by the card number, which is the
-    id the todo already had.
-  - `GET /admin/projects/{slug}/board` — the lanes with their WIP limits and
-    role gates, the cards in each, and the live claims with their holder. Shares its URL
-    with the client route, so an `Accept: text/html` request is served the SPA
-    shell instead of this JSON.
-  - `POST /admin/projects/{slug}/board/cards` — `{title, detail?, column?,
-    labels?, priority?}`; without `column` the card lands in the lane flagged
-    intake. Attributed to the operator rather than to a host.
-  - `POST /admin/projects/{slug}/board/cards/{id}` — `{title?, detail?, labels?,
-    priority?, blocked_reason?}` in place. Moves nothing, touches no claim.
-  - `POST /admin/projects/{slug}/board/cards/{id}/move` — `{column, note?}`,
-    naming the lane by key or title. Never refuses; violations come back in
-    `advisories` and are written to the log.
-  - `POST /admin/projects/{slug}/board/cards/{id}/release` — `{reason?}` takes a
-    claim back on the operator's behalf. The board reclaims on its own in two
-    cases — a bound agent whose session the fleet can see has ended, and a claim
-    that goes unrenewed past its TTL — so this covers only the third: a holder
-    that is unreachable but not detectably dead.
-  - `DELETE /admin/projects/{slug}/board/cards/{id}` — archives the card rather
-    than deleting it, so its `coord_project_events` history keeps a row to point
-    at.
+    `"true"`/`"false"`); records the admin event
+    `project_board.module_toggled`. While the module is off the `board_*`,
+    `question_*` and `inbox_*` tools leave `tools/list` and answer
+    `board_disabled`, the console op routes answer `503 board_disabled`, and
+    `project_board_list` answers disabled status/capabilities. Nothing is
+    dropped. `project_todo_*` keeps working either way.
+  - `POST /admin/board/op/read/{name}` (`projects.read`),
+    `POST /admin/board/op/participate/{name}` (`projects.participate`),
+    `POST /admin/board/op/manage/{name}` (`projects.manage`) — run one registry
+    op; the body is the op input (the same JSON as the MCP tool), the answer
+    the op's result. The route opens the tier; the per-op role rules still
+    apply inside with the console user's board role. An op of another tier, or
+    one not offered to the console, is `404 unknown_board_op` there, so the
+    static route-to-capability inventory stays truthful. Read ops: `board_get`,
+    `board_rules`, `board_members_list`, `board_cards_search`,
+    `board_cards_get`, `board_changes_since`, `questions_list`, `inbox_get`.
+    Participate ops: the card, evidence, lease (except takeover), comment,
+    question and inbox writes, plus the console-only `question_answer_group`
+    and `inbox_mark_read`. Manage ops: `board_create`, `board_settings_update`,
+    `board_claim_takeover`, the lane and label settings ops, and the
+    console-only `board_import_preview`, `board_import_execute`,
+    `board_import_report`, `board_export_create`, `board_exports_list`. A
+    project without a board gets its default board on its first op (not on a
+    dry-run); a project whose previous-release board has not been imported yet
+    answers `503 board_disabled` with `details.reason: "import_pending"` until
+    a manager runs the import. Writes return `{result, replayed, dry_run,
+    request_id, planned_events?}` like the MCP tools.
+  - `GET /admin/board/exports/{id}/download` (`projects.manage`) — streams the
+    export file (`orchestrator-board-export/1`, gzip JSON) with
+    `content-type: application/gzip`, `content-length`,
+    `content-disposition: attachment` and the `x-content-sha256` header, and
+    records the admin event `board.export_downloaded`. An expired export or a
+    missing file is `404 not_found`. Exports live under
+    `<DATA_ROOT>/board-exports` (mode 0600, owned by the API user) for seven
+    days.
+  - The 1.0 board page's JSON read of a project's board and its card routes
+    (create, edit, move, release, delete under the project's board path) are
+    removed; the page URL is served by the SPA fallback, and the console reads
+    and changes the board through the op routes.
+  - **Errors.** Every refusal is a `board_error` with a stable `code`, an
+    English `message`, `retryable`, and where it helps `field_errors[{field,
+    reason, message, next_step}]` (`reason` is `required`, `format`, `max`,
+    `min`, `missing_evidence`, `not_member`, `invalid_point` or `locked`),
+    `ids`, `retry_after` (also as `Retry-After`) and `details`. MCP returns
+    the same JSON as the tool error.
+
+    | Code | HTTP | When |
+    |---|---|---|
+    | `validation_failed` | 422 | an input is missing or malformed |
+    | `forbidden` | 403 | the caller's role may not do this at all (outside a transition rule) |
+    | `not_found` | 404 | the project, board, card, question or export does not exist |
+    | `transition_not_allowed` | 422 | a transition the template refuses: the rule, the caller's role for that rule, or a missing requirement (`field_errors` name each, with `next_step`) |
+    | `precondition_failed` | 422 | a board-level precondition (a board slug already taken, a board without lanes) |
+    | `version_conflict` | 409 | `expected_revision` differs (`details.current_revision`) |
+    | `claim_required` / `claim_busy` / `claim_expired` / `claim_invalid` | 409 | no lease proof / someone else holds the card (retryable, `retry_after`, holder in `details.claim`) / the lease lapsed or was released / the proof does not match card, generation or holder |
+    | `command_id_conflict` | 409 | a `request_id` reused with another payload |
+    | `command_result_expired` | 410 | the stored result of a `request_id` was purged by retention |
+    | `request_id_required` | 400 | a write without `request_id` |
+    | `cursor_expired` / `cursor_invalid` | 410 / 400 | a feed cursor of another data set or ahead of the head / one that cannot be decoded (`details.resync`) |
+    | `batch_failed` | 422 | an `items[]` entry was refused; nothing committed (`details.items`) |
+    | `payload_too_large` | 413 | a body over its limit |
+    | `board_disabled` | 503 | the module is off, or the project's import is pending |
+    | `board_identity_required` | 409 | a write without an agent identity (MCP) |
+    | `unknown_board_op` | 404 | an op name the route's tier does not serve |
+
+    The design listed `forbidden` and `precondition_failed` for a refused
+    template rule. That mapping was never published, so the board keeps one
+    code for every refusal of a transition, `transition_not_allowed`, with the
+    reason in `field_errors`; `forbidden` and `precondition_failed` keep the
+    meanings in the table. `plan_identity_required` (plans) has the same shape
+    as `board_identity_required` and is `409` as well.
+  - **1.0 tools.** `project_board_list` and `project_card_create`, `_claim`,
+    `_move`, `_release`, `_update`, `_get` remain as deprecated adapters over
+    the board (`api/src/services/board/compat/project-card-v1.ts`), with the
+    1.0 request and answer shapes (`api/test/fixtures/board-v1-wire.json`),
+    and with these deltas: a card whose live lease another principal holds
+    answers `claimed: false` with the holder (`claim`, `move`) or `claim_busy`
+    (`update`, `release`); a caller without an agent identity can create, move
+    and edit cards on free boards, attributed to `legacy:host:<id>[:username]`
+    and holding no lease, cannot claim, and is refused on evidence boards
+    (`board_identity_required`); `priority` is accepted and not stored (the
+    board orders a lane by `prio` and position; answers report `1`, `0` or
+    `-1`); a released claim reads as no claim; entering the terminal lane ends
+    the caller's lease. `project_summary`'s board block adds `template` and
+    `waiting_for_you` (card numbers whose questions wait for the caller), and
+    reports `status: "import_pending"` for a project waiting for its import.
+    `project_todo_*` keeps its 1.0 reach (no session needed, independent of
+    the module switch); a todo id is its card number, `done` the terminal lane,
+    and a project whose previous board is not imported yet keeps reading and
+    writing the 1.0 tables. Calls of the 1.0 tools and of `project_todo_*` are
+    counted in the `versions` key `board_legacy_tool_use`
+    (`{tool: {count, last_called_at, last_host_id}}`, written at most once a
+    minute without a WebSocket publish). The adapters are removed after 14
+    days without a call and the owner's go.
+  - **Boot import.** After start the API imports, in the background, every
+    project whose 1.0 board has no imported counterpart yet: one owner command
+    per project, reported live as `board.import.progress` (below). A failure
+    rolls that project back, records the admin event `board.import_failed` and
+    a `failed` import row, and leaves the project answering `board_disabled`
+    (`import_pending`) until a manager re-runs the import from board settings;
+    the other projects are unaffected. The same start sweeps orphaned export
+    files and starts the export expiry.
 - **Git Director** — a registry of which agent is working in which git clone,
   plus an advisory arbiter over merges into shared branches. The arbitration
   unit is the clone on a host (`git rev-parse --git-common-dir`), so every
@@ -5473,7 +5553,7 @@ Device credentials expire after one year; pairing again creates a new device.
 - `POST /companion/v1/schedules/:id/resume` — the same contract, enabling the schedule (the next occurrence is recomputed).
 - `GET /companion/v1/git-director/merges` — `git_director.read`; `{enabled,merges:[{request_id,verdict,status,decided_by,reason,repo,repo_root,host,target_branch,branch,agent:{engine,username,task}|null,requested_at,age_seconds,lease_expires_at}]}` for waiting and allowed merge requests, oldest first. Read-only.
 - `GET /companion/v1/projects` — `projects.read`; `{board_enabled,projects:[{slug,title,description,updated_at}]}` without archived projects.
-- `GET /companion/v1/projects/:slug/board` — `projects.read`; `{project,columns:[{id,key,title,card_count,wip_limit,over_wip,truncated,cards:[{id,number,title,labels,priority,due_at,status,blocked_reason,assignee,updated_at}]}]}`; card `status` is `blocked|claimed|waiting|open`, `assignee` `{username,host,role}` or null. Card details are omitted; a disabled board is 409 `project_board_disabled`.
+- `GET /companion/v1/projects/:slug/board` — `projects.read`; `{project,columns:[{id,key,title,card_count,wip_limit,over_wip,truncated,cards:[{id,number,title,labels,priority,due_at,status,blocked_reason,assignee,updated_at}]}]}`; card `status` is `blocked|claimed|waiting|open` (`waiting`: unmet dependencies, or a question in the Questions lane), `assignee` `{username,host,role}` or null. Served from the card #3 board in the 1.0 shape; a project without a board gets its default board. Card details are omitted; a disabled board is 409 `project_board_disabled`.
 - `POST /companion/v1/feedback` — `feedback.manage`; `{client_request_id,type,title,description,component?,priority?}` (strict) files orchestrator feedback through the `feedback_submit` service as the operator (`source.surface:"companion"`). 201 `{feedback:{id,status,title,component,created_at},replayed:false}`; a same-body retry is 200 `replayed:true`, a different body 409. Text only.
   Queued/running/stopping sessions project `presence: offline` when daemon health
   is stale or disconnected, unless a usable bound Portal relay remains. Stored

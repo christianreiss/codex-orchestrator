@@ -52,7 +52,9 @@ import { ProviderAccountsService } from '../../services/provider-accounts.js';
 import { createAuthTrafficVerifier } from '../../services/auth-traffic-verification.js';
 import { SettingsService } from '../../services/settings.js';
 import { FeedbackService } from '../../services/feedback.js';
-import { ProjectBoardService } from '../../services/project-board.js';
+import { BoardService } from '../../services/board/index.js';
+import { sharedLegacyToolUse } from '../../services/board/compat/usage.js';
+import { publishImportProgress } from '../../services/board/events.js';
 import { createWorkflowsService } from '../agent-messaging/workflows.js';
 import { PlansService } from '../../services/plans.js';
 import { ENGINE_CLAUDE } from '../../util/engine.js';
@@ -119,15 +121,9 @@ export async function registerMcpRoutes(app: FastifyInstance, ctx: RouteContext)
     }),
   });
 
-  // Shares the `projects` instance above, so the board and the `project_todo_*`
-  // tools resolve the same projects and allocate event sequences through the
-  // same recorder.
-  const board = new ProjectBoardService({
-    db: ctx.db,
-    projects,
-    settings: new SettingsService(ctx.db),
-    freshSeconds: ctx.env.AGENT_PORTAL_HEARTBEAT_FRESH_SECONDS,
-  });
+  // The project board (card #3): its tools, the 1.0 adapters and their usage counter.
+  const board = new BoardService({ db: ctx.db, storageRoot: ctx.env.DATA_ROOT, progress: publishImportProgress });
+  const boardUsage = sharedLegacyToolUse(new SettingsService(ctx.db), (err) => app.log.warn({ err }, 'board legacy tool counter'));
 
   const transfers = new AgentTransfersService({
     db: ctx.db,
@@ -136,7 +132,7 @@ export async function registerMcpRoutes(app: FastifyInstance, ctx: RouteContext)
   });
 
   const workflows = createWorkflowsService(ctx, taskMessaging);
-  const resources = new McpResourcesService({ memories, sharedMemories, projects, skills, workflows });
+  const resources = new McpResourcesService({ memories, sharedMemories, projects, skills, workflows, board });
   const tools = new McpToolsRegistry({
     feedback: new FeedbackService(ctx.db, ctx.keyring),
     hostSpawn: new HostSpawnService(ctx),
@@ -151,6 +147,7 @@ export async function registerMcpRoutes(app: FastifyInstance, ctx: RouteContext)
     secrets,
     gitDirector,
     board,
+    boardUsage,
     transfers,
     workflows,
     slopJobs: slopJobsService(ctx),

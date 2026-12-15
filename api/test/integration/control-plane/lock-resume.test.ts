@@ -1,11 +1,8 @@
-import { ProjectBoardService } from '../../../src/services/project-board.js';
-import { HostProjectsService } from '../../../src/services/host-projects.js';
-import { mutateOwnerState } from '../../../src/control-plane/state/runtime.js';
-import { stageUpdate } from '../../../src/control-plane/state/rows.js';
+import { boardV1 } from '../../helpers/board-v1.js';
 import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { drizzle } from 'drizzle-orm/mysql2';
-import { eq, inArray } from 'drizzle-orm';
+import { eq, inArray, isNull } from 'drizzle-orm';
 import * as schema from '../../../src/db/schema.js';
 import { getTestDb } from '../../helpers/test-db.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
@@ -91,22 +88,15 @@ describe.skipIf(!handle)('native lock continuation on real MySQL', () => {
       expect(newLease?.verdict).toBe('withdrawn');
       const [newRegistration] = await handle!.db.select().from(schema.gitWorktrees).where(eq(schema.gitWorktrees.id, String(registered.worktree_id)));
       expect(newRegistration?.agentSessionId).toBe(next.id);
-      const board = new ProjectBoardService({ db, projects: new HostProjectsService(db) });
+      // A card lease follows the resumed session: the new binding claims, the old one cannot release it.
+      const board = boardV1(db);
       const boardHost = { ...host, apiKey: key, apiKeyEnc: null };
       await board.todoCreate(slug, { title: 'Free card', detail: 'fixture' }, hostId);
-      await board.todoCreate(slug, { title: 'Uncertain connection', detail: 'fixture' }, hostId);
-      const cards = [...runtime.state.snapshot().table('coordProjectCards').by('projectId', projectId)].sort((a,b) => Number(a.cardNumber) - Number(b.cardNumber));
-      await mutateOwnerState(runtime, { kind: 'test.persisted-board-claims', payload: {}, prepare(ctx) {
-        stageUpdate(ctx, 'coordProjectCards', cards[1]!.id, { claimRole: 'code', claimedByHostId: hostId, claimedByUsername: 'earlier-owner', claimSessionId: id, claimBindingGeneration: 1, claimNativeInstanceId: instance, claimUncertaintyReason: 'owner_restart', claimedAt: '2026-01-01T00:00:00Z', claimReleasedAt: null });
-        return null;
-      } });
-      const claimCard = (card: number) => withNativePrincipal({ sessionId: next.id, bridgeToken: next.token }, () => board.claimCard({ slug, card, role: 'code', username: 'root', worktree_path: path }, boardHost, 'codex'));
+      const claimCard = (card: number) => withNativePrincipal({ sessionId: next.id, bridgeToken: next.token }, () => board.claimCard({ slug, card, role: 'code', username: 'root', worktree_path: path }, boardHost));
       expect((await claimCard(1)).claimed).toBe(true);
       await expect(withNativePrincipal({ sessionId: id, bridgeToken: token }, () => board.releaseCard({ slug, card: 1, username: 'root', worktree_path: path, engine: 'codex' }, boardHost))).rejects.toThrow();
-      expect((await claimCard(2)).claimed).toBe(false);
-      const storedCards = await handle!.db.select().from(schema.coordProjectCards).where(eq(schema.coordProjectCards.projectId, projectId));
-      expect(storedCards.find(row => Number(row.cardNumber) === 1)).toMatchObject({ claimSessionId: next.id, claimNativeInstanceId: next.instance });
-      expect(storedCards.find(row => Number(row.cardNumber) === 2)).toMatchObject({ claimSessionId: id, claimReleasedAt: null, claimUncertaintyReason: 'owner_restart' });
+      const storedLeases = await handle!.db.select().from(schema.boardLeases).where(isNull(schema.boardLeases.releasedAt));
+      expect(storedLeases.find(row => row.sessionId === next.id)).toMatchObject({ nativeInstanceId: next.instance });
       const audits = await handle!.db.select().from(schema.logs).where(eq(schema.logs.hostId, hostId));
       expect(audits.filter(row => row.action === 'resource_claim.resumed')).toHaveLength(1);
       expect(audits.filter(row => row.action === 'git_registration.resumed')).toHaveLength(1);
@@ -119,6 +109,10 @@ describe.skipIf(!handle)('native lock continuation on real MySQL', () => {
       await handle!.db.delete(schema.gitClones).where(eq(schema.gitClones.hostId, hostId));
       const sessions = await handle!.db.select({ id: schema.agentSessions.id }).from(schema.agentSessions).where(eq(schema.agentSessions.hostId, hostId));
       if (sessions.length) await handle!.db.delete(schema.agentResourceClaims).where(inArray(schema.agentResourceClaims.sessionId, sessions.map(row => row.id)));
+      const boards = await handle!.db.select({ id: schema.boardBoards.id }).from(schema.boardBoards).where(eq(schema.boardBoards.projectId, projectId));
+      if (boards.length) for (const table of [schema.boardLeases, schema.boardCards, schema.boardColumns]) await handle!.db.delete(table).where(inArray(table.boardId, boards.map(row => row.id)));
+      await handle!.db.delete(schema.boardBoards).where(eq(schema.boardBoards.projectId, projectId));
+      await handle!.db.delete(schema.coordProjectEvents).where(eq(schema.coordProjectEvents.projectId, projectId));
       await handle!.db.delete(schema.coordProjects).where(eq(schema.coordProjects.id, projectId));
       await handle!.db.delete(schema.hosts).where(eq(schema.hosts.id, hostId));
     }

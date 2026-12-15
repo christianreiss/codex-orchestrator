@@ -9,7 +9,13 @@
  *   - `project://<slug>/memory/<key>`           — single project-scoped memory
  *   - `skill://<slug>`                          — skill manifest
  *   - `skill://<slug>/<path>`                   — bundled skill support file
+ *   - `board://<slug>`                          — the project board (`board_get`)
+ *   - `board://<slug>/cards/<card>`             — one card with its allowed actions (`board_cards_get`)
+ *   - `inbox://me`                              — the calling agent's question inbox (`inbox_get`)
  */
+import type { BoardService } from './board/index.js';
+import { boardActorFromMcp } from './board/principal.js';
+import { boardDisabled, boardModuleEnabled } from './board/module.js';
 import type { WorkflowsService } from './workflows.js';
 import type { Host } from '../db/schema.js';
 import type { McpMemoriesService } from './mcp-memories.js';
@@ -26,6 +32,8 @@ export interface ResourceDeps {
   projects: HostProjectsService;
   skills: HostSkillsService;
   workflows?: WorkflowsService;
+  /** Optional; when absent (or the board module is off) `board://` and `inbox://` are not readable. */
+  board?: BoardService;
 }
 
 export interface ResourceDescriptor {
@@ -199,6 +207,25 @@ function annotateBundledSkillManifest(manifest: string, slug: string, fileCount:
 export class McpResourcesService {
   constructor(private readonly deps: ResourceDeps) {}
 
+  /** `board://` and `inbox://`: the same reads as the board tools, as the calling host or agent. */
+  private async readBoard(uri: string, host: Host, board: BoardService): Promise<ResourceReadResponse> {
+    const runtime = board.ownerRuntime();
+    if (!boardModuleEnabled(runtime.state.snapshot())) throw boardDisabled();
+    const actor = boardActorFromMcp(runtime, host.id, { required: false });
+    let value: unknown;
+    if (uri === 'inbox://me') value = await board.run('inbox_get', actor, {});
+    else {
+      const match = /^board:\/\/([^/]+)(?:\/cards\/([^/]+))?$/.exec(uri);
+      if (!match) throw new ValidationError('Invalid board resource URI: board://{slug} or board://{slug}/cards/{card}');
+      const slug = decodeURIComponent(match[1]!);
+      await board.ensureBoard(slug);
+      value = match[2]
+        ? await board.run('board_cards_get', actor, { slug, cards: [decodeURIComponent(match[2])], include: ['allowed_actions', 'lease', 'questions'] })
+        : await board.run('board_get', actor, { slug });
+    }
+    return { contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(value) }] };
+  }
+
   listTemplates(): Array<Record<string, unknown>> {
     const templates: Array<Record<string, unknown>> = [
       { uriTemplate: 'memory://{key}', name: 'memory', description: 'Host-scoped MCP memory by key', mimeType: 'application/json' },
@@ -232,6 +259,11 @@ export class McpResourcesService {
     if (this.deps.workflows) templates.push(
       { uriTemplate: 'workflow://{slug}', name: 'workflow', description: 'Current reusable workflow definition; read only', mimeType: 'application/json' },
       { uriTemplate: 'workflow://{slug}@{version}', name: 'workflow_version', description: 'Pinned immutable workflow definition; read only', mimeType: 'application/json' },
+    );
+    if (this.deps.board) templates.push(
+      { uriTemplate: 'board://{slug}', name: 'board', description: 'The project board: lanes with counts, the Questions lane, your leases (board_get)', mimeType: 'application/json' },
+      { uriTemplate: 'board://{slug}/cards/{card}', name: 'board_card', description: 'One card with its allowed actions, lease and questions (board_cards_get)', mimeType: 'application/json' },
+      { uriTemplate: 'inbox://me', name: 'inbox', description: 'Board questions waiting for your answer, decisions for you and new answers (inbox_get)', mimeType: 'application/json' },
     );
     if (this.deps.sharedMemories) {
       templates.push({
@@ -352,6 +384,7 @@ export class McpResourcesService {
   }
 
   async read(uri: string, host: Host, engine: Engine = ENGINE_CODEX): Promise<ResourceReadResponse> {
+    if ((uri.startsWith('board://') || uri.startsWith('inbox://')) && this.deps.board) return this.readBoard(uri, host, this.deps.board);
     if (uri.startsWith('workflow://') && this.deps.workflows) {
       const match = /^workflow:\/\/([a-z0-9][a-z0-9-]{0,63})(?:@([1-9][0-9]*))?$/.exec(uri);
       if (!match) throw new ValidationError('Invalid workflow resource URI');

@@ -169,6 +169,11 @@ it('keeps volatile observations and owner bookkeeping off the dashboard stream',
     const internal = state.begin();
     internal.upsert('versions', { name: 'owner_retention_cursor', version: 'next', updatedAt: NOW });
     state.publish(internal.seal({ ...state.revision(), sequence: 2n }));
+    // The 1.0 board tool counter (card #3) is bookkeeping too.
+    const { LEGACY_TOOL_USE_KEY } = await import('../../../src/services/board/compat/usage.js');
+    const counter = state.begin();
+    counter.upsert('versions', { name: LEGACY_TOOL_USE_KEY, version: '{"project_board_list":{"count":1}}', updatedAt: NOW });
+    state.publish(counter.seal({ ...state.revision(), sequence: 3n }));
     expect(wsPublisher.recent()).toEqual([]);
   } finally {
     stop();

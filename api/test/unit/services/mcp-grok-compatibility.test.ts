@@ -36,6 +36,8 @@ function sample(schema: Schema): unknown {
   if (type === 'boolean') return true;
   if (schema.format === 'uuid') return '11111111-1111-4111-8111-111111111111';
   if (schema.pattern === '^[0-9a-fA-F]{64}$') return 'a'.repeat(64);
+  // The board write contract's request_id (card #3).
+  if (schema.pattern === '^[A-Za-z0-9._:-]{8,64}$') return 'fixture-request';
   return 'fixture';
 }
 const all = harness().registry.list('operator');
@@ -48,8 +50,9 @@ describe.each(['codex', 'claude', 'grok', 'kimi'] as const)('%s MCP full server 
   it('exposes the fresh-start grant and filesystem helpers only to the operator', async () => {
     const { registry, server, calls } = harness();
     const hostTools = new Set(registry.list('host').map(tool => tool.name));
-    expect(hostTools.size).toBe(90);
-    expect(all).toHaveLength(97);
+    // +26 board_*, question_* and inbox_* tools (card #3).
+    expect(hostTools.size).toBe(116);
+    expect(all).toHaveLength(123);
     expect(all.map(tool => tool.name).filter(name => !hostTools.has(name)).sort()).toEqual([
       'agent_fresh_start_approve', 'fs_file_exists', 'fs_list_dir', 'fs_read_file',
       'fs_search_in_files', 'fs_stat', 'fs_write_file',

@@ -268,16 +268,14 @@ export const DEFAULT_INVALIDATIONS: WsInvalidationMap = {
   "project.slop.changed": [["projects"]],
   "project.archived": [["projects"]],
   "project.unarchived": [["projects"]],
-  "project.card.created": [["projects"]],
-  "project.card.updated": [["projects"]],
-  "project.card.moved": [["projects"]],
-  "project.card.claimed": [["projects"]],
-  "project.card.released": [["projects"]],
-  "project.card.deleted": [["projects"]],
   "project_board.module_toggled": [["projects"], ["projects", "board", "state"]],
+  // The strict board (card #3): a card, question or inbox changed. The console
+  // board and inbox keys arrive with the new board pages.
+  "board.card.changed": [["projects"]],
+  "board.question.changed": [["projects"]],
+  "board.inbox.changed": [["projects"]],
   "slop_jobs.module_toggled": [["projects", "slop", "state"]],
   "project_changelog.module_toggled": [["projects", "changelog-state"]],
-  "project_board.claim_force_released": [["projects"]],
 
   // Authoring (the authoring pages query the bare ["agents"]/["skills"]/["memories"] keys)
   "agents.stored": [["agents"]],
@@ -505,12 +503,6 @@ const PROJECT_SCOPED_EVENTS = new Set<string>([
   "project.memory.created",
   "project.memory.updated",
   "project.memory.deleted",
-  "project.card.created",
-  "project.card.updated",
-  "project.card.moved",
-  "project.card.claimed",
-  "project.card.released",
-  "project.card.deleted",
   "project.slop.changed",
 ]);
 

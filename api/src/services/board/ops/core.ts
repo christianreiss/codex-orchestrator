@@ -2,7 +2,7 @@
  * The board core's operations (P2): boards, cards, transitions, order,
  * evidence shared by every template, leases, comments and the feed.
  */
-import { and, eq } from 'drizzle-orm';
+import { and, asc, eq, or } from 'drizzle-orm';
 import type { Json } from '../../../control-plane/commands.js';
 import { coordProjectEvents } from '../../../db/schema.js';
 import { fieldError, validation } from '../errors.js';
@@ -100,12 +100,24 @@ async function readCards(context: BoardReadContext, input: Record<string, unknow
         cursor: typeof input.history_cursor === 'string' ? input.history_cursor : null,
       });
     if (include.has('original')) {
-      const [created] = await context.db
-        .select({ payload: coordProjectEvents.payloadJson })
+      // A card made on this board has its board `card.created` event; an imported
+      // card has the 1.0 board's `create` event (migration 0201 backfilled card_id).
+      const created = await context.db
+        .select({ type: coordProjectEvents.eventType, payload: coordProjectEvents.payloadJson })
         .from(coordProjectEvents)
-        .where(and(eq(coordProjectEvents.cardId, card.id), eq(coordProjectEvents.eventType, 'board'), eq(coordProjectEvents.action, 'card.created')))
-        .limit(1);
-      detail.original = (created?.payload as Json) ?? null;
+        .where(
+          and(
+            eq(coordProjectEvents.cardId, card.id),
+            or(
+              and(eq(coordProjectEvents.eventType, 'board'), eq(coordProjectEvents.action, 'card.created')),
+              and(eq(coordProjectEvents.eventType, 'card'), eq(coordProjectEvents.action, 'create')),
+            ),
+          ),
+        )
+        .orderBy(asc(coordProjectEvents.id))
+        .limit(2);
+      const chosen = created.find((row) => row.type === 'board') ?? created[0];
+      detail.original = (chosen?.payload as Json) ?? null;
     }
     cards.push(json(detail));
   }
@@ -465,7 +477,8 @@ export const CORE_OPS: readonly BoardOp[] = [
     tier: 'participate',
     surfaces: ['mcp', 'console'],
     title: 'Add evidence',
-    description: 'Records a verification (what was actually checked, with its result) or a decision on the current version of the card.',
+    description:
+      'Records evidence on the current version of the card. verification: what was actually checked, with result (not_checked, passed, failed, not_applicable) and verification_kind. decision: a decision and its reason. qa (evidence boards, QA lane): the QA result, passed or failed, before qa_passed or qa_failed. test_note (evidence boards, To test lane): feedback that moves nothing; it needs no lease and no expected_revision. Acceptance is not evidence you add here: it is the accept transition, and an agent recording it must quote the customer feedback that actually exists in params.note; a console user who accepts on their own behalf is the customer.',
     input: writeInput(
       {
         slug: S.slug,

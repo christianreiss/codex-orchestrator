@@ -14,7 +14,7 @@ export interface CoordinationNoticeOptions {
   roomQuestion?: boolean;
   expiresAt?: string;
   clientMessageId?: string;
-  deliveryClass?: 'notice' | 'coordination';
+  deliveryClass?: 'notice' | 'coordination' | 'progress';
   deliveryTiming?: 'immediate' | 'after_turn';
   ttlSeconds?: number;
   /** Lets the staging service find its own notices again; inert for coordination mail. */

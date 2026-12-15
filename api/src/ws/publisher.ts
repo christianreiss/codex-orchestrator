@@ -59,6 +59,13 @@ class Publisher {
 
 export const wsPublisher = new Publisher();
 
+/**
+ * `versions` keys whose writes are bookkeeping, not state the console shows:
+ * they never raise `control_state.changed`. `board_legacy_tool_use` is the
+ * usage counter of the 1.0 board tools, written once a minute (card #3, D7).
+ */
+export const QUIET_SETTING_KEYS: ReadonlySet<string> = new Set(['board_legacy_tool_use']);
+
 /** Publish committed metadata changes only; transport activity never enters this stream. */
 export function publishOwnerStateChanges(runtime: OwnerRuntime): () => void {
   let previous = runtime.state.snapshot();
@@ -72,7 +79,7 @@ export function publishOwnerStateChanges(runtime: OwnerRuntime): () => void {
       const old = new Map(before.settings.all().map((row) => [row.name, row.version]));
       const current = new Map(snapshot.settings.all().map((row) => [row.name, row.version]));
       return [...new Set([...old.keys(), ...current.keys()])].some(
-        (key) => !key.startsWith('owner_') && key !== RETENTION_RUN_KEY && old.get(key) !== current.get(key),
+        (key) => !key.startsWith('owner_') && key !== RETENTION_RUN_KEY && !QUIET_SETTING_KEYS.has(key) && old.get(key) !== current.get(key),
       );
     });
     if (tables.length) {

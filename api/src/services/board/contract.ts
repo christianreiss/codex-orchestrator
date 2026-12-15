@@ -25,7 +25,7 @@ import type { Json } from '../../control-plane/commands.js';
 import { mutateOwnerState, type OwnerMutationContext, type OwnerRuntime } from '../../control-plane/state/runtime.js';
 import { ownerDryRun } from '../../control-plane/state/dry-run.js';
 import { BoardError, fieldError } from './errors.js';
-import { plannedEvents, type PlannedBoardEvent } from './feed.js';
+import { plannedEvents, stagedBoardEvents, type PlannedBoardEvent, type StagedBoardEvent } from './feed.js';
 import { boardCommand, type BoardCommand } from './model.js';
 import type { BoardActor } from './principal.js';
 import { identityRequired } from './principal.js';
@@ -67,6 +67,30 @@ export interface BoardWrite<T extends Json> {
   readonly prepare: (command: BoardCommand) => T | Promise<T>;
 }
 
+/** A board write that committed (not a replay, not a dry-run): what the transports publish. */
+export interface CommittedBoardWrite {
+  readonly actor: BoardActor;
+  /** The operation, or `compat.<tool>` for a 1.0 adapter. */
+  readonly name: string;
+  readonly events: readonly StagedBoardEvent[];
+}
+type CommitListener = (write: CommittedBoardWrite) => void;
+let commitListener: CommitListener | null = null;
+
+/** The transport package registers one listener (WebSocket events); `null` removes it. */
+export function setBoardCommitListener(listener: CommitListener | null): void {
+  commitListener = listener;
+}
+
+/** Reports a committed write; a failing listener never fails the write that already committed. */
+export function boardWriteCommitted(write: CommittedBoardWrite): void {
+  try {
+    commitListener?.(write);
+  } catch {
+    /* publishing is best effort after the commit */
+  }
+}
+
 interface Stored {
   result: Json;
   command_revision: { epoch: string; sequence: string };
@@ -99,6 +123,7 @@ export async function boardWrite<T extends Json>(
   }
   const requestId = checkRequestId(options.request_id);
   let seen: { epoch: string; sequence: bigint } | undefined;
+  let events: StagedBoardEvent[] = [];
   const stored = (await mutateOwnerState(runtime, {
     principal: actor.principalId,
     id: requestId,
@@ -107,6 +132,7 @@ export async function boardWrite<T extends Json>(
     prepare: async (ctx: OwnerMutationContext) => {
       seen = ctx.revision;
       const result = await write.prepare(boardCommand(ctx, runtime, actor));
+      events = stagedBoardEvents(ctx);
       return {
         result,
         command_revision: { epoch: ctx.revision.epoch, sequence: ctx.revision.sequence.toString() },
@@ -115,6 +141,7 @@ export async function boardWrite<T extends Json>(
   })) as unknown as Stored;
   const revision = stored.command_revision;
   const replayed = !seen || revision.epoch !== seen.epoch || revision.sequence !== seen.sequence.toString();
+  if (!replayed) boardWriteCommitted({ actor, name: write.name, events });
   return { result: stored.result as T, replayed, dry_run: false, request_id: requestId };
 }
 

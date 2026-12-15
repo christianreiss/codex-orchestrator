@@ -750,20 +750,20 @@ step_dataroot() {
   [[ "$chosen" != /* ]] && chosen="$ROOT_DIR/${chosen#./}"
 
   if (( ! DRY_RUN )); then
-    mkdir -p "$chosen"/{store,store/transfers,store/agent-chat,store/advisor,store/slop,mysql_data,caddy/tls} ||
+    mkdir -p "$chosen"/{store,store/transfers,store/agent-chat,store/advisor,store/slop,store/board-exports,mysql_data,caddy/tls} ||
       fatal "cannot create data directories under $chosen (try sudo, or pick a writable path)"
     # Deliberately not `chmod -R` over the whole store: the wrapper signing key
     # lives under it at mode 0600, and a recursive widen would quietly publish
     # this installation's private key to every local user. Directories only.
     find "$chosen/store" "$chosen/caddy" \
-      -type d -not -path "*/wrapper/v2/keys*" -not -path "*/agent-chat*" -not -path "*/advisor*" -not -path "*/slop*" -exec chmod 775 {} + 2>/dev/null || true
+      -type d -not -path "*/wrapper/v2/keys*" -not -path "*/agent-chat*" -not -path "*/advisor*" -not -path "*/slop*" -not -path "*/board-exports*" -exec chmod 775 {} + 2>/dev/null || true
     # Private runtime files are written by the API and media worker (uid 10001).
     # Keep the rest of the store root-owned and preserve existing media modes.
     local runtime_path foreign="" quoted
     # Fail harmlessly when the path already belongs to the container user.
     mkdir -p "$chosen/store/slop/runs" 2>/dev/null || true
     (umask 077; : >> "$chosen/store/.control-plane-owner.lock") 2>/dev/null || true
-    for runtime_path in "$chosen"/store/{slop/runs,slop,transfers,agent-chat,advisor,.control-plane-owner.lock}; do
+    for runtime_path in "$chosen"/store/{slop/runs,slop,transfers,agent-chat,advisor,board-exports,.control-plane-owner.lock}; do
       [[ ! -d "$runtime_path" ]] || chmod 700 "$runtime_path" 2>/dev/null || true
       chown 10001:10001 "$runtime_path" 2>/dev/null && continue
       # Without root, slop/runs cannot be looked up once slop itself is right.

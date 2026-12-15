@@ -4,7 +4,9 @@ import type { RegistrationInput } from './shared.js';
 import type { ToolDeps } from '../mcp-tools.js';
 
 /** Shared projects: `project_*` outside the board and the changelog. */
-export function projectTools(deps: Pick<ToolDeps, 'projects'>): RegistrationInput[] {
+export function projectTools(deps: Pick<ToolDeps, 'projects' | 'boardUsage'>): RegistrationInput[] {
+  // project_todo_* is counted with the 1.0 board tools: its removal waits on the same log (design D7).
+  const count = (tool: string, host: { id: number }) => deps.boardUsage?.record(tool, host.id);
   const inputs: RegistrationInput[] = [];
   inputs.push({
     definition: {
@@ -139,7 +141,7 @@ export function projectTools(deps: Pick<ToolDeps, 'projects'>): RegistrationInpu
     definition: {
       name: 'project_create',
       description:
-        'Create a shared project. board_template picks the lane set — "software" (plan/code/review/verify, the default) or "migration" (discovery/plan/cutover/verify).',
+        'Create a shared project. board_template picks its board — "software" (plan/code/review/verify, the default) or "migration" (discovery/plan/cutover/verify), both free boards; or "evidence", the strict workflow with solution, verifications, production release, acceptance and QA per card version.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -276,7 +278,10 @@ export function projectTools(deps: Pick<ToolDeps, 'projects'>): RegistrationInpu
         required: ['slug', 'title'],
       },
     },
-    handler: async (args, host) => deps.projects.createTodo(String(args['slug'] ?? ''), args, host),
+    handler: async (args, host) => {
+      count('project_todo_create', host);
+      return deps.projects.createTodo(String(args['slug'] ?? ''), args, host);
+    },
   });
   inputs.push({
     definition: {
@@ -294,8 +299,10 @@ export function projectTools(deps: Pick<ToolDeps, 'projects'>): RegistrationInpu
         required: ['slug', 'id', 'title'],
       },
     },
-    handler: async (args, host) =>
-      deps.projects.updateTodo(String(args['slug'] ?? ''), Number(args['id']), args, host),
+    handler: async (args, host) => {
+      count('project_todo_update', host);
+      return deps.projects.updateTodo(String(args['slug'] ?? ''), Number(args['id']), args, host);
+    },
   });
   inputs.push({
     definition: {
@@ -311,8 +318,10 @@ export function projectTools(deps: Pick<ToolDeps, 'projects'>): RegistrationInpu
         required: ['slug', 'id'],
       },
     },
-    handler: async (args, host) =>
-      deps.projects.setTodoDone(String(args['slug'] ?? ''), Number(args['id']), true, host),
+    handler: async (args, host) => {
+      count('project_todo_done', host);
+      return deps.projects.setTodoDone(String(args['slug'] ?? ''), Number(args['id']), true, host);
+    },
   });
   inputs.push({
     definition: {
@@ -328,8 +337,10 @@ export function projectTools(deps: Pick<ToolDeps, 'projects'>): RegistrationInpu
         required: ['slug', 'id'],
       },
     },
-    handler: async (args, host) =>
-      deps.projects.setTodoDone(String(args['slug'] ?? ''), Number(args['id']), false, host),
+    handler: async (args, host) => {
+      count('project_todo_undone', host);
+      return deps.projects.setTodoDone(String(args['slug'] ?? ''), Number(args['id']), false, host);
+    },
   });
   inputs.push({
     definition: {

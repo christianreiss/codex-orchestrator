@@ -1,7 +1,7 @@
 import { OPEN_HOST_TRANSPORT } from '../services/host-pruning.js';
 import { startWatchdogProgress } from './progress.js';
 import { publishOwnerStateChanges } from '../ws/publisher.js';
-import { trackBoardOwnership } from './state/board-ownership.js';
+import { trackBoardLeases } from './state/board-leases.js';
 import { trackPlans } from '../services/plans/presence.js';
 import type { Pool, PoolConnection } from 'mysql2/promise';
 import { drizzle } from 'drizzle-orm/mysql2';
@@ -209,7 +209,7 @@ export async function createOwnedControlPlane(options: {
     // Before any attachment: the reconnect and boot graces are measured from here.
     trackSessionActivity(runtime, (error) => ownership.lose(error));
     startWatchdogProgress(runtime);
-    stopBoard = trackBoardOwnership(runtime);
+    stopBoard = trackBoardLeases(runtime);
     stopPlans = trackPlans(runtime);
     stopStateEvents = publishOwnerStateChanges(runtime);
     lap('owner start');

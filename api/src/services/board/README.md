@@ -2,7 +2,8 @@
 
 The strict work board of a project: idempotent writes with replay, per-card
 revisions, fenced leases, dry-run, atomic batches, a gap-free change feed and
-structured errors. Nothing calls it yet; transports arrive with P5.
+structured errors. The MCP tools, the console op routes, the 1.0 tool
+adapters, Chatty and the companion board all run through it (P5).
 
 ## Layout
 
@@ -60,19 +61,24 @@ structured errors. Nothing calls it yet; transports arrive with P5.
 A template adds itself with one entry in `templates/index.ts`; evidence kinds
 beyond verification and decision register with `registerEvidenceKind`.
 
-## Not yet wired (P5)
+## Transports (P5)
 
-- `trackBoardLeases(runtime)` is not started in `control-plane/bootstrap.ts`;
-  the 1.0 tracker (`board-ownership.ts`) still runs there.
-- No MCP tool, route, WebSocket event or `project_board_enabled` gate uses
-  the service.
-- `BoardService.start()` is not called. At the cutover it runs once the owner
-  has hydrated: it imports every project whose 1.0 board has no imported
-  counterpart (one command per project; a failure becomes the admin event
-  `board.import_failed` and the project stays pending), sweeps orphaned export
-  files and starts the `board_exports` expiry worker. Construct the service
-  with `storageRoot: env.DATA_ROOT`.
-- The export download route (`GET /admin/board/exports/:id/download`) uses
-  `exportFile()` for the path and `recordExportDownload()` for the audit.
-- `<DATA_ROOT>/board-exports` must be writable by the API user (uid 10001), as
-  `transfers` is; an unwritable store answers `board_export_store_unwritable`.
+| File | Holds |
+|---|---|
+| `../mcp-tools/board.ts` | the MCP tools: one per op whose surfaces include `mcp`, the listing gate, the 1.0 tools as adapters |
+| `ops/mcp-inputs.ts` | tool definitions read off the registry (the write and lease notes) |
+| `ops/http-handlers.ts`, `../../routes/admin/board/` | the console: `POST /admin/board/op/{read,participate,manage}/:name`, the module switch, the export download |
+| `compat/project-card-v1.ts` | `project_board_list`, `project_card_*`, the summary block, Chatty's card tools and the companion board in their 1.0 shapes |
+| `compat/todos.ts` | `project_todo_*` over board cards, or the 1.0 tables while a project's import is pending |
+| `compat/usage.ts` | the usage counter of the 1.0 tools (`versions` key `board_legacy_tool_use`) |
+| `provision.ts` | a project's default board on first use; `board_disabled` while its import is pending |
+| `module.ts` | the `project_board_enabled` switch and `board_disabled` |
+| `notices.ts` | the `BOARD-QUESTION/1` notice sink (Agent Messaging) |
+| `events.ts` | `board.card.changed`, `board.question.changed`, `board.inbox.changed` after a commit |
+| `import-progress.ts` | the `board.import.progress` steps of an import run |
+| `delete.ts` | the board rows a project delete removes in its own command |
+| `../../ops/board-worker.ts` | boot: the commit listener, the notice sink, `start()` in the background, and the counter flush on close |
+
+`trackBoardLeases` runs in `control-plane/bootstrap.ts`. Exports need
+`<DATA_ROOT>/board-exports` writable by the API user (uid 10001);
+`scripts/deploy.sh` and `bin/install.sh` provision it.

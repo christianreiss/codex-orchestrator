@@ -1,0 +1,1459 @@
+{
+  "list_disabled": {
+    "status": "disabled",
+    "capabilities": {
+      "list": true,
+      "create": false,
+      "claim": false,
+      "move": false,
+      "release": false,
+      "update": false,
+      "enforce_roles": false,
+      "enforce_wip": false
+    },
+    "roles": [
+      "plan",
+      "code",
+      "review",
+      "verify",
+      "ops"
+    ],
+    "boards": [],
+    "count": 0
+  },
+  "summary_disabled": {
+    "status": "disabled",
+    "columns": [],
+    "open_cards": [],
+    "your_claims": []
+  },
+  "create": {
+    "project": "ztest-board-v1",
+    "card": {
+      "id": "<uuid>",
+      "number": 1,
+      "title": "First",
+      "detail": "d1",
+      "labels": [
+        "api"
+      ],
+      "priority": 2,
+      "due_at": "<time>",
+      "ready": true,
+      "waiting_on": [],
+      "depends_on": [],
+      "blocked_reason": null,
+      "column": {
+        "id": "<uuid>",
+        "key": "backlog",
+        "title": "Backlog"
+      },
+      "claim": null,
+      "entered_column_at": "<time>",
+      "created_at": "<time>",
+      "updated_at": "<time>"
+    }
+  },
+  "create_dependent": {
+    "project": "ztest-board-v1",
+    "card": {
+      "id": "<uuid>",
+      "number": 2,
+      "title": "Second",
+      "detail": "",
+      "labels": [],
+      "priority": 0,
+      "due_at": null,
+      "ready": false,
+      "waiting_on": [
+        {
+          "number": 1,
+          "title": "First",
+          "column": "backlog"
+        }
+      ],
+      "depends_on": [
+        1
+      ],
+      "blocked_reason": null,
+      "column": {
+        "id": "<uuid>",
+        "key": "backlog",
+        "title": "Backlog"
+      },
+      "claim": null,
+      "entered_column_at": "<time>",
+      "created_at": "<time>",
+      "updated_at": "<time>"
+    }
+  },
+  "claim": {
+    "claimed": true,
+    "renewed": false,
+    "project": "ztest-board-v1",
+    "card": {
+      "id": "<uuid>",
+      "number": 1,
+      "title": "First",
+      "detail": "d1",
+      "labels": [
+        "api"
+      ],
+      "priority": 2,
+      "due_at": "<time>",
+      "ready": true,
+      "waiting_on": [],
+      "depends_on": [],
+      "blocked_reason": null,
+      "column": {
+        "id": "<uuid>",
+        "key": "backlog",
+        "title": "Backlog"
+      },
+      "claim": {
+        "held": true,
+        "role": "code",
+        "username": "chris",
+        "host_id": "<number>",
+        "host": null,
+        "worktree_path": "/srv/a",
+        "claimed_at": "<time>",
+        "ownership_state": "active",
+        "agent_address_bound": true,
+        "yours": true
+      },
+      "entered_column_at": "<time>",
+      "created_at": "<time>",
+      "updated_at": "<time>"
+    },
+    "role": "code",
+    "agent_address_bound": true,
+    "advisories": []
+  },
+  "claim_retry": {
+    "claimed": true,
+    "retried": true,
+    "project": "ztest-board-v1",
+    "card": {
+      "id": "<uuid>",
+      "number": 1,
+      "title": "First",
+      "detail": "d1",
+      "labels": [
+        "api"
+      ],
+      "priority": 2,
+      "due_at": "<time>",
+      "ready": true,
+      "waiting_on": [],
+      "depends_on": [],
+      "blocked_reason": null,
+      "column": {
+        "id": "<uuid>",
+        "key": "backlog",
+        "title": "Backlog"
+      },
+      "claim": {
+        "held": true,
+        "role": "code",
+        "username": "chris",
+        "host_id": "<number>",
+        "host": "ztest-board-v1.example",
+        "worktree_path": "/srv/a",
+        "claimed_at": "<time>",
+        "ownership_state": "active",
+        "agent_address_bound": true,
+        "yours": true
+      },
+      "entered_column_at": "<time>",
+      "created_at": "<time>",
+      "updated_at": "<time>"
+    },
+    "role": "code",
+    "advisories": []
+  },
+  "claim_busy": {
+    "claimed": false,
+    "project": "ztest-board-v1",
+    "card": {
+      "id": "<uuid>",
+      "number": 1,
+      "title": "First",
+      "detail": "d1",
+      "labels": [
+        "api"
+      ],
+      "priority": 2,
+      "due_at": "<time>",
+      "ready": true,
+      "waiting_on": [],
+      "depends_on": [],
+      "blocked_reason": null,
+      "column": {
+        "id": "<uuid>",
+        "key": "backlog",
+        "title": "Backlog"
+      },
+      "claim": {
+        "held": true,
+        "role": "code",
+        "username": "chris",
+        "host_id": "<number>",
+        "host": "ztest-board-v1.example",
+        "worktree_path": "/srv/a",
+        "claimed_at": "<time>",
+        "ownership_state": "active",
+        "agent_address_bound": true,
+        "yours": false
+      },
+      "entered_column_at": "<time>",
+      "created_at": "<time>",
+      "updated_at": "<time>"
+    },
+    "holder": {
+      "held": true,
+      "role": "code",
+      "username": "chris",
+      "host_id": "<number>",
+      "host": "ztest-board-v1.example",
+      "worktree_path": "/srv/a",
+      "claimed_at": "<time>",
+      "ownership_state": "active",
+      "agent_address_bound": true,
+      "yours": false
+    },
+    "reason": "Card #1 \"First\" is claimed by chris on ztest-board-v1.example since <time>, until they release it. Take another card, or ask them to release it. Nothing stops you working on it anyway — the board simply will not record it as yours."
+  },
+  "claim_unready": {
+    "claimed": true,
+    "renewed": false,
+    "project": "ztest-board-v1",
+    "card": {
+      "id": "<uuid>",
+      "number": 2,
+      "title": "Second",
+      "detail": "",
+      "labels": [],
+      "priority": 0,
+      "due_at": null,
+      "ready": true,
+      "waiting_on": [],
+      "depends_on": [],
+      "blocked_reason": null,
+      "column": {
+        "id": "<uuid>",
+        "key": "backlog",
+        "title": "Backlog"
+      },
+      "claim": {
+        "held": true,
+        "role": "code",
+        "username": "dana",
+        "host_id": "<number>",
+        "host": null,
+        "worktree_path": "/srv/b",
+        "claimed_at": "<time>",
+        "ownership_state": "active",
+        "agent_address_bound": true,
+        "yours": true
+      },
+      "entered_column_at": "<time>",
+      "created_at": "<time>",
+      "updated_at": "<time>"
+    },
+    "role": "code",
+    "agent_address_bound": true,
+    "advisories": [
+      {
+        "code": "depends_unmet",
+        "message": "This card waits on #1, which has not reached a terminal column."
+      }
+    ]
+  },
+  "move": {
+    "project": "ztest-board-v1",
+    "card": {
+      "id": "<uuid>",
+      "number": 1,
+      "title": "First",
+      "detail": "d1",
+      "labels": [
+        "api"
+      ],
+      "priority": 2,
+      "due_at": "<time>",
+      "ready": true,
+      "waiting_on": [],
+      "depends_on": [],
+      "blocked_reason": null,
+      "column": {
+        "id": "<uuid>",
+        "key": "review",
+        "title": "Review"
+      },
+      "claim": {
+        "held": true,
+        "role": "code",
+        "username": "chris",
+        "host_id": "<number>",
+        "host": null,
+        "worktree_path": "/srv/a",
+        "claimed_at": "<time>",
+        "ownership_state": "active",
+        "agent_address_bound": true,
+        "yours": false
+      },
+      "entered_column_at": "<time>",
+      "created_at": "<time>",
+      "updated_at": "<time>"
+    },
+    "from_column": {
+      "key": "backlog",
+      "title": "Backlog"
+    },
+    "to_column": {
+      "key": "review",
+      "title": "Review"
+    },
+    "advisories": [
+      {
+        "code": "role_not_allowed",
+        "message": "\"Review\" expects review; this card was moved by code."
+      }
+    ]
+  },
+  "update": {
+    "project": "ztest-board-v1",
+    "card": {
+      "id": "<uuid>",
+      "number": 1,
+      "title": "First, renamed",
+      "detail": "d1",
+      "labels": [
+        "api",
+        "ui"
+      ],
+      "priority": 3,
+      "due_at": null,
+      "ready": true,
+      "waiting_on": [],
+      "depends_on": [],
+      "blocked_reason": null,
+      "column": {
+        "id": "<uuid>",
+        "key": "review",
+        "title": "Review"
+      },
+      "claim": {
+        "held": true,
+        "role": "code",
+        "username": "chris",
+        "host_id": "<number>",
+        "host": null,
+        "worktree_path": "/srv/a",
+        "claimed_at": "<time>",
+        "ownership_state": "active",
+        "agent_address_bound": true,
+        "yours": false
+      },
+      "entered_column_at": "<time>",
+      "created_at": "<time>",
+      "updated_at": "<time>"
+    }
+  },
+  "get": {
+    "project": "ztest-board-v1",
+    "card": {
+      "id": "<uuid>",
+      "number": 1,
+      "title": "First, renamed",
+      "detail": "d1",
+      "labels": [
+        "api",
+        "ui"
+      ],
+      "priority": 3,
+      "due_at": null,
+      "ready": true,
+      "waiting_on": [],
+      "depends_on": [],
+      "blocked_reason": null,
+      "column": {
+        "id": "<uuid>",
+        "key": "review",
+        "title": "Review"
+      },
+      "claim": {
+        "held": true,
+        "role": "code",
+        "username": "chris",
+        "host_id": "<number>",
+        "host": "ztest-board-v1.example",
+        "worktree_path": "/srv/a",
+        "claimed_at": "<time>",
+        "ownership_state": "active",
+        "agent_address_bound": true,
+        "yours": true
+      },
+      "entered_column_at": "<time>",
+      "created_at": "<time>",
+      "updated_at": "<time>"
+    },
+    "history": [
+      {
+        "seq": "<number>",
+        "action": "update",
+        "created_at": "<time>",
+        "source_host_id": "<number>"
+      },
+      {
+        "seq": "<number>",
+        "action": "move",
+        "created_at": "<time>",
+        "source_host_id": "<number>"
+      },
+      {
+        "seq": "<number>",
+        "action": "claim",
+        "created_at": "<time>",
+        "source_host_id": "<number>"
+      },
+      {
+        "seq": "<number>",
+        "action": "create",
+        "created_at": "<time>",
+        "source_host_id": "<number>"
+      }
+    ]
+  },
+  "list_directory": {
+    "status": "available",
+    "capabilities": {
+      "list": true,
+      "create": true,
+      "claim": true,
+      "move": true,
+      "release": true,
+      "update": true,
+      "enforce_roles": false,
+      "enforce_wip": false
+    },
+    "roles": [
+      "plan",
+      "code",
+      "review",
+      "verify",
+      "ops"
+    ],
+    "boards": [
+      {
+        "project": "ztest-board-v1",
+        "board_slug": "default",
+        "columns": [
+          {
+            "key": "backlog",
+            "card_count": 1
+          },
+          {
+            "key": "planning",
+            "card_count": 0
+          },
+          {
+            "key": "coding",
+            "card_count": 0
+          },
+          {
+            "key": "review",
+            "card_count": 1
+          },
+          {
+            "key": "verifying",
+            "card_count": 0
+          },
+          {
+            "key": "done",
+            "card_count": 0
+          },
+          {
+            "key": "blocked",
+            "card_count": 0
+          }
+        ],
+        "your_claims": [
+          {
+            "number": 1,
+            "title": "First, renamed"
+          }
+        ]
+      }
+    ],
+    "count": 1
+  },
+  "list_detail": {
+    "status": "available",
+    "capabilities": {
+      "list": true,
+      "create": true,
+      "claim": true,
+      "move": true,
+      "release": true,
+      "update": true,
+      "enforce_roles": false,
+      "enforce_wip": false
+    },
+    "roles": [
+      "plan",
+      "code",
+      "review",
+      "verify",
+      "ops"
+    ],
+    "boards": [
+      {
+        "project": "ztest-board-v1",
+        "board_slug": "default",
+        "latest_seq": "<number>",
+        "columns": [
+          {
+            "id": "<uuid>",
+            "key": "backlog",
+            "title": "Backlog",
+            "position": 0,
+            "wip_limit": null,
+            "allowed_roles": null,
+            "default_next_column_id": "<uuid>",
+            "is_intake": true,
+            "is_terminal": false,
+            "is_blocked": false,
+            "card_count": 1,
+            "over_wip": false,
+            "cards": [
+              {
+                "id": "<uuid>",
+                "number": 2,
+                "title": "Second",
+                "detail": "",
+                "labels": [],
+                "priority": 0,
+                "due_at": null,
+                "ready": false,
+                "waiting_on": [
+                  {
+                    "number": 1,
+                    "title": "First, renamed",
+                    "column": "review"
+                  }
+                ],
+                "depends_on": [
+                  1
+                ],
+                "blocked_reason": null,
+                "column": {
+                  "id": "<uuid>",
+                  "key": "backlog",
+                  "title": "Backlog"
+                },
+                "claim": {
+                  "held": true,
+                  "role": "code",
+                  "username": "dana",
+                  "host_id": "<number>",
+                  "host": "ztest-board-v1.example",
+                  "worktree_path": "/srv/b",
+                  "claimed_at": "<time>",
+                  "ownership_state": "active",
+                  "agent_address_bound": true,
+                  "yours": false
+                },
+                "entered_column_at": "<time>",
+                "created_at": "<time>",
+                "updated_at": "<time>"
+              }
+            ],
+            "truncated": false
+          },
+          {
+            "id": "<uuid>",
+            "key": "planning",
+            "title": "Planning",
+            "position": 1,
+            "wip_limit": null,
+            "allowed_roles": [
+              "plan"
+            ],
+            "default_next_column_id": "<uuid>",
+            "is_intake": false,
+            "is_terminal": false,
+            "is_blocked": false,
+            "card_count": 0,
+            "over_wip": false,
+            "cards": [],
+            "truncated": false
+          },
+          {
+            "id": "<uuid>",
+            "key": "coding",
+            "title": "Coding",
+            "position": 2,
+            "wip_limit": null,
+            "allowed_roles": [
+              "code"
+            ],
+            "default_next_column_id": "<uuid>",
+            "is_intake": false,
+            "is_terminal": false,
+            "is_blocked": false,
+            "card_count": 0,
+            "over_wip": false,
+            "cards": [],
+            "truncated": false
+          },
+          {
+            "id": "<uuid>",
+            "key": "review",
+            "title": "Review",
+            "position": 3,
+            "wip_limit": null,
+            "allowed_roles": [
+              "review"
+            ],
+            "default_next_column_id": "<uuid>",
+            "is_intake": false,
+            "is_terminal": false,
+            "is_blocked": false,
+            "card_count": 1,
+            "over_wip": false,
+            "cards": [
+              {
+                "id": "<uuid>",
+                "number": 1,
+                "title": "First, renamed",
+                "detail": "d1",
+                "labels": [
+                  "api",
+                  "ui"
+                ],
+                "priority": 3,
+                "due_at": null,
+                "ready": true,
+                "waiting_on": [],
+                "depends_on": [],
+                "blocked_reason": null,
+                "column": {
+                  "id": "<uuid>",
+                  "key": "review",
+                  "title": "Review"
+                },
+                "claim": {
+                  "held": true,
+                  "role": "code",
+                  "username": "chris",
+                  "host_id": "<number>",
+                  "host": "ztest-board-v1.example",
+                  "worktree_path": "/srv/a",
+                  "claimed_at": "<time>",
+                  "ownership_state": "active",
+                  "agent_address_bound": true,
+                  "yours": true
+                },
+                "entered_column_at": "<time>",
+                "created_at": "<time>",
+                "updated_at": "<time>"
+              }
+            ],
+            "truncated": false
+          },
+          {
+            "id": "<uuid>",
+            "key": "verifying",
+            "title": "Verifying",
+            "position": 4,
+            "wip_limit": null,
+            "allowed_roles": [
+              "verify"
+            ],
+            "default_next_column_id": "<uuid>",
+            "is_intake": false,
+            "is_terminal": false,
+            "is_blocked": false,
+            "card_count": 0,
+            "over_wip": false,
+            "cards": [],
+            "truncated": false
+          },
+          {
+            "id": "<uuid>",
+            "key": "done",
+            "title": "Done",
+            "position": 5,
+            "wip_limit": null,
+            "allowed_roles": null,
+            "default_next_column_id": null,
+            "is_intake": false,
+            "is_terminal": true,
+            "is_blocked": false,
+            "card_count": 0,
+            "over_wip": false,
+            "cards": [],
+            "truncated": false
+          },
+          {
+            "id": "<uuid>",
+            "key": "blocked",
+            "title": "Blocked",
+            "position": 6,
+            "wip_limit": null,
+            "allowed_roles": null,
+            "default_next_column_id": null,
+            "is_intake": false,
+            "is_terminal": false,
+            "is_blocked": true,
+            "card_count": 0,
+            "over_wip": false,
+            "cards": [],
+            "truncated": false
+          }
+        ],
+        "your_claims": [
+          {
+            "id": "<uuid>",
+            "number": 1,
+            "title": "First, renamed",
+            "detail": "d1",
+            "labels": [
+              "api",
+              "ui"
+            ],
+            "priority": 3,
+            "due_at": null,
+            "ready": true,
+            "waiting_on": [],
+            "depends_on": [],
+            "blocked_reason": null,
+            "column": {
+              "id": "<uuid>",
+              "key": "review",
+              "title": "Review"
+            },
+            "claim": {
+              "held": true,
+              "role": "code",
+              "username": "chris",
+              "host_id": "<number>",
+              "host": "ztest-board-v1.example",
+              "worktree_path": "/srv/a",
+              "claimed_at": "<time>",
+              "ownership_state": "active",
+              "agent_address_bound": true,
+              "yours": true
+            },
+            "entered_column_at": "<time>",
+            "created_at": "<time>",
+            "updated_at": "<time>"
+          }
+        ]
+      }
+    ],
+    "count": 1
+  },
+  "summary": {
+    "status": "available",
+    "board_slug": "default",
+    "roles": [
+      "plan",
+      "code",
+      "review",
+      "verify",
+      "ops"
+    ],
+    "columns": [
+      {
+        "key": "backlog",
+        "title": "Backlog",
+        "card_count": 1,
+        "is_intake": true,
+        "is_terminal": false,
+        "is_blocked": false,
+        "over_wip": false
+      },
+      {
+        "key": "planning",
+        "title": "Planning",
+        "card_count": 0,
+        "is_intake": false,
+        "is_terminal": false,
+        "is_blocked": false,
+        "over_wip": false
+      },
+      {
+        "key": "coding",
+        "title": "Coding",
+        "card_count": 0,
+        "is_intake": false,
+        "is_terminal": false,
+        "is_blocked": false,
+        "over_wip": false
+      },
+      {
+        "key": "review",
+        "title": "Review",
+        "card_count": 1,
+        "is_intake": false,
+        "is_terminal": false,
+        "is_blocked": false,
+        "over_wip": false
+      },
+      {
+        "key": "verifying",
+        "title": "Verifying",
+        "card_count": 0,
+        "is_intake": false,
+        "is_terminal": false,
+        "is_blocked": false,
+        "over_wip": false
+      },
+      {
+        "key": "done",
+        "title": "Done",
+        "card_count": 0,
+        "is_intake": false,
+        "is_terminal": true,
+        "is_blocked": false,
+        "over_wip": false
+      },
+      {
+        "key": "blocked",
+        "title": "Blocked",
+        "card_count": 0,
+        "is_intake": false,
+        "is_terminal": false,
+        "is_blocked": true,
+        "over_wip": false
+      }
+    ],
+    "open_cards": [
+      {
+        "number": 2,
+        "title": "Second",
+        "column": "backlog",
+        "priority": 0,
+        "due_at": null,
+        "ready": false,
+        "waiting_on": [
+          {
+            "number": 1,
+            "title": "First, renamed",
+            "column": "review"
+          }
+        ],
+        "blocked_reason": null,
+        "held_by": "dana"
+      },
+      {
+        "number": 1,
+        "title": "First, renamed",
+        "column": "review",
+        "priority": 3,
+        "due_at": null,
+        "ready": true,
+        "waiting_on": [],
+        "blocked_reason": null,
+        "held_by": "chris"
+      }
+    ],
+    "your_claims": [
+      {
+        "number": 1,
+        "title": "First, renamed",
+        "column": "review"
+      }
+    ]
+  },
+  "release_bare": {
+    "released": true,
+    "project": "ztest-board-v1",
+    "card": {
+      "id": "<uuid>",
+      "number": 1,
+      "title": "First, renamed",
+      "detail": "d1",
+      "labels": [
+        "api",
+        "ui"
+      ],
+      "priority": 3,
+      "due_at": null,
+      "ready": true,
+      "waiting_on": [],
+      "depends_on": [],
+      "blocked_reason": null,
+      "column": {
+        "id": "<uuid>",
+        "key": "verifying",
+        "title": "Verifying"
+      },
+      "claim": {
+        "held": false,
+        "released_at": "<time>",
+        "release_reason": "Released by its holder."
+      },
+      "entered_column_at": "<time>",
+      "created_at": "<time>",
+      "updated_at": "<time>"
+    },
+    "from_column": {
+      "key": "review",
+      "title": "Review"
+    },
+    "to_column": {
+      "key": "verifying",
+      "title": "Verifying"
+    },
+    "advisories": []
+  },
+  "release_blocked": {
+    "released": true,
+    "project": "ztest-board-v1",
+    "card": {
+      "id": "<uuid>",
+      "number": 2,
+      "title": "Second",
+      "detail": "",
+      "labels": [],
+      "priority": 0,
+      "due_at": null,
+      "ready": true,
+      "waiting_on": [],
+      "depends_on": [],
+      "blocked_reason": "waits on #1",
+      "column": {
+        "id": "<uuid>",
+        "key": "blocked",
+        "title": "Blocked"
+      },
+      "claim": {
+        "held": false,
+        "released_at": "<time>",
+        "release_reason": "Released: waits on #1"
+      },
+      "entered_column_at": "<time>",
+      "created_at": "<time>",
+      "updated_at": "<time>"
+    },
+    "from_column": {
+      "key": "backlog",
+      "title": "Backlog"
+    },
+    "to_column": {
+      "key": "blocked",
+      "title": "Blocked"
+    },
+    "advisories": []
+  },
+  "release_done": {
+    "released": true,
+    "project": "ztest-board-v1",
+    "card": {
+      "id": "<uuid>",
+      "number": 1,
+      "title": "First, renamed",
+      "detail": "d1",
+      "labels": [
+        "api",
+        "ui"
+      ],
+      "priority": 3,
+      "due_at": null,
+      "ready": true,
+      "waiting_on": [],
+      "depends_on": [],
+      "blocked_reason": null,
+      "column": {
+        "id": "<uuid>",
+        "key": "done",
+        "title": "Done"
+      },
+      "claim": {
+        "held": false,
+        "released_at": "<time>",
+        "release_reason": "Card reached a terminal column."
+      },
+      "entered_column_at": "<time>",
+      "created_at": "<time>",
+      "updated_at": "<time>"
+    },
+    "from_column": {
+      "key": "verifying",
+      "title": "Verifying"
+    },
+    "to_column": {
+      "key": "done",
+      "title": "Done"
+    },
+    "advisories": []
+  },
+  "todo_create": {
+    "project": "ztest-board-v1",
+    "todo": {
+      "id": 3,
+      "project_id": "<number>",
+      "title": "Todo",
+      "detail": "td",
+      "done": false,
+      "done_at": null,
+      "source_host_id": "<number>",
+      "created_at": "<time>",
+      "updated_at": "<time>"
+    }
+  },
+  "todo_update": {
+    "project": "ztest-board-v1",
+    "todo": {
+      "id": 3,
+      "project_id": "<number>",
+      "title": "Todo, renamed",
+      "detail": "td2",
+      "done": false,
+      "done_at": null,
+      "source_host_id": "<number>",
+      "created_at": "<time>",
+      "updated_at": "<time>"
+    }
+  },
+  "todo_done": {
+    "project": "ztest-board-v1",
+    "todo": {
+      "id": 3,
+      "project_id": "<number>",
+      "title": "Todo, renamed",
+      "detail": "td2",
+      "done": true,
+      "done_at": "<time>",
+      "source_host_id": "<number>",
+      "created_at": "<time>",
+      "updated_at": "<time>"
+    }
+  },
+  "todo_undone": {
+    "project": "ztest-board-v1",
+    "todo": {
+      "id": 3,
+      "project_id": "<number>",
+      "title": "Todo, renamed",
+      "detail": "td2",
+      "done": false,
+      "done_at": null,
+      "source_host_id": "<number>",
+      "created_at": "<time>",
+      "updated_at": "<time>"
+    }
+  },
+  "admin_board": {
+    "project": "ztest-board-v1",
+    "board_slug": "default",
+    "latest_seq": "<number>",
+    "columns": [
+      {
+        "id": "<uuid>",
+        "key": "backlog",
+        "title": "Backlog",
+        "position": 0,
+        "wip_limit": null,
+        "allowed_roles": null,
+        "default_next_column_id": "<uuid>",
+        "is_intake": true,
+        "is_terminal": false,
+        "is_blocked": false,
+        "card_count": 1,
+        "over_wip": false,
+        "cards": [
+          {
+            "id": "<uuid>",
+            "number": 3,
+            "title": "Todo, renamed",
+            "detail": "td2",
+            "labels": [],
+            "priority": 0,
+            "due_at": null,
+            "ready": true,
+            "waiting_on": [],
+            "depends_on": [],
+            "blocked_reason": null,
+            "column": {
+              "id": "<uuid>",
+              "key": "backlog",
+              "title": "Backlog"
+            },
+            "claim": {
+              "held": true,
+              "role": "plan",
+              "username": "chris",
+              "host_id": "<number>",
+              "host": "ztest-board-v1.example",
+              "worktree_path": "/srv/a",
+              "claimed_at": "<time>",
+              "ownership_state": "active",
+              "agent_address_bound": true,
+              "yours": false
+            },
+            "entered_column_at": "<time>",
+            "created_at": "<time>",
+            "updated_at": "<time>"
+          }
+        ],
+        "truncated": false
+      },
+      {
+        "id": "<uuid>",
+        "key": "planning",
+        "title": "Planning",
+        "position": 1,
+        "wip_limit": null,
+        "allowed_roles": [
+          "plan"
+        ],
+        "default_next_column_id": "<uuid>",
+        "is_intake": false,
+        "is_terminal": false,
+        "is_blocked": false,
+        "card_count": 0,
+        "over_wip": false,
+        "cards": [],
+        "truncated": false
+      },
+      {
+        "id": "<uuid>",
+        "key": "coding",
+        "title": "Coding",
+        "position": 2,
+        "wip_limit": null,
+        "allowed_roles": [
+          "code"
+        ],
+        "default_next_column_id": "<uuid>",
+        "is_intake": false,
+        "is_terminal": false,
+        "is_blocked": false,
+        "card_count": 0,
+        "over_wip": false,
+        "cards": [],
+        "truncated": false
+      },
+      {
+        "id": "<uuid>",
+        "key": "review",
+        "title": "Review",
+        "position": 3,
+        "wip_limit": null,
+        "allowed_roles": [
+          "review"
+        ],
+        "default_next_column_id": "<uuid>",
+        "is_intake": false,
+        "is_terminal": false,
+        "is_blocked": false,
+        "card_count": 0,
+        "over_wip": false,
+        "cards": [],
+        "truncated": false
+      },
+      {
+        "id": "<uuid>",
+        "key": "verifying",
+        "title": "Verifying",
+        "position": 4,
+        "wip_limit": null,
+        "allowed_roles": [
+          "verify"
+        ],
+        "default_next_column_id": "<uuid>",
+        "is_intake": false,
+        "is_terminal": false,
+        "is_blocked": false,
+        "card_count": 0,
+        "over_wip": false,
+        "cards": [],
+        "truncated": false
+      },
+      {
+        "id": "<uuid>",
+        "key": "done",
+        "title": "Done",
+        "position": 5,
+        "wip_limit": null,
+        "allowed_roles": null,
+        "default_next_column_id": null,
+        "is_intake": false,
+        "is_terminal": true,
+        "is_blocked": false,
+        "card_count": 1,
+        "over_wip": false,
+        "cards": [
+          {
+            "id": "<uuid>",
+            "number": 1,
+            "title": "First, renamed",
+            "detail": "d1",
+            "labels": [
+              "api",
+              "ui"
+            ],
+            "priority": 3,
+            "due_at": null,
+            "ready": true,
+            "waiting_on": [],
+            "depends_on": [],
+            "blocked_reason": null,
+            "column": {
+              "id": "<uuid>",
+              "key": "done",
+              "title": "Done"
+            },
+            "claim": {
+              "held": false,
+              "released_at": "<time>",
+              "release_reason": "Card reached a terminal column."
+            },
+            "entered_column_at": "<time>",
+            "created_at": "<time>",
+            "updated_at": "<time>"
+          }
+        ],
+        "truncated": false
+      },
+      {
+        "id": "<uuid>",
+        "key": "blocked",
+        "title": "Blocked",
+        "position": 6,
+        "wip_limit": null,
+        "allowed_roles": null,
+        "default_next_column_id": null,
+        "is_intake": false,
+        "is_terminal": false,
+        "is_blocked": true,
+        "card_count": 1,
+        "over_wip": false,
+        "cards": [
+          {
+            "id": "<uuid>",
+            "number": 2,
+            "title": "Second",
+            "detail": "",
+            "labels": [],
+            "priority": 0,
+            "due_at": null,
+            "ready": true,
+            "waiting_on": [],
+            "depends_on": [
+              1
+            ],
+            "blocked_reason": "waits on #1",
+            "column": {
+              "id": "<uuid>",
+              "key": "blocked",
+              "title": "Blocked"
+            },
+            "claim": {
+              "held": false,
+              "released_at": "<time>",
+              "release_reason": "Released: waits on #1"
+            },
+            "entered_column_at": "<time>",
+            "created_at": "<time>",
+            "updated_at": "<time>"
+          }
+        ],
+        "truncated": false
+      }
+    ],
+    "your_claims": []
+  },
+  "companion_board": {
+    "project": "ztest-board-v1",
+    "columns": [
+      {
+        "id": "<uuid>",
+        "key": "backlog",
+        "title": "Backlog",
+        "card_count": 1,
+        "wip_limit": null,
+        "over_wip": false,
+        "truncated": false,
+        "cards": [
+          {
+            "id": "<uuid>",
+            "number": 3,
+            "title": "Todo, renamed",
+            "labels": [],
+            "priority": 0,
+            "due_at": null,
+            "status": "claimed",
+            "blocked_reason": null,
+            "assignee": {
+              "username": "chris",
+              "host": "ztest-board-v1.example",
+              "role": "plan"
+            },
+            "updated_at": "<time>"
+          }
+        ]
+      },
+      {
+        "id": "<uuid>",
+        "key": "planning",
+        "title": "Planning",
+        "card_count": 0,
+        "wip_limit": null,
+        "over_wip": false,
+        "truncated": false,
+        "cards": []
+      },
+      {
+        "id": "<uuid>",
+        "key": "coding",
+        "title": "Coding",
+        "card_count": 0,
+        "wip_limit": null,
+        "over_wip": false,
+        "truncated": false,
+        "cards": []
+      },
+      {
+        "id": "<uuid>",
+        "key": "review",
+        "title": "Review",
+        "card_count": 0,
+        "wip_limit": null,
+        "over_wip": false,
+        "truncated": false,
+        "cards": []
+      },
+      {
+        "id": "<uuid>",
+        "key": "verifying",
+        "title": "Verifying",
+        "card_count": 0,
+        "wip_limit": null,
+        "over_wip": false,
+        "truncated": false,
+        "cards": []
+      },
+      {
+        "id": "<uuid>",
+        "key": "done",
+        "title": "Done",
+        "card_count": 1,
+        "wip_limit": null,
+        "over_wip": false,
+        "truncated": false,
+        "cards": [
+          {
+            "id": "<uuid>",
+            "number": 1,
+            "title": "First, renamed",
+            "labels": [
+              "api",
+              "ui"
+            ],
+            "priority": 3,
+            "due_at": null,
+            "status": "open",
+            "blocked_reason": null,
+            "assignee": null,
+            "updated_at": "<time>"
+          }
+        ]
+      },
+      {
+        "id": "<uuid>",
+        "key": "blocked",
+        "title": "Blocked",
+        "card_count": 1,
+        "wip_limit": null,
+        "over_wip": false,
+        "truncated": false,
+        "cards": [
+          {
+            "id": "<uuid>",
+            "number": 2,
+            "title": "Second",
+            "labels": [],
+            "priority": 0,
+            "due_at": null,
+            "status": "blocked",
+            "blocked_reason": "waits on #1",
+            "assignee": null,
+            "updated_at": "<time>"
+          }
+        ]
+      }
+    ]
+  },
+  "admin_force_release": {
+    "released": true,
+    "project": "ztest-board-v1",
+    "card": {
+      "id": "<uuid>",
+      "number": 3,
+      "title": "Todo, renamed",
+      "detail": "td2",
+      "labels": [],
+      "priority": 0,
+      "due_at": null,
+      "ready": true,
+      "waiting_on": [],
+      "depends_on": [],
+      "blocked_reason": null,
+      "column": {
+        "id": "<uuid>",
+        "key": "backlog",
+        "title": "Backlog"
+      },
+      "claim": {
+        "held": false,
+        "released_at": "<time>",
+        "release_reason": "Released by an operator: stuck"
+      },
+      "entered_column_at": "<time>",
+      "created_at": "<time>",
+      "updated_at": "<time>"
+    }
+  },
+  "admin_create": {
+    "project": "ztest-board-v1",
+    "card": {
+      "id": "<uuid>",
+      "number": 4,
+      "title": "From the console",
+      "detail": "",
+      "labels": [],
+      "priority": 0,
+      "due_at": null,
+      "ready": true,
+      "waiting_on": [],
+      "depends_on": [],
+      "blocked_reason": null,
+      "column": {
+        "id": "<uuid>",
+        "key": "planning",
+        "title": "Planning"
+      },
+      "claim": null,
+      "entered_column_at": "<time>",
+      "created_at": "<time>",
+      "updated_at": "<time>"
+    }
+  },
+  "admin_archive": {
+    "project": "ztest-board-v1",
+    "deleted": 4
+  },
+  "admin_state": {
+    "enabled": true,
+    "boards": 1,
+    "cards": 3,
+    "claimed": 0,
+    "updated_at": "<time>"
+  }
+}

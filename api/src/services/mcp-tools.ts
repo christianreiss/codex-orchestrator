@@ -20,7 +20,8 @@ import { projectChangelogTools } from './mcp-tools/project-changelog.js';
 import { skillTools } from './mcp-tools/skills.js';
 import { workflowTools } from './mcp-tools/workflows.js';
 import { resourceTools } from './mcp-tools/resources.js';
-import { projectBoardTools } from './mcp-tools/project-board.js';
+import { boardTools, BOARD_TOOL_NAMES } from './mcp-tools/board.js';
+import type { LegacyToolUseCounter } from './board/compat/usage.js';
 import { gitDirectorTools } from './mcp-tools/git-director.js';
 import { slopJobTools } from './mcp-tools/slop-jobs.js';
 import { transferTools } from './mcp-tools/transfers.js';
@@ -49,7 +50,7 @@ import type { McpResourcesService } from './mcp-resources.js';
 import type { SecretsService } from './secrets.js';
 import type { GitDirectorService } from './git-director.js';
 import type { AgentTransfersService } from './agent-transfers.js';
-import type { ProjectBoardService } from './project-board.js';
+import type { BoardService } from './board/index.js';
 import type { Engine } from '../util/engine.js';
 
 const TOOL_NAME_RE = /^[a-zA-Z0-9_-]+$/;
@@ -93,13 +94,16 @@ export interface ToolDeps {
    */
   secrets?: SecretsService;
   /**
-   * Project board. Optional like `secrets`: when omitted the board tools are
-   * neither listed nor callable. The runtime switch `project_board_enabled` is
-   * separate and gates what the service will serve. Note the `project_todo_*`
-   * tools go on working either way — they are a view of the same cards, and
-   * they predate the module.
+   * Project board (card #3). Optional like `secrets`: when omitted the board
+   * tools and the 1.0 adapters are neither listed nor callable. The `board_*`,
+   * `question_*` and `inbox_*` tools are listed while `project_board_enabled`
+   * and `projects_module_enabled` are on; the 1.0 adapters are always listed
+   * and answer `project_board_disabled` (their list tool `status: "disabled"`).
+   * `project_todo_*` works either way.
    */
-  board?: ProjectBoardService;
+  board?: BoardService;
+  /** Counts calls of the 1.0 board tools and `project_todo_*` (design D7). */
+  boardUsage?: LegacyToolUseCounter;
   /**
    * Git Director. Optional like `secrets`: when omitted the git_* tools are
    * neither listed nor callable. The runtime switch `git_director_enabled` is
@@ -176,14 +180,18 @@ export class McpToolsRegistry {
     const slop = await this.deps.slopJobs?.getEnabled().catch(() => false) ?? false;
     const changelog = await this.deps.changelog?.getEnabled().catch(() => false) ?? false;
     const plans = host ? await this.deps.plans?.toolsVisible(host).catch(() => false) ?? false : false;
+    const board = (await this.deps.board?.toolsVisible().catch(() => false)) ?? false;
     return this.list(capability).filter(
       (entry) =>
         (enabled || !entry.name.startsWith('feedback_')) &&
         (slop || !entry.name.startsWith('slop_job_')) &&
         (changelog || !entry.name.startsWith(PROJECT_CHANGELOG_TOOL_PREFIX)) &&
-        (plans || !entry.name.startsWith(PLAN_TOOL_PREFIX)),
+        (plans || !entry.name.startsWith(PLAN_TOOL_PREFIX)) &&
+        (board || !BOARD_TOOL_NAMES.has(entry.name)),
     );
   }
+
+
 
   /**
    * Return tool definitions visible to the given capability. Operator-only
@@ -393,7 +401,7 @@ function buildEntries(deps: ToolDeps): Map<string, ToolEntry> {
     ...skillTools(deps),
     ...workflowTools(deps),
     ...resourceTools(deps),
-    ...projectBoardTools(deps),
+    ...boardTools(deps),
     ...gitDirectorTools(deps),
     ...slopJobTools(deps),
     ...transferTools(deps),

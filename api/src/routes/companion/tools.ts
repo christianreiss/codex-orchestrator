@@ -143,7 +143,14 @@ export function boardView(board: Record<string, unknown>) {
           labels: card.labels ?? [],
           priority: card.priority ?? null,
           due_at: card.due_at ?? null,
-          status: card.blocked_reason ? 'blocked' : claim?.held ? 'claimed' : card.ready === false ? 'waiting' : 'open',
+          // blocked: a blocked reason; claimed: a live lease; waiting: unmet dependencies or a question in the Questions lane.
+          status: card.blocked_reason
+            ? 'blocked'
+            : claim?.held
+              ? 'claimed'
+              : card.ready === false || card.asking === true
+                ? 'waiting'
+                : 'open',
           blocked_reason: card.blocked_reason ?? null,
           assignee: claim?.held
             ? { username: claim.username ?? null, host: claim.host ?? null, role: claim.role ?? null }

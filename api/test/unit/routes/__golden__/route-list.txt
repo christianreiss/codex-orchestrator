@@ -22,7 +22,6 @@ DELETE /admin/memories/:scope/:recordId
 DELETE /admin/openai/keys/:id
 DELETE /admin/passkeys/:id
 DELETE /admin/projects/:slug
-DELETE /admin/projects/:slug/board/cards/:id
 DELETE /admin/projects/:slug/changelog/:id
 DELETE /admin/projects/:slug/files/:id
 DELETE /admin/projects/:slug/notes/:id
@@ -90,6 +89,7 @@ GET /admin/api/surfaces
 GET /admin/auth/status
 GET /admin/authorization
 GET /admin/auto-update
+GET /admin/board/exports/:id/download
 GET /admin/cdx-silent
 GET /admin/chatty/conversations
 GET /admin/chatty/conversations/:generation
@@ -172,7 +172,6 @@ GET /admin/project-changelog
 GET /admin/project-changelog/state
 GET /admin/projects
 GET /admin/projects/:slug
-GET /admin/projects/:slug/board
 GET /admin/projects/:slug/changelog
 GET /admin/projects/:slug/changes
 GET /admin/projects/:slug/feedback
@@ -352,6 +351,7 @@ HEAD /admin/api/surfaces
 HEAD /admin/auth/status
 HEAD /admin/authorization
 HEAD /admin/auto-update
+HEAD /admin/board/exports/:id/download
 HEAD /admin/cdx-silent
 HEAD /admin/chatty/conversations
 HEAD /admin/chatty/conversations/:generation
@@ -434,7 +434,6 @@ HEAD /admin/project-changelog
 HEAD /admin/project-changelog/state
 HEAD /admin/projects
 HEAD /admin/projects/:slug
-HEAD /admin/projects/:slug/board
 HEAD /admin/projects/:slug/changelog
 HEAD /admin/projects/:slug/changes
 HEAD /admin/projects/:slug/feedback
@@ -663,6 +662,9 @@ POST /admin/auth/seed-command
 POST /admin/auth/upload
 POST /admin/authorization
 POST /admin/auto-update
+POST /admin/board/op/manage/:name
+POST /admin/board/op/participate/:name
+POST /admin/board/op/read/:name
 POST /admin/cdx-silent
 POST /admin/chatty/actions/:id/decision
 POST /admin/chatty/conversations
@@ -782,10 +784,6 @@ POST /admin/projects
 POST /admin/projects/:slug/about
 POST /admin/projects/:slug/archive
 POST /admin/projects/:slug/assist
-POST /admin/projects/:slug/board/cards
-POST /admin/projects/:slug/board/cards/:id
-POST /admin/projects/:slug/board/cards/:id/move
-POST /admin/projects/:slug/board/cards/:id/release
 POST /admin/projects/:slug/changelog
 POST /admin/projects/:slug/changelog/:id
 POST /admin/projects/:slug/feedback

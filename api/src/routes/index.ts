@@ -60,7 +60,7 @@ import { registerAdminAgentSessionsRoutes } from './admin/agent-sessions/index.j
 import { registerAdminTopologyRoutes } from './admin/topology/index.js';
 import { registerAdminTrafficRoutes } from './admin/traffic.js';
 import { registerAdminWrapperRolloutRoutes } from './admin/wrapper-rollout/index.js';
-import { registerAdminProjectBoardRoutes } from './admin/project-board/index.js';
+import { registerAdminBoardRoutes } from './admin/board/index.js';
 import { registerAgentPortalRoutes } from './agent-portal/index.js';
 import { registerAgentMessagingRoutes } from './agent-messaging/index.js';
 import { registerExternalClientRoutes } from './external/index.js';
@@ -142,7 +142,7 @@ export async function registerAllRoutes(app: FastifyInstance, ctx: RouteContext)
   await registerAdminTopologyRoutes(app, ctx);
   await registerAdminTrafficRoutes(app, ctx);
   await registerAdminWrapperRolloutRoutes(app, ctx);
-  await registerAdminProjectBoardRoutes(app, ctx);
+  await registerAdminBoardRoutes(app, ctx);
   await registerAdminManualRoutes(app, ctx);
   await registerAdminChattyRoutes(app, ctx);
 

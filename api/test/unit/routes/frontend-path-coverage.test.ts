@@ -48,7 +48,14 @@ const FRONTEND_ROOTS = ['frontend/src/lib', 'frontend/src/routes'];
  * Empty today: `/admin/manual/*` looks like a static file tree but is served by
  * `registerAdminManualRoutes`.
  */
-const NON_ROUTE_ENDPOINTS: Record<string, string> = {};
+const NON_ROUTE_ENDPOINTS: Record<string, string> = {
+  'GET /admin/projects/:param/board': 'The 1.0 board page (card #3): P5 removed its card routes and the P7 console page, which replaces this caller, merges right after. Remove these entries when P7 lands.',
+  'POST /admin/projects/:param/board/cards': 'The 1.0 board page (card #3): P5 removed its card routes and the P7 console page, which replaces this caller, merges right after. Remove these entries when P7 lands.',
+  'POST /admin/projects/:param/board/cards/:param': 'The 1.0 board page (card #3): P5 removed its card routes and the P7 console page, which replaces this caller, merges right after. Remove these entries when P7 lands.',
+  'POST /admin/projects/:param/board/cards/:param/move': 'The 1.0 board page (card #3): P5 removed its card routes and the P7 console page, which replaces this caller, merges right after. Remove these entries when P7 lands.',
+  'POST /admin/projects/:param/board/cards/:param/release': 'The 1.0 board page (card #3): P5 removed its card routes and the P7 console page, which replaces this caller, merges right after. Remove these entries when P7 lands.',
+  'DELETE /admin/projects/:param/board/cards/:param': 'The 1.0 board page (card #3): P5 removed its card routes and the P7 console page, which replaces this caller, merges right after. Remove these entries when P7 lands.',
+};
 
 /** Files that call a path built at runtime, and what feeds that path. */
 const RUNTIME_PATH_CALLERS: Record<string, string> = {

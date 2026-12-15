@@ -29,17 +29,21 @@ describe.skipIf(!handle)('owned todo SQL transaction', () => {
       const operation = new HostProjectsService(owner.db).createTodo(slug, { title: 'atomic probe' }, host!);
       if (failAudit) await expect(operation).rejects.toMatchObject({ cause: { sqlMessage: 'injected audit failure' } });
       else await expect(operation).resolves.toMatchObject({ project: slug, todo: { title: 'atomic probe' } });
-      const cards = await raw.select().from(schema.coordProjectCards).where(eq(schema.coordProjectCards.projectId, projectId));
+      const cards = await raw.select().from(schema.boardCards).where(eq(schema.boardCards.projectId, projectId));
       const audits = await raw.select().from(schema.logs).where(eq(schema.logs.hostId, hostId));
       const events = await raw.select().from(schema.coordProjectEvents).where(eq(schema.coordProjectEvents.projectId, projectId));
       expect(cards).toHaveLength(failAudit ? 0 : 1);
       expect(audits).toHaveLength(failAudit ? 0 : 1);
-      expect(events).toHaveLength(failAudit ? 0 : 1);
-      expect(owner.runtime.state.snapshot().table('coordProjectCards').by('projectId', projectId)).toHaveLength(failAudit ? 0 : 1);
+      // The project's board is created in the same command: board.created, then card.created.
+      expect(events.map((event) => event.action)).toEqual(failAudit ? [] : ['board.created', 'card.created']);
+      expect(owner.runtime.state.snapshot().table('boardCards').by('projectId', projectId)).toHaveLength(failAudit ? 0 : 1);
     } finally {
       owner.close();
       await handle!.pool.query(`DROP TRIGGER IF EXISTS \`${trigger}\``);
       await raw.delete(schema.coordProjectEvents).where(eq(schema.coordProjectEvents.projectId, projectId));
+      await raw.delete(schema.boardCards).where(eq(schema.boardCards.projectId, projectId));
+      await raw.delete(schema.boardColumns).where(eq(schema.boardColumns.projectId, projectId));
+      await raw.delete(schema.boardBoards).where(eq(schema.boardBoards.projectId, projectId));
       await raw.delete(schema.coordProjectCards).where(eq(schema.coordProjectCards.projectId, projectId));
       await raw.delete(schema.coordProjectBoardColumns).where(eq(schema.coordProjectBoardColumns.projectId, projectId));
       await raw.delete(schema.coordProjectBoards).where(eq(schema.coordProjectBoards.projectId, projectId));

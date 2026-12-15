@@ -6,7 +6,7 @@ import { AgentMessagingGroups } from '../src/services/agent-messaging/groups.js'
 import { ownedAddress, requireOwnedMessaging } from '../src/control-plane/state/messaging.js';
 import { AdminMemoryLifecycle } from '../src/services/admin-memory-lifecycle.js';
 import { withNativePrincipal } from '../src/control-plane/state/native-principal.js';
-import { ProjectBoardService } from '../src/services/project-board.js';
+import { boardV1 } from './helpers/board-v1.js';
 import { HostProjectsService } from '../src/services/host-projects.js';
 import { SharedMemoriesService } from '../src/services/shared-memories.js';
 import { ProjectContentService } from '../src/services/project-content.js';
@@ -376,7 +376,7 @@ describe('owner canonical content metadata', () => {
     expect(h.select).not.toHaveBeenCalled();
   });
 
-  it('creates board todos and dependency metadata in one owner command', async () => {
+  it('creates board todos in one owner command and reads them from RAM', async () => {
     const now = new Date().toISOString(),
       h = setup({
         coordProjects: [
@@ -392,19 +392,18 @@ describe('owner canonical content metadata', () => {
           },
         ],
       } as unknown as StateSeed);
-    const projects = new HostProjectsService(h.db),
-      board = new ProjectBoardService({ db: h.db, projects });
+    const board = boardV1(h.db);
     const first = await board.todoCreate('owner-project', { title: 'First', detail: 'Task detail' }, 1);
     expect(first.todo.id).toBe(1);
-    expect(h.state.snapshot().table('coordProjectCards').all()).toHaveLength(1);
-    expect(h.state.snapshot().table('coordProjectBoardColumns').all()).toHaveLength(7);
+    expect(h.state.snapshot().table('boardCards').all()).toHaveLength(1);
+    expect(h.state.snapshot().table('boardColumns').all()).toHaveLength(7);
     h.select.mockClear();
-    expect(await board.todoRowsFor(42)).toHaveLength(1);
+    expect(board.todoRowsFor(42)).toHaveLength(1);
     expect(h.select).not.toHaveBeenCalled();
     await board.todoUpdate('owner-project', 1, { title: 'Updated', detail: 'Updated task' }, 1);
-    expect(await board.todoRowsFor(42)).toMatchObject([{ title: 'Updated', detail: 'Updated task' }]);
+    expect(board.todoRowsFor(42)).toMatchObject([{ title: 'Updated', detail: 'Updated task' }]);
   });
-  it('binds card claims to authenticated native identity and never frees on disconnect', async () => {
+  it('binds card leases to the authenticated agent address and keeps them on disconnect', async () => {
     const now = new Date().toISOString(),
       h = setup({
         coordProjects: [
@@ -420,64 +419,20 @@ describe('owner canonical content metadata', () => {
           },
         ],
       } as unknown as StateSeed);
-    const board = new ProjectBoardService({ db: h.db, projects: new HostProjectsService(h.db) }),
+    const board = boardV1(h.db),
       host = { id: 1 } as Host;
     await board.todoCreate('owner-project', { title: 'First', detail: 'Task' }, 1);
-    const args = { slug: 'owner-project', card: 1, role: 'code', username: 'root', worktree_path: '/repo' };
-    await expect(board.claimCard(args, host, 'codex')).rejects.toThrow('Authenticated native session');
-    const run = () =>
-      withNativePrincipal({ sessionId: h.sessionId, bridgeToken: h.token }, () =>
-        board.claimCard(args, host, 'codex'),
-      );
+    const args = { slug: 'owner-project', card: 1, role: 'code' };
+    await expect(board.claimCard(args, host)).rejects.toMatchObject({ code: 'board_identity_required' });
+    const run = () => withNativePrincipal({ sessionId: h.sessionId, bridgeToken: h.token }, () => board.claimCard(args, host));
     expect((await run()).claimed).toBe(true);
-    const card = h.state.snapshot().table('coordProjectCards').all()[0]!;
-    expect(card.claimSessionId).toBe(h.sessionId);
-    expect(card.claimNativeInstanceId).toBe(h.instance);
+    const lease = h.state.snapshot().table('boardLeases').all()[0]!;
+    expect(lease).toMatchObject({ sessionId: h.sessionId, nativeInstanceId: h.instance, holderId: expect.stringMatching(/^agent:/) });
+    // A lost connection proves nothing about the process: the lease stays, and the
+    // address (the identity, shared by a launch's sub-agents) still holds it.
     h.live.detach();
-    await expect(run()).rejects.toThrow('native instance');
-    expect(h.state.snapshot().table('coordProjectCards').get(card.id)?.claimReleasedAt).toBeNull();
-    const wrong = h.attach(randomUUID());
-    expect((await run()).claimed).toBe(false);
-    wrong.detach();
-    h.attach();
-    expect((await run()).claimed).toBe(true);
-  });
-  it('accepts the workspace bound by agent_context_update as the card worktree and names a differing field', async () => {
-    const now = new Date().toISOString(),
-      h = setup({ coordProjects: [{ id: 42, slug: 'owner-project', aboutJson: { title: 'Owner' }, rosterMarkdown: '', latestEventSeq: 0, createdAt: now, updatedAt: now, archivedAt: null }] } as unknown as StateSeed);
-    const board = new ProjectBoardService({ db: h.db, projects: new HostProjectsService(h.db) }),
-      host = { id: 1 } as Host;
-    await board.todoCreate('owner-project', { title: 'First', detail: 'Task' }, 1);
-    await board.todoCreate('owner-project', { title: 'Second', detail: 'Task' }, 1);
-    // The session launched in /repo, then rebound itself to a linked worktree
-    // (nested repository: cwd below the worktree root). session.cwd stays /repo.
-    await h.service.update(h.sessionId, h.token, {
-      workspace: { cwd: '/tmp/worktrees/task/mobile', git_status: 'repository', git_root: '/tmp/worktrees/task', git_common_dir: '/repo/.git', branch: 'task' },
-      project_slug: 'owner-project',
-    });
-    expect(h.state.snapshot().sessions.get(h.sessionId)?.cwd).toBe('/repo');
-    const claim = (args: Record<string, unknown>, onHost: Host = host, engine = 'codex') =>
-      withNativePrincipal({ sessionId: h.sessionId, bridgeToken: h.token }, () =>
-        board.claimCard({ slug: 'owner-project', role: 'code', ...args }, onHost, engine),
-      );
-    expect((await claim({ card: 1, username: 'root', worktree_path: '/tmp/worktrees/task' })).claimed).toBe(true);
-    expect((await claim({ card: 2, worktree_path: '/tmp/worktrees/task/mobile' })).claimed).toBe(true);
-    expect((await claim({ card: 1 })).claimed).toBe(true);
-    const cards = h.state.snapshot().table('coordProjectCards').all();
-    expect(cards.map((card) => card.claimedWorktreePath)).toEqual(['/tmp/worktrees/task', '/tmp/worktrees/task']);
-    expect(cards.every((card) => card.claimSessionId === h.sessionId && card.claimedByUsername === 'root')).toBe(true);
-    // A genuinely different actor stays refused, and the error names the field.
-    const mismatch = async (args: Record<string, unknown>, field: string, onHost?: Host, engine?: string) => {
-      const error = await claim({ card: 1, ...args }, onHost, engine).then(() => null, (e: unknown) => e as { code?: string; message: string; extra?: { fields?: string[] } });
-      expect(error?.code).toBe('card_identity_mismatch');
-      expect(error?.message).toContain(field);
-      expect(error?.extra?.fields).toEqual([field]);
-    };
-    await mismatch({ worktree_path: '/repo' }, 'worktree_path');
-    await mismatch({ worktree_path: '/tmp/worktrees/other' }, 'worktree_path');
-    await mismatch({ username: 'mallory', worktree_path: '/tmp/worktrees/task' }, 'username');
-    await mismatch({}, 'engine', host, 'claude');
-    await mismatch({}, 'host', { id: 2 } as Host);
+    expect(await run()).toMatchObject({ claimed: true, renewed: true });
+    expect(h.state.snapshot().table('boardLeases').get(lease.id)?.releasedAt ?? null).toBeNull();
   });
   it('keeps admin memory ETags, shared revisions and audit changes in the owner transaction', async () => {
     const now = new Date().toISOString(),

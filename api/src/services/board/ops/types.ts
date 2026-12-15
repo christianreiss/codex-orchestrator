@@ -8,6 +8,7 @@ import type { OwnerStateSnapshot } from '../../../control-plane/state/store.js';
 import type { Database } from '../../../db/client.js';
 import type { BoardCommand } from '../model.js';
 import type { ViewContext } from '../views.js';
+import type { ImportProgressSink } from '../import-progress.js';
 
 /**
  * Which console route may call the op: `read` (`projects.read`),
@@ -29,6 +30,8 @@ export interface BoardDeps {
 export interface BoardReadContext extends ViewContext {
   readonly db: Pick<Database, 'select'>;
   readonly snapshot: OwnerStateSnapshot;
+  /** Where a long read (the import preview) reports its steps; the transports publish them. */
+  readonly progress?: ImportProgressSink;
 }
 
 interface OpBase {

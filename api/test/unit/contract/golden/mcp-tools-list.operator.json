@@ -1070,7 +1070,7 @@
       },
       {
         "name": "project_create",
-        "description": "Create a shared project. board_template picks the lane set — \"software\" (plan/code/review/verify, the default) or \"migration\" (discovery/plan/cutover/verify).",
+        "description": "Create a shared project. board_template picks its board — \"software\" (plan/code/review/verify, the default) or \"migration\" (discovery/plan/cutover/verify), both free boards; or \"evidence\", the strict workflow with solution, verifications, production release, acceptance and QA per card version.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -2188,8 +2188,2414 @@
         "capability": "host"
       },
       {
+        "name": "board_get",
+        "description": "The board: template, lanes with counts and WIP, the derived Questions lane, labels, lease settings, your leases and the cards waiting for your answer.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "slug": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "description": "The project slug."
+            },
+            "board": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "Board slug; the project's default board when omitted."
+            }
+          },
+          "required": [
+            "slug"
+          ],
+          "additionalProperties": false
+        },
+        "capability": "host"
+      },
+      {
+        "name": "board_rules",
+        "description": "The rules of this board: its transitions with roles, requirements and parameters, the card fields and who may change them, and the lease policy.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "slug": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "description": "The project slug."
+            },
+            "board": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "Board slug; the project's default board when omitted."
+            }
+          },
+          "required": [
+            "slug"
+          ],
+          "additionalProperties": false
+        },
+        "capability": "host"
+      },
+      {
+        "name": "board_members_list",
+        "description": "People and agents of this board, with the stable ids questions are addressed to.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "slug": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "description": "The project slug."
+            },
+            "board": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "Board slug; the project's default board when omitted."
+            }
+          },
+          "required": [
+            "slug"
+          ],
+          "additionalProperties": false
+        },
+        "capability": "host"
+      },
+      {
+        "name": "board_cards_search",
+        "description": "Cards by lane, prio, labels, Questions lane, waiting for you, your leases, unclaimed, ready, archive and text, in board order or newest change first, with a cursor.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "slug": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "description": "The project slug."
+            },
+            "board": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "Board slug; the project's default board when omitted."
+            },
+            "columns": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 50
+            },
+            "prio": {
+              "type": "string",
+              "enum": [
+                "urgent",
+                "normal",
+                "someday"
+              ]
+            },
+            "labels": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "maxItems": 16
+            },
+            "asking": {
+              "type": "boolean",
+              "description": "true: only cards in the Questions lane."
+            },
+            "waiting_for_me": {
+              "type": "boolean"
+            },
+            "mine": {
+              "type": "boolean",
+              "description": "Cards whose live lease you hold."
+            },
+            "unclaimed": {
+              "type": "boolean"
+            },
+            "ready": {
+              "type": "boolean",
+              "description": "All dependencies done."
+            },
+            "archived": {
+              "type": "boolean"
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 200,
+              "description": "Text in title and body fields, or \"#17\"."
+            },
+            "sort": {
+              "type": "string",
+              "enum": [
+                "board",
+                "updated"
+              ]
+            },
+            "cursor": {
+              "type": "string"
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          "required": [
+            "slug"
+          ],
+          "additionalProperties": false
+        },
+        "capability": "host"
+      },
+      {
+        "name": "board_cards_get",
+        "description": "Cards with every field, revision, cycle and lease; include adds allowed actions, questions, evidence, comments, history, lease detail or the original report.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "slug": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "description": "The project slug."
+            },
+            "board": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "Board slug; the project's default board when omitted."
+            },
+            "cards": {
+              "type": "array",
+              "items": {
+                "type": [
+                  "string",
+                  "integer"
+                ],
+                "description": "Card number (17 or \"#17\") or card UUID."
+              },
+              "minItems": 1,
+              "maxItems": 50
+            },
+            "include": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "allowed_actions",
+                  "questions",
+                  "evidence",
+                  "comments",
+                  "history",
+                  "lease",
+                  "original"
+                ]
+              }
+            },
+            "history_cursor": {
+              "type": "string"
+            },
+            "comments_cursor": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "slug",
+            "cards"
+          ],
+          "additionalProperties": false
+        },
+        "capability": "host"
+      },
+      {
+        "name": "board_changes_since",
+        "description": "Board events after a cursor, in commit order with no gaps. Without a cursor it returns no events and the cursor of the current head: keep it, read the cards, then catch up from it.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "slug": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "description": "The project slug."
+            },
+            "cursor": {
+              "type": "string"
+            },
+            "from_beginning": {
+              "type": "boolean"
+            },
+            "card": {
+              "type": [
+                "string",
+                "integer"
+              ],
+              "description": "Card number (17 or \"#17\") or card UUID."
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500
+            }
+          },
+          "required": [
+            "slug"
+          ],
+          "additionalProperties": false
+        },
+        "capability": "host"
+      },
+      {
+        "name": "board_card_create",
+        "description": "Creates a card, in the intake lane unless a lane is named. Returns the card at revision 1. Writes need request_id (8 to 64 of A-Z a-z 0-9 . _ : -, a UUID per intent): retry an uncertain call with the same id to get the stored result (replayed: true); a new intent gets a new id. dry_run: true checks rights, rules and inputs without writing. Errors are structured: code, message, field_errors with next_step, retryable.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "slug": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "description": "The project slug."
+            },
+            "board": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "Board slug; the project's default board when omitted."
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            },
+            "column": {
+              "type": "string"
+            },
+            "prio": {
+              "type": "string",
+              "enum": [
+                "urgent",
+                "normal",
+                "someday"
+              ]
+            },
+            "card_type": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "enum": [
+                "bug",
+                "feature",
+                "improvement",
+                "question"
+              ]
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 32000
+            },
+            "problem": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 8000
+            },
+            "goal": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 8000
+            },
+            "repro_steps": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 8000
+            },
+            "acceptance_criteria": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 8000
+            },
+            "area": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 64
+            },
+            "affected_version": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 100
+            },
+            "labels": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "maxItems": 16
+            },
+            "due_at": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "depends_on": {
+              "type": "array",
+              "items": {
+                "type": [
+                  "string",
+                  "integer"
+                ]
+              },
+              "maxItems": 50
+            },
+            "request_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,64}$",
+              "description": "Idempotency key, unique per intent (a UUID). Retry an uncertain call with the same value."
+            },
+            "dry_run": {
+              "type": "boolean",
+              "description": "Check rights, rules and inputs without writing anything."
+            }
+          },
+          "required": [
+            "request_id",
+            "slug",
+            "title"
+          ],
+          "additionalProperties": false
+        },
+        "capability": "host"
+      },
+      {
+        "name": "board_card_update",
+        "description": "Changes card fields, labels, dependencies, due date or blocked reason. Needs expected_revision and, over MCP, your lease. Changes to a card need expected_revision (the revision you read) and your lease proof {lease_id, generation} from board_claim_acquire. Writes need request_id (8 to 64 of A-Z a-z 0-9 . _ : -, a UUID per intent): retry an uncertain call with the same id to get the stored result (replayed: true); a new intent gets a new id. dry_run: true checks rights, rules and inputs without writing. Errors are structured: code, message, field_errors with next_step, retryable.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "slug": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "description": "The project slug."
+            },
+            "board": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "Board slug; the project's default board when omitted."
+            },
+            "card": {
+              "type": [
+                "string",
+                "integer"
+              ],
+              "description": "Card number (17 or \"#17\") or card UUID."
+            },
+            "expected_revision": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "The card revision you read."
+            },
+            "lease": {
+              "type": "object",
+              "description": "Lease proof from board_claim_acquire.",
+              "properties": {
+                "lease_id": {
+                  "type": "string"
+                },
+                "generation": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "required": [
+                "lease_id",
+                "generation"
+              ],
+              "additionalProperties": false
+            },
+            "patch": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 300
+                },
+                "description": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 32000
+                },
+                "problem": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 8000
+                },
+                "goal": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 8000
+                },
+                "solution": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 8000
+                },
+                "repro_steps": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 8000
+                },
+                "acceptance_criteria": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 8000
+                },
+                "card_type": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "bug",
+                    "feature",
+                    "improvement",
+                    "question"
+                  ]
+                },
+                "prio": {
+                  "type": "string",
+                  "enum": [
+                    "urgent",
+                    "normal",
+                    "someday"
+                  ]
+                },
+                "area": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 64
+                },
+                "affected_version": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 100
+                },
+                "fixed_in": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 100
+                },
+                "refs": {
+                  "type": "array",
+                  "maxItems": 50,
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "commit",
+                          "pr",
+                          "deploy",
+                          "build",
+                          "file",
+                          "transfer",
+                          "other"
+                        ]
+                      },
+                      "ref": {
+                        "type": "string",
+                        "maxLength": 255
+                      },
+                      "label": {
+                        "type": "string",
+                        "maxLength": 255
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "ref"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "manual_affected": {
+                  "type": "string",
+                  "enum": [
+                    "unknown",
+                    "no",
+                    "yes"
+                  ]
+                },
+                "manual_topics": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "maxItems": 16
+                },
+                "manual_note": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 8000
+                },
+                "labels": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "maxItems": 16
+                },
+                "labels_add": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "maxItems": 16
+                },
+                "labels_remove": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "maxItems": 16
+                },
+                "depends_on": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": [
+                      "string",
+                      "integer"
+                    ]
+                  },
+                  "maxItems": 50
+                },
+                "due_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "RFC3339 instant, or null to clear."
+                },
+                "blocked_reason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 500
+                }
+              },
+              "additionalProperties": false
+            },
+            "request_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,64}$",
+              "description": "Idempotency key, unique per intent (a UUID). Retry an uncertain call with the same value."
+            },
+            "dry_run": {
+              "type": "boolean",
+              "description": "Check rights, rules and inputs without writing anything."
+            }
+          },
+          "required": [
+            "request_id",
+            "slug",
+            "card",
+            "expected_revision",
+            "patch"
+          ],
+          "additionalProperties": false
+        },
+        "capability": "host"
+      },
+      {
+        "name": "board_card_transition",
+        "description": "Moves a card to a lane (or next, archive, restore) under the board template, optionally with a patch applied first in the same revision. items[] moves up to 25 cards atomically. Changes to a card need expected_revision (the revision you read) and your lease proof {lease_id, generation} from board_claim_acquire. Writes need request_id (8 to 64 of A-Z a-z 0-9 . _ : -, a UUID per intent): retry an uncertain call with the same id to get the stored result (replayed: true); a new intent gets a new id. dry_run: true checks rights, rules and inputs without writing. Errors are structured: code, message, field_errors with next_step, retryable.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "slug": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "description": "The project slug."
+            },
+            "board": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "Board slug; the project's default board when omitted."
+            },
+            "card": {
+              "type": [
+                "string",
+                "integer"
+              ],
+              "description": "Card number (17 or \"#17\") or card UUID."
+            },
+            "expected_revision": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "The card revision you read."
+            },
+            "lease": {
+              "type": "object",
+              "description": "Lease proof from board_claim_acquire.",
+              "properties": {
+                "lease_id": {
+                  "type": "string"
+                },
+                "generation": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "required": [
+                "lease_id",
+                "generation"
+              ],
+              "additionalProperties": false
+            },
+            "to": {
+              "type": "string",
+              "description": "A lane key, \"next\", \"archive\" or \"restore\"."
+            },
+            "params": {
+              "type": "object",
+              "properties": {
+                "production_confirmed": {
+                  "type": "boolean"
+                },
+                "release_version": {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                "feedback": {
+                  "type": "string",
+                  "maxLength": 50000
+                },
+                "finding": {
+                  "type": "string",
+                  "maxLength": 50000
+                },
+                "reason": {
+                  "type": "string",
+                  "maxLength": 500
+                },
+                "note": {
+                  "type": "string",
+                  "maxLength": 50000
+                }
+              },
+              "additionalProperties": false
+            },
+            "patch": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 300
+                },
+                "description": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 32000
+                },
+                "problem": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 8000
+                },
+                "goal": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 8000
+                },
+                "solution": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 8000
+                },
+                "repro_steps": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 8000
+                },
+                "acceptance_criteria": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 8000
+                },
+                "card_type": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "bug",
+                    "feature",
+                    "improvement",
+                    "question"
+                  ]
+                },
+                "prio": {
+                  "type": "string",
+                  "enum": [
+                    "urgent",
+                    "normal",
+                    "someday"
+                  ]
+                },
+                "area": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 64
+                },
+                "affected_version": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 100
+                },
+                "fixed_in": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 100
+                },
+                "refs": {
+                  "type": "array",
+                  "maxItems": 50,
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "commit",
+                          "pr",
+                          "deploy",
+                          "build",
+                          "file",
+                          "transfer",
+                          "other"
+                        ]
+                      },
+                      "ref": {
+                        "type": "string",
+                        "maxLength": 255
+                      },
+                      "label": {
+                        "type": "string",
+                        "maxLength": 255
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "ref"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "manual_affected": {
+                  "type": "string",
+                  "enum": [
+                    "unknown",
+                    "no",
+                    "yes"
+                  ]
+                },
+                "manual_topics": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "maxItems": 16
+                },
+                "manual_note": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 8000
+                },
+                "labels": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "maxItems": 16
+                },
+                "labels_add": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "maxItems": 16
+                },
+                "labels_remove": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "maxItems": 16
+                },
+                "depends_on": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": [
+                      "string",
+                      "integer"
+                    ]
+                  },
+                  "maxItems": 50
+                },
+                "due_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "RFC3339 instant, or null to clear."
+                },
+                "blocked_reason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 500
+                }
+              },
+              "additionalProperties": false
+            },
+            "correction": {
+              "type": "boolean"
+            },
+            "items": {
+              "type": "array",
+              "maxItems": 25,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "card": {
+                    "type": [
+                      "string",
+                      "integer"
+                    ],
+                    "description": "Card number (17 or \"#17\") or card UUID."
+                  },
+                  "expected_revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "The card revision you read."
+                  },
+                  "lease": {
+                    "type": "object",
+                    "description": "Lease proof from board_claim_acquire.",
+                    "properties": {
+                      "lease_id": {
+                        "type": "string"
+                      },
+                      "generation": {
+                        "type": "integer",
+                        "minimum": 1
+                      }
+                    },
+                    "required": [
+                      "lease_id",
+                      "generation"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "to": {
+                    "type": "string"
+                  },
+                  "params": {
+                    "type": "object"
+                  },
+                  "patch": {
+                    "type": "object",
+                    "properties": {
+                      "title": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 300
+                      },
+                      "description": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 32000
+                      },
+                      "problem": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 8000
+                      },
+                      "goal": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 8000
+                      },
+                      "solution": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 8000
+                      },
+                      "repro_steps": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 8000
+                      },
+                      "acceptance_criteria": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 8000
+                      },
+                      "card_type": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "enum": [
+                          "bug",
+                          "feature",
+                          "improvement",
+                          "question"
+                        ]
+                      },
+                      "prio": {
+                        "type": "string",
+                        "enum": [
+                          "urgent",
+                          "normal",
+                          "someday"
+                        ]
+                      },
+                      "area": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 64
+                      },
+                      "affected_version": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 100
+                      },
+                      "fixed_in": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 100
+                      },
+                      "refs": {
+                        "type": "array",
+                        "maxItems": 50,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "commit",
+                                "pr",
+                                "deploy",
+                                "build",
+                                "file",
+                                "transfer",
+                                "other"
+                              ]
+                            },
+                            "ref": {
+                              "type": "string",
+                              "maxLength": 255
+                            },
+                            "label": {
+                              "type": "string",
+                              "maxLength": 255
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "ref"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "manual_affected": {
+                        "type": "string",
+                        "enum": [
+                          "unknown",
+                          "no",
+                          "yes"
+                        ]
+                      },
+                      "manual_topics": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "maxLength": 64
+                        },
+                        "maxItems": 16
+                      },
+                      "manual_note": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 8000
+                      },
+                      "labels": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "maxLength": 64
+                        },
+                        "maxItems": 16
+                      },
+                      "labels_add": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "maxLength": 64
+                        },
+                        "maxItems": 16
+                      },
+                      "labels_remove": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "maxLength": 64
+                        },
+                        "maxItems": 16
+                      },
+                      "depends_on": {
+                        "type": [
+                          "array",
+                          "null"
+                        ],
+                        "items": {
+                          "type": [
+                            "string",
+                            "integer"
+                          ]
+                        },
+                        "maxItems": 50
+                      },
+                      "due_at": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "description": "RFC3339 instant, or null to clear."
+                      },
+                      "blocked_reason": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 500
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "correction": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "card",
+                  "expected_revision",
+                  "to"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "request_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,64}$",
+              "description": "Idempotency key, unique per intent (a UUID). Retry an uncertain call with the same value."
+            },
+            "dry_run": {
+              "type": "boolean",
+              "description": "Check rights, rules and inputs without writing anything."
+            }
+          },
+          "required": [
+            "request_id",
+            "slug"
+          ],
+          "additionalProperties": false
+        },
+        "capability": "host"
+      },
+      {
+        "name": "board_card_reorder",
+        "description": "Places a card before or after another card of its lane, or at its end. items[] reorders up to 25 cards atomically. Changes to a card need expected_revision (the revision you read) and your lease proof {lease_id, generation} from board_claim_acquire. Writes need request_id (8 to 64 of A-Z a-z 0-9 . _ : -, a UUID per intent): retry an uncertain call with the same id to get the stored result (replayed: true); a new intent gets a new id. dry_run: true checks rights, rules and inputs without writing. Errors are structured: code, message, field_errors with next_step, retryable.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "slug": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "description": "The project slug."
+            },
+            "board": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "Board slug; the project's default board when omitted."
+            },
+            "card": {
+              "type": [
+                "string",
+                "integer"
+              ],
+              "description": "Card number (17 or \"#17\") or card UUID."
+            },
+            "expected_revision": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "The card revision you read."
+            },
+            "lease": {
+              "type": "object",
+              "description": "Lease proof from board_claim_acquire.",
+              "properties": {
+                "lease_id": {
+                  "type": "string"
+                },
+                "generation": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "required": [
+                "lease_id",
+                "generation"
+              ],
+              "additionalProperties": false
+            },
+            "before": {
+              "type": [
+                "string",
+                "integer"
+              ],
+              "description": "Card number (17 or \"#17\") or card UUID."
+            },
+            "after": {
+              "type": [
+                "string",
+                "integer"
+              ],
+              "description": "Card number (17 or \"#17\") or card UUID."
+            },
+            "column": {
+              "type": "string"
+            },
+            "items": {
+              "type": "array",
+              "maxItems": 25,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "card": {
+                    "type": [
+                      "string",
+                      "integer"
+                    ],
+                    "description": "Card number (17 or \"#17\") or card UUID."
+                  },
+                  "expected_revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "The card revision you read."
+                  },
+                  "lease": {
+                    "type": "object",
+                    "description": "Lease proof from board_claim_acquire.",
+                    "properties": {
+                      "lease_id": {
+                        "type": "string"
+                      },
+                      "generation": {
+                        "type": "integer",
+                        "minimum": 1
+                      }
+                    },
+                    "required": [
+                      "lease_id",
+                      "generation"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "before": {
+                    "type": [
+                      "string",
+                      "integer"
+                    ],
+                    "description": "Card number (17 or \"#17\") or card UUID."
+                  },
+                  "after": {
+                    "type": [
+                      "string",
+                      "integer"
+                    ],
+                    "description": "Card number (17 or \"#17\") or card UUID."
+                  },
+                  "column": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "card",
+                  "expected_revision"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "request_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,64}$",
+              "description": "Idempotency key, unique per intent (a UUID). Retry an uncertain call with the same value."
+            },
+            "dry_run": {
+              "type": "boolean",
+              "description": "Check rights, rules and inputs without writing anything."
+            }
+          },
+          "required": [
+            "request_id",
+            "slug"
+          ],
+          "additionalProperties": false
+        },
+        "capability": "host"
+      },
+      {
+        "name": "board_evidence_add",
+        "description": "Records evidence on the current version of the card. verification: what was actually checked, with result (not_checked, passed, failed, not_applicable) and verification_kind. decision: a decision and its reason. qa (evidence boards, QA lane): the QA result, passed or failed, before qa_passed or qa_failed. test_note (evidence boards, To test lane): feedback that moves nothing; it needs no lease and no expected_revision. Acceptance is not evidence you add here: it is the accept transition, and an agent recording it must quote the customer feedback that actually exists in params.note; a console user who accepts on their own behalf is the customer. Changes to a card need expected_revision (the revision you read) and your lease proof {lease_id, generation} from board_claim_acquire. Writes need request_id (8 to 64 of A-Z a-z 0-9 . _ : -, a UUID per intent): retry an uncertain call with the same id to get the stored result (replayed: true); a new intent gets a new id. dry_run: true checks rights, rules and inputs without writing. Errors are structured: code, message, field_errors with next_step, retryable.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "slug": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "description": "The project slug."
+            },
+            "board": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "Board slug; the project's default board when omitted."
+            },
+            "card": {
+              "type": [
+                "string",
+                "integer"
+              ],
+              "description": "Card number (17 or \"#17\") or card UUID."
+            },
+            "expected_revision": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "The card revision you read."
+            },
+            "lease": {
+              "type": "object",
+              "description": "Lease proof from board_claim_acquire.",
+              "properties": {
+                "lease_id": {
+                  "type": "string"
+                },
+                "generation": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "required": [
+                "lease_id",
+                "generation"
+              ],
+              "additionalProperties": false
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "verification",
+                "decision",
+                "qa",
+                "test_note"
+              ]
+            },
+            "result": {
+              "type": "string"
+            },
+            "verification_kind": {
+              "type": "string",
+              "enum": [
+                "automated",
+                "manual",
+                "device",
+                "review",
+                "other"
+              ]
+            },
+            "checked_ref": {
+              "type": "string",
+              "maxLength": 255
+            },
+            "body": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 50000
+            },
+            "question_id": {
+              "type": "string"
+            },
+            "message_id": {
+              "type": "string"
+            },
+            "request_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,64}$",
+              "description": "Idempotency key, unique per intent (a UUID). Retry an uncertain call with the same value."
+            },
+            "dry_run": {
+              "type": "boolean",
+              "description": "Check rights, rules and inputs without writing anything."
+            }
+          },
+          "required": [
+            "request_id",
+            "slug",
+            "card",
+            "kind",
+            "body"
+          ],
+          "additionalProperties": false
+        },
+        "capability": "host"
+      },
+      {
+        "name": "board_claim_acquire",
+        "description": "Takes the lease on a card (or up to 25 cards in items[], all or none). Returns the proof {lease_id, generation} every card change needs; claim_busy names the holder. Writes need request_id (8 to 64 of A-Z a-z 0-9 . _ : -, a UUID per intent): retry an uncertain call with the same id to get the stored result (replayed: true); a new intent gets a new id. dry_run: true checks rights, rules and inputs without writing. Errors are structured: code, message, field_errors with next_step, retryable.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "slug": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "description": "The project slug."
+            },
+            "board": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "Board slug; the project's default board when omitted."
+            },
+            "card": {
+              "type": [
+                "string",
+                "integer"
+              ],
+              "description": "Card number (17 or \"#17\") or card UUID."
+            },
+            "items": {
+              "type": "array",
+              "maxItems": 25,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "card": {
+                    "type": [
+                      "string",
+                      "integer"
+                    ],
+                    "description": "Card number (17 or \"#17\") or card UUID."
+                  }
+                },
+                "required": [
+                  "card"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "ttl_seconds": {
+              "type": "integer",
+              "minimum": 60,
+              "maximum": 86400,
+              "description": "Lease lifetime in seconds; the board default when omitted."
+            },
+            "role": {
+              "type": "string",
+              "enum": [
+                "plan",
+                "code",
+                "review",
+                "verify",
+                "ops"
+              ]
+            },
+            "worktree_path": {
+              "type": "string",
+              "maxLength": 1024
+            },
+            "note": {
+              "type": "string",
+              "maxLength": 1000
+            },
+            "request_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,64}$",
+              "description": "Idempotency key, unique per intent (a UUID). Retry an uncertain call with the same value."
+            },
+            "dry_run": {
+              "type": "boolean",
+              "description": "Check rights, rules and inputs without writing anything."
+            }
+          },
+          "required": [
+            "request_id",
+            "slug"
+          ],
+          "additionalProperties": false
+        },
+        "capability": "host"
+      },
+      {
+        "name": "board_claim_renew",
+        "description": "Extends your lease. A heartbeat: no event, no card revision. A connection-bound lease needs no renewal while you are attached. Writes need request_id (8 to 64 of A-Z a-z 0-9 . _ : -, a UUID per intent): retry an uncertain call with the same id to get the stored result (replayed: true); a new intent gets a new id. dry_run: true checks rights, rules and inputs without writing. Errors are structured: code, message, field_errors with next_step, retryable.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "slug": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "description": "The project slug."
+            },
+            "board": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "Board slug; the project's default board when omitted."
+            },
+            "card": {
+              "type": [
+                "string",
+                "integer"
+              ],
+              "description": "Card number (17 or \"#17\") or card UUID."
+            },
+            "lease": {
+              "type": "object",
+              "description": "Lease proof from board_claim_acquire.",
+              "properties": {
+                "lease_id": {
+                  "type": "string"
+                },
+                "generation": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "required": [
+                "lease_id",
+                "generation"
+              ],
+              "additionalProperties": false
+            },
+            "ttl_seconds": {
+              "type": "integer",
+              "minimum": 60,
+              "maximum": 86400,
+              "description": "Lease lifetime in seconds; the board default when omitted."
+            },
+            "request_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,64}$",
+              "description": "Idempotency key, unique per intent (a UUID). Retry an uncertain call with the same value."
+            },
+            "dry_run": {
+              "type": "boolean",
+              "description": "Check rights, rules and inputs without writing anything."
+            }
+          },
+          "required": [
+            "request_id",
+            "slug",
+            "card",
+            "lease"
+          ],
+          "additionalProperties": false
+        },
+        "capability": "host"
+      },
+      {
+        "name": "board_claim_release",
+        "description": "Releases your lease. On a free board advance moves the card first: next (the lane's default next lane), done (the terminal lane), blocked (the blocked lane, note becomes the blocked reason) or a lane key. Writes need request_id (8 to 64 of A-Z a-z 0-9 . _ : -, a UUID per intent): retry an uncertain call with the same id to get the stored result (replayed: true); a new intent gets a new id. dry_run: true checks rights, rules and inputs without writing. Errors are structured: code, message, field_errors with next_step, retryable.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "slug": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "description": "The project slug."
+            },
+            "board": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "Board slug; the project's default board when omitted."
+            },
+            "card": {
+              "type": [
+                "string",
+                "integer"
+              ],
+              "description": "Card number (17 or \"#17\") or card UUID."
+            },
+            "lease": {
+              "type": "object",
+              "description": "Lease proof from board_claim_acquire.",
+              "properties": {
+                "lease_id": {
+                  "type": "string"
+                },
+                "generation": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "required": [
+                "lease_id",
+                "generation"
+              ],
+              "additionalProperties": false
+            },
+            "advance": {
+              "type": "string"
+            },
+            "note": {
+              "type": "string",
+              "maxLength": 500
+            },
+            "request_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,64}$",
+              "description": "Idempotency key, unique per intent (a UUID). Retry an uncertain call with the same value."
+            },
+            "dry_run": {
+              "type": "boolean",
+              "description": "Check rights, rules and inputs without writing anything."
+            }
+          },
+          "required": [
+            "request_id",
+            "slug",
+            "card",
+            "lease"
+          ],
+          "additionalProperties": false
+        },
+        "capability": "host"
+      },
+      {
+        "name": "board_claim_takeover",
+        "description": "Breaks or takes another holder's lease, naming the generation you observed and a reason. Managers may take any lease; agents only one whose holder is disconnected. Writes need request_id (8 to 64 of A-Z a-z 0-9 . _ : -, a UUID per intent): retry an uncertain call with the same id to get the stored result (replayed: true); a new intent gets a new id. dry_run: true checks rights, rules and inputs without writing. Errors are structured: code, message, field_errors with next_step, retryable.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "slug": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "description": "The project slug."
+            },
+            "board": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "Board slug; the project's default board when omitted."
+            },
+            "card": {
+              "type": [
+                "string",
+                "integer"
+              ],
+              "description": "Card number (17 or \"#17\") or card UUID."
+            },
+            "observed_generation": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "break",
+                "take"
+              ]
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            },
+            "ttl_seconds": {
+              "type": "integer",
+              "minimum": 60,
+              "maximum": 86400,
+              "description": "Lease lifetime in seconds; the board default when omitted."
+            },
+            "role": {
+              "type": "string",
+              "enum": [
+                "plan",
+                "code",
+                "review",
+                "verify",
+                "ops"
+              ]
+            },
+            "request_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,64}$",
+              "description": "Idempotency key, unique per intent (a UUID). Retry an uncertain call with the same value."
+            },
+            "dry_run": {
+              "type": "boolean",
+              "description": "Check rights, rules and inputs without writing anything."
+            }
+          },
+          "required": [
+            "request_id",
+            "slug",
+            "card",
+            "observed_generation",
+            "mode",
+            "reason"
+          ],
+          "additionalProperties": false
+        },
+        "capability": "host"
+      },
+      {
+        "name": "board_comment_add",
+        "description": "Adds a comment to a card. Needs no lease and does not change the card revision. Writes need request_id (8 to 64 of A-Z a-z 0-9 . _ : -, a UUID per intent): retry an uncertain call with the same id to get the stored result (replayed: true); a new intent gets a new id. dry_run: true checks rights, rules and inputs without writing. Errors are structured: code, message, field_errors with next_step, retryable.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "slug": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "description": "The project slug."
+            },
+            "board": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "Board slug; the project's default board when omitted."
+            },
+            "card": {
+              "type": [
+                "string",
+                "integer"
+              ],
+              "description": "Card number (17 or \"#17\") or card UUID."
+            },
+            "body": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 50000
+            },
+            "request_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,64}$",
+              "description": "Idempotency key, unique per intent (a UUID). Retry an uncertain call with the same value."
+            },
+            "dry_run": {
+              "type": "boolean",
+              "description": "Check rights, rules and inputs without writing anything."
+            }
+          },
+          "required": [
+            "request_id",
+            "slug",
+            "card",
+            "body"
+          ],
+          "additionalProperties": false
+        },
+        "capability": "host"
+      },
+      {
+        "name": "board_comment_edit",
+        "description": "Corrects your own comment; the previous text stays in the history. Writes need request_id (8 to 64 of A-Z a-z 0-9 . _ : -, a UUID per intent): retry an uncertain call with the same id to get the stored result (replayed: true); a new intent gets a new id. dry_run: true checks rights, rules and inputs without writing. Errors are structured: code, message, field_errors with next_step, retryable.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "slug": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "description": "The project slug."
+            },
+            "board": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "Board slug; the project's default board when omitted."
+            },
+            "comment_id": {
+              "type": "string"
+            },
+            "body": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 50000
+            },
+            "expected_revision": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "The card revision you read."
+            },
+            "request_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,64}$",
+              "description": "Idempotency key, unique per intent (a UUID). Retry an uncertain call with the same value."
+            },
+            "dry_run": {
+              "type": "boolean",
+              "description": "Check rights, rules and inputs without writing anything."
+            }
+          },
+          "required": [
+            "request_id",
+            "slug",
+            "comment_id",
+            "body",
+            "expected_revision"
+          ],
+          "additionalProperties": false
+        },
+        "capability": "host"
+      },
+      {
+        "name": "questions_list",
+        "description": "Question threads with recipient states, pending ids, outcome and the full messages with their handling. Filter by project, card, subject, batch, state or one question id. Reading marks nothing.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "slug": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "description": "The project slug."
+            },
+            "board": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "Board slug; the project's default board when omitted."
+            },
+            "card": {
+              "type": [
+                "string",
+                "integer"
+              ],
+              "description": "Card number (17 or \"#17\") or card UUID."
+            },
+            "question_id": {
+              "type": "string",
+              "description": "The question id."
+            },
+            "subject_kind": {
+              "type": "string",
+              "maxLength": 16
+            },
+            "subject_id": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "batch_key": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{1,64}$"
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "open",
+                "closed"
+              ]
+            },
+            "cursor": {
+              "type": "string"
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          "additionalProperties": false
+        },
+        "capability": "host"
+      },
+      {
+        "name": "inbox_get",
+        "description": "Your inbox: questions waiting for your answer, decisions addressed to you, new answers to your questions, and your open questions, with counts. A pure read: it marks nothing.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "slug": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "description": "The project slug."
+            },
+            "include_done": {
+              "type": "boolean"
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          },
+          "additionalProperties": false
+        },
+        "capability": "host"
+      },
+      {
+        "name": "question_ask",
+        "description": "Asks people or agents a question about a card or the project (or a registered subject such as a plan decision). The card keeps its lane; it shows in the Questions lane until every recipient answered or the question is closed. A decision offers choices, optionally with a recommendation, and questions asked together share a batch_key. Writes need request_id (8 to 64 of A-Z a-z 0-9 . _ : -, a UUID per intent): retry an uncertain call with the same id to get the stored result (replayed: true); a new intent gets a new id. dry_run: true checks rights, rules and inputs without writing. Errors are structured: code, message, field_errors with next_step, retryable.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "slug": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "description": "The project slug."
+            },
+            "board": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "Board slug; the project's default board when omitted."
+            },
+            "card": {
+              "type": [
+                "string",
+                "integer"
+              ],
+              "description": "Card number (17 or \"#17\") or card UUID."
+            },
+            "subject_kind": {
+              "type": "string",
+              "maxLength": 16,
+              "description": "card (with card), project (the default without card), or a registered kind."
+            },
+            "subject_id": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "body": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 50000
+            },
+            "recipient_ids": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 191
+              },
+              "minItems": 1,
+              "maxItems": 20,
+              "description": "Stable principal ids from board_members_list: agent:<uuid> or admin:<id>."
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "question",
+                "decision"
+              ]
+            },
+            "answer_mode": {
+              "type": "string",
+              "enum": [
+                "text",
+                "choice",
+                "choice_or_text"
+              ]
+            },
+            "choices": {
+              "type": "array",
+              "maxItems": 20,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9._:-]{1,64}$"
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 255
+                  }
+                },
+                "required": [
+                  "id",
+                  "label"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "recommended_choice_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{1,64}$"
+            },
+            "recommended_reason": {
+              "type": "string",
+              "maxLength": 1000
+            },
+            "batch_key": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{1,64}$"
+            },
+            "batch_title": {
+              "type": "string",
+              "maxLength": 255
+            },
+            "request_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,64}$",
+              "description": "Idempotency key, unique per intent (a UUID). Retry an uncertain call with the same value."
+            },
+            "dry_run": {
+              "type": "boolean",
+              "description": "Check rights, rules and inputs without writing anything."
+            }
+          },
+          "required": [
+            "request_id",
+            "slug",
+            "body",
+            "recipient_ids"
+          ],
+          "additionalProperties": false
+        },
+        "capability": "host"
+      },
+      {
+        "name": "question_reply",
+        "description": "Answers a question addressed to you (text, a choice, or both, by its answer mode); only your own pending state is satisfied. Anyone else allowed in the thread posts a reply that satisfies nobody. expected_revision refuses the answer if the question changed since you read it. Writes need request_id (8 to 64 of A-Z a-z 0-9 . _ : -, a UUID per intent): retry an uncertain call with the same id to get the stored result (replayed: true); a new intent gets a new id. dry_run: true checks rights, rules and inputs without writing. Errors are structured: code, message, field_errors with next_step, retryable.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "question_id": {
+              "type": "string",
+              "description": "The question id."
+            },
+            "body": {
+              "type": "string",
+              "maxLength": 50000
+            },
+            "choice_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{1,64}$"
+            },
+            "expected_revision": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "request_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,64}$",
+              "description": "Idempotency key, unique per intent (a UUID). Retry an uncertain call with the same value."
+            },
+            "dry_run": {
+              "type": "boolean",
+              "description": "Check rights, rules and inputs without writing anything."
+            }
+          },
+          "required": [
+            "request_id",
+            "question_id"
+          ],
+          "additionalProperties": false
+        },
+        "capability": "host"
+      },
+      {
+        "name": "question_followup",
+        "description": "Asks again in the thread. Only the named recipients become pending (again); a closed question reopens unless it was decided. Writes need request_id (8 to 64 of A-Z a-z 0-9 . _ : -, a UUID per intent): retry an uncertain call with the same id to get the stored result (replayed: true); a new intent gets a new id. dry_run: true checks rights, rules and inputs without writing. Errors are structured: code, message, field_errors with next_step, retryable.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "question_id": {
+              "type": "string",
+              "description": "The question id."
+            },
+            "body": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 50000
+            },
+            "recipient_ids": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 191
+              },
+              "minItems": 1,
+              "maxItems": 20,
+              "description": "Stable principal ids from board_members_list: agent:<uuid> or admin:<id>."
+            },
+            "request_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,64}$",
+              "description": "Idempotency key, unique per intent (a UUID). Retry an uncertain call with the same value."
+            },
+            "dry_run": {
+              "type": "boolean",
+              "description": "Check rights, rules and inputs without writing anything."
+            }
+          },
+          "required": [
+            "request_id",
+            "question_id",
+            "body",
+            "recipient_ids"
+          ],
+          "additionalProperties": false
+        },
+        "capability": "host"
+      },
+      {
+        "name": "question_close",
+        "description": "Closes the question; recipients still pending are released without an answer. With decision {choice_id?, text, rationale}, the author records that they decided it themselves (outcome decided). Writes need request_id (8 to 64 of A-Z a-z 0-9 . _ : -, a UUID per intent): retry an uncertain call with the same id to get the stored result (replayed: true); a new intent gets a new id. dry_run: true checks rights, rules and inputs without writing. Errors are structured: code, message, field_errors with next_step, retryable.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "question_id": {
+              "type": "string",
+              "description": "The question id."
+            },
+            "note": {
+              "type": "string",
+              "maxLength": 1000
+            },
+            "decision": {
+              "type": "object",
+              "properties": {
+                "choice_id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9._:-]{1,64}$"
+                },
+                "text": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1000
+                },
+                "rationale": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                }
+              },
+              "required": [
+                "text",
+                "rationale"
+              ],
+              "additionalProperties": false
+            },
+            "request_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,64}$",
+              "description": "Idempotency key, unique per intent (a UUID). Retry an uncertain call with the same value."
+            },
+            "dry_run": {
+              "type": "boolean",
+              "description": "Check rights, rules and inputs without writing anything."
+            }
+          },
+          "required": [
+            "request_id",
+            "question_id"
+          ],
+          "additionalProperties": false
+        },
+        "capability": "host"
+      },
+      {
+        "name": "question_message_edit",
+        "description": "Corrects your own question, answer, reply or follow-up. A corrected answer loses its recorded handling and shows as new to the author again. Writes need request_id (8 to 64 of A-Z a-z 0-9 . _ : -, a UUID per intent): retry an uncertain call with the same id to get the stored result (replayed: true); a new intent gets a new id. dry_run: true checks rights, rules and inputs without writing. Errors are structured: code, message, field_errors with next_step, retryable.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "message_id": {
+              "type": "string"
+            },
+            "body": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 50000
+            },
+            "expected_revision": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "request_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,64}$",
+              "description": "Idempotency key, unique per intent (a UUID). Retry an uncertain call with the same value."
+            },
+            "dry_run": {
+              "type": "boolean",
+              "description": "Check rights, rules and inputs without writing anything."
+            }
+          },
+          "required": [
+            "request_id",
+            "message_id",
+            "body",
+            "expected_revision"
+          ],
+          "additionalProperties": false
+        },
+        "capability": "host"
+      },
+      {
+        "name": "inbox_record_handling",
+        "description": "After evaluating an answer to your question, record every point: in_progress, resolved, waiting_on_other (link a later follow-up in this thread) or needs_author_decision (who must decide). An open decision cannot be replaced; resolved points hide the answer from your new answers. Writes need request_id (8 to 64 of A-Z a-z 0-9 . _ : -, a UUID per intent): retry an uncertain call with the same id to get the stored result (replayed: true); a new intent gets a new id. dry_run: true checks rights, rules and inputs without writing. Errors are structured: code, message, field_errors with next_step, retryable.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "message_id": {
+              "type": "string"
+            },
+            "expected_message_revision": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "expected_handling_revision": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "points": {
+              "type": "array",
+              "maxItems": 30,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9._:-]{1,64}$"
+                  },
+                  "summary": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "in_progress",
+                      "resolved",
+                      "waiting_on_other",
+                      "needs_author_decision"
+                    ]
+                  },
+                  "followup_message_id": {
+                    "type": "string"
+                  },
+                  "assignee_id": {
+                    "type": "string",
+                    "maxLength": 191
+                  }
+                },
+                "required": [
+                  "id",
+                  "summary",
+                  "status"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "request_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,64}$",
+              "description": "Idempotency key, unique per intent (a UUID). Retry an uncertain call with the same value."
+            },
+            "dry_run": {
+              "type": "boolean",
+              "description": "Check rights, rules and inputs without writing anything."
+            }
+          },
+          "required": [
+            "request_id",
+            "message_id",
+            "expected_message_revision",
+            "expected_handling_revision",
+            "points"
+          ],
+          "additionalProperties": false
+        },
+        "capability": "host"
+      },
+      {
+        "name": "inbox_answer_decision",
+        "description": "Decides an open needs_author_decision point addressed to you. Writes need request_id (8 to 64 of A-Z a-z 0-9 . _ : -, a UUID per intent): retry an uncertain call with the same id to get the stored result (replayed: true); a new intent gets a new id. dry_run: true checks rights, rules and inputs without writing. Errors are structured: code, message, field_errors with next_step, retryable.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "message_id": {
+              "type": "string"
+            },
+            "point_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{1,64}$"
+            },
+            "answer": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4000
+            },
+            "expected_message_revision": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "expected_handling_revision": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "request_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,64}$",
+              "description": "Idempotency key, unique per intent (a UUID). Retry an uncertain call with the same value."
+            },
+            "dry_run": {
+              "type": "boolean",
+              "description": "Check rights, rules and inputs without writing anything."
+            }
+          },
+          "required": [
+            "request_id",
+            "message_id",
+            "point_id",
+            "answer",
+            "expected_message_revision",
+            "expected_handling_revision"
+          ],
+          "additionalProperties": false
+        },
+        "capability": "host"
+      },
+      {
         "name": "project_board_list",
-        "description": "See the work and who holds it. Call this FIRST — every argument is optional, so it answers before you know anything: the compact fleet directory gives project, board_slug, column keys and counts, and your own claims. Pass `slug` for the detailed cards, and holders of one project. A card filter also returns detailed boards across projects. Filter with `column`, `role`, `mine` or `unclaimed`. Pass `worktree_path` and `username` so your own claims are recognised as yours. Listing never changes a claim. `your_claims` is what you currently hold anywhere on that board. Never fails when the module is off: it answers `status: \"disabled\"` so you can tell that apart from a board with nothing on it.",
+        "description": "Deprecated: use board_get and board_cards_search. See the work and who holds it. Every argument is optional: the compact fleet directory gives project, board_slug, column keys and counts, and your own claims. Pass `slug` for the detailed cards and holders of one project. Filter with `column`, `role`, `mine` or `unclaimed`. Listing never changes a claim. Never fails when the module is off: it answers `status: \"disabled\"`.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -2231,7 +4637,7 @@
       },
       {
         "name": "project_card_create",
-        "description": "Put a new piece of work on the board. Without `column` it lands in the intake lane, which is where work waits to be picked up. `role` records who you think should do it and is advice, not an assignment — claiming is what actually takes a card. Use `priority` to sort a lane (higher first) and `labels` to group. `due_at` is an RFC3339 instant, and `depends_on` takes the card numbers this one waits on: a card whose dependencies are unfinished comes back `ready: false` with `waiting_on`, and claiming it still works but says so.",
+        "description": "Deprecated: use board_card_create. Put a new piece of work on the board, in the intake lane unless `column` names another. `labels` group cards; `due_at` is an RFC3339 instant and `depends_on` the card numbers this one waits on. `role` and `priority` are accepted and not stored: the board orders lanes by prio and position.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -2289,7 +4695,7 @@
       },
       {
         "name": "project_card_claim",
-        "description": "Take a card before you start working on it, declaring the role you are working in. `card` accepts the short number or the card id. Pass `worktree_path` and `username`: they bind the claim to your agent session. A claim does not expire: it stays yours while your connection is down and after your session ends, until you release it or an operator frees it. With an authenticated native session, `worktree_path` must be that session's bound location — the `git_root` or `cwd` last set by `agent_context_update`, else the launch directory — and `username`/`engine` its own; a difference is refused as `card_identity_mismatch` naming the differing `fields`. Pass `client_request_id` and a retry returns your original claim instead of reading as a second contender. If somebody else holds it you get `claimed: false` with their name and host — that is the board declining to record the claim, not stopping you: nothing prevents you working on it, but unclaimed work is invisible to every other agent.",
+        "description": "Deprecated: use board_claim_acquire. Take a card before you work on it, declaring your role. Needs an authenticated agent session (cxx with Agent Messaging on). The claim is a lease bound to this session: it stays yours while you are connected and lapses one grace period (default an hour) after you disconnect. Release it when you stop. Pass `client_request_id` and a retry returns your original claim. If somebody else holds the card you get `claimed: false` with their name and host, and the card refuses your changes until it is free.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -2339,7 +4745,7 @@
       },
       {
         "name": "project_card_move",
-        "description": "Move a card to another column, naming it by column key or title. This never refuses: moving into a lane your role does not match, or past a WIP limit, still moves the card and comes back with an `advisories` list saying so, which is also recorded. Moving into the terminal lane releases your claim, because a card nobody is working on should not stay claimed. Prefer `project_card_release` when you are finishing a step — it advances the card for you.",
+        "description": "Deprecated: use board_card_transition. Move a card to another column by key or title. On a free board any lane is allowed; a role or WIP mismatch moves the card and comes back as `advisories`. A card somebody else holds answers `claimed: false` with the holder. Moving into the terminal lane ends your claim.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -2383,7 +4789,7 @@
       },
       {
         "name": "project_card_release",
-        "description": "Give the card back the moment you stop working on it, rather than simply stopping — a claim you forget blocks that card for everyone until an operator frees it. Releasing ADVANCES the card on its own, so you do not have to know what comes next. Where it lands, highest precedence first: (1) `column`, if you name one; (2) where it already is, if `resolution` is \"handoff\" — a handoff means somebody picks it up where it is, not that the work moved on; (3) the blocked lane, if `resolution` is \"blocked\", with `note` recorded as the reason; (4) the terminal lane, if `resolution` is \"done\"; (5) otherwise the next column this lane points at, which is what a bare release does; (6) and if this lane points nowhere, it stays put.",
+        "description": "Deprecated: use board_claim_release. Give the card back the moment you stop working on it. Releasing advances the card; where it lands, highest precedence first: (1) `column`, if you name one; (2) where it is, if `resolution` is \"handoff\"; (3) the blocked lane, if `resolution` is \"blocked\", with `note` as the reason; (4) the terminal lane, if `resolution` is \"done\"; (5) otherwise the next column this lane points at; (6) where it is, if the lane points nowhere.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -2424,7 +4830,7 @@
       },
       {
         "name": "project_card_update",
-        "description": "Edit a card in place: its title, its detail, its labels, its priority, its due date, what it depends on, or the reason it is blocked. Only the fields you pass change; `depends_on` replaces the whole set, and `[]` clears it. This does not move the card and does not touch its claim.",
+        "description": "Deprecated: use board_card_update. Edit a card in place: title, detail, labels, due date, dependencies or blocked reason. Only the fields you pass change; `depends_on` replaces the set and `[]` clears it. `priority` is accepted and not stored. A card somebody else holds answers `claim_busy`.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -2484,7 +4890,7 @@
       },
       {
         "name": "project_card_get",
-        "description": "One card in full: its content, its current column, who holds it, and the last twenty things that happened to it. Pass `worktree_path` and `username` so your own claim is recognised as yours.",
+        "description": "Deprecated: use board_cards_get. One card in full: its content, its column, who holds it, and the last twenty things that happened to it.",
         "inputSchema": {
           "type": "object",
           "properties": {

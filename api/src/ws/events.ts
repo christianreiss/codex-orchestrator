@@ -76,19 +76,15 @@ export const WS_EVENT_TYPES = [
   'project.slop.changed',
   'project.archived',
   'project.unarchived',
-  // Project board. Per-entity rather than one `project.board.changed`, because
-  // the SPA routes `project.*` by prefix and a single type would bypass
-  // `projectDetailSubKey` and invalidate the whole project on every card move.
-  'project.card.created',
-  'project.card.updated',
-  'project.card.moved',
-  'project.card.claimed',
-  'project.card.released',
-  'project.card.deleted',
   'project_board.module_toggled',
+  // The strict board (card #3), published after a board write committed
+  // (services/board/events.ts), and the live steps of a board import.
+  'board.card.changed',
+  'board.question.changed',
+  'board.inbox.changed',
+  'board.import.progress',
   'slop_jobs.module_toggled',
   'project_changelog.module_toggled',
-  'project_board.claim_force_released',
   'project.memory.created',
   'project.memory.updated',
   'project.memory.deleted',

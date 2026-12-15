@@ -49,6 +49,7 @@ import type { OwnerStateSnapshot } from '../../control-plane/state/store.js';
 import { normalizeProjectBoardRole } from '../project-board-roles.js';
 import { POSITION_STEP, type CardPrio, type ColumnKind } from './constants.js';
 import { BoardError, forbidden, notFound, toBoardErrorBody } from './errors.js';
+import { ImportProgress, type ImportProgressSink } from './import-progress.js';
 import { stageBoardEvent } from './feed.js';
 import { leasePolicy, activeLease } from './leases.js';
 import { boardCommand, stageInsert, stageUpdate, type BoardCommand, type BoardRow, type BoardStateView, type CardRow, type ProjectRow } from './model.js';
@@ -849,15 +850,21 @@ export async function recordCocoImportFailure(runtime: OwnerRuntime, project: Pr
  */
 export async function importPendingCocoBoards(
   runtime: OwnerRuntime,
-  options: { nowMs?: () => number; error?: (error: unknown, project: ProjectRow) => void } = {},
+  options: { nowMs?: () => number; error?: (error: unknown, project: ProjectRow) => void; progress?: ImportProgressSink } = {},
 ): Promise<CocoImportOutcome[]> {
   const outcomes: CocoImportOutcome[] = [];
-  for (const project of pendingCocoImports(runtime.state.snapshot())) {
+  const pending = pendingCocoImports(runtime.state.snapshot());
+  const progress = new ImportProgress(options.progress, { trigger: 'boot', dryRun: false, total: pending.length });
+  if (pending.length) progress.started();
+  for (const [position, project] of pending.entries()) {
     const nowMs = options.nowMs?.() ?? Date.now();
+    progress.project(position + 1, project);
     try {
       const { import_id, report } = await runCocoImport(runtime, IMPORT_ACTOR, project.id, { nowMs, trigger: 'boot' });
       outcomes.push({ project: { id: project.id, slug: project.slug }, ok: true, import_id, report, error: null });
+      progress.result(position + 1, project, report);
     } catch (error) {
+      progress.failed(position + 1, project, error);
       options.error?.(error, project);
       await recordCocoImportFailure(runtime, project, error, nowMs).catch((recordError) => options.error?.(recordError, project));
       outcomes.push({
@@ -869,5 +876,6 @@ export async function importPendingCocoBoards(
       });
     }
   }
+  if (pending.length) progress.done();
   return outcomes;
 }

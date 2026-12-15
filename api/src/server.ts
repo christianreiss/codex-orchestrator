@@ -2,6 +2,7 @@ import { startQuotaWorker } from './ops/quota-worker.js';
 import { startAccountPolicyWorker } from './ops/account-policy-worker.js';
 import { startQuotaPaceWorker } from './ops/quota-pace-worker.js';
 import { startFeedbackWorker } from './ops/feedback-worker.js';
+import { startBoardWorker } from './ops/board-worker.js';
 import Fastify, { LogController, type FastifyInstance } from 'fastify';
 import cookie from '@fastify/cookie';
 import multipart from '@fastify/multipart';
@@ -172,6 +173,7 @@ export async function buildServer(timer = new BootTimer()) {
   startClaudeUsageReadWorker(app, db);
   startProviderCreditProbeWorker(app, db, env, keyring);
   startFeedbackWorker(app, { db, env, keyring });
+  startBoardWorker(app, db, env, keyring);
   timer.lap('workers');
   const stopCensus = startTrafficCensus(app.log, env.TRAFFIC_CENSUS_INTERVAL_SECONDS);
   app.addHook('onClose', async () => { stopCensus(); });

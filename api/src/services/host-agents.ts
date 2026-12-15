@@ -70,6 +70,7 @@ import {
 import { ADDRESS_FORM_SETTINGS_KEY, DEFAULT_ADDRESS_FORM, normalizeAddressForm, type AddressForm } from './agent-address-form.js';
 import { SLOP_JOBS_ENABLED_FLAG } from './slop-jobs-tool-names.js';
 import { PROJECT_CHANGELOG_ENABLED_FLAG } from './project-changelog-flags.js';
+import { PROJECT_BOARD_ENABLED_FLAG } from './board/module.js';
 import { sha256Hex } from '../security/hash.js';
 
 
@@ -481,6 +482,7 @@ export class HostAgentsService {
       modelPolicies,
       slopJobsEnabled,
       projectChangelogEnabled,
+      projectBoardEnabled,
     ] = await Promise.all([
       owner.state.snapshot().table('clientConfigDocuments').by('engine', engine),
       this.skills.availableCount(engine).catch(() => null),
@@ -515,6 +517,7 @@ export class HostAgentsService {
       ),
       this.settings.getFlag(SLOP_JOBS_ENABLED_FLAG, true).catch(() => null),
       this.settings.getFlag(PROJECT_CHANGELOG_ENABLED_FLAG, true).catch(() => null),
+      this.settings.getFlag(PROJECT_BOARD_ENABLED_FLAG, false).catch(() => null),
     ]);
     // db-fake ignores WHERE, so do not borrow another engine's row in tests.
     const configRow = configRows.find((candidate) => candidate.engine === engine) ?? null;
@@ -693,6 +696,7 @@ export class HostAgentsService {
       slopJobs: slopJobsEnabled === false ? state(false, 'slop_jobs_disabled') : state(true, 'ok'),
       projectChangelog:
         projectChangelogEnabled === false ? state(false, 'project_changelog_disabled') : state(true, 'ok'),
+      projectBoard: projectBoardEnabled === true ? state(true, 'ok') : state(false, 'project_board_disabled'),
       browseros,
       secrets,
       apiKeysInChat,

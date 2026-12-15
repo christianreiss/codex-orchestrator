@@ -52,15 +52,9 @@ import { managedCocoBootstrapGuidance } from './managed-coco-skill.js';
 import { parseTags, sortedLowercase, sortedAssoc } from './memory-tags.js';
 import { checkMemoryContent, checkMemoryKey, checkMemoryMetadata, checkMemoryTags, MEMORY_MAX_CONTENT, type Checked } from './memory-validation.js';
 import { decodedByteLength } from './project-file-encoding.js';
-import {
-  DEFAULT_BOARD_TEMPLATE,
-  ProjectBoardService,
-  actorFromHost,
-  boardTemplateList,
-  normalizeBoardTemplate,
-  type ProjectTodoWire,
-} from './project-board.js';
-import { SettingsService } from './settings.js';
+import { DEFAULT_BOARD_TEMPLATE, BOARD_TEMPLATES } from './board/templates/free.js';
+import { BoardService } from './board/index.js';
+import type { ProjectTodoWire } from './board/compat/todos.js';
 import { sha256Hex } from '../security/hash.js';
 
 // Memory validation is shared with mcp-memories.ts (memory-validation.ts), so
@@ -145,6 +139,15 @@ interface NoteRow {
  * places for the wire shape to drift.
  */
 type TodoRow = ProjectTodoWire;
+
+/** `project_create.board_template`: the free lane presets, or the evidence template. */
+export const PROJECT_BOARD_TEMPLATES = [...Object.keys(BOARD_TEMPLATES), 'evidence'] as const;
+
+function projectBoardTemplate(value: unknown): string | null {
+  if (value === undefined || value === null || value === '') return DEFAULT_BOARD_TEMPLATE;
+  const name = String(value).trim().toLowerCase();
+  return (PROJECT_BOARD_TEMPLATES as readonly string[]).includes(name) ? name : null;
+}
 
 interface FileRow {
   id: number;
@@ -312,10 +315,10 @@ export class HostProjectsService {
     const slug = this.normalizeSlug(payload['slug'] ?? payload['project']);
     const about = this.normalizeAbout(payload['about']);
     const roster = this.normalizeRoster(payload['roster_markdown'] ?? payload['agents_markdown'] ?? '');
-    const template = normalizeBoardTemplate(payload['board_template']);
+    const template = projectBoardTemplate(payload['board_template']);
     if (template === null) {
       throw new ValidationError('Validation failed', {
-        extra: { errors: { board_template: [`board_template must be one of: ${boardTemplateList()}`] } },
+        extra: { errors: { board_template: [`board_template must be one of: ${PROJECT_BOARD_TEMPLATES.join(', ')}`] } },
       });
     }
 
@@ -342,10 +345,9 @@ export class HostProjectsService {
         return null;
       },
     });
-    // Provision eagerly when a template was asked for. `ensureBoard` is lazy —
-    // it runs on the first board call — which would leave the choice with
-    // nowhere to wait; doing it here means no column on `coord_projects` just to
-    // replay a decision later.
+    // Provision eagerly when a template was asked for. A project's default board
+    // is otherwise created on its first board call, which would leave the
+    // choice with nowhere to wait.
     if (template !== DEFAULT_BOARD_TEMPLATE) await this.board().provisionBoard(slug, template);
     wsPublisher.publish('project.created', { slug, source_host_id: host.id });
     return this.projectDetail(slug);
@@ -410,10 +412,8 @@ export class HostProjectsService {
       this.fetchRecentEvents(project.id, 10, true),
     ]);
 
-    const board = await this.board().summaryFor(
-      project.slug,
-      actorFromHost(host, args, this.optionalArg(args, 'engine')),
-    );
+    const compat = this.board().compat;
+    const board = compat.summaryFor(project.slug, compat.mcpCaller(host, args));
 
     const feedbackByType: Record<string, number> = {};
     const feedbackByStatus: Record<string, number> = {};
@@ -587,7 +587,7 @@ export class HostProjectsService {
 
   async createTodo(slug: string, payload: Record<string, unknown>, host: Host): Promise<unknown> {
     const { title, detail } = this.normalizeTodoPayload(payload);
-    const result = await this.board().todoCreate(slug, { title, detail }, host.id);
+    const result = await this.board().todos.create(slug, { title, detail }, host.id);
     wsPublisher.publish('project.todo.created', {
       slug: result.project,
       todo_id: result.todo.id,
@@ -598,7 +598,7 @@ export class HostProjectsService {
 
   async updateTodo(slug: string, id: number, payload: Record<string, unknown>, host: Host): Promise<unknown> {
     const { title, detail } = this.normalizeTodoPayload(payload);
-    const result = await this.board().todoUpdate(slug, id, { title, detail }, host.id);
+    const result = await this.board().todos.update(slug, id, { title, detail }, host.id);
     wsPublisher.publish('project.todo.updated', {
       slug: result.project,
       todo_id: id,
@@ -608,7 +608,7 @@ export class HostProjectsService {
   }
 
   async setTodoDone(slug: string, id: number, done: boolean, host: Host): Promise<unknown> {
-    const result = await this.board().todoSetDone(slug, id, done, host.id);
+    const result = await this.board().todos.setDone(slug, id, done, host.id);
     wsPublisher.publish('project.todo.updated', {
       slug: result.project,
       todo_id: id,
@@ -1020,32 +1020,15 @@ export class HostProjectsService {
   }
 
   /**
-   * The board this service's todo methods write through, built on first use.
-   *
-   * It is constructed here rather than injected so that no construction site or
-   * test has to learn that todos moved: `new HostProjectsService(db)` still
-   * means the same thing. `this` escaping into it is deliberate and safe — the
-   * board only calls back into `requireProject`, and never
-   * during construction.
-   *
-   * It DOES carry a settings service, despite `project_todo_*` not being gated
-   * by the board module flag. Those methods never consult it — they go through
-   * `withBoard`, which does not check — so passing one gates nothing that was
-   * ungated before. What it fixes is `getEnabled()`, which returns false when
-   * there is no settings service: `project_summary` embeds the board, and
-   * without this it reported `status: "disabled"` on every fleet, including the
-   * ones with the board switched on.
+   * The board the summary, the todo methods and project creation go through,
+   * built on first use so `new HostProjectsService(db)` still means the same
+   * thing at every construction site.
    */
-  private board(): ProjectBoardService {
-    this.boardService ??= new ProjectBoardService({
-      db: this.db,
-      projects: this,
-      settings: new SettingsService(this.db),
-      freshSeconds: this.options.presenceFreshSeconds,
-    });
+  private board(): BoardService {
+    this.boardService ??= new BoardService({ db: this.db });
     return this.boardService;
   }
-  private boardService: ProjectBoardService | null = null;
+  private boardService: BoardService | null = null;
 
   /**
    * Archiving is a visibility state, not a tombstone: an archived project drops
@@ -1114,7 +1097,7 @@ export class HostProjectsService {
   }
 
   private async fetchTodos(projectId: number): Promise<TodoRow[]> {
-    return await this.board().todoRowsFor(projectId);
+    return this.board().todos.rowsFor(projectId);
   }
 
   private currentBody(

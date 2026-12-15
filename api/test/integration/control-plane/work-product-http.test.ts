@@ -171,8 +171,12 @@ describe.skipIf(!config)('admin content reaches a host over production HTTP, MCP
       const projectFilePath = '/admin/projects/wire-project/files/' + projectFile.file.id;
       expect(JSON.stringify(await request(projectFilePath))).toContain('Wire artifact');
       await request('/admin/project-board/state', 'POST', { enabled: true });
-      await request('/admin/projects/wire-project/board/cards', 'POST', { title: 'Review fixture artifact' });
-      expect(JSON.stringify(await request('/admin/projects/wire-project/board'))).toContain(
+      await request('/admin/board/op/participate/board_card_create', 'POST', {
+        slug: 'wire-project',
+        title: 'Review fixture artifact',
+        request_id: randomUUID(),
+      });
+      expect(JSON.stringify(await request('/admin/board/op/read/board_cards_search', 'POST', { slug: 'wire-project' }))).toContain(
         'Review fixture artifact',
       );
       await request('/admin/secrets/state', 'POST', { enabled: true });

@@ -82,9 +82,12 @@ export function ownerToolProjection(
     if (name.startsWith('project_note_'))
       add('coordProjectNotes', (r) => r.projectId === project?.id && (args.id == null || r.id === args.id));
     if (name.startsWith('project_card_')) {
-      add('coordProjectBoards', (r) => r.projectId === project?.id);
-      add('coordProjectBoardColumns');
-      add('coordProjectCards', (r) => r.projectId === project?.id);
+      // The board the card tools change (card #3): a change elsewhere on it re-asks for confirmation.
+      const boardIds = new Set<unknown>(s.table('boardBoards').by('projectId', project?.id ?? 0).map((r) => r.id));
+      add('boardBoards', (r) => r.projectId === project?.id);
+      add('boardColumns', (r) => boardIds.has(r.boardId));
+      add('boardCards', (r) => r.projectId === project?.id);
+      add('boardLeases', (r) => boardIds.has(r.boardId));
     }
   } else
     throw new ConflictError(

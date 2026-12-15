@@ -15,7 +15,7 @@ import { bindOwnerRuntime, type OwnerRuntime } from '../../src/control-plane/sta
 import { ProjectsService } from '../../src/services/projects.js';
 import { ProjectContentService } from '../../src/services/project-content.js';
 import { HostProjectsService } from '../../src/services/host-projects.js';
-import { ProjectBoardService } from '../../src/services/project-board.js';
+import { boardV1 } from '../helpers/board-v1.js';
 import { AdminMemoryLifecycle } from '../../src/services/admin-memory-lifecycle.js';
 const handle = await getTestDb();
 describe.skipIf(!handle)('owner content atomicity against real MySQL', () => {
@@ -90,7 +90,7 @@ describe.skipIf(!handle)('owner content atomicity against real MySQL', () => {
       bindOwnerPresence(runtime, presence);
       const content = new ProjectContentService(handle!.db, new ProjectsService(handle!.db)),
         projects = new HostProjectsService(handle!.db),
-        board = new ProjectBoardService({ db: handle!.db, projects }),
+        board = boardV1(handle!.db),
         memories = new AdminMemoryLifecycle(handle!.db),
         hostRow = (await handle!.db.select().from(schema.hosts).where(eq(schema.hosts.id, hostId)))[0]!;
       const note = await content.upsertNote(slug, null, { header: 'Fixture', body: 'N'.repeat(800) }, hostId);
@@ -119,7 +119,7 @@ describe.skipIf(!handle)('owner content atomicity against real MySQL', () => {
       const summary = await projects.summary(slug, {}, hostRow);
       expect(summary.counts).toMatchObject({ notes: 1, files: 1, memories: 1, open_todos: 1 });
       await projects.listMemories(slug, {});
-      await board.todoRowsFor(projectId);
+      board.todoRowsFor(projectId);
       expect(select).not.toHaveBeenCalled();
       select.mockRestore();
       const before = store.snapshot();
@@ -161,6 +161,10 @@ describe.skipIf(!handle)('owner content atomicity against real MySQL', () => {
       await owner.close();
       if (projectId) {
         for (const table of [
+          schema.boardCardDeps,
+          schema.boardCards,
+          schema.boardColumns,
+          schema.boardBoards,
           schema.coordProjectCardDeps,
           schema.coordProjectCards,
           schema.coordProjectBoardColumns,

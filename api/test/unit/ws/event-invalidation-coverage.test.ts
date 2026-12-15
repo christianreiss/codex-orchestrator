@@ -41,6 +41,8 @@ const UNMAPPED_EVENT_TYPES: Record<string, string> = {
     'durable snapshot changes invalidate accounts/overview through control_state.changed; the dashboard can reread a quiet observation on Refresh',
   'version.wrapper_published':
     'communicator update hint; the public setup check can re-read the current manifest directly, including before any admin socket exists',
+  'board.import.progress':
+    'live steps of a board import; the console folds the payload into the import view instead of invalidating a query',
   'host.force_delete_ip_mismatch':
     'audit notice during authentication; successful partial and full uninstalls invalidate host views through host.updated or host.deleted',
 };
@@ -52,7 +54,9 @@ const RUNTIME_TYPED_PUBLISHERS: Record<string, string> = {
   'services/insecure-window-admin.ts': 'owned() flushes queued publishes after the commit — its callers pass literals, which the scan resolves there',
   'services/git-director.ts': 'owner transaction flushes existing literal event types after COMMIT',
   'services/shared-memories.ts': 'private publish() indirection — its callers pass shared_memory.* literals, which the scan resolves there',
-  'services/project-board.ts': 'withBoard() flushes queued publishes after commit — its callers pass project.card.*/project.board.* literals',
+  'services/mcp-tools/board.ts': 'boardUsage.record() counts a 1.0 board tool call (compat/usage.ts); it is not an admin event.',
+  'services/mcp-tools/projects.ts': 'boardUsage.record() counts a project_todo_* call (compat/usage.ts); it is not an admin event.',
+  'services/board/events.ts': 'publishes the board.* constants declared at the top of the file through an injectable publish()',
 };
 
 const PUBLISH_NEEDLE = 'wsPublisher.publish(';
