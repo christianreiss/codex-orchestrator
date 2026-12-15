@@ -113,6 +113,10 @@ Set \`max_members\` from 2 to ${AGENT_MESSAGING_CONFERENCE_MAX_MEMBERS} when ope
 **Read every fan-out result.** \`agent_conf_say\` and \`agent_conf_invite\` are loops, not
 transactions: each returns one entry per member with \`delivered\` true or false. If some
 failed, say so — do not report that the room heard you when two of five did not.
+Delivered is not joined. In \`agent_conf_roster\` an invitee whose woken turn ended without
+joining is \`declined\`, and one whose \`INVITE\` could not be delivered is \`unavailable\`;
+\`invite.message_id\` names that \`INVITE\`, and the invitee's reply to it says why. Invite it
+again or carry on without it; do not wait for it.
 
 ## \`#conference join <pin>\`
 
