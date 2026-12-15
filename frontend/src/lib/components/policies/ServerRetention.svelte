@@ -8,25 +8,28 @@
   import StateBlock from "#lib/components/page/StateBlock.svelte";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { Input } from "#lib/components/ui/input/index.ts";
+  import { Switch } from "#lib/components/ui/switch/index.ts";
   import * as Dialog from "#lib/components/ui/dialog/index.ts";
   import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
   import { ARMING_FAMILIES, eligibleCount, shortenedFamilies, type RetentionFamily } from "./shortening.ts";
-  type Policy = { audit_days: number; history_hours: number; quota_days: number; armed: boolean };
+  type Policy = { audit_days: number; history_hours: number; quota_days: number; plan_days?: number | null; armed: boolean };
   type Run = { id?: string; status?: string; started_at?: string; completed_at?: string; counts?: Record<string, number>; families?: Record<string, { at: string; changed: number }> };
   type Status = { policy: Policy; revision: string; observed_at: string; run: Run | null; limits: Record<string, [number, number]>; fixed: { receipt_result_days: number; receipt_record_days: number; internal_receipt_days: number; transfer_days: number; git_days: number; docker_max_files: number; docker_file_mb: number; docker_age_limit: boolean }; obligations: { family: string; due: boolean; due_at: string | null }[] };
   type Preview = { revision: string; observed_at: string; families: Record<string, { eligible: number; retained: number }>; history: { sessions: number; messages: number; note: string } };
   const qc = useQueryClient(), key = ["settings", "server-retention"];
   const query = createQuery<Status>(() => ({ queryKey: key, queryFn: () => api.get<unknown>("/admin/server-retention").then(expectServerRetention<Status>) }));
   let audit = $state(14), hours = $state(24), quota = $state(7);
+  // Finished plans (card #2, D15): off unless the operator turns it on; the day count only counts while on.
+  let plansOn = $state(false), planDays = $state(365);
   let baseline = $state(""), baselineRevision = $state("");
   let confirmOpen = $state(false), runRequest = $state<string | null>(null);
   const canManage = $derived($authStore.can("settings.manage"));
-  const signature = (p: Pick<Policy, "audit_days" | "history_hours" | "quota_days">) => JSON.stringify([p.audit_days,p.history_hours,p.quota_days]);
-  const draft = $derived({ audit_days: audit, history_hours: hours, quota_days: quota, armed: query.data?.policy.armed ?? false });
+  const signature = (p: Pick<Policy, "audit_days" | "history_hours" | "quota_days" | "plan_days">) => JSON.stringify([p.audit_days,p.history_hours,p.quota_days,p.plan_days ?? null]);
+  const draft = $derived({ audit_days: audit, history_hours: hours, quota_days: quota, plan_days: plansOn ? planDays : null, armed: query.data?.policy.armed ?? false });
   const dirty = $derived(!!baseline && signature(draft) !== baseline);
   const conflict = $derived(dirty && !!query.data && query.data.revision !== baselineRevision);
-  const valid = $derived(Object.entries({ audit_days:audit, history_hours:hours, quota_days:quota }).every(([name,value]) => Number.isInteger(value) && value >= (query.data?.limits[name]?.[0] ?? 1) && value <= (query.data?.limits[name]?.[1] ?? (name === "history_hours" ? 87600 : 3650))));
-  function adopt(data: Status) { audit=data.policy.audit_days; hours=data.policy.history_hours; quota=data.policy.quota_days; baseline=signature(data.policy); baselineRevision=data.revision; }
+  const valid = $derived(Object.entries({ audit_days:audit, history_hours:hours, quota_days:quota }).every(([name,value]) => Number.isInteger(value) && value >= (query.data?.limits[name]?.[0] ?? 1) && value <= (query.data?.limits[name]?.[1] ?? (name === "history_hours" ? 87600 : 3650))) && (!plansOn || (Number.isInteger(planDays) && planDays >= (query.data?.limits.plan_days?.[0] ?? 1) && planDays <= (query.data?.limits.plan_days?.[1] ?? 3650))));
+  function adopt(data: Status) { audit=data.policy.audit_days; hours=data.policy.history_hours; quota=data.policy.quota_days; plansOn=data.policy.plan_days != null; if (data.policy.plan_days != null) planDays=data.policy.plan_days; baseline=signature(data.policy); baselineRevision=data.revision; }
   $effect(() => { const data=query.data; if (data) untrack(() => { if (!dirty) adopt(data); }); });
   const save = createMutation(() => ({ mutationFn: (policy: Policy) => api.post<unknown>("/admin/server-retention", { policy, expected_revision: baselineRevision }).then(expectServerRetention<Status>),
     onSuccess: data => { adopt(data); qc.setQueryData(key,data); preview.reset(); }, onSettled: () => { void qc.invalidateQueries({ queryKey:key }); } }));
@@ -104,6 +107,15 @@
           <Input id="retention-quota" type="number" min="1" max="3650" step="1" bind:value={quota} disabled={!canManage || save.isPending} aria-describedby="retention-quota-help" required />
           <span id="retention-quota-help" class="text-caption text-muted-foreground">Current readings and calculation baselines remain protected.</span>
         </label>
+      </div>
+      <div class="space-y-2">
+        <label class="flex items-center gap-2 text-body-sm"><Switch checked={plansOn} onCheckedChange={(value) => plansOn = value} disabled={!canManage || save.isPending} aria-label="Delete finished plans automatically" />Delete finished plans automatically</label>
+        <p id="retention-plans-help" class="text-caption text-muted-foreground">Off by default: finished plans, with their journal, revisions and order, are kept. When on, a completed or canceled plan is deleted whole once it is older than the days below. Active plans are never deleted. No backup is made.</p>
+        {#if plansOn}
+          <label class="grid max-w-xs gap-1 text-body-sm" for="retention-plans">Finished plans (days after completion)
+            <Input id="retention-plans" type="number" min="1" max="3650" step="1" bind:value={planDays} disabled={!canManage || save.isPending} aria-describedby="retention-plans-help" required />
+          </label>
+        {/if}
       </div>
       {#if !valid}<p role="alert" class="text-body-sm text-destructive">Enter whole days from 1 to 3650 and hours from 1 to 87600.</p>{/if}
       {#if conflict}<p role="alert" class="text-body-sm text-destructive">The effective policy changed while you were editing. Your draft is preserved.</p><Button type="button" variant="outline" onclick={() => { if (query.data) adopt(query.data); }}>Discard draft and reload</Button>{/if}

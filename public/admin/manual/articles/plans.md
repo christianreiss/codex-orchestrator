@@ -132,7 +132,7 @@ Cancel, force close and the module switch need `plans.manage` (owner and
 admin). Accepting, declining, complaining and changing a decision need
 `plans.review` (also trusted users and fleet operators). Every other role reads.
 
-Finished plans are not deleted automatically. Keep credentials out of orders and
+Finished plans are not deleted unless you choose so. In Settings, Server history, switch on "Delete finished plans automatically" and set the days after completion: a completed or canceled plan older than that is then deleted whole, with its journal, revisions and order, and each deletion is recorded as an admin event. Active plans are never deleted, and no backup is made. Keep credentials out of orders and
 plan text, and use the Secrets store; plan text is shown to other agents.
 
 The agent contract and limits are in `docs/plans.md`, and

@@ -46,6 +46,34 @@ test('saved policy, preview, confirmation and pushed completion agree', async ({
   await expect(panel).toContainText('does not guarantee deletion after a number of days');
 });
 
+test('finished plans are kept by default; the operator turns on a day count and it saves',async({page})=>{
+  const state = fixture('/admin/server-retention');
+  const writes: Array<Record<string,unknown>> = [];
+  await installFixtures(page,(path,body)=>{
+    if (path==='/admin/server-retention') {
+      if (body) { writes.push(body as Record<string,unknown>); state.policy=(body as {policy:unknown}).policy; state.revision='retention-fixture-v2'; }
+      return {...state};
+    }
+  });
+  await page.goto('/admin/settings#retention');
+  const panel=page.getByRole('region',{name:'Server history'});
+  const toggle=panel.getByRole('switch',{name:'Delete finished plans automatically'});
+  await expect(toggle).not.toBeChecked();
+  await expect(panel.getByLabel('Finished plans (days after completion)')).toHaveCount(0);
+  await expect(panel).toContainText('finished plans, with their journal, revisions and order, are kept');
+  await toggle.click();
+  await panel.getByLabel('Finished plans (days after completion)').fill('90');
+  await panel.getByRole('button',{name:'Save changes',exact:true}).click();
+  await expect(panel.getByText('Effective policy loaded')).toBeVisible();
+  expect(writes).toHaveLength(1);
+  expect(writes[0]).toMatchObject({policy:{audit_days:14,history_hours:24,quota_days:7,plan_days:90},expected_revision:'retention-fixture-v1'});
+  // Turning it off again saves null, not a leftover day count.
+  await toggle.click();
+  await panel.getByRole('button',{name:'Save changes',exact:true}).click();
+  await expect(panel.getByText('Effective policy loaded')).toBeVisible();
+  expect(writes[1]).toMatchObject({policy:{plan_days:null}});
+});
+
 test('failed saves keep the draft and mobile settings remain accessible',async({page})=>{
   await installFixtures(page);
   await page.route('**/admin/server-retention',route=>route.request().method()==='POST'

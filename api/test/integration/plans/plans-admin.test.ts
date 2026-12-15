@@ -20,6 +20,8 @@ import { SettingsService } from '../../../src/services/settings.js';
 import { PlansService, type PlanContext } from '../../../src/services/plans.js';
 import { PLANS_ENABLED_FLAG } from '../../../src/services/plans/contract.js';
 import type { PlanCaller } from '../../../src/services/plans/owner.js';
+import { registerPlanNotifier, sendPlanNotices } from '../../../src/services/plans/notice-events.js';
+import { planNoticeId } from '../../../src/services/plans/notices.js';
 import { wsPublisher } from '../../../src/ws/publisher.js';
 import { readDbConfig } from '../../helpers/test-db.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
@@ -52,6 +54,10 @@ describe.skipIf(!config)('plan console routes and observers (MySQL)', { timeout:
   const claimIds: string[] = [];
   const worktreeIds: string[] = [];
   const keyring = testKeyring();
+  // Coordinator notices (§4.4) the plan observer sent, in order.
+  const sent: Array<{ ids: string[]; content: string; noticeId: string }> = [];
+  let stopNotices = () => {};
+  const noticesTo = (addressId: string) => sent.filter((entry) => entry.ids.includes(addressId));
   const snapshot = () => plane.runtime.state.snapshot();
   const query = async <T = RowDataPacket>(sql: string, params: unknown[] = []) => (await pool.query<RowDataPacket[]>(sql, params))[0] as unknown as T[];
   const rejects = async (promise: Promise<unknown>, code: string) => {
@@ -169,6 +175,7 @@ describe.skipIf(!config)('plan console routes and observers (MySQL)', { timeout:
     const env = { ...loadTestEnv(), DB_DATABASE: String(config!.database) };
     plane = await createOwnedControlPlane({ pool, handle: db, env, keyring, error(err) { throw err; } });
     plans = new PlansService({ db: db as never, keyring, publicBaseUrl: 'https://orchestrator.test' });
+    stopNotices = registerPlanNotifier(db, async (ids, content, noticeId) => { sent.push({ ids, content, noticeId }); });
     await new SettingsService(db as never).setFlag(PLANS_ENABLED_FLAG, true);
   });
 
@@ -177,6 +184,7 @@ describe.skipIf(!config)('plan console routes and observers (MySQL)', { timeout:
   });
 
   afterAll(async () => {
+    stopNotices();
     await plane?.close();
     if (planIds.length) {
       for (const table of ['plans', 'plan_steps', 'plan_handoffs', 'plan_complaints', 'plan_decisions', 'plan_ledger_entries', 'plan_checks', 'plan_journal', 'plan_revisions'])
@@ -286,6 +294,88 @@ describe.skipIf(!config)('plan console routes and observers (MySQL)', { timeout:
     expect(same.handoffs_revoked).toBeGreaterThanOrEqual(1);
     await rejects(plans.journal({ request_id: rid(), plan: plan.slug, text: 'x', handoff_token: second.handoff_token }, as(real)), 'plan_token_invalid');
     expect((await plans.coordinate({ request_id: rid(), plan: plan.slug, reason: 'rotate' }, as(real))) as Result).toMatchObject({ handoffs_revoked: 0 });
+  });
+
+  it('tells the coordinator when the operator accepts or rejects a step, once per commit, with the plan notice id (§4.4)', async () => {
+    const coordinator = agent();
+    const plan = await create(coordinator, { decisions: [] });
+    const one = await toReview(plan, coordinator, 'P1');
+    const two = await toReview(plan, coordinator, 'P2');
+    await plans.adminReview(plan.slug, 'P1', { request_id: rid(), expected_revision: one.done.object_revision, verdict: 'accept', evidence: 'read the diff' }, ADMIN);
+    await settle();
+    const seqAfterAccept = snapshot().table('plans').get(plan.plan_id)!.journalSeq;
+    const accept = noticesTo(coordinator.addressId).find((entry) => entry.content.includes('the operator accepted step P1'))!;
+    expect(accept.content).toMatch(new RegExp(`^PLAN/1 notice: the operator accepted step P1: read the diff\\. Informational; no reply needed\\.\\nPLAN/1 ${plan.slug} rev \\d+ `));
+    expect(accept.noticeId).toBe(planNoticeId(plan.plan_id, seqAfterAccept, coordinator.addressId));
+    await plans.adminReview(plan.slug, 'P2', { request_id: rid(), expected_revision: two.done.object_revision, verdict: 'reject', evidence: 'tests missing' }, ADMIN);
+    await settle();
+    const reject = noticesTo(coordinator.addressId).find((entry) => entry.content.includes('the operator rejected step P2: tests missing'))!;
+    expect(reject.noticeId).toBe(planNoticeId(plan.plan_id, snapshot().table('plans').get(plan.plan_id)!.journalSeq, coordinator.addressId));
+    expect(reject.noticeId).not.toBe(accept.noticeId);
+    // A replay commits nothing and sends nothing.
+    const count = sent.length;
+    await plans.adminReview(plan.slug, 'P2', { request_id: rid(), expected_revision: two.done.object_revision, verdict: 'reject', evidence: 'tests missing' }, ADMIN).catch(() => undefined);
+    await settle();
+    expect(sent.length).toBe(count);
+  });
+
+  it('tells the coordinator about an operator complaint and about a decision the operator overrides, but not about its own decision', async () => {
+    const coordinator = agent();
+    const plan = await create(coordinator);
+    const token = plan.coordinator_token as string;
+    const decided = (await plans.decision({ request_id: rid(), plan: plan.slug, action: 'decide', decision: 'D-1', expected_revision: 1, choice_id: 'a', reason: 'standing instruction', coordinator_token: token }, as(coordinator))) as Result;
+    await settle();
+    expect(noticesTo(coordinator.addressId).filter((entry) => entry.content.includes('decision D-1'))).toHaveLength(0);
+    // A complaint first, on an accepted step; the override later reopens another one through a system complaint.
+    const one = await toReview(plan, coordinator, 'P1');
+    await plans.adminReview(plan.slug, 'P1', { request_id: rid(), expected_revision: one.done.object_revision, verdict: 'accept', evidence: 'ok' }, ADMIN);
+    await plans.adminComplaint(plan.slug, { request_id: rid(), step: 'P1', text: 'the migration is not idempotent', complaint_key: 'AC-07' }, ADMIN);
+    await settle();
+    const complaint = noticesTo(coordinator.addressId).filter((entry) => entry.content.includes('the operator opened complaint AC-07 on step P1: the migration is not idempotent.'));
+    expect(complaint).toHaveLength(1);
+    expect(complaint[0]!.noticeId).toBe(planNoticeId(plan.plan_id, snapshot().table('plans').get(plan.plan_id)!.journalSeq, coordinator.addressId));
+    await toReview(plan, coordinator, 'P2');
+    await plans.adminReview(plan.slug, 'P2', { request_id: rid(), expected_revision: step(plan.plan_id, 'P2').revision, verdict: 'accept', evidence: 'ok' }, ADMIN);
+    await plans.adminOverride(plan.slug, 'D-1', { request_id: rid(), expected_revision: decided.object_revision, choice_id: 'b', text: 'B, not A' }, ADMIN);
+    await settle();
+    expect(noticesTo(coordinator.addressId).filter((entry) => entry.content.includes('the operator overrode decision D-1: B, not A.'))).toHaveLength(1);
+    // The system complaint the override opened is not an operator complaint.
+    expect(noticesTo(coordinator.addressId).filter((entry) => entry.content.includes('opened complaint'))).toHaveLength(1);
+  });
+
+  it('tells the old coordinator it was replaced and the new one it was assigned', async () => {
+    const coordinator = agent();
+    const plan = await create(coordinator);
+    const address = await realAddress();
+    await plans.adminAssign(plan.slug, { request_id: rid(), address_id: address, reason: 'coordinator gone' }, ADMIN);
+    await settle();
+    const old = noticesTo(coordinator.addressId).filter((entry) => entry.content.includes('reassigned coordination'));
+    expect(old).toHaveLength(1);
+    expect(old[0]!.content).toMatch(/^PLAN\/1 notice: the operator reassigned coordination of this plan to another agent; you no longer coordinate it\. Informational; no reply needed\.\nPLAN\/1 /);
+    // The address is shared with earlier tests: only this plan's notices count.
+    const fresh = noticesTo(address).filter((entry) => entry.content.includes('assigned coordination of this plan to you') && entry.content.includes(`PLAN/1 ${plan.slug} `));
+    expect(fresh).toHaveLength(1);
+    expect(fresh[0]!.content).toContain('you: coordinator');
+    expect(old[0]!.noticeId).not.toBe(fresh[0]!.noticeId);
+  });
+
+  it('collapses a retried notice into one id and joins the lines of one commit', async () => {
+    const coordinator = agent();
+    const plan = await create(coordinator);
+    const events = [
+      { planId: plan.plan_id, addressId: null, line: 'the operator accepted step P1: ok.' },
+      { planId: plan.plan_id, addressId: null, line: 'the operator opened complaint C-1 on step P1: late.' },
+    ];
+    const calls: Array<{ ids: string[]; content: string; noticeId: string }> = [];
+    const notify = async (ids: string[], content: string, noticeId: string) => { calls.push({ ids, content, noticeId }); };
+    expect(await sendPlanNotices(notify, snapshot(), events)).toBe(1);
+    expect(await sendPlanNotices(notify, snapshot(), events)).toBe(1);
+    expect(calls).toHaveLength(2);
+    expect(calls[0]!.noticeId).toBe(calls[1]!.noticeId);
+    expect(calls[0]!.noticeId).toBe(planNoticeId(plan.plan_id, snapshot().table('plans').get(plan.plan_id)!.journalSeq, coordinator.addressId));
+    expect(calls[0]!.content).toContain('PLAN/1 notice: the operator accepted step P1: ok. the operator opened complaint C-1 on step P1: late. Informational');
+    // A plan without a coordinator has nobody to tell.
+    expect(await sendPlanNotices(notify, snapshot(), [{ planId: randomUUID(), addressId: null, line: 'x' }])).toBe(0);
   });
 
   /** An enabled agent address the owner already holds; registered sessions are not needed for assignment. */

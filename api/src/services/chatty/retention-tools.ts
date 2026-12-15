@@ -35,12 +35,14 @@ export function retentionTools(): ChattyTool[] {
             audit_days: z.number().int().min(1).max(3650),
             history_hours: z.number().int().min(1).max(87600),
             quota_days: z.number().int().min(1).max(3650),
+            // Absent keeps the saved setting; null turns finished-plan deletion off.
+            plan_days: z.number().int().min(1).max(3650).nullable().optional(),
             armed: z.boolean(),
           })
           .strict(),
         expected_revision: z.string().regex(/^[0-9a-f]{64}$/),
       },
-      (c, a) => saveRetentionPolicy(c.db, a),
+      (c, a) => saveRetentionPolicy(c.db, { ...a, policy: { plan_days: retentionStatus(c.db).policy.plan_days, ...a.policy } }),
       { confirm: true, snapshot: retentionSnapshot, href: () => '/admin/settings#retention' },
     ),
     define(

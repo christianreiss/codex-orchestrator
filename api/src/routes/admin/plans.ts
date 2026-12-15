@@ -6,6 +6,8 @@ import { PlansService } from '../../services/plans.js';
 import { adminStateInput } from '../../services/plans/admin.js';
 import { parseInput } from '../../services/plans/contract.js';
 import type { ConsoleOrderViewer } from '../../services/plans/console.js';
+import { createAgentMessagingService } from '../../services/agent-messaging.js';
+import { registerPlanNotifier } from '../../services/plans/notice-events.js';
 import { adminSpaHtmlPreHandler } from './pages/static.js';
 
 /**
@@ -36,6 +38,10 @@ export async function consoleOrderViewer(app: FastifyInstance, req: FastifyReque
 export async function registerAdminPlanRoutes(app: FastifyInstance, ctx: RouteContext) {
   const plans = new PlansService({ db: ctx.db, keyring: ctx.keyring, publicBaseUrl: ctx.env.PUBLIC_BASE_URL });
   const events = new AdminEventsService(ctx.db);
+  // Coordinator notices (card #2 §4.4) follow every committed plan change, whichever route or question answer made it.
+  const bus = createAgentMessagingService(ctx.db, ctx.env, ctx.keyring);
+  const stopNotices = registerPlanNotifier(ctx.db, (ids, content, noticeId) => bus.noticeAddresses(ids, content, noticeId));
+  app.addHook('onClose', async () => stopNotices());
   const adminSpa = adminSpaHtmlPreHandler(ctx);
   const admin = (req: FastifyRequest) => ({ userId: req.admin!.user.id });
   const params = (req: FastifyRequest) => req.params as { id: string; step?: string; key?: string; rev?: string };

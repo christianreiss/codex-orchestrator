@@ -512,7 +512,7 @@ are hydrated once and updated transactionally, including history retention.
 
 `server_retention_policy_v1` in versions stores validated `audit_days` (14),
 `history_hours` (seeded from the existing portal environment, normally 24),
-`quota_days` (7), and `armed` (automatic cleanup of audit, quota and receipt history). The first boot
+`quota_days` (7), `plan_days` (`null`: finished plans are kept; 1–3650 deletes whole completed plans that many days after completion, see `docs/plans.md`), and `armed` (automatic cleanup of audit, quota and receipt history). The first boot
 stores the row: `armed` is true on a new installation (no admin user and no host
 besides the server's own) and false on an existing one, so an upgrade never starts
 deleting. While it is off, setup status keeps the next action `server_cleanup` open.

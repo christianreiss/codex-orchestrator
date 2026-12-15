@@ -25,6 +25,7 @@ import { wsPublisher } from '../../ws/publisher.js';
 import type { PlanHead } from './contract.js';
 import { coordinatorSession } from './module.js';
 import { planAutoLedgerObserver } from './auto-ledger.js';
+import { dispatchPlanNotices } from './notice-events.js';
 
 const PLAN_TABLES = ['plans', 'planSteps', 'planHandoffs', 'planComplaints', 'planDecisions', 'planLedgerEntries'] as const;
 const LIST_FIELDS = ['state', 'outcome', 'archivedAt', 'title', 'coordinatorAddressId', 'coordinatorDetachedAt', 'coordinatorAssignment'] as const;
@@ -109,7 +110,10 @@ export function trackPlans(owner: OwnerRuntime): () => void {
   const stopState = owner.state.subscribe((snapshot, persistence, changes) => {
     if (closed) return;
     const tables = new Set(changes.tables());
-    if (persistence === 'durable' && PLAN_TABLES.some((table) => tables.has(table))) publishPlanChanges(snapshot, changes);
+    if (persistence === 'durable' && PLAN_TABLES.some((table) => tables.has(table))) {
+      publishPlanChanges(snapshot, changes);
+      dispatchPlanNotices(owner, snapshot, changes);
+    }
     if (tables.has('plans') || tables.has('agentSessions') || tables.has('agentBusAddresses')) reconcile();
   });
   reconcile();
