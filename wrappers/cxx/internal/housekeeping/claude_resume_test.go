@@ -211,3 +211,120 @@ func TestClaudeResumeWithoutAUsableFenceGoesAhead(t *testing.T) {
 		})
 	}
 }
+
+// A launch that took its fence before the run (clx between HoldClaudeResume
+// and exec, not yet visible as a process) has looked for the record already
+// and will not wait. Its session is not moved at all: if it were, the resume
+// would find no transcript, exit and let go, and the run would delete it.
+func TestClaudeFenceHeldBeforeTheRunKeepsTheSessionInPlace(t *testing.T) {
+	root := t.TempDir()
+	claudeSession(t, root, idOld, 40)
+	claudeSession(t, root, idOther, 40)
+	release, err := HoldClaudeResume(context.Background(), root, []string{"--resume", idOld})
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := claudeOpts(root, testServer(), func() liveSessions { return open() })
+	movedWhileFenced := false
+	o.setAside = func() {
+		_, statErr := os.Stat(filepath.Join(root, "projects/p", idOld+".jsonl"))
+		movedWhileFenced = statErr != nil
+		release() // the resume ended
+	}
+	r, err := Run(context.Background(), o)
+	if err != nil || movedWhileFenced || r.Deleted != 1 {
+		t.Fatalf("run %+v %v, moved while fenced: %v", r, err, movedWhileFenced)
+	}
+	exists(t, filepath.Join(root, "projects/p", idOld+".jsonl"), true)
+	exists(t, filepath.Join(root, "projects/p", idOther+".jsonl"), false)
+	exists(t, asidePath(root), false)
+}
+
+// With every candidate fenced nothing is set aside and the run completes.
+func TestClaudeRunWithEveryCandidateFencedMovesNothing(t *testing.T) {
+	root := t.TempDir()
+	claudeSession(t, root, idOld, 40)
+	release, err := HoldClaudeResume(context.Background(), root, []string{"--resume", idOld})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	r, err := Run(context.Background(), claudeOpts(root, testServer(), func() liveSessions { return open() }))
+	if err != nil || r.Outcome != "completed" || r.Deleted != 0 {
+		t.Fatalf("run %+v %v", r, err)
+	}
+	exists(t, filepath.Join(root, "projects/p", idOld+".jsonl"), true)
+	exists(t, asidePath(root), false)
+}
+
+// crashedRun leaves a record and the sessions in quarantine, as a run that
+// died between moving them and deciding leaves them.
+func crashedRun(t *testing.T, root string, ids ...string) {
+	t.Helper()
+	sessions, err := scan(root, "claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &aside{Version: 1, Token: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}
+	for _, s := range sessions {
+		for _, id := range ids {
+			if s.ID == id {
+				a.Sessions = append(a.Sessions, newAsideSessions(root, s)...)
+			}
+		}
+	}
+	if err = writeJSON(asidePath(root), a); err != nil {
+		t.Fatal(err)
+	}
+	if err = a.move(root); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A run that died leaves its sessions set aside until the next maintenance
+// tick. A resume of one of them does not wait out its bound for that (and a
+// delivery does not fail after it): it moves them back at once.
+func TestClaudeResumeUndoesARunThatDied(t *testing.T) {
+	root := t.TempDir()
+	claudeSession(t, root, idOld, 40)
+	claudeSession(t, root, idOther, 40)
+	crashedRun(t, root, idOld, idOther)
+	exists(t, filepath.Join(root, "projects/p", idOld+".jsonl"), false)
+	start := time.Now()
+	release, err := HoldClaudeResume(context.Background(), root, []string{"--resume", idOld})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	if waited := time.Since(start); waited > 5*time.Second {
+		t.Fatalf("the resume waited %v", waited)
+	}
+	exists(t, filepath.Join(root, "projects/p", idOld+".jsonl"), true)
+	exists(t, filepath.Join(root, "projects/p", idOther+".jsonl"), true)
+	exists(t, asidePath(root), false)
+}
+
+// A run that is alive holds pins.lock: its record is left alone and the
+// resume waits as before.
+func TestClaudeResumeLeavesALiveRunAlone(t *testing.T) {
+	root := t.TempDir()
+	claudeSession(t, root, idOld, 40)
+	crashedRun(t, root, idOld)
+	run, err := ipc.TryAcquireExclusivePath(filepath.Join(root, ".cxx-housekeeping", "pins.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer run.Release()
+	defer func(limit time.Duration) { resumeWaitLimit = limit }(resumeWaitLimit)
+	resumeWaitLimit = 300 * time.Millisecond
+	var warned bytes.Buffer
+	defer func(w io.Writer) { resumeWarn = w }(resumeWarn)
+	resumeWarn = &warned
+	release, err := HoldClaudeResume(context.Background(), root, []string{"--resume", idOld})
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
+	exists(t, filepath.Join(root, "projects/p", idOld+".jsonl"), false)
+	exists(t, asidePath(root), true)
+}

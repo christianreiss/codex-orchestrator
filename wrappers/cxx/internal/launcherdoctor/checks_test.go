@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/communicator"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/terminalui"
 )
 
@@ -65,5 +67,26 @@ func TestTally(t *testing.T) {
 				t.Fatalf("Tally = (%d,%v), want (%d,%v)", gotFail, gotWorst, tc.wantFail, tc.wantWorst)
 			}
 		})
+	}
+}
+
+// Without the communicator a host receives no agent messages on its own. The
+// engine doctors say so as information, so a default installation is not
+// flagged as failing or warned.
+func TestMessagingRowOnlyWithoutTheCommunicator(t *testing.T) {
+	if _, ok := MessagingRow(nil); ok {
+		t.Fatal("row without a config")
+	}
+	cfg := &config.Config{}
+	row, ok := MessagingRow(cfg)
+	if !ok || row.Tone != terminalui.ToneDim || row.Hint != "" || !strings.Contains(row.Value, "CXX_COMMUNICATOR_ENABLED") {
+		t.Fatalf("communicator off: %+v %v", row, ok)
+	}
+	if _, worst := Tally([]terminalui.DoctorRow{row}); worst != terminalui.ToneOK {
+		t.Fatalf("the row changes the verdict: %v", worst)
+	}
+	cfg.Orchestrator.CommunicatorProtocol = communicator.Protocol
+	if _, ok := MessagingRow(cfg); ok {
+		t.Fatal("row with the communicator on")
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/clihelp"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"os/exec"
@@ -54,7 +55,7 @@ func dropRebootExecutables(j rebootresume.Journal) error {
 	}
 	var failures []error
 	for _, r := range records {
-		if r.State != "disarmed" && r.State != "finished" && r.State != "failed" {
+		if r.State != "disarmed" && r.State != "finished" && r.State != "failed" && r.State != "expired" {
 			continue
 		}
 		if dir := filepath.Dir(rebootExecutable(r.ID)); !inUse(dir) {
@@ -62,6 +63,76 @@ func dropRebootExecutables(j rebootresume.Journal) error {
 		}
 	}
 	return errors.Join(failures...)
+}
+
+// stageReboot freezes this binary for a new request and stages the job. The
+// caller holds the journal lock. A request the journal refuses (another job
+// pending, the session's reboot used, a cron file in the way) leaves no
+// frozen copy behind: without a record nothing would ever remove it.
+func stageReboot(j rebootresume.Journal, r *rebootresume.Record) (err error) {
+	if _, err := j.Read(r.ID); err == nil {
+		return j.Stage(r)
+	}
+	// Freeze this version in a root-owned executable, independent of subsequent
+	// per-user wrapper updates. Atomic rename keeps an existing job intact.
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if exe == r.Executable {
+		return j.Stage(r)
+	}
+	defer func() {
+		if err == nil {
+			return
+		}
+		if _, readErr := j.Read(r.ID); errors.Is(readErr, fs.ErrNotExist) {
+			err = errors.Join(err, os.RemoveAll(filepath.Dir(r.Executable)))
+		}
+	}()
+	if err = os.MkdirAll(filepath.Dir(r.Executable), 0755); err != nil {
+		return err
+	}
+	b, err := os.ReadFile(exe)
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(r.Executable), ".cxx-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	defer tmp.Close()
+	if _, err = tmp.Write(b); err != nil {
+		return err
+	}
+	if err = tmp.Chmod(0755); err != nil {
+		return err
+	}
+	if err = tmp.Sync(); err != nil {
+		return err
+	}
+	if err = tmp.Close(); err != nil {
+		return err
+	}
+	if err = os.Rename(tmp.Name(), r.Executable); err != nil {
+		return err
+	}
+	// The resumed user cannot repair this root-owned layout. Freeze the
+	// relative persona aliases too, before normal peer reconciliation runs.
+	if _, err = layout.EnsureAliases(context.Background(), r.Executable, []string{"codex", "claude", "grok", "kimi"}); err != nil {
+		return err
+	}
+	directory, err := os.Open(filepath.Dir(r.Executable))
+	if err != nil {
+		return err
+	}
+	err = directory.Sync()
+	directory.Close()
+	if err != nil {
+		return err
+	}
+	return j.Stage(r)
 }
 
 func rebootBootID() (string, error) {
@@ -304,60 +375,7 @@ func rebootInternal(args []string, stdin io.Reader, stdout, stderr io.Writer) (r
 		if r.Executable != rebootExecutable(r.ID) {
 			return errors.New("unexpected frozen executable path")
 		}
-		if _, err := j.Read(r.ID); err == nil {
-			return j.Stage(&r)
-		}
-		if err := os.MkdirAll(filepath.Dir(r.Executable), 0755); err != nil {
-			return err
-		}
-		// Freeze this version in a root-owned executable, independent of subsequent
-		// per-user wrapper updates. Atomic rename keeps an existing job intact.
-		exe, err := os.Executable()
-		if err != nil {
-			return err
-		}
-		if exe != r.Executable {
-			b, err := os.ReadFile(exe)
-			if err != nil {
-				return err
-			}
-			tmp, err := os.CreateTemp(filepath.Dir(r.Executable), ".cxx-*")
-			if err != nil {
-				return err
-			}
-			defer os.Remove(tmp.Name())
-			defer tmp.Close()
-			if _, err = tmp.Write(b); err != nil {
-				return err
-			}
-			if err = tmp.Chmod(0755); err != nil {
-				return err
-			}
-			if err = tmp.Sync(); err != nil {
-				return err
-			}
-			if err = tmp.Close(); err != nil {
-				return err
-			}
-			if err = os.Rename(tmp.Name(), r.Executable); err != nil {
-				return err
-			}
-			// The resumed user cannot repair this root-owned layout. Freeze the
-			// relative persona aliases too, before normal peer reconciliation runs.
-			if _, err = layout.EnsureAliases(context.Background(), r.Executable, []string{"codex", "claude", "grok", "kimi"}); err != nil {
-				return err
-			}
-			directory, err := os.Open(filepath.Dir(r.Executable))
-			if err != nil {
-				return err
-			}
-			err = directory.Sync()
-			directory.Close()
-			if err != nil {
-				return err
-			}
-		}
-		return j.Stage(&r)
+		return stageReboot(j, &r)
 	case "_disarm":
 		r, err := j.Read(*id)
 		if err != nil {
@@ -414,7 +432,9 @@ func rebootInternal(args []string, stdin io.Reader, stdout, stderr io.Writer) (r
 		}
 		r, err := j.Consume(*id, boot)
 		if err != nil || r == nil {
-			return err
+			// A handoff that expired, or a boot before it was armed, ends
+			// here; its frozen copy goes with it.
+			return errors.Join(err, dropRebootExecutables(j))
 		}
 		r.State = "running"
 		if err = j.Save(r); err != nil {

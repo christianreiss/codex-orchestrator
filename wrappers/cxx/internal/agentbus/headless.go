@@ -152,6 +152,13 @@ func (h headlessRun) run(ctx context.Context) headlessResult {
 			}
 		}
 	}
+	if h.Upstream != "" && result.NativeID != "" && !strings.EqualFold(result.NativeID, h.Upstream) {
+		// Asked to resume one session, the engine answered from another: it
+		// started a new conversation without the history. That is a fresh
+		// start, which needs the operator; the new id is never reported.
+		result.Err = fmt.Errorf("native %s answered as session %s instead of resuming %s: %w", h.Engine, result.NativeID, h.Upstream, errNativeSessionChanged)
+		result.Reply, result.NativeID = "", ""
+	}
 	if strings.TrimSpace(result.Reply) == "" {
 		result.Failure = readNativeFailure(h.Engine, output.Bytes(), time.Now())
 	}

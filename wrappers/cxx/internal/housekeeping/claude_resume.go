@@ -39,7 +39,8 @@ func resumeLockPath(root, id string) string {
 
 // HoldClaudeResume takes the fence of every session the Claude arguments
 // resume (--resume, -r, --session-id), waiting while a run deletes one, and
-// then waits while one of them is set aside by a housekeeping run; both waits
+// then waits while one of them is set aside by a housekeeping run (a run
+// that died is undone at once, RestoreAside); both waits
 // together end at resumeWaitLimit or with ctx. --continue names no session
 // and is not fenced. The returned release ends the hold; call it
 // when the native process has ended. A launch that names no session returns
@@ -95,6 +96,13 @@ fences:
 		}
 	}
 	for setAside(root, ids) && time.Now().Before(deadline) {
+		// A run holds pins.lock for its whole life. A record without that
+		// holder was left by a run that died, and only the next maintenance
+		// tick would move its sessions back: do that now. While a run lives
+		// this fails at once and the launch keeps waiting.
+		if RestoreAside(ctx, root) == nil {
+			continue
+		}
 		if err := pause(ctx, min(200*time.Millisecond, time.Until(deadline))); err != nil {
 			release()
 			return func() {}, err
@@ -141,6 +149,52 @@ func setAside(root string, ids []string) bool {
 		}
 	}
 	return false
+}
+
+// spareFenced drops the sessions whose fence a launch holds before any of
+// them is moved. A launch takes its fence and then looks for the record, so
+// one that holds it now may have looked before the record existed and will
+// not wait; one that takes it after this look finds the record and waits.
+// The look takes each fence exclusively for a moment and removes the file,
+// as the last holder of a fence does (releaseFence). With every session
+// dropped the record is removed.
+func (a *aside) spareFenced(root string) error {
+	held, looked := map[string]bool{}, map[string]bool{}
+	for _, s := range a.Sessions {
+		id := strings.ToLower(s.ID)
+		if looked[id] {
+			continue
+		}
+		looked[id] = true
+		path := resumeLockPath(root, id)
+		if err := ensureRealDir(root, filepath.Dir(path)); err != nil {
+			return err
+		}
+		lock, err := ipc.TryAcquireExclusivePath(path)
+		if errors.Is(err, ipc.ErrHeld) {
+			held[id] = true
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		_ = os.Remove(path)
+		_ = lock.Release()
+	}
+	if len(held) == 0 {
+		return nil
+	}
+	var kept []asideSession
+	for _, s := range a.Sessions {
+		if !held[strings.ToLower(s.ID)] {
+			kept = append(kept, s)
+		}
+	}
+	a.Sessions = kept
+	if len(kept) == 0 {
+		return os.Remove(asidePath(root))
+	}
+	return writeJSON(asidePath(root), a)
 }
 
 // fenceDeletions takes the resume fence of every session the run is about to

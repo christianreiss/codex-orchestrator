@@ -325,8 +325,13 @@ The wrapper uses control state whenever the signed config enables the communicat
 Sessions, receivers, relays, the daemon and provider leases then belong to the owner's
 connection, and there is no second mode: if the connected server's `ready` does not
 announce `control_state_v1`, each of them ends with "this orchestrator server does not
-offer the control-state protocol this cxx needs; update the server". Heartbeats, polling
-and timed provider leases are the mode of a host whose signed config has no communicator.
+offer the control-state protocol this cxx needs; update the server". A host whose signed
+config has no communicator keeps heartbeats, polling and timed provider leases, but receives no
+agent messages on its own: the server refuses a receiver registration without a control-state
+connection (`receiver_expired`) and accepts a delivery claim only from a session or relay
+attached over one (`deliveryAttachment`), so neither running sessions nor the host relay get
+messages while `CXX_COMMUNICATOR_ENABLED` is off, which is the shipped default.
+`cdx|clx|cgx|ckx doctor` shows a `Messaging` row on such a host.
 Ordinary tunnelled requests, downloads and self-update do not need control state.
 
 ### Server-confirmed RAM cache (protocol 2)

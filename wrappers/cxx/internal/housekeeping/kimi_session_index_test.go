@@ -13,8 +13,8 @@ import (
 // drops every derived index of both layouts and leaves other database files.
 func TestKimiRemovalDropsDerivedSessionIndexesOfBothLayouts(t *testing.T) {
 	root := t.TempDir()
-	old := fileAt(t, root, "sessions/project/"+idOld+"/agents/main/wire.jsonl", 40)
-	for _, id := range []string{idOld, idKeep} {
+	old := fileAt(t, root, "sessions/project/"+kimiOld+"/agents/main/wire.jsonl", 40)
+	for _, id := range []string{kimiOld, kimiKeep} {
 		state := fileAt(t, root, "sessions/project/"+id+"/state.json", 40)
 		_ = os.WriteFile(state, []byte(`{"id":"`+id+`","version":2}`), 0600)
 		mt := time.Now().Add(-40 * 24 * time.Hour)

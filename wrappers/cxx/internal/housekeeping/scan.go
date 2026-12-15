@@ -16,6 +16,21 @@ import (
 
 var uuidRE = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
+// kimiSessionRE matches a Kimi Code session id. Kimi Code names a session
+// session_<UUID> (createSessionId in 2.10) and uses that id unchanged for its
+// directory, the id in its state.json, session_index.jsonl and resume. A
+// session migrated from kimi-cli or imported from another engine is named
+// ses_<…>; housekeeping leaves those alone.
+var kimiSessionRE = regexp.MustCompile(`^session_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+
+// sessionIDRE is the native session id of engine, as scan reports it.
+func sessionIDRE(engine string) *regexp.Regexp {
+	if engine == "kimi" {
+		return kimiSessionRE
+	}
+	return uuidRE
+}
+
 // rolloutRE matches a Codex transcript. Codex compresses the transcript of an
 // idle session to .jsonl.zst, keeps its modification time and still resumes it.
 var rolloutRE = regexp.MustCompile(`^rollout-.*-([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\.jsonl(?:\.zst)?$`)
@@ -135,18 +150,22 @@ func usableClaudeParts(root string, parts []string) []string {
 	return out
 }
 
-// addClaudeExtras adds what Claude Code keeps outside the project folder for
-// the session. An extra that is a link, not a regular file or unreadable keeps
-// this session (unsafe_native_artifact) instead of stopping the scan; one
-// that vanished meanwhile is an error, so the scan is repeated.
-func addClaudeExtras(root, id string, todos []os.DirEntry, s *session) error {
-	unsafe := func(err error) error {
-		if errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-		s.Protected, s.Reason = true, "unsafe_native_artifact"
-		return nil
+// keepUnsafe keeps a Claude session one of whose files is a link, not a
+// regular file or unreadable (unsafe_native_artifact) instead of stopping the
+// scan of every session. One that vanished meanwhile stays an error, so the
+// scan is repeated.
+func keepUnsafe(s *session, err error) error {
+	if err == nil || errors.Is(err, fs.ErrNotExist) {
+		return err
 	}
+	s.Protected, s.Reason = true, "unsafe_native_artifact"
+	return nil
+}
+
+// addClaudeExtras adds what Claude Code keeps outside the project folder for
+// the session, under keepUnsafe.
+func addClaudeExtras(root, id string, todos []os.DirEntry, s *session) error {
+	unsafe := func(err error) error { return keepUnsafe(s, err) }
 	for _, part := range usableClaudeParts(root, claudeExtraParts(id)) {
 		path := filepath.Join(root, part)
 		st, err := os.Lstat(path)
@@ -267,12 +286,12 @@ func scan(root, engine string) ([]session, error) {
 					result = append(result, session{ID: id, IDs: []string{id}})
 				}
 				s := &result[i]
-				if err = addArtifact(root, filepath.Join(base, f.Name()), s); err != nil {
+				if err = keepUnsafe(s, addArtifact(root, filepath.Join(base, f.Name()), s)); err != nil {
 					return nil, err
 				}
 				artifacts := filepath.Join(base, id)
 				if _, err = os.Lstat(artifacts); err == nil {
-					if err = addTree(root, artifacts, s); err != nil {
+					if err = keepUnsafe(s, addTree(root, artifacts, s)); err != nil {
 						return nil, err
 					}
 				} else if !os.IsNotExist(err) {
@@ -364,7 +383,7 @@ func scan(root, engine string) ([]session, error) {
 				return nil, err
 			}
 			for _, d := range dirs {
-				if !d.IsDir() || !uuidRE.MatchString(d.Name()) {
+				if !d.IsDir() || !kimiSessionRE.MatchString(d.Name()) {
 					continue
 				}
 				path := filepath.Join(base, d.Name())
@@ -393,7 +412,7 @@ func scan(root, engine string) ([]session, error) {
 					if json.Unmarshal(raw, &meta) != nil || meta.ID != item.ID || meta.Version != 2 {
 						return nil, errors.New("unsupported Kimi session state")
 					}
-					if meta.Custom.Parent != "" && !uuidRE.MatchString(meta.Custom.Parent) {
+					if meta.Custom.Parent != "" && !kimiSessionRE.MatchString(meta.Custom.Parent) {
 						return nil, errors.New("invalid Kimi parent session")
 					}
 					item.Parent = meta.Custom.Parent

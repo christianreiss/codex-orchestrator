@@ -212,3 +212,30 @@ func TestDirectExecCannotBypassUnsupportedServiceBoundary(t *testing.T) {
 		}
 	}
 }
+
+// With -p or --print before "--", Claude Code registers no commands and reads
+// every word as the prompt: `claude -p login` asks the model about "login".
+// The classifier agrees, so neither clx nor the native entry runs an auth
+// journal or a maintenance path around a prompt. A -p that is another
+// option's value, one after "--", and a cc:// connect URL keep the commands.
+func TestPrintModeHasNoNativeSubcommand(t *testing.T) {
+	for _, args := range [][]string{
+		{"-p", "login"}, {"--print", "auth", "login"}, {"-p", "doctor"}, {"login", "-p"},
+		{"auth", "status", "--print"}, {"--model", "opus", "-p", "update"}, {"-p", "--help"},
+	} {
+		if at, ok := NativeSubcommandIndex(args); ok {
+			t.Errorf("%v: %q classified as a command", args, args[at])
+		}
+		if isInteractiveAuthLogin(args) {
+			t.Errorf("%v classified as an interactive login", args)
+		}
+	}
+	for _, args := range [][]string{
+		{"auth", "login"}, {"login"}, {"--model", "-p", "doctor"}, {"doctor", "--", "-p"},
+		{"-p", "auth", "status", "cc://host/session"},
+	} {
+		if _, ok := NativeSubcommandIndex(args); !ok {
+			t.Errorf("%v: command lost", args)
+		}
+	}
+}

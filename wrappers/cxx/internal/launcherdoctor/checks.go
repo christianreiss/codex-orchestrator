@@ -366,3 +366,24 @@ func SuspensionRow(cfg *config.Config, engine, suspendedStatus, syncDetail strin
 	hint := config.FleetDisabledMessage(engine) + " Launches and maintenance are paused until it is switched back on; nothing on this host needs repair."
 	return terminalui.DoctorRow{Label: "Engine", Tone: terminalui.ToneFail, Value: "suspended (fleet)"}, hint, true
 }
+
+// MessagingRow is shown where the signed config has no communicator. Agent
+// messages reach a host's sessions through their receivers and the host
+// relay, and the server accepts both only over the communicator's
+// control-state connection (a receiver without one is receiver_expired).
+// Information, not a fault: the server ships with the communicator off
+// (docs/communicator.md).
+func MessagingRow(cfg *config.Config) (terminalui.DoctorRow, bool) {
+	if cfg == nil || cfg.Orchestrator.CommunicatorProtocol == communicator.Protocol {
+		return terminalui.DoctorRow{}, false
+	}
+	return terminalui.DoctorRow{Label: "Messaging", Tone: terminalui.ToneDim,
+		Value: "agent messages are not received automatically: session receivers and the host relay need the communicator (CXX_COMMUNICATOR_ENABLED=true on the server)"}, true
+}
+
+// AppendMessagingRow adds MessagingRow when it applies.
+func AppendMessagingRow(rows *[]terminalui.DoctorRow, cfg *config.Config) {
+	if row, ok := MessagingRow(cfg); ok {
+		*rows = append(*rows, row)
+	}
+}
