@@ -1,5 +1,57 @@
 # 2026-12-15
 
+**Server and cxx 0.9.258: quiet sign-in renewals, a way back from "API traffic: Off", and the second design review**
+
+- **Sign-in renewals:**
+  - An idle Claude or Codex account whose access token the server renews by itself reads "Renews at 08:10", or "Renewal pending" once past its time. Both are muted, and the account no longer counts as not checked.
+  - A sign-in warns only after a check or renewal ran and failed. Verify is offered only where a retry can help.
+  - The server renews an idle account within about a minute of when it becomes allowed, no longer up to 10 minutes later.
+  - An OK sign-in is plain text everywhere.
+- **API traffic recovery:**
+  - New `bin/install.sh api-traffic on|off|status` turns API traffic back on (or off) on the server itself, for when "API traffic: Off" left no signed-in console session.
+  - `on`/`off` stop the API for a moment and record the same `admin.api.state` log entry as the console switch (`"via":"installer"`). `--json` and `--dry-run` are supported.
+  - While traffic is off, the console names this command.
+  - `/healthz` and `/readyz` stay reachable while traffic is off, so the container stays healthy and deploys and `bin/orchestrator start` no longer fail on a paused API.
+- **Overview:**
+  - An outage shows one Retry.
+  - When every read is refused, "No access" appears once under the title.
+  - A Too hot pace counts in "N things need you", and Needs you names it.
+  - An account whose sign-in needs attention no longer counts as usable.
+  - The access-request box no longer opens over the Overview; Needs you answers the request in place.
+- **Open access:**
+  - Hosts and the host page read "Open access until 18:15", with the countdown in the tooltip.
+  - The top bar says "Open access for all hosts until 14:30", shortened on narrow screens.
+  - "Allow domain" names its scope and duration.
+- **Quota pace:** Tight states its figures as a fact ("The pool lasts with about 1-2 fewer agents"); Too hot keeps its action.
+- **Danger zones:** they are no longer red until you confirm. Delete is an outline button, and the solid red stays in the confirm dialog.
+- **Layout:**
+  - Usage meters keep the percentage off the fill edge and stack on phones with large text.
+  - Hostnames wrap only after a dot.
+  - An empty People list says what to do.
+- **Android app:**
+  - Tight is plain words. Too hot is a warning with its action and counts in "N needs you".
+  - The Reconnecting banner is neutral.
+  - Host rows no longer cut off their status line, and a host without open access reads "Needs approval".
+  - Setting up and Installing are plain words, and a full window reads "At limit · back {time}".
+- **cxx 0.9.258, doctor:**
+  - A check is marked `!` and counted only when it has a step you can take; everything else is a muted note. cgx/ckx no longer warn about a CLI behind the fleet target.
+  - The check time names its zone, and the `--minimal` report is in sentence case with the result first.
+- **cxx 0.9.258, launch card:**
+  - It no longer repeats "5-hour quota high …" under the quota rows. Compact output and cron logs keep it.
+  - The warp-in animation is gone.
+  - The auth dot reads "waits for access" while an access request is pending.
+  - "★ fleet default" is left out when every engine uses the default.
+- **cxx 0.9.258, output:**
+  - Without colour, quota bars fill with `█`, and a forecast is always muted.
+  - Notices share one message column and print commands without backticks. Plain output folds `·` to `-`.
+  - The prompt says "read 12m ago".
+
+Compatibility:
+- `GET /admin/accounts` rows and companion `login` objects carry `renewal` (`scheduled`, `overdue`, `failed`, with `due_at` and `failure`), and companion `login.tone` is neutral for an OK sign-in.
+- The companion accounts route sends the pace `tight` as its own verdict (it used to be folded into `too_hot`) and adds `pace.action`.
+- The kill switch exempts `/healthz` and `/readyz` besides `/admin/api/state`.
+- `status-terms.json`: `sign_in.ok` has no glyph or tone; new `sign_in.renews` and `sign_in.renewal_pending`.
+
 **Server and cxx 0.9.257: one design across console, terminal and app, and the logic-audit decisions**
 
 Console, terminal and Android app now share one set of status words, glyphs (✓ ! ×), engine colours and fact order (`docs/contracts/status-terms.json`). Every page leads with one verdict sentence, and a warning appears only when you have to act.
