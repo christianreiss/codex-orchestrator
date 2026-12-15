@@ -154,6 +154,68 @@ function eventState(row: Pick<ChangelogRow, 'id' | 'cardId' | 'kind' | 'title' |
   };
 }
 
+function stageChangelogEvent(
+  ctx: OwnerMutationContext,
+  projectId: number,
+  action: string,
+  entityId: number,
+  payload: Record<string, unknown>,
+  hostId: number | null,
+): void {
+  stageProjectEvent(ctx, projectId, 'changelog', action, 'changelog', entityId, payload, hostId);
+  if (hostId !== null)
+    ctx.write(async (tx) =>
+      persistAuditLog(tx, {
+        hostId,
+        action: 'project.changelog.' + action,
+        details: JSON.stringify({ project_id: projectId, entity_id: entityId }),
+        createdAt: nowIso(),
+        engine: null,
+      }),
+    );
+}
+
+/** The insert and its project event; the autoincrement id exists only in the write phase. */
+function stageChangelogInsert(
+  ctx: OwnerMutationContext,
+  values: Omit<ChangelogRow, 'id'>,
+  saved?: (row: ChangelogRow) => void,
+): void {
+  ctx.write(async (tx) => {
+    const inserted = await tx.insert(coordProjectChangelog).values(values);
+    const row = { ...values, id: Number(inserted[0].insertId) } as ChangelogRow;
+    ctx.draft.upsert('coordProjectChangelog', row);
+    stageChangelogEvent(ctx, values.projectId, 'create', row.id, eventState(row), values.sourceHostId ?? null);
+    saved?.(row);
+  });
+}
+
+/**
+ * Append a changelog entry inside the caller's owner command (D19), e.g. when
+ * `plan_complete` records its result. Validation runs now, against the draft;
+ * the row is inserted with the command's other writes.
+ */
+export function stageProjectChangelogEntry(
+  ctx: OwnerMutationContext,
+  input: { projectId: number; title: string; body: string; kind?: ChangelogKind; tags?: string[]; cardId?: string | null; hostId: number | null },
+): void {
+  if (!ctx.draft.table('coordProjects').has(input.projectId)) throw new NotFoundError('Project not found');
+  const tags = normalizeTags(input.tags);
+  const now = nowIso();
+  stageChangelogInsert(ctx, {
+    projectId: input.projectId,
+    cardId: normalizeCardId(input.cardId),
+    kind: normalizeKind(input.kind, 'change'),
+    title: normalizeTitle(input.title),
+    body: normalizeBody(input.body),
+    tags,
+    tagsText: tags.join(' ') || null,
+    sourceHostId: input.hostId,
+    createdAt: now,
+    updatedAt: now,
+  });
+}
+
 export class ProjectChangelogService {
   constructor(
     private readonly db: Database,
@@ -390,17 +452,7 @@ export class ProjectChangelogService {
     payload: Record<string, unknown>,
     hostId: number | null,
   ): void {
-    stageProjectEvent(ctx, projectId, 'changelog', action, 'changelog', entityId, payload, hostId);
-    if (hostId !== null)
-      ctx.write(async (tx) =>
-        persistAuditLog(tx, {
-          hostId,
-          action: 'project.changelog.' + action,
-          details: JSON.stringify({ project_id: projectId, entity_id: entityId }),
-          createdAt: nowIso(),
-          engine: null,
-        }),
-      );
+    stageChangelogEvent(ctx, projectId, action, entityId, payload, hostId);
   }
 
   private publish(slug: string, action: 'created' | 'updated' | 'deleted', id: number, hostId: number | null): void {
@@ -439,11 +491,8 @@ export class ProjectChangelogService {
       payload: { projectId: project.id, title } as unknown as Json,
       prepare: (ctx) => {
         if (!ctx.snapshot.table('coordProjects').has(project.id)) throw new NotFoundError('Project not found');
-        ctx.write(async (tx) => {
-          const inserted = await tx.insert(coordProjectChangelog).values(values);
-          saved = { ...values, id: Number(inserted[0].insertId) } as ChangelogRow;
-          ctx.draft.upsert('coordProjectChangelog', saved);
-          this.ownerEvent(ctx, project.id, 'create', saved.id, eventState(saved), actor.hostId);
+        stageChangelogInsert(ctx, values, (row) => {
+          saved = row;
         });
         return () => ({ id: saved.id }) as unknown as Json;
       },
