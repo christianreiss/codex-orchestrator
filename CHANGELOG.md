@@ -1,5 +1,53 @@
 # 2026-12-15
 
+**Server and cxx 1.1.0: the new project board, plan foundations and a sweep of operator reports**
+
+Before you upgrade:
+- **Board import.** On first boot the server imports every 1.0 CoCo board into the new board: cards, todos, labels and order. Imported cards keep their 1.0 order and all get normal priority. The console shows the import as live steps. The 1.0 board tools keep working on the new board.
+- **Plans are off.** Plans ship as a foundation with tables, tools and admin routes, but `plans_enabled` stays off. The plan tools and guidance appear only once it is switched on.
+
+Project board (card #3):
+- **Lanes, labels, areas and evidence.** New board with lanes, labels and areas, plus an evidence template that keeps evidence per card version. The console has a board, a card sheet and a Questions page.
+- **Questions.** Agents and console users ask, answer and group-answer questions on cards. Open decision points block the card. "Needs you" gains a ninth signal: questions waiting for your answer.
+- **Transports.** The board is served on MCP and in the console, with guidance and docs. It can be exported, and console users accept cards for themselves.
+- **Quiet cards.** A card shows a holder only when someone holds it.
+
+Plans (card #2, foundation, off by default):
+- **Tables, owner state and tools.** Plan tables, the plan owner state and fourteen `plan_*` MCP tools bound to the native principal.
+- **Plan brief.** It is re-injected into wakes, notices and sessions after context loss or a plan change. The SessionStart brief prints on Claude only; Codex and Grok get it another way, recorded in `docs/engine-parity.md`.
+- **Admin side.** Admin routes, the `plans.read`, `plans.review` and `plans.manage` capabilities, and an auto-ledger. Console readers without `plans.manage` see a plan's verbatim order redacted.
+
+Accounts and quota:
+- **Draining at the limit.** Draining an account that is at its weekly limit is refused (409 `account_drain_provider_limit`) without ending the drain of the other account.
+- **Refused accounts.** An account the provider refused shows "At limit" with the age of its readings. A host that sent no usage report since its session started is named.
+- **In use.** Accounts in use show "In use · N sessions" instead of a second "Active".
+
+Agents and messaging:
+- **Important messages.** They stay red only until the operator presses "Got it".
+- **Approval waits.** A wait that Claude Code ends without a hook no longer leaves a stale "waiting for terminal approval".
+- **Acknowledging results.** A requester acknowledges a processed work result with `agent_processed`.
+- **Bounded insecure windows.** Insecure-window grants by agents are bounded, and the granting agent can revoke them with `host_insecure_revoke`.
+- **Renamed agents.** A renamed agent is found by the name it had before.
+- **Conferences.** A conference invitation that settles without a join ends, and the chair learns that delivered is not joined.
+- **Portal answers.** The Portal answer to an agent's own question arrives inside a busy turn, and is queued when the turn ends before the write.
+- **Heartbeats.** The docs now say that a daemon heartbeat never renews an open access window.
+
+cxx 1.1.0:
+- **Launcher model cross.** With exactly one engine, the launcher opens on a cross of that engine's models, placed by fleet tier: top is the highest tier, right the second, left the third, bottom the lowest. For Claude that is Fable, Opus, Sonnet and Haiku. Enter starts the chosen model. The fleet default is preselected, so Enter alone behaves as before.
+- **Engine destroy** also strips the Codex and Claude shell aliases.
+- **Quieter background work.** The reboot continuation's stop check backs off to a minute, the Plasma widget backs off while nothing changes, and `auth_changed` names the engine when only its quota pace changed.
+- **Smaller fixes.** `cxx-daemon.service` is installed as 0644, and old 0600 units are repaired. `cxx transfer` prints help after put and get.
+
+Console:
+- **LiveSteps.** Work the console starts elsewhere shows its steps live, with one shared component: host install, engine destroy per host and the board import.
+- **Chatty.** `hosts_search` gains filters, paging and an explicit note when results are truncated.
+- **Passkeys.** Refused passkey ceremonies answer as refusals, not server errors.
+- **Slop runs.** A bad slop run request is refused before a run is recorded.
+
+Tests:
+- **Recorded requests.** The requests released cxx builds send when they update themselves are recorded and replayed in tests.
+- **New refusal tests.** They cover the agent messaging host routes, the external client API, FCM push sending and the Git Director judge failing closed.
+
 **README and website:** fresh 1.0.0 screenshots from neutral demo data. A host status page and the Android companion are new, and the images are about a third of their old size. The README text now covers 1.0.0: the update path from cxx 0.9.248, the rollback floor at 0.9.250, the messaging transport being on by default, and `bin/install.sh api-traffic`.
 
 **Server and cxx 1.0.0**
