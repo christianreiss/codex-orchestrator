@@ -1,9 +1,9 @@
 <script lang="ts">
   import { formatDateTime } from "#lib/utils/format.ts";
-  import Timestamp from "#lib/components/page/Timestamp.svelte";
+  import { LiveSteps, stepsFromMilestones } from "#lib/components/page/index.ts";
   /**
    * What happens after a host is registered: the installer command, and a
-   * live three-step timeline of the install actually landing.
+   * live three-step timeline (`LiveSteps`) of the install actually landing.
    *
    * Shared by the Hosts page sheet and the setup wizard. Polls the host detail
    * every 5 s while mounted and unfinished (WS `host.updated` invalidates it
@@ -16,9 +16,6 @@
   import { onMount, untrack } from "svelte";
   import { useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
-  import Check from "@lucide/svelte/icons/check";
-  import Circle from "@lucide/svelte/icons/circle";
-  import LoaderCircle from "@lucide/svelte/icons/loader-circle";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import KeyRound from "@lucide/svelte/icons/key-round";
   import { Alert, AlertDescription, AlertTitle } from "#lib/components/ui/alert/index.ts";
@@ -28,7 +25,6 @@
   import { createMintInstallerMutation, hostDetailQuery, hostEngines } from "#lib/api/hosts.ts";
   import { setupStatusQuery } from "#lib/api/setup.ts";
   import { autoCopyText } from "#lib/utils/clipboard.ts";
-  import { cn } from "#lib/utils/cn.ts";
   import { engineLabel } from "#lib/constants/engines.ts";
   import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
   import type { AuthEngine } from "#lib/api/auth.ts";
@@ -93,29 +89,15 @@
     );
   });
 
-  type Stage = { id: string; label: string; at: string | null; hint: string };
-  const stages = $derived<Stage[]>([
-    {
-      id: "fetched",
-      label: "Installer fetched",
-      at: usedAt,
-      hint: "Run the command above on the host.",
-    },
-    {
-      id: "installed",
-      label: "Wrapper installed",
-      at: installedAt,
-      hint: "The installer reports in once the wrapper is in place.",
-    },
-    {
-      id: "synced",
-      label: "First sync",
-      at: synced,
-      hint: "Happens the first time the wrapper fetches credentials.",
-    },
-  ]);
-  // The first stage without a timestamp is the one being waited on.
-  const waitingIndex = $derived(stages.findIndex((stage) => !stage.at));
+  // The install lands in three milestones; the first one not yet reached is
+  // the one being waited on.
+  const steps = $derived(
+    stepsFromMilestones([
+      { id: "fetched", label: "Installer fetched", at: usedAt, hint: "Run the command above on the host." },
+      { id: "installed", label: "Wrapper installed", at: installedAt, hint: "The installer reports in once the wrapper is in place." },
+      { id: "synced", label: "First sync", at: synced, hint: "Happens the first time the wrapper fetches credentials." },
+    ]),
+  );
 
   async function remint(): Promise<void> {
     try {
@@ -149,44 +131,7 @@
     once and expires.
   </p>
 
-  <ol class="space-y-0 rounded-md border p-3" aria-label="Install progress">
-    {#each stages as stage, i (stage.id)}
-      {@const done = Boolean(stage.at)}
-      {@const waiting = i === waitingIndex}
-      <li class="flex items-start gap-3 py-1.5">
-        <span
-          class={cn(
-            "mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border",
-            done && "border-success/40 bg-success-muted text-success-muted-foreground",
-            waiting && "border-primary/40 text-primary",
-            !done && !waiting && "border-muted-foreground/30 text-muted-foreground/50",
-          )}
-          aria-hidden="true"
-        >
-          {#if done}
-            <Check class="h-3 w-3" />
-          {:else if waiting}
-            <LoaderCircle class="h-3 w-3 animate-spin" />
-          {:else}
-            <Circle class="h-2 w-2" />
-          {/if}
-        </span>
-        <span class="min-w-0 flex-1">
-          <span class={cn("block text-body", done ? "font-medium" : !waiting && "text-muted-foreground")}>
-            {stage.label}
-            <span class="sr-only">{done ? "(done)" : waiting ? "(in progress)" : "(pending)"}</span>
-          </span>
-          <span class="block text-body-sm text-muted-foreground">
-            {#if done && stage.at}
-              <Timestamp value={stage.at} />
-            {:else if waiting}
-              {stage.hint}
-            {/if}
-          </span>
-        </span>
-      </li>
-    {/each}
-  </ol>
+  <LiveSteps {steps} label="Install progress" ready={detail.data !== undefined} />
 
   <p class="text-body-sm text-muted-foreground" aria-live="polite">
     {#if synced}
