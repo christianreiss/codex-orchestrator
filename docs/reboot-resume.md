@@ -117,7 +117,10 @@ changed identity, cancellation, denied auth, busy writer or startup failure neve
 creates a fresh session and never retries native execution. The consumed native
 UUID is a permanent rearm guard, even under a different request ID. Journal rows
 are retained for diagnosis. The frozen binary is deleted once its job is finished,
-failed or disarmed; while a process still runs from it, a later job deletes it.
+failed, expired or disarmed; while a process still runs from it, a later job deletes it.
+A request the journal refuses (another job pending, the session's reboot used, the
+cron file present) keeps no frozen copy. A consumed job that never started keeps its
+copy for the operator's repair.
 
 Use `cxx reboot status --id UUID` and the private
 `/var/lib/cxx/reboot-resume/UUID.log` for local evidence; MCP status reports the
