@@ -660,7 +660,7 @@ export function wireWsToQueryClient(
     // Live progress, not a stale read: folded into the cache where the import's live steps read it.
     if (event.type === "board.import.progress") {
       const progress = event.payload as ImportProgressEvent | null;
-      if (progress && typeof progress.phase === "string")
+      if (progress && typeof progress.step === "string")
         qc.setQueryData<ImportRun | null>(BOARD_IMPORT_PROGRESS_KEY, (run) => reduceImport(run ?? null, progress));
       return;
     }

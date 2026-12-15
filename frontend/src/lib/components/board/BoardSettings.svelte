@@ -159,24 +159,25 @@
   let importId = $state<string | null>(null);
   // The console's own steps of the run; the server's progress events move the same steps.
   const progress = (event: ImportProgressEvent) =>
-    qc.setQueryData<ImportRun | null>(BOARD_IMPORT_PROGRESS_KEY, (run) => reduceImport(event.phase === "started" ? null : (run ?? null), event));
-  const finished = (report: Report, mode: "preview" | "import") => {
-    progress({ phase: report.conflicts.length ? "conflicts" : "imported", mode, project: slug, counts: report.counts, conflicts: report.conflicts.length });
-    progress({ phase: "done" });
+    qc.setQueryData<ImportRun | null>(BOARD_IMPORT_PROGRESS_KEY, (run) => reduceImport(event.step === "started" ? null : (run ?? null), event));
+  const own = $derived({ project: { slug }, index: 1 });
+  const finished = (report: Report) => {
+    progress({ ...own, step: report.counts.conflicts ? "conflicts" : "imported", counts: report.counts });
+    progress({ step: "done" });
   };
   async function runPreview() {
     importBusy = true;
     imported = null;
-    progress({ phase: "started", mode: "preview", projects: [slug] });
-    progress({ phase: "project", project: slug });
+    progress({ step: "started", dry_run: true, total: 1 });
+    progress({ ...own, step: "project" });
     try {
       preview = await previewImport(slug);
       importError = null;
-      finished(preview, "preview");
+      finished(preview);
     } catch (error) {
       preview = null;
       importError = error instanceof Error ? error.message : "Could not preview the import.";
-      progress({ phase: "failed", project: slug, message: importError });
+      progress({ ...own, step: "failed", error: { message: importError } });
     } finally {
       importBusy = false;
     }
@@ -184,13 +185,13 @@
   async function runImport() {
     importId ??= newRequestId();
     importBusy = true;
-    progress({ phase: "started", mode: "import", projects: [slug] });
-    progress({ phase: "project", project: slug });
+    progress({ step: "started", dry_run: false, total: 1 });
+    progress({ ...own, step: "project" });
     const result = await runBoardWrite<Report>("board_import_execute", { slug }, importId);
     importBusy = false;
-    if (result.ok) { imported = result.value.result; preview = null; importId = null; importError = null; finished(imported, "import"); refresh(); return; }
+    if (result.ok) { imported = result.value.result; preview = null; importId = null; importError = null; finished(imported); refresh(); return; }
     importError = result.message;
-    progress({ phase: "failed", project: slug, message: result.uncertain ? "No answer from the server; the import may have run. Try again: it is not run twice." : result.message });
+    progress({ ...own, step: "failed", error: { message: result.uncertain ? "No answer from the server; the import may have run. Try again: it is not run twice." : result.message } });
     if (!result.uncertain) importId = null;
   }
 

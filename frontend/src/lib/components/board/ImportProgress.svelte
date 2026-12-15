@@ -21,5 +21,5 @@
 </script>
 
 {#if steps.length}
-  <LiveSteps label={run?.mode === "preview" ? "Preview progress" : "Import progress"} {steps} />
+  <LiveSteps label={run?.preview ? "Preview progress" : "Import progress"} {steps} />
 {/if}

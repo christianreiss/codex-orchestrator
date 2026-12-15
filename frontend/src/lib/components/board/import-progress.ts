@@ -3,33 +3,34 @@
  * directive 2026-12-15: whatever the console starts that runs elsewhere shows
  * its progress step by step). Pure and import-free so `node --test` loads it.
  *
- * Two sources feed the same reducer, so the steps move whether or not the live
- * link carries progress:
- *   - the console's own request: `started` when it sends, then the answer
- *     (`imported`, `conflicts`, `failed`, `done`);
- *   - the server's `board.import.progress` admin WebSocket event (card #3 P5),
- *     with the payload below. Events of the same project update the same step.
+ * The server publishes each step of a run as the admin WebSocket event
+ * `board.import.progress` (card #3 P5, `api/src/services/board/import-progress.ts`):
+ * `started` (the number of projects), `project` (project N of M begins),
+ * `imported`, `conflicts`, `failed` (with the error) and `done`; one run shares
+ * one `run_id`, a preview carries `dry_run: true`. The console feeds the same
+ * reducer from its own request (without a `run_id` until the server names one),
+ * so the steps move with or without a live link.
  *
- * Step states are LiveSteps' (`pending`, `active`, `done`, `failed`, `skipped`).
+ * Step states are those of `page/LiveSteps.svelte`.
  */
 
-export type ImportPhase = "started" | "project" | "imported" | "conflicts" | "failed" | "done";
+export type ImportStep = "started" | "project" | "imported" | "conflicts" | "failed" | "done";
 
-/** `board.import.progress`: one phase of one run; `projects` names every project of the run on `started`. */
+/** `board.import.progress`; the console's own events leave out what it does not know. */
 export interface ImportProgressEvent {
-  run_id?: string;
-  mode?: "preview" | "import";
-  phase: ImportPhase;
-  projects?: string[];
-  project?: string;
-  index?: number;
+  run_id?: string | null;
+  trigger?: "boot" | "console";
+  dry_run?: boolean;
+  step: ImportStep;
   total?: number;
-  counts?: { cards_created?: number; cards_updated?: number; cards_unchanged?: number };
-  conflicts?: number;
-  message?: string;
+  index?: number | null;
+  project?: { id?: number; slug: string } | null;
+  counts?: { cards_created?: number; cards_updated?: number; cards_unchanged?: number; conflicts?: number } | null;
+  error?: { code?: string; message: string } | null;
+  summary?: { imported: number; conflicts: number; failed: number } | null;
 }
 
-// The step model of the shared `page/LiveSteps.svelte` (`live-steps.ts`), restated so this file stays import-free.
+// The step model of `page/LiveSteps.svelte` (`live-steps.ts`), restated so this file stays import-free.
 export type StepState = "pending" | "active" | "done" | "failed" | "skipped";
 export interface ProgressStep {
   id: string;
@@ -40,7 +41,8 @@ export interface ProgressStep {
 
 export interface ImportRun {
   run_id: string | null;
-  mode: "preview" | "import";
+  preview: boolean;
+  total: number | null;
   /** Project slugs in the order of the run. */
   order: string[];
   steps: Record<string, ProgressStep>;
@@ -49,52 +51,49 @@ export interface ImportRun {
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-function countsText(event: ImportProgressEvent, preview: boolean): string {
-  const counts = event.counts ?? {};
+function countsText(counts: ImportProgressEvent["counts"], preview: boolean): string {
+  const c = counts ?? {};
   const parts = [
-    counts.cards_created ? `${preview ? "would create" : "created"} ${plural(counts.cards_created, "card", "cards")}` : null,
-    counts.cards_updated ? `${preview ? "would update" : "updated"} ${counts.cards_updated}` : null,
-    counts.cards_unchanged ? `${counts.cards_unchanged} unchanged` : null,
+    c.cards_created ? `${preview ? "would create" : "created"} ${plural(c.cards_created, "card", "cards")}` : null,
+    c.cards_updated ? `${preview ? "would update" : "updated"} ${c.cards_updated}` : null,
+    c.cards_unchanged ? `${c.cards_unchanged} unchanged` : null,
   ].filter(Boolean);
   return parts.length ? parts.join(", ") : "Nothing to change";
 }
 
-function label(project: string, mode: "preview" | "import"): string {
-  return `${mode === "preview" ? "Preview" : "Import"} ${project}`;
-}
+const label = (slug: string, preview: boolean) => `${preview ? "Preview" : "Import"} ${slug}`;
 
-/** Folds one event into the run; an event of another run (another `run_id`) starts afresh. */
+/** Folds one step into the run; a `started` of another run (another `run_id`) starts afresh. */
 export function reduceImport(run: ImportRun | null, event: ImportProgressEvent): ImportRun {
-  const mode = event.mode ?? run?.mode ?? "import";
-  let next: ImportRun =
-    run && (event.phase !== "started" || !event.run_id || event.run_id === run.run_id || !run.run_id)
-      ? { ...run, steps: { ...run.steps }, order: [...run.order] }
-      : { run_id: event.run_id ?? null, mode, order: [], steps: {}, finished: false };
-  if (event.phase === "started") {
-    next = { ...next, run_id: event.run_id ?? next.run_id, mode, finished: false };
-    for (const project of event.projects ?? (event.project ? [event.project] : [])) {
-      if (!next.order.includes(project)) next.order.push(project);
-      next.steps[project] = { id: project, label: label(project, mode), state: "pending" };
-    }
-    return next;
+  const fresh = (): ImportRun => ({ run_id: event.run_id ?? null, preview: event.dry_run === true, total: event.total ?? null, order: [], steps: {}, finished: false });
+  const sameRun = run && (!event.run_id || !run.run_id || event.run_id === run.run_id);
+  if (event.step === "started" && (!sameRun || run!.finished)) {
+    // A server `started` for the run the console just began names it; anything else is a new run.
+    if (run && sameRun && !run.run_id && event.run_id && !run.finished) return { ...run, run_id: event.run_id, total: event.total ?? run.total };
+    return fresh();
   }
-  if (event.phase === "done") {
-    for (const id of next.order) if (next.steps[id]!.state === "pending" || next.steps[id]!.state === "active") next.steps[id] = { ...next.steps[id]!, state: "skipped" };
+  const next: ImportRun = run && sameRun ? { ...run, steps: { ...run.steps }, order: [...run.order] } : fresh();
+  if (!next.run_id && event.run_id) next.run_id = event.run_id;
+  if (event.total !== undefined) next.total = event.total;
+  if (event.step === "started") return next;
+  if (event.step === "done") {
+    for (const id of next.order) {
+      const step = next.steps[id]!;
+      if (step.state === "pending" || step.state === "active") next.steps[id] = { ...step, state: "skipped", detail: "Not reached" };
+    }
     return { ...next, finished: true };
   }
-  // The console's own run has no id until the server's events name it.
-  if (!next.run_id && event.run_id) next.run_id = event.run_id;
-  const project = event.project;
-  if (!project) return next;
-  if (!next.order.includes(project)) next.order.push(project);
-  const step = next.steps[project] ?? { id: project, label: label(project, mode), state: "pending" as StepState };
-  const preview = next.mode === "preview";
-  const position = event.index && event.total ? `Project ${event.index} of ${event.total}` : undefined;
-  if (event.phase === "project") next.steps[project] = { ...step, state: "active", detail: position ?? (preview ? "Comparing with the earlier board" : "Copying cards, lanes and claims") };
-  if (event.phase === "imported") next.steps[project] = { ...step, state: "done", detail: countsText(event, preview) };
-  if (event.phase === "conflicts")
-    next.steps[project] = { ...step, state: "done", detail: `${countsText(event, preview)}; ${plural(event.conflicts ?? 0, "conflict", "conflicts")} to check` };
-  if (event.phase === "failed") next.steps[project] = { ...step, state: "failed", detail: event.message ?? "The import failed; nothing of this project changed." };
+  const slug = event.project?.slug;
+  if (!slug) return next;
+  if (!next.order.includes(slug)) next.order.push(slug);
+  const step = next.steps[slug] ?? { id: slug, label: label(slug, next.preview), state: "pending" as StepState };
+  const position = event.index && next.total ? `Project ${event.index} of ${next.total}` : null;
+  if (event.step === "project")
+    next.steps[slug] = { ...step, state: "active", detail: position ?? (next.preview ? "Comparing with the earlier board" : "Copying cards, lanes and claims") };
+  if (event.step === "imported") next.steps[slug] = { ...step, state: "done", detail: countsText(event.counts, next.preview) };
+  if (event.step === "conflicts")
+    next.steps[slug] = { ...step, state: "done", detail: `${countsText(event.counts, next.preview)}; ${plural(event.counts?.conflicts ?? 0, "conflict", "conflicts")} to check` };
+  if (event.step === "failed") next.steps[slug] = { ...step, state: "failed", detail: event.error?.message ?? "The import failed; nothing of this project changed." };
   return next;
 }
 
