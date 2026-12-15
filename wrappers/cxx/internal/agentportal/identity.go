@@ -126,13 +126,20 @@ func (r *ConnectionRuntime) RequireIdentity(ctx context.Context, cfg *config.Con
 	peers := make(chan *PeerSnapshot, 1)
 	go func() { peers <- s.peerSnapshot(peersCtx) }()
 	var identity Identity
-	err := s.bridgeJSON(ctx, http.MethodPost, "/host/agent-sessions/"+url.PathEscape(s.ID)+"/agent-messaging/self", map[string]any{}, &identity)
+	var raw json.RawMessage
+	err := s.bridgeJSON(ctx, http.MethodPost, "/host/agent-sessions/"+url.PathEscape(s.ID)+"/agent-messaging/self", map[string]any{}, &raw)
+	if err == nil {
+		err = json.Unmarshal(raw, &identity)
+	}
 	if err != nil {
 		return Identity{}, fmt.Errorf("agent identity: confirmation failed; native launch refused: %w", err)
 	}
 	if identity.Version != 1 || identity.SessionID != s.ID || identity.Engine != s.Engine || identity.Name != name || !isCanonicalUUID(identity.UUID) || identity.Address != "agent:"+identity.UUID {
 		return Identity{}, fmt.Errorf("agent identity: confirmation does not match this launch; native launch refused")
 	}
+	// A launch or resume into an open plan role: the brief rides the first
+	// prompt hook or cxx-agent tool result (card #2, L2).
+	s.observePlan(raw)
 	identity.Peers = <-peers
 	s.mu.Lock()
 	identity.RenamedFrom = s.renamedFrom
