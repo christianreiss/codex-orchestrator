@@ -2,7 +2,7 @@
   /**
    * One card on the board: number, title (two lines; the sheet has the rest),
    * the prio word only when it is not normal, labels as neutral badges, the due
-   * date muted even when past, the holder line ("Free" muted), the question
+   * date muted even when past, the holder line only while someone holds the card (a free card is the normal case, so it says nothing, C1), the question
    * marker and an unmet dependency. Only "Waiting for you" carries the warning
    * glyph and tone (C1); everything else is plain or muted words.
    *
@@ -67,9 +67,9 @@
       {#if card.due_at}<span class="text-muted-foreground">Due <Timestamp value={card.due_at} compact /></span>{/if}
     </div>
   {/if}
-  <p class="text-muted-foreground">
-    {#if holder.free}Free{:else}<span class="text-foreground">{holder.text}</span>{holderSuffix}{/if}
-  </p>
+  {#if !holder.free}
+    <p class="text-muted-foreground"><span class="text-foreground">{holder.text}</span>{holderSuffix}</p>
+  {/if}
   {#if waitsOn}<p class="text-muted-foreground">{waitsOn}</p>{/if}
   {#if card.blocked_reason}<p class="break-words text-muted-foreground">Blocked: {card.blocked_reason}</p>{/if}
 </article>

@@ -56,7 +56,8 @@ test("lanes, the Questions lane and the one warning: only what waits for you", a
   await expect(held).toContainText("Vivien");
   await expect(held).toContainText(/Lapses \d/);
   await expect(page.locator('[data-lane="coding"]')).toContainText("Over limit");
-  await expect(page.locator('[data-lane="backlog"] [data-card="1"]')).toContainText("Free");
+  // A free card says nothing about its holder: being free is the normal case (C1).
+  await expect(page.locator('[data-lane="backlog"] [data-card="1"]')).not.toContainText("Free");
   // Show narrows the board to the cards waiting for the operator.
   await strip.getByRole("button", { name: "Show" }).click();
   await expect(page).toHaveURL(/waiting=me/);
