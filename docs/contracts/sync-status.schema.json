@@ -120,6 +120,7 @@
                 "status": { "enum": ["ok", "unavailable"] },
                 "used_percent": { "type": "number", "minimum": 0, "maximum": 100 },
                 "period": { "type": ["string", "null"], "enum": ["weekly", "monthly", null] },
+                "starts_at": { "type": ["string", "null"], "description": "Start of the billing period, when xAI reports one." },
                 "resets_at": { "type": ["string", "null"] },
                 "fetched_at": { "type": ["string", "null"], "format": "date-time" },
                 "stale": { "type": "boolean" }
