@@ -27,7 +27,7 @@
   import UsageCell from "./UsageCell.svelte";
   import AccountDetail from "./AccountDetail.svelte";
   import {
-    displayName, drainUnavailable, isDraining, liveDrain, rowStatus, serverReadNote, sessionsText, usageCells, type StatusTime,
+    displayName, drainUnavailable, isDraining, rowStatus, serverReadNote, sessionsText, usageCells, type StatusTime,
     bankedCell, earlyResetBadge, earlyResetWindows,
     isNearQuota, atLimitWarns, quotaExhausted, usageSilenceText, usageSilenceWarns,
   } from "./account-state";
@@ -109,7 +109,6 @@
   const badgeVariant = { success: "success", warning: "warning", danger: "danger", neutral: "secondary" } as const;
   const offReason = $derived(engineOn ? undefined : fleetDisabledTitle(meta.label));
   const draining = $derived(isDraining(account));
-  const drainLive = $derived(liveDrain(account) !== null);
   const drainBlocked = $derived(offReason ?? drainUnavailable(account) ?? undefined);
   const BUSY_WORDS = { pause: "Pausing", resume: "Resuming", rename: "Renaming", remove: "Removing", verify: "Checking the sign-in" } as const;
   const busyReason = $derived(busy ? `${busyAction ? BUSY_WORDS[busyAction] : "A change"} of this account is still running` : undefined);
@@ -119,7 +118,8 @@
     ...(onDrain && account.drain_max_percent !== undefined
       ? [{ label: draining ? "Change drain…" : "Drain…", onClick: onDrain, disabled: busy || !!drainBlocked, reason: drainBlocked ?? busyReason }]
       : []),
-    ...(onStopDrain && drainLive ? [{ label: "Stop drain", onClick: onStopDrain, disabled: busy, reason: busyReason }] : []),
+    // Only the one running drain of the engine can be stopped; a finished one ("Drain done") hands back by itself.
+    ...(onStopDrain && draining ? [{ label: "Stop drain", onClick: onStopDrain, disabled: busy, reason: busyReason }] : []),
     { label: "Rename", onClick: onRename },
     // The row's button carries it while the login needs one; one action, one name.
     ...(onRenew && !showSignIn ? [{ label: "Sign in…", onClick: onRenew, disabled: !engineOn, reason: offReason }] : []),

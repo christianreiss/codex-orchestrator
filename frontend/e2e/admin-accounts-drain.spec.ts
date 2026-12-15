@@ -109,6 +109,16 @@ test("an auto-drain reads as Draining (auto) with the time to its reset, and sto
   await expect.poll(() => writes.find((w) => w.path === "/admin/accounts/1/drain")?.method).toBe("DELETE");
 });
 
+test("a finished drain offers no Stop drain: only the running one of the engine can be stopped", async ({ page }) => {
+  await fixtures(page, "claude", null, 100, 95, { ...activeDrain, state: "returning", phase: "returning", ended_at: "2026-12-15T18:00:00Z", ended_reason: "provider_limit" });
+  await page.goto("/admin/accounts?open=claude");
+  const alpha = rowOf(page, /^Claude Alpha/);
+  await expect(alpha).toContainText("Drain done");
+  await alpha.getByRole("button", { name: "Actions for Claude Alpha" }).click();
+  await expect(page.getByRole("menuitem", { name: "Quota policy", exact: true })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Stop drain", exact: true })).toHaveCount(0);
+});
+
 test("a waiting drain says why it waits", async ({ page }) => {
   await fixtures(page, "claude", null, 95, 95, { ...activeDrain, phase: "waiting", waiting_reason: "no_reading", weekly_percent: null });
   await page.goto("/admin/accounts?open=claude");
