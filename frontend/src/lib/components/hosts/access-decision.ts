@@ -28,6 +28,20 @@ export const ACCESS_DENY_LABEL: string = terms.groups.access.deny.en;
 /** "Allow for 8 hours". */
 export const ACCESS_ALLOW_LABEL = `Allow for ${durationWords(ACCESS_ALLOW_MINUTES)}`;
 
+/**
+ * The "Allow domain" control on a request names what it opens and for how long (C-5): the trigger
+ * "Allow *.example.net for 8 hours…" (the popover lets the operator change the duration first), the
+ * confirm button the chosen duration, or that it never ends.
+ */
+export function domainAllowLabel(domain: string | null, covered = 1, minutes = ACCESS_ALLOW_MINUTES): string {
+  const scope = domain ? `Allow *.${domain} for ${durationWords(minutes)}…` : "Allow domain…";
+  return covered > 1 ? `${scope} (${covered})` : scope;
+}
+
+export function domainConfirmLabel(minutes: number, permanent: boolean): string {
+  return permanent ? "Allow with no end" : `Allow for ${durationWords(minutes)}`;
+}
+
 export interface RequestTimes { requested_at?: string | null; expires_at?: string | null }
 
 /**

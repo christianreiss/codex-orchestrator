@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
 const mod: string = "./access-decision.ts";
-const { ACCESS_ALLOW_MINUTES, ACCESS_ALLOW_LABEL, ACCESS_DENY_LABEL, durationWords, requestSpanMs, remainingFraction, unansweredSentence } = (await import(mod)) as typeof import("./access-decision");
+const { ACCESS_ALLOW_MINUTES, ACCESS_ALLOW_LABEL, ACCESS_DENY_LABEL, domainAllowLabel, domainConfirmLabel, durationWords, requestSpanMs, remainingFraction, unansweredSentence } = (await import(mod)) as typeof import("./access-decision");
 
 describe("one access decision default (P1-10)", () => {
   it("is the contract's 480 minutes, said as 8 hours", () => {
@@ -38,5 +38,17 @@ describe("a request's countdown comes from its own timestamps (P2-1)", () => {
     assert.equal(unansweredSentence([10 * 60_000, 10 * 60_000]), "Requests nobody answers are denied after 10 minutes.");
     assert.equal(unansweredSentence([5 * 60_000, 10 * 60_000]), "Requests nobody answers are denied when their countdown runs out.");
     assert.equal(unansweredSentence([]), "Requests nobody answers are denied when their countdown runs out.");
+  });
+});
+
+describe("Allow domain names its scope and duration (C-5)", () => {
+  it("says what it opens and for how long on the trigger", () => {
+    assert.equal(domainAllowLabel("example.net"), "Allow *.example.net for 8 hours…");
+    assert.equal(domainAllowLabel("example.net", 3), "Allow *.example.net for 8 hours… (3)");
+    assert.equal(domainAllowLabel(null), "Allow domain…");
+  });
+  it("says the chosen duration, or that it never ends, on the confirm button", () => {
+    assert.equal(domainConfirmLabel(90, false), "Allow for 1 hour 30 minutes");
+    assert.equal(domainConfirmLabel(480, true), "Allow with no end");
   });
 });
