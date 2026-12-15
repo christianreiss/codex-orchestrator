@@ -2920,7 +2920,8 @@ test("Renew key on the host page asks for the exact name and shows the new insta
   await go.click();
   await expect.poll(() => renewals).toEqual([{ fqdn: "console.example.test" }]);
   const dialog = page.getByRole("dialog", { name: "Install command" });
-  await expect(dialog.getByLabel("Command")).toHaveValue("printf 'renewed installer'");
+  // The install dialog shows the command in the same live-progress block as Add host (D-22).
+  await expect(dialog).toContainText("printf 'renewed installer'");
 });
 
 test("a new hostname asks for its name before the result view deletes it", async ({ page }) => {
