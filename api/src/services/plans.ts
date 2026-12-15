@@ -54,6 +54,8 @@ import { checkCommand, complaintCommand, journalCommand, reviewStep, stepCommand
 import { decisionCommand } from './plans/decisions.js';
 import { ledgerCommand } from './plans/ledger.js';
 import { completePlan } from './plans/completion.js';
+import { addressBrief, briefDigest, sessionBriefFields } from './plans/reinject.js';
+import { noticeStepMoved, type PlanNotifier } from './plans/notices.js';
 
 /** Who is calling: always a host, and for writes an agent identity. */
 export interface PlanContext {
@@ -65,6 +67,8 @@ export interface PlansServiceDeps {
   db: Database;
   keyring: Keyring;
   publicBaseUrl?: string;
+  /** Plan event notices (§4.4); omitted, writes send none. */
+  notify?: PlanNotifier;
 }
 
 /** The native principal of this `/mcp` call, resolved to its agent address; null without one. */
@@ -123,6 +127,7 @@ export class PlansService {
     const args = parseInput(schema, input) as z.infer<S> & { request_id: string; dry_run?: boolean; plan?: string };
     const caller = context.caller;
     if (!caller) throw planErrors.identity();
+    const before = this.stepBefore(args as { plan?: string; step?: string });
     const result = await runPlanCommand({
       runtime: ownerRuntimeFor(this.deps.db),
       caller,
@@ -135,8 +140,22 @@ export class PlansService {
     if (!result.dry_run && !result.replayed) {
       wsPublisher.publish('plan.changed', { plan_id: result.plan_id, revision: result.revision, kinds: [kind] });
       if (kind === 'create' || kind === 'complete') wsPublisher.publish('plans.changed', { plan_id: result.plan_id });
+      if (before) await noticeStepMoved(this.deps.notify, this.snapshot(), before, caller.addressId);
     }
     return result;
+  }
+
+  /** The step a write names, as it stood before the write: the notice compares against it. */
+  private stepBefore(args: { plan?: string; step?: string }): { id: string; status: string } | undefined {
+    if (!this.deps.notify || !args.plan || !args.step) return undefined;
+    try {
+      const snapshot = this.snapshot();
+      const plan = findPlan(snapshot, args.plan);
+      const step = plan && liveView(snapshot, plan).steps.find((row) => row.stepKey === args.step);
+      return step ? { id: step.id, status: step.status } : undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   create(input: unknown, context: PlanContext) {
@@ -385,21 +404,34 @@ export class PlansService {
 
   /**
    * `agent_self.plan`: this address's active plan role with its brief; with
-   * several, the most recently updated one and how many others.
+   * several, the most recently updated one and how many others. The session's
+   * `plan_brief_digest` (`sessionBrief`) is the digest of this same text.
    */
   async selfPlan(addressId: string): Promise<Record<string, unknown> | null> {
-    const snapshot = this.snapshot();
-    const roles = planRolesFor(snapshot, addressId);
-    const first = roles[0];
-    if (!first) return null;
-    const view = liveView(snapshot, first.plan);
+    const found = addressBrief(this.snapshot(), addressId);
+    if (!found) return null;
     return {
-      id: first.plan.id,
-      slug: first.plan.slug,
-      role: first.role,
-      current_step: currentStep(view)?.stepKey ?? null,
-      brief: renderPlanBrief(view, { role: first.role, stepKeys: first.stepKeys }),
-      others: roles.length - 1,
+      id: found.entry.plan.id,
+      slug: found.entry.plan.slug,
+      role: found.entry.role,
+      current_step: found.currentStep,
+      brief: found.brief,
+      others: found.others,
     };
+  }
+
+  /**
+   * L2 (§5.2): `plan_brief` and `plan_brief_digest` for a session's poll and
+   * self responses; only for a cxx announcing `plan_notice_version >= 1`, and
+   * only while the module is on. `text: false` sends the digest alone (the self
+   * response already carries the text in `plan.brief`).
+   */
+  sessionBrief(sessionId: string, options: { text?: boolean } = {}) {
+    return sessionBriefFields(this.snapshot(), sessionId, options);
+  }
+
+  /** Exposed for tests and the console: the digest of a brief as L2 compares it. */
+  static briefDigest(brief: string): string {
+    return briefDigest(brief);
   }
 }

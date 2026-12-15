@@ -387,3 +387,16 @@ func AppendMessagingRow(rows *[]terminalui.DoctorRow, cfg *config.Config) {
 		*rows = append(*rows, row)
 	}
 }
+
+// PlanRow names how this engine puts the server-rendered plan brief back in
+// front of the model (card #2, docs/engine-parity.md "Plan re-injection"), so
+// the per-engine delta is visible on the host. Information, not a fault.
+func PlanRow(engine string) terminalui.DoctorRow {
+	value := map[string]string{
+		config.EngineClaude: "hook: SessionStart after compaction, resume or clear; a plan change at the next prompt or cxx-agent tool result",
+		config.EngineKimi:   "next turn: after compaction or a plan change, at the next prompt or cxx-agent tool result (no idle push)",
+		config.EngineGrok:   "tool-result only: after a session start, at the next cxx-agent tool result; plan changes through agent_self and plan notices; compaction sends no signal",
+		config.EngineCodex:  "tool-result only: after a launch or resume, at the next cxx-agent tool result; plan changes through agent_self and plan notices; compaction is not detected",
+	}[engine]
+	return terminalui.DoctorRow{Label: "Plans", Tone: terminalui.ToneDim, Value: "plan brief re-injection: " + value}
+}

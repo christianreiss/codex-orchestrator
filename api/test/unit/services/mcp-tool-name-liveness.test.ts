@@ -48,6 +48,7 @@ const ALL_DEPS = {
   schedules: {},
   taskMessaging: {},
   workflows: {},
+  plans: {},
 } as unknown as ToolDeps;
 
 // 'operator' sees the host tools too, so this is the whole registry.
@@ -117,6 +118,7 @@ const NON_TOOL_TOKENS: Record<string, string> = {
   schedule_host_not_persistent:
     'the refusal code for a persistent schedule on a non-persistent host, not a tool',
   report_url: 'the workflow run report link the Workflows section tells agents to return, not a tool',
+  expected_revision: 'the per-object optimistic-concurrency argument of the plan_* writes, not a tool',
 };
 
 interface Mention {
@@ -158,6 +160,8 @@ const CONTENT: Array<{ source: string; text: string }> = [
       // The Workflows section names `workflow_*` (clx) and `agent_workflow_*`
       // (cxx-agent); rendered off, none of those names would be checked.
       workflows: enabled,
+      // The Plans section (card #2) names `plan_*` (clx) and `agent_self` (cxx-agent).
+      plans: enabled,
     }).body,
   })),
   {

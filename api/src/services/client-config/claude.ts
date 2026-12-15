@@ -146,6 +146,23 @@ export const CURATION_TOOLS = [
   'slop_job_describe',
   'slop_job_run',
   'slop_job_close',
+  // Plans (card #2): a long task writes its plan at every step (claim,
+  // check, journal, ledger, review), often from a subagent with nobody at the
+  // terminal. A prompt on each write is what turns the plan back into the
+  // unrecorded state it exists to replace. Each write is fenced server-side by
+  // the agent's identity and a coordinator, hand-off or claim token, and the
+  // module switch still gates the whole surface.
+  'plan_create',
+  'plan_update',
+  'plan_coordinate',
+  'plan_step',
+  'plan_check',
+  'plan_review',
+  'plan_complaint',
+  'plan_decision',
+  'plan_ledger',
+  'plan_journal',
+  'plan_complete',
 ] as const;
 
 /**

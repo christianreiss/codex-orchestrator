@@ -16,7 +16,7 @@ function readByServer(): string[] {
     if (!file.endsWith('.ts')) continue;
     const text = readFileSync(join(src, file), 'utf8');
     for (const [, name] of text.matchAll(
-      /\.([a-z_]+_(?:(?:protocol|contract|chat|recovery|identity)_version|state_protocol))\b/g,
+      /\.([a-z_]+_(?:(?:protocol|contract|chat|recovery|identity|notice)_version|state_protocol))\b/g,
     ))
       names.add(name!);
   }

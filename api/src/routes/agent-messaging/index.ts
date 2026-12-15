@@ -278,7 +278,9 @@ export async function registerAgentMessagingRoutes(
     const self = await messaging.self(id, token);
     // The active plan role of this address with its brief (card #2), so the
     // agent_self ritual after resume or compaction delivers it with no extra call.
-    return { ...self, plan: await plans.selfPlan(String(self.uuid)) };
+    // A cxx with plan_notice_version >= 1 also gets the digest it compares
+    // before re-injecting the same text (L2, card #2 §5.2).
+    return { ...self, plan: await plans.selfPlan(String(self.uuid)), ...plans.sessionBrief(id, { text: false }) };
   });
   app.post('/host/agent-sessions/:id/agent-messaging/translate', async req => {
     const id = stringParam(req.params, 'id');
@@ -401,7 +403,9 @@ export async function registerAgentMessagingRoutes(
     const id = stringParam(req.params, 'id');
     const token = requireToken(req, BRIDGE_TOKEN_HEADER, 'agent_bridge_token_required');
     z.object({}).strict().parse(req.body ?? {});
-    return await messaging.peekMailbox(id, token);
+    // The turn-boundary hooks read this; with plan_notice_version >= 1 it also
+    // carries the session's plan brief and its digest (card #2 §5.2, L2).
+    return { ...(await messaging.peekMailbox(id, token)), ...plans.sessionBrief(id) };
   });
   app.post('/host/agent-sessions/:id/agent-messaging/conf/open', async (req) => {
     const id = stringParam(req.params, 'id');

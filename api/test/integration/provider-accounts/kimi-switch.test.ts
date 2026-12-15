@@ -12,9 +12,11 @@ import {
   kimiUsageSnapshots,
   logs,
   providerAccounts,
+  plans,
   providerAccountSessions,
   versions,
 } from '../../../src/db/schema.js';
+import { PLANS_ENABLED_FLAG } from '../../../src/services/plans/contract.js';
 import type { Database } from '../../../src/db/client.js';
 import { getTestDb } from '../../helpers/test-db.js';
 import { sqlOwner } from '../../helpers/test-owner.js';
@@ -265,6 +267,43 @@ describe.skipIf(!handle)('Kimi account switching over the host routes (MySQL)', 
     expect(restarted).toContain('restarted the session backend');
     expect(restarted).not.toContain('in place');
     expect(notices).toHaveLength(2);
+  });
+
+  it('appends the current plan brief to the ACCOUNT/1 notice of a session holding a plan role (card #2)', async () => {
+    const a = await enroll('one');
+    const b = await enroll('two');
+    const runs = await host();
+    await liveSwitchOn();
+    const sent: Array<{ addresses: string[]; content: string }> = [];
+    vi.spyOn(AgentMessagingService.prototype, 'noticeAddresses').mockImplementation(async (addresses: string[], content: string) => {
+      sent.push({ addresses, content });
+      return undefined as never;
+    });
+    const address = randomUUID(), stamp = new Date().toISOString(), planId = randomUUID(), slug = `kimi-switch-${planId.slice(0, 8)}`;
+    await db.insert(versions).values({ name: PLANS_ENABLED_FLAG, version: '1', updatedAt: stamp }).onDuplicateKeyUpdate({ set: { version: '1' } });
+    await db.insert(plans).values({
+      id: planId, slug, title: 'Switch plan', state: 'active', revision: 1, requester: { kind: 'admin', id: '1' }, orderEnc: 'x', orderSha256: 'a'.repeat(64),
+      hostIds: [], rules: { push: 'never', deploy: 'never' }, startState: {}, target: { statement: 'Keep going on the new account.' },
+      coordinatorAddressId: address, coordinatorGeneration: 1, journalTail: [], createdBy: { kind: 'admin', id: '1' }, createdAt: stamp, updatedAt: stamp,
+    });
+    try {
+      await owner!.sync();
+      const scope = 'kimi-scope-777777777777', lease = 'kimi-lease-777777777777';
+      expect((await post(runs.key, '/auth/sessions', { engine: 'kimi', scope_id: scope, session_id: lease, account_id: a, switch_modes: ['restart'] })).status).toBe(200);
+      await agentSession(runs.id, a, lease, address);
+      const asked = await switches.requestSwitch({ hostId: runs.id, engine: 'kimi', scopeId: scope, target: b, reason: 'admin' });
+      const done = await post(runs.key, '/auth/sessions/switch', { engine: 'kimi', session_id: lease, scope_id: scope, account_id: b,
+        binding_generation: asked.binding_generation, switch_mode: 'restart' });
+      expect(done.status, done.raw).toBe(200);
+      expect(sent).toHaveLength(1);
+      expect(sent[0]!.addresses).toEqual([address]);
+      expect(sent[0]!.content).toMatch(/^ACCOUNT\/1 switched: /);
+      expect(sent[0]!.content).toMatch(new RegExp(`\\n\\nPLAN/1 ${slug} rev 1 · active · you: coordinator \\(gen 1\\)\\nGoal: Keep going on the new account\\.`));
+    } finally {
+      await db.delete(plans).where(eq(plans.id, planId));
+      await db.delete(versions).where(eq(versions.name, PLANS_ENABLED_FLAG));
+      await owner!.sync();
+    }
   });
 
   it('moves a restart-only launch for an exhausted account, never to balance', async () => {

@@ -17,6 +17,7 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	engines "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/engine"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/ipc"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/plannotice"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/posix"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/sessionnotice"
 )
@@ -115,6 +116,7 @@ func lockAt(dir string) (*ipc.Lock, error) {
 func (r *Run) Finish(runErr error) error {
 	// Best effort: ledgers left behind are tried again by the next run.
 	_ = sessionnotice.Prune()
+	_ = plannotice.Prune()
 	return r.finishAt(runErr, time.Now().UTC())
 }
 
