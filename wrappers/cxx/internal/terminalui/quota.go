@@ -428,8 +428,8 @@ type QuotaCompare struct {
 
 // QuotaCompareLines renders aligned bar rows for comparing providers:
 //
-//	Codex (cdx)  ━━━━━━━━━━━━━━━━━━━─  94%  7d window · reset unknown · 12m ago
-//	Claude (clx)  ━━━━━━━─────────────  35%  7d window · reset unknown · 1m ago
+//	Codex (cdx)  ━━━━━━━━━━━━━━━━━━━─  94%  7d window · reset unknown · read 12m ago
+//	Claude (clx)  ━━━━━━━─────────────  35%  7d window · reset unknown · read 1m ago
 //
 // The bar shrinks to fit width; metadata that still does not fit moves to an
 // indented continuation lines. Callers use this only on rich destinations.
@@ -522,6 +522,8 @@ func (r QuotaCompare) meta(caps Caps) []string {
 	if r.ResetIn > 0 {
 		reset = "resets in " + ResetInText(r.ResetIn)
 	}
-	parts = append(parts, p.Dim+reset+p.Reset, p.Dim+DurationShort(r.Age)+" ago"+p.Reset)
+	// The age says what it measures: on a narrow prompt it wraps onto a line
+	// of its own, where a bare "12m ago" would read as nothing in particular.
+	parts = append(parts, p.Dim+reset+p.Reset, p.Dim+"read "+DurationShort(r.Age)+" ago"+p.Reset)
 	return parts
 }
