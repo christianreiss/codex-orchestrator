@@ -356,7 +356,7 @@ the snapshot nor that probe proves a live account's model entitlement.
 `kimi -p "<prompt>" --output-format stream-json [-m <alias>] [-S <session>]`.
 Prompt mode already runs in Never Ask mode: Kimi rejects `-p` combined with
 `--auto` (`Cannot combine --prompt with --auto.`), so headless starts never pass
-`--auto`/`--yolo`. The prompt travels as argv (no prompt-file option). Its ceiling is **100000
+`--auto`/`--yolo`. The prompt travels as argv (no prompt-file option, and no stdin: Kimi Code 2.10.0 takes `-p <prompt>` only, verified against its option parser). It is therefore readable in `/proc/<pid>/cmdline` of both the `cxx kimi` wrapper and the native `kimi` process by every local user while the turn runs, unless `/proc` is mounted with `hidepid` (`docs/SECURITY.md`). Codex and Claude get the prompt on stdin and Grok in a 0600 file. Its ceiling is **100000
 UTF-8 bytes**, not characters: the server (`assertHeadlessPrompt`, daemon/Wake
 admission), wrapper worker/daemon (`checkKimiPrompt`) and gateway adapter
 (`assertRunnerPrompt`, which counts the system text too and answers 413
