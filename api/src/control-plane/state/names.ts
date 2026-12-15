@@ -354,11 +354,17 @@ export function formerNameHolders(
     .all()
     .filter((row) => row.nameKey === nameKey)
     .sort((a, b) => b.startedAt.localeCompare(a.startedAt) || b.id - a.id);
-  for (const lease of leases) {
+  // The lease's address, and the address its session is bound to now: a picker
+  // resume first runs under a provisional address and name, then moves.
+  const candidates = leases.flatMap((lease) => {
+    const bound = snapshot.sessions.get(lease.sessionId)?.agentBusAddressId;
+    return bound ? [lease.addressId, bound] : [lease.addressId];
+  });
+  for (const addressId of candidates) {
     if (holders.length >= FORMER_HOLDER_LIMIT) break;
-    if (seen.has(lease.addressId)) continue;
-    seen.add(lease.addressId);
-    const address = snapshot.addresses.get(lease.addressId);
+    if (seen.has(addressId)) continue;
+    seen.add(addressId);
+    const address = snapshot.addresses.get(addressId);
     if (!address?.launchName || agentNameKey(address.launchName) === nameKey) continue;
     // The same visibility as discovery: no internal host, nothing unreachable.
     const role = snapshot.hosts.get(address.hostId)?.internalRole;

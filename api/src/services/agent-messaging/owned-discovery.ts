@@ -167,13 +167,17 @@ export async function discoverOwnedAddresses(
         b.address.lastSeenAt.localeCompare(a.address.lastSeenAt) ||
         a.address.address.localeCompare(b.address.address),
     );
-  // Earlier launch names of each address: a renamed agent stays findable by
+  // Earlier launch names of each address, as agent_self counts them: leases on
+  // the address and leases of sessions bound to it (a picker resume first ran
+  // under a provisional address and name). A renamed agent stays findable by
   // the name the caller last saw, and the row says which old name matched.
+  const leases = snapshot.table('agentNameLeases');
   const previousNames = (addressId: string, current: string | null) => [
     ...new Set(
-      snapshot
-        .table('agentNameLeases')
-        .by('addressId', addressId)
+      [
+        ...leases.by('addressId', addressId),
+        ...snapshot.sessions.by('agentBusAddressId', addressId).flatMap((session) => leases.by('sessionId', session.id)),
+      ]
         .map((row) => row.name)
         .filter((name) => name !== current),
     ),

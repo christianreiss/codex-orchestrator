@@ -564,6 +564,19 @@ describe.skipIf(!handle)('conferences against a real database', { timeout: 120_0
     expect(rows.filter((row) => row.addressId === invitee.addressId)).toHaveLength(1);
   });
 
+  it('marks an invitee unavailable when its relay finds no transcript to wake', async () => {
+    const { chair, conferenceId } = await room();
+    const { invitee, relayId, relayToken } = await headlessInvitee('no-transcript');
+    await owner.patch('agentBusAddresses', invitee.addressId, { continuity: 'reset' });
+    const invited = await service.inviteToConference(chair.sessionId, chair.bridgeToken, { conferenceId, to: [invitee.address] });
+    const inviteId = String((invited.results as Record<string, unknown>[])[0]!.message_id);
+    expect(await service.claimForRelay(relayId, relayToken, randomUUID())).toBeNull();
+    expect(await inviteState(chair, conferenceId, invitee.address)).toMatchObject({
+      state: 'unavailable',
+      invite: { message_id: inviteId, status: 'dead', error_code: 'native_transcript_missing' },
+    });
+  });
+
   it('keeps an attached invitee invited after it answers, since it may still join', async () => {
     const { chair, conferenceId } = await room();
     const invitee = await register('grok', 'answers');

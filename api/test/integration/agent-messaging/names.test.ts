@@ -427,6 +427,15 @@ describe.skipIf(!readDbConfig())('German launch name leases on MySQL', { timeout
         uuid: picker.address.id,
         status: 'ended',
       });
+      // The provisional name was leased under the picker's own address; the list
+      // still finds the identity the session moved to by that name.
+      const peer = await launch(engine);
+      const listed = (await service.listAddresses(peer.sessionId, peer.token, { name: picker.address.name! })) as {
+        addresses: Array<Record<string, unknown>>;
+      };
+      expect(listed.addresses).toContainEqual(
+        expect.objectContaining({ id: first.address.id, matched_previous_name: picker.address.name }),
+      );
       const leases = await db!
         .select()
         .from(agentNameLeases)

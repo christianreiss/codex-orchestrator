@@ -5,6 +5,7 @@ import {
   type OwnerRuntime,
 } from '../../control-plane/state/runtime.js';
 import { stageUpdate } from '../../control-plane/state/rows.js';
+import { stageConferenceInviteOutcome } from './conference-protocol.js';
 import { stageEndNames } from '../../control-plane/state/names.js';
 import { stageRoomChange } from '../../control-plane/state/room-heads.js';
 import { wsPublisher } from '../../ws/publisher.js';
@@ -211,6 +212,7 @@ export function stageHolderLost(
     });
     counts.retried++;
   }
+  stageConferenceInviteOutcome(ctx, ctx.draft.table('agentBusMessages').get(message.id)!, now, false);
   // A host daemon slot running this delivery is released the way peerFinished
   // would release it, so the address can be offered again.
   for (const session of ctx.draft.table('hostDaemonSessions').by('addressId', message.targetAddressId)) {
