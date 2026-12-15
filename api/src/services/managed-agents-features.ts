@@ -502,9 +502,10 @@ Use \`agent_portal_say\` for proactive messages and \`agent_receiver_reply\` for
 
 **Helpers and reboots.** \`agent_spawn\` (stable UUID \`client_message_id\`) starts a helper on a host
 daemon; \`agent_spawn_status\` tracks it, \`agent_stop\` stops only your own; an unknown start is never
-retried fresh. \`host_insecure_enable\` opens a 0–480 minute insecure window. \`agent_reboot\` (stable
-\`request_id\`, \`reason\`, \`continuation\`) only for an operator-authorized reboot with watchdog and Wake
-recovery off; after resume check \`agent_self\` and \`agent_reboot_status\`; never rearm the transcript.
+retried fresh. \`host_insecure_enable\` grants a 0–480 minute window; \`host_insecure_revoke\` ends it.
+\`agent_reboot\` (stable \`request_id\`, \`reason\`, \`continuation\`) only for an operator-authorized reboot
+with watchdog and Wake recovery off; after resume check \`agent_self\` and \`agent_reboot_status\`; never
+rearm the transcript.
 
 ## Shared Chat Rooms
 

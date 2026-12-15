@@ -27,6 +27,7 @@ export const AGENT_MESSAGING_TOOLS = [
   'account_status',
   'account_switch',
   'host_insecure_enable',
+  'host_insecure_revoke',
   'agent_spawn',
   'agent_spawn_status',
   'agent_stop',

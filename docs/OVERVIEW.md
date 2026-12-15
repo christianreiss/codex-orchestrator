@@ -1581,10 +1581,35 @@ allowed outside the window; new starts, offers, acceptance and resume require
 an open window. Provider credential distribution retains its existing gate.
 
 WebUI uses the existing host-window activation. Authenticated agents on any
-active secure host may use `host_insecure_enable(host_id, duration_minutes?)`
-through cxx-agent, for Codex, Claude, Grok and Kimi alike. Duration defaults to the
-target's stored value and is bounded to 0–480 minutes. Source host, agent,
-session, target and duration are audited. Insecure callers cannot activate.
+active secure host without a secret scope may grant a window with
+`host_insecure_enable(host_id, reason, duration_minutes?)` through cxx-agent, for
+Codex, Claude, Grok and Kimi alike, and end their own grant early with
+`host_insecure_revoke(grant_id)`. Insecure and scoped callers cannot grant, and a
+server-internal host is never a target.
+
+- **Deadline:** the later of the current deadline and now + duration, so
+  repeated calls never stack past 480 minutes and a grant never shortens a
+  window. Duration defaults to the target's stored value, bounded to 0–480.
+- **Stored duration:** a grant never changes the host's stored
+  `insecure_window_minutes`. While the window is open, the host's own traffic
+  still slides it by that stored value, as for any open window.
+- **Zero:** grants nothing and writes nothing (not even the Disable fence);
+  it returns the current deadline with `grant_id: null`.
+- **One grant per agent and host:** repeating extends it under the same
+  `grant_id`.
+- **Revoke:** the window falls back to the later of what stood before the
+  first agent grant on the open window and the other agents' live grants, and
+  closes (restoring a Disable fence) when neither is left. A window that was
+  already open before the grant keeps at least now + its stored duration, the
+  slide host traffic would have given it, so a revoke is never a Disable.
+  Any operator act on
+  the window after the grant (approval, enable, extend, domain allow, fleet
+  window, re-registration) supersedes it: revoking then leaves the window
+  alone. Only the granting agent may revoke; another agent's `grant_id` is
+  404 `insecure_grant_not_found`. Idempotent.
+- **Audit:** source host, agent, session, target, duration, reason, grant id
+  and the deadlines before and after (`admin.host.insecure_enable`,
+  `admin.host.insecure_revoke`).
 
 A fresh daemon heartbeat renews an already-open window to at least now plus
 the stored host duration only for accepted, reported active execution or a

@@ -334,5 +334,11 @@ export function currentSchemaColumns(): Map<string, Set<string>> {
   if (!/^CALL drop_retired_column\('chatty_sessions', 'summary_enc'\);/m.test(chattySummary))
     throw new Error('Migration 0198 Chatty summary inventory changed; cannot project the bootstrap schema');
   tables.get('chatty_sessions')!.delete('summary_enc');
+  // Migration 0227 creates insecure_agent_grants.
+  const grants = readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0227_insecure_agent_grants.sql'), 'utf8');
+  const grantColumns = [...grants.matchAll(/^\s+([a-z_]+)\s+(?:char|varchar|tinyint|int|bigint)\b/gim)].map((m) => m[1]!);
+  if (!/CREATE TABLE IF NOT EXISTS insecure_agent_grants/.test(grants) || grantColumns.length !== 15)
+    throw new Error('Migration 0227 insecure agent grants inventory changed; cannot project the bootstrap schema');
+  tables.set('insecure_agent_grants', new Set(grantColumns));
   return tables;
 }

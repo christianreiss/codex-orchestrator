@@ -1247,6 +1247,39 @@ export const insecureDomainAllows = mysqlTable(
   }),
 );
 
+/**
+ * One agent's grant of an insecure window on one host (`host_insecure_enable`,
+ * migration 0227). It never touches the host's stored sliding duration; the
+ * `previous_*` columns are the window as it stood before the first grant of the
+ * current chain, so `host_insecure_revoke` can put it back. `superseded_at`
+ * marks a grant an operator act (approval, enable, extend, fleet window,
+ * re-registration) overtook: revoking it then changes no window. A grant onto a
+ * closed window starts a new chain and deletes the host's older rows.
+ */
+export const insecureAgentGrants = mysqlTable(
+  'insecure_agent_grants',
+  {
+    id: char('id', { length: 36 }).primaryKey(),
+    hostId: bigint('host_id', { mode: 'number', unsigned: true }).notNull().references(() => hosts.id, { onDelete: 'cascade' }),
+    grantorHostId: bigint('grantor_host_id', { mode: 'number', unsigned: true }).notNull(),
+    grantorAddressId: char('grantor_address_id', { length: 36 }).notNull(),
+    grantorSessionId: char('grantor_session_id', { length: 36 }).notNull(),
+    reason: varchar('reason', { length: 500 }),
+    grantedMinutes: int('granted_minutes').notNull(),
+    grantedUntil: varchar('granted_until', { length: 100 }).notNull(),
+    previousUntil: varchar('previous_until', { length: 100 }),
+    previousGraceUntil: varchar('previous_grace_until', { length: 100 }),
+    previousRenewalBlocked: tinyint('previous_renewal_blocked').notNull().default(0),
+    supersededAt: varchar('superseded_at', { length: 100 }),
+    revokedAt: varchar('revoked_at', { length: 100 }),
+    createdAt: varchar('created_at', { length: 100 }).notNull(),
+    updatedAt: varchar('updated_at', { length: 100 }).notNull(),
+  },
+  (t) => ({
+    hostIdx: index('idx_insecure_agent_grants_host').on(t.hostId),
+  }),
+);
+
 export const chatgptUsageSnapshots = mysqlTable(
   'chatgpt_usage_snapshots',
   {

@@ -3,6 +3,7 @@ import {currentCanonicalMetadata} from '../../../control-plane/state/canonical-m
 import {persistAuditLog} from '../../../services/audit-log.js';
 import { ownerRuntimeFor, mutateOwnerState } from '../../../control-plane/state/runtime.js';
 import { stageUpdate } from '../../../control-plane/state/rows.js';
+import { supersedeAgentGrants } from '../../../services/insecure-agent-grants.js';
 import { adminAudit } from '../../../control-plane/state/admin.js';
 import { hostPresenceViews } from '../../../services/host-presence.js';
 import { pruneHosts } from '../../../services/host-lifecycle.js';
@@ -735,7 +736,7 @@ kimi_version_stale: isClientVersionStale(kimiAvailable?.fetched_at),
         // Extend never shortens an existing authorization deadline.
         const until=new Date(Math.max(prior,nowMs+minutes*60000,Number.isFinite(floor)?floor:0));
         if(until.getTime()===prior)continue;
-        stageUpdate(command,'hosts',host.id,{insecureEnabledUntil:until,updatedAt:at});
+        stageUpdate(command,'hosts',host.id,{insecureEnabledUntil:until,updatedAt:at});supersedeAgentGrants(command,host.id,at);
         const details={fqdn:host.fqdn,enabled_until:until.toISOString(),window_minutes:minutes};
         command.write(tx=>persistAuditLog(tx, {hostId:host.id,action:'admin.host.insecure_extend',details:JSON.stringify(details),createdAt:at}));
         adminAudit(command,'host.updated',details,at,host.id);extended++;

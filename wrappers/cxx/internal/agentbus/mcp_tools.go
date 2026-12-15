@@ -100,6 +100,7 @@ var mcpTools = map[string]mcpToolEntry{
 	"advisor_close":               {handler: toolAdvisorAsk},
 	"advisor_status":              {handler: toolAdvisorAsk, notSentSafe: true},
 	"host_insecure_enable":        {handler: toolHostInsecureEnable},
+	"host_insecure_revoke":        {handler: toolHostInsecureEnable},
 	"agent_spawn":                 {handler: toolHostInsecureEnable},
 	"agent_spawn_status":          {handler: toolHostInsecureEnable, notSentSafe: true},
 	"agent_stop":                  {handler: toolHostInsecureEnable},
@@ -201,10 +202,10 @@ func toolAdvisorAsk(ctx context.Context, client *sessionClient, channelState *ch
 	return out, err
 }
 
-// toolHostInsecureEnable serves host_insecure_enable, agent_spawn, agent_spawn_status, agent_stop.
+// toolHostInsecureEnable serves host_insecure_enable, host_insecure_revoke, agent_spawn, agent_spawn_status, agent_stop.
 func toolHostInsecureEnable(ctx context.Context, client *sessionClient, channelState *channelTracker, name string, args map[string]any) (map[string]any, error) {
 	var out map[string]any
-	suffix := map[string]string{"host_insecure_enable": "insecure-enable", "agent_spawn": "spawn", "agent_spawn_status": "spawn-status", "agent_stop": "stop"}[name]
+	suffix := map[string]string{"host_insecure_enable": "insecure-enable", "host_insecure_revoke": "insecure-revoke", "agent_spawn": "spawn", "agent_spawn_status": "spawn-status", "agent_stop": "stop"}[name]
 	err := client.post(ctx, suffix, args, &out)
 	return out, err
 }

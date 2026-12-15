@@ -1,6 +1,6 @@
 ff7f3c7803c064f21ffbc530e1a24face549134f56b1cc4f9e17c13207ed023d  claude-helpers/browseros
 416b5ab93317a5ea0ebfb3b053947526a58a6c81959ac2590417903a3a8fc446  claude-helpers/clamp
-9914ba9aea0e648bcd96e850b4fb4c54f0319938615c4dd32bc9378c95bbb384  claude-helpers/direct
+e4dafa17cbc7f0b7485335f78f586780bc1597452e4937eba506a2f2cdbc2838  claude-helpers/direct
 8444fb369284fddef93c6ac067e5d5fdfb29b6958eb8ef5ed4b7a0875ed35136  claude-helpers/effortOnly
 c390d99735d2cad6de9ee23c305d8a4bf03ec7c000b2a8f6cdfc9a5d98ca76f0  claude-helpers/fable
 28c70494ad4c5e420a76ff281087b579d193c4c54fb1c344c0ada22e75935b84  claude-helpers/haiku
@@ -16,7 +16,7 @@ bf993871fc135012e9eac19d399c2be189761b62405a3000cc475a1af515d2cd  claude-host/by
 6b2565101aebafd59474739886d4cc09f14fa0c2a1ac7bad16f8535617add01e  claude-host/bypass/2.1.296/none/anon/0.9.70/secure/on/nomsg
 a33ab0384095479032bfae003cd8ea3f070ff6ef463415e71f94bc5286648856  claude-host/bypass/2.1.296/none/anon/0.9.71/insecure/on/nomsg
 a8b62f8aa8551ce8b6f2e302ec07b704f4136ff37328ed65b06f3e1565f1124f  claude-host/bypass/2.1.296/none/anon/0.9.71/secure/off/nomsg
-b95396027dfcd6ed5486070d4cd2502bb5df016431364fd97893a7f634e2eed5  claude-host/bypass/2.1.296/none/anon/0.9.71/secure/on/msg
+b72252b3683bb3f73a46a7abe94c1b8e78c4caa8d8ffa8b635eb0516ab2559f7  claude-host/bypass/2.1.296/none/anon/0.9.71/secure/on/msg
 76d8a0612dfffd39d90c5180364b80b9aa04ca19f7d8a6cc2e482b1ad63bb015  claude-host/bypass/2.1.296/none/anon/0.9.71/secure/on/nomsg
 29fdc46583b20400fef929a65ed8215e6ee7299739f57e44d9dfc6a60f8b1719  claude-host/bypass/2.1.296/none/root/0.9.71/secure/on/nomsg
 76d8a0612dfffd39d90c5180364b80b9aa04ca19f7d8a6cc2e482b1ad63bb015  claude-host/bypass/2.1.296/none/win/0.9.71/secure/on/nomsg
@@ -48,7 +48,7 @@ bf993871fc135012e9eac19d399c2be189761b62405a3000cc475a1af515d2cd  claude-host/by
 6b2565101aebafd59474739886d4cc09f14fa0c2a1ac7bad16f8535617add01e  claude-host/bypass/2.1.310/none/anon/0.9.70/secure/on/nomsg
 a33ab0384095479032bfae003cd8ea3f070ff6ef463415e71f94bc5286648856  claude-host/bypass/2.1.310/none/anon/0.9.71/insecure/on/nomsg
 a8b62f8aa8551ce8b6f2e302ec07b704f4136ff37328ed65b06f3e1565f1124f  claude-host/bypass/2.1.310/none/anon/0.9.71/secure/off/nomsg
-b95396027dfcd6ed5486070d4cd2502bb5df016431364fd97893a7f634e2eed5  claude-host/bypass/2.1.310/none/anon/0.9.71/secure/on/msg
+b72252b3683bb3f73a46a7abe94c1b8e78c4caa8d8ffa8b635eb0516ab2559f7  claude-host/bypass/2.1.310/none/anon/0.9.71/secure/on/msg
 76d8a0612dfffd39d90c5180364b80b9aa04ca19f7d8a6cc2e482b1ad63bb015  claude-host/bypass/2.1.310/none/anon/0.9.71/secure/on/nomsg
 29fdc46583b20400fef929a65ed8215e6ee7299739f57e44d9dfc6a60f8b1719  claude-host/bypass/2.1.310/none/root/0.9.140/secure/on/nomsg
 4088b23c2af0c5fa85d39e521dee7f79b4c7b602085fa099f15f805a551800d5  claude-host/bypass/2.1.310/none/root/0.9.65/secure/on/nomsg
@@ -113,7 +113,7 @@ bf993871fc135012e9eac19d399c2be189761b62405a3000cc475a1af515d2cd  claude-host/by
 6b2565101aebafd59474739886d4cc09f14fa0c2a1ac7bad16f8535617add01e  claude-host/bypass/unreported/none/anon/0.9.70/secure/on/nomsg
 a33ab0384095479032bfae003cd8ea3f070ff6ef463415e71f94bc5286648856  claude-host/bypass/unreported/none/anon/0.9.71/insecure/on/nomsg
 a8b62f8aa8551ce8b6f2e302ec07b704f4136ff37328ed65b06f3e1565f1124f  claude-host/bypass/unreported/none/anon/0.9.71/secure/off/nomsg
-b95396027dfcd6ed5486070d4cd2502bb5df016431364fd97893a7f634e2eed5  claude-host/bypass/unreported/none/anon/0.9.71/secure/on/msg
+b72252b3683bb3f73a46a7abe94c1b8e78c4caa8d8ffa8b635eb0516ab2559f7  claude-host/bypass/unreported/none/anon/0.9.71/secure/on/msg
 76d8a0612dfffd39d90c5180364b80b9aa04ca19f7d8a6cc2e482b1ad63bb015  claude-host/bypass/unreported/none/anon/0.9.71/secure/on/nomsg
 29fdc46583b20400fef929a65ed8215e6ee7299739f57e44d9dfc6a60f8b1719  claude-host/bypass/unreported/none/root/0.9.71/secure/on/nomsg
 76d8a0612dfffd39d90c5180364b80b9aa04ca19f7d8a6cc2e482b1ad63bb015  claude-host/bypass/unreported/none/win/0.9.71/secure/on/nomsg
@@ -127,7 +127,7 @@ bf59521b5ec33ce1a1d9e1083c28bc97e650741b85c7e8269a9f2dc1322b4d77  claude-host/em
 931fc6ee37e9fa8c04b86e53a116514a62d0cacfafebaf1d23f94625ba933928  claude-host/empty/2.1.296/none/anon/0.9.70/secure/on/nomsg
 f14bb59706696225d78ccce0a9913225780e2b308c5ff0e7ff99f5369047e2d7  claude-host/empty/2.1.296/none/anon/0.9.71/insecure/on/nomsg
 8b3fef4c526a4c939179d90420f19cb2cda99591a0248872ec50e38d74381058  claude-host/empty/2.1.296/none/anon/0.9.71/secure/off/nomsg
-2259059029c5e4123d153f96ecb46723714e620a9ce26016ffbbce3d19ed6959  claude-host/empty/2.1.296/none/anon/0.9.71/secure/on/msg
+c952967e9b125a8cfec3c40628bb1d4d1f66cd55e5d177ef657df08cca3a0942  claude-host/empty/2.1.296/none/anon/0.9.71/secure/on/msg
 bf59521b5ec33ce1a1d9e1083c28bc97e650741b85c7e8269a9f2dc1322b4d77  claude-host/empty/2.1.296/none/anon/0.9.71/secure/on/nomsg
 bf59521b5ec33ce1a1d9e1083c28bc97e650741b85c7e8269a9f2dc1322b4d77  claude-host/empty/2.1.296/none/root/0.9.71/secure/on/nomsg
 bf59521b5ec33ce1a1d9e1083c28bc97e650741b85c7e8269a9f2dc1322b4d77  claude-host/empty/2.1.296/none/win/0.9.71/secure/on/nomsg
@@ -159,7 +159,7 @@ bf59521b5ec33ce1a1d9e1083c28bc97e650741b85c7e8269a9f2dc1322b4d77  claude-host/em
 931fc6ee37e9fa8c04b86e53a116514a62d0cacfafebaf1d23f94625ba933928  claude-host/empty/2.1.310/none/anon/0.9.70/secure/on/nomsg
 f14bb59706696225d78ccce0a9913225780e2b308c5ff0e7ff99f5369047e2d7  claude-host/empty/2.1.310/none/anon/0.9.71/insecure/on/nomsg
 8b3fef4c526a4c939179d90420f19cb2cda99591a0248872ec50e38d74381058  claude-host/empty/2.1.310/none/anon/0.9.71/secure/off/nomsg
-2259059029c5e4123d153f96ecb46723714e620a9ce26016ffbbce3d19ed6959  claude-host/empty/2.1.310/none/anon/0.9.71/secure/on/msg
+c952967e9b125a8cfec3c40628bb1d4d1f66cd55e5d177ef657df08cca3a0942  claude-host/empty/2.1.310/none/anon/0.9.71/secure/on/msg
 bf59521b5ec33ce1a1d9e1083c28bc97e650741b85c7e8269a9f2dc1322b4d77  claude-host/empty/2.1.310/none/anon/0.9.71/secure/on/nomsg
 bf59521b5ec33ce1a1d9e1083c28bc97e650741b85c7e8269a9f2dc1322b4d77  claude-host/empty/2.1.310/none/root/0.9.140/secure/on/nomsg
 931fc6ee37e9fa8c04b86e53a116514a62d0cacfafebaf1d23f94625ba933928  claude-host/empty/2.1.310/none/root/0.9.65/secure/on/nomsg
@@ -224,7 +224,7 @@ bf59521b5ec33ce1a1d9e1083c28bc97e650741b85c7e8269a9f2dc1322b4d77  claude-host/em
 931fc6ee37e9fa8c04b86e53a116514a62d0cacfafebaf1d23f94625ba933928  claude-host/empty/unreported/none/anon/0.9.70/secure/on/nomsg
 f14bb59706696225d78ccce0a9913225780e2b308c5ff0e7ff99f5369047e2d7  claude-host/empty/unreported/none/anon/0.9.71/insecure/on/nomsg
 8b3fef4c526a4c939179d90420f19cb2cda99591a0248872ec50e38d74381058  claude-host/empty/unreported/none/anon/0.9.71/secure/off/nomsg
-2259059029c5e4123d153f96ecb46723714e620a9ce26016ffbbce3d19ed6959  claude-host/empty/unreported/none/anon/0.9.71/secure/on/msg
+c952967e9b125a8cfec3c40628bb1d4d1f66cd55e5d177ef657df08cca3a0942  claude-host/empty/unreported/none/anon/0.9.71/secure/on/msg
 bf59521b5ec33ce1a1d9e1083c28bc97e650741b85c7e8269a9f2dc1322b4d77  claude-host/empty/unreported/none/anon/0.9.71/secure/on/nomsg
 bf59521b5ec33ce1a1d9e1083c28bc97e650741b85c7e8269a9f2dc1322b4d77  claude-host/empty/unreported/none/root/0.9.71/secure/on/nomsg
 bf59521b5ec33ce1a1d9e1083c28bc97e650741b85c7e8269a9f2dc1322b4d77  claude-host/empty/unreported/none/win/0.9.71/secure/on/nomsg
@@ -238,7 +238,7 @@ e7b9a934a039b032a3ee1d9ba425174756ae537ce05ec24f64655854e51f4a39  claude-host/fu
 28e0fa69db88a7755e188d77f579d7ff3b8ab06d705af5d168dbfa1a33d4132c  claude-host/full/2.1.296/none/anon/0.9.70/secure/on/nomsg
 55ed97472331ccefe7f740727a82d643dcafafc24b2eb57f563aabd0a34e21df  claude-host/full/2.1.296/none/anon/0.9.71/insecure/on/nomsg
 dcc73281c7b1eae5749009165b8fd4b5f7f994f1dd364e6f007e2124d49c8f0c  claude-host/full/2.1.296/none/anon/0.9.71/secure/off/nomsg
-c6da9481cd8d42d1b59636d35628816cf5b28acfdb1bf09a7ee8a217f866ebd5  claude-host/full/2.1.296/none/anon/0.9.71/secure/on/msg
+683cd3b24620e1ed51f6462d0a21a45c6ba8fe611337ea5b095e17cff4128a8b  claude-host/full/2.1.296/none/anon/0.9.71/secure/on/msg
 e7b9a934a039b032a3ee1d9ba425174756ae537ce05ec24f64655854e51f4a39  claude-host/full/2.1.296/none/anon/0.9.71/secure/on/nomsg
 e7b9a934a039b032a3ee1d9ba425174756ae537ce05ec24f64655854e51f4a39  claude-host/full/2.1.296/none/root/0.9.71/secure/on/nomsg
 e7b9a934a039b032a3ee1d9ba425174756ae537ce05ec24f64655854e51f4a39  claude-host/full/2.1.296/none/win/0.9.71/secure/on/nomsg
@@ -270,7 +270,7 @@ e7b9a934a039b032a3ee1d9ba425174756ae537ce05ec24f64655854e51f4a39  claude-host/fu
 28e0fa69db88a7755e188d77f579d7ff3b8ab06d705af5d168dbfa1a33d4132c  claude-host/full/2.1.310/none/anon/0.9.70/secure/on/nomsg
 55ed97472331ccefe7f740727a82d643dcafafc24b2eb57f563aabd0a34e21df  claude-host/full/2.1.310/none/anon/0.9.71/insecure/on/nomsg
 dcc73281c7b1eae5749009165b8fd4b5f7f994f1dd364e6f007e2124d49c8f0c  claude-host/full/2.1.310/none/anon/0.9.71/secure/off/nomsg
-c6da9481cd8d42d1b59636d35628816cf5b28acfdb1bf09a7ee8a217f866ebd5  claude-host/full/2.1.310/none/anon/0.9.71/secure/on/msg
+683cd3b24620e1ed51f6462d0a21a45c6ba8fe611337ea5b095e17cff4128a8b  claude-host/full/2.1.310/none/anon/0.9.71/secure/on/msg
 e7b9a934a039b032a3ee1d9ba425174756ae537ce05ec24f64655854e51f4a39  claude-host/full/2.1.310/none/anon/0.9.71/secure/on/nomsg
 e7b9a934a039b032a3ee1d9ba425174756ae537ce05ec24f64655854e51f4a39  claude-host/full/2.1.310/none/root/0.9.140/secure/on/nomsg
 00d359b8fcc3551a64622e1c57ca4ddf9985b3866ff944c7f6cc148490e2d526  claude-host/full/2.1.310/none/root/0.9.65/secure/on/nomsg
@@ -349,7 +349,7 @@ b7bc3f2dbd2b98bf701a0fe57ba06da3fbfdf37c706d419a837de5847c3fc1fd  claude-host/fu
 9b27008b239317a76fbcd936ab20c33f61605f0ed750813c14bdfafe755691b4  claude-host/min/2.1.296/none/anon/0.9.70/secure/on/nomsg
 a9efcd4807987d4da43dc6253b5e3c18ed70de4daec8f5e0dd148b8e018a09f8  claude-host/min/2.1.296/none/anon/0.9.71/insecure/on/nomsg
 0ddb4ace8b736f659c40c328096251f9141886cae6b69fddf7a5bcab4e18623e  claude-host/min/2.1.296/none/anon/0.9.71/secure/off/nomsg
-2b64aebc2bab3cc3fe14474ed07b24c7f1881e9f126bd6b79f05651679e7be10  claude-host/min/2.1.296/none/anon/0.9.71/secure/on/msg
+8de8517d0f91ce512800e53c8a4496ca51d7b1ab6cfece8aa0757150f826e485  claude-host/min/2.1.296/none/anon/0.9.71/secure/on/msg
 91ba412cb6d35fb9e34e2cb5bea90e725aa8bc803151ee3d0e2c32f3d3d77dad  claude-host/min/2.1.296/none/anon/0.9.71/secure/on/nomsg
 91ba412cb6d35fb9e34e2cb5bea90e725aa8bc803151ee3d0e2c32f3d3d77dad  claude-host/min/2.1.296/none/root/0.9.71/secure/on/nomsg
 91ba412cb6d35fb9e34e2cb5bea90e725aa8bc803151ee3d0e2c32f3d3d77dad  claude-host/min/2.1.296/none/win/0.9.71/secure/on/nomsg
@@ -381,7 +381,7 @@ f8d2873321d0ae402e98c050e8cac9da55155ffcab8b197622bd95d31d4395e4  claude-host/mi
 9b27008b239317a76fbcd936ab20c33f61605f0ed750813c14bdfafe755691b4  claude-host/min/2.1.310/none/anon/0.9.70/secure/on/nomsg
 a9efcd4807987d4da43dc6253b5e3c18ed70de4daec8f5e0dd148b8e018a09f8  claude-host/min/2.1.310/none/anon/0.9.71/insecure/on/nomsg
 0ddb4ace8b736f659c40c328096251f9141886cae6b69fddf7a5bcab4e18623e  claude-host/min/2.1.310/none/anon/0.9.71/secure/off/nomsg
-2b64aebc2bab3cc3fe14474ed07b24c7f1881e9f126bd6b79f05651679e7be10  claude-host/min/2.1.310/none/anon/0.9.71/secure/on/msg
+8de8517d0f91ce512800e53c8a4496ca51d7b1ab6cfece8aa0757150f826e485  claude-host/min/2.1.310/none/anon/0.9.71/secure/on/msg
 91ba412cb6d35fb9e34e2cb5bea90e725aa8bc803151ee3d0e2c32f3d3d77dad  claude-host/min/2.1.310/none/anon/0.9.71/secure/on/nomsg
 91ba412cb6d35fb9e34e2cb5bea90e725aa8bc803151ee3d0e2c32f3d3d77dad  claude-host/min/2.1.310/none/root/0.9.140/secure/on/nomsg
 9b27008b239317a76fbcd936ab20c33f61605f0ed750813c14bdfafe755691b4  claude-host/min/2.1.310/none/root/0.9.65/secure/on/nomsg

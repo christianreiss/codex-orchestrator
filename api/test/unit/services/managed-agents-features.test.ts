@@ -465,9 +465,10 @@ describe('served document byte invariance', () => {
     // 2026-12-09: native children never run a closing cleanup of the shared work root, lists,
     // worktrees or branches; only the parent removes them (feedback 09f237f6).
     // 2026-12-12: a delivery with sender engine `server` is the orchestrator server's, not an agent's.
-    expect(out.features_sha256).toBe('ecc40ccc91acf636881c42fe28986d26b22ce7156d869b9026647eab3f825305');
-    expect(out.managed_sha256).toBe('ee67086b62210634ca19b3ad33e2977acfe3de73a032382d9f346e2eff58f0da');
-    expect(sha256(out.body)).toBe('f418ca43030e73672c27578d42d762ee35593f52746a8446c2b98c378d83e96a');
+    // 2026-12-15: host_insecure_enable is a grant that host_insecure_revoke ends (feedback 4a9fae94).
+    expect(out.features_sha256).toBe('0ae908225ad1799dae3861b585f19fd36b4f7d29a8a3baa2af62c10a71dad6e6');
+    expect(out.managed_sha256).toBe('fe54e80aba126bc585248c0805440cfa9d8efd6c081fb3b07d142d93827817f0');
+    expect(sha256(out.body)).toBe('f5ea611460a0a5f59e751f49eb95ddbadcecd24ce552e2cc4f41275d25ca9753');
   });
 });
 
