@@ -43,6 +43,7 @@ import { messageForParticipant, messageMetadata, newQueuedMessage } from './view
 import { deliveryReceiptFields } from './presence-feedback.js';
 import { SERVER_ADDRESS_ID } from './groups.js';
 import { TERMINAL_MESSAGE_STATUSES } from './constants.js';
+import { stageConferenceInviteOutcome } from './conference-protocol.js';
 import { taskNotAcceptedError, unknownTaskResult, type TaskResult } from './task-execution.js';
 
 export type ReplyActor =
@@ -425,6 +426,7 @@ export async function replyOwnedMessage(
         awaitingPresence: ownedAddressPresence(runtime, snapshot, target) === 'listening' ? 0 : 1,
       });
       if (!progress) stageConferenceSettlement(ctx, parent.id, now);
+      if (relay && !progress) stageConferenceInviteOutcome(ctx, parent, now, true);
       stageConferenceCharge(ctx, conversation.id, now);
       stageUpdate(ctx, 'agentBusConversations', conversation.id, {
         nextSequence: conversation.nextSequence + 1,

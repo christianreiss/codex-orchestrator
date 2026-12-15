@@ -3096,7 +3096,8 @@ metadata; omitted metadata preserves the existing value. Old sessions remain val
   `joined: false`, `role: "owner"` and the PIN as before.
 - `POST /host/agent-sessions/{id}/agent-messaging/conf/list` — body `{}`. The
   caller's live rooms (not adjourned, before deadline) where it has a member row
-  that has not left: chair, `invited`, `seated` or `dispatched`. Per room:
+  that has not left: chair, `invited`, `declined`, `unavailable`, `seated` or
+  `dispatched`. Per room:
   `conference_id`, `topic`, `purpose`, `status`, `deadline_at`, `created_at`,
   `max_members`, `member_count`, `chair` (address/name/alias/engine/fqdn), the
   caller's `role` and `state`, `messages_used`, `messages_budget`. At most 50,
@@ -3118,7 +3119,18 @@ metadata; omitted metadata preserves the existing value. Old sessions remain val
   `pin` or `conference_id`. The PIN is **multi-use** and is never consumed by a
   join; `conference_id` admits only an already-invited
   member. Invitations reserve capacity as `state: invited`, `joined_at: null`;
-  they receive no broadcast or task until they call join. Joining sets the
+  they receive no broadcast or task until they call join. An invitation that
+  settles without a join does not stay `invited`: when the invitee's relay
+  answers the `INVITE` (a final reply or a completed receipt) the member becomes
+  `declined`, because a headless turn is over once it answers (for example a
+  run that could not get approval for the join tool); when the `INVITE` goes
+  `dead` or `ambiguous`, on any channel, it becomes `unavailable`. An attached
+  receiver's reply or receipt changes nothing, since it may still join. Both
+  states keep the seat and `joined_at: null`, cannot speak or be dispatched,
+  may still join by `conference_id`, and may be invited again, which sends a new
+  `INVITE` and returns the member to `invited`. Their roster and join/open
+  roster rows add `invite: {message_id, status, error_code}` for the `INVITE`;
+  the invitee's answer, if any, is the reply to that message. Joining sets the
   actual `joined_at`, changes state to `seated`, and queues `HELLO` to the chair.
   Both join forms require the chair's current derived presence to be `listening`.
   Otherwise they return `409 agent_messaging_conference_chair_not_listening`

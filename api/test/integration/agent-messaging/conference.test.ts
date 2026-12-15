@@ -494,6 +494,92 @@ describe.skipIf(!handle)('conferences against a real database', { timeout: 120_0
     expect(settled?.mode).toBe('headless');
   });
 
+  /** An invitee only its relay can reach: no attached wrapper, so the relay claims for it. */
+  async function headlessInvitee(label: string) {
+    const invitee = await register('codex', label);
+    await service.finishSession(invitee.sessionId, invitee.bridgeToken, 'completed');
+    const relay = await service.registerRelay(host, {
+      username: `${PREFIX}-${label}`,
+      instanceId: randomUUID(),
+      wrapperVersion: 'test',
+      capabilities: { execution_contract_version: 2 },
+    });
+    return { invitee, relayId: String(relay.relay_id), relayToken: String(relay.relay_token) };
+  }
+  const inviteState = async (chair: AgentIdentity, conferenceId: string, address: string) =>
+    ((await service.conferenceRoster(chair.sessionId, chair.bridgeToken, conferenceId)).members as Array<
+      Record<string, unknown>
+    >).find((m) => m.address === address);
+
+  it('marks a headless invitee declined when its relay turn answers without joining', async () => {
+    const { chair, conferenceId } = await room();
+    const { invitee, relayId, relayToken } = await headlessInvitee('declines');
+    const invited = await service.inviteToConference(chair.sessionId, chair.bridgeToken, { conferenceId, to: [invitee.address] });
+    const inviteId = String((invited.results as Record<string, unknown>[])[0]!.message_id);
+    const claimId = randomUUID();
+    const claimed = await service.claimForRelay(relayId, relayToken, claimId);
+    expect(String((claimed as unknown as Record<string, unknown>).message_id)).toBe(inviteId);
+    await service.acknowledgeRelayDelivery(relayId, relayToken, inviteId, { claimId, outcome: 'accepted' });
+    // The run could not call agent_conf_join (no MCP approval in exec mode) and said so.
+    await service.replyFromRelayDelivery(relayId, relayToken, inviteId, {
+      claimId,
+      content: 'Cannot join: interactive MCP approval is unavailable here.',
+      clientMessageId: randomUUID(),
+    });
+    await service.acknowledgeRelayDelivery(relayId, relayToken, inviteId, { claimId, outcome: 'completed' });
+    expect(await memberRow(conferenceId, invitee.addressId)).toMatchObject({ state: 'declined', joinedAt: null });
+    expect(await inviteState(chair, conferenceId, invitee.address)).toMatchObject({
+      state: 'declined',
+      joined_at: null,
+      invite: { message_id: inviteId, status: 'completed', error_code: null },
+    });
+    await expect(
+      service.conferenceDispatch(chair.sessionId, chair.bridgeToken, { conferenceId, to: invitee.address, task: 'x' }),
+    ).rejects.toMatchObject({ code: 'agent_messaging_conference_not_joined' });
+  });
+
+  it('marks an invitee unavailable when its INVITE dies, and lets the chair invite again', async () => {
+    const { chair, conferenceId } = await room();
+    const { invitee, relayId, relayToken } = await headlessInvitee('dies');
+    const invited = await service.inviteToConference(chair.sessionId, chair.bridgeToken, { conferenceId, to: [invitee.address] });
+    const inviteId = String((invited.results as Record<string, unknown>[])[0]!.message_id);
+    const claimId = randomUUID();
+    await service.claimForRelay(relayId, relayToken, claimId);
+    await service.acknowledgeRelayDelivery(relayId, relayToken, inviteId, {
+      claimId,
+      outcome: 'dead',
+      errorCode: 'native_transcript_missing',
+    });
+    expect(await inviteState(chair, conferenceId, invitee.address)).toMatchObject({
+      state: 'unavailable',
+      invite: { message_id: inviteId, status: 'dead', error_code: 'native_transcript_missing' },
+    });
+    const again = await service.inviteToConference(chair.sessionId, chair.bridgeToken, { conferenceId, to: [invitee.address] });
+    expect((again.results as Record<string, unknown>[])[0]).toMatchObject({ delivered: true });
+    expect(await memberRow(conferenceId, invitee.addressId)).toMatchObject({ state: 'invited' });
+    const rows = await db
+      .select()
+      .from(agentBusConferenceMembers)
+      .where(eq(agentBusConferenceMembers.conferenceId, conferenceId));
+    expect(rows.filter((row) => row.addressId === invitee.addressId)).toHaveLength(1);
+  });
+
+  it('keeps an attached invitee invited after it answers, since it may still join', async () => {
+    const { chair, conferenceId } = await room();
+    const invitee = await register('grok', 'answers');
+    const invited = await service.inviteToConference(chair.sessionId, chair.bridgeToken, { conferenceId, to: [invitee.address] });
+    await replyToTask(invitee, String((invited.results as Record<string, unknown>[])[0]!.message_id), {
+      content: 'joining in a minute',
+      clientMessageId: randomUUID(),
+    });
+    expect((await memberRow(conferenceId, invitee.addressId))?.state).toBe('invited');
+    // A declined invitation is still an invitation: joining by conference_id seats it.
+    await patchMember(conferenceId, invitee.addressId, { state: 'declined' });
+    await service.joinConference(invitee.sessionId, invitee.bridgeToken, { conferenceId, purpose: 'approved now' });
+    expect(await memberRow(conferenceId, invitee.addressId)).toMatchObject({ state: 'seated', joinedAt: expect.any(String) });
+    expect(await inviteState(chair, conferenceId, invitee.address)).not.toHaveProperty('invite');
+  });
+
   it('un-strands a dispatched member whose run never came back', async () => {
     const { chair, one, conferenceId } = await room();
     await service.conferenceDispatch(chair.sessionId, chair.bridgeToken, {
