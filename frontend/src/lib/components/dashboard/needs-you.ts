@@ -125,6 +125,8 @@ export interface NeedsYouState {
   denied: { id: NeedsYouId; label: string }[];
   /** Some signal has not answered yet. */
   pending: boolean;
+  /** How many signals the server answered: one is enough to keep the Overview's own sections (C-2). */
+  answered: number;
   /** Every readable signal answered and none needs the operator. */
   calm: boolean;
 }
@@ -239,5 +241,6 @@ export function needsYou(input: NeedsYouInput): NeedsYouState {
     // accounts and resets share one read; name the refused read once.
     .filter((entry, _, all) => !(entry.id === "resets" && all.some((other) => other.id === "accounts")));
   const pending = ORDER.some((id) => sourceOf(input, id).status === "pending");
-  return { rows, notices, failed, denied, pending, calm: rows.length === 0 && failed.length === 0 && denied.length === 0 && !pending };
+  const answered = ORDER.filter((id) => sourceOf(input, id).status === "ok").length;
+  return { rows, notices, failed, denied, pending, answered, calm: rows.length === 0 && failed.length === 0 && denied.length === 0 && !pending };
 }

@@ -19,7 +19,9 @@ const quiet: Input = {
 
 describe("needs you", () => {
   it("says nothing is pending only once every readable signal answered", () => {
-    assert.deepEqual(needsYou(quiet), { rows: [], notices: [], failed: [], denied: [], pending: false, calm: true });
+    assert.deepEqual(needsYou(quiet), { rows: [], notices: [], failed: [], denied: [], pending: false, answered: 4, calm: true });
+    // C-2: refused and hidden signals are not answers.
+    assert.equal(needsYou({ approvals: { status: "denied" }, agents: { status: "hidden" }, runner: { status: "denied" }, accounts: { status: "pending" } }).answered, 0);
     assert.equal(needsYou({ ...quiet, agents: { status: "pending" } }).calm, false);
     assert.equal(needsYou({ ...quiet, agents: { status: "pending" } }).pending, true);
     // A signal this operator may not read is neither counted nor missing.

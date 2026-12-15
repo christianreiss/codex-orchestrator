@@ -133,7 +133,9 @@
   // Every read refused for the same capability: "No access" once under the title, not once per
   // section (INT-7). A refusal does not change on retry, so there is no Retry and no Refresh.
   const refused = $derived.by(() => {
-    if (outage || needs.list.rows.length > 0 || needs.list.failed.length > 0) return null;
+    // "Every read refused": a Needs-you signal that answered keeps the page's sections, each
+    // saying No access where its own read was refused.
+    if (outage || needs.list.rows.length > 0 || needs.list.failed.length > 0 || needs.list.answered > 0 || needs.list.pending) return null;
     return sharedDenial([overview, accounts, runner, ...(auth.can("hosts.read") ? [hosts] : []), ...(auth.can("agent_portal.read") ? [sessions] : [])]);
   });
   let retrying = $state(false);
