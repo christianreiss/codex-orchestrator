@@ -140,7 +140,16 @@ function handoffStep(work: PlanWork, caller: PlanCaller, plan: PlanHead, step: S
     if (step.status !== 'pending' && step.status !== 'reopened') throw planErrors.transition(step.status, 'in_progress', []);
     assertReady(work, plan, step, args.force, actor);
     closeHandoffs(work, step, 'work');
-    const next = work.patch('planSteps', step.id, { status: 'in_progress', blockedReason: null, revision: step.revision + 1 });
+    // A delegated step has no separate assignee: an earlier claim token must not come back to life.
+    const next = work.patch('planSteps', step.id, {
+      status: 'in_progress',
+      blockedReason: null,
+      assigneeAddressId: null,
+      assigneeSessionId: null,
+      assigneeBindingGeneration: null,
+      claimTokenHash: null,
+      revision: step.revision + 1,
+    });
     status = next.status;
     revision = next.revision;
   } else if (step.status !== 'review') {

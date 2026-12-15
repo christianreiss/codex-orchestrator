@@ -166,7 +166,8 @@ describe.skipIf(!config)('plan tools over /mcp with native principals (MySQL)', 
       await pool.query('DELETE FROM host_daemons WHERE host_id IN (?)', [ids]);
       await pool.query('DELETE FROM hosts WHERE id IN (?)', [ids]);
     }
-    await pool.query("DELETE FROM versions WHERE name IN (?, 'agent_messaging_enabled')", [PLANS_ENABLED_FLAG]);
+    await pool.query('DELETE FROM versions WHERE name = ?', [PLANS_ENABLED_FLAG]);
+    await pool.query("UPDATE versions SET version = '0' WHERE name = 'agent_messaging_enabled'");
     await pool.end();
   });
 

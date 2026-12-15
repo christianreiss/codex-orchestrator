@@ -307,6 +307,21 @@ describe.skipIf(!config)('plans on the control-plane owner (MySQL)', { timeout: 
     expect(snapshot().table('planHandoffs').by('planId', ack.plan_id).map((row) => [row.purpose, row.state]).sort()).toEqual([['review', 'reported'], ['work', 'reported']]);
   });
 
+  it('revokes an earlier claim when the coordinator hands the reopened step to a subagent', async () => {
+    const coordinator = agent();
+    const helper = agent();
+    const ack = await create(coordinator, { slug: `reclaim-${randomUUID().slice(0, 8)}` });
+    const token = ack.coordinator_token as string;
+    const claim = (await plans.step({ request_id: rid(), plan: ack.slug, step: 'P1', action: 'claim' }, as(helper))) as Result;
+    const submitted = (await plans.step({ request_id: rid(), plan: ack.slug, step: 'P1', action: 'update', expected_revision: claim.object_revision, status: 'review', result: { summary: 'v1', shas: ['1111111'] }, claim_token: claim.claim_token }, as(helper))) as Result;
+    const rejected = (await plans.review({ request_id: rid(), plan: ack.slug, step: 'P1', expected_revision: submitted.object_revision, verdict: 'reject', evidence: 'wrong', coordinator_token: token }, as(coordinator))) as Result;
+    expect(rejected.status).toBe('reopened');
+    const handoff = (await plans.step({ request_id: rid(), plan: ack.slug, step: 'P1', action: 'handoff', label: 'redo', coordinator_token: token }, as(coordinator))) as Result;
+    await rejects(plans.step({ request_id: rid(), plan: ack.slug, step: 'P1', action: 'update', expected_revision: handoff.object_revision, branch: 'stale', claim_token: claim.claim_token }, as(helper)), 'plan_token_invalid');
+    await rejects(plans.journal({ request_id: rid(), plan: ack.slug, text: 'stale', claim_token: claim.claim_token }, as(helper)), 'plan_token_invalid');
+    expect(snapshot().table('planSteps').by('planId', ack.plan_id).find((step) => step.stepKey === 'P1')).toMatchObject({ assigneeAddressId: null, claimTokenHash: null, status: 'in_progress' });
+  });
+
   it('shows the verbatim order only to participants (D18)', async () => {
     const coordinator = agent();
     const requester = agent();
@@ -326,5 +341,29 @@ describe.skipIf(!config)('plans on the control-plane owner (MySQL)', { timeout: 
     const helped = (await plans.step({ request_id: rid(), plan: ack.slug, step: 'P1', action: 'claim' }, as(helper))) as Result;
     expect(await base(helper)).toMatchObject({ order_visible: true });
     expect(helped.claim_generation).toBe(2);
+  });
+
+  it('rebuilds an open plan identically after an owner restart', async () => {
+    const coordinator = agent();
+    const ack = await create(coordinator, { slug: `restart-${randomUUID().slice(0, 8)}` });
+    const token = ack.coordinator_token as string;
+    const work = (await plans.step({ request_id: rid(), plan: ack.slug, step: 'P1', action: 'handoff', label: 'p1', coordinator_token: token }, as(coordinator))) as Result;
+    await plans.check({ request_id: rid(), plan: ack.slug, step: 'P1', name: 'unit', outcome: 'pass', ran_at: new Date().toISOString(), handoff_token: work.handoff_token }, as(coordinator));
+    await plans.ledger({ request_id: rid(), plan: ack.slug, action: 'add', kind: 'dir', locator: '/tmp/restart', purpose: 'scratch', handoff_token: work.handoff_token }, as(coordinator));
+    await plans.complaint({ request_id: rid(), plan: ack.slug, action: 'open', step: 'P2', text: 'note', coordinator_token: token }, as(coordinator));
+    const rows = () => {
+      const state = snapshot();
+      return JSON.parse(JSON.stringify({
+        plan: state.table('plans').get(ack.plan_id),
+        ...Object.fromEntries((['planSteps', 'planHandoffs', 'planComplaints', 'planDecisions', 'planLedgerEntries'] as const).map((table) => [table, [...state.table(table).by('planId', ack.plan_id)].sort((a, b) => a.id.localeCompare(b.id))])),
+      })) as Result;
+    };
+    const before = rows();
+    await plane.close();
+    const db = drizzle(pool, { schema, mode: 'default' });
+    plane = await createOwnedControlPlane({ pool, handle: db, env: { ...loadTestEnv(), DB_DATABASE: String(config!.database) }, keyring, error(err) { throw err; } });
+    plans = new PlansService({ db: db as never, keyring, publicBaseUrl: 'https://orchestrator.test' });
+    expect(rows()).toEqual(before);
+    expect(await plans.journal({ request_id: rid(), plan: ack.slug, text: 'after restart', handoff_token: work.handoff_token }, as(coordinator))).toMatchObject({ replayed: false });
   });
 });
