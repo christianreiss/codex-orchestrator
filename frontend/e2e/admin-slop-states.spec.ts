@@ -11,21 +11,26 @@ test("unknown project coordination state cannot be changed", async ({ page }) =>
   await expect(page.getByRole("button", { name: "Retry coordination state" })).toBeVisible();
 });
 
-test("a delayed card response retains a newer title", async ({ page }) => {
+test("a delayed card create keeps its title and sends one request", async ({ page }) => {
   let release: () => void = () => {};
   const gate = new Promise<void>(resolve => { release = resolve; });
-  await page.route("**/admin/projects/fleet-console/board/cards", async route => {
+  const sent: string[] = [];
+  await page.route("**/admin/board/op/participate/board_card_create", async route => {
+    sent.push(String((route.request().postDataJSON() as Record<string, unknown>).request_id));
     await gate;
-    await route.fulfill({ contentType: "application/json", body: JSON.stringify({ card: { id: "new-card" } }) });
+    await route.fallback();
   });
   await page.goto("/admin/projects/fleet-console/board");
-  const title = page.getByRole("textbox", { name: "New card title", exact: true });
+  await page.getByRole("button", { name: "New card", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "New card" });
+  const title = dialog.getByLabel("Title");
   await title.fill("First card");
-  await page.getByRole("button", { name: "Add card", exact: true }).click();
-  await title.fill("Next card draft");
+  await dialog.getByRole("button", { name: "Create card", exact: true }).click();
+  await expect(dialog.getByRole("button", { name: "Creating…" })).toBeDisabled();
+  await expect(title).toHaveValue("First card");
   release();
-  await expect(page.getByText("Card created", { exact: true })).toBeVisible();
-  await expect(title).toHaveValue("Next card draft");
+  await expect(page).toHaveURL(/card=6/);
+  expect(sent).toHaveLength(1);
 });
 
 test("reset without a token explains recovery before password entry", async ({ page }) => {
@@ -45,7 +50,7 @@ test("retrying a failed background setup check preserves a project draft", async
     await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ message: "Probe failed" }) });
   });
   await page.goto("/admin/projects/fleet-console/board");
-  const title = page.getByRole("textbox", { name: "New card title", exact: true });
+  const title = page.getByRole("textbox", { name: "Search cards", exact: true });
   await title.fill("Retained while setup is unreachable");
   release();
   await expect(page.getByText("Setup status unavailable:", { exact: false })).toBeVisible();

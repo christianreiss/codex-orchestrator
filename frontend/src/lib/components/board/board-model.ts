@@ -160,12 +160,12 @@ export function groupCards<C extends CardLike>(columns: readonly { key: string }
 
 /**
  * The count a Board tab or Projects rail badge shows: questions and decision
- * points waiting for the signed-in operator. `undefined` (no badge) at zero,
+ * points waiting for the signed-in operator (`counts.waiting_for_you`). `undefined` (no badge) at zero,
  * while the inbox has not answered, or when it failed: never "0" (NAV-4).
  */
-export function waitingBadge(inbox: { counts?: { open_for_me?: number } } | undefined, failed: boolean): number | undefined {
+export function waitingBadge(inbox: { counts?: { waiting_for_you?: number; open_for_me?: number } } | undefined, failed: boolean): number | undefined {
   if (failed || !inbox?.counts) return undefined;
-  const n = inbox.counts.open_for_me ?? 0;
+  const n = inbox.counts.waiting_for_you ?? inbox.counts.open_for_me ?? 0;
   return n > 0 ? n : undefined;
 }
 

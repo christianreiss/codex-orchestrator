@@ -627,7 +627,9 @@ test("Overview: every read refused for one capability says No access once under 
   await page.route("**/admin/**", async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname.replace(/\/admin\/engines\/active$/, "/admin/engines/state");
-    if (!request.headers().accept?.includes("application/json") || request.method() !== "GET" || shell.has(path)) return route.fallback();
+    // Board reads are POSTs to /admin/board/op/read/…: refused alike.
+    const read = request.method() === "GET" || path.startsWith("/admin/board/op/read/");
+    if (!request.headers().accept?.includes("application/json") || !read || shell.has(path)) return route.fallback();
     return route.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ status: "error", message: "Forbidden", required_capability: "settings.read" }) });
   });
   await page.goto("/admin/dashboard");
@@ -1847,12 +1849,11 @@ test("project peer views keep records dense, readable, and inspectable", async (
   await page.goto("/admin/projects/fleet-console/todos");
   await expect(page).toHaveURL(/\/admin\/projects\/fleet-console\/board$/);
   await expect(page.getByRole("region", { name: "Backlog" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Refresh runner image", level: 4 })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Capture baseline", level: 4 })).toBeVisible();
-  // A lane says which role it expects, and shows the holder of a claimed card —
-  // the two things the board exists to make visible that a todo list could not.
-  await expect(page.getByText("expects code", { exact: true })).toBeVisible();
-  await expect(page.getByText(/code · ada on crane\.example · not connected/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "#1 Refresh the runner image", level: 4 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "#2 Capture the latency baseline", level: 4 })).toBeVisible();
+  // A lane shows the holder of a card and when a disconnected holder's lease lapses —
+  // what the board exists to make visible that a todo list could not.
+  await expect(page.getByText(/^Vivien · code · Lapses /)).toBeVisible();
 
   // Notes and files share one Documents list; the old URLs keep their filter.
   await page.goto("/admin/projects/fleet-console/notes");

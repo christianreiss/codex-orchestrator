@@ -371,7 +371,7 @@
 
 <TransitionDialog bind:open={dialogOpen} {slug} card={dialogCard} action={dialogAction} correction={dialogCorrection} columns={columns} {nameOf} onDone={refresh} />
 
-{#if canManage && board}<BoardSettings bind:open={settingsOpen} {slug} {board} />{/if}
+{#if canManage && board}<BoardSettings bind:open={settingsOpen} {slug} {board} {nameOf} />{/if}
 
 <Dialog.Root bind:open={newOpen}>
   <Dialog.Content size="sm">

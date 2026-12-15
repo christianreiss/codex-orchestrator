@@ -16,7 +16,7 @@ import { quotaStopsQuery } from "#lib/api/quota-stops.ts";
 import { createRunnerStateQuery } from "#lib/api/runner.ts";
 import { agentMessagingStateQuery } from "#lib/api/agentMessaging.ts";
 import { stuckWakeUpsQuery } from "#lib/api/schedules.ts";
-import { boardDisabled, inboxQueryOptions } from "#lib/api/board.ts";
+import { boardDisabled, inboxQueryOptions, waitingForYou } from "#lib/api/board.ts";
 import { ApiError } from "#lib/api/client.ts";
 import { accountsSignal, agentsSignal, resetsSignal, runnerSignal } from "./needs-you-signals";
 import { actionableRequests } from "../hosts/access-requests";
@@ -82,7 +82,7 @@ export function createNeedsYou(): NeedsYouReads {
       freshStarts: read(canRelease, messaging, (data) => data.needs_fresh_start ?? 0),
       wakes: read(canRelease, wakes, (data) => data.needs_operator ?? 0),
       // A switched-off board asks nobody anything: hidden, not failed.
-      questions: boardDisabled(inbox.error) ? { status: "hidden" } : read(canAnswer, inbox, (data) => data.counts?.open_for_me ?? 0),
+      questions: boardDisabled(inbox.error) ? { status: "hidden" } : read(canAnswer, inbox, (data) => waitingForYou(data.counts)),
       // What this operator may not act on is a neutral notice, never a count (D-8).
       act: Object.fromEntries((Object.keys(NEEDS_YOU_ACTION) as NeedsYouId[]).map((id) => [id, auth.can(NEEDS_YOU_ACTION[id])])),
     }),

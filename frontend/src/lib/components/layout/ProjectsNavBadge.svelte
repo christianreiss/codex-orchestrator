@@ -2,7 +2,7 @@
   /**
    * The Projects hub's call to action in the rail: board questions and decision
    * points waiting for the signed-in operator's answer (the board inbox's
-   * `counts.open_for_me`, the count of the Overview's Needs-you row). It reads
+   * `counts.waiting_for_you`, the count of the Overview's Needs-you row). It reads
    * the inbox under the key the Overview and the Questions page use, so it adds
    * no polling. Hidden at zero, without `projects.participate`, while the read
    * is pending or failed (never "0"), and with the board switched off.

@@ -101,6 +101,8 @@
   let blockedReason = $state("");
   let baseRevision = $state(0);
   let loadedFor = $state<string | null>(null);
+  /** The card as the form was loaded: a save sends only what the operator changed against it, never someone else's newer value. */
+  let loaded = $state<CardDetail | null>(null);
   let saveBusy = $state(false);
   let saveError = $state<string | null>(null);
   let saveErrors = $state<Record<string, string>>({});
@@ -131,17 +133,19 @@
     blockedReason = from.blocked_reason ?? "";
     baseRevision = from.revision;
     loadedFor = from.id;
+    loaded = from;
   }
 
   const patch = $derived.by(() => {
-    if (!card) return {};
-    const out: Record<string, unknown> = changedFields(card as unknown as Record<string, unknown>, Object.fromEntries(Object.entries(values).filter(([key]) => editable.has(key))));
+    const base = loaded;
+    if (!base) return {};
+    const out: Record<string, unknown> = changedFields(base as unknown as Record<string, unknown>, Object.fromEntries(Object.entries(values).filter(([key]) => editable.has(key))));
     if (manages) {
       const nextLabels = labels.split(",").map((label) => label.trim()).filter(Boolean);
-      if (nextLabels.join(",") !== card.labels.join(",")) out.labels = nextLabels;
-      if (dueAt !== toLocalInput(card.due_at)) out.due_at = dueAt ? new Date(dueAt).toISOString() : null;
-      if (dependsOn.trim() !== listText(card.depends_on)) out.depends_on = dependsOn.split(/[\s,]+/).filter(Boolean).map((part) => Number(part.replace(/^#/, "")));
-      if (free && blockedReason !== (card.blocked_reason ?? "")) out.blocked_reason = blockedReason || null;
+      if (nextLabels.join(",") !== base.labels.join(",")) out.labels = nextLabels;
+      if (dueAt !== toLocalInput(base.due_at)) out.due_at = dueAt ? new Date(dueAt).toISOString() : null;
+      if (dependsOn.trim() !== listText(base.depends_on)) out.depends_on = dependsOn.split(/[\s,]+/).filter(Boolean).map((part) => Number(part.replace(/^#/, "")));
+      if (free && blockedReason !== (base.blocked_reason ?? "")) out.blocked_reason = blockedReason || null;
     }
     return out;
   });
@@ -175,8 +179,9 @@
       saveError = null;
       saveErrors = {};
       conflict = null;
+      const updated = { ...card, ...result.value.result };
       qc.setQueryData(boardKeys.card(slug, cardRef ?? ""), (previous: CardDetail | null | undefined) => (previous ? { ...previous, ...result.value.result } : previous));
-      loadForm({ ...card, ...result.value.result });
+      loadForm(updated);
       saved = true;
       refresh();
       return;

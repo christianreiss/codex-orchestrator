@@ -72,9 +72,9 @@ async function toPassword(page: Page) {
 }
 
 /**
- * The Overview's signal list on the demo clock, with every one of its eight kinds waiting: access
- * request, waiting agent, fresh-start approval, credential check down, account sign-in, banked reset
- * worth using, stopped session and stuck wake-up. Needs you shows at most one row per kind and its
+ * The Overview's signal list on the demo clock, with every one of its nine kinds waiting: access
+ * request, waiting agent, a board question for you (the board fixture's inbox), fresh-start approval,
+ * credential check down, account sign-in, banked reset worth using, stopped session and stuck wake-up. Needs you shows at most one row per kind and its
  * cap (`NEEDS_YOU_LIMIT`) equals the number of kinds, so this is the fullest the list can be.
  */
 function manySignals(): Respond {
@@ -132,6 +132,7 @@ const allClear: Respond = (path) => {
     case "/admin/insecure-approvals/pending": return { body: { requests: [] } };
     case "/admin/hosts/insecure": return { body: { count: 0, active: 0, domains: [], domains_active: 0, fleet_window: { open: false, until: null, opened_at: null }, hosts: [] } };
     case "/admin/feedback/summary": return { body: { open: 0, in_progress: 0, blocked: 0 } };
+    case "/admin/board/op/read/inbox_get": return { body: { counts: { open_for_me: 0, decisions_for_me: 0, waiting_for_you: 0, new_answers: 0 }, open_for_me: [], decisions_for_me: [], new_answers: [], asked_by_me: [] } };
     default: return undefined;
   }
 };
@@ -224,12 +225,18 @@ export const VARIANTS: Variant[] = [
   })),
   { id: "infrastructure-failing", only: ["/admin/setup"], url: "/admin/setup?step=infrastructure", signedOut: true, respond: freshSetup(true) },
 
+  // Project board (card #3): the card sheet with a question for you, and the list view.
+  { id: "card-sheet", only: ["/admin/projects/checkout-v2/board"], url: "/admin/projects/checkout-v2/board?card=3",
+    reached: (page) => page.getByRole("dialog").getByText("Needs you").isVisible() },
+  { id: "list", only: ["/admin/projects/checkout-v2/board"], url: "/admin/projects/checkout-v2/board?view=list",
+    reached: (page) => page.getByRole("table", { name: "Cards by lane" }).isVisible() },
+
   // Overview.
   { id: "all-clear", only: ["/admin/dashboard"], respond: allClear,
     reached: (page) => page.getByText("Nothing needs you right now.", { exact: true }).isVisible() },
   // On the Overview a waiting access request opens no triage box: Needs you answers it in place.
   { id: "many-signals", only: ["/admin/dashboard"], respond: manySignals(),
-    reached: async (page) => (await page.getByRole("list", { name: "Needs you" }).getByRole("listitem").count()) === 8 },
+    reached: async (page) => (await page.getByRole("list", { name: "Needs you" }).getByRole("listitem").count()) === 9 },
   // One engine failed, three never checked. The Overview's Fleet strip says only whether the check
   // service runs (D-9), so the engine verdict is captured where it is shown: on Accounts, whose
   // first tab is Claude.

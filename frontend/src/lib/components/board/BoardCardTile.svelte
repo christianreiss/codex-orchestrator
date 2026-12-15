@@ -34,6 +34,8 @@
   const prio = $derived(prioWord(card.prio));
   const waitsOn = $derived(waitsOnWords(card));
   const headingId = $derived(`card-tile-${card.id}`);
+  // One string, so the separators keep their spaces (Svelte trims the edges of a block's text).
+  const holderSuffix = $derived(`${card.lease?.role ? ` · ${card.lease.role}` : ""}${holder.lapsesAt ? ` · Lapses ${formatTime(holder.lapsesAt)}` : ""}`);
 </script>
 
 <article
@@ -66,7 +68,7 @@
     </div>
   {/if}
   <p class="text-muted-foreground">
-    {#if holder.free}Free{:else}<span class="text-foreground">{holder.text}</span>{#if card.lease?.role} · {card.lease.role}{/if}{#if holder.lapsesAt} · Lapses {formatTime(holder.lapsesAt)}{/if}{/if}
+    {#if holder.free}Free{:else}<span class="text-foreground">{holder.text}</span>{holderSuffix}{/if}
   </p>
   {#if waitsOn}<p class="text-muted-foreground">{waitsOn}</p>{/if}
   {#if card.blocked_reason}<p class="break-words text-muted-foreground">Blocked: {card.blocked_reason}</p>{/if}

@@ -34,10 +34,12 @@
     onReply?: (input: { body: string; choiceId: string | null; requestId: string }) => Promise<Outcome>;
     onClose?: (input: { note: string; requestId: string }) => Promise<Outcome>;
     onMarkRead?: (messageIds: string[]) => Promise<Outcome>;
+    /** Shown while the full thread loads (the inbox carries only the opening preview). */
+    loadingThread?: boolean;
     /** Unread answer ids this view shows (the Questions page's New answers); Mark read marks exactly these. */
     unreadIds?: readonly string[];
   };
-  let { question, me, nameOf, answering = false, headingLevel = 3, onReply, onClose, onMarkRead, unreadIds = [] }: Props = $props();
+  let { question, me, nameOf, answering = false, headingLevel = 3, onReply, onClose, onMarkRead, unreadIds = [], loadingThread = false }: Props = $props();
 
   const key = $derived(draftKey(question.id, me));
   let body = $state("");
@@ -67,12 +69,15 @@
   const pending = $derived(question.recipients.filter((recipient) => recipient.status === "pending"));
   const kindWord = $derived(question.kind === "decision" ? "Decision" : "Question");
   const outcomeWords = $derived.by(() => {
-    if (question.state === "open") return null;
-    const choice = question.choices.find((entry) => entry.id === question.outcome_choice_id)?.label;
-    if (question.outcome === "decided") return `Decided${choice ? `: ${choice}` : ""}${question.outcome_note ? ` · ${question.outcome_note}` : ""}`;
-    if (question.outcome === "answered") return `Answered${choice ? `: ${choice}` : ""}`;
-    return `Closed${question.outcome_note ? ` · ${question.outcome_note}` : ""}`;
+    const outcome = question.outcome;
+    if (question.state === "open" || !outcome) return question.state === "open" ? null : "Closed";
+    const choice = question.choices.find((entry) => entry.id === outcome.choice_id)?.label;
+    if (outcome.kind === "decided") return `Decided${choice ? `: ${choice}` : ""}${outcome.note ? ` · ${outcome.note}` : ""}`;
+    if (outcome.kind === "answered") return `Answered${choice ? `: ${choice}` : ""}`;
+    return `Closed${outcome.note ? ` · ${outcome.note}` : ""}`;
   });
+  const messages = $derived(question.messages ?? []);
+  const recommended = $derived(question.recommended ? question.choices.find((entry) => entry.id === question.recommended?.choice_id) : undefined);
 
   async function send(choiceId: string | null) {
     if (!onReply || sending) return;
@@ -123,7 +128,7 @@
 <section class="min-w-0 space-y-2 rounded-lg border border-border bg-card p-3" aria-labelledby={headingId}>
   <header class="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
     <svelte:element this={`h${headingLevel}`} id={headingId} class="text-body font-semibold">
-      {kindWord} from {nameOf(question.author.id)}
+      {kindWord} from {nameOf(question.author_id)}
     </svelte:element>
     {#if outcomeWords}<span class="text-body-sm text-muted-foreground">{outcomeWords}</span>{/if}
   </header>
@@ -140,8 +145,14 @@
   {/if}
 
   <div class="space-y-1">
-    {#each question.messages as message (message.id)}
-      <MessageFrame id={`message-${message.id}`} name={nameOf(message.author.id)} createdAt={message.created_at} operator={message.author.id === me} class="my-2">
+    {#if !messages.length && question.body_preview}
+      <MessageFrame id={`message-${question.id}`} name={nameOf(question.author_id)} createdAt={question.created_at} operator={question.author_id === me} class="my-2">
+        <MessageContent text={question.body_preview} />
+        {#if loadingThread}<p class="text-caption text-muted-foreground">Loading the whole thread…</p>{/if}
+      </MessageFrame>
+    {/if}
+    {#each messages as message (message.id)}
+      <MessageFrame id={`message-${message.id}`} name={nameOf(message.author_id)} createdAt={message.created_at} operator={message.author_id === me} class="my-2">
         {#snippet meta()}
           {#if message.kind !== "question"}<span class="ml-2 text-caption font-normal text-muted-foreground">{message.kind === "followup" ? "Follow-up" : message.kind === "close" ? "Closed" : "Answer"}</span>{/if}
           {#if message.unread_for_me}<Badge variant="outline" class="ml-2">New</Badge>{/if}
@@ -155,7 +166,7 @@
             {#each message.handling.points as point (point.id)}
               <li>
                 <span class="font-medium">{point.status === "in_progress" ? "In progress" : point.status === "resolved" ? "Resolved" : point.status === "waiting_on_other" ? "Waiting on someone else" : "Needs a decision"}</span>
-                <span class="text-muted-foreground">· {point.text}</span>
+                <span class="text-muted-foreground">· {point.summary}</span>
                 {#if point.answer}<span class="block text-muted-foreground">Decided: {point.answer}</span>{/if}
               </li>
             {/each}
@@ -165,9 +176,8 @@
     {/each}
   </div>
 
-  {#if question.recommended_choice_id && question.state === "open"}
-    {@const recommended = question.choices.find((entry) => entry.id === question.recommended_choice_id)}
-    {#if recommended}<p class="text-body-sm text-muted-foreground">Recommended: {recommended.label}{question.recommended_reason ? ` · ${question.recommended_reason}` : ""}</p>{/if}
+  {#if recommended && question.state === "open"}
+    <p class="text-body-sm text-muted-foreground">Recommended: {recommended.label}{question.recommended?.reason ? ` · ${question.recommended.reason}` : ""}</p>
   {/if}
 
   {#if canAnswer && onReply && (answering || question.me.my_status === "pending")}
@@ -175,7 +185,7 @@
       {#if choices.length}
         <div class="flex flex-wrap gap-2">
           {#each choices as choice (choice.id)}
-            <Button size="sm" variant={choice.id === question.recommended_choice_id ? "default" : "outline"} disabled={sending} onclick={() => void send(choice.id)}>{choice.label}</Button>
+            <Button size="sm" variant={choice.id === question.recommended?.choice_id ? "default" : "outline"} disabled={sending} onclick={() => void send(choice.id)}>{choice.label}</Button>
           {/each}
         </div>
       {/if}

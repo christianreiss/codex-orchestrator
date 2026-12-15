@@ -40,6 +40,7 @@ export const OP_TIERS = {
   inbox_get: "read",
   board_exports_list: "manage",
   board_import_report: "manage",
+  board_import_preview: "manage",
   board_card_create: "participate",
   board_card_update: "participate",
   board_card_transition: "participate",
@@ -52,6 +53,7 @@ export const OP_TIERS = {
   board_comment_edit: "participate",
   question_ask: "participate",
   question_reply: "participate",
+  question_answer_group: "participate",
   question_followup: "participate",
   question_close: "participate",
   question_message_edit: "participate",
@@ -64,7 +66,6 @@ export const OP_TIERS = {
   board_column_upsert: "manage",
   board_column_delete: "manage",
   board_label_define: "manage",
-  board_import_preview: "manage",
   board_import_execute: "manage",
   board_export_create: "manage",
 } as const satisfies Record<string, BoardTier>;
@@ -77,7 +78,7 @@ const OP_ROUTES = {
   manage: (op: string) => `/admin/board/op/manage/${op}`,
 } as const;
 
-/** A read op (no request id); `board_exports_list` and `board_import_report` read on the manage route. */
+/** A read op (no request id); the import preview and report and the export list read on the manage route. */
 export function boardRead<T>(name: BoardOpName, input: Record<string, unknown>): Promise<T> {
   return api.post<T>(OP_ROUTES[OP_TIERS[name]](name), input);
 }
@@ -362,6 +363,7 @@ export interface BoardMember {
 }
 
 // ─────────────────────────── questions and inbox ─────────────────────────────
+// The questions package's views (`board/questions/ask.ts` questionView, `inbox.ts`).
 
 export interface QuestionChoice {
   id: string;
@@ -372,53 +374,61 @@ export type HandlingStatus = "in_progress" | "resolved" | "waiting_on_other" | "
 export interface HandlingPoint {
   id: string;
   status: HandlingStatus;
-  text: string;
+  summary: string;
   followup_message_id?: string;
   assignee_id?: string;
   answer?: string;
 }
 
+/** One message of a thread (`questions_list` only; the inbox carries the opening preview). */
 export interface QuestionMessage {
   id: string;
   kind: "question" | "answer" | "reply" | "followup" | "close";
-  author: { id: string; name: string | null };
+  author_id: string;
+  via: string | null;
   body: string;
   choice_id: string | null;
   target_ids: string[];
+  revision: number;
   created_at: string;
   edited_at: string | null;
-  revision: number;
   /** Only for the asker: an answer by someone else not yet marked read. */
   unread_for_me: boolean;
   handling: { revision: number; points: HandlingPoint[] } | null;
 }
 
-/** One question thread (`questions_list`, `inbox_get`). */
+/** One question (`questions_list` adds `messages`). */
 export interface QuestionView {
   id: string;
-  project: string;
-  subject_kind: string;
-  subject_id: string;
+  project: string | null;
+  project_id: number;
+  board_id: string | null;
   card_id: string | null;
   card_number: number | null;
+  subject: { kind: string; id: string };
   kind: "question" | "decision";
   answer_mode: "text" | "choice" | "choice_or_text";
   choices: QuestionChoice[];
-  recommended_choice_id?: string | null;
-  recommended_reason?: string | null;
+  recommended: { choice_id: string; reason: string | null } | null;
+  batch: { key: string; title: string | null } | null;
   state: "open" | "closed";
-  outcome: "answered" | "decided" | "closed" | null;
-  outcome_choice_id: string | null;
-  outcome_note: string | null;
-  author: { id: string; name: string | null };
+  blocking: boolean;
+  waiting_for: string[];
+  outcome: { kind: "answered" | "decided" | "closed"; choice_id: string | null; note: string | null; by_id: string | null } | null;
+  author_id: string;
+  via: string | null;
+  revision: number;
   created_at: string;
   updated_at: string;
   closed_at: string | null;
-  revision: number;
-  recipients: { id: string; name: string | null; status: "pending" | "answered" | "closed"; round: number; requested_at: string; answered_at: string | null }[];
+  closed_by_id: string | null;
+  body_preview: string | null;
+  recipients: { id: string; status: "pending" | "answered" | "closed"; round: number; requested_at: string; answered_at: string | null }[];
   pending_ids: string[];
-  messages: QuestionMessage[];
-  me: { is_author: boolean; is_recipient: boolean; my_status: string | null; can_answer: boolean; can_reply: boolean; can_close: boolean; can_follow_up: boolean };
+  all_answered: boolean;
+  open_decision_points: { message_id: string; message_revision: number; handling_revision: number; point_id: string; summary: string; assignee_id: string }[];
+  me: { is_author: boolean; is_recipient: boolean; my_status: string | null; can_answer: boolean; can_reply: boolean; can_close: boolean; can_follow_up: boolean; can_decide: boolean };
+  messages?: QuestionMessage[];
 }
 
 export interface InboxCardRef {
@@ -426,53 +436,72 @@ export interface InboxCardRef {
   number: number;
   title: string;
   column: string | null;
-  column_title?: string | null;
   archived: boolean;
 }
 
 export interface InboxEntry {
-  project: string;
   card: InboxCardRef | null;
   question: QuestionView;
 }
 
 /** `inbox_get`: a pure read; nothing is marked read by it. */
 export interface InboxView {
-  /**
-   * `open_for_me`: questions waiting for this principal's answer plus decision points assigned to
-   * them (the original board's `inboxCounts`); the Needs-you row, the rail and tab badges count it.
-   */
-  counts: { open_for_me: number; new_answers: number };
+  counts: {
+    /** Questions where this principal is a pending recipient. */
+    open_for_me: number;
+    /** Decision points assigned to this principal. */
+    decisions_for_me: number;
+    /** Both: the Needs-you row, the Projects badge and the Board tab count this. */
+    waiting_for_you: number;
+    new_answers: number;
+  };
   open_for_me: InboxEntry[];
-  decisions_for_me: (InboxEntry & { message_id: string; point_id?: string })[];
-  new_answers: (InboxEntry & { unread_message_ids: string[] })[];
-  asked_open?: InboxEntry[];
+  decisions_for_me: (InboxEntry & { message_id: string; message_revision: number; handling_revision: number; point: HandlingPoint })[];
+  new_answers: (InboxEntry & { unread_message_ids: string[]; unread_message_revisions: Record<string, number> })[];
+  asked_by_me: InboxEntry[];
 }
+
+/** What waits for the signed-in principal: the count every badge and the Needs-you row shows. */
+export const waitingForYou = (counts: Partial<InboxView["counts"]> | undefined) => counts?.waiting_for_you ?? counts?.open_for_me ?? 0;
 
 // ─────────────────────────── administration ─────────────────────────────
 
+/** `board_import_preview` (a read) and `board_import_execute`: what the import of the earlier board does. */
 export interface ImportReport {
-  id: string;
-  status: "previewed" | "executed" | "failed";
-  created: number;
-  updated: number;
-  unchanged: number;
-  conflicts: { card: number | null; reason: string }[];
-  leases?: { card: number; holder: string; lapses_at: string | null }[];
+  dry_run?: boolean;
+  import_id?: string;
+  kind: string;
+  project: { id: number; slug: string };
+  at: string;
+  counts: {
+    boards_created: number;
+    columns_created: number;
+    cards_created: number;
+    cards_updated: number;
+    cards_unchanged: number;
+    conflicts: number;
+    renumbered: number;
+    deps_created: number;
+    deps_removed: number;
+    leases_created: number;
+  };
+  conflicts: { reason: string; card_id: string | null; number: number | null; board_id: string; message: string }[];
+  renumbered: { card_id: string; old_number: number; new_number: number }[];
+  leases: { card_id: string; number: number; lease_id: string; holder_id: string; connected: boolean; lapses_at: string | null }[];
 }
 
 export interface ExportRow {
   id: string;
   scope: "project" | "fleet";
+  project: { id: number; slug: string } | null;
+  counts: Record<string, number>;
   size_bytes: number;
   sha256: string;
+  created_by_id: string;
   created_at: string;
   expires_at: string;
-  counts: Record<string, number>;
+  download: string;
 }
-
-/** Download link of an export file (a plain GET under the session, not an op). */
-export const exportDownloadPath = (id: string) => `/admin/board/exports/${encodeURIComponent(id)}/download`;
 
 // ─────────────────────────── query keys ─────────────────────────────
 
@@ -508,10 +537,11 @@ export async function fetchCardDetail(slug: string, ref: string | number): Promi
 export const fetchCardHistory = (slug: string, ref: string | number, cursor: string) =>
   boardRead<{ cards: CardDetail[] }>("board_cards_get", { slug, cards: [ref], include: ["history"], history_cursor: cursor });
 
-export const fetchQuestions = (input: { slug?: string; card?: string | number; state?: "open" | "closed" }) =>
+export const fetchQuestions = (input: { slug?: string; card?: string | number; question_id?: string; state?: "open" | "closed" }) =>
   boardRead<{ questions: QuestionView[]; next_cursor?: string | null }>("questions_list", input);
 export const fetchInbox = (input: { slug?: string } = {}) => boardRead<InboxView>("inbox_get", input);
 export const fetchExports = (slug: string) => boardRead<{ exports: ExportRow[] }>("board_exports_list", { slug });
+export const previewImport = (slug: string) => boardRead<ImportReport>("board_import_preview", { slug });
 
 /**
  * The signed-in operator's inbox, one query shared by the Needs-you row, the

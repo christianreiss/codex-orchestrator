@@ -46,7 +46,7 @@ export interface NeedsYouInput {
   agents: Source<number>;
   /**
    * Board questions and decision points waiting for this operator's answer: the board inbox's
-   * `counts.open_for_me` (design D8, coordinator decision N5). Absent: hidden (no
+   * `counts.waiting_for_you` (design D8, coordinator decision N5). Absent: hidden (no
    * `projects.participate`, or the board module is off).
    */
   questions?: Source<number>;

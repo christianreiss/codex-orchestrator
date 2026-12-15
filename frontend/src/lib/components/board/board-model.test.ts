@@ -69,8 +69,9 @@ describe("card tile words (C1)", () => {
 
 describe("badges and the board's one warning", () => {
   it("shows a count only above zero and never one for a failed or pending read (NAV-4)", () => {
-    assert.equal(model.waitingBadge({ counts: { open_for_me: 3 } }, false), 3);
-    assert.equal(model.waitingBadge({ counts: { open_for_me: 0 } }, false), undefined);
+    // Questions waiting for an answer and decision points assigned: both wait for the operator.
+    assert.equal(model.waitingBadge({ counts: { open_for_me: 2, waiting_for_you: 3 } }, false), 3);
+    assert.equal(model.waitingBadge({ counts: { open_for_me: 0, waiting_for_you: 0 } }, false), undefined);
     assert.equal(model.waitingBadge(undefined, false), undefined);
     assert.equal(model.waitingBadge({ counts: { open_for_me: 3 } }, true), undefined);
   });

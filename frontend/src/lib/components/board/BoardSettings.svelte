@@ -28,15 +28,15 @@
   import { fieldErrorMap, newRequestId } from "./board-model";
   import {
     boardKeys,
-    exportDownloadPath,
     fetchExports,
+    previewImport,
     runBoardWrite,
     type BoardColumn,
     type BoardView,
     type ImportReport as Report,
   } from "#lib/api/board.ts";
 
-  let { open = $bindable(), slug, board }: { open: boolean; slug: string; board: BoardView } = $props();
+  let { open = $bindable(), slug, board, nameOf }: { open: boolean; slug: string; board: BoardView; nameOf: (id: string) => string } = $props();
 
   const qc = useQueryClient();
   const refresh = () => void qc.invalidateQueries({ queryKey: boardKeys.all });
@@ -156,15 +156,20 @@
   async function runPreview() {
     importBusy = true;
     imported = null;
-    const result = await runBoardWrite<Report>("board_import_preview", { slug }, newRequestId());
-    importBusy = false;
-    preview = result.ok ? result.value.result : null;
-    importError = result.ok ? null : result.message;
+    try {
+      preview = await previewImport(slug);
+      importError = null;
+    } catch (error) {
+      preview = null;
+      importError = error instanceof Error ? error.message : "Could not preview the import.";
+    } finally {
+      importBusy = false;
+    }
   }
   async function runImport() {
     importId ??= newRequestId();
     importBusy = true;
-    const result = await runBoardWrite<Report>("board_import_execute", { slug, ...(preview?.id ? { preview_id: preview.id } : {}) }, importId);
+    const result = await runBoardWrite<Report>("board_import_execute", { slug }, importId);
     importBusy = false;
     if (result.ok) { imported = result.value.result; preview = null; importId = null; importError = null; refresh(); return; }
     importError = result.message;
@@ -276,8 +281,8 @@
           {#if preview}<Button size="sm" disabled={importBusy} onclick={() => void runImport()}>{importBusy ? "Importing…" : "Import"}</Button>{/if}
         </div>
         {#if importError}<p role="alert" class="text-body-sm text-destructive">{importError}</p>{/if}
-        {#if preview}<ImportReport report={preview} preview />{/if}
-        {#if imported}<p role="status" class="text-body-sm text-muted-foreground">Imported.</p><ImportReport report={imported} preview={false} />{/if}
+        {#if preview}<ImportReport report={preview} preview {nameOf} />{/if}
+        {#if imported}<p role="status" class="text-body-sm text-muted-foreground">Imported.</p><ImportReport report={imported} preview={false} {nameOf} />{/if}
       </section>
 
       <section aria-labelledby="settings-export" class="space-y-3">
@@ -298,7 +303,7 @@
               <li class="space-y-0.5 text-body-sm">
                 <p><Timestamp value={row.created_at} /> · {size(row.size_bytes)} · expires <Timestamp value={row.expires_at} /></p>
                 <p class="break-all font-mono text-caption text-muted-foreground">sha256 {row.sha256}</p>
-                <a class="inline-flex min-h-8 items-center underline" href={`${base}${exportDownloadPath(row.id)}`} download>Download</a>
+                <a class="inline-flex min-h-8 items-center underline" href={`${base}${row.download}`} download>Download</a>
               </li>
             {/each}
           </ul>

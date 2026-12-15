@@ -20,7 +20,7 @@ structured errors. Nothing calls it yet; transports arrive with P5.
 | `views.ts`, `search.ts`, `members.ts` | read models |
 | `templates/` | `free` (P2); `evidence` registers in `templates/index.ts` (P3) |
 | `questions/blocking.ts` | subject kinds, resolution hooks, the `StageQuestionAsk` shape (P4 implements) |
-| `ops/` | the operation registry: one definition per op for MCP, console and dry-run |
+| `ops/` | the operation registry: one definition per op for MCP, console and dry-run; `ops/settings.ts` holds the console-only lane, label and area ops (P7) |
 | `../../control-plane/state/board-leases.ts` | presence tracker and lease expiry deadlines |
 | `../../control-plane/state/dry-run.ts` | `ownerDryRun`, reusable by any module |
 

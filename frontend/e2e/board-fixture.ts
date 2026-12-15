@@ -23,9 +23,10 @@ export function boardData(): {
   inbox_get: Json & { open_for_me: Json[] };
 } {
   const data = structuredClone(RAW) as ReturnType<typeof boardData>;
-  const question = data.questions_list.questions[0]!;
+  // The inbox carries a question without its messages; the Questions page loads the thread.
+  const { messages: _messages, ...question } = data.questions_list.questions[0]!;
   const card = data.board_cards_search.cards.find((entry) => entry.number === 3)!;
-  data.inbox_get.open_for_me = [{ project: "fleet-console", card: { id: card.id, number: card.number, title: card.title, column: card.column, column_title: card.column_title, archived: false }, question }];
+  data.inbox_get.open_for_me = [{ card: { id: card.id, number: card.number, title: card.title, column: card.column, archived: false }, question }];
   return data;
 }
 
@@ -65,9 +66,15 @@ export function boardFixture(pathname: string, body: unknown, data = boardData()
       const refs = Array.isArray(input.cards) ? input.cards : [3];
       return { cards: refs.map((ref) => cardDetail(data, ref)).filter(Boolean) };
     }
-    case "questions_list": return data.questions_list;
+    case "questions_list": {
+      const questions = data.questions_list.questions.filter((question) =>
+        input.question_id ? question.id === input.question_id : input.card === undefined || question.card_id === input.card || question.card_number === Number(input.card));
+      return { questions, next_cursor: null };
+    }
     case "inbox_get":
-      return options.inbox === "full" ? data.inbox_get : { counts: { open_for_me: 0, new_answers: 0 }, open_for_me: [], decisions_for_me: [], new_answers: [], asked_open: [] };
+      return options.inbox === "full"
+        ? data.inbox_get
+        : { counts: { open_for_me: 0, decisions_for_me: 0, waiting_for_you: 0, new_answers: 0 }, open_for_me: [], decisions_for_me: [], new_answers: [], asked_by_me: [] };
     case "board_exports_list": return { exports: [] };
     case "board_card_create": return outcome({ ...cardDetail(data, 1), number: 6, title: String(input.title ?? "New card"), revision: 1 });
     case "board_card_update":
