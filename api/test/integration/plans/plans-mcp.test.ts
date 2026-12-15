@@ -280,6 +280,43 @@ describe.skipIf(!config)('plan tools over /mcp with native principals (MySQL)', 
     await refused(thief, 'plan_journal', { request_id: rid(), plan: slug, text: 'revoked', handoff_token: work.handoff_token }, 'plan_token_invalid');
   });
 
+  it('walks a plan to completion with every write tool', async () => {
+    const kimi = clients[3]!;
+    const slug = `${prefix}-walk`;
+    const created = await call(kimi, 'plan_create', createArgs(slug, {
+      target: { statement: 'walked', criteria: [{ id: 'C1', text: 'both steps done' }] },
+      decisions: [{ key: 'D-1', title: 'Scope', question: 'Include P2?', options: [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'No' }], blocks: ['P2'] }],
+    }));
+    const coordinator_token = created.coordinator_token as string;
+    await refused(kimi, 'plan_decision', { request_id: rid(), plan: slug, action: 'ask', decision: 'D-1', coordinator_token }, 'plan_project_required');
+    const decided = await call(kimi, 'plan_decision', { request_id: rid(), plan: slug, action: 'decide', decision: 'D-1', expected_revision: 1, choice_id: 'no', reason: 'standing instruction', coordinator_token });
+    expect(decided).toMatchObject({ status: 'decided', object_revision: 2 });
+    const opened = await call(kimi, 'plan_decision', { request_id: rid(), plan: slug, action: 'open', title: 'Naming', question: 'Name?', coordinator_token });
+    await call(kimi, 'plan_decision', { request_id: rid(), plan: slug, action: 'record_answer', decision: opened.object_key, expected_revision: 1, text: 'keep the name', quote: 'lass den Namen', coordinator_token });
+    const p2 = (await call(kimi, 'plan_get', { plan: slug, section: 'step', step: 'P2' })).step as Result;
+    await call(kimi, 'plan_step', { request_id: rid(), plan: slug, step: 'P2', action: 'update', expected_revision: p2.revision, status: 'dropped', drop_reason: 'D-1 decided no', coordinator_token });
+    const claim = await call(clients[2]!, 'plan_step', { request_id: rid(), plan: slug, step: 'P1', action: 'claim' });
+    const entry = await call(clients[2]!, 'plan_ledger', { request_id: rid(), plan: slug, action: 'add', kind: 'branch', locator: 'walk/p1', host_id: clients[2]!.host.id, purpose: 'step branch', claim_token: claim.claim_token });
+    await call(clients[2]!, 'plan_journal', { request_id: rid(), plan: slug, step: 'P1', text: 'halfway', claim_token: claim.claim_token });
+    const review = await call(clients[2]!, 'plan_step', { request_id: rid(), plan: slug, step: 'P1', action: 'update', expected_revision: claim.object_revision, status: 'review', result: { summary: 'done', shas: ['fedcba9'] }, claim_token: claim.claim_token });
+    const accepted = await call(kimi, 'plan_review', { request_id: rid(), plan: slug, step: 'P1', expected_revision: review.object_revision, verdict: 'accept', evidence: 'diff read', coordinator_token });
+    expect(accepted.independence).toBe('proven');
+    const complaint = await call(kimi, 'plan_complaint', { request_id: rid(), plan: slug, action: 'open', step: 'P1', mode: 'follow_up', text: 'docs later', follow_up: { key: 'P1-DOC', title: 'Docs', goal: 'Write docs' }, coordinator_token });
+    await call(kimi, 'plan_complaint', { request_id: rid(), plan: slug, action: 'reject', complaint: complaint.object_key, expected_revision: 1, resolution: 'docs are P7', coordinator_token });
+    const doc = (await call(kimi, 'plan_get', { plan: slug, section: 'step', step: 'P1-DOC' })).step as Result;
+    await call(kimi, 'plan_step', { request_id: rid(), plan: slug, step: 'P1-DOC', action: 'update', expected_revision: doc.revision, status: 'dropped', drop_reason: 'complaint rejected', coordinator_token });
+    await call(kimi, 'plan_ledger', { request_id: rid(), plan: slug, action: 'mark_removed', entry: entry.entry_id, expected_revision: 1, coordinator_token });
+    await call(kimi, 'plan_ledger', { request_id: rid(), plan: slug, action: 'verify', entry: entry.entry_id, expected_revision: 2, evidence: 'git branch --list walk/p1 → (empty)', coordinator_token });
+    const head = (await call(kimi, 'plan_get', { plan: slug, section: 'brief' })).plan as Result;
+    const updated = await call(kimi, 'plan_update', { request_id: rid(), plan: slug, expected_revision: head.revision, coordinator_token, criteria_assess: [{ id: 'C1', met: true, evidence: 'P1 accepted, P2 dropped by D-1' }] });
+    const dry = await call(kimi, 'plan_complete', { request_id: rid(), plan: slug, expected_revision: updated.revision, coordinator_token, outcome: 'succeeded', summary: 'walked', dry_run: true });
+    expect(dry).toMatchObject({ dry_run: true, blockers: { steps: [], complaints: [], decisions: [], criteria: [], ledger: [] } });
+    const done = await call(kimi, 'plan_complete', { request_id: rid(), plan: slug, expected_revision: updated.revision, coordinator_token, outcome: 'succeeded', summary: 'walked' });
+    expect(done).toMatchObject({ status: 'completed', changelog: null });
+    expect(await call(kimi, 'plan_list', { state: 'completed' })).toMatchObject({ items: expect.arrayContaining([expect.objectContaining({ slug, state: 'completed', outcome: 'succeeded' })]) });
+    expect((await call(kimi, 'plan_next', {})).plans.map((plan: Result) => plan.slug)).not.toContain(slug);
+  });
+
   it('makes dry_run refusals equal real refusals without consuming the request_id', async () => {
     const codex = clients[0]!;
     const slug = `${prefix}-dry`;
