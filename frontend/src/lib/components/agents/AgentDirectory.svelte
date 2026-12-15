@@ -128,9 +128,9 @@
   const current = $derived(inbox.needsYou.length + inbox.working.length + inbox.ready.length);
   const rooms = $derived(list === "recent" ? historyRooms : liveRooms);
   const fleet = useFleetEngines();
-  // Below lg search and the engine filter sit behind one control; a narrowed list keeps them open.
+  // Below lg search and the engine filter sit behind one control (below 640 px the kind filter too); a narrowed list keeps them open.
   let filtersOpen = $state(false);
-  const narrowed = $derived(filtered || list === "recent");
+  const narrowed = $derived(filtered || list === "recent" || kind !== "all");
   const issues = $derived(Object.keys(sendIssues).length);
   const nothingNeedsYou = $derived(fresh && needsTotal === 0 && !liveRooms.error && issues === 0 && inbox.needsYou.length === 0 && (current > 0 || kind === "server"));
   /** Needs-you rows a search or engine filter hides (AGENTS-05c): said at the top, with Clear filters. */
@@ -208,11 +208,15 @@
       </Button>
     </div>
   </div>
-  <!-- The kind filter: a filter on this one list (URL `kind=`), not tabs; Needs you stays under every kind. -->
-  <div class="px-2 pt-2 max-sm:pt-1">
-    <SegmentedControl compact label="Show kind" value={kind} onChange={onkind} options={kindOptions} class="max-sm:w-full" />
+  <!-- The kind filter: a filter on this one list (URL `kind=`), not tabs; Needs you stays under every kind.
+       Below 640 px it waits behind "Find and filter conversations" with search, so the first row stays within 200 px. -->
+  <div class="px-2 pt-2 max-sm:hidden">
+    <SegmentedControl compact label="Show kind" value={kind} onChange={onkind} options={kindOptions} />
   </div>
   <div id="conversation-filters" class={cn("flex flex-wrap items-center gap-2 px-2 pt-2", !(filtersOpen || narrowed) && "max-lg:hidden")}>
+    <div class="w-full sm:hidden">
+      <SegmentedControl compact label="Show kind" value={kind} onChange={onkind} options={kindOptions} class="w-full" />
+    </div>
     <Input bind:value={search} aria-label="Find a conversation" placeholder="Find a conversation" class="min-w-40 flex-1" />
     {#if $authStore.can("agent_messaging.reveal_content")}<Button variant="outline" size="sm" class="sm:hidden pointer-coarse:min-h-11" aria-haspopup="dialog" onclick={onsearchmessages}><SearchIcon class="h-4 w-4" /> Search messages</Button>{/if}
     {#if $fleet.enabled.length > 1}

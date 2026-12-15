@@ -278,18 +278,25 @@ test("a refused announcement says why and keeps the draft", async ({ page }) => 
   await expect(form.getByRole("textbox")).toHaveValue("Hello fleet");
 });
 
-test("on a phone the filter shares the list header and the first row stays high", async ({ page }) => {
+test("on a phone the kind filter waits behind the filter control and the first row stays within 200 px", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await fixture(page);
   await openAgents(page);
   const group = kindGroup(page);
+  await expect(group).toBeHidden();
+  const first = await main(page).locator("li").first().boundingBox();
+  expect(first!.y).toBeLessThanOrEqual(200);
+  await page.getByRole("button", { name: "Find and filter conversations" }).click();
   await expect(group).toBeVisible();
   // Five segments in one row, nothing scrolls sideways.
   const boxes = await group.getByRole("button").evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
   expect(new Set(boxes).size).toBe(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
-  const first = await main(page).locator("li").first().boundingBox();
-  expect(first!.y).toBeLessThanOrEqual(240);
+  // A chosen kind narrows the list, so the control stays open and marked.
+  await kindButton(page, "Groups").click();
+  await expect(page).toHaveURL(/kind=groups/);
+  await page.getByRole("button", { name: "Find and filter conversations" }).click();
+  await expect(group).toBeVisible();
 });
 
 // Captures and Axe for the kind filter: list under each kind and the group All, light and dark, 1440 and 390 px.
