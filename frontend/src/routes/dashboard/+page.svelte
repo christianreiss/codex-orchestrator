@@ -106,6 +106,15 @@
     const timer = setInterval(() => { now = Date.now(); }, 30_000);
     return () => clearInterval(timer);
   });
+  const quotaRead = $derived(readout(auth.can("auth.read_metadata") && $fleet.enabled.length > 0, accounts, (data) => {
+    const paced = new Map(paceEngines(pace.data, $fleet.enabled).map((p) => [p.engine, p.verdict]));
+    // Engines already counted by Needs you's sign-in row (a row, not a notice for a role that cannot act).
+    const signedIn = new Set(needs.list.rows.some((row) => row.id === "accounts") ? signInEngines(data.accounts ?? [], $fleet.isEnabled) : []);
+    return enginePools((data.accounts ?? []).filter((account) => $fleet.isEnabled(account.engine)))
+      .map((pool) => ({ label: engineLabel(pool.engine), verdict: paced.get(pool.engine) ?? null, noRoom: pool.nearQuota, atLimit: poolAtLimit(pool), pooled: pool.pooled, signIn: signedIn.has(pool.engine) }));
+  }));
+  // The engines whose Too hot pace the lead counts (C-16): Needs you names them while its list is empty.
+  const hotPaces = $derived(quotaRead.status === "ok" ? quotaRead.value.filter((fact) => fact.verdict === "hot" && !fact.signIn).map((fact) => fact.label) : []);
   const verdict = $derived(overviewVerdict({
     needs: needs.list,
     hosts: readout(auth.can("hosts.read"), hosts, (data) => {
@@ -113,13 +122,7 @@
       return { total: list.length, online: list.filter((host) => hostStatusKind(host, now) === "online").length };
     }),
     agents: sessions.data?.enabled === false ? { status: "hidden" } : readout(auth.can("agent_portal.read"), sessions, (data) => agentCounts(data.sessions ?? [], now)),
-    quota: readout(auth.can("auth.read_metadata") && $fleet.enabled.length > 0, accounts, (data) => {
-      const paced = new Map(paceEngines(pace.data, $fleet.enabled).map((p) => [p.engine, p.verdict]));
-      // Engines already counted by Needs you's sign-in row (a row, not a notice for a role that cannot act).
-      const signedIn = new Set(needs.list.rows.some((row) => row.id === "accounts") ? signInEngines(data.accounts ?? [], $fleet.isEnabled) : []);
-      return enginePools((data.accounts ?? []).filter((account) => $fleet.isEnabled(account.engine)))
-        .map((pool) => ({ label: engineLabel(pool.engine), verdict: paced.get(pool.engine) ?? null, noRoom: pool.nearQuota, atLimit: poolAtLimit(pool), pooled: pool.pooled, signIn: signedIn.has(pool.engine) }));
-    }),
+    quota: quotaRead,
   }));
   // Every engine suspended: one recovery path instead of an empty quota table, runner and install list.
   const allDisabled = $derived($fleet.known && $fleet.enabled.length === 0);
@@ -187,7 +190,7 @@
   {:else}
   <div class="flex flex-col gap-8">
     <div class="flex flex-col gap-3">
-      <NeedsYou {needs} />
+      <NeedsYou {needs} {hotPaces} />
       <div class="flex flex-wrap items-center gap-2 md:hidden">{@render freshness()}</div>
     </div>
 

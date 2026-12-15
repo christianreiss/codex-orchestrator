@@ -22,7 +22,11 @@
   import { agentName } from "#lib/components/agents/session-text.ts";
   import { quickAccess, quickAnswer } from "./needs-you-quick";
 
-  let { needs }: { needs: NeedsYouReads } = $props();
+  /**
+   * `hotPaces`: engines whose Too hot pace the Overview lead counts (C-16). A pace is never a row here;
+   * while nothing else waits, the calm line names it instead of claiming that nothing needs you.
+   */
+  let { needs, hotPaces = [] }: { needs: NeedsYouReads; hotPaces?: string[] } = $props();
   const list = $derived(needs.list);
 
   // Direction A: the row's one action in place. Allow sends the one access default (contract
@@ -155,6 +159,10 @@
       <TONE_ICON.warning class="h-4 w-4 shrink-0" aria-hidden="true" data-glyph="warning" />
       Could not check {failedText}, so something waiting there may not be listed.
       <Button size="sm" variant="outline" onclick={retry}>Retry</Button>
+    </p>
+  {:else if list.calm && hotPaces.length}
+    <p class="text-body text-muted-foreground" data-testid="needs-you-pace">
+      Nothing waits in this list. {hotPaces.length === 1 ? `${hotPaces[0]}'s pace runs` : `${hotPaces.slice(0, -1).join(", ")} and ${hotPaces.at(-1)} run`} too hot: see <a href="#usage" class="underline underline-offset-2 hover:text-foreground">Quota by engine</a>.
     </p>
   {:else if list.calm}
     <p class="text-body text-muted-foreground">Nothing needs you right now.</p>

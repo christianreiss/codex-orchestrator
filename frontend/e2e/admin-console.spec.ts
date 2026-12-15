@@ -912,7 +912,7 @@ test("Overview answers the only access request and the only short question in pl
   await expect(list.getByRole("alert").locator("svg[data-glyph]")).toHaveAttribute("data-glyph", "cross");
 });
 
-test("Overview shows each engine's quota pace, links to Accounts and keeps it out of Needs you", async ({ page }, info) => {
+test("Overview shows each engine's quota pace, links to Accounts, counts Too hot in the lead and keeps it out of the Needs you rows (C-16)", async ({ page }, info) => {
   test.setTimeout(90_000);
   const engines = {
     codex: paceExample("hot", { engine: "codex" }),
@@ -944,8 +944,14 @@ test("Overview shows each engine's quota pace, links to Accounts and keeps it ou
     await expect(pace("kimi")).toContainText("On course");
     await expect(pace("claude").getByRole("link")).toHaveAttribute("href", "/admin/accounts?engine=claude#pace-claude");
     await expect(section.getByTestId("quota-scope").locator("time")).toHaveAttribute("datetime", "2026-11-28T12:00:00.000Z");
-    // A hot pool is not something that "needs you", and nothing is drawn as a tile.
-    await expect(page.getByText("Nothing needs you right now.", { exact: true })).toBeVisible();
+    // A Too hot pace is never a Needs you row, but it carries an action (D-17): the lead counts it once
+    // and the empty list names it instead of claiming that nothing needs you (C-16), also on a phone,
+    // where the verdict keeps only its lead.
+    await expect(page.getByTestId("verdict-lead")).toHaveText("1 thing needs you");
+    await expect(page.getByTestId("needs-you-pace")).toContainText("Codex's pace runs too hot");
+    await expect(page.getByTestId("needs-you-pace").getByRole("link", { name: "Quota by engine" })).toHaveAttribute("href", "#usage");
+    await expect(page.getByText("Nothing needs you", { exact: false })).toHaveCount(0);
+    await expect(page.getByRole("list", { name: "Needs you" })).toHaveCount(0);
     await expect.poll(() => page.evaluate(() => {
       const main = document.querySelector("main")!;
       return main.scrollWidth <= main.clientWidth && document.documentElement.scrollWidth <= innerWidth;
