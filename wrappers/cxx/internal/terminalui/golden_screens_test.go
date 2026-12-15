@@ -49,9 +49,9 @@ func goldenDoctor(failing bool) DoctorReport {
 			{Label: "Config", Tone: ToneOK, Value: "signature verified; engine codex"},
 			{Label: "Client", Tone: ToneOK, Value: "codex 0.144.1"},
 			{Label: "API", Tone: ToneOK, Value: "reachable in 42ms"},
-			{Label: "Settings", Tone: ToneWarn, Value: "local settings changed since the last fleet sync"},
+			{Label: "Settings", Tone: ToneWarn, Value: "local settings changed since the last fleet sync",
+				Hint: "Run `cdx sync` to apply the managed settings, then retry `cdx doctor`."},
 		},
-		Hints:  []string{"Run `cdx sync` to apply the managed settings, then retry `cdx doctor`."},
 		Result: DoctorRow{Label: "result", Tone: ToneWarn, Value: "One check needs attention; authentication is usable."},
 	}
 	if failing {

@@ -7,7 +7,7 @@ WARN Launchers | canonical cxx unavailable: <exe>
 FAIL Auth      | invalid auth.json (no usable Codex token)
 OK   Config    | path=<home>/.codex/config.toml; 48 bytes; updated <1m
 OK   MCP       | configured
-WARN Sync      | auth=outdated
+INFO Sync      | auth=outdated
 OK   API       | reachable (http 200)
 OK   Latency   | <latency>
 OK   Disk      | <n>MB free

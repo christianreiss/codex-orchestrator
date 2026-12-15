@@ -68,7 +68,7 @@ func TestDoctorShowsManagedPolicyOnlyWhenPresent(t *testing.T) {
 		report := doctorReport(doctorInput{Config: in.Config, Home: in.Home, Auth: in.Auth, AuthErr: in.AuthErr})
 		for _, row := range report.Rows {
 			if row.Label == "Org policy" {
-				return true, report.Hints
+				return true, []string{row.Hint}
 			}
 		}
 		return false, report.Hints

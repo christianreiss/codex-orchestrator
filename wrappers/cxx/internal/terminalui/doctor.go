@@ -13,9 +13,10 @@ type DoctorRow struct {
 	Label string
 	Tone  Tone
 	Value string
-	// Hint is this check's own Guidance step. A warning row with neither a
-	// Hint nor a report-level Hints list has nothing the operator can do, so
-	// it is drawn as muted information, never as "!" (operator rule C1).
+	// Hint is this check's own Guidance step. A warning row without one has
+	// nothing the operator can do, so it is read as muted information, never
+	// as "!", and it is not counted (operator rule C1, DoctorTone).
+	// Report-level Hints are general steps; they do not make a row a warning.
 	Hint string
 }
 
@@ -39,15 +40,22 @@ func PrintDoctor(w io.Writer, caps Caps, report DoctorReport) {
 	printDoctorCard(w, caps, report)
 }
 
-// doctorRows returns the rows as the operator reads them: a warning without a
-// Guidance step to match is information, so it takes the muted tone. The
-// result row is judged the same way.
+// DoctorTone is the tone a doctor row is read with: a warning without its
+// own Guidance step (Hint) is information, the muted "·", never "!". The
+// card's counts, the verdict callers compute and the exit status all use it,
+// so a title never says "Needs attention" above zero warnings.
+func DoctorTone(row DoctorRow) Tone {
+	if row.Tone == ToneWarn && strings.TrimSpace(row.Hint) == "" {
+		return ToneDim
+	}
+	return row.Tone
+}
+
+// doctorRows returns the rows as the operator reads them (DoctorTone).
 func doctorRows(report DoctorReport) []DoctorRow {
 	rows := make([]DoctorRow, len(report.Rows))
 	for i, row := range report.Rows {
-		if row.Tone == ToneWarn && row.Hint == "" && len(report.Hints) == 0 {
-			row.Tone = ToneDim
-		}
+		row.Tone = DoctorTone(row)
 		rows[i] = row
 	}
 	return rows

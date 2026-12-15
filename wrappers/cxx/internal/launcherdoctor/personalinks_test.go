@@ -32,7 +32,7 @@ func TestPersonaLinksRowNamesLinksAndFixCommands(t *testing.T) {
 	}
 	t.Setenv("PATH", "")
 
-	row, hints, ok := PersonaLinksRow(cxx, []string{"claude"})
+	row, ok := PersonaLinksRow(cxx, []string{"claude"})
 	if !ok || row.Label != "Persona links" || row.Tone != terminalui.ToneWarn {
 		t.Fatalf("row=%+v ok=%v", row, ok)
 	}
@@ -46,19 +46,19 @@ func TestPersonaLinksRowNamesLinksAndFixCommands(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
-		row, hints, _ = PersonaLinksRow(cxx, []string{"claude"})
+		row, _ = PersonaLinksRow(cxx, []string{"claude"})
 		if !strings.Contains(row.Value, "not writable by this user") {
 			t.Fatalf("row value %q does not flag the unwritable directory", row.Value)
 		}
 		want := "sudo rm " + filepath.Join(dir, "cdx") + " && sudo ln -s cxx " + filepath.Join(dir, "clx")
-		if len(hints) != 1 || !strings.Contains(hints[0], want) {
-			t.Fatalf("hints=%q want %q", hints, want)
+		if !strings.Contains(row.Hint, want) {
+			t.Fatalf("hint=%q want %q", row.Hint, want)
 		}
-	} else if len(hints) != 1 || !strings.Contains(hints[0], "ln -s cxx "+filepath.Join(dir, "clx")) {
-		t.Fatalf("hints=%q", hints)
+	} else if !strings.Contains(row.Hint, "ln -s cxx "+filepath.Join(dir, "clx")) {
+		t.Fatalf("hint=%q", row.Hint)
 	}
 
-	if _, _, ok := PersonaLinksRow(cxx, []string{"codex"}); ok {
+	if _, ok := PersonaLinksRow(cxx, []string{"codex"}); ok {
 		t.Fatal("matching layout produced a row")
 	}
 }

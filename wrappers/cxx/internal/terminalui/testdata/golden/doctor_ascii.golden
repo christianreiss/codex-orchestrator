@@ -8,6 +8,6 @@ WARN Settings | local settings changed since the last fleet sync
 FAIL Auth     | credentials rejected by the server
 FAIL Cron     | no shared cxx schedule installed
 Guidance
-WARN Hint 1   | Run cdx sync to apply the managed settings, then retry cdx
+WARN Hint 1   | Run cdx auth-upload once the server is reachable.
+WARN Hint 2   | Run cdx sync to apply the managed settings, then retry cdx
                 doctor.
-WARN Hint 2   | Run cdx auth-upload once the server is reachable.

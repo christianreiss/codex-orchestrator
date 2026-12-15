@@ -219,8 +219,7 @@ func TestCheckMCPUsesParsedSectionScope(t *testing.T) {
 			if err := os.WriteFile(path, []byte(tc.body), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			var hints []string
-			if got := checkMCP(&hints); got.Tone != tc.tone {
+			if got := checkMCP(); got.Tone != tc.tone {
 				t.Fatalf("checkMCP() = %#v, want tone %q", got, tc.tone)
 			}
 		})

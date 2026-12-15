@@ -77,7 +77,7 @@ func doctorRendererReport(engine string) DoctorReport {
 		When:   time.Date(2026, time.July, 15, 9, 7, 0, 0, time.UTC),
 		Rows: []DoctorRow{
 			{Label: "Deps", Tone: ToneOK, Value: "available: curl"},
-			{Label: "Config", Tone: ToneWarn, Value: "settings will sync on the next online run"},
+			{Label: "Config", Tone: ToneWarn, Value: "local settings changed since the last fleet sync", Hint: "Run `cdx sync` to apply the managed settings."},
 			{Label: "API", Tone: ToneFail, Value: "reachable\x1b[99m\nowned\tvalue"},
 		},
 		Hints:  []string{"Reconnect, then run the doctor again to verify the repaired state."},
@@ -181,5 +181,38 @@ func TestDoctorASCIIPutsTheVerdictFirstAndNamesTheZone(t *testing.T) {
 	PrintDoctor(&buf, goldenCaps(80, false), report)
 	if !strings.Contains(buf.String(), "checked 2026-09-07 12:00 UTC") {
 		t.Fatalf("card check time has no zone:\n%s", buf.String())
+	}
+}
+
+// T-1: report-level Guidance does not make every warning a warning. A "!"
+// row has its own step; the others are muted and not counted, in the card
+// and in the portable report.
+func TestDoctorWarnsOnlyWithItsOwnStep(t *testing.T) {
+	report := DoctorReport{Engine: "cdx", When: time.Date(2026, 9, 7, 12, 0, 0, 0, time.UTC), Rows: []DoctorRow{
+		{Label: "Client", Tone: ToneWarn, Value: "codex 0.144.1; older than the fleet target 0.145.0"},
+		{Label: "Settings", Tone: ToneWarn, Value: "local settings changed since the last fleet sync"},
+		{Label: "Cron", Tone: ToneWarn, Value: "not installed", Hint: "Run `cdx cron install` to install the shared maintenance schedule."},
+		{Label: "Auth", Tone: ToneFail, Value: "credentials rejected by the server"},
+	}, Hints: []string{"Run `cdx auth-upload` once the server is reachable."},
+		Result: DoctorRow{Label: "Result", Tone: ToneFail, Value: "1 check failed"}}
+	var buf bytes.Buffer
+	PrintDoctor(&buf, doctorRendererCaps(80), report)
+	card := StripANSI(buf.String())
+	for _, want := range []string{"· Client", "· Settings", "! Cron", "1 warning", "1 failed"} {
+		if !strings.Contains(card, want) {
+			t.Fatalf("card lacks %q:\n%s", want, card)
+		}
+	}
+	if strings.Contains(card, "! Client") || strings.Contains(card, "! Settings") || strings.Contains(card, "warnings") {
+		t.Fatalf("a warning without its own step is counted or marked:\n%s", card)
+	}
+	buf.Reset()
+	PrintDoctor(&buf, Caps{Columns: 100}, report)
+	plain := buf.String()
+	if !strings.Contains(plain, "INFO Client") || !strings.Contains(plain, "INFO Settings") || !strings.Contains(plain, "WARN Cron") {
+		t.Fatalf("portable report status words:\n%s", plain)
+	}
+	if DoctorTone(report.Rows[0]) != ToneDim || DoctorTone(report.Rows[2]) != ToneWarn || DoctorTone(report.Rows[3]) != ToneFail {
+		t.Fatal("DoctorTone does not read a warning by its own step")
 	}
 }

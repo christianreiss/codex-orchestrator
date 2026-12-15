@@ -233,10 +233,10 @@ func preview(engine, scene string, minimal bool) {
 				{Label: "Client", Tone: cdx.ToneOK, Value: engine + " " + version},
 				{Label: "Auth", Tone: cdx.ToneOK, Value: "credentials present and usable"},
 				{Label: "API", Tone: cdx.ToneOK, Value: "reachable in 42ms"},
-				{Label: "Settings", Tone: cdx.ToneWarn, Value: "local settings changed since the last fleet sync"},
+				{Label: "Settings", Tone: cdx.ToneWarn, Value: "local settings changed since the last fleet sync",
+					Hint: "Run `" + prefix + " sync` to apply the managed settings, then retry `" + prefix + " doctor`."},
 				{Label: "Cron", Tone: cdx.ToneOK, Value: "shared cxx schedule installed"},
 			},
-			Hints:  []string{"Run `" + prefix + " sync` to apply the managed settings, then retry `" + prefix + " doctor`."},
 			Result: cdx.DoctorRow{Label: "result", Tone: cdx.ToneWarn, Value: "One check needs attention; sign-in is usable."},
 		})
 		return

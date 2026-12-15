@@ -50,7 +50,8 @@ func Theme(cfg *config.Config) string {
 func Tally(rows []terminalui.DoctorRow) (failures int, worst terminalui.Tone) {
 	worst = terminalui.ToneOK
 	for _, row := range rows {
-		switch row.Tone {
+		// A warning without its own step is information (DoctorTone).
+		switch terminalui.DoctorTone(row) {
 		case terminalui.ToneFail:
 			failures++
 			worst = terminalui.ToneFail
@@ -63,18 +64,25 @@ func Tally(rows []terminalui.DoctorRow) (failures int, worst terminalui.Tone) {
 	return failures, worst
 }
 
+// Verdict is the result row tallied from EVERY row, read as the card shows
+// it: a warning without its own step does not make the result a warning.
+func Verdict(rows []terminalui.DoctorRow) terminalui.DoctorRow {
+	failures, worst := Tally(rows)
+	switch {
+	case failures > 0:
+		return terminalui.DoctorRow{Label: "Result", Tone: terminalui.ToneFail, Value: failureSummary(failures)}
+	case worst == terminalui.ToneWarn:
+		return terminalui.DoctorRow{Label: "Result", Tone: terminalui.ToneWarn, Value: "checks passed with warnings"}
+	default:
+		return terminalui.DoctorRow{Label: "Result", Tone: terminalui.ToneOK, Value: "all checks passed"}
+	}
+}
+
 // Finish sets the verdict, tallied from EVERY appended row so no check is
 // silently dropped, prints the report and returns an error if any row failed.
 func Finish(w io.Writer, caps terminalui.Caps, report terminalui.DoctorReport, hints []string) error {
-	failures, worst := Tally(report.Rows)
-	switch {
-	case failures > 0:
-		report.Result = terminalui.DoctorRow{Label: "Result", Tone: terminalui.ToneFail, Value: failureSummary(failures)}
-	case worst == terminalui.ToneWarn:
-		report.Result = terminalui.DoctorRow{Label: "Result", Tone: terminalui.ToneWarn, Value: "checks passed with warnings"}
-	default:
-		report.Result = terminalui.DoctorRow{Label: "Result", Tone: terminalui.ToneOK, Value: "all checks passed"}
-	}
+	failures, _ := Tally(report.Rows)
+	report.Result = Verdict(report.Rows)
 	report.Hints = hints
 	terminalui.PrintDoctor(w, caps, report)
 	if failures > 0 {
@@ -90,21 +98,26 @@ func failureSummary(failures int) string {
 	return fmt.Sprintf("%d checks failed", failures)
 }
 
+// LauncherHint is the Guidance step of a launcher row that is not OK.
+const LauncherHint = "Repair recognized legacy PATH launchers with `cxx doctor --fix`; this works without API access."
+
 // LauncherRow is the PATH launcher row with its repair hint.
-func LauncherRow(ctx context.Context, engine string, hints *[]string) terminalui.DoctorRow {
+func LauncherRow(ctx context.Context, engine string) terminalui.DoctorRow {
 	exe, _ := os.Executable()
 	row := Row(ctx, exe, []string{engine}, false)
 	if row.Tone != terminalui.ToneOK {
-		*hints = append(*hints, "Repair recognized legacy PATH launchers with `cxx doctor --fix`; this works without API access.")
+		row.Hint = LauncherHint
 	}
 	return row
 }
 
 // DepsRow checks the host tools the wrapper shells out to. missingTone is the
-// tone of a missing tool; hint is a format taking the tool name.
-func DepsRow(hints *[]string, missingTone terminalui.Tone, hint string) terminalui.DoctorRow {
+// tone of a missing tool; hint is a format taking the tool name, the row's
+// own Guidance step.
+func DepsRow(missingTone terminalui.Tone, hint string) terminalui.DoctorRow {
 	available := []string{}
 	missing := []string{}
+	var steps []string
 	tone := terminalui.ToneOK
 	for _, dep := range []string{"curl"} {
 		if _, err := exec.LookPath(dep); err != nil {
@@ -112,12 +125,12 @@ func DepsRow(hints *[]string, missingTone terminalui.Tone, hint string) terminal
 			if tone != terminalui.ToneFail {
 				tone = missingTone
 			}
-			*hints = append(*hints, fmt.Sprintf(hint, dep))
+			steps = append(steps, fmt.Sprintf(hint, dep))
 		} else {
 			available = append(available, dep)
 		}
 	}
-	return terminalui.DoctorRow{Label: "Deps", Tone: tone, Value: DependencySummary(available, missing)}
+	return terminalui.DoctorRow{Label: "Deps", Tone: tone, Value: DependencySummary(available, missing), Hint: strings.Join(steps, " ")}
 }
 
 func DependencySummary(available, missing []string) string {
@@ -236,6 +249,9 @@ func SyncTone(status string) terminalui.Tone {
 	}
 }
 
+// DiskHint is the Guidance step of a disk below 1000 MB free.
+const DiskHint = "Free disk space; a CLI install or update needs about 1 GB."
+
 // DiskRow reports free space under dir, creating it first.
 func DiskRow(dir string) terminalui.DoctorRow {
 	_ = os.MkdirAll(dir, 0o700)
@@ -251,7 +267,17 @@ func DiskRow(dir string) terminalui.DoctorRow {
 	case freeMB < 1000:
 		tone = terminalui.ToneWarn
 	}
-	return terminalui.DoctorRow{Label: "Disk", Tone: tone, Value: fmt.Sprintf("%dMB free", freeMB)}
+	row := terminalui.DoctorRow{Label: "Disk", Tone: tone, Value: fmt.Sprintf("%dMB free", freeMB)}
+	if tone != terminalui.ToneOK {
+		row.Hint = DiskHint
+	}
+	return row
+}
+
+// CronHint is the Guidance step of a host without the shared schedule:
+// nothing installs it by itself, so the row stays a warning.
+func CronHint(command string) string {
+	return "Run `" + command + " cron install` to install the shared maintenance schedule."
 }
 
 // CronRow reports the managed cron entry. command is the persona named in
@@ -265,12 +291,12 @@ func CronRow(command string) terminalui.DoctorRow {
 	}
 	out, err := exec.Command("crontab", "-l").Output()
 	if err != nil {
-		return terminalui.DoctorRow{Label: "Cron", Tone: terminalui.ToneWarn, Value: "no crontab"}
+		return terminalui.DoctorRow{Label: "Cron", Tone: terminalui.ToneWarn, Value: "no crontab", Hint: CronHint(command)}
 	}
 	if strings.Contains(string(out), "# cxx-managed-cron") {
 		return terminalui.DoctorRow{Label: "Cron", Tone: terminalui.ToneOK, Value: "installed (user crontab)"}
 	}
-	return terminalui.DoctorRow{Label: "Cron", Tone: terminalui.ToneWarn, Value: "not installed (run `" + command + " cron install`)"}
+	return terminalui.DoctorRow{Label: "Cron", Tone: terminalui.ToneWarn, Value: "not installed", Hint: CronHint(command)}
 }
 
 func SSHEnvRow() terminalui.DoctorRow {

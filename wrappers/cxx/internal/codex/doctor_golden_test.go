@@ -34,7 +34,7 @@ func TestDoctorOutputGolden(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("CDX_CODEX_BIN", cli)
-	// An empty user crontab: the Cron row then prints the engine's install hint.
+	// An empty user crontab: the Cron row then carries the engine's install step.
 	if err := os.WriteFile(filepath.Join(bin, "crontab"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -88,13 +88,20 @@ func normalizeDoctorGolden(t *testing.T, text string, paths map[string]string) s
 		case strings.Contains(line, " Cron "):
 			// System cron placement depends on the test host. Without it the
 			// fake empty crontab must yield the engine's install hint.
-			if line != "OK   Cron      | installed (system /etc/cron.d/cxx-managed)" && line != "WARN Cron      | not installed (run `cdx cron install`)" {
+			if line != "OK   Cron      | installed (system /etc/cron.d/cxx-managed)" && line != "WARN Cron      | not installed" {
 				t.Fatalf("unexpected cron row: %s", line)
 			}
 			lines[i] = "<cron row>"
 		}
 	}
-	return strings.Join(lines, "\n")
+	// Without system cron the Cron row's own step closes the Guidance list.
+	kept := lines[:0]
+	for _, line := range lines {
+		if !strings.Contains(line, "Run cdx cron install") {
+			kept = append(kept, line)
+		}
+	}
+	return strings.Join(kept, "\n")
 }
 
 func checkDoctorGolden(t *testing.T, path, got string) {

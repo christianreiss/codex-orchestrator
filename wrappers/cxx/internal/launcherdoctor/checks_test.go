@@ -40,7 +40,7 @@ func TestTally(t *testing.T) {
 	mk := func(tones ...terminalui.Tone) []terminalui.DoctorRow {
 		rows := make([]terminalui.DoctorRow, len(tones))
 		for i, tone := range tones {
-			rows[i] = terminalui.DoctorRow{Tone: tone}
+			rows[i] = terminalui.DoctorRow{Tone: tone, Hint: "step"}
 		}
 		return rows
 	}
@@ -55,6 +55,8 @@ func TestTally(t *testing.T) {
 		{"cron warn downgrades verdict", mk(terminalui.ToneOK, terminalui.ToneWarn), 0, terminalui.ToneWarn},
 		{"fail dominates warn", mk(terminalui.ToneWarn, terminalui.ToneFail, terminalui.ToneWarn), 1, terminalui.ToneFail},
 		{"ok warn fail", mk(terminalui.ToneOK, terminalui.ToneWarn, terminalui.ToneFail), 1, terminalui.ToneFail},
+		// T-1: a warning without its own Guidance step is information.
+		{"warn without a step is information", []terminalui.DoctorRow{{Tone: terminalui.ToneOK}, {Tone: terminalui.ToneWarn}}, 0, terminalui.ToneOK},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

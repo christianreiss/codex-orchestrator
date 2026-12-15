@@ -31,12 +31,12 @@ func Doctor(ctx context.Context, cfg *config.Config, w io.Writer, wrapperVersion
 	hints := []string{}
 
 	// Deps
-	report.Rows = append(report.Rows, launcherdoctor.DepsRow(&hints, ui.ToneWarn, "Install %s; some side-features need it."))
+	report.Rows = append(report.Rows, launcherdoctor.DepsRow(ui.ToneWarn, "Install %s; some side-features need it."))
 
 	// Paths
 	report.Rows = append(report.Rows, checkPaths())
-	report.Rows = append(report.Rows, launcherdoctor.LauncherRow(ctx, config.EngineCodex, &hints))
-	launcherdoctor.AppendPersonaLinksRow(&report.Rows, &hints, cfg)
+	report.Rows = append(report.Rows, launcherdoctor.LauncherRow(ctx, config.EngineCodex))
+	launcherdoctor.AppendPersonaLinksRow(&report.Rows, cfg)
 
 	// Auth
 	report.Rows = append(report.Rows, checkAuth())
@@ -45,7 +45,7 @@ func Doctor(ctx context.Context, cfg *config.Config, w io.Writer, wrapperVersion
 	report.Rows = append(report.Rows, checkConfig())
 
 	// MCP
-	report.Rows = append(report.Rows, checkMCP(&hints))
+	report.Rows = append(report.Rows, checkMCP())
 
 	// API + Latency
 	apiRow, latRow, syncTone, syncDetail, poolRow := probeAPI(ctx, cfg)
@@ -53,10 +53,9 @@ func Doctor(ctx context.Context, cfg *config.Config, w io.Writer, wrapperVersion
 	report.Rows = append(report.Rows, apiRow)
 	report.Rows = append(report.Rows, latRow)
 	if poolRow != nil {
+		// The pool's step belongs to its row: a warning keeps it (TD-10).
+		poolRow.row.Hint = poolRow.hint
 		report.Rows = append(report.Rows, poolRow.row)
-		if poolRow.hint != "" {
-			hints = append(hints, poolRow.hint)
-		}
 	}
 
 	// Engine: the fleet master switch. Only shown while it is off.
@@ -120,7 +119,7 @@ func checkConfig() ui.DoctorRow {
 		Value: fmt.Sprintf("path=%s; %d bytes; updated %s", cfg, st.Size(), ui.DurationShort(time.Since(st.ModTime())))}
 }
 
-func checkMCP(hints *[]string) ui.DoctorRow {
+func checkMCP() ui.DoctorRow {
 	home, homeErr := CodexHome()
 	if homeErr != nil {
 		return ui.DoctorRow{Label: "MCP", Tone: ui.ToneFail, Value: homeErr.Error()}
@@ -140,8 +139,8 @@ func checkMCP(hints *[]string) ui.DoctorRow {
 			continue
 		}
 		if enabled, ok := block.Get("enabled").(bool); ok && !enabled {
-			*hints = append(*hints, "MCP block is disabled (enabled = false). Remove that line to use orchestrator-provided MCP tools.")
-			return ui.DoctorRow{Label: "MCP", Tone: ui.ToneWarn, Value: "configured but disabled"}
+			return ui.DoctorRow{Label: "MCP", Tone: ui.ToneWarn, Value: "configured but disabled",
+				Hint: "MCP block is disabled (enabled = false). Remove that line to use orchestrator-provided MCP tools."}
 		}
 		return ui.DoctorRow{Label: "MCP", Tone: ui.ToneOK, Value: "configured"}
 	}
