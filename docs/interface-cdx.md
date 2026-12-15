@@ -4087,6 +4087,12 @@ retry backoff and an armed reboot handoff are retried with the same
 already accepted) say so instead. An older server sends no reason and the
 generic "not currently claimable" text stays.
 
+`agent_processed(message_id)` is the requester's side: after it has read and
+handled the durable result of work it sent, the still-queued replies to that
+work and its SUPERVISOR/1 result notice are settled instead of waking the session
+one by one. It is refused while the work has no result; reading never
+acknowledges ([interface-api.md](interface-api.md)).
+
 See [Fleet task supervisor](agent-supervisor.md) for the disabled-by-default fleet
 switch, `agent_work_state`, durable dependencies and bounded same-session recovery.
 Applies equally to Codex, Claude, Grok and Kimi; native resume stays engine-specific.

@@ -377,6 +377,12 @@ export async function registerAgentMessagingRoutes(
     const body = z.object({ message_id: z.guid() }).strict().parse(req.body ?? {});
     return await messaging.getMessage(id, token, body.message_id);
   });
+  app.post('/host/agent-sessions/:id/agent-messaging/processed', async (req) => {
+    const id = stringParam(req.params, 'id');
+    const token = requireToken(req, BRIDGE_TOKEN_HEADER, 'agent_bridge_token_required');
+    const body = z.object({ message_id: z.guid() }).strict().parse(req.body ?? {});
+    return await messaging.processedWork(id, token, body.message_id);
+  });
   app.post('/host/agent-sessions/:id/agent-messaging/cancel', async (req) => {
     const id = stringParam(req.params, 'id');
     const token = requireToken(req, BRIDGE_TOKEN_HEADER, 'agent_bridge_token_required');

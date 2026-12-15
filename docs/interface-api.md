@@ -3034,6 +3034,27 @@ metadata; omitted metadata preserves the existing value. Old sessions remain val
   rebinds, so this field is what tells "my launch" from "another launch under my
   UUID". A send is accepted only from the lifecycle currently bound to the
   sender address (`agent_messaging_binding_stale` otherwise).
+- `POST /host/agent-sessions/{id}/agent-messaging/processed` — `agent_processed`:
+  the requester's explicit acknowledgement that it has read and handled the
+  durable result of one work message it sent (`{message_id}`). Replies to that
+  work and its SUPERVISOR/1 result notice (`coalesce_key`
+  `supervisor-result:<message_id>`) that are still queued for the caller, or
+  batched in a digest no receiver has taken yet, become `completed` with
+  `last_error_code: "recipient_processed"`; such a digest is canceled with the
+  same code and its other members are queued again. The dependency edge for the
+  work becomes `notified`, so neither supervisor path sends the result notice
+  later. Deliveries a receiver already holds are listed in `in_flight_message_ids`
+  and keep their normal finish (`agent_listen`). Messages the worker sent with
+  `agent_send` (questions in the same conversation) and every other delivery
+  are untouched. Answers `settled_message_ids`, `in_flight_message_ids` and
+  `task_result_status`; each accepted call writes the admin event
+  `agent_messaging.processed`. Refusals: 404
+  `agent_messaging_message_not_found` unless the caller is the work's sender,
+  422 for a message that is not work, 409
+  `agent_messaging_work_result_pending` while the work has no result (no reply
+  can follow a result, so nothing unread is settled). A repeat settles nothing.
+  `wait`, `message` and `digest` stay read-only and never acknowledge
+  (feedback b42fd40d, operator decision 2026-12-15).
 - `POST /host/agent-sessions/{id}/agent-messaging/cancel` — cancel an open
   participant conversation and all queued/leased messages in it. The optional
   `reason` is trimmed and holds at most 255 characters (the `cancel_reason`

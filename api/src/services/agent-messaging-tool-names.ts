@@ -69,6 +69,7 @@ export const AGENT_MESSAGING_TOOLS = [
   'agent_attachment_get',
   'agent_message_get',
   'agent_digest_get',
+  'agent_processed',
   'agent_cancel',
   'agent_listen',
   'agent_conf_open',

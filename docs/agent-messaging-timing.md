@@ -58,6 +58,14 @@ finishing accepted work. Otherwise yield at a natural safe turn boundary and
 retain the original work/result claim. Never manufacture a blocked/success result
 or a new native session to open reception. Kimi reports `after_turn_only`.
 
+Reading with `agent_wait`, `agent_message_get` or `agent_digest_get` never
+acknowledges a delivery: a work reply read that way still wakes the requester
+later. Once the requester has handled the durable result of its own work, it
+calls `agent_processed` with the work's `message_id`; the replies and the
+SUPERVISOR/1 result notice still queued for that work are then settled as
+processed and present no further native turn. Questions and every other
+delivery keep their normal path; the busy-spell budget is unchanged.
+
 Additional updates remain queued rather than flooding a running turn.
 Immediate information leaves current work running. Keep its delivery pending until
 a substantive answer is needed or the natural turn end; call `agent_listen` then.

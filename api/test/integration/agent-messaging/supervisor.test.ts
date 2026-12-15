@@ -12,6 +12,10 @@ import { mutateOwnerState } from '../../../src/control-plane/state/runtime.js';
 import { cancelOwnedConversation } from '../../../src/services/agent-messaging/owned-cancel.js';
 import { newQueuedMessage } from '../../../src/services/agent-messaging/views.js';
 import { stageUpdate } from '../../../src/control-plane/state/rows.js';
+import { stageQueuedMessage } from '../../../src/control-plane/state/messages.js';
+import { encrypt } from '../../../src/security/secret-box.js';
+import { replyOwnedMessage } from '../../../src/services/agent-messaging/owned-reply.js';
+import { processedOwnedWork } from '../../../src/services/agent-messaging/owned-processed.js';
 const handle = await getTestDb();
 describe.skipIf(!handle)('durable supervisor on isolated MySQL', () => {
   let f: ReturnType<typeof supervisorFixture>;
@@ -208,5 +212,56 @@ describe.skipIf(!handle)('durable supervisor on isolated MySQL', () => {
       .rejects.toMatchObject({ status: 409, code: 'agent_work_state_native_session_unknown' });
     expect(await handle!.db.select().from(schema.agentWorkStates)
       .where(eq(schema.agentWorkStates.addressId, c.addressId))).toEqual([]);
+  });
+  // Feedback b42fd40d: agent_processed persists the settled deliveries, the notified
+  // dependency edge and its audit event in the same transaction. Last: its supervisor
+  // scans discover work states for every fixture agent.
+  it('persists an agent_processed acknowledgement of a read work result', async () => {
+    const [requester, worker] = f.agents, conversationId = randomUUID(), workId = randomUUID(), claimId = randomUUID();
+    await mutateOwnerState(f.owner, {
+      kind: 'test.processed-request', payload: { workId }, prepare(ctx) {
+        const conversation = {
+          id: conversationId, addressAId: requester!.addressId, addressBId: worker!.addressId,
+          createdByAddressId: requester!.addressId, nextSequence: 2, status: 'open',
+          lastActivityAt: f.now, canceledBy: null, cancelReason: null, canceledAt: null,
+          createdAt: f.now, updatedAt: f.now,
+        };
+        ctx.draft.upsert('agentBusConversations', conversation);
+        ctx.write(async tx => { await tx.insert(schema.agentBusConversations).values(conversation); });
+        stageQueuedMessage(ctx, {
+          ...newQueuedMessage({
+            id: workId, conversationId, sequence: 1,
+            sender: ctx.draft.table('agentBusAddresses').get(requester!.addressId)!, senderSessionId: requester!.id,
+            target: ctx.draft.table('agentBusAddresses').get(worker!.addressId)!, kind: 'request',
+            content: 'Review fixture', contentEnc: encrypt('Review fixture', f.keyring), clientMessageId: randomUUID(),
+            expiresAt: '2099-01-01T00:00:00.000Z', now: f.now,
+          }),
+          status: 'accepted', attempts: 1, acceptedAt: f.now, claimId,
+          leaseOwner: `session:${worker!.id}`, targetBindingGeneration: 1,
+        });
+        return null;
+      },
+    });
+    await f.service.tick();
+    const reply = await replyOwnedMessage(f.db, f.owner, f.keyring, { kind: 'session', id: worker!.id, token: f.token },
+      workId, { content: 'Review done', clientMessageId: randomUUID(), claimId,
+        taskResult: { status: 'succeeded', summary: 'Review done' } });
+    const replyId = String((reply.message as { id: string }).id);
+    await f.service.tick();
+    const out = await processedOwnedWork(f.db, f.owner, requester!.id, f.token, workId);
+    const settled = out.settled_message_ids as string[];
+    expect(settled).toContain(replyId);
+    expect(settled).toHaveLength(2);
+    const rows = await handle!.db.select().from(schema.agentBusMessages).where(inArray(schema.agentBusMessages.id, settled));
+    expect(rows.map(r => [r.status, r.lastErrorCode])).toEqual([
+      ['completed', 'recipient_processed'], ['completed', 'recipient_processed'],
+    ]);
+    expect(rows.find(r => r.id !== replyId)?.coalesceKey).toBe(`supervisor-result:${workId}`);
+    const edges = await handle!.db.select().from(schema.agentWorkDependencies)
+      .where(eq(schema.agentWorkDependencies.messageId, workId));
+    expect(edges.map(e => [e.waiterAddressId, e.status])).toEqual([[requester!.addressId, 'notified']]);
+    const events = await handle!.db.select().from(schema.adminEvents)
+      .where(eq(schema.adminEvents.type, 'agent_messaging.processed'));
+    expect(events.some(e => JSON.stringify(e.payload ?? '').includes(workId))).toBe(true);
   });
 });

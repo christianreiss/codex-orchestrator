@@ -67,6 +67,13 @@ body counts as progress when a reminder is outstanding (sent after the agent's
 last progress, or still queued), so repeating the current state is a valid answer and does not end in `handoff_unanswered`. Reminders carry
 `coalesce_key: "supervisor-reminder"` on the bus.
 
+The result notice for work (`Work <id> has a durable result`) carries
+`coalesce_key: "supervisor-result:<id>"`. A waiter that already read and handled
+the result calls `agent_processed` with the work's message ID: a still-queued
+result notice is completed as `recipient_processed`, and its dependency edge
+becomes `notified`, so neither the edge scan nor an explicit `waiting_agent` wait
+sends one later (feedback b42fd40d). Workflow task results are unchanged.
+
 There is no state for waiting on native subagents. Their work reaches the
 supervisor only as native turn activity or as the parent's own report; a parent
 whose subagents run for hours answers a reminder by reporting `working` again,
