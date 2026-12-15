@@ -1,4 +1,5 @@
 import { pendingScopeEvents } from './scope-history.js';
+import { RECEIPT_EVENT_TYPES } from './portal-events.js';
 import { deriveCanonicalBodyProof } from './canonical-metadata.js';
 import type { CanonicalPayloadRow } from '../../services/runner-validation.js';
 import {
@@ -260,7 +261,8 @@ export async function hydrateOwnerState(
       })
       .from(schema.agentEvents)
       .where(
-        sql`${schema.agentEvents.id}=(SELECT MAX(e.id) FROM agent_events e WHERE e.session_id=${schema.agentEvents.sessionId})`,
+        // Receipts (`RECEIPT_EVENT_TYPES`) are never the last event.
+        sql`${schema.agentEvents.id}=(SELECT MAX(e.id) FROM agent_events e WHERE e.session_id=${schema.agentEvents.sessionId} AND e.event_type NOT IN (${sql.join(RECEIPT_EVENT_TYPES.map((t) => sql`${t}`), sql`,`)}))`,
       );
     for (const event of events) {
       const row = sessions.get(event.sessionId);

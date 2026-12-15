@@ -28,6 +28,7 @@ object Endpoints {
     fun answer(session: String, promptId: String) = "/agents/${seg(session)}/prompts/${seg(promptId)}/answer"
     fun follow(session: String) = "/agents/${seg(session)}/follow"
     fun resolveNotice(session: String) = "/agents/${seg(session)}/notices/resolve"
+    fun acknowledgeImportant(session: String) = "/agents/${seg(session)}/important/acknowledge"
     fun agentAttachments(session: String) = "/agents/${seg(session)}/attachments"
     fun agentAttachment(session: String, id: String) = "/agents/${seg(session)}/attachments/${seg(id)}"
     fun agentAttachmentContent(session: String, id: String) = "/agents/${seg(session)}/attachments/${seg(id)}/content"

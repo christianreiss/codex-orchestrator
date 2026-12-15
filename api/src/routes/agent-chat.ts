@@ -64,7 +64,7 @@ export async function registerAgentChatRoutes(app: FastifyInstance, ctx: RouteCo
       actor: { kind: 'admin', user: { id: user.id, displayName: user.name } } as PortalActor,
     };
   }
-  type Op = 'create' | 'put' | 'seal' | 'info' | 'download' | 'delete' | 'resolve' | 'get';
+  type Op = 'create' | 'put' | 'seal' | 'info' | 'download' | 'delete' | 'resolve' | 'acknowledge' | 'get';
   const handler = (op: Op) => async (req: FastifyRequest, reply: import('fastify').FastifyReply) => {
     const auth = await identity(req, !['info', 'download', 'get'].includes(op));
     const p = params.parse(req.params);
@@ -75,6 +75,10 @@ export async function registerAgentChatRoutes(app: FastifyInstance, ctx: RouteCo
         .strict()
         .parse(req.body);
       return portal.resolveNotice(auth.actor!, auth.sessionId, body.notice_id, body.client_event_id);
+    }
+    if (op === 'acknowledge') {
+      const body = z.object({ event_cursor: z.number().int().positive().max(Number.MAX_SAFE_INTEGER) }).strict().parse(req.body);
+      return portal.acknowledgeImportant(auth.actor!, auth.sessionId, body.event_cursor);
     }
     if (op === 'create') return attachments.create(auth.sessionId, auth.owner, req.body);
     if (op === 'get') {
@@ -209,6 +213,9 @@ export async function registerAgentChatRoutes(app: FastifyInstance, ctx: RouteCo
   app.get('/companion/v1/agents/:id/attachments/:attachmentId/content', handler('download'));
   app.delete('/companion/v1/agents/:id/attachments/:attachmentId', handler('delete'));
   app.post('/companion/v1/agents/:id/notices/resolve', handler('resolve'));
+  // "Got it" on an important message, in the console and the app (agent_portal.manage).
+  app.post('/companion/v1/agents/:id/important/acknowledge', handler('acknowledge'));
+  app.post('/admin/agent-sessions/:id/important/acknowledge', { preHandler: app.requireAdmin }, handler('acknowledge'));
   // The console's "Mark resolved" on a notice in the conversation (agent_portal.manage).
   app.post('/admin/agent-sessions/:id/notices/resolve', { preHandler: app.requireAdmin }, handler('resolve'));
   app.post('/host/agent-sessions/:id/attachments', handler('create'));

@@ -96,6 +96,9 @@ export const AGENT_EVENT_TYPES = [
   'message_processing',
   'attention',
   'attention_resolved',
+  // The operator acknowledged an important message (`payload.event_cursor`).
+  // A receipt: it keeps neither the conversation's last-event time nor a push.
+  'important_acknowledged',
   'close_requested',
   // The operator's instruction was accepted into the queue and then discarded
   // without any agent ever claiming it. Server-written only: an agent that is
@@ -431,6 +434,11 @@ export class AgentPortalService {
     const owner = this.owned(); return await owner.resolve(actor,sessionId,noticeId,clientEventId);
   }
 
+  /** The operator's "Got it" on an important message; idempotent across devices. */
+  async acknowledgeImportant(actor: PortalActor, sessionId: string, eventCursor: number) {
+    const owner = this.owned(); return await owner.acknowledgeImportant(actor, sessionId, eventCursor);
+  }
+
   private decodeJson<T>(value: string, fallback: T): T {
     try {
       return JSON.parse(decrypt(value, this.keyring)) as T;
@@ -550,6 +558,12 @@ export function normalizeEvent(type: AgentEventType, input: Record<string, unkno
   // an operator message. Ignore unrelated payload fields on this event.
   if (type === 'attention_resolved' && input.notice_id !== undefined) payload.notice_id = normalizeUuid(input.notice_id, 'notice_id');
   if (type === 'attention_resolved') return { payload };
+  if (type === 'important_acknowledged') {
+    const cursor = input.event_cursor;
+    if (typeof cursor !== 'number' || !Number.isSafeInteger(cursor) || cursor < 1)
+      throw new ValidationError('event_cursor must be a positive integer', { param: 'event_cursor' });
+    return { payload: { event_cursor: cursor } };
+  }
   if (type === 'assistant_message' || type === 'waiting_input') {
     if (input.severity !== undefined) severitySchema.parse(input.severity);
     if (input.important === true || input.severity !== undefined) payload.important = true;

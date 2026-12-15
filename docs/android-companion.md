@@ -135,6 +135,10 @@ One screen for direct chats and rooms.
   transcript. A failed attempt shows an error on the notice and lets you retry there.
   The action resolves that notice on the server. Its retained message remains in history,
   and a new notice from the same agent is handled independently.
+- An important message (`important: true`) keeps its card until the operator taps **Got it** (German
+  "Verstanden"), on the phone or in the console; reading or replying does not. The acknowledgement is
+  stored on the server (`important_acknowledged`, cached with the transcript), so afterwards the message
+  reads like any other with a muted severity label on every device. A resolved notice reads the same way.
 - **Decision bar:** while a question is pending, a bar above the composer shows it with its choices
   (48 dp) and "Type answer". Plan sessions show "Approve plan" there. The composer keeps its whole height
   first; the bar takes at most 40 % of what the keyboard leaves and scrolls its question inside. When that
@@ -417,7 +421,8 @@ unknown ones.
   (`state`, `reason`, `attempts`, `max_attempts`, `retry_at`), `pending_prompt`, `remote_status`,
   `daemon_session`, `read_only`, `unread_reply_count`.
 - `POST /agents/:id/messages` answers with the message's `delivery`; `agent_offline` is a final refusal.
-  `…/messages/:id/cancel` withdraws, `…/prompts/:id/answer` answers and `…/notices/resolve` marks a notice resolved.
+  `…/messages/:id/cancel` withdraws, `…/prompts/:id/answer` answers, `…/notices/resolve` marks a notice resolved
+  and `…/important/acknowledge` (`{event_cursor}`) acknowledges an important message.
 - `GET /rooms?view=live` (online, member and working counts) and `view=all` for Recent; `/rooms/read`,
   `/rooms/seen`, `/rooms/send`, `/rooms/changes`, `/rooms/:id/notifications`.
 - `GET /accounts` (engine blocks with pool, pace and account codes), `GET /hosts?view=fleet`,

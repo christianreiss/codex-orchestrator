@@ -617,7 +617,7 @@ is 4. `schema.ts` and the bootstrap baseline include the same schema.
 
 - **kimi_usage_snapshots** — latest per-account Kimi quota and plan metadata: `account_id` BIGINT UNSIGNED PRIMARY KEY, `plan_name` VARCHAR(128) NULL, `plan_fetched_at` VARCHAR(100) NULL, `plan_error_code` VARCHAR(48) NULL, `five_hour_used_percent` DOUBLE NULL, `five_hour_resets_at` VARCHAR(100) NULL, `weekly_used_percent` DOUBLE NULL, `weekly_resets_at` VARCHAR(100) NULL, `month_total_used_percent` DOUBLE NULL, `month_total_resets_at` VARCHAR(100) NULL, `month_code_used_percent` DOUBLE NULL, `month_code_resets_at` VARCHAR(100) NULL, `extra_usage_json` TEXT NULL, `fetched_at` VARCHAR(100) NULL, `checked_at` VARCHAR(100) NOT NULL, `error_code` VARCHAR(48) NULL. Failed requests retain the last successful reading and record a sanitized error; optional provider windows stay NULL. Migration `0130_kimi_engine.sql`.
 
-Highlights live in the ordinary message payload as `important: true`; `agent_chat_notices` rows are only the explicit Needs you records above.
+Highlights live in the ordinary message payload as `important: true`; `agent_chat_notices` rows are only the explicit Needs you records above. The operator's acknowledgement is an append-only `agent_events` row of type `important_acknowledged` (`payload.event_cursor`, client event ID `important-ack:<cursor>`) in the message's session; no column or migration.
 
 ## Plans (migration 0210)
 

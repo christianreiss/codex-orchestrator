@@ -101,6 +101,24 @@ class ChatTimelineTest {
         assertTrue(portalTimelineEntries(emptyList(), listOf(notice.copy(severity = "info"))).isEmpty())
     }
 
+    // 2026-12-15: an important message stayed highlighted for good. It settles only with the operator's
+    // receipt (or its notice's resolution), never by being read or answered, and the receipt is no row.
+    @Test fun importantMessagesSettleOnlyWithAnAcknowledgementOrAResolvedNotice() {
+        val important = portal(1, "assistant_message", "2026-10-07T10:00:00Z", "Read this first") { put("important", true) }
+        val notice = portal(2, "assistant_message", "2026-10-07T10:01:00Z", "Disk nearly full") { put("severity", "critical"); put("notice_id", "n1") }
+        val reply = portal(3, "user_message", "2026-10-07T10:02:00Z", "Seen")
+        val before = portalTimelineEntries(listOf(important, notice, reply)).filterIsInstance<TimelineEntry.Message>()
+        assertEquals(listOf(false, false, false), before.map { it.message.acknowledged })
+        assertEquals("important", before[0].message.severity)
+
+        val ack = portalEvent(4, "important_acknowledged", "2026-10-07T10:03:00Z", buildJsonObject { put("event_cursor", 1) })
+        val resolved = portalEvent(5, "attention_resolved", "2026-10-07T10:04:00Z", buildJsonObject { put("notice_id", "n1") })
+        val after = portalTimelineEntries(listOf(important, notice, reply, ack, resolved))
+        assertEquals(3, after.size)
+        assertEquals(listOf(true, true, false), after.filterIsInstance<TimelineEntry.Message>().map { it.message.acknowledged })
+        assertEquals("the marker keeps the severity", "important", (after[0] as TimelineEntry.Message).message.severity)
+    }
+
     @Test fun roomEventsMapOneToOneAndGroupByActor() {
         val events = listOf(
             roomEvent("a", "agent:x", "2026-10-07T10:00:00Z"),

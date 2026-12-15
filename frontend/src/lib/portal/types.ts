@@ -104,6 +104,7 @@ export type EventType =
   | "message_processing"
   | "attention"
   | "attention_resolved"
+  | "important_acknowledged"
   | "close_requested"
   | "message_canceled"
   | "failed"

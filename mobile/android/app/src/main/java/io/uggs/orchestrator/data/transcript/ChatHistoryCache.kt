@@ -4,6 +4,7 @@ import io.uggs.orchestrator.core.model.AgentSession
 import io.uggs.orchestrator.core.model.AppJson
 import io.uggs.orchestrator.core.model.LivenessCode
 import io.uggs.orchestrator.core.model.TranscriptEvent
+import io.uggs.orchestrator.core.model.text
 import io.uggs.orchestrator.core.store.SessionFiles
 import io.uggs.orchestrator.domain.isEnded
 import io.uggs.orchestrator.domain.timeline.noticeSeverity
@@ -29,7 +30,8 @@ class ChatHistoryCache(private val owner: String, saved: String? = null) {
         const val MAX_CHATS = 20
         const val MAX_EVENTS = 500
         const val MAX_BYTES = SessionFiles.TRANSCRIPTS_MAX_BYTES
-        private val cachedTypes = setOf("user_message", "assistant_message", "message_accepted", "message_read", "message_processing", "message_canceled", "failed")
+        // `important_acknowledged` settles an earlier important message; `after=` paging never returns it again.
+        private val cachedTypes = setOf("user_message", "assistant_message", "message_accepted", "message_read", "message_processing", "message_canceled", "failed", "important_acknowledged")
 
         private fun active(agent: AgentSession) = !isEnded(agent) && !agent.readOnly
 
@@ -43,7 +45,9 @@ class ChatHistoryCache(private val owner: String, saved: String? = null) {
         )
 
         private fun cacheable(event: TranscriptEvent) = event.type in cachedTypes ||
-            ((event.type == "attention" || event.type == "waiting_input") && noticeSeverity(event.payload) != null)
+            ((event.type == "attention" || event.type == "waiting_input") && noticeSeverity(event.payload) != null) ||
+            // A notice's resolution settles its highlight, like an acknowledgement; it is never a row.
+            (event.type == "attention_resolved" && event.payload.text("notice_id") != null)
     }
 
     private val chats = linkedMapOf<String, CachedChat>()

@@ -4,6 +4,9 @@ import { agentEvents } from '../../db/schema.js';
 import { and, eq } from 'drizzle-orm';
 import type { OwnerMutationContext } from './runtime.js';
 
+/** Events that never become a conversation's last event (hydrate skips them too). */
+export const RECEIPT_EVENT_TYPES: readonly string[] = ['important_acknowledged'];
+
 /** Cold event body and bounded metadata become visible in the same commit. */
 export function stagePortalEvent(
   context: OwnerMutationContext,
@@ -36,8 +39,10 @@ export function stagePortalEvent(
         ...session,
         companionEvents: appendCompanionEvent(session.companionEvents, input.eventType, result.id),
         portalEventCursor: result.id,
-        portalLastEventType: input.eventType,
-        portalLastEventAt: input.createdAt,
+        // An acknowledgement is a receipt, not news: the conversation keeps its time.
+        ...(RECEIPT_EVENT_TYPES.includes(input.eventType)
+          ? {}
+          : { portalLastEventType: input.eventType, portalLastEventAt: input.createdAt }),
         ...(input.eventType === 'message_accepted' ? { portalAcceptedAt: input.createdAt } : {}),
         ...(input.eventType === 'attention' ? { portalAttentionCursor: result.id } : {}),
         ...(['user_message', 'close_requested', 'attention_resolved'].includes(input.eventType)

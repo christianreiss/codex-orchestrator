@@ -1580,6 +1580,31 @@ export class OwnedPortal {
       admin,
     );
   }
+  /**
+   * The operator's "Got it" on an important message: a receipt event in the
+   * message's own session. Its client event ID is derived from the message,
+   * so every device and retry lands on the same receipt.
+   */
+  async acknowledgeImportant(admin: PortalActor, id: string, cursor: number) {
+    if (!Number.isSafeInteger(cursor) || cursor < 1) throw new ValidationError('event_cursor must be a positive integer', { param: 'event_cursor' });
+    const snapshot = this.snapshot();
+    const [row] = await this.db
+      .select({ sessionId: agentEvents.sessionId, eventType: agentEvents.eventType, payloadEnc: agentEvents.payloadEnc })
+      .from(agentEvents)
+      .where(eq(agentEvents.id, cursor))
+      .limit(1);
+    if (!row || !snapshot.sessions.has(row.sessionId) || conversation(snapshot, row.sessionId) !== conversation(snapshot, id))
+      throw new NotFoundError('Message not found');
+    const payload = this.decode<Record<string, unknown>>(row.payloadEnc, {});
+    if (!['assistant_message', 'waiting_input', 'attention'].includes(row.eventType) || (payload.important !== true && !payload.severity))
+      throw new ValidationError('Only an important message can be acknowledged', { param: 'event_cursor' });
+    return this.addEvent(
+      row.sessionId,
+      { clientEventId: `important-ack:${cursor}`, type: 'important_acknowledged', source: 'portal', payload: { event_cursor: cursor } },
+      {},
+      admin,
+    );
+  }
   private connection(snapshot: OwnerStateSnapshot, session: Readonly<StateRow<'agentSessions'>>) {
     let hostLive = false;
     try {

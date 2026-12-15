@@ -96,6 +96,9 @@ private data class LocalState(
     val answerBusy: Boolean = false,
     val resolvingNotices: Set<String> = emptySet(),
     val noticeErrors: Map<String, ConversationProblem> = emptyMap(),
+    /** Important messages (event cursors) whose "Got it" is on its way, and those that failed. */
+    val acknowledging: Set<Long> = emptySet(),
+    val acknowledgeErrors: Map<Long, ConversationProblem> = emptyMap(),
     val planBusy: Boolean = false,
     val followOverride: Boolean? = null,
     val withdrawing: Set<String> = emptySet(),
@@ -333,7 +336,8 @@ class ConversationViewModel(
         return ConversationUi(target, header, withDivider, body, transcript?.fromCache == true, error.takeIf { transcript != null },
             decision, composer, firstUnreadKey = dividerKey, newestReplyKey = newestKey,
             openNoticeIds = if (fresh && canWrite && !hidden) liveAgent?.notices.orEmpty().mapNotNull { it.id }.toSet() else emptySet(),
-            resolvingNotices = l.resolvingNotices, noticeErrors = l.noticeErrors)
+            resolvingNotices = l.resolvingNotices, noticeErrors = l.noticeErrors,
+            canAcknowledge = fresh && canWrite && !hidden, acknowledging = l.acknowledging, acknowledgeErrors = l.acknowledgeErrors)
     }
 
     private fun planState(banner: PlanBanner, l: LocalState) = when {
@@ -595,6 +599,28 @@ class ConversationViewModel(
                 }
             } finally {
                 local.update { it.copy(resolvingNotices = it.resolvingNotices - noticeId) }
+            }
+        }
+    }
+
+    /** "Got it" on an important message: it then reads like any other, on every device. */
+    fun acknowledgeImportant(cursor: Long) {
+        val id = (target as? ConversationTarget.Direct)?.sessionId ?: return
+        if (cursor <= 0 || !ui.value.canAcknowledge || cursor in local.value.acknowledging) return
+        // One receipt per message: a retry after a lost response repeats the same key.
+        val key = UUID.nameUUIDFromBytes("important-ack:$cursor".toByteArray(Charsets.UTF_8)).toString()
+        local.update { it.copy(acknowledging = it.acknowledging + cursor, acknowledgeErrors = it.acknowledgeErrors - cursor) }
+        viewModelScope.launch {
+            try {
+                when (val result = session.agents.acknowledgeImportant(id, cursor, key)) {
+                    is ApiResult.Ok -> session.transcripts.refresh(id, RefreshReason.Action)
+                    is ApiResult.Err -> {
+                        val problem = problemOf(result.error, ConversationProblem.Acknowledge)
+                        local.update { it.copy(acknowledgeErrors = it.acknowledgeErrors + (cursor to problem)) }
+                    }
+                }
+            } finally {
+                local.update { it.copy(acknowledging = it.acknowledging - cursor) }
             }
         }
     }

@@ -1,8 +1,8 @@
 <script lang="ts">
   import ArrowDownIcon from "@lucide/svelte/icons/arrow-down";
   import MessageSquareDashedIcon from "@lucide/svelte/icons/message-square-dashed";
-  import { buildTimeline, visibleTimeline, eventText } from "#lib/portal/grouping.ts";
-  import type { TimelineSource } from "#lib/portal/types.ts";
+  import { buildTimeline, visibleTimeline, eventText, isImportant, settledImportant } from "#lib/portal/grouping.ts";
+  import type { EventRow, TimelineSource } from "#lib/portal/types.ts";
   import type { AgentSessionRow } from "#lib/api/agentSessions.ts";
   import { agentName } from "#lib/components/agents/session-text.ts";
   import { deliveryIndex, mergeDelivery, type DeliveryStatus } from "#lib/agents/delivery.ts";
@@ -17,7 +17,7 @@
   import StatusRun from "./StatusRun.svelte";
   import CloseNotice from "./CloseNotice.svelte";
 
-  let { portal, agent, deliveries, ladder = null, onreply, onwithdraw, onresolvenotice }: {
+  let { portal, agent, deliveries, ladder = null, onreply, onwithdraw, onresolvenotice, onacknowledge }: {
     portal: TimelineSource;
     agent: AgentSessionRow;
     /** The page's `deliveries[]` (receipts outside the event tail). */
@@ -29,12 +29,26 @@
     onwithdraw?: (messageId: string) => Promise<void>;
     /** Mark an open notice resolved by its id; absent without manage rights. */
     onresolvenotice?: (noticeId: string) => Promise<void>;
+    /** "Got it" on an important message, by its event cursor; absent without manage rights. */
+    onacknowledge?: (cursor: number) => Promise<void>;
   } = $props();
   /** Notices the server still lists as open; a notice event offers "Mark resolved" only while it is one. */
   const openNotices = $derived(new Set((agent.notices ?? []).map((n) => n.id)));
 
   let scroller = $state<HTMLElement | null>(null);
   const items = $derived(buildTimeline(visibleTimeline(portal.timeline, agent.pending_prompt)));
+  const settled = $derived(settledImportant(portal.timeline));
+  /**
+   * An important message is highlighted while it still asks for the operator:
+   * until he acknowledges it, or for a notice, while the notice is open.
+   */
+  function highlight(event: EventRow): "open" | "settled" | null {
+    if (!isImportant(event)) return null;
+    const notice = typeof event.payload.notice_id === "string" ? event.payload.notice_id : null;
+    if (settled.acknowledged.has(event.cursor)) return "settled";
+    if (notice && (settled.resolvedNotices.has(notice) || !openNotices.has(notice))) return "settled";
+    return "open";
+  }
   const delivery = $derived(deliveryIndex(portal.timeline, deliveries));
   const newest = $derived(portal.timeline.findLast((event) => event.type === "user_message")?.cursor ?? null);
   const idOf = (value: unknown) => (typeof value === "string" ? value : null);
@@ -98,7 +112,11 @@
         {@const question = item.role === "you" && typeof item.event.payload.prompt_id === "string" ? portal.timeline.find(e => e.type === "waiting_input" && e.payload.prompt_id === item.event.payload.prompt_id) : undefined}
         {@const messageId = typeof item.event.payload.message_id === "string" ? item.event.payload.message_id : null}
         {@const noticeId = item.event.type === "attention" && typeof item.event.payload.notice_id === "string" && openNotices.has(item.event.payload.notice_id) ? item.event.payload.notice_id : null}
+        {@const marked = highlight(item.event)}
+        {@const cursor = item.event.cursor}
         <MessageBubble
+          highlight={marked}
+          onacknowledge={onacknowledge && marked === "open" && !noticeId ? () => onacknowledge(cursor) : undefined}
           event={item.event}
           role={item.role}
           delivery={item.role === "you" ? (mergeDelivery(idOf(item.event.payload.message_id), idOf(item.event.payload.client_message_id), delivery) ?? (ladder?.cursor === item.event.cursor ? ladder.status : null)) : null}

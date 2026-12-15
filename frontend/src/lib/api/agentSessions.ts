@@ -237,6 +237,23 @@ export function resolveNoticeMutation(opts: MutationOpts<unknown, { id: string; 
   }));
 }
 
+/**
+ * "Got it" on an important message (`POST /admin/agent-sessions/{id}/important/acknowledge`).
+ * Idempotent server-side: every device and retry lands on the same receipt.
+ */
+export function acknowledgeImportantMutation(opts: MutationOpts<unknown, { id: string; cursor: number }> = {}) {
+  const client = useQueryClient();
+  return createMutation<unknown, Error, { id: string; cursor: number }>(() => ({
+    mutationFn: ({ id, cursor }) =>
+      api.post(`/admin/agent-sessions/${encodeURIComponent(id)}/important/acknowledge`, { event_cursor: cursor }),
+    ...opts,
+    onSettled: (...args) => {
+      void client.invalidateQueries({ queryKey: agentSessionKeys.all });
+      opts.onSettled?.(...args);
+    },
+  }));
+}
+
 export function withdrawMessageMutation(opts: MutationOpts<unknown, { id: string; messageId: string }> = {}) {
   const client = useQueryClient();
   return createMutation<unknown, Error, { id: string; messageId: string }>(() => ({

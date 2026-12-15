@@ -112,7 +112,7 @@ fun MessageKey.itemKey(): String = when (this) {
     is MessageKey.Notice -> "notice:$id"
 }
 
-private val PORTAL_RECEIPTS = setOf("message_accepted", "message_read", "message_processing", "message_canceled")
+private val PORTAL_RECEIPTS = setOf("message_accepted", "message_read", "message_processing", "message_canceled", "important_acknowledged")
 private val PORTAL_LIFECYCLE = mapOf(
     "started" to LifecycleCode.Started, "resumed" to LifecycleCode.Resumed, "completed" to LifecycleCode.Completed,
     "failed" to LifecycleCode.Failed, "close_requested" to LifecycleCode.CloseRequested, "attention_resolved" to LifecycleCode.AttentionResolved,
@@ -141,6 +141,7 @@ fun portalStatusText(event: TranscriptEvent): LineText {
  */
 fun portalTimelineEntries(events: List<TranscriptEvent>, notices: List<Notice> = emptyList(), prompt: PendingPrompt? = null): List<TimelineEntry> {
     val entries = mutableListOf<TimelineEntry>()
+    val settled = settledImportant(events)
     events.forEach { event ->
         val type = event.type
         val payload = event.payload
@@ -150,7 +151,7 @@ fun portalTimelineEntries(events: List<TranscriptEvent>, notices: List<Notice> =
             // A failed delivery is a receipt for its instruction, not a lifecycle event.
             type == "failed" && payload.text("message_id") != null -> Unit
             type == "user_message" || type == "assistant_message" || ((type == "attention" || type == "waiting_input") && noticeSeverity(payload) != null) ->
-                ChatMessage.fromPortalEvent(event)?.let { entries.add(TimelineEntry.Message(it, type == "user_message", type + ":" + noticeSeverity(payload), it.key.itemKey())) }
+                ChatMessage.fromPortalEvent(event, settled = settled)?.let { entries.add(TimelineEntry.Message(it, type == "user_message", type + ":" + noticeSeverity(payload), it.key.itemKey())) }
             type == "attention" -> Unit
             type == "waiting_input" -> {
                 val current = prompt != null && payload.text("prompt_id") == prompt.id &&

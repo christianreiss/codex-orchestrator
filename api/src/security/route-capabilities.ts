@@ -588,6 +588,7 @@ export const ROUTE_CAPABILITIES: Readonly<Record<string, RouteGuard>> = {
   'POST /admin/agent-sessions/:id/messages': cap('agent_portal.manage'),
   'POST /admin/agent-sessions/:id/messages/:messageId/cancel': cap('agent_portal.manage'),
   'POST /admin/agent-sessions/:id/notices/resolve': cap('agent_portal.manage'),
+  'POST /admin/agent-sessions/:id/important/acknowledge': cap('agent_portal.manage'),
   'POST /admin/agent-sessions/:id/prompts/:promptId/answer': cap('agent_portal.manage'),
   'GET /admin/agent-sessions/:id/stop': cap('agent_portal.read'),
   'POST /admin/agent-sessions/:id/stop': cap('agent_portal.manage'),
