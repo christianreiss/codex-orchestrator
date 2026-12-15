@@ -1,0 +1,332 @@
+{
+  "binary_path": "/wrapper/v2/bin/cxx/linux-amd64/v1.0.0/cxx",
+  "exchanges": [
+    {
+      "commands": [
+        "cxx update --minimal",
+        "cdx cron run",
+        "clx cron run",
+        "cgx cron run",
+        "ckx cron run"
+      ],
+      "method": "GET",
+      "url": "/wrapper/v2/config?engine=codex",
+      "headers": {
+        "accept-encoding": "gzip",
+        "user-agent": "Go-http-client/1.1",
+        "x-api-key": "{{api_key}}",
+        "x-cxx-api": "1",
+        "x-wrapper-platform": "linux-amd64"
+      },
+      "status": 200,
+      "response_json": {
+        "payload": {
+          "agent_messaging": {
+            "enabled": false
+          },
+          "engine": "codex",
+          "engine_options": {
+            "silent": false
+          },
+          "host": {
+            "engines_list": [
+              "codex",
+              "claude",
+              "grok",
+              "kimi"
+            ],
+            "fqdn": "host.fixture.test",
+            "id": 1,
+            "secure": true
+          },
+          "issued_at": "2026-01-01T00:00:00Z",
+          "orchestrator": {
+            "allow_insecure": false,
+            "api_key": "{{api_key}}",
+            "base_url": "{{base}}",
+            "installation_id": "fixture"
+          },
+          "schema_version": 1,
+          "wrapper": {
+            "auto_update": true,
+            "binary_sha256": "{{sha256}}",
+            "binary_url": "{{base}}/wrapper/v2/bin/cxx/linux-amd64/v1.0.0/cxx",
+            "track": "",
+            "version": "1.0.0"
+          }
+        },
+        "signature": {
+          "value": "{{signature}}"
+        }
+      }
+    },
+    {
+      "commands": [
+        "cxx update --minimal",
+        "cdx cron run",
+        "clx cron run",
+        "cgx cron run",
+        "ckx cron run"
+      ],
+      "method": "GET",
+      "url": "/wrapper/v2/config?engine=claude",
+      "headers": {
+        "accept-encoding": "gzip",
+        "user-agent": "Go-http-client/1.1",
+        "x-api-key": "{{api_key}}",
+        "x-cxx-api": "1",
+        "x-wrapper-platform": "linux-amd64"
+      },
+      "status": 200,
+      "response_json": {
+        "payload": {
+          "agent_messaging": {
+            "enabled": false
+          },
+          "engine": "claude",
+          "engine_options": {
+            "silent": false
+          },
+          "host": {
+            "engines_list": [
+              "codex",
+              "claude",
+              "grok",
+              "kimi"
+            ],
+            "fqdn": "host.fixture.test",
+            "id": 1,
+            "secure": true
+          },
+          "issued_at": "2026-01-01T00:00:00Z",
+          "orchestrator": {
+            "allow_insecure": false,
+            "api_key": "{{api_key}}",
+            "base_url": "{{base}}",
+            "installation_id": "fixture"
+          },
+          "schema_version": 1,
+          "wrapper": {
+            "auto_update": true,
+            "binary_sha256": "{{sha256}}",
+            "binary_url": "{{base}}/wrapper/v2/bin/cxx/linux-amd64/v1.0.0/cxx",
+            "track": "",
+            "version": "1.0.0"
+          }
+        },
+        "signature": {
+          "value": "{{signature}}"
+        }
+      }
+    },
+    {
+      "commands": [
+        "cxx update --minimal",
+        "cdx cron run",
+        "clx cron run",
+        "cgx cron run",
+        "ckx cron run"
+      ],
+      "method": "GET",
+      "url": "/wrapper/v2/config?engine=grok",
+      "headers": {
+        "accept-encoding": "gzip",
+        "user-agent": "Go-http-client/1.1",
+        "x-api-key": "{{api_key}}",
+        "x-cxx-api": "1",
+        "x-wrapper-platform": "linux-amd64"
+      },
+      "status": 200,
+      "response_json": {
+        "payload": {
+          "agent_messaging": {
+            "enabled": false
+          },
+          "engine": "grok",
+          "engine_options": {
+            "silent": false
+          },
+          "host": {
+            "engines_list": [
+              "codex",
+              "claude",
+              "grok",
+              "kimi"
+            ],
+            "fqdn": "host.fixture.test",
+            "id": 1,
+            "secure": true
+          },
+          "issued_at": "2026-01-01T00:00:00Z",
+          "orchestrator": {
+            "allow_insecure": false,
+            "api_key": "{{api_key}}",
+            "base_url": "{{base}}",
+            "installation_id": "fixture"
+          },
+          "schema_version": 1,
+          "wrapper": {
+            "auto_update": true,
+            "binary_sha256": "{{sha256}}",
+            "binary_url": "{{base}}/wrapper/v2/bin/cxx/linux-amd64/v1.0.0/cxx",
+            "track": "",
+            "version": "1.0.0"
+          }
+        },
+        "signature": {
+          "value": "{{signature}}"
+        }
+      }
+    },
+    {
+      "commands": [
+        "cxx update --minimal",
+        "cdx cron run",
+        "clx cron run",
+        "cgx cron run",
+        "ckx cron run"
+      ],
+      "method": "GET",
+      "url": "/wrapper/v2/config?engine=kimi",
+      "headers": {
+        "accept-encoding": "gzip",
+        "user-agent": "Go-http-client/1.1",
+        "x-api-key": "{{api_key}}",
+        "x-cxx-api": "1",
+        "x-wrapper-platform": "linux-amd64"
+      },
+      "status": 200,
+      "response_json": {
+        "payload": {
+          "agent_messaging": {
+            "enabled": false
+          },
+          "engine": "kimi",
+          "engine_options": {
+            "silent": false
+          },
+          "host": {
+            "engines_list": [
+              "codex",
+              "claude",
+              "grok",
+              "kimi"
+            ],
+            "fqdn": "host.fixture.test",
+            "id": 1,
+            "secure": true
+          },
+          "issued_at": "2026-01-01T00:00:00Z",
+          "orchestrator": {
+            "allow_insecure": false,
+            "api_key": "{{api_key}}",
+            "base_url": "{{base}}",
+            "installation_id": "fixture"
+          },
+          "schema_version": 1,
+          "wrapper": {
+            "auto_update": true,
+            "binary_sha256": "{{sha256}}",
+            "binary_url": "{{base}}/wrapper/v2/bin/cxx/linux-amd64/v1.0.0/cxx",
+            "track": "",
+            "version": "1.0.0"
+          }
+        },
+        "signature": {
+          "value": "{{signature}}"
+        }
+      }
+    },
+    {
+      "commands": [
+        "cxx update --minimal"
+      ],
+      "method": "POST",
+      "url": "/cron/check",
+      "headers": {
+        "accept": "application/json",
+        "accept-encoding": "gzip",
+        "content-length": "84",
+        "content-type": "application/json",
+        "user-agent": "cdx/wrapper-v2",
+        "x-api-key": "{{api_key}}",
+        "x-cxx-api": "1",
+        "x-wrapper-platform": "linux-amd64",
+        "x-wrapper-version": "0.9.258"
+      },
+      "body": {
+        "engine": "codex",
+        "client_version": "9.9.9",
+        "wrapper_version": "0.9.258",
+        "probe": true
+      },
+      "status": 200,
+      "response_json": {
+        "action": "no_update",
+        "wrapper": {
+          "action": "update",
+          "sha256": "{{sha256}}",
+          "target_version": "1.0.0",
+          "url": "{{base}}/wrapper/v2/bin/cxx/linux-amd64/v1.0.0/cxx"
+        }
+      }
+    },
+    {
+      "commands": [
+        "cxx update --minimal",
+        "cdx cron run",
+        "clx cron run",
+        "cgx cron run",
+        "ckx cron run"
+      ],
+      "method": "GET",
+      "url": "/wrapper/v2/bin/cxx/linux-amd64/v1.0.0/cxx",
+      "headers": {
+        "accept-encoding": "gzip",
+        "user-agent": "cxx-update/1.0.0",
+        "x-api-key": "{{api_key}}",
+        "x-cxx-api": "1"
+      },
+      "status": 200
+    },
+    {
+      "commands": [
+        "cdx cron run",
+        "clx cron run",
+        "cgx cron run",
+        "ckx cron run"
+      ],
+      "method": "POST",
+      "url": "/cron/check",
+      "headers": {
+        "accept": "application/json",
+        "accept-encoding": "gzip",
+        "content-length": "71",
+        "content-type": "application/json",
+        "user-agent": "cdx/wrapper-v2",
+        "x-api-key": "{{api_key}}",
+        "x-cxx-api": "1",
+        "x-wrapper-platform": "linux-amd64",
+        "x-wrapper-version": "0.9.258"
+      },
+      "body": {
+        "engine": "codex",
+        "client_version": "9.9.9",
+        "wrapper_version": "0.9.258"
+      },
+      "status": 200,
+      "response_json": {
+        "action": "no_update",
+        "wrapper": {
+          "action": "update",
+          "sha256": "{{sha256}}",
+          "target_version": "1.0.0",
+          "url": "{{base}}/wrapper/v2/bin/cxx/linux-amd64/v1.0.0/cxx"
+        }
+      }
+    }
+  ],
+  "platform": "linux-amd64",
+  "release": "0.9.258",
+  "target": "1.0.0"
+}
