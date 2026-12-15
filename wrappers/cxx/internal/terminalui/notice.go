@@ -206,11 +206,11 @@ func formatPlainNotice(caps Caps, prefix string, n Notice) string {
 	if topic := PlainInline(n.Topic); topic != "" {
 		head += " " + topic
 	}
-	for _, line := range hangWrap(head+": "+PlainInline(n.Message), width, 2) {
+	for _, line := range hangWrap(head+": "+PlainInline(strings.ReplaceAll(n.Message, "`", "")), width, 2) {
 		b.WriteString(line + "\n")
 	}
 	for _, d := range n.Details {
-		if d = PlainInline(d); d != "" {
+		if d = PlainInline(strings.ReplaceAll(d, "`", "")); d != "" {
 			for _, line := range hangWrap(d, width-2, 0) {
 				b.WriteString("  " + line + "\n")
 			}
@@ -244,9 +244,22 @@ func hangWrap(text string, width, indent int) []string {
 	return out
 }
 
-// noticeTopicWidth aligns messages into one column for the common short
-// topics; longer topics simply push their own message right.
-const noticeTopicWidth = 7
+// noticeTopicWidth is the topic column: the longest named topic above
+// ("auth-upload"), so every notice that uses one starts its message in the
+// same column. A longer ad-hoc topic pushes only its own message right.
+var noticeTopicWidth = func() int {
+	width := 0
+	for _, topic := range []string{TopicAuth, TopicConfig, TopicCron, TopicLane, TopicLogin, TopicProfile, TopicQuota, TopicSession, TopicStatus, TopicSync, TopicUninstall, TopicUpdate, TopicUpload, TopicUsage} {
+		width = max(width, VisibleWidth(topic))
+	}
+	return width
+}()
+
+// noticeText is a message or detail as the notice prints it: commands are
+// plain words, never wrapped in backticks, as on the card and the doctor.
+func noticeText(caps Caps, s string) string {
+	return inlineFor(caps, strings.ReplaceAll(s, "`", ""))
+}
 
 func formatRichNotice(caps Caps, prefix string, n Notice) string {
 	p := caps.Palette
@@ -281,7 +294,7 @@ func formatRichNotice(caps Caps, prefix string, n Notice) string {
 	if tone == ToneFail || tone == ToneWarn {
 		msgStyle = p.Bold
 	}
-	lines := WrapText(inlineFor(caps, n.Message), body)
+	lines := WrapText(noticeText(caps, n.Message), body)
 	if indent == 2 {
 		b.WriteString(strings.TrimRight(styledLead, " ") + "\n")
 		for _, line := range lines {
@@ -301,7 +314,7 @@ func formatRichNotice(caps Caps, prefix string, n Notice) string {
 		if strings.TrimSpace(CleanInline(d)) == "" {
 			continue
 		}
-		for _, line := range WrapText(inlineFor(caps, d), body) {
+		for _, line := range WrapText(noticeText(caps, d), body) {
 			b.WriteString(pad + p.Dim + line + p.Reset + "\n")
 		}
 	}

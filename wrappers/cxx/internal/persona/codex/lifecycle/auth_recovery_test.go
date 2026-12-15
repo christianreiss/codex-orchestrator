@@ -151,7 +151,7 @@ func TestSyncWithoutAnyCredentialsWarnsAndNeverLogsIn(t *testing.T) {
 			if exit != 0 || err != nil {
 				t.Fatalf("Run() = %d, %v; stderr=%q", exit, err, stderr)
 			}
-			if strings.Count(stderr, "run `cdx login`") != 1 {
+			if strings.Count(stderr, "run cdx login") != 1 {
 				t.Fatalf("missing-credentials notice = %q", stderr)
 			}
 			if _, statErr := os.Stat(marker); !os.IsNotExist(statErr) {

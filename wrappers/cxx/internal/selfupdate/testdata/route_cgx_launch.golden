@@ -27,7 +27,7 @@ cxx startup update: Operation could not finish
   offered wrapper release does not match the signed configuration
   After fixing the reported cause, retry this command.
 cgx execute: The Orchestrator refused access (HTTP 403)
-  Run `cgx doctor` to check the connection.
+  Run cgx doctor to check the connection.
 === self-check fails
 exit 1
 binary unchanged
@@ -40,7 +40,7 @@ cxx startup update: The offered cxx release was refused, so the current version 
   cxx 0.9.901: it cannot use the signed configuration of this host (Codex: unknown config field; Claude: unknown config field; Grok: unknown config field; Kimi Code: unknown config field)
   Tell the administrator of this Orchestrator. The update is tried again later.
 cgx execute: The Orchestrator refused access (HTTP 403)
-  Run `cgx doctor` to check the connection.
+  Run cgx doctor to check the connection.
 === downgrade
 exit 1
 binary unchanged
@@ -48,7 +48,7 @@ request GET /wrapper/v2/config engine=grok
 request POST /cron/check engine=grok wrapper_version=0.9.900 probe
 --- stderr
 cgx execute: The Orchestrator refused access (HTTP 403)
-  Run `cgx doctor` to check the connection.
+  Run cgx doctor to check the connection.
 === current
 exit 1
 binary unchanged
@@ -56,7 +56,7 @@ request GET /wrapper/v2/config engine=grok
 request POST /cron/check engine=grok wrapper_version=0.9.900 probe
 --- stderr
 cgx execute: The Orchestrator refused access (HTTP 403)
-  Run `cgx doctor` to check the connection.
+  Run cgx doctor to check the connection.
 === pending login refused
 exit 0
 binary signed release

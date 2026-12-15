@@ -43,7 +43,7 @@ func TestRichNoticeGrammarAndWidth(t *testing.T) {
 	caps := richTestCaps(60)
 	got := FormatNotice(caps, Notice{Prefix: "clx", Topic: TopicQuota, Tone: ToneWarn, Message: strings.Repeat("usage is high ", 8), Details: []string{"5h window: 97% used"}})
 	plain := StripANSI(got)
-	if !strings.HasPrefix(plain, "! clx quota   usage is high") {
+	if !strings.HasPrefix(plain, "! clx quota       usage is high") {
 		t.Fatalf("rich lead = %q", plain)
 	}
 	for _, line := range strings.Split(strings.TrimRight(plain, "\n"), "\n") {
@@ -54,7 +54,7 @@ func TestRichNoticeGrammarAndWidth(t *testing.T) {
 	if !strings.Contains(got, "\x1b[35m\x1b[1mclx") {
 		t.Fatalf("clx badge not in violet accent: %q", got)
 	}
-	if !strings.Contains(plain, "\n              5h window: 97% used\n") {
+	if !strings.Contains(plain, "\n                  5h window: 97% used\n") {
 		t.Fatalf("detail does not hang under the message column: %q", plain)
 	}
 }
@@ -65,10 +65,10 @@ func TestRichNoticeASCIIFallback(t *testing.T) {
 	// TD-2: the ASCII glyphs are the card's (OK, !, X, -), never "+" or "x",
 	// and each takes the same two-column slot.
 	for tone, want := range map[Tone]string{
-		ToneOK:   "OK cdx sync    Codex updated 1 -> 2\n",
-		ToneWarn: "!  cdx sync    Codex updated 1 -> 2\n",
-		ToneFail: "X  cdx sync    Codex updated 1 -> 2\n",
-		ToneDim:  "-  cdx sync    Codex updated 1 -> 2\n",
+		ToneOK:   "OK cdx sync        Codex updated 1 -> 2\n",
+		ToneWarn: "!  cdx sync        Codex updated 1 -> 2\n",
+		ToneFail: "X  cdx sync        Codex updated 1 -> 2\n",
+		ToneDim:  "-  cdx sync        Codex updated 1 -> 2\n",
 	} {
 		got := StripANSI(FormatNotice(caps, Notice{Prefix: "cdx", Topic: TopicSync, Tone: tone, Message: "Codex updated 1 → 2"}))
 		if got != want {
@@ -261,5 +261,30 @@ func TestRoutineNoticesAreMutedInformation(t *testing.T) {
 		if !strings.Contains(plain, "· cdx") || strings.ContainsAny(plain, "!✓") || strings.Count(out, caps.Palette.Bold) > 1 { // the engine badge is the only bold
 			t.Fatalf("a routine notice must be a muted note: %q", out)
 		}
+	}
+}
+
+// T-10: every named topic shares one message column, the longest included,
+// and a command in a message or detail prints without backticks.
+func TestNoticeTopicsShareOneMessageColumn(t *testing.T) {
+	caps := richTestCaps(80)
+	column := -1
+	for _, topic := range []string{TopicSync, TopicAuth, TopicUpload, TopicUninstall} {
+		got := StripANSI(FormatNotice(caps, Notice{Prefix: "cdx", Topic: topic, Tone: ToneFail, Message: "server rejected the upload", Details: []string{"Retry with `cdx auth-upload` later."}}))
+		lines := strings.Split(got, "\n")
+		at := strings.Index(lines[0], "server rejected")
+		if column == -1 {
+			column = at
+		}
+		if at != column {
+			t.Fatalf("topic %q starts its message at %d, want %d:\n%s", topic, at, column, got)
+		}
+		if strings.Contains(got, "`") || !strings.Contains(lines[1], "Retry with cdx auth-upload later.") {
+			t.Fatalf("detail keeps its backticks or lost its column:\n%s", got)
+		}
+	}
+	plain := FormatNotice(Caps{}, Notice{Prefix: "cdx", Topic: TopicUpload, Tone: ToneFail, Message: "run `cdx doctor`", Details: []string{"Retry with `cdx auth-upload` later."}})
+	if strings.Contains(plain, "`") {
+		t.Fatalf("plain notice keeps backticks: %q", plain)
 	}
 }

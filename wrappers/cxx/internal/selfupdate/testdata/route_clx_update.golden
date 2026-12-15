@@ -84,7 +84,7 @@ request POST /auth command=store engine=claude
 request POST /auth command=store engine=claude
 --- stderr
 clx update: The Orchestrator is temporarily unavailable (HTTP 503)
-  Run `clx doctor` to check the connection.
+  Run clx doctor to check the connection.
 === restart marker
 exit 0
 binary signed release
