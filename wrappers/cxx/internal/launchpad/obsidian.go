@@ -778,7 +778,9 @@ func (p *picker) compactHub(width, avail int) []string {
 		if note != "" {
 			room -= ansi.StringWidth(note) + 3
 		}
-		if d := p.hubDefault(i, room, false); d != "" {
+		if p.everyCardAtDefault() {
+			// As on the cross: a star on every row tells nothing apart.
+		} else if d := p.hubDefault(i, room, false); d != "" {
 			note = strings.TrimSpace(note + "   " + d)
 		}
 		extra = append(extra, note)

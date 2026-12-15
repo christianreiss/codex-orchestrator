@@ -10,6 +10,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/terminalui"
 )
@@ -457,5 +458,43 @@ func TestSlowPrefetchNeitherBlocksLaunchNorOutlivesRun(t *testing.T) {
 				t.Fatalf("key %q: a prefetch GET outlived Run", key)
 			}
 		}
+	}
+}
+
+// T-2: when every engine opens with its fleet default, no layout shows the
+// star: not the wide cross, not the compact list, not the minimal output
+// (docs/terminal-design.md section 8). Once one engine differs, the star
+// tells the cards apart again in every layout.
+func TestFleetDefaultStarOnlyWhereItTellsCardsApart(t *testing.T) {
+	t.Setenv("CXX_REDUCED_MOTION", "1")
+	atDefault := func(p *picker) {
+		p.defaults = &defaultsFake{}
+		for _, e := range p.engines {
+			p.fleet[e.Name] = &fleetState{generation: 1, value: &FleetDefault{Engine: e.Name, Model: e.Model, Effort: e.Effort}}
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		caps terminalui.Caps
+		w, h int
+	}{
+		{"cross 100", terminalui.Caps{IsTTY: true, UTF8: true, Palette: terminalui.RichPalette(colorprofile.TrueColor)}, 100, 60},
+		{"cross 100 no colour", terminalui.Caps{IsTTY: true, UTF8: true, NoColor: true}, 100, 60},
+		{"list 60", terminalui.Caps{IsTTY: true, UTF8: true, Palette: terminalui.RichPalette(colorprofile.TrueColor)}, 60, 18},
+		{"list 80x24", terminalui.Caps{IsTTY: true, UTF8: true, NoColor: true}, 80, 24},
+		{"minimal", terminalui.MinimalCaps(terminalui.Caps{}), 100, 60},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := newPicker(allEngines(), nil, tc.caps)
+			atDefault(p)
+			p.Update(tea.WindowSizeMsg{Width: tc.w, Height: tc.h})
+			if view := ansi.Strip(p.render()); strings.Contains(view, "fleet default") {
+				t.Fatalf("every card at its default, yet the star shows:\n%s", view)
+			}
+			p.fleet["claude"].value = &FleetDefault{Engine: "claude", Model: "claude-sonnet-5-5", Effort: "medium"}
+			if view := ansi.Strip(p.render()); !strings.Contains(view, "fleet default") {
+				t.Fatalf("one card differs, yet no star tells it apart:\n%s", view)
+			}
+		})
 	}
 }
