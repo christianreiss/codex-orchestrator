@@ -1083,6 +1083,70 @@ describe.skipIf(!handle)('git director against a real database', () => {
     });
   });
 
+  describe('the 24 h backstop for an agent that stays offline', () => {
+    const HOUR = 3_600_000;
+    const events = async (...ids: unknown[]) =>
+      rowsOf(await exec(`SELECT payload FROM admin_events WHERE type = 'git_director.owner_offline_release'`))
+        .map((row) => (typeof row['payload'] === 'string' ? JSON.parse(row['payload'] as string) : row['payload']) as Record<string, unknown>)
+        .filter((payload) => ids.some((id) => JSON.stringify(payload).includes(String(id))));
+    const stored = async (id: unknown) => rowsOf(await exec(`SELECT verdict, outcome, reason, completed_at FROM git_merge_requests WHERE id = '${id}'`))[0]!;
+    const registration = async (path: string) => rowsOf(await exec(`SELECT status, uncertainty_reason FROM git_worktrees WHERE worktree_path = '${path}'`))[0]!;
+    /**
+     * MAIN_WT's agent holds a lease on `develop` and waits on `main`, behind LINKED_WT's lease. Its
+     * registration is held `uncertain` for a reason no softer rule ever clears (an operator hold).
+     */
+    const stage = async (stayConnected = false) => {
+      await register(MAIN_WT);
+      await register(LINKED_WT);
+      const other = await requestMerge(LINKED_WT, ['api/a.ts']);
+      expect(other.verdict).toBe('allow');
+      const waiting = await requestMerge(MAIN_WT, ['api/a.ts']);
+      expect(waiting.verdict).toBe('wait');
+      const lease = (await (await agent(MAIN_WT)).as(() => svc.requestMerge(
+        { worktree_path: MAIN_WT, target_branch: 'develop', client_request_id: randomUUID(), base_sha: 'aaaa', head_sha: 'bbbb', changed_paths: ['docs/x.md'] }, host))) as Record<string, unknown>;
+      expect(lease.verdict).toBe('allow');
+      if (!stayConnected) await leave(await agent(MAIN_WT), 'disconnected');
+      await store(`UPDATE git_worktrees SET status = 'uncertain', uncertainty_reason = 'held_for_operator' WHERE worktree_path = '${MAIN_WT}'`);
+      return { other, waiting, lease };
+    };
+    const at = (hours: number) => director({ now: () => isoSeconds(new Date(Date.now() + hours * HOUR)) });
+
+    it('releases the registration, lease and pending request of an agent offline for 25 h, with the reason and one audit row each', async () => {
+      const { other, waiting, lease } = await stage();
+      await at(25).list({ scope: 'host' }, host);
+      expect(await registration(MAIN_WT)).toMatchObject({ status: 'abandoned', uncertainty_reason: 'owner_offline_24h' });
+      expect(await stored(lease.request_id)).toMatchObject({ verdict: 'allow', outcome: 'expired' });
+      expect(String((await stored(lease.request_id))['reason'])).toContain('owner_offline_24h');
+      expect(await stored(waiting.request_id)).toMatchObject({ verdict: 'wait', outcome: 'withdrawn' });
+      expect(String((await stored(waiting.request_id))['reason'])).toContain('owner_offline_24h');
+      // Each release is audited: the registration once, every request once.
+      const audited = await events(lease.request_id, waiting.request_id);
+      expect(audited.filter((e) => e['kind'] === 'merge_request').map((e) => e['request_id']).sort()).toEqual([String(lease.request_id), String(waiting.request_id)].sort());
+      expect(audited.filter((e) => e['kind'] === 'registration')).toMatchObject([{ reason: 'owner_offline_24h', previous_status: 'uncertain' }]);
+      expect(audited).toHaveLength(3);
+      // The connected agent keeps its registration; its lease ran out by its own TTL, not by this rule.
+      expect(await registration(LINKED_WT)).toMatchObject({ status: 'active' });
+      expect(String((await stored(other.request_id))['reason'])).not.toContain('owner_offline_24h');
+      expect(await events(other.request_id)).toHaveLength(0);
+    });
+
+    it('leaves an agent offline for 23 h alone', async () => {
+      const { waiting, lease } = await stage();
+      await at(23).list({ scope: 'host' }, host);
+      expect(await registration(MAIN_WT)).toMatchObject({ status: 'uncertain', uncertainty_reason: 'held_for_operator' });
+      expect(await stored(waiting.request_id)).toMatchObject({ outcome: null, completed_at: null });
+      expect(await events(lease.request_id, waiting.request_id)).toHaveLength(0);
+    });
+
+    it('never releases a connected agent', async () => {
+      const { waiting } = await stage(true);
+      await at(48).list({ scope: 'host' }, host);
+      expect(await registration(MAIN_WT)).toMatchObject({ status: 'uncertain', uncertainty_reason: 'held_for_operator' });
+      expect(await stored(waiting.request_id)).toMatchObject({ outcome: null, completed_at: null });
+      expect(await events(waiting.request_id)).toHaveLength(0);
+    });
+  });
+
   it('applies its migration twice without error', async () => {
     for (const file of MIGRATIONS) {
       for (const stmt of splitSqlStatements(readFileSync(file, 'utf8'))) await exec(stmt);

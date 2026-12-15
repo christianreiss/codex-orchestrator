@@ -11,7 +11,7 @@ import type { OwnerStateSnapshot } from '../control-plane/state/store.js';
 import { stageUpdate } from '../control-plane/state/rows.js';
 import { claimContinuouslyHeld, nativeClaimAttachment } from '../control-plane/state/resource-claims.js';
 import type { Resource } from './agent-coordination/model.js';
-import { bindingReleasable, holderAttached } from '../control-plane/state/owner-liveness.js';
+import { bindingReleasable, holderAttached, offlineReleasable } from '../control-plane/state/owner-liveness.js';
 import { activeHostEngines } from './host-engine-policy.js';
 import { ownedMessagingHost, ownedEngineState, ownedNativeSession, sessionKeepsBinding } from '../control-plane/state/messaging.js';
 import type { Json } from '../control-plane/commands.js';
@@ -532,6 +532,9 @@ function secondsBetween(from: string | null, to: string): number | null {
   return Math.max(0, Math.round((end.getTime() - start.getTime()) / 1000));
 }
 
+/** Recorded with every release the 24 h backstop makes (registration, lease, request, claim). */
+const OFFLINE_RELEASE_REASON = 'owner_offline_24h';
+const OFFLINE_REQUEST_REASON = 'Released: the owning agent has been offline for more than 24 hours (owner_offline_24h).';
 /** The decisions the Director gives; `expired` and `withdrawn` in `verdict` are rows from before migration 0228. */
 const DECIDED_VERDICTS = new Set(['allow', 'wait', 'deny']);
 function decidedVerdict(row: Pick<GitMergeRequest, 'verdict'>): string | null {
@@ -835,6 +838,15 @@ export class GitDirectorService {
         ['disconnected', 'owner_restart'].includes(row.uncertaintyReason ?? '') && gone(row)),
       ...lostProof.filter(row => gone(row, now)),
     ];
+    // The server's backstop: an agent offline for 24 h holds nothing, whatever kept its registration
+    // (a timed one, an uncertainty reason that waits for an operator, a proof that never went stale).
+    const offlineIds = new Set<string>();
+    for (const status of ['active', 'uncertain'] as const)
+      for (const row of snapshot.table('gitWorktrees').by('status', status)) {
+        if (abandoned.some(a => a.id === row.id) || !offlineReleasable(owner, snapshot, row.agentSessionId, Date.parse(now), Date.parse(row.heartbeatAt) || -Infinity)) continue;
+        abandoned.push(row);
+        offlineIds.add(row.id);
+      }
     const abandonedIds = new Set(abandoned.map(row => row.id));
     const uncertain = lostProof.filter(row => !abandonedIds.has(row.id));
     const recovered = snapshot.table('gitWorktrees').by('status', 'uncertain').filter(row =>
@@ -849,6 +861,7 @@ export class GitDirectorService {
     const archive = archivableClones(snapshot.table('gitClones').all(), snapshot.table('gitWorktrees').all(),
       snapshot.table('gitMergeRequests').all(), now, this.cloneArchiveDays);
     if (!apply) return Boolean(uncertain.length || recovered.length || abandoned.length || expired.length || archive.length);
+    // Offline-released registrations count as work done: see the return below.
     for (const row of uncertain) {
       await this.updateRows('gitWorktrees', [row.id], { status: 'uncertain', uncertaintyReason: 'disconnected', updatedAt: now });
       this.publish(db, 'worktree', row.cloneId);
@@ -863,12 +876,19 @@ export class GitDirectorService {
       this.publish(db, 'worktree', row.cloneId);
     }
     for (const request of orphaned) {
+      const offline = offlineIds.has(request.worktreeId);
       await this.updateRows('gitMergeRequests', [request.id], request.verdict === 'allow'
-        ? { outcome: 'expired', completedAt: now, reason: 'Lease reclaimed: the holding agent is no longer registered in this clone.', updatedAt: now }
-        : { outcome: 'withdrawn', completedAt: now, reason: 'Withdrawn: the requesting agent went offline and its registration was abandoned.', updatedAt: now });
+        ? { outcome: 'expired', completedAt: now, reason: offline ? OFFLINE_REQUEST_REASON : 'Lease reclaimed: the holding agent is no longer registered in this clone.', updatedAt: now }
+        : { outcome: 'withdrawn', completedAt: now, reason: offline ? OFFLINE_REQUEST_REASON : 'Withdrawn: the requesting agent went offline and its registration was abandoned.', updatedAt: now });
+      if (offline) adminAudit(this.command().ctx, 'git_director.owner_offline_release', { kind: 'merge_request', request_id: request.id, worktree_id: request.worktreeId,
+        clone_id: request.cloneId, previous_verdict: request.verdict, outcome: request.verdict === 'allow' ? 'expired' : 'withdrawn', reason: OFFLINE_RELEASE_REASON }, now);
     }
     for (const row of abandoned) {
-      await this.updateRows('gitWorktrees', [row.id], { status: 'abandoned', releasedAt: now, updatedAt: now });
+      await this.updateRows('gitWorktrees', [row.id], { status: 'abandoned', releasedAt: now, updatedAt: now,
+        ...(offlineIds.has(row.id) ? { uncertaintyReason: OFFLINE_RELEASE_REASON } : {}) });
+      if (offlineIds.has(row.id)) adminAudit(this.command().ctx, 'git_director.owner_offline_release', { kind: 'registration', worktree_id: row.id, clone_id: row.cloneId,
+        session_id: row.agentSessionId, previous_status: row.status, previous_reason: row.uncertaintyReason,
+        released_requests: orphaned.filter(request => request.worktreeId === row.id).map(request => request.id), reason: OFFLINE_RELEASE_REASON }, now);
       this.publish(db, 'expiry', row.cloneId);
       const live = orphaned.filter(request => request.worktreeId === row.id);
       await this.notify(db, { kind: 'registration_abandoned', clone: snapshot.table('gitClones').get(row.cloneId), worktree: row, audience: 'branch', includeActor: true, detail: { recheck_required: true, withdrawn_requests: live.map(request => request.id) } });
@@ -881,7 +901,7 @@ export class GitDirectorService {
       this.publish(db, 'lease', row.cloneId);
     }
     await this.archiveClones(db, archive, now);
-    return Boolean(uncertain.length || recovered.length || expired.length || archive.length);
+    return Boolean(uncertain.length || recovered.length || expired.length || offlineIds.size || archive.length);
   }
 
   private get cloneArchiveDays(): number {

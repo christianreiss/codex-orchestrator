@@ -1867,6 +1867,26 @@ All four engine config GET/store routes share the revision contract: `revision` 
   `previous_generation`). When such a release hits a holder whose later
   binding, or a successor on its transcript, is attached, that session gets a
   non-waking `CLAIM/1` notice that the claim is no longer held.
+  **24 h backstop.** Whatever else keeps it (a claim whose outcome was reported
+  `unknown`, a registration held for an owner that never returned), the server
+  releases an agent's Git Director registrations, merge leases and pending merge
+  requests and its `path` / `git` resource claims once the agent has been offline for
+  24 hours. The agent is its session and every other session on its bus address;
+  it is offline while none of them is attached, and the clock starts at the last
+  attach edge the server saw, else the last persisted heartbeat, and never before
+  the owner process started (a server that was itself down does not count against an
+  agent that could not reconnect). A connected agent, or one seen within the 24 h, is
+  never touched. The release runs on the existing reconciliation tick (the liveness
+  deadline wakes it at the due time), records the reason `owner_offline_24h` (a
+  registration ends `abandoned` with that `uncertainty_reason`, a lease as outcome `expired`, a
+  pending request as `withdrawn`, a claim as `released`; the claim holder's
+  `CLAIM/1` announcement carries the same reason) and writes one `admin_events` row per
+  released item: `git_director.owner_offline_release` (`kind`: `registration` or
+  `merge_request`) and `agent_coordination.owner_offline_24h_release` (a claim). It is
+  the server's own rule, not a peer takeover: the sole-agent release above needs the owner
+  offline 60 s and no other agent present and only touches `uncertain` or `waiting`
+  claims; the backstop needs neither, applies to every state, and never lets a peer
+  release anything. Both rules can apply to one claim; whichever comes first releases it.
   The same tick finalizes sessions that never finished: a session
   with no attachment whose bridge credential lapsed ends as `failed` with the
   `server:abandoned` event (so a returning wrapper's `agent_session_finished`
