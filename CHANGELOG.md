@@ -1,5 +1,57 @@
 # 2026-12-15
 
+**Server and cxx 1.0.0**
+
+This release closes the overhaul that ran from release A (0.9.250) through 0.9.258. It is the first version numbered as stable. Hosts update themselves from any cxx 0.9.248 or newer. The update was tested from 0.9.248, 0.9.251 and 0.9.257 on all 14 update paths.
+
+Before you upgrade:
+- **Rollback floor.** The upgrade cannot be rolled back below 0.9.250 without restoring the database from before the upgrade. Migrations 0195–0198 drop retired tables and columns that older releases still read. `scripts/deploy.sh` says so before it migrates across 0197.
+- **Compatible authorization mode.** On installations still in `compatible` mode, every admin route added after the role matrix is now checked by role, as under `strict`. This covers external clients, provider keys, engine removal, System Spawn, the account pool, transfers, feedback and the Git Director. A `viewer`, `user`, `trusted_user` or `fleet_operator` who used one of these now gets 403 `admin_role_required`. Check the would-deny records under Settings → Agents → Role checks (`GET /admin/authorization`) beforehand, and give those accounts the role they need.
+- **Agent messaging is on by default.** `CXX_COMMUNICATOR_ENABLED` and `CXX_COMMUNICATOR_SYNC_ENABLED` now default to on. Without them no session or host relay received agent messages at all. An installation that set either to `false` keeps its choice. `cdx|clx|cgx|ckx doctor` shows a Messaging row while it is off.
+- **Forward proxies.** A host behind a TLS-intercepting forward proxy that adds `X-Forwarded-For` is now seen with the proxy's address. Release its IP binding once. Never list a proxy on the clients' side in `TRUSTED_PROXY_CIDRS`.
+- **Deploy gate.** `scripts/deploy.sh` now also refuses untracked files in the checkout, because CI never saw them.
+
+Security:
+- **Sign-in lockout.** One client behind a proxy that is not trusted can no longer lock everyone out of sign-in. Requests with proxy headers from an untrusted peer are limited per account, not per address. `bin/install.sh doctor` and the setup checks name the fix: set `TRUST_X_FORWARDED=1` and the proxy network.
+- **Addresses with a port.** An address with a port (`203.0.113.9:51234`) binds and limits as the address. A forwarded entry that is not an IP address is refused by IP binding instead of switching it off.
+- **New passwords.** A new password signs out paired phones and connected apps. This applies to a reset, a change on the account page, a password set by another admin, and `reset-owner-password`.
+- **Host-scoped access.** Host-key watchdog commands reach only the key's own host and respect its access window. A host with a secret scope schedules only its own agents and cannot read other hosts' wake-up prompts. Registering the name of a server-owned host is refused instead of rotating its key.
+
+Server:
+- **Health probes.** `/healthz` and `/readyz` answer while API traffic is off. This now holds through the whole server; in 0.9.258 a second layer still blocked them.
+- **Fresh starts.** A fresh start can be approved for dead work after an API restart. It used to answer 404 for good.
+- **Expiry and merges.** Messages and planned-reboot hand-offs expire in the second they are due, and an expired hand-off releases its session. `git_merge_status` answers completed requests that are no longer in memory.
+- **Workflow claims.** Migration 0199 ends workflow task claims that 0196 could not reach.
+- **Use-up launches.** "Use up before the reset" no longer starts a launch on an account with only a few points left while another account has room.
+- **Contracts.** A room question delivered in a batch reads as delivered. The published host contracts and `docs/interface-api.md` match the server again (`grok_usage.starts_at`, metadata-only retrieve, `week_partition`, host pruning).
+
+cxx 1.0.0:
+- **Kimi session cleanup** now finds and removes sessions past retention or over budget. Until now it saw none, because Kimi Code names sessions `session_<UUID>`. `ckx housekeeping pin` accepts `session_<UUID>` or the bare UUID. Migrated or imported `ses_…` sessions are left alone.
+- **Claude session cleanup.**
+  - It no longer deletes a session that a `clx --resume` has just claimed.
+  - A link in a session's project folder keeps only that session.
+  - `sessions-index.json` is rewritten only when it names a deleted session and has not changed meanwhile.
+  - A restore keeps the retained copies of every project folder.
+- **Pins and bindings** match regardless of letter case.
+- **Resumes and deliveries.**
+  - A resume that finds its session set aside by a dead Claude cleanup puts it back at once.
+  - For Codex, Grok and Kimi, a delivery during a cleanup is retried, never settled dead.
+  - A host resume that comes back from a different native session is refused (`native_transcript_missing`) instead of moving the address to an empty session.
+  - After `/new`, `/clear` or `/resume`, a reply or task result still being stored is sent again with its original claim.
+- **Planned reboots.** A refused planned-reboot request no longer leaves a 22 MB frozen binary, and expired jobs drop theirs.
+- **Prompt detection.** `claude -p <word>` is treated as a prompt, never as a command such as `login`.
+- **Kimi prompt visibility.** Headless Kimi turns show their prompt in the process list, because Kimi Code takes it only as an argument. See `docs/SECURITY.md` (`hidepid=2`).
+
+Installation and operations:
+- **Updates.** `bin/orchestrator update` removes the images an update replaced (this Compose project only) and leaves the host's shared build cache alone. A failed prune is a warning.
+- **Owner password reset.** `bin/install.sh reset-owner-password` starts MySQL itself and no longer waits for a healthy auth-runner.
+- **Host size.** The installer stops a host with fewer than 2 CPUs before building anything, and warns below 3 GB of memory.
+- **Chatty.** Chatty's Claude turns keep the account's claude.ai connectors switched off, like every other Claude process the runner starts.
+
+Android app:
+- **Sign-out.** Sign-out also deletes stored dictation clips, unfinished recordings and the push journal. A late answer from the old session can no longer store the pairing again.
+- **Allow retries.** Retrying Allow after a lost answer shows "Decided" when the host's access window is open.
+
 **Server and cxx 0.9.258: quiet sign-in renewals, a way back from "API traffic: Off", and the second design review**
 
 - **Sign-in renewals:**
