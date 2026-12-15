@@ -4,6 +4,7 @@ Checks
 WARN Deps      | missing: curl
 OK   Paths     | codex=<bin>/codex; wrapper=<exe>
 WARN Launchers | canonical cxx unavailable: <exe>
+INFO Messaging | agent messages are not received automatically: session receivers and the host relay need the communicator (CXX_COMMUNICATOR_ENABLED=true on the server)
 FAIL Auth      | invalid auth.json (no usable Codex token)
 OK   Config    | path=<home>/.codex/config.toml; 48 bytes; updated <1m
 OK   MCP       | configured

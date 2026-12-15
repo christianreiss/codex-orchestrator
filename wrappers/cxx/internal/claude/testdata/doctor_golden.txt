@@ -4,6 +4,7 @@ Checks
 FAIL Deps      | missing: curl
 OK   Paths     | claude=<bin>/claude; wrapper=<exe>
 WARN Launchers | canonical cxx unavailable: <exe>
+INFO Messaging | agent messages are not received automatically: session receivers and the host relay need the communicator (CXX_COMMUNICATOR_ENABLED=true on the server)
 FAIL Auth      | invalid credentials (no usable Claude token)
 OK   Config    | path=<home>/.claude/settings.json; 16 bytes; updated <1m
 <perms row>
