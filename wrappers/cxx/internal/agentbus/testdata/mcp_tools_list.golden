@@ -1095,6 +1095,24 @@
     "name": "agent_message_get"
    },
    {
+    "description": "Acknowledge that you have read and handled the durable result of work you requested with agent_request. Its replies and SUPERVISOR result notice that are still queued for you are settled instead of waking you one by one; questions the worker sent with agent_send and other deliveries stay queued. Reading with agent_wait or agent_message_get never acknowledges anything. Refused while the work has no result. Safe to repeat; the acknowledgement is audited.",
+    "inputSchema": {
+     "additionalProperties": false,
+     "properties": {
+      "message_id": {
+       "description": "UUID of the work message you sent (the agent_request message).",
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     "required": [
+      "message_id"
+     ],
+     "type": "object"
+    },
+    "name": "agent_processed"
+   },
+   {
     "description": "Cancel an open conversation and its undelivered work.",
     "inputSchema": {
      "additionalProperties": false,
@@ -5430,6 +5448,24 @@
     "name": "agent_message_get"
    },
    {
+    "description": "Acknowledge that you have read and handled the durable result of work you requested with agent_request. Its replies and SUPERVISOR result notice that are still queued for you are settled instead of waking you one by one; questions the worker sent with agent_send and other deliveries stay queued. Reading with agent_wait or agent_message_get never acknowledges anything. Refused while the work has no result. Safe to repeat; the acknowledgement is audited.",
+    "inputSchema": {
+     "additionalProperties": false,
+     "properties": {
+      "message_id": {
+       "description": "UUID of the work message you sent (the agent_request message).",
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     "required": [
+      "message_id"
+     ],
+     "type": "object"
+    },
+    "name": "agent_processed"
+   },
+   {
     "description": "Cancel an open conversation and its undelivered work.",
     "inputSchema": {
      "additionalProperties": false,
@@ -9726,6 +9762,24 @@
      "type": "object"
     },
     "name": "agent_message_get"
+   },
+   {
+    "description": "Acknowledge that you have read and handled the durable result of work you requested with agent_request. Its replies and SUPERVISOR result notice that are still queued for you are settled instead of waking you one by one; questions the worker sent with agent_send and other deliveries stay queued. Reading with agent_wait or agent_message_get never acknowledges anything. Refused while the work has no result. Safe to repeat; the acknowledgement is audited.",
+    "inputSchema": {
+     "additionalProperties": false,
+     "properties": {
+      "message_id": {
+       "description": "UUID of the work message you sent (the agent_request message).",
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     "required": [
+      "message_id"
+     ],
+     "type": "object"
+    },
+    "name": "agent_processed"
    },
    {
     "description": "Cancel an open conversation and its undelivered work.",

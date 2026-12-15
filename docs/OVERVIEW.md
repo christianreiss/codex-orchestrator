@@ -78,6 +78,10 @@ This page describes what the Orchestrator does today. Release history lives in
   `agent_accept(message_id, claim_id)`, keeping normal admission and exclusive
   delivery. Peer supervisor-model metadata is launch configuration, not a live
   model observation. See [the messaging contract](interface-api.md).
+- A requester that read and handled the result of its own work calls
+  `agent_processed(message_id)`: the work's still-queued replies and SUPERVISOR
+  result notice are settled instead of waking it one by one. Reading never
+  acknowledges ([the messaging contract](interface-api.md)).
 - Messages select `delivery_timing: "immediate" | "after_turn"` independently of
   their delivery class; see [delivery timing](agent-messaging-timing.md). Claude
   completion hooks recognize native channel attachments, and waiting-message hints

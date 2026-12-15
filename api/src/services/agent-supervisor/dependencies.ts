@@ -15,6 +15,42 @@ function insertDependency(ctx: OwnerMutationContext, row: StateRow<'agentWorkDep
   ctx.write(async (tx) => tx.insert(agentWorkDependencies).values(row));
 }
 
+/**
+ * Marks the SUPERVISOR result notice for one work message, so `agent_processed`
+ * can withdraw it while it is still queued (feedback b42fd40d). Inert for
+ * coordination mail: nothing coalesces or batches by this key.
+ */
+export const workResultNoticeKey = (messageId: string) => `supervisor-result:${messageId}`;
+
+/**
+ * The waiter has processed the durable result of this work itself, so neither
+ * supervisor path may notify it again: both skip a `notified` edge.
+ */
+export function stageProcessedWorkEdge(
+  ctx: OwnerMutationContext,
+  waiterAddressId: string,
+  message: Pick<StateRow<'agentBusMessages'>, 'id' | 'targetAddressId' | 'acceptedAt' | 'createdAt'>,
+  now: string,
+) {
+  const edges = ctx.draft.table('agentWorkDependencies');
+  const own = edges.by('messageId', message.id).filter((edge) => edge.waiterAddressId === waiterAddressId);
+  for (const edge of own)
+    if (edge.status !== 'notified')
+      stageUpdate(ctx, 'agentWorkDependencies', edge.id, { status: 'notified', updatedAt: now });
+  if (!own.length)
+    insertDependency(ctx, {
+      id: edges.get(message.id) ? randomUUID() : message.id,
+      waiterAddressId,
+      dependencyAddressId: message.targetAddressId,
+      messageId: message.id,
+      workflowTaskId: null,
+      status: 'notified',
+      reminderAt: null,
+      createdAt: message.acceptedAt ?? message.createdAt,
+      updatedAt: now,
+    });
+}
+
 /** Work can be accepted and finished between scans, before an accepted-work edge exists. */
 export function stageExplicitResultNotice(
   ctx: OwnerMutationContext,
@@ -35,7 +71,7 @@ export function stageExplicitResultNotice(
       keyring,
       session,
       `SUPERVISOR/1: Work ${message.id} has a durable result (${message.taskResultStatus}). Read the original result, notify your dependents and update agent_work_state. Do not repeat completed work.`,
-      { deliveryClass: 'coordination' },
+      { deliveryClass: 'coordination', coalesceKey: workResultNoticeKey(message.id) },
     );
     if (!notice) return;
     const requester = message.senderAddressId === work.addressId;
@@ -164,7 +200,10 @@ export function stageSupervisorDependencies(
           keyring,
           waiterSession,
           `SUPERVISOR/1: ${edge.messageId ? `Work ${edge.messageId}` : `Workflow task ${edge.workflowTaskId}`} has a durable result (${result}). Read the original result and continue dependent work. Notify your own dependents; keep original receipt IDs.`,
-          { deliveryClass: 'coordination' },
+          {
+            deliveryClass: 'coordination',
+            ...(edge.messageId ? { coalesceKey: workResultNoticeKey(edge.messageId) } : {}),
+          },
         )
       )
         stageUpdate(ctx, 'agentWorkDependencies', edge.id, {

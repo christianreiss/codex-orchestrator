@@ -343,7 +343,9 @@ describe('served document size budget', () => {
       // 2026-12-09: +200 so native children never run the parent's closing cleanup (feedback 09f237f6);
       // the Session name cross-reference was cut by 49 bytes first.
       // 2026-12-12: +100 for the sentence that names the orchestrator server as a sender.
-      expect(Buffer.byteLength(out.body, 'utf8')).toBeLessThan(31_850);
+      // 2026-12-15: +150 for the requester's agent_processed acknowledgement (feedback b42fd40d,
+      // operator decision).
+      expect(Buffer.byteLength(out.body, 'utf8')).toBeLessThan(32_000);
       expect(out.body).toContain('Before heavy work or large delegation call `quota_get`');
       expect(out.body).toContain('report unavailable and continue authorized work');
       expect(out.body).toContain('`#reboot-safe` before `agent_reboot`');
@@ -356,7 +358,8 @@ describe('served document size budget', () => {
       expect(section('Scope Coordination').length).toBeLessThan(2_400);
       // 2026-12-09: +200 for the native-child cleanup rule (feedback 09f237f6).
       // 2026-12-12: +100 for the server sender.
-      expect(section('Agent Messaging').length).toBeLessThan(6_150);
+      // 2026-12-15: +100 for agent_processed (feedback b42fd40d).
+      expect(section('Agent Messaging').length).toBeLessThan(6_250);
       expect(section('Git Director').length).toBeLessThan(3_100);
       expect(section('File Transfer').length).toBeLessThan(1_400);
       // 2026-10-19: +50 to name `cxx-agent` as the server: agents searched the orchestrator MCP.
@@ -465,9 +468,11 @@ describe('served document byte invariance', () => {
     // 2026-12-09: native children never run a closing cleanup of the shared work root, lists,
     // worktrees or branches; only the parent removes them (feedback 09f237f6).
     // 2026-12-12: a delivery with sender engine `server` is the orchestrator server's, not an agent's.
-    expect(out.features_sha256).toBe('ecc40ccc91acf636881c42fe28986d26b22ce7156d869b9026647eab3f825305');
-    expect(out.managed_sha256).toBe('ee67086b62210634ca19b3ad33e2977acfe3de73a032382d9f346e2eff58f0da');
-    expect(sha256(out.body)).toBe('f418ca43030e73672c27578d42d762ee35593f52746a8446c2b98c378d83e96a');
+    // 2026-12-15: a requester settles the queued replies and result notice of its own finished work
+    // with agent_processed; reads acknowledge nothing (feedback b42fd40d, operator decision).
+    expect(out.features_sha256).toBe('621cb47e8aab20c0a858c87781f72756b2485a2f5e16acfb3bbc4ec1f9863da9');
+    expect(out.managed_sha256).toBe('dd235e0adac758dd69452e87e0e0a8a54aacfdf6de02bcb51296393fd04f0881');
+    expect(sha256(out.body)).toBe('127806ea20c7ff60760d8d4f65f22bf14295faaa6763dfbc6247d53468d71318');
   });
 });
 

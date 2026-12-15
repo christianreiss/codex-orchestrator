@@ -9,6 +9,7 @@ import { acknowledgeOwnedDelivery, renewOwnedDelivery } from './agent-messaging/
 import { claimOwnedDelivery, explicitClaimBlocker, type ExplicitClaimBlocker, type OwnedClaimOptions } from './agent-messaging/owned-claim.js';
 import { replyOwnedMessage } from './agent-messaging/owned-reply.js';
 import { getOwnedMessage, peekOwnedMailbox, waitOwnedMessages } from './agent-messaging/owned-read.js';
+import { processedOwnedWork } from './agent-messaging/owned-processed.js';
 import { stageCoordinationNotice, type CoordinationNoticeOptions } from '../control-plane/state/coordination-notices.js';
 import type { OwnerMutationContext } from '../control-plane/state/runtime.js';
 import type { StateRow } from '../control-plane/state/catalog.js';
@@ -317,6 +318,11 @@ export class AgentMessagingService {
   async getMessage(sessionId: string, bridgeToken: string, messageId: string): Promise<Record<string, unknown>> {
     const owner = ownerRuntimeFor(this.db);
     return getOwnedMessage(this.db, owner, this.keyring, sessionId, bridgeToken, messageId);
+  }
+
+  /** `agent_processed`: the requester settles the queued replies and result notice of finished work. */
+  async processedWork(sessionId: string, bridgeToken: string, messageId: string): Promise<Record<string, unknown>> {
+    return processedOwnedWork(this.db, ownerRuntimeFor(this.db), sessionId, bridgeToken, messageId);
   }
 
   async getDigest(sessionId: string, token: string, digestId: string, after = 0, limit = 20): Promise<Record<string, unknown>> {

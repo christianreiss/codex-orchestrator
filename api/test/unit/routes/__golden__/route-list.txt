@@ -944,6 +944,7 @@ POST /host/agent-sessions/:id/agent-messaging/groups/list
 POST /host/agent-sessions/:id/agent-messaging/list
 POST /host/agent-sessions/:id/agent-messaging/mailbox
 POST /host/agent-sessions/:id/agent-messaging/message
+POST /host/agent-sessions/:id/agent-messaging/processed
 POST /host/agent-sessions/:id/agent-messaging/publish
 POST /host/agent-sessions/:id/agent-messaging/quota/get
 POST /host/agent-sessions/:id/agent-messaging/reboot/arm

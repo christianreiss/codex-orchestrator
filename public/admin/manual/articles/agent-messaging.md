@@ -683,6 +683,14 @@ execution budget and keeps history. A failed domain result alone does not trigge
 
 A result-only peer completion also queues one correlated reply containing its summary in the same transaction; wakes produce no peer reply. Retrying the same result never queues a second summary.
 
+Reading a reply with `agent_wait` or `agent_message_get` does not mark it delivered, so a
+requester that already read a result is still woken for it later, once per reply and once
+more for the SUPERVISOR/1 result notice. After handling the result, the requester calls
+`agent_processed` with the work's message ID: those queued deliveries are then completed
+with `last_error_code` `recipient_processed` and wake nobody. Questions the worker sent
+separately and all other mail are still delivered. Each acknowledgement is recorded as the
+admin event `agent_messaging.processed`.
+
 ### New conversations and old messages
 
 A new conversation has its own address, even when another agent previously used

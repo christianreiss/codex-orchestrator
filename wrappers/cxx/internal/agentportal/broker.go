@@ -490,7 +490,7 @@ func (b *Broker) allowedPath(path string) bool {
 		"work-state", "quota/get", "provider-account/status", "provider-account/switch", "watchdog/get", "watchdog/enable", "watchdog/disable", "watchdog/finish",
 		"spawn", "spawn-status", "stop", "insecure-enable",
 		"advisor/ask", "advisor/close", "advisor/status",
-		"list", "self", "translate", "send", "reply", "wait", "message", "digest", "cancel", "bind", "mailbox", "deliveries/claim",
+		"list", "self", "translate", "send", "reply", "wait", "message", "digest", "processed", "cancel", "bind", "mailbox", "deliveries/claim",
 		"chats/list", "chats/read", "chats/send",
 		"git/remote", "context/get", "context/update", "rooms/list", "rooms/read", "rooms/send", "claims/acquire", "claims/status", "claims/release",
 		"workflows/create", "workflows/revise", "workflows/archive", "workflows/run-create", "workflows/run-control", "workflows/run-current",

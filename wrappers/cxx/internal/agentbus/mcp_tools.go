@@ -157,6 +157,7 @@ var mcpTools = map[string]mcpToolEntry{
 	"agent_reply":                 {handler: toolAgentReply},
 	"agent_digest_get":            {handler: toolAgentDigestGet, notSentSafe: true},
 	"agent_message_get":           {handler: toolAgentMessageGet, notSentSafe: true},
+	"agent_processed":             {handler: toolAgentProcessed},
 	"agent_cancel":                {handler: toolAgentCancel},
 	"agent_accept":                {handler: toolAgentAccept},
 	"agent_listen":                {handler: toolAgentListen},
@@ -540,6 +541,18 @@ func toolAgentMessageGet(ctx context.Context, client *sessionClient, channelStat
 		return nil, errors.New("message_id is required")
 	}
 	if err := client.post(ctx, "message", map[string]any{"message_id": stringArg(args, "message_id")}, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// toolAgentProcessed serves agent_processed.
+func toolAgentProcessed(ctx context.Context, client *sessionClient, channelState *channelTracker, name string, args map[string]any) (map[string]any, error) {
+	var out map[string]any
+	if stringArg(args, "message_id") == "" {
+		return nil, errors.New("message_id is required")
+	}
+	if err := client.post(ctx, "processed", map[string]any{"message_id": stringArg(args, "message_id")}, &out); err != nil {
 		return nil, err
 	}
 	return out, nil

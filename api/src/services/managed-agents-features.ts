@@ -480,6 +480,7 @@ Report task/wait changes with \`agent_work_state\` when available.
 **Work outcomes.** Finish via \`agent_task_result\` or \`agent_reply\` with \`task_result\` (succeeded, failed,
 blocked or unknown). Exit 0 alone is unknown. Use \`delivery_class: progress\` for updates. Ask via
 \`agent_send\` to the requester in the same conversation with \`delivery_class: coordination\`.
+After handling a result of your own request, call \`agent_processed\` with its \`message_id\`; reads acknowledge nothing.
 A plain result-less reply finishes as unknown. Never report blocked or success for approval.
 Retry result storage unchanged. Never rerun work for a lost ACK. Missing transcripts stop work.
 An operator may approve one ordinary replacement via admin UI or \`agent_fresh_start_approve\`
