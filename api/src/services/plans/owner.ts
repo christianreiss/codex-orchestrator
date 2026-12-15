@@ -158,13 +158,40 @@ export async function runPlanCommand<T extends Record<string, unknown>>(options:
     const result = await options.prepare(new PlanWork(context, nowIso(), true));
     return { ...withoutTokens(result), dry_run: true };
   }
+  return executePlanCommand(runtime, {
+    principal: caller.principal,
+    requestId: options.requestId,
+    kind: options.kind,
+    payload: options.payload,
+    authorize: (snapshot) => caller.revalidate(snapshot),
+    prepare: options.prepare,
+  });
+}
+
+/**
+ * One durable plan command under an explicit principal (`agent:<address>` for
+ * tools, `admin:<user>` for console routes): the receipt is keyed by
+ * `(principal, request_id)`, and `replayed` is derived from the owner revision
+ * stored in the result.
+ */
+export async function executePlanCommand<T extends Record<string, unknown>>(
+  runtime: OwnerRuntime,
+  options: {
+    principal: string;
+    requestId: string;
+    kind: string;
+    payload: Json;
+    authorize?(snapshot: OwnerStateSnapshot): void;
+    prepare(work: PlanWork): T | Promise<T>;
+  },
+): Promise<Record<string, unknown>> {
   let seen: Revision | undefined;
   const out = (await mutateOwnerState(runtime, {
     kind: `plan.${options.kind}`,
-    principal: caller.principal,
+    principal: options.principal,
     id: options.requestId,
     payload: options.payload,
-    authorize: (snapshot) => caller.revalidate(snapshot),
+    ...(options.authorize ? { authorize: options.authorize } : {}),
     async prepare(context) {
       seen = context.revision;
       // The receipt stores canonical JSON; a round trip drops undefined fields instead of refusing them.

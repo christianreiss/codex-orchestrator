@@ -214,6 +214,7 @@ export function createPlan(work: PlanWork, caller: PlanCaller, args: z.infer<typ
     coordinatorTokenHash: sha256Hex(token),
     coordinatorGeneration: 1,
     coordinatorDetachedAt: null,
+    coordinatorAssignment: null,
     journalSeq: 0,
     journalTail: [],
     createdBy: actor as unknown as Record<string, unknown>,
@@ -304,12 +305,20 @@ export function updatePlan(work: PlanWork, caller: PlanCaller, args: z.infer<typ
  * Take or renew coordination (D5). The same address rotates only its token, so
  * running subagents keep their hand-offs (the compaction case). Another address
  * takes over only from a coordinator whose session ended or that is detached
- * for five minutes, and then every active hand-off is revoked.
+ * for five minutes, and then every active hand-off is revoked. A pending
+ * operator assignment (P5) admits exactly the assigned address, which consumes
+ * it; the assignment itself already revoked the hand-offs.
  */
 export function coordinatePlan(work: PlanWork, caller: PlanCaller, args: z.infer<typeof planCoordinateInput>, deps: PlanDeps) {
   const plan = loadOpenPlan(work, args.plan);
+  const assigned = (plan.coordinatorAssignment as { address_id?: string } | null)?.address_id ?? null;
+  if (assigned && assigned !== caller.addressId)
+    throw new PlanError(409, 'plan_coordinator_assigned', 'The operator assigned coordination of this plan to another agent.', {
+      current: { assigned_address_id: assigned, address_id: plan.coordinatorAddressId, generation: plan.coordinatorGeneration },
+      next_step: 'Stop coordinating; the assigned agent takes the plan with plan_coordinate.',
+    });
   const same = plan.coordinatorAddressId === caller.addressId;
-  if (!same && plan.coordinatorAddressId) {
+  if (!same && !assigned && plan.coordinatorAddressId) {
     const session = coordinatorSession(work.ctx.snapshot, plan);
     const ended = !session || Boolean(session.endedAt);
     const detached = plan.coordinatorDetachedAt !== null && Date.parse(plan.coordinatorDetachedAt) <= Date.parse(work.now) - COORDINATOR_TAKEOVER_MS;
@@ -336,11 +345,14 @@ export function coordinatePlan(work: PlanWork, caller: PlanCaller, args: z.infer
     coordinatorTokenHash: sha256Hex(token),
     coordinatorGeneration: generation,
     coordinatorDetachedAt: null,
+    coordinatorAssignment: null,
   });
   const actor = actorFor(caller, { kind: 'coordinator', ref: { kind: 'coordinator', generation } });
   stageJournal(work, plan.id, actor, {
     kind: 'coordinator',
-    text: same
+    text: assigned
+      ? `coordination taken by the operator-assigned agent ${caller.addressId}, session ${caller.sessionId} (gen ${generation}): ${args.reason}`
+      : same
       ? `coordinator token rotated by session ${caller.sessionId} (gen ${generation}): ${args.reason}`
       : `coordination taken over by agent ${caller.addressId} from ${plan.coordinatorAddressId ?? 'nobody'} (gen ${generation}, ${revoked} hand-offs revoked): ${args.reason}`,
   });

@@ -7,11 +7,13 @@ import type { Command, Json, Revision, OutboxIntent } from '../commands.js';
 import type { PersistenceTransaction } from '../persistence.js';
 import {
   OwnerStateDraft,
+  type OwnerStateChanges,
   type OwnerStateSnapshot,
   type OwnerStateStore,
   type PreparedOwnerState,
 } from './store.js';
 import { pruneDomainHistory } from './working-history.js';
+import { currentNativePrincipal, type NativePrincipal } from './native-principal.js';
 
 export interface OwnerRuntime {
   readonly state: OwnerStateStore;
@@ -242,6 +244,32 @@ export interface OwnerMutationContext {
   effect(intent: OutboxIntent): void;
 }
 
+/**
+ * What a durable command staged, shown to command observers: its principal, the
+ * native principal of the call that issued it (captured before queueing) and the
+ * rows staged so far.
+ */
+export interface OwnerCommandObservation {
+  readonly kind: string;
+  readonly principal: string;
+  readonly native?: NativePrincipal;
+  readonly changes: OwnerStateChanges;
+}
+/**
+ * A cross-domain follow-up that must land in the same command (one owner command
+ * per action): it stages into the observed command's own draft after the domain's
+ * `prepare`, and never starts a command of its own. Plans use it to record and
+ * verify server-visible resources in their ledger (card #2 D16, D19).
+ */
+export type OwnerCommandObserver = (context: OwnerMutationContext, observed: OwnerCommandObservation) => void;
+const commandObservers = new WeakMap<OwnerRuntime, Set<OwnerCommandObserver>>();
+export function observeOwnerCommands(runtime: OwnerRuntime, observer: OwnerCommandObserver): () => void {
+  let observers = commandObservers.get(runtime);
+  if (!observers) commandObservers.set(runtime, (observers = new Set()));
+  observers.add(observer);
+  return () => observers.delete(observer);
+}
+
 /** Service commands compose typed rows and explicit persistence; no SQL introspection. */
 export async function mutateOwnerState(runtime: OwnerRuntime, mutation: OwnerMutation): Promise<Json> {
   // Capture callbacks too: queued prepare closures must not dispatch through a
@@ -261,6 +289,7 @@ export async function mutateOwnerState(runtime: OwnerRuntime, mutation: OwnerMut
   const commandPrincipal =
     action?.principal.principal ?? mutation.principal ?? principal?.principal ?? 'system:control-plane';
   const commandId = action?.id ?? mutation.id ?? randomUUID();
+  const native = currentNativePrincipal();
   const outcome = await runtime.execute({
     principal: commandPrincipal,
     id: commandId,
@@ -336,6 +365,11 @@ export async function mutateOwnerState(runtime: OwnerRuntime, mutation: OwnerMut
         };
         const result = await mutation.prepare(context);
         action?.afterPrepare?.(context, () => (typeof result === 'function' ? result() : result));
+        const observers = commandObservers.get(runtime);
+        if (observers?.size && mutation.persistence !== 'volatile' && draft.hasChanges()) {
+          const observed = { kind: mutation.kind, principal: commandPrincipal, native, changes: draft.changes() };
+          for (const observer of observers) observer(context, observed);
+        }
         const refusal = !action && mutation.refusalNotReplayed === true && result === null;
         if (
           mutation.persistence === 'volatile' ||

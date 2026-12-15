@@ -508,6 +508,8 @@ describe('migrations against the test baseline', () => {
       'provider_api_keys.credit_renewed_at',
       'host_daemon_sessions.standing_name',
       'hosts.secret_scope',
+      // 0213: the operator coordinator assignment of a plan (card #2, P5).
+      'plans.coordinator_assignment',
     ]);
   });
 

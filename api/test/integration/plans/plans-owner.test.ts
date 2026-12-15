@@ -143,6 +143,9 @@ describe.skipIf(!config)('plans on the control-plane owner (MySQL)', { timeout: 
   it('refuses in dry_run exactly as for real and consumes no request_id', async () => {
     const coordinator = agent();
     const ack = await create(coordinator, { slug: `dry-${randomUUID().slice(0, 8)}` });
+    // The detach observer stamps a synthetic coordinator (no live session) right after creation;
+    // let it land so both refusals see the same plan.
+    for (let i = 0; i < 50 && !snapshot().table('plans').get(ack.plan_id)!.coordinatorDetachedAt; i++) await new Promise((resolve) => setTimeout(resolve, 10));
     const token = ack.coordinator_token as string;
     const stale = { request_id: rid(), plan: ack.slug, expected_revision: 7, coordinator_token: token, patch: { title: 'New' } };
     const dry = await rejects(plans.update({ ...stale, dry_run: true }, as(coordinator)), 'plan_revision_conflict');

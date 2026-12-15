@@ -305,7 +305,8 @@ describe('the exceptions are exceptions, not holes', () => {
       });
       // Workflow reports are deliberately readable by viewers in both modes;
       // enforcing that capability must not turn its read grant into a denial.
-      const workflowRead = key.startsWith('GET /admin/workflow-');
+      // Plans are read by every role too (plans.read); the order travels with it (D18).
+      const workflowRead = key.startsWith('GET /admin/workflow-') || key.startsWith('GET /admin/plans');
       expect(response.statusCode, `${key} must not be relaxed by compatible mode`).toBe(workflowRead ? 200 : 403);
     }
   });
@@ -437,6 +438,22 @@ describe('the exceptions are exceptions, not holes', () => {
       'POST /admin/hosts/:id/rotate-key',
       'POST /admin/hosts/:id/secure',
       'POST /admin/hosts/register',
+      // Plans (card #2): new surfaces with no legacy caller (S-02).
+      'GET /admin/plans/state',
+      'PUT /admin/plans/state',
+      'GET /admin/plans',
+      'GET /admin/plans/:id',
+      'GET /admin/plans/:id/journal',
+      'GET /admin/plans/:id/checks',
+      'GET /admin/plans/:id/revisions/:rev',
+      'POST /admin/plans/:id/steps/:step/review',
+      'POST /admin/plans/:id/steps/:step/decline',
+      'POST /admin/plans/:id/complaints',
+      'POST /admin/plans/:id/decisions/:key/override',
+      'POST /admin/plans/:id/coordinator',
+      'POST /admin/plans/:id/cancel',
+      'POST /admin/plans/:id/force-close',
+      'POST /admin/plans/:id/archive',
     ].sort());
   });
 });

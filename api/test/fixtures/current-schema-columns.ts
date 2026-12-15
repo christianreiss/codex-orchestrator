@@ -344,5 +344,7 @@ export function currentSchemaColumns(): Map<string, Set<string>> {
   });
   if (planTables.join() !== 'plans,plan_steps,plan_handoffs,plan_complaints,plan_decisions,plan_ledger_entries,plan_checks,plan_journal,plan_revisions')
     throw new Error('Migration 0210 plan table inventory changed; cannot project the bootstrap schema');
+  // Migration 0213 adds the operator coordinator assignment (card #2, P5).
+  tables.get('plans')!.add('coordinator_assignment');
   return tables;
 }

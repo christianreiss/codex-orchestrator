@@ -26,7 +26,8 @@ import { coordProjects, slopJobFiles, slopJobs, slopRuns, type Host, type SlopJo
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../http/errors.js';
 import { decrypt } from '../security/secret-box.js';
 import { wsPublisher } from '../ws/publisher.js';
-import { mutateOwnerState, ownerRuntimeFor, withOwnerBackgroundScope } from '../control-plane/state/runtime.js';
+import { mutateOwnerState, ownerRuntimeFor, withOwnerBackgroundScope, type OwnerMutationContext } from '../control-plane/state/runtime.js';
+import { stagePlanAutoLedger, stagePlanServerRefTerminal } from './plans/auto-ledger.js';
 import { trafficCensus } from '../observability/traffic-census.js';
 import type { PersistenceTransaction } from '../control-plane/persistence.js';
 import { currentNativePrincipal } from '../control-plane/state/native-principal.js';
@@ -153,7 +154,7 @@ export class SlopJobsService {
    * writes: every write runs inside an owner command's transaction (same rule
    * as external-clients/write.ts).
    */
-  private async write<T>(operation: (tx: PersistenceTransaction) => Promise<T>): Promise<T> {
+  private async write<T>(operation: (tx: PersistenceTransaction) => Promise<T>, stage?: (ctx: OwnerMutationContext) => void): Promise<T> {
     const runtime = ownerRuntimeFor(this.ctx.db);
     let committed!: T;
     await mutateOwnerState(runtime, {
@@ -163,6 +164,8 @@ export class SlopJobsService {
         c.write(async (tx) => {
           committed = await operation(tx);
         });
+        // Owned follow-ups (the plan ledger, card #2 D19) stage here, in the same command.
+        stage?.(c);
         return null;
       },
     });
@@ -316,7 +319,16 @@ export class SlopJobsService {
       updatedAt: at,
       lastActivityAt: at,
     };
-    await this.write((tx) => tx.insert(slopJobs).values(row));
+    // Slop jobs are cold, so the plan auto-ledger cannot see the row in RAM: record it explicitly (D16).
+    const native = currentNativePrincipal();
+    await this.write(
+      (tx) => tx.insert(slopJobs).values(row),
+      (ctx) => {
+        const session = native ? ctx.draft.table('agentSessions').get(native.sessionId) : undefined;
+        if (session?.agentBusAddressId)
+          stagePlanAutoLedger(ctx, { table: 'slop_jobs', id: row.id, kind: 'slop_job', locator: `slop job ${title}`, hostId: null, addressId: session.agentBusAddressId, sessionId: session.id });
+      },
+    );
     this.publish(project.slug, row.id, 'created');
     return { job: this.jobView(row as SlopJob, project.slug) };
   }
@@ -956,6 +968,8 @@ export class SlopJobsService {
 
   /** Hard delete a job: rows, run directories and blobs no other job references. */
   async purge(jobId: string, expiresBefore?: string) {
+    // An explicit close ends the job for any plan ledger entry; an expiry sweep may still keep it.
+    const stage = expiresBefore ? undefined : (ctx: OwnerMutationContext) => void stagePlanServerRefTerminal(ctx, { table: 'slop_jobs', id: jobId, evidence: `slop_jobs ${jobId} closed` });
     const removed = await this.write(async (tx) => {
       const [job] = await tx.select({ lastActivityAt: slopJobs.lastActivityAt }).from(slopJobs)
         .where(eq(slopJobs.id, jobId)).limit(1).for('update');
@@ -970,7 +984,7 @@ export class SlopJobsService {
       await tx.delete(slopJobFiles).where(eq(slopJobFiles.jobId, jobId));
       await tx.delete(slopJobs).where(eq(slopJobs.id, jobId));
       return { files, runs };
-    });
+    }, stage);
     if (!removed) return false;
     const { runs, files } = removed;
     for (const run of runs) {

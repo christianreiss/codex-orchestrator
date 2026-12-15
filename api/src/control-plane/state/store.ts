@@ -716,6 +716,10 @@ export class OwnerStateDraft {
   hasChanges(): boolean {
     return this.#deltas.size > 0 || this.#messagingTotals !== undefined;
   }
+  /** The rows staged so far, read against the base (command observers; see `observeOwnerCommands`). */
+  changes(): OwnerStateChanges {
+    return new OwnerStateChanges(this.base, this.#deltas);
+  }
   #assertOpen(): void {
     if (this.#sealed) throw new Error('Owner state draft is sealed');
   }

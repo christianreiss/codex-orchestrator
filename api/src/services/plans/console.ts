@@ -1,0 +1,183 @@
+/**
+ * The console's plan reads (§4.3, §8): the module state, the list with the
+ * operator's attention flags, and the full detail. Everything is built from the
+ * wire views in `store.ts`, so no token hash leaves the server. The verbatim
+ * order is decrypted here: the route requires `plans.read`.
+ */
+import { z } from 'zod';
+import type { OwnerStateSnapshot } from '../../control-plane/state/store.js';
+import { jsonRecord } from '../agent-messaging/normalize.js';
+import { COORDINATOR_TAKEOVER_MS, PLAN_STATES, type PlanHead } from './contract.js';
+import { currentStep, type PlanView } from './brief.js';
+import { coordinatorConnected, coordinatorSession, plansEnabled } from './module.js';
+import { complaintView, decisionView, handoffView, ledgerView, planSummary, stepView } from './store.js';
+import { isReady, waitingOn } from './steps.js';
+import { operatorAttention, stepCounts } from './admin.js';
+import { hasBlockers, planBlockers } from './completion.js';
+import { renderPlanBrief } from './brief.js';
+
+export const adminListQuery = z.object({
+  project: z.string().trim().min(1).max(191).optional(),
+  state: z.enum(PLAN_STATES).optional(),
+  attention: z.enum(['1', 'true', '0', 'false']).optional(),
+  archived: z.enum(['1', 'true', '0', 'false']).optional(),
+  q: z.string().trim().max(200).optional(),
+  cursor: z.string().regex(/^\d{1,6}$/).optional(),
+  limit: z.coerce.number().int().min(1).max(100).optional(),
+}).strict();
+
+export const adminJournalQuery = z.object({
+  cursor: z.string().regex(/^\d{1,9}$/).optional(),
+  step: z.string().trim().min(1).max(32).optional(),
+  limit: z.coerce.number().int().min(1).max(200).optional(),
+}).strict();
+
+const truthy = (value: string | undefined) => value === '1' || value === 'true';
+
+/** Who coordinates, whether they are attached, and whether another address may take over now. */
+export function coordinatorView(snapshot: OwnerStateSnapshot, plan: PlanHead, now = Date.now()) {
+  if (!plan.coordinatorAddressId) return null;
+  const address = snapshot.addresses.get(plan.coordinatorAddressId);
+  const session = coordinatorSession(snapshot, plan);
+  const ended = !session || Boolean(session.endedAt);
+  const detachedFor = plan.coordinatorDetachedAt ? now - Date.parse(plan.coordinatorDetachedAt) : null;
+  const assignment = plan.coordinatorAssignment as Record<string, unknown> | null;
+  return {
+    address_id: plan.coordinatorAddressId,
+    name: address?.displayAlias ?? address?.launchName ?? null,
+    host_id: address?.hostId ?? null,
+    engine: address?.engine ?? null,
+    session_id: session?.id ?? plan.coordinatorSessionId,
+    generation: plan.coordinatorGeneration,
+    connected: plan.state !== 'completed' && coordinatorConnected(snapshot, plan),
+    detached_at: plan.coordinatorDetachedAt,
+    session_ended: ended,
+    // C1 (b): a coordinator detached at least five minutes, or whose session ended.
+    takeover_open: plan.state !== 'completed' && (ended || (detachedFor !== null && detachedFor >= COORDINATOR_TAKEOVER_MS)),
+    token_issued: Boolean(plan.coordinatorTokenHash),
+    assignment: assignment ? { address_id: assignment.address_id ?? null, at: assignment.at ?? null, by: assignment.by ?? null, reason: assignment.reason ?? null } : null,
+  };
+}
+
+/** Hosts whose live sessions can receive the plan re-injection (P3 reports `plan_notice_version`). */
+export function protocolHosts(snapshot: OwnerStateSnapshot): { ready: number; outdated: number } {
+  const versions = new Map<number, number>();
+  for (const session of snapshot.sessions.all()) {
+    if (session.endedAt) continue;
+    const version = Number(jsonRecord(session.adapterCapabilities)?.plan_notice_version ?? 0) || 0;
+    versions.set(session.hostId, Math.max(versions.get(session.hostId) ?? 0, version));
+  }
+  let ready = 0;
+  for (const version of versions.values()) if (version >= 1) ready++;
+  return { ready, outdated: versions.size - ready };
+}
+
+export function adminState(snapshot: OwnerStateSnapshot) {
+  const plans = snapshot.table('plans').all() as PlanHead[];
+  return {
+    enabled: plansEnabled(snapshot),
+    protocol_hosts: protocolHosts(snapshot),
+    open_plans: plans.filter((plan) => plan.state !== 'completed').length,
+  };
+}
+
+function projectOf(snapshot: OwnerStateSnapshot, projectId: number | null) {
+  if (projectId === null) return null;
+  const project = snapshot.table('coordProjects').get(projectId);
+  return { id: projectId, slug: project?.slug ?? null };
+}
+
+/** One list row; `view` is the live view, or the final snapshot's for a completed plan. */
+export function listRow(snapshot: OwnerStateSnapshot, view: PlanView, now = Date.now()) {
+  const plan = view.plan;
+  const coordinator = coordinatorView(snapshot, plan, now);
+  const attention = operatorAttention(plan, view.decisions, { connected: coordinator?.connected ?? false, takeover_open: coordinator?.takeover_open ?? false });
+  return {
+    id: plan.id,
+    slug: plan.slug,
+    title: plan.title,
+    state: plan.state,
+    outcome: plan.outcome,
+    revision: plan.revision,
+    project: projectOf(snapshot, plan.projectId),
+    current_step: currentStep(view)?.stepKey ?? null,
+    steps: stepCounts(view.steps),
+    operator_decisions: attention.decisions,
+    coordinator,
+    coordinator_connected: coordinator?.connected ?? false,
+    needs_operator: attention.decisions > 0 || attention.coordinator_lost,
+    coordinator_lost: attention.coordinator_lost,
+    created_at: plan.createdAt,
+    updated_at: plan.updatedAt,
+    completed_at: plan.completedAt,
+    archived_at: plan.archivedAt,
+  };
+}
+
+/**
+ * The list order (§8): plans that need the operator (answerable decisions)
+ * first, then lost coordinators, then most recent activity.
+ */
+export function sortRows<T extends { operator_decisions: number; coordinator_lost: boolean; updated_at: string; slug: string }>(rows: T[]): T[] {
+  return rows.sort(
+    (a, b) =>
+      Number(b.operator_decisions > 0) - Number(a.operator_decisions > 0) ||
+      Number(b.coordinator_lost) - Number(a.coordinator_lost) ||
+      b.updated_at.localeCompare(a.updated_at) ||
+      a.slug.localeCompare(b.slug),
+  );
+}
+
+export function listFilter(snapshot: OwnerStateSnapshot, query: z.infer<typeof adminListQuery>): (plan: PlanHead) => boolean {
+  let projectId: number | null | undefined;
+  if (query.project) {
+    const project = /^\d+$/.test(query.project) ? snapshot.table('coordProjects').get(Number(query.project)) : snapshot.table('coordProjects').by('slug', query.project.toLowerCase())[0];
+    projectId = project ? project.id : null;
+  }
+  const needle = query.q?.toLowerCase();
+  const archived = truthy(query.archived);
+  return (plan) =>
+    (query.state ? plan.state === query.state : true) &&
+    (archived || query.state ? true : !plan.archivedAt) &&
+    (projectId === undefined || (projectId !== null && plan.projectId === projectId)) &&
+    (!needle || plan.title.toLowerCase().includes(needle) || plan.slug.includes(needle));
+}
+
+/** The full detail, without tokens; `order` is the decrypted verbatim order. */
+export function detail(snapshot: OwnerStateSnapshot, view: PlanView, order: string | null, now = Date.now()) {
+  const plan = view.plan;
+  const blockers = plan.state === 'completed' ? null : planBlockers(view);
+  return {
+    plan: planSummary(plan),
+    list: listRow(snapshot, view, now),
+    brief: plan.state === 'completed' ? null : renderPlanBrief(view, { role: 'none' }),
+    base: {
+      title: plan.title,
+      slug: plan.slug,
+      project: projectOf(snapshot, plan.projectId),
+      card_ref: plan.cardRef,
+      requester: plan.requester,
+      order,
+      order_sha256: plan.orderSha256,
+      order_source: plan.orderSource,
+      repo: plan.repo,
+      host_ids: plan.hostIds,
+      rules: plan.rules,
+      created_by: plan.createdBy,
+      created_at: plan.createdAt,
+    },
+    start: plan.startState,
+    target: plan.target,
+    coordinator: coordinatorView(snapshot, plan, now),
+    steps: view.steps.map((step) => ({ ...stepView(step, view.handoffs), ready: isReady(step, view.steps, view.decisions), waiting_on: waitingOn(step, view.steps, view.decisions) })),
+    decisions: view.decisions.map(decisionView),
+    complaints: view.complaints.map((complaint) => complaintView(complaint, view.steps)),
+    ledger: view.ledger.map((entry) => ledgerView(entry, view.steps)),
+    handoffs: view.handoffs.map(handoffView),
+    journal_tail: plan.journalTail,
+    blockers,
+    complete_ready: blockers ? !hasBlockers(blockers) : null,
+    force_close: plan.forceClose,
+    report: (plan as unknown as { report?: unknown }).report ?? null,
+  };
+}
