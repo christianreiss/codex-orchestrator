@@ -495,8 +495,11 @@ export class SlopJobsService {
     if (mode !== 'quick' && mode !== 'full') throw new ValidationError('mode must be quick or full', { param: 'mode' });
     const clientMessageId = str(args, 'client_message_id').toLowerCase();
     if (!UUID_RE.test(clientMessageId)) throw new ValidationError('client_message_id must be a UUID');
+    waitSeconds(args, 0); // refuse a bad value before a run is recorded
     const clientKey = `${job.id}:${clientMessageId}`;
     const [prior] = await this.ctx.db.select().from(slopRuns).where(eq(slopRuns.clientKey, clientKey)).limit(1);
+    if (prior && prior.mode !== mode)
+      throw new ConflictError(`client_message_id already started a ${prior.mode} run`, 'slop_run_idempotency_conflict');
     if (prior) return this.runResponse(prior, waitSeconds(args, 0));
 
     const caller = mode === 'full' ? await this.advisorCaller() : null;
