@@ -4,6 +4,7 @@ binary signed release
 request POST /cron/check engine=codex wrapper_version=0.9.900
 request GET /wrapper/v2/config engine=codex
 request GET /signed/cxx
+other request POST /host/cxx-update/report
 --- continued
 argv codex --cron run --config <home>/.config/codex-orchestrator/cdx.json
 CODEX_WRAPPER_RESTARTED=1
@@ -39,6 +40,7 @@ request GET /wrapper/v2/config engine=codex
 request GET /signed/cxx
 request POST /cron/report engine=codex wrapper_version=0.9.900
 other request GET /skills engine=codex
+other request POST /host/cxx-update/report
 other request POST /sync/bootstrap engine=codex
 --- stderr
 time=<time> level=WARN msg="cron: wrapper update refused" err="cxx 0.9.901 was not installed, the current version stays: it cannot use the signed configuration of this host (Codex: unknown config field; Claude: unknown config field; Grok: unknown config field; Kimi Code: unknown config field)"

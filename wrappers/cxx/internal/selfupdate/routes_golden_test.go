@@ -326,12 +326,13 @@ func runRoute(t *testing.T, key configtest.Key, original []byte, hostname, engin
 	log := requests
 	if slices.Contains(command, "--execute") {
 		// A launch's update path ends with its probe, the login upload and
-		// the download; the launch and the maintenance it may start in the
+		// the download (and its phase reports); the launch and the maintenance it may start in the
 		// background follow.
 		for i, r := range log {
 			if strings.HasSuffix(r, " probe") {
 				end := i + 1
 				for end < len(log) && (strings.Fields(log[end])[1] == signedPath || strings.Fields(log[end])[1] == unsignedPath ||
+					strings.Fields(log[end])[1] == "/host/cxx-update/report" ||
 					strings.Contains(log[end], "/auth command=store")) {
 					end++
 				}

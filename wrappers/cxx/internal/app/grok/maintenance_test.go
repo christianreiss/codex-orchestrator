@@ -62,6 +62,9 @@ func TestMaintenanceOfferedWrapperUpdateUsesConfiguredLogger(t *testing.T) {
 			// Stop before filesystem installation/re-exec while exercising the
 			// real updater's logging and authenticated download path.
 			http.Error(w, "fixture artifact unavailable", http.StatusServiceUnavailable)
+		case "/host/cxx-update/report":
+			// The update's best-effort phase report; this fixture answers it like an older server.
+			http.NotFound(w, r)
 		default:
 			t.Errorf("unexpected maintenance request: %s", r.URL.Path)
 			w.WriteHeader(http.StatusNotFound)
