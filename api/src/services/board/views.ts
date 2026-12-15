@@ -10,20 +10,19 @@ import { boardColumns, type BoardRow, type BoardStateView, type CardRow, type Co
 import type { BoardActor } from './principal.js';
 import { cardAccess } from './access.js';
 import { permissionSummary } from './permissions.js';
-import { questionBlocks } from './questions/blocking.js';
+import { questionBlocks, questionWaitsFor } from './questions/blocking.js';
 import { boardTemplate } from './templates/index.js';
 import { unmetDependencies } from './templates/free.js';
 import { leasePolicy } from './leases.js';
 
-/** Open questions about the card that still wait, and who they wait for. */
+/** Open questions about the card that still wait, and who they wait for (pending recipients and decision assignees). */
 export function cardQuestionState(view: BoardStateView, cardId: string): { asking: boolean; waitingFor: string[] } {
   const waiting = new Set<string>();
   let asking = false;
   for (const question of view.table('boardQuestions').by('cardId', cardId)) {
     if (question.state !== 'open' || !questionBlocks(view, question)) continue;
     asking = true;
-    for (const recipient of view.table('boardQuestionRecipients').by('questionId', question.id))
-      if (recipient.status === 'pending') waiting.add(recipient.recipientId);
+    for (const id of questionWaitsFor(view, question)) waiting.add(id);
   }
   return { asking, waitingFor: [...waiting].sort() };
 }
