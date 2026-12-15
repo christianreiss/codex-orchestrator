@@ -41,7 +41,8 @@
   const waiting = $derived(inbox.data?.open_for_me ?? []);
   const decisions = $derived(inbox.data?.decisions_for_me ?? []);
   const answers = $derived(inbox.data?.new_answers ?? []);
-  const asked = $derived(inbox.data?.asked_by_me ?? []);
+  // A question with a new answer is shown once, under New answers.
+  const asked = $derived((inbox.data?.asked_by_me ?? []).filter((entry) => !answers.some((answer) => answer.question.id === entry.question.id)));
   const calm = $derived(inbox.isSuccess && !waiting.length && !decisions.length);
 </script>
 

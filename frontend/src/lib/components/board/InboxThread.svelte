@@ -66,7 +66,7 @@
 
 <div class="space-y-1">
   <p class="break-words text-body-sm text-muted-foreground">
-    <a class="inline-flex underline" href={cardLink}>{project}{#if entry.card} · #{entry.card.number} {entry.card.title}{/if}</a>
+    <a class="inline-flex underline" href={cardLink}>{entry.card ? `${project} · #${entry.card.number} ${entry.card.title}` : project}</a>
   </p>
   <QuestionThread
     {question}
