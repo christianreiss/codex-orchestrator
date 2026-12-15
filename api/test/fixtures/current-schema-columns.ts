@@ -334,5 +334,15 @@ export function currentSchemaColumns(): Map<string, Set<string>> {
   if (!/^CALL drop_retired_column\('chatty_sessions', 'summary_enc'\);/m.test(chattySummary))
     throw new Error('Migration 0198 Chatty summary inventory changed; cannot project the bootstrap schema');
   tables.get('chatty_sessions')!.delete('summary_enc');
+  // Migration 0210 creates the plan tables (card #2).
+  const plansSql = readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0210_plans.sql'), 'utf8');
+  const planTables = splitSqlStatements(plansSql).flatMap((statement) => {
+    const name = /^CREATE TABLE IF NOT EXISTS `([a-z_]+)`/i.exec(statement)?.[1];
+    if (!name) return [];
+    tables.set(name, new Set([...statement.matchAll(/^\s*`([^`]+)`\s+[a-z]/gm)].map((column) => column[1]!)));
+    return [name];
+  });
+  if (planTables.join() !== 'plans,plan_steps,plan_handoffs,plan_complaints,plan_decisions,plan_ledger_entries,plan_checks,plan_journal,plan_revisions')
+    throw new Error('Migration 0210 plan table inventory changed; cannot project the bootstrap schema');
   return tables;
 }

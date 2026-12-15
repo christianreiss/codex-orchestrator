@@ -168,6 +168,13 @@ export const OWNED_TABLE_EVENTS: Record<string, readonly string[]> = {
   chattyActions: ["chatty.changed"],
   feedbackItems: ["feedback.changed"],
   feedbackPipeline: ["feedback.changed"],
+  // Plans (card #2)
+  plans: ["plan.changed", "plans.changed"],
+  planSteps: ["plan.changed", "plans.changed"],
+  planHandoffs: ["plan.changed", "plans.changed"],
+  planComplaints: ["plan.changed", "plans.changed"],
+  planDecisions: ["plan.changed", "plans.changed"],
+  planLedgerEntries: ["plan.changed", "plans.changed"],
 };
 
 /** An unknown table refreshes every active query instead of leaving it stale. */
@@ -450,6 +457,9 @@ export const DEFAULT_INVALIDATIONS: WsInvalidationMap = {
     ["hosts", "insecure"],
   ],
   "insecure.domain.revoked": [["hosts"], ["hosts", "insecure"]],
+  // Plans (card #2): one plan's detail, and list membership.
+  "plan.changed": [["plans"], ["plan"]],
+  "plans.changed": [["plans"]],
 };
 
 /** WS event types whose payload contains a `slug` we use to scope invalidation. */

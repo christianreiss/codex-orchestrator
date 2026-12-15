@@ -298,6 +298,16 @@ describe('migrations against the test baseline', () => {
       'chatty_conversations',
       'provider_banked_resets',
       'provider_billing_orgs',
+      // 0210: plans (card #2).
+      'plans',
+      'plan_steps',
+      'plan_handoffs',
+      'plan_complaints',
+      'plan_decisions',
+      'plan_ledger_entries',
+      'plan_checks',
+      'plan_journal',
+      'plan_revisions',
     ]);
     expect(additions.filter((a) => a.column !== undefined).map((a) => `${a.table}.${a.column}`)).toEqual([
       'auth_payloads.generation',

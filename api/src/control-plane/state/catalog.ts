@@ -165,6 +165,17 @@ export const TABLE_POLICY = {
   slopJobs: 'cold',
   slopJobFiles: 'cold',
   slopRuns: 'cold',
+  // Plans (card #2): only open plans keep owned child rows; completion moves them
+  // into a cold `final` revision snapshot. Checks, journal and revisions are cold.
+  plans: 'owned',
+  planSteps: 'owned',
+  planHandoffs: 'owned',
+  planComplaints: 'owned',
+  planDecisions: 'owned',
+  planLedgerEntries: 'owned',
+  planChecks: 'cold',
+  planJournal: 'cold',
+  planRevisions: 'cold',
 } as const;
 
 type Tables = typeof schema;
