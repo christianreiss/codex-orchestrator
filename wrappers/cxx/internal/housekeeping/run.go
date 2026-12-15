@@ -556,7 +556,7 @@ func completeJournal(ctx context.Context, root, path string, j *journal, dbs []d
 	}
 	ids := map[string]bool{}
 	for _, id := range j.IDs {
-		if !uuidRE.MatchString(id) {
+		if !sessionIDRE(j.Engine).MatchString(id) {
 			return errors.New("invalid journal session id")
 		}
 		ids[id] = true
@@ -666,8 +666,13 @@ func removeEmptyParents(root, dir string) {
 		dir = filepath.Dir(dir)
 	}
 }
-func Pin(root, id string, enabled bool) error {
-	if !uuidRE.MatchString(id) {
+// Pin protects (or stops protecting) a native session of engine from
+// housekeeping. A Kimi session may be named by its UUID alone.
+func Pin(root, engine, id string, enabled bool) error {
+	if engine == "kimi" && uuidRE.MatchString(id) {
+		id = "session_" + id
+	}
+	if !sessionIDRE(engine).MatchString(id) {
 		return fmt.Errorf("invalid native session UUID")
 	}
 	if err := ensureRealDir(root, filepath.Join(root, ".cxx-housekeeping")); err != nil {

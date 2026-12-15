@@ -18,6 +18,9 @@ const idOld = "11111111-1111-4111-8111-111111111111"
 const idKeep = "22222222-2222-4222-8222-222222222222"
 const idChild = "33333333-3333-4333-8333-333333333333"
 
+// Kimi Code names its sessions session_<UUID>.
+const kimiOld, kimiKeep = "session_" + idOld, "session_" + idKeep
+
 type fakeServer struct {
 	p                               Protection
 	reserveErr, releaseErr          error
@@ -97,18 +100,18 @@ func TestThreeEngineBundlesAndIndexes(t *testing.T) {
 				_ = fileAt(t, root, "projects/project/memory/MEMORY.md", 40)
 				_ = writeJSON(filepath.Join(root, "projects/project/sessions-index.json"), map[string]any{"version": 1, "entries": []any{map[string]any{"sessionId": idOld}, map[string]any{"sessionId": idKeep}}})
 			case "kimi":
-				old = fileAt(t, root, "sessions/project/"+idOld+"/agents/main/wire.jsonl", 40)
-				keep = fileAt(t, root, "sessions/project/"+idKeep+"/agents/main/wire.jsonl", 1)
+				old = fileAt(t, root, "sessions/project/"+kimiOld+"/agents/main/wire.jsonl", 40)
+				keep = fileAt(t, root, "sessions/project/"+kimiKeep+"/agents/main/wire.jsonl", 1)
 				for _, v := range []struct {
 					id  string
 					age int
-				}{{idOld, 40}, {idKeep, 1}} {
+				}{{kimiOld, 40}, {kimiKeep, 1}} {
 					path := fileAt(t, root, "sessions/project/"+v.id+"/state.json", v.age)
 					_ = os.WriteFile(path, []byte(`{"id":"`+v.id+`","version":2}`), 0600)
 					mt := time.Now().Add(-time.Duration(v.age) * 24 * time.Hour)
 					_ = os.Chtimes(path, mt, mt)
 				}
-				_ = os.WriteFile(filepath.Join(root, "session_index.jsonl"), []byte(`{"sessionId":"`+idOld+`"}`+"\n"+`{"sessionId":"`+idKeep+`"}`+"\n"), 0600)
+				_ = os.WriteFile(filepath.Join(root, "session_index.jsonl"), []byte(`{"sessionId":"`+kimiOld+`"}`+"\n"+`{"sessionId":"`+kimiKeep+`"}`+"\n"), 0600)
 
 			case "grok":
 				old = fileAt(t, root, "sessions/project/"+idOld+"/events.jsonl", 40)
@@ -154,7 +157,7 @@ func TestFleetBindingAndPins(t *testing.T) {
 	}
 	exists(t, old, true)
 	f.p.IDs = nil
-	if err = Pin(root, idOld, true); err != nil {
+	if err = Pin(root, "codex", idOld, true); err != nil {
 		t.Fatal(err)
 	}
 	r, err = Run(context.Background(), opts(root, "codex", f))

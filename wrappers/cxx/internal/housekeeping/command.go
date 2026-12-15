@@ -265,7 +265,7 @@ func Command(args []string, selected string, stdout, stderr io.Writer) int {
 		}
 		root, err := sessionguard.Root(engine)
 		if err == nil {
-			err = Pin(root, id, action == "pin")
+			err = Pin(root, engine, id, action == "pin")
 		}
 		if err != nil {
 			fmt.Fprintln(stderr, "housekeeping:", err)

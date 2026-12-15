@@ -16,6 +16,21 @@ import (
 
 var uuidRE = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
+// kimiSessionRE matches a Kimi Code session id. Kimi Code names a session
+// session_<UUID> (createSessionId in 2.10) and uses that id unchanged for its
+// directory, the id in its state.json, session_index.jsonl and resume. A
+// session migrated from kimi-cli or imported from another engine is named
+// ses_<…>; housekeeping leaves those alone.
+var kimiSessionRE = regexp.MustCompile(`^session_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+
+// sessionIDRE is the native session id of engine, as scan reports it.
+func sessionIDRE(engine string) *regexp.Regexp {
+	if engine == "kimi" {
+		return kimiSessionRE
+	}
+	return uuidRE
+}
+
 // rolloutRE matches a Codex transcript. Codex compresses the transcript of an
 // idle session to .jsonl.zst, keeps its modification time and still resumes it.
 var rolloutRE = regexp.MustCompile(`^rollout-.*-([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\.jsonl(?:\.zst)?$`)
@@ -364,7 +379,7 @@ func scan(root, engine string) ([]session, error) {
 				return nil, err
 			}
 			for _, d := range dirs {
-				if !d.IsDir() || !uuidRE.MatchString(d.Name()) {
+				if !d.IsDir() || !kimiSessionRE.MatchString(d.Name()) {
 					continue
 				}
 				path := filepath.Join(base, d.Name())
@@ -393,7 +408,7 @@ func scan(root, engine string) ([]session, error) {
 					if json.Unmarshal(raw, &meta) != nil || meta.ID != item.ID || meta.Version != 2 {
 						return nil, errors.New("unsupported Kimi session state")
 					}
-					if meta.Custom.Parent != "" && !uuidRE.MatchString(meta.Custom.Parent) {
+					if meta.Custom.Parent != "" && !kimiSessionRE.MatchString(meta.Custom.Parent) {
 						return nil, errors.New("invalid Kimi parent session")
 					}
 					item.Parent = meta.Custom.Parent
