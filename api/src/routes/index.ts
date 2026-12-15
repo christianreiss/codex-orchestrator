@@ -11,6 +11,7 @@ import { registerRtkRoutes } from './rtk.js';
 import { registerHousekeepingRoutes } from './session-housekeeping.js';
 import { registerServerRetentionRoutes } from './server-retention.js';
 import { registerEngineDestroyRoutes } from './engine-destroy.js';
+import { registerCxxUpdateRoutes } from './cxx-update.js';
 import { registerAdminChattyRoutes } from './admin/chatty/index.js';
 import { registerHostDaemonRoutes } from './host-daemon.js';
 import type { FastifyInstance } from 'fastify';
@@ -85,6 +86,7 @@ export async function registerAllRoutes(app: FastifyInstance, ctx: RouteContext)
   await registerSpeechInputRoutes(app, ctx);
   await registerServerRetentionRoutes(app, ctx);
   await registerEngineDestroyRoutes(app, ctx);
+  await registerCxxUpdateRoutes(app, ctx);
   await registerHostDaemonRoutes(app, ctx);
   await registerHostSpawnRoutes(app, ctx);
   await registerCompanionRoutes(app, ctx);

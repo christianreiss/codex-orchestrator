@@ -4,6 +4,7 @@
   import { resolve } from "$app/paths";
   import Server from "@lucide/svelte/icons/server";
   import Plus from "@lucide/svelte/icons/plus";
+  import HostUpdateSteps from "./HostUpdateSteps.svelte";
   import { DataTable, StateBlock, HostName } from "#lib/components/page/index.ts";
   import * as Table from "#lib/components/ui/table/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
@@ -145,6 +146,7 @@
           <CopyButton value={host.fqdn} variant="ghost" size="icon" class="h-7 w-7 shrink-0" aria-label={`Copy FQDN ${host.fqdn}`} toastMessage="FQDN copied" />
         </span>
         <span class="block truncate font-mono text-caption text-muted-foreground">{host.ip4 ?? host.ip6 ?? "no address"}</span>
+        <HostUpdateSteps compact update={host.cxx_update} host={host.fqdn} />
       </Table.Cell>
       <Table.Cell>
         <span class="inline-flex flex-wrap items-center gap-1.5">
@@ -193,6 +195,7 @@
                     <CopyButton value={host.fqdn} variant="ghost" size="icon" class="h-7 w-7 shrink-0 pointer-coarse:-my-2 pointer-coarse:size-11" aria-label={`Copy FQDN ${host.fqdn}`} toastMessage="FQDN copied" />
                   </span>
                   <span class="block truncate font-mono text-caption text-muted-foreground">{host.ip4 ?? host.ip6 ?? "no address"}</span>
+                  <HostUpdateSteps compact update={host.cxx_update} host={host.fqdn} />
                 </div>
                 <StatusPill tone={STATUS[kind].tone} label={STATUS[kind].label} />
               </div>

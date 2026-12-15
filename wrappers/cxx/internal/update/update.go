@@ -37,6 +37,9 @@ const (
 	maxBinarySize   = 500 * 1024 * 1024
 )
 
+// executable names the running binary; a test points it at a file of its own.
+var executable = os.Executable
+
 // signedTarget is the release cfg names. Version, digest and address come from
 // the signed configuration only, never from an unsigned answer of the server.
 func signedTarget(cfg *config.Config) (binaryURL, expectedSHA, version string, err error) {
@@ -68,7 +71,7 @@ func Install(ctx context.Context, cfg *config.Config, logger *slog.Logger) (resu
 	if err != nil {
 		return "", err
 	}
-	exe, err := os.Executable()
+	exe, err := executable()
 	if err != nil {
 		return "", fmt.Errorf("resolve self path: %w", err)
 	}
@@ -79,6 +82,11 @@ func Install(ctx context.Context, cfg *config.Config, logger *slog.Logger) (resu
 	if VerifyChecksum(dest, expectedSHA) == nil {
 		return dest, nil
 	}
+	// Best-effort steps for the console: never an error, never a reason to stop.
+	progress := newReporter(cfg, targetVersion)
+	progress.phase(ctx, PhaseStarted)
+	// Registered first, so it runs last and reports the error as the caller reads it.
+	defer func() { progress.failed(ctx, retErr) }()
 	ctx, releaseSpace, err := installspace.Lock(ctx)
 	if err != nil {
 		return "", err
@@ -90,15 +98,18 @@ func Install(ctx context.Context, cfg *config.Config, logger *slog.Logger) (resu
 	// The communicator updater prefetches the verified artifact while agents
 	// run; applying it later is then a local swap.
 	if staged, err := StagedPath(expectedSHA); err == nil && VerifyChecksum(staged, expectedSHA) == nil {
+		progress.phase(ctx, PhaseDownloaded)
 		binary, err := selfCheck(ctx, staged, cfg)
 		if err != nil && !errors.Is(err, fs.ErrPermission) {
 			return "", err
 		}
 		// A noexec staging directory falls back to a download elsewhere.
 		if err == nil {
+			progress.phase(ctx, PhaseVerified)
 			if err := swap(ctx, binary, dest, expectedSHA); err != nil {
 				return "", err
 			}
+			progress.phase(ctx, PhaseSwapped)
 			logger.Info("cxx update complete from staged artifact", "version", targetVersion, "path", dest)
 			return dest, nil
 		}
@@ -135,6 +146,7 @@ func Install(ctx context.Context, cfg *config.Config, logger *slog.Logger) (resu
 	if err := tmp.Close(); err != nil {
 		return "", err
 	}
+	progress.phase(ctx, PhaseDownloaded)
 	updateprogress.Emit(ctx, updateprogress.Event{Phase: "verifying"})
 	if err := VerifyChecksum(tmpPath, expectedSHA); err != nil {
 		return "", err
@@ -145,9 +157,11 @@ func Install(ctx context.Context, cfg *config.Config, logger *slog.Logger) (resu
 		return "", err
 	}
 	// verifyStagedExecutable ran the self-check on checkedPath.
+	progress.phase(ctx, PhaseVerified)
 	if err := swap(ctx, checkedBinary{checkedPath}, dest, expectedSHA); err != nil {
 		return "", err
 	}
+	progress.phase(ctx, PhaseSwapped)
 	logger.Info("cxx update complete", "version", targetVersion, "path", dest)
 	return dest, nil
 }

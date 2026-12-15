@@ -57,7 +57,8 @@ func TestDownloadWireGolden(t *testing.T) {
 		defer mu.Unlock()
 		var headers []string
 		for name, values := range r.Header {
-			if name == "Accept-Encoding" {
+			// The length of a failure report holds the server's random port.
+			if name == "Accept-Encoding" || name == "Content-Length" {
 				continue
 			}
 			headers = append(headers, name+": "+strings.Join(values, ","))

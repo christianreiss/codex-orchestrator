@@ -800,7 +800,7 @@ whether that stdout enters Kimi's context has not been verified on a live sessio
 | `sync` / `auth-sync` | Sync signed config, instructions and native Skills. |
 | `status` | Report installation, API and auth readiness. |
 | `doctor` | Diagnose config, binary, runtime and auth readiness. |
-| `update` | Update shared cxx and the pinned verified Kimi binary, then sync. |
+| `update` | Update shared cxx and the pinned verified Kimi binary, then sync. Every self-update also reports its phases (`started`, `downloaded`, `verified`, `swapped`, or `failed` with a reason) to `POST /host/cxx-update/report`, best effort: a report that cannot be delivered never delays or fails the update, and builds before this change send none (the console shows its Update steps only for hosts that report). |
 | `cron` | Shared host maintenance schedule. |
 | `uninstall` | Remove managed Kimi content (skills, owned config keys, the memory reminder, an unedited `AGENTS.md`; [what stays](USAGE.md#uninstall--decommission-a-host)) and the installation with session fencing. A missing private installation counts as removed. An active private executable, held installer lock, redirected store path or filesystem error is reported. |
 | `login` | Dedicated throwaway device login and canonical server seed. |

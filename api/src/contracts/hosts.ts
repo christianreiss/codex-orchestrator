@@ -100,6 +100,7 @@ export interface HostRowCommon<Time = string> extends HostPresence {
 
 /** One row of `GET /admin/hosts`. */
 export interface HostListRow<Time = string> extends HostRowCommon<Time> {
+  cxx_update: CxxUpdateView | null;
   engine_readiness: Record<Engine, HostEngineReadiness>;
   insecure_grace_until: Time | null;
   insecure_window_minutes: number | null;
@@ -112,8 +113,34 @@ export interface HostsListResponse {
   hosts: HostListRow[];
 }
 
+/** The phases a host's cxx reports of its self-update, in order. `running` is read, not reported. */
+export type CxxUpdatePhase = 'started' | 'downloaded' | 'verified' | 'swapped';
+export type CxxUpdateStatus = CxxUpdatePhase | 'running' | 'failed';
+
+/**
+ * A host's latest cxx self-update attempt (`cxx_update` of the list and detail rows), from the
+ * phases its cxx reported to `POST /host/cxx-update/report`. Absent or null for a host whose cxx
+ * has never reported one; the console then shows no steps.
+ */
+export interface CxxUpdateView {
+  attempt_id: string;
+  target_version: string;
+  from_version: string | null;
+  status: CxxUpdateStatus;
+  /** When the server received each phase; null = not reported. `running` has no time of its own. */
+  reached: Record<CxxUpdatePhase, string | null>;
+  /** The last phase reached before a failure. */
+  failed_after: CxxUpdatePhase | null;
+  reason: string | null;
+  started_at: string;
+  updated_at: string;
+  /** An unfinished attempt silent for 30 minutes. */
+  stalled: boolean;
+}
+
 /** `host` of `GET /admin/hosts/:id/detail`. */
 export interface HostDetailRow<Time = string> extends HostRowCommon<Time> {
+  cxx_update: CxxUpdateView | null;
   /** Same rules and cached targets as the list row's `engine_readiness`. */
   engine_readiness: Record<Engine, HostEngineReadiness>;
   claude_reasoning_effort_override: string | null;

@@ -8,6 +8,7 @@
   import { hostDetailVerdict } from "#lib/components/hosts/hosts-verdict.ts";
   import { accessDenied } from "#lib/api/access-denied.ts";
   import { actionableRequests } from "#lib/components/hosts/access-requests.ts";
+  import HostUpdateSteps from "#lib/components/hosts/HostUpdateSteps.svelte";
   import HostStatusStrip from "#lib/components/hosts/detail/HostStatusStrip.svelte";
   import SettingsDisclosure from "#lib/components/hosts/detail/SettingsDisclosure.svelte";
   import AccessSection from "#lib/components/hosts/detail/AccessSection.svelte";
@@ -77,7 +78,7 @@
     {#snippet actions()}
       <InstallCommand bind:this={installer} {id} fqdn={host.fqdn} curlInsecure={host.curl_insecure} {host} />
     {/snippet}
-    {#snippet subheader()}<HostStatusStrip {host} {now} /><HostRemovalNotice {host} {id} {now} />{/snippet}
+    {#snippet subheader()}<HostStatusStrip {host} {now} /><HostUpdateSteps update={host.cxx_update} host={host.fqdn} /><HostRemovalNotice {host} {id} {now} />{/snippet}
 
     <HostAttention {items} onInstall={() => void installer?.mint()} />
     <!-- Every setting is folded under one summary that names the values; a deep link inside opens it. -->

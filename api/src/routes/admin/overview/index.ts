@@ -32,6 +32,7 @@ import { makeAdminEventsWriter } from '../../../services/admin-events-writer.js'
 import { InsecureWindowAdminService } from '../../../services/insecure-window-admin.js';
 import { createVersionSnapshotService } from '../../../services/version-snapshot.js';
 import { hostEngineReadiness } from '../../../services/host-engine-readiness.js';
+import { hostCxxUpdateView } from '../../../services/cxx-update.js';
 import { ClientVersionsService, isClientVersionStale } from '../../../services/client-versions.js';
 import { ChatGptUsageService, chatGptWindowSummary, normalizeChatGptUsageSnapshot } from '../../../services/chatgpt-usage.js';
 import { DashboardStatsService } from '../../../services/dashboard-stats.js';
@@ -435,6 +436,7 @@ kimi_version_stale: isClientVersionStale(kimiAvailable?.fetched_at),
         const auth = hostAuthSummary(h, canonicalDigests);
         return {
           engine_readiness: hostEngineReadiness(h, targets),
+          cxx_update: hostCxxUpdateView((name) => ownedSnapshot().setting(name), h),
           id: Number(h.id),
           fqdn: h.fqdn,
           status: h.status,
@@ -613,6 +615,7 @@ kimi_recent_digests: [],
         claude_client_version_override: h.claudeClientVersionOverride,
         agents_document_id_override: h.agentsDocumentIdOverride,
         engine_readiness: hostEngineReadiness(h, readinessTargets),
+        cxx_update: hostCxxUpdateView((name) => ownedSnapshot().setting(name), h),
         auto_update_override: h.autoUpdateOverride === null ? null : h.autoUpdateOverride === 1,
         insecure_window_minutes: h.insecureWindowMinutes,
         effective_auto_update_enabled:

@@ -4,6 +4,7 @@ binary signed release
 request POST /cron/check engine=kimi wrapper_version=0.9.900
 request GET /wrapper/v2/config engine=kimi
 request GET /signed/cxx
+other request POST /host/cxx-update/report
 --- continued
 argv kimi cron run
 CODEX_WRAPPER_RESTARTED=<unset>
@@ -38,6 +39,7 @@ request POST /cron/check engine=kimi wrapper_version=0.9.900
 request GET /wrapper/v2/config engine=kimi
 request GET /signed/cxx
 request POST /cron/report engine=kimi wrapper_version=0.9.900
+other request POST /host/cxx-update/report
 other request POST /sync/bootstrap engine=kimi
 --- stdout
 cron: Kimi version unchanged (wrapper 0.9.900, kimi 9.9.9, no updates, reported=true)
@@ -80,6 +82,7 @@ binary signed release
 request POST /cron/check engine=kimi wrapper_version=0.9.900
 request GET /wrapper/v2/config engine=kimi
 request GET /signed/cxx
+other request POST /host/cxx-update/report
 --- continued
 argv kimi cron run
 CODEX_WRAPPER_RESTARTED=<unset>
@@ -104,6 +107,7 @@ binary signed release
 request POST /cron/check engine=kimi wrapper_version=0.9.900
 request GET /wrapper/v2/config engine=kimi
 request GET /signed/cxx
+other request POST /host/cxx-update/report
 --- continued
 argv kimi cron run
 CODEX_WRAPPER_RESTARTED=<unset>

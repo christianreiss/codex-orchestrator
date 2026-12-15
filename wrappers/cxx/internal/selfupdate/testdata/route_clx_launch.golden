@@ -4,6 +4,7 @@ binary signed release
 request GET /wrapper/v2/config engine=claude
 request POST /cron/check engine=claude wrapper_version=0.9.900 probe
 request GET /signed/cxx
+other request POST /host/cxx-update/report
 --- continued
 argv claude --execute hello
 CODEX_WRAPPER_RESTARTED=<unset>
@@ -35,6 +36,7 @@ binary unchanged
 request GET /wrapper/v2/config engine=claude
 request POST /cron/check engine=claude wrapper_version=0.9.900 probe
 request GET /signed/cxx
+other request POST /host/cxx-update/report
 --- stderr
 Updating cxx from 0.9.900 to 0.9.901 before startup…
 cxx startup update: The offered cxx release was refused, so the current version stays
@@ -87,6 +89,7 @@ binary signed release
 request GET /wrapper/v2/config engine=claude
 request POST /cron/check engine=claude wrapper_version=0.9.900 probe
 request GET /signed/cxx
+other request POST /host/cxx-update/report
 --- continued
 argv claude --execute hello
 CODEX_WRAPPER_RESTARTED=1
