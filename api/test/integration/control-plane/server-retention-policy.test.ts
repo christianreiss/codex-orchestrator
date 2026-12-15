@@ -74,7 +74,7 @@ describe.skipIf(!config)('retention policy on MySQL', () => {
     };
     try {
       // Boot creates the server's own hosts before this runs.
-      expect(await firstBoot(tx => tx.insert(schema.hosts).values(host('advisor')))).toEqual({ audit_days: 14, history_hours: 36, quota_days: 7, armed: true });
+      expect(await firstBoot(tx => tx.insert(schema.hosts).values(host('advisor')))).toEqual({ audit_days: 14, history_hours: 36, quota_days: 7, plan_days: null, armed: true });
       expect(await firstBoot(tx => tx.insert(schema.hosts).values(host(null)))).toMatchObject({ armed: false });
       expect(await firstBoot(tx => tx.insert(schema.adminUsers).values({ name: 'Owner', username: randomUUID(), email: `${randomUUID()}@test.invalid`, passwordHash: 'unused', accessLevel: 'owner', createdAt: at, updatedAt: at }))).toMatchObject({ armed: false });
       expect(await firstBoot(async () => undefined, DEFAULT_SERVER_RETENTION)).toEqual(DEFAULT_SERVER_RETENTION);

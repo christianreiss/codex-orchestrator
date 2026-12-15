@@ -35,7 +35,7 @@ export function retentionStatus(db: Database) {
     policy,
     revision: retentionRevision(policy),
     observed_at: new Date().toISOString(),
-    limits: { audit_days: [1, 3650], history_hours: [1, 87600], quota_days: [1, 3650] },
+    limits: { audit_days: [1, 3650], history_hours: [1, 87600], quota_days: [1, 3650], plan_days: [1, 3650] },
     fixed: {
       receipt_result_days: RECEIPT_RESULT_DAYS,
       receipt_record_days: RECEIPT_RECORD_DAYS,

@@ -5,18 +5,18 @@ import { ownerWorkerFixture } from '../../helpers/owner-worker.js';
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
 
-it('looks for old transfers and Git records ten minutes after boot, then once a day', async () => {
+it('looks for old transfers, Git records and finished plans ten minutes after boot, then once a day', async () => {
   const f = await ownerWorkerFixture(), execute = vi.mocked(f.runtime.execute);
   const kinds = () => execute.mock.calls.map(([command]) => command.kind).sort();
   startAgedRecordsWorker(f.app, f.db);
   await vi.advanceTimersByTimeAsync(9 * 60_000);
   expect(kinds()).toEqual([]);
   await vi.advanceTimersByTimeAsync(2 * 60_000);
-  expect(kinds()).toEqual(['retention.git', 'retention.transfers']);
+  expect(kinds()).toEqual(['retention.git', 'retention.plans', 'retention.transfers']);
   await vi.advanceTimersByTimeAsync(23 * 3_600_000);
-  expect(kinds()).toHaveLength(2);
+  expect(kinds()).toHaveLength(3);
   await vi.advanceTimersByTimeAsync(2 * 3_600_000);
-  expect(kinds()).toEqual(['retention.git', 'retention.git', 'retention.transfers', 'retention.transfers']);
+  expect(kinds()).toEqual(['retention.git', 'retention.git', 'retention.plans', 'retention.plans', 'retention.transfers', 'retention.transfers']);
   expect(f.error).not.toHaveBeenCalled();
   await f.close();
 });

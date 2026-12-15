@@ -248,8 +248,8 @@ export function fixture(pathname: string): Record<string, unknown> {
       engines: Object.fromEntries(["codex", "claude", "grok", "kimi"].map((engine) => [engine, { enabled: true, global: true, override: null, supported: engine !== "kimi" }])),
     };
     case "/admin/server-retention": return {
-      policy:{audit_days:14,history_hours:24,quota_days:7,armed:true}, revision:"retention-fixture-v1", observed_at:"2026-10-24T20:00:00Z",run:null,obligations:[],
-      limits:{audit_days:[1,3650],history_hours:[1,87600],quota_days:[1,3650]},
+      policy:{audit_days:14,history_hours:24,quota_days:7,plan_days:null,armed:true}, revision:"retention-fixture-v1", observed_at:"2026-10-24T20:00:00Z",run:null,obligations:[],
+      limits:{audit_days:[1,3650],history_hours:[1,87600],quota_days:[1,3650],plan_days:[1,3650]},
       fixed:{receipt_result_days:14,receipt_record_days:180,internal_receipt_days:7,transfer_days:90,git_days:90,docker_max_files:3,docker_file_mb:10,docker_age_limit:false},
     };
     case "/admin/api/state": return { disabled: false };

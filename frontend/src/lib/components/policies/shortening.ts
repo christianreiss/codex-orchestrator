@@ -17,7 +17,7 @@ export function housekeepingNarrows(saved: HousekeepingRule, next: HousekeepingR
   return !saved.enabled || next.retention_days < saved.retention_days || next.max_bytes < saved.max_bytes || next.min_age_days < saved.min_age_days;
 }
 
-export type RetentionPolicy = { audit_days: number; history_hours: number; quota_days: number; armed: boolean };
+export type RetentionPolicy = { audit_days: number; history_hours: number; quota_days: number; plan_days?: number | null; armed: boolean };
 export type RetentionFamily = "auditlogs" | "adminaudit" | "quota" | "receipts" | "portal" | "conversations";
 
 /** Which field governs which family (`api/src/services/server-retention/cold.ts`, `ram.ts`). */

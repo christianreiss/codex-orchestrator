@@ -7771,7 +7771,10 @@ receipt (`receipt_result_days`, `receipt_record_days`, `internal_receipt_days`),
 Git Director records leave after 90 days whether or not `armed` is set. Policy writes use
 `POST /admin/server-retention` (`settings.manage`), with `{policy,expected_revision}`.
 Allowed policy fields are `audit_days` and `quota_days` (integers 1–3650),
-`history_hours` (1–87600), and `armed` (boolean). A stale revision returns 409
+`history_hours` (1–87600), `plan_days` (`null`, the default and what a policy stored before it
+exists reads as, or an integer 1–3650: whole finished plans are deleted that many days after
+completion, independent of `armed`, audited as `plan.retention_deleted`; limits list it), and
+`armed` (boolean). A stale revision returns 409
 `retention_policy_changed`. A new installation starts with `armed: true`; an existing
 one without a stored policy starts with `armed: false` until an operator turns it on.
 Lifecycle cleanup runs either way. The first exclusive bootstrap preserves

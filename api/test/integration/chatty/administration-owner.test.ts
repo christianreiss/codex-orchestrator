@@ -318,7 +318,7 @@ describe.skipIf(!config)('Chatty administration owner on real MySQL', () => {
               await db.select().from(schema.versions).where(eq(schema.versions.name, RETENTION_POLICY_KEY))
             )[0]!.version!,
           ),
-        ).toEqual(policy);
+        ).toEqual({ ...policy, plan_days: null });
         const retentionRequest = randomUUID();
         await execute('server_retention_run', {
           client_request_id: retentionRequest,
