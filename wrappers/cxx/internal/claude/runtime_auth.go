@@ -617,7 +617,11 @@ func injectRuntimeAuthSettings(args []string, settingsPath string) []string {
 }
 
 // NativeSubcommandIndex identifies a real root command, respecting option values.
+// In print mode Claude Code has no commands (nativePrintMode).
 func NativeSubcommandIndex(args []string) (int, bool) {
+	if nativePrintMode(args) {
+		return 0, false
+	}
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		if arg == "--" {
@@ -632,6 +636,26 @@ func NativeSubcommandIndex(args []string) (int, bool) {
 		i = NativeOptionValueEnd(args, i)
 	}
 	return 0, false
+}
+
+// nativePrintMode reports whether Claude Code parses args without registering
+// its commands, so that every word is part of the prompt: `claude -p login`
+// sends "login" to the model. Claude Code takes that shortcut when -p or
+// --print stands anywhere before "--" as an option of its own (not as another
+// option's value), unless an argument is a cc:// or cc+unix:// connect URL
+// (2.1.263 through 2.1.346).
+func nativePrintMode(args []string) bool {
+	print, connect := false, false
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" {
+			break
+		}
+		print = print || arg == "-p" || arg == "--print"
+		connect = connect || strings.HasPrefix(arg, "cc://") || strings.HasPrefix(arg, "cc+unix://")
+		i = NativeOptionValueEnd(args, i)
+	}
+	return print && !connect
 }
 
 func literalSeparatorIndex(args []string) int {
