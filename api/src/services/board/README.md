@@ -19,7 +19,9 @@ structured errors. Nothing calls it yet; transports arrive with P5.
 | `feed.ts` | `stageBoardEvent`, cursors, `changesSince`, card history |
 | `views.ts`, `search.ts`, `members.ts` | read models |
 | `templates/` | `free` (P2); `evidence` registers in `templates/index.ts` (P3) |
-| `questions/blocking.ts` | subject kinds, resolution hooks, the `StageQuestionAsk` shape (P4 implements) |
+| `questions/blocking.ts` | the blocking rule, subject kinds, resolution hooks, the notice seam, handling point types |
+| `questions/ask.ts` | ask (also `stageQuestionAsk` inside another module's command), answer, group answer, follow-up, close or decide, edit, views |
+| `questions/handling.ts`, `questions/inbox.ts` | answer handling and decision points; the inbox, read markers and the Needs-you count |
 | `import-coco.ts` | the repeatable import of the 1.0 boards (`coco_v1`): preview, execute, boot import, failure record |
 | `export.ts` | the full export (`orchestrator-board-export/1`, gzip JSON under `<DATA_ROOT>/board-exports`), listing, download lookup and audit, expiry and orphan sweep |
 | `ops/` | the operation registry: one definition per op for MCP, console and dry-run |
