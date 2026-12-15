@@ -184,9 +184,6 @@ func (r *run) destroy(ctx context.Context, engine string) {
 		r.tree(filepath.Join(home, ".cgx"))
 		r.glob(filepath.Join(tmp, "cgx-runtime-*"))
 		r.glob(filepath.Join(tmp, "cgx-login-*"))
-		for _, rc := range []string{".bashrc", ".zshrc"} {
-			r.stripAlias(filepath.Join(home, rc))
-		}
 	case config.EngineKimi:
 		kimiHome := r.opt.Getenv("KIMI_CODE_HOME")
 		if kimiHome == "" {
@@ -196,9 +193,6 @@ func (r *run) destroy(ctx context.Context, engine string) {
 		r.tree(filepath.Join(home, ".ckx"))
 		r.glob(filepath.Join(tmp, "ckx-runtime-*"))
 		r.glob(filepath.Join(tmp, "ckx-login-*"))
-		for _, rc := range []string{".bashrc", ".zshrc"} {
-			r.stripKimiAlias(filepath.Join(home, rc))
-		}
 	case config.EngineClaude:
 		r.stripManagedMCP(filepath.Join(home, ".claude.json"), filepath.Join(home, ".clx", "state", "managed-mcp.json"))
 		r.tree(filepath.Join(home, ".claude"))
@@ -223,6 +217,9 @@ func (r *run) destroy(ctx context.Context, engine string) {
 		r.tree(filepath.Join(cfgDir, "cdx-code-mode-host-state"))
 		r.npm(ctx, "@openai/codex")
 		r.npm(ctx, "codex-cli")
+	}
+	for _, rc := range []string{".bashrc", ".zshrc"} {
+		r.stripAlias(filepath.Join(home, rc), engine)
 	}
 	r.launcherLinks()
 }
@@ -297,9 +294,23 @@ func defaultNPMUninstall(ctx context.Context, pkg string) error {
 	return nil
 }
 
-// stripAlias removes the `alias grok='cgx'` line and its "# Added by cgx"
-// comment from a shell rc file, leaving everything else byte-for-byte.
-func (r *run) stripAlias(path string) {
+// shellAliases names the rc-file line each engine's wrapper appends
+// (`<native> aliases.go`) and the comment written above it.
+var shellAliases = map[string][2]string{
+	config.EngineCodex:  {"alias codex='cdx'", "# Added by cdx"},
+	config.EngineClaude: {"alias claude='clx'", "# Added by clx"},
+	config.EngineGrok:   {"alias grok='cgx'", "# Added by cgx"},
+	config.EngineKimi:   {"alias kimi='ckx'", "# Added by ckx"},
+}
+
+// stripAlias removes the engine's `alias <native>='<wrapper>'` line and its
+// "# Added by <wrapper>" comment from a shell rc file, leaving everything else
+// byte-for-byte.
+func (r *run) stripAlias(path, engine string) {
+	alias, ok := shellAliases[engine]
+	if !ok {
+		return
+	}
 	b, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return
@@ -313,7 +324,7 @@ func (r *run) stripAlias(path string) {
 	changed := false
 	for _, line := range lines {
 		t := strings.TrimSpace(line)
-		if t == "alias grok='cgx'" || t == "# Added by cgx" {
+		if t == alias[0] || t == alias[1] {
 			changed = true
 			continue
 		}
@@ -331,7 +342,7 @@ func (r *run) stripAlias(path string) {
 		r.residue(path, err)
 		return
 	}
-	r.res.Removed = append(r.res.Removed, path+" (grok alias lines)")
+	r.res.Removed = append(r.res.Removed, path+" ("+engine+" alias lines)")
 }
 
 // stripManagedMCP drops the fleet-managed mcpServers recorded in the sidecar
@@ -393,8 +404,9 @@ func (r *run) stripManagedMCP(claudeJSON, sidecar string) {
 // does not count as done, so a host that completed a request before a
 // cleanup step was added runs the (idempotent) routine once more and
 // reports again. Raise it whenever Run starts removing something new.
-// 1: unversioned markers; 2: launcher links into removed trees.
-const Routine = 2
+// 1: unversioned markers; 2: launcher links into removed trees; 3: the shell
+// alias lines of Codex and Claude (only Grok and Kimi had them stripped).
+const Routine = 3
 
 func markerPath(home, engine string) string {
 	return filepath.Join(home, ".cxx", "state", "engine-destroy-"+engine+".json")
@@ -425,41 +437,6 @@ func MarkDone(home, engine, requestID string) error {
 		Routine   int    `json:"routine"`
 	}{requestID, Routine})
 	return os.WriteFile(p, b, 0o600)
-}
-
-func (r *run) stripKimiAlias(path string) {
-	b, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return
-	}
-	if err != nil {
-		r.residue(path, err)
-		return
-	}
-	lines := strings.Split(string(b), "\n")
-	out := make([]string, 0, len(lines))
-	changed := false
-	for _, line := range lines {
-		t := strings.TrimSpace(line)
-		if t == "alias kimi='ckx'" || t == "# Added by ckx" {
-			changed = true
-			continue
-		}
-		out = append(out, line)
-	}
-	if !changed {
-		return
-	}
-	info, err := os.Stat(path)
-	if err != nil {
-		r.residue(path, err)
-		return
-	}
-	if err := os.WriteFile(path, []byte(strings.Join(out, "\n")), info.Mode().Perm()); err != nil {
-		r.residue(path, err)
-		return
-	}
-	r.res.Removed = append(r.res.Removed, path+" (kimi alias lines)")
 }
 
 // stripManagedMCP drops the fleet-managed mcpServers recorded in the sidecar
