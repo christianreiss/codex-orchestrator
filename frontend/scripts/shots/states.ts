@@ -230,12 +230,14 @@ export const VARIANTS: Variant[] = [
   // On the Overview a waiting access request opens no triage box: Needs you answers it in place.
   { id: "many-signals", only: ["/admin/dashboard"], respond: manySignals(),
     reached: async (page) => (await page.getByRole("list", { name: "Needs you" }).getByRole("listitem").count()) === 8 },
-  // One engine failed, three never checked: the Fleet strip counts the checked engine only (C-1).
-  { id: "credential-partial", only: ["/admin/dashboard"],
+  // One engine failed, three never checked. The Overview's Fleet strip says only whether the check
+  // service runs (D-9), so the engine verdict is captured where it is shown: on Accounts, whose
+  // first tab is Claude.
+  { id: "credential-partial", only: ["/admin/accounts"],
     respond: (path) => (path === "/admin/runner"
-      ? { body: { runner: { configured: true, ready: true, url: "http://runner.example.net", detail: "", engines: { codex: { state: "fail", last_check: ago(600) } } } } }
+      ? { body: { runner: { configured: true, ready: true, url: "http://runner.example.net", detail: "", engines: { claude: { state: "fail", last_check: ago(600), last_fail: ago(600), last_error: "Claude 1 failed its check: invalid_grant" } } } } }
       : undefined),
-    reached: (page) => page.getByText("3 not checked yet", { exact: false }).first().isVisible() },
+    reached: async (page) => (await page.locator('[data-testid="summary-credential-check"][data-state="Failed"]').count()) > 0 },
 
   // Open access for all hosts: the top bar's neutral chip with the contract's sentence (C-12), and
   // the hosts that inherit it.
@@ -333,7 +335,6 @@ export const NOT_REACHED = [
   "Per-tab error/denied states on tab-backed pages (accounts, settings, people, api-keys): the generic variants fail every read of the page together.",
   "Overlays without a route that are still missing: Chatty dock modes, confirm dialogs, toasts (the add-host sheet, install dialog, start-agent sheet, access-request box, command palette, search, shortcuts and mobile Menu are built).",
   "Transfers, accounts with drain/pay-as-you-go/login-attention rows: thin or e2e-only data.",
-  "Widths 320 and 1920 (DESIGN section 9 names them); pass --widths to add them.",
 ];
 
 export function variantsFor(route: string): Variant[] {

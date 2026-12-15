@@ -41,7 +41,12 @@ import { HOLD, NOT_REACHED, routes, SIGNED_OUT, unauthenticated, variantsFor, ty
 
 const FRONTEND = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const HEIGHTS: Record<number, number> = { 320: 844, 390: 844, 768: 1024, 1440: 900, 1920: 1080 };
+/**
+ * How tall a capture may grow. 320 px is the reflow sweep (200 % text in --measure), so its page is
+ * captured whole (C-15); Chromium's largest surface is 16384 px. A page still taller is flagged "cut".
+ */
 const MAX_HEIGHT = 2600;
+const maxHeight = (width: number) => (width <= 320 ? 16000 : MAX_HEIGHT);
 
 function arg(name: string, fallback?: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`);
@@ -59,6 +64,8 @@ const CONCURRENCY = Number(arg("concurrency", "8"));
 interface Shot { route: string; variant: Variant; url: string; signedOut: boolean }
 interface Result {
   route: string; state: string; theme: string; width: number; file: string; height: number;
+  /** The page was taller than the height cap: the capture ends before the page does. */
+  cut?: boolean;
   unmocked: string[]; fallback: string[]; errors: string[]; overflow: number; h1: number; reached: boolean | null; measure?: Measure; failed?: string;
 }
 
@@ -172,7 +179,8 @@ async function capture(context: BrowserContext, origin: string, e2e: Fixture, sh
     result.overflow = measured.overflow;
     result.h1 = measured.h1;
     if (!flag("viewport-only") && measured.grow > 0) {
-      result.height = Math.min(result.height + measured.grow, MAX_HEIGHT);
+      result.cut = result.height + measured.grow > maxHeight(width);
+      result.height = Math.min(result.height + measured.grow, maxHeight(width));
       await page.setViewportSize({ width, height: result.height });
       await page.waitForTimeout(250);
     }
@@ -195,7 +203,7 @@ const esc = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;");
 function flags(r: Result): string {
   const marks = [
     r.failed ? `failed: ${r.failed}` : "", r.unmocked.length ? `${r.unmocked.length} unmocked` : "", r.errors.length ? `${r.errors.length} page errors` : "",
-    r.overflow > 2 ? `overflow ${r.overflow}px` : "", r.h1 !== 1 && !r.failed ? `${r.h1} h1` : "", r.reached === false ? "state not reached" : "",
+    r.overflow > 2 ? `overflow ${r.overflow}px` : "", r.cut ? `cut at ${r.height}px` : "", r.h1 !== 1 && !r.failed ? `${r.h1} h1` : "", r.reached === false ? "state not reached" : "",
   ].filter(Boolean);
   return marks.length ? `<span class="warn">${esc(marks.join(" · "))}</span>` : "";
 }
@@ -239,13 +247,27 @@ function writeOutputs(results: Result[]): void {
   const once = (rows: Result[]) => [...new Set(rows.map((r) => `${r.route} [${r.state}]`))].sort().map((x) => `- ${x}`);
   const notReached = once(results.filter((r) => r.reached === false));
   const failed = results.filter((r) => r.failed);
+  // The header says what this run captured, from the results, not from the defaults (C-15).
+  const captured = <T,>(pick: (r: Result) => T) => [...new Set(results.filter((r) => !r.failed).map(pick))];
+  const widths = (captured((r) => r.width) as number[]).sort((a, b) => a - b);
+  const themes = captured((r) => r.theme);
+  const describeWidth = (width: number) => !MEASURE ? `${width} px`
+    : width === 320 ? "320 px with 200 % text and a coarse pointer (reflow: every route and state)"
+    : width === 390 ? "390 px with a coarse pointer (touch targets, first list row, Needs you in the first screen)"
+    : width === 1440 ? "1440 px (rows above the fold)" : `${width} px`;
+  const missingWidths = [320, 1920].filter((w) => !widths.includes(w));
   const lines = [
-    `# Console capture report`, "",
-    `${results.length} captures, ${new Set(results.map((r) => r.route)).size} routes, widths ${WIDTHS.join("/")}, themes ${THEMES.join("/")}. Clock fixed at ${DEMO_TIME}.`, "",
+    `# Console ${MEASURE ? "measure" : "capture"} report`, "",
+    `${results.length - failed.length} captures of ${new Set(results.map((r) => r.route)).size} routes. Clock fixed at ${DEMO_TIME}.`, "",
+    `Widths: ${widths.map(describeWidth).join("; ") || "none"}.`, "",
+    `Themes: ${themes.join(", ") || "none"}${MEASURE && themes.length === 1 ? " (the measure pass checks layout, which the theme does not change)" : ""}.`, "",
+    `Pages are captured whole up to ${MAX_HEIGHT} px, at 320 px up to ${maxHeight(320)} px.`, "",
+    `## Captures cut at the height cap`, "", ...(results.some((r) => r.cut) ? [...new Set(results.filter((r) => r.cut).map((r) => `${r.route} [${r.state}] at ${r.width} px`))].sort().map((x) => `- ${x}`) : ["- none"]), "",
     `## Unmocked API calls (neither the demo fleet nor the e2e fixtures answer; served {status:"ok"})`, "", ...(group((r) => r.unmocked).length ? group((r) => r.unmocked) : ["- none"]), "",
     `## Answered by the e2e fixtures (not the demo fleet; thin or differently named data)`, "", ...group((r) => r.fallback), "",
     `## States declared but not reached`, "", ...(notReached.length ? notReached : ["- none"]), "",
-    `## States this pass did not build`, "", ...NOT_REACHED.map((x) => `- ${x}`), "",
+    `## States this pass did not build`, "", ...NOT_REACHED.map((x) => `- ${x}`),
+    ...(missingWidths.length ? [`- Widths ${missingWidths.join(" and ")} (DESIGN section 9 names them); pass --widths to add them.`] : []), "",
     `## Page errors`, "", ...(once(results.filter((r) => r.errors.length)).length ? once(results.filter((r) => r.errors.length)) : ["- none"]), "",
     `## Horizontal overflow (main wider than the window by more than 2 px)`, "", ...(once(results.filter((r) => r.overflow > 2)).length ? once(results.filter((r) => r.overflow > 2)) : ["- none"]), "",
     `## Not exactly one h1 (outside loading/error states this is a finding)`, "", ...(once(results.filter((r) => r.h1 !== 1 && !r.failed && !["loading", "error-500", "denied-403"].includes(r.state))).slice(0, 80)), "",
