@@ -66,7 +66,7 @@ func run(invokedAs string, args []string, stdout, stderr io.Writer) (code int) {
 	// Discovery of wrapper-owned global commands must not start services.
 	if len(args) > 1 && clihelp.Requested(args[1:]) {
 		switch args[0] {
-		case "housekeeping", "native-entry", "cron", "update", "sync", "daemon", "agent", "portal", "watchdog", "reboot":
+		case "housekeeping", "launch-picker", "native-entry", "cron", "update", "sync", "daemon", "agent", "portal", "watchdog", "reboot":
 			return runExplicit(args, stdout, stderr)
 		}
 	}
@@ -162,6 +162,8 @@ func runExplicit(args []string, stdout, stderr io.Writer) int {
 		return transfers.Command(args[1:], "", stdout, stderr)
 	case "housekeeping":
 		return housekeeping.Command(args[1:], "", stdout, stderr)
+	case "launch-picker":
+		return launchPickerCommand(args[1:], stdout, stderr)
 	case "native":
 		return runNative(args[1:], stdout, stderr)
 	case "native-entry":
@@ -446,6 +448,7 @@ func printSelectorHelp(w io.Writer) {
 	fmt.Fprintln(w, "  cxx transfer get ID --output FILE [--resume] [--engine ENGINE] [--json]")
 	fmt.Fprintln(w, "  cxx rtk status [--engine ENGINE] [--json]; --no-rtk disables RTK for one launch")
 	fmt.Fprintln(w, "  cxx housekeeping [status|run [--dry-run]|pin|unpin] [--engine ENGINE] [--json]")
+	fmt.Fprintln(w, "  cxx launch-picker [status|on|off]  (model picker before an interactive cdx|clx|cgx|ckx launch; --pick/--no-pick for one launch)")
 	fmt.Fprintln(w, "  cxx workload run --memory 8GiB [--wait 5m] -- command [args...]  (Linux, cooperative jobs)")
 	fmt.Fprintln(w, "  cxx workload status|hold|resume | release ID --confirm-finished")
 	fmt.Fprintln(w, "  cxx cron [install|remove|run [--due]]")
@@ -505,6 +508,14 @@ func runPersona(engine string, args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 && args[0] == "housekeeping" {
 		return housekeeping.Command(args[1:], engine, stdout, stderr)
 	}
+	if len(args) > 0 && args[0] == "launch-picker" {
+		return launchPickerCommand(args[1:], stdout, stderr)
+	}
+	rest, pickCode, picked := launchPick(engine, args, stdout, stderr)
+	if picked {
+		return pickCode
+	}
+	args = rest
 	return dispatchChoice(engine, args, stdout, stderr, func(e string, a []string, s *quotaadvice.Session) int {
 		ops, ok := hostEngineOps[e]
 		if !ok {

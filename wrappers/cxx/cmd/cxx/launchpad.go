@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/ed25519"
 	"errors"
 	"fmt"
 	"io"
@@ -37,7 +38,29 @@ func runLaunchpad(stdout, stderr io.Writer) (code int, ok bool) {
 	}
 	statePath, _ := launchpad.StatePath()
 	last := launchpad.LoadLast(statePath)
-	engines := launchpad.Discover(launchpad.Sources{
+	engines := launchpadEngines(key, last, "")
+	if len(engines) == 0 {
+		return 0, false
+	}
+	caps := terminalui.DetectCapsFor(stderr, "")
+	defaults := launchpadDefaults(key)
+	selection, err := launchpad.Run(context.Background(), os.Stdin, stderr, engines, last, caps, defaults)
+	if errors.Is(err, launchpad.ErrCancelled) {
+		return 130, true
+	}
+	if err != nil {
+		fmt.Fprintln(stderr, "cxx launchpad:", err)
+		return 1, true
+	}
+	if statePath != "" {
+		_ = launchpad.SaveLast(statePath, selection)
+	}
+	return launchSelection(selection, stdout, stderr), true
+}
+
+// launchpadEngines lists the engines this host may launch, in screen order.
+func launchpadEngines(key ed25519.PublicKey, last *launchpad.Selection, only string) []launchpad.Engine {
+	return launchpad.Discover(launchpad.Sources{
 		Load: func(engine string) (*config.Config, error) {
 			path, err := configPathFor(engine)
 			if err != nil {
@@ -61,30 +84,18 @@ func runLaunchpad(stdout, stderr io.Writer) (code int, ok bool) {
 		Quota:      launchpad.LocalWeekly,
 		Last:       last,
 		LiveModels: launchpad.LocalLiveModels,
+		Only:       only,
 	})
-	if len(engines) == 0 {
-		return 0, false
-	}
-	caps := terminalui.DetectCapsFor(stderr, "")
-	defaults := fleetDefaultsClient{load: func(engine string) (*config.Config, error) {
+}
+
+func launchpadDefaults(key ed25519.PublicKey) fleetDefaultsClient {
+	return fleetDefaultsClient{load: func(engine string) (*config.Config, error) {
 		path, err := configPathFor(engine)
 		if err != nil {
 			return nil, err
 		}
 		return config.LoadForEngine(path, key, false, engine)
 	}}
-	selection, err := launchpad.Run(context.Background(), os.Stdin, stderr, engines, last, caps, defaults)
-	if errors.Is(err, launchpad.ErrCancelled) {
-		return 130, true
-	}
-	if err != nil {
-		fmt.Fprintln(stderr, "cxx launchpad:", err)
-		return 1, true
-	}
-	if statePath != "" {
-		_ = launchpad.SaveLast(statePath, selection)
-	}
-	return launchSelection(selection, stdout, stderr), true
 }
 
 // launchSelection starts the engine through the managed native path. The

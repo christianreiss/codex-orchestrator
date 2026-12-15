@@ -664,6 +664,13 @@ auth and receiver lifecycle is the same as for `clx`.
 The main picker also shows cached seven-day usage for the last synced Claude
 account, with stale/missing readings identified and no provider call.
 
+## Launch picker
+
+`clx launch-picker [status|on|off]`, `--pick` and `--no-pick` open the Claude
+model cross (Fable, Opus, Sonnet, Haiku by the signed tiers) before an interactive
+`clx` launch; contract and bypass rules in `docs/interface-cdx.md` ("Launch
+picker"). The choice starts as `--model M --effort E`, like the launchpad.
+
 ## Per-host config (typed, signed)
 
 Same schema as cdx (`wrappers/schemas/host-config-v1.json`), with

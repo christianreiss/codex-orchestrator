@@ -458,6 +458,13 @@ Grok-assigned host may save, and host overrides keep precedence. The weekly usag
 notice shows `week --` for Grok in the compact layout and `usage not reported`
 on its card: the wrapper has no weekly quota observation.
 
+## Launch picker
+
+`cgx launch-picker [status|on|off]`, `--pick` and `--no-pick` open the Grok model
+cross before an interactive `cgx` launch; contract and bypass rules in
+`docs/interface-cdx.md` ("Launch picker"). The choice starts as
+`cgx run --model M --reasoning-effort E`, so the boot card stays.
+
 ## Native CLI and installation
 
 The supported baseline is official Grok Build **1.0.50**. Linux and macOS on
