@@ -280,3 +280,16 @@ func TestQuotaCompareLinesAlignAndFit(t *testing.T) {
 		}
 	}
 }
+
+// TD-10: a forecast past the limit is still information. The prompt's compare
+// rows draw it in the muted ink, never in the warning tone.
+func TestQuotaCompareForecastIsQuiet(t *testing.T) {
+	caps := richTestCaps(100)
+	line := strings.Join(QuotaCompareLines(caps, []QuotaCompare{{Label: "cdx", Used: 97, Projected: 130, Window: 5 * time.Hour, ResetIn: time.Hour}}, 90), "\n")
+	if !strings.Contains(line, caps.Palette.Dim+"~130% at reset") {
+		t.Fatalf("forecast is not muted: %q", line)
+	}
+	if caps.Palette.Warn != "" && strings.Contains(line, caps.Palette.Warn) {
+		t.Fatalf("forecast carries the warning tone: %q", line)
+	}
+}

@@ -514,11 +514,9 @@ func (r QuotaCompare) meta(caps Caps) []string {
 		parts = append(parts, p.Dim+WindowWords(r.Window)+p.Reset)
 	}
 	if r.Projected > 0 {
-		tone := ToneDim
-		if r.Projected >= 100 {
-			tone = ToneWarn
-		}
-		parts = append(parts, styleTone(caps, tone, fmt.Sprintf("~%d%% at reset", r.Projected)))
+		// A forecast is advisory and resets by itself: quiet information at
+		// every level, like the card's forecast note (TD-10).
+		parts = append(parts, p.Dim+fmt.Sprintf("~%d%% at reset", r.Projected)+p.Reset)
 	}
 	reset := "reset unknown"
 	if r.ResetIn > 0 {
