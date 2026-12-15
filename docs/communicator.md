@@ -1333,6 +1333,15 @@ it actually synchronized
 (`account_id` in the sync result, resolved from the current binding) and the scope
 shows that account.
 
+An engine-only `auth_changed` frame (`{"type":"auth_changed","engine":"claude"}`)
+resynchronizes every auth scope of that engine. The server sends it when only an
+engine's quota pace changed (`quota.pace.updated`), because the pace rides only that
+engine's `/auth` response. A pace event in the same flush as a fleet-wide auth
+change folds into the opaque frame. cxx has honored the engine field since 0.9.73.
+The fleet census of 2026-12-15 counted pace updates as about two thirds of all
+`auth_changed` frames, and before this change each one refetched `/auth` for every
+engine on every connected host.
+
 Worker auth transactions keep a mode-0600 digest-only pending marker in the native
 home. A crashed worker or unknown write outcome requires verified readback before
 reoffering that generation. An exact verified credential pair can be acknowledged

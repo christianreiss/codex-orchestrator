@@ -64,7 +64,9 @@ and continues the checkpoint. Peer and Wake results still require explicit
 The wrapper emits no successful work result merely because the process exits zero.
 Daemon continuation results use an explicit structured task report when supplied;
 otherwise their outcome remains unknown. Remote stop is observed by the continuation
-supervisor and stops only its own child process group.
+supervisor and stops only its own child process group. The supervisor asks after
+15 seconds, and each answer without a stop doubles the wait up to one minute, so a
+stop takes effect within about a minute.
 
 Active Clients displays the reboot state and links the old and new launches.
 The previous Portal history stays with the previous launch. The current accepted

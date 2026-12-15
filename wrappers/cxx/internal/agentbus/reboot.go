@@ -584,9 +584,20 @@ func waitRebootReady(ctx context.Context, interval time.Duration, probe func(con
 	}
 }
 
-// rebootObserveEvery is how often a continuation asks whether the operator
-// stopped it. Tests shorten it in the helper process that runs the supervisor.
+// rebootObserveEvery is how long a continuation first waits before it asks
+// whether the operator stopped it. Tests shorten it in the helper process that
+// runs the supervisor. Each answer without a stop doubles the wait, up to
+// rebootObserveBackoff times this: an interactive continuation stays open for
+// as long as the operator uses it, and the 2026-12-15 census counted its
+// 15-second question as a constant 60 requests every 15 minutes.
 var rebootObserveEvery = 15 * time.Second
+
+const rebootObserveBackoff = 4
+
+// nextRebootObserve is the wait after one more answer without a stop.
+func nextRebootObserve(wait time.Duration) time.Duration {
+	return min(wait*2, rebootObserveEvery*rebootObserveBackoff)
+}
 
 func runRebootContinuation(r rebootresume.Record, readiness map[string]any, stdout, stderr io.Writer) (resultErr error) {
 	finished := false
@@ -636,15 +647,16 @@ func runRebootContinuation(r rebootresume.Record, readiness map[string]any, stdo
 	defer stop()
 	done := make(chan error, 1)
 	go func() { done <- turn(ctx) }()
-	ticker := time.NewTicker(rebootObserveEvery)
-	defer ticker.Stop()
+	wait := rebootObserveEvery
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
 	var runErr error
 waitLoop:
 	for {
 		select {
 		case runErr = <-done:
 			break waitLoop
-		case <-ticker.C:
+		case <-timer.C:
 			var state struct {
 				Stop bool `json:"stop_requested"`
 			}
@@ -657,6 +669,8 @@ waitLoop:
 				runErr = errors.New("operator stopped reboot continuation")
 				break waitLoop
 			}
+			wait = nextRebootObserve(wait)
+			timer.Reset(wait)
 		}
 	}
 	finishCtx, finishCancel := context.WithTimeout(context.Background(), 30*time.Second)
