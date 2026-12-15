@@ -2020,7 +2020,7 @@ bind to a native Claude session with a generation-fenced upstream session id.
 On a persistent host only ([host runtime policy](host-runtime-policy.md); elsewhere
 mail to an offline address waits for a live session and expires after its TTL), the
 outbound-only per-user worker resumes an offline address with
-`claude --skip-boot resume <session> -p --output-format json`, or starts a fresh
+`claude --skip-boot resume <session> -p --output-format stream-json --verbose`, or starts a fresh
 print-mode run for a new/reset identity. A missing saved conversation blocks
 existing work until an operator grants a one-use ordinary-work fresh start;
 schedules never fall back to a fresh session. Only one native writer may use an address/session at a time. Accepted
@@ -2432,6 +2432,8 @@ direct HTTPS (`docs/communicator.md` → managed routes). `clx status` adds the 
 plus the pace's recommendation).
 clx also sends `observed_at`, the UTC time when it started the provider read. The server orders reports from different hosts by this timestamp at millisecond precision. The first accepted report wins a tie. A report without it uses server receipt time. The server ignores a malformed timestamp, a report older than one hour, or a clock more than five minutes ahead. A smaller positive skew is clamped to receipt time. An incomplete list cannot remove stored grants. The hourly read cadence is unchanged.
 
+
+Headless runs (`-p`, including every worker and daemon turn) draw no statusline. Their `--output-format stream-json` stdout carries `rate_limit_event` lines (`rate_limit_info.unifiedWindows.five_hour|seven_day` with `utilization` as a fraction and `resetsAt` in Unix seconds; a `rejected` status marks its window full); the wrapper that supervises the native process reads them from non-terminal stdout and reports them after the run ends through the same state file, throttle and `POST /claude/usage/report` as the statusline, with `source: "headless"`. A direct `clx -p` run reports only when it asks for `stream-json`.
 
 Claude statusline reports inherit `CXX_PROVIDER_ACCOUNT_ID` and `CXX_PROVIDER_SESSION_ID` from their native child, and take the account from the scope's binding file when one exists. Usage snapshots and the report throttle are account-scoped. The report is news only for a later window or a higher reading of the same window: sessions on one account render readings of different age, and a lower reading of the same window waits for the five-minute interval instead of reporting at once. One session per account reports at a time (a non-blocking lock beside the state file), and a report that does not reach the server is not retried for a minute. The server files a report by the reporting host's live lease, not by the number it carries (`docs/interface-api.md` → `POST /claude/usage/report`): a report for an account the session no longer holds, or from a host without a lease on that account, is answered `200 {status:"ignored"}` and stored nowhere.
 

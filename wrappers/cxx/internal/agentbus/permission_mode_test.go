@@ -21,11 +21,11 @@ func TestNativeArgsWithPermissionMode(t *testing.T) {
 		},
 		{
 			name: "claude plan first turn", engine: config.EngineClaude, mode: "plan",
-			want: []string{"claude", "--skip-boot", "run", "-p", "--output-format", "json", "--permission-mode", "plan"},
+			want: []string{"claude", "--skip-boot", "run", "-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "plan"},
 		},
 		{
 			name: "claude plan resumed turn with model", engine: config.EngineClaude, upstream: "claude-session", model: "claude-opus-5-5", mode: "plan",
-			want: []string{"claude", "--skip-boot", "resume", "claude-session", "-p", "--output-format", "json", "--model", "claude-opus-5-5", "--permission-mode", "plan"},
+			want: []string{"claude", "--skip-boot", "resume", "claude-session", "-p", "--output-format", "stream-json", "--verbose", "--model", "claude-opus-5-5", "--permission-mode", "plan"},
 		},
 		{
 			name: "grok plan resumed turn", engine: config.EngineGrok, upstream: "grok-session", mode: "plan",
@@ -37,7 +37,7 @@ func TestNativeArgsWithPermissionMode(t *testing.T) {
 		},
 		{
 			name: "default mode passes no flag", engine: config.EngineClaude, upstream: "claude-session", mode: "default",
-			want: []string{"claude", "--skip-boot", "resume", "claude-session", "-p", "--output-format", "json"},
+			want: []string{"claude", "--skip-boot", "resume", "claude-session", "-p", "--output-format", "stream-json", "--verbose"},
 		},
 		{
 			name: "empty mode passes no flag", engine: config.EngineGrok,
@@ -45,7 +45,7 @@ func TestNativeArgsWithPermissionMode(t *testing.T) {
 		},
 		{
 			name: "unknown mode is never forwarded", engine: config.EngineClaude, mode: "bypassPermissions",
-			want: []string{"claude", "--skip-boot", "run", "-p", "--output-format", "json"},
+			want: []string{"claude", "--skip-boot", "run", "-p", "--output-format", "stream-json", "--verbose"},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

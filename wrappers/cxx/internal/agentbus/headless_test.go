@@ -100,3 +100,17 @@ while :; do sleep 0.05; done
 		}
 	}
 }
+
+func TestParseClaudeOutputReadsTheLastResultOfAStream(t *testing.T) {
+	stream := `{"type":"system"}` + "\n" + `{"type":"rate_limit_event"}` + "\n" + `{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"sid"}` + "\n"
+	if reply, id := parseClaudeOutput([]byte(stream)); reply != "ok" || id != "sid" {
+		t.Fatalf("stream: %q %q", reply, id)
+	}
+	failed := `{"type":"system"}` + "\n" + `{"type":"result","subtype":"success","is_error":true,"result":"API Error","session_id":"sid"}` + "\n"
+	if reply, id := parseClaudeOutput([]byte(failed)); reply != "" || id != "" {
+		t.Fatalf("error result accepted: %q %q", reply, id)
+	}
+	if reply, _ := parseClaudeOutput([]byte(`{"result":"one","session_id":"s"}`)); reply != "one" {
+		t.Fatalf("single object: %q", reply)
+	}
+}
