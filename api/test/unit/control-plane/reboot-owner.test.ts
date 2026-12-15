@@ -207,7 +207,7 @@ describe('owned reboot and replacement lifecycle', () => {
   it('fresh-start rejects accepted work and grants one exact blocked execution', async () => {
     const h = fixture('claude');
     await expect(
-      approveOwnedFreshStart(h.owner, h.messageId, 1, 'operator approved', 'admin:1'),
+      approveOwnedFreshStart(h.owner, h.db, h.messageId, 1, 'operator approved', 'admin:1'),
     ).rejects.toThrow('missing native transcript');
     await mutateOwnerState(h.owner, {
       kind: 'test.missing_transcript',
@@ -220,15 +220,15 @@ describe('owned reboot and replacement lifecycle', () => {
         return null;
       },
     });
-    await approveOwnedFreshStart(h.owner, h.messageId, 1, 'operator approved', 'admin:1');
+    await approveOwnedFreshStart(h.owner, h.db, h.messageId, 1, 'operator approved', 'admin:1');
     expect(h.state.snapshot().table('agentBusMessages').get(h.messageId)).toMatchObject({
       status: 'queued',
       executionVersion: 2,
       claimId: null,
       ownerInstanceId: null,
     });
-    await approveOwnedFreshStart(h.owner, h.messageId, 1, 'operator approved', 'admin:1');
-    await expect(approveOwnedFreshStart(h.owner, h.messageId, 1, 'different', 'admin:1')).rejects.toThrow(
+    await approveOwnedFreshStart(h.owner, h.db, h.messageId, 1, 'operator approved', 'admin:1');
+    await expect(approveOwnedFreshStart(h.owner, h.db, h.messageId, 1, 'different', 'admin:1')).rejects.toThrow(
       'Message changed',
     );
     expect(h.select).not.toHaveBeenCalled();

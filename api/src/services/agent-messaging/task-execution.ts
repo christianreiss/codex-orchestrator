@@ -5,7 +5,9 @@ import { nowIso } from '../../util/timestamp.js';
 import { NotFoundError } from '../../http/errors.js';
 import { AGENT_MESSAGING_DEFAULT_TTL_SECONDS } from './constants.js';
 import { z } from 'zod';
-import { agentFreshStartGrants, type AgentBusMessage } from '../../db/schema.js';
+import { eq } from 'drizzle-orm';
+import { agentBusMessages, agentFreshStartGrants, type AgentBusMessage } from '../../db/schema.js';
+import type { Database } from '../../db/client.js';
 import { ConflictError, ValidationError } from '../../http/errors.js';
 const shortText = (limit: number) =>
   z
@@ -52,6 +54,7 @@ export function taskNotAcceptedError(
 
 export async function approveOwnedFreshStart(
   runtime: OwnerRuntime,
+  db: Pick<Database, 'select'>,
   messageId: string,
   version: number,
   reason: string,
@@ -61,8 +64,17 @@ export async function approveOwnedFreshStart(
     kind: 'message.fresh_start_approve',
     payload: { messageId, version, reason, actor },
     authorize: requireOwnedMessaging,
-    prepare: (context) => {
-      const message = context.draft.table('agentBusMessages').get(messageId);
+    prepare: async (context) => {
+      let message = context.draft.table('agentBusMessages').get(messageId);
+      if (!message) {
+        // Settled `dead` work stays out of RAM after a restart (`workingSetPredicate`), but
+        // the fresh-start queue lists it from MySQL. Read it back so it can be approved.
+        const [cold] = await db.select().from(agentBusMessages).where(eq(agentBusMessages.id, messageId)).limit(1);
+        if (cold) {
+          context.draft.upsert('agentBusMessages', cold);
+          message = cold;
+        }
+      }
       if (!message) throw new NotFoundError('Message not found', 'agent_messaging_message_not_found');
       const target = ownedAddress(context.draft.view(), message.targetAddressId),
         existing = context.draft.table('agentFreshStartGrants').get(message.id);
