@@ -9,6 +9,10 @@ export interface ProjectEventMetadata {
   payloadJson: Record<string, unknown> | null;
   sourceHostId: number | null;
   createdAt: string;
+  /** Board events only (migration 0201); NULL elsewhere. */
+  actorId: string | null;
+  cardId: string | null;
+  cardRevision: number | null;
 }
 export function projectEventMetadata(event: ProjectEventMetadata): ProjectEventMetadata {
   const payload = event.payloadJson ? structuredClone(event.payloadJson) : null;

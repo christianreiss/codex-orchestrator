@@ -42,6 +42,7 @@ const AGED_ADVICE = 'Entries leave 90 days after their last use.';
 /** What an operator can do about a table, by the start of its name. */
 const ADVICE: ReadonlyArray<readonly [prefix: string, advice: string]> = [
   ['coordProject', PROJECT_ADVICE],
+  ['board', 'Archive or delete old board cards, or delete projects that are no longer needed.'],
   ['sharedMemories', 'Delete shared memories that are no longer needed.'],
   ['mcpMemories', 'Delete memories that are no longer needed.'],
   ['skill', 'Delete skills that are no longer needed.'],

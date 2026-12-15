@@ -856,10 +856,16 @@ export const coordProjectEvents = mysqlTable(
     payloadJson: json('payload_json'),
     sourceHostId: bigint('source_host_id', { mode: 'number', unsigned: true }),
     createdAt: varchar('created_at', { length: 100 }).notNull(),
+    // Board events (migration 0201): the acting principal, the card and the card
+    // revision the event produced. NULL on every other event.
+    actorId: varchar('actor_id', { length: 191 }),
+    cardId: char('card_id', { length: 36 }),
+    cardRevision: int('card_revision', { unsigned: true }),
   },
   (t) => ({
     uniqSeq: uniqueIndex('uniq_coord_project_event_seq').on(t.projectId, t.seq),
     createdAtIdx: index('idx_coord_project_events_created_at').on(t.createdAt),
+    cardIdx: index('idx_coord_project_events_card').on(t.cardId, t.id),
   }),
 );
 
@@ -1010,6 +1016,385 @@ export const coordProjectCardDeps = mysqlTable(
     edgeUnique: uniqueIndex('uq_coord_project_card_deps_edge').on(t.cardId, t.dependsOnCardId),
     dependsIdx: index('idx_coord_project_card_deps_depends').on(t.dependsOnCardId),
     projectIdx: index('idx_coord_project_card_deps_project').on(t.projectId),
+  }),
+);
+
+// ────────────────────────────────────────────────────────────────────────────
+// board_* (the board, card #3; migration 0200)
+// ────────────────────────────────────────────────────────────────────────────
+
+const boardTime = (name: string) => varchar(name, { length: 100 });
+const boardPrincipal = (name: string) => varchar(name, { length: 191 });
+
+/**
+ * A board of a project. `template` (`free` or `evidence`) is fixed at creation;
+ * `preset` names the free-template lane set it was seeded from. `source_*`
+ * names the old board an import copied, which keeps the import repeatable.
+ */
+export const boardBoards = mysqlTable(
+  'board_boards',
+  {
+    id: char('id', { length: 36 }).primaryKey(),
+    projectId: bigint('project_id', { mode: 'number', unsigned: true }).notNull(),
+    slug: varchar('slug', { length: 64 }).notNull(),
+    title: varchar('title', { length: 255 }).notNull(),
+    template: varchar('template', { length: 16 }).notNull(),
+    preset: varchar('preset', { length: 32 }),
+    nextCardNumber: bigint('next_card_number', { mode: 'number', unsigned: true }).notNull().default(1),
+    leaseTtlSeconds: int('lease_ttl_seconds', { unsigned: true }),
+    disconnectGraceSeconds: int('disconnect_grace_seconds', { unsigned: true }),
+    revision: int('revision', { unsigned: true }).notNull().default(1),
+    sourceKind: varchar('source_kind', { length: 16 }),
+    sourceId: char('source_id', { length: 36 }),
+    archivedAt: boardTime('archived_at'),
+    createdAt: boardTime('created_at').notNull(),
+    updatedAt: boardTime('updated_at').notNull(),
+  },
+  (t) => ({
+    slugUnique: uniqueIndex('uq_board_boards_slug').on(t.projectId, t.slug),
+    sourceUnique: uniqueIndex('uq_board_boards_source').on(t.sourceKind, t.sourceId),
+    projectIdx: index('idx_board_boards_project').on(t.projectId, t.archivedAt),
+  }),
+);
+
+/** A lane. `kind` is intake, work, terminal or blocked. */
+export const boardColumns = mysqlTable(
+  'board_columns',
+  {
+    id: char('id', { length: 36 }).primaryKey(),
+    boardId: char('board_id', { length: 36 }).notNull(),
+    projectId: bigint('project_id', { mode: 'number', unsigned: true }).notNull(),
+    columnKey: varchar('column_key', { length: 64 }).notNull(),
+    title: varchar('title', { length: 255 }).notNull(),
+    meaning: varchar('meaning', { length: 500 }),
+    position: int('position', { unsigned: true }).notNull(),
+    kind: varchar('kind', { length: 16 }).notNull().default('work'),
+    wipLimit: int('wip_limit', { unsigned: true }),
+    allowedRoles: json('allowed_roles'),
+    defaultNextColumnId: char('default_next_column_id', { length: 36 }),
+    color: varchar('color', { length: 16 }),
+    userWritable: tinyint('user_writable').notNull().default(0),
+    templateLocked: tinyint('template_locked').notNull().default(0),
+    createdAt: boardTime('created_at').notNull(),
+    updatedAt: boardTime('updated_at').notNull(),
+  },
+  (t) => ({
+    keyUnique: uniqueIndex('uq_board_columns_key').on(t.boardId, t.columnKey),
+    orderIdx: index('idx_board_columns_order').on(t.boardId, t.position),
+  }),
+);
+
+/**
+ * A card. `revision` rises with every visible change, `cycle` with every
+ * reopen, `leaseGeneration` with every lease acquire or takeover (never reset).
+ */
+export const boardCards = mysqlTable(
+  'board_cards',
+  {
+    id: char('id', { length: 36 }).primaryKey(),
+    projectId: bigint('project_id', { mode: 'number', unsigned: true }).notNull(),
+    boardId: char('board_id', { length: 36 }).notNull(),
+    number: bigint('number', { mode: 'number', unsigned: true }).notNull(),
+    columnId: char('column_id', { length: 36 }).notNull(),
+    position: double('position').notNull().default(0),
+    prio: varchar('prio', { length: 12 }).notNull().default('normal'),
+    cardType: varchar('card_type', { length: 16 }),
+    title: varchar('title', { length: 300 }).notNull(),
+    description: mediumtext('description'),
+    problem: text('problem'),
+    goal: text('goal'),
+    solution: text('solution'),
+    solutionCycle: int('solution_cycle', { unsigned: true }),
+    reproSteps: text('repro_steps'),
+    acceptanceCriteria: text('acceptance_criteria'),
+    affectedVersion: varchar('affected_version', { length: 100 }),
+    fixedIn: varchar('fixed_in', { length: 100 }),
+    refs: json('refs'),
+    labels: json('labels'),
+    area: varchar('area', { length: 64 }),
+    manualAffected: varchar('manual_affected', { length: 8 }).notNull().default('unknown'),
+    manualTopics: json('manual_topics'),
+    manualNote: text('manual_note'),
+    dueAt: boardTime('due_at'),
+    blockedReason: varchar('blocked_reason', { length: 500 }),
+    revision: int('revision', { unsigned: true }).notNull().default(1),
+    cycle: int('cycle', { unsigned: true }).notNull().default(1),
+    leaseGeneration: int('lease_generation', { unsigned: true }).notNull().default(0),
+    createdById: boardPrincipal('created_by_id'),
+    updatedById: boardPrincipal('updated_by_id'),
+    createdAt: boardTime('created_at').notNull(),
+    updatedAt: boardTime('updated_at').notNull(),
+    enteredColumnAt: boardTime('entered_column_at').notNull(),
+    archivedAt: boardTime('archived_at'),
+    archivedById: boardPrincipal('archived_by_id'),
+    archiveKind: varchar('archive_kind', { length: 16 }),
+    archiveReason: varchar('archive_reason', { length: 500 }),
+    archivedFromColumnId: char('archived_from_column_id', { length: 36 }),
+    sourceKind: varchar('source_kind', { length: 16 }),
+    sourceId: char('source_id', { length: 36 }),
+    sourceNumber: bigint('source_number', { mode: 'number', unsigned: true }),
+    importedRevision: int('imported_revision', { unsigned: true }),
+    importedHash: char('imported_hash', { length: 64 }),
+  },
+  (t) => ({
+    numberUnique: uniqueIndex('uq_board_cards_number').on(t.boardId, t.number),
+    sourceUnique: uniqueIndex('uq_board_cards_source').on(t.sourceKind, t.sourceId),
+    columnIdx: index('idx_board_cards_column').on(t.boardId, t.archivedAt, t.columnId),
+    projectIdx: index('idx_board_cards_project').on(t.projectId, t.updatedAt),
+  }),
+);
+
+/** `cardId` waits on `dependsOnCardId`. */
+export const boardCardDeps = mysqlTable(
+  'board_card_deps',
+  {
+    id: char('id', { length: 36 }).primaryKey(),
+    projectId: bigint('project_id', { mode: 'number', unsigned: true }).notNull(),
+    boardId: char('board_id', { length: 36 }).notNull(),
+    cardId: char('card_id', { length: 36 }).notNull(),
+    dependsOnCardId: char('depends_on_card_id', { length: 36 }).notNull(),
+    createdAt: boardTime('created_at').notNull(),
+  },
+  (t) => ({
+    edgeUnique: uniqueIndex('uq_board_card_deps_edge').on(t.cardId, t.dependsOnCardId),
+    dependsIdx: index('idx_board_card_deps_depends').on(t.dependsOnCardId),
+  }),
+);
+
+/** Label and area definitions (`kind` label or area). */
+export const boardLabels = mysqlTable(
+  'board_labels',
+  {
+    id: char('id', { length: 36 }).primaryKey(),
+    boardId: char('board_id', { length: 36 }).notNull(),
+    kind: varchar('kind', { length: 8 }).notNull(),
+    name: varchar('name', { length: 64 }).notNull(),
+    color: varchar('color', { length: 16 }),
+    position: int('position').notNull().default(0),
+    archivedAt: boardTime('archived_at'),
+    createdAt: boardTime('created_at').notNull(),
+  },
+  (t) => ({
+    nameUnique: uniqueIndex('uq_board_labels_name').on(t.boardId, t.kind, t.name),
+  }),
+);
+
+/** Fenced card leases; at most one per card has `releasedAt` NULL (owner-enforced). */
+export const boardLeases = mysqlTable(
+  'board_leases',
+  {
+    id: char('id', { length: 36 }).primaryKey(),
+    boardId: char('board_id', { length: 36 }).notNull(),
+    cardId: char('card_id', { length: 36 }).notNull(),
+    generation: int('generation', { unsigned: true }).notNull(),
+    holderId: boardPrincipal('holder_id').notNull(),
+    channel: varchar('channel', { length: 16 }).notNull(),
+    role: varchar('role', { length: 16 }),
+    hostId: bigint('host_id', { mode: 'number', unsigned: true }),
+    sessionId: char('session_id', { length: 36 }),
+    bindingGeneration: int('binding_generation'),
+    nativeInstanceId: char('native_instance_id', { length: 36 }),
+    worktreePath: varchar('worktree_path', { length: 1024 }),
+    note: varchar('note', { length: 1000 }),
+    acquiredAt: boardTime('acquired_at').notNull(),
+    renewedAt: boardTime('renewed_at'),
+    expiresAt: boardTime('expires_at').notNull(),
+    disconnectedAt: boardTime('disconnected_at'),
+    releasedAt: boardTime('released_at'),
+    releaseReason: varchar('release_reason', { length: 16 }),
+    releasedById: boardPrincipal('released_by_id'),
+  },
+  (t) => ({
+    cardIdx: index('idx_board_leases_card').on(t.cardId, t.releasedAt),
+    holderIdx: index('idx_board_leases_holder').on(t.holderId, t.releasedAt),
+  }),
+);
+
+/** Evidence per card version; `body` is cold, the owner keeps a preview. */
+export const boardEvidence = mysqlTable(
+  'board_evidence',
+  {
+    id: char('id', { length: 36 }).primaryKey(),
+    boardId: char('board_id', { length: 36 }).notNull(),
+    cardId: char('card_id', { length: 36 }).notNull(),
+    cycle: int('cycle', { unsigned: true }).notNull(),
+    kind: varchar('kind', { length: 24 }).notNull(),
+    result: varchar('result', { length: 16 }),
+    verificationKind: varchar('verification_kind', { length: 16 }),
+    basis: varchar('basis', { length: 16 }),
+    version: varchar('version', { length: 100 }),
+    checkedRef: varchar('checked_ref', { length: 255 }),
+    releaseId: char('release_id', { length: 36 }),
+    questionId: char('question_id', { length: 36 }),
+    messageId: char('message_id', { length: 36 }),
+    body: mediumtext('body').notNull(),
+    createdById: boardPrincipal('created_by_id').notNull(),
+    channel: varchar('channel', { length: 16 }).notNull(),
+    createdAt: boardTime('created_at').notNull(),
+  },
+  (t) => ({
+    cardIdx: index('idx_board_evidence_card').on(t.cardId, t.cycle, t.kind),
+  }),
+);
+
+/** Card comments; `body` is cold. */
+export const boardComments = mysqlTable(
+  'board_comments',
+  {
+    id: char('id', { length: 36 }).primaryKey(),
+    boardId: char('board_id', { length: 36 }).notNull(),
+    cardId: char('card_id', { length: 36 }).notNull(),
+    authorId: boardPrincipal('author_id').notNull(),
+    body: mediumtext('body').notNull(),
+    revision: int('revision', { unsigned: true }).notNull().default(1),
+    channel: varchar('channel', { length: 16 }).notNull(),
+    createdAt: boardTime('created_at').notNull(),
+    editedAt: boardTime('edited_at'),
+  },
+  (t) => ({
+    cardIdx: index('idx_board_comments_card').on(t.cardId, t.createdAt),
+  }),
+);
+
+/**
+ * Addressed questions and decisions with a polymorphic subject. The
+ * recommendation and batch columns serve decisions asked as a group.
+ */
+export const boardQuestions = mysqlTable(
+  'board_questions',
+  {
+    id: char('id', { length: 36 }).primaryKey(),
+    projectId: bigint('project_id', { mode: 'number', unsigned: true }).notNull(),
+    boardId: char('board_id', { length: 36 }),
+    cardId: char('card_id', { length: 36 }),
+    subjectKind: varchar('subject_kind', { length: 16 }).notNull(),
+    subjectId: varchar('subject_id', { length: 64 }).notNull(),
+    authorId: boardPrincipal('author_id').notNull(),
+    kind: varchar('kind', { length: 12 }).notNull().default('question'),
+    answerMode: varchar('answer_mode', { length: 16 }).notNull().default('text'),
+    choices: json('choices'),
+    recommendedChoiceId: varchar('recommended_choice_id', { length: 64 }),
+    recommendedReason: varchar('recommended_reason', { length: 1000 }),
+    batchKey: varchar('batch_key', { length: 64 }),
+    batchTitle: varchar('batch_title', { length: 255 }),
+    state: varchar('state', { length: 8 }).notNull().default('open'),
+    outcome: varchar('outcome', { length: 12 }),
+    outcomeChoiceId: varchar('outcome_choice_id', { length: 64 }),
+    outcomeNote: varchar('outcome_note', { length: 1000 }),
+    outcomeById: boardPrincipal('outcome_by_id'),
+    revision: int('revision', { unsigned: true }).notNull().default(1),
+    channel: varchar('channel', { length: 16 }).notNull(),
+    createdAt: boardTime('created_at').notNull(),
+    updatedAt: boardTime('updated_at').notNull(),
+    closedAt: boardTime('closed_at'),
+    closedById: boardPrincipal('closed_by_id'),
+  },
+  (t) => ({
+    projectIdx: index('idx_board_questions_project').on(t.projectId, t.state),
+    cardIdx: index('idx_board_questions_card').on(t.cardId, t.state),
+    subjectIdx: index('idx_board_questions_subject').on(t.subjectKind, t.subjectId),
+    batchIdx: index('idx_board_questions_batch').on(t.projectId, t.batchKey),
+  }),
+);
+
+export const boardQuestionRecipients = mysqlTable(
+  'board_question_recipients',
+  {
+    questionId: char('question_id', { length: 36 }).notNull(),
+    recipientId: boardPrincipal('recipient_id').notNull(),
+    status: varchar('status', { length: 8 }).notNull().default('pending'),
+    round: int('round', { unsigned: true }).notNull().default(1),
+    requestedAt: boardTime('requested_at').notNull(),
+    answeredAt: boardTime('answered_at'),
+    answerMessageId: char('answer_message_id', { length: 36 }),
+    closedAt: boardTime('closed_at'),
+  },
+  (t) => ({
+    pk: primaryKey({ columns: [t.questionId, t.recipientId] }),
+    recipientIdx: index('idx_board_question_recipients_recipient').on(t.recipientId, t.status),
+  }),
+);
+
+/** Thread messages; `body` is cold. */
+export const boardQuestionMessages = mysqlTable(
+  'board_question_messages',
+  {
+    id: char('id', { length: 36 }).primaryKey(),
+    questionId: char('question_id', { length: 36 }).notNull(),
+    authorId: boardPrincipal('author_id').notNull(),
+    kind: varchar('kind', { length: 12 }).notNull(),
+    body: mediumtext('body').notNull(),
+    choiceId: varchar('choice_id', { length: 64 }),
+    targetIds: json('target_ids'),
+    revision: int('revision', { unsigned: true }).notNull().default(1),
+    channel: varchar('channel', { length: 16 }).notNull(),
+    createdAt: boardTime('created_at').notNull(),
+    editedAt: boardTime('edited_at'),
+  },
+  (t) => ({
+    questionIdx: index('idx_board_question_messages_question').on(t.questionId, t.createdAt),
+  }),
+);
+
+export const boardMessageReads = mysqlTable(
+  'board_message_reads',
+  {
+    readerId: boardPrincipal('reader_id').notNull(),
+    messageId: char('message_id', { length: 36 }).notNull(),
+    messageRevision: int('message_revision', { unsigned: true }).notNull(),
+    readAt: boardTime('read_at').notNull(),
+  },
+  (t) => ({ pk: primaryKey({ columns: [t.readerId, t.messageId] }) }),
+);
+
+export const boardAnswerHandling = mysqlTable(
+  'board_answer_handling',
+  {
+    messageId: char('message_id', { length: 36 }).notNull(),
+    messageRevision: int('message_revision', { unsigned: true }).notNull(),
+    revision: int('revision', { unsigned: true }).notNull().default(1),
+    points: json('points').notNull(),
+    updatedById: boardPrincipal('updated_by_id'),
+    updatedAt: boardTime('updated_at').notNull(),
+  },
+  (t) => ({ pk: primaryKey({ columns: [t.messageId, t.messageRevision] }) }),
+);
+
+export const boardImports = mysqlTable(
+  'board_imports',
+  {
+    id: char('id', { length: 36 }).primaryKey(),
+    kind: varchar('kind', { length: 16 }).notNull(),
+    projectId: bigint('project_id', { mode: 'number', unsigned: true }).notNull(),
+    boardId: char('board_id', { length: 36 }),
+    status: varchar('status', { length: 12 }).notNull(),
+    options: json('options'),
+    report: json('report'),
+    createdById: boardPrincipal('created_by_id').notNull(),
+    createdAt: boardTime('created_at').notNull(),
+    executedAt: boardTime('executed_at'),
+  },
+  (t) => ({
+    projectIdx: index('idx_board_imports_project').on(t.projectId, t.createdAt),
+  }),
+);
+
+export const boardExports = mysqlTable(
+  'board_exports',
+  {
+    id: char('id', { length: 36 }).primaryKey(),
+    scope: varchar('scope', { length: 8 }).notNull(),
+    projectId: bigint('project_id', { mode: 'number', unsigned: true }),
+    createdById: boardPrincipal('created_by_id').notNull(),
+    storageKey: varchar('storage_key', { length: 255 }).notNull(),
+    sizeBytes: bigint('size_bytes', { mode: 'number', unsigned: true }).notNull().default(0),
+    sha256: char('sha256', { length: 64 }).notNull(),
+    counts: json('counts'),
+    createdAt: boardTime('created_at').notNull(),
+    expiresAt: boardTime('expires_at').notNull(),
+  },
+  (t) => ({
+    expiryIdx: index('idx_board_exports_expiry').on(t.expiresAt),
   }),
 );
 

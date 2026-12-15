@@ -61,6 +61,23 @@ export const TABLE_POLICY = {
   coordProjectBoardColumns: 'owned',
   coordProjectCards: 'owned',
   coordProjectCardDeps: 'owned',
+  // The board (card #3). Leases keep only unreleased rows in memory; evidence,
+  // comment and question-message bodies are cold with a preview.
+  boardBoards: 'owned',
+  boardColumns: 'owned',
+  boardCards: 'owned',
+  boardCardDeps: 'owned',
+  boardLabels: 'owned',
+  boardLeases: 'owned',
+  boardEvidence: 'owned',
+  boardComments: 'owned',
+  boardQuestions: 'owned',
+  boardQuestionRecipients: 'owned',
+  boardQuestionMessages: 'owned',
+  boardMessageReads: 'owned',
+  boardAnswerHandling: 'owned',
+  boardImports: 'owned',
+  boardExports: 'owned',
   sharedMemories: 'owned',
   sharedMemoryRevisions: 'cold',
   connectorRecords: 'owned',
@@ -195,7 +212,12 @@ export type StateRow<K extends OwnedTableName> = Omit<Row<K>, Extract<keyof Row<
             ? { eventCursor: number }
             : K extends 'coordProjects'
               ? { recentEvents: ProjectEventMetadata[] }
-              : K extends 'coordProjectNotes' | 'coordProjectChangelog'
+              : K extends
+                    | 'coordProjectNotes'
+                    | 'coordProjectChangelog'
+                    | 'boardEvidence'
+                    | 'boardComments'
+                    | 'boardQuestionMessages'
                 ? { bodyPreview: string; bodyLength: number }
                 : K extends 'coordProjectMemories'
                   ? { contentPreview: string; contentLength: number }
@@ -434,6 +456,10 @@ export function workingSetPredicate(name: OwnedTableName): SQL | undefined {
       )`;
     case 'controlPlaneOutbox':
       return isNull(schema.controlPlaneOutbox.completedAt);
+    case 'boardLeases':
+      // A released lease is history: fencing decides from the card's lease
+      // generation, never from finding the released row.
+      return isNull(schema.boardLeases.releasedAt);
     case 'agentScopeEvents':
       return eq(schema.agentScopeEvents.dispatched, 0);
     case 'gitMergeRequests':

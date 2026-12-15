@@ -81,6 +81,12 @@ export async function hydrateOwnerState(
       columns.bodyPreview = sql<string>`LEFT(${schema.coordProjectChangelog.body},280)`;
       columns.bodyLength = sql<number>`(OCTET_LENGTH(CONVERT(${schema.coordProjectChangelog.body} USING utf16))/2)`;
     }
+    if (name === 'boardEvidence' || name === 'boardComments' || name === 'boardQuestionMessages') {
+      // The body stays cold; detail views read it from SQL.
+      const body = schema[name].body;
+      columns.bodyPreview = sql<string>`LEFT(${body},280)`;
+      columns.bodyLength = sql<number>`(OCTET_LENGTH(CONVERT(${body} USING utf16))/2)`;
+    }
     if (name === 'coordProjectMemories') {
       columns.contentPreview = sql<string>`LEFT(${schema.coordProjectMemories.content},280)`;
       columns.contentLength = sql<number>`(OCTET_LENGTH(CONVERT(${schema.coordProjectMemories.content} USING utf16))/2)`;
@@ -177,6 +183,9 @@ export async function hydrateOwnerState(
         > | null>`CASE WHEN OCTET_LENGTH(${e.payloadJson})<=16384 THEN ${e.payloadJson} ELSE JSON_OBJECT('_owner_payload_omitted',true) END`,
         sourceHostId: e.sourceHostId,
         createdAt: e.createdAt,
+        actorId: e.actorId,
+        cardId: e.cardId,
+        cardRevision: e.cardRevision,
       })
       .from(e)
       .where(

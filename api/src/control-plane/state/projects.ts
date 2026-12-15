@@ -13,6 +13,8 @@ export function stageProjectEvent(
   entityId: number | string | null,
   payload: Record<string, unknown> | null,
   sourceHostId: number | null,
+  /** Board attribution (migration 0201): the acting principal, the card and its new revision. */
+  board?: { actorId: string | null; cardId: string | null; cardRevision: number | null },
 ): { seq: number; id: number } {
   const project = ctx.draft.table('coordProjects').get(projectId);
   if (!project) throw new NotFoundError('Project not found', 'project_not_found');
@@ -32,6 +34,9 @@ export function stageProjectEvent(
         payloadJson: payload,
         sourceHostId,
         createdAt: now,
+        ...(board
+          ? { actorId: board.actorId, cardId: board.cardId, cardRevision: board.cardRevision }
+          : {}),
       });
     event.id = Number(inserted[0].insertId);
     const current = ctx.draft.table('coordProjects').get(projectId)!;
@@ -49,6 +54,9 @@ export function stageProjectEvent(
           payloadJson: payload,
           sourceHostId,
           createdAt: now,
+          actorId: board?.actorId ?? null,
+          cardId: board?.cardId ?? null,
+          cardRevision: board?.cardRevision ?? null,
         },
         ...current.recentEvents,
       ]),
