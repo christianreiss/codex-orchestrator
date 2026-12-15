@@ -161,6 +161,7 @@ fun recipientState(status: String?, raw: String?, answered: Boolean, working: Bo
         "queued", "batched", "reboot_hold" -> RecipientState.Queued
         "leased" -> RecipientState.Delivering
         "accepted" -> if (working) RecipientState.Working else RecipientState.Delivered
+        "digested" -> RecipientState.Delivered
         "completed" -> RecipientState.NoAnswer
         "expired" -> RecipientState.Expired
         "dead", "canceled", "ambiguous" -> RecipientState.Failed

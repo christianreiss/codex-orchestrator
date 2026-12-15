@@ -72,13 +72,14 @@
     }
   },
   "room_raw_status": {
-    "description": "`deliveries[].raw_status` (operator room reads) → room_recipient code. `accepted` becomes `working` while the member works and `answered` once its reply event arrives; `completed` without a reply is `no_answer`.",
+    "description": "`deliveries[].raw_status` (operator room reads) → room_recipient code. `accepted` becomes `working` while the member works and `answered` once its reply event arrives; `completed` without a reply is `no_answer`. `digested` is a question the member was shown inside a batch of waiting messages.",
     "map": {
       "queued": "queued",
       "batched": "queued",
       "reboot_hold": "queued",
       "leased": "delivering",
       "accepted": "delivered",
+      "digested": "delivered",
       "completed": "no_answer",
       "expired": "expired",
       "dead": "failed",
