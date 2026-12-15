@@ -188,8 +188,8 @@ describe.skipIf(!config)('plan decisions and board questions (MySQL)', { timeout
     const promptId = asked.portal.prompt_id as string;
     const needsBefore = needsYouQuestionCount(snap(), adminId);
     expect(needsBefore).toBeGreaterThanOrEqual(5);
-    const events: Array<{ type: string; payload: any }> = [];
-    const spy = vi.spyOn(wsPublisher, 'publish').mockImplementation(((type: string, payload: unknown) => { events.push({ type, payload }); }) as never);
+    const events: Array<{ type: string; payload: Result }> = [];
+    const spy = vi.spyOn(wsPublisher, 'publish').mockImplementation(((type: string, payload: unknown) => { events.push({ type, payload: payload as Result }); }) as never);
     try {
       await portal(promptId, 'group:audit');
     } finally { spy.mockRestore(); }
