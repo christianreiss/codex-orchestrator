@@ -4176,11 +4176,12 @@ by `reset_aware` only. A stored policy from before it reads with 24.
   - Use up before the reset (`use_up_before_reset_hours`, operator decision 2026-12-14): an account whose
     proven weekly reset (below) is at most that many hours away counts with the first group up to
     `hard_ceiling`, so the soft ceiling does not hold it back and the earliest reset goes first. Example:
-    soft 95, hard 100; an account at 97 % resetting tomorrow takes the launch before one at 25 % that resets
-    in six days. At or above `hard_ceiling` it is still skipped. Launches take such an account at any room; a
-    running scope moves onto it (after the dwell, or at once when leaving an account at the soft ceiling)
-    only with at least 5 points of room below `hard_ceiling`, and a scope already on it stays there past the
-    soft ceiling. The 5-hour ranking (`rankDeadline`) does not count as a reset here.
+    soft 90, hard 100; an account at 93 % resetting tomorrow takes the launch before one at 25 % that resets
+    in six days. At or above `hard_ceiling` it is still skipped. Launches and running scopes take such an
+    account only with at least 5 points of room below `hard_ceiling` (a running scope after the dwell, or at
+    once when leaving an account at the soft ceiling); a launch takes one with less room only when no other
+    account is below `hard_ceiling`, because a session that cannot switch live would hit the provider limit
+    within minutes. A scope already on it stays there past the soft ceiling. The 5-hour ranking (`rankDeadline`) does not count as a reset here.
   - 5-hour accounts (`rankDeadline`): an account whose newest reading has a 5-hour window can
     spend only one window's worth at a time, and an unused window is lost. Measured on a Claude Max account,
     a full 5-hour window is about 25 weekly points. While such an account is less than one window ahead of

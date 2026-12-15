@@ -783,14 +783,27 @@ describe('reset-aware: use up an account near its weekly reset (use_up_before_re
     expect(parseStoredPolicy(JSON.stringify({ strategy: 'reset_aware', use_up_before_reset_hours: 73 })).strategy).toBe('balanced');
   });
 
-  it('a launch takes the account at 97 % that resets within the window before a fresh one at 25 %', () => {
-    expect(selectForLaunch(p, [a(1, 25, 144), a(2, 97, 20)], p.hard_ceiling, now)?.id).toBe(2);
+  it('a launch takes an account past the soft ceiling that resets within the window before a fresh one at 25 %', () => {
+    // The production case: Buffies at 95 % resets tomorrow and takes new work before Private.
+    expect(selectForLaunch(p, [a(1, 25, 144), a(2, 98, 20), a(3, 95, 20)], p.hard_ceiling, now)?.id).toBe(3);
+    const q = { ...p, soft_ceiling: 90 };
+    expect(selectForLaunch(q, [a(1, 25, 144), a(2, 93, 20)], q.hard_ceiling, now)?.id).toBe(2);
     // Among such accounts the earliest reset goes first.
-    expect(selectForLaunch(p, [a(1, 25, 144), a(2, 97, 20), a(3, 96, 10)], p.hard_ceiling, now)?.id).toBe(3);
+    expect(selectForLaunch(q, [a(1, 25, 144), a(2, 93, 20), a(3, 92, 10)], q.hard_ceiling, now)?.id).toBe(3);
     // Off, or outside the window: the soft ceiling holds it back as before.
-    expect(selectForLaunch({ ...p, use_up_before_reset_hours: 0 }, [a(1, 25, 144), a(2, 97, 20)], p.hard_ceiling, now)?.id).toBe(1);
-    expect(selectForLaunch(p, [a(1, 25, 144), a(2, 97, 30)], p.hard_ceiling, now)?.id).toBe(1);
-    expect(selectForLaunch({ ...p, use_up_before_reset_hours: 48 }, [a(1, 25, 144), a(2, 97, 30)], p.hard_ceiling, now)?.id).toBe(2);
+    expect(selectForLaunch({ ...q, use_up_before_reset_hours: 0 }, [a(1, 25, 144), a(2, 93, 20)], q.hard_ceiling, now)?.id).toBe(1);
+    expect(selectForLaunch(q, [a(1, 25, 144), a(2, 93, 30)], q.hard_ceiling, now)?.id).toBe(1);
+    expect(selectForLaunch({ ...q, use_up_before_reset_hours: 48 }, [a(1, 25, 144), a(2, 93, 30)], q.hard_ceiling, now)?.id).toBe(2);
+  });
+
+  it('a launch skips one with less than 5 points left while another account is below the hard ceiling', () => {
+    // 97 % of 100 leaves 3 points: a session that cannot switch live would hit the provider limit
+    // within minutes, so the launch goes to the account at 25 %, as a running scope would.
+    expect(selectForLaunch(p, [a(1, 25, 144), a(2, 97, 20)], p.hard_ceiling, now)?.id).toBe(1);
+    expect(selectForLaunch(p, [a(1, 25, 144), a(2, 97, 20), a(3, 96, 10)], p.hard_ceiling, now)?.id).toBe(1);
+    // Nothing else below the hard ceiling: the few points are better than nothing, earliest reset first.
+    expect(selectForLaunch(p, [a(1, 100, 144), a(2, 97, 20)], p.hard_ceiling, now)?.id).toBe(2);
+    expect(selectForLaunch(p, [a(2, 97, 20), a(3, 96, 10)], p.hard_ceiling, now)?.id).toBe(3);
   });
 
   it('an account at the hard ceiling is still skipped', () => {
@@ -813,7 +826,7 @@ describe('reset-aware: use up an account near its weekly reset (use_up_before_re
     // Not onto a full account.
     expect(rebalanceTarget(p, 1, [a(1, 25, 144), a(2, 100, 20)], longAgo, now)).toBeNull();
     // Nor onto one with less than RESET_ROOM_POINTS (5) left below the hard ceiling: with soft 95 and
-    // hard 100 that is 95 % exactly. An account at 97 % still takes every launch (test above).
+    // hard 100 that is 95 % exactly. A launch skips it too while another account has room (test above).
     expect(rebalanceTarget(p, 1, [a(1, 25, 144), a(2, 97, 20)], longAgo, now)).toBeNull();
     expect(rebalanceTarget({ ...p, soft_ceiling: 90 }, 1, [a(1, 25, 144), a(2, 94, 20)], longAgo, now)?.id).toBe(2);
   });

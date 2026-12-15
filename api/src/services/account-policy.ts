@@ -734,8 +734,9 @@ function drainPull(
  * Whether the soft ceiling no longer holds an account back (reset-aware,
  * operator decision 2026-12-14): its proven weekly reset (`weeklyDeadline`,
  * never a guess or the 5-hour ranking) is within `use_up_before_reset_hours`.
- * The quota above the soft ceiling would expire unused at that reset, and
- * live switching at the limit moves the sessions on when it runs out.
+ * The quota above the soft ceiling would expire unused at that reset. Its last
+ * few points (`thinNearReset`) are left alone while another account has room:
+ * a session that cannot switch live would run into the provider limit there.
  */
 export function usesUpBeforeReset(policy: Pick<AccountPolicy, 'use_up_before_reset_hours'>, account: { weeklyResetsAt?: string | null }, now: number): boolean {
   const hours = policy.use_up_before_reset_hours ?? 0;
@@ -746,9 +747,12 @@ export function usesUpBeforeReset(policy: Pick<AccountPolicy, 'use_up_before_res
 
 /**
  * An account past its soft ceiling that only `usesUpBeforeReset` keeps in the
- * first group, with less than RESET_ROOM_POINTS left below the hard ceiling: a
- * launch takes it, a running scope does not move onto it (the rebuilt cache
- * is not worth a few points; operator report 2026-12-09).
+ * first group, with less than RESET_ROOM_POINTS left below the hard ceiling. A
+ * running scope does not move onto it (the rebuilt cache is not worth a few
+ * points; operator report 2026-12-09), and a launch takes it only when no other
+ * account is below the hard ceiling: a launch that cannot switch live, or an
+ * engine with live switching off, would run into the provider limit within
+ * minutes (review AC-10, 2026-12-15).
  */
 function thinNearReset(policy: AccountPolicy, account: Pick<Ranked, 'score' | 'weeklyResetsAt'>, now: number): boolean {
   const score = effective(account.score);
@@ -811,7 +815,8 @@ function resetAwareLaunch(
   // window and is the one to save.
   const trials = candidates.filter((a) => !a.weeklyResetsAt && trialDue(a, now));
   if (trials.length) return trials.sort(selectionOrder)[0]!;
-  return resetAwareOrder(policy, candidates, now)[0]!;
+  const order = resetAwareOrder(policy, candidates, now);
+  return order.find((a) => ceilingTier(policy, a, now) < 2 && !thinNearReset(policy, a, now)) ?? order[0]!;
 }
 
 /** Account a new launch should take under the policy. */
@@ -899,7 +904,8 @@ function resetAwareMove(
     const targetTier = ceilingTier(policy, target, now);
     if (targetTier === 2 || targetTier > tier) return null;
     // A running scope goes onto an account past its soft ceiling (near its reset) only with
-    // RESET_ROOM_POINTS left: a few points are not worth a rebuilt cache. Launches take them.
+    // RESET_ROOM_POINTS left: a few points are not worth a rebuilt cache. Launches take them
+    // only when nothing else is below the hard ceiling (`resetAwareLaunch`).
     if (targetTier < tier && thinNearReset(policy, target, now)) continue;
     if (targetTier < tier) return target;
     const deadline = rankDeadline(target, now);
