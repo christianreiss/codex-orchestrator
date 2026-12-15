@@ -78,3 +78,28 @@ func TestHeldNamesWhatKeepsTheSpace(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+// A subagent session whose parent is pinned in the native database but has
+// no transcript left is held for the parent's pin. The group used to carry
+// the protection without its reason and was counted as plain "protected".
+func TestHeldNamesTheNativeReasonOfAGroupRoot(t *testing.T) {
+	root := t.TempDir()
+	child := fileAt(t, root, "sessions/x/rollout-date-"+idChild+".jsonl", 40)
+	db, err := openTestDB(filepath.Join(root, "state_5.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(`CREATE TABLE threads(id TEXT PRIMARY KEY,updated_at INTEGER,is_pinned INTEGER);CREATE TABLE thread_spawn_edges(parent_thread_id TEXT,child_thread_id TEXT);INSERT INTO threads VALUES('` + idOld + `',0,1);INSERT INTO thread_spawn_edges VALUES('` + idOld + `','` + idChild + `')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	r, err := Run(context.Background(), opts(root, "codex", testServer()))
+	if err != nil || r.Deleted != 0 || r.Protected != 1 {
+		t.Fatalf("%+v %v", r, err)
+	}
+	if len(r.Held) != 1 || r.Held[0].Reason != "native_pin" || r.Held[0].Sessions != 1 {
+		t.Fatalf("held %+v", r.Held)
+	}
+	exists(t, child, true)
+}

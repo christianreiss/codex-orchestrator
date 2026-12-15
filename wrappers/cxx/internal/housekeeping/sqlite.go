@@ -333,7 +333,9 @@ func databaseProtection(dbs []database, sessions []session) ([]session, error) {
 		byID[s.ID] = i
 	}
 	parents := map[string]string{}
-	nativeProtected := map[string]bool{}
+	// nativeProtected names why the native data protects a thread, also one
+	// without a transcript of its own that roots a group below.
+	nativeProtected := map[string]string{}
 	for _, s := range sessions {
 		if s.Parent != "" {
 			parents[s.ID] = s.Parent
@@ -367,7 +369,7 @@ func databaseProtection(dbs []database, sessions []session) ([]session, error) {
 					return e
 				}
 				if pin != 0 {
-					nativeProtected[id] = true
+					nativeProtected[id] = "native_pin"
 				}
 				if i, ok := byID[id]; ok {
 					if pin != 0 {
@@ -414,7 +416,7 @@ func databaseProtection(dbs []database, sessions []session) ([]session, error) {
 				}
 				for _, id := range anyUUID.FindAllString(value, -1) {
 					id = strings.ToLower(id)
-					nativeProtected[id] = true
+					nativeProtected[id] = "native_automation"
 					if i, ok := byID[id]; ok {
 						sessions[i].Protected = true
 						sessions[i].Reason = "native_automation"
@@ -429,7 +431,7 @@ func databaseProtection(dbs []database, sessions []session) ([]session, error) {
 					return e
 				}
 				for _, id := range anyUUID.FindAllString(value, -1) {
-					nativeProtected[id] = true
+					nativeProtected[id] = "native_pin"
 					if i, ok := byID[id]; ok {
 						sessions[i].Protected = true
 						sessions[i].Reason = "native_pin"
@@ -470,7 +472,7 @@ func databaseProtection(dbs []database, sessions []session) ([]session, error) {
 		}
 		g := groups[id]
 		if g == nil {
-			g = &session{ID: id, Protected: nativeProtected[id]}
+			g = &session{ID: id, Protected: nativeProtected[id] != "", Reason: nativeProtected[id]}
 			groups[id] = g
 			order = append(order, id)
 		}
