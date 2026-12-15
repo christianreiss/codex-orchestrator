@@ -41,8 +41,11 @@
   const clamped = $derived(used === null ? 0 : Math.min(100, Math.max(0, used)));
   const level = $derived(calm ? "ok" : usageLevel(used));
   const tone = $derived(level === "critical" ? "bg-destructive" : level === "warn" ? "bg-warning" : "bg-primary");
-  // The figure sits inside the bar; over the fill it takes the fill's own foreground colour.
+  // The figure never straddles the fill's edge (C-8): from half full it sits inside the fill in the
+  // fill's own foreground colour, below that just past the fill's end in the text ink. Half the
+  // track always holds "100%", also at 320 px with 200 % text once the meters stack.
   const onFill = $derived(tone === "bg-destructive" ? "text-destructive-foreground" : tone === "bg-warning" ? "text-warning-foreground" : "text-primary-foreground");
+  const inside = $derived(clamped >= 50);
   const figure = $derived(used === null ? "" : `${Math.round(used)}%`);
   // Quota reserve: the share kept for the operator's own use, marked where it begins.
   const reserve = $derived(cell?.reserve && cell.reserve > 0 ? Math.min(100, cell.reserve) : 0);
@@ -72,21 +75,21 @@
 {#snippet body()}
   <span class="grid w-full gap-0.5">
     <!-- On phones the column header is hidden: the window keeps its long word ("5-hour", "Weekly"), the Overview's (C-10). -->
-    <span class="text-caption text-muted-foreground sm:hidden" aria-hidden="true" data-testid="usage-window">{windowWord}</span>
+    <span class="whitespace-nowrap text-caption text-muted-foreground sm:hidden" aria-hidden="true" data-testid="usage-window">{windowWord}</span>
     <span class="flex items-center gap-2">
       {#if used === null}
         <span class="flex-1 text-body-sm text-muted-foreground"><span aria-hidden="true">—</span><span class="sr-only">No reading</span></span>
       {:else}
-        <!-- The track is visible on its own (also 0 % on a tinted row); the figure is drawn twice, the
-             copy over the fill clipped to it and written as CSS content so it is not a second text node. -->
+        <!-- The track is visible on its own (also 0 % on a tinted row); the figure sits wholly inside
+             the fill or wholly past its end, never across the edge (C-8). -->
         <span class="relative h-5 min-w-0 flex-1 overflow-hidden rounded bg-muted-foreground/15" role={tip ? undefined : "meter"} aria-label={tip ? undefined : `${cell?.label ?? column} usage`} aria-valuemin={tip ? undefined : 0} aria-valuemax={tip ? undefined : 100} aria-valuenow={tip ? undefined : clamped} aria-valuetext={tip ? undefined : `${used}%${reserveText ? `, ${reserveText}` : ""}`}>
           <span class={cn("absolute inset-y-0 left-0", tone)} style="width: {clamped}%"></span>
-          <span class="relative flex h-full items-center px-1.5 text-caption font-semibold tabular-nums text-foreground">{figure}</span>
-          {#if clamped > 0}
-            <span class="absolute inset-y-0 left-0 overflow-hidden" style="width: {clamped}%" aria-hidden="true">
-              <span class={cn("flex h-full items-center px-1.5 text-caption font-semibold tabular-nums before:content-[attr(data-figure)]", onFill)} style="width: {10000 / clamped}%" data-figure={figure}></span>
-            </span>
-          {/if}
+          <span
+            class={cn("absolute inset-y-0 flex items-center whitespace-nowrap px-1.5 text-caption font-semibold tabular-nums", inside ? cn("left-0", onFill) : "text-foreground")}
+            style={inside ? `width: ${clamped}%` : `left: ${clamped}%`}
+            data-testid="usage-figure"
+            data-inside={inside}
+          >{figure}</span>
           {#if reserve}
             <!-- Where the operator's reserve begins; named in the meter's value text and the cell's label. -->
             <span class="absolute inset-y-0 w-0.5 -translate-x-1/2 bg-foreground/70" style="left: {100 - reserve}%" aria-hidden="true" data-testid="usage-reserve-tick"></span>
@@ -100,7 +103,9 @@
   </span>
 {/snippet}
 
-<div class="w-full sm:w-44" data-testid="usage-cell">
+<!-- A flex box, so the tooltip's inline-flex trigger is blockified: no line box under it, and a cell
+     with a tooltip starts on the same line as one without (C-8). -->
+<div class="flex w-full sm:w-44" data-testid="usage-cell">
   {#if tip}
     <InfoTip label={name} class="w-full">
       {@render body()}

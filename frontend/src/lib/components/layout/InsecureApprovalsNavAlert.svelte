@@ -7,12 +7,17 @@
   import { insecureApprovalsPendingQuery } from "#lib/api/overview.ts";
   import { actionableRequests } from "#lib/components/hosts/access-requests.ts";
   import { authStore } from "#lib/stores/auth.ts";
+  import { accessDenied, accessDeniedText } from "#lib/api/access-denied.ts";
+  import Lock from "@lucide/svelte/icons/lock";
 
   /**
    * Alerting navigation row for hosts waiting on an insecure-window approval.
    * Rendered at the top of the desktop rail and the mobile menu sheet so the
    * alert is visible from every console page, not only the Overview. Renders
-   * nothing while no approval is pending and the check succeeds.
+   * nothing while no approval is pending and the check succeeds. A refused read (403) is muted
+   * "No access" without Retry (contract `rules.verdict`, INT-7). On the Overview it renders
+   * nothing at all: Needs you names a request, a refusal and a failed check there, with the
+   * page's one Retry.
    */
   type Props = {
     variant?: "rail" | "sheet";
@@ -28,6 +33,7 @@
   // Requests nobody waits on any more stay in the access box, but are no call to action.
   const pendingCount = $derived(actionableRequests(pending.data?.requests).length);
   const pendingError = $derived(pending.isError);
+  const denial = $derived(pending.isError ? accessDenied(pending.error) : null);
 
   const rowClass = $derived(
     cn(
@@ -38,8 +44,14 @@
   );
 </script>
 
-{#if !canAnswer}
-  <!-- Nothing: a role that cannot answer gets no alert (D-8). -->
+{#if !canAnswer || onOverview}
+  <!-- Nothing: a role that cannot answer gets no alert (D-8); on the Overview, Needs you says it once. -->
+{:else if denial}
+  <!-- A 403 does not change on retry: muted words, no Retry. -->
+  <p class={cn(rowClass, "border-transparent font-normal text-muted-foreground")} role="status" title={accessDeniedText(denial.capability)} data-testid="access-alert-denied">
+    <Lock class="h-4 w-4 shrink-0" aria-hidden="true" />
+    <span class="min-w-0 break-words md:max-lg:sr-only">Access requests: no access</span>
+  </p>
 {:else if pendingError}
   <button
     type="button"
@@ -51,7 +63,7 @@
     <span class="min-w-0 break-words md:max-lg:sr-only">Access check failed</span>
     <span class="ml-auto text-caption font-normal md:max-lg:hidden">Retry</span>
   </button>
-{:else if pendingCount > 0 && !onOverview}
+{:else if pendingCount > 0}
   <a
     href={resolve("hosts?insecure=1")}
     class={cn(rowClass, "border-warning/30 bg-warning-muted text-warning-muted-foreground hover:bg-warning-muted/80")}

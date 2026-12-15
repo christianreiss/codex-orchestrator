@@ -25,8 +25,27 @@ describe("Overview verdict", () => {
       needs: { ...calm, rows: [row(1), row(2)] },
       quota: { status: "ok", value: [{ label: "Claude", verdict: "hot", noRoom: false }, { label: "Codex", verdict: "on_course", noRoom: false }] },
     });
-    assert.equal(verdictText(verdict), "3 things need you · Claude pace too hot · 5 of 8 hosts online · 1 agent working");
+    // Two rows of 1 and 2, and Claude's Too hot pace once (C-16).
+    assert.equal(verdictText(verdict), "4 things need you · Claude pace too hot · 5 of 8 hosts online · 1 agent working");
     assert.equal(verdict.lead.tone, "warning");
+  });
+  it("counts a Too hot pace once per engine, never Tight, and never says Nothing needs you beside it (C-16)", () => {
+    const hotOnly = overviewVerdict({ ...base, quota: { status: "ok", value: [{ label: "Claude", verdict: "hot", noRoom: false }, { label: "Codex", verdict: "tight", noRoom: false }] } });
+    assert.equal(verdictText(hotOnly), "1 thing needs you · Claude pace too hot · Codex pace tight · 5 of 8 hosts online · 1 agent working");
+    assert.equal(hotOnly.lead.tone, "warning");
+    const tightOnly = overviewVerdict({ ...base, quota: { status: "ok", value: [{ label: "Codex", verdict: "tight", noRoom: false }] } });
+    assert.equal(tightOnly.lead.text, "Nothing needs you");
+    // Two hot engines are two things; a hot engine with no room still counts once.
+    const two = overviewVerdict({ ...base, quota: { status: "ok", value: [{ label: "Claude", verdict: "hot", noRoom: true }, { label: "Kimi Code", verdict: "hot", noRoom: false }] } });
+    assert.equal(two.lead.text, "2 things need you");
+    // An engine already in the counted sign-in row is not counted again for its pace.
+    const signedIn = overviewVerdict({
+      ...base,
+      needs: { ...calm, rows: [{ id: "accounts" as const, count: 1, tone: "danger" as const, text: "", href: "/accounts" }] },
+      quota: { status: "ok", value: [{ label: "Claude", verdict: "hot", noRoom: false, signIn: true }] },
+    });
+    assert.equal(signedIn.lead.text, "1 thing needs you");
+    assert.equal(signedIn.lead.tone, "danger");
   });
   it("takes the danger tone when any row is a failure", () => {
     assert.equal(overviewVerdict({ ...base, needs: { ...calm, rows: [row(1, "danger")] } }).lead.tone, "danger");

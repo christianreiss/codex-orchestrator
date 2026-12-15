@@ -3,6 +3,7 @@
   import { browser } from "$app/env";
   import { page } from "$app/state";
   import { goto } from "$app/navigation";
+  import { base } from "#lib/utils/base-path.ts";
   import type { Readable } from "svelte/store";
   import type { WsEvent } from "#lib/ws/client.ts";
   import { insecureApprovalsQuery } from "#lib/api/insecure.ts";
@@ -17,7 +18,11 @@
    * Global owner of the InsecureApprovalsDialog state.
    *
    * Auto-opens the modal (in `triage` mode) when a pending request appears
-   * — on a WS push, a poll, or already on first load — and in
+   * — on a WS push, a poll, or already on first load — except on the
+   * Overview, whose Needs you row lists the request with Allow and Deny in
+   * place (one fact, one place; the beep and the background notification
+   * still run, and a request seen there does not open the box on the next
+   * page) — and in
    * `manage` mode when any component dispatches
    * `codex:open-insecure-approvals` on window, or when the URL carries
    * `?insecure=1` (the link every access badge and alert uses) or
@@ -42,6 +47,7 @@
   const approvals = insecureApprovalsQuery();
 
   let now = $state(Date.now());
+  const onOverview = $derived(page.url.pathname.replace(base, "") === "/dashboard");
 
   function isPending(r: InsecureApprovalRequest, at: number): boolean {
     if (r.status !== "pending") return false;
@@ -128,6 +134,7 @@
       playBeep();
       maybeNotify(incoming[incoming.length - 1]?.fqdn);
     }
+    if (untrack(() => onOverview)) return;
     untrack(() => {
       if (!open) mode = "triage";
       hadPendingRequests = true;

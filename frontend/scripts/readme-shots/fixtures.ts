@@ -715,7 +715,33 @@ export function adminFixture(pathname: string, search: URLSearchParams): unknown
         claude_versions: { client_version: CLAUDE, client_version_enforce_exact: false },
       };
     case "/admin/users":
-      return { users: [] };
+      // People, one per role the demo needs, so the list and the role matrix read like a real team.
+      return { users: [
+        { id: 1, name: "Ada Operator", username: "ada", email: "ada@example.net", access_level: "owner", active: true, last_login_at: ago(300), created_at: ago(86400 * 200) },
+        { id: 2, name: "Grace Hopper", username: "grace", email: "grace@example.net", access_level: "admin", active: true, last_login_at: ago(7200), created_at: ago(86400 * 150) },
+        { id: 3, name: "Linus Ops", username: "linus", email: "linus@example.net", access_level: "fleet_operator", active: true, last_login_at: ago(86400 * 2), created_at: ago(86400 * 90) },
+        { id: 4, name: "Margaret Viewer", username: "margaret", email: "margaret@example.net", access_level: "viewer", active: false, last_login_at: null, created_at: ago(86400 * 30) },
+      ] };
+    case "/admin/users/roles":
+      // A subset of the server's capability table (api/src/security/role-docs.ts), in its words.
+      return {
+        roles: [
+          { id: "owner", label: "Owner", description: "Everything an admin may do, and the only role that can create, change or delete owner accounts or wipe the account list.", capabilities: ["hosts.read", "hosts.manage", "hosts.activate_insecure", "auth.login", "users.manage", "settings.manage"] },
+          { id: "admin", label: "Admin", description: "Everything on the fleet, including accounts, except changing owner accounts.", capabilities: ["hosts.read", "hosts.manage", "hosts.activate_insecure", "auth.login", "users.manage", "settings.manage"] },
+          { id: "fleet_operator", label: "Fleet Operator", description: "Keeps the fleet running: hosts, settings, provider sign-ins, merges, transfers and feedback. No accounts, no content or memory edits, no secret values.", capabilities: ["hosts.read", "hosts.manage", "hosts.activate_insecure", "auth.login", "settings.manage"] },
+          { id: "trusted_user", label: "Trusted User", description: "Reads the console, opens temporary access for hosts and starts workflow runs.", capabilities: ["hosts.read", "hosts.activate_insecure"] },
+          { id: "viewer", label: "Viewer", description: "Reads the console. Changes nothing except their own sign-in.", capabilities: ["hosts.read"] },
+        ],
+        capabilities: [
+          { id: "hosts.read", area: "Hosts", label: "See hosts" },
+          { id: "hosts.manage", area: "Hosts", label: "Change host settings and install commands" },
+          { id: "hosts.activate_insecure", area: "Hosts", label: "Answer access requests and open temporary access" },
+          { id: "auth.login", area: "Accounts", label: "Sign provider accounts in" },
+          { id: "users.manage", area: "People", label: "Add, change and remove people" },
+          { id: "settings.manage", area: "Settings", label: "Change fleet settings" },
+        ],
+        authorization_mode: "strict",
+      };
     default:
       return undefined;
   }

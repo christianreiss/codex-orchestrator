@@ -168,11 +168,13 @@ describe('quota pace: worked examples (design 2.5)', () => {
     expect(pace.verdict).toBe('tight');
     expect(pace.text.sentence).toBe(
       'Tight: at 3.5 points/h the pool runs dry in 2 d 17 h, until Cod resets 7 h later. ' +
-        'Stay below 2.7 points/h (-0.82, about 1-2 fewer agents).',
+        'It lasts below 2.7 points/h (-0.82, about 1-2 fewer agents).',
     );
     expect(pace.text.headline).toBe('Tight: dry in 2 d 17 h');
     expect(pace.text.statusline).toBe('pool tight -0.8/h');
-    expect(pace.text.action).toBe('Run about 1-2 fewer agents.');
+    // Tight is plain words (C1): the same figures as a fact, no imperative.
+    expect(pace.text.action).toBe('The pool lasts with about 1-2 fewer agents.');
+    expect(pace.text.line).toContain('lasts below 2.7/h');
   });
 
   it('case C with Private resetting later: Too hot, because nothing refills before the pool runs dry', () => {
@@ -186,6 +188,7 @@ describe('quota pace: worked examples (design 2.5)', () => {
     expect(pace.verdict).toBe('hot');
     expect(pace.text.headline).toMatch(/^Too hot: dry in /);
     expect(pace.text.action).toMatch(/^Run about \d+(-\d+)? fewer agents?\.$/);
+    expect(pace.text.sentence).toContain('Stay below');
   });
 
   it('hysteresis: room holds at W = 12, falls to on course at W = 6 after the dwell', () => {
@@ -237,14 +240,20 @@ describe('quota pace: Too hot or Tight (D-17)', () => {
     expect(withBankedAction(pace, 'Use it now on Cod: it saves about 7 h without capacity.').text.action).toBe(
       'Banked reset: Use it now on Cod: it saves about 7 h without capacity.',
     );
-    expect(withBankedAction(pace, null).text.action).toBe('Run about 1-2 fewer agents.');
+    expect(withBankedAction(pace, null).text.action).toBe('The pool lasts with about 1-2 fewer agents.');
     const calm = buildEnginePace(workedPool(), null);
     expect(withBankedAction(calm, 'Use it now.').text.action).toBeNull();
   });
   it('says "add an account" when the agents to stop are not known', () => {
     const input = workedPool({ private: 70, ics: 14 });
     input.accounts = input.accounts.map((a) => ({ ...a, sessions: 0 }));
-    expect(buildEnginePace(input, null).text.action).toBe('Add an account or run fewer agents.');
+    // Tight: a fact, not an action (C1).
+    expect(buildEnginePace(input, null).text.action).toBe('The pool does not last at this pace.');
+    // Too hot: Private's reset moves past the first dry span, so nothing refills before it.
+    input.accounts = [{ ...account(1, 'Private', 86, 100, rows(100, [-25, 16], [-61 / 60, 85], [-10 / 60, 86]), { sessions: 1 }), sessions: 0 }, ...input.accounts.slice(1)];
+    const hot = buildEnginePace(input, null);
+    expect(hot.verdict).toBe('hot');
+    expect(hot.text.action).toBe('Add an account or run fewer agents.');
   });
 });
 

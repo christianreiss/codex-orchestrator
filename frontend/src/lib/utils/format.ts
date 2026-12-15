@@ -63,7 +63,7 @@ export interface ZonedFormatOptions {
   seconds?: boolean;
   /**
    * `false` leaves the zone out, for short visible words in the reader's own local time whose
-   * accessible name or title keeps the zoned form (the top bar's "Fleet open until 14:30").
+   * accessible name or title keeps the zoned form (the top bar's "Open access for all hosts until 14:30").
    */
   zone?: boolean;
 }

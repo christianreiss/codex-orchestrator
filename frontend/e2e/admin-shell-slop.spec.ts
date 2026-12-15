@@ -90,7 +90,7 @@ test("top-bar controls share one height and the healthy live connection takes no
   const header = page.locator("header").filter({ has: page.getByRole("navigation", { name: "Breadcrumb" }) });
   const controls = [
     header.getByRole("button", { name: "Updates paused: Live updates are disabled; reload to refresh displayed information", exact: true }),
-    header.getByRole("link", { name: /^Fleet open until / }),
+    header.getByRole("link", { name: /^Open access for all hosts until / }),
     header.getByRole("link", { name: "1234 reports open", exact: true }),
     header.getByRole("button", { name: /^(Open command palette|Search fleet & commands)/ }).locator("visible=true"),
   ];

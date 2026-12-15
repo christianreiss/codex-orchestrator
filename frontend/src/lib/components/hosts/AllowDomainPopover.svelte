@@ -14,6 +14,7 @@
   import { Checkbox } from "#lib/components/ui/checkbox/index.ts";
   import { Label } from "#lib/components/ui/label/index.ts";
   import Globe from "@lucide/svelte/icons/globe";
+  import { ACCESS_ALLOW_MINUTES, domainAllowLabel, domainConfirmLabel, durationWords } from "./access-decision.ts";
 
   type Props = {
     /** The parent domain that will be allowed, as computed by the caller. */
@@ -29,8 +30,8 @@
   const MIN = 5;
   const MAX = 480;
   const STEP = 5;
-  /** Matches APPROVAL_WINDOW_MINUTES on the server: an approval is worth 8h. */
-  const DEFAULT_MINUTES = 480;
+  /** The contract's one access default (`access.allow.default_minutes`): an approval is worth 8 hours. */
+  const DEFAULT_MINUTES = ACCESS_ALLOW_MINUTES;
 
   let open = $state(false);
   let value: number | null = $state(DEFAULT_MINUTES);
@@ -69,11 +70,10 @@
 <Popover.Root bind:open>
   <Popover.Trigger>
     {#snippet child({ props })}
-      <Button {...props} variant="outline" size="sm" {disabled} title={domain ? `Allow *.${domain}` : undefined}>
-        <Globe class="h-3.5 w-3.5" />
-        <span class="max-w-[14rem] truncate">
-          {domain ? `Allow *.${domain}` : "Allow domain"}{coveredCount > 1 ? ` (${coveredCount})` : ""}
-        </span>
+      <!-- Names what it opens and for how long (C-5); the popover lets the operator change the duration first. -->
+      <Button {...props} variant="outline" size="sm" {disabled} title={domain ? `Admit every host under *.${domain} without a prompt` : undefined}>
+        <Globe class="h-3.5 w-3.5 shrink-0" />
+        <span class="min-w-0 text-left [overflow-wrap:anywhere]">{domainAllowLabel(domain, coveredCount)}</span>
       </Button>
     {/snippet}
   </Popover.Trigger>
@@ -93,7 +93,7 @@
     </header>
 
     <div class="space-y-1.5" class:opacity-50={permanent}>
-      <Label for="allow-domain-slider">Duration: {value} min</Label>
+      <Label for="allow-domain-slider">Duration: {durationWords(clamp(value))}</Label>
       <input
         id="allow-domain-slider"
         type="range"
@@ -131,7 +131,7 @@
         Cancel
       </Button>
       <Button size="sm" onclick={apply} disabled={busy || !domain}>
-        {busy ? "Working…" : "Allow"}
+        {busy ? "Working…" : domainConfirmLabel(clamp(value), permanent)}
       </Button>
     </div>
   </Popover.Content>

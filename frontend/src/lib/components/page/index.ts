@@ -12,3 +12,4 @@ export { default as AuthShell } from "./AuthShell.svelte";
 export { default as SaveState } from "./SaveState.svelte";
 export { default as DraftGuard } from "./DraftGuard.svelte";
 export { default as Timestamp } from "./Timestamp.svelte";
+export { default as HostName } from "./HostName.svelte";

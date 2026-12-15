@@ -62,3 +62,19 @@ test("People says in one line what each role may do and offers the matrix", asyn
   await expect(manage.getByRole("cell").nth(1)).toHaveText("Yes");
   await expect(manage.getByRole("cell").nth(2)).toHaveText("—No");
 });
+
+test("People: an empty list says so once in operator words, without the owner banner (C-11)", async ({ page }) => {
+  await installFixtures(page, (path) => (path === "/admin/users" ? { users: [] } : undefined));
+  await page.goto("/admin/people");
+  await expect(page.getByText("No people listed")).toBeVisible();
+  await expect(page.getByText("The server sent an empty list", { exact: false })).toBeVisible();
+  await expect(page.getByText("unreachable", { exact: false })).toHaveCount(0);
+  await expect(page.getByText("No active account is the owner", { exact: false })).toHaveCount(0);
+});
+
+test("People: a list without an active owner still names it once (C-11)", async ({ page }) => {
+  const person = { id: 2, name: "Grace", username: "grace", email: "grace@example.org", access_level: "admin", active: true, created_at: "2026-10-01T00:00:00Z", last_login_at: null };
+  await installFixtures(page, (path) => (path === "/admin/users" ? { users: [person] } : undefined));
+  await page.goto("/admin/people");
+  await expect(page.getByText("No active account is the owner", { exact: false })).toHaveCount(1);
+});

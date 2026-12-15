@@ -27,6 +27,7 @@
   import { overviewVerdict } from "#lib/components/dashboard/overview-verdict.ts";
   import { agentCounts } from "#lib/components/dashboard/overview.ts";
   import { createNeedsYou } from "#lib/components/dashboard/needs-you-state.svelte.ts";
+  import { signInEngines } from "#lib/components/dashboard/needs-you-signals.ts";
   import { isOverviewRead, oldestRead } from "#lib/components/dashboard/overview-reads.ts";
   import CapacityNotice from "#lib/components/dashboard/CapacityNotice.svelte";
   import OnboardingNotice from "#lib/components/dashboard/OnboardingNotice.svelte";
@@ -37,7 +38,7 @@
   import RunnerStatus from "#lib/components/dashboard/RunnerStatus.svelte";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import Plus from "@lucide/svelte/icons/plus";
-  import { accessDenied, errorText, loadFailure } from "#lib/api/access-denied.ts";
+  import { accessDenied, errorText, loadFailure, sharedDenial } from "#lib/api/access-denied.ts";
   import { engineActiveQuery } from "#lib/api/settings.ts";
   import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
   import { scrollToAnchor } from "#lib/utils/anchor.ts";
@@ -105,6 +106,15 @@
     const timer = setInterval(() => { now = Date.now(); }, 30_000);
     return () => clearInterval(timer);
   });
+  const quotaRead = $derived(readout(auth.can("auth.read_metadata") && $fleet.enabled.length > 0, accounts, (data) => {
+    const paced = new Map(paceEngines(pace.data, $fleet.enabled).map((p) => [p.engine, p.verdict]));
+    // Engines already counted by Needs you's sign-in row (a row, not a notice for a role that cannot act).
+    const signedIn = new Set(needs.list.rows.some((row) => row.id === "accounts") ? signInEngines(data.accounts ?? [], $fleet.isEnabled) : []);
+    return enginePools((data.accounts ?? []).filter((account) => $fleet.isEnabled(account.engine)))
+      .map((pool) => ({ label: engineLabel(pool.engine), verdict: paced.get(pool.engine) ?? null, noRoom: pool.nearQuota, atLimit: poolAtLimit(pool), pooled: pool.pooled, signIn: signedIn.has(pool.engine) }));
+  }));
+  // The engines whose Too hot pace the lead counts (C-16): Needs you names them while its list is empty.
+  const hotPaces = $derived(quotaRead.status === "ok" ? quotaRead.value.filter((fact) => fact.verdict === "hot" && !fact.signIn).map((fact) => fact.label) : []);
   const verdict = $derived(overviewVerdict({
     needs: needs.list,
     hosts: readout(auth.can("hosts.read"), hosts, (data) => {
@@ -112,11 +122,7 @@
       return { total: list.length, online: list.filter((host) => hostStatusKind(host, now) === "online").length };
     }),
     agents: sessions.data?.enabled === false ? { status: "hidden" } : readout(auth.can("agent_portal.read"), sessions, (data) => agentCounts(data.sessions ?? [], now)),
-    quota: readout(auth.can("auth.read_metadata") && $fleet.enabled.length > 0, accounts, (data) => {
-      const paced = new Map(paceEngines(pace.data, $fleet.enabled).map((p) => [p.engine, p.verdict]));
-      return enginePools((data.accounts ?? []).filter((account) => $fleet.isEnabled(account.engine)))
-        .map((pool) => ({ label: engineLabel(pool.engine), verdict: paced.get(pool.engine) ?? null, noRoom: pool.nearQuota, atLimit: poolAtLimit(pool), pooled: pool.pooled }));
-    }),
+    quota: quotaRead,
   }));
   // Every engine suspended: one recovery path instead of an empty quota table, runner and install list.
   const allDisabled = $derived($fleet.known && $fleet.enabled.length === 0);
@@ -129,6 +135,14 @@
     const reads = [overview, accounts, runner, ...(auth.can("hosts.read") ? [hosts] : []), ...(auth.can("agent_portal.read") ? [sessions] : [])];
     if (!reads.every(failedHard) || needs.list.rows.length > 0) return null;
     return errorText(overview.error) ?? "the server returned no reason";
+  });
+  // Every read refused for the same capability: "No access" once under the title, not once per
+  // section (INT-7). A refusal does not change on retry, so there is no Retry and no Refresh.
+  const refused = $derived.by(() => {
+    // "Every read refused": a Needs-you signal that answered keeps the page's sections, each
+    // saying No access where its own read was refused.
+    if (outage || needs.list.rows.length > 0 || needs.list.failed.length > 0 || needs.list.answered > 0 || needs.list.pending) return null;
+    return sharedDenial([overview, accounts, runner, ...(auth.can("hosts.read") ? [hosts] : []), ...(auth.can("agent_portal.read") ? [sessions] : [])]);
   });
   let retrying = $state(false);
   async function retryAll() {
@@ -146,16 +160,19 @@
   {#if updatedAt}
     <span class="text-body-sm text-muted-foreground">{#if refreshing}Refreshing…{:else}Updated <Timestamp value={updatedAt} live />{/if}</span>
   {/if}
-  <Button variant="outline" class="pointer-coarse:min-h-11" onclick={refresh} disabled={refreshing}>
-    <RefreshCw class="h-4 w-4 {refreshing ? 'animate-spin' : ''}" /> Refresh
-  </Button>
+  <!-- During an outage the outage block's Retry is the page's one retry control (INT-7). -->
+  {#if !outage && !refused}
+    <Button variant="outline" class="pointer-coarse:min-h-11" onclick={refresh} disabled={refreshing}>
+      <RefreshCw class="h-4 w-4 {refreshing ? 'animate-spin' : ''}" /> Refresh
+    </Button>
+  {/if}
   <!-- Registering a host needs hosts.security_transition (owner and admin): other roles are not offered it. -->
   {#if auth.can("hosts.security_transition")}
     <Button href={resolve("hosts?dialog=new-host")} class="pointer-coarse:min-h-11"><Plus class="h-4 w-4" /> Add host</Button>
   {/if}
 {/snippet}
 
-<PageShell title="Overview" verdict={outage ? null : verdict} inlineActions phoneVerdict="lead">
+<PageShell title="Overview" verdict={outage || refused ? null : verdict} inlineActions phoneVerdict="lead">
   {#snippet actions()}
     <!-- On a phone Needs you comes first; freshness and the page actions follow it. -->
     <div class="flex flex-wrap items-center gap-2 max-md:hidden">{@render freshness()}</div>
@@ -166,10 +183,14 @@
       <StateBlock state="error" message={`Could not load the Overview: ${outage.replace(/\.$/, "")}.`} onRetry={retryAll} busy={retrying} />
       <p class="mt-2 text-body-sm text-muted-foreground">Access requests, waiting agents, quota, hosts, agents, accounts and the credential check are not shown until the server answers.</p>
     </div>
+  {:else if refused}
+    <div data-testid="overview-denied">
+      <StateBlock state="denied" capability={refused.capability} />
+    </div>
   {:else}
   <div class="flex flex-col gap-8">
     <div class="flex flex-col gap-3">
-      <NeedsYou {needs} />
+      <NeedsYou {needs} {hotPaces} />
       <div class="flex flex-wrap items-center gap-2 md:hidden">{@render freshness()}</div>
     </div>
 

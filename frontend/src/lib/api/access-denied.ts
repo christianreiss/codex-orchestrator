@@ -17,6 +17,24 @@ export function accessDenied(error: unknown): AccessDenial | null {
   return { capability: typeof required === "string" && required.trim() ? required : null };
 }
 
+/**
+ * The one refusal a whole page shares: every read failed with a 403, none has data to show, and
+ * all name the same capability (or none). The page then says "No access" once under its title
+ * instead of once per region (INT-7). Null when any read loaded, failed otherwise, or the reads
+ * were refused for different capabilities (each region names its own).
+ */
+export function sharedDenial(reads: readonly { isError: boolean; data: unknown; error: unknown }[]): AccessDenial | null {
+  if (!reads.length) return null;
+  let shared: AccessDenial | null = null;
+  for (const read of reads) {
+    const denial = read.isError && read.data === undefined ? accessDenied(read.error) : null;
+    if (!denial) return null;
+    if (shared && shared.capability !== denial.capability) return null;
+    shared = denial;
+  }
+  return shared;
+}
+
 /** The sentence a denied region shows: what is missing, and who can fix it. */
 export function accessDeniedText(capability: string | null | undefined): string {
   return capability

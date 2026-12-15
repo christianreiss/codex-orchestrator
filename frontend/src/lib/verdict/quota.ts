@@ -27,6 +27,11 @@ export interface QuotaFact {
   pooled?: boolean;
   /** Where the part links; none when the sentence sits on the owning page's own tab. */
   href?: string;
+  /**
+   * The engine already has a counted sign-in row in Needs you: the Overview lead counts the engine
+   * once, not again for a Too hot pace (C-16).
+   */
+  signIn?: boolean;
 }
 
 export type QuotaConsequence = "at_limit" | "runs_out" | "near" | "hot" | "tight" | "calm";
