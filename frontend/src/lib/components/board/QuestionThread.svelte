@@ -11,7 +11,7 @@
    * and the reply draft survives a reload in sessionStorage.
    */
   import { untrack } from "svelte";
-  import CircleAlert from "@lucide/svelte/icons/circle-alert";
+  import { DangerIcon, WarningIcon } from "#lib/verdict/tone-icons.ts";
   import MessageFrame from "#lib/components/portal/MessageFrame.svelte";
   import MessageContent from "#lib/components/portal/MessageContent.svelte";
   import { Button } from "#lib/components/ui/button/index.ts";
@@ -212,7 +212,7 @@
 
   {#if outcome && !outcome.ok}
     <p role="alert" class="flex items-start gap-1.5 text-body-sm {outcome.uncertain ? 'text-warning-muted-foreground' : 'text-destructive'}">
-      <CircleAlert class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+      {#if outcome.uncertain}<WarningIcon class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />{:else}<DangerIcon class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />{/if}
       <span>{outcome.message}{outcome.uncertain ? " Try again: the same answer is not sent twice." : ""}</span>
     </p>
   {:else if outcome?.ok}

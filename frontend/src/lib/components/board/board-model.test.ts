@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
 const modelModule: string = "./board-model.ts";
@@ -142,5 +143,15 @@ describe("card forms", () => {
       ]),
       ["solution", "fixed_in"],
     );
+  });
+});
+
+describe("the shared status words (docs/contracts/status-terms.json, group board)", () => {
+  const terms = (JSON.parse(readFileSync(new URL("../../../../../docs/contracts/status-terms.json", import.meta.url), "utf8")) as { groups: { board: Record<string, { en: string }> } }).groups.board;
+  it("says what the contract says", () => {
+    assert.equal(model.waitingWords({ asking: true, waiting_for: ["admin:1"] }, "admin:1")!.text, terms.waiting_for_you!.en);
+    assert.equal(model.waitingWords({ asking: true, waiting_for: ["agent:a"] }, "admin:1", [{ id: "agent:a", name: "Vivien" }])!.text, terms.waiting_for!.en.replace("{who}", "Vivien"));
+    assert.equal(terms.over_limit!.en, "Over limit");
+    assert.equal(terms.lapses!.en.replace(" {time}", ""), "Lapses");
   });
 });
