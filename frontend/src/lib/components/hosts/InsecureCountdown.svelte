@@ -1,16 +1,20 @@
 <script lang="ts">
   import { onMount, onDestroy } from "svelte";
   import { cn } from "#lib/utils/cn.ts";
+  import { formatDateTime, formatTime } from "#lib/utils/format.ts";
+  import { accessOpenText } from "./access-decision.ts";
 
   type Props = {
     until: string | null | undefined;
-    /** Words before the time inside the chip ("Open access · "), so the countdown never stands unlabelled. */
-    label?: string;
-    /** Muted words without a border or fill: open access closes by itself, so it is no chip (C1, C-6). */
+    /**
+     * A host's open access as muted words without a border or fill, since it closes by itself (C1):
+     * the contract's "Open access until 18:15" (the date joins it on another day), the same words as
+     * the Android app; the countdown and the zoned end are its title (C-13).
+     */
     plain?: boolean;
     class?: string;
   };
-  let { until, label, plain = false, class: className }: Props = $props();
+  let { until, plain = false, class: className }: Props = $props();
 
   let now = $state(Date.now());
   let interval: ReturnType<typeof setInterval> | null = null;
@@ -42,20 +46,22 @@
     }
     return `${m}m ${s.toString().padStart(2, "0")}s`;
   });
+  const end = $derived.by(() => {
+    if (Number.isNaN(targetTs)) return null;
+    const at = new Date(targetTs);
+    const format = at.toDateString() === new Date(now).toDateString() ? formatTime : formatDateTime;
+    return { shown: format(at, { zone: false }), zoned: format(at) };
+  });
 </script>
 
-{#if active}
+{#if active && plain && end}
   <span
-    class={cn(
-      plain
-        ? "inline-flex flex-wrap items-center gap-x-1 text-body-sm tabular-nums text-muted-foreground"
-        : "inline-flex items-center gap-1 rounded-md border bg-muted px-1.5 py-0.5 font-mono text-body-sm text-foreground",
-      className,
-    )}
-    data-plain={plain || undefined}
-  >
-    {#if label}<span class="font-sans">{label}</span>{/if}{display}
-  </span>
+    class={cn("text-body-sm text-muted-foreground", className)}
+    title={`${accessOpenText(end.zoned)}; it closes by itself in ${display}`}
+    data-plain
+  >{accessOpenText(end.shown)}</span>
+{:else if active}
+  <span class={cn("inline-flex items-center gap-1 rounded-md border bg-muted px-1.5 py-0.5 font-mono text-body-sm text-foreground", className)}>{display}</span>
 {:else}
   <span class={cn("text-muted-foreground", className)}>—</span>
 {/if}

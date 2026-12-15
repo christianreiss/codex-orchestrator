@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
 const mod: string = "./access-decision.ts";
-const { ACCESS_ALLOW_MINUTES, ACCESS_ALLOW_LABEL, ACCESS_DENY_LABEL, domainAllowLabel, domainConfirmLabel, durationWords, requestSpanMs, remainingFraction, unansweredSentence } = (await import(mod)) as typeof import("./access-decision");
+const { ACCESS_ALLOW_MINUTES, ACCESS_ALLOW_LABEL, ACCESS_DENY_LABEL, accessOpenText, fleetOpenText, domainAllowLabel, domainConfirmLabel, durationWords, requestSpanMs, remainingFraction, unansweredSentence } = (await import(mod)) as typeof import("./access-decision");
 
 describe("one access decision default (P1-10)", () => {
   it("is the contract's 480 minutes, said as 8 hours", () => {
@@ -50,5 +50,12 @@ describe("Allow domain names its scope and duration (C-5)", () => {
   it("says the chosen duration, or that it never ends, on the confirm button", () => {
     assert.equal(domainConfirmLabel(90, false), "Allow for 1 hour 30 minutes");
     assert.equal(domainConfirmLabel(480, true), "Allow with no end");
+  });
+});
+
+describe("open access words (C-12, C-13)", () => {
+  it("say the end time in the contract's words", () => {
+    assert.equal(accessOpenText("18:15"), "Open access until 18:15");
+    assert.equal(fleetOpenText("18:15"), "Open access for all hosts until 18:15");
   });
 });

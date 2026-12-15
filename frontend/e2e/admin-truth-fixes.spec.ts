@@ -93,7 +93,7 @@ test("Hosts: an offline host, an open window and a version-drifted host are not 
   await expect(engine.locator("span")).toHaveCount(0);
 });
 
-test("Hosts at 390 px: open access is muted words on a line of its own, and an offline hostname keeps one line (C-6)", async ({ page }) => {
+test("Hosts at 390 px: open access is muted words with its end time on a line of its own, and an offline hostname keeps one line (C-6, C-13)", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const until = new Date(Date.now() + 5 * 3_600_000).toISOString();
   const list = [host(5, "build-07.example.org", { presence: "offline", last_contact_at: iso(3 * 3_600_000), secure: false, insecure_enabled_until: until })];
@@ -101,7 +101,10 @@ test("Hosts at 390 px: open access is muted words on a line of its own, and an o
   const card = page.locator('li[data-host-id="5"]');
   await expect(card).toContainText("Offline");
   const open = card.getByTestId("host-open-access");
-  await expect(open).toContainText(/Open access · \d+h \d+m/);
+  // The contract's words with the end time (access.open, as on Android); the countdown is the title (C-13).
+  await expect(open).toHaveText(/^Open access until \S/);
+  await expect(open).not.toContainText(/\d+h \d+m|·/);
+  await expect(open.locator("[data-plain]")).toHaveAttribute("title", /closes by itself in \d+h \d+m/);
   // No pill: no border, no fill, the muted ink.
   const words = open.locator("[data-plain]");
   expect(await words.evaluate((element) => getComputedStyle(element).borderTopWidth)).toBe("0px");

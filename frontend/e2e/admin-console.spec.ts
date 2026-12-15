@@ -2382,7 +2382,7 @@ for (const mode of ["triage", "manage"] as const) {
   });
 }
 
-test("the fleet-wide access chip names the end time and lands on the fleet window's Close action", async ({ page }) => {
+test("the fleet-wide access chip says the contract's sentence with the end time and lands on the fleet window's Close action (C-12)", async ({ page }) => {
   // 14:30 local today, or one hour ahead if that has passed: the chip names a clock time, not a countdown (D-14).
   const end = new Date();
   end.setHours(14, 30, 0, 0);
@@ -2393,8 +2393,10 @@ test("the fleet-wide access chip names the end time and lands on the fleet windo
     : undefined);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/admin/activity");
-  const chip = page.getByRole("banner").getByRole("link", { name: /^Fleet open until / });
+  const chip = page.getByRole("banner").getByRole("link", { name: /^Open access for all hosts until / });
   await expect(chip).toBeVisible();
+  // The contract's words (access.open_fleet), as on Android, at a wide bar.
+  await expect(chip).toContainText(/^Open access for all hosts until /);
   // The browser's own clock words for that instant ("14:30", "02:30 PM"), as the shared time helper
   // writes them; the zone stays in the name. Late in the evening the end falls on the next day and
   // the date joins the time, so only the clock words are pinned.
@@ -2403,7 +2405,8 @@ test("the fleet-wide access chip names the end time and lands on the fleet windo
     new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", timeZoneName: "short" }).format(new Date(at)),
   ], until);
   await expect(chip).toContainText(clock);
-  expect(await chip.getAttribute("aria-label")).toMatch(/^Fleet open until /);
+  expect(await chip.getAttribute("aria-label")).toMatch(/^Open access for all hosts until /);
+  await expect(chip).toHaveAttribute("title", (await chip.getAttribute("aria-label"))!);
   expect((await chip.getAttribute("aria-label"))!.endsWith(zoned)).toBe(true);
   // Plain status, not a warning (C1): no warning or danger tone, and no ticking seconds.
   await expect(chip).not.toHaveClass(/warning|destructive/);
@@ -2431,6 +2434,11 @@ test("the fleet-wide access chip names the end time and lands on the fleet windo
   const phoneChip = page.getByRole("banner").getByRole("link", { name, exact: true });
   await expect(phoneChip.getByText("Fleet open", { exact: true })).toBeVisible();
   await expect(phoneChip.getByText(/^Fleet open until/)).toBeHidden();
+  await expect(phoneChip.getByText(/^Open access for all hosts/)).toBeHidden();
+  // A tablet-width bar shortens the words but keeps the time.
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await expect(phoneChip.getByText(/^Fleet open until/)).toBeVisible();
+  await expect(phoneChip.getByText(/^Open access for all hosts/)).toBeHidden();
 });
 
 test("open access on a host is plain status: no top-bar chip; the access link opens the panel on a direct load", async ({ page }) => {

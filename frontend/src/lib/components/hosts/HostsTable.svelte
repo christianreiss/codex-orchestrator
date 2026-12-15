@@ -149,7 +149,7 @@
       <Table.Cell>
         <span class="inline-flex flex-wrap items-center gap-1.5">
           <StatusPill tone={STATUS[kind].tone} label={STATUS[kind].label} />
-          {#if isInsecureWindowActive(host)}<span title="Access is open; it closes by itself"><InsecureCountdown plain until={host.insecure_enabled_until} label="Open access · " /></span>{/if}
+          {#if isInsecureWindowActive(host)}<InsecureCountdown plain until={host.insecure_enabled_until} />{/if}
         </span>
       </Table.Cell>
       <Table.Cell class="max-w-[28rem]">
@@ -197,7 +197,7 @@
                 <StatusPill tone={STATUS[kind].tone} label={STATUS[kind].label} />
               </div>
               <!-- Open access closes by itself: muted words on a line of their own, so the hostname keeps its width (C1, C-6). -->
-              {#if isInsecureWindowActive(host)}<p class="mt-1" title="Access is open; it closes by itself" data-testid="host-open-access"><InsecureCountdown plain until={host.insecure_enabled_until} label="Open access · " /></p>{/if}
+              {#if isInsecureWindowActive(host)}<p class="mt-1" data-testid="host-open-access"><InsecureCountdown plain until={host.insecure_enabled_until} /></p>{/if}
               <!-- Engine chips keep a line of their own (FR-30). -->
               <div class="mt-2 flex flex-wrap items-center gap-2">
                 <EngineChips {host} />

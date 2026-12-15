@@ -25,6 +25,14 @@ export function durationWords(minutes: number): string {
 /** "Deny access": the contract's `access.deny`, the same words on the console and the Android app. */
 export const ACCESS_DENY_LABEL: string = terms.groups.access.deny.en;
 
+/**
+ * Open access as a fact with its end (C-12, C-13): the contract's `access.open` ("Open access until
+ * 18:15") for one host and `access.open_fleet` ("Open access for all hosts until 18:15") for the
+ * fleet window, the same words as the Android app. The countdown is the title, never the words.
+ */
+export const accessOpenText = (time: string): string => terms.groups.access.open.en.replace("{time}", time);
+export const fleetOpenText = (time: string): string => terms.groups.access.open_fleet.en.replace("{time}", time);
+
 /** "Allow for 8 hours". */
 export const ACCESS_ALLOW_LABEL = `Allow for ${durationWords(ACCESS_ALLOW_MINUTES)}`;
 
