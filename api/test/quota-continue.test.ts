@@ -31,6 +31,10 @@ import {
   QUOTA_SWITCH_CONTINUATION,
 } from '../src/services/watchdog-lifecycle.js';
 import { decrypt } from '../src/security/secret-box.js';
+import { withNativePrincipal } from '../src/control-plane/state/native-principal.js';
+import { PlansService } from '../src/services/plans.js';
+import { PLANS_ENABLED_FLAG } from '../src/services/plans/contract.js';
+import { addressBrief } from '../src/services/plans/reinject.js';
 
 const HOST = 94251;
 const A = 1;
@@ -390,6 +394,31 @@ describe('a quota-failed Claude turn continues on the next pool account', () => 
     // Further ticks never queue a second one.
     await tickOwnedSchedules(f.db, f.keyring, new Date(Date.now() + 60_000));
     expect(scheduleMessages(f)).toHaveLength(1);
+  });
+
+  it('appends the current plan brief to the continuation and leaves the stored continuation as written (card #2 D10)', async () => {
+    const f = pool(), a = await idleOnA(f), dogs = new WatchdogsService(f.db, f.keyring);
+    await mutateOwnerState(f.owner, { kind: 'test.plans', payload: {}, prepare: (ctx) => {
+      ctx.draft.upsert('versions', { name: PLANS_ENABLED_FLAG, version: '1', updatedAt: f.now });
+      return null;
+    } });
+    const plans = new PlansService({ db: f.db, keyring: f.keyring });
+    await withNativePrincipal({ sessionId: a.id, bridgeToken: f.token }, () => plans.create({
+      request_id: `req-${randomUUID()}`, title: 'Quota plan', slug: 'quota-plan', requester: { kind: 'admin', id: '1', display: 'Operator' }, order: 'Go on.',
+      rules: {}, start_state: {}, target: { statement: 'Survive the quota switch.' }, steps: [{ key: 'Q1', title: 'Keep going', goal: 'Continue' }],
+    }, plans.context({ id: HOST })));
+    await dogs.activity(a.id, f.token, quotaFailure(f));
+    const dog = continuation(f)!;
+    await patch(f, 'agentSessions', a.id, { providerAccountId: B });
+    await tickOwnedSchedules(f.db, f.keyring, soon());
+    const [message] = scheduleMessages(f);
+    const body = decrypt(String((f.fake.inserts.find((x) => (x.values as Record<string, unknown>).id === message!.id)!.values as Record<string, unknown>).contentEnc), f.keyring);
+    const brief = addressBrief(f.state.snapshot(), a.addressId)!.brief;
+    expect(body).toMatch(/^The previous turn failed on a provider quota limit and now continues on account beta@example\.test \(#2\)\./);
+    expect(body.endsWith(`\n\n${brief}`)).toBe(true);
+    expect(brief).toMatch(/^PLAN\/1 quota-plan rev \d+ · active · you: coordinator/);
+    const stored = f.fake.inserts.find((x) => (x.values as Record<string, unknown>).id === dog.scheduleId)!.values as Record<string, unknown>;
+    expect(decrypt(String(stored.promptEnc), f.keyring)).toBe(QUOTA_SWITCH_CONTINUATION);
   });
 
   it('reaches the running session without a resident daemon, and waits while it has no receiver', async () => {

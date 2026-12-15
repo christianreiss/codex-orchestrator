@@ -5,6 +5,8 @@ import { accountProof, proofInput } from '../../services/account-proof.js';
 import { quotaContinuationPending } from '../../services/watchdog-lifecycle.js';
 import { AgentMessagingService } from '../../services/agent-messaging.js';
 import { quotaNoticeId } from '../../ops/quota-worker.js';
+import { ownerRuntimeFor } from '../../control-plane/state/runtime.js';
+import { bodiesWithPlanBrief } from '../../services/plans/reinject.js';
 import { ApiError, ValidationError, ServiceUnavailableError } from '../../http/errors.js';
 import { type Engine, ENGINE_CLAUDE, ENGINE_CODEX, ENGINE_GROK, ENGINE_KIMI } from '../../util/engine.js';
 import { createGrokAuthOwner } from '../../services/grok-auth-owner.js';
@@ -175,7 +177,18 @@ export function registerSwitchRoutes(core: AuthRoutesCore): void {
           view?.recommendation.action === 'continue' ? (view.recommendation.drain_target_percent ?? null) : null,
         );
         const noticeId = quotaNoticeId(`account-switch:${host.id}:${engine}:${opaqueId(payload.scope_id, 'scope_id')}:${committed.binding_generation}`);
-        await new AgentMessagingService(ctx.db, ctx.env, ctx.keyring).noticeAddresses(noticed, content, noticeId);
+        const bus = new AgentMessagingService(ctx.db, ctx.env, ctx.keyring);
+        // A session holding an open plan role also gets its current plan brief
+        // (card #2 §5.2, L1): one body per such address, the plain notice for
+        // the rest. The notice id deduplicates per target, so it stays shared.
+        let snapshot: ReturnType<ReturnType<typeof ownerRuntimeFor>['state']['snapshot']> | null = null;
+        try {
+          snapshot = ownerRuntimeFor(ctx.db).state.snapshot();
+        } catch (err) {
+          req.log.warn({ err }, 'account switch notice: plan brief unavailable');
+        }
+        const bodies = snapshot ? bodiesWithPlanBrief(snapshot, noticed, content) : new Map([[content, noticed]]);
+        for (const [body, addresses] of bodies) await bus.noticeAddresses(addresses, body, noticeId);
       } catch (err) {
         req.log.warn({ err }, 'account switch notice failed');
       }

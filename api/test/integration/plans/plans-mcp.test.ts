@@ -18,6 +18,10 @@ import { registerAgentMessagingRoutes } from '../../../src/routes/agent-messagin
 import { AgentMessagingService } from '../../../src/services/agent-messaging.js';
 import { SettingsService } from '../../../src/services/settings.js';
 import { PLANS_ENABLED_FLAG } from '../../../src/services/plans/contract.js';
+import { PlansService } from '../../../src/services/plans.js';
+import { mutateOwnerState } from '../../../src/control-plane/state/runtime.js';
+import { stageUpdate } from '../../../src/control-plane/state/rows.js';
+import { decrypt } from '../../../src/security/secret-box.js';
 import type { Engine } from '../../../src/util/engine.js';
 import type { Database } from '../../../src/db/client.js';
 import { buildAppWithDb } from '../../helpers/build-app.js';
@@ -316,6 +320,49 @@ describe.skipIf(!config)('plan tools over /mcp with native principals (MySQL)', 
     expect(done).toMatchObject({ status: 'completed', changelog: null });
     expect(await call(kimi, 'plan_list', { state: 'completed' })).toMatchObject({ items: expect.arrayContaining([expect.objectContaining({ slug, state: 'completed', outcome: 'succeeded' })]) });
     expect((await call(kimi, 'plan_next', {})).plans.map((plan: Result) => plan.slug)).not.toContain(slug);
+  });
+
+  it('re-injects the brief through self, mailbox and a plan notice to a separate assignee (P3)', async () => {
+    // Fresh launches: earlier tests resumed or finished the first ones.
+    const [coordinator, assignee] = [await register(4), await register(1)];
+    const slug = `${prefix}-reinject`;
+    const created = await call(coordinator, 'plan_create', createArgs(slug));
+    const coordinator_token = created.coordinator_token as string;
+    const bridge = (client: Client, path: string) =>
+      app.inject({
+        method: 'POST',
+        url: `/host/agent-sessions/${client.session}/agent-messaging/${path}`,
+        headers: { 'content-type': 'application/json', 'x-api-key': client.apiKey, 'x-agent-bridge-token': client.token },
+        payload: {},
+      });
+    const before = (await bridge(coordinator, 'self')).json() as Result;
+    expect(before.plan).toMatchObject({ slug, role: 'coordinator' });
+    expect(before).not.toHaveProperty('plan_brief_digest');
+    expect((await bridge(coordinator, 'mailbox')).json()).not.toHaveProperty('plan_brief');
+    // A cxx that announced plan_notice_version 1 gets the digest (self) and the text (mailbox).
+    await mutateOwnerState(plane.runtime, { kind: 'test.caps', payload: {}, prepare: (ctx) => {
+      const session = ctx.draft.get('agentSessions', coordinator.session)!;
+      stageUpdate(ctx, 'agentSessions', coordinator.session, { adapterCapabilities: { ...(session.adapterCapabilities as Result), plan_notice_version: 1 } });
+      return null;
+    } });
+    const self = (await bridge(coordinator, 'self')).json() as Result;
+    expect(self.plan_brief_digest).toBe(PlansService.briefDigest(self.plan.brief));
+    expect(self).not.toHaveProperty('plan_brief');
+    const mailbox = (await bridge(coordinator, 'mailbox')).json() as Result;
+    expect(mailbox).toMatchObject({ pending: expect.any(Array), plan_brief: self.plan.brief, plan_brief_digest: self.plan_brief_digest });
+    // The coordinator rejects the assignee's result: the assignee hears of it on the bus.
+    const claim = await call(assignee, 'plan_step', { request_id: rid(), plan: slug, step: 'P1', action: 'claim' });
+    const review = await call(assignee, 'plan_step', { request_id: rid(), plan: slug, step: 'P1', action: 'update', expected_revision: claim.object_revision, status: 'review', result: { summary: 'done', shas: ['abc1234'] }, claim_token: claim.claim_token });
+    await call(coordinator, 'plan_review', { request_id: rid(), plan: slug, step: 'P1', expected_revision: review.object_revision, verdict: 'reject', evidence: 'tests missing', coordinator_token });
+    const notices = (await db.select().from(schema.agentBusMessages).where(eq(schema.agentBusMessages.targetAddressId, assignee.address)))
+      .filter((row) => row.kind === 'presence_notice')
+      .map((row) => decrypt(row.contentEnc, keyring));
+    const notice = notices.find((text) => text.startsWith('PLAN/1 notice: '));
+    expect(notice).toMatch(new RegExp(`^PLAN/1 notice: your step P1 was reopened\\. Informational; no reply needed\\.\\nPLAN/1 ${slug} rev \\d+ · active · you: assignee`));
+    // Nobody is told about their own moves: the coordinator got no plan notice.
+    const own = (await db.select().from(schema.agentBusMessages).where(eq(schema.agentBusMessages.targetAddressId, coordinator.address)))
+      .filter((row) => row.kind === 'presence_notice').map((row) => decrypt(row.contentEnc, keyring));
+    expect(own.some((text) => text.startsWith('PLAN/1 notice: '))).toBe(false);
   });
 
   it('makes dry_run refusals equal real refusals without consuming the request_id', async () => {

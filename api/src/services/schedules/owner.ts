@@ -46,6 +46,7 @@ import { daemonSessionClosedToWakes } from '../host-daemon/standing.js';
 import { isEngine } from '../../util/engine.js';
 import { wsPublisher } from '../../ws/publisher.js';
 import { TERMINAL_MESSAGE_STATUSES } from '../agent-messaging/constants.js';
+import { withPlanBrief } from '../plans/reinject.js';
 
 export const ACTIVE_RUNS = ['waiting', 'queued', 'leased', 'accepted', 'recovering', 'capacity_wait'];
 type Run = StateRow<'agentScheduleRuns'>;
@@ -233,7 +234,10 @@ async function advance(
       )[0]?.encrypted;
     if (!prompt) throw new Error('Schedule run prompt is missing');
     // Only now is it known which account the session continues on.
-    const content = quotaSwitch ? quotaSwitchContinuation(decrypt(prompt, keyring), continuesOn) : decrypt(prompt, keyring);
+    const stored = quotaSwitch ? quotaSwitchContinuation(decrypt(prompt, keyring), continuesOn) : decrypt(prompt, keyring);
+    // The target's current plan brief, rendered now and never stored in the
+    // run's prompt (card #2 D10): a wake armed hours ago must not carry a stale step.
+    const content = withPlanBrief(draft, address.id, stored);
     stageQueuedMessage(
       context,
       newQueuedMessage({
@@ -245,7 +249,7 @@ async function advance(
         target: address,
         kind: 'schedule',
         content,
-        contentEnc: quotaSwitch ? encrypt(content, keyring) : prompt,
+        contentEnc: content === stored && !quotaSwitch ? prompt : encrypt(content, keyring),
         clientMessageId,
         expiresAt: '9999-12-31T00:00:00.000Z',
         now: timestamp,
