@@ -187,8 +187,11 @@ image as the tools.
   `docs/skills/fleet-reflect.SKILL.md`. Publish with MCP `skill_store`; a git
   commit alone does not install it. With Skills enabled, managed guidance for
   Codex, Claude, Grok and Kimi invokes it before final work results, including failed
-  or blocked work. It briefly reviews observed fleet experience and reports
-  actionable findings through the existing feedback tools after deduplication.
+  or blocked work, only when an orchestrator tool, a fleet rule or the guidance
+  failed the agent or could be done better (owner decision D2, 2026-12-15); with
+  nothing to report the agent skips it, and a native child reports to its parent
+  instead. It briefly reviews observed fleet experience and reports actionable
+  findings through the existing feedback tools after deduplication.
   The automatic trigger ships with the API; the Skill remains separately editable.
 
 - `#gime` — shared stored Skill ("Git Merge Back"), with the review copy in

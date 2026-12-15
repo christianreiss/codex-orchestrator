@@ -2081,9 +2081,12 @@ preserving user edits. Ordinary network failure retains the last synced content.
 
 ## Orchestrator Feedback
 
-With Skills enabled, managed Skills guidance automatically invokes the shared stored
-`fleet-reflect` Skill once before each final work response or managed work-result
-delivery, including failed or blocked work. Progress messages, acknowledgements and
+With Skills enabled, managed Skills guidance invokes the shared stored
+`fleet-reflect` Skill once before the final work response or managed work-result
+delivery, including failed or blocked work, only when an orchestrator tool, a fleet
+rule or the guidance failed the agent or could be done better (owner decision D2,
+2026-12-15); with nothing to report the agent skips it, and a native child reports
+fleet problems to its parent instead. Progress messages, acknowledgements and
 result retries do not repeat the review. Codex and MCP-enabled Claude load it through MCP;
 Claude without usable MCP, Grok and Kimi use their native synced Skill files. The Skill reviews observed orchestrator/tool
 experience, searches reports across statuses, appends materially new evidence or

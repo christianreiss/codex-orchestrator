@@ -35,12 +35,16 @@
  * the byte-invariance digests.
  *
  * 2026-12-15: first ceilings, from the production profiles (M0). No served byte changed.
+ * 2026-12-15: +1,382 B on every engine for guidance M2 (owner decisions D1 and D2): Work lanes
+ * +1,647 B, the Native children paragraph -732 B (it moved into the Child lane), the consent
+ * sentence in the Safety Floor +230 B, the conditional closing review +244 B, the Director heading
+ * -7 B. Rules P-CONFIRM, L-* and S-REFLECT. Stage 1 recovers it once M3/M4 move text to Skills.
  */
 export const GUIDANCE_FLOOR_BYTES = 300;
 
 export const GUIDANCE_CEILINGS: Readonly<Record<string, Readonly<Record<string, number>>>> = {
-  fleet: { codex: 31_600, claude: 31_500, grok: 31_100, kimi: 31_000 },
-  'fleet-vip': { codex: 32_400, claude: 32_200, grok: 31_800, kimi: 31_800 },
-  'all-on': { codex: 33_400, claude: 33_100, grok: 32_700, kimi: 32_700 },
-  'all-on-standard': { codex: 34_200, claude: 34_000, grok: 33_600, kimi: 33_500 },
+  fleet: { codex: 32_900, claude: 32_800, grok: 32_400, kimi: 32_400 },
+  'fleet-vip': { codex: 33_800, claude: 33_600, grok: 33_200, kimi: 33_100 },
+  'all-on': { codex: 34_700, claude: 34_500, grok: 34_100, kimi: 34_000 },
+  'all-on-standard': { codex: 35_600, claude: 35_400, grok: 35_000, kimi: 34_900 },
 };

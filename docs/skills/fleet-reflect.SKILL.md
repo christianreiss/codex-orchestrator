@@ -1,12 +1,15 @@
 ---
 name: fleet-reflect
-description: "Before a final work result, briefly review your experience with the Codex Orchestrator itself (server, console, cxx wrappers, fleet MCP tools, runner, communicator, served guidance) and submit actionable, deduplicated orchestrator feedback when warranted. Also use on explicit #fleet-reflect requests."
+description: "When the Codex Orchestrator itself (server, console, cxx wrappers, fleet MCP tools, runner, communicator, served guidance) failed you during a work item or could be done better, review that experience before the final work result and submit actionable, deduplicated orchestrator feedback. Also use on explicit #fleet-reflect requests."
 ---
 
 # Fleet Work Reflection
 
-Run once per completed work item, including failed or blocked work, before its final
-response or managed work-result delivery. An explicit request may run it sooner.
+Run once per work item, including failed or blocked work, before its final response or
+managed work-result delivery, when an orchestrator tool, a fleet rule or the served
+guidance failed you during the item (an error, a wrong refusal, a missing capability,
+a misleading instruction) or could be done better (an improvement worth reporting).
+With nothing to report, skip it. An explicit request may run it sooner.
 Progress messages, acknowledgements and retries of the same result need no new review;
 after resume, retain any review outcome and report IDs already recorded for this item.
 

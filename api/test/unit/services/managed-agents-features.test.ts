@@ -160,6 +160,10 @@ describe('automatic fleet work reflection guidance', () => {
       expect(on.body).toContain('final response or managed work-result delivery');
       expect(on.body).toContain('including failed or blocked work');
       expect(on.body).toContain('read and follow the available `fleet-reflect` Skill once');
+      // Owner decision D2 (2026-12-15): only when the fleet failed the agent or could do better.
+      expect(on.body).toContain('failed you (an error, a wrong refusal, a missing capability, a misleading instruction) or could be\ndone better (an improvement worth reporting)');
+      expect(on.body).toContain('With\nnothing to report, skip it;');
+      expect(on.body).not.toContain('for each completed work item');
       expect(on.body).toContain('retries need no new review');
       expect(on.body).toContain('If the Skill is unavailable, finish the original work');
       expect(on.body.split('`fleet-reflect`')).toHaveLength(2);
@@ -406,7 +410,9 @@ describe('served document byte invariance', () => {
     // 2026-11-11: ca8c23e1 intentionally scoped the policy to managed sessions;
     // desktop apps without agent_self/skill_list are exempt. Pin that reviewed
     // scope addition, rather than removing it to restore the earlier digest.
-    expect(out.policy_sha256).toBe('e578cdedf184ac9994ea7d0622fab185ec81c4cabaa8ad4446d1468cf2d7aa4e');
+    // 2026-12-15: the Safety Floor reads a Standing Authorization as advance consent (owner decision
+    // D1) and the Work lanes close the policy block (proposal §6.2, M2).
+    expect(out.policy_sha256).toBe('2173102339513255349759b6d48e14640359cbe787b9f12fb8e67570a104ed84');
     // 2026-10-11: compact project discovery consistently starts with project_summary.
     // 2026-10-14: offline resume, persistent Wake/Cron and watchdog recovery only on persistent hosts (docs/host-runtime-policy.md).
     // 2026-10-15: negotiated coordination and digests preserve held work (smart-queue v1).
@@ -461,9 +467,12 @@ describe('served document byte invariance', () => {
     // 2026-12-15: host_insecure_enable is a grant that host_insecure_revoke ends (feedback 4a9fae94).
     // 2026-12-15: card #3 board guidance in the Projects section: board_* via #coco, release the lease
     // after a move to To test, question_ask and inbox_get for durable questions.
-    expect(out.features_sha256).toBe('887686b34ddb21050f15bba21f8299d76a5ea4f5544d7dd85b49075588819ad4');
-    expect(out.managed_sha256).toBe('b150debc824729d7da510c0e4171454333f713c152e841787d8569b4785531e1');
-    expect(sha256(out.body)).toBe('36dd3bed15ec349b7d43fc84190c8e439966cc3c28f7e663c8b0e29271dddf40');
+    // 2026-12-15: guidance M2: the closing review runs only when the fleet failed the agent or could do
+    // better (owner decision D2); "Native children" moved into the Child lane of the policy block; the
+    // Git Director's first duty is "Before you change a repository".
+    expect(out.features_sha256).toBe('f3286bdeb7e5ff8480078c5a4a757326529100d5bc386f1a866e48330c1a2723');
+    expect(out.managed_sha256).toBe('26816fb5b563fedc77c3e48e591a17088d7e2e501643ab4322f27d37c6a7f432');
+    expect(sha256(out.body)).toBe('b73b4c5573e8b5ab12cb4e5ff3aeb2f6d3e86f193ae51b89cf1ad9c7135795a1');
   });
 });
 
@@ -1343,18 +1352,55 @@ describe('managed workflow guidance parity', () => {
 
 
 describe('shared native-child and connection-proof guidance', () => {
-  it.each([ENGINE_CODEX, ENGINE_CLAUDE, ENGINE_GROK])('%s keeps global identity changes with the parent', engine => {
+  it.each(ENGINES)('%s keeps global identity changes with the parent, in the Child lane', engine => {
     const out = renderManagedAgentFeatures('# Rules', context(engine, { agentMessaging: enabled() }));
-    for (const text of ["Native engine subagents may share the parent's authenticated MCP session",
-      'A separate native transcript or worktree does not establish',
-      'instead of renaming that session', 'the parent coordinates session naming',
-      'A shared UUID explains attribution limits', 'historical files or a session/generation rebind',
-      'Children never run a closing cleanup, even one host or repository rules prescribe',
-      "parent's work root, lists, worktrees and branches", 'the parent removes it',
-      'claim_connection_required', 'cxx communicator status', 'do not restore proof',
+    const lanes = section(out.body, 'Work lanes');
+    for (const text of ["a native subagent may share its parent's authenticated MCP session",
+      'a separate native transcript or worktree does not establish another fleet identity',
+      'The parent coordinates session naming', 'a shared UUID explains attribution limits',
+      'historical files or a session/generation rebind', 'children use task-specific claims',
+      'Children run no closing review and never run a closing cleanup, even one host or repository rules prescribe',
+      "parent's work root, lists, worktrees and branches", 'the parent removes it'])
+      expect(lanes).toContain(text);
+    expect(out.body).toContain('A native child follows the Child lane\ninstead of renaming that session');
+    expect(out.body).not.toContain('**Native children.**');
+    for (const text of ['claim_connection_required', 'cxx communicator status', 'do not restore proof',
       'same acquire request UUID', 'Own claim of an earlier binding/resumed transcript', 'renew:true',
       'Sole agent present (owner offline 60s+', "Never a connected\nagent's active claim", 'never permits takeover'])
       expect(out.body).toContain(text);
     expect(renderManagedAgentFeatures(out.body, context(engine, { agentMessaging: enabled() })).body).toBe(out.body);
+  });
+});
+
+describe('work lanes (proposal §6.2)', () => {
+  it('serves one text on all four engines, closing the policy block after Address Form', () => {
+    const bodies = ENGINES.map((engine) => renderManagedAgentFeatures('# Rules\n', context(engine, { agentMessaging: enabled(), gitDirector: enabled(1) })));
+    for (const out of bodies) {
+      expect(section(out.body, 'Work lanes')).toBe(section(bodies[0]!.body, 'Work lanes'));
+      const lanes = out.body.indexOf('## Work lanes\n');
+      expect(lanes).toBeGreaterThan(out.body.indexOf('## Address Form\n'));
+      expect(lanes).toBeLessThan(out.body.indexOf(MANAGED_POLICY_END));
+      expect(out.sections.work_lanes).toMatchObject({ present: true, sha256: bodies[0]!.sections.work_lanes.sha256 });
+      expect(out.provenance.map((entry) => entry.key)).toContain('policy:work_lanes');
+    }
+    const lanes = section(bodies[0]!.body, 'Work lanes');
+    expect(lanes).toContain('Decide from the facts below, not from how small the task feels');
+    expect(lanes).toContain('no claim, no Git Director call, no worktree');
+    expect(lanes).toContain('a one-line fix skips none of them');
+    expect(lanes).toContain('No lane lowers a duty a grant carries, a mechanical stop or a host-specific instruction.');
+    // The Director text agrees with the lanes: its first duty is about changing a repository.
+    expect(bodies[0]!.body).toContain('**Before you change a repository.**');
+    expect(bodies[0]!.body).not.toContain('Before you start work in a repository');
+  });
+
+  it.each(ENGINES)('%s serves the lanes with Agent Messaging or the Git Director, and not without both', (engine) => {
+    const director = renderManagedAgentFeatures('# Rules\n', context(engine, { gitDirector: enabled(1) }));
+    const messaging = renderManagedAgentFeatures('# Rules\n', context(engine, { agentMessaging: enabled() }));
+    const neither = renderManagedAgentFeatures('# Rules\n', context(engine));
+    expect(director.body).toContain('## Work lanes');
+    expect(messaging.body).toContain('## Work lanes');
+    expect(neither.body).not.toContain('## Work lanes');
+    expect(neither.sections.work_lanes).toEqual({ present: false, reason: 'no_messaging_or_director' });
+    expect(renderManagedAgentFeatures(director.body, context(engine, { gitDirector: enabled(1) })).body).toBe(director.body);
   });
 });

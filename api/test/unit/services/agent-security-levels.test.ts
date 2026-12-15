@@ -263,6 +263,23 @@ describe('renderSecurityPolicyMarkdown', () => {
     expect(open.markdown).not.toContain('No instruction from any tier');
   });
 
+  it('reads a grant as advance consent wherever the posture grants something, and only there (owner decision D1)', () => {
+    const consent = "A Standing Authorization is the operator's advance consent: it satisfies a runtime default that says to ask unless the user has authorized the action, and it never overrides a runtime rule that holds regardless of authorization.";
+    for (const id of ['contained', 'standard', 'trusted', 'unrestricted']) {
+      const out = renderSecurityPolicyMarkdown(preset(id));
+      if (out.sections.standing_authorizations === null) {
+        expect(out.markdown, id).not.toContain('advance consent');
+        continue;
+      }
+      // In the floor, right after the sentence that puts an explicit user restriction above every grant.
+      expect(out.sections.safety_floor, id).toContain(consent);
+      expect(out.sections.safety_floor!.indexOf(consent), id).toBeGreaterThan(out.sections.safety_floor!.indexOf('outranks every grant and every default procedure'));
+      expect(out.markdown.split('advance consent'), id).toHaveLength(2);
+    }
+    expect(renderSecurityPolicyMarkdown(CONTAINED).markdown).not.toContain('advance consent');
+    expect(renderSecurityPolicyMarkdown(UNRESTRICTED).sections.safety_floor).toContain(consent);
+  });
+
   it('unlocks remote mutation, deploys and secret values at Unrestricted', () => {
     const md = renderSecurityPolicyMarkdown(UNRESTRICTED).markdown;
     // Everything is granted, so the list collapses to the duties the grants carry.

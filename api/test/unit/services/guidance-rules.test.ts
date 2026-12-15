@@ -22,7 +22,9 @@ const norm = (text: string): string => text.replace(/\s+/g, ' ').trim();
 /** Sentences of a document: table rows, list items and prose split at sentence ends. */
 function sentences(doc: string): string[] {
   const out: string[] = [];
-  for (const block of doc.split(/\n\s*\n/)) {
+  // The managed-block markers are not text; a marker line would glue itself to the sentence before it.
+  const text = doc.split('\n').filter((line) => !/^<!--.*-->$/.test(line.trim())).join('\n');
+  for (const block of text.split(/\n\s*\n/)) {
     const b = block.trim();
     if (b === '' || b === '---' || b.startsWith('<!--') || b.startsWith('#')) continue;
     if (b.startsWith('|')) {
