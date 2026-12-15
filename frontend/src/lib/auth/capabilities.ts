@@ -39,6 +39,7 @@ export const CAPABILITIES = [
   "memory.write",
   "projects.read",
   "projects.manage",
+  "projects.participate",
   "workflows.read",
   "workflows.manage",
   "workflows.run",

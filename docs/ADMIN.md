@@ -146,6 +146,7 @@ Code-truth operator map for `/admin/*`. Source of truth is runtime code (`api/sr
 | `memory.write` | yes | yes | — | — | — | — |
 | `projects.read` | yes | yes | yes | yes | yes | yes |
 | `projects.manage` | yes | yes | — | — | — | — |
+| `projects.participate` | yes | yes | yes | yes | — | — |
 | `workflows.read` | yes | yes | yes | yes | yes | yes |
 | `workflows.manage` | yes | yes | — | — | — | — |
 | `workflows.run` | yes | yes | yes | yes | — | — |

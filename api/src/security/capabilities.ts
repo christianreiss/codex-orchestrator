@@ -104,6 +104,11 @@ export const CAPABILITIES = [
 
   'projects.read',
   'projects.manage',
+  // Working on board cards without administering the board: create intake
+  // cards, edit one's own intake cards, comment and ask in the lanes open to
+  // participants, answer questions addressed to oneself, accept or return work
+  // in test. Lanes, templates, imports and exports stay with projects.manage.
+  'projects.participate',
 
   // Versioned instructions and their durable executions. Reading a report
   // does not grant access to the associated private conversation.
@@ -213,6 +218,7 @@ const FLEET_OPERATOR: readonly Capability[] = [
   'transfers.manage',
   'feedback.manage',
   'workflows.run',
+  'projects.participate',
 ];
 
 /**
@@ -233,7 +239,7 @@ export const ROLE_CAPABILITIES: Readonly<Record<AccessLevel, readonly Capability
   [ROLE_FLEET]: FLEET_OPERATOR,
   // Exactly what the role name claims: the insecure-window activations, plus
   // the reads needed to find the host it is opening a window for.
-  [ROLE_TRUSTED]: [...READ_ONLY, 'hosts.activate_insecure', 'workflows.run'],
+  [ROLE_TRUSTED]: [...READ_ONLY, 'hosts.activate_insecure', 'workflows.run', 'projects.participate'],
   [ROLE_VIEWER]: READ_ONLY,
   [ROLE_USER]: READ_ONLY,
 };

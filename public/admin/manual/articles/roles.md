@@ -29,7 +29,7 @@ Constants declared in `api/src/services/admin-auth.ts`; `VALID_ACCESS_LEVELS` is
 | Capability | `owner` | `admin` | `fleet_operator` | `trusted_user` | `viewer` / `user` |
 |---|---|---|---|---|---|
 | `admin.read`, `account.self_manage`, `users.read`, `hosts.read`, `settings.read`, `auth.read_metadata`, `content.read`, `memory.read`, `projects.read`, `secrets.read_metadata`, `agent_portal.read`, `agent_messaging.read`, `git_director.read`, `transfers.read`, `audit.read` | yes | yes | yes | yes | yes |
-| `hosts.activate_insecure` | yes | yes | yes | yes | — |
+| `hosts.activate_insecure`, `projects.participate` | yes | yes | yes | yes | — |
 | `hosts.manage`, `settings.manage`, `auth.manage`, `git_director.manage`, `transfers.manage` | yes | yes | yes | — | — |
 | `users.manage`, `hosts.security_transition`, `security.manage_authorization`, `keys.manage`, `content.manage`, `memory.write`, `projects.manage`, `secrets.reveal`, `secrets.manage`, `agent_portal.reveal_link`, `agent_portal.reveal_transcript`, `agent_portal.manage`, `agent_messaging.reveal_content`, `agent_messaging.manage`, `transfers.download` | yes | yes | — | — | — |
 
