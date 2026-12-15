@@ -58,21 +58,25 @@ func main() {
 func previewLaunchpad(list string, minimal bool, defaultsState, last string) {
 	efforts := []string{"low", "medium", "high", "xhigh"}
 	samples := map[string]launchpad.Engine{
+		// Tiers as the signed catalog carries them: with one engine on the
+		// host (-engines claude), its models fill the model cross.
 		"codex": {Name: "codex", Model: "gpt-6-astra", Effort: "medium", Models: []launchpad.Model{
-			{ID: "gpt-6.1-sol", Efforts: append(efforts, "max", "ultra"), DefaultEffort: "low"},
-			{ID: "gpt-6-astra", Efforts: append(efforts, "max", "ultra"), DefaultEffort: "medium"},
-			{ID: "gpt-6-luna", Efforts: append(efforts, "max"), DefaultEffort: "medium"},
+			{ID: "gpt-6-astra", Tier: 5, Efforts: append(efforts, "max", "ultra"), DefaultEffort: "medium"},
+			{ID: "gpt-6.1-sol", Tier: 3, Efforts: append(efforts, "max", "ultra"), DefaultEffort: "low"},
+			{ID: "gpt-6.1-terra", Tier: 2, Efforts: append(efforts, "max", "ultra"), DefaultEffort: "low"},
+			{ID: "gpt-6-luna", Tier: 1, Efforts: append(efforts, "max"), DefaultEffort: "medium"},
 		}},
 		"claude": {Name: "claude", Model: "claude-opus-5-5", Effort: "medium", Models: []launchpad.Model{
-			{ID: "claude-fable-5-1", Efforts: append(efforts, "max"), DefaultEffort: "high"},
-			{ID: "claude-opus-5-5", Efforts: append(efforts, "max"), DefaultEffort: "medium"},
-			{ID: "claude-sonnet-5-5", Efforts: append(efforts, "max"), DefaultEffort: "medium"},
-			{ID: "claude-haiku-4-5-20251001"},
+			{ID: "claude-fable-5-2", Tier: 5, Efforts: append(efforts, "max"), DefaultEffort: "medium"},
+			{ID: "claude-opus-5-5", Tier: 4, Efforts: append(efforts, "max"), DefaultEffort: "medium"},
+			{ID: "claude-sonnet-5-5", Tier: 3, Efforts: append(efforts, "max"), DefaultEffort: "medium"},
+			{ID: "claude-haiku-5-5", Tier: 1, Efforts: append(efforts, "max"), DefaultEffort: "medium"},
+			{ID: "claude-haiku-4-5-20251001", Tier: 1},
 		}},
 		"kimi": {Name: "kimi", Model: "kimi-code/kimi-for-coding", Effort: "high", Models: []launchpad.Model{{ID: "kimi-code/kimi-for-coding", Efforts: []string{"low", "high", "max"}, DefaultEffort: "high"}}},
 		"grok": {Name: "grok", Model: "grok-4.7", Effort: "high", Models: []launchpad.Model{
-			{ID: "grok-4.7", Efforts: efforts, DefaultEffort: "high"},
-			{ID: "grok-4.7-build-fast", Efforts: efforts, DefaultEffort: "high"},
+			{ID: "grok-4.7", Tier: 2, Efforts: efforts, DefaultEffort: "high"},
+			{ID: "grok-4.7-build-fast", Tier: 2, Efforts: efforts, DefaultEffort: "high"},
 		}},
 	}
 	var chosen []launchpad.Engine

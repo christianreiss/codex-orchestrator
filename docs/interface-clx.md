@@ -627,7 +627,9 @@ in `docs/interface-cdx.md`.
 
 On an attended terminal, `cxx` with no arguments opens the engine/model/effort
 picker described in `docs/interface-cdx.md` ("Bare `cxx` launchpad"). Its grid expands in the chosen compass direction; Claude normally
-occupies the right slot. For Claude
+occupies the right slot. On a Claude-only host the launchpad opens on the model
+cross instead: Fable on top, Opus right, Sonnet left, Haiku at the bottom, placed
+by the signed catalog's tiers. For Claude
 it launches `--model M --effort E`, and for `c`/`r` it adds `--continue` or
 `--resume` (the native picker). `max` is offered as a session-only effort on
 all Claude models with adaptive effort, including Opus 4.6 and Sonnet 4.6. It

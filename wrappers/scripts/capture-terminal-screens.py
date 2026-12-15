@@ -54,6 +54,10 @@ ENGINE_SCENES = (
     "progress", "prompt", "accounts", "accounts-empty",
 )
 ALL_SCENES = ("host-update", "launchpad")
+# The launchpad on a host with one engine: Claude and Codex show the model
+# cross (their sample catalogs carry tiers), Kimi's one-model menu the single
+# model card.
+SINGLE_LAUNCHPAD = ("claude", "codex", "kimi")
 # Interactive scenes wait for input; they get Ctrl-C once they go quiet.
 INTERACTIVE = ("prompt", "launchpad")
 # Real-binary screens per engine: wrapper help, doctor and status without a
@@ -499,6 +503,8 @@ def build_jobs(args, work):
             for scene in ALL_SCENES:
                 extra = ["-engines", "codex,claude,grok,kimi"] if scene == "launchpad" else []
                 jobs.append(Job("all", scene, width, mode, [pv, "-scene", scene] + extra + flag))
+            for engine in SINGLE_LAUNCHPAD:
+                jobs.append(Job(engine, "launchpad-single", width, mode, [pv, "-scene", "launchpad", "-engines", engine] + flag))
             if args.bin_dir:
                 b = Path(args.bin_dir)
                 mflag = ["--minimal"] if mode == "minimal" else []

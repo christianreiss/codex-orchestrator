@@ -74,6 +74,17 @@ func lpScreens(v lpVariant, size [2]int) map[string]string {
 			out[fmt.Sprintf("notice n=%d slot=%d", n, slot)] = q.render()
 		}
 	}
+	// One engine with a ranked catalog: the model cross, each slot selected.
+	for slot, keys := range slotKeys {
+		q := newPicker([]Engine{claudeFleet()}, nil, v.caps)
+		q.useProfile(v.profile)
+		withFleet(q)
+		q.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		q.key(keys[0])
+		out[fmt.Sprintf("cross slot=%d", slot)] = q.render()
+		q.notice = "Fleet default unavailable for this engine"
+		out[fmt.Sprintf("cross notice slot=%d", slot)] = q.render()
+	}
 	return out
 }
 

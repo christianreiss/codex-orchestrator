@@ -71,6 +71,10 @@ func (p *picker) render() string {
 	if p.width > 0 && p.height > 0 {
 		return p.renderObsidian()
 	}
+	if p.stage == stageModels {
+		// Unsized: the cross's list form at a standard terminal size.
+		return p.renderCompact(78, 24)
+	}
 	var lines []string
 	add := func(indent int, line string) {
 		lines = append(lines, strings.Repeat(" ", max(0, indent))+line)
@@ -454,7 +458,7 @@ func (p *picker) footer() string {
 		if label, _, _ := p.defaultAction(); label != "" {
 			keys = append(keys, "d "+label)
 		}
-		if len(p.engines) > 1 {
+		if len(p.engines) > 1 || p.crossReady {
 			keys = append(keys, "esc back")
 		} else {
 			keys = append(keys, "q quit")

@@ -18,6 +18,9 @@ const (
 	stageHub stage = iota
 	// stageGrid is one engine's model (↑↓) by effort (←→) grid.
 	stageGrid
+	// stageModels is the single-engine model cross: the engine's models in
+	// the compass slots, the arrows select one (models.go).
+	stageModels
 )
 
 const (
@@ -63,13 +66,20 @@ type picker struct {
 	// navigation row then says what the star means.
 	legend bool
 
+	// slots holds the model cross's model per compass slot (-1 empty);
+	// crossReady is set once the cross applies to this host. picked keeps
+	// the effort each model was last shown with.
+	slots      [4]int
+	crossReady bool
+	picked     map[int]int
+
 	result    *Selection
 	cancelled bool
 }
 
 func newPicker(engines []Engine, last *Selection, caps terminalui.Caps) *picker {
 	p := &picker{engines: append([]Engine(nil), engines...), cursors: make([]cursor, len(engines)), caps: caps, animate: caps.IsTTY && !caps.Dumb && caps.UTF8 && !caps.NoColor && os.Getenv("CXX_REDUCED_MOTION") != "1"}
-	p.context, p.fleet = context.Background(), make(map[string]*fleetState)
+	p.context, p.fleet, p.picked = context.Background(), make(map[string]*fleetState), map[int]int{}
 	for i, e := range engines {
 		if len(e.Models) == 0 && e.Disabled == "" {
 			p.engines[i].Disabled = noModelsReason
@@ -79,7 +89,8 @@ func newPicker(engines []Engine, last *Selection, caps terminalui.Caps) *picker 
 			p.focus = i
 		}
 	}
-	if len(engines) == 1 {
+	p.slots = [4]int{-1, -1, -1, -1}
+	if len(engines) == 1 && !p.openCross() {
 		p.stage = stageGrid
 	}
 	p.frame, p.branch = p.doneFrames(), branchFrames
@@ -132,8 +143,11 @@ func (p *picker) moving() bool {
 func (p *picker) current() Engine { return p.engines[p.focus] }
 
 func (p *picker) Init() tea.Cmd {
-	if p.stage == stageGrid {
+	switch p.stage {
+	case stageGrid:
 		return tea.Batch(p.restart(true), p.loadFleet())
+	case stageModels:
+		return p.loadFleet() // the cross opens still, as the compass does
 	}
 	return p.prefetchFleet()
 }
@@ -222,11 +236,36 @@ func (p *picker) key(k string) (tea.Model, tea.Cmd) {
 		}
 		return p, nil
 	}
+	if p.stage == stageModels {
+		switch k {
+		case "esc":
+			return p.cancel()
+		case "tab":
+			// The full grid: effort and the models beyond the cross.
+			p.stage = stageGrid
+			return p, p.restart(true)
+		}
+		for slot, keys := range slotKeys {
+			if k == keys[0] || k == keys[1] {
+				p.selectSlot(slot)
+				return p, nil
+			}
+		}
+		return p, nil
+	}
 	c := &p.cursors[p.focus]
 	models := p.current().Models
 	switch k {
 	case "esc", "backspace":
 		if len(p.engines) == 1 {
+			if p.crossReady {
+				// Back to the cross, around the model chosen here; a model
+				// the cross cannot hold leaves the launchpad as before.
+				p.picked[c.model] = c.effort
+				if p.openCross() {
+					return p, p.restart(false)
+				}
+			}
 			return p.cancel()
 		}
 		p.stage = stageHub
