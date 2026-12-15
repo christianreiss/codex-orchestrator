@@ -312,24 +312,21 @@ export function planQuery(filters: Record<string, unknown>): string {
 /** Only these list parameters exist server-side (`adminListQuery`, strict); page-only state never goes out. */
 export const LIST_PARAMS = ["project", "state", "attention", "q", "cursor", "limit", "archived"] as const;
 
-const base = "/admin/plans";
-const plan = (id: string) => `${base}/${encodeURIComponent(id)}`;
-
 export const plansApi = {
-  state: () => api.get<PlanModuleState>(`${base}/state`),
-  setEnabled: (enabled: boolean) => api.put<PlanModuleState>(`${base}/state`, { enabled }),
-  list: (filter: Record<string, unknown>, signal?: AbortSignal) => api.get<PlanListPage>(`${base}${planQuery(filter)}`, { signal }),
-  get: (id: string, signal?: AbortSignal) => api.get<PlanDetail>(plan(id), { signal }),
-  journal: (id: string, cursor?: string, step?: string) => api.get<PlanPage<PlanJournalItem>>(`${plan(id)}/journal${planQuery({ cursor, step })}`),
-  checks: (id: string, step: string, cursor?: string) => api.get<PlanPage<PlanCheck>>(`${plan(id)}/checks${planQuery({ step, cursor })}`),
+  state: () => api.get<PlanModuleState>(`/admin/plans/state`),
+  setEnabled: (enabled: boolean) => api.put<PlanModuleState>(`/admin/plans/state`, { enabled }),
+  list: (filter: Record<string, unknown>, signal?: AbortSignal) => api.get<PlanListPage>(`/admin/plans${planQuery(filter)}`, { signal }),
+  get: (id: string, signal?: AbortSignal) => api.get<PlanDetail>(`/admin/plans/${encodeURIComponent(id)}`, { signal }),
+  journal: (id: string, cursor?: string, step?: string) => api.get<PlanPage<PlanJournalItem>>(`/admin/plans/${encodeURIComponent(id)}/journal${planQuery({ cursor, step })}`),
+  checks: (id: string, step: string, cursor?: string) => api.get<PlanPage<PlanCheck>>(`/admin/plans/${encodeURIComponent(id)}/checks${planQuery({ step, cursor })}`),
   review: (id: string, step: string, body: { request_id: string; expected_revision: number; verdict: "accept" | "reject"; evidence: string }) =>
-    api.post<PlanAck>(`${plan(id)}/steps/${encodeURIComponent(step)}/review`, body),
+    api.post<PlanAck>(`/admin/plans/${encodeURIComponent(id)}/steps/${encodeURIComponent(step)}/review`, body),
   decline: (id: string, step: string, body: { request_id: string; expected_revision: number; reason: string }) =>
-    api.post<PlanAck>(`${plan(id)}/steps/${encodeURIComponent(step)}/decline`, body),
+    api.post<PlanAck>(`/admin/plans/${encodeURIComponent(id)}/steps/${encodeURIComponent(step)}/decline`, body),
   override: (id: string, key: string, body: { request_id: string; expected_revision: number; choice_id?: string; text: string }) =>
-    api.post<PlanAck>(`${plan(id)}/decisions/${encodeURIComponent(key)}/override`, body),
-  assign: (id: string, body: { request_id: string; address_id: string; reason?: string }) => api.post<PlanAck>(`${plan(id)}/coordinator`, body),
-  cancel: (id: string, body: { request_id: string; reason: string }) => api.post<PlanAck>(`${plan(id)}/cancel`, body),
-  forceClose: (id: string, body: { request_id: string; reason: string; confirm_slug: string }) => api.post<PlanAck>(`${plan(id)}/force-close`, body),
-  archive: (id: string, body: { request_id: string }) => api.post<PlanAck>(`${plan(id)}/archive`, body),
+    api.post<PlanAck>(`/admin/plans/${encodeURIComponent(id)}/decisions/${encodeURIComponent(key)}/override`, body),
+  assign: (id: string, body: { request_id: string; address_id: string; reason?: string }) => api.post<PlanAck>(`/admin/plans/${encodeURIComponent(id)}/coordinator`, body),
+  cancel: (id: string, body: { request_id: string; reason: string }) => api.post<PlanAck>(`/admin/plans/${encodeURIComponent(id)}/cancel`, body),
+  forceClose: (id: string, body: { request_id: string; reason: string; confirm_slug: string }) => api.post<PlanAck>(`/admin/plans/${encodeURIComponent(id)}/force-close`, body),
+  archive: (id: string, body: { request_id: string }) => api.post<PlanAck>(`/admin/plans/${encodeURIComponent(id)}/archive`, body),
 };
