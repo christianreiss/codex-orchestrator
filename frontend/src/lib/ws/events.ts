@@ -47,7 +47,7 @@ export const OWNED_TABLE_EVENTS: Record<string, readonly string[]> = {
   hostAuthDigests: ["host.updated"],
   hostAuthStates: ["host.updated"],
   hostUsers: ["host.updated"],
-  engineDestroyHosts: ["host.updated"],
+  engineDestroyHosts: ["host.updated", "engine.state.changed"],
   installTokens: ["host.created"],
   hostSpawns: ["host.spawn.state_changed"],
   insecureAuthRequests: ["host.updated", "settings.changed"],

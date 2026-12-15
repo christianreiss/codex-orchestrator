@@ -13,3 +13,5 @@ export { default as SaveState } from "./SaveState.svelte";
 export { default as DraftGuard } from "./DraftGuard.svelte";
 export { default as Timestamp } from "./Timestamp.svelte";
 export { default as HostName } from "./HostName.svelte";
+export { default as LiveSteps } from "./LiveSteps.svelte";
+export { stepsFromMilestones, type LiveStep, type StepState } from "./live-steps.ts";

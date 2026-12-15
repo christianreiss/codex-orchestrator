@@ -2,7 +2,10 @@
   /**
    * Danger zone of the engine master switches: remove a suspended engine from
    * every host (config, binaries, homes, credentials), watch the per-host
-   * progress, then purge the stored credentials and accounts on the server.
+   * progress live (a compact `LiveSteps` row per host; failed and in-flight
+   * hosts listed, finished ones collapsed into a count), then purge the stored
+   * credentials and accounts on the server. Host reports publish
+   * `engine.state.changed`, which re-reads this query; nothing polls.
    * Irreversible for native credentials and history on the hosts.
    */
   import { toast } from "svelte-sonner";
@@ -11,6 +14,8 @@
   import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
   import { engineDestroyMutation, engineDestroyQuery } from "#lib/api/settings.ts";
   import { ENGINE_META, type Engine } from "#lib/constants/engines.ts";
+  import { HostName, LiveSteps, Timestamp } from "#lib/components/page/index.ts";
+  import { destroyGroups, destroyHostSteps, destroySummary, type DestroyHost } from "./engine-destroy-steps.ts";
 
   type Props = { engine: Engine; suspended: boolean; canMutate: boolean };
   let { engine, suspended, canMutate }: Props = $props();
@@ -26,10 +31,28 @@
   let purgeOpen = $state(false);
   const progress = $derived(query.data);
   const open = $derived(progress?.request != null);
+  const groups = $derived(destroyGroups(progress?.hosts ?? []));
   const unfinished = $derived(
     progress ? progress.counts.pending + progress.counts.running + progress.counts.failed : 0,
   );
 </script>
+
+{#snippet hostRow(h: DestroyHost)}
+  <li class="space-y-1 px-3 py-2">
+    <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <span class="min-w-0 font-mono text-body-sm"><HostName name={h.fqdn} /></span>
+      <LiveSteps compact announce={false} steps={destroyHostSteps(h)} label="Removal on {h.fqdn}" />
+    </div>
+    {#if h.residue.length > 0}
+      <div class="text-body-sm text-muted-foreground">
+        Left behind:
+        <ul class="list-disc pl-5 [overflow-wrap:anywhere]">
+          {#each h.residue as item, i (i)}<li>{item}</li>{/each}
+        </ul>
+      </div>
+    {/if}
+  </li>
+{/snippet}
 
 <div class="space-y-2 py-3 first:pt-0 last:pb-0">
   <div class="text-body font-medium">Remove {ENGINE_META[engine].label} from all hosts</div>
@@ -48,17 +71,30 @@
     </div>
     {#if !suspended}<p class="text-caption text-muted-foreground">Turn the engine off first.</p>{/if}
   {:else if progress}
-    <p class="text-body-sm">
-      Requested {progress.request?.requested_at}{progress.request?.requested_by ? ` by ${progress.request.requested_by}` : ""} ·
-      {progress.counts.done} done · {progress.counts.running} running · {progress.counts.pending} pending · {progress.counts.failed} failed
+    <p class="text-body-sm text-muted-foreground">
+      Requested <Timestamp value={progress.request?.requested_at} />{progress.request?.requested_by ? ` by ${progress.request.requested_by}` : ""}.
+      Each host removes it at its next sync and reports back here.
     </p>
-    <ul class="space-y-0.5 text-body-sm">
-      {#each progress.hosts as h (h.host_id)}
-        <li>
-          <span class="font-mono">{h.fqdn}</span> — {h.status}{h.residue.length ? `: ${h.residue.join("; ")}` : ""}
-        </li>
-      {/each}
-    </ul>
+    <p class="text-body-sm font-medium" aria-live="polite">{destroySummary(progress.counts)}</p>
+    {#if groups.open.length > 0}
+      <ul class="divide-y rounded-md border" aria-label="Hosts not finished">
+        {#each groups.open as h (h.host_id)}
+          {@render hostRow(h)}
+        {/each}
+      </ul>
+    {/if}
+    {#if groups.done.length > 0}
+      <details class="text-body-sm">
+        <summary class="cursor-pointer text-muted-foreground">
+          {groups.done.length} {groups.done.length === 1 ? "host" : "hosts"} finished
+        </summary>
+        <ul class="mt-1 divide-y rounded-md border" aria-label="Hosts that removed {ENGINE_META[engine].label}">
+          {#each groups.done as h (h.host_id)}
+            {@render hostRow(h)}
+          {/each}
+        </ul>
+      </details>
+    {/if}
     <div class="flex gap-2">
       <Button variant="outline" disabled={!canMutate || mutation.isPending}
         onclick={() => mutation.mutate({ engine, action: "cancel" })}>Cancel request</Button>
