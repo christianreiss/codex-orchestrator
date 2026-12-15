@@ -34,7 +34,7 @@ describe('unverified GPT-6.1 Luna', () => {
     const launch = modelLaunchCatalog('codex', undefined, '0.165.0');
     expect(launch.models.map((entry) => entry.model)).not.toContain(model);
     expect(launch.live_catalog_models).toEqual([
-      { model, efforts: ['low', 'medium', 'high', 'xhigh', 'max'], session_efforts: [], default_effort: 'medium' },
+      { model, efforts: ['low', 'medium', 'high', 'xhigh', 'max'], session_efforts: [], default_effort: 'medium', tier: 1 },
     ]);
     expect(launch.default_model).toBe('gpt-6-astra');
     expect(launch.min_cli_versions).toEqual({ 'gpt-6.1-terra': '0.159.0', 'gpt-6.2-astra': '0.166.0', 'gpt-6.2-sol': '0.166.0', 'gpt-6.3-astra': '0.177.1' });

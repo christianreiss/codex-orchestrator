@@ -21,7 +21,7 @@ describe('public Codex GPT-6.1 Terra', () => {
     expect(modelDefaultsCatalog('codex').find(entry => entry.model === model))
       .toEqual({ model, persistent_efforts: efforts, default_effort: 'low', min_cli_version: '0.159.0' });
     expect(modelLaunchCatalog('codex').models.find(entry => entry.model === model))
-      .toEqual({ model, efforts, session_efforts: [], default_effort: 'low', min_cli_version: '0.159.0' });
+      .toEqual({ model, efforts, session_efforts: [], default_effort: 'low', min_cli_version: '0.159.0', tier: 2 });
     expect(modelLaunchCatalog('codex').default_model).toBe('gpt-6-astra');
     expect(resolveRequestedModel(model)).toBe(model);
     const db = createDbFake();
