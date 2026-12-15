@@ -94,6 +94,7 @@ import {
 import { deliveryTerminal, deliveryView, type TerminalReason } from './delivery-view.js';
 import { readPortalEventBodies, readPortalNoticeBodies, readPortalPromptBodies } from './cold-content.js';
 import { sha256Hex } from '../../security/hash.js';
+import { runPortalAnswerHooks } from './answer-hooks.js';
 
 const json = (value: unknown): Json => JSON.parse(JSON.stringify(value)) as Json;
 const lost = () =>
@@ -133,7 +134,7 @@ function actor(snapshot: OwnerStateSnapshot, input: PortalActor) {
   const user = snapshot.table('adminUsers').get(input.user.id);
   if (!user) throw new NotFoundError('Admin user not found', 'admin_user_not_found');
   if (user.active !== 1) throw new ForbiddenError('Admin account is disabled', 'admin_disabled');
-  return { id: user.id, displayName: user.name || user.username };
+  return { id: user.id, displayName: user.name || user.username, accessLevel: user.accessLevel };
 }
 export function visiblePortalSession(snapshot: OwnerStateSnapshot, id: string) {
   const row = snapshot.sessions.get(id);
@@ -918,6 +919,7 @@ export class OwnedPortal {
       actor(s, admin);
       return visiblePortalSession(s, input.sessionId);
     };
+    const afterCommit: Array<() => void> = [];
     const reply = await mutateOwnerState(this.runtime, {
       kind: 'portal.enqueue',
       principal: `admin:${admin.user.id}`,
@@ -1004,6 +1006,18 @@ export class OwnedPortal {
             throw new ValidationError('Answer is not allowed for this question');
           answerPrompt = prompt;
         }
+        // A module that owns the question stores its meaning of the answer in this command.
+        if (answerPrompt)
+          afterCommit.push(
+            ...runPortalAnswerHooks({
+              ctx,
+              prompt: answerPrompt,
+              session,
+              text,
+              choiceValue: metadata.choice_value,
+              user: { id: user.id, name: user.displayName, accessLevel: user.accessLevel },
+            }),
+          );
         stageAttachmentLink(
           ctx,
           input.sessionId,
@@ -1082,6 +1096,13 @@ export class OwnedPortal {
         return () => json(this.enqueuedView(row, requestedAt));
       },
     });
+    for (const done of afterCommit) {
+      try {
+        done();
+      } catch {
+        /* publishing is best effort after the commit */
+      }
+    }
     const snapshot = this.snapshot(),
       current = snapshot.table('agentMessages').by('messageId', String((reply as Record<string, Json>).message_id))[0],
       session = snapshot.sessions.get(input.sessionId);

@@ -116,7 +116,7 @@ export function planTools(deps: Pick<ToolDeps, 'plans'>): RegistrationInput[] {
     tool({
       name: 'plan_decision',
       description:
-        'Plan decisions, as coordinator. open records one (options, recommendation, blocks, batch_key). decide records your decision with a reason (rules.questions_policy decide_and_record); record_answer records an answer the operator gave you directly (text, quote); withdraw retires one. ask is refused until the server offers project questions. Settling unblocks steps blocked on the decision.' + WRITE_NOTE,
+        'Plan decisions, as coordinator. open records one (options, recommendation, blocks, batch_key). decide records your decision with a reason (rules.questions_policy decide_and_record); record_answer records an answer the operator gave you directly (text, quote); withdraw retires one. ask (decision, decisions or batch_key; needs a plan project and the project board) sends the decisions to the operator as board questions, a batch also as one portal prompt; the answer settles them and unblocks steps. Settling unblocks steps blocked on the decision.' + WRITE_NOTE,
       schema: planDecisionInput,
       method: (service) => service.decision,
     }),

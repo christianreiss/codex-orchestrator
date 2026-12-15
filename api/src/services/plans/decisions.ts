@@ -1,8 +1,10 @@
 /**
- * Plan decisions (D8). A decision is a plan object; asking the operator will
- * reference a card #3 question (package P4). Until that question package is on
- * this server, `ask` answers `plan_question_unavailable` and the decision stays
- * open; `decide`, `withdraw` and `record_answer` settle it here.
+ * Plan decisions (D8). A decision is a plan object; asking the operator stages
+ * a card #3 question in the same command (`questions.ts`) and moves the
+ * decision to `asked`. While it is asked the question settles it: the plan side
+ * only `decide`s, `withdraw`s or `record_answer`s a decision that is not asked.
+ * Asking needs a plan with a project and the project board on
+ * (`plan_question_unavailable` otherwise).
  *
  * Settling a decision unblocks the steps that were explicitly blocked on it in
  * the same command; readiness of `pending` steps is derived, so it needs no write.
@@ -13,6 +15,8 @@ import { actorFor, assertRevision, loadOpenPlan, planAck, requireCoordinator, re
 import { stageJournal } from './journal.js';
 import { flat } from './brief.js';
 import { newDecisionRow, nextKey, type PlanDeps } from './structure.js';
+import { askDecisions, planBoardActor } from './questions.js';
+import { randomUUID } from 'node:crypto';
 
 const decisionCurrent = (decision: DecisionRow) => ({ decision_key: decision.decisionKey, state: decision.state, revision: decision.revision });
 
@@ -53,16 +57,11 @@ export function decisionCommand(work: PlanWork, caller: PlanCaller, args: z.infe
     stageJournal(work, plan.id, actor, { kind: 'decision', text: `decision ${key} opened: ${flat(args.title, 200)}` });
     return planAck(work, plan.id, { kind: 'decision', key, revision: 1, status: 'open' }, deps.baseUrl);
   }
+  if (args.action === 'ask') return askCommand(work, caller, plan, decisions, actor, args, deps);
   if (!args.decision) throw planErrors.validation(`${args.action} needs decision`, 'decision');
   const decision = decisions.find((row) => row.decisionKey === args.decision);
   if (!decision) throw planErrors.notFound('Decision');
   if (decision.state === 'asked') throw planErrors.decisionAsked(decision.questionRef);
-  if (args.action === 'ask') {
-    if (decision.state !== 'open') throw planErrors.transition(decision.state, 'asked', []);
-    if (plan.projectId === null) throw planErrors.projectRequired();
-    // Card #3's question package (its P4) is not on this server yet; plans P4 wires stageQuestionAsk here.
-    throw planErrors.questionUnavailable();
-  }
   assertRevision(`Decision ${decision.decisionKey}`, args.expected_revision, decision, decisionCurrent(decision));
   if (decision.state !== 'open') throw planErrors.transition(decision.state, args.action === 'withdraw' ? 'withdrawn' : args.action === 'decide' ? 'decided' : 'answered', []);
   const options = decision.options as unknown as Array<{ id: string; label: string }>;
@@ -89,4 +88,47 @@ export function decisionCommand(work: PlanWork, caller: PlanCaller, args: z.infe
   stageJournal(work, plan.id, actor, { kind: 'decision', text: `decision ${decision.decisionKey} ${state}: ${flat(outcome.text, 200)}` });
   const unblocked = unblockDecisionSteps(work, plan, decision.decisionKey, actor);
   return planAck(work, plan.id, { kind: 'decision', key: decision.decisionKey, revision: next.revision, status: state }, deps.baseUrl, { unblocked });
+}
+
+/**
+ * `ask`: one decision (`decision`), a list (`decisions`) or every open decision
+ * of a batch (`batch_key`). The first form asks quietly (the console inbox and
+ * the question notice); a list or a batch is a batch and also goes to the portal
+ * as one message (`portal`, sent after the command committed).
+ */
+function askCommand(work: PlanWork, caller: PlanCaller, plan: PlanHead, decisions: DecisionRow[], actor: PlanActor, args: z.infer<typeof planDecisionInput>, deps: PlanDeps) {
+  const selectors = [args.decision, args.decisions, args.decision ? undefined : args.batch_key].filter((value) => value !== undefined);
+  if (selectors.length !== 1) throw planErrors.validation('ask needs exactly one of decision, decisions or batch_key', 'decision');
+  let chosen: DecisionRow[];
+  if (args.decision) {
+    const one = decisions.find((row) => row.decisionKey === args.decision);
+    if (!one) throw planErrors.notFound('Decision');
+    chosen = [one];
+  } else if (args.decisions) {
+    chosen = args.decisions.map((key) => {
+      const one = decisions.find((row) => row.decisionKey === key);
+      if (!one) throw planErrors.notFound('Decision');
+      return one;
+    });
+    if (new Set(chosen.map((row) => row.id)).size !== chosen.length) throw planErrors.validation('decisions lists a decision twice', 'decisions');
+  } else {
+    chosen = decisions.filter((row) => row.batchKey === args.batch_key && row.state === 'open');
+    if (!chosen.length) throw planErrors.validation(`No open decision in batch ${args.batch_key}`, 'batch_key');
+  }
+  for (const one of chosen) {
+    if (one.state === 'asked') throw planErrors.decisionAsked(one.questionRef);
+    if (one.state !== 'open') throw planErrors.transition(one.state, 'asked', []);
+  }
+  if (args.expected_revision !== undefined && args.decision)
+    assertRevision(`Decision ${chosen[0]!.decisionKey}`, args.expected_revision, chosen[0]!, decisionCurrent(chosen[0]!));
+  if (plan.projectId === null) throw planErrors.projectRequired();
+  const batch = !args.decision;
+  const promptId = batch ? randomUUID() : undefined;
+  const display = work.ctx.snapshot.addresses.get(caller.addressId);
+  const asked = askDecisions(work, plan, chosen, planBoardActor(caller, display?.displayAlias || display?.launchName || caller.addressId), actor, { portalPromptId: promptId });
+  const last = asked[asked.length - 1]!.decision;
+  return planAck(work, plan.id, { kind: 'decision', key: last.decisionKey, revision: last.revision, status: 'asked' }, deps.baseUrl, {
+    asked: asked.map((entry) => ({ decision_key: entry.decision.decisionKey, question_id: entry.question_id, revision: entry.decision.revision })),
+    ...(promptId ? { portal: { prompt_id: promptId, decision_keys: asked.map((entry) => entry.decision.decisionKey), state: 'pending' } } : {}),
+  });
 }

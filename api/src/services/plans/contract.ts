@@ -114,7 +114,7 @@ export const planErrors = {
   noDelete: () => new PlanError(400, 'plan_ledger_no_delete', 'Ledger entries are never deleted. Use mark_removed, then verify, or keep with a reason.'),
   incomplete: (blockers: unknown) => new PlanError(409, 'plan_incomplete', 'The plan cannot complete yet.', { blockers }),
   questionUnavailable: () =>
-    new PlanError(503, 'plan_question_unavailable', 'Asking the operator needs the project question package, which is not available on this server. Decide and record instead, or keep the decision open.'),
+    new PlanError(503, 'plan_question_unavailable', 'Asking the operator needs the project board, which is off for this fleet. Decide and record instead, or keep the decision open.'),
   projectRequired: () => new PlanError(409, 'plan_project_required', 'Asking the operator needs a plan with a project (questions are project-scoped).'),
   decisionAsked: (question_ref: unknown) =>
     new PlanError(409, 'plan_decision_asked', 'The decision is asked; settle it through its question.', {
@@ -342,6 +342,7 @@ export const planDecisionInput = z.object({
   plan: planRef,
   action: z.enum(['open', 'ask', 'decide', 'withdraw', 'record_answer']),
   decision: key.optional(),
+  decisions: z.array(key).min(1).max(25).optional(),
   expected_revision: revision.optional(),
   coordinator_token: token,
   title: text(255).optional(),

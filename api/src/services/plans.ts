@@ -56,6 +56,10 @@ import { ledgerCommand } from './plans/ledger.js';
 import { completePlan } from './plans/completion.js';
 import { addressBrief, briefDigest, sessionBriefFields } from './plans/reinject.js';
 import { noticeStepMoved, type PlanNotifier } from './plans/notices.js';
+import { sendBatchPrompt, type PlanPortalSender } from './plans/portal.js';
+import { planBoardActor } from './plans/questions.js';
+import { boardWriteCommitted } from './board/contract.js';
+import { stagedBoardEvents, type StagedBoardEvent } from './board/feed.js';
 import { unrecordedServerResources } from './plans/auto-ledger.js';
 import {
   adminArchive,
@@ -92,6 +96,8 @@ export interface PlansServiceDeps {
   publicBaseUrl?: string;
   /** Plan event notices (§4.4); omitted, writes send none. */
   notify?: PlanNotifier;
+  /** The agent portal: one prompt per decision batch (`plans/portal.ts`). Omitted, batches stay in the console inbox. */
+  portal?: PlanPortalSender;
 }
 
 /** The native principal of this `/mcp` call, resolved to its agent address; null without one. */
@@ -151,6 +157,7 @@ export class PlansService {
     const caller = context.caller;
     if (!caller) throw planErrors.identity();
     const before = this.stepBefore(args as { plan?: string; step?: string });
+    let boardEvents: StagedBoardEvent[] = [];
     const result = await runPlanCommand({
       runtime: ownerRuntimeFor(this.deps.db),
       caller,
@@ -158,8 +165,21 @@ export class PlansService {
       kind,
       payload: commandPayload(args as Record<string, unknown>),
       dryRun: args.dry_run === true,
-      prepare: (work) => run(work, caller, args as never, this.planDeps),
+      prepare: (work) => {
+        const out = run(work, caller, args as never, this.planDeps);
+        boardEvents = stagedBoardEvents(work.ctx);
+        return out;
+      },
     });
+    if (!result.dry_run && !result.replayed) {
+      // Board events a plan command staged (a question asked) reach the console like any board write.
+      if (boardEvents.length) boardWriteCommitted({ actor: planBoardActor(caller, caller.addressId), name: `plan.${kind}`, events: boardEvents });
+      const portal = result.portal as { prompt_id?: string; state?: string } | undefined;
+      if (portal?.prompt_id) {
+        const native = currentNativePrincipal();
+        portal.state = await sendBatchPrompt(this.deps.portal, this.snapshot(), native ? { sessionId: native.sessionId, token: native.bridgeToken, hostId: caller.hostId } : undefined, String(result.plan_id), portal.prompt_id);
+      }
+    }
     // plan.changed and plans.changed are published by the owner's plan observer (plans/presence.ts) for every writer.
     if (!result.dry_run && !result.replayed && before) await noticeStepMoved(this.deps.notify, this.snapshot(), before, caller.addressId);
     return result;
