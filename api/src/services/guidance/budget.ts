@@ -1,5 +1,6 @@
 /**
- * Byte ceilings of the served fleet guidance, per production profile and engine (proposal §9).
+ * Byte ceilings of the served fleet guidance, per profile and engine (proposal §9): the two
+ * production profiles and the two upper bounds with every switch on.
  *
  * Every byte is paid on every turn of every agent. A profile must stay at or below its ceiling
  * and above `ceiling - GUIDANCE_FLOOR_BYTES`: a cut that leaves more slack than the floor fails

@@ -10,6 +10,8 @@ import {
   trafficCensus,
 } from '../../../src/observability/traffic-census.js';
 import { makeTrafficCensusPlugin } from '../../../src/http/plugins/traffic-census.js';
+import { envelopePlugin } from '../../../src/http/plugins/envelope.js';
+import { NotFoundError } from '../../../src/http/errors.js';
 import { DeadlineQueue } from '../../../src/control-plane/deadlines.js';
 
 // mysql2 publishes every statement here (lib/tracing.js); the census only reads `query`.
@@ -168,6 +170,18 @@ describe('fleet guidance counts (proposal M0)', () => {
     stop();
     expect((lines[0]!.census as { mcp: { tools: unknown[] } }).mcp.tools).toHaveLength(40);
     expect(census.last()?.mcp.tools).toHaveLength(60);
+  });
+
+  it('counts every typed error the HTTP error handler renders, by code', async () => {
+    const app = Fastify();
+    await app.register(envelopePlugin);
+    app.get('/missing', async () => { throw new NotFoundError('gone', 'claim_not_found'); });
+    await app.ready();
+    const count = () => trafficCensus.snapshot().errors.find((entry) => entry.key === 'http claim_not_found')?.count ?? 0;
+    const before = count();
+    expect((await app.inject({ method: 'GET', url: '/missing' })).statusCode).toBe(404);
+    expect(count() - before).toBe(1);
+    await app.close();
   });
 });
 

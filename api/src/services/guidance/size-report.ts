@@ -31,7 +31,7 @@ export function renderGuidanceSizeReport(renderer: GuidanceRenderer = CURRENT_RE
   out.push('Bytes of the fleet part of the served `AGENTS.md` / `CLAUDE.md` (host-specific text excluded), with all ten');
   out.push('composer modules at the unrestricted posture, as production runs it, unless the profile names another.');
   out.push('Tokens are bytes / 3.6.');
-  out.push(`A production profile must stay at or below its ceiling and above the floor ${GUIDANCE_FLOOR_BYTES} B under it;`);
+  out.push(`A profile with a ceiling must stay at or below it and above the floor ${GUIDANCE_FLOOR_BYTES} B under it;`);
   out.push('`api/src/services/guidance/budget.ts` holds the ceilings and the reason for each change.');
   out.push('');
   out.push('## Profiles');

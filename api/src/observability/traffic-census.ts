@@ -21,7 +21,8 @@ import diagnosticsChannel from 'node:diagnostics_channel';
  * The MCP counts see `/mcp` only. `cxx-agent` tools (`agent_*`,
  * `resource_claim_*`, `advisor_*` …) reach the API as ordinary HTTP routes and
  * are counted there by route pattern. Skill reads from disk (native Claude, Grok
- * and Kimi Skills) never reach the server and are not counted.
+ * and Kimi Skills) never reach the server and are not counted. Git Director
+ * verdicts are not counted here: the Director keeps the decided verdict itself.
  *
  * Nothing is written to the database. Each interval ends in one structured log
  * line, and `GET /admin/traffic` reads the running and the last full interval.

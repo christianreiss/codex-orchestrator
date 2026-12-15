@@ -60,8 +60,10 @@ export interface GuidanceSwitches {
 export interface GuidanceProfile {
   id: string;
   label: string;
-  /** A profile some production host is served; only these carry a byte ceiling. */
+  /** A profile some production host is served today. */
   production: boolean;
+  /** Carries a byte ceiling in `budget.ts`: the production profiles and the upper bounds. */
+  budget: boolean;
   switches: GuidanceSwitches;
   /** Posture preset; production runs `unrestricted`, a fresh install `standard`. */
   preset?: string;
@@ -75,15 +77,15 @@ const PRODUCTION: GuidanceSwitches = {
 const off = (o: Partial<GuidanceSwitches>): GuidanceSwitches => ({ ...PRODUCTION, ...o });
 
 export const GUIDANCE_PROFILES: readonly GuidanceProfile[] = [
-  { id: 'fleet', label: 'Production host: every stored switch on, not VIP', production: true, switches: PRODUCTION },
-  { id: 'fleet-vip', label: 'Production VIP host: adds System Spawn (and BrowserOS on Codex)', production: true, switches: off({ vip: true, browseros: true }) },
-  { id: 'all-on', label: 'Every switch on, Plans and the project board included', production: true, switches: off({ vip: true, browseros: true, plans: true, board: true }) },
-  { id: 'all-on-standard', label: 'As `all-on`, at the Standard posture a fresh install starts with', production: true, preset: 'standard', switches: off({ vip: true, browseros: true, plans: true, board: true }) },
-  { id: 'messaging-off', label: 'Synthetic: Agent Messaging off (takes Advisor, Workflows and Plans with it)', production: false, switches: off({ messaging: false }) },
-  { id: 'plain', label: 'Synthetic: no Projects, Workflows, Advisor or Feedback', production: false, switches: off({ projects: false, workflows: false, advisor: false, feedback: false }) },
-  { id: 'solo', label: 'Synthetic: also no messaging, Director or transfers', production: false, switches: off({ messaging: false, director: false, transfers: false, projects: false, workflows: false, advisor: false, feedback: false }) },
-  { id: 'floor', label: 'Synthetic: no fleet MCP, no messaging, no Skills', production: false, switches: off({ mcp: false, messaging: false, skills: false, apiKeys: false, subagent: false }) },
-  { id: 'no-skills', label: 'Synthetic: every stored switch on, no Skills served', production: false, switches: off({ skills: false }) },
+  { id: 'fleet', label: 'Production host: every stored switch on, not VIP', production: true, budget: true, switches: PRODUCTION },
+  { id: 'fleet-vip', label: 'Production VIP host: adds System Spawn (and BrowserOS on Codex)', production: true, budget: true, switches: off({ vip: true, browseros: true }) },
+  { id: 'all-on', label: 'Every switch on, Plans and the project board included', production: false, budget: true, switches: off({ vip: true, browseros: true, plans: true, board: true }) },
+  { id: 'all-on-standard', label: 'As `all-on`, at the Standard posture a fresh install starts with', production: false, budget: true, preset: 'standard', switches: off({ vip: true, browseros: true, plans: true, board: true }) },
+  { id: 'messaging-off', label: 'Synthetic: Agent Messaging off (takes Advisor, Workflows and Plans with it)', production: false, budget: false, switches: off({ messaging: false }) },
+  { id: 'plain', label: 'Synthetic: no Projects, Workflows, Advisor or Feedback', production: false, budget: false, switches: off({ projects: false, workflows: false, advisor: false, feedback: false }) },
+  { id: 'solo', label: 'Synthetic: also no messaging, Director or transfers', production: false, budget: false, switches: off({ messaging: false, director: false, transfers: false, projects: false, workflows: false, advisor: false, feedback: false }) },
+  { id: 'floor', label: 'Synthetic: no fleet MCP, no messaging, no Skills', production: false, budget: false, switches: off({ mcp: false, messaging: false, skills: false, apiKeys: false, subagent: false }) },
+  { id: 'no-skills', label: 'Synthetic: every stored switch on, no Skills served', production: false, budget: false, switches: off({ skills: false }) },
 ];
 
 export function guidanceProfile(id: string): GuidanceProfile {

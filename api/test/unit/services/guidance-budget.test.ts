@@ -7,18 +7,18 @@ import { renderGuidanceSizeReport } from '../../../src/services/guidance/size-re
 const REPORT = new URL('../../../../docs/reports/guidance-size.md', import.meta.url);
 
 /**
- * The served fleet guidance per production profile, against its own ceiling (proposal §9).
+ * The served fleet guidance per profile, against its own ceiling (proposal §9).
  * Replaces the single ceiling whose fixture had drifted from production.
  */
 describe('served guidance budget per profile', () => {
-  const production = GUIDANCE_PROFILES.filter((profile) => profile.production);
+  const budgeted = GUIDANCE_PROFILES.filter((profile) => profile.budget);
 
-  it('gives every production profile a ceiling on every engine, and no other profile one', () => {
-    expect(Object.keys(GUIDANCE_CEILINGS).sort()).toEqual(production.map((profile) => profile.id).sort());
-    for (const profile of production) expect(Object.keys(GUIDANCE_CEILINGS[profile.id]!).sort()).toEqual([...GUIDANCE_ENGINES].sort());
+  it('gives every budgeted profile a ceiling on every engine, and no other profile one', () => {
+    expect(Object.keys(GUIDANCE_CEILINGS).sort()).toEqual(budgeted.map((profile) => profile.id).sort());
+    for (const profile of budgeted) expect(Object.keys(GUIDANCE_CEILINGS[profile.id]!).sort()).toEqual([...GUIDANCE_ENGINES].sort());
   });
 
-  for (const profile of production) {
+  for (const profile of budgeted) {
     it.each(GUIDANCE_ENGINES)(`${profile.id} on %s stays under its ceiling and within the floor below it`, (engine) => {
       const size = Buffer.byteLength(renderGuidanceProfile(engine, profile), 'utf8');
       const ceiling = GUIDANCE_CEILINGS[profile.id]![engine]!;
