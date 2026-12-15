@@ -801,12 +801,12 @@ func TestUnreadableConfigCommandsAreStructuredActionableAndSanitized(t *testing.
 		// Long temporary paths can wrap the repair command at the terminal
 		// width. Check its words without coupling this assertion to that path.
 		normalized := strings.Join(strings.Fields(out), " ")
-		for _, want := range []string{"CDX DOCTOR", "FAIL CONFIG", "GUIDANCE", "cdx doctor", "VERDICT", "FAIL RESULT"} {
+		for _, want := range []string{"CDX DOCTOR", "FAIL Config", "Guidance", "cdx doctor", "FAIL Result"} {
 			if !strings.Contains(normalized, want) {
 				t.Fatalf("blocked doctor missing %q:\n%s", want, out)
 			}
 		}
-		if strings.Contains(out, "DEPS") {
+		if strings.Contains(out, " Deps ") {
 			t.Fatalf("config-blocked doctor ran unrelated checks:\n%s", out)
 		}
 		assertPortableOutput(t, out)

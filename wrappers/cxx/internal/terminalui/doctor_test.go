@@ -49,7 +49,7 @@ func TestPrintDoctorPlainModesUseExplicitStatusWords(t *testing.T) {
 			var buf bytes.Buffer
 			PrintDoctor(&buf, caps, doctorRendererReport("cdx"))
 			out := buf.String()
-			for _, want := range []string{"CDX DOCTOR", "OK", "WARN", "FAIL", "GUIDANCE", "VERDICT"} {
+			for _, want := range []string{"CDX DOCTOR", "OK", "WARN", "FAIL", "Checks", "Guidance"} {
 				if !strings.Contains(out, want) {
 					t.Fatalf("plain doctor report missing %q:\n%s", want, out)
 				}
@@ -150,5 +150,36 @@ func TestDoctorCardReadsLikeTheLaunchCard(t *testing.T) {
 	}
 	if !strings.Contains(strings.Split(lines, "\n")[1], "Needs attention") || strings.Contains(lines, "CONFIG") {
 		t.Fatalf("title verdict or check-name case:\n%s", lines)
+	}
+}
+
+// T-5, T-6: the portable report is sentence case, puts the verdict right
+// under its header (as the compact launch output does), and names the zone
+// of the check time, here and on the card.
+func TestDoctorASCIIPutsTheVerdictFirstAndNamesTheZone(t *testing.T) {
+	report := DoctorReport{
+		Engine: "cdx", When: time.Date(2026, 9, 7, 12, 0, 0, 0, time.UTC),
+		Rows:   []DoctorRow{{Label: "Config", Tone: ToneOK, Value: "ok"}, {Label: "API", Tone: ToneFail, Value: "unreachable"}},
+		Hints:  []string{"Check the network."},
+		Result: DoctorRow{Label: "result", Tone: ToneFail, Value: "1 check failed"},
+	}
+	var buf bytes.Buffer
+	PrintDoctor(&buf, Caps{Columns: 80}, report)
+	lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
+	if lines[0] != "CDX DOCTOR | 2026-09-07 12:00 UTC" {
+		t.Fatalf("header = %q", lines[0])
+	}
+	if !strings.HasPrefix(lines[1], "FAIL Result ") || lines[2] != "Checks" {
+		t.Fatalf("verdict is not first:\n%s", buf.String())
+	}
+	for _, shout := range []string{"CHECKS", "GUIDANCE", "VERDICT", "CONFIG", "RESULT"} {
+		if strings.Contains(buf.String(), shout) {
+			t.Fatalf("upper-case %q in the portable report:\n%s", shout, buf.String())
+		}
+	}
+	buf.Reset()
+	PrintDoctor(&buf, goldenCaps(80, false), report)
+	if !strings.Contains(buf.String(), "checked 2026-09-07 12:00 UTC") {
+		t.Fatalf("card check time has no zone:\n%s", buf.String())
 	}
 }

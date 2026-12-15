@@ -73,9 +73,9 @@ One word set across the console, the phone app and the terminal. The terminal us
 | Pace | the server's words: On course · Tight · Too hot · Room to spare | |
 | Agent state | the words of `docs/contracts/agent-states.json` | See section 7. |
 | Activity counters | `running here`, `hosts in the last 30 min`, `syncs today (UTC)`, `syncs this month (UTC)` | The compact form keeps the keys `local procs`, `hosts 30m`, `syncs UTC day`, `syncs UTC month`. |
-| Checks | `Passed` · `Warning` · `Failed` | ASCII fallback `ok`, `warn`, `FAIL`. |
+| Checks | `Passed` · `Warning` · `Failed` | The portable doctor report's status column: `OK`, `WARN`, `FAIL`, and `INFO` for information. |
 
-Section labels: `Needs you`, `Quota`, `Activity`, `System` (and a doctor's `Checks`, `Guidance`). The doctor card is drawn like the launch card: `CDX  /  DOCTOR` with the verdict word at the right of the title line, sentence-case check names in the muted ink, a muted facts line (counts and the check date), and Guidance steps without backticks around commands. A `Needs you` item reads `<what>: run <command>` or just `<what>`; the command is never wrapped in backticks on the card.
+Section labels: `Needs you`, `Quota`, `Activity`, `System` (and a doctor's `Checks`, `Guidance`). The doctor card is drawn like the launch card: `CDX  /  DOCTOR` with the verdict word at the right of the title line, sentence-case check names in the muted ink, a muted facts line (counts and the check time with its zone, `checked 2026-09-07 12:00 UTC`), and Guidance steps without backticks around commands. A `Needs you` item reads `<what>: run <command>` or just `<what>`; the command is never wrapped in backticks on the card.
 
 ## 3. Glyphs
 
@@ -151,6 +151,8 @@ The wrapper never asks the terminal for its background (an OSC 11 query can bloc
 One record per physical line, never wrapped (TD-6; `scripts/check-terminal-ui.py`, `TestMinimalOrderPutsTheVerdictFirstAndKeepsRecordsWhole`). A record is `<key> | field=value | …` with a lowercase key of one or two words. `|` only ever separates fields: a `·` inside a value folds to `-` in ASCII output (`updated - synced`), and a record whose fields come from a `·`-joined card line splits them explicitly (`communicator | running | pid 1436`; `TestPlainInlineIsPortableASCII`, `TestLaunchInfoMinimalFields`). The order follows the card:
 
 `<prefix> | status=…` (header) · `result | …` (the verdict sentence: the first Needs-you item, or the ready sentence) · `needs_you | …` (one record per item) · `quota |`, `account |`, `pace |` · `activity |` · `communicator |` · `health |` · `warning |`, `notice |`, `blocked |` · `path |`.
+
+The portable doctor report (`--minimal`, pipes, `TERM=dumb`) follows the same order and sentence case: `CDX DOCTOR | 2026-09-07 12:00 UTC`, then the verdict row (`FAIL Result | 2 checks failed`), then `Checks` and `Guidance` with one `<STATUS> <Name> | <value>` row each. Scripts read its exit status, not its layout (`TestDoctorASCIIPutsTheVerdictFirstAndNamesTheZone`).
 
 `status=` carries the stable machine values `ready`, `attention`, `blocked` and follows the Needs-you list (TD-10): a sync that retries, an update or a hot quota window reads `ready`. A near-quota note is a `notice |` record, a sync that retries reads `config=retries` in `health |`, and there is no `runner=` field. Keys and fields are not renamed with the display words.
 

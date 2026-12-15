@@ -74,21 +74,21 @@ func normalizeDoctorGolden(t *testing.T, text string, paths map[string]string) s
 		text = strings.ReplaceAll(text, path, label)
 	}
 	text = strings.ReplaceAll(text, runtime.GOOS+"/"+runtime.GOARCH, "<os>/<arch>")
-	text = regexp.MustCompile(`DOCTOR \| \d{4}-\d\d-\d\d \d\d:\d\d`).ReplaceAllString(text, "DOCTOR | <when>")
+	text = regexp.MustCompile(`DOCTOR \| \d{4}-\d\d-\d\d \d\d:\d\d \S+`).ReplaceAllString(text, "DOCTOR | <when>")
 	lines := strings.Split(text, "\n")
 	for i, line := range lines {
 		switch {
-		case strings.Contains(line, " DISK "):
+		case strings.Contains(line, " Disk "):
 			if !strings.HasPrefix(line, "OK ") {
 				t.Skipf("temp filesystem is short on space, so the Disk row changes the verdict: %s", line)
 			}
 			lines[i] = regexp.MustCompile(`\d+MB free`).ReplaceAllString(line, "<n>MB free")
-		case strings.Contains(line, " LATENCY "):
+		case strings.Contains(line, " Latency "):
 			lines[i] = regexp.MustCompile(`\| \S+$`).ReplaceAllString(line, "| <latency>")
-		case strings.Contains(line, " CRON "):
+		case strings.Contains(line, " Cron "):
 			// System cron placement depends on the test host. Without it the
 			// fake empty crontab must yield the engine's install hint.
-			if line != "OK   CRON      | installed (system /etc/cron.d/cxx-managed)" && line != "WARN CRON      | not installed (run `cdx cron install`)" {
+			if line != "OK   Cron      | installed (system /etc/cron.d/cxx-managed)" && line != "WARN Cron      | not installed (run `cdx cron install`)" {
 				t.Fatalf("unexpected cron row: %s", line)
 			}
 			lines[i] = "<cron row>"

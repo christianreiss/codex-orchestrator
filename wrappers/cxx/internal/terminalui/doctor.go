@@ -144,10 +144,7 @@ func printDoctorCardRow(c card, caps Caps, labelWidth int, row DoctorRow) {
 	if label == "" {
 		label = "Check"
 	}
-	if first := []rune(label); unicode.IsLower(first[0]) {
-		label = string(unicode.ToUpper(first[0])) + string(first[1:])
-	}
-	label = TruncateText(label, labelWidth, caps)
+	label = TruncateText(sentenceCase(label), labelWidth, caps)
 	label = PadRight(label, labelWidth)
 
 	// Sentence-case names in the muted ink, like the launch card's facts; a
@@ -210,6 +207,9 @@ func printDoctorCardHint(c card, caps Caps, marker string, tone Tone, value stri
 	}
 }
 
+// printDoctorASCII is the portable report: sentence case like the card, and
+// the verdict right under the header, as the compact launch output puts its
+// result record second.
 func printDoctorASCII(w io.Writer, caps Caps, report DoctorReport) {
 	width := caps.Columns
 	if width <= 0 {
@@ -228,14 +228,22 @@ func printDoctorASCII(w io.Writer, caps Caps, report DoctorReport) {
 		header += " | " + when
 	}
 	printDoctorASCIIText(w, width, header)
-	printDoctorASCIIText(w, width, "CHECKS")
 
 	labelWidth := doctorLabelWidth(report)
+	if report.Result.Label != "" || report.Result.Value != "" {
+		result := report.Result
+		if result.Label == "" {
+			result.Label = "Result"
+		}
+		printDoctorASCIIRow(w, asciiCaps, width, labelWidth, result)
+	}
+
+	printDoctorASCIIText(w, width, "Checks")
 	for _, row := range doctorRows(report) {
 		printDoctorASCIIRow(w, asciiCaps, width, labelWidth, row)
 	}
 
-	printDoctorASCIIText(w, width, "GUIDANCE")
+	printDoctorASCIIText(w, width, "Guidance")
 	hints := doctorHints(report)
 	if len(hints) == 0 {
 		tone := ToneOK
@@ -250,18 +258,13 @@ func printDoctorASCII(w io.Writer, caps Caps, report DoctorReport) {
 			printDoctorASCIIRow(w, asciiCaps, width, labelWidth, DoctorRow{Label: fmt.Sprintf("Hint %d", i+1), Tone: ToneWarn, Value: hint})
 		}
 	}
-
-	printDoctorASCIIText(w, width, "VERDICT")
-	if report.Result.Label != "" || report.Result.Value != "" {
-		printDoctorASCIIRow(w, asciiCaps, width, labelWidth, report.Result)
-	}
 }
 
 func printDoctorASCIIRow(w io.Writer, caps Caps, width, labelWidth int, row DoctorRow) {
 	status := doctorStatusWord(row.Tone)
-	label := strings.ToUpper(PlainInline(row.Label))
+	label := sentenceCase(PlainInline(row.Label))
 	if label == "" {
-		label = "CHECK"
+		label = "Check"
 	}
 	label = PadRight(TruncateText(label, labelWidth, caps), labelWidth)
 	prefix := PadRight(status, 4) + " " + label + " | "
@@ -277,6 +280,16 @@ func printDoctorASCIIRow(w io.Writer, caps Caps, width, labelWidth int, row Doct
 		}
 		fmt.Fprintln(w, strings.Repeat(" ", VisibleWidth(prefix))+line)
 	}
+}
+
+// sentenceCase capitalises the first letter of a check name ("result" reads
+// "Result"); the rest stays as written ("API", "SSH env").
+func sentenceCase(label string) string {
+	first := []rune(label)
+	if len(first) == 0 || !unicode.IsLower(first[0]) {
+		return label
+	}
+	return string(unicode.ToUpper(first[0])) + string(first[1:])
 }
 
 func printDoctorASCIIText(w io.Writer, width int, value string) {
@@ -313,9 +326,11 @@ func doctorStatusWord(tone Tone) string {
 	}
 }
 
+// formatDoctorTime names the zone: "2026-09-07 12:00 UTC", or the local
+// zone's abbreviation (or offset) when the report was made in local time.
 func formatDoctorTime(when time.Time) string {
 	if when.IsZero() {
 		return ""
 	}
-	return when.Format("2006-01-02 15:04")
+	return when.Format("2006-01-02 15:04 MST")
 }
