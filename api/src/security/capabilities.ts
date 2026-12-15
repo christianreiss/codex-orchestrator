@@ -154,6 +154,14 @@ export const CAPABILITIES = [
   'external_clients.manage',
 
   'audit.read',
+
+  // Plans (card #2): durable work plans. Reading includes the verbatim order an
+  // operator gave (stored encrypted, shown to admins with this read). Review is
+  // the operator's acceptance, complaints and decision overrides; manage is the
+  // module switch, coordinator assignment, cancel, force-close and archive.
+  'plans.read',
+  'plans.review',
+  'plans.manage',
 ] as const;
 
 export type Capability = (typeof CAPABILITIES)[number];
@@ -186,6 +194,7 @@ const READ_ONLY: readonly Capability[] = [
   'audit.read',
   'feedback.read',
   'external_clients.read',
+  'plans.read',
 ];
 
 /**
@@ -213,6 +222,8 @@ const FLEET_OPERATOR: readonly Capability[] = [
   'transfers.manage',
   'feedback.manage',
   'workflows.run',
+  // Accepting or rejecting plan steps is supervising agent work, like workflow runs.
+  'plans.review',
 ];
 
 /**
@@ -233,7 +244,7 @@ export const ROLE_CAPABILITIES: Readonly<Record<AccessLevel, readonly Capability
   [ROLE_FLEET]: FLEET_OPERATOR,
   // Exactly what the role name claims: the insecure-window activations, plus
   // the reads needed to find the host it is opening a window for.
-  [ROLE_TRUSTED]: [...READ_ONLY, 'hosts.activate_insecure', 'workflows.run'],
+  [ROLE_TRUSTED]: [...READ_ONLY, 'hosts.activate_insecure', 'workflows.run', 'plans.review'],
   [ROLE_VIEWER]: READ_ONLY,
   [ROLE_USER]: READ_ONLY,
 };

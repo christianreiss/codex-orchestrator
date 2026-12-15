@@ -78,6 +78,7 @@ const AREAS: Record<string, string> = {
   feedback: 'Feedback',
   external_clients: 'External clients',
   audit: 'Activity',
+  plans: 'Plans',
 };
 
 const CAPABILITY_TEXT: Record<Capability, string> = {
@@ -126,6 +127,9 @@ const CAPABILITY_TEXT: Record<Capability, string> = {
   'external_clients.read': 'See external clients',
   'external_clients.manage': 'Create external clients and keys, set their trust',
   'audit.read': 'Read the activity log',
+  'plans.read': 'Read plans, including the operator’s order',
+  'plans.review': 'Accept or reject plan steps, raise complaints, change agent decisions',
+  'plans.manage': 'Switch plans on, assign coordinators, cancel, force-close and archive plans',
 };
 
 function areaOf(capability: Capability): string {

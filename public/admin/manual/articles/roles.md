@@ -19,7 +19,7 @@ Constants declared in `api/src/services/admin-auth.ts`; `VALID_ACCESS_LEVELS` is
   - For both: the last active owner or admin cannot be demoted, deactivated or deleted (`guardLastOwner`, `409 last_admin`), and the last active owner cannot step down while only admins would remain (`409 last_owner`).
 - Only an `owner` account's room messages carry `author_role: "owner"`, which agents treat as the fleet owner's instruction. An installation needs an owner for that. An update makes the only active admin the owner when there is none (migration 0193). With several admins nothing changes and the People page asks for a choice: edit the person and set the role to Owner. Any admin can do this while no active owner exists.
 - `ROLE_FLEET = 'fleet_operator'` — runs the fleet: hosts, insecure windows, global settings, canonical credentials, Git Director arbitration, and the file-transfer pool. Holds no account management and no reveal of any kind.
-- `ROLE_TRUSTED = 'trusted_user'` — the reads plus `hosts.activate_insecure` and `workflows.run`. Fleet operators also hold workflow execution controls; template management remains with owner/admin.
+- `ROLE_TRUSTED = 'trusted_user'` — the reads plus `hosts.activate_insecure`, `workflows.run` and `plans.review`. Fleet operators also hold workflow execution controls and plan review; template management and plan management remain with owner/admin.
 - `ROLE_VIEWER = 'viewer'` and the legacy `ROLE_USER = 'user'` — read-only.
 
 ## The role → capability matrix

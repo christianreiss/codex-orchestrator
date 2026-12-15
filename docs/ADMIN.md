@@ -168,6 +168,9 @@ Code-truth operator map for `/admin/*`. Source of truth is runtime code (`api/sr
 | `external_clients.read` | yes | yes | yes | yes | yes | yes |
 | `external_clients.manage` | yes | yes | — | — | — | — |
 | `audit.read` | yes | yes | yes | yes | yes | yes |
+| `plans.read` | yes | yes | yes | yes | yes | yes |
+| `plans.review` | yes | yes | yes | yes | — | — |
+| `plans.manage` | yes | yes | — | — | — | — |
 
 <!-- END GENERATED: capability-matrix -->
 
@@ -192,9 +195,14 @@ Code-truth operator map for `/admin/*`. Source of truth is runtime code (`api/sr
   live Agent Messaging work. Turning a host's VIP flag on needs it as well: a
   VIP host is a System Spawn source, whose agents may register new hosts while
   the fleet switch is on. Turning VIP off stays `hosts.manage`.
-- `trusted_user` holds the reads plus `hosts.activate_insecure` and
-  `workflows.run`. Workflow execution controls are also available to fleet
-  operators; template management remains with owner/admin.
+- `trusted_user` holds the reads plus `hosts.activate_insecure`,
+  `workflows.run` and `plans.review`. Workflow execution controls are also
+  available to fleet operators; template management remains with owner/admin.
+  The same split applies to plans: fleet operators and trusted users accept or
+  reject steps, raise complaints and override agent decisions (`plans.review`);
+  the module switch, coordinator assignment, cancel, force-close and archive
+  stay with owner/admin (`plans.manage`). Every role reads plans, including the
+  operator's verbatim order (`plans.read`).
 - `viewer` and the legacy `user` are read-only.
 - Two reads are their own capability rather than part of the domain's `.read`,
   because each returns bearer material or private content:
