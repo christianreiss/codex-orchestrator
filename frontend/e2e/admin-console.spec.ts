@@ -2405,9 +2405,9 @@ test("the fleet-wide access chip says the contract's sentence with the end time 
     new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", timeZoneName: "short" }).format(new Date(at)),
   ], until);
   await expect(chip).toContainText(clock);
-  expect(await chip.getAttribute("aria-label")).toMatch(/^Open access for all hosts until /);
-  await expect(chip).toHaveAttribute("title", (await chip.getAttribute("aria-label"))!);
-  expect((await chip.getAttribute("aria-label"))!.endsWith(zoned)).toBe(true);
+  // The title is the sentence with the zone; the name is the visible words (label in name).
+  expect(await chip.getAttribute("title")).toMatch(/^Open access for all hosts until /);
+  expect((await chip.getAttribute("title"))!.endsWith(zoned)).toBe(true);
   // Plain status, not a warning (C1): no warning or danger tone, and no ticking seconds.
   await expect(chip).not.toHaveClass(/warning|destructive/);
   await expect(chip).not.toContainText(/\d+m \d{2}s/);
@@ -2428,10 +2428,11 @@ test("the fleet-wide access chip says the contract's sentence with the end time 
   await expect(dialog.getByRole("tab", { name: /^Requests/ })).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
-  // A phone keeps the short words; the accessible name still says until when.
-  const name = (await chip.getAttribute("aria-label"))!;
+  // A phone keeps the short words; the accessible name starts with them and still says until when, with the zone.
   await page.setViewportSize({ width: 390, height: 844 });
-  const phoneChip = page.getByRole("banner").getByRole("link", { name, exact: true });
+  await expect(page.getByRole("banner").getByRole("link", { name: /^Fleet open\s*·\s*Open access for all hosts until / })).toBeVisible();
+  const phoneChip = page.getByRole("banner").locator('a[href$="hosts?insecure=fleet"]');
+  expect(await phoneChip.evaluate((el) => el.textContent ?? "")).toContain(zoned);
   await expect(phoneChip.getByText("Fleet open", { exact: true })).toBeVisible();
   await expect(phoneChip.getByText(/^Fleet open until/)).toBeHidden();
   await expect(phoneChip.getByText(/^Open access for all hosts/)).toBeHidden();

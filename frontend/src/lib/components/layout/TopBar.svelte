@@ -161,9 +161,10 @@
     {#if fleetWindowEnd}
       <!-- Opens the access panel on the fleet window card, where Close now is. -->
       <!-- The contract's words (access.open_fleet, as on Android); shortened only where the bar is narrow:
-           "Fleet open until 14:30" below 1280 px, "Fleet open" below 640 px. The name and title keep the sentence (C-12). -->
-      <a href={resolve("hosts?insecure=fleet")} class={cn(chip, tones.neutral)} aria-label={fleetOpenText(fleetWindowEnd.zoned)} title={fleetOpenText(fleetWindowEnd.zoned)}>
-        <LockOpen class="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="max-xl:hidden" aria-hidden="true">{fleetOpenText(fleetWindowEnd.shown)}</span><span class="max-sm:hidden xl:hidden" aria-hidden="true">Fleet open until <span class="tabular-nums">{fleetWindowEnd.shown}</span></span><span class="sm:hidden @max-[16rem]:hidden" aria-hidden="true">Fleet open</span>
+           "Fleet open until 14:30" below 1280 px, "Fleet open" below 640 px. The name is the visible words
+           (label in name), followed below 1280 px by the sentence with the zone; the title is that sentence (C-12). -->
+      <a href={resolve("hosts?insecure=fleet")} class={cn(chip, tones.neutral)} title={fleetOpenText(fleetWindowEnd.zoned)}>
+        <LockOpen class="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="max-xl:hidden">{fleetOpenText(fleetWindowEnd.shown)}</span><span class="max-sm:hidden xl:hidden">Fleet open until <span class="tabular-nums">{fleetWindowEnd.shown}</span></span><span class="sm:hidden @max-[16rem]:sr-only">Fleet open</span><span class="sr-only xl:hidden">· {fleetOpenText(fleetWindowEnd.zoned)}</span>
       </a>
     {/if}
     {#if blockedReports > 0}
