@@ -269,7 +269,7 @@ func TestQuotaCompareLinesAlignAndFit(t *testing.T) {
 	if strings.Index(a, "94%") != strings.Index(b, "35%") {
 		t.Fatalf("percent columns misaligned:\n%s\n%s", a, b)
 	}
-	for _, want := range []string{"weekly", "reset unknown", "12m ago", "resets in 3h 5m", "~120% at reset", "1m ago"} {
+	for _, want := range []string{"weekly", "reset unknown", "read 12m ago", "resets in 3h 5m", "~120% at reset", "read 1m ago"} {
 		if !strings.Contains(a+b, want) {
 			t.Fatalf("missing %q in\n%s\n%s", want, a, b)
 		}
@@ -278,5 +278,40 @@ func TestQuotaCompareLinesAlignAndFit(t *testing.T) {
 		if VisibleWidth(line) > 50 {
 			t.Fatalf("line exceeds width: %q", StripANSI(line))
 		}
+	}
+}
+
+// TD-10: a forecast past the limit is still information. The prompt's compare
+// rows draw it in the muted ink, never in the warning tone.
+func TestQuotaCompareForecastIsQuiet(t *testing.T) {
+	caps := richTestCaps(100)
+	line := strings.Join(QuotaCompareLines(caps, []QuotaCompare{{Label: "cdx", Used: 97, Projected: 130, Window: 5 * time.Hour, ResetIn: time.Hour}}, 90), "\n")
+	if !strings.Contains(line, caps.Palette.Dim+"~130% at reset") {
+		t.Fatalf("forecast is not muted: %q", line)
+	}
+	if caps.Palette.Warn != "" && strings.Contains(line, caps.Palette.Warn) {
+		t.Fatalf("forecast carries the warning tone: %q", line)
+	}
+}
+
+// T-12: without colour the fill and the track differ by shape: a full block
+// against the thin rule, "#" against "-" on ASCII. With colour the thin fill
+// stays.
+func TestBarFillIsABlockWithoutColour(t *testing.T) {
+	glyphs := BannerGlyphs{BarFill: "━", BarEmpty: "─"}
+	plain := Caps{IsTTY: true, UTF8: true, NoColor: true, Columns: 80, BannerSym: glyphs}
+	if got := StripANSI(buildBar(plain, 50, 10, ToneOK)); got != "█████─────" {
+		t.Fatalf("no-colour bar = %q", got)
+	}
+	if got := StripANSI(buildPacedBar(plain, 50, 10, 0.2, false)); !strings.Contains(got, "█") || strings.Contains(got, "━") {
+		t.Fatalf("no-colour paced bar = %q", got)
+	}
+	coloured := richTestCaps(80)
+	coloured.BannerSym = glyphs
+	if got := StripANSI(buildBar(coloured, 50, 10, ToneOK)); got != "━━━━━─────" {
+		t.Fatalf("colour bar = %q", got)
+	}
+	if got := StripANSI(buildBar(barCaps(), 50, 10, ToneOK)); got != "#####-----" {
+		t.Fatalf("ascii bar = %q", got)
 	}
 }

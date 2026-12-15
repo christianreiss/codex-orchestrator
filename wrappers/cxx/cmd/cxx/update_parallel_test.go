@@ -152,7 +152,7 @@ func TestHostUpdateGuardFailurePreservesHealthyParallelInstalls(t *testing.T) {
 	if code := updateHost(context.Background(), nil, &out, ui.Caps{}, f.deps, false); code != 1 {
 		t.Fatal(code, &out)
 	}
-	if len(f.installs) != 3 || strings.Join(f.syncs, ",") != "claude,grok,kimi" || !strings.Contains(out.String(), "pending credentials | sync skipped") {
+	if len(f.installs) != 3 || strings.Join(f.syncs, ",") != "claude,grok,kimi" || !strings.Contains(out.String(), "pending credentials - sync skipped") {
 		t.Fatalf("installs=%v syncs=%v output=%s", f.installs, f.syncs, &out)
 	}
 }

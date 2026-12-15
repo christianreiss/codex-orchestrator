@@ -5,5 +5,5 @@ call protect codex
 call protect grok
 call sync codex
 call sync grok
-OK Codex   1.0.0                   up to date | synced
-OK Grok    3.0.0                   up to date | synced
+OK Codex   1.0.0                   up to date - synced
+OK Grok    3.0.0                   up to date - synced

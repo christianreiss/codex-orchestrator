@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -41,17 +40,19 @@ func doctorReport(in doctorInput) terminalui.DoctorReport {
 	hints := []string{}
 	exe, _ := os.Executable()
 	launcherRow := launcherdoctor.Row(context.Background(), exe, []string{config.EngineGrok}, false)
-	report.Rows = append(report.Rows, launcherRow)
 	if launcherRow.Tone != terminalui.ToneOK {
-		hints = append(hints, "Repair recognized legacy PATH launchers with `cxx doctor --fix`; this works without API access.")
+		launcherRow.Hint = launcherdoctor.LauncherHint
 	}
-	launcherdoctor.AppendPersonaLinksRow(&report.Rows, &hints, in.Config)
+	report.Rows = append(report.Rows, launcherRow)
+	launcherdoctor.AppendPersonaLinksRow(&report.Rows, in.Config)
 	suspended := in.Config.EngineSuspended(config.EngineGrok)
 	if refusal := launchRefusal(in.Config, in.AuthErr); refusal != nil && refusal.Error() == config.FleetDisabledMessage(config.EngineGrok) {
 		suspended = true
 	}
-	row := func(label string, tone terminalui.Tone, value string) {
-		report.Rows = append(report.Rows, terminalui.DoctorRow{Label: label, Tone: tone, Value: value})
+	// hint is the row's own Guidance step; a warning without one is read as
+	// information (terminalui.DoctorTone, TD-10).
+	row := func(label string, tone terminalui.Tone, value string, hint ...string) {
+		report.Rows = append(report.Rows, terminalui.DoctorRow{Label: label, Tone: tone, Value: value, Hint: strings.Join(hint, " ")})
 	}
 
 	if source := in.Config.SourcePath(); source != "" {
@@ -74,10 +75,8 @@ func doctorReport(in doctorInput) terminalui.DoctorReport {
 				target = stringValue(in.Auth.Versions.ClientVersion)
 			}
 			if target != "" && target != "latest" && target != in.EngineVersion {
-				tone, value = terminalui.ToneWarn, value+"; fleet target "+target
-				if !suspended {
-					hints = append(hints, "Run `cgx update` to converge on the fleet's Grok version.")
-				}
+				// A CLI update is information (TD-10): maintenance converges it.
+				tone, value = terminalui.ToneDim, value+"; fleet target "+target
 			}
 		}
 		row("CLI", tone, value)
@@ -85,7 +84,7 @@ func doctorReport(in doctorInput) terminalui.DoctorReport {
 
 	configPath := filepath.Join(in.Home, "config.toml")
 	if raw, err := os.ReadFile(configPath); errors.Is(err, os.ErrNotExist) {
-		row("Config", terminalui.ToneWarn, "config.toml missing (run `cgx sync`)")
+		row("Config", terminalui.ToneWarn, "config.toml missing", "Run `cgx sync` to restore the fleet config.")
 	} else if err != nil {
 		row("Config", terminalui.ToneFail, err.Error())
 	} else if _, err := toml.LoadBytes(raw); err != nil {
@@ -138,30 +137,14 @@ func doctorReport(in doctorInput) terminalui.DoctorReport {
 		row("Leader logs", terminalui.ToneOK, filepath.Join(state, "leader-logs"))
 	}
 	row(leftoversCheck())
-	row(cronCheck())
+	report.Rows = append(report.Rows, launcherdoctor.CronRow("cgx"))
 	session := "local"
 	if os.Getenv("SSH_TTY") != "" || os.Getenv("SSH_CONNECTION") != "" {
 		session = "ssh"
 	}
 	row("SSH env", terminalui.ToneOK, "session="+session+"; TERM="+os.Getenv("TERM"))
 
-	failures, warned := 0, false
-	for _, r := range report.Rows {
-		switch r.Tone {
-		case terminalui.ToneFail:
-			failures++
-		case terminalui.ToneWarn:
-			warned = true
-		}
-	}
-	switch {
-	case failures > 0:
-		report.Result = terminalui.DoctorRow{Label: "Result", Tone: terminalui.ToneFail, Value: fmt.Sprintf("%d check(s) failed", failures)}
-	case warned:
-		report.Result = terminalui.DoctorRow{Label: "Result", Tone: terminalui.ToneWarn, Value: "checks passed with warnings"}
-	default:
-		report.Result = terminalui.DoctorRow{Label: "Result", Tone: terminalui.ToneOK, Value: "all checks passed"}
-	}
+	report.Result = launcherdoctor.Verdict(report.Rows)
 	report.Hints = hints
 	return report
 }
@@ -184,45 +167,45 @@ func ownedKeyCount() int {
 	return len(owned.Paths)
 }
 
-func instructionsCheck(home string) (string, terminalui.Tone, string) {
+func instructionsCheck(home string) (string, terminalui.Tone, string, string) {
 	body, err := os.ReadFile(filepath.Join(home, "AGENTS.md"))
 	if err != nil {
-		return "Instructions", terminalui.ToneWarn, "AGENTS.md missing (run `cgx sync`)"
+		return "Instructions", terminalui.ToneWarn, "AGENTS.md missing", "Run `cgx sync` to restore the fleet AGENTS.md."
 	}
 	state, err := native.StateDir()
 	if err != nil {
-		return "Instructions", terminalui.ToneWarn, err.Error()
+		return "Instructions", terminalui.ToneWarn, err.Error(), ""
 	}
 	recorded, err := os.ReadFile(filepath.Join(state, "managed-agents.sha256"))
 	if err != nil {
-		return "Instructions", terminalui.ToneWarn, "AGENTS.md present but not fleet-managed"
+		return "Instructions", terminalui.ToneWarn, "AGENTS.md present but not fleet-managed", ""
 	}
 	sum := sha256.Sum256(body)
 	if strings.TrimSpace(string(recorded)) != hex.EncodeToString(sum[:]) {
-		return "Instructions", terminalui.ToneWarn, "AGENTS.md changed locally; the next sync restores it"
+		return "Instructions", terminalui.ToneWarn, "AGENTS.md changed locally; the next sync restores it", ""
 	}
-	return "Instructions", terminalui.ToneOK, "AGENTS.md matches the fleet document"
+	return "Instructions", terminalui.ToneOK, "AGENTS.md matches the fleet document", ""
 }
 
-func skillsCheck() (string, terminalui.Tone, string) {
+func skillsCheck() (string, terminalui.Tone, string, string) {
 	store, err := native.Skills()
 	if err != nil {
-		return "Skills", terminalui.ToneWarn, err.Error()
+		return "Skills", terminalui.ToneWarn, err.Error(), ""
 	}
 	owned, intact := store.Count(), len(store.Digests())
 	switch {
 	case owned == 0:
-		return "Skills", terminalui.ToneWarn, "no fleet skills installed in " + store.Root + " (run `cgx sync`)"
+		return "Skills", terminalui.ToneWarn, "no fleet skills installed in " + store.Root, "Run `cgx sync` to install the fleet skills."
 	case intact < owned:
-		return "Skills", terminalui.ToneWarn, fmt.Sprintf("%d of %d fleet skills drifted; the next sync restores them", owned-intact, owned)
+		return "Skills", terminalui.ToneWarn, fmt.Sprintf("%d of %d fleet skills drifted; the next sync restores them", owned-intact, owned), ""
 	}
-	return "Skills", terminalui.ToneOK, fmt.Sprintf("%d fleet skills in %s", owned, store.Root)
+	return "Skills", terminalui.ToneOK, fmt.Sprintf("%d fleet skills in %s", owned, store.Root), ""
 }
 
-func diskCheck(home string) (string, terminalui.Tone, string) {
+func diskCheck(home string) (string, terminalui.Tone, string, string) {
 	capacity, err := installspace.Inspect(home)
 	if err != nil {
-		return "Disk", terminalui.ToneWarn, err.Error()
+		return "Disk", terminalui.ToneWarn, err.Error(), ""
 	}
 	freeMB := capacity.Bytes / installspace.MiB
 	tone := terminalui.ToneOK
@@ -232,7 +215,11 @@ func diskCheck(home string) (string, terminalui.Tone, string) {
 	case freeMB < 1000:
 		tone = terminalui.ToneWarn
 	}
-	return "Disk", tone, fmt.Sprintf("%dMB free", freeMB)
+	hint := ""
+	if tone != terminalui.ToneOK {
+		hint = launcherdoctor.DiskHint
+	}
+	return "Disk", tone, fmt.Sprintf("%dMB free", freeMB), hint
 }
 
 // leftoverPreview is the reaper's read-only dry run (no locks, no signals).
@@ -258,15 +245,4 @@ func leftoversCheck() (string, terminalui.Tone, string) {
 		tone = terminalui.ToneWarn
 	}
 	return "Leftovers", tone, fmt.Sprintf("%d orphaned leader(s), %d stale runtime dir(s), %d old leader log(s); cron reaps them (preview: cxx housekeeping reap --dry-run)", leaders, runtimes, logs)
-}
-
-func cronCheck() (string, terminalui.Tone, string) {
-	if _, err := os.Stat("/etc/cron.d/cxx-managed"); err == nil {
-		return "Cron", terminalui.ToneOK, "installed (system /etc/cron.d/cxx-managed)"
-	}
-	out, err := exec.Command("crontab", "-l").Output()
-	if err == nil && strings.Contains(string(out), "# cxx-managed-cron") {
-		return "Cron", terminalui.ToneOK, "installed (user crontab)"
-	}
-	return "Cron", terminalui.ToneWarn, "not installed (run `cgx cron install`)"
 }

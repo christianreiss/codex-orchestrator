@@ -288,3 +288,27 @@ func TestNeedsSignIn(t *testing.T) {
 		}
 	}
 }
+
+// T-4: while the access request is the listed step, the auth dot is muted
+// and says what it waits for, instead of an amber "! auth" with no words.
+// Compact output keeps the machine value; a failed sign-in keeps its cross.
+func TestAuthDotPointsAtTheAccessRequest(t *testing.T) {
+	in := goldenScreen("cdx", "codex", false)
+	in.Insecure = true
+	in.Dots[1].Tone = ToneWarn
+	in.NeedsYou = []NeedItem{AccessRequestNeed(in.HostFQDN)}
+	card := StripANSI(render(func(b *bytes.Buffer) { printBootScreen(b, in, goldenCaps(80, true)) }))
+	if !strings.Contains(card, "· auth waits for access") || strings.Contains(card, "! auth") {
+		t.Fatalf("auth dot beside the access request:\n%s", card)
+	}
+	var minimal bytes.Buffer
+	PrintMinimalScreen(&minimal, in)
+	if !strings.Contains(minimal.String(), "auth=warn") {
+		t.Fatalf("compact output lost the machine value:\n%s", minimal.String())
+	}
+	red := goldenScreen("cdx", "codex", true)
+	card = StripANSI(render(func(b *bytes.Buffer) { printBootScreen(b, red, goldenCaps(80, true)) }))
+	if !strings.Contains(card, "× auth") {
+		t.Fatalf("failed sign-in lost its cross:\n%s", card)
+	}
+}

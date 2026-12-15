@@ -150,7 +150,13 @@ func TestObsidianQuotaAndBlockedNotice(t *testing.T) {
 	claude.Disabled = "not installed"
 	p := newPicker([]Engine{codex, claude, grokEngine()}, nil, terminalui.Caps{IsTTY: true, UTF8: true})
 	p.Update(tea.WindowSizeMsg{Width: 120, Height: 36})
-	if got := p.quotaBar(0, 48); !strings.Contains(got, "week 100% used") || !strings.Contains(got, "━━━━━━━━━━━━") {
+	// Without colour the fill is a block, so it reads apart from the track
+	// by shape (T-12); with colour it is the thin rule in the engine colour.
+	if got := p.quotaBar(0, 48); !strings.Contains(got, "week 100% used") || !strings.Contains(got, "████████████") {
+		t.Fatal(got)
+	}
+	coloured := newPicker([]Engine{codex}, nil, terminalui.Caps{IsTTY: true, UTF8: true, Palette: terminalui.Palette{Reset: "\x1b[0m", Dim: "\x1b[2m"}})
+	if got := coloured.quotaBar(0, 48); !strings.Contains(got, "━━━━━━━━━━━━") || strings.Contains(got, "█") {
 		t.Fatal(got)
 	}
 	codex.Weekly.FetchedAt = now.Add(-time.Hour).Format(time.RFC3339)
@@ -158,7 +164,7 @@ func TestObsidianQuotaAndBlockedNotice(t *testing.T) {
 		t.Fatal("staleness hidden")
 	}
 	codex.Weekly.ResetAt = now.Add(-time.Second).Format(time.RFC3339)
-	if got := p.quotaBar(0, 48); strings.Contains(got, "━") {
+	if got := p.quotaBar(0, 48); strings.Contains(got, "█") {
 		t.Fatal("expired quota rendered a bar")
 	}
 	if strings.Contains(p.quotaBar(2, 48), "week") {

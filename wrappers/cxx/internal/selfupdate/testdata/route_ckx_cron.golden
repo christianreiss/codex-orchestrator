@@ -30,7 +30,7 @@ ckx cron: The offered cxx release was refused, so the current version stays
   cxx 0.9.901: the signed configuration of this host does not name this release
   Tell the administrator of this Orchestrator. The update is tried again later.
 ckx cron: The Orchestrator refused access (HTTP 403)
-  Run `ckx doctor` to check the connection.
+  Run ckx doctor to check the connection.
 === self-check fails
 exit 1
 binary unchanged
@@ -48,7 +48,7 @@ ckx cron: The offered cxx release was refused, so the current version stays
   cxx 0.9.901: it cannot use the signed configuration of this host (Codex: unknown config field; Claude: unknown config field; Grok: unknown config field; Kimi Code: unknown config field)
   Tell the administrator of this Orchestrator. The update is tried again later.
 ckx cron: The Orchestrator refused access (HTTP 403)
-  Run `ckx doctor` to check the connection.
+  Run ckx doctor to check the connection.
 === downgrade
 exit 1
 binary unchanged
@@ -61,7 +61,7 @@ cron: Kimi version unchanged (wrapper 0.9.900, kimi 9.9.9, no updates, reported=
 time=<time> level=WARN msg="skipping wrapper downgrade to 0.9.800 from 0.9.900" err=<nil>
 ckx cron: managed content sync failed: Kimi managed sync unavailable: POST /sync/bootstrap -> 403: {"status":"error","code":"fixture","message":"not part of this fixture"}
 ckx cron: The Orchestrator refused access (HTTP 403)
-  Run `ckx doctor` to check the connection.
+  Run ckx doctor to check the connection.
 === current
 exit 1
 binary unchanged
@@ -73,7 +73,7 @@ cron: Kimi version unchanged (wrapper 0.9.900, kimi 9.9.9, no updates, reported=
 --- stderr
 ckx cron: managed content sync failed: Kimi managed sync unavailable: POST /sync/bootstrap -> 403: {"status":"error","code":"fixture","message":"not part of this fixture"}
 ckx cron: The Orchestrator refused access (HTTP 403)
-  Run `ckx doctor` to check the connection.
+  Run ckx doctor to check the connection.
 === pending login refused
 exit 0
 binary signed release

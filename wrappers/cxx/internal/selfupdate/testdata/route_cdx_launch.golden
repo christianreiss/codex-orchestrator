@@ -77,12 +77,12 @@ native 9.9.9
 --- stderr
 Updating cxx from 0.9.900 to 0.9.901 before startup…
 cxx startup update: The Orchestrator is temporarily unavailable (HTTP 503)
-  Run the affected wrapper's doctor, for example `cdx doctor`.
+  Run the affected wrapper's doctor, for example cdx doctor.
 cxx startup update: Operation could not finish
   candidate arbitration is not verified for Codex
   After fixing the reported cause, retry this command.
 cdx execute: The Orchestrator is temporarily unavailable (HTTP 503)
-  Run `cdx doctor` to check the connection.
+  Run cdx doctor to check the connection.
 === restart marker
 exit 0
 binary signed release

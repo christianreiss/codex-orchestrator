@@ -44,7 +44,8 @@ func previewAccounts(w io.Writer, engine, prefix string, empty bool) {
 	accountscli.PrintAccounts(w, view, 0, products[engine], prefix)
 }
 
-// doctorFailReport is a doctor card where checks fail, not only warn.
+// doctorFailReport is a doctor card where checks fail, not only warn. Client
+// and Settings carry no step of their own, so they read as information (T-1).
 func doctorFailReport(engine, prefix, version string) cdx.DoctorReport {
 	return cdx.DoctorReport{
 		Engine: prefix, When: time.Date(2026, 9, 7, 12, 0, 0, 0, time.UTC),

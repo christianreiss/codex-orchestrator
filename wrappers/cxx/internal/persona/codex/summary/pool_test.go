@@ -76,7 +76,7 @@ func TestCodexPoolStillBlocksAReachedLimit(t *testing.T) {
 func TestCodexFullPoolKeepsTheNote(t *testing.T) {
 	withCodexVersion(t, "0.144.1")
 	got := Build(context.Background(), Inputs{WrapperVersion: "0.6.44", Auth: codexPoolAuth(t, 88, false, "96")})
-	if !strings.Contains(got.QuotaWarn, "quota high") || ui.Verdict(got) != ui.ToneOK || got.QuotaAccounts[1].Note != "at limit" {
-		t.Fatalf("full pool: warn=%q rows=%+v", got.QuotaWarn, got.QuotaAccounts)
+	if !strings.Contains(got.QuotaHot, "quota high") || ui.Verdict(got) != ui.ToneOK || got.QuotaAccounts[1].Note != "at limit" {
+		t.Fatalf("full pool: hot=%q rows=%+v", got.QuotaHot, got.QuotaAccounts)
 	}
 }

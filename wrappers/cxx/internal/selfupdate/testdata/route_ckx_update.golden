@@ -45,7 +45,7 @@ update: Kimi version unchanged (wrapper 0.9.900, kimi 9.9.9, no updates, reporte
 time=<time> level=WARN msg="skipping wrapper downgrade to 0.9.800 from 0.9.900" err=<nil>
 ckx update: managed content sync failed: Kimi managed sync unavailable: POST /sync/bootstrap -> 403: {"status":"error","code":"fixture","message":"not part of this fixture"}
 ckx update: The Orchestrator refused access (HTTP 403)
-  Run `ckx doctor` to check the connection.
+  Run ckx doctor to check the connection.
 === current
 exit 1
 binary unchanged
@@ -57,7 +57,7 @@ update: Kimi version unchanged (wrapper 0.9.900, kimi 9.9.9, no updates, reporte
 --- stderr
 ckx update: managed content sync failed: Kimi managed sync unavailable: POST /sync/bootstrap -> 403: {"status":"error","code":"fixture","message":"not part of this fixture"}
 ckx update: The Orchestrator refused access (HTTP 403)
-  Run `ckx doctor` to check the connection.
+  Run ckx doctor to check the connection.
 === pending login refused
 exit 0
 binary signed release

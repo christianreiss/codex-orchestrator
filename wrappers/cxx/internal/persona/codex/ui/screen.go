@@ -34,6 +34,7 @@ type ScreenInput struct {
 	QuotaNote     string
 	QuotaPace     terminalui.PaceNote
 	QuotaWarn     string
+	QuotaHot      string // compact and headless only; the quota row shows it on the card
 	QuotaBlock    string
 	SessionRows   []SessionRow
 
@@ -44,7 +45,6 @@ type ScreenInput struct {
 	ResultTone  Tone
 	ActionPath  string // printed whole after the card; see terminalui.ScreenInput
 	Theme       string
-	Animate     bool // warp-in on interactive launches
 
 	Launch LaunchInfo
 }
@@ -74,6 +74,7 @@ func sharedScreen(in ScreenInput) terminalui.ScreenInput {
 		QuotaNote:      in.QuotaNote,
 		QuotaPace:      in.QuotaPace,
 		QuotaWarn:      in.QuotaWarn,
+		QuotaHot:       in.QuotaHot,
 		QuotaBlock:     in.QuotaBlock,
 		SessionRows:    in.SessionRows,
 		NeedsYou:       in.NeedsYou,
@@ -81,7 +82,6 @@ func sharedScreen(in ScreenInput) terminalui.ScreenInput {
 		ResultTone:     in.ResultTone,
 		ActionPath:     in.ActionPath,
 		Theme:          in.Theme,
-		Animate:        in.Animate,
 		Launch:         in.Launch,
 	}
 }

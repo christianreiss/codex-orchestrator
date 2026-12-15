@@ -1151,12 +1151,12 @@ func TestUnreadableConfigCommandsAreStructuredActionableAndSanitized(t *testing.
 			t.Fatalf("doctor exit = %d, want 1; stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 		}
 		out := stdout.String()
-		for _, want := range []string{"CLX DOCTOR", "FAIL CONFIG", "GUIDANCE", "clx doctor", "VERDICT", "FAIL RESULT"} {
+		for _, want := range []string{"CLX DOCTOR", "FAIL Config", "Guidance", "clx doctor", "FAIL Result"} {
 			if !strings.Contains(out, want) {
 				t.Fatalf("blocked doctor missing %q:\n%s", want, out)
 			}
 		}
-		if strings.Contains(out, "DEPS") {
+		if strings.Contains(out, " Deps ") {
 			t.Fatalf("config-blocked doctor ran unrelated checks:\n%s", out)
 		}
 		assertPortableOutput(t, out)

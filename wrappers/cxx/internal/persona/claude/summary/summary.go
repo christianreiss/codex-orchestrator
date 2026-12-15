@@ -114,7 +114,7 @@ func Build(ctx context.Context, in Inputs) ui.ScreenInput {
 	var dots []ui.HealthDot
 	var quotaRows []ui.QuotaRow
 	var quotaAccounts []terminalui.QuotaAccount
-	var quotaWarning, quotaNote string
+	var quotaWarning, quotaHot, quotaNote string
 	var quotaPace terminalui.PaceNote
 	result := "Ready — all systems operational."
 	if in.StatusOnly {
@@ -159,7 +159,7 @@ func Build(ctx context.Context, in Inputs) ui.ScreenInput {
 		}
 		limit, warnAt := quotaLimits(auth)
 		headroom := pool.HasHeadroom(limit)
-		quotaRows, quotaWarning = buildQuotaFor(auth, now, headroom)
+		quotaRows, quotaWarning, quotaHot = buildQuotaFor(auth, now, headroom)
 		if pool.Multi() {
 			quotaAccounts = pool.Rows(warnAt, limit, now)
 			quotaNote = pool.Note(limit)
@@ -286,6 +286,7 @@ func Build(ctx context.Context, in Inputs) ui.ScreenInput {
 		QuotaNote:         quotaNote,
 		QuotaPace:         quotaPace,
 		QuotaWarn:         quotaWarning,
+		QuotaHot:          quotaHot,
 		SessionRows:       sessionRows(in.Sessions),
 		ResultLabel:       result,
 		ResultTone:        resultTone,

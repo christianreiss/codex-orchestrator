@@ -28,10 +28,11 @@ A warning, a count or a highlighted item exists only when the operator has to do
 | A wrapper or CLI update | `codex 0.144.1 → 0.145.0` in the muted ink; the notice is `· cdx sync  Codex updated a → b`, a muted `·`, never a green tick |
 | Another session is active and managed sync paused | `· cdx session  another session is active; managed sync paused`, muted, not a bold `!` |
 | Credentials removed on a host that needs approval | `· cdx auth  credentials removed: this host needs approval` (trust vocabulary; the word "insecure" never appears in user-facing text, `--minimal` keys stay) |
-| A doctor check the operator cannot act on (for example a config that syncs on the next run) | `· Config  …` in the muted ink, not `!`, and not counted; a `!` row always has a matching Guidance step (a `Hint`, or the report's Guidance list) |
-| Pace, a hot window, a full window while another account has room, a forecast | the quota row and its words (`at limit · reset 2h 18m`); a `notice |` record |
+| A doctor check the operator cannot act on (for example a config that syncs on the next run, a CLI behind the fleet target, a sync that is outdated) | `· Config  …` in the muted ink, `INFO` in the portable report, not `!`, and not counted. A `!` row has its own Guidance step (`DoctorRow.Hint`); the report's general Guidance list does not make a row a warning. The card counts, the verdict (`launcherdoctor.Verdict`) and the exit status read rows the same way (`terminalui.DoctorTone`, `TestDoctorWarnsOnlyWithItsOwnStep`) |
+| Pace, a hot window, a full window while another account has room, a forecast | the quota row and its words (`at limit · reset 2h 18m`); a `notice |` record. The card does not repeat a hot window as a note under the rows: its sentence (`5-hour quota high (86% used; …)`, `ScreenInput.QuotaHot`) goes to compact and headless output only (`TestHotQuotaSentenceIsLeftToTheRow`). A forecast (`~104% at reset`) is muted at every value (`TestQuotaCompareForecastIsQuiet`) |
 | An open access window | `needs approval` in the context line |
 | A credential the server has not checked yet, or re-checks | the `auth` dot in the muted ink |
+| The `auth` check while an access request is the listed Needs-you step | `· auth waits for access`, muted: the request in Needs you is the one remedy; compact output keeps `auth=warn` (`TestAuthDotPointsAtTheAccessRequest`) |
 
 None of these enters Needs you or raises the verdict. The verdict and `status=` are computed from the Needs-you list alone (`terminalui.Verdict`, `needs.go`), never from a caller's warning tone; a command's exit status follows the same verdict. A failing result that blocks the launch still blocks.
 
@@ -73,9 +74,9 @@ One word set across the console, the phone app and the terminal. The terminal us
 | Pace | the server's words: On course · Tight · Too hot · Room to spare | |
 | Agent state | the words of `docs/contracts/agent-states.json` | See section 7. |
 | Activity counters | `running here`, `hosts in the last 30 min`, `syncs today (UTC)`, `syncs this month (UTC)` | The compact form keeps the keys `local procs`, `hosts 30m`, `syncs UTC day`, `syncs UTC month`. |
-| Checks | `Passed` · `Warning` · `Failed` | ASCII fallback `ok`, `warn`, `FAIL`. |
+| Checks | `Passed` · `Warning` · `Failed` | The portable doctor report's status column: `OK`, `WARN`, `FAIL`, and `INFO` for information. |
 
-Section labels: `Needs you`, `Quota`, `Activity`, `System` (and a doctor's `Checks`, `Guidance`). The doctor card is drawn like the launch card: `CDX  /  DOCTOR` with the verdict word at the right of the title line, sentence-case check names in the muted ink, a muted facts line (counts and the check date), and Guidance steps without backticks around commands. A `Needs you` item reads `<what>: run <command>` or just `<what>`; the command is never wrapped in backticks on the card.
+Section labels: `Needs you`, `Quota`, `Activity`, `System` (and a doctor's `Checks`, `Guidance`). The doctor card is drawn like the launch card: `CDX  /  DOCTOR` with the verdict word at the right of the title line, sentence-case check names in the muted ink, a muted facts line (counts and the check time with its zone, `checked 2026-09-07 12:00 UTC`), and Guidance steps without backticks around commands. A `Needs you` item reads `<what>: run <command>` or just `<what>`; the command is never wrapped in backticks on the card.
 
 ## 3. Glyphs
 
@@ -89,7 +90,7 @@ One set, no emoji (TD-2):
 | unknown, quiet | `·` | `-` |
 | updated this run | `↑` | `^` |
 
-Colour is never the only signal: every tone carries its glyph and its word. Frame and bar glyphs (`╭╮╰╯│─`, `█▏▎▍▌▋▊▉░┃▸▌`) are graphics and fall back to `+ - |` and `#` on ASCII terminals.
+Colour is never the only signal: every tone carries its glyph and its word. Frame and bar glyphs (`╭╮╰╯│─`, `█▏▎▍▌▋▊▉░┃▸▌`) are graphics and fall back to `+ - |` and `#` on ASCII terminals. Without colour (`NO_COLOR`) a bar's fill is the full block `█` against the `─` track, so fill and track differ by shape, not by a hairline; with colour the thin `━` fill is told apart by its colour (`TestBarFillIsABlockWithoutColour`; the launchpad's weekly bar follows the same rule).
 
 ## 4. Colour
 
@@ -108,6 +109,10 @@ Status colours are the console's dark-theme tokens and nothing else may express 
 | canvas | `#0B0E14` | |
 
 Quota is coloured by **consequence** (TD-3): room left is primary blue at every level, because a window near or at its limit resets by itself. Only a window at its limit while no account of the engine has room, which blocks the launch, is destructive. A full window says so in words (`at limit`), never in colour alone. Never success green, never a gradient.
+
+### Truecolor skin
+
+On a truecolor Unicode TTY (inside tmux only with its RGB/`Tc` feature) the launch and status card uses the token hex values above directly (`nebula.go`; the doctor card, help, footers and prompts keep the plain frame): a neutral frame whose left rule and prefix carry the persona, section rules in the border colour, quota bars coloured by consequence with eighth-block precision, the `┃` pace tick and a faint `░` forecast ghost, and a warning or failure behind a coloured `▌` stripe that keeps its `!` or `×`. It changes colours and a few glyphs only: text, visible widths and line counts equal the plain card (`TestNebulaCardKeepsPlainGeometry`). 256 or 16 colours, `NO_COLOR`, ASCII, `dumb`, redirects and `--minimal` keep the plain card. There is no glow, gradient or motion: the card is written once, never animated in (operator decision 2026-12-14, `TestTruecolorCardIsDrawnOnce`). `CXX_REDUCED_MOTION=1` keeps the launchpad's reveal still, the only motion left (§8).
 
 ### Personas
 
@@ -142,15 +147,17 @@ CVD against success, primary and muted is logged, not gated: a persona colour ne
 The wrapper never asks the terminal for its background (an OSC 11 query can block and can leave a late answer in the engine's input). Instead (TD-5):
 
 - Every coloured line paints the dark canvas `#0B0E14` and the text colour behind itself and ends with a full reset, so the card reads the same on a white and on a black terminal. Only the dark-theme values above are ever drawn. `TestCardsAreReadableOnLightAndDarkTerminals` replays every surface on a white and on a black terminal and fails below 4.5:1.
-- Notices pad every line to the launch card's width (two columns short of the terminal, at most 92), so notices printed one after another form one surface instead of a patchwork of dark runs on a light terminal. `TestRichNoticesShareOneCanvasWidth`.
+- Notices pad every line to the launch card's width (two columns short of the terminal, at most 92), so notices printed one after another form one surface instead of a patchwork of dark runs on a light terminal. `TestRichNoticesShareOneCanvasWidth`. Their messages share one column too: the topic column is as wide as the longest named topic (`auth-upload`), and a command in a message or detail prints without backticks, rich or plain (`TestNoticeTopicsShareOneMessageColumn`).
 - Arrow-key menus (the quota prompt) are drawn whole on the canvas like every coloured line: rail, header, options and hint take the canvas and the card ink, muted text the grey `#9AA3B5` (4.5:1 on the canvas), the rail the persona colour (3:1). The menu is one rectangle: the rail runs through the options, the row before the hint and the hint note, and no row sits on the terminal's own background. The hint is always drawn as a note (never the library's help line, which joins with a bullet the theme cannot paint), reads `↑ up · ↓ down · 1-4/enter choose · q cancel` with `·`, and names the cancel key. The recommended option is preselected (D-R2): the prompt exists to offer that choice, switching is reversible, and Enter takes it. Both engine rows keep their detail on one line where it fits (the bar shrinks first). Without colour a menu uses the terminal's own foreground and no background. `TestPromptIsDrawnOnTheCanvas`, `TestSelectMenuIsOneRectangleOnTheCanvas`.
 - `NO_COLOR`, `TERM=dumb`, pipes and `--minimal` carry no escape sequence and no background. The meaning is identical: words and glyphs, never colour alone.
 
 ## 6. Compact output (`--minimal`, pipes, logs)
 
-One record per physical line, never wrapped (TD-6; `scripts/check-terminal-ui.py`, `TestMinimalOrderPutsTheVerdictFirstAndKeepsRecordsWhole`). A record is `<key> | field=value | …` with a lowercase key of one or two words. The order follows the card:
+One record per physical line, never wrapped (TD-6; `scripts/check-terminal-ui.py`, `TestMinimalOrderPutsTheVerdictFirstAndKeepsRecordsWhole`). A record is `<key> | field=value | …` with a lowercase key of one or two words. `|` only ever separates fields: a `·` inside a value folds to `-` in ASCII output (`updated - synced`), and a record whose fields come from a `·`-joined card line splits them explicitly (`communicator | running | pid 1436`; `TestPlainInlineIsPortableASCII`, `TestLaunchInfoMinimalFields`). The order follows the card:
 
 `<prefix> | status=…` (header) · `result | …` (the verdict sentence: the first Needs-you item, or the ready sentence) · `needs_you | …` (one record per item) · `quota |`, `account |`, `pace |` · `activity |` · `communicator |` · `health |` · `warning |`, `notice |`, `blocked |` · `path |`.
+
+The portable doctor report (`--minimal`, pipes, `TERM=dumb`) follows the same order and sentence case: `CDX DOCTOR | 2026-09-07 12:00 UTC`, then the verdict row (`FAIL Result | 2 checks failed`), then `Checks` and `Guidance` with one `<STATUS> <Name> | <value>` row each. Scripts read its exit status, not its layout (`TestDoctorASCIIPutsTheVerdictFirstAndNamesTheZone`).
 
 `status=` carries the stable machine values `ready`, `attention`, `blocked` and follows the Needs-you list (TD-10): a sync that retries, an update or a hot quota window reads `ready`. A near-quota note is a `notice |` record, a sync that retries reads `config=retries` in `health |`, and there is no `runner=` field. Keys and fields are not renamed with the display words.
 
@@ -177,7 +184,7 @@ The summary line counts the contract words first, then each raw code (`4 agents:
 The launchpad (`cxx` without arguments) is one card renderer at every colour depth; there is no second skin (TD-11; `internal/launchpad/clean_test.go`):
 
 - The title is sentence case, `cxx / launchpad`. No per-letter gradient, no letter-spaced capitals, no starfield, no glow, no idle animation; the only motion is the short reveal when a grid opens.
-- The compass is a cross, so every card sits where its arrow points: ↑ top, ← and → beside the origin, ↓ bottom. Every list follows the same order (↑, ←, →, ↓), including the compact list and the navigation line, with or without colour. The cards above and below the origin have free width beside them and grow to hold their model line instead of cutting it (`·…`); the row under a card is the canvas, with no shadow strip. When every card would only say `★ fleet default`, none shows it: the star appears only where it tells cards apart. A terminal too short for the cross gets the compact list: the cross is measured from the cards' own heights, so at 80×24 four engines (each card with its ★ line) use the list, and three engines or an opened grid keep their cards. ↑ opens its grid above the centre with its stem down to the origin, ↓ below it, ← and → beside it; no grid opens in another engine's slot.
+- The compass is a cross, so every card sits where its arrow points: ↑ top, ← and → beside the origin, ↓ bottom. Every list follows the same order (↑, ←, →, ↓), including the compact list and the navigation line, with or without colour. The cards above and below the origin have free width beside them and grow to hold their model line instead of cutting it (`·…`); the row under a card is the canvas, with no shadow strip. When every card would only say `★ fleet default`, none shows it, in every layout (the cross, the compact list and the minimal output): the star appears only where it tells cards apart (`TestFleetDefaultStarOnlyWhereItTellsCardsApart`). A terminal too short for the cross gets the compact list: the cross is measured from the cards' own heights, so at 80×24 four engines (each card with its ★ line) use the list, and three engines or an opened grid keep their cards. ↑ opens its grid above the centre with its stem down to the origin, ↓ below it, ← and → beside it; no grid opens in another engine's slot.
 - Weekly usage is information in the engine's colour at every level, said in words (`week 100% used`).
 - A warning carries the glyph and its words in every variant (`! not installed`); progress and confirmations are plain words.
 - Every text cell reads at 4.5:1 on its own cell background: the canvas, a card surface or a key cap. The border colour draws frames only, never text; a dead key keeps the muted ink.
@@ -190,11 +197,11 @@ The launchpad (`cxx` without arguments) is one card renderer at every colour dep
 | TD-1 | The verdict word and the first next step are in the first three lines of the card. | `TestGoldenBootCardVerdictFirst`, `TestVerdictFirstAtEveryWidth` |
 | TD-2 | One tick, warning and cross set; no emoji; colour never the only signal. | `TestStatusIconsAreTheCardGlyphs`, `TestStatusGlyphsAreTheTD2Set`, `check-terminal-ui.py` (rejects `▲ ✗ ↻ › ✔ ✘ ⚠` in every scene) |
 | TD-3 | Quota is coloured by consequence: primary while there is room anywhere, destructive only when the launch is blocked. | `TestQuotaFillIsColouredByConsequence`, `TestQuotaToneByConsequence` |
-| TD-4 | The persona colour appears on the left rule and the prefix only; the values equal the contract and pass the shared constraint set. | `TestThemesResolveToPersonaColours`, `TestEngineIdentityChangesOnlyAccentAndPrefix`, `TestPersonaPaletteIsDistinctFromStatusAndEachOther`, `TestPersonaPaletteEqualsTheContract` |
+| TD-4 | The persona colour appears on the left rule and the prefix only; the values equal the contract and pass the shared constraint set. The truecolor skin changes colours only and never moves. | `TestTruecolorCardIsDrawnOnce`, `TestNebulaCardKeepsPlainGeometry`, `TestThemesResolveToPersonaColours`, `TestEngineIdentityChangesOnlyAccentAndPrefix`, `TestPersonaPaletteIsDistinctFromStatusAndEachOther`, `TestPersonaPaletteEqualsTheContract` |
 | TD-5 | Every coloured line paints the canvas; 4.5:1 on a white and a black terminal. | `TestCardsAreReadableOnLightAndDarkTerminals` |
 | TD-6 | Compact output is one record per line, verdict second, stable `status=` values. | `TestMinimalRecordsAreNeverWrapped`, `check-terminal-ui.py` |
 | TD-7 | Agent states use the shared contract's words and never guess one. | `TestAgentStatesMatchTheSharedContract`, `TestRawStatesMapThroughTheContractWithoutGuessing` |
 | TD-8 | The card's order is verdict, Needs you, quota, activity, system. | `TestCardKeepsTheConsoleOrder` |
 | TD-9 | System is one line while nothing is wrong. | `TestSystemIsOneLineUntilSomethingIsWrong` |
-| TD-10 | Only what the operator has to do is a warning; the verdict, `status=` and the exit status come from the Needs-you list; one fault, one remedy. | `TestSelfRepairingStatesStayReady`, `TestOneFaultOneRemedy`, `TestMinimalNeedsYouRecords` |
+| TD-10 | Only what the operator has to do is a warning; the verdict, `status=` and the exit status come from the Needs-you list; one fault, one remedy. | `TestSelfRepairingStatesStayReady`, `TestOneFaultOneRemedy`, `TestMinimalNeedsYouRecords`, `TestDoctorWarnsOnlyWithItsOwnStep`, `TestHotQuotaSentenceIsLeftToTheRow` |
 | TD-11 | The launchpad is one card renderer: sentence-case title, arrows where their cards are, glyph and word for warnings, 4.5:1 per cell, a full canvas. | `TestLaunchpadHasNoDecorativeSkin`, `TestArrowKeysMatchCardPositions`, `TestLaunchpadWarningsCarryAGlyph`, `TestLaunchpadTextReadsOnItsOwnBackground`, `TestLaunchpadPaintsAFullCanvasRectangle` |

@@ -127,7 +127,7 @@ func Build(ctx context.Context, in Inputs) ui.ScreenInput {
 	var dots []ui.HealthDot
 	var quotaRows []ui.QuotaRow
 	var quotaAccounts []terminalui.QuotaAccount
-	var warnText, blockText, quotaNote string
+	var warnText, hotText, blockText, quotaNote string
 	var quotaPace terminalui.PaceNote
 	var forecastTone ui.Tone
 	result := "Ready — all systems operational."
@@ -178,7 +178,7 @@ func Build(ctx context.Context, in Inputs) ui.ScreenInput {
 		}
 		limit, warnAt := quotaLimits(auth)
 		headroom := pool.HasHeadroom(limit)
-		quotaRows, warnText, blockText = buildQuotaFor(auth, headroom)
+		quotaRows, warnText, hotText, blockText = buildQuotaFor(auth, headroom)
 		if pool.Multi() {
 			quotaAccounts = pool.Rows(warnAt, limit, time.Now())
 			quotaNote = pool.Note(limit)
@@ -246,7 +246,8 @@ func Build(ctx context.Context, in Inputs) ui.ScreenInput {
 			resultTone = ui.ToneFail
 		} else {
 			// Advisory: the launch goes ahead and the window resets by itself.
-			warnText = blockText
+			// The row already says "at limit": a notice, not a card line.
+			hotText = blockText
 			blockText = ""
 		}
 	}
@@ -294,6 +295,7 @@ func Build(ctx context.Context, in Inputs) ui.ScreenInput {
 		QuotaNote:      quotaNote,
 		QuotaPace:      quotaPace,
 		QuotaWarn:      warnText,
+		QuotaHot:       hotText,
 		QuotaBlock:     blockText,
 		SessionRows:    sessionRows(in.Sessions),
 		ResultLabel:    result,
@@ -451,21 +453,24 @@ func quotaLimits(auth *orchestrator.AuthRetrieveResponse) (limit, warnAt int) {
 // account of the pool is below its ceiling; Codex moves there at the next
 // launch) keeps a high reading or forecast from raising attention. A reached
 // limit still blocks or warns: this run stays on the bound account.
-func buildQuotaFor(auth *orchestrator.AuthRetrieveResponse, poolHeadroom bool) ([]ui.QuotaRow, string, string) {
+//
+// It returns the rows, a quota note the rows do not show (stale or missing
+// telemetry), the near-limit sentence its row already shows (hot: compact
+// and headless output only, TD-10) and the blocking sentence.
+func buildQuotaFor(auth *orchestrator.AuthRetrieveResponse, poolHeadroom bool) (rows []ui.QuotaRow, warnText, hotText, blockText string) {
 	if auth != nil && auth.QuotaUnlimited {
-		return nil, "", ""
+		return nil, "", "", ""
 	}
 	q := auth.ChatGPT
 	if q == nil {
-		return nil, "", ""
+		return nil, "", "", ""
 	}
 	now := time.Now()
 	telemetryWarning := quotaTelemetryWarning(q, now)
 	activeLane := effectiveQuotaLane(auth)
-	rows := []ui.QuotaRow{}
+	rows = []ui.QuotaRow{}
 	limitPct, warnAt := quotaLimits(auth)
 
-	var warnText, blockText string
 	activeWindowStale := false
 	addRow := func(fallbackLabel string, used *int, lim, resetAfter *int64, resetAt, lane string) {
 		remaining, resetSec, windowStale, note := quotaWindowClock(q.FetchedAt, resetAfter, resetAt, lim, now)
@@ -530,8 +535,8 @@ func buildQuotaFor(auth *orchestrator.AuthRetrieveResponse, poolHeadroom bool) (
 		}
 		if *used >= limitPct && blockText == "" {
 			blockText = fmt.Sprintf("%s quota reached (%d%% used%s)", terminalui.QuotaWindowName(label), *used, quotaResetDetail(row.ResetAfter))
-		} else if *used >= warnAt && warnText == "" && !poolHeadroom {
-			warnText = fmt.Sprintf("%s quota high (%d%% used%s)", terminalui.QuotaWindowName(label), *used, quotaResetDetail(row.ResetAfter))
+		} else if *used >= warnAt && hotText == "" && !poolHeadroom {
+			hotText = fmt.Sprintf("%s quota high (%d%% used%s)", terminalui.QuotaWindowName(label), *used, quotaResetDetail(row.ResetAfter))
 		}
 	}
 
@@ -571,8 +576,8 @@ func buildQuotaFor(auth *orchestrator.AuthRetrieveResponse, poolHeadroom bool) (
 			if !stale && activeLane == "normal" {
 				if used >= limitPct && blockText == "" {
 					blockText = fmt.Sprintf("daily allowance reached (%d%% of allowance; resets at UTC midnight)", used)
-				} else if used >= warnAt && warnText == "" && !poolHeadroom {
-					warnText = fmt.Sprintf("daily allowance high (%d%% of allowance)", used)
+				} else if used >= warnAt && hotText == "" && !poolHeadroom {
+					hotText = fmt.Sprintf("daily allowance high (%d%% of allowance)", used)
 				}
 			} else if stale && warnText == "" {
 				warnText = "Daily quota usage needs a current UTC-day report"
@@ -584,12 +589,12 @@ func buildQuotaFor(auth *orchestrator.AuthRetrieveResponse, poolHeadroom bool) (
 	// last-known context, but it must never warn/block from percentage,
 	// provider-gate, or burn-rate projections as if it were current.
 	if telemetryWarning != "" {
-		return rows, telemetryWarning, ""
+		return rows, telemetryWarning, "", ""
 	}
 	if blockText == "" && !activeWindowStale && (providerQuotaBlocked(q) || quotaStatusBlocked(q.Status)) {
 		blockText = fmt.Sprintf("%s lane quota reached (provider reported limit)", activeLane)
 	}
-	return rows, warnText, blockText
+	return rows, warnText, hotText, blockText
 }
 
 func quotaStatusBlocked(status string) bool {

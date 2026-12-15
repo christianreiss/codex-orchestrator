@@ -99,14 +99,14 @@ func TestCheckMCPRequiresExactManagedObject(t *testing.T) {
 	// is no mcpServers.clx object.
 	writeDoctorFixture(t, path, `{"mcpServers":{"other":{"label":"clx"}},"codex-orchestrator":"noise"}`)
 
-	row := checkMCP(&[]string{})
+	row := checkMCP()
 
 	if row.Tone == ui.ToneOK {
 		t.Fatalf("MCP substring false positive was reported configured: %#v", row)
 	}
 
 	writeDoctorFixture(t, path, `{"mcpServers":{"clx":{"type":"http","url":"https://orchestrator.example/mcp"}}}`)
-	row = checkMCP(&[]string{})
+	row = checkMCP()
 	if row.Tone != ui.ToneOK {
 		t.Fatalf("exact mcpServers.clx object was not accepted: %#v", row)
 	}

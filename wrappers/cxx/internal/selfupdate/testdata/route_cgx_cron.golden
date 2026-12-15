@@ -30,7 +30,7 @@ cgx cron: The offered cxx release was refused, so the current version stays
   Tell the administrator of this Orchestrator. The update is tried again later.
 cgx cron: Configuration sync failed
   The Orchestrator refused access (HTTP 403)
-  Run `cgx doctor` to check the connection.
+  Run cgx doctor to check the connection.
 === self-check fails
 exit 1
 binary unchanged
@@ -48,7 +48,7 @@ cgx cron: The offered cxx release was refused, so the current version stays
   Tell the administrator of this Orchestrator. The update is tried again later.
 cgx cron: Configuration sync failed
   The Orchestrator refused access (HTTP 403)
-  Run `cgx doctor` to check the connection.
+  Run cgx doctor to check the connection.
 === downgrade
 exit 1
 binary unchanged
@@ -61,7 +61,7 @@ cron: Grok version unchanged (wrapper 0.9.900, grok 9.9.9, no updates, reported=
 time=<time> level=WARN msg="skipping wrapper downgrade to 0.9.800 from 0.9.900" err=<nil>
 cgx cron: Configuration sync failed
   The Orchestrator refused access (HTTP 403)
-  Run `cgx doctor` to check the connection.
+  Run cgx doctor to check the connection.
 === current
 exit 1
 binary unchanged
@@ -73,7 +73,7 @@ cron: Grok version unchanged (wrapper 0.9.900, grok 9.9.9, no updates, reported=
 --- stderr
 cgx cron: Configuration sync failed
   The Orchestrator refused access (HTTP 403)
-  Run `cgx doctor` to check the connection.
+  Run cgx doctor to check the connection.
 === pending login refused
 exit 0
 binary signed release

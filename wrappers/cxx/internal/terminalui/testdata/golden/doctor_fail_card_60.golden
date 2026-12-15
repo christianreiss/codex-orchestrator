@@ -1,7 +1,7 @@
 ╭────────────────────────────────────────────────────────╮
 │ CDX  /  DOCTOR                               × Blocked │
 │ 3 passed  ·  1 warning  ·  2 failed                    │
-│ checked 2026-09-07 12:00                               │
+│ checked 2026-09-07 12:00 UTC                           │
 │ × 2 checks failed; the launch will not start.          │
 │                                                        │
 │ Checks ─────────────────────────────────────────────── │
@@ -14,7 +14,7 @@
 │ × Cron      no shared cxx schedule installed           │
 │                                                        │
 │ Guidance ───────────────────────────────────────────── │
-│ 1  Run cdx sync to apply the managed settings, then    │
+│ 1  Run cdx auth-upload once the server is reachable.   │
+│ 2  Run cdx sync to apply the managed settings, then    │
 │    retry cdx doctor.                                   │
-│ 2  Run cdx auth-upload once the server is reachable.   │
 ╰────────────────────────────────────────────────────────╯

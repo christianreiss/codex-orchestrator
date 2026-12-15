@@ -27,7 +27,6 @@ func main() {
 	engine := flag.String("engine", "codex", "codex, claude, grok, or kimi")
 	scene := flag.String("scene", "startup", "startup, attention, blocked, concurrent, stale, forecast, security, doctor, doctor-fail, accounts, accounts-empty, status-red, help, session, updates, notices, progress, host-update, prompt, or launchpad")
 	minimal := flag.Bool("minimal", false, "portable ASCII output")
-	flag.BoolVar(&animate, "animate", false, "boot card scenes: play the truecolor warp-in like an interactive launch")
 	engines := flag.String("engines", "codex,claude,grok,kimi", "launchpad scene: comma-separated engines on the compass")
 	defaultsState := flag.String("defaults-state", "ok", "launchpad defaults fixture: ok, offline, reject-once, lost-reply, or slow")
 	last := flag.String("last", "", "launchpad scene: engine of the previous launch, the one enter starts")
@@ -148,9 +147,6 @@ func (d *previewDefaults) Set(ctx context.Context, selected launchpad.Selection)
 	return value, nil
 }
 
-// animate mirrors ScreenInput.Animate for the boot card scenes.
-var animate bool
-
 func preview(engine, scene string, minimal bool) {
 	caps := cdx.DetectCapsFor(os.Stdout, "auto")
 	prefix, model, version := "cdx", "gpt-6-astra", "0.144.1"
@@ -233,10 +229,10 @@ func preview(engine, scene string, minimal bool) {
 				{Label: "Client", Tone: cdx.ToneOK, Value: engine + " " + version},
 				{Label: "Auth", Tone: cdx.ToneOK, Value: "credentials present and usable"},
 				{Label: "API", Tone: cdx.ToneOK, Value: "reachable in 42ms"},
-				{Label: "Settings", Tone: cdx.ToneWarn, Value: "local settings changed since the last fleet sync"},
+				{Label: "Settings", Tone: cdx.ToneWarn, Value: "local settings changed since the last fleet sync",
+					Hint: "Run `" + prefix + " sync` to apply the managed settings, then retry `" + prefix + " doctor`."},
 				{Label: "Cron", Tone: cdx.ToneOK, Value: "shared cxx schedule installed"},
 			},
-			Hints:  []string{"Run `" + prefix + " sync` to apply the managed settings, then retry `" + prefix + " doctor`."},
 			Result: cdx.DoctorRow{Label: "result", Tone: cdx.ToneWarn, Value: "One check needs attention; sign-in is usable."},
 		})
 		return
@@ -340,7 +336,8 @@ func preview(engine, scene string, minimal bool) {
 		in.Dots[3].Tone, in.Dots[3].Note = cdx.ToneDim, terminalui.RetriesNote
 		in.QuotaRows[0].Used = 86
 		if engine != "grok" { // Grok reports no quota windows
-			in.QuotaWarn = "5-hour quota high (86% used; resets in 2h 18m)"
+			// The 5-hour row shows these facts; only compact output repeats them.
+			in.QuotaHot = "5-hour quota high (86% used; resets in 2h 18m)"
 		}
 		in.WrapperTone, in.WrapperTarget = cdx.ToneDim, "0.8.1"
 		in.NeedsYou = []terminalui.NeedItem{terminalui.AccessRequestNeed(in.HostFQDN)}
@@ -376,7 +373,7 @@ func preview(engine, scene string, minimal bool) {
 	if engine == "grok" || engine == "kimi" {
 		// Grok and Kimi render through terminalui directly, as their real
 		// wrappers do; without this Kimi fell through to the Codex card.
-		input := terminalui.ScreenInput{Prefix: prefix, EngineName: engine, WrapperVersion: in.WrapperVersion, WrapperTone: in.WrapperTone, WrapperTarget: in.WrapperTarget, EngineVersion: version, HostFQDN: in.HostFQDN, Insecure: in.Insecure, Model: model, Effort: in.Effort, Dots: in.Dots, SessionRows: in.SessionRows, Concurrent: in.Concurrent, ConcurrentNote: in.ConcurrentNote, ResultLabel: in.ResultLabel, ResultTone: in.ResultTone, QuotaAccounts: in.QuotaAccounts, QuotaWarn: in.QuotaWarn, QuotaBlock: in.QuotaBlock, NeedsYou: in.NeedsYou}
+		input := terminalui.ScreenInput{Prefix: prefix, EngineName: engine, WrapperVersion: in.WrapperVersion, WrapperTone: in.WrapperTone, WrapperTarget: in.WrapperTarget, EngineVersion: version, HostFQDN: in.HostFQDN, Insecure: in.Insecure, Model: model, Effort: in.Effort, Dots: in.Dots, SessionRows: in.SessionRows, Concurrent: in.Concurrent, ConcurrentNote: in.ConcurrentNote, ResultLabel: in.ResultLabel, ResultTone: in.ResultTone, QuotaAccounts: in.QuotaAccounts, QuotaWarn: in.QuotaWarn, QuotaHot: in.QuotaHot, QuotaBlock: in.QuotaBlock, NeedsYou: in.NeedsYou}
 		if engine == "kimi" {
 			input.QuotaRows = in.QuotaRows
 		}
@@ -384,7 +381,6 @@ func preview(engine, scene string, minimal bool) {
 			input.ResultLabel = "Grok quota telemetry is unavailable; subscription sign-in remains usable."
 			input.ResultTone = terminalui.ToneWarn
 		}
-		input.Animate = animate
 		if minimal {
 			terminalui.PrintMinimalScreen(os.Stdout, input)
 		} else {
@@ -397,10 +393,9 @@ func preview(engine, scene string, minimal bool) {
 			WrapperVersion: in.WrapperVersion, WrapperTone: in.WrapperTone,
 			ClaudeVersion: version, ClaudeTone: in.CodexTone,
 			HostFQDN: in.HostFQDN, Insecure: in.Insecure, Model: model, Effort: in.Effort, APICalls: in.APICalls,
-			NeedsYou: in.NeedsYou, Dots: in.Dots, QuotaRows: in.QuotaRows, QuotaWarn: in.QuotaWarn, QuotaBlock: in.QuotaBlock, QuotaAccounts: in.QuotaAccounts,
+			NeedsYou: in.NeedsYou, Dots: in.Dots, QuotaRows: in.QuotaRows, QuotaWarn: in.QuotaWarn, QuotaHot: in.QuotaHot, QuotaBlock: in.QuotaBlock, QuotaAccounts: in.QuotaAccounts,
 			SessionRows: in.SessionRows, Concurrent: in.Concurrent, ConcurrentNote: in.ConcurrentNote,
 			ResultLabel: in.ResultLabel, ResultTone: in.ResultTone, BypassPermissions: scene == "security",
-			Animate: animate,
 		}
 		if minimal {
 			clx.PrintMinimalScreen(os.Stdout, input)
@@ -409,7 +404,6 @@ func preview(engine, scene string, minimal bool) {
 		}
 		return
 	}
-	in.Animate = animate
 	if minimal {
 		cdx.PrintMinimalScreen(os.Stdout, in)
 	} else {

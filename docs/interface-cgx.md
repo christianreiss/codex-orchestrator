@@ -2684,5 +2684,5 @@ or reconnect does not reset the immediate-delivery budget.
 provider account, confirmed session name, model-policy rewrite, host daemon and
 communicator state render inside the card instead of as separate startup lines.
 
-A truecolor terminal shows this card in its truecolor skin, and an interactive launch plays a short warp-in; both are described in
-`docs/interface-cdx.md`, other terminals keep the plain card. Grok reports no quota bars, so the skin shows only frame, header and sections.
+A truecolor terminal shows this card in its truecolor skin, described in
+`docs/interface-cdx.md` and `docs/terminal-design.md` §4; other terminals keep the plain card. The card is printed once, without motion. Grok reports no quota bars, so the skin shows only frame, header and sections.

@@ -18,7 +18,7 @@ func TestUpdateRowPlainProducesOnlyOneCompletion(t *testing.T) {
 	}
 	r.Finish(ToneOK, "1.0.0", "up to date · synced")
 	r.Finish(ToneFail, "", "duplicate")
-	if strings.Count(out.String(), "\n") != 1 || strings.Contains(out.String(), "\x1b") || !strings.Contains(out.String(), "up to date | synced") {
+	if strings.Count(out.String(), "\n") != 1 || strings.Contains(out.String(), "\x1b") || !strings.Contains(out.String(), "up to date - synced") {
 		t.Fatalf("output=%q", out.String())
 	}
 }

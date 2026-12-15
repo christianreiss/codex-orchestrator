@@ -65,7 +65,9 @@ func TestPlainInlineIsPortableASCII(t *testing.T) {
 		{name: "ballot x", in: "✗ failed", want: "x failed"},
 		{name: "up arrow", in: "↑ 3", want: "^ 3"},
 		{name: "up arrow glyph", in: "⬆ 3", want: "^ 3"},
-		{name: "middle dot", in: "a · b", want: "a | b"},
+		// "|" separates the fields of a compact record; a folded "·" must not
+		// read as a field boundary (T-9).
+		{name: "middle dot", in: "a · b", want: "a - b"},
 		{name: "unmapped accent falls back", in: "caf\u00e9", want: "caf?"},
 		{name: "unmapped wide runes fall back", in: "日本", want: "??"},
 		{name: "unmapped emoji falls back", in: "✅ done", want: "? done"},

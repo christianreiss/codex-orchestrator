@@ -53,7 +53,7 @@ func TestQuotaExpiredWindowNeverGatesAndOtherEvidenceSurvives(t *testing.T) {
 		{name: "other current window at limit", active: "normal", weekly: &used, provider: &allowed, wantBlock: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			rows, warning, block := buildQuotaFor(&orchestrator.AuthRetrieveResponse{QuotaLimitPercent: &limit, Host: &orchestrator.HostInfo{LanePreference: tc.active}, ChatGPT: &orchestrator.ChatGPTQuota{
+			rows, warning, _, block := buildQuotaFor(&orchestrator.AuthRetrieveResponse{QuotaLimitPercent: &limit, Host: &orchestrator.HostInfo{LanePreference: tc.active}, ChatGPT: &orchestrator.ChatGPTQuota{
 				Status: "ok", FetchedAt: fetched, PrimaryUsed: &used, PrimaryResetAfter: &expired,
 				SecondaryUsed: tc.weekly, SecondaryResetAfter: &current,
 				RateAllowed: tc.provider,
@@ -70,7 +70,7 @@ func TestQuotaExpiredWindowNeverGatesAndOtherEvidenceSurvives(t *testing.T) {
 
 func TestQuotaUnknownResetRetainsCurrentPercentageGate(t *testing.T) {
 	used, limit := 100, 95
-	rows, _, block := buildQuotaFor(&orchestrator.AuthRetrieveResponse{QuotaLimitPercent: &limit, ChatGPT: &orchestrator.ChatGPTQuota{Status: "ok", PrimaryUsed: &used}}, false)
+	rows, _, _, block := buildQuotaFor(&orchestrator.AuthRetrieveResponse{QuotaLimitPercent: &limit, ChatGPT: &orchestrator.ChatGPTQuota{Status: "ok", PrimaryUsed: &used}}, false)
 	if len(rows) != 1 || rows[0].Stale || rows[0].Projection != "" || block == "" || !strings.Contains(block, "reset unknown") {
 		t.Fatalf("unknown reset removed valid quota evidence: %+v %q", rows, block)
 	}
@@ -78,7 +78,7 @@ func TestQuotaUnknownResetRetainsCurrentPercentageGate(t *testing.T) {
 
 func TestQuotaExpiredResetWithoutPercentageDoesNotRetainProviderGate(t *testing.T) {
 	allowed := false
-	rows, warning, block := buildQuotaFor(&orchestrator.AuthRetrieveResponse{ChatGPT: &orchestrator.ChatGPTQuota{
+	rows, warning, _, block := buildQuotaFor(&orchestrator.AuthRetrieveResponse{ChatGPT: &orchestrator.ChatGPTQuota{
 		Status: "rate_limited", FetchedAt: time.Now().Add(-time.Minute).Format(time.RFC3339), RateAllowed: &allowed,
 		PrimaryResetAt: time.Now().Add(-time.Second).Format(time.RFC3339),
 	}}, false)
@@ -89,7 +89,7 @@ func TestQuotaExpiredResetWithoutPercentageDoesNotRetainProviderGate(t *testing.
 
 func TestQuotaFutureObservationNeverGatesOrProjects(t *testing.T) {
 	used, limit := 100, 95
-	rows, warning, block := buildQuotaFor(&orchestrator.AuthRetrieveResponse{QuotaLimitPercent: &limit, ChatGPT: &orchestrator.ChatGPTQuota{
+	rows, warning, _, block := buildQuotaFor(&orchestrator.AuthRetrieveResponse{QuotaLimitPercent: &limit, ChatGPT: &orchestrator.ChatGPTQuota{
 		Status: "ok", PrimaryUsed: &used, FetchedAt: time.Now().Add(2 * time.Minute).Format(time.RFC3339),
 	}}, false)
 	if len(rows) != 1 || !rows[0].Stale || block != "" || !strings.Contains(warning, "timestamp is invalid") {

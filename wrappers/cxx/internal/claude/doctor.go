@@ -30,11 +30,11 @@ func Doctor(ctx context.Context, cfg *config.Config, w io.Writer, wrapperVersion
 
 	// Node.js is not required: the managed install falls back to the native
 	// CLI from the registry when npm is missing or broken.
-	report.Rows = append(report.Rows, launcherdoctor.DepsRow(&hints, ui.ToneFail, "Install %s; Claude Code requires it."))
+	report.Rows = append(report.Rows, launcherdoctor.DepsRow(ui.ToneFail, "Install %s; Claude Code requires it."))
 
 	report.Rows = append(report.Rows, checkPaths())
-	report.Rows = append(report.Rows, launcherdoctor.LauncherRow(ctx, config.EngineClaude, &hints))
-	launcherdoctor.AppendPersonaLinksRow(&report.Rows, &hints, cfg)
+	report.Rows = append(report.Rows, launcherdoctor.LauncherRow(ctx, config.EngineClaude))
+	launcherdoctor.AppendPersonaLinksRow(&report.Rows, cfg)
 
 	report.Rows = append(report.Rows, checkAuth())
 
@@ -42,17 +42,16 @@ func Doctor(ctx context.Context, cfg *config.Config, w io.Writer, wrapperVersion
 
 	report.Rows = append(report.Rows, checkPermissions(&hints))
 
-	report.Rows = append(report.Rows, checkMCP(&hints))
+	report.Rows = append(report.Rows, checkMCP())
 
 	apiRow, latRow, syncTone, syncDetail, poolRow := probeAPI(ctx, cfg)
 	report.Rows = append(report.Rows, ui.DoctorRow{Label: "Sync", Tone: syncTone, Value: syncDetail})
 	report.Rows = append(report.Rows, apiRow)
 	report.Rows = append(report.Rows, latRow)
 	if poolRow != nil {
+		// The pool's step belongs to its row: a warning keeps it (TD-10).
+		poolRow.row.Hint = poolRow.hint
 		report.Rows = append(report.Rows, poolRow.row)
-		if poolRow.hint != "" {
-			hints = append(hints, poolRow.hint)
-		}
 	}
 
 	// Engine: the fleet master switch. Only shown while it is off.
@@ -132,13 +131,12 @@ func checkPermissions(hints *[]string) ui.DoctorRow {
 		}
 	case "auto":
 		if !modelLikelySupportsAutoMode(model) {
-			*hints = append(*hints,
-				"auto mode needs a recent model; on an older one the session falls back to prompting, "+
-					"which an unattended run cannot answer")
 			return ui.DoctorRow{
 				Label: "Perms",
 				Tone:  ui.ToneWarn,
 				Value: fmt.Sprintf("root; defaultMode=auto but model %q may not support auto mode", model),
+				Hint: "auto mode needs a recent model; on an older one the session falls back to prompting, " +
+					"which an unattended run cannot answer",
 			}
 		}
 		return ui.DoctorRow{
@@ -195,7 +193,7 @@ func modelLikelySupportsAutoMode(model string) bool {
 	return true
 }
 
-func checkMCP(hints *[]string) ui.DoctorRow {
+func checkMCP() ui.DoctorRow {
 	// Claude Code reads user-scope MCP servers from the TOP LEVEL of
 	// ~/.claude.json — NOT from ~/.claude/settings.json. The wrapper syncs the
 	// managed clx server there on every run (lifecycle/userconfig_merge.go).
@@ -217,8 +215,8 @@ func checkMCP(hints *[]string) ui.DoctorRow {
 	if ok && len(managed) > 0 {
 		return ui.DoctorRow{Label: "MCP", Tone: ui.ToneOK, Value: "configured"}
 	}
-	*hints = append(*hints, "Run clx once online to sync the clx MCP server into ~/.claude.json.")
-	return ui.DoctorRow{Label: "MCP", Tone: ui.ToneWarn, Value: "no mcpServers.clx block"}
+	return ui.DoctorRow{Label: "MCP", Tone: ui.ToneWarn, Value: "no mcpServers.clx block",
+		Hint: "Run clx once online to sync the clx MCP server into ~/.claude.json."}
 }
 
 // doctorPool is the optional "Accounts" row of a multi-account pool.

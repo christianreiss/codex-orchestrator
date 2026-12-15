@@ -84,7 +84,7 @@ request POST /auth command=store engine=codex
 request POST /auth command=store engine=codex
 --- stderr
 cdx update: The Orchestrator is temporarily unavailable (HTTP 503)
-  Run `cdx doctor` to check the connection.
+  Run cdx doctor to check the connection.
 === restart marker
 exit 0
 binary signed release

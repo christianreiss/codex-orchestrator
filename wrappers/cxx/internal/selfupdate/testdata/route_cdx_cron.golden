@@ -30,7 +30,7 @@ cdx cron: The offered cxx release was refused, so the current version stays
   Tell the administrator of this Orchestrator. The update is tried again later.
 cdx cron: Configuration sync failed
   The Orchestrator refused access (HTTP 403)
-  Run `cdx doctor` to check the connection.
+  Run cdx doctor to check the connection.
 === self-check fails
 exit 1
 binary unchanged
@@ -48,7 +48,7 @@ cdx cron: The offered cxx release was refused, so the current version stays
   Tell the administrator of this Orchestrator. The update is tried again later.
 cdx cron: Configuration sync failed
   The Orchestrator refused access (HTTP 403)
-  Run `cdx doctor` to check the connection.
+  Run cdx doctor to check the connection.
 === downgrade
 exit 1
 binary unchanged
@@ -61,7 +61,7 @@ time=<time> level=WARN msg="cron: skipping wrapper downgrade" current=0.9.900 ta
 time=<time> level=WARN msg="cron: managed content sync failed" err="managed sync incomplete: POST /sync/bootstrap -> 403: {\"status\":\"error\",\"code\":\"fixture\",\"message\":\"not part of this fixture\"}\nGET /skills?engine=codex -> 403: {\"status\":\"error\",\"code\":\"fixture\",\"message\":\"not part of this fixture\"}"
 cdx cron: Configuration sync failed
   The Orchestrator refused access (HTTP 403)
-  Run `cdx doctor` to check the connection.
+  Run cdx doctor to check the connection.
 === current
 exit 1
 binary unchanged
@@ -73,7 +73,7 @@ other request POST /sync/bootstrap engine=codex
 time=<time> level=WARN msg="cron: managed content sync failed" err="managed sync incomplete: POST /sync/bootstrap -> 403: {\"status\":\"error\",\"code\":\"fixture\",\"message\":\"not part of this fixture\"}\nGET /skills?engine=codex -> 403: {\"status\":\"error\",\"code\":\"fixture\",\"message\":\"not part of this fixture\"}"
 cdx cron: Configuration sync failed
   The Orchestrator refused access (HTTP 403)
-  Run `cdx doctor` to check the connection.
+  Run cdx doctor to check the connection.
 === pending login refused
 exit 1
 binary unchanged
@@ -86,7 +86,7 @@ request POST /auth command=store engine=codex
 request POST /auth command=store engine=codex
 --- stderr
 cdx cron: The Orchestrator is temporarily unavailable (HTTP 503)
-  Run `cdx doctor` to check the connection.
+  Run cdx doctor to check the connection.
 cdx cron: Maintenance could not finish
   candidate arbitration is not verified for Codex
   After fixing the reported cause, retry: cxx cron run

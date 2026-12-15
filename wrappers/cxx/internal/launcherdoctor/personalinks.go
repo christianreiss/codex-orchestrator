@@ -20,11 +20,12 @@ import (
 // left behind for an engine that was taken off the host. Maintenance repairs
 // writable directories by itself, so the row matters most for a root-owned
 // directory the running user cannot change. ok is false when there is nothing
-// to report, so a healthy host shows no extra row.
-func PersonaLinksRow(executable string, assigned []string) (row terminalui.DoctorRow, hints []string, ok bool) {
+// to report, so a healthy host shows no extra row. The fix commands are the
+// row's own Guidance step (Hint).
+func PersonaLinksRow(executable string, assigned []string) (row terminalui.DoctorRow, ok bool) {
 	issues := layout.PersonaLinkDrift(executable, assigned)
 	if len(issues) == 0 {
-		return terminalui.DoctorRow{}, nil, false
+		return terminalui.DoctorRow{}, false
 	}
 	byDir := map[string][]layout.PersonaLinkIssue{}
 	var dirs []string
@@ -63,12 +64,12 @@ func PersonaLinksRow(executable string, assigned []string) (row terminalui.Docto
 	if !unwritable && !stale {
 		hint += " (the next maintenance run or `cxx update` also creates them)"
 	}
-	return terminalui.DoctorRow{Label: "Persona links", Tone: terminalui.ToneWarn, Value: strings.Join(parts, "; ")}, []string{hint}, true
+	return terminalui.DoctorRow{Label: "Persona links", Tone: terminalui.ToneWarn, Value: strings.Join(parts, "; "), Hint: hint}, true
 }
 
 // AppendPersonaLinksRow adds the persona link row for an engine doctor that
 // already holds its signed config.
-func AppendPersonaLinksRow(rows *[]terminalui.DoctorRow, hints *[]string, cfg *config.Config) {
+func AppendPersonaLinksRow(rows *[]terminalui.DoctorRow, cfg *config.Config) {
 	if cfg == nil {
 		return
 	}
@@ -76,9 +77,8 @@ func AppendPersonaLinksRow(rows *[]terminalui.DoctorRow, hints *[]string, cfg *c
 	if err != nil {
 		return
 	}
-	if row, rowHints, ok := PersonaLinksRow(exe, config.EnabledEngines(cfg.Host, cfg.Engine)); ok {
+	if row, ok := PersonaLinksRow(exe, config.EnabledEngines(cfg.Host, cfg.Engine)); ok {
 		*rows = append(*rows, row)
-		*hints = append(*hints, rowHints...)
 	}
 }
 

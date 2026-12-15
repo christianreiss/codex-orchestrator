@@ -130,3 +130,24 @@ func TestActionPathIsPrintedWholeAfterTheCard(t *testing.T) {
 		t.Fatalf("minimal output lost the whole path:\n%s", plain.String())
 	}
 }
+
+// T-3: the near-limit sentence repeats what the quota row shows (86 %, reset
+// 2h 18m), so the card leaves it to the row; compact output keeps it as a
+// notice record.
+func TestHotQuotaSentenceIsLeftToTheRow(t *testing.T) {
+	in := goldenScreen("cdx", "codex", false)
+	in.QuotaRows[0].Used = 86
+	in.QuotaHot = "5-hour quota high (86% used; resets in 2h 18m)"
+	card := StripANSI(render(func(b *bytes.Buffer) { printBootScreen(b, in, goldenCaps(80, true)) }))
+	if strings.Contains(card, "quota high") || !strings.Contains(card, "86%") {
+		t.Fatalf("card repeats the row:\n%s", card)
+	}
+	var minimal bytes.Buffer
+	PrintMinimalScreen(&minimal, in)
+	if !strings.Contains(minimal.String(), "notice | 5-hour quota high (86% used; resets in 2h 18m)") || !strings.Contains(minimal.String(), "status=ready") {
+		t.Fatalf("compact output lost the notice:\n%s", minimal.String())
+	}
+	if got := QuotaNotice(in.QuotaHot, "Daily quota usage unavailable"); got != "5-hour quota high (86% used; resets in 2h 18m); Daily quota usage unavailable" {
+		t.Fatalf("headless notice = %q", got)
+	}
+}
