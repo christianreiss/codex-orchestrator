@@ -1754,6 +1754,53 @@ terminal. `go run ./cmd/terminal-preview -scene launchpad [-engines codex,claude
 argv instead of launching anything; `-last` names the engine of the previous
 launch, which carries `↵`.
 
+## Launch picker (`cxx launch-picker`)
+
+An optional per-user setting that opens the single-engine model cross (see
+"Bare `cxx` launchpad", *One engine: model cross*) before an interactive
+`cdx`, `clx`, `cgx` or `ckx` launch. It is off by default, and off means today's
+behaviour: the engine starts straight away.
+
+- **Setting.** `cxx launch-picker [status|on|off]` (also `cdx|clx|cgx|ckx launch-picker …`)
+  prints or stores one switch for the user on this host, in
+  `~/.cxx/launchpad.json` next to the remembered selection (`"model_picker":
+  true`; saving a selection keeps it, switching it off keeps the selection).
+  It is not a fleet setting and sends nothing to the server.
+- **One launch.** `--pick` opens the picker for this launch with the setting off,
+  `--no-pick` skips it with the setting on (`--no-pick` wins over `--pick`).
+  Both are removed before the engine sees its arguments. `--pick` on a launch
+  that cannot show the picker says `--pick ignored: <reason>` on stderr and
+  starts the engine.
+- **The picker.** It is the model cross of the persona's own engine, with the
+  same keys: the arrows select, `enter` starts the selected model, `tab` opens
+  the full grid, `d` saves the fleet default. The selection starts on the
+  last launchpad choice for that engine, otherwise the per-host override, the
+  native settings and the catalog default, so `enter` without moving is
+  today's launch. The choice is remembered like a launchpad choice and starts
+  through the launchpad's own path (`--model`/`-m` and the effort flag of the
+  engine; Grok and Kimi through `run`, which keeps the boot card). `esc`,
+  `q` and `ctrl+c` leave without starting: exit 130 and the launchpad's
+  one-line notice. The multi-engine launchpad (bare `cxx`) is not affected.
+- **When it never shows.** Only a bare launch (`cdx` or `cdx run`, nothing
+  else) on an attended terminal qualifies: stdin, stdout and stderr are TTYs
+  and `TERM` is not `dumb`. Every other launch goes straight to the engine, with
+  the setting on and with `--pick`: a prompt argument, `-p`/`--print`,
+  `--execute`, `exec`/`review`, `--resume`/`--continue`/`resume`, an explicit
+  `--model`, any other argument or wrapper flag, a subcommand (the check is an
+  allowlist, so an argument nobody listed keeps the launch direct); and a
+  session started by the fleet: `agent_spawn`, wakes, relays and the daemon run
+  headless without a terminal, and the markers `CXX_AGENT_NAME`,
+  `CXX_BACKGROUND_MAINTENANCE=0`, `CXX_COMMUNICATOR_SYNC=1` and `CI` also keep the
+  picker away. It also does not show when the engine has fewer than two
+  launchable models in the signed catalog or is disabled. Narrow or degraded
+  terminals follow the cross's own fallbacks (compact list, ASCII, no colour);
+  a catalog without tiers opens the full model grid.
+- **Tests.** `TestPickDecisionNeverShowsForAnUnattendedOrDecidedLaunch`,
+  `TestLaunchPickBypassesEveryNonInteractiveLaunch`,
+  `TestLaunchPickNeedsTwoModels`, `TestLaunchPickEscCancelsTheLaunch`,
+  `TestPickerPreselectsTheLastPresetOrTheFleetDefault`,
+  `TestLaunchPickerCommandSetsAndReportsTheSetting`.
+
 ## Adding a new config field
 
 1. Update `wrappers/schemas/host-config-v1.json` with the field.
