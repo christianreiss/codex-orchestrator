@@ -137,7 +137,7 @@ func goldenFixtures() []goldenFixture {
 					BinaryURL:    "https://orchestrator.example.com/wrapper/v2/bin/cxx/linux-amd64/v2.4.0/cxx",
 					BinarySHA256: strings.Repeat("b1", 32),
 				},
-				ConfigVersion: 502243222551797,
+				ConfigVersion: 667364375211043,
 			},
 		},
 		{
@@ -192,7 +192,7 @@ func goldenFixtures() []goldenFixture {
 					BinaryURL:    "https://orchestrator.example.com/wrapper/v2/bin/cxx/linux-amd64/v2.4.0/cxx",
 					BinarySHA256: strings.Repeat("b1", 32),
 				},
-				ConfigVersion: 3789031385424155,
+				ConfigVersion: 1461277724996234,
 			},
 		},
 		{
@@ -260,7 +260,7 @@ func goldenFixtures() []goldenFixture {
 					BinaryURL:    "https://orchestrator.example.com/wrapper/v2/bin/cxx/linux-amd64/v2.4.0/cxx",
 					BinarySHA256: strings.Repeat("b1", 32),
 				},
-				ConfigVersion: 3661141794522855,
+				ConfigVersion: 603302392917053,
 			},
 		},
 		{
@@ -289,7 +289,7 @@ func goldenFixtures() []goldenFixture {
 					BinaryURL:    "https://orchestrator.example.com/wrapper/v2/bin/cxx/linux-amd64/v2.4.0/cxx",
 					BinarySHA256: strings.Repeat("b1", 32),
 				},
-				ConfigVersion: 1855425743822184,
+				ConfigVersion: 4236655374728653,
 			},
 		},
 	}

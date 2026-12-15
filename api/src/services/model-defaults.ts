@@ -118,6 +118,12 @@ export interface LaunchCatalogModel {
   session_efforts: string[];
   default_effort: string | null;
   min_cli_version?: string;
+  /**
+   * The model's fleet tier (1-5, the operator's placements over the registry),
+   * which the launchpad's single-engine model cross places by. Additive;
+   * absent only for a model the resolver cannot rank.
+   */
+  tier?: number;
 }
 
 export interface LaunchCatalog {
@@ -176,14 +182,18 @@ function launchEntries(
       })
       // Stable sorting preserves catalog precedence within each capability tier.
       .sort((a, b) => (tiers.tier(engine, b.model) ?? 0) - (tiers.tier(engine, a.model) ?? 0))
-      .map((entry) => ({
-        model: entry.model,
-        efforts: [...entry.persistent_efforts],
-        session_efforts:
-          engine === ENGINE_CLAUDE ? claudeSessionEfforts(entry.model) : [],
-        default_effort: entry.default_effort,
-        ...(entry.min_cli_version ? { min_cli_version: entry.min_cli_version } : {}),
-      }));
+      .map((entry) => {
+        const tier = tiers.tier(engine, entry.model);
+        return {
+          model: entry.model,
+          efforts: [...entry.persistent_efforts],
+          session_efforts:
+            engine === ENGINE_CLAUDE ? claudeSessionEfforts(entry.model) : [],
+          default_effort: entry.default_effort,
+          ...(entry.min_cli_version ? { min_cli_version: entry.min_cli_version } : {}),
+          ...(tier !== null ? { tier } : {}),
+        };
+      });
 }
 
 function selectedCatalogEntry(

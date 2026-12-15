@@ -276,6 +276,10 @@ type ModelCatalogEntry struct {
 	Efforts        []string `json:"efforts"`
 	SessionEfforts []string `json:"session_efforts"`
 	DefaultEffort  *string  `json:"default_effort"`
+	// Tier is the model's fleet tier (1-5) the launchpad's single-engine
+	// model cross places by. Additive: configs from older servers omit it,
+	// which decodes as 0 (unranked) and keeps the single model card.
+	Tier int `json:"tier,omitempty"`
 }
 
 // AgentMessaging is optional for backward compatibility. A missing block

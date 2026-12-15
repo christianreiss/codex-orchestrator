@@ -160,7 +160,8 @@
                   "efforts": { "type": "array", "items": { "type": "string" } },
                   "session_efforts": { "type": "array", "items": { "type": "string" } },
                   "default_effort": { "type": ["string", "null"] },
-                  "min_cli_version": { "type": "string", "minLength": 1 }
+                  "min_cli_version": { "type": "string", "minLength": 1 },
+                  "tier": { "type": "integer", "minimum": 1, "maximum": 5, "description": "Fleet tier (operator placements over the registry). Additive; the launchpad's single-engine model cross places by it." }
                 }
               }
             },
@@ -181,7 +182,8 @@
                   "efforts": { "type": "array", "items": { "type": "string" } },
                   "session_efforts": { "type": "array", "items": { "type": "string" } },
                   "default_effort": { "type": ["string", "null"] },
-                  "min_cli_version": { "type": "string", "minLength": 1 }
+                  "min_cli_version": { "type": "string", "minLength": 1 },
+                  "tier": { "type": "integer", "minimum": 1, "maximum": 5, "description": "Fleet tier (operator placements over the registry). Additive; the launchpad's single-engine model cross places by it." }
                 }
               }
             }

@@ -71,7 +71,7 @@ describe('current model policy', () => {
     expect(catalog.default_model).toBe('gpt-6-astra');
     expect(catalog.models.find(entry => entry.model === 'gpt-6.2-sol')).toEqual({
       model: 'gpt-6.2-sol', default_effort: 'low',
-      efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'], session_efforts: [], min_cli_version: '0.166.0',
+      efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'], session_efforts: [], min_cli_version: '0.166.0', tier: 3,
     });
     expect(catalog.min_cli_versions).toHaveProperty('gpt-6.2-sol', '0.166.0');
   });

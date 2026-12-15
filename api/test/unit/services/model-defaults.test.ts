@@ -1,4 +1,4 @@
-import { modelTier } from '../../../src/services/model-tiers.js';
+import { modelTier, tierResolver } from '../../../src/services/model-tiers.js';
 import { describe, expect, it } from 'vitest';
 import { clientConfigDocuments } from '../../../src/db/schema.js';
 import { ModelDefaultsService, modelDefaultsCatalog, modelLaunchCatalog } from '../../../src/services/model-defaults.js';
@@ -410,7 +410,18 @@ describe('modelLaunchCatalog', () => {
       const original = catalog.find(candidate => candidate.model === entry.model)!;
       expect(entry.efforts).toEqual(original.persistent_efforts);
       expect(entry.default_effort).toBe(original.default_effort);
+      // The launchpad's single-engine model cross places models by this tier.
+      expect(entry.tier).toBe(modelTier(engine, entry.model));
     }
+    for (const entry of launch.live_catalog_models ?? []) expect(entry.tier).toBe(modelTier(engine, entry.model));
+  });
+
+  it('carries the operator tier placements the menu is sorted by', () => {
+    const tiers = tierResolver(JSON.stringify({ claude: { 'claude-haiku-5-5': 5 } }));
+    const launch = modelLaunchCatalog(ENGINE_CLAUDE, undefined, undefined, tiers);
+    expect(launch.models[0]).toMatchObject({ tier: 5 });
+    expect(launch.models.find(entry => entry.model === 'claude-haiku-5-5')).toMatchObject({ tier: 5 });
+    expect(launch.models.find(entry => entry.model === 'claude-opus-5-5')).toMatchObject({ tier: 4 });
   });
 
   it('offers session-only max independently of the persistent ceiling', () => {
