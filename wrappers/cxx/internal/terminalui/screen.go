@@ -231,7 +231,9 @@ func printBootScreen(w io.Writer, in ScreenInput, caps Caps) {
 		}
 	}
 
-	renderSystem(c, in)
+	system := in
+	system.Dots = dotsBesideNeeds(in.Dots, needs)
+	renderSystem(c, system)
 	c.bottom()
 	if path := CleanInline(in.ActionPath); path != "" {
 		fmt.Fprintln(w, "Path: "+path)

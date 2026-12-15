@@ -27,7 +27,11 @@ type NeedItem struct {
 	// Covers names the check this item explains, so the card does not add the
 	// generic remedy for the same check ("auth" for a sign-in or an access request).
 	Covers string
-	rank   int // order among equals: the checks come in the order a fix unblocks them
+	// DotNote is what the covered check's dot says on the card while this
+	// item is listed: the dot is then muted information that points at the
+	// item ("· auth waits for access"), not a second warning beside it.
+	DotNote string
+	rank    int // order among equals: the checks come in the order a fix unblocks them
 }
 
 func (n NeedItem) tone() Tone {
@@ -54,7 +58,7 @@ func AccessRequestNeed(host string) NeedItem {
 	if host = CleanInline(host); host != "" {
 		text = host + " is asking for access; answer " + accessWhere()
 	}
-	return NeedItem{Text: text, Tone: ToneWarn, Covers: "auth"}
+	return NeedItem{Text: text, Tone: ToneWarn, Covers: "auth", DotNote: "waits for access"}
 }
 
 // AccessDeniedNeed is the item for an access request that was refused.
@@ -187,6 +191,30 @@ func needsYou(in ScreenInput) []NeedItem {
 		return items[i].rank < items[j].rank
 	})
 	return items
+}
+
+// dotsBesideNeeds is the System section's view of the dots: a warning dot
+// that a listed item explains with its own words (DotNote) is muted and says
+// them, so the card does not show an amber "! auth" with no words beside the
+// access request in Needs you (one fault, one remedy). Compact output keeps
+// the machine value (auth=warn).
+func dotsBesideNeeds(dots []HealthDot, needs []NeedItem) []HealthDot {
+	notes := map[string]string{}
+	for _, item := range needs {
+		if note := CleanInline(item.DotNote); note != "" && item.Covers != "" {
+			notes[strings.ToLower(item.Covers)] = note
+		}
+	}
+	if len(notes) == 0 {
+		return dots
+	}
+	out := append([]HealthDot(nil), dots...)
+	for i, dot := range out {
+		if note, ok := notes[strings.ToLower(CleanInline(dot.Name))]; ok && dot.Tone == ToneWarn {
+			out[i].Tone, out[i].Note = ToneDim, note
+		}
+	}
+	return out
 }
 
 // checkRank puts the sign-in before everything it unblocks.

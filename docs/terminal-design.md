@@ -32,6 +32,7 @@ A warning, a count or a highlighted item exists only when the operator has to do
 | Pace, a hot window, a full window while another account has room, a forecast | the quota row and its words (`at limit · reset 2h 18m`); a `notice |` record |
 | An open access window | `needs approval` in the context line |
 | A credential the server has not checked yet, or re-checks | the `auth` dot in the muted ink |
+| The `auth` check while an access request is the listed Needs-you step | `· auth waits for access`, muted: the request in Needs you is the one remedy; compact output keeps `auth=warn` (`TestAuthDotPointsAtTheAccessRequest`) |
 
 None of these enters Needs you or raises the verdict. The verdict and `status=` are computed from the Needs-you list alone (`terminalui.Verdict`, `needs.go`), never from a caller's warning tone; a command's exit status follows the same verdict. A failing result that blocks the launch still blocks.
 
