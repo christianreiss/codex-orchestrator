@@ -97,7 +97,9 @@ def write_codex_models(target: str = CODEX_MODELS_FILE) -> None:
 
 #: `--tools ""` removes the tools, but Claude Code still reads a file the
 #: prompt names as `@path`. This switch and the Read rule each stop that.
-CLAUDE_ENV = {"CLAUDE_CODE_DISABLE_ATTACHMENTS": "1"}
+#: The second switch keeps the account's claude.ai connectors out of every
+#: Claude process, Chatty's filtered environment included.
+CLAUDE_ENV = {"CLAUDE_CODE_DISABLE_ATTACHMENTS": "1", "ENABLE_CLAUDEAI_MCP_SERVERS": "false"}
 CLAUDE_SETTINGS = {"permissions": {"deny": ["Read"]}}
 
 #: Claude Code otherwise loads the account's own claude.ai connectors, which

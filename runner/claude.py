@@ -159,8 +159,7 @@ def prepare_env(auth_json: dict) -> tuple[dict, str, str]:
     env["TMPDIR"] = tmp_dir
     env["TMP"] = tmp_dir
     env["TEMP"] = tmp_dir
-    # Never load the account's claude.ai connectors into a runner process.
-    env["ENABLE_CLAUDEAI_MCP_SERVERS"] = "false"
+    # No @file attachments and never the account's claude.ai connectors.
     env.update(no_tools.CLAUDE_ENV)
 
     # Store only the refresh-incapable native credentials for CLI execution.
