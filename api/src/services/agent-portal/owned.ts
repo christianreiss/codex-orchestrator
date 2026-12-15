@@ -56,7 +56,7 @@ import {
 import { stageAttachmentLink } from '../../control-plane/streams/attachments.js';
 import { ownerPresence } from '../../control-plane/presence.js';
 import { ownedCredentialDeadline } from '../../control-plane/credentials.js';
-import { acceptActivity, activityView, attentionApplies, attentionOpen, type ActivityInput } from '../agent-activity.js';
+import { acceptActivity, activityView, approvalWaitEnded, attentionApplies, attentionOpen, type ActivityInput } from '../agent-activity.js';
 import { hostAuthFingerprint, safeHashEqual } from '../agent-messaging/internals.js';
 import { normalizeWorkspace } from '../agent-messaging/workspace.js';
 import { namedSessionTitle } from '../agent-messaging/names.js';
@@ -105,6 +105,8 @@ const offline = () =>
  * Wakes the companion `agents` scope with a session hint, the admin console and
  * this session's idle receiver hold. Sent after the owner commit, never from `prepare`.
  */
+/** Per owner runtime: the façade below is built per call (`closeEndedApproval`). */
+const ATTENTION_APPROVALS = new WeakMap<OwnerRuntime, Map<string, { cursor: number; approvalId: string | null }>>();
 const sessionChanged = (sessionId: string) =>
   wsPublisher.publish('agent_portal.sessions.changed', { session_id: sessionId });
 /** Agent events that only add to the transcript; `addEvent` publishes no session change for them. */
@@ -299,6 +301,12 @@ export class OwnedPortal {
     readonly env: Env,
     readonly keyring: Keyring,
   ) {}
+  /** The newest attention of a session and the approval wait it names, if any (`closeEndedApproval`). */
+  private get attentionApprovals() {
+    let cache = ATTENTION_APPROVALS.get(this.runtime);
+    if (!cache) ATTENTION_APPROVALS.set(this.runtime, (cache = new Map()));
+    return cache;
+  }
   private snapshot() {
     this.runtime.assertOwner();
     return this.runtime.state.snapshot();
@@ -557,7 +565,7 @@ export class OwnedPortal {
     const session = this.authenticate(id, token),
       next = acceptActivity(session, input, Date.now(), this.activityConnected(session));
     if (!next) return { accepted: false };
-    return mutateOwnerState(this.runtime, {
+    const result = await mutateOwnerState(this.runtime, {
       kind: 'portal.activity',
       persistence: 'volatile',
       payload: json({ id, input }),
@@ -574,6 +582,53 @@ export class OwnedPortal {
         return { accepted: true };
       },
     });
+    if ((result as { accepted?: boolean } | null)?.accepted && approvalWaitEnded(input, null)) await this.closeEndedApproval(id, input);
+    return result;
+  }
+
+  /**
+   * Closes a terminal-approval attention for good once accepted activity shows
+   * its wait is over, so a later report of the same wait (an older cxx whose
+   * broker kept it) cannot bring it back, and every reader agrees with the
+   * conversation. Only positive evidence closes: an unknown, expired or
+   * disconnected report says nothing about the wait.
+   */
+  private async closeEndedApproval(id: string, input: ActivityInput) {
+    const session = this.snapshot().sessions.get(id);
+    if (!session || session.endedAt || session.portalAttentionCursor <= session.portalAttentionClosedCursor) return;
+    const cursor = session.portalAttentionCursor;
+    let known = this.attentionApprovals.get(id);
+    if (known?.cursor !== cursor) {
+      // Activity is reported often; read each attention's body once.
+      const [row] = await readPortalEventBodies(this.db, this.snapshot(), [cursor]);
+      const payload = row ? this.decode<Record<string, unknown>>(row.payloadEnc, {}) : {};
+      known = { cursor, approvalId: payload.wait_reason === 'approval' && typeof payload.approval_id === 'string' ? payload.approval_id : null };
+      if (this.attentionApprovals.size >= 10_000) this.attentionApprovals.clear();
+      this.attentionApprovals.set(id, known);
+    }
+    const approvalId = known.approvalId;
+    if (!approvalId || !approvalWaitEnded(input, approvalId)) return;
+    const closed = await mutateOwnerState(this.runtime, {
+      kind: 'portal.approval-ended',
+      payload: json({ id, cursor, approval_id: approvalId }),
+      prepare: (ctx) => {
+        const current = ctx.snapshot.sessions.get(id);
+        // Another attention, a resolution or a close came first.
+        if (!current || current.endedAt || current.portalAttentionCursor !== cursor || cursor <= current.portalAttentionClosedCursor)
+          return false;
+        stagePortalEvent(ctx, {
+          sessionId: id,
+          clientEventId: `approval-ended:${approvalId}`,
+          eventType: 'attention_resolved',
+          source: 'server',
+          payloadEnc: this.encode({ summary: 'The terminal approval wait ended.' }),
+          createdAt: nowIso(),
+        }, { once: true });
+        return true;
+      },
+    });
+    if (closed) sessionChanged(id);
+    this.attentionApprovals.delete(id);
   }
   async addEvent(
     id: string,

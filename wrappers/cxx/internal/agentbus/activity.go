@@ -223,9 +223,11 @@ func reportActivityHook(args []string, stdin io.Reader, stdout io.Writer) error 
 		Source    string `json:"source"`
 		AgentID   string `json:"agent_id"`
 		ToolUseID string `json:"tool_use_id"`
+		// Only the path: the broker looks for a pending approval's result there.
+		Transcript string `json:"transcript_path"`
 	}
 	err := json.NewDecoder(io.LimitReader(stdin, 1<<20)).Decode(&h)
-	hook := agentportal.ActivityHook{NativeID: h.SessionID, Event: h.Event, Tool: h.Tool, Source: h.Source, AgentID: h.AgentID, ToolUseID: h.ToolUseID}
+	hook := agentportal.ActivityHook{NativeID: h.SessionID, Event: h.Event, Tool: h.Tool, Source: h.Source, AgentID: h.AgentID, ToolUseID: h.ToolUseID, Transcript: h.Transcript}
 	if err != nil {
 		if len(args) != 1 || !agentportal.ClaudeWriterHook(args[0]) {
 			return err

@@ -3,6 +3,7 @@ import {
   acceptActivity,
   activityView,
   attentionApplies,
+  approvalWaitEnded,
   activityInputSchema,
   appliedObservations,
   observationApplied,
@@ -149,5 +150,20 @@ describe('native activity observation', () => {
     ]) {
       expect(activityInputSchema.safeParse({ ...input, ...patch }).success).toBe(false);
     }
+  });
+});
+
+describe('approvalWaitEnded', () => {
+  const id = '11111111-1111-4111-8111-111111111111', other = '22222222-2222-4222-8222-222222222222';
+  it('counts only positive evidence that the named wait is over', () => {
+    expect(approvalWaitEnded({ state: 'working', wait_reason: null }, id)).toBe(true);
+    expect(approvalWaitEnded({ state: 'idle', wait_reason: null }, id)).toBe(true);
+    expect(approvalWaitEnded({ state: 'waiting', wait_reason: 'input' }, id)).toBe(true);
+    expect(approvalWaitEnded({ state: 'waiting', wait_reason: 'approval', approval_id: other }, id)).toBe(true);
+    expect(approvalWaitEnded({ state: 'waiting', wait_reason: 'approval', approval_id: id }, id)).toBe(false);
+    // An approval wait without an ID (Codex, Kimi, older cxx) and unknown prove nothing.
+    expect(approvalWaitEnded({ state: 'waiting', wait_reason: 'approval' }, id)).toBe(false);
+    expect(approvalWaitEnded({ state: 'unknown', wait_reason: null }, id)).toBe(false);
+    expect(approvalWaitEnded({ state: 'waiting', wait_reason: 'approval', approval_id: id }, null)).toBe(true);
   });
 });
