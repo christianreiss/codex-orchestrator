@@ -13,6 +13,16 @@ import { daemonExecutionEnabled } from '../host-daemon/policy.js';
 import { SERVER_ADDRESS_ID } from './groups.js';
 import { AGENT_MESSAGING_MAX_DELIVERY_ATTEMPTS } from './constants.js';
 import { ownedWakeRevoked } from './owned-delivery.js';
+import { stageExpireOwnedHandoff } from '../reboot-handoffs/owner.js';
+
+/**
+ * Whether a stored deadline has passed. Compare instants, never strings: stored
+ * deadlines carry second precision ('…:41Z') and `now` milliseconds ('…:41.003Z'),
+ * and '…:41Z' sorts after '…:41.003Z', so a string compare misses the due second.
+ */
+function reached(at: string | null | undefined, now: string): boolean {
+  return !!at && Date.parse(at) <= Date.parse(now);
+}
 
 type OwnedBusMessage = ReturnType<OwnerStateSnapshot['messages']['all']>[number];
 /**
@@ -75,7 +85,7 @@ function due(snapshot: OwnerStateSnapshot, now: string): boolean {
       .all()
       .some(
         (row) =>
-          (['queued', 'batched'].includes(row.status) && row.expiresAt <= now) ||
+          (['queued', 'batched'].includes(row.status) && reached(row.expiresAt, now)) ||
           (row.kind === 'presence_notice' &&
             ['queued', 'leased', 'accepted', 'batched'].includes(row.status) &&
             (!row.targetSessionId ||
@@ -95,14 +105,14 @@ function due(snapshot: OwnerStateSnapshot, now: string): boolean {
     snapshot
       .table('agentRebootHandoffs')
       .all()
-      .some((row) => ['prepared', 'armed'].includes(row.status) && row.expiresAt <= now)
+      .some((row) => ['prepared', 'armed'].includes(row.status) && reached(row.expiresAt, now))
   )
     return true;
   if (
     snapshot
       .table('agentBusConferenceMembers')
       .all()
-      .some((row) => row.state === 'dispatched' && row.dispatchDeadlineAt && row.dispatchDeadlineAt <= now)
+      .some((row) => row.state === 'dispatched' && reached(row.dispatchDeadlineAt, now))
   )
     return true;
   return snapshot
@@ -110,8 +120,8 @@ function due(snapshot: OwnerStateSnapshot, now: string): boolean {
     .all()
     .some(
       (row) =>
-        (row.pin && row.pinExpiresAt && row.pinExpiresAt <= now) ||
-        (row.status !== 'adjourned' && row.deadlineAt <= now) ||
+        (row.pin && reached(row.pinExpiresAt, now)) ||
+        (row.status !== 'adjourned' && reached(row.deadlineAt, now)) ||
         (row.status === 'adjourning' &&
           !snapshot
             .table('agentBusConferenceMembers')
@@ -120,45 +130,11 @@ function due(snapshot: OwnerStateSnapshot, now: string): boolean {
           !conferenceHasOwnedDeliveries(snapshot, row.id)),
     );
 }
+/** Expire reboot hand-offs exactly as the reboot worker does, the old session's release included. */
 export function stageExpiredReboots(ctx: OwnerMutationContext, now: string): void {
-  for (const row of ctx.draft.table('agentRebootHandoffs').all()) {
-    if (!['prepared', 'armed'].includes(row.status) || row.expiresAt > now) continue;
-    for (const id of row.busMessageIds) {
-      const message = ctx.draft.table('agentBusMessages').get(id);
-      if (message?.status === 'reboot_hold')
-        stageUpdate(ctx, 'agentBusMessages', id, {
-          status: 'ambiguous',
-          lastErrorCode: 'reboot_handoff_expired',
-          ambiguousAt: now,
-          leaseUntil: null,
-          updatedAt: now,
-        });
-    }
-    for (const id of row.portalMessageIds)
-      for (const message of ctx.draft.table('agentMessages').by('messageId', id))
-        if (message.status === 'reboot_hold')
-          stageUpdate(ctx, 'agentMessages', message.id, {
-            status: 'dead',
-            lastError: 'Reboot handoff expired without a result',
-            updatedAt: now,
-          });
-    const binding = ctx.draft.table('hostDaemonPortalBindings').by('portalSessionId', row.oldSessionId)[0];
-    if (binding) {
-      for (const operation of ctx.draft
-        .table('hostDaemonOperations')
-        .by('sessionId', binding.daemonSessionId))
-        if (operation.status === 'reboot_hold')
-          stageUpdate(ctx, 'hostDaemonOperations', operation.id, { status: 'unknown', updatedAt: now });
-      const session = ctx.draft.table('hostDaemonSessions').get(binding.daemonSessionId);
-      if (session?.status === 'running')
-        stageUpdate(ctx, 'hostDaemonSessions', session.id, { status: 'waiting', lastActivityAt: now });
-    }
-    stageUpdate(ctx, 'agentRebootHandoffs', row.id, {
-      status: 'expired',
-      activeHostId: null,
-      updatedAt: now,
-    });
-  }
+  for (const row of ctx.draft.table('agentRebootHandoffs').all())
+    if (['prepared', 'armed'].includes(row.status) && reached(row.expiresAt, now))
+      stageExpireOwnedHandoff(ctx, row, now);
 }
 /**
  * Settle work a vanished holder (relay incarnation or receiving session) held.
@@ -186,7 +162,7 @@ export function stageHolderLost(
       updatedAt: now,
     });
     counts.ambiguous++;
-  } else if (message.expiresAt <= now) {
+  } else if (reached(message.expiresAt, now)) {
     status = 'expired';
     stageUpdate(ctx, 'agentBusMessages', message.id, {
       status,
@@ -281,7 +257,7 @@ export async function maintainOwnedMessaging(runtime: OwnerRuntime): Promise<Rec
           stageHolderLost(ctx, message, now, counts);
         }
       for (const message of ctx.draft.table('agentBusMessages').all()) {
-        if (['queued', 'batched'].includes(message.status) && message.expiresAt <= now) {
+        if (['queued', 'batched'].includes(message.status) && reached(message.expiresAt, now)) {
           stageUpdate(ctx, 'agentBusMessages', message.id, {
             status: 'expired',
             expiredAt: now,
@@ -359,13 +335,13 @@ export async function maintainOwnedMessaging(runtime: OwnerRuntime): Promise<Rec
         counts.released_bindings++;
       }
       for (const conference of ctx.draft.table('agentBusConferences').all()) {
-        if (conference.pin && conference.pinExpiresAt && conference.pinExpiresAt <= now)
+        if (conference.pin && reached(conference.pinExpiresAt, now))
           stageUpdate(ctx, 'agentBusConferences', conference.id, {
             pin: null,
             pinExpiresAt: null,
             updatedAt: now,
           });
-        if (conference.status !== 'adjourned' && conference.deadlineAt <= now) {
+        if (conference.status !== 'adjourned' && reached(conference.deadlineAt, now)) {
           stageUpdate(ctx, 'agentBusConferences', conference.id, {
             status: 'adjourned',
             adjournReason: 'Conference deadline passed',
@@ -378,7 +354,7 @@ export async function maintainOwnedMessaging(runtime: OwnerRuntime): Promise<Rec
         }
       }
       for (const member of ctx.draft.table('agentBusConferenceMembers').all())
-        if (member.state === 'dispatched' && member.dispatchDeadlineAt && member.dispatchDeadlineAt <= now) {
+        if (member.state === 'dispatched' && reached(member.dispatchDeadlineAt, now)) {
           stageUpdate(ctx, 'agentBusConferenceMembers', member.id, {
             state: 'seated',
             dispatchMessageId: null,

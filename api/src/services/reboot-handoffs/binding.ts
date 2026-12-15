@@ -10,7 +10,8 @@ export async function expireRebootHandoffs(db: AgentMessagingDb, now: string) {
     payload: { now },
     prepare: (context) => {
       for (const row of context.draft.table('agentRebootHandoffs').all())
-        if (active.includes(row.status) && row.expiresAt <= now) stageExpireOwnedHandoff(context, row, now);
+        if (active.includes(row.status) && Date.parse(row.expiresAt) <= Date.parse(now))
+          stageExpireOwnedHandoff(context, row, now);
       return null;
     },
   });
