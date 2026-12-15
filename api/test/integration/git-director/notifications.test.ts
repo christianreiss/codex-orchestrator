@@ -46,7 +46,7 @@ describe.skipIf(!handle)('Git Director transactional agent notifications', () =>
 
   beforeAll(async () => {
     // Apply the new migration twice: existing installations and retries agree.
-    for (const name of ['0087_git_worktree_notice_binding.sql', '0088_git_merge_reported_outcome.sql']) {
+    for (const name of ['0087_git_worktree_notice_binding.sql', '0088_git_merge_reported_outcome.sql', '0228_git_merge_request_outcome.sql']) {
       const migration = readFileSync(new URL(`../../../src/db/migrations/${name}`, import.meta.url), 'utf8');
       for (let i = 0; i < 2; i++)
         for (const statement of splitSqlStatements(migration)) await db!.execute(sql.raw(statement));
@@ -543,7 +543,10 @@ describe.skipIf(!handle)('Git Director transactional agent notifications', () =>
     expect(await release(a, args)).toMatchObject({ released: 0, reported: false });
     expect((await messages(b)).length).toBe(count);
     expect(await status(a, grant.request_id)).toMatchObject({
-      verdict: 'expired',
+      // Agents keep reading the terminal word; the decision and the end are separate fields.
+      verdict: 'withdrawn',
+      decided_verdict: 'allow',
+      outcome: 'merged',
       reported_outcome: 'merged',
       reported_target_head_sha: 'd'.repeat(40),
     });

@@ -4,7 +4,7 @@
   import { Badge } from "#lib/components/ui/badge/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import type { GitCloneRow } from "#lib/api/gitDirector.ts";
-  import { mergeBranches, requestOutcome, staleLabel, verdictVariant, type GitSelection } from "./git-rows";
+  import { mergeBranches, requestOutcome, staleLabel, verdictLabel, verdictVariant, type GitSelection } from "./git-rows";
 
   type Props = {
     clone: GitCloneRow | undefined;
@@ -49,7 +49,7 @@
       <p class="text-caption text-muted-foreground">Also frees its held leases.</p>
     {/if}
   {:else if request}
-    <Badge variant={verdictVariant(request.verdict)}>{request.verdict}</Badge>
+    <Badge variant={verdictVariant(request.verdict)}>{verdictLabel(request.verdict)}</Badge>
     <h3 class="font-medium">{request.target_branch}</h3>
     <p>{request.reason ?? "No reason recorded"}</p>
     <p class="break-all font-mono text-caption">{clone?.worktrees.find((w) => w.worktree_id === request.worktree_id)?.worktree_path ?? request.worktree_id}</p>

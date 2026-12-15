@@ -85,7 +85,7 @@ describe.skipIf(!handle)('native lock continuation on real MySQL', () => {
       await handle!.pool.query(`DROP TRIGGER \`${trigger}\``);
       expect(await register()).toMatchObject({ rebound: true, withdrawn_request_ids: [lease.request_id] });
       const [newLease] = await handle!.db.select().from(schema.gitMergeRequests).where(eq(schema.gitMergeRequests.id, String(lease.request_id)));
-      expect(newLease?.verdict).toBe('withdrawn');
+      expect(newLease).toMatchObject({ verdict: 'allow', outcome: 'withdrawn' });
       const [newRegistration] = await handle!.db.select().from(schema.gitWorktrees).where(eq(schema.gitWorktrees.id, String(registered.worktree_id)));
       expect(newRegistration?.agentSessionId).toBe(next.id);
       // A card lease follows the resumed session: the new binding claims, the old one cannot release it.

@@ -12,7 +12,7 @@
   import SegmentedControl from "#lib/components/page/SegmentedControl.svelte";
   import GitCommitSettingsSection from "#lib/components/settings/GitCommitSettingsSection.svelte";
   import GitDetail from "#lib/components/git-director/GitDetail.svelte";
-  import { buildGitRows, mergeBranches, parseGitView, repoName, requestOutcome, selectionTitle, staleLabel, verdictVariant, type GitSelection, type GitView } from "#lib/components/git-director/git-rows.ts";
+  import { buildGitRows, mergeBranches, parseGitView, repoName, requestOutcome, selectionTitle, staleLabel, verdictLabel, verdictVariant, type GitSelection, type GitView } from "#lib/components/git-director/git-rows.ts";
   import { Badge } from "#lib/components/ui/badge/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
@@ -175,7 +175,7 @@
                   <span class="line-clamp-2 break-words text-body-sm text-muted-foreground" title={item.lease.reason ?? undefined}>{item.lease.reason ?? "No reason recorded"}</span>
                   {#if mergeBranches(item.clone, item.lease).requester}<span class="block text-caption text-muted-foreground">{mergeBranches(item.clone, item.lease).requester}</span>{/if}
                 {:else if item.kind === "recent"}
-                  <span class="flex items-center gap-2"><Badge variant={verdictVariant(item.request.verdict)}>{item.request.verdict}</Badge> <span class="font-medium">{item.request.target_branch}</span></span>
+                  <span class="flex items-center gap-2"><Badge variant={verdictVariant(item.request.verdict)}>{verdictLabel(item.request.verdict)}</Badge> <span class="font-medium">{item.request.target_branch}</span></span>
                   <span class="line-clamp-2 break-words text-body-sm text-muted-foreground" title={item.request.reason ?? undefined}>{item.request.reason ?? "No reason recorded"}</span>
                   {#if requestOutcome(item.request)}<span class="block text-caption text-muted-foreground">{requestOutcome(item.request)}</span>{/if}
                   {#if mergeBranches(item.clone, item.request).requester}<span class="block text-caption text-muted-foreground">{mergeBranches(item.clone, item.request).requester}</span>{/if}

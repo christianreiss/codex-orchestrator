@@ -513,9 +513,10 @@ describe('served document byte invariance', () => {
     // 2026-12-15: host_insecure_enable is a grant that host_insecure_revoke ends (feedback 4a9fae94).
     // 2026-12-15: card #3 board guidance in the Projects section: board_* via #coco, release the lease
     // after a move to To test, question_ask and inbox_get for durable questions.
-    expect(out.features_sha256).toBe('887686b34ddb21050f15bba21f8299d76a5ea4f5544d7dd85b49075588819ad4');
-    expect(out.managed_sha256).toBe('b150debc824729d7da510c0e4171454333f713c152e841787d8569b4785531e1');
-    expect(sha256(out.body)).toBe('36dd3bed15ec349b7d43fc84190c8e439966cc3c28f7e663c8b0e29271dddf40');
+    // 2026-12-15: the server releases a Git registration, merge lease and path/git claim of an agent offline 24 h.
+    expect(out.features_sha256).toBe('a8efdcb7fd7b9f7acc76887d50d90b2e30e1ed4536627bccd0d2aca944b0d2b5');
+    expect(out.managed_sha256).toBe('4e3ed879a38602989882f129ea2cb22fc2023d752cda31b7de68d44e83963966');
+    expect(sha256(out.body)).toBe('606e7661bd5e8d2e19ce95b3275742d9b6c9b03aedaedca73e9cc45d1c166f39');
   });
 });
 

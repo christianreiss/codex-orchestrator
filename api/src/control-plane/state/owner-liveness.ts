@@ -358,6 +358,60 @@ export function holderAttached(owner: OwnerRuntime, snapshot: OwnerStateSnapshot
 }
 
 /**
+ * The server's own backstop, not a peer takeover: Git Director state (registrations,
+ * merge leases, pending requests) and path/git resource claims of an agent that has been
+ * offline this long are released whatever else holds them in place (an uncertain claim
+ * whose outcome was reported unknown, a registration kept for an owner that never
+ * returned). The peer rules (`soleAgentRefusal`) need only {@link HOLDER_TAKEOVER_GRACE_MS}
+ * and the absence of every other agent; this one needs neither.
+ */
+export const OWNER_OFFLINE_RELEASE_MS = 24 * 3600_000;
+
+/**
+ * The last moment the agent behind `sessionId` was seen, or null while the agent is
+ * connected. The agent is the session together with every other session on the same bus
+ * address (a successor lifecycle or a resumed transcript): one of them attached means
+ * the agent is there. A missing session is -Infinity. The evidence is the server's own
+ * presence record: the attach edge it observed, else the session's persisted heartbeat.
+ */
+export function agentOfflineSince(owner: OwnerRuntime, snapshot: OwnerStateSnapshot, sessionId: string): number | null {
+  const session = snapshot.sessions.get(sessionId);
+  if (!session) return -Infinity;
+  const ids = new Set([sessionId]);
+  if (session.agentBusAddressId)
+    for (const other of snapshot.sessions.by('agentBusAddressId', session.agentBusAddressId)) ids.add(other.id);
+  let last = -Infinity;
+  for (const id of ids) {
+    const seen = sessionLastSeen(owner, snapshot, id);
+    if (seen === null) return null;
+    last = Math.max(last, seen);
+  }
+  return last;
+}
+
+/**
+ * When the agent's hold lapses by the 24 h rule; null while it is connected. The owner's
+ * boot time floors the evidence, so a server that was itself down does not count that
+ * time against an agent that has had no chance to reconnect.
+ */
+export function offlineReleaseDueAt(owner: OwnerRuntime, snapshot: OwnerStateSnapshot, sessionId: string | null, fallbackSeen?: number): number | null {
+  const seen = sessionId ? agentOfflineSince(owner, snapshot, sessionId) : (fallbackSeen ?? -Infinity);
+  if (seen === null) return null;
+  return Math.max(seen, tracker(owner).bootAt) + OWNER_OFFLINE_RELEASE_MS;
+}
+
+/** The 24 h rule covers claims on files and Git branches; a claim on anything else is not the Director's to sweep. */
+export function holdsPathOrGit(resources: unknown): boolean {
+  return Array.isArray(resources) && resources.some((r) => r && (r.kind === 'path' || r.kind === 'git'));
+}
+
+/** The agent has been offline for {@link OWNER_OFFLINE_RELEASE_MS}: whatever it holds is released. */
+export function offlineReleasable(owner: OwnerRuntime, snapshot: OwnerStateSnapshot, sessionId: string | null, now: number, fallbackSeen?: number): boolean {
+  const due = offlineReleaseDueAt(owner, snapshot, sessionId, fallbackSeen);
+  return due !== null && due <= now;
+}
+
+/**
  * When an unended session that is no longer attached is finalized as abandoned
  * (the owner-mode twin of the legacy expireAbandonedSessions sweep). Null while
  * attached, ended, or held by a planned reboot.
@@ -407,6 +461,14 @@ export function livenessDueAt(owner: OwnerRuntime, snapshot: OwnerStateSnapshot,
       holder(claim.sessionId, claim.generation, claim.updatedAt);
   for (const row of snapshot.table('gitWorktrees').by('status', 'uncertain'))
     if (RELEASE_STATES.includes(row.uncertaintyReason ?? '')) holder(row.agentSessionId, row.agentBindingGeneration, row.updatedAt);
+  // The 24 h backstop: the one wake-up for everything an offline agent still holds.
+  const offline = (sessionId: string | null, fallbackSeen?: number) => {
+    const at = offlineReleaseDueAt(owner, snapshot, sessionId, fallbackSeen);
+    if (at !== null) due = Math.min(due, at);
+  };
+  for (const claim of snapshot.claims.all()) if (claim.state !== 'released' && holdsPathOrGit(claim.resources)) offline(claim.sessionId);
+  for (const status of ['active', 'uncertain'] as const)
+    for (const row of snapshot.table('gitWorktrees').by('status', status)) offline(row.agentSessionId, time(row.heartbeatAt));
   for (const session of snapshot.sessions.all()) {
     if (session.endedAt) continue;
     const abandon = sessionAbandonDueAt(owner, snapshot, session.id, bridgeTtlMs);

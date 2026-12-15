@@ -357,7 +357,7 @@ describe('exact transcript Git continuation', () => {
         code: 'git_director_owner_uncertain', message: expect.stringContaining('git_register'),
       });
       expect(await register()).toMatchObject({ registered: true, rebound: true, worktree_id: registered.worktree_id, withdrawn_request_ids: [lease.request_id] });
-      expect(h.state.snapshot().table('gitMergeRequests').get(String(lease.request_id))?.verdict).toBe('withdrawn');
+      expect(h.state.snapshot().table('gitMergeRequests').get(String(lease.request_id))).toMatchObject({ verdict: 'allow', outcome: 'withdrawn' });
       expect(h.state.snapshot().table('gitWorktrees').get(String(registered.worktree_id))?.agentSessionId).toBe(next.id);
       await expect(withNativePrincipal({ sessionId: h.sessionId, bridgeToken: h.token }, () => h.git.release({ worktree_path: '/repo', deregister: true }, h.host))).rejects.toThrow();
       await expect(withNativePrincipal({ sessionId: next.id, bridgeToken: next.token }, () => h.git.requestMerge({ worktree_path: '/repo', target_branch: 'main', client_request_id: randomUUID(), changed_paths: ['src/main.ts'] }, h.host))).rejects.toMatchObject({
@@ -373,7 +373,7 @@ describe('exact transcript Git continuation', () => {
       // its registration is abandoned and its lease reclaimed, so the path is
       // free for any session rather than wedged until an operator evicts it.
       expect(h.state.snapshot().table('gitWorktrees').get(String(registered.worktree_id))?.status).toBe('abandoned');
-      expect(h.state.snapshot().table('gitMergeRequests').get(String(lease.request_id))?.verdict).toBe('expired');
+      expect(h.state.snapshot().table('gitMergeRequests').get(String(lease.request_id))).toMatchObject({ verdict: 'allow', outcome: 'expired' });
       expect(await register()).toMatchObject({ registered: true });
       expect(h.state.snapshot().table('gitWorktrees').get(String(registered.worktree_id))?.agentSessionId).toBe(next.id);
     } else {
@@ -781,7 +781,7 @@ describe('offline Git registration owners', () => {
     await later.reconcileOwned();
     expect(row()).toMatchObject({ status: 'abandoned' });
     expect(row().releasedAt).not.toBeNull();
-    expect(h.state.snapshot().table('gitMergeRequests').get(String(lease.request_id))).toMatchObject({ verdict: 'expired' });
+    expect(h.state.snapshot().table('gitMergeRequests').get(String(lease.request_id))).toMatchObject({ verdict: 'allow', outcome: 'expired' });
     expect(h.state.snapshot().sessions.get(h.sessionId)?.endedAt).toBeNull();
     expect(await withNativePrincipal({ sessionId: other.id, bridgeToken: other.token }, () => h.git.register(args, h.host))).toMatchObject({ registered: true });
     expect(row()).toMatchObject({ status: 'active', agentSessionId: other.id });
