@@ -292,6 +292,11 @@ export class HostManagementService {
       optional.reverseDnsMode = modeStringToTinyint(mode);
     }
       const previous = ctx.draft.table('hosts').by('fqdn', fqdn)[0];
+      // A server-owned host (the advisor, external clients) is repaired at boot
+      // and never re-keyed by name: that would suspend its sessions and hand
+      // its key out with an installer. `rotateKey` refuses it the same way.
+      const owned = previous?.internalRole ? previous : ctx.draft.table('hosts').all().find((host) => host.internalRole && hostnameKey(host.fqdn) === hostnameKey(fqdn));
+      if (owned) throw new ConflictError(`Host "${owned.fqdn}" is already registered`, 'host_fqdn_conflict');
       if (options.createOnly) {
         // Compared like the console does: a different case or a trailing dot names the same machine.
         const key = hostnameKey(fqdn);

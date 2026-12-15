@@ -132,6 +132,22 @@ describe('D-3: Add host refuses a known name, Renew key changes only the key', (
     expect(fake.tables.get(hosts)).toHaveLength(2);
   });
 
+  it.each([
+    ['advisor.internal', 'advisor', {}],
+    ['Advisor.Internal.', 'advisor', {}],
+    ['external.internal', 'external', { engines: ['codex'] }],
+  ] as const)('never re-keys the server-owned host %s by name', async (name, role, extra) => {
+    const owned = { ...existingHost('codex'), fqdn: role === 'advisor' ? 'advisor.internal' : 'external.internal', internalRole: role };
+    const { fake, service } = harness([owned]);
+    const publish = vi.spyOn(wsPublisher, 'publish');
+    const refusal = await service.register({ fqdn: name, ...extra }).then(() => null, (error: unknown) => error);
+    expect(refusal).toMatchObject({ code: 'host_fqdn_conflict' });
+    // The hidden host's id stays hidden.
+    expect(JSON.stringify(refusal)).not.toContain('host_id');
+    expect(fake.tables.get(hosts)).toEqual([owned]);
+    expect(publish).not.toHaveBeenCalled();
+  });
+
   it('renews the key and keeps trust, VIP, TLS, expiry and engines, even when the old key cannot be read', async () => {
     const { fake, service, keyring } = harness([{ ...existingHost(), ...kept, apiKeyEnc: 'sbox:v1:not-decryptable' }]);
     const { host, apiKeyPlain, installer } = await service.rotateKey(7, fqdn);
