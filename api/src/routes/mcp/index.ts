@@ -57,6 +57,7 @@ import { sharedLegacyToolUse } from '../../services/board/compat/usage.js';
 import { publishImportProgress } from '../../services/board/events.js';
 import { createWorkflowsService } from '../agent-messaging/workflows.js';
 import { PlansService } from '../../services/plans.js';
+import { createAgentPortalService } from '../../services/agent-portal.js';
 import { ENGINE_CLAUDE } from '../../util/engine.js';
 import { assertHostEngineEnabled } from '../../services/host-engine-policy.js';
 import { readFleetEngineState } from '../../services/engine-switch.js';
@@ -158,6 +159,9 @@ export async function registerMcpRoutes(app: FastifyInstance, ctx: RouteContext)
       publicBaseUrl: ctx.env.PUBLIC_BASE_URL,
       // Plan event notices (card #2 §4.4) ride the bus as server notices.
       notify: (addressIds, content, noticeId) => taskMessaging.noticeAddresses(addressIds, content, noticeId),
+      // A decision batch is one prompt in the coordinator's portal conversation, sent as that agent.
+      portal: (sessionId, bridge, event) =>
+        createAgentPortalService(ctx.db, ctx.env, ctx.keyring).addAgentEvent(sessionId, bridge.token, { clientEventId: event.clientEventId, type: 'waiting_input', source: 'bridge', payload: event.payload }, bridge.hostId),
     }),
   }, { enforceSchema: ctx.env.MCP_SCHEMA_ENFORCE, log: app.log });
   const server = new McpServer(tools, resources);
