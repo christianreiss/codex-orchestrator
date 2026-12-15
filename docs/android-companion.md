@@ -309,7 +309,8 @@ Notifications (master switch, permission and channel health with fix buttons, ch
 Appearance (System, Light, Dark); Dictation (availability and Test); Help (report a problem:
 `POST /companion/v1/feedback` through the outbox); About (version, licences for Inter and lobe-icons);
 Sign out (local first; the server revoke is queued and best-effort). It removes the pairing, outbox, pending
-starts, caches, dictation clips and the push journal at once. The revoke is never sent over a connection
+starts, caches, dictation clips and the push journal at once, and a late answer of the old session cannot store
+the pairing again. The revoke is never sent over a connection
 the pairing does not trust. If the server's certificate is vouched for only by an installed authority the pairing
 never confirmed, the revoke is given up at once; any other certificate failure is tried at most five times (the
 sign-out and later starts). Then the pairing screen says the sign-out finished on this phone only and the device

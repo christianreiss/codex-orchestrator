@@ -140,7 +140,7 @@ class AppGraph(
             flags = flags,
             legacyStart = { connectionStore.loadLegacyPendingStart(connection.deviceId) },
             clearLegacyStart = connectionStore::clearLegacyPendingStart,
-            onFirebaseChanged = { firebase -> runCatching { connectionStore.save(connection.copy(firebase = firebase)) } },
+            onFirebaseChanged = { firebase -> saveFirebase(connection, firebase) },
             reads = unread.asReadCursorSync(),
             outboxScheduler = outboxScheduler,
             inspectTrust = { server -> UserCaTrust.inspect(http, server) },
@@ -148,6 +148,13 @@ class AppGraph(
         sessionState.value = graph
         return graph
     }
+
+    /**
+     * A changed `/me.firebase` block, saved with [connection]'s pairing only while that pairing's graph is the current
+     * one: a late `/me` of a signed-out (or reopened) session must not write its pairing back. False when not saved.
+     */
+    internal fun saveFirebase(connection: Connection, firebase: kotlinx.serialization.json.JsonObject?): Boolean =
+        synchronized(this) { sessionState.value?.connection === connection && runCatching { connectionStore.save(connection.copy(firebase = firebase)) }.isSuccess }
 
     /**
      * The user confirmed on a paired device what pairing asks: certificates installed on the phone may vouch for this
