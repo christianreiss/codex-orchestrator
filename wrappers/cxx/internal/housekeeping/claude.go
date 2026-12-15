@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -476,7 +477,25 @@ func (a *aside) restore(root string, s asideSession) error {
 	if err := ensureRealDir(root, receipts); err != nil {
 		return err
 	}
-	return writeJSON(filepath.Join(receipts, a.Token+"-"+s.ID+".json"), map[string]any{"token": a.Token, "retained_copies": retained})
+	// A session in several project folders restores each copy on its own:
+	// the receipt of the session keeps what every one of them retained.
+	path := filepath.Join(receipts, a.Token+"-"+s.ID+".json")
+	var earlier struct {
+		Copies []string `json:"retained_copies"`
+	}
+	if raw, err := os.ReadFile(path); err == nil {
+		if err = json.Unmarshal(raw, &earlier); err != nil {
+			return err
+		}
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	for _, kept := range retained {
+		if !slices.Contains(earlier.Copies, kept) {
+			earlier.Copies = append(earlier.Copies, kept)
+		}
+	}
+	return writeJSON(path, map[string]any{"token": a.Token, "retained_copies": earlier.Copies})
 }
 
 // moveNoReplace moves a file unless another one took its place. A hard link is

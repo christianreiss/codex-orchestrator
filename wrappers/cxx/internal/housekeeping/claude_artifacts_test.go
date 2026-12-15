@@ -2,6 +2,7 @@ package housekeeping
 
 import (
 	"context"
+	"encoding/json"
 	"io/fs"
 	"maps"
 	"os"
@@ -284,4 +285,40 @@ func TestClaudeSessionInTwoProjectsMovesBackTogether(t *testing.T) {
 	}
 	exists(t, filepath.Join(root, "projects/q", idOld+".jsonl"), true)
 	exists(t, filepath.Join(root, "file-history", idOld), true)
+}
+
+// A session written anew in both of its folders while set aside keeps both
+// originals in quarantine, and its one receipt names both: the copies are
+// restored one after the other and must not overwrite each other's receipt.
+func TestClaudeSessionInTwoProjectsKeepsOneReceiptForBothCopies(t *testing.T) {
+	root := t.TempDir()
+	claudeSession(t, root, idOld, 40)
+	claudeCopy(t, root, "q", idOld, 40)
+	o := claudeOpts(root, testServer(), func() liveSessions { return open() })
+	o.setAside = func() {
+		for _, project := range []string{"p", "q"} {
+			fileAt(t, root, "projects/"+project+"/"+idOld+".jsonl", 0)
+		}
+	}
+	r, err := Run(context.Background(), o)
+	if err != nil || r.Outcome != "completed" || r.Deleted != 0 {
+		t.Fatalf("%+v %v", r, err)
+	}
+	receipts, _ := filepath.Glob(filepath.Join(root, ".cxx-housekeeping/recovered/*.json"))
+	if len(receipts) != 1 {
+		t.Fatal(receipts)
+	}
+	raw, err := os.ReadFile(receipts[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var receipt struct {
+		Copies []string `json:"retained_copies"`
+	}
+	if err = json.Unmarshal(raw, &receipt); err != nil || len(receipt.Copies) != 2 {
+		t.Fatalf("receipt %s %v", raw, err)
+	}
+	for _, kept := range receipt.Copies {
+		exists(t, kept, true)
+	}
 }
