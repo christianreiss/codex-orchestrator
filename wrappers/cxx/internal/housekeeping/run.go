@@ -143,6 +143,8 @@ func writeJSON(path string, v any) error {
 	}
 	return atomicJSONBytes(path, raw)
 }
+// loadPins reads the cxx pins, keyed in lower case: native ids are lower
+// case, and a pin typed in upper case must still match.
 func loadPins(root string) (map[string]bool, error) {
 	pins := map[string]bool{}
 	raw, err := os.ReadFile(filepath.Join(root, ".cxx-housekeeping/pins.json"))
@@ -152,7 +154,11 @@ func loadPins(root string) (map[string]bool, error) {
 	if err != nil {
 		return nil, err
 	}
-	err = json.Unmarshal(raw, &pins)
+	stored := map[string]bool{}
+	err = json.Unmarshal(raw, &stored)
+	for id, pinned := range stored {
+		pins[strings.ToLower(id)] = pins[strings.ToLower(id)] || pinned
+	}
 	return pins, err
 }
 func protect(root string, sessions []session, remote []string) ([]session, error) {
@@ -162,7 +168,7 @@ func protect(root string, sessions []session, remote []string) ([]session, error
 	}
 	bound := map[string]bool{}
 	for _, id := range remote {
-		bound[id] = true
+		bound[strings.ToLower(id)] = true
 	}
 	for _, name := range []string{".codex-global-state.json", ".codex-global-state.json.bak"} {
 		raw, err := os.ReadFile(filepath.Join(root, name))
@@ -182,16 +188,17 @@ func protect(root string, sessions []session, remote []string) ([]session, error
 				return nil, err
 			}
 			for _, id := range ids {
-				pins[id] = true
+				pins[strings.ToLower(id)] = true
 			}
 		}
 	}
 	for i := range sessions {
+		id, parent := strings.ToLower(sessions[i].ID), strings.ToLower(sessions[i].Parent)
 		switch {
-		case pins[sessions[i].ID] || pins[sessions[i].Parent]:
+		case pins[id] || pins[parent]:
 			sessions[i].Protected = true
 			sessions[i].Reason = "pinned"
-		case bound[sessions[i].ID] || bound[sessions[i].Parent]:
+		case bound[id] || bound[parent]:
 			sessions[i].Protected = true
 			sessions[i].Reason = "fleet_bound"
 		}
@@ -675,6 +682,7 @@ func Pin(root, engine, id string, enabled bool) error {
 	if !sessionIDRE(engine).MatchString(id) {
 		return fmt.Errorf("invalid native session UUID")
 	}
+	id = strings.ToLower(id)
 	if err := ensureRealDir(root, filepath.Join(root, ".cxx-housekeeping")); err != nil {
 		return err
 	}

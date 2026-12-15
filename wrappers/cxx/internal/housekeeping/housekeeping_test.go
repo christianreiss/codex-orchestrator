@@ -492,3 +492,42 @@ func TestCompressedCodexTranscripts(t *testing.T) {
 		exists(t, plain, true)
 	})
 }
+
+// A pin typed in upper case, an upper-case key left in pins.json and an
+// upper-case fleet binding all protect the lower-case session on disk;
+// unpin removes the pin whatever case it was stored in.
+func TestPinsAndBindingsIgnoreCase(t *testing.T) {
+	root := t.TempDir()
+	const typed = "abcdef01-1111-4111-8111-111111111111"
+	const stored = "abcdef02-2222-4222-8222-222222222222"
+	const bound = "abcdef03-3333-4333-8333-333333333333"
+	for _, id := range []string{typed, stored, bound} {
+		claudeSession(t, root, id, 40)
+	}
+	if err := Pin(root, "claude", strings.ToUpper(typed), true); err != nil {
+		t.Fatal(err)
+	}
+	pins, err := loadPins(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pins[strings.ToUpper(stored)] = true // as an earlier cxx stored it
+	if err = writeJSON(filepath.Join(root, ".cxx-housekeeping/pins.json"), pins); err != nil {
+		t.Fatal(err)
+	}
+	f := testServer()
+	f.p.IDs = []string{strings.ToUpper(bound)}
+	r, err := Run(context.Background(), claudeOpts(root, f, func() liveSessions { return open() }))
+	if err != nil || r.Deleted != 0 || r.Protected != 3 {
+		t.Fatalf("run %+v %v", r, err)
+	}
+	for _, id := range []string{typed, stored, bound} {
+		exists(t, filepath.Join(root, "projects/p", id+".jsonl"), true)
+	}
+	if err = Pin(root, "claude", stored, false); err != nil {
+		t.Fatal(err)
+	}
+	if pins, err = loadPins(root); err != nil || pins[stored] || len(pins) != 1 {
+		t.Fatalf("pins after unpin %v %v", pins, err)
+	}
+}
