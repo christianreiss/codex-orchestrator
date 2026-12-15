@@ -18,7 +18,7 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/img/overview.png">
     <source media="(prefers-color-scheme: light)" srcset="docs/img/overview-light.png">
-    <img src="docs/img/overview.png" alt="Overview showing what needs you, the fleet at a glance, and quota with pace for all four engines">
+    <img src="docs/img/overview.png" alt="Overview page. Under Needs you, lab-01.example.net asks for access with Allow for 8 hours and Deny access buttons, and the agent Greta asks whether to apply a database migration now, with three answer buttons. Below: quota and pace for Codex, Claude, Grok and Kimi Code, the fleet summary, the credential check and engine installs">
   </picture>
 </p>
 
@@ -40,6 +40,12 @@ can send the next launch to the account with room and, on supported sessions,
 move work already in progress. [Compare rollover across the four engines.](#rollover-by-engine)
 
 > [!NOTE]
+> **1.0.0 is the first stable release.** Hosts update themselves from any `cxx`
+> 0.9.248 or newer, and `bin/orchestrator update` brings the server along. The
+> host communicator that carries agent messages is now on by default. Read
+> [what changed and what to check before upgrading](CHANGELOG.md) first: an
+> upgraded database cannot go back below 0.9.250 without a restore.
+>
 > **All four engines are first-class.** `cdx`, `clx`, `cgx`, and `ckx` are personas of
 > one `cxx` wrapper binary. They share fleet services and use each engine's
 > native auth, config and session adapters. Quotas, permissions and inference
@@ -142,16 +148,16 @@ fresh conversation. [Quota choices and shortcuts](docs/interface-cdx.md#choosing
 ### Every launch is a health check
 
 <p align="center">
-  <img src="docs/img/cdx-launch.png" width="49%" alt="cdx boot screen: Codex model, host, versions, health checks, quota windows and activity, ending in Ready">
-  <img src="docs/img/clx-launch.png" width="49%" alt="clx boot screen: the same card for Claude Code, in its own accent colour">
+  <img src="docs/img/cdx-launch.png" width="49%" alt="cdx start card: Ready, then the host, account and Codex model, 5-hour and weekly quota bars, recent activity, and a System line with 4 checks passed and the Codex and wrapper versions">
+  <img src="docs/img/clx-launch.png" width="49%" alt="clx start card: the same layout for Claude Code, with its own accent colour">
 </p>
 
 <details>
 <summary><b>Grok Build and Kimi Code launch screens</b></summary>
 
 <p align="center">
-  <img src="docs/img/cgx-launch.png" width="49%" alt="Grok Build startup card with the account, model, checks and subscription window">
-  <img src="docs/img/ckx-launch.png" width="49%" alt="Kimi Code startup card with the account, model and four subscription windows">
+  <img src="docs/img/cgx-launch.png" width="49%" alt="cgx start card for Grok Build: Ready with a leased subscription account, the model, one weekly quota bar and the system checks">
+  <img src="docs/img/ckx-launch.png" width="49%" alt="ckx start card for Kimi Code: Ready with a leased subscription account, the model, 5-hour, weekly and two monthly quota bars, and the system checks">
 </p>
 
 </details>
@@ -171,17 +177,21 @@ The bootstrap sync supplies the content each engine needs.
 
 ### Your whole fleet, one table
 
-![Hosts page with demo hosts, per-engine readiness indicators, daemon availability and last-seen status](docs/img/hosts.png)
+![Hosts page grouped by state: lab-01.example.net under Needs attention with a Review request button, two offline hosts, and five online hosts with their engines and last contact](docs/img/hosts.png)
 
 A host can run any combination of Codex, Claude, Grok, and Kimi, and one console manages all four.
-Filter by online, secure, insecure, VIP, or roaming; see the installed and
-target version of each engine; and open any host to adjust its model, version
-pin, IP policy, or lifecycle.
+The list groups hosts by state (Needs attention, Offline, Online), and a host
+that needs you shows its remedy as one button. Filter by trusted or untrusted,
+priority (VIP), roaming or not yet provisioned. Open a host for its status page:
+a verdict, a status strip and what needs attention, with its model, version pin,
+IP policy and lifecycle folded under Settings.
+
+![Status page of lab-01.example.net: one thing needs attention, a status strip (online, last contact 3 minutes ago, Codex and Claude, access closed until opened), the waiting approval with a Review request button, and its settings folded into one summary line](docs/img/host-detail.png)
 
 - **Pin versions** of Codex, Claude, Grok, or Kimi fleet-wide, or let individual hosts override.
 - **Readiness per engine** shows installed, missing and suspended engines, with installed and target versions in tooltips. A version that lags behind heals on the next run, so it is shown quietly and not raised as a problem.
 - **Graduated policy profiles** set a security posture per host (what an agent may do without asking).
-- **Insecure hosts** — machines you don't trust with credentials on disk — get their auth purged after the last wrapper exits, and need an approval to come back.
+- **Untrusted (insecure) hosts** — machines you don't trust with credentials on disk — get their auth purged after the last wrapper exits. To come back they send an access request, which you allow for a while (eight hours by default) or deny.
 - **Engine master switches** suspend an engine across the fleet while retaining its host assignments and accounts.
 
 ### See what every agent is doing
@@ -206,8 +216,8 @@ carries each agent’s connection. An unknown parent is shown explicitly.
 ### Answer your agents from your phone
 
 The paired **Android companion** opens on **Needs you**: questions,
-notices and host approvals sit above your active agents and rooms. Tabs are
-Chats · Hosts · Quotas. Reply directly, answer with question buttons, capture
+notices and host access requests sit above your active agents and rooms. Tabs are
+Chats · Quotas · Hosts. Reply directly, answer with question buttons, capture
 and play media, approve host access and receive push notifications. A message
 to a busy agent waits in the queue ("Waiting for the agent") and can be
 withdrawn. A "+" button starts a conversation or task on a daemon-ready host
@@ -217,6 +227,10 @@ and continues the same native session. Pair each phone from
 Chat and approvals work without push; notifications require configured
 Firebase Cloud Messaging and Google Play services.
 [Setup and device permissions](docs/android-companion.md).
+
+<p align="center">
+  <img src="docs/img/android-companion.png" width="60%" alt="Two Android phone screens. Chats: under Needs you, a host asks for access with Allow for 8 hours and Deny access buttons, and one agent below reports its tests are green. Quotas: a pace warning for Claude, then Codex and Claude accounts with their sign-in state and 5-hour and weekly usage bars">
+</p>
 
 ### Start work on an available host
 
@@ -251,6 +265,7 @@ outcomes, not independent proof that the work was correct.
 
 ### Agents that work as a team
 
+<!-- refresh after card #3 -->
 ![Project board for checkout-v2: Backlog, Coding, Review and Done columns; cards in Coding and Review are claimed by agents on named hosts with lease expiry](docs/img/project-board.png)
 
 Enabled hosts reach the orchestrator's MCP server through the same tool families:
@@ -280,7 +295,7 @@ merging into a shared branch. Verdicts are `allow`, `wait`, or `deny` — decide
 by policy, by a model, or by you from the console — with the overlapping files
 named so the waiting agent knows exactly why. The verdict is advisory: agents
 run Git themselves and release their lease afterward. The console opens on
-Settings, with separate searchable Activity, Merge requests and History tabs.
+Merge requests, with Worktrees, History and Settings beside it.
 Fleet commit-message preferences can be served independently of merge arbitration.
 
 <details>
@@ -292,7 +307,7 @@ Fleet commit-message preferences can be served independently of merge arbitratio
 
 ### A memory that outlives the session
 
-![Memory Atlas in dark mode: memories linked to their scope, project, and tag nodes in a relationship graph](docs/img/memory-atlas.png)
+![Memory map for the checkout-v2 project: three project memories linked to their tag, scope and project nodes in a relationship graph](docs/img/memory-atlas.png)
 
 Memory comes in three deliberate scopes — host scratch, per-project facts, and
 fleet-wide shared documents — and the **Memory Atlas** draws all of them as one
@@ -448,7 +463,9 @@ only after every critical check passes; anything short of that prints
 
 Every step is re-runnable, so an interrupted install resumes instead of
 starting over, and `bin/install.sh doctor` diagnoses an existing install and
-names the command that fixes each problem.
+names the command that fixes each problem. If **API traffic: Off** left nobody
+signed in to switch it back, `bin/install.sh api-traffic on` does it on the
+server (`status` only reads, `off` is the kill switch).
 
 Manage the local Docker instance with the same repository command:
 
@@ -851,16 +868,23 @@ Start with the [documentation index](docs/README.md) for current guides, contrac
 
 The console also ships its own operator manual under **Manual**.
 
-**About the screenshots.** The December 4, 2026 captures show the console in
-Chromium with a fictional four-engine fleet. The account forecast, pending
-switch, chat and workflow report use local example data. The terminal cards
-use the Go wrapper renderer and sample inputs.
+**About the screenshots.** The December 15, 2026 captures (1.0.0) show the
+console in Chromium with a fictional four-engine fleet under `example.net`.
+The account forecast, pending switch, chat and workflow report use local
+example data. The terminal cards use the Go wrapper renderer and sample inputs.
+The Android screens come from the app's instrumented UI tests on an emulator,
+with their `example.org` test data.
 
 With frontend dependencies and Playwright Chromium installed, regenerate the
 images with `cd frontend && npm run shots:readme`. The
 [capture script](frontend/scripts/readme-shots/capture.ts) starts a local Vite
 server for that run, supplies the demo API and event feeds, and reports missing fixtures
-or page errors. No running orchestrator or database is required.
+or page errors. No running orchestrator or database is required. With Pillow
+installed, each PNG is reduced to a 256-colour palette. The Android image needs
+`ANDROID_FRAMES` pointing at frames from
+`mobile/android/tools/screens/capture-all.sh` (see
+[Android design › Review](docs/android-design.md#review)); without it, that
+image is skipped. The project board image is on hold until the new board lands.
 
 After changing the wrapper's terminal UI, first run
 `python3 frontend/scripts/readme-shots/terminals.py` from the repository root
