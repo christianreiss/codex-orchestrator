@@ -821,6 +821,13 @@ describe('Grok metadata-only probes', () => {
       const ordinary = response.json();
       delete ordinary.data.metadata_only;
       expect(compileContract('auth-retrieve.schema.json')(ordinary)).toBe(false);
+      // Startup sync carries the same answer, period start included.
+      for (const [url, schema] of [['/sync/status', 'sync-status.schema.json'], ['/sync/bootstrap', 'sync-bootstrap.schema.json']] as const) {
+        const sync = await app.inject({ method: 'POST', url, headers: { authorization: `Bearer ${apiKey}` }, payload: { engine: 'grok', metadata_only: true, account_id: 4, include_content: false } });
+        expect(sync.statusCode, sync.body).toBe(200);
+        expect(sync.json().auth).toMatchObject({ grok_usage: { status: 'ok', starts_at: startsAt } });
+        assertContract(schema, sync.json());
+      }
       expect(providerCalls(fetch)).toEqual([]);
     } finally { leasable.mockRestore(); await app.close(); }
   });
