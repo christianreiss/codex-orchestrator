@@ -139,6 +139,19 @@ describe('one host decision on /auth, /mcp and requireHost', () => {
     expect((await call('/mcp', AWAY, spoofed)).code).toBe('ip_mismatch');
   });
 
+  it('reads an address with a port from a trusted proxy as the address, and refuses one that names none', async () => {
+    const proxy = '10.0.0.2';
+    const forwarded = (hop: string) => ({ 'x-api-key': KEY, 'x-forwarded-for': hop });
+    for (const route of ['/auth-decision', '/mcp', '/content']) {
+      await build(hostRow(), {}, { TRUST_X_FORWARDED: true, TRUSTED_PROXY_CIDRS: '10.0.0.0/8' });
+      expect([route, (await call(route, proxy, forwarded(`${HOME}:51234`))).status]).toEqual([route, 200]);
+      // Before, `198.51.100.7:51234` had no address family and switched the binding off.
+      expect([route, (await call(route, proxy, forwarded(`${AWAY}:51234`))).code]).toEqual([route, 'ip_mismatch']);
+      expect([route, (await call(route, proxy, forwarded('not-an-address'))).code]).toEqual([route, 'ip_mismatch']);
+      await app!.close();
+    }
+  });
+
   it('looks a confirmed name up once for a run of calls', async () => {
     dnsMock.resolve4.mockResolvedValue([HOME]);
     dnsMock.reverse.mockResolvedValue(['box.example.test']);

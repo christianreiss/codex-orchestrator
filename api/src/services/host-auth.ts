@@ -67,6 +67,7 @@ export function createHostAuthService(deps: HostAuthDeps): HostAuthService {
       try {
         const decision = decideIpBinding(host, ip, Boolean(deps.env.AUTH_RUNNER_IP_BYPASS), bypassCidrs);
         if (decision.kind === 'refuse') throw ipMismatch(decision.family, decision.ip);
+        if (decision.kind === 'unusable') throw ipMismatch(null, decision.ip);
         // A session token carries no key to prove the binding with (its host
         // has an empty one); the host's next /auth call records the address.
         if (decision.kind === 'bind' && !host.ip4 && !host.ip6 && host.apiKey)
@@ -143,12 +144,14 @@ async function enforceIpBinding(
   const decision = decideIpBinding(host, ip, Boolean(deps.env.AUTH_RUNNER_IP_BYPASS), bypassCidrs);
   if (decision.kind === 'allow') return host;
   if (decision.kind === 'bind') return bindIp(deps.db, host, decision.ip, decision.family);
-  throw ipMismatch(decision.family, decision.ip);
+  throw ipMismatch(decision.kind === 'refuse' ? decision.family : null, decision.ip);
 }
 
 type IpBindingDecision =
   | { kind: 'allow' }
-  | { kind: 'bind' | 'refuse'; ip: string; family: 'ipv4' | 'ipv6' };
+  | { kind: 'bind' | 'refuse'; ip: string; family: 'ipv4' | 'ipv6' }
+  /** An address that names no IP: nothing can be bound to it or compared with it. */
+  | { kind: 'unusable'; ip: string };
 
 /**
  * The binding rule, without side effects: a request from `ip` is let through
@@ -158,7 +161,9 @@ type IpBindingDecision =
 function decideIpBinding(host: Host, ip: string | null, bypassEnabled: boolean, bypassCidrs: ParsedBypassCidr[]): IpBindingDecision {
   if (!ip) return { kind: 'allow' };
   const family = ipFamily(ip);
-  if (!family) return { kind: 'allow' };
+  // Letting it through would switch the binding off for every caller whose
+  // proxy writes something unparsable, a port for one.
+  if (!family) return { kind: 'unusable', ip };
 
   if (bypassEnabled && ipMatchesCidrs(ip, bypassCidrs)) return { kind: 'allow' };
 
@@ -250,7 +255,7 @@ function reportRefusal(db: Database, req: FastifyRequest, host: Host, ip: string
  * the operator sees which address to expect. The body never reveals the bound
  * addresses or which family is bound.
  */
-function ipMismatch(family: 'ipv4' | 'ipv6', ip: string): UnauthorizedError {
+function ipMismatch(family: 'ipv4' | 'ipv6' | null, ip: string): UnauthorizedError {
   return new UnauthorizedError('API key not allowed from this IP', 'ip_mismatch', { ip_family: family, seen_ip: ip });
 }
 

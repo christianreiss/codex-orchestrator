@@ -335,18 +335,23 @@ describe('IP binding', () => {
     expect(host).toMatchObject({ ip4: CLIENT_IP, ip6: CLIENT_IP6 });
   });
 
-  it('skips binding when the client IP is absent or not an IP address', async () => {
+  it('skips binding when the client IP is absent', async () => {
     const absent = harness({ rows: [hostRow({ ip4: '198.51.100.9' })] });
     await expect(absent.svc.authenticate(makeReq({ key: KEY, ip: null }))).resolves.toMatchObject({
       ip4: '198.51.100.9',
     });
     expect(absent.db.updates.filter(({ set }) => 'ip4' in set || 'ip6' in set)).toHaveLength(0);
+  });
 
-    const junk = harness({ rows: [hostRow({ ip4: '198.51.100.9' })] });
-    await expect(
-      junk.svc.authenticate(makeReq({ key: KEY, ip: 'not-an-ip' })),
-    ).resolves.toMatchObject({ ip4: '198.51.100.9' });
-    expect(junk.db.updates.filter(({ set }) => 'ip4' in set || 'ip6' in set)).toHaveLength(0);
+  it('refuses a client address that is not an IP address, bound or not', async () => {
+    // Letting it through switched the binding off whenever a proxy wrote one.
+    for (const ip4 of ['198.51.100.9', null]) {
+      const junk = harness({ rows: [hostRow({ ip4 })] });
+      await expect(junk.svc.authenticate(makeReq({ key: KEY, ip: '203.0.113.9:51234' }))).rejects.toMatchObject({
+        code: 'ip_mismatch',
+      });
+      expect(junk.db.updates.filter(({ set }) => 'ip4' in set || 'ip6' in set)).toHaveLength(0);
+    }
   });
 });
 

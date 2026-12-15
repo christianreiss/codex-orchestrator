@@ -126,6 +126,19 @@ describe('fresh-install setup contract', () => {
     expect(install).toContain('fetch_url "$API_LOCAL/admin/setup/status" 1)');
   });
 
+  it('has doctor name an untrusted proxy, from the env file and from the API log', () => {
+    const doctor = install.slice(install.indexOf('cmd_doctor() {'), install.indexOf('cmd_print_env() {'));
+    expect(doctor).toContain('(( ! USE_CADDY )) && [[ "$(env_get TRUST_X_FORWARDED || true)" != 1');
+    expect(doctor).toContain('remedy_for forwarded_headers');
+    expect(install).toMatch(/forwarded_headers\) printf '[^']*--proxy-cidrs/);
+    // The two log lines doctor looks for are the ones the API writes.
+    const plugin = readFileSync(resolve(root, 'api/src/http/plugins/client-ip.ts'), 'utf8');
+    for (const line of ['Forwarded headers arrive from a peer that TRUSTED_PROXY_CIDRS does not list', 'X-Forwarded-For entry that is not an IP address']) {
+      expect(doctor).toContain(line);
+      expect(plugin).toContain(line);
+    }
+  });
+
   it('resets an owner password offline, never over HTTP, and always restarts what it stopped', () => {
     const body = install.slice(install.indexOf('cmd_reset_owner_password() {'), install.indexOf('\nmain() {'));
     expect(install).toContain('reset-owner-password) cmd_reset_owner_password ;;');

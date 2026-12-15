@@ -8,6 +8,12 @@ import { ApiError } from '../http/errors.js';
  * Every limit belongs to one address, so nobody can lock an operator out from
  * elsewhere. Failures against one account from all addresses together only
  * lower what each single address may still try on that account.
+ *
+ * That holds only while addresses tell clients apart. A request whose
+ * forwarded headers were ignored comes from a proxy every client shares
+ * (`req.forwardedIgnored`), and a limit on that address would lock every
+ * operator out at once. Such a request skips the two address-wide limits and
+ * keeps the one per address and account.
  */
 export const REQUESTS_PER_ADDRESS = 60;
 export const REQUEST_WINDOW_MS = 60_000;
@@ -35,8 +41,9 @@ export class AdminAuthThrottle {
 
   constructor(private readonly now: () => number = Date.now) {}
 
-  /** Counts any request to these routes. */
-  request(address: string | null): Refusal | null {
+  /** Counts any request to these routes. A shared address is not counted. */
+  request(address: string | null, shared = false): Refusal | null {
+    if (shared) return null;
     const key = `request|${network(address)}`;
     return this.add(key, REQUEST_WINDOW_MS) > REQUESTS_PER_ADDRESS ? this.refuse([key], key) : null;
   }
@@ -45,22 +52,22 @@ export class AdminAuthThrottle {
    * Counts an attempt before it is checked, so parallel guesses cannot pass
    * together. `succeeded` takes it back.
    */
-  attempt(address: string | null, username: string | null): Refusal | null {
-    const keys = failureKeys(address, username);
+  attempt(address: string | null, username: string | null, shared = false): Refusal | null {
+    const keys = failureKeys(address, username, shared);
     const underAttack = keys.user !== null && this.count(keys.user) >= FAILURES_PER_USER;
     const allowed = underAttack ? FAILURES_PER_ADDRESS_UNDER_ATTACK : FAILURES_PER_ADDRESS_AND_USER;
     const full: string[] = [];
-    if (this.count(keys.address) >= FAILURES_PER_ADDRESS) full.push(keys.address);
+    if (keys.address !== null && this.count(keys.address) >= FAILURES_PER_ADDRESS) full.push(keys.address);
     if (keys.pair !== null && this.count(keys.pair) >= allowed) full.push(keys.pair);
-    if (full.length > 0) return this.refuse(full, keys.pair ?? keys.address);
+    if (full.length > 0) return this.refuse(full, keys.pair ?? keys.address ?? 'unknown');
     for (const key of [keys.address, keys.pair, keys.user]) if (key) this.add(key, FAILURE_WINDOW_MS);
     return null;
   }
 
   /** A sign-in clears what this address failed on the account before it. */
-  succeeded(address: string | null, username: string | null): void {
-    const keys = failureKeys(address, username);
-    this.takeBack(keys.address, 1);
+  succeeded(address: string | null, username: string | null, shared = false): void {
+    const keys = failureKeys(address, username, shared);
+    if (keys.address !== null) this.takeBack(keys.address, 1);
     if (keys.pair === null || keys.user === null) return;
     this.takeBack(keys.user, this.count(keys.pair));
     this.windows.delete(keys.pair);
@@ -110,11 +117,11 @@ export class AdminAuthThrottle {
   }
 }
 
-function failureKeys(address: string | null, username: string | null) {
+function failureKeys(address: string | null, username: string | null, shared: boolean) {
   const from = network(address);
   const user = username?.trim().toLowerCase().slice(0, 255) || null;
   return {
-    address: `failure|${from}`,
+    address: shared ? null : `failure|${from}`,
     pair: user === null ? null : `failure|${from}|${user}`,
     user: user === null ? null : `user|${user}`,
   };

@@ -62,16 +62,16 @@ export async function registerAdminAuthRoutes(
   };
   /** Pre-authentication routes: caps the requests of one address. */
   const limitRequests = async (req: FastifyRequest): Promise<void> => {
-    const refusal = throttle.request(clientIp(req));
+    const refusal = throttle.request(clientIp(req), req.forwardedIgnored);
     if (refusal) refuse(req, null, refusal);
   };
   /** Runs one attempt to prove an identity: limited, and logged when it fails. */
   const attempt = async <T>(req: FastifyRequest, username: string | null, run: () => Promise<T>): Promise<T> => {
-    const refusal = throttle.attempt(clientIp(req), username);
+    const refusal = throttle.attempt(clientIp(req), username, req.forwardedIgnored);
     if (refusal) refuse(req, username, refusal);
     try {
       const result = await run();
-      throttle.succeeded(clientIp(req), username);
+      throttle.succeeded(clientIp(req), username, req.forwardedIgnored);
       return result;
     } catch (error) {
       if (error instanceof ApiError && error.status < 500 && error.status !== 422) reportFailure(req, username, error);
