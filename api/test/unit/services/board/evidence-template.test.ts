@@ -34,6 +34,8 @@ function evidenceBoard() {
 
 type Seed = ReturnType<typeof evidenceBoard>;
 type CardSeed = ReturnType<typeof card>;
+/** The id and cycle the evidence lookups read. */
+const version = (subject: CardSeed) => ({ id: subject.id, cycle: subject.cycle as number });
 
 let evidenceSeconds = 0;
 /** An evidence row of the card's cycle (or the given one). */
@@ -137,7 +139,7 @@ describe('every rule with each missing requirement', () => {
   it('verification: the newest check per kind decides, failed blocks, not_applicable needs a reason', () => {
     const seed = evidenceBoard();
     const subject = ready(seed, 'in_progress');
-    const state = (rows: unknown[]) => verificationState(snapshot({ boardEvidence: rows }), subject);
+    const state = (rows: unknown[]) => verificationState(snapshot({ boardEvidence: rows }), version(subject));
     const failed = passedCheck(subject, { result: 'failed' });
     expect(state([failed])).toMatchObject({ ok: false, problem: expect.stringContaining('automated') });
     expect(state([failed, passedCheck(subject)]).ok).toBe(true);
@@ -385,18 +387,23 @@ describe('evidence of the current version', () => {
     const release = ev(first, 'release', { basis: 'confirmed', version: '1' });
     const rows = [release, ev(first, 'acceptance', { basis: 'customer', releaseId: release.id }), ev(first, 'qa', { result: 'passed' })];
     const view = snapshot({ boardEvidence: rows });
-    expect([currentRelease(view, first)?.id, currentAcceptance(view, first)?.releaseId, currentQa(view, first)?.result]).toEqual([release.id, release.id, 'passed']);
-    const second = { ...first, cycle: 2 };
+    expect([currentRelease(view, version(first))?.id, currentAcceptance(view, version(first))?.releaseId, currentQa(view, version(first))?.result]).toEqual([
+      release.id,
+      release.id,
+      'passed',
+    ]);
+    const second = { id: first.id, cycle: 2 };
     expect([currentRelease(view, second), currentAcceptance(view, second), currentQa(view, second)]).toEqual([null, null, null]);
   });
 
   it('exposes the rules as data: lanes, transitions with roles and requirements, the correction and the notes', () => {
     const seed = evidenceBoard();
-    const rules = evidenceTemplate.rules(seed.columns as never) as Record<string, any>;
+    type Listed = { key: string; rule: string; from: string[]; to: string; roles: string[]; requires: string[] };
+    const rules = evidenceTemplate.rules(seed.columns as never) as { lanes: Listed[]; transitions: Listed[]; requirements: Record<string, string>; notes: string[] };
     expect(rules).toMatchObject({ template: 'evidence', enforce_rules: true });
-    expect(rules.lanes.map((lane: { key: string }) => lane.key)).toEqual([...EVIDENCE_LANES]);
-    expect(rules.transitions.find((rule: { rule: string }) => rule.rule === 'accept')).toMatchObject({ roles: ['manage', 'agent', 'participate'], requires: ['current_release'] });
-    expect(rules.transitions.find((rule: { rule: string }) => rule.rule === 'restore')).toMatchObject({ from: ['archive'], to: 'restore' });
+    expect(rules.lanes.map((lane) => lane.key)).toEqual([...EVIDENCE_LANES]);
+    expect(rules.transitions.find((rule) => rule.rule === 'accept')).toMatchObject({ roles: ['manage', 'agent', 'participate'], requires: ['current_release'] });
+    expect(rules.transitions.find((rule) => rule.rule === 'restore')).toMatchObject({ from: ['archive'], to: 'restore' });
     expect(Object.keys(rules.requirements).sort()).toEqual(['current_acceptance', 'current_release', 'goal', 'problem', 'qa_passed', 'solution', 'type', 'verification']);
     expect(rules.notes.join(' ')).toMatch(/commit or a merge is no proof of production/);
     expect(rules.notes.join(' ')).toMatch(/never moves a card/);
