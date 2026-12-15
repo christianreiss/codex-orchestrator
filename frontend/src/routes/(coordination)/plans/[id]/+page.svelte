@@ -133,7 +133,7 @@
 
     {#if lost || asked}
       <section aria-labelledby="plan-needs" class="space-y-3" data-testid="plan-needs-you">
-        <h2 id="plan-needs" class="flex items-center gap-1.5 text-h2 text-warning-muted-foreground"><WarningIcon class="h-4 w-4" aria-hidden="true" />Needs you{#if asked} · {asked}{/if}</h2>
+        <h2 id="plan-needs" class="flex items-center gap-1.5 text-h2 text-warning-muted-foreground"><WarningIcon class="h-4 w-4" aria-hidden="true" />Needs you{#if asked}{" · "}{asked}{/if}</h2>
         {#if lost}<PlanVerdict coordinator={plan.coordinator} canAssign={auth.can("plans.manage")} onAssign={() => (assignOpen = true)} />{/if}
         <PlanDecisions part="asked" planId={plan.plan.id} {project} decisions={plan.decisions} {me} canReview={auth.can("plans.review")} canAnswer={auth.can("projects.participate")} />
       </section>

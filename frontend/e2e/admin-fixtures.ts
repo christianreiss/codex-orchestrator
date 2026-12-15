@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import { CAPABILITIES } from "../src/lib/auth/capabilities";
 import { boardFixture } from "./board-fixture";
+import { planFixture } from "./plan-fixtures";
 
 export const user = {
   id: 1,
@@ -217,6 +218,8 @@ function workingDelivery() {
 export function fixture(pathname: string): Record<string, unknown> {
   const workflow = workflowFixture(pathname);
   if (workflow) return workflow;
+  const plans = planFixture(pathname);
+  if (plans) return plans;
   if (pathname === "/admin/manual/manifest") return manualManifest() as unknown as Record<string, unknown>;
   if (pathname.startsWith("/admin/manual/article/")) {
     const slug = pathname.split("/").at(-1)!;

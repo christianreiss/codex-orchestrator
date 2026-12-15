@@ -172,6 +172,14 @@
     "path": "/admin/workflows/runs/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
   },
   {
+    "source": "src/routes/(coordination)/plans/+page.svelte",
+    "path": "/admin/plans"
+  },
+  {
+    "source": "src/routes/(coordination)/plans/[id]/+page.svelte",
+    "path": "/admin/plans/11111111-1111-4111-8111-111111111111"
+  },
+  {
     "source": "src/routes/(access)/external-clients/+page.svelte",
     "path": "/admin/external-clients"
   },
