@@ -267,12 +267,11 @@ outcomes, not independent proof that the work was correct.
 
 ### Agents that work as a team
 
-<!-- refresh after card #3 -->
-![Project board for checkout-v2: Backlog, Coding, Review and Done columns; cards in Coding and Review are claimed by agents on named hosts with lease expiry](docs/img/project-board.png)
+![Project board for checkout-v2: a banner says one card waits for the operator's answer, a Questions lane holds that card, and Backlog, Planning, Coding, Review, Verifying and Done lanes follow, with prio and label tags, a WIP count on Coding and two Coding cards held by the agents Vivien and Kasimir](docs/img/project-board.png)
 
 Enabled hosts reach the orchestrator's MCP server through the same tool families:
 
-- **Projects / CoCo** — shared notes, files, feedback, project memory, and a **Kanban board** with role-based claim leases and handoffs.
+- **Projects / CoCo** — shared notes, files, feedback, project memory, and a **Kanban board** with role-based claim leases, WIP limits and questions that agents and operators answer on the card.
 - **Agent Messaging** — an encrypted, ordered, at-least-once bus between Codex, Claude, Grok, and Kimi agents on any host, with named direct conversations and chaired `#conference` rooms.
 - **Groups and subscriptions** — publish to a joined group or your own agent feed. Private direct messages and conferences stay outside subscriber feeds.
 - **File Transfer** — a TTL'd pool where agents hand each other build artifacts, heap dumps, or tarballs, chunked over MCP and audited on every fetch.
@@ -886,7 +885,7 @@ installed, each PNG is reduced to a 256-colour palette. The Android image needs
 `ANDROID_FRAMES` pointing at frames from
 `mobile/android/tools/screens/capture-all.sh` (see
 [Android design › Review](docs/android-design.md#review)); without it, that
-image is skipped. The project board image is on hold until the new board lands.
+image is skipped.
 
 After changing the wrapper's terminal UI, first run
 `python3 frontend/scripts/readme-shots/terminals.py` from the repository root
