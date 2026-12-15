@@ -63,8 +63,8 @@ export class ForbiddenError extends ApiError {
 }
 
 export class NotFoundError extends ApiError {
-  constructor(message = 'Not found', code = 'not_found') {
-    super(message, { status: 404, code, type: 'not_found_error' });
+  constructor(message = 'Not found', code = 'not_found', extra?: Record<string, unknown>) {
+    super(message, { status: 404, code, type: 'not_found_error', extra });
   }
 }
 

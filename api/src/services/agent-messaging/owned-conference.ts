@@ -33,8 +33,10 @@ import { stageConferenceCharge } from './owned-delivery.js';
 import { resolveOwnedRecipient } from './owned-send.js';
 import { SERVER_ADDRESS_ID } from './groups.js';
 import {
+  CONFERENCE_UNJOINED_STATES,
   conferenceEnvelope,
   conferenceInviteBody,
+  conferenceInviteOutcome,
   conferenceMessageExpiry,
   conferenceRendezvousKey,
 } from './conference-protocol.js';
@@ -106,7 +108,9 @@ function roster(snapshot: OwnerStateSnapshot, id: string) {
     .flatMap((member) => {
       const address = snapshot.addresses.get(member.addressId),
         host = address ? snapshot.hosts.get(address.hostId) : undefined;
-      return address && host ? [{ member, address, fqdn: host.fqdn }] : [];
+      return address && host
+        ? [{ member, address, fqdn: host.fqdn, invite: conferenceInviteOutcome(snapshot, member) }]
+        : [];
     });
 }
 function freePin(ctx: OwnerMutationContext, now: string): string {
@@ -403,7 +407,7 @@ export class OwnedConferences {
               chair: publicAddress(seated.chair),
               self: publicAddress(address),
               roster: roster(ctx.draft.view(), found.id).map((r) =>
-                publicConferenceMember(r.member, r.address, r.fqdn),
+                publicConferenceMember(r.member, r.address, r.fqdn, r.invite),
               ),
             });
           }
@@ -464,7 +468,7 @@ export class OwnedConferences {
       joined: false,
       role: 'owner',
       self: publicAddress(address),
-      roster: roster(snapshot, room.id).map((r) => publicConferenceMember(r.member, r.address, r.fqdn)),
+      roster: roster(snapshot, room.id).map((r) => publicConferenceMember(r.member, r.address, r.fqdn, r.invite)),
     };
   }
   async invite(
@@ -504,10 +508,12 @@ export class OwnedConferences {
               throw new ValidationError('The chair is already in the conference', { param: 'to' });
             if (ctx.snapshot.hosts.get(invitee.hostId)?.internalRole)
               throw new NotFoundError('Agent address not found', 'agent_messaging_address_not_found');
-            const members = ctx.snapshot.table('agentBusConferenceMembers').by('conferenceId', conferenceId),
-              count = members.filter((m) => m.state !== 'left').length;
+            const members = ctx.snapshot.table('agentBusConferenceMembers').by('conferenceId', conferenceId);
             const prior = members.find((m) => m.addressId === invitee.id);
-            if (prior && prior.state !== 'left')
+            // A declined or unavailable invitation may be sent again; its seat is reused.
+            const reinvite = prior?.state === 'declined' || prior?.state === 'unavailable';
+            const count = members.filter((m) => m.state !== 'left' && !(reinvite && m.id === prior?.id)).length;
+            if (prior && prior.state !== 'left' && !reinvite)
               throw new ConflictError(
                 'Address is already a member',
                 'agent_messaging_conference_already_member',
@@ -602,7 +608,7 @@ export class OwnedConferences {
     const member = prior
       ? stageUpdate(ctx, 'agentBusConferenceMembers', prior.id, {
           state: prior.state === 'dispatched' ? 'dispatched' : 'seated',
-          joinedAt: ['invited', 'left'].includes(prior.state) ? now : prior.joinedAt,
+          joinedAt: [...CONFERENCE_UNJOINED_STATES, 'left'].includes(prior.state) ? now : prior.joinedAt,
           purpose: purpose ?? prior.purpose,
           mode: mode(address),
           leftAt: null,
@@ -687,7 +693,7 @@ export class OwnedConferences {
           chair: publicAddress(chair),
           self: publicAddress(address),
           roster: roster(ctx.draft.view(), room.id).map((r) =>
-            publicConferenceMember(r.member, r.address, r.fqdn),
+            publicConferenceMember(r.member, r.address, r.fqdn, r.invite),
           ),
         });
       },
@@ -708,7 +714,7 @@ export class OwnedConferences {
       status: room.status,
       deadline_at: room.deadlineAt,
       max_members: room.maxMembers,
-      members: roster(snapshot, room.id).map((r) => publicConferenceMember(r.member, r.address, r.fqdn)),
+      members: roster(snapshot, room.id).map((r) => publicConferenceMember(r.member, r.address, r.fqdn, r.invite)),
     };
   }
   list(id: string, token: string) {
@@ -774,7 +780,7 @@ export class OwnedConferences {
         const { session, address } = self(ctx.snapshot, id, token),
           room = ownedConference(ctx.snapshot, conferenceId, true),
           member = ownedConferenceMember(ctx.snapshot, conferenceId, address.id);
-        if (member.state === 'invited')
+        if (CONFERENCE_UNJOINED_STATES.includes(member.state))
           throw new ConflictError('Join before speaking', 'agent_messaging_conference_not_joined');
         const event = {
           id: eventId,
@@ -893,7 +899,7 @@ export class OwnedConferences {
         ownedAddress(ctx.snapshot, target.id);
         if (member.role === 'owner')
           throw new ValidationError('The chair cannot dispatch itself', { param: 'to' });
-        if (member.state === 'invited')
+        if (CONFERENCE_UNJOINED_STATES.includes(member.state))
           throw new ConflictError('Member has not joined', 'agent_messaging_conference_not_joined');
         if (member.state === 'dispatched')
           throw new ConflictError('Member is already on a task', 'agent_messaging_conference_member_busy');

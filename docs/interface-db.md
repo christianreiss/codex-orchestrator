@@ -289,7 +289,10 @@ RFC3339 strings. Migration is idempotent and the baseline/Drizzle mirror match i
 
 Conference-member `joined_at` is nullable (migration 0047). An invitation reserves
 a seat as `state=invited` with `joined_at=null`; explicit join sets the timestamp
-and changes the state to `seated`.
+and changes the state to `seated`. An invitation that settled without a join
+becomes `declined` (the invitee's relay answered the INVITE) or `unavailable`
+(the INVITE went dead or ambiguous); both keep the seat and `joined_at=null`
+like `invited`, and need no new column.
 
 ### Agent Messaging presence feedback (migration 0048)
 

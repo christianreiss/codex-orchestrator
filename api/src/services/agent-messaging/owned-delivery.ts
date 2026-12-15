@@ -1,5 +1,5 @@
 import { persistAuditLog } from '../audit-log.js';
-import { ownedConferenceAdmissionOpen } from './conference-protocol.js';
+import { ownedConferenceAdmissionOpen, stageConferenceInviteOutcome } from './conference-protocol.js';
 import { randomUUID } from 'node:crypto';
 import { and, eq, ne } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
@@ -781,6 +781,7 @@ export async function acknowledgeOwnedDelivery(
         stageConferenceSettlement(ctx, message.id, now);
       }
       const changed = stageUpdate(ctx, 'agentBusMessages', id, patch);
+      stageConferenceInviteOutcome(ctx, changed, now, relayGeneration !== null && changed.status === 'completed');
       if (input.outcome === 'completed') stageDigestPresented(ctx, message, now);
       if (late && input.outcome === 'completed') stageLateScheduleRun(ctx, message, now);
       // A binding that moved on belongs to a later lifecycle: this report does not set its native session.

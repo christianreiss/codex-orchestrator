@@ -32,7 +32,7 @@ import {
 } from './owned-delivery.js';
 import { isImmediateInformation } from './smart-queue.js';
 import { prepareOwnedPresentations } from './owned-presentations.js';
-import { ownedConferenceAdmissionOpen } from './conference-protocol.js';
+import { ownedConferenceAdmissionOpen, stageConferenceInviteOutcome } from './conference-protocol.js';
 import { isInFlightMessage, isWorkMessage } from './held-work.js';
 
 export interface OwnedClaimOptions {
@@ -471,12 +471,13 @@ export async function claimOwnedDelivery(
             !candidate.workKind &&
             (!target.lastUpstreamSessionId || target.continuity !== 'native')
           ) {
-            stageUpdate(ctx, 'agentBusMessages', candidate.id, {
+            const dead = stageUpdate(ctx, 'agentBusMessages', candidate.id, {
               status: 'dead',
               deadAt: now,
               lastErrorCode: 'native_transcript_missing',
               updatedAt: now,
             });
+            stageConferenceInviteOutcome(ctx, dead, now, false);
             continue;
           }
           if (!options.skipReceiveCapable && ownedFreshStartAllowed(snapshot, candidate)) {

@@ -103,6 +103,7 @@ export function publicConferenceMember(
   member: AgentBusConferenceMember,
   address: AgentBusAddress,
   fqdn: string | null,
+  invite: Record<string, unknown> | null = null,
 ): Record<string, unknown> {
   return {
     address: address.address,
@@ -122,6 +123,8 @@ export function publicConferenceMember(
     dispatch_deadline_at: member.dispatchDeadlineAt,
     last_report_at: member.lastReportAt,
     joined_at: member.joinedAt,
+    // Only a declined or unavailable invitation: the INVITE and how it settled.
+    ...(invite ? { invite } : {}),
   };
 }
 
