@@ -457,7 +457,7 @@ export const DEFAULT_INVALIDATIONS: WsInvalidationMap = {
     ["hosts", "insecure"],
   ],
   "insecure.domain.revoked": [["hosts"], ["hosts", "insecure"]],
-  // Plans (card #2): one plan's detail, and list membership.
+  // Plans (card #2): the detail of one plan, and list membership.
   "plan.changed": [["plans"], ["plan"]],
   "plans.changed": [["plans"]],
 };

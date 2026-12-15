@@ -262,7 +262,7 @@ function openComplaint(work: PlanWork, plan: PlanHead, step: StepRow, actor: Pla
 export function reviewStep(work: PlanWork, caller: PlanCaller, args: z.infer<typeof planReviewInput>, deps: PlanDeps) {
   const plan = loadOpenPlan(work, args.plan);
   const step = loadStep(work, plan, args.step);
-  const role = resolveToken(work, plan, caller, args);
+  const role = resolveToken(work, plan, caller, args, { review: true });
   if (role.kind === 'claim') throw planErrors.tokenInvalid('A claim token cannot review.');
   if (role.kind === 'handoff') requireStepToken(role, step, ['review']);
   assertRevision(`Step ${step.stepKey}`, args.expected_revision, step, stepCurrent(step));
@@ -300,7 +300,8 @@ export function complaintCommand(work: PlanWork, caller: PlanCaller, args: z.inf
     if (!args.step) throw planErrors.validation('open needs step', 'step');
     if (!args.text) throw planErrors.validation('open needs text', 'text');
     const step = loadStep(work, plan, args.step);
-    if (role.kind !== 'coordinator') requireStepToken(role, step, ['review']);
+    // Reviewers raise complaints through plan_review {verdict: reject, complaints}.
+    requireCoordinator(role);
     const mode = args.mode ?? 'reopen';
     const key = openComplaint(work, plan, step, actor, args.text, args.complaint_key);
     const complaint = work.byPlan('planComplaints', plan.id).find((row) => row.complaintKey === key)!;
@@ -349,7 +350,7 @@ export function checkCommand(work: PlanWork, caller: PlanCaller, args: z.infer<t
   const plan = loadOpenPlan(work, args.plan);
   const step = loadStep(work, plan, args.step);
   const role = resolveToken(work, plan, caller, args);
-  requireStepToken(role, step, ['work', 'review']);
+  requireStepToken(role, step, ['work']);
   const actor = actorFor(caller, role);
   const id = randomUUID();
   work.cold('planChecks', {

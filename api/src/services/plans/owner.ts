@@ -118,9 +118,14 @@ export function commandPayload(args: Record<string, unknown>): Json {
   return JSON.parse(JSON.stringify(payload)) as Json;
 }
 
-/** Results never show a token to a dry run: nothing was stored under it. */
+/** A dry run shows no token, not even inside a brief: nothing was stored under it. */
 function withoutTokens(result: Record<string, unknown>): Record<string, unknown> {
-  const out = { ...result };
+  let text = JSON.stringify(result);
+  for (const field of TOKEN_FIELDS) {
+    const value = result[field];
+    if (typeof value === 'string' && value) text = text.split(value).join('<dry-run>');
+  }
+  const out = JSON.parse(text) as Record<string, unknown>;
   for (const field of TOKEN_FIELDS) if (field in out) out[field] = null;
   return out;
 }
@@ -162,7 +167,8 @@ export async function runPlanCommand<T extends Record<string, unknown>>(options:
     authorize: (snapshot) => caller.revalidate(snapshot),
     async prepare(context) {
       seen = context.revision;
-      const result = await options.prepare(new PlanWork(context, nowIso(), false));
+      // The receipt stores canonical JSON; a round trip drops undefined fields instead of refusing them.
+      const result = JSON.parse(JSON.stringify(await options.prepare(new PlanWork(context, nowIso(), false)))) as T;
       return { ...result, command_revision: { epoch: context.revision.epoch, sequence: String(context.revision.sequence) } } as unknown as Json;
     },
   })) as Record<string, unknown>;
@@ -185,8 +191,12 @@ export type TokenRole =
   | { kind: 'handoff'; ref: TokenRef; handoff: HandoffRow; step: StepRow }
   | { kind: 'claim'; ref: TokenRef; step: StepRow };
 
-/** Resolve whichever single token the caller presented against the plan's current state. */
-export function resolveToken(work: PlanWork, plan: PlanHead, caller: PlanCaller, input: TokenInput): TokenRole {
+/**
+ * Resolve whichever single token the caller presented against the plan's
+ * current state. A review hand-off token may only review its step (D5), so
+ * every other operation refuses it unless `review` is set.
+ */
+export function resolveToken(work: PlanWork, plan: PlanHead, caller: PlanCaller, input: TokenInput, options: { review?: boolean } = {}): TokenRole {
   const given = TOKEN_FIELDS.filter((field) => input[field]);
   if (given.length === 0) throw planErrors.tokenRequired('a coordinator, hand-off or claim token');
   if (given.length > 1) throw planErrors.validation('Present exactly one token', given.join(','));
@@ -200,6 +210,7 @@ export function resolveToken(work: PlanWork, plan: PlanHead, caller: PlanCaller,
     const handoff = work.byPlan('planHandoffs', plan.id).find((row) => row.tokenHash === hash);
     if (!handoff || handoff.state !== 'active')
       throw planErrors.tokenInvalid(handoff ? `The hand-off token is ${handoff.state}.` : 'The hand-off token is not valid for this plan.');
+    if (handoff.purpose === 'review' && !options.review) throw planErrors.tokenInvalid('A review hand-off token may only call plan_review for its step.');
     const step = work.get('planSteps', handoff.stepId)!;
     return { kind: 'handoff', handoff, step, ref: { kind: 'handoff', id: handoff.id, label: handoff.label, purpose: handoff.purpose as 'work' | 'review', step_id: handoff.stepId } };
   }

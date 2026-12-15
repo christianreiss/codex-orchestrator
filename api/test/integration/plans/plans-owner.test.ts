@@ -288,6 +288,25 @@ describe.skipIf(!config)('plans on the control-plane owner (MySQL)', { timeout: 
     await rejects(plans.journal({ request_id: rid(), plan: ack.slug, text: 'late', coordinator_token: token }, as(coordinator)), 'plan_state_invalid');
   });
 
+  it('limits a review hand-off to plan_review and shows no token to a dry run', async () => {
+    const coordinator = agent();
+    const ack = await create(coordinator, { slug: `reviewer-${randomUUID().slice(0, 8)}` });
+    const token = ack.coordinator_token as string;
+    const preview = (await plans.step({ request_id: rid(), plan: ack.slug, step: 'P1', action: 'handoff', label: 'p1', dry_run: true, coordinator_token: token }, as(coordinator))) as Result;
+    expect(preview).toMatchObject({ dry_run: true, handoff_token: null });
+    expect(preview.brief).toContain('token=<dry-run>');
+    const work = (await plans.step({ request_id: rid(), plan: ack.slug, step: 'P1', action: 'handoff', label: 'p1', coordinator_token: token }, as(coordinator))) as Result;
+    const submitted = (await plans.step({ request_id: rid(), plan: ack.slug, step: 'P1', action: 'update', expected_revision: work.object_revision, status: 'review', result: { summary: 'r', shas: ['abcdef0'] }, handoff_token: work.handoff_token }, as(coordinator))) as Result;
+    const review = (await plans.step({ request_id: rid(), plan: ack.slug, step: 'P1', action: 'handoff', purpose: 'review', label: 'p1-review', coordinator_token: token }, as(coordinator))) as Result;
+    const reviewer = { handoff_token: review.handoff_token as string };
+    await rejects(plans.journal({ request_id: rid(), plan: ack.slug, text: 'x', ...reviewer }, as(coordinator)), 'plan_token_invalid');
+    await rejects(plans.check({ request_id: rid(), plan: ack.slug, step: 'P1', name: 'n', outcome: 'pass', ran_at: 'now', ...reviewer }, as(coordinator)), 'plan_token_invalid');
+    await rejects(plans.ledger({ request_id: rid(), plan: ack.slug, action: 'add', kind: 'dir', locator: '/x', purpose: 'p', ...reviewer }, as(coordinator)), 'plan_token_invalid');
+    const rejected = (await plans.review({ request_id: rid(), plan: ack.slug, step: 'P1', expected_revision: submitted.object_revision, verdict: 'reject', evidence: 'no test', complaints: [{ text: 'add a test' }], ...reviewer }, as(coordinator))) as Result;
+    expect(rejected).toMatchObject({ status: 'reopened', independence: 'declared', complaints: ['C-1'] });
+    expect(snapshot().table('planHandoffs').by('planId', ack.plan_id).map((row) => [row.purpose, row.state]).sort()).toEqual([['review', 'reported'], ['work', 'reported']]);
+  });
+
   it('shows the verbatim order only to participants (D18)', async () => {
     const coordinator = agent();
     const requester = agent();
