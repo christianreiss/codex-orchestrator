@@ -35,7 +35,8 @@ describe("account status", () => {
     assert.equal(accountStatus(account({ id: 3, state: "paused" }), true).tone, "neutral");
     assert.equal(accountStatus(account({ id: 4 }), false).label, "Engine off");
     assert.equal(accountStatus(account({ id: 5, state: "removing" }), true).label, "Removing");
-    assert.deepEqual([accountStatus(account({ id: 6 }), true).label, accountStatus(account({ id: 6 }), true).tone], ["Sign-in OK", "success"]);
+    // The normal state is plain words: no success colour (contract sign_in.ok, C1).
+    assert.deepEqual([accountStatus(account({ id: 6 }), true).label, accountStatus(account({ id: 6 }), true).tone], ["Sign-in OK", "neutral"]);
     assert.equal(accountStatus(account({ id: 7, verification_state: "pending" }), true).label, "Not verified yet");
   });
   it("reads a host-reported login rejection as Sign-in needed, naming the host and the account to use", () => {
@@ -468,7 +469,7 @@ describe("two-part row status", () => {
   const proven = { login_health: "ok" as const, proven: true };
   it("reads OK alone for an idle proven login and OK · Active with sessions", () => {
     const idle = rowStatus(account({ id: 1, ...proven }), true, hosts, false, now);
-    assert.deepEqual([idle.login.label, idle.login.tone, idle.usage], ["OK", "success", null]);
+    assert.deepEqual([idle.login.label, idle.login.tone, idle.usage], ["OK", "neutral", null]);
     const busy = rowStatus(account({ id: 2, ...proven, sessions: [session("s1", 3), session("s2", 4), session("s3", 0)] }), true, hosts, false, now);
     assert.deepEqual([busy.login.label, busy.usage?.label, busy.sessions], ["OK", "Active", 3]);
     assert.match(busy.usage!.detail, /3 sessions on a\.example, b\.example and the server \(runner task\)/);
@@ -580,7 +581,9 @@ describe("Sign-in in use (operator report 2026-11-30)", () => {
     const a = unchecked({ id: 1, label: "Private", proof_gap: "access_expired", access_expires_at: at(-3 * 1440), ...checked(-3 * 1440 - 60), renewal: { state: "failed", due_at: at(-3 * 1440 + 10), failure: { code: "unverifiable", at: at(-3 * 1440 + 11), reason: null, attempts: 1 } } });
     const status = accountStatus(a, true, false, now);
     assert.deepEqual([status.tone, status.label], ["warning", "Sign-in not checked"]);
-    assert.match(status.detail, /^The server could not renew it: it cannot send this sign-in's refresh token again\. Its access token expired 3 days ago, so it is not used as a switch target until a check proves it\. A host that uses it renews it; if the provider refuses, it shows Sign-in needed\. Verify in its actions proves it now\.$/);
+    assert.match(status.detail, /^The server could not renew it: it cannot send this sign-in's refresh token again\. Its access token expired 3 days ago, so it is not used as a switch target until a check proves it\. A host that uses it renews it; if the provider refuses, it shows Sign-in needed\. Sign in again as Private, or let a host that uses it upload a renewed sign-in\.$/);
+    // Verify would run the same renewal and meet the same fence: it is not offered.
+    assert.doesNotMatch(status.detail, /Verify/);
     assert.equal(loginUnchecked(a, now), true);
     // Without a renewal (a single account: a host renews it when it uses it) nothing failed: neutral.
     const single = { ...a, renewal: null };
@@ -813,12 +816,15 @@ describe("planned renewal (operator report 2026-12-15, account Buffies)", () => 
     assert.equal(accountStatus(serverOverdue, true, false, now).label, "Renewal pending");
   });
 
-  it("failed: today's warning with its action", () => {
+  it("failed: today's warning with its action (Verify only where a retry can help)", () => {
     const status = accountStatus(failed, true, false, now);
     assert.deepEqual([status.label, status.tone], ["Sign-in not checked", "warning"]);
     assert.match(status.detail, /^The server could not renew it: the provider rejected the sign-in\. /);
-    assert.match(status.detail, /Verify in its actions proves it now\.$/);
+    assert.match(status.detail, /Sign in again as Buffies, or let a host that uses it upload a renewed sign-in\.$/);
     assert.equal(loginUnchecked(failed, now), true);
+    // An unreachable runner: Verify retries the renewal.
+    const outage = buffies({ state: "failed", due_at: dueAt, failure: { code: "runner_unavailable", at: at(20), reason: null, attempts: 3 } });
+    assert.match(accountStatus(outage, true, false, now).detail, /^The server could not renew it: the credential check could not run, 3 times in a row\. .*Verify in its actions proves it now\.$/);
   });
 
   it("counts: scheduled and overdue are in no count, a failed one is (Accounts tab, Overview)", () => {

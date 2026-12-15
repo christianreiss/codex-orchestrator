@@ -290,5 +290,7 @@ describe('account card status (D-10, refined 2026-12-15)', () => {
     expect(accountCardStatus(row({ login_health: 'pending', verification_state: 'pending', proof_gap: 'not_verified' }), NOW)?.tone).toBe('neutral');
     expect(accountCardStatus(row({ login_health: 'rejected', proof_gap: 'login_required' }), NOW)).toEqual({ label: 'Sign-in needed', tone: 'danger' });
     expect(accountCardStatus(row({ state: 'paused', proof_gap: 'access_expired' }), NOW)).toEqual({ label: 'Paused', tone: 'neutral' });
+    // An OK sign-in is plain words, no success colour (contract sign_in.ok).
+    expect(accountCardStatus(row({ login_health: 'ok', proven: true, proof_gap: null, access_expires_at: at(600) }), NOW)).toEqual({ label: 'Sign-in OK', tone: 'neutral' });
   });
 });

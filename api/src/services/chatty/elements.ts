@@ -522,7 +522,7 @@ async function hostCard(c: ToolContext, value: string): Promise<CardData | null>
 }
 
 const LOGIN_STATUS: Record<string, { label: string; tone: CardTone }> = {
-  ok: { label: 'Sign-in OK', tone: 'success' },
+  ok: { label: 'Sign-in OK', tone: 'neutral' },
   unchecked: { label: 'Sign-in not checked', tone: 'warning' },
   in_use: { label: 'Sign-in in use', tone: 'neutral' },
   pending: { label: 'Sign-in not checked', tone: 'warning' },

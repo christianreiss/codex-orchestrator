@@ -116,8 +116,15 @@ describe('attempt record', () => {
     expect(read()).toMatchObject({ payload_id: 41, code: 'runner_unavailable', attempts: RENEWAL_UNAVAILABLE_FAILURES });
     await recordRefreshSpendAttempt(ctx.db, 9, 42, fail('runner_unavailable'));
     expect(read()).toMatchObject({ payload_id: 42, attempts: 1 });
-    await recordRefreshSpendAttempt(ctx.db, 9, 42, fail('unverifiable', 'fenced'));
-    expect(read()).toMatchObject({ payload_id: 42, code: 'unverifiable', attempts: 1 });
+    const before = '2026-12-15T07:05:00.000Z';
+    await recordRefreshSpendAttempt(ctx.db, 9, 42, fail('unverifiable', 'login carries no refresh token'), before);
+    expect(read()).toMatchObject({ payload_id: 42, code: 'unverifiable', attempts: 1, at: before });
+    // The same answer within 10 min is not written again; once the record is older, it is (so an
+    // answer first given before due_at turns into a failure after it).
+    await recordRefreshSpendAttempt(ctx.db, 9, 42, fail('unverifiable', 'login carries no refresh token'), '2026-12-15T07:10:00.000Z');
+    expect(read()).toMatchObject({ at: before, attempts: 1 });
+    await recordRefreshSpendAttempt(ctx.db, 9, 42, fail('unverifiable', 'login carries no refresh token'), '2026-12-15T07:16:00.000Z');
+    expect(read()).toMatchObject({ at: '2026-12-15T07:16:00.000Z', attempts: 2 });
   });
 
   it('is written by the spender for the head the attempt was made on', async () => {

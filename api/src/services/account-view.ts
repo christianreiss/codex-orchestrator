@@ -308,7 +308,8 @@ export function accountStatus(account: AccountRow, engineOn: boolean, now: numbe
   if (withUsage && quotaExhausted(account, now)) return { code: 'limit', tone: 'warning', signIn: false };
   if (health === 'unchecked') return loginInUse(account, now) ? { code: 'in_use', tone: 'neutral', signIn: false } : { code: 'unchecked', tone: unchecked, signIn: false };
   if (loginOkUnproven(account, now)) return { code: 'unproven', tone: unchecked, signIn: false };
-  return { code: 'ok', tone: 'success', signIn: false };
+  // The normal state is plain words, without a tick or the success colour (contract `sign_in.ok`, C1).
+  return { code: 'ok', tone: 'neutral', signIn: false };
 }
 
 // ---------------------------------------------------------------------------

@@ -198,7 +198,8 @@ describe('GET /companion/v1/accounts', () => {
     });
     expect(codex.accounts[0]).toMatchObject({
       id: 2, name: 'codex-2', email: null, label: 'codex-2', rank: 1, near_quota: true, in_use: true, usable: true, score: 88,
-      login: { code: 'ok', tone: 'success', sign_in: false, proof_gap: false },
+      // An OK sign-in is plain words: tone neutral, as the contract's `sign_in.ok` (no glyph, no tone).
+      login: { code: 'ok', tone: 'neutral', sign_in: false, proof_gap: false },
       usage: { code: 'active', until: null },
       sessions: { count: 1, hosts: [], runner: true },
       note: null,

@@ -525,8 +525,14 @@ const NOT_A_TARGET = "so it is not used as a switch target until a check proves 
  * The action of the one warning case (`loginUnchecked`: the server's renewal failed). With sessions on
  * it Verify does not spend the refresh token a host may still hold, so it is not offered.
  */
-const verifyNow = (account: ProviderAccount, tone: AccountTone): string =>
-  tone === "warning" && !account.sessions.length ? " Verify in its actions proves it now." : "";
+const verifyNow = (account: ProviderAccount, tone: AccountTone): string => {
+  if (tone !== "warning") return "";
+  // Verify runs the same renewal, which refuses a fenced or already used refresh token again: only a
+  // new sign-in (or a host's upload of a renewed one) helps there. It retries an unreachable runner.
+  const code = renewalState(account) === "failed" ? account.renewal?.failure?.code : null;
+  if (code && code !== "runner_unavailable") return ` Sign in again as ${signInName(account)}, or let a host that uses it upload a renewed sign-in.`;
+  return account.sessions.length ? "" : " Verify in its actions proves it now.";
+};
 const HOST_RENEWS = "A host that uses it renews it; if the provider refuses, it shows Sign-in needed.";
 /** Why the server waits before it renews a resting sign-in (the refresh token rotates per use). */
 const SERVER_WAITS = "The server renews it once no host can still be renewing the same sign-in";
@@ -697,8 +703,9 @@ export function accountStatus(account: ProviderAccount, engineOn: boolean, poolC
         times: [...checkedTime(account), ...accessTime(account, now)], signIn: false,
       };
     case "ok":
+      // Plain words, no success colour: the normal state needs nothing (contract `sign_in.ok`, C1).
       return {
-        tone: "success", label: "Sign-in OK",
+        tone: "neutral", label: "Sign-in OK",
         detail: (account.proven ? "Proven to work; running sessions may move here." : "Verified, and its access token is still valid.") + tail(),
         times: [...checkedTime(account), ...accessTime(account, now)], signIn: false,
       };

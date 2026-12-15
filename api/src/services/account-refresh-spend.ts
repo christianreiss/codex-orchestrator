@@ -101,6 +101,8 @@ export interface RefreshSpendHolder {
 
 
 const RUNNER_NOT_CONFIGURED = 'auth runner is not configured';
+/** How old a repeated attempt record may grow before the same answer is written again. */
+const ATTEMPT_REFRESH_MS = 10 * 60_000;
 
 const fail = (code: SpendRefreshCode, reason: string): SpendRefreshResult => ({ ok: false, code, reason });
 const FENCED =
@@ -168,7 +170,11 @@ export async function recordRefreshSpendAttempt(db: Database, accountId: number,
   const owner = ownerRuntimeFor(db);
   const previous = refreshSpendAttemptFrom(owner.state.snapshot(), accountId);
   const same = previous?.payload_id === payloadId && previous.code === result.code;
-  if (same && (result.code !== 'runner_unavailable' || previous.attempts >= RENEWAL_UNAVAILABLE_FAILURES)) return;
+  // A repeat is written again once the record is 10 min old (one pre-verification gap), so an
+  // answer first recorded before `due_at` (where `unverifiable` may only mean "not yet") is
+  // refreshed by the attempts after it; a runner outage is counted up to the threshold.
+  const fresh = same && Date.parse(at) - Date.parse(previous.at) < ATTEMPT_REFRESH_MS;
+  if (same && fresh && (result.code !== 'runner_unavailable' || previous.attempts >= RENEWAL_UNAVAILABLE_FAILURES)) return;
   const record: RefreshSpendAttempt = { payload_id: payloadId, code: result.code, reason: result.reason.slice(0, 300), at, attempts: same ? previous.attempts + 1 : 1 };
   const row = { name: refreshSpendAttemptKey(accountId), version: JSON.stringify(record), updatedAt: at };
   await mutateOwnerState(owner, {
