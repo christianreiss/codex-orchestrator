@@ -864,3 +864,39 @@ for (const covered of [true, false]) test(`a full window says At limit and when 
   if (covered) await expect(limit).not.toHaveClass(/text-destructive/);
   else await expect(limit).toHaveClass(/text-destructive/);
 });
+
+test("usage cells: the percent never straddles the fill, both windows start on one line, and large text stacks them (C-8, C-9)", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await fixtures(page);
+  await page.goto("/admin/accounts?open=claude");
+  for (const name of [/Claude Alpha/, /Claude Beta/]) {
+    const row = rowOf(page, name);
+    const figures = row.getByTestId("usage-figure");
+    await expect(figures).toHaveCount(2);
+    for (const figure of await figures.all()) {
+      // Inside the fill or wholly past its end: the figure's box never crosses the fill's edge.
+      const crosses = await figure.evaluate((el) => {
+        const fill = el.previousElementSibling!.getBoundingClientRect();
+        const text = el.getBoundingClientRect();
+        return el.getAttribute("data-inside") === "true" ? text.right > fill.right + 0.5 : text.left < fill.right - 0.5;
+      });
+      expect(crosses).toBe(false);
+    }
+    const tops = await row.getByTestId("usage-window").evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
+    expect(tops).toHaveLength(2);
+    expect(Math.abs(tops[0]! - tops[1]!)).toBeLessThanOrEqual(1);
+  }
+  // 320 px at 200 % text: the window words stay whole and the meters stack instead.
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+  const windows = rowOf(page, /Claude Alpha/).getByTestId("usage-window");
+  await expect(windows).toHaveText(["5-hour", "Weekly"]);
+  for (const word of await windows.all()) {
+    const lines = await word.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));
+    expect(lines).toBe(1);
+  }
+  const [first, second] = await windows.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().top));
+  expect(second!).toBeGreaterThan(first! + 10);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});

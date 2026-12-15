@@ -135,7 +135,7 @@
   {#if window}
     {@const word = window.short !== column ? window.short : ""}
     {@const coverage = coverageText(window)}
-    <span class="text-caption text-muted-foreground xl:hidden">{window.short}</span>
+    <span class="whitespace-nowrap text-caption text-muted-foreground xl:hidden">{window.short}</span>
     <UsageMeter inline ariaLabel={`${engineLabel(engine)} ${window.short}`} usedPercent={window.value} valueLabel={`${Math.round(window.value)}%`} ariaValueText={`${Math.round(window.value)}% used`} elapsedPercent={elapsed(window)} tone={calm ? "calm" : "level"} valueClass="w-10" />
     {#if word || coverage}
       <!-- A window other than the column's own word (Grok's billing period) is named; on a phone the label above names it. -->
@@ -157,7 +157,9 @@
   {@const p = pool ? paced.get(entry.engine) : undefined}
   <!-- Below 1280 px six columns do not fit beside the sidebar: the row is a block of two columns
        (engine | sign-ins, the two bars, next reset | pace); on a phone only the bars share a line. -->
-  <Table.Row data-testid="engine-quota" data-engine={entry.engine} class="max-xl:!grid max-xl:grid-cols-2 max-xl:gap-x-4">
+  <!-- A size container below 1280 px: in a row narrower than 18rem (a phone at 200 % text) the bars stack
+       instead of breaking "5-hour" and "Weekly" (C-9). rem scales with the text size here. -->
+  <Table.Row data-testid="engine-quota" data-engine={entry.engine} class="max-xl:!grid max-xl:@container max-xl:grid-cols-2 max-xl:gap-x-4">
     <Table.Cell class="align-top max-sm:col-span-2">
       <a href={resolve(`accounts?engine=${entry.engine}`)} class="inline-flex items-center gap-2 font-medium hover:underline">
         <span class={cn("h-2 w-2 shrink-0 rounded-full", meta.color)} aria-hidden="true"></span>{meta.label}
@@ -189,10 +191,10 @@
       {@const calm = !quota?.warns}
       {@const none = !windows.short && !windows.long ? noUsageText(pool) : "—"}
       <!-- Phone: an engine with only a long window (Grok) starts it in the first slot instead of leaving a gap. -->
-      <Table.Cell class={cn("align-top", !windows.short && windows.long && "max-sm:!hidden")} data-testid="engine-short">
+      <Table.Cell class={cn("align-top @max-[18rem]:col-span-2", !windows.short && windows.long && "max-sm:!hidden")} data-testid="engine-short">
         {@render bar(entry.engine, windows.short, "5-hour", calm, "", windows.long ? "—" : none)}
       </Table.Cell>
-      <Table.Cell class="align-top" data-testid="engine-long">
+      <Table.Cell class="align-top @max-[18rem]:col-span-2" data-testid="engine-long">
         {@render bar(entry.engine, windows.long, "Weekly", calm, extraWindowsText(windows.extra), "—")}
         {#if quota && (windows.long || windows.short)}
           <p class={cn("text-caption", quota.warns ? "font-medium text-warning" : "text-muted-foreground")} data-testid="engine-quota-words" data-warns={quota.warns}>{quota.text}</p>

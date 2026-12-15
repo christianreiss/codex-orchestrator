@@ -191,14 +191,15 @@
       </InfoTip>
     {/if}
   </Table.Cell>
-  <Table.Cell class="max-sm:order-4 max-sm:basis-[calc(50%-0.375rem)]">
+  <!-- At least 9rem each: with large text (320 px at 200 %) the two windows stack instead of breaking "5-hour" (C-9). -->
+  <Table.Cell class="max-sm:order-4 max-sm:min-w-[min(9rem,100%)] max-sm:basis-[calc(50%-0.375rem)]">
     {#if cells.short || !cells.note}
       <UsageCell cell={cells.short} column="5-hour" accountName={name} {stale} {calm} allowed={account.quota_snapshot?.short?.source === "emulated" && account.quota_snapshot.short.status === "stale"} early={earlyWindows.has("short")} staleSince={account.usage.fetched_at} notes={[emulatedNote, readNote, ...(earlyWindows.has("short") ? earlyTag?.lines ?? [] : [])].filter((note): note is string => !!note)} />
     {:else}
       <span class="text-caption text-muted-foreground">{cells.note}</span>
     {/if}
   </Table.Cell>
-  <Table.Cell class="max-sm:order-5 max-sm:basis-[calc(50%-0.375rem)]">
+  <Table.Cell class="max-sm:order-5 max-sm:min-w-[min(9rem,100%)] max-sm:basis-[calc(50%-0.375rem)]">
     {#if cells.long || !cells.note}
       <UsageCell cell={cells.long} column="Weekly" accountName={name} {stale} {calm} early={earlyWindows.has("long")} staleSince={account.usage.fetched_at} notes={[mark, readNote, ...(earlyWindows.has("long") ? earlyTag?.lines ?? [] : [])].filter((note): note is string => !!note)} />
     {:else if cells.short}

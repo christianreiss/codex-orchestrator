@@ -528,6 +528,26 @@ test.describe("Overview on a phone (coarse pointer)", () => {
     await page.setViewportSize({ width: 1280, height: 900 });
     for (const part of await parts.all()) await expect(part).toBeVisible();
   });
+  test("Quota by engine keeps the window words whole: side by side at 390 px, stacked at 320 px and 200 % text (C-9)", async ({ page }) => {
+    await installFixtures(page, (path) => (path === "/admin/accounts" ? { accounts: oneAccountPerEngine(["codex"]) } : undefined));
+    await page.goto("/admin/dashboard");
+    const row = page.getByRole("table", { name: "Quota by engine" }).locator("tr[data-engine]")
+      .filter({ has: page.getByTestId("engine-short").getByRole("meter") }).filter({ has: page.getByTestId("engine-long").getByRole("meter") }).first();
+    const cells = async () => Promise.all(["engine-short", "engine-long"].map((id) => row.getByTestId(id).evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom };
+    })));
+    await expect(row.getByTestId("engine-short")).toBeVisible();
+    let [short, long] = await cells();
+    expect(Math.abs(short!.top - long!.top)).toBeLessThanOrEqual(1);
+    await page.setViewportSize({ width: 320, height: 844 });
+    await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+    await expect.poll(async () => { [short, long] = await cells(); return long!.top >= short!.bottom - 1; }).toBe(true);
+    for (const word of await row.locator("td span.xl\\:hidden").all()) {
+      const lines = await word.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));
+      expect(lines).toBe(1);
+    }
+  });
   test("the breadcrumb link and the skip link are 44 px targets under a coarse pointer", async ({ page }) => {
     await page.goto("/admin/hosts/1");
     const crumb = page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Hosts" });
