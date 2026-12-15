@@ -308,8 +308,25 @@ export function renewLease(command: BoardCommand, board: BoardRow, card: CardRow
   const lease = requireLease(command, card, proof);
   const ttl = ttlSeconds(board, rawTtl);
   const expiresAt = iso(Math.max(Date.parse(lease.expiresAt), command.nowMs + ttl * 1000));
+  // A resumed holder (same address, new session or instance) binds the lease to
+  // its attached instance again, so the lease lives by the connection once more.
+  const binding = command.actor.binding;
+  const rebind =
+    binding?.nativeInstanceId &&
+    (lease.sessionId !== binding.sessionId ||
+      lease.bindingGeneration !== binding.bindingGeneration ||
+      lease.nativeInstanceId !== binding.nativeInstanceId ||
+      lease.disconnectedAt)
+      ? {
+          hostId: binding.hostId,
+          sessionId: binding.sessionId,
+          bindingGeneration: binding.bindingGeneration,
+          nativeInstanceId: binding.nativeInstanceId,
+          disconnectedAt: null,
+        }
+      : {};
   // A heartbeat: no event, no card revision.
-  const renewed = stageUpdate(command.ctx, 'boardLeases', lease.id, { expiresAt, renewedAt: command.now }) as LeaseRow;
+  const renewed = stageUpdate(command.ctx, 'boardLeases', lease.id, { expiresAt, renewedAt: command.now, ...rebind }) as LeaseRow;
   return leaseView(command.runtime, renewed, command.nowMs);
 }
 

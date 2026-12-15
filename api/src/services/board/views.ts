@@ -10,7 +10,7 @@ import { boardColumns, type BoardRow, type BoardStateView, type CardRow, type Co
 import type { BoardActor } from './principal.js';
 import { cardAccess } from './access.js';
 import { permissionSummary } from './permissions.js';
-import { questionBlocks } from './questions/hooks.js';
+import { questionBlocks } from './questions/blocking.js';
 import { boardTemplate } from './templates/index.js';
 import { unmetDependencies } from './templates/free.js';
 import { leasePolicy } from './leases.js';

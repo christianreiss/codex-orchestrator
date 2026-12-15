@@ -118,6 +118,23 @@ describe.skipIf(!handle)('board leases', () => {
     expect((await refusal('board_card_update', agent.actor, { card: card.number, expected_revision: 2, lease: proof, patch: { goal: 'late' } })).boardCode).toBe('claim_expired');
   });
 
+  it('binds the lease to a resumed session of the same address when it renews', async () => {
+    const card = await newCard('Resumed');
+    const first = agentActor(owner, { attach: true });
+    const proof = (await write('board_claim_acquire', first.actor, { card: card.number })) as Proof;
+    first.detach();
+    await until(() => Boolean(activeLeases(card.id)[0]?.disconnectedAt));
+    // The same address comes back in a new session with a new native instance.
+    const resumed = agentActor(owner, { attach: true });
+    const actor: BoardActor = { ...resumed.actor, principalId: first.actor.principalId };
+    const renewed = (await write('board_claim_renew', actor, { card: card.number, lease: proof })) as { connection_bound: boolean; connected: boolean; disconnected_at: string | null };
+    expect([renewed.connection_bound, renewed.connected, renewed.disconnected_at]).toEqual([true, true, null]);
+    expect(activeLeases(card.id)[0]!.sessionId).toBe(resumed.actor.binding!.sessionId);
+    owner.clock.advance(5 * 3600_000);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(activeLeases(card.id)).toHaveLength(1);
+  });
+
   it('lets a manager take any lease and an agent only a detached holder\'s', async () => {
     const card = await newCard('Taken over');
     const holder = agentActor(owner, { attach: true });

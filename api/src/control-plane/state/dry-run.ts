@@ -13,7 +13,8 @@ export interface OwnerDryRun<T> {
 }
 
 /**
- * Runs a command's `prepare` against a draft of the current snapshot and throws
+ * Runs a command's `prepare` (a bare function or an `OwnerMutation`, whose
+ * other fields it ignores) against a draft of the current snapshot and throws
  * the draft away: nothing is sealed, published, written or enqueued, and no
  * receipt is reserved, so the request id stays unused.
  *
@@ -25,8 +26,9 @@ export interface OwnerDryRun<T> {
  */
 export async function ownerDryRun<T>(
   runtime: OwnerRuntime,
-  prepare: (context: OwnerMutationContext) => T | Promise<T>,
+  mutation: ((context: OwnerMutationContext) => T | Promise<T>) | { prepare(context: OwnerMutationContext): T | Promise<T> },
 ): Promise<OwnerDryRun<T>> {
+  const prepare = typeof mutation === 'function' ? mutation : (context: OwnerMutationContext) => mutation.prepare(context);
   runtime.assertOwner();
   const snapshot = runtime.state.snapshot();
   const draft = runtime.state.begin(snapshot.revision);
