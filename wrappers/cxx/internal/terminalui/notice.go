@@ -339,29 +339,19 @@ func PromptBodyWidth(caps Caps, prefix, topic string) int {
 	return max(min(line, rich), 16)
 }
 
+// noticeGlyph is the card's tone symbol (TD-2), so a notice and the card it
+// follows say a state the same way. The ASCII spelling of a pass is two
+// columns ("OK"), so every ASCII glyph takes that slot and the messages of
+// consecutive notices stay in one column.
 func noticeGlyph(caps Caps, tone Tone) string {
-	if !caps.UTF8 {
-		switch tone {
-		case ToneOK:
-			return "+"
-		case ToneWarn:
-			return "!"
-		case ToneFail:
-			return "x"
-		default:
-			return "-"
-		}
+	if tone == "" {
+		tone = ToneDim
 	}
-	switch tone {
-	case ToneOK:
-		return "✓"
-	case ToneWarn:
-		return "!"
-	case ToneFail:
-		return "×"
-	default:
-		return "·"
+	glyph := toneSymbol(caps, tone, false)
+	if caps.Dumb || !caps.UTF8 {
+		return PadRight(glyph, 2)
 	}
+	return glyph
 }
 
 // inlineFor sanitizes dynamic text for the destination: Unicode survives on

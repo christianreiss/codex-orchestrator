@@ -62,9 +62,18 @@ func TestRichNoticeGrammarAndWidth(t *testing.T) {
 func TestRichNoticeASCIIFallback(t *testing.T) {
 	caps := richTestCaps(80)
 	caps.UTF8 = false
-	got := StripANSI(FormatNotice(caps, Notice{Prefix: "cdx", Topic: TopicSync, Tone: ToneOK, Message: "Codex updated 1 → 2"}))
-	if got != "+ cdx sync    Codex updated 1 -> 2\n" {
-		t.Fatalf("ascii rich notice = %q", got)
+	// TD-2: the ASCII glyphs are the card's (OK, !, X, -), never "+" or "x",
+	// and each takes the same two-column slot.
+	for tone, want := range map[Tone]string{
+		ToneOK:   "OK cdx sync    Codex updated 1 -> 2\n",
+		ToneWarn: "!  cdx sync    Codex updated 1 -> 2\n",
+		ToneFail: "X  cdx sync    Codex updated 1 -> 2\n",
+		ToneDim:  "-  cdx sync    Codex updated 1 -> 2\n",
+	} {
+		got := StripANSI(FormatNotice(caps, Notice{Prefix: "cdx", Topic: TopicSync, Tone: tone, Message: "Codex updated 1 → 2"}))
+		if got != want {
+			t.Fatalf("ascii rich notice (%s) = %q, want %q", tone, got, want)
+		}
 	}
 }
 
