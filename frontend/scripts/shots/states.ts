@@ -227,13 +227,8 @@ export const VARIANTS: Variant[] = [
   // Overview.
   { id: "all-clear", only: ["/admin/dashboard"], respond: allClear,
     reached: (page) => page.getByText("Nothing needs you right now.", { exact: true }).isVisible() },
-  // A waiting access request opens its own triage box on load; close it so the list is visible.
+  // On the Overview a waiting access request opens no triage box: Needs you answers it in place.
   { id: "many-signals", only: ["/admin/dashboard"], respond: manySignals(),
-    act: async (page) => {
-      await page.getByRole("dialog").first().waitFor({ timeout: 3000 }).catch(() => {});
-      await page.keyboard.press("Escape");
-      await page.waitForTimeout(300);
-    },
     reached: async (page) => (await page.getByRole("list", { name: "Needs you" }).getByRole("listitem").count()) === 8 },
   // One engine failed, three never checked: the Fleet strip counts the checked engine only (C-1).
   { id: "credential-partial", only: ["/admin/dashboard"],
@@ -279,7 +274,8 @@ export const VARIANTS: Variant[] = [
       await page.waitForTimeout(400);
     },
     reached: dialogShown("Start agent") },
-  { id: "access-request", only: ["/admin/dashboard", "/admin/hosts"], respond: accessRequest,
+  // The triage box opens by itself on every page but the Overview, where Needs you answers in place.
+  { id: "access-request", only: ["/admin/hosts"], respond: accessRequest,
     act: async (page) => { await page.getByRole("dialog").first().waitFor({ timeout: 5000 }).catch(() => {}); await page.waitForTimeout(300); },
     reached: async (page) => (await page.getByRole("dialog").count()) > 0 },
   { id: "command-palette", only: ["/admin/dashboard"],

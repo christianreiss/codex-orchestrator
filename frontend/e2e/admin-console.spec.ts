@@ -773,9 +773,8 @@ test("Overview lists what needs you, counted like the owning pages and linked to
   await expect(codex.getByTestId("engine-logins")).toContainText("1 sign-in needs attention");
   await expect(page.getByRole("list", { name: "Needs you" })).toContainText("1 account sign-in needs attention");
   await expect(page.getByText("Nothing needs you right now.")).toHaveCount(0);
-  // A waiting request opens its own triage box; dismissed, the row still leads to the access panel.
-  await expect(page.getByRole("dialog", { name: "build-01.example.test is asking for access" })).toBeVisible();
-  await page.keyboard.press("Escape");
+  // On the Overview the Needs you row answers the request: no triage box opens over it (C-4).
+  await expect(list.getByRole("group", { name: "Answer the access request from build-01.example.test" })).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(list.getByRole("group", { name: "Answer the access request from build-01.example.test" }).getByRole("button")).toHaveText(["Allow for 8 hours", "Deny access"]);
   // One fact, one place: on the Overview neither the rail nor the top bar repeats the request or the open access.
@@ -806,7 +805,8 @@ test("the access box opens on its decision; its key hint shows only while the ke
   await installFixtures(page, (path) => path === "/admin/insecure-approvals/pending"
     ? { requests: [{ id: 7, host_id: 1, fqdn: "build-01.example.test", request_ip: "203.0.113.9", status: "pending", live: true, requested_at: new Date().toISOString(), expires_at: soon }] }
     : undefined);
-  await page.goto("/admin/dashboard");
+  // The box opens by itself on every page except the Overview, where Needs you answers in place (C-4).
+  await page.goto("/admin/hosts");
   const dialog = page.getByRole("dialog", { name: "build-01.example.test is asking for access" });
   await expect(dialog).toBeVisible();
   // Initial focus is the decision, not Copy (must-fix 8).
@@ -847,10 +847,10 @@ test("Overview answers the only access request and the only short question in pl
     await route.fulfill({ status: 409, json: { status: "error", code: "prompt_version_conflict", message: "The question changed" } });
   });
   await page.goto("/admin/dashboard");
-  // The automatic access box would cover the page; the row is the subject here.
-  await expect(page.getByRole("dialog", { name: "build-01.example.test is asking for access" })).toBeVisible();
-  await page.keyboard.press("Escape");
   const list = page.getByRole("list", { name: "Needs you" });
+  await expect(list).toBeVisible();
+  // No automatic access box over the Overview: the row is the one place to answer (C-4).
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   const access = list.getByRole("group", { name: "Answer the access request from build-01.example.test" });
   await expect(list).toContainText("from 203.0.113.9");
   await access.getByRole("button", { name: "Allow for 8 hours" }).click();
