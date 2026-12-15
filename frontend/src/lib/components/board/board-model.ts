@@ -245,3 +245,58 @@ export function recipientWord(status: string): string {
 export function draftKey(questionId: string, me: string | null): string {
   return `board.reply.${me ?? "anon"}.${questionId}`;
 }
+
+// ─────────────────────────── card fields ─────────────────────────────
+
+/** The card fields the console edits, with the server's labels (`permissions.ts` FIELD_DEFS). */
+export const CARD_FIELDS = [
+  { key: "title", label: "Title", type: "text", max: 300 },
+  { key: "description", label: "Description", type: "markdown", max: 32_000 },
+  { key: "problem", label: "Problem (current state)", type: "markdown", max: 8_000 },
+  { key: "goal", label: "Goal (target state)", type: "markdown", max: 8_000 },
+  { key: "solution", label: "Solution (what was done)", type: "markdown", max: 8_000 },
+  { key: "repro_steps", label: "Steps to reproduce", type: "markdown", max: 8_000 },
+  { key: "acceptance_criteria", label: "Acceptance criteria", type: "markdown", max: 8_000 },
+  { key: "prio", label: "Prio", type: "prio", max: null },
+  { key: "affected_version", label: "Affected version", type: "text", max: 100 },
+  { key: "fixed_in", label: "Fixed in", type: "text", max: 100 },
+  { key: "manual_note", label: "Manual note", type: "markdown", max: 8_000 },
+] as const;
+export type CardFieldKey = (typeof CARD_FIELDS)[number]["key"];
+
+export const PRIO_OPTIONS = [
+  { value: "urgent", label: "Urgent" },
+  { value: "normal", label: "Normal" },
+  { value: "someday", label: "Someday" },
+] as const;
+
+/** The transition parameters the dialog asks for, in words. */
+export const PARAM_FIELDS: Record<string, { label: string; type: "check" | "text" | "long"; hint?: string }> = {
+  production_confirmed: { label: "Production confirmed", type: "check", hint: "The change is live in production; a commit is not enough." },
+  release_version: { label: "Release version", type: "text" },
+  feedback: { label: "Feedback", type: "long", hint: "The actual feedback, quoted; never invented." },
+  finding: { label: "Finding", type: "long" },
+  reason: { label: "Reason", type: "long" },
+  note: { label: "Note", type: "long" },
+};
+
+/**
+ * The patch of a form: only the fields whose text differs from the card, empty
+ * text as null for optional fields. Unchanged fields are not sent, so a save
+ * never overwrites what someone else changed in a field this form did not touch.
+ */
+export function changedFields(card: Record<string, unknown>, values: Record<string, string>): Record<string, string | null> {
+  const patch: Record<string, string | null> = {};
+  for (const [key, value] of Object.entries(values)) {
+    const before = card[key] === null || card[key] === undefined ? "" : String(card[key]);
+    if (value === before) continue;
+    patch[key] = value === "" && key !== "title" ? null : value;
+  }
+  return patch;
+}
+
+/** Card fields a refused transition names as missing; they are filled in the dialog and sent as its patch. */
+export function missingCardFields(missing: readonly FieldErrorLike[]): string[] {
+  const keys = new Set<string>(CARD_FIELDS.map((field) => field.key));
+  return [...new Set(missing.map((error) => error.field.replace(/^patch\./, "")).filter((field) => keys.has(field)))];
+}

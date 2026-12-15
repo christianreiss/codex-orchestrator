@@ -59,6 +59,7 @@ export const OP_TIERS = {
   inbox_record_handling: "participate",
   inbox_answer_decision: "participate",
   board_claim_takeover: "manage",
+  board_create: "manage",
   board_settings_update: "manage",
   board_column_upsert: "manage",
   board_column_delete: "manage",
@@ -527,3 +528,23 @@ export const inboxQueryOptions = (enabled: boolean) => ({
 
 /** The board module is switched off fleet-wide: a state to explain, not a failed read. */
 export const boardDisabled = (error: unknown) => error instanceof ApiError && error.code === "board_disabled";
+
+/** A write as a component reads it: the result, or the refusal or unconfirmed outcome beside its control. */
+export type WriteResult<T> =
+  | { ok: true; value: WriteOutcome<T> }
+  | { ok: false; message: string; uncertain: boolean; error: BoardErrorBody | null };
+
+/**
+ * Runs one write intent and never throws. `uncertain`: the request may have
+ * reached the server but no answer came back (INT-3); the caller keeps the
+ * same request id so "Try again" cannot act twice.
+ */
+export async function runBoardWrite<T>(name: BoardOpName, input: Record<string, unknown>, requestId: string): Promise<WriteResult<T>> {
+  try {
+    return { ok: true, value: await boardWrite<T>(name, input, requestId) };
+  } catch (error) {
+    const body = boardErrorOf(error);
+    if (body) return { ok: false, message: body.message, uncertain: error instanceof ApiError && error.status >= 500 && body.code !== "board_disabled", error: body };
+    return { ok: false, message: "No answer from the server; the change may or may not have been made.", uncertain: true, error: null };
+  }
+}

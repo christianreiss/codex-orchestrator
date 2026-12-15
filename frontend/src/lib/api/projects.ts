@@ -221,48 +221,8 @@ export const updateChangelogEntry = (slug: string, id: number, payload: Changelo
 export const deleteChangelogEntry = (slug: string, id: number) =>
   api.delete<{ project: string; deleted: number }>(`${BASE}/${encodeSlug(slug)}/changelog/${id}`);
 
-export interface CardPayload {
-  title: string;
-  detail?: string;
-  column?: string;
-  labels?: string[];
-  priority?: number;
-}
-
-export const createCard = (slug: string, payload: CardPayload) =>
-  api.post<{ project: string; card: BoardCard }>(`${BASE}/${encodeSlug(slug)}/board/cards`, payload);
-
-export const updateCard = (
-  slug: string,
-  id: string,
-  payload: Partial<CardPayload> & {
-    blocked_reason?: string | null;
-    due_at?: string | null;
-    depends_on?: number[] | null;
-  },
-) =>
-  api.post<{ project: string; card: BoardCard }>(
-    `${BASE}/${encodeSlug(slug)}/board/cards/${encodeURIComponent(id)}`,
-    payload,
-  );
-
-export const moveCard = (slug: string, id: string, column: string, note?: string) =>
-  api.post<{ project: string; card: BoardCard; advisories: { code: string; message: string }[] }>(
-    `${BASE}/${encodeSlug(slug)}/board/cards/${encodeURIComponent(id)}/move`,
-    note ? { column, note } : { column },
-  );
-
-/** Takes a claim back on the operator's behalf; it does not move the card. */
-export const releaseCard = (slug: string, id: string, reason?: string) =>
-  api.post<{ released: boolean; project: string; card: BoardCard }>(
-    `${BASE}/${encodeSlug(slug)}/board/cards/${encodeURIComponent(id)}/release`,
-    reason ? { reason } : {},
-  );
-
-export const deleteCard = (slug: string, id: string) =>
-  api.delete<{ project: string; deleted: number }>(
-    `${BASE}/${encodeSlug(slug)}/board/cards/${encodeURIComponent(id)}`,
-  );
+// The 1.0 card routes (`/board/cards*`) are retired from the console: the board
+// writes through the board op routes in `board.ts`.
 
 // ─────────────────────────── Files ──────────────────────────────────────
 

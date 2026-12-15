@@ -124,3 +124,23 @@ describe("questions", () => {
   });
 });
 
+
+describe("card forms", () => {
+  it("sends only the fields that changed, empty optional text as null", () => {
+    const card = { title: "Old", description: "Text", goal: null };
+    assert.deepEqual(model.changedFields(card, { title: "Old", description: "", goal: "Ship it" }), { description: null, goal: "Ship it" });
+    assert.deepEqual(model.changedFields(card, { title: "Old", description: "Text", goal: "" }), {});
+  });
+
+  it("names the card fields a refused transition misses, ignoring parameters", () => {
+    assert.deepEqual(
+      model.missingCardFields([
+        { field: "solution", message: "Required." },
+        { field: "patch.fixed_in", message: "Required." },
+        { field: "params.release_version", message: "Required." },
+        { field: "solution", message: "Too short." },
+      ]),
+      ["solution", "fixed_in"],
+    );
+  });
+});
