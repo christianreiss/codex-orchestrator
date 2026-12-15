@@ -469,7 +469,21 @@ func (p *picker) quotaBar(i, width int) string {
 		return p.paint(color, text)
 	}
 	fill := n * (*e.Weekly.Used) / 100
-	return p.paint(color, strings.Repeat("━", fill)) + p.dim(strings.Repeat("─", n-fill)) + "  " + p.paint(color, text)
+	bar, track := p.barGlyphs()
+	return p.paint(color, strings.Repeat(bar, fill)) + p.dim(strings.Repeat(track, n-fill)) + "  " + p.paint(color, text)
+}
+
+// barGlyphs are the fill and track of the weekly bar: a thin fill told apart
+// by colour, a full block when there is no colour to tell them apart, and
+// "#" and "-" on ASCII terminals.
+func (p *picker) barGlyphs() (string, string) {
+	switch {
+	case !p.caps.UTF8 || p.caps.Dumb:
+		return "#", "-"
+	case p.caps.Palette.Reset == "":
+		return "█", "─"
+	}
+	return "━", "─"
 }
 
 // modelCard is the grid: header, then two sections divided by rules: the

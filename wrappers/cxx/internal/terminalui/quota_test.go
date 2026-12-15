@@ -293,3 +293,25 @@ func TestQuotaCompareForecastIsQuiet(t *testing.T) {
 		t.Fatalf("forecast carries the warning tone: %q", line)
 	}
 }
+
+// T-12: without colour the fill and the track differ by shape: a full block
+// against the thin rule, "#" against "-" on ASCII. With colour the thin fill
+// stays.
+func TestBarFillIsABlockWithoutColour(t *testing.T) {
+	glyphs := BannerGlyphs{BarFill: "━", BarEmpty: "─"}
+	plain := Caps{IsTTY: true, UTF8: true, NoColor: true, Columns: 80, BannerSym: glyphs}
+	if got := StripANSI(buildBar(plain, 50, 10, ToneOK)); got != "█████─────" {
+		t.Fatalf("no-colour bar = %q", got)
+	}
+	if got := StripANSI(buildPacedBar(plain, 50, 10, 0.2, false)); !strings.Contains(got, "█") || strings.Contains(got, "━") {
+		t.Fatalf("no-colour paced bar = %q", got)
+	}
+	coloured := richTestCaps(80)
+	coloured.BannerSym = glyphs
+	if got := StripANSI(buildBar(coloured, 50, 10, ToneOK)); got != "━━━━━─────" {
+		t.Fatalf("colour bar = %q", got)
+	}
+	if got := StripANSI(buildBar(barCaps(), 50, 10, ToneOK)); got != "#####-----" {
+		t.Fatalf("ascii bar = %q", got)
+	}
+}

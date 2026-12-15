@@ -89,7 +89,7 @@ One set, no emoji (TD-2):
 | unknown, quiet | `·` | `-` |
 | updated this run | `↑` | `^` |
 
-Colour is never the only signal: every tone carries its glyph and its word. Frame and bar glyphs (`╭╮╰╯│─`, `█▏▎▍▌▋▊▉░┃▸▌`) are graphics and fall back to `+ - |` and `#` on ASCII terminals.
+Colour is never the only signal: every tone carries its glyph and its word. Frame and bar glyphs (`╭╮╰╯│─`, `█▏▎▍▌▋▊▉░┃▸▌`) are graphics and fall back to `+ - |` and `#` on ASCII terminals. Without colour (`NO_COLOR`) a bar's fill is the full block `█` against the `─` track, so fill and track differ by shape, not by a hairline; with colour the thin `━` fill is told apart by its colour (`TestBarFillIsABlockWithoutColour`; the launchpad's weekly bar follows the same rule).
 
 ## 4. Colour
 

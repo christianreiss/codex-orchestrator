@@ -221,6 +221,16 @@ func BuildBar(caps Caps, pct int) string {
 	return buildBar(caps, pct, BarWidth, ToneOK)
 }
 
+// barFill is the glyph of a bar's filled cells. With colour the thin "━"
+// fill and the "─" track differ by colour; without it (NO_COLOR) they would
+// differ by a hairline, so the fill is a full block. ASCII keeps "#" and "-".
+func barFill(caps Caps) string {
+	if caps.Palette.Reset == "" && caps.UTF8 && !caps.Dumb {
+		return "█"
+	}
+	return caps.BannerSym.BarFill
+}
+
 func buildBar(caps Caps, pct, width int, tone Tone) string {
 	pct = clampPct(pct)
 	if width < 1 {
@@ -231,7 +241,7 @@ func buildBar(caps Caps, pct, width int, tone Tone) string {
 		filled = width
 	}
 	col := consequencePalette(caps, tone)
-	return col + strings.Repeat(caps.BannerSym.BarFill, filled) + caps.Palette.Reset +
+	return col + strings.Repeat(barFill(caps), filled) + caps.Palette.Reset +
 		caps.Palette.Dim + strings.Repeat(caps.BannerSym.BarEmpty, width-filled) + caps.Palette.Reset
 }
 
@@ -262,11 +272,11 @@ func buildPacedBar(caps Caps, pct, width int, elapsed float64, atLimit bool) str
 		start = end
 	}
 	if atLimit {
-		appendCells(filled, caps.BannerSym.BarFill, tonePalette(caps, ToneFail))
+		appendCells(filled, barFill(caps), tonePalette(caps, ToneFail))
 	} else {
 		// The whole fill is the primary colour; pace is the tick and the
 		// muted note, never a second fill colour.
-		appendCells(filled, caps.BannerSym.BarFill, consequencePalette(caps, ToneOK))
+		appendCells(filled, barFill(caps), consequencePalette(caps, ToneOK))
 	}
 	appendCells(width, caps.BannerSym.BarEmpty, caps.Palette.Dim)
 	return bar.String()
