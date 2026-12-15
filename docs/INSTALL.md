@@ -158,8 +158,9 @@ bin/install.sh reset-owner-password --admin-user ada
 Sets a new password for an owner who cannot sign in, on the server itself. It
 needs no mail server, and it is the way back in for a sole owner when SMTP is
 not configured (the sign-in page then says so instead of offering a reset link).
-It stops the API for a moment, because the API keeps the accounts in memory,
-and starts again what was running. Like a used reset link, it ends that owner's
+It starts MySQL if it is stopped, stops the API for a moment, because the API
+keeps the accounts in memory, and starts again what was running. It needs no
+other service: an unhealthy `auth-runner` does not block it. Like a used reset link, it ends that owner's
 sessions and open reset links and removes their passkeys, since password sign-in
 is refused while a passkey exists. `--admin-user` is required when there are
 several owners; the password comes from `--admin-pass-file` or a prompt. There

@@ -91,6 +91,9 @@ elif 'run' in a and 'api-traffic.js' in a:
         print('Another control-plane owner holds the database', file=sys.stderr); sys.exit(1)
     else:
         print(json.dumps({'ok': True, 'api_traffic': action, 'changed': True}))
+elif 'run' in a and 'reset-owner-password.js' in a:
+    sys.stdin.read()
+    print(json.dumps({'ok': True, 'username': 'ada'}, separators=(',', ':')))
 elif 'up' in a:
     if os.environ.get('UP_FAILS_FOR') in a: sys.exit(1)
     sys.exit(int(os.environ.get('UP_EXIT', '0')))
@@ -298,6 +301,42 @@ describe('install.sh api-traffic recovers the kill switch on the server', () => 
     expect(r.status).toBe(1);
     expect(r.stderr).toContain('could not turn API traffic Off: Another control-plane owner');
     expect(JSON.parse(r.stdout.trim().split('\n').at(-1)!)).toMatchObject({ step: 'api-traffic', ok: false });
+  });
+});
+
+describe('install.sh reset-owner-password needs only MySQL', () => {
+  function reset(overrides: NodeJS.ProcessEnv = {}) {
+    const f = fixture();
+    writeFileSync(join(f.mock, 'curl'), '#!/usr/bin/env bash\nprintf \'{}\\n200\'\n');
+    chmodSync(join(f.mock, 'curl'), 0o755);
+    const password = join(f.dir, 'password');
+    writeFileSync(password, 'a new owner password\n');
+    const r = spawnSync('bash', [join(f.repo, 'bin/install.sh'), 'reset-owner-password', '--admin-pass-file', password],
+      { cwd: f.dir, encoding: 'utf8', timeout: 20000, env: { ...f.env, ...overrides } });
+    const calls = f.calls().map((c) => c.args);
+    const at = (match: (a: string[]) => boolean) => calls.findIndex(match);
+    return { ...r, calls, at };
+  }
+
+  it('starts MySQL first and runs the tool without the other dependencies', () => {
+    const r = reset();
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr).toContain("owner 'ada' can sign in with the new password");
+    const mysql = r.at((a) => a.includes('up') && a.at(-1) === 'mysql');
+    const tool = r.at((a) => a.includes('reset-owner-password.js'));
+    expect(mysql).toBeGreaterThan(-1);
+    expect(r.calls[mysql]).toEqual(expect.arrayContaining(['--no-build', '--wait']));
+    expect(tool).toBeGreaterThan(mysql);
+    // An unhealthy auth-runner (depends_on: service_healthy) must not block the reset.
+    expect(r.calls[tool]).toContain('--no-deps');
+  });
+
+  it('stops nothing when MySQL cannot start', () => {
+    const r = reset({ UP_FAILS_FOR: 'mysql' });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('MySQL did not start');
+    expect(r.calls.some((a) => a.includes('stop'))).toBe(false);
+    expect(r.calls.some((a) => a.includes('reset-owner-password.js'))).toBe(false);
   });
 });
 

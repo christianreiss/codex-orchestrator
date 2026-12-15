@@ -1622,6 +1622,9 @@ cmd_reset_owner_password() {
   (( ${#password} >= 12 )) || fatal "the API requires an admin password of at least 12 characters"
 
   instance_compose_init
+  # The tool needs only MySQL, started before anything stops. --no-deps: an
+  # unhealthy auth-runner must not block the way back into the console.
+  compose up -d --no-build --wait --wait-timeout 180 mysql >/dev/null || fatal "MySQL did not start; \`docker compose logs mysql\`"
   owner_cutover_prepare || fatal "writer quiescence failed; inspect previous-container recovery status"
   owner_cutover_phase changing
   trap owner_cutover_resume_previous EXIT
@@ -1629,7 +1632,7 @@ cmd_reset_owner_password() {
   [[ -n "$ARG_ADMIN_USER" ]] && args+=(--user "$ARG_ADMIN_USER")
   info "setting the new password with the API stopped"
   # The password goes in on stdin: argv is readable from the process list.
-  if ! output="$(printf '%s\n' "$password" | compose run --rm -T api node reset-owner-password.js "${args[@]}" 2>&1)"; then
+  if ! output="$(printf '%s\n' "$password" | compose run --rm -T --no-deps api node reset-owner-password.js "${args[@]}" 2>&1)"; then
     password=""
     fatal "password reset failed: $(printf '%s\n' "$output" | tail -n 1)"
   fi
