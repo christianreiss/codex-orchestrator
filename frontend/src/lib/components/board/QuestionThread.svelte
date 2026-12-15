@@ -17,6 +17,8 @@
   import { Button } from "#lib/components/ui/button/index.ts";
   import { Textarea } from "#lib/components/ui/textarea/index.ts";
   import { Badge } from "#lib/components/ui/badge/index.ts";
+  import { Checkbox } from "#lib/components/ui/checkbox/index.ts";
+  import { SimpleSelect } from "#lib/components/ui/select/index.ts";
   import { draftKey, inlineChoices, newRequestId, recipientWord } from "./board-model";
   import type { QuestionView } from "#lib/api/board.ts";
 
@@ -32,14 +34,19 @@
     /** Heading level of the question line; the page decides the outline. */
     headingLevel?: 3 | 4;
     onReply?: (input: { body: string; choiceId: string | null; requestId: string }) => Promise<Outcome>;
-    onClose?: (input: { note: string; requestId: string }) => Promise<Outcome>;
+    /** Close, or with `decision` record that the author decided it themselves (outcome decided). */
+    onClose?: (input: { note: string; requestId: string; decision?: { choice_id?: string; text: string; rationale: string } }) => Promise<Outcome>;
+    /** Ask named recipients again in the same thread; only they become pending. */
+    onFollowUp?: (input: { body: string; recipientIds: string[]; requestId: string }) => Promise<Outcome>;
+    /** Who a follow-up may address (the board's members). */
+    people?: readonly { id: string; name: string }[];
     onMarkRead?: (messageIds: string[]) => Promise<Outcome>;
     /** Shown while the full thread loads (the inbox carries only the opening preview). */
     loadingThread?: boolean;
     /** Unread answer ids this view shows (the Questions page's New answers); Mark read marks exactly these. */
     unreadIds?: readonly string[];
   };
-  let { question, me, nameOf, answering = false, headingLevel = 3, onReply, onClose, onMarkRead, unreadIds = [], loadingThread = false }: Props = $props();
+  let { question, me, nameOf, answering = false, headingLevel = 3, onReply, onClose, onFollowUp, people = [], onMarkRead, unreadIds = [], loadingThread = false }: Props = $props();
 
   const key = $derived(draftKey(question.id, me));
   let body = $state("");
@@ -47,6 +54,15 @@
   let sending = $state(false);
   let outcome = $state<Outcome | null>(null);
   let closing = $state(false);
+  /** Close with a decision of the author's own (needs `can_decide`), not just close. */
+  let deciding = $state(false);
+  let decisionText = $state("");
+  let decisionWhy = $state("");
+  let decisionChoice = $state("");
+  let following = $state(false);
+  let followBody = $state("");
+  let followTo = $state<string[]>([]);
+  let followId = $state<string | null>(null);
   let closeNote = $state("");
   let closeId = $state<string | null>(null);
   let marking = $state(false);
@@ -106,9 +122,31 @@
     closeId ??= newRequestId();
     sending = true;
     try {
-      const result = await onClose({ note: closeNote.trim(), requestId: closeId });
+      if (deciding && (!decisionText.trim() || !decisionWhy.trim())) {
+        outcome = { ok: false, message: "A decision needs what you decided and why." };
+        return;
+      }
+      const decision = deciding ? { ...(decisionChoice ? { choice_id: decisionChoice } : {}), text: decisionText.trim(), rationale: decisionWhy.trim() } : undefined;
+      const result = await onClose({ note: closeNote.trim(), requestId: closeId, ...(decision ? { decision } : {}) });
       outcome = result;
-      if (result.ok) { closing = false; closeNote = ""; closeId = null; }
+      if (result.ok) { closing = false; deciding = false; closeNote = ""; decisionText = ""; decisionWhy = ""; closeId = null; }
+    } finally {
+      sending = false;
+    }
+  }
+
+  async function followUp() {
+    if (!onFollowUp || sending) return;
+    if (!followBody.trim() || !followTo.length) {
+      outcome = { ok: false, message: "A follow-up needs a text and whom to ask." };
+      return;
+    }
+    followId ??= newRequestId();
+    sending = true;
+    try {
+      const result = await onFollowUp({ body: followBody.trim(), recipientIds: followTo, requestId: followId });
+      outcome = result;
+      if (result.ok) { following = false; followBody = ""; followTo = []; followId = null; }
     } finally {
       sending = false;
     }
@@ -205,19 +243,50 @@
     <Button size="sm" variant="outline" disabled={marking} onclick={() => void markRead()}>{marking ? "Marking…" : `Mark ${unreadIds.length === 1 ? "answer" : `${unreadIds.length} answers`} read`}</Button>
   {/if}
 
-  {#if question.me.can_close && onClose && question.state === "open"}
-    {#if closing}
-      <div class="space-y-2" role="group" aria-label="Close the question">
+  {#if following}
+    <div class="space-y-2" role="group" aria-label="Follow up">
+      <fieldset class="space-y-1">
+        <legend class="text-body-sm font-medium">Ask again</legend>
+        {#each people.filter((person) => person.id !== me) as person (person.id)}
+          <div class="flex items-center gap-2">
+            <Checkbox id={`follow-${question.id}-${person.id}`} checked={followTo.includes(person.id)} onCheckedChange={(value) => (followTo = value ? [...followTo, person.id] : followTo.filter((id) => id !== person.id))} />
+            <label for={`follow-${question.id}-${person.id}`} class="text-body-sm">{person.name}</label>
+          </div>
+        {/each}
+      </fieldset>
+      <label for={`follow-body-${question.id}`} class="text-body-sm font-medium">Follow-up</label>
+      <Textarea id={`follow-body-${question.id}`} rows={2} bind:value={followBody} disabled={sending} />
+      <div class="flex flex-wrap gap-2">
+        <Button size="sm" variant="outline" disabled={sending} onclick={() => void followUp()}>Send follow-up</Button>
+        <Button size="sm" variant="ghost" disabled={sending} onclick={() => { following = false; followId = null; }}>Cancel</Button>
+      </div>
+    </div>
+  {:else if closing}
+    <div class="space-y-2" role="group" aria-label={deciding ? "Decide the question" : "Close the question"}>
+      {#if deciding}
+        {#if question.choices.length}
+          <label for={`decide-choice-${question.id}`} class="text-body-sm font-medium">Choice (optional)</label>
+          <SimpleSelect id={`decide-choice-${question.id}`} options={[{ value: "", label: "No choice" }, ...question.choices.map((choice) => ({ value: choice.id, label: choice.label }))]} value={decisionChoice} onValueChange={(value) => (decisionChoice = value)} />
+        {/if}
+        <label for={`decide-text-${question.id}`} class="text-body-sm font-medium">What you decided</label>
+        <Textarea id={`decide-text-${question.id}`} rows={2} bind:value={decisionText} disabled={sending} />
+        <label for={`decide-why-${question.id}`} class="text-body-sm font-medium">Why</label>
+        <Textarea id={`decide-why-${question.id}`} rows={2} bind:value={decisionWhy} disabled={sending} />
+      {:else}
         <label for={`close-${question.id}`} class="text-body-sm font-medium">Note (optional)</label>
         <Textarea id={`close-${question.id}`} rows={2} bind:value={closeNote} disabled={sending} />
-        <div class="flex flex-wrap gap-2">
-          <Button size="sm" variant="outline" disabled={sending} onclick={() => void close()}>Close question</Button>
-          <Button size="sm" variant="ghost" disabled={sending} onclick={() => { closing = false; closeId = null; }}>Cancel</Button>
-        </div>
+      {/if}
+      <div class="flex flex-wrap gap-2">
+        <Button size="sm" variant="outline" disabled={sending} onclick={() => void close()}>{deciding ? "Record decision" : "Close question"}</Button>
+        <Button size="sm" variant="ghost" disabled={sending} onclick={() => { closing = false; deciding = false; closeId = null; }}>Cancel</Button>
       </div>
-    {:else}
-      <Button size="sm" variant="ghost" onclick={() => (closing = true)}>Close question…</Button>
-    {/if}
+    </div>
+  {:else if question.state === "open" && ((question.me.can_follow_up && onFollowUp) || (question.me.can_close && onClose))}
+    <div class="flex flex-wrap gap-2">
+      {#if question.me.can_follow_up && onFollowUp}<Button size="sm" variant="ghost" onclick={() => (following = true)}>Follow up…</Button>{/if}
+      {#if question.me.can_decide && onClose}<Button size="sm" variant="ghost" onclick={() => { closing = true; deciding = true; }}>Decide…</Button>{/if}
+      {#if question.me.can_close && onClose}<Button size="sm" variant="ghost" onclick={() => { closing = true; deciding = false; }}>Close question…</Button>{/if}
+    </div>
   {/if}
 
   {#if outcome && !outcome.ok}

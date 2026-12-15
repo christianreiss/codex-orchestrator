@@ -33,9 +33,11 @@
   import TransitionDialog from "./TransitionDialog.svelte";
   import EvidenceList from "./EvidenceList.svelte";
   import LeaseBox from "./LeaseBox.svelte";
+  import ChangelogTimeline from "#lib/components/projects/changelog/ChangelogTimeline.svelte";
   import {
     CARD_FIELDS,
     PRIO_OPTIONS,
+    CARD_TYPE_OPTIONS,
     changedFields,
     conflictOf,
     fieldErrorMap,
@@ -278,8 +280,13 @@
     if (result.ok) { refresh(); return { ok: true as const }; }
     return { ok: false as const, message: result.message, uncertain: result.uncertain };
   };
-  const closeQuestion = (question: QuestionView) => async ({ note, requestId }: { note: string; requestId: string }) => {
-    const result = await runBoardWrite("question_close", { question_id: question.id, ...(note ? { note } : {}) }, requestId);
+  const closeQuestion = (question: QuestionView) => async ({ note, requestId, decision }: { note: string; requestId: string; decision?: Record<string, string> }) => {
+    const result = await runBoardWrite("question_close", { question_id: question.id, ...(note ? { note } : {}), ...(decision ? { decision } : {}) }, requestId);
+    if (result.ok) { refresh(); return { ok: true as const }; }
+    return { ok: false as const, message: result.message, uncertain: result.uncertain };
+  };
+  const followUp = (question: QuestionView) => async ({ body, recipientIds, requestId }: { body: string; recipientIds: string[]; requestId: string }) => {
+    const result = await runBoardWrite("question_followup", { question_id: question.id, body, recipient_ids: recipientIds }, requestId);
     if (result.ok) { refresh(); return { ok: true as const }; }
     return { ok: false as const, message: result.message, uncertain: result.uncertain };
   };
@@ -476,7 +483,7 @@
             <p class="text-body-sm text-muted-foreground">No questions about this card.</p>
           {:else}
             {#each others as question (question.id)}
-              <QuestionThread {question} {me} {nameOf} headingLevel={4} onReply={replyTo(question)} onClose={closeQuestion(question)} />
+              <QuestionThread {question} {me} {nameOf} headingLevel={4} onReply={replyTo(question)} onClose={closeQuestion(question)} onFollowUp={followUp(question)} people={members ?? []} />
             {/each}
           {/if}
         </section>
@@ -498,7 +505,9 @@
               {@const can = editable.has(field.key)}
               <FormField id={`card-${field.key}`} label={field.label} error={saveErrors[field.key]}>
                 {#snippet children(control)}
-                  {#if field.type === "prio"}
+                  {#if field.type === "card_type"}
+                    <SimpleSelect id={`card-${field.key}`} options={[...CARD_TYPE_OPTIONS]} value={values[field.key] ?? ""} onValueChange={(value) => (values[field.key] = value)} disabled={!can} aria-describedby={control.describedBy} />
+                  {:else if field.type === "prio"}
                     <SimpleSelect id={`card-${field.key}`} options={[...PRIO_OPTIONS]} value={values[field.key] ?? "normal"} onValueChange={(value) => (values[field.key] = value)} disabled={!can} aria-describedby={control.describedBy} />
                   {:else if field.type === "markdown"}
                     <Textarea id={`card-${field.key}`} rows={field.key === "description" ? 5 : 3} bind:value={values[field.key]} readonly={!can} aria-describedby={control.describedBy} aria-invalid={control.invalid} />
@@ -582,6 +591,15 @@
           {:else}
             <p class="text-body-sm text-muted-foreground">No history yet.</p>
           {/if}
+        </section>
+
+        <section aria-labelledby="card-changelog" class="space-y-2">
+          <h3 id="card-changelog" class="text-body font-semibold">Changelog</h3>
+          <!-- The changelog's table scrolls in its own region on a narrow sheet (ACC-4), never the sheet itself. -->
+          <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+          <div class="min-w-0 max-w-full overflow-x-auto" role="region" aria-label="Changelog of this card" tabindex="0">
+            {#key card.id}<ChangelogTimeline {slug} cardId={card.id} />{/key}
+          </div>
         </section>
 
         <Collapsible.Root>

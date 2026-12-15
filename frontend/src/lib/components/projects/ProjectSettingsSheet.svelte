@@ -108,7 +108,7 @@
         <p class="mt-0.5 text-body-sm text-muted-foreground">
           {!boardState.data || boardState.isError ? "Board module state unavailable. Retry before changing it." : enabled
             ? `Enabled. Agents can claim, move and release cards${summary}.`
-            : "Disabled. The board's agent tools are unavailable and its page is read-only. Todos keep working either way; they are a view of the same cards."}
+            : "Disabled. The board's agent tools are unavailable and its page says it is switched off; cards, questions and leases are kept. Todos keep working either way; they are a view of the same cards."}
         </p>
       </div>
       <Switch

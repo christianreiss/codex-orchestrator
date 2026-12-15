@@ -29,6 +29,7 @@ export interface ImportProgressEvent {
   message?: string;
 }
 
+// The step model of the shared `page/LiveSteps.svelte` (`live-steps.ts`), restated so this file stays import-free.
 export type StepState = "pending" | "active" | "done" | "failed" | "skipped";
 export interface ProgressStep {
   id: string;

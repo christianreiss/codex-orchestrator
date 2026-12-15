@@ -16,7 +16,7 @@
   import { SimpleSelect } from "#lib/components/ui/select/index.ts";
   import FormField from "#lib/components/ui/form-field/FormField.svelte";
   import { DangerIcon } from "#lib/verdict/tone-icons.ts";
-  import { CARD_FIELDS, PARAM_FIELDS, fieldErrorMap, missingCardFields, newRequestId, refusalSentence } from "./board-model";
+  import { CARD_FIELDS, CARD_TYPE_OPTIONS, PARAM_FIELDS, fieldErrorMap, missingCardFields, newRequestId, refusalSentence } from "./board-model";
   import { runBoardWrite, type AllowedAction, type BoardColumn, type CardDetail, type FieldError } from "#lib/api/board.ts";
 
   type Props = {
@@ -143,6 +143,9 @@
       {:else if errorList.length}
         <div class="space-y-1 rounded-md border border-border p-3 text-body-sm">
           <p class="font-medium">This step still needs:</p>
+          {#if errorList.some((error) => !CARD_FIELDS.some((field) => field.key === error.field.replace(/^(patch|params)\./, "")) && !error.field.startsWith("params."))}
+            <p class="text-muted-foreground">Evidence (a verification, the release, an acceptance or QA) is recorded by the agent or manager doing that step; this dialog fills only the card fields and the step's own details.</p>
+          {/if}
           <ul class="list-disc pl-5">
             {#each errorList as error (error.field + error.message)}<li>{error.message}{#if error.next_step} {error.next_step}{/if}</li>{/each}
           </ul>
@@ -160,7 +163,9 @@
         {#if spec}
           <FormField id={`transition-${key}`} label={spec.label} error={errors[key]} required>
             {#snippet children(control)}
-              {#if spec.type === "markdown"}
+              {#if spec.type === "card_type"}
+                <SimpleSelect id={`transition-${key}`} options={[...CARD_TYPE_OPTIONS].filter((option) => option.value)} value={fields[key] ?? ""} onValueChange={(value) => (fields[key] = value)} placeholder="Choose a type" aria-describedby={control.describedBy} />
+              {:else if spec.type === "markdown"}
                 <Textarea id={`transition-${key}`} rows={4} bind:value={fields[key]} aria-describedby={control.describedBy} aria-invalid={control.invalid} />
               {:else}
                 <Input id={`transition-${key}`} bind:value={fields[key]} aria-describedby={control.describedBy} aria-invalid={control.invalid} />

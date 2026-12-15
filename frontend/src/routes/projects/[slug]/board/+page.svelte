@@ -58,6 +58,7 @@
   } from "#lib/api/board.ts";
   import { UrlFilters } from "#lib/utils/url-filters.svelte.ts";
   import { authStore } from "#lib/stores/auth.ts";
+  import { resolve } from "$app/paths";
 
   const qc = useQueryClient();
   const slug = $derived(page.params.slug ?? "");
@@ -66,7 +67,7 @@
   const canManage = $derived(auth.can("projects.manage"));
   const canParticipate = $derived(auth.can("projects.participate"));
 
-  const filterState = new UrlFilters({ q: "", view: "", lane: "", prio: "", label: "", holder: "", waiting: "" });
+  const filterState = new UrlFilters({ q: "", view: "", lane: "", column: "", prio: "", label: "", holder: "", waiting: "" });
   const phone = new MediaQuery("(max-width: 639px)");
   const coarse = new MediaQuery("(pointer: coarse)");
   const view = $derived(filterState.values.view === "list" || filterState.values.view === "board" ? filterState.values.view : phone.current ? "list" : "board");
@@ -81,6 +82,7 @@
     const out: Record<string, unknown> = { limit: 100 };
     if (values.q.trim()) out.text = values.q.trim();
     if (values.prio) out.prio = values.prio;
+    if (values.column) out.columns = [values.column];
     if (values.label) out.labels = [values.label];
     if (values.holder === "mine") out.mine = true;
     if (values.holder === "free") out.unclaimed = true;
@@ -236,7 +238,9 @@
   {#if boardQuery.isPending}
     <StateBlock state="loading" message="Loading the board" rows={6} />
   {:else if boardDisabled(boardQuery.error)}
-    <!-- The layout's module notice already says the board is switched off; nothing to repeat here. -->
+    <StateBlock state="disabled" message="The board is switched off for this fleet" description="Its cards, questions and leases are kept; agents get no board tools until it is on again.">
+      {#snippet action()}{#if canManage}<a class="inline-flex min-h-8 items-center text-body-sm underline" href={resolve("projects?settings=1")}>Turn the board on in project settings</a>{/if}{/snippet}
+    </StateBlock>
   {:else if missingBoard}
     <StateBlock state="empty" message="This project has no board yet" description={canManage ? "Create it to start tracking cards." : "A project manager can create it."}>
       {#snippet action()}
@@ -273,9 +277,10 @@
         searchPlaceholder="Search cards"
         count={cardsQuery.data ? `${cardsQuery.data.total} ${cardsQuery.data.total === 1 ? "card" : "cards"}` : undefined}
         filtersActive={narrowed}
-        onClearFilters={() => { filterState.values.q = ""; filterState.values.prio = ""; filterState.values.label = ""; filterState.values.holder = ""; filterState.values.waiting = ""; }}
+        onClearFilters={() => { filterState.values.q = ""; filterState.values.column = ""; filterState.values.prio = ""; filterState.values.label = ""; filterState.values.holder = ""; filterState.values.waiting = ""; }}
       >
         {#snippet filters()}
+          <SimpleSelect aria-label="Lane filter" options={[{ value: "", label: "Any lane" }, ...columns.map((column) => ({ value: column.key, label: column.title }))]} value={filterState.values.column} onValueChange={(value) => (filterState.values.column = value)} class="w-36" />
           <SimpleSelect aria-label="Prio" options={prioOptions} value={filterState.values.prio} onValueChange={(value) => (filterState.values.prio = value)} class="w-36" />
           {#if labelOptions.length > 1}<SimpleSelect aria-label="Label" options={labelOptions} value={filterState.values.label} onValueChange={(value) => (filterState.values.label = value)} class="w-36" />{/if}
           <SimpleSelect aria-label="Holder" options={holderOptions} value={filterState.values.holder} onValueChange={(value) => (filterState.values.holder = value)} class="w-40" />
@@ -295,7 +300,7 @@
     {:else if board.counts.active === 0 && !narrowed}
       <StateBlock state="empty" message="No cards yet" description={canParticipate ? "New cards start in the intake lane." : "Cards appear here as agents and people add them."} />
     {:else if !cards.length}
-      <StateBlock state="no-match" message="No cards match these filters" onClearFilters={() => { filterState.values.q = ""; filterState.values.prio = ""; filterState.values.label = ""; filterState.values.holder = ""; filterState.values.waiting = ""; }} />
+      <StateBlock state="no-match" message="No cards match these filters" onClearFilters={() => { filterState.values.q = ""; filterState.values.column = ""; filterState.values.prio = ""; filterState.values.label = ""; filterState.values.holder = ""; filterState.values.waiting = ""; }} />
     {:else if view === "list"}
       <DataTable
         items={listRows}

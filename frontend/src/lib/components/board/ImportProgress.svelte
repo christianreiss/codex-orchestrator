@@ -21,7 +21,5 @@
 </script>
 
 {#if steps.length}
-  <div aria-live="polite">
-    <LiveSteps label={run?.mode === "preview" ? "Preview progress" : "Import progress"} {steps} />
-  </div>
+  <LiveSteps label={run?.mode === "preview" ? "Preview progress" : "Import progress"} {steps} />
 {/if}

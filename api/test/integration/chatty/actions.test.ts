@@ -166,6 +166,8 @@ describe.skipIf(!handle)('Chatty action proposals (isolated MySQL)', () => {
     // The fresh-start and wake-up reads (D-12) answer through the live owner state, not as a failed source.
     expect(data.failed).not.toContain('fresh-start approvals');
     expect(data.failed).not.toContain('wake-ups');
+    // Board questions (N5) read the live owner state too: never a failed source.
+    expect(data.failed).not.toContain('project questions');
     expect(data.page.map((p: { label: string }) => p.label)).toContain("Explain this host's current state");
     for (const starter of data.needs_you) {
       expect(starter.count).toBeGreaterThan(0); // zero items are hidden

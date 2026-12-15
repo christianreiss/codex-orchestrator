@@ -24,7 +24,6 @@
   import {
     CHANGELOG_KINDS,
     deleteChangelogEntry,
-    fetchBoard,
     fetchChangelog,
     fetchFleetChangelog,
     fetchProjects,
@@ -33,6 +32,7 @@
     type ChangelogListResponse,
   } from "#lib/api/projects.ts";
   import ChangelogEntryDialog from "./ChangelogEntryDialog.svelte";
+  import { boardKeys, searchBoardCards } from "#lib/api/board.ts";
 
   type Props = {
     /** One project; omitted lists every project. */
@@ -78,10 +78,18 @@
   );
   const entries = $derived((list.data?.pages ?? []).flatMap((p) => p.entries));
 
-  // Card titles for the project view; the board query is usually cached already.
-  const board = createQuery(
-    () => ({ queryKey: projectKeys.board(slug ?? ""), queryFn: () => fetchBoard(slug!), enabled: !!slug && !compact }),
-  );
+  // Card titles for the project view: the board's active and archived cards (one search page each).
+  const titleSearch = { limit: 100, sort: "updated" };
+  const activeCards = createQuery(() => ({
+    queryKey: boardKeys.cards(slug ?? "", titleSearch),
+    queryFn: () => searchBoardCards(slug!, titleSearch),
+    enabled: !!slug && !compact,
+  }));
+  const archivedCards = createQuery(() => ({
+    queryKey: boardKeys.cards(slug ?? "", { ...titleSearch, archived: true }),
+    queryFn: () => searchBoardCards(slug!, { ...titleSearch, archived: true }),
+    enabled: !!slug && !compact,
+  }));
   // Project choices for the fleet filter, so a slug is picked rather than typed.
   const projects = createQuery(() => ({ queryKey: projectKeys.list, queryFn: fetchProjects, enabled: fleet }));
   const projectOptions = $derived([
@@ -89,11 +97,11 @@
     ...(projects.data?.projects ?? []).map((p) => ({ value: p.slug, label: p.slug })),
   ]);
   const cardLabel = (id: string): { text: string; known: boolean } => {
-    const cards = board.data?.columns?.flatMap((c) => c.cards ?? []) ?? [];
+    const cards = [...(activeCards.data?.cards ?? []), ...(archivedCards.data?.cards ?? [])];
     const card = cards.find((c) => c.id === id);
     if (card) return { text: `#${card.number} ${card.title}`, known: true };
-    // Only a complete board proves the card is gone; a truncated column may hold it.
-    const complete = !!board.data && !board.data.columns.some((c) => c.truncated);
+    // Only a complete read proves the card is gone; a further page may hold it.
+    const complete = !!activeCards.data && !!archivedCards.data && !activeCards.data.next_cursor && !archivedCards.data.next_cursor;
     return complete ? { text: "Card removed", known: false } : { text: id.slice(0, 8), known: true };
   };
   const cardHref = (project: string, id: string) =>

@@ -1,7 +1,7 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { installFixtures, pick } from "./admin-fixtures";
-import { boardData, boardFixture } from "./board-fixture";
+import { boardData, boardFixture, cardDetail } from "./board-fixture";
 
 // The project board (card #3): lanes and the Questions lane, the card sheet with
 // its non-drag Move path (ACC-1), the transition dialog, the conflict answer,
@@ -257,4 +257,69 @@ test("an import preview and the import run as live steps, one per project", asyn
   await expect(run).toContainText("Import fleet-console");
   await expect(run).toContainText("created 3 cards, updated 1, 2 unchanged; 1 conflict to check");
   expect(posted.find((entry) => entry.op === "board_import_execute")!.body.request_id).toMatch(/^[A-Za-z0-9._:-]{8,64}$/);
+});
+
+test("an evidence board: a release asks for its parameters, and a rule missing the type takes it in the same move", async ({ page }) => {
+  const data = boardData();
+  (data.board_get as Record<string, unknown>).template = "evidence";
+  const detail = { ...cardDetail(data, 3)!, card_type: null };
+  detail.allowed_actions = [
+    { to: "to_test", rule: "release", label: "Release to test", allowed: true, missing: [], advisories: [], reopens: false, correction: false,
+      params: [{ key: "production_confirmed", required: true, description: "Live in production." }, { key: "release_version", required: true, description: "The version." }] },
+    { to: "done", rule: "done", label: "Mark done", allowed: false, reopens: false, correction: false, advisories: [], params: [],
+      missing: [{ field: "card_type", reason: "required", message: "The type is missing.", next_step: "Set card_type." }] },
+  ];
+  const posted = await serve(page, (op, body) => {
+    if (op === "board_get") return data.board_get;
+    if (op === "board_cards_get") return { cards: [detail] };
+    if (op === "board_card_transition") return { result: detail, replayed: false, dry_run: false, request_id: String(body.request_id) };
+    return undefined;
+  });
+  await page.goto(`${BOARD}?card=3`);
+  const card = sheet(page);
+  await expect(card.getByText("Version 1 of this card")).toBeVisible();
+  await expect(card.getByText(/Mark done: Set card_type\./)).toBeVisible();
+  await card.getByRole("button", { name: "Release to test" }).click();
+  const dialog = page.getByRole("dialog", { name: /Release to test: #3/ });
+  await expect(dialog.getByText("The change is live in production; a commit is not enough.")).toBeVisible();
+  await dialog.getByRole("checkbox", { name: "Production confirmed" }).check();
+  await dialog.getByLabel("Release version").fill("1.0.1");
+  await dialog.getByRole("button", { name: "Release to test" }).click();
+  await expect.poll(() => writes(posted, "board_card_transition").length).toBe(1);
+  expect(writes(posted, "board_card_transition")[0]!.body).toMatchObject({ to: "to_test", params: { production_confirmed: true, release_version: "1.0.1" } });
+  const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  expect(axe.violations.map((violation) => violation.id)).toEqual([]);
+});
+
+test("Axe finds nothing in the board's dialogs: settings, New card and the transition dialog", async ({ page }) => {
+  await serve(page);
+  const scan = async (what: string) => {
+    const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+    expect(results.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target).join(", ")}`), what).toEqual([]);
+  };
+  await page.goto(BOARD);
+  await page.getByRole("button", { name: "Board settings" }).click();
+  await expect(page.getByRole("dialog", { name: "Board settings" })).toBeVisible();
+  await scan("board settings");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "New card" }).click();
+  await expect(page.getByRole("dialog", { name: "New card" })).toBeVisible();
+  await scan("new card");
+  await page.keyboard.press("Escape");
+  await page.goto(`${BOARD}?card=3`);
+  await sheet(page).getByRole("button", { name: "Correct lane…" }).click();
+  await expect(page.getByRole("dialog", { name: /Correct the lane of #3/ })).toBeVisible();
+  await scan("transition dialog");
+});
+
+test("a follow-up asks named people again in the same thread", async ({ page }) => {
+  const posted = await serve(page);
+  await page.goto("/admin/project-questions");
+  const asked = page.getByRole("region", { name: /Question from Console Operator|Question from You/ }).first();
+  await asked.getByRole("button", { name: "Follow up…" }).click();
+  await asked.getByRole("checkbox", { name: "Kasimir" }).check();
+  await asked.getByLabel("Follow-up").fill("Kasimir, does the runbook name the DNS owner?");
+  await asked.getByRole("button", { name: "Send follow-up" }).click();
+  await expect.poll(() => writes(posted, "question_followup").length).toBe(1);
+  expect(writes(posted, "question_followup")[0]!.body).toMatchObject({ question_id: "q0000000-0000-4000-8000-000000000002", recipient_ids: ["agent:2b8f4c71-9e05-4a6d-8c2e-5d1a7f3b9c22"] });
 });

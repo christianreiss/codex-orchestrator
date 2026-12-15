@@ -46,6 +46,16 @@
     if (result.ok) { refresh(); return { ok: true as const }; }
     return { ok: false as const, message: result.message, uncertain: result.uncertain };
   }
+  async function close({ note, requestId, decision }: { note: string; requestId: string; decision?: Record<string, string> }) {
+    const result = await runBoardWrite("question_close", { question_id: question.id, ...(note ? { note } : {}), ...(decision ? { decision } : {}) }, requestId);
+    if (result.ok) { refresh(); return { ok: true as const }; }
+    return { ok: false as const, message: result.message, uncertain: result.uncertain };
+  }
+  async function followUp({ body, recipientIds, requestId }: { body: string; recipientIds: string[]; requestId: string }) {
+    const result = await runBoardWrite("question_followup", { question_id: question.id, body, recipient_ids: recipientIds }, requestId);
+    if (result.ok) { refresh(); return { ok: true as const }; }
+    return { ok: false as const, message: result.message, uncertain: result.uncertain };
+  }
   async function markRead(ids: string[]) {
     const revisions = Object.fromEntries(ids.map((id) => [id, unread?.revisions[id]]).filter(([, revision]) => typeof revision === "number"));
     const result = await runBoardWrite("inbox_mark_read", { message_ids: ids, ...(Object.keys(revisions).length ? { message_revisions: revisions } : {}) }, newRequestId());
@@ -65,6 +75,9 @@
     {answering}
     loadingThread={thread.isPending}
     onReply={answering ? reply : undefined}
+    onClose={close}
+    onFollowUp={followUp}
+    people={members.data?.members ?? []}
     unreadIds={unread?.ids ?? []}
     onMarkRead={unread ? markRead : undefined}
   />

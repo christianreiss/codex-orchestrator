@@ -257,12 +257,22 @@ export const CARD_FIELDS = [
   { key: "solution", label: "Solution (what was done)", type: "markdown", max: 8_000 },
   { key: "repro_steps", label: "Steps to reproduce", type: "markdown", max: 8_000 },
   { key: "acceptance_criteria", label: "Acceptance criteria", type: "markdown", max: 8_000 },
+  { key: "card_type", label: "Type", type: "card_type", max: null },
   { key: "prio", label: "Prio", type: "prio", max: null },
   { key: "affected_version", label: "Affected version", type: "text", max: 100 },
   { key: "fixed_in", label: "Fixed in", type: "text", max: 100 },
   { key: "manual_note", label: "Manual note", type: "markdown", max: 8_000 },
 ] as const;
 export type CardFieldKey = (typeof CARD_FIELDS)[number]["key"];
+
+/** The card types of the board (`constants.ts` CARD_TYPE_LABELS); "" sends null. */
+export const CARD_TYPE_OPTIONS = [
+  { value: "", label: "No type" },
+  { value: "bug", label: "Bug" },
+  { value: "feature", label: "Feature request" },
+  { value: "improvement", label: "Improvement" },
+  { value: "question", label: "Question about the domain" },
+] as const;
 
 export const PRIO_OPTIONS = [
   { value: "urgent", label: "Urgent" },

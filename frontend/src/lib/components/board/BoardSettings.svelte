@@ -240,7 +240,7 @@
           <h3 id="settings-lanes" class="text-body font-semibold">Lanes</h3>
           {#if !fixedLanes}<Button size="sm" variant="outline" onclick={() => openEdit(null)}>Add lane</Button>{/if}
         </div>
-        {#if fixedLanes}<p class="text-body-sm text-muted-foreground">This template fixes its lanes and rules; titles, WIP limits and colours change.</p>{/if}
+        {#if fixedLanes}<p class="text-body-sm text-muted-foreground">This template fixes its lanes and rules; titles and WIP limits change.</p>{/if}
         <ol class="divide-y divide-border rounded-lg border border-border">
           {#each board.columns as column, index (column.id)}
             {@const locked = column.template_locked || fixedLanes}
@@ -336,7 +336,7 @@
   <Dialog.Content size="lg">
     <Dialog.Header>
       <Dialog.Title>{editing ? `Lane ${editing.title}` : "Add lane"}</Dialog.Title>
-      <Dialog.Description>{editing?.template_locked || fixedLanes ? "The template fixes this lane: its title, WIP limit and colour change." : "Moves are never refused on a free board; roles and limits are advice the move records."}</Dialog.Description>
+      <Dialog.Description>{editing?.template_locked || fixedLanes ? "The template fixes this lane: its title and WIP limit change." : "Moves are never refused on a free board; roles and limits are advice the move records."}</Dialog.Description>
     </Dialog.Header>
     <form class="space-y-3" onsubmit={saveLane} novalidate>
       {#if editError}<p role="alert" class="text-body-sm text-destructive">{editError}</p>{/if}
