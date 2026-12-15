@@ -38,6 +38,10 @@ export interface GuidanceRule {
   engines?: readonly Engine[];
 }
 
+/** Engines that read fleet Skills through MCP; Grok and Kimi read them from their native directory. */
+const MCP_SKILL_ENGINES: readonly Engine[] = [ENGINE_CODEX, ENGINE_CLAUDE];
+const NATIVE_SKILL_ENGINES: readonly Engine[] = [ENGINE_GROK, ENGINE_KIMI];
+
 /** Rules whose text stands unchanged since the release the frozen copy holds. */
 const RELEASED = 'released 1.0.0';
 
@@ -83,8 +87,8 @@ export const GUIDANCE_RULES: readonly GuidanceRule[] = [
   c('L-CHILD-CLEANUP', 'child runs no closing cleanup', 'never run a closing cleanup, even one host or repository rules prescribe', 'feedback 09f237f6'),
   c('L-NOLOWER', 'no lane lowers a grant duty, a stop or host text; quota follows weight', 'No lane lowers a duty a grant carries, a mechanical stop or a host-specific instruction. `quota_get` follows the weight of the work, not the lane.', 'proposal §6.2'),
   // ── Skills ──
-  c('S-LOAD-MCP', 'load fleet Skills through MCP', '`skill_list`', RELEASED, { engines: [ENGINE_CODEX, ENGINE_CLAUDE] }),
-  c('S-LOAD-NATIVE', 'load fleet Skills from the native directory', 'skills/<slug>/SKILL.md', RELEASED, { engines: [ENGINE_GROK, ENGINE_KIMI] }),
+  c('S-LOAD-MCP', 'load fleet Skills through MCP', '`skill_list`', RELEASED, { engines: MCP_SKILL_ENGINES }),
+  c('S-LOAD-NATIVE', 'load fleet Skills from the native directory', 'skills/<slug>/SKILL.md', RELEASED, { engines: NATIVE_SKILL_ENGINES }),
   c('S-REFLECT', 'closing review only when the fleet failed you or could do better', '**Closing review.** If, during a work item, an orchestrator tool, a fleet rule or this guidance failed you (an error, a wrong refusal, a missing capability, a misleading instruction) or could be done better (an improvement worth reporting), read and follow the available `fleet-reflect` Skill once before the final response or managed work-result delivery, including failed or blocked work. With nothing to report, skip it; progress messages, acknowledgements and result retries need no new review.', 'operator decision 2026-10-15; owner decision D2 (2026-12-15): at most 23.7% of sessions reported, up to 86.8% read the Skill', {
     released: 'Before the final response or managed work-result delivery for each completed work item, including failed or blocked work, read and follow the available `fleet-reflect` Skill once; progress messages, acknowledgements and result retries need no new review.',
   }),
