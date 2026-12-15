@@ -30,6 +30,14 @@ Accounts and quota:
 - **Unproven sign-ins.** An account may have room while its sign-in is unproven, for example after its access token expired. The pool recommendation now names that account, the reason and the fix (Accounts → account → Verify) instead of calling every account "at its limit". If the only room is on such an account, its row, the pool header and the Overview warn, and the row offers Verify until the sign-in is proven.
 - **Headless usage.** Headless Claude runs now report their account usage from Claude Code's own rate-limit events. Before, the pool steered blind on an account used mainly by wakes, relays and helpers.
 
+Fleet guidance (study of 2026-12-15, steps M0–M2):
+- **Work lanes.** A new section sorts each task into read-only, changing or child, and that lane decides which fleet duties apply. Read-only work needs no claim, no Git Director and no worktree. A one-line change still skips no duty. The former "Native children" rules now live in the Child lane.
+- **No confirmation needed.** A Standing Authorization is the operator's advance consent. It satisfies a harness default that says to ask unless the user authorized the action. It never overrides a runtime rule that holds regardless of authorization.
+- **Closing review.** `fleet-reflect` runs only when an orchestrator tool, a fleet rule or the guidance failed the agent, or could be done better. Native children report to their parent instead. The stored Skill was updated to match.
+- **Git Director heading.** The first step now reads "Before you change a repository".
+- **Size.** The document grows by about 1.4 KB in this step. The cut comes with the next steps, which move text into Skills (card #6).
+- **Measurement.** `GET /admin/traffic` counts fleet MCP tool calls by tool and engine, Skill reads by slug, and typed errors by code. `npm run guidance:size` writes `docs/reports/guidance-size.md`. A per-profile ceiling and a rule registry replace the single size ceiling. Its guards fail when a rule goes missing on any engine or a new sentence has no owner.
+
 Git Director:
 - **Verdicts are kept.** A merge request's decision (`allow`, `wait`, `deny`) is now stored apart from how it ended, in a new field `outcome`: `merged`, `failed`, `withdrawn`, `expired` or `denied` (migration 0228). Until now every request ended as `withdrawn`. The Git merges page shows both. Older requests read "decision unknown".
 - **Offline for 24 hours.** When an agent has been offline for more than 24 hours, the server releases what it held: Git registrations, merge leases, open requests, and path and Git claims. Each release records the reason `owner_offline_24h` and its own audit entry. Connected agents and agents seen within 24 hours are never touched.
