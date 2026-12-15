@@ -26,8 +26,11 @@
   const qc = useQueryClient();
   const canManage = $derived($authStore.can("feedback.manage"));
 
-  // Filters live in the URL; an explicit empty status (`status=`) means all statuses.
-  const filterState = new UrlFilters({ q: "", status: "open", type: "", priority: "", component: "", version: "", review: "", delivery: "" });
+  // Filters live in the URL; an explicit empty status (`status=`) means all statuses. The default view
+  // is every report still to handle: open ones and blocked ones, which wait for a decision (D-15).
+  const DEFAULT_STATUS = "open,blocked";
+  const STATUS_GROUPS = [{ value: DEFAULT_STATUS, label: "Open and blocked" }];
+  const filterState = new UrlFilters({ q: "", status: DEFAULT_STATUS, type: "", priority: "", component: "", version: "", review: "", delivery: "" });
   const f = filterState.values;
   const search = $derived(f.q);
   const status = $derived(f.status);
@@ -37,9 +40,9 @@
   const versionState = $derived(f.version);
   const reviewState = $derived(f.review);
   const deliveryState = $derived(f.delivery);
-  // The default view lists open reports; choosing anything else counts as a filter.
+  // The default view lists open and blocked reports; choosing anything else counts as a filter.
   function clearFilters() {
-    Object.assign(f, { q: "", status: "open", type: "", priority: "", component: "", version: "", review: "", delivery: "" });
+    Object.assign(f, { q: "", status: DEFAULT_STATUS, type: "", priority: "", component: "", version: "", review: "", delivery: "" });
     offset = 0;
   }
   let offset = $state(0);
@@ -52,8 +55,8 @@
     query: search || undefined, status: status || undefined, type: type || undefined,
     priority: priority || undefined, component: component || undefined, limit: PAGE, offset,
   });
-  const filtered = $derived(Boolean(search || status !== "open" || type || priority || component || versionState || reviewState || deliveryState));
-  const nothingOpen = $derived(status === "open" && !search && !type && !priority && !component && !versionState && !reviewState && !deliveryState);
+  const filtered = $derived(Boolean(search || status !== DEFAULT_STATUS || type || priority || component || versionState || reviewState || deliveryState));
+  const nothingOpen = $derived(status === DEFAULT_STATUS && !search && !type && !priority && !component && !versionState && !reviewState && !deliveryState);
   let moreOpen = $state(false);
   const showMore = $derived(moreOpen || Boolean(versionState || reviewState || deliveryState));
   // A new filter always starts at the first page.
@@ -65,7 +68,9 @@
   );
   // The same query as the top-bar chip, so the two numbers always agree.
   const summaryQuery = createQuery(() => ({ queryKey: [...feedbackKeys.summary], queryFn: () => feedbackApi.summary() }));
-  const openCount = $derived(nothingOpen && summaryQuery.data ? `${summaryQuery.data.open} open` : undefined);
+  const openCount = $derived(nothingOpen && summaryQuery.data
+    ? `${summaryQuery.data.open} open${summaryQuery.data.blocked > 0 ? ` · ${summaryQuery.data.blocked} ${summaryQuery.data.blocked === 1 ? "needs" : "need"} a decision` : ""}`
+    : undefined);
   const enabled = $derived(stateQuery.data?.enabled ?? false);
   const refresh = () => qc.invalidateQueries({ queryKey: feedbackKeys.all });
 
@@ -106,7 +111,7 @@
 
   <Toolbar bind:search={f.q} searchPlaceholder="Search reports" count={openCount} filtersActive={filtered} onClearFilters={clearFilters}>
     {#snippet filters()}
-      <FilterSelect label="Filter status" bind:value={f.status} options={feedbackStatuses} allLabel="All statuses" />
+      <FilterSelect label="Filter status" bind:value={f.status} options={feedbackStatuses} groups={STATUS_GROUPS} allLabel="All statuses" />
       <FilterSelect label="Filter type" bind:value={f.type} options={feedbackTypes} allLabel="All types" />
       <FilterSelect label="Filter priority" bind:value={f.priority} options={feedbackPriorities} allLabel="All priorities" />
       <Button variant={deliveryState === "uncertain" ? "secondary" : "outline"} size="sm" aria-pressed={deliveryState === "uncertain"} onclick={() => (f.delivery = deliveryState === "uncertain" ? "" : "uncertain")}>Needs reconcile</Button>

@@ -1,4 +1,4 @@
-import { HOST_CHECKPOINTS_SINCE, OPEN_HOST_TRANSPORT, needsHostTransportGuard, hostCheckpointInterval, hostPruneDeadlines, hostPruneGrace } from './host-pruning.js';
+import { HOST_CHECKPOINTS_SINCE, OPEN_HOST_TRANSPORT, needsHostTransportGuard, hostCheckpointInterval, hostPruneRules, hostPruneGrace, pruneWindowDays } from './host-pruning.js';
 import { persistAuditLog } from './audit-log.js';
 import { hostActivity, observeHostActivity } from '../control-plane/state/host-activity.js';
 import { projectHostDeletion } from '../control-plane/state/deletion.js';
@@ -54,21 +54,19 @@ export function assertHostNotExpired(host: Host, now = new Date()): void {
   }
 }
 
+/** The first due rule, in `hostPruneRules` order; the host detail's removal forecast reads the same rules. */
 function pruneReason(
   host: Omit<Host, 'apiKey' | 'apiKeyEnc'>, days: number, now: Date,
-  lastAt: number | null = null, grace = 0, since: string | null = null,
+  activity: { connected: boolean; lastAt: number | null }, grace = 0, since: string | null = null,
 ): string | null {
-  for (const [reason, at] of Object.entries(hostPruneDeadlines(host, days, lastAt, grace, since)))
-    if (at <= now.getTime()) return reason;
-  return null;
+  return hostPruneRules(host, days, activity, grace, since).find(({ at }) => at <= now.getTime())?.rule ?? null;
 }
 
 /** The one rule the prune run and its preview share: why this host goes now under `days`, if it does. */
 function dueForPrune(owner: OwnerRuntime, host: Omit<Host, 'apiKey' | 'apiKeyEnc'>, days: number, now: Date): string | null {
   const activity = hostActivity(owner, host.id);
-  const reason = pruneReason(host, days, now, activity.lastAt, hostPruneGrace(owner),
+  return pruneReason(host, days, now, activity, hostPruneGrace(owner),
     owner.state.snapshot().setting(HOST_CHECKPOINTS_SINCE));
-  return !reason || (reason !== 'expired' && activity.connected) ? null : reason;
 }
 
 /**
@@ -81,7 +79,7 @@ export async function previewInactivityWindow(
   settings = new SettingsService(db),
   now = new Date(),
 ): Promise<{ inactivity_window_days: number; current_days: number; would_remove: number; hosts: Array<{ id: number; fqdn: string; last_contact_at: string | null }> }> {
-  const current = Math.max(0, Math.min(60, await settings.getInt('inactivity_window_days', 30)));
+  const current = pruneWindowDays(await settings.getInt('inactivity_window_days', 30));
   const owner = ownerRuntimeFor(db);
   owner.assertOwner();
   const removed = owner.state.snapshot().hosts.all()
@@ -101,7 +99,7 @@ export async function pruneHosts(
   settings = new SettingsService(db),
   now = new Date(),
 ): Promise<number> {
-  const days = Math.max(0, Math.min(60, await settings.getInt('inactivity_window_days', 30)));
+  const days = pruneWindowDays(await settings.getInt('inactivity_window_days', 30));
   const owner = ownerRuntimeFor(db);
   owner.assertOwner();
   let removed = 0;
@@ -113,14 +111,11 @@ export async function pruneHosts(
       prepare(ctx) {
         const host = ctx.draft.table('hosts').get(candidate.id);
         if (!host) return null;
-        const currentDays = Math.max(
-          0,
-          Math.min(60, Number(ctx.snapshot.setting('inactivity_window_days') ?? 30)),
-        );
+        const currentDays = pruneWindowDays(ctx.snapshot.setting('inactivity_window_days'));
         const activity = hostActivity(owner, host.id);
-        const reason = pruneReason(host, Number.isFinite(currentDays) ? currentDays : 30, now,
-          activity.lastAt, hostPruneGrace(owner), ctx.snapshot.setting(HOST_CHECKPOINTS_SINCE));
-        if (!reason || (reason !== 'expired' && activity.connected)) return null;
+        const reason = pruneReason(host, currentDays, now,
+          activity, hostPruneGrace(owner), ctx.snapshot.setting(HOST_CHECKPOINTS_SINCE));
+        if (!reason) return null;
         suspendOwnedMessaging(ctx, host.id, 'host_inactive', undefined, now.toISOString());
         for (const table of ['installTokens', 'hostAuthDigests', 'hostAuthStates', 'hostUsers'] as const) {
           for (const row of ctx.draft.table(table).by('hostId', host.id)) ctx.draft.removeRow(table, row);

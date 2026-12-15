@@ -60,13 +60,13 @@ async function fixture(page: Page, manage = true, userMode = false) {
     if (path === '/admin/feedback/summary') return json({ open: item.status === 'open' ? 1 : 0, in_progress: item.status === 'in_progress' ? 1 : 0, blocked: item.status === 'blocked' ? 1 : 0 });
     if (path === '/admin/feedback') {
       const status = url.searchParams.get('status'); const query = url.searchParams.get('query');
-      const matches = (!status || status === item.status) && (!query || item.title.includes(query));
+      const matches = (!status || status.split(',').includes(item.status)) && (!query || item.title.includes(query));
       return json({ feedback: matches ? [item] : [], next_offset: null });
     }
     if (path === `/admin/feedback/${id}`) return json({ feedback: item, events });
     return json({});
   });
-  return { writes, bump: () => { item.version += 1; }, claim: () => {
+  return { writes, bump: () => { item.version += 1; }, block: () => { item = { ...item, status: 'blocked' }; }, claim: () => {
     item = { ...item, status: 'in_progress', claim_owner: { host_id: 32, engine: 'grok' }, claim_expires_at: '2099-10-12T10:00:00.000Z' };
   } };
 }
@@ -215,7 +215,10 @@ test('administrator can release an active claim with a reason', async ({ page })
 test('the top bar shows unhandled reports and links to them', async ({ page }) => {
   await fixture(page);
   await page.goto('/admin/dashboard');
-  const badge = page.getByRole('link', { name: '1 report nobody has claimed' });
+  const badge = page.getByRole('link', { name: '1 report open', exact: true });
+  await expect(badge).toHaveText('1 report open');
+  // Nothing is blocked, so nothing asks for a decision.
+  await expect(page.getByRole('link', { name: /need(s)? a decision/ })).toHaveCount(0);
   await expect(badge).toBeVisible();
   // Unclaimed reports wait on triage, not on the operator (D-R5): neutral, muted ink, no tint, the count unweighted.
   await expect(badge).toHaveAttribute('data-tone', 'neutral');
@@ -231,5 +234,37 @@ test('the indicator stays hidden without feedback.read', async ({ page }) => {
   await page.route('**/admin/auth/status', (route) => route.fulfill({ json: { authenticated: true, enforced: true, user: { id: 2, username: 'viewer', roles: ['viewer'] }, capabilities: ['admin.read'] } }));
   await page.goto('/admin/dashboard');
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-  await expect(page.getByRole('link', { name: /nobody has claimed/ })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /reports? open|a decision/ })).toHaveCount(0);
+});
+
+test('a reader who cannot decide gets no decision chip (D-8)', async ({ page }) => {
+  const context = await fixture(page);
+  context.block();
+  await page.route('**/admin/auth/status', (route) => route.fulfill({ json: { authenticated: true, enforced: true, user: { id: 2, username: 'viewer', roles: ['viewer'] }, capabilities: ['admin.read', 'feedback.read'] } }));
+  await page.goto('/admin/dashboard');
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await expect(page.getByRole('banner').getByRole('link', { name: /a decision/ })).toHaveCount(0);
+});
+
+test('a blocked report gets a warning chip that opens the blocked reports, and the default list shows it', async ({ page }) => {
+  const context = await fixture(page);
+  context.block();
+  await page.goto('/admin/dashboard');
+  const decision = page.getByRole('banner').getByRole('link', { name: '1 report needs a decision', exact: true });
+  // The noun is read, not shown: the chip says "1 needs a decision".
+  await expect(decision.locator('span:not(.sr-only)').last()).toHaveText('needs a decision');
+  expect(Math.round((await decision.boundingBox())!.height)).toBe(36);
+  // The one report state that waits on the operator (D-15): warning tone, beside no open chip.
+  await expect(decision).toHaveAttribute('data-tone', 'warning');
+  await expect(decision).toHaveClass(/bg-warning-muted/);
+  await expect(page.getByRole('link', { name: /reports? open/ })).toHaveCount(0);
+  await decision.click();
+  await expect(page).toHaveURL(/\/admin\/reports\?status=blocked$/);
+  await expect(page.getByRole('button', { name: /Wrapper manifest parsing fails/ })).toBeVisible();
+  // The default view lists open and blocked reports together, so a blocked one is never hidden.
+  await page.goto('/admin/reports');
+  await expect(page.getByLabel('Filter status', { exact: true })).toHaveText('Open and blocked');
+  await expect(page.getByRole('button', { name: /Wrapper manifest parsing fails/ })).toBeVisible();
+  await expect(page.getByText('0 open · 1 needs a decision', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Clear filters' })).toHaveCount(0);
 });

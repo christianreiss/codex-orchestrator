@@ -5,7 +5,9 @@
    * (agents/inbox.ts `countNeedsOperator`). It reads the session list under the
    * key the Agents page and the Overview already use, so it adds no polling;
    * the shared live-update invalidations keep it current. Hidden at zero,
-   * without `agent_portal.read`, with the module off and while the list fails.
+   * without `agent_portal.read`, with the module off and while the list fails,
+   * and for a role that cannot answer (`agent_portal.manage`, operator decision
+   * D-8): a badge is a call to action, and the Overview says the rest in words.
    * `rail` sits after the hub label (a dot when the rail is collapsed); `tab`
    * is the phone tab bar's count on the icon, its words in the link name.
    */
@@ -17,7 +19,7 @@
   let { variant = "rail" }: { variant?: "rail" | "tab" } = $props();
 
   const auth = $derived($authStore);
-  const canRead = $derived(auth.authenticated && auth.can("agent_portal.read"));
+  const canRead = $derived(auth.authenticated && auth.can("agent_portal.read") && auth.can("agent_portal.manage"));
   const sessions = createQuery<AgentSessionsResponse>(
     () => ({ ...agentSessionsQueryOptions(), enabled: canRead }),
   );

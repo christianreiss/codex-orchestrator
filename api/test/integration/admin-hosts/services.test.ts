@@ -365,6 +365,35 @@ describe('HostManagementService.releaseIpBinding', () => {
   });
 });
 
+describe('HostManagementService.keepTemporaryHost', () => {
+  it('clears the expiry of a temporary host and records who kept it', async () => {
+    const { fake, svc } = hostManagement();
+    seedHost(fake, { fqdn: 'vm.example.org', expiresAt: new Date(Date.now() + 3_600_000).toISOString() });
+
+    const host = await svc.keepTemporaryHost(1);
+
+    expect(host.expiresAt).toBeNull();
+    expect(rows(fake, hosts)[0]?.expiresAt).toBeNull();
+    expect(rows(fake, logs).find((row) => row.action === 'admin.host.temporary')?.details).toContain('"temporary":false');
+    expect(rows(fake, adminEvents).find((row) => row.type === 'host.updated')?.payload).toMatchObject({ host_id: 1, temporary: false });
+  });
+
+  it('leaves a host that is not temporary alone', async () => {
+    const { fake, svc } = hostManagement();
+    seedHost(fake, { expiresAt: null });
+    expect((await svc.keepTemporaryHost(1)).expiresAt).toBeNull();
+    expect(rows(fake, logs).find((row) => row.action === 'admin.host.temporary')).toBeUndefined();
+  });
+
+  it('refuses a host already past its expiry', async () => {
+    const { fake, svc } = hostManagement();
+    const expiresAt = new Date(Date.now() - 1_000).toISOString();
+    seedHost(fake, { expiresAt });
+    await expect(svc.keepTemporaryHost(1)).rejects.toMatchObject({ code: 'host_expired' });
+    expect(rows(fake, hosts)[0]?.expiresAt).toBe(expiresAt);
+  });
+});
+
 describe('HostManagementService version overrides', () => {
   it('rejects non-semver codex selections', async () => {
     const { fake, svc } = hostManagement();

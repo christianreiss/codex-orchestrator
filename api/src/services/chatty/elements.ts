@@ -7,7 +7,7 @@ import { visibleHost } from '../internal-hosts.js';
 import { SkillsService } from '../skills.js';
 import { ClaudeArtifactsService } from '../claude-artifacts.js';
 import { ProviderAccountsService } from '../provider-accounts.js';
-import { loginInUse, type AccountRow } from '../account-view.js';
+import { loginInUse, loginUnchecked, type AccountRow } from '../account-view.js';
 import { ManualStore } from '../manual-articles.js';
 import { SettingsService } from '../settings.js';
 import { WorkflowsService } from '../workflows.js';
@@ -529,15 +529,26 @@ const LOGIN_STATUS: Record<string, { label: string; tone: CardTone }> = {
   failed: { label: 'Sign-in failed', tone: 'danger' },
   rejected: { label: 'Sign-in needed', tone: 'danger' },
 };
+/**
+ * An account card's status: the login in the console's words. Console `accountStatus`: an unchecked
+ * login with sessions on it and a recent check reads "Sign-in in use"; a login that is not checked
+ * (or not verified yet) warns only when it rests with an expired access token (`loginUnchecked`, D-10).
+ */
+export function accountCardStatus(row: AccountRow, now: number): { label: string; tone: CardTone } | null {
+  if (row.state !== 'enabled') return { label: row.state === 'paused' ? 'Paused' : String(row.state), tone: 'neutral' };
+  const health = row.login_health === 'unchecked' && loginInUse(row, now) ? 'in_use' : String(row.login_health);
+  const status = LOGIN_STATUS[health] ?? null;
+  if (status && (health === 'unchecked' || health === 'pending')) return { ...status, tone: loginUnchecked(row, now) ? 'warning' : 'neutral' };
+  return status;
+}
+
 async function accountCard(c: ToolContext, id: number): Promise<CardData | null> {
   const row = (await new ProviderAccountsService(c.db, c.keyring).list()).find((a) => a.id === id);
   if (!row || row.state === 'removing') return null;
   const usage = (row.usage ?? {}) as Record<string, unknown>;
   const meter = (label: string, percent: unknown, resets: unknown) =>
     typeof percent === 'number' ? [{ label, percent, resets_at: typeof resets === 'string' ? resets : null }] : [];
-  // Console `accountStatus`: an unchecked login with sessions on it and a recent check reads "Sign-in in use", not a warning.
-  const health = row.login_health === 'unchecked' && loginInUse(row as unknown as AccountRow, Date.now()) ? 'in_use' : String(row.login_health);
-  const status = row.state !== 'enabled' ? { label: row.state === 'paused' ? 'Paused' : String(row.state), tone: 'neutral' as const } : LOGIN_STATUS[health] ?? null;
+  const status = accountCardStatus(row as unknown as AccountRow, Date.now());
   return {
     kicker: `Account · ${ENGINE_NAMES[row.engine] ?? row.engine}`,
     title: row.label,

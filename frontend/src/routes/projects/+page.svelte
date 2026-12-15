@@ -169,6 +169,7 @@
       {/snippet}
       {#snippet head()}
         <Table.Head>Project</Table.Head>
+        <Table.Head class="whitespace-nowrap">Open reports</Table.Head>
         <Table.Head class="hidden sm:table-cell">Updated</Table.Head>
         <Table.Head class="w-10"><span class="sr-only">Actions</span></Table.Head>
       {/snippet}
@@ -179,6 +180,12 @@
             {#if project.archived_at}<Badge variant="outline" class="ml-2">Archived</Badge>{/if}
             {#if project.title && project.title !== project.slug}<code class="block truncate text-caption text-muted-foreground">{project.slug}</code>{/if}
             {#if project.description}<p class="max-w-prose truncate text-body-sm text-muted-foreground">{project.description}</p>{/if}
+          </Table.Cell>
+          <!-- Open bugs, issues and features wait on someone's decision (D-16); zero shows nothing. -->
+          <Table.Cell class="tabular-nums">
+            {#if (project.open_reports ?? 0) > 0}
+              <a href={resolve(`projects/${encodeURIComponent(project.slug)}/reports`)} class="underline-offset-4 hover:text-primary hover:underline" aria-label={`${project.open_reports} open ${project.open_reports === 1 ? "report" : "reports"} in ${project.title || project.slug}`}>{project.open_reports}</a>
+            {/if}
           </Table.Cell>
           <Table.Cell class="hidden whitespace-nowrap text-muted-foreground sm:table-cell"><Timestamp value={project.updated_at} fallback="—" /></Table.Cell>
           <Table.Cell class="text-right">

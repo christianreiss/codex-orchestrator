@@ -61,6 +61,8 @@
   type Props = {
     open: boolean;
     mode?: InsecureDialogMode;
+    /** The tab `manage` shows; `windows` holds the fleet window card with Close now. */
+    tab?: "requests" | "windows" | "domains";
     onOpenChange?: (open: boolean) => void;
     /** WS feed, so resolutions made elsewhere animate here identically. */
     events?: Readable<WsEvent | null>;
@@ -68,6 +70,7 @@
   let {
     open = $bindable(false),
     mode = $bindable<InsecureDialogMode>("manage"),
+    tab = $bindable<"requests" | "windows" | "domains">("requests"),
     onOpenChange,
     events,
   }: Props = $props();
@@ -95,8 +98,6 @@
   // `!hosts.length` guard the bulk buttons below carry.
   const fleetWindow = $derived(summary.data?.fleet_window);
   const fleetWindowOpen = $derived(fleetWindow?.open === true);
-
-  let tab = $state<"requests" | "windows" | "domains">("requests");
 
   function handleOpenChange(value: boolean): void {
     open = value;

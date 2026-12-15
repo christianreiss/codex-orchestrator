@@ -128,6 +128,7 @@ const secureSchema = z.object({
   grace_minutes: z.union([z.number(), z.string()]).optional().nullable(),
 });
 const vipSchema = z.object({ vip: booleanish });
+const temporarySchema = z.object({ temporary: booleanish });
 const browserOsMcpSchema = z.object({ browseros_mcp: booleanish });
 const autoUpdateSchema = z.object({ override: optionalBooleanishOrNull.optional() });
 const insecureEnableSchema = z.object({ duration_minutes: durationMinutesSchema });
@@ -482,6 +483,26 @@ export async function registerAdminHostsRoutes(
       // security transition; withdrawing it stays with `hosts.manage`.
       if (body.vip) await app.assertCapability(req, 'hosts.security_transition');
       const host = await hostService.setVip(id, body.vip);
+      return { host: hostToWire(host) };
+    },
+  });
+
+  // ─── #9b POST /admin/hosts/:id/temporary ───
+  // Keep a temporary host. Only `false` is accepted: a host becomes temporary
+  // at registration, never afterwards.
+  app.route({
+    method: 'POST',
+    url: '/admin/hosts/:id/temporary',
+    preHandler: [app.requireAdmin],
+    handler: async (req) => {
+      const id = parseId((req.params as { id: string }).id);
+      const body = parseZod(temporarySchema, req.body);
+      if (body.temporary) {
+        throw new ValidationError('temporary can only be turned off; register a new temporary host instead', {
+          param: 'temporary',
+        });
+      }
+      const host = await hostService.keepTemporaryHost(id);
       return { host: hostToWire(host) };
     },
   });

@@ -4,7 +4,6 @@ import { ProviderAccountsService } from '../../../services/provider-accounts.js'
  *
  *   GET    /admin/projects/state
  *   POST   /admin/projects/state
- *   GET    /admin/projects/feedback
  *   GET    /admin/projects
  *   POST   /admin/projects
  *   DELETE /admin/projects/:slug
@@ -111,12 +110,6 @@ export async function registerAdminProjectsRoutes(app: FastifyInstance, ctx: Rou
       return await projects.setEnabled(enabled);
     },
   );
-
-  // ── cross-project feedback (must come before /:slug) ─────────────────────
-
-  app.get('/admin/projects/feedback', { preHandler: [adminSpa, app.requireAdmin] }, async () => {
-    return await content.listFeedback(null);
-  });
 
   // ── projects index / create ──────────────────────────────────────────────
 

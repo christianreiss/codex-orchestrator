@@ -249,6 +249,11 @@ describe.skipIf(!handle)('durable Wake/Cron schedules on MySQL', { timeout: 1200
       // The list carries the newest run, so the console can flag a wake-up that keeps stopping on its configuration.
       const listed = (await service.list()).schedules.find((row) => row.id === schedule.id);
       expect(listed?.last_run).toEqual({ status: 'blocked', reason: 'schedule_host_not_persistent', at: run!.dueAt });
+      // It is stuck until the host changes: flagged on its row and counted over the whole list, whatever the page (D-12).
+      expect(listed?.needs_operator).toBe(true);
+      const page = await service.list({ limit: 1 });
+      expect(page.needs_operator).toBeGreaterThanOrEqual(1);
+      expect(page.needs_operator).toBe((await service.list({ limit: 200 })).schedules.filter((row) => row.needs_operator).length);
       expect(await db.select().from(agentBusMessages).where(eq(agentBusMessages.targetAddressId, target.address.id))).toHaveLength(0);
     } finally {
       await owner.persistentUser(host.id, 'ztest-schedules');
@@ -432,6 +437,8 @@ describe.skipIf(!handle)('durable Wake/Cron schedules on MySQL', { timeout: 1200
     await owner.patch('agentBusMessages', run!.messageId!, {status:'ambiguous',lastErrorCode:'schedule_capacity'});
     await service.tick(due());
     const paused=await service.get(schedule.id); expect(paused.schedule).toMatchObject({enabled:false,pause_reason:'recovery_limit_reached'});
+    // Stopped for good until an operator enables it again: counted for the Overview's stuck wake-ups (D-12).
+    expect((await service.list({ limit: 200 })).schedules.find((row) => row.id === schedule.id)?.needs_operator).toBe(true);
     await service.tick(new Date(Date.now()+86400000)); expect(await runs(schedule.id)).toHaveLength(1);
     await service.update({id:schedule.id,version:paused.schedule.version,enabled:true},'host:fixture');
     await service.tick(due()); expect((await runs(schedule.id)).map(r=>r.recoveryCount).sort()).toEqual([0,1]);

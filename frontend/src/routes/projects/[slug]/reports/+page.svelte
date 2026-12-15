@@ -46,7 +46,8 @@
   const all = $derived(
     [...(feedbackQuery.data?.feedback ?? [])].sort((a, b) => (b.created_at ? Date.parse(b.created_at) : 0) - (a.created_at ? Date.parse(a.created_at) : 0)),
   );
-  const openCount = $derived(all.filter((entry) => statusOf(entry) === "open").length);
+  // The tab badge's rule (server `isOpenProjectReport`, D-16): an open bug, issue or feature. Notes and tests are no report to decide.
+  const openCount = $derived(all.filter((entry) => statusOf(entry) === "open" && (entry.type === "bug" || entry.type === "issue" || entry.type === "feature")).length);
   const shown = $derived.by(() => {
     const needle = search.trim().toLowerCase();
     return all.filter((entry) =>

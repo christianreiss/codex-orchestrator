@@ -194,6 +194,18 @@ fun inlineChoices(agent: AgentSession, needs: NeedsOperator): List<InlineChoice>
     return if (choices.size in 1..3) choices else emptyList()
 }
 
+/**
+ * Whether the operator can answer the agent's open question now (the console's `questionAnswerable`, the
+ * server's Chatty port): a sleeping daemon conversation wakes on it, a ready receiver takes it, and a busy
+ * agent whose server holds messages takes a typed answer unless the question is buttons-only. A paused
+ * agent cannot be answered now.
+ */
+fun questionAnswerable(agent: AgentSession, needs: NeedsOperator): Boolean = when (sendability(agent)) {
+    Sendability.Now, Sendability.Wakes -> true
+    Sendability.Waits -> needs.answerMode != "buttons"
+    Sendability.No -> false
+}
+
 private fun NeedsOperator.toPendingItem(agent: AgentSession): NeedsYouItem.Agent? {
     val itemKind = when (kind) {
         NeedsKind.Question -> NeedsYouKind.Question
@@ -213,7 +225,9 @@ fun buildInbox(input: InboxInput): InboxModel {
 
     for (agent in input.agents) {
         if (agent.id.isBlank() || !isListed(agent)) continue
-        val need = needsOperator(agent)?.toPendingItem(agent)
+        // A question counts only while it can be answered now (operator decision D-13); otherwise the
+        // chat sits quietly under Working or Ready until it can.
+        val need = needsOperator(agent)?.takeIf { it.kind != NeedsKind.Question || questionAnswerable(agent, it) }?.toPendingItem(agent)
         if (need != null) needs += need
         val lastActivity = listOfNotNull(need?.since, epochMillis(agent.preview?.createdAt),
             epochMillis(agent.lastOperatorMessage?.createdAt), input.sentAt[agent.id]).maxOrNull()

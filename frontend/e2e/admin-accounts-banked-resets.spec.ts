@@ -48,6 +48,10 @@ const accounts = [
       advice: { state: "hold", from: null, until: null, gain_hours: null, text: "Keep it: Fable has used 3 % of the weekly limit." },
     })),
   ], { available: 4, usable: 4, next_expiry_at: iso(500) })),
+  // D-11: lapses in 20 h, but the server says keep it: an unneeded reset lapses harmlessly, so no warning.
+  account(7, "Eta", banked([
+    grant("e", { ends_at: iso(20), advice: { state: "hold", from: null, until: null, gain_hours: null, text: "Keep it: the pool lasts until its reset." } }),
+  ], { available: 1, usable: 1, next_expiry_at: iso(20) })),
 ];
 
 async function fixtures(page: Page) {
@@ -78,10 +82,15 @@ for (const width of [1280, 320]) {
     await page.goto("/admin/accounts?engine=claude");
     // Banked resets live in their own column only; the summary does not repeat them.
     await expect(page.getByTestId("pool-banked")).toHaveCount(0);
-    // The Banked column is plain text: an expiry within 30 days as a caption, amber within 10 days; no badge.
+    // The Banked column is plain text: an expiry within 30 days as a muted caption; amber only for the server's
+    // advice to spend one (D-11), worded as its verdict; no badge.
     await expect(rowOf(page, "Alpha").getByTestId("account-banked")).toHaveText(/^(Banked:\s*)?1 reset\s*$/);
     await expect(rowOf(page, "Beta").getByTestId("account-banked")).toContainText("first expires in 1 day 6 hours");
-    await expect(rowOf(page, "Beta").getByTestId("account-banked").locator(".text-warning").first()).toBeVisible();
+    await expect(rowOf(page, "Beta").getByTestId("account-banked").locator(".text-warning")).toHaveCount(1);
+    await expect(rowOf(page, "Beta").getByTestId("account-banked-action")).toHaveText(/^Use \S.* – \S/);
+    await expect(rowOf(page, "Eta").getByTestId("account-banked")).toContainText("first expires in 20 hours");
+    await expect(rowOf(page, "Eta").getByTestId("account-banked").locator(".text-warning")).toHaveCount(0);
+    await expect(rowOf(page, "Eta").getByTestId("account-banked-action")).toHaveCount(0);
     await expect(rowOf(page, "Delta").getByTestId("account-banked")).toContainText("Not checked");
     await expect(rowOf(page, "Gamma").getByTestId("account-banked")).toHaveCount(0);
     await expect(rowOf(page, "Epsilon").getByTestId("account-banked")).toHaveCount(0);
@@ -159,7 +168,8 @@ for (const width of [1280, 320]) {
     expect(bar.left).toBeLessThan(18);
     expect(bar.width).toBeGreaterThan(12);
     expect(bar.width).toBeLessThan(14.5);
-    await expect(page.getByTestId("banked-group").locator(".text-warning")).toHaveText(/in 1 d \d h/);
+    // The verdict that acts is the warning; the expiry beside it is plain (D-11).
+    await expect(page.getByTestId("banked-group").locator(".text-warning")).toHaveText("Use");
     await page.getByRole("button", { name: "Details for Beta" }).click();
     // Three grants that read the same are one item; a grant without advice says its state.
     await page.getByRole("button", { name: "Details for Zeta" }).click();

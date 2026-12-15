@@ -19,6 +19,7 @@
   import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
   import AccountRow from "#lib/components/accounts/AccountRow.svelte";
   import AccountSummary from "#lib/components/accounts/AccountSummary.svelte";
+  import CredentialCheck from "#lib/components/accounts/CredentialCheck.svelte";
   import AccountDialogs, { type AccountDialog } from "#lib/components/accounts/AccountDialogs.svelte";
   import AccountPolicy from "#lib/components/accounts/AccountPolicy.svelte";
   import AccountScopes from "#lib/components/accounts/AccountScopes.svelte";
@@ -278,7 +279,11 @@
 </PageShell>
 
 {#snippet panel(engine: Engine)}
-  {#if pool && query.data}<AccountSummary {pool} />{/if}
+  {#if pool && query.data}
+    <AccountSummary {pool}>
+      {#snippet extra()}<CredentialCheck {engine} accounts={pool.accounts} onSignIn={canManage ? (account) => (dialog = { kind: "renew", account }) : undefined} />{/snippet}
+    </AccountSummary>
+  {/if}
   {#if query.isError && query.data}<StateBlock state="stale" cause={query.error} message={`Could not refresh accounts: ${query.error.message}.`} onRetry={() => void query.refetch()} retryLabel="Retry accounts" />{/if}
   {#if searchable}
     <Toolbar bind:search={filterState.values.q} searchPlaceholder="Search accounts" count={countLabel} filtersActive={filtersOn} onClearFilters={clearFilters} />

@@ -51,6 +51,8 @@ export interface ProjectCounts {
   done_todos: number;
   files: number;
   feedback: number;
+  /** Open bugs, issues and features (the summary endpoint only): the Reports tab badge. */
+  open_reports?: number;
 }
 
 export interface ProjectSummary {
@@ -66,6 +68,8 @@ export interface ProjectSummary {
   archived_at?: string | null;
   /** Counts strip — present on the list endpoint. */
   counts?: ProjectCounts;
+  /** Open bugs, issues and features; notes and test results never count (list endpoint). */
+  open_reports?: number;
 }
 
 export interface ProjectListResponse {

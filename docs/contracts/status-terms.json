@@ -27,7 +27,7 @@
     "access": {
       "request": { "en": "Access request", "de": "Zugriffsanfrage", "glyph": "warning", "tone": "warning" },
       "allow": { "en": "Allow for {duration}", "de": "Zulassen für {duration}", "glyph": null, "tone": null, "default_minutes": 480 },
-      "deny": { "en": "Deny", "de": "Ablehnen", "glyph": null, "tone": null },
+      "deny": { "en": "Deny access", "de": "Zugriff ablehnen", "glyph": null, "tone": null },
       "open": { "en": "Open access until {time}", "de": "Offener Zugriff bis {time}", "glyph": null, "tone": "muted" },
       "open_fleet": { "en": "Open access for all hosts until {time}", "de": "Offener Zugriff für alle Hosts bis {time}", "glyph": null, "tone": "muted" },
       "trusted": { "en": "Trusted host", "de": "Vertrauenswürdiger Host", "glyph": null, "tone": null },

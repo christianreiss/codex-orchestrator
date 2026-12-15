@@ -61,6 +61,11 @@ export interface ZonedFormatOptions {
   timeZone?: string;
   /** Include seconds (event logs); minutes otherwise. */
   seconds?: boolean;
+  /**
+   * `false` leaves the zone out, for short visible words in the reader's own local time whose
+   * accessible name or title keeps the zoned form (the top bar's "Fleet open until 14:30").
+   */
+  zone?: boolean;
 }
 
 function zoned(input: DateInput, fields: Intl.DateTimeFormatOptions, options: ZonedFormatOptions): string {
@@ -71,7 +76,7 @@ function zoned(input: DateInput, fields: Intl.DateTimeFormatOptions, options: Zo
     hour: "2-digit",
     minute: "2-digit",
     ...(options.seconds ? { second: "2-digit" } : {}),
-    timeZoneName: "short",
+    ...(options.zone === false ? {} : { timeZoneName: "short" as const }),
     ...(options.timeZone ? { timeZone: options.timeZone } : {}),
   }).format(date);
 }

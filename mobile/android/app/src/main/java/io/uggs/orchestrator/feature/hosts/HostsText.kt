@@ -56,7 +56,8 @@ fun hostStatusIcon(status: HostStatusCode): ImageVector? = when (status) {
 fun hostRowStatusLabel(row: HostRowModel): String =
     if (row.notInstalled) stringResource(R.string.hosts_status_not_installed) else hostStatusLabel(row.status)
 
-fun hostRowStatusTone(row: HostRowModel): StatusTone = if (row.notInstalled) StatusTone.Info else hostStatusTone(row.status)
+/** "Not installed yet" takes the warning tone, as `host_state.not_installed` in docs/contracts/status-terms.json: running the install command is the operator's call to action. */
+fun hostRowStatusTone(row: HostRowModel): StatusTone = if (row.notInstalled) StatusTone.Warning else hostStatusTone(row.status)
 
 fun hostRowStatusIcon(row: HostRowModel): ImageVector? = if (row.notInstalled) AppIcons.Terminal else hostStatusIcon(row.status)
 

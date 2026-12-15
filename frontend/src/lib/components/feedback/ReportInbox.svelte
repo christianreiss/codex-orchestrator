@@ -18,7 +18,7 @@
     /** True when a filter is active, so an empty list reads as "no matches". */
     filtered?: boolean;
     onClearFilters?: () => void;
-    /** Set when the list is the default view (open reports) and nothing else narrows it: an empty list is good news. */
+    /** Set when the list is the default view (the reports still to handle) and nothing else narrows it: an empty list is good news. */
     nothingOpen?: boolean;
     onShowAll?: () => void;
     emptyTitle?: string;

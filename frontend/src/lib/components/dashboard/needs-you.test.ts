@@ -4,7 +4,7 @@ import type { RunnerStatus } from "../../api/runner";
 
 const needsYouModule: string = "./needs-you.ts";
 const runnerModule: string = "./runner-state.ts";
-const { needsYou, NEEDS_YOU_LIMIT } = (await import(needsYouModule)) as typeof import("./needs-you");
+const { needsYou, NEEDS_YOU_LIMIT, NEEDS_YOU_ACTION } = (await import(needsYouModule)) as typeof import("./needs-you");
 const { failedRunnerEngines, runnerToken } = (await import(runnerModule)) as typeof import("./runner-state");
 
 type Input = import("./needs-you").NeedsYouInput;
@@ -13,13 +13,13 @@ const ok = <T>(value: T) => ({ status: "ok" as const, value });
 const quiet: Input = {
   approvals: ok(0),
   agents: ok(0),
-  runner: ok(0),
+  runner: ok("ready"),
   accounts: ok({ attention: 0 }),
 };
 
 describe("needs you", () => {
   it("says nothing is pending only once every readable signal answered", () => {
-    assert.deepEqual(needsYou(quiet), { rows: [], failed: [], denied: [], pending: false, calm: true });
+    assert.deepEqual(needsYou(quiet), { rows: [], notices: [], failed: [], denied: [], pending: false, calm: true });
     assert.equal(needsYou({ ...quiet, agents: { status: "pending" } }).calm, false);
     assert.equal(needsYou({ ...quiet, agents: { status: "pending" } }).pending, true);
     // A signal this operator may not read is neither counted nor missing.
@@ -29,7 +29,7 @@ describe("needs you", () => {
   it("names a failed signal instead of counting it as zero", () => {
     const state = needsYou({ ...quiet, runner: { status: "error" }, approvals: ok(2) });
     assert.equal(state.calm, false);
-    assert.deepEqual(state.failed, [{ id: "runner", label: "engine credentials" }]);
+    assert.deepEqual(state.failed, [{ id: "runner", label: "the credential runner" }]);
     assert.deepEqual(state.rows.map((entry) => entry.id), ["approvals"]);
   });
 
@@ -41,7 +41,7 @@ describe("needs you", () => {
   });
 
   it("opens the renewal of the one account whose login needs it", () => {
-    const base = { approvals: ok(0), agents: ok(0), runner: ok(0) };
+    const base = { approvals: ok(0), agents: ok(0), runner: ok("ready" as const) };
     const one = needsYou({ ...base, accounts: ok({ attention: 1, renew: 7 }) });
     assert.equal(one.rows[0]!.href, "/accounts?login=7");
     assert.equal(one.rows[0]!.text, "1 account sign-in needs attention");
@@ -51,29 +51,24 @@ describe("needs you", () => {
     assert.equal(needsYou({ ...base, accounts: ok({ attention: 1, renew: null }) }).rows[0]!.href, "/accounts");
   });
 
-  it("names banked resets that expire within 10 days and carries the soonest end", () => {
-    const row = needsYou({ ...quiet, resets: ok({ expiring: 2, useNow: 1, firstExpiry: "2026-12-06T10:00:00.000Z" }) }).rows[0]!;
+  it("lists banked resets only on the server's advice, in the warning tone (D-11)", () => {
+    const row = needsYou({ ...quiet, resets: ok({ useNow: 2, inWindow: 1 }) }).rows[0]!;
     assert.deepEqual(row, {
-      id: "resets", count: 2, tone: "warning", href: "/accounts?engine=claude",
-      text: "2 banked resets expire within 10 days", detail: "1 banked reset is worth using now", until: "2026-12-06T10:00:00.000Z", untilLead: "the first",
+      id: "resets", count: 3, tone: "warning", href: "/accounts?engine=claude",
+      text: "2 banked resets are worth using now", detail: "1 banked reset is worth using in its window",
     });
-    // One reset has no "first": the sentence continues with the time alone.
-    const single = needsYou({ ...quiet, resets: ok({ expiring: 1, useNow: 0, firstExpiry: "2026-12-06T10:00:00.000Z" }) }).rows[0]!;
-    assert.equal(single.text, "1 banked reset expires within 10 days");
-    assert.equal(single.until, "2026-12-06T10:00:00.000Z");
-    assert.equal("untilLead" in single, false);
-    // Nothing expiring: the row leads with the advice and names no end.
-    const advice = needsYou({ ...quiet, resets: ok({ expiring: 0, useNow: 1, firstExpiry: null }) }).rows[0]!;
-    assert.equal(advice.text, "1 banked reset is worth using now");
-    assert.equal(advice.tone, "info");
-    assert.equal("until" in advice, false);
+    const later = needsYou({ ...quiet, resets: ok({ useNow: 0, inWindow: 2 }) }).rows[0]!;
+    assert.equal(later.text, "2 banked resets are worth using in their window");
+    assert.equal(later.tone, "warning");
+    // Nothing advised: no row, whatever expires (an unneeded reset lapses harmlessly).
+    assert.deepEqual(needsYou({ ...quiet, resets: ok({ useNow: 0, inWindow: 0 }) }).rows, []);
   });
 
   it("lists one row per signal, in order, each with a count and its owning page", () => {
     const state = needsYou({
       approvals: ok(1),
       agents: ok(3),
-      runner: ok(1),
+      runner: ok("unavailable"),
       accounts: ok({ attention: 2 }),
     });
     assert.ok(state.rows.length <= NEEDS_YOU_LIMIT);
@@ -92,6 +87,53 @@ describe("needs you", () => {
     assert.equal(state.rows[3]!.text, "2 account sign-ins need attention");
     assert.equal(state.rows[3]!.detail, undefined);
     assert.equal(state.rows[3]!.tone, "danger");
+  });
+
+  it("names the credential check only when the service itself cannot check (D-9)", () => {
+    const down = needsYou({ ...quiet, runner: ok("unavailable") }).rows[0]!;
+    assert.deepEqual(down, { id: "runner", count: 1, tone: "danger", href: "/dashboard#runner", text: "The credential check cannot run: new credentials cannot be stored" });
+    // Not configured is how the installation is set up, not something waiting on a person: calm.
+    assert.equal(needsYou({ ...quiet, runner: ok("unconfigured") }).calm, true);
+    assert.deepEqual(needsYou({ ...quiet, runner: ok("none") }).rows, []);
+  });
+
+  it("turns what this operator may not act on into a neutral notice, keeping the list calm (D-8)", () => {
+    const state = needsYou({ ...quiet, approvals: ok(1), agents: ok(2), accounts: ok({ attention: 1 }), act: { approvals: false, agents: false } });
+    assert.deepEqual(state.rows.map((row) => row.id), ["accounts"]);
+    assert.deepEqual(state.notices, [
+      { id: "approvals", text: "1 host is asking an operator for access", href: "/hosts?insecure=1" },
+      { id: "agents", text: "2 agents are waiting for an operator", href: "/agents" },
+    ]);
+    // Notices alone leave nothing that needs this operator.
+    const only = needsYou({ ...quiet, agents: ok(1), act: { agents: false } });
+    assert.equal(only.calm, true);
+    assert.deepEqual(only.rows, []);
+    assert.equal(only.notices[0]!.text, "1 agent is waiting for an operator");
+    assert.equal(needsYou({ ...quiet, runner: ok("unavailable"), act: { runner: false } }).notices[0]!.text, "The credential check cannot run until an operator fixes it");
+    // Every signal names the capability that acts on it.
+    assert.deepEqual(Object.keys(NEEDS_YOU_ACTION).sort(), ["accounts", "agents", "approvals", "freshStarts", "resets", "runner", "stops", "wakes"]);
+  });
+
+  it("lists work waiting for a fresh-start approval and stuck wake-ups only when readable (D-12)", () => {
+    const state = needsYou({ ...quiet, agents: ok(1), stops: ok(1), freshStarts: ok(2), wakes: ok(1) });
+    // Released work sits beside the agents it blocks; a stuck wake-up waits for its next due time, so it comes last.
+    assert.deepEqual(state.rows.map(({ id, count, href, tone }) => [id, count, href, tone]), [
+      ["agents", 1, "/agents", "warning"],
+      ["freshStarts", 2, "/agent-messaging?view=deliveries&needs=fresh_start", "warning"],
+      ["stops", 1, "/accounts#quota-stops", "warning"],
+      ["wakes", 1, "/schedules", "warning"],
+    ]);
+    assert.equal(state.rows[1]!.text, "2 work items wait for a fresh-start approval");
+    assert.equal(state.rows[3]!.text, "1 wake-up is stuck until you act");
+    assert.equal(needsYou({ ...quiet, freshStarts: ok(1) }).rows[0]!.text, "1 work item waits for a fresh-start approval");
+    assert.equal(needsYou({ ...quiet, wakes: ok(3) }).rows[0]!.text, "3 wake-ups are stuck until you act");
+    // Nothing waiting, or an operator who may not release them: no row, and calm stays calm.
+    assert.equal(needsYou({ ...quiet, freshStarts: ok(0), wakes: ok(0) }).calm, true);
+    assert.equal(needsYou({ ...quiet, freshStarts: { status: "hidden" }, wakes: { status: "hidden" } }).calm, true);
+    assert.deepEqual(needsYou({ ...quiet, freshStarts: { status: "error" }, wakes: { status: "error" } }).failed, [
+      { id: "freshStarts", label: "fresh-start approvals" },
+      { id: "wakes", label: "wake-ups" },
+    ]);
   });
 
   it("lists open quota stops after accounts, and leaves them out when hidden", () => {

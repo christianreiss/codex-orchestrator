@@ -207,13 +207,29 @@ class InboxBuilderTest {
         assertEquals(NeedsKind.Question, s5.needs.kind)
         assertEquals("Pick one", s5.needs.summary)
         assertTrue("four choices open the chat instead", s5.choices.isEmpty())
-        val three = inbox("""{"id":"a","presence":"listening","needs_operator":{"kind":"question","choices":["A","B","C"]}}""").needsYou.single() as NeedsYouItem.Agent
+        val three = inbox("""{"id":"a","presence":"listening","relay_ready":true,"needs_operator":{"kind":"question","choices":["A","B","C"]}}""").needsYou.single() as NeedsYouItem.Agent
         assertEquals(listOf("A", "B", "C"), three.choices.map { it.value })
-        val options = inbox("""{"id":"a","presence":"listening","pending_prompt":{"id":"p","options":["Go","Stop"]}}""").needsYou.single() as NeedsYouItem.Agent
+        val options = inbox("""{"id":"a","presence":"listening","relay_ready":true,"pending_prompt":{"id":"p","options":["Go","Stop"]}}""").needsYou.single() as NeedsYouItem.Agent
         assertEquals(listOf(InlineChoice("Go", "Go"), InlineChoice("Stop", "Stop")), options.choices)
         // A future kind code falls back to the client derivation.
         val future = inbox("""{"id":"a","presence":"listening","needs_operator":{"kind":"vote"},"notices":[{"severity":"blocker","summary":"Disk full"}]}""")
         assertEquals(NeedsYouKind.Blocker, future.needsYou.single().kind)
+    }
+
+    /** Operator decision D-13: only a question the operator can answer now is in Needs you; the others wait under Ready. */
+    @Test fun onlyAnswerableQuestionsNeedYou() {
+        val q = { mode: String -> """"needs_operator":{"kind":"question","since":"${at(now)}","answer_mode":"$mode","choices":["Yes","No"]}""" }
+        val holds = """"receiver":{"failure":null,"sources":[{"source":"portal"}]}"""
+        val model = inbox(
+            """{"id":"ready","liveness":"live","presence":"listening","relay_ready":true,${q("both")}}""",
+            """{"id":"busy-buttons","liveness":"live","presence":"working","relay_ready":false,$holds,${q("buttons")}}""",
+            """{"id":"busy-text","liveness":"live","presence":"working","relay_ready":false,$holds,${q("both")}}""",
+            """{"id":"paused","liveness":"live","presence":"listening","relay_ready":false,${q("text")}}""",
+            """{"id":"paused-blocker","liveness":"live","presence":"listening","relay_ready":false,"needs_operator":{"kind":"blocker","since":"${at(now)}","severity":"blocker"}}""",
+        )
+        assertEquals(setOf("agent:ready", "agent:busy-text", "agent:paused-blocker"), needIds(model).toSet())
+        val quiet = model.sections.values.flatten().map { it.agent.id }.toSet()
+        assertEquals(setOf("busy-buttons", "paused"), quiet)
     }
 
     @Test fun aReadImportantNoticeDoesNotKeepALiveAgentInNeedsYouAfterRefresh() {
@@ -319,8 +335,8 @@ class InboxBuilderTest {
     @Test fun openItemsOrderByKindThenAgeAndChatsByNewestActivity() {
         val model = buildInbox(InboxInput(
             agents = listOf(
-                agent("""{"id":"q-new","presence":"listening","pending_prompt":{"id":"p1","created_at":"${at(now - 1_000)}"}}"""),
-                agent("""{"id":"q-old","presence":"listening","pending_prompt":{"id":"p2","created_at":"${at(now - 9_000)}"}}"""),
+                agent("""{"id":"q-new","presence":"listening","relay_ready":true,"pending_prompt":{"id":"p1","created_at":"${at(now - 1_000)}"}}"""),
+                agent("""{"id":"q-old","presence":"listening","relay_ready":true,"pending_prompt":{"id":"p2","created_at":"${at(now - 9_000)}"}}"""),
                 agent("""{"id":"blocked","presence":"listening","notices":[{"severity":"blocker","since":"${at(now)}"}]}"""),
                 agent("""{"id":"att","presence":"listening","attention":{"summary":"look"}}"""),
                 agent("""{"id":"old","presence":"listening","relay_ready":true,"last_event_at":"${at(now - 50_000)}"}"""),

@@ -104,6 +104,10 @@ test('page order: status, then what to do, settings and Advanced collapsed, Rene
   // Grok is switched off fleet-wide in the fixture: plain information in the Engines section, not a call to action.
   await expect(page.getByRole('list', { name: 'Engine and version details' }).getByRole('listitem').filter({ hasText: 'Grok is switched off fleet-wide' })).toBeVisible();
   await expect(page.getByText('Nothing needs attention.')).toBeVisible();
+  // An empty list is plain muted text, without a success glyph (C1).
+  await expect(page.getByTestId('host-attention-empty').locator('svg')).toHaveCount(0);
+  // No removal rule applies to this host, so no removal line.
+  await expect(page.getByTestId('host-removal')).toHaveCount(0);
 });
 
 test('Engines reads readiness from the detail answer, not a compare with the fleet latest, and never as a warning', async ({ page }) => {
@@ -652,4 +656,43 @@ test('while the fleet window is open the host page says so instead of offering a
   await page.getByRole('button', { name: 'Extend', exact: true }).click();
   await expect(page.getByRole('spinbutton', { name: 'Duration in minutes' })).toHaveValue('20');
   await expect(page.getByTestId('window-end')).toContainText('Extend to');
+});
+
+test('a temporary host says when it is removed, as plain information, and Keep host keeps it (D-7)', async ({ page }) => {
+  const { host } = await fixture(page);
+  const at = new Date(Date.now() + 90 * 60_000).toISOString();
+  Object.assign(host, { temporary: true, removal_reason: 'temporary', removal_at: at });
+  const posts: unknown[] = [];
+  await page.route('**/admin/hosts/1/temporary', route => {
+    posts.push(route.request().postDataJSON());
+    Object.assign(host, { temporary: false, removal_reason: null, removal_at: null });
+    return route.fulfill({ json: { status: 'ok', data: { host } } });
+  });
+  await page.goto('/admin/hosts/1');
+  const line = page.getByTestId('host-removal');
+  await expect(line).toContainText('Temporary · removed 2 hours after its last contact (on ');
+  await expect(line.locator('time')).toHaveAttribute('datetime', at);
+  await expect(line.locator('svg')).toHaveCount(0);
+  // The removal is the consequence, not a call to action: Needs attention and the verdict stay empty.
+  await expect(page.getByTestId('host-attention-empty')).toBeVisible();
+  await expect(page.getByTestId('verdict-lead')).toHaveText('Nothing needs attention');
+  await line.getByRole('button', { name: 'Keep host' }).click();
+  await expect.poll(() => posts).toEqual([{ temporary: false }]);
+  await expect(line).toHaveCount(0);
+});
+
+test('an offline host names its removal only in its last week; a role without hosts.manage cannot keep a host', async ({ page }) => {
+  const { host } = await fixture(page, false, false);
+  Object.assign(host, { presence: 'offline', removal_reason: 'inactive', removal_at: new Date(Date.now() + 10 * 86_400_000).toISOString() });
+  await page.goto('/admin/hosts/1');
+  await expect(page.getByTestId('host-status')).toBeVisible();
+  await expect(page.getByTestId('host-removal')).toHaveCount(0);
+  Object.assign(host, { removal_at: new Date(Date.now() + 3 * 86_400_000).toISOString() });
+  await page.reload();
+  await expect(page.getByTestId('host-removal').locator('p')).toHaveText(/^Removed automatically on .+ if it stays offline$/);
+  Object.assign(host, { temporary: true, removal_reason: 'temporary', removal_at: new Date(Date.now() + 60 * 60_000).toISOString() });
+  await page.reload();
+  const keep = page.getByTestId('host-removal').getByRole('button', { name: 'Keep host' });
+  await expect(keep).toBeDisabled();
+  await expect(keep).toHaveAttribute('title', 'Read only. Changing this needs hosts.manage.');
 });

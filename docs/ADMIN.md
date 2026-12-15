@@ -487,6 +487,7 @@ Admin routes:
     - Delete host: `DELETE /admin/hosts/{id}`.
     - Toggle roaming: `POST /admin/hosts/{id}/roaming` (`allow` bool).
     - Toggle secure flag: `POST /admin/hosts/{id}/secure` (`secure` bool).
+    - Keep a temporary host: `POST /admin/hosts/{id}/temporary` (`{temporary: false}` only; clears the 2-hour expiry).
     - Toggle VIP: `POST /admin/hosts/{id}/vip` (`vip` bool). Turning it on also needs `hosts.security_transition` in both authorization modes, because a VIP host can be a System Spawn source; turning it off needs `hosts.manage`.
     - Per-host auto-update override: `POST /admin/hosts/{id}/auto-update` (tri-state; null inherits the fleet flag).
     - Toggle engines: `POST /admin/hosts/{id}/engines` (`hosts.security_transition`; a host keeps at least one engine).
@@ -549,7 +550,7 @@ Admin routes:
   - Audit logs: `GET /admin/logs` (`limit`, repository clamps to `1..500`).
 - **Content Sync Surfaces**:
   - Skills: `GET /admin/skills`, `GET /admin/skills/{slug}`, `POST /admin/skills/generate`, `POST /admin/skills/store`, `DELETE /admin/skills/{slug}`. `POST /admin/skills/generate` uses the runner plus canonical auth to draft a skill into the admin modal, but it never persists anything until `store` runs. When Projects is enabled, the managed `coco` skill appears here as read-only and cannot be overwritten/deleted directly.
-  - Projects: `GET /admin/projects`, `POST /admin/projects`, `DELETE /admin/projects/{slug}`, `GET /admin/projects/feedback`, `GET /admin/projects/{slug}`, `POST /admin/projects/{slug}/about`, `POST /admin/projects/{slug}/roster`, `GET /admin/projects/{slug}/changes`, note/todo/file/feedback subroutes, and `GET/POST /admin/projects/state`.
+  - Projects: `GET /admin/projects`, `POST /admin/projects`, `DELETE /admin/projects/{slug}`, `GET /admin/projects/{slug}`, `POST /admin/projects/{slug}/about`, `POST /admin/projects/{slug}/roster`, `GET /admin/projects/{slug}/changes`, note/todo/file/feedback subroutes, and `GET/POST /admin/projects/state`.
   - AGENTS docs: `GET /admin/agents`, `POST /admin/agents/store`, `POST /admin/agents/serve`, `DELETE /admin/agents/versions/{id}`.
   - Config builder: `GET /admin/config`, `POST /admin/config/render`, `POST /admin/config/store`.
   - Memory Atlas graph: `GET /admin/memories/graph` with scope/search/tag/host/project/engine filters plus filter-bound opaque cursor pagination (500 records by default, 2,000 maximum). It omits full bodies and returns stable nodes, explicit relationship edges, facets, totals, and truncation metadata.

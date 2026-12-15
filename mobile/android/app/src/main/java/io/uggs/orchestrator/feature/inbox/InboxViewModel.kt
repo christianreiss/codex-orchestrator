@@ -17,6 +17,7 @@ import io.uggs.orchestrator.data.StartResult
 import io.uggs.orchestrator.data.UnreadLedger
 import io.uggs.orchestrator.data.UnreadSnapshot
 import io.uggs.orchestrator.data.outbox.OutboxResult
+import io.uggs.orchestrator.domain.NeedsYouItem
 import io.uggs.orchestrator.domain.InlineChoice
 import io.uggs.orchestrator.navigation.NavBadge
 import io.uggs.orchestrator.ui.components.StatusTone
@@ -95,8 +96,15 @@ internal object InboxDiscards {
     fun of(session: SessionGraph): MutableStateFlow<Set<String>> = synchronized(sets) { sets.getOrPut(session) { MutableStateFlow(emptySet()) } }
 }
 
-fun inboxBadgeOf(state: InboxUiState): NavBadge =
-    if (state.needsYouCount > 0) NavBadge.Count(state.needsYouCount, StatusTone.Attention) else NavBadge.None
+/**
+ * The Chats tab badge: what in Needs you this operator can act on (operator decision D-8). An agent waiting for
+ * an answer counts only with `agent_portal.manage`; without it the row stays in Needs you, but the tab carries no
+ * count. Access requests reach Needs you only with `hosts.activate_insecure` already.
+ */
+fun inboxBadgeOf(state: InboxUiState): NavBadge {
+    val count = state.model.needsYou.count { it !is NeedsYouItem.Agent || state.canAnswer }
+    return if (count > 0) NavBadge.Count(count, StatusTone.Attention) else NavBadge.None
+}
 
 /**
  * The Inbox screen state and its actions. One instance per pairing in the activity's ViewModelStore: the

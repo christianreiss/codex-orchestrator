@@ -4,7 +4,9 @@
    * logins, usage, the next resets and drains, as label/value pairs on one status line (VIS-5: no
    * tiles, no card, no rules); banked resets are in the table's own column. Each value is one short
    * phrase; a grey aside in brackets names the account. Colour is spent only on what needs the operator: a login
-   * that needs attention (danger), a login nothing proves or no account with room left (warning).
+   * that needs attention (danger), a resting login whose access token expired ("N not usable as switch
+   * targets", warning: Verify proves it) or no account with room left (warning). A login that is only not
+   * checked yet heals by itself and stays in the plain "N of M OK".
    * The pool's finer print (coverage, the full reset order, who least-used leaves out) sits in the
    * Usage label's tooltip. An unmeasured account is never counted as 0 % (INT-6).
    */
@@ -12,18 +14,22 @@
   import { formatDateTime } from "#lib/utils/format.ts";
   import { cn } from "#lib/utils/cn.ts";
   import {
-    displayName, loginHealthOf, poolScore, poolDetailText, poolResetOrderText, poolResets, scoreText, unreadText, type EnginePool,
+    displayName, loginHealthOf, notSwitchTargetsText, poolScore, poolDetailText, poolResetOrderText, poolResets, scoreText, unreadText, type EnginePool,
   } from "./account-state";
 
-  let { pool }: { pool: EnginePool } = $props();
+  import type { Snippet } from "svelte";
+
+  /** `extra`: further items of the same line (the engine's credential check, D-9). */
+  let { pool, extra }: { pool: EnginePool; extra?: Snippet } = $props();
 
   const total = $derived(pool.accounts.length);
   const ok = $derived(pool.accounts.filter((account) => account.state !== "removing" && loginHealthOf(account) === "ok").length);
   const login = $derived.by(() => {
     if (pool.attention.length)
       return { tone: "danger" as const, value: `${pool.attention.length} ${pool.attention.length === 1 ? "needs" : "need"} you`, sub: pool.attention.map(displayName).join(", ") };
+    // Only a resting login whose access token expired warns (D-10): no switch target until Verify proves it.
     if (pool.unchecked.length)
-      return { tone: "warning" as const, value: `${pool.unchecked.length} not checked`, sub: pool.unchecked.map(displayName).join(", ") };
+      return { tone: "warning" as const, value: notSwitchTargetsText(pool.unchecked.length), sub: pool.unchecked.map(displayName).join(", ") };
     return { tone: "default" as const, value: total === 1 ? (ok ? "OK" : "Not proven") : `${ok} of ${total} OK`, sub: "" };
   });
   const usage = $derived.by(() => {
@@ -92,4 +98,5 @@
       <dd class="font-medium">{pool.draining.map(displayName).join(", ")}</dd>
     </div>
   {/if}
+  {@render extra?.()}
 </dl>

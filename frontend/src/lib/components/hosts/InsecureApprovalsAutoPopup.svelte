@@ -20,7 +20,9 @@
    * — on a WS push, a poll, or already on first load — and in
    * `manage` mode when any component dispatches
    * `codex:open-insecure-approvals` on window, or when the URL carries
-   * `?insecure=1` (the link every access badge and alert uses). Also
+   * `?insecure=1` (the link every access badge and alert uses) or
+   * `?insecure=fleet` (the top bar's fleet chip: the Windows tab, whose
+   * fleet window card has Close now). Also
    * plays a short beep and (if the tab is in the background and the user
    * has granted permission) fires a desktop Notification.
    */
@@ -32,6 +34,7 @@
 
   let open = $state(false);
   let mode = $state<InsecureDialogMode>("triage");
+  let tab = $state<"requests" | "windows" | "domains">("requests");
   let hadPendingRequests = $state(false);
   // Compare identities, so replacing one request with another also opens the box.
   let lastSettledIds: Set<number> | null = null;
@@ -157,8 +160,10 @@
   // owns the panel, so a directly loaded link opens it whatever mounts first.
   // The parameter is dropped afterwards so a reload or Back does not reopen it.
   $effect(() => {
-    if (page.url.searchParams.get("insecure") !== "1") return;
+    const target = page.url.searchParams.get("insecure");
+    if (target !== "1" && target !== "fleet") return;
     untrack(() => {
+      tab = target === "fleet" ? "windows" : "requests";
       openManage();
       const url = new URL(page.url.href);
       url.searchParams.delete("insecure");
@@ -168,7 +173,11 @@
 
   function onDialogOpenChange(value: boolean): void {
     open = value;
-    if (!value) hadPendingRequests = false;
+    if (!value) {
+      hadPendingRequests = false;
+      // The fleet chip's Windows tab is for that visit; the next opening starts at Requests.
+      tab = "requests";
+    }
   }
 
   let unsubEvents: (() => void) | null = null;
@@ -201,4 +210,4 @@
   });
 </script>
 
-<InsecureApprovalsDialog bind:open bind:mode onOpenChange={onDialogOpenChange} {events} />
+<InsecureApprovalsDialog bind:open bind:mode bind:tab onOpenChange={onDialogOpenChange} {events} />

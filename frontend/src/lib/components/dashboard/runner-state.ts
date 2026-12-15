@@ -1,7 +1,7 @@
 /**
- * Per-engine state of the verification runner, as the Overview's Credential check section
- * shows it. Pure (type imports only) so `node --test` can load it, and shared
- * with "Needs you" so both count a failed engine the same way.
+ * Per-engine state of the verification runner, as Accounts shows it per engine, and the runner's
+ * own health, which is all the Overview shows. Pure (type imports only) so `node --test` can load it, and shared
+ * with "Needs you" so both read the runner the same way.
  */
 import type { RunnerEngineStatus, RunnerStatus } from "../../api/runner";
 import type { Engine } from "../../constants/engines";
@@ -43,4 +43,15 @@ export function runnerToken(runner: RunnerStatus | null, engine: Engine): Runner
 /** The given (switched-on) engines whose credential check is failing. */
 export function failedRunnerEngines(runner: RunnerStatus | null, engines: readonly Engine[]): Engine[] {
   return engines.filter((engine) => runnerToken(runner, engine) === "fail");
+}
+
+/**
+ * Whether the check service itself runs, which is all the Overview shows of it (operator decision
+ * D-9, 2026-12-14): `ready`, `unconfigured` (no runner URL: a setup state) or `unavailable`
+ * (configured but cannot run). Either of the last two blocks storing every new credential.
+ * `none` while the server reported no runner status (unknown, never "not configured").
+ */
+export type RunnerHealth = "ready" | "unavailable" | "unconfigured" | "none";
+export function runnerHealth(runner: RunnerStatus | null): RunnerHealth {
+  return !runner ? "none" : !runner.configured ? "unconfigured" : runner.ready ? "ready" : "unavailable";
 }

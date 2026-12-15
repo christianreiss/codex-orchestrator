@@ -195,6 +195,7 @@ export const ROUTE_CAPABILITIES: Readonly<Record<string, RouteGuard>> = {
   'POST /admin/hosts/:id/release-ip-binding': cap('hosts.manage'),
   'POST /admin/hosts/:id/reverse-dns': cap('hosts.manage'),
   'POST /admin/hosts/:id/roaming': cap('hosts.manage'),
+  'POST /admin/hosts/:id/temporary': cap('hosts.manage'),
   // Turning VIP on also needs `hosts.security_transition`, checked in the
   // handler: a VIP host may become a System Spawn source.
   'POST /admin/hosts/:id/vip': cap('hosts.manage'),
@@ -466,7 +467,6 @@ export const ROUTE_CAPABILITIES: Readonly<Record<string, RouteGuard>> = {
   // ── Projects ─────────────────────────────────────────────────────────────
   'GET /admin/projects': cap('projects.read'),
   'GET /admin/projects/state': cap('projects.read'),
-  'GET /admin/projects/feedback': cap('projects.read'),
   'GET /admin/projects/:slug': cap('projects.read'),
   'GET /admin/projects/:slug/changes': cap('projects.read'),
   'GET /admin/projects/:slug/slop-jobs': cap('projects.read'),

@@ -42,7 +42,7 @@
     <string name="push_action_reply_hint">Message</string>
     <string name="push_action_answer_hint">Your answer</string>
     <string name="push_action_mark_read">Mark read</string>
-    <string name="push_action_deny">Deny</string>
+    <string name="push_action_deny">Deny access</string>
     <string name="push_action_review">Review</string>
     <string name="push_action_answer_in_chat">Answer in chat</string>
 

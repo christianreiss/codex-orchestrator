@@ -6,6 +6,7 @@
   import { DangerIcon, WarningIcon } from "#lib/verdict/tone-icons.ts";
   import { insecureApprovalsPendingQuery } from "#lib/api/overview.ts";
   import { actionableRequests } from "#lib/components/hosts/access-requests.ts";
+  import { authStore } from "#lib/stores/auth.ts";
 
   /**
    * Alerting navigation row for hosts waiting on an insecure-window approval.
@@ -20,6 +21,8 @@
   let { variant = "rail", onnavigate }: Props = $props();
   // On the Overview, Needs you lists the request with Allow and Deny in place (one fact, one place).
   const onOverview = $derived(page.url.pathname.replace(base, "") === "/dashboard");
+  // Only for an operator who may answer a request (D-8): for anyone else it is no call to action.
+  const canAnswer = $derived($authStore.can("hosts.activate_insecure"));
 
   const pending = insecureApprovalsPendingQuery();
   // Requests nobody waits on any more stay in the access box, but are no call to action.
@@ -35,7 +38,9 @@
   );
 </script>
 
-{#if pendingError}
+{#if !canAnswer}
+  <!-- Nothing: a role that cannot answer gets no alert (D-8). -->
+{:else if pendingError}
   <button
     type="button"
     class={cn(rowClass, "border-destructive/40 bg-destructive-muted text-destructive-muted-foreground hover:bg-destructive-muted/80")}

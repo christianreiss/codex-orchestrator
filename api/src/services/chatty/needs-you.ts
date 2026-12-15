@@ -12,19 +12,44 @@
  * Pure: no I/O here; the route gathers the rows with the operator's capabilities.
  */
 import { actionableRequestCount, type AccessRequestFacts } from '../access-request-rule.js';
+import type { Capability } from '../../security/capabilities.js';
 
-export type NeedsYouId = 'approvals' | 'agents' | 'runner' | 'accounts' | 'resets' | 'stops';
+export type NeedsYouId = 'approvals' | 'agents' | 'freshStarts' | 'runner' | 'accounts' | 'resets' | 'stops' | 'wakes';
 export type Source<T> = { status: 'hidden' } | { status: 'error' } | { status: 'ok'; value: T };
 export interface NeedsYouInput {
   approvals: Source<number>;
   agents: Source<number>;
-  runner: Source<number>;
+  /** Whether the credential check service runs: `ready`, `unavailable`, `unconfigured` or `none`. */
+  runner: Source<RunnerHealth>;
   /** Accounts whose login needs attention; near quota is not counted (owner decision 2026-12-04). */
   /** `engine`: the first listed engine in Accounts tab order, the tab the row opens. */
   accounts: Source<{ attention: number; renew?: number | null; engine?: string | null }>;
-  /** Claude banked resets of switched-on engines: expiring within 10 days (`firstExpiry`: the soonest end), and worth using now. Absent: hidden. */
-  resets?: Source<{ expiring: number; useNow: number; firstExpiry?: string | null }>;
+  /** Claude banked resets of switched-on engines the server advises spending: now, or in a recommended window. Absent: hidden. */
+  resets?: Source<{ useNow: number; inWindow: number }>;
   stops: Source<number>;
+  /** Work waiting for an operator's one fresh-start approval (`countNeedsFreshStart`). Absent: hidden. */
+  freshStarts?: Source<number>;
+  /** Wake-ups stuck until an operator acts (`scheduleNeedsOperator`, D-12). Absent: hidden. */
+  wakes?: Source<number>;
+  /** Whether this operator may act on each signal (`NEEDS_YOU_ACTION`); `false` makes it a neutral notice (D-8). Absent: may act. */
+  act?: Partial<Record<NeedsYouId, boolean>>;
+}
+
+/** The capability that acts on each signal (D-8), as the console's needs-you.ts. */
+export const NEEDS_YOU_ACTION: Record<NeedsYouId, Capability> = {
+  approvals: 'hosts.activate_insecure',
+  agents: 'agent_portal.manage',
+  freshStarts: 'agent_messaging.manage',
+  runner: 'settings.manage',
+  accounts: 'auth.login',
+  resets: 'auth.login',
+  stops: 'agent_messaging.manage',
+  wakes: 'agent_messaging.manage',
+};
+export interface NeedsYouNotice {
+  id: NeedsYouId;
+  text: string;
+  href: string;
 }
 export type NeedsYouTone = 'danger' | 'warning' | 'info';
 export interface NeedsYouRow {
@@ -32,32 +57,32 @@ export interface NeedsYouRow {
   count: number;
   text: string;
   detail?: string;
-  /** The soonest banked reset to expire; the Overview continues its sentence with it ("…, the first in 1 d 20 h"). */
-  until?: string;
-  /** "the first" when several resets expire; absent for a single one. */
-  untilLead?: string;
   href: string;
   tone: NeedsYouTone;
 }
 export interface NeedsYouState {
   rows: NeedsYouRow[];
+  /** What waits on an operator who may act when this one may not (D-8): no starter, never counted. */
+  notices: NeedsYouNotice[];
   failed: { id: NeedsYouId; label: string }[];
   calm: boolean;
 }
 
 export const NEEDS_YOU_LIMIT = 8;
-const ORDER: readonly NeedsYouId[] = ['approvals', 'agents', 'runner', 'accounts', 'resets', 'stops'];
+const ORDER: readonly NeedsYouId[] = ['approvals', 'agents', 'freshStarts', 'runner', 'accounts', 'resets', 'stops', 'wakes'];
 const SOURCE_LABEL: Record<NeedsYouId, string> = {
   approvals: 'access requests',
   agents: 'waiting agents',
-  runner: 'verification runner',
+  runner: 'the credential runner',
   accounts: 'accounts',
   resets: 'banked resets',
   stops: 'stopped sessions',
+  freshStarts: 'fresh-start approvals',
+  wakes: 'wake-ups',
 };
 const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
 const HIDDEN: Source<never> = { status: 'hidden' };
-const sourceOf = (input: NeedsYouInput, id: NeedsYouId): Source<unknown> => (id === 'resets' ? (input.resets ?? HIDDEN) : input[id]);
+const sourceOf = (input: NeedsYouInput, id: NeedsYouId): Source<unknown> => input[id] ?? HIDDEN;
 
 function row(id: NeedsYouId, input: NeedsYouInput): NeedsYouRow | null {
   switch (id) {
@@ -75,9 +100,9 @@ function row(id: NeedsYouId, input: NeedsYouInput): NeedsYouRow | null {
     }
     case 'runner': {
       const s = input.runner;
-      if (s.status !== 'ok' || s.value <= 0) return null;
-      const n = s.value;
-      return { id, count: n, tone: 'danger', href: '/dashboard#runner', text: `${n} ${plural(n, 'engine fails', 'engines fail')} the credential check` };
+      // Only a configured check that cannot run waits on someone; not configured stays calm.
+      if (s.status !== 'ok' || s.value !== 'unavailable') return null;
+      return { id, count: 1, tone: 'danger', href: '/dashboard#runner', text: 'The credential check cannot run: new credentials cannot be stored' };
     }
     case 'accounts': {
       const s = input.accounts;
@@ -90,17 +115,15 @@ function row(id: NeedsYouId, input: NeedsYouInput): NeedsYouRow | null {
     case 'resets': {
       const s = input.resets ?? HIDDEN;
       if (s.status !== 'ok') return null;
-      const { expiring, useNow, firstExpiry = null } = s.value;
-      if (expiring <= 0 && useNow <= 0) return null;
-      const soon = expiring > 0 && `${expiring} banked ${plural(expiring, 'reset expires', 'resets expire')} within 10 days`;
+      const { useNow, inWindow } = s.value;
+      if (useNow <= 0 && inWindow <= 0) return null;
       const now = useNow > 0 && `${useNow} banked ${plural(useNow, 'reset is', 'resets are')} worth using now`;
-      const parts = [soon, now].filter((p): p is string => !!p);
-      const href = '/accounts?engine=claude';
+      const later = inWindow > 0 && `${inWindow} banked ${plural(inWindow, 'reset is', 'resets are')} worth using in ${plural(inWindow, 'its', 'their')} window`;
+      const parts = [now, later].filter((p): p is string => !!p);
       return {
-        id, count: Math.max(expiring, useNow), tone: expiring > 0 ? 'warning' : 'info', href,
+        id, count: useNow + inWindow, tone: 'warning', href: '/accounts?engine=claude',
         text: parts[0]!,
         ...(parts.length > 1 ? { detail: parts.slice(1).join(' · ') } : {}),
-        ...(soon && firstExpiry ? { until: firstExpiry, ...(expiring > 1 ? { untilLead: 'the first' } : {}) } : {}),
       };
     }
     case 'stops': {
@@ -109,13 +132,42 @@ function row(id: NeedsYouId, input: NeedsYouInput): NeedsYouRow | null {
       const n = s.value;
       return { id, count: n, tone: 'warning', href: '/accounts#quota-stops', text: `${n} ${plural(n, 'session stopped', 'sessions stopped')} at a usage limit ${plural(n, 'waits', 'wait')} for a resume` };
     }
+    case 'freshStarts': {
+      const s = input.freshStarts ?? HIDDEN;
+      if (s.status !== 'ok' || s.value <= 0) return null;
+      const n = s.value;
+      return { id, count: n, tone: 'warning', href: '/agent-messaging?view=deliveries&needs=fresh_start', text: `${n} work ${plural(n, 'item waits', 'items wait')} for a fresh-start approval` };
+    }
+    case 'wakes': {
+      const s = input.wakes ?? HIDDEN;
+      if (s.status !== 'ok' || s.value <= 0) return null;
+      const n = s.value;
+      return { id, count: n, tone: 'warning', href: '/schedules', text: `${n} ${plural(n, 'wake-up is', 'wake-ups are')} stuck until you act` };
+    }
+  }
+}
+
+function noticeText(entry: NeedsYouRow): string {
+  const n = entry.count;
+  switch (entry.id) {
+    case 'approvals': return `${n} ${plural(n, 'host is', 'hosts are')} asking an operator for access`;
+    case 'agents': return `${n} ${plural(n, 'agent is', 'agents are')} waiting for an operator`;
+    case 'runner': return 'The credential check cannot run until an operator fixes it';
+    case 'accounts': return `${n} account ${plural(n, 'sign-in waits', 'sign-ins wait')} for an operator`;
+    case 'resets': return `${n} banked ${plural(n, 'reset waits', 'resets wait')} for an operator to use ${plural(n, 'it', 'them')}`;
+    case 'stops': return `${n} ${plural(n, 'session stopped', 'sessions stopped')} at a usage limit ${plural(n, 'waits', 'wait')} for an operator`;
+    case 'freshStarts': return `${n} work ${plural(n, 'item waits', 'items wait')} for an operator's fresh-start approval`;
+    case 'wakes': return `${n} ${plural(n, 'wake-up waits', 'wake-ups wait')} for an operator`;
   }
 }
 
 export function needsYou(input: NeedsYouInput): NeedsYouState {
-  const rows = ORDER.map((id) => row(id, input)).filter((r): r is NeedsYouRow => r !== null).slice(0, NEEDS_YOU_LIMIT);
+  const waiting = ORDER.map((id) => row(id, input)).filter((r): r is NeedsYouRow => r !== null);
+  const mayAct = (r: NeedsYouRow) => input.act?.[r.id] !== false;
+  const rows = waiting.filter(mayAct).slice(0, NEEDS_YOU_LIMIT);
+  const notices = waiting.filter((r) => !mayAct(r)).map((r) => ({ id: r.id, text: noticeText(r), href: r.href }));
   const failed = ORDER.filter((id) => sourceOf(input, id).status === 'error').map((id) => ({ id, label: SOURCE_LABEL[id] }));
-  return { rows, failed, calm: rows.length === 0 && failed.length === 0 };
+  return { rows, notices, failed, calm: rows.length === 0 && failed.length === 0 };
 }
 
 /**
@@ -162,59 +214,72 @@ export function accountsSignal(rows: readonly unknown[], enabledEngines: readonl
   return { attention: listed.length, renew, engine };
 }
 
-/** A banked reset this close to its end is listed: 10 days (frontend account-state.ts `BANKED_EXPIRY_WARN_MS`). */
-export const BANKED_EXPIRY_WARN_MS = 10 * 86_400_000;
-/** Claude banked resets over `GET /admin/accounts` rows of switched-on engines (needs-you-signals.ts `resetsSignal`). */
-export function resetsSignal(rows: readonly unknown[], enabledEngines: readonly string[], now: number) {
-  let expiring = 0;
+/**
+ * Claude banked resets over `GET /admin/accounts` rows of switched-on engines (needs-you-signals.ts
+ * `resetsSignal`): resets the server advises spending now (`use_now`) or in a window (`window`).
+ * An expiry alone is not counted (operator decision D-11, 2026-12-14).
+ */
+export function resetsSignal(rows: readonly unknown[], enabledEngines: readonly string[]) {
   let useNow = 0;
-  let first = Infinity;
+  let inWindow = 0;
   for (const a of rows.map(obj).filter((a) => enabledEngines.includes(String(a.engine)))) {
     const grants = Array.isArray(obj(a.banked_resets).grants) ? (obj(a.banked_resets).grants as unknown[]).map(obj) : [];
     for (const g of grants) {
       const left = typeof g.resets_left === 'number' ? g.resets_left : 0;
       if (left <= 0 || !['usable', 'held', 'pending'].includes(String(g.state))) continue;
-      const end = typeof g.ends_at === 'string' ? Date.parse(g.ends_at) : NaN;
-      if (Number.isFinite(end) && end > now && end - now <= BANKED_EXPIRY_WARN_MS) {
-        expiring += left;
-        first = Math.min(first, end);
-      }
-      if (obj(g.advice).state === 'use_now') useNow += left;
+      const advice = obj(g.advice).state;
+      if (advice === 'use_now') useNow += left;
+      else if (advice === 'window') inWindow += left;
     }
   }
-  return { expiring, useNow, firstExpiry: Number.isFinite(first) ? new Date(first).toISOString() : null };
+  return { useNow, inWindow };
 }
 
 // ── Agents (frontend lib/agents/inbox.ts `countNeedsOperator`) ─────────────
 /**
  * Listed agents whose server S5 `needs_operator` is set: live and not
- * read-only, or sleeping. No presence fallback and no derivation from prompts
- * or notices; the snapshot row already carries the server's decision.
+ * read-only, or sleeping; a question only while the operator can answer it
+ * now (operator decision D-13). No presence fallback and no derivation from
+ * prompts or notices; the snapshot row already carries the server's decision.
  */
 export function agentsSignal(sessions: readonly unknown[]): number {
   return sessions.filter(needsOperatorListed).length;
 }
-/** One row of {@link agentsSignal}: listed (sleeping, or live and writable) with `needs_operator` set. */
+/**
+ * Console `questionAnswerable` (agents/liveness.ts `isQueueable`): sleeping wakes on the answer, a
+ * ready receiver takes it, a busy agent whose receiver holds messages takes a typed answer unless
+ * the question is buttons-only. A paused agent cannot be answered now.
+ */
+export function questionAnswerable(session: unknown): boolean {
+  const a = obj(session);
+  if (a.liveness === 'sleeping') return true;
+  if (a.liveness !== 'live' || a.read_only) return false;
+  if (a.relay_ready === true) return true;
+  const receiver = a.receiver && typeof a.receiver === 'object' ? obj(a.receiver) : null;
+  if (!receiver || receiver.failure) return false;
+  const sources = Array.isArray(receiver.sources) ? receiver.sources.map(obj) : null;
+  const holds = sources === null || sources.some((s) => s.source === 'portal');
+  return holds && obj(a.needs_operator).answer_mode !== 'buttons';
+}
+/** One row of {@link agentsSignal}: listed (sleeping, or live and writable) with `needs_operator` set; a question only while answerable. */
 export function needsOperatorListed(session: unknown): boolean {
   const a = obj(session);
   const listed = a.liveness === 'sleeping' || (a.liveness === 'live' && !a.read_only);
-  return listed && a.needs_operator != null;
+  if (!listed || a.needs_operator == null) return false;
+  return obj(a.needs_operator).kind !== 'question' || questionAnswerable(a);
 }
 
-// ── Runner (dashboard/runner-state.ts) ──────────────────────────────────────
-function runnerToken(runner: Row | null, engine: string): string {
-  if (!runner) return 'idle';
-  if (!runner.configured) return 'unconfigured';
-  const direct = obj(runner.engines)[engine];
-  const legacy = runner.last_result && typeof runner.last_result === 'object' && !Array.isArray(runner.last_result) ? obj(runner.last_result)[engine] : undefined;
-  const status = direct && typeof direct === 'object' ? obj(direct) : legacy && typeof legacy === 'object' && !Array.isArray(legacy) ? obj(legacy) : null;
-  const raw = String(status?.state ?? '').toLowerCase();
-  if (['running', 'ok', 'fail', 'idle'].includes(raw)) return raw;
-  return runner.ready ? 'idle' : 'fail';
-}
-export function runnerSignal(runner: unknown, enabledEngines: readonly string[]): number {
-  const value = runner && typeof runner === 'object' ? (runner as Row) : null;
-  return enabledEngines.filter((engine) => runnerToken(value, engine) === 'fail').length;
+// ── Runner (dashboard/runner-state.ts `runnerHealth`) ───────────────────────
+export type RunnerHealth = 'ready' | 'unavailable' | 'unconfigured' | 'none';
+/**
+ * Whether the credential check service runs (operator decision D-9): not configured, or configured
+ * but unable to run, blocks storing every new credential. An engine's failed check is the accounts
+ * row's business (it fails that account's verification). No engine switched on: nothing is stored.
+ */
+export function runnerSignal(runner: unknown, enabledEngines: readonly string[]): RunnerHealth {
+  if (!enabledEngines.length) return 'ready';
+  const r = runner && typeof runner === 'object' ? (runner as Row) : null;
+  return !r ? 'none' : !r.configured ? 'unconfigured' : r.ready ? 'ready' : 'unavailable';
 }
 
 // ── Starters ────────────────────────────────────────────────────────────────
@@ -222,10 +287,12 @@ export function runnerSignal(runner: unknown, enabledEngines: readonly string[])
 const PROMPTS: Record<NeedsYouId, string> = {
   approvals: 'Which hosts are asking for access, and what should I check before allowing them?',
   agents: 'Which agents need me, and for what?',
-  runner: 'Why does the credential check fail, and how do I fix it?',
+  runner: 'Why can the credential check not run, and how do I fix it?',
   accounts: 'Which account sign-ins need attention, and what should I do about it?',
-  resets: 'Which Claude accounts hold banked resets, when do they expire, and when should I use them?',
+  resets: 'Which Claude banked resets are worth using now or in their window, and how do I use them?',
   stops: 'Which sessions stopped at a usage limit, and can they resume?',
+  freshStarts: 'Which work items wait for a fresh-start approval, and what does approving one do?',
+  wakes: 'Which wake-ups are stuck, and what do I need to change?',
 };
 export interface NeedsYouStarter {
   id: NeedsYouId;

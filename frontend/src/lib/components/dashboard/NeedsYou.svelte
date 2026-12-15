@@ -15,7 +15,7 @@
   import type { NeedsYouId } from "./needs-you";
   import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
   import { createApproveInsecureMutation, createDenyInsecureMutation } from "#lib/api/insecure.ts";
-  import { ACCESS_ALLOW_LABEL, ACCESS_ALLOW_MINUTES } from "#lib/components/hosts/access-decision.ts";
+  import { ACCESS_ALLOW_LABEL, ACCESS_ALLOW_MINUTES, ACCESS_DENY_LABEL } from "#lib/components/hosts/access-decision.ts";
   import { overviewKeys } from "#lib/api/overview.ts";
   import { agentSessionKeys, sendMutation } from "#lib/api/agentSessions.ts";
   import { refusal, refusedOnArrival } from "#lib/components/agents/conversation-gate.ts";
@@ -99,7 +99,7 @@
                 </span>
                 <div class="mt-2 flex flex-wrap items-center gap-2" role="group" aria-label={`Answer the access request from ${asking.request.fqdn}`}>
                   <Button size="sm" class="pointer-coarse:min-h-11" disabled={acting !== null} onclick={allow}>{ACCESS_ALLOW_LABEL}</Button>
-                  <Button size="sm" variant="outline" class="pointer-coarse:min-h-11 pointer-coarse:min-w-11" disabled={acting !== null} onclick={() => (denyOpen = true)}>Deny access</Button>
+                  <Button size="sm" variant="outline" class="pointer-coarse:min-h-11 pointer-coarse:min-w-11" disabled={acting !== null} onclick={() => (denyOpen = true)}>{ACCESS_DENY_LABEL}</Button>
                   {#if acting}<span class="text-body-sm text-muted-foreground" role="status">{acting}</span>{/if}
                 </div>
               {:else if quick === "answer" && answer}
@@ -135,7 +135,7 @@
             {:else if row.tone === "info"}<TONE_ICON.info class="h-4 w-4 shrink-0 text-info" aria-hidden="true" data-glyph="info" />
             {:else}<TONE_ICON.warning class="h-4 w-4 shrink-0 text-warning" aria-hidden="true" data-glyph="warning" />{/if}
             <span class="min-w-0 flex-1">
-              <span class="block">{row.text}{#if row.until}, {#if row.untilLead}{row.untilLead}{" "}{/if}<Timestamp value={row.until} compact live />{/if}</span>
+              <span class="block">{row.text}</span>
               {#if row.detail}<span class="block text-body-sm text-muted-foreground">{row.detail}</span>{/if}
             </span>
             <ChevronRight class="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -161,13 +161,21 @@
   {:else if list.pending && !list.rows.length}
     <p class="text-body-sm text-muted-foreground">Checking what needs you…</p>
   {/if}
+  {#if list.notices.length}
+    <!-- What waits on an operator with a capability this one lacks (D-8): plain words, no tone, glyph or count. -->
+    <ul class="mt-2 space-y-1 text-body-sm text-muted-foreground" aria-label="Waiting for another operator" data-testid="needs-you-notices">
+      {#each list.notices as notice (notice.id)}
+        <li><a href={resolve(notice.href.slice(1))} class="rounded-sm underline-offset-2 [overflow-wrap:anywhere] hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">{notice.text}</a></li>
+      {/each}
+    </ul>
+  {/if}
 </Section>
 
 <ConfirmDialog
   bind:open={denyOpen}
   title={`Deny ${asking?.request.fqdn || "this host"}?`}
   description="The waiting request is refused and the host gets no credentials now. It has to ask again for access."
-  confirmLabel="Deny access"
+  confirmLabel={ACCESS_DENY_LABEL}
   destructive
   onConfirm={confirmDeny}
 />

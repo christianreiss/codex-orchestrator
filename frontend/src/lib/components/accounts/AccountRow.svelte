@@ -3,8 +3,9 @@
    * One glanceable account row: Account | Login | Now | 5-hour | Weekly | (Banked, Claude) | Actions,
    * plus an optional detail row (`AccountDetail`: login, now, exceptions, banked resets, plan, tokens). At most one
    * badge per row: Login is plain "OK" text when the login is proven and a badge only for a problem;
-   * Now is one plain word ("Active", "Cooldown", "Draining"; empty when idle); Banked is plain text,
-   * warning-toned only within 10 days of a lapse. Each value's explanation sits in its tooltip; the
+   * Now is one plain word ("Active", "Cooldown", "Draining"; empty when idle); Banked is plain text with
+   * the server's "Use now"/"Use …" verdict in warning tone only when it advises spending one (D-11), the
+   * expiry a muted caption. Each value's explanation sits in its tooltip; the
    * detail row gives the facts behind it, and the sentence too when the state is not the normal one.
    * Below 640 px the row is a block: name and actions on one line, login and now, then the two
    * windows side by side.
@@ -21,6 +22,7 @@
   import { paceQuery } from "#lib/api/accounts.ts";
   import Timestamp from "#lib/components/page/Timestamp.svelte";
   import { cn } from "#lib/utils/cn.ts";
+  import { formatDateTime, formatRange, formatTime } from "#lib/utils/format.ts";
   import UsageCell from "./UsageCell.svelte";
   import AccountDetail from "./AccountDetail.svelte";
   import {
@@ -208,8 +210,13 @@
       {#if bankedTag}
         <InfoTip label={`Banked resets: ${name}`}>
           <span class="grid text-left" data-testid="account-banked">
-            <span class={cn("text-body-sm", bankedTag.tone === "muted" && "text-muted-foreground", bankedTag.tone === "warning" && "text-warning")}><span class="sm:hidden">Banked:</span> {bankedTag.text}</span>
-            {#if bankedTag.caption}<span class={cn("text-caption", bankedTag.tone === "warning" ? "text-warning" : "text-muted-foreground")}>{bankedTag.caption}</span>{/if}
+            <span class={cn("text-body-sm", bankedTag.tone === "muted" && "text-muted-foreground")}><span class="sm:hidden">Banked:</span> {bankedTag.text}</span>
+            <!-- The one call to action (D-11): the server's verdict when it advises spending one. -->
+            {#if bankedTag.action}
+              {@const act = bankedTag.action}
+              <span class="whitespace-normal text-caption font-medium text-warning" data-testid="account-banked-action">{act.word}{#if act.until}{" · until "}<time datetime={act.until} title={formatDateTime(act.until)}>{Date.parse(act.until) - Date.now() < 86_400_000 ? formatTime(act.until) : formatDateTime(act.until)}</time>{:else if act.corridor}{" "}<span title={`${formatDateTime(act.corridor.from)} to ${formatDateTime(act.corridor.until)}`}>{formatRange(act.corridor.from, act.corridor.until)}</span>{/if}</span>
+            {/if}
+            {#if bankedTag.caption}<span class="text-caption text-muted-foreground">{bankedTag.caption}</span>{/if}
           </span>
           {#snippet content()}
             <div class="grid gap-1 whitespace-normal"><p>{bankedTag.detail}</p>{#if bankedTag.expiresAt}<p class="text-muted-foreground">Expires <Timestamp value={bankedTag.expiresAt} absolute /></p>{/if}</div>

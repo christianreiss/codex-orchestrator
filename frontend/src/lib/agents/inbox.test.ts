@@ -225,6 +225,23 @@ describe("agents inbox", () => {
     assert.deepEqual(buildInbox({ agents: rows }).needsYou.map((item) => item.agent.id).sort(), rows.filter(needsOperatorListed).map((r) => r.id).sort());
   });
 
+  it("counts a question only while the operator can answer it now; the others wait quietly under Working or Ready (D-13)", () => {
+    const rows = [
+      agent("ready", { needs_operator: question() }),
+      agent("busy-text", { relay_ready: false, presence: "working", receiver: holdingReceiver, needs_operator: question({ answer_mode: "both" }) }),
+      agent("busy-buttons", { relay_ready: false, presence: "working", receiver: holdingReceiver, needs_operator: question({ answer_mode: "buttons" }) }),
+      agent("paused", { relay_ready: false, receiver: null, needs_operator: question({ answer_mode: "text" }) }),
+      agent("paused-blocker", { relay_ready: false, receiver: null, needs_operator: { kind: "blocker", since: at(NOW) } }),
+      agent("sleeping", { liveness: "sleeping", relay_ready: false, needs_operator: question({ answer_mode: "buttons" }) }),
+    ];
+    assert.deepEqual(rows.filter(needsOperatorListed).map((r) => r.id), ["ready", "busy-text", "paused-blocker", "sleeping"]);
+    const model = buildInbox({ agents: rows });
+    assert.deepEqual(model.needsYou.map((item) => item.agent.id).sort(), ["busy-text", "paused-blocker", "ready", "sleeping"]);
+    // The unanswerable questions keep their place with the muted open-question marker and no count.
+    const quiet = [...model.working, ...model.ready].filter((r) => r.type === "agent").map((r) => [r.agent.id, r.openQuestion]);
+    assert.deepEqual(Object.fromEntries(quiet), { "busy-buttons": true, paused: true });
+  });
+
   it("keeps Needs you empty while agent sessions are off, as the badge does (AGENTS-05e)", () => {
     const rows = [agent("q", { needs_operator: question() }), agent("w", { presence: "working" })];
     const model = buildInbox({ agents: rows, sessionsEnabled: false });

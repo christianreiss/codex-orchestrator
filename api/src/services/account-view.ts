@@ -196,12 +196,26 @@ export function needsAttention(account: AccountRow, now: number): boolean {
 export const loginOkUnproven = (account: AccountRow, now: number): boolean =>
   account.state === 'enabled' && account.proven === false && loginHealthOf(account, now) === 'ok';
 
-/** A "Sign-in in use" account is not counted as not checked (console `loginUnchecked`). */
+/**
+ * The one not-checked login that is the operator's to act on (decision D-10, audit OVERVIEW-11 and
+ * PROVIDERS-01): an enabled account at rest whose access token has expired (`proof_gap:
+ * access_expired`, and not "Sign-in in use"). Nothing renews it until a host uses it, it is no switch
+ * target meanwhile, and Verify proves it now. Every other unproven login heals by itself (the
+ * verification worker checks a new login, the policy re-proves a stale check, a host renews a token it
+ * uses), so it is neutral and not counted. Console `loginUnchecked`; it counts as `pool.unchecked`.
+ */
 export function loginUnchecked(account: AccountRow, now: number): boolean {
-  if (account.state !== 'enabled') return false;
+  if (account.state !== 'enabled' || !accessExpiredGap(account, now)) return false;
   const health = loginHealthOf(account, now);
-  if (health === 'unchecked' && loginInUse(account, now)) return false;
-  return health === 'unchecked' || health === 'pending' || loginOkUnproven(account, now);
+  if (health === 'unchecked') return !loginInUse(account, now);
+  return loginOkUnproven(account, now);
+}
+
+/** The proof gap is the access token (an older server sends no `proof_gap`: its expiry has passed). */
+function accessExpiredGap(account: AccountRow, now: number): boolean {
+  if (account.proof_gap !== undefined) return account.proof_gap === 'access_expired';
+  const expires = account.access_expires_at ? Date.parse(account.access_expires_at) : NaN;
+  return account.proven !== true && Number.isFinite(expires) && expires <= now;
 }
 
 /** Console `IN_USE_CHECK_MAX_AGE_MS`. */
@@ -251,10 +265,13 @@ export function accountStatus(account: AccountRow, engineOn: boolean, now: numbe
   if (health === 'failed') return { code: 'failed', tone: 'danger', signIn: true };
   if (account.state === 'paused') return { code: 'paused', tone: 'neutral', signIn: false };
   if (!engineOn) return { code: 'engine_off', tone: 'neutral', signIn: false };
-  if (health === 'pending') return { code: 'pending', tone: 'warning', signIn: false };
+  // Not verified yet, not checked and not recently checked are neutral unless the login is the one
+  // case the operator acts on (`loginUnchecked`, D-10); the codes stay, only the tone follows it.
+  const unchecked: AccountTone = loginUnchecked(account, now) ? 'warning' : 'neutral';
+  if (health === 'pending') return { code: 'pending', tone: 'neutral', signIn: false };
   if (withUsage && quotaExhausted(account, now)) return { code: 'limit', tone: 'warning', signIn: false };
-  if (health === 'unchecked') return loginInUse(account, now) ? { code: 'in_use', tone: 'neutral', signIn: false } : { code: 'unchecked', tone: 'warning', signIn: false };
-  if (loginOkUnproven(account, now)) return { code: 'unproven', tone: 'warning', signIn: false };
+  if (health === 'unchecked') return loginInUse(account, now) ? { code: 'in_use', tone: 'neutral', signIn: false } : { code: 'unchecked', tone: unchecked, signIn: false };
+  if (loginOkUnproven(account, now)) return { code: 'unproven', tone: unchecked, signIn: false };
   return { code: 'ok', tone: 'success', signIn: false };
 }
 
@@ -418,6 +435,7 @@ export interface EnginePool {
   unread: AccountRow[];
   nearQuota: boolean;
   attention: AccountRow[];
+  /** Resting accounts whose access token expired: no switch target until Verify proves them (`loginUnchecked`). */
   unchecked: AccountRow[];
   draining: AccountRow[];
   avgShort: number | null;
@@ -456,7 +474,10 @@ export function enginePools(accounts: readonly AccountRow[], now: number): Engin
 
 export type PoolCode = 'ok' | 'near_quota' | 'pool_near_quota' | 'no_usable' | 'logins_attention' | 'logins_unchecked';
 
-/** The engine header's one badge (console `poolState`): logins first, then the pool rule. */
+/**
+ * The engine header's one badge (console `poolState`): logins first, then the pool rule.
+ * `logins_unchecked` counts only `pool.unchecked` (D-10): resting accounts that are no switch target.
+ */
 export function poolState(pool: EnginePool): { code: PoolCode; tone: 'ok' | 'warning' | 'danger'; count: number } {
   if (pool.attention.length) return { code: 'logins_attention', tone: 'danger', count: pool.attention.length };
   if (!pool.usable.length) return { code: 'no_usable', tone: 'warning', count: 0 };
@@ -513,7 +534,7 @@ export function displayName(account: Pick<AccountRow, 'id' | 'label' | 'email'>)
   return account.email || `${account.label.trim().replace(/( account| \d+)$/, '')} account #${account.id}`;
 }
 
-/** Problems first: attention 0, paused, login not checked or near quota 1, the rest 2. */
+/** Problems first: attention 0, paused, a resting login whose access token expired (`loginUnchecked`) or near quota 1, the rest 2. */
 export const accountRank = (account: AccountRow, now: number): 0 | 1 | 2 =>
   needsAttention(account, now) ? 0 : account.state === 'paused' || loginUnchecked(account, now) || isNearQuota(account) ? 1 : 2;
 

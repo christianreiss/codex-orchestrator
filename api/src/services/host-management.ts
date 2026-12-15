@@ -621,6 +621,23 @@ export class HostManagementService {
     return this.patchOwned(id, { vip: vip ? 1 : 0, updatedAt: nowIso() }, 'admin.host.vip', { fqdn: host.fqdn, vip }, host);
   }
 
+  /**
+   * Keep a temporary host: clear its expiry so only the ordinary pruning rules apply. Making a host
+   * temporary again is not offered; that is a fresh registration. Idempotent for a host that is not
+   * temporary. A host already past its expiry is refused: it is no longer let in and the pruner is
+   * due to remove it.
+   */
+  async keepTemporaryHost(id: number): Promise<ManagedHost> {
+    const host = await this.requireById(id);
+    if (!host.expiresAt) return host;
+    // No expected-row check: every host contact rewrites `expiresAt`, so it would race the button.
+    return this.patchOwned(id, (current) => {
+      if (current.expiresAt && Date.parse(current.expiresAt) <= Date.now())
+        throw new ConflictError('Temporary host already expired', 'host_expired');
+      return { expiresAt: null, updatedAt: nowIso() };
+    }, 'admin.host.temporary', { temporary: false });
+  }
+
   async setAutoUpdateOverride(id: number, override: boolean | null): Promise<ManagedHost> {
     const host = await this.requireById(id);
     const value = override === null ? null : override ? 1 : 0;

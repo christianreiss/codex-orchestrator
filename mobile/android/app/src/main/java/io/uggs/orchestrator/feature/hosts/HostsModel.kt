@@ -75,8 +75,13 @@ data class WindowModel(
 
 @Immutable
 data class HostsModel(
-    /** Hosts the operator cannot reach right now ("3 offline"): plain status, never a call to action. */
+    /**
+     * Hosts seen before and gone now ("3 offline"): plain status, never a call to action. A host not installed yet is
+     * not offline (D-24, the console's Offline filter): it waits under [attention] and counts as neither.
+     */
     val offline: Int,
+    /** Hosts reachable now ("5 of 9 online"): neither offline nor not installed yet. */
+    val online: Int,
     /** Calls to action only: a waiting access request (first), or a host not installed yet. */
     val attention: List<HostRowModel>,
     /** Every other host: ready, busy and the rest, alphabetical within each group. */
@@ -86,8 +91,6 @@ data class HostsModel(
     val fleetWindowUntil: Long?,
 ) {
     val total: Int get() = attention.size + hosts.size
-    /** The hosts that are not offline ("5 of 9 online"). */
-    val online: Int get() = total - offline
     val empty: Boolean get() = total == 0 && windows.isEmpty() && fleetWindowUntil == null
 }
 
@@ -163,7 +166,8 @@ fun buildHostsModel(hosts: List<Host>, hostsFleet: FleetWindow?, approvals: Appr
     val (problems, others) = hosts.partition { needsAttention(it, it.hostId in requests) }
     val (windows, fleetUntil) = accessWindows(hosts, hostsFleet, approvals, now)
     return HostsModel(
-        offline = hosts.count { hostStatus(it) == HostStatusCode.Offline },
+        offline = hosts.count { hostStatus(it) == HostStatusCode.Offline && !notInstalled(it) },
+        online = hosts.count { hostStatus(it) != HostStatusCode.Offline },
         attention = problems.sortedWith(attentionOrder(requests.keys)).map { hostRow(it, requests[it.hostId], now) },
         hosts = others.sortedWith(compareBy<Host> { requests[it.hostId] == null }.then(hostOrder)).map { hostRow(it, requests[it.hostId], now) },
         windows = windows,

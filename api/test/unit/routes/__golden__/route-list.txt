@@ -176,7 +176,6 @@ GET /admin/projects/:slug/notes
 GET /admin/projects/:slug/slop-jobs
 GET /admin/projects/:slug/slop-jobs/:id
 GET /admin/projects/:slug/summary
-GET /admin/projects/feedback
 GET /admin/projects/state
 GET /admin/provider-keys
 GET /admin/prune-policy
@@ -433,7 +432,6 @@ HEAD /admin/projects/:slug/notes
 HEAD /admin/projects/:slug/slop-jobs
 HEAD /admin/projects/:slug/slop-jobs/:id
 HEAD /admin/projects/:slug/summary
-HEAD /admin/projects/feedback
 HEAD /admin/projects/state
 HEAD /admin/provider-keys
 HEAD /admin/prune-policy
@@ -727,6 +725,7 @@ POST /admin/hosts/:id/rotate-key [ownerResponse=committed-action]
 POST /admin/hosts/:id/rtk/:engine
 POST /admin/hosts/:id/secure
 POST /admin/hosts/:id/session-housekeeping/:engine
+POST /admin/hosts/:id/temporary
 POST /admin/hosts/:id/vip
 POST /admin/hosts/:id/wrapper-canary
 POST /admin/hosts/insecure/disable-all

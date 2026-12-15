@@ -24,7 +24,8 @@
   // See Sidebar: engine-specific destinations are annotated, never hidden.
   const fleet = useFleetEngines();
   const pendingApprovals = insecureApprovalsPendingQuery();
-  const approvalsAlert = $derived(actionableRequests(pendingApprovals.data?.requests).length > 0 || pendingApprovals.isError);
+  // The menu dot is a call to action: only for an operator who may answer a request (D-8).
+  const approvalsAlert = $derived(auth.can("hosts.activate_insecure") && (actionableRequests(pendingApprovals.data?.requests).length > 0 || pendingApprovals.isError));
   const menuActive = $derived([...MOBILE_NAV_OVERFLOW, ...NAV_FOOTER].some((item) => isActive(item, path)));
   // The bar links straight to the frequent hubs. The sheet mirrors the desktop
   // rail: every hub in rail order with its pages beneath it (a one-page hub is

@@ -114,6 +114,10 @@ function makeMocks() {
       calls.push({ method: 'releaseIpBinding', args: [id] });
       return fakeHost({ id, ip4: null, ip6: null });
     },
+    keepTemporaryHost: async (id: number) => {
+      calls.push({ method: 'keepTemporaryHost', args: [id] });
+      return fakeHost({ id, expiresAt: null });
+    },
     setRoaming: async (id: number, allow: boolean) => {
       calls.push({ method: 'setRoaming', args: [id, allow] });
       return fakeHost({ id, allowRoamingIps: allow ? 1 : 0 });
@@ -668,6 +672,27 @@ describe('admin hosts routes', () => {
       expect(r.statusCode).toBe(200);
       expect(JSON.parse(r.payload).host.browseros_mcp_enabled).toBe(true);
       expect(calls.find((c) => c.method === 'setBrowserOsMcp')?.args).toEqual([42, true]);
+      await app.close();
+    });
+  });
+
+  describe('POST /admin/hosts/:id/temporary', () => {
+    it('keeps a temporary host and answers with its cleared expiry', async () => {
+      const { app, calls } = await build({ authenticated: true });
+      const r = await app.inject({ method: 'POST', url: '/admin/hosts/42/temporary', payload: { temporary: false } });
+      expect(r.statusCode).toBe(200);
+      expect(JSON.parse(r.payload).host).toMatchObject({ id: 42, expires_at: null });
+      expect(calls.find((c) => c.method === 'keepTemporaryHost')?.args).toEqual([42]);
+      await app.close();
+    });
+
+    it('refuses to make a host temporary, or a body without the flag, before the service runs', async () => {
+      const { app, calls } = await build({ authenticated: true });
+      for (const payload of [{ temporary: true }, {}]) {
+        const r = await app.inject({ method: 'POST', url: '/admin/hosts/42/temporary', payload });
+        expect(r.statusCode, JSON.stringify(payload)).toBe(422);
+      }
+      expect(calls.find((c) => c.method === 'keepTemporaryHost')).toBeUndefined();
       await app.close();
     });
   });

@@ -30,14 +30,23 @@ describe("Needs you parity fixture", () => {
     const agents = agentsSignal(fixture.agents.sessions);
     const runner = runnerSignal(fixture.runner, enabled);
     const accounts = accountsSignal(fixture.accounts, (engine: string) => enabled.includes(engine), fixture.can_login);
-    const resets = resetsSignal(fixture.accounts, (engine: string) => enabled.includes(engine), now);
+    const resets = resetsSignal(fixture.accounts, (engine: string) => enabled.includes(engine));
     assert.deepEqual({ agents, runner, accounts, resets }, {
       agents: fixture.expected.agents, runner: fixture.expected.runner, accounts: fixture.expected.accounts, resets: fixture.expected.resets,
     });
     const state = needsYou({
       approvals: ok(approvals), agents: ok(agents), runner: ok(runner),
       accounts: ok(accounts), resets: ok(resets), stops: ok(fixture.stops),
+      freshStarts: ok(fixture.fresh_starts), wakes: ok(fixture.wakes),
     });
     assert.deepEqual(state.rows, fixture.expected.rows);
+    // D-8: what this role may not act on is a neutral notice, never a row.
+    const limited = needsYou({
+      approvals: ok(approvals), agents: ok(agents), runner: ok(runner),
+      accounts: ok(accounts), resets: ok(resets), stops: ok(fixture.stops),
+      freshStarts: ok(fixture.fresh_starts), wakes: ok(fixture.wakes), act: fixture.without_action.act,
+    });
+    assert.deepEqual(limited.rows.map((row) => row.id), fixture.without_action.rows);
+    assert.deepEqual(limited.notices, fixture.without_action.notices);
   });
 });

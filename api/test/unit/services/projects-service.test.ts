@@ -465,6 +465,51 @@ describe('ProjectsService.detail', () => {
   });
 });
 
+/**
+ * One open report of every kind, plus closed ones: only open bugs, issues and features need someone
+ * to decide (D-16), and a missing status reads as open.
+ */
+function seedReports(db: DbFake): void {
+  const report = (id: number, projectId: number, type: string, status: string | null) =>
+    ({ id, projectId, type, title: `r${id}`, body: 'b', status, sourceHostId: null, createdAt: NOW, updatedAt: NOW });
+  db.tables.set(coordProjects, [1, 2, 3].map((id) => ({
+    id, slug: ['demo', 'other', 'quiet'][id - 1], aboutJson: null, rosterMarkdown: '', latestEventSeq: 0, createdAt: NOW, updatedAt: NOW, archivedAt: null,
+  })));
+  db.tables.set(coordProjectFeedback, [
+    report(1, 1, 'bug', 'open'),
+    report(2, 1, 'issue', 'open'),
+    report(3, 1, 'feature', null),
+    report(4, 1, 'note', 'open'),
+    report(5, 1, 'test', 'open'),
+    report(6, 1, 'bug', 'resolved'),
+    report(7, 1, 'feature', 'acknowledged'),
+    report(8, 2, 'bug', 'open'),
+    report(9, 3, 'note', 'open'),
+  ]);
+}
+
+describe('open project reports', () => {
+  it('counts only open bugs, issues and features on the summary, beside the unchanged per-status keys', async () => {
+    const db = makeDb();
+    seedReports(db);
+
+    const { project } = await makeService(db).summary('demo');
+
+    expect(project.counts.open_reports).toBe(3);
+    // The per-status key keeps its meaning (every open report of any type); it is not the badge.
+    expect(project.feedback_by_type.status_open).toBe(4);
+  });
+
+  it('gives every project row its own open_reports, zero when only notes are open', async () => {
+    const db = makeDb();
+    seedReports(db);
+
+    const { projects } = await makeService(db).list();
+
+    expect(projects.map((p) => [p.slug, p.open_reports])).toEqual([['demo', 3], ['other', 1], ['quiet', 0]]);
+  });
+});
+
 /** Five events on one project, so the change feed has a window to cut on. */
 function seedChangeFeed(db: DbFake): void {
   db.tables.set(coordProjects, [{

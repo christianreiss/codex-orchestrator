@@ -17,6 +17,9 @@ import {
   awaitHostReconnects,
   HOST_CHECKPOINTS_SINCE,
 } from '../../../src/services/host-pruning.js';
+import { HostManagementService } from '../../../src/services/host-management.js';
+import { makeAdminEventsWriter } from '../../../src/services/admin-events-writer.js';
+import { testKeyring } from '../../helpers/test-keyring.js';
 
 const KEY = 'sk-host-key';
 const day = 86_400_000;
@@ -278,6 +281,27 @@ describe('authenticated contacts under the owner', () => {
     expect(host.lastContactAt).toBe(last);
     old.detach();
     await expect(recordHostContact(h.db, h.authenticated())).rejects.toMatchObject({ code: 'host_disabled' });
+  });
+
+  it('keeps a kept temporary host: a contact with the pre-keep host row neither re-arms nor expires it (D-7)', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(t);
+    try {
+      const h = fixture({ expiresAt: iso(t + 60_000), lastContactAt: iso(t) });
+      const beforeKeep = h.authenticated();
+      const service = new HostManagementService({ db: h.db, env: {} as never, keyring: testKeyring(), events: makeAdminEventsWriter(h.db) });
+      expect((await service.keepTemporaryHost(7)).expiresAt).toBeNull();
+      vi.setSystemTime(t + 2 * 60_000);
+      const contact = await recordHostContact(h.db, beforeKeep, new Date(t + 2 * 60_000));
+      expect(contact.expiresAt).toBeNull();
+      expect(h.state.snapshot().hosts.get(7)?.expiresAt).toBeNull();
+      // Past the old 2-hour expiry, nothing removes it: only the ordinary rules apply now.
+      vi.setSystemTime(t + 3 * 3_600_000);
+      expect(await pruneHosts(h.db, undefined, new Date(t + 3 * 3_600_000))).toBe(0);
+      await expect(recordHostContact(h.db, beforeKeep, new Date(t + 3 * 3_600_000))).resolves.toMatchObject({ id: 7, expiresAt: null });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('never promotes temporary authority or extends its expiry through a transport or a recovery bound', async () => {

@@ -306,18 +306,18 @@ export class ProjectContentService {
   // ── feedback ─────────────────────────────────────────────────────────────
 
   async listFeedback(
-    slug: string | null,
-  ): Promise<{ project: string | null; feedback: (typeof coordProjectFeedback.$inferSelect)[] }> {
+    slug: string,
+  ): Promise<{ project: string; feedback: (typeof coordProjectFeedback.$inferSelect)[] }> {
     const state = ownerRuntimeFor(this.db).state.snapshot();
-    const project = slug === null ? null : await this.projects._resolveProject(slug);
+    const project = await this.projects._resolveProject(slug);
     const feedback = state
       .table('coordProjectFeedback')
       .all()
-      .filter((row) => !project || row.projectId === project.id)
+      .filter((row) => row.projectId === project.id)
       .slice()
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
       .map((row) => ({ ...row, body: this.currentBody(state, 'coordProjectFeedback', row.id) }));
-    return { project: project?.slug ?? null, feedback };
+    return { project: project.slug, feedback };
   }
 
   /**

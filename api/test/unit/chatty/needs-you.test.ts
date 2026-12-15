@@ -24,7 +24,7 @@ describe('Chatty starters: the Overview Needs-you rules on the server', () => {
     const agents = agentsSignal(fixture.agents.sessions);
     const runner = runnerSignal(fixture.runner, fixture.enabled_engines);
     const accounts = accountsSignal(fixture.accounts, fixture.enabled_engines, fixture.can_login, now);
-    const resets = resetsSignal(fixture.accounts, fixture.enabled_engines, now);
+    const resets = resetsSignal(fixture.accounts, fixture.enabled_engines);
     expect({ agents, runner, accounts, resets }).toEqual({
       agents: fixture.expected.agents,
       runner: fixture.expected.runner,
@@ -38,23 +38,48 @@ describe('Chatty starters: the Overview Needs-you rules on the server', () => {
       accounts: ok(accounts),
       resets: ok(resets),
       stops: ok(fixture.stops),
+      freshStarts: ok(fixture.fresh_starts),
+      wakes: ok(fixture.wakes),
     });
     expect(state.rows).toEqual(fixture.expected.rows);
     // Starters carry the Overview's own sentence and count, plus a prompt; no tool names.
     const starters = needsYouStarters(state);
     expect(starters.map((s) => [s.id, s.count, s.label])).toEqual(fixture.expected.rows.map((r) => [r.id, r.count, r.text]));
     for (const starter of starters) expect(starter.prompt).not.toMatch(/\b[a-z]+_[a-z_]+\b/);
+    // D-8: what this role may not act on is a notice, and Chatty offers no starter for it.
+    const limited = needsYou({
+      approvals: ok(approvals), agents: ok(agents), runner: ok(runner), accounts: ok(accounts), resets: ok(resets), stops: ok(fixture.stops),
+      freshStarts: ok(fixture.fresh_starts), wakes: ok(fixture.wakes), act: fixture.without_action.act,
+    });
+    expect(limited.rows.map((r) => r.id)).toEqual(fixture.without_action.rows);
+    expect(limited.notices).toEqual(fixture.without_action.notices);
+    expect(needsYouStarters(limited).map((s) => s.id)).toEqual(fixture.without_action.rows);
   });
 
+  it('lists fresh-start approvals and stuck wake-ups like the Overview, and hides them when not readable (D-12)', () => {
+    const hidden = { status: 'hidden' } as const;
+    const base: NeedsYouInput = { approvals: hidden, agents: hidden, runner: hidden, accounts: hidden, stops: ok(0) };
+    const state = needsYou({ ...base, freshStarts: ok(1), wakes: ok(2) });
+    expect(state.rows.map((r) => [r.id, r.count, r.href, r.text])).toEqual([
+      ['freshStarts', 1, '/agent-messaging?view=deliveries&needs=fresh_start', '1 work item waits for a fresh-start approval'],
+      ['wakes', 2, '/schedules', '2 wake-ups are stuck until you act'],
+    ]);
+    expect(needsYouStarters(state).map((s) => s.prompt)).toEqual([
+      'Which work items wait for a fresh-start approval, and what does approving one do?',
+      'Which wake-ups are stuck, and what do I need to change?',
+    ]);
+    expect(needsYou({ ...base, freshStarts: hidden, wakes: hidden }).calm).toBe(true);
+    expect(needsYou({ ...base, wakes: { status: 'error' } }).failed).toEqual([{ id: 'wakes', label: 'wake-ups' }]);
+  });
   it('hides zero and unreadable signals, names failed ones and is calm only when everything answered', () => {
     const quiet: NeedsYouInput = {
-      approvals: ok(0), agents: ok(0), runner: ok(0),
+      approvals: ok(0), agents: ok(0), runner: ok('ready'),
       accounts: ok({ attention: 0, renew: null }), stops: ok(0),
     };
-    expect(needsYou(quiet)).toEqual({ rows: [], failed: [], calm: true });
+    expect(needsYou(quiet)).toEqual({ rows: [], notices: [], failed: [], calm: true });
     const partial = needsYou({ ...quiet, agents: { status: 'hidden' }, runner: { status: 'error' }, stops: ok(2) });
     expect(partial.rows.map((r) => r.id)).toEqual(['stops']);
-    expect(partial.failed).toEqual([{ id: 'runner', label: 'verification runner' }]);
+    expect(partial.failed).toEqual([{ id: 'runner', label: 'the credential runner' }]);
     expect(partial.calm).toBe(false);
   });
 
@@ -75,14 +100,29 @@ describe('Chatty starters: the Overview Needs-you rules on the server', () => {
     expect(accountsSignal([fixture.accounts[3]], ['claude'], false, now).renew).toBeNull();
   });
 
-  it('does not list an account for being near quota, and lists banked resets from 10 days before they end', () => {
+  it('does not list an account for being near quota, and counts banked resets only on the advice to use them', () => {
     // codex 1 is at 90 % and the only codex account: full, but nobody is waited on.
     const full = accountsSignal([fixture.accounts[0]], ['codex'], true, now);
     expect(full).toEqual({ attention: 0, renew: null, engine: null });
-    expect(needsYou({ ...emptyInput(), accounts: ok(full) })).toEqual({ rows: [], failed: [], calm: true });
-    const grant = (ends_at: string) => [{ engine: 'claude', banked_resets: { grants: [{ state: 'usable', resets_left: 1, ends_at }] } }];
-    expect(resetsSignal(grant('2026-12-09T14:00:00.000Z'), ['claude'], now)).toMatchObject({ expiring: 1, firstExpiry: '2026-12-09T14:00:00.000Z' });
-    expect(resetsSignal(grant('2026-12-09T14:00:00.001Z'), ['claude'], now)).toMatchObject({ expiring: 0, firstExpiry: null });
+    expect(needsYou({ ...emptyInput(), accounts: ok(full) })).toEqual({ rows: [], notices: [], failed: [], calm: true });
+    const grant = (advice?: string) => [{ engine: 'claude', banked_resets: { grants: [{ state: 'usable', resets_left: 1, ends_at: '2026-11-30T14:00:00.000Z', ...(advice ? { advice: { state: advice } } : {}) }] } }];
+    // Ending tomorrow is no task by itself (D-11): only use_now and window count.
+    expect(resetsSignal(grant(), ['claude'])).toEqual({ useNow: 0, inWindow: 0 });
+    expect(resetsSignal(grant('hold'), ['claude'])).toEqual({ useNow: 0, inWindow: 0 });
+    expect(resetsSignal(grant('expires_unused'), ['claude'])).toEqual({ useNow: 0, inWindow: 0 });
+    expect(resetsSignal(grant('use_now'), ['claude'])).toEqual({ useNow: 1, inWindow: 0 });
+    expect(resetsSignal(grant('window'), ['claude'])).toEqual({ useNow: 0, inWindow: 1 });
+  });
+
+  it('names the credential check only when the service cannot check, never per engine (D-9)', () => {
+    const runner = { configured: true, ready: true, engines: { codex: { state: 'fail' } } };
+    expect(runnerSignal(runner, ['codex'])).toBe('ready');
+    expect(runnerSignal({ ...runner, ready: false }, ['codex'])).toBe('unavailable');
+    expect(runnerSignal({ ...runner, configured: false }, ['codex'])).toBe('unconfigured');
+    expect(runnerSignal(null, ['codex'])).toBe('none');
+    expect(runnerSignal({ ...runner, ready: false }, [])).toBe('ready');
+    expect(needsYou({ ...emptyInput(), runner: ok('unavailable') }).rows[0]).toMatchObject({ tone: 'danger', count: 1 });
+    expect(needsYou({ ...emptyInput(), runner: ok('unconfigured') }).rows).toEqual([]);
   });
 
   it('never lists an account for its quota reserve', () => {

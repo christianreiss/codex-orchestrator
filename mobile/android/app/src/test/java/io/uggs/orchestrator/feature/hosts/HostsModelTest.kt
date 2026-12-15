@@ -56,6 +56,17 @@ class HostsModelTest {
         assertEquals(2, hostsNeedingYou(listOf(fresh, ready, offline), setOf(1L)))
     }
 
+    @Test fun offlineMeansSeenBeforeAndGoneNowNeverAHostNotInstalledYet() {
+        // D-24, as the console: a host never installed is under Needs attention ("Not installed yet"), so it is
+        // neither offline nor online. The summary reads "1 offline · 1 of 3 online", never "2 offline".
+        val fresh = Host(id = 6, fqdn = "new01.example.org", status = HostStatusCode.Offline)
+        val model = buildHostsModel(listOf(fresh, ready, offline), null, null, now)
+        assertEquals(listOf(6L), model.attention.map { it.id })
+        assertEquals(1, model.offline)
+        assertEquals(1, model.online)
+        assertEquals(3, model.total)
+    }
+
     @Test fun aHostWithoutDaemonIsListedAndCannotStart() {
         val row = buildHostsModel(listOf(legacy), null, null, now).hosts.single()
         assertFalse(row.daemon)

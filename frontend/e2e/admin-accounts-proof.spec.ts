@@ -125,8 +125,29 @@ test("only a proven login is green, and the detail row names the proof or its ga
   await rowOf(page, /^Claude Alpha/).getByRole("button", { name: "Sign-in OK: Claude Alpha" }).focus();
   await expect(page.getByRole("tooltip").filter({ hasText: "Proven to work; running sessions may move here." })).toBeVisible();
   await expect(page.getByTestId("account-proof")).toHaveCount(1);
-  // The summary counts it as not checked, like the row.
-  await expect(page.getByTestId("summary-logins")).toContainText("1 not checked");
+  // D-10: a stale check heals by itself (the policy re-proves it): the summary keeps the plain count, no warning.
+  await expect(page.getByTestId("summary-logins")).toContainText("3 of 3 OK");
+  await expect(page.getByTestId("summary-logins").locator(".text-warning")).toHaveCount(0);
+});
+
+test("a resting login whose access token expired is the one not-checked warning, with Verify as its action (D-10)", async ({ page }) => {
+  const expired = new Date(Date.now() - 3 * 86_400_000).toISOString();
+  await fixtures(page, {
+    accounts: [
+      account(1, "Claude Alpha"),
+      account(2, "Private", { login_health: "unchecked", proven: false, proof_gap: "access_expired", access_expires_at: expired, login_checked_at: expired, verification_checked_at: expired }),
+      account(3, "Claude Gamma", { login_health: "pending", verification_state: "pending", proven: false, proof_gap: "not_verified" }),
+    ],
+  });
+  await page.goto("/admin/accounts?open=claude");
+  const summary = page.getByTestId("summary-logins");
+  await expect(summary.locator(".text-warning")).toHaveText("1 not usable as a switch target");
+  await expect(summary).toContainText("(Private)");
+  await expect(rowOf(page, /^Private/).getByTestId("account-status")).toContainText("Sign-in not checked");
+  await page.getByRole("button", { name: "Details for Private", exact: true }).click();
+  await expect(page.getByTestId("account-login-detail")).toContainText("Verify in its actions proves it now.");
+  // Not verified yet waits for the worker's first check: plain words, no warning.
+  await expect(rowOf(page, /^Claude Gamma/).getByTestId("account-status")).toContainText("Not verified yet");
 });
 
 test("an unchecked login with sessions on it reads Sign-in in use, neutral, and the header stays OK", async ({ page }) => {

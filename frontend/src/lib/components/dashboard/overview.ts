@@ -1,7 +1,7 @@
 /**
  * What the Overview shows per engine and per fleet signal, as plain values. The rules are the
  * owning pages' own: pools from `enginePools` (Accounts), windows from `poolQuotaRows`, the
- * verdict and its words from the server's pace, runner states from `runnerToken`, agent
+ * verdict and its words from the server's pace, agent
  * liveness from `liveness`/`isWorking` (Agents). Nothing here counts differently from them.
  *
  * Pure and import-free at runtime (relative pure modules only) so `node --test` can load it.
@@ -9,12 +9,9 @@
 import type { ProviderAccount } from "../../api/accounts";
 import type { EnginePace } from "../../api/accounts-pace";
 import type { AgentSessionRow } from "../../api/agentSessions";
-import type { RunnerStatus } from "../../api/runner";
-import type { Engine } from "../../constants/engines";
-import { displayName, loginHealthOf, poolResets, resetPassed, type EnginePool } from "../accounts/account-state";
+import { displayName, loginHealthOf, notSwitchTargetsText, poolResets, resetPassed, type EnginePool } from "../accounts/account-state";
 import { isWorking, liveness } from "../../agents/liveness";
 import { poolQuotaRows, type PoolQuotaRow } from "./account-usage";
-import { runnerEngineStatus, runnerToken } from "./runner-state";
 
 /** One drawn window of an engine: the pool's mean over its usable accounts that report it. */
 export interface EngineWindow extends PoolQuotaRow {
@@ -106,11 +103,15 @@ export function engineReading(pool: Pick<EnginePool, "usable">): { oldest: strin
   return { oldest, stale: read.some((account) => account.usage.stale) };
 }
 
-/** The sign-ins of one engine in a phrase. `problem` marks the only case the row shows as a badge. */
+/**
+ * The sign-ins of one engine in a phrase. `problem` marks the only case the row shows as a badge;
+ * `href` (relative to the console base) is where its action is.
+ */
 export interface EngineLogins {
   text: string;
   tone: "danger" | "warning" | "default";
   problem: boolean;
+  href?: string;
 }
 
 export function engineLogins(pool: EnginePool): EngineLogins {
@@ -120,7 +121,9 @@ export function engineLogins(pool: EnginePool): EngineLogins {
     return { text: `${n} ${n === 1 ? "sign-in needs" : "sign-ins need"} attention`, tone: "danger", problem: true };
   }
   if (!pool.usable.length) return { text: "No usable account", tone: "warning", problem: true };
-  if (pool.unchecked.length) return { text: `${pool.unchecked.length} not checked`, tone: "warning", problem: true };
+  // D-10: only a resting login whose access token expired warns; Verify on its Accounts tab proves it.
+  // A login that is only not checked yet heals by itself and stays in the plain "N of M OK".
+  if (pool.unchecked.length) return { text: notSwitchTargetsText(pool.unchecked.length), tone: "warning", problem: true, href: `accounts?engine=${pool.engine}` };
   const ok = pool.accounts.filter((account) => account.state !== "removing" && loginHealthOf(account) === "ok").length;
   return { text: total === 1 ? (ok ? "OK" : "Not proven") : `${ok} of ${total} OK`, tone: "default", problem: false };
 }
@@ -160,56 +163,6 @@ export function paceDetail(pace: Pick<EnginePace, "text"> & { verdict?: EnginePa
 export function agentCounts(sessions: readonly AgentSessionRow[], now = Date.now()): { live: number; working: number } {
   const live = sessions.filter((session) => liveness(session) === "live");
   return { live: live.length, working: live.filter((session) => isWorking(session, null, now)).length };
-}
-
-/**
- * Credential check over the switched-on engines. `state` is the shared runner's own: `none` while
- * the server reported no runner status (unknown, never "not configured"), `unconfigured` without a
- * runner URL (a setup state: existing credentials keep serving, new ones cannot be stored), `unavailable`
- * for a configured runner that cannot run (its shared secret is missing).
- */
-export interface RunnerSummary {
-  state: "ready" | "unavailable" | "unconfigured" | "none";
-  ok: number;
-  failed: number;
-  /** Engines whose check is running now: neither a verdict nor "not checked yet". */
-  running: number;
-  of: number;
-  /** The newest check of any shown engine. */
-  checkedAt: string | null;
-}
-
-/**
- * The Fleet strip's credential-check figure. Only checked engines are counted: an engine that was
- * never checked has no verdict and is named beside the figure, never folded into "0 of 4" (C-1).
- */
-export function credentialFigure(r: Pick<RunnerSummary, "ok" | "failed" | "of"> & { running?: number }): { value?: string; word?: string; label: string; unchecked: number } {
-  const checked = r.ok + r.failed;
-  const running = r.running ?? 0;
-  const unchecked = Math.max(0, r.of - checked - running);
-  // A check in progress is neither a verdict nor "not checked yet": it is named on its own.
-  const rest = [unchecked ? `${unchecked} not checked yet` : "", running ? `${running} being checked` : ""].filter(Boolean).join(" · ");
-  if (r.of === 0) return { word: "Nothing to check", label: "credential check", unchecked };
-  if (checked === 0) return { word: running ? "Checking" : "Not checked yet", label: rest && running ? `credential check · ${rest}` : "credential check", unchecked };
-  if (!rest) return { value: `${r.ok} of ${r.of}`, label: "engines pass the credential check", unchecked };
-  return { value: `${r.ok} of ${checked}`, label: `checked ${checked === 1 ? "engine passes" : "engines pass"} the credential check · ${rest}`, unchecked };
-}
-
-export function runnerSummary(runner: RunnerStatus | null, engines: readonly Engine[]): RunnerSummary {
-  const tokens = engines.map((engine) => runnerToken(runner, engine));
-  const checks = engines
-    .map((engine) => { const status = runnerEngineStatus(runner, engine); return status?.last_check ?? status?.last_run ?? null; })
-    .filter((at): at is string => Boolean(at) && Number.isFinite(Date.parse(at!)))
-    .sort();
-  const state = !runner ? "none" : !runner.configured ? "unconfigured" : runner.ready ? "ready" : "unavailable";
-  return {
-    state,
-    ok: tokens.filter((token) => token === "ok").length,
-    failed: tokens.filter((token) => token === "fail").length,
-    running: tokens.filter((token) => token === "running").length,
-    of: engines.length,
-    checkedAt: checks.at(-1) ?? null,
-  };
 }
 
 /** Accounts of switched-on engines: how many, how many can take work, and the sign-in problems. */

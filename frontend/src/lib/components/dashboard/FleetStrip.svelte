@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
    * The Overview's activity strip (Direction B, after quota): hosts online, live agents working,
-   * accounts usable and the credential check, as one inline `StatStrip`. What needs the operator
+   * accounts usable and whether the credential check runs, as one inline `StatStrip`. What needs the operator
    * is said once, in the verdict sentence and Needs you; the strip only counts, in ink, and links
    * each figure to its owner.
    *
@@ -24,7 +24,9 @@
   import { accountsQuery } from "#lib/api/accounts.ts";
   import { createRunnerStateQuery } from "#lib/api/runner.ts";
   import { enginePools } from "#lib/components/accounts/account-state.ts";
-  import { accountCounts, agentCounts, credentialFigure, runnerSummary } from "./overview";
+  import { accountCounts, agentCounts } from "./overview";
+  import { runnerHealth } from "./runner-state";
+  import { NEEDS_YOU_ACTION } from "./needs-you";
 
   type Props = {
     /** Reads whose failure another region of the page already names with its Retry: the strip shows "—" for them and no second line. */
@@ -64,7 +66,7 @@
     return { id, what, denied: accessDenied(query.error), stale: query.data !== undefined, retry: query.refetch };
   }
 
-  const RUNNER_WORD = { unconfigured: "Not configured", unavailable: "Unavailable", none: "No status reported" } as const;
+  const RUNNER_WORD = { ready: "Ready", unconfigured: "Not configured", unavailable: "Unavailable", none: "No status reported" } as const;
 
   const items = $derived.by<Stat[]>(() => {
     const list: Stat[] = [];
@@ -82,14 +84,12 @@
       const counts = accountCounts(enginePools((data.accounts ?? []).filter((account) => $fleet.isEnabled(account.engine))));
       return counts.total ? { value: `${counts.usable} of ${counts.total}` } : { word: "No accounts", label: "for switched-on engines" };
     }));
-    if (canRunner) list.push(item(runner, { href: $fleet.known && !$fleet.enabled.length ? resolve("engines") : "#runner", testId: "health-runner" }, "engines pass the credential check", (data) => {
-      const r = runnerSummary(data.runner ?? null, $fleet.enabled);
-      if (r.state !== "ready") return { word: RUNNER_WORD[r.state], label: "credential check", tone: r.state === "unavailable" ? "danger" : r.state === "unconfigured" ? "warning" : "default" };
-      // Only checked engines are counted; the rest are named, never folded into the figure (C-1).
-      const figure = credentialFigure(r);
-      if (figure.word) return { word: figure.word, label: figure.label };
-      // No verdict without its proof's age (FR-07); a verdict without a recorded time says so.
-      return { value: figure.value, label: figure.label, since: { lead: "checked", at: r.checkedAt, none: "time not recorded" } };
+    if (canRunner) list.push(item(runner, { href: $fleet.known && !$fleet.enabled.length ? resolve("engines") : "#runner", testId: "health-runner" }, "credential check", (data) => {
+      // Only whether the check service runs (D-9): each engine's result is on Accounts.
+      const health = runnerHealth(data.runner ?? null);
+      // Coloured only for an operator who can fix it (D-8); for the others the word alone says it.
+      const tone = !auth.can(NEEDS_YOU_ACTION.runner) ? "default" : health === "unavailable" ? "danger" : health === "unconfigured" ? "warning" : "default";
+      return { word: RUNNER_WORD[health], tone };
     }));
     return list;
   });

@@ -8,7 +8,8 @@
    * back to 7 days ahead, with every reset) sits behind "Show pace forecast" so the accounts table
    * leads the page (Direction A); a link to `#pace-<engine>` opens it. The rate band, the full server sentence, the
    * per-account lists and the method sit behind "Pace details". Caveats (low confidence, a policy
-   * that is not expiring-first) stay visible beside the sentence.
+   * that is not expiring-first) stay visible beside the sentence, and so does the server's banked-reset
+   * advice, which it sends only when one is worth spending now or in a corridor.
    */
   import { onMount, tick, untrack } from "svelte";
   import { page } from "$app/state";
@@ -169,6 +170,11 @@
               <dd class="font-medium tabular-nums">{roomNowText(p)}</dd>
             </div>
           </dl>
+          <!-- The server sends this line only when it advises spending a banked reset now or in a corridor:
+               the panel's one call to action, so it stays visible and in warning tone (D-11). -->
+          {#if p.banked?.line}
+            <p class="max-w-prose text-body-sm" data-testid="pace-banked"><span class="font-medium text-warning">Banked reset:</span> {p.banked.line}</p>
+          {/if}
         {/snippet}
         <!-- The answer first (how long the pool lasts) in every state, then the picture behind it. -->
         {@render verdictRow()}
@@ -238,9 +244,6 @@
               </div>
             {/if}
             <p class="max-w-prose text-body-sm" data-testid="pace-sentence">{p.text.sentence}</p>
-            {#if p.banked?.line}
-              <p class="max-w-prose text-body-sm" data-testid="pace-banked"><span class="font-medium">Banked reset:</span> {p.banked.line}</p>
-            {/if}
 
             {#if p.confidence === "low" && p.reasons.length}
               <div class="text-body-sm text-muted-foreground" data-testid="pace-confidence">
