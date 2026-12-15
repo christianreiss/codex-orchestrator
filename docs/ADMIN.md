@@ -201,8 +201,10 @@ Code-truth operator map for `/admin/*`. Source of truth is runtime code (`api/sr
   The same split applies to plans: fleet operators and trusted users accept or
   reject steps, raise complaints and override agent decisions (`plans.review`);
   the module switch, coordinator assignment, cancel, force-close and archive
-  stay with owner/admin (`plans.manage`). Every role reads plans, including the
-  operator's verbatim order (`plans.read`).
+  stay with owner/admin (`plans.manage`). Every role reads a plan's structure,
+  steps, checks, decisions and ledger (`plans.read`); the operator's decrypted
+  verbatim order goes only to `plans.manage` and to the plan's requester when
+  that is a console user. Everyone else sees it redacted.
 - `viewer` and the legacy `user` are read-only.
 - Two reads are their own capability rather than part of the domain's `.read`,
   because each returns bearer material or private content:

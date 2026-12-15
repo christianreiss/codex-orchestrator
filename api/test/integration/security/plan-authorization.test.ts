@@ -4,6 +4,8 @@ import { envelopePlugin } from '../../../src/http/plugins/envelope.js';
 import { ROUTE_CAPABILITIES } from '../../../src/security/route-capabilities.js';
 import { isAlwaysEnforced } from '../../../src/security/authorization-mode.js';
 import { registerCapabilityStack } from '../../helpers/capability-stack.js';
+import { consoleOrderViewer } from '../../../src/routes/admin/plans.js';
+import { consoleOrderVisible } from '../../../src/services/plans/console.js';
 
 // Plans (card #2) are new surfaces: every route is enforced by its capability in
 // both modes (phase 7 decision S-02), through the production onRoute guards.
@@ -62,4 +64,36 @@ describe.each(['strict', 'compatible'] as const)('plan authorization in %s mode'
       }
     },
   );
+});
+
+// Coordinator decision: the decrypted order goes to plans.manage and the plan's
+// console requester only, in both modes; every other reader gets it redacted.
+describe.each(['strict', 'compatible'] as const)('plan order visibility in %s mode', (mode) => {
+  it.each([
+    ['viewer', false],
+    ['user', false],
+    ['trusted_user', false],
+    ['fleet_operator', false],
+    ['admin', true],
+    ['owner', true],
+  ] as const)('decrypts the order for %s: %s, and always for its own request', async (role, manage) => {
+    const app = Fastify({ logger: false });
+    await registerCapabilityStack(app, { role, mode, userId: 31 });
+    await app.register(envelopePlugin);
+    app.get('/admin/plans/:id', { preHandler: app.requireAdmin }, async (req) => {
+      const viewer = await consoleOrderViewer(app, req);
+      return {
+        foreign: consoleOrderVisible({ requester: { kind: 'admin', id: '99' } }, viewer),
+        own: consoleOrderVisible({ requester: { kind: 'admin', id: '31' } }, viewer),
+        agent: consoleOrderVisible({ requester: { kind: 'agent', id: '31' } }, viewer),
+      };
+    });
+    try {
+      const response = await app.inject({ method: 'GET', url: '/admin/plans/plan-1' });
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toMatchObject({ foreign: manage, own: true, agent: manage });
+    } finally {
+      await app.close();
+    }
+  });
 });

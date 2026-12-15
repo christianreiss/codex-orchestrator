@@ -8119,7 +8119,8 @@ the opt-in continues to receive a full delta. See the communicator contract for 
 Plans (card #2) are durable work plans that agents write through the `plan_*` MCP
 tools (see [MCP](MCP.md)). This section covers the operator surface and the
 server-side observers. All admin routes need a session. Capabilities:
-`plans.read` (every role), `plans.review` (owner, admin, fleet operator, trusted
+`plans.read` (every role; the decrypted order is narrower, see the detail
+route), `plans.review` (owner, admin, fleet operator, trusted
 user), `plans.manage` (owner, admin). They are enforced in both compatible and
 strict modes, because plans had no pre-matrix caller.
 
@@ -8162,7 +8163,12 @@ hash, and revision snapshots don't either.
   plan, list, brief, base, start, target, coordinator, steps, decisions,
   complaints, ledger, handoffs, journal_tail, blockers, complete_ready,
   force_close, report}`.
-  - `base.order` is the decrypted verbatim order.
+  - `base.order` is the decrypted verbatim order only for a holder of
+    `plans.manage` (owner, admin) or for the plan's requester when the
+    requester is a console user (`requester.kind: "admin"` with that user's
+    id). Every other reader gets `order: null` and `order_redacted: true`;
+    `order_sha256` is always present. This holds in both authorization modes.
+    MCP keeps the participant rule (D18).
   - `steps[]` adds `ready` and `waiting_on`.
   - `blockers` is the completion gate (`null` once completed).
   - A completed plan is served from its `final` snapshot.

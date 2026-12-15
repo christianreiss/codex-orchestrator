@@ -643,7 +643,7 @@ export const ROUTE_CAPABILITIES: Readonly<Record<string, RouteGuard>> = {
   'GET /admin/plans/state': cap('plans.read'),
   'PUT /admin/plans/state': cap('plans.manage'),
   'GET /admin/plans': cap('plans.read'),
-  // The verbatim order is decrypted for this read: plans.read includes it (D18).
+  // The verbatim order is decrypted here only for plans.manage and the plan's console requester.
   'GET /admin/plans/:id': cap('plans.read'),
   'GET /admin/plans/:id/journal': cap('plans.read'),
   'GET /admin/plans/:id/checks': cap('plans.read'),

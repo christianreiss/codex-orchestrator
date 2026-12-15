@@ -74,7 +74,7 @@ import {
   adminReviewInput,
   type AdminPlanCaller,
 } from './plans/admin.js';
-import { adminJournalQuery, adminListQuery, adminState, detail, listFilter, listRow, sortRows } from './plans/console.js';
+import { adminJournalQuery, adminListQuery, adminState, consoleOrderVisible, detail, listFilter, listRow, sortRows, type ConsoleOrderViewer } from './plans/console.js';
 import { SettingsService } from './settings.js';
 import { wsPublisher } from '../ws/publisher.js';
 
@@ -453,11 +453,15 @@ export class PlansService {
     return { snapshot, plan };
   }
 
-  async adminGet(ref: string) {
+  async adminGet(ref: string, viewer: ConsoleOrderViewer) {
     const { snapshot, plan } = await this.adminPlan(ref);
     const view = await viewOf(this.deps.db, snapshot, plan);
-    const [row] = await this.deps.db.select({ orderEnc: plansTable.orderEnc }).from(plansTable).where(eq(plansTable.id, plan.id)).limit(1);
-    return { enabled: adminState(snapshot).enabled, ...detail(snapshot, view, row ? decrypt(row.orderEnc, this.deps.keyring) : null) };
+    let order: string | null = null;
+    if (consoleOrderVisible(plan, viewer)) {
+      const [row] = await this.deps.db.select({ orderEnc: plansTable.orderEnc }).from(plansTable).where(eq(plansTable.id, plan.id)).limit(1);
+      order = row ? decrypt(row.orderEnc, this.deps.keyring) : null;
+    }
+    return { enabled: adminState(snapshot).enabled, ...detail(snapshot, view, order) };
   }
 
   async adminJournal(ref: string, query: unknown) {

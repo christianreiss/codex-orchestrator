@@ -5,11 +5,13 @@ import { AdminEventsService } from '../../services/admin-events.js';
 import { PlansService } from '../../services/plans.js';
 import { adminStateInput } from '../../services/plans/admin.js';
 import { parseInput } from '../../services/plans/contract.js';
+import type { ConsoleOrderViewer } from '../../services/plans/console.js';
 import { adminSpaHtmlPreHandler } from './pages/static.js';
 
 /**
  * Plans (card #2) in the console (§4.3). Capabilities come from the route
- * inventory: `plans.read` for every read (the verbatim order included),
+ * inventory: `plans.read` for every read (the decrypted verbatim order only for
+ * `plans.manage` and the plan's console requester),
  * `plans.review` for acceptance, decline, complaints and decision overrides,
  * `plans.manage` for the module switch, coordinator assignment, cancel,
  * force-close and archive. Every write takes `request_id` and is one owner
@@ -21,6 +23,16 @@ import { adminSpaHtmlPreHandler } from './pages/static.js';
  * `/admin/plans` and `/admin/plans/:id` are also console pages, so browser
  * navigations get the SPA shell and the API client gets JSON.
  */
+/**
+ * The console reader of a plan's verbatim order: whether it holds `plans.manage`
+ * (always enforced, so the answer is the matrix in both modes). The requester
+ * rule is applied by the service.
+ */
+export async function consoleOrderViewer(app: FastifyInstance, req: FastifyRequest): Promise<ConsoleOrderViewer> {
+  const manage = await app.assertCapability(req, 'plans.manage').then(() => true, () => false);
+  return { userId: req.admin!.user.id, manage };
+}
+
 export async function registerAdminPlanRoutes(app: FastifyInstance, ctx: RouteContext) {
   const plans = new PlansService({ db: ctx.db, keyring: ctx.keyring, publicBaseUrl: ctx.env.PUBLIC_BASE_URL });
   const events = new AdminEventsService(ctx.db);
@@ -43,7 +55,7 @@ export async function registerAdminPlanRoutes(app: FastifyInstance, ctx: RouteCo
   });
 
   app.get('/admin/plans', { preHandler: [adminSpa, app.requireAdmin] }, (req) => plans.adminList(req.query));
-  app.get('/admin/plans/:id', { preHandler: [adminSpa, app.requireAdmin] }, (req) => plans.adminGet(params(req).id));
+  app.get('/admin/plans/:id', { preHandler: [adminSpa, app.requireAdmin] }, async (req) => plans.adminGet(params(req).id, await consoleOrderViewer(app, req)));
   app.get('/admin/plans/:id/journal', { preHandler: app.requireAdmin }, (req) => plans.adminJournal(params(req).id, req.query));
   app.get('/admin/plans/:id/checks', { preHandler: app.requireAdmin }, (req) => plans.adminChecks(params(req).id, req.query));
   app.get('/admin/plans/:id/revisions/:rev', { preHandler: app.requireAdmin }, (req) =>

@@ -40,6 +40,8 @@ const agent = (addressId: string = randomUUID()): PlanCaller => ({
 const as = (caller: PlanCaller | null): PlanContext => ({ host: { id: 1 }, caller });
 const rid = () => `req-${randomUUID()}`;
 const ADMIN = { userId: 4242 };
+/** A console reader holding plans.manage. */
+const MANAGER = { userId: 1, manage: true };
 
 describe.skipIf(!config)('plan console routes and observers (MySQL)', { timeout: 120_000 }, () => {
   let pool: mysql.Pool;
@@ -343,7 +345,7 @@ describe.skipIf(!config)('plan console routes and observers (MySQL)', { timeout:
     const token = plan.coordinator_token as string;
     const work = (await plans.step({ request_id: rid(), plan: plan.slug, step: 'P1', action: 'handoff', label: 'p1', coordinator_token: token }, as(coordinator))) as Result;
     const added = (await plans.ledger({ request_id: rid(), plan: plan.slug, action: 'add', kind: 'container', locator: 'ovh-mysql-test', purpose: 'db', handoff_token: work.handoff_token }, as(coordinator))) as Result;
-    const live = (await plans.adminGet(plan.slug)) as Result;
+    const live = (await plans.adminGet(plan.slug, MANAGER)) as Result;
     expect(live.base.order).toBe('Verbatim operator order: ship it.');
     expect(live.coordinator).toMatchObject({ address_id: coordinator.addressId, token_issued: true });
     expect(live.blockers.steps.map((row: Result) => row.step_key)).toEqual(['P1', 'P2']);
@@ -361,7 +363,7 @@ describe.skipIf(!config)('plan console routes and observers (MySQL)', { timeout:
     await rejects(plans.adminForceClose(plan.slug, { request_id: rid(), reason: 'abandoned', confirm_slug: 'wrong' }, ADMIN), 'plan_confirm_mismatch');
     const closed = (await plans.adminForceClose(plan.slug, { request_id: rid(), reason: 'abandoned', confirm_slug: plan.slug }, ADMIN)) as Result;
     expect(closed).toMatchObject({ status: 'completed', outcome: 'canceled', leftovers: [added.entry_id] });
-    const final = (await plans.adminGet(plan.plan_id)) as Result;
+    const final = (await plans.adminGet(plan.plan_id, MANAGER)) as Result;
     expect(final.plan.state).toBe('completed');
     expect(final.force_close).toMatchObject({ reason: 'abandoned', leftovers: [added.entry_id], by: { kind: 'admin' } });
     expect(final.ledger.map((row: Result) => row.state)).toEqual(['active']);
@@ -377,6 +379,20 @@ describe.skipIf(!config)('plan console routes and observers (MySQL)', { timeout:
     const listed = (await plans.adminList({ limit: 100 })) as Result;
     expect(listed.items.map((row: Result) => row.id)).not.toContain(plan.plan_id);
     expect(((await plans.adminList({ archived: '1', limit: 100 })) as Result).items.map((row: Result) => row.id)).toContain(plan.plan_id);
+  });
+
+  it('shows the decrypted order only to plans.manage and the console requester; everyone else gets it redacted', async () => {
+    const plan = await create(agent());
+    const viewer = (await plans.adminGet(plan.slug, { userId: 77, manage: false })) as Result;
+    expect(viewer.base).toMatchObject({ order: null, order_redacted: true, order_sha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    expect(JSON.stringify(viewer)).not.toContain('Verbatim operator order');
+    expect(viewer.steps).toHaveLength(2);
+    // The requester (admin 4242) reads its own order without plans.manage.
+    expect(((await plans.adminGet(plan.slug, { userId: ADMIN.userId, manage: false })) as Result).base).toMatchObject({ order: 'Verbatim operator order: ship it.', order_redacted: false });
+    expect(((await plans.adminGet(plan.slug, MANAGER)) as Result).base.order).toBe('Verbatim operator order: ship it.');
+    // An agent requester is never a console user.
+    const agentAsked = await create(agent(), { requester: { kind: 'agent', id: String(ADMIN.userId), display: 'Peer' } });
+    expect(((await plans.adminGet(agentAsked.slug, { userId: ADMIN.userId, manage: false })) as Result).base.order_redacted).toBe(true);
   });
 
   it('reports the module switch to the console and lets open plans drain while it is off', async () => {
@@ -460,7 +476,7 @@ describe.skipIf(!config)('plan console routes and observers (MySQL)', { timeout:
     expect(dry).toMatchObject({ dry_run: true, status: 'completed' });
     const done2 = (await plans.complete({ request_id: rid(), plan: plan.slug, expected_revision: snapshot().table('plans').get(plan.plan_id)!.revision, coordinator_token: token, outcome: 'succeeded', summary: 'done' }, as(coordinator))) as Result;
     expect(done2.status).toBe('completed');
-    const final = (await plans.adminGet(plan.slug)) as Result;
+    const final = (await plans.adminGet(plan.slug, MANAGER)) as Result;
     expect(final.ledger[0]).toMatchObject({ state: 'verified', verification: { method: 'server' } });
   });
 

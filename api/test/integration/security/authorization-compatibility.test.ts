@@ -305,7 +305,7 @@ describe('the exceptions are exceptions, not holes', () => {
       });
       // Workflow reports are deliberately readable by viewers in both modes;
       // enforcing that capability must not turn its read grant into a denial.
-      // Plans are read by every role too (plans.read); the order travels with it (D18).
+      // Plans are read by every role too (plans.read); the decrypted order needs plans.manage or the requester.
       const workflowRead = key.startsWith('GET /admin/workflow-') || key.startsWith('GET /admin/plans');
       expect(response.statusCode, `${key} must not be relaxed by compatible mode`).toBe(workflowRead ? 200 : 403);
     }

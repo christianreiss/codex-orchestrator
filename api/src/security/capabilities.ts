@@ -155,8 +155,9 @@ export const CAPABILITIES = [
 
   'audit.read',
 
-  // Plans (card #2): durable work plans. Reading includes the verbatim order an
-  // operator gave (stored encrypted, shown to admins with this read). Review is
+  // Plans (card #2): durable work plans. Reading covers structure, steps, checks,
+  // decisions and the ledger; the operator's verbatim order (stored encrypted) is
+  // decrypted only for plans.manage and the plan's console requester. Review is
   // the operator's acceptance, complaints and decision overrides; manage is the
   // module switch, coordinator assignment, cancel, force-close and archive.
   'plans.read',

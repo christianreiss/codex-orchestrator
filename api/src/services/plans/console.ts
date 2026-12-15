@@ -143,7 +143,26 @@ export function listFilter(snapshot: OwnerStateSnapshot, query: z.infer<typeof a
     (!needle || plan.title.toLowerCase().includes(needle) || plan.slug.includes(needle));
 }
 
-/** The full detail, without tokens; `order` is the decrypted verbatim order. */
+/** Who reads a plan in the console, for the order rule below. */
+export interface ConsoleOrderViewer {
+  userId: number;
+  /** Holds `plans.manage` (owner and admin). */
+  manage: boolean;
+}
+
+/**
+ * Coordinator decision (2026-12-15) on D18 in the console: the decrypted
+ * verbatim order goes to holders of `plans.manage` and to the plan's requester
+ * when the requester is a console user. Every other reader gets the structure
+ * with `order: null, order_redacted: true`. MCP keeps the participant rule.
+ */
+export function consoleOrderVisible(plan: Pick<PlanHead, 'requester'>, viewer: ConsoleOrderViewer): boolean {
+  if (viewer.manage) return true;
+  const requester = plan.requester as { kind?: string; id?: string } | null;
+  return requester?.kind === 'admin' && requester.id === String(viewer.userId);
+}
+
+/** The full detail, without tokens; `order` is the decrypted verbatim order, or null when redacted. */
 export function detail(snapshot: OwnerStateSnapshot, view: PlanView, order: string | null, now = Date.now()) {
   const plan = view.plan;
   const blockers = plan.state === 'completed' ? null : planBlockers(view);
@@ -158,6 +177,7 @@ export function detail(snapshot: OwnerStateSnapshot, view: PlanView, order: stri
       card_ref: plan.cardRef,
       requester: plan.requester,
       order,
+      order_redacted: order === null,
       order_sha256: plan.orderSha256,
       order_source: plan.orderSource,
       repo: plan.repo,
