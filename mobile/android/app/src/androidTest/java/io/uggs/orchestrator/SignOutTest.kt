@@ -1,0 +1,43 @@
+package io.uggs.orchestrator
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import io.uggs.orchestrator.app.AppGraph
+import io.uggs.orchestrator.app.OrchestratorApp
+import io.uggs.orchestrator.harness.CompanionTestServer
+import io.uggs.orchestrator.push.NotificationPresenter
+import org.junit.Assert
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+
+/** Sign-out removes what the pairing left on the phone. */
+@RunWith(AndroidJUnit4::class)
+class SignOutTest {
+    @get:Rule val server = CompanionTestServer()
+    private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
+    private val graph get() = OrchestratorApp.from(context).graph
+
+    private fun waitUntil(timeoutMs: Long = 10_000, condition: () -> Boolean) {
+        val end = System.currentTimeMillis() + timeoutMs
+        while (!condition()) {
+            Assert.assertTrue("timed out", System.currentTimeMillis() < end)
+            Thread.sleep(50)
+        }
+    }
+
+    @Test fun signOutRemovesDictationClipsRecordingsAndThePushJournal() {
+        server.seedPairing()
+        val connection = graph.session.value!!.connection
+        val clip = File(context.cacheDir, "${AppGraph.DICTATION_CLIPS}/00000000-0000-0000-0000-000000000001.m4a")
+            .apply { parentFile!!.mkdirs(); writeText("voice") }
+        val recording = File(context.cacheDir, "${AppGraph.DICTATION_RECORDING_PREFIX}00000000-0000-0000-0000-000000000002.m4a")
+            .apply { writeText("voice") }
+        val journal = NotificationPresenter.journal(context)
+        journal.trackOp(connection.unreadScope, "op-1", "A conversation title")
+        graph.signOut()
+        waitUntil { !clip.exists() && !recording.exists() }
+        Assert.assertTrue(journal.trackedOps(connection.unreadScope).isEmpty())
+    }
+}

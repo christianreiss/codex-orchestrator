@@ -28,6 +28,8 @@ import io.uggs.orchestrator.data.dictation.DictationProbe
 import io.uggs.orchestrator.data.dictation.DictationRepository
 import io.uggs.orchestrator.data.dictation.MediaAudioRecorder
 import io.uggs.orchestrator.data.outbox.OutboxScheduler
+import io.uggs.orchestrator.push.NotificationPresenter
+import io.uggs.orchestrator.push.PushJournal
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -165,7 +167,8 @@ class AppGraph(
     }
 
     /**
-     * Sign-out, local first (Settings): the pairing, outbox, pending starts and caches go at once.
+     * Sign-out, local first (Settings): the pairing, outbox, pending starts, caches, dictation clips and the push
+     * journal go at once.
      * The server revoke is queued in the store before the pairing is removed and sent now, bounded; when it
      * does not get through it is retried on the next [restore] (see [DeviceRevoker]).
      */
@@ -212,7 +215,7 @@ class AppGraph(
         unread.clear()
         runCatching { graph.wipe() }
         (SESSION_FILES + SessionFiles.OUTBOX).forEach { File(app.noBackupFilesDir, it).delete() }
-        File(app.cacheDir, DOWNLOADS).deleteRecursively()
+        wipeDeviceCaches(app.cacheDir, NotificationPresenter.journal(app))
     }
 
     companion object {
@@ -226,9 +229,22 @@ class AppGraph(
         const val DOWNLOADS = "chat-downloads"
         const val REVOKE_TIMEOUT_MS = 10_000L
         const val DICTATION_CLIPS = "dictation"
+        /** A recording in progress, in `cacheDir`, before it becomes a clip. */
+        const val DICTATION_RECORDING_PREFIX = "dictation-recording-"
         /** The per-pairing caches besides the outbox (owned by the transcript and room repositories). */
         val SESSION_FILES = listOf(SessionFiles.TRANSCRIPTS, SessionFiles.ROOMS, io.uggs.orchestrator.data.StartRepository.FILE)
     }
+}
+
+/**
+ * What a sign-out removes outside the session graph: chat downloads, dictation clips kept for Retry (Retry would
+ * upload them to the next paired server) and unfinished recordings in [cacheDir], and the push [journal].
+ */
+internal fun wipeDeviceCaches(cacheDir: File, journal: PushJournal) {
+    File(cacheDir, AppGraph.DOWNLOADS).deleteRecursively()
+    File(cacheDir, AppGraph.DICTATION_CLIPS).deleteRecursively()
+    cacheDir.listFiles { f -> f.isFile && f.name.startsWith(AppGraph.DICTATION_RECORDING_PREFIX) }.orEmpty().forEach { it.delete() }
+    journal.clear()
 }
 
 /** The ledger as the agents read sees it ([io.uggs.orchestrator.data.AgentsRepository]). */
