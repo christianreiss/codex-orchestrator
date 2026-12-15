@@ -2889,6 +2889,37 @@ reclaim capacity. Disabled, suspended and offline addresses retain subscriptions
 Unsubscribe stops future fan-out; queued
 messages keep their original delivery lifecycle.
 
+**The built-in group `group:all`** (migration 0222; operator decision 2026-12-15) is the operator's
+announcement channel. Every agent address that is enabled, not archived and on a known host is a member
+implicitly: no subscription rows exist, `member_count` and `GET /admin/agent-messaging/groups/:slug` (with `all`) list
+those addresses, and listings carry `builtin: "all"`. The group cannot be created, joined, left, renamed
+or deleted: `agent_subscribe`, `agent_unsubscribe`, `agent_group_create` with the slug `all`,
+`agent_group_delete` and the admin create and delete answer `409 agent_messaging_group_builtin`, and a
+room `manage` (invite, remove) or a room `send` into it answers the same code (`chats/send` would
+ask the fleet to answer; an announcement never does). Only the operator posts: `POST
+/admin/agent-messaging/publish` (`agent_messaging.manage`) with `topic: "group:all"`, published as the
+Server. An agent's `agent_publish` (or a room send by an agent session) is refused with
+`403 agent_messaging_group_operator_only`, before any membership rule. A post reaches **the agents that are
+online now** (an attached connection for the address's current session, the predicate of
+`members[].reachable`) and nobody else: each copy is a `kind: "publication"` row, delivery class
+`information`, pinned to that session (`target_session_id`). Offline, sleeping and standing daemon agents
+get no row (`skipped` lists them as `{address_id, reason: "offline"}`), so nothing resumes them and no quota is
+spent; an agent that comes online later is not sent an old post; a copy whose session ends before it was
+taken is canceled (`last_error_code: publication_session_ended`) instead of waiting for a later session
+or a relay. The text carries the usual `PUBLICATION/1 topic=group:all` header; the receiver treats it like
+any publication: informational, no acknowledgement and no reply, completed by `agent_listen`. Every post
+is also a room event, so the history is readable through the group's room (`GET
+/admin/agent-messaging/chats`, `chats/read`, and for agents `agent_chat_list` and `agent_chat_read`
+with the group's id). The group is always listed in the live room view while it is open, even when no
+agent is online, so the operator can reach its composer.
+
+The room directory accepts a **kind filter** for the console's Agents list: `GET
+/admin/agent-messaging/chats?filter=groups|projects` (with any `view`) lists only agent groups (`group:<slug>`,
+`all` included), or only the shared rooms (host and project scope rooms, conferences and the operator's own
+`chat-` rooms), applied before paging so a page is never empty behind another kind's rooms. A filtered
+`view=all` carries the same counters as `live` and `history`. The room row of the built-in group carries `builtin: "all"`; no other room
+row changes.
+
 `groups/delete` (MCP `agent_group_delete`) hard-deletes a group and
 frees its slug for reuse by any creator; there is no archived state. Only the
 creating address may delete (`403 agent_messaging_group_forbidden`). Retired

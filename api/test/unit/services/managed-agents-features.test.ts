@@ -398,7 +398,8 @@ describe('served document size budget', () => {
       // 2026-12-09: +200 for the native-child cleanup rule (feedback 09f237f6).
       // 2026-12-12: +100 for the server sender.
       // 2026-12-15: +100 for agent_processed (feedback b42fd40d).
-      expect(section('Agent Messaging').length).toBeLessThan(6_250);
+      // 2026-12-15: +130 for the sentence on group:all, the operator's announcement group.
+      expect(section('Agent Messaging').length).toBeLessThan(6_400);
       expect(section('Git Director').length).toBeLessThan(3_100);
       expect(section('File Transfer').length).toBeLessThan(1_400);
       // 2026-10-19: +50 to name `cxx-agent` as the server: agents searched the orchestrator MCP.
@@ -513,9 +514,11 @@ describe('served document byte invariance', () => {
     // 2026-12-15: host_insecure_enable is a grant that host_insecure_revoke ends (feedback 4a9fae94).
     // 2026-12-15: card #3 board guidance in the Projects section: board_* via #coco, release the lease
     // after a move to To test, question_ask and inbox_get for durable questions.
-    expect(out.features_sha256).toBe('887686b34ddb21050f15bba21f8299d76a5ea4f5544d7dd85b49075588819ad4');
-    expect(out.managed_sha256).toBe('b150debc824729d7da510c0e4171454333f713c152e841787d8569b4785531e1');
-    expect(sha256(out.body)).toBe('36dd3bed15ec349b7d43fc84190c8e439966cc3c28f7e663c8b0e29271dddf40');
+    // 2026-12-15: group:all is the operator's announcement group for agents online now: read it, never
+    // reply, subscribe or publish (the built-in group; operator decision).
+    expect(out.features_sha256).toBe('36c21c670d8521db714e2c88ef0d01a9f1b533a7f0bbf295bcc9b10196d4c088');
+    expect(out.managed_sha256).toBe('5e3d5cf569f747011567b9ce69f8a976c2194d535c17f9cb4f3871d69948ca48');
+    expect(sha256(out.body)).toBe('cb901b1b77ba7e9404dc88c8feafe3e018c796d8b3d0c9fbb748dd4bb4b4fba4');
   });
 });
 

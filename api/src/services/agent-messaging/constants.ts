@@ -74,3 +74,13 @@ export const TERMINAL_MESSAGE_STATUSES = ['completed', 'ambiguous', 'dead', 'exp
 export function ambiguousResultRefused(message: { status: string; lastErrorCode: string | null }): boolean {
   return message.status === 'ambiguous' && message.lastErrorCode !== 'relay_instance_lost';
 }
+/**
+ * The built-in announcement group `group:all`. Every fleet agent belongs to it
+ * implicitly (no subscription rows), only the operator posts to it, and a post
+ * reaches the agents that are online now. It cannot be created, joined, left,
+ * renamed or deleted.
+ */
+export const AGENT_MESSAGING_BUILTIN_ALL_SLUG = 'all';
+export const AGENT_MESSAGING_BUILTIN_ALL_TOPIC = `group:${AGENT_MESSAGING_BUILTIN_ALL_SLUG}`;
+/** Error code of every refused change to a built-in group. */
+export const AGENT_MESSAGING_BUILTIN_GROUP_CODE = 'agent_messaging_group_builtin';

@@ -289,7 +289,7 @@ export function stageSessionFinish(
     : undefined;
   if (bound?.currentSessionId === session.id) {
     for (const message of draft.table('agentBusMessages').by('targetAddressId', bound.id)) {
-      if (['queued', 'leased'].includes(message.status) && message.kind !== 'presence_notice')
+      if (['queued', 'leased'].includes(message.status) && message.kind !== 'presence_notice' && !(message.kind === 'publication' && message.targetSessionId))
         stageUpdate(context, 'agentBusMessages', message.id, { awaitingPresence: 1 });
     }
     stageUpdate(context, 'agentBusAddresses', bound.id, {
@@ -303,8 +303,10 @@ export function stageSessionFinish(
   }
   if (session.agentBusAddressId)
     for (const message of draft.table('agentBusMessages').by('targetAddressId', session.agentBusAddressId)) {
+      // A notice, or an announcement (group:all) pinned to one session, dies with that session.
+      // An unpinned publication stays queued for its address as before.
       if (
-        message.kind !== 'presence_notice' ||
+        (message.kind !== 'presence_notice' && !(message.kind === 'publication' && message.targetSessionId)) ||
         !['queued', 'leased', 'accepted', 'batched'].includes(message.status)
       )
         continue;
@@ -318,7 +320,7 @@ export function stageSessionFinish(
         canceledAt: now,
         leaseOwner: null,
         leaseUntil: null,
-        lastErrorCode: 'presence_notice_session_ended',
+        lastErrorCode: message.kind === 'publication' ? 'publication_session_ended' : 'presence_notice_session_ended',
         updatedAt: now,
       });
     }
