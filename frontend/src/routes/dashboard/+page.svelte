@@ -37,7 +37,7 @@
   import RunnerStatus from "#lib/components/dashboard/RunnerStatus.svelte";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import Plus from "@lucide/svelte/icons/plus";
-  import { accessDenied, errorText, loadFailure } from "#lib/api/access-denied.ts";
+  import { accessDenied, errorText, loadFailure, sharedDenial } from "#lib/api/access-denied.ts";
   import { engineActiveQuery } from "#lib/api/settings.ts";
   import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
   import { scrollToAnchor } from "#lib/utils/anchor.ts";
@@ -130,6 +130,12 @@
     if (!reads.every(failedHard) || needs.list.rows.length > 0) return null;
     return errorText(overview.error) ?? "the server returned no reason";
   });
+  // Every read refused for the same capability: "No access" once under the title, not once per
+  // section (INT-7). A refusal does not change on retry, so there is no Retry and no Refresh.
+  const refused = $derived.by(() => {
+    if (outage || needs.list.rows.length > 0 || needs.list.failed.length > 0) return null;
+    return sharedDenial([overview, accounts, runner, ...(auth.can("hosts.read") ? [hosts] : []), ...(auth.can("agent_portal.read") ? [sessions] : [])]);
+  });
   let retrying = $state(false);
   async function retryAll() {
     retrying = true;
@@ -146,16 +152,19 @@
   {#if updatedAt}
     <span class="text-body-sm text-muted-foreground">{#if refreshing}Refreshing…{:else}Updated <Timestamp value={updatedAt} live />{/if}</span>
   {/if}
-  <Button variant="outline" class="pointer-coarse:min-h-11" onclick={refresh} disabled={refreshing}>
-    <RefreshCw class="h-4 w-4 {refreshing ? 'animate-spin' : ''}" /> Refresh
-  </Button>
+  <!-- During an outage the outage block's Retry is the page's one retry control (INT-7). -->
+  {#if !outage && !refused}
+    <Button variant="outline" class="pointer-coarse:min-h-11" onclick={refresh} disabled={refreshing}>
+      <RefreshCw class="h-4 w-4 {refreshing ? 'animate-spin' : ''}" /> Refresh
+    </Button>
+  {/if}
   <!-- Registering a host needs hosts.security_transition (owner and admin): other roles are not offered it. -->
   {#if auth.can("hosts.security_transition")}
     <Button href={resolve("hosts?dialog=new-host")} class="pointer-coarse:min-h-11"><Plus class="h-4 w-4" /> Add host</Button>
   {/if}
 {/snippet}
 
-<PageShell title="Overview" verdict={outage ? null : verdict} inlineActions phoneVerdict="lead">
+<PageShell title="Overview" verdict={outage || refused ? null : verdict} inlineActions phoneVerdict="lead">
   {#snippet actions()}
     <!-- On a phone Needs you comes first; freshness and the page actions follow it. -->
     <div class="flex flex-wrap items-center gap-2 max-md:hidden">{@render freshness()}</div>
@@ -165,6 +174,10 @@
     <div data-testid="overview-outage">
       <StateBlock state="error" message={`Could not load the Overview: ${outage.replace(/\.$/, "")}.`} onRetry={retryAll} busy={retrying} />
       <p class="mt-2 text-body-sm text-muted-foreground">Access requests, waiting agents, quota, hosts, agents, accounts and the credential check are not shown until the server answers.</p>
+    </div>
+  {:else if refused}
+    <div data-testid="overview-denied">
+      <StateBlock state="denied" capability={refused.capability} />
     </div>
   {:else}
   <div class="flex flex-col gap-8">

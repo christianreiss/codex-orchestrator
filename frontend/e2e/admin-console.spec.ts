@@ -570,9 +570,54 @@ test("Overview: one outage is said once, with one Retry, and the sections make n
   const outage = page.getByTestId("overview-outage");
   await expect(outage).toContainText("Could not load the Overview: The database did not answer in time.");
   await expect(page.getByRole("main").getByRole("button", { name: "Retry" })).toHaveCount(1);
+  // The cause is named once with one Retry: no second Retry in the rail and no Refresh beside it.
+  await expect(page.getByRole("button", { name: /Retry|Refresh/ })).toHaveCount(1);
+  await expect(page.getByText("Access check failed")).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Quota by engine" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Needs you" })).toHaveCount(0);
   await expect(page.getByTestId("verdict")).toHaveCount(0);
+});
+
+test("Overview: every read refused for one capability says No access once under the title", async ({ page }) => {
+  const shell = new Set(["/admin/auth/status", "/admin/theme", "/admin/ws/info", "/admin/setup/status", "/admin/engines/state"]);
+  await installFixtures(page);
+  await page.route("**/admin/**", async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname.replace(/\/admin\/engines\/active$/, "/admin/engines/state");
+    if (!request.headers().accept?.includes("application/json") || request.method() !== "GET" || shell.has(path)) return route.fallback();
+    return route.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ status: "error", message: "Forbidden", required_capability: "settings.read" }) });
+  });
+  await page.goto("/admin/dashboard");
+  const main = page.getByRole("main");
+  await expect(page.getByTestId("overview-denied")).toContainText("You need the settings.read capability.");
+  await expect(main.getByText("settings.read")).toHaveCount(1);
+  await expect(main.getByText("No access", { exact: true })).toHaveCount(1);
+  await expect(page.getByRole("button", { name: /Retry|Refresh/ })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Quota by engine" })).toHaveCount(0);
+});
+
+test("rail: a refused access-request read is muted No access without Retry; a failed one keeps Retry off the Overview", async ({ page }) => {
+  let status = 403;
+  await installFixtures(page);
+  await page.route("**/admin/insecure-approvals/pending", async (route) => {
+    if (!route.request().headers().accept?.includes("application/json")) return route.fallback();
+    return route.fulfill({ status, contentType: "application/json", body: JSON.stringify({ status: "error", message: status === 403 ? "Forbidden" : "The database did not answer in time.", required_capability: "hosts.read" }) });
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/admin/hosts");
+  const denied = page.getByTestId("access-alert-denied");
+  await expect(denied).toHaveText("Access requests: no access");
+  await expect(denied).toHaveClass(/text-muted-foreground/);
+  await expect(page.getByText("Access check failed")).toHaveCount(0);
+  await expect(page.getByRole("complementary").or(page.getByRole("navigation")).getByRole("button", { name: /Retry/ })).toHaveCount(0);
+  status = 500;
+  await page.reload();
+  await expect(page.getByRole("button", { name: /Access check failed/ })).toBeVisible();
+  // On the Overview Needs you names the failed check with its own Retry; the rail does not repeat it.
+  await page.goto("/admin/dashboard");
+  await expect(page.getByTestId("needs-you-failed")).toContainText("access requests");
+  await expect(page.getByText("Access check failed")).toHaveCount(0);
+  await expect(page.getByTestId("access-alert-denied")).toHaveCount(0);
 });
 
 test("Overview: a failed accounts read is named once in Quota by engine", async ({ page }) => {

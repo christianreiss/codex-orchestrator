@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 const path: string = "./access-denied.ts";
-const { accessDenied, accessDeniedText, errorText, loadFailure } = await import(path) as typeof import("./access-denied");
+const { accessDenied, accessDeniedText, errorText, loadFailure, sharedDenial } = await import(path) as typeof import("./access-denied");
 
 class FakeApiError extends Error {
   status: number;
@@ -62,5 +62,20 @@ describe("loadFailure", () => {
     assert.equal(loadFailure(new FakeApiError(500), "Could not load secrets"), "Could not load secrets: HTTP 500");
     assert.equal(loadFailure(new Error("boom")), "boom");
     assert.equal(loadFailure(null, "Could not load secrets"), null);
+  });
+});
+
+describe("sharedDenial", () => {
+  const refused = (capability?: string) => ({ isError: true, data: undefined, error: new FakeApiError(403, capability ? { required_capability: capability } : {}) });
+  it("names the one capability every read was refused for", () => {
+    assert.deepEqual(sharedDenial([refused("settings.read"), refused("settings.read"), refused("settings.read")]), { capability: "settings.read" });
+    assert.deepEqual(sharedDenial([refused(), refused()]), { capability: null });
+  });
+  it("leaves the regions to speak for themselves otherwise", () => {
+    assert.equal(sharedDenial([]), null);
+    assert.equal(sharedDenial([refused("settings.read"), refused("hosts.read")]), null);
+    assert.equal(sharedDenial([refused("settings.read"), { isError: false, data: { ok: true }, error: null }]), null);
+    assert.equal(sharedDenial([refused("settings.read"), { isError: true, data: undefined, error: new FakeApiError(500) }]), null);
+    assert.equal(sharedDenial([refused("settings.read"), { ...refused("settings.read"), data: { kept: true } }]), null);
   });
 });
