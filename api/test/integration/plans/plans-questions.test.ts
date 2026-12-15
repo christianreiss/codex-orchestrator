@@ -21,6 +21,8 @@ import { needsYouQuestionCount } from '../../../src/services/board/questions/inb
 import { registerQuestionResolutionHook, setQuestionBlockingRule } from '../../../src/services/board/questions/blocking.js';
 import { runPortalAnswerHooks } from '../../../src/services/agent-portal/answer-hooks.js';
 import { buildBatchPrompt } from '../../../src/services/plans/portal.js';
+import { registerPlanNotifier } from '../../../src/services/plans/notice-events.js';
+import { planNoticeId } from '../../../src/services/plans/notices.js';
 import { wsPublisher } from '../../../src/ws/publisher.js';
 import { readDbConfig } from '../../helpers/test-db.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
@@ -85,6 +87,9 @@ describe.skipIf(!config)('plan decisions and board questions (MySQL)', { timeout
     });
   const ask = (ack: Result, extra: Result) => plans.decision({ request_id: rid(), plan: ack.plan_id, action: 'ask', coordinator_token: ack.coordinator_token, ...extra }, as()) as Promise<Result>;
   let slug = '';
+  const sent: Array<{ ids: string[]; content: string; noticeId: string }> = [];
+  let stopNotices = () => {};
+  const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 20)); };
 
   beforeAll(async () => {
     pool = mysql.createPool({ ...config!, connectionLimit: 4 });
@@ -100,12 +105,14 @@ describe.skipIf(!config)('plan decisions and board questions (MySQL)', { timeout
     const env = { ...loadTestEnv(), DB_DATABASE: String(config!.database) };
     plane = await createOwnedControlPlane({ pool, handle: db, env, keyring, error(err) { throw err; } });
     plans = new PlansService({ db: db as never, keyring, publicBaseUrl: 'https://orchestrator.test' });
+    stopNotices = registerPlanNotifier(db, async (ids, content, noticeId) => { sent.push({ ids, content, noticeId }); });
     const settings = new SettingsService(db as never);
     await settings.setFlag(PLANS_ENABLED_FLAG, true);
     await settings.setFlag(PROJECT_BOARD_ENABLED_FLAG, true);
   });
 
   afterAll(async () => {
+    stopNotices();
     await plane?.close();
     const [questions] = await pool.query<RowDataPacket[]>('SELECT id FROM board_questions WHERE project_id = ?', [projectId]);
     const ids = questions.map((row) => row.id);
@@ -165,6 +172,24 @@ describe.skipIf(!config)('plan decisions and board questions (MySQL)', { timeout
     await run((ctx) => settleDecision(ctx, ctx.draft.get('boardQuestions', qid)!, 'answered', { messageId: null, byId: `admin:${adminId}`, path: 'console', choiceId: 'drop', text: 'Drop' }));
     expect(decisionRow(ack.plan_id, 'A1').revision).toBe(row.revision);
     expect(snap().table('plans').get(ack.plan_id)!.journalSeq).toBe(journal);
+  });
+
+  it('tells the coordinator when the operator answers a decision, with the plan notice id; the agent deciding itself sends nothing (§4.4)', async () => {
+    const ack = await newPlan([dec('N1'), dec('N2', { blocks: ['S2'] })]);
+    await ask(ack, { decisions: ['N1', 'N2'] });
+    const q = (key: string) => (decisionRow(ack.plan_id, key).questionRef as { question_id: string }).question_id;
+    await run((ctx) => answerQuestion(questionCommand(ctx, admin('console')), ctx.draft.get('boardQuestions', q('N1'))!, { choiceId: 'drop' }));
+    await settle();
+    const mine = () => sent.filter((entry) => entry.ids.includes(addressId) && entry.content.includes(ack.slug));
+    const answered = mine().filter((entry) => entry.content.includes('decision N1 was answered'));
+    expect(answered).toHaveLength(1);
+    expect(answered[0]!.content).toMatch(/^PLAN\/1 notice: decision N1 was answered: Drop\. Informational; no reply needed\.\nPLAN\/1 /);
+    expect(answered[0]!.noticeId).toBe(planNoticeId(ack.plan_id, snap().table('plans').get(ack.plan_id)!.journalSeq, addressId));
+    // The coordinator closing a question with its own decision is not news to it.
+    const agentActor = { principalId: `agent:${addressId}`, kind: 'agent', role: 'agent', channel: 'mcp', display: 'Coordinator' } as never;
+    await run((ctx) => closeQuestion(questionCommand(ctx, agentActor), ctx.draft.get('boardQuestions', q('N2'))!, { decision: { choice_id: 'keep', text: 'Keep it', rationale: 'standing' } }));
+    await settle();
+    expect(mine().some((entry) => entry.content.includes('decision N2 was'))).toBe(false);
   });
 
   it('a hook failure rolls the answer back', async () => {

@@ -9,9 +9,9 @@
  * message already queued (`noticeAddresses` deduplicates per target).
  *
  * Wired here: a step of a separate assignee was reopened or blocked by
- * somebody else. The operator events (human review, operator complaint,
- * decision answered or overridden, coordination reassigned) come with the
- * admin routes and the question hook (P4/P5); they call `noticePlanAddress`.
+ * somebody else. The coordinator's notices (decision answered or overridden,
+ * human review, operator complaint, coordination reassigned) are derived from
+ * committed changes in `notice-events.ts`, which calls `noticePlanAddress`.
  */
 import { sha256Hex } from '../../security/hash.js';
 import type { OwnerStateSnapshot } from '../../control-plane/state/store.js';

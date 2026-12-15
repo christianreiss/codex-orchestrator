@@ -205,6 +205,31 @@ unblocks the steps it blocks, in the same command.
   (mode `reopen`) on every accepted step the decision blocked. It is refused
   while the decision is `asked`.
 
+## Notices to the coordinator
+
+Besides the step notice below, the server tells a plan's **coordinator** (one
+bus notice, `PLAN/1 notice: <one line> Informational; no reply needed.` and then
+its brief, like `ACCOUNT/1`) when:
+
+- a decision is **answered** (project question, from the console inbox or the
+  agent portal) or **overridden** by the operator; a decision the coordinator
+  decided itself sends nothing;
+- the operator **accepts or rejects** a step (human review);
+- the operator **opens a complaint** (system complaints from an override do not
+  notify);
+- coordination is **reassigned**: the old coordinator hears that it no longer
+  coordinates, the assigned address that it now does.
+
+The notices are derived from the committed table changes
+(`plans/notice-events.ts`, called by the plan observer after the commit), so one
+seam covers the console routes, the question hook and the portal, and a replayed
+command (no commit) sends nothing. Lines of one commit for one address are
+joined into one notice. `notice_id` derives from `plan:<id>:<journal_seq>` and
+the address, so a retry collapses into the message already queued. Sending is
+best effort, skipped while the module is off or the plan is completed, and never
+undoes the plan write. A step's assignee is told separately when somebody else
+reopened or blocked its step.
+
 ## Re-injection: brief and layers
 
 One renderer (`plans/brief.ts`) produces the `PLAN/1` brief: at most **1,200
@@ -300,8 +325,18 @@ Archiving hides a completed plan from default lists.
   decline, complaints, decision override), `plans.manage` (module switch,
   coordinator assignment, cancel, force-close, archive). Owner and admin hold
   all three, trusted users hold read and review, others read.
-- Finished plans are **not deleted automatically**; there is no retention
-  window for them yet.
+- Finished plans are **not deleted by default**. The operator can turn on
+  retention in Server history (Settings, Retention): `plan_days` in the server
+  retention policy, `null` (off) unless set, 1 to 3650 days when on. Once on,
+  the daily aged-records worker (`ops/aged-records-worker.ts`, kind
+  `retention.plans`, first pass ten minutes after boot, batches of 20) deletes
+  whole plans whose state is `completed` (any outcome, archived or not) and
+  whose `completed_at` is older than that: the head, steps, hand-offs,
+  complaints, decisions, ledger, checks, journal and revisions with the
+  encrypted order. A draft, active or closing plan is never touched, however
+  old. The deletion and its `plan.retention_deleted` admin event (ids, slugs,
+  titles, outcomes, `plan_days`) commit in one owner command. It is independent
+  of `armed`: setting `plan_days` is the explicit choice. No backup is made.
 
 ## Safety notes
 
