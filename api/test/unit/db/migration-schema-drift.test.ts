@@ -313,6 +313,17 @@ describe('migrations against the test baseline', () => {
       'board_answer_handling',
       'board_imports',
       'board_exports',
+      // 0200: board tables (card #3) above; 0210 below.
+      // 0210: plans (card #2).
+      'plans',
+      'plan_steps',
+      'plan_handoffs',
+      'plan_complaints',
+      'plan_decisions',
+      'plan_ledger_entries',
+      'plan_checks',
+      'plan_journal',
+      'plan_revisions',
     ]);
     expect(additions.filter((a) => a.column !== undefined).map((a) => `${a.table}.${a.column}`)).toEqual([
       'auth_payloads.generation',

@@ -41,6 +41,7 @@ const GROUPS = [
   'Slop jobs',
   'Operator work grants',
   'Wake / Cron',
+  'Plans',
   'Operator/internal filesystem helpers',
 ];
 

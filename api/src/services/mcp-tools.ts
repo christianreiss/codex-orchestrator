@@ -27,6 +27,8 @@ import { transferTools } from './mcp-tools/transfers.js';
 import { fsTools } from './mcp-tools/fs.js';
 import { agentMessagingTools } from './mcp-tools/agent-messaging.js';
 import { scheduleTools } from './mcp-tools/schedules.js';
+import { planTools, PLAN_TOOL_PREFIX } from './mcp-tools/plans.js';
+import type { PlansService } from './plans.js';
 /**
  * MCP tool registry + dispatcher.
  *
@@ -121,6 +123,12 @@ export interface ToolDeps {
    * `project_changelog_enabled` switch is on, and handlers re-check it.
    */
   changelog?: ProjectChangelogService;
+  /**
+   * Plans (card #2). Optional: when omitted the plan_* tools are neither listed
+   * nor callable. When present they are listed while `plans_enabled` is on, or
+   * for a host whose agent address still holds a role in an open plan (drain).
+   */
+  plans?: PlansService;
 }
 
 export type ToolResult =
@@ -163,15 +171,17 @@ export class McpToolsRegistry {
   }
 
   /** Re-read the switch on every discovery; a live admin toggle needs no restart. */
-  async listAvailable(capability: Capability = 'host'): Promise<ToolDefinition[]> {
+  async listAvailable(capability: Capability = 'host', host?: Pick<Host, 'id'>): Promise<ToolDefinition[]> {
     const enabled = await this.deps.feedback?.getEnabled().catch(() => false) ?? false;
     const slop = await this.deps.slopJobs?.getEnabled().catch(() => false) ?? false;
     const changelog = await this.deps.changelog?.getEnabled().catch(() => false) ?? false;
+    const plans = host ? await this.deps.plans?.toolsVisible(host).catch(() => false) ?? false : false;
     return this.list(capability).filter(
       (entry) =>
         (enabled || !entry.name.startsWith('feedback_')) &&
         (slop || !entry.name.startsWith('slop_job_')) &&
-        (changelog || !entry.name.startsWith(PROJECT_CHANGELOG_TOOL_PREFIX)),
+        (changelog || !entry.name.startsWith(PROJECT_CHANGELOG_TOOL_PREFIX)) &&
+        (plans || !entry.name.startsWith(PLAN_TOOL_PREFIX)),
     );
   }
 
@@ -390,6 +400,7 @@ function buildEntries(deps: ToolDeps): Map<string, ToolEntry> {
     ...fsTools(deps),
     ...agentMessagingTools(deps),
     ...scheduleTools(deps),
+    ...planTools(deps),
   ];
 
   const entries = new Map<string, ToolEntry>();
