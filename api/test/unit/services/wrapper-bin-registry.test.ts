@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { compareWrapperVersions } from '../../../src/services/wrapper-rollout.js';
 import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, rename, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -218,6 +219,15 @@ describe('wrapper-bin-registry', () => {
     expect(versionCompare('1.0.10', '1.0.2')).toBeGreaterThan(0);
     expect(versionCompare('1.0.0', '1.0.0')).toBe(0);
     expect(versionCompare('1.0.0-rc1', '1.0.0')).toBeLessThan(0);
+  });
+
+  it('orders the 1.0.0 release after every 0.9.x build, in both comparisons the server uses', () => {
+    for (const old of ['0.9.248', '0.9.251', '0.9.258', '0.9.999']) {
+      expect(versionCompare('1.0.0', old)).toBeGreaterThan(0);
+      expect(compareWrapperVersions('1.0.0', old)).toBeGreaterThan(0);
+      expect(compareWrapperVersions(`v${old}`, 'v1.0.0')).toBeLessThan(0);
+    }
+    expect(versionCompare('1.0.1', '1.0.0')).toBeGreaterThan(0);
   });
 
   it('reloads an atomically replaced manifest with the original build time and length', async () => {
