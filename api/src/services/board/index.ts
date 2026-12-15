@@ -6,9 +6,9 @@
  * and the caller's request id, with replay, dry-run and structured errors.
  * Reads use the owner snapshot and, for bodies and history, cold SQL.
  *
- * Nothing calls this service in this release; transports, the switch from
- * the 1.0 board and the call to `start()` (the import of the 1.0 boards and
- * the export expiry sweep) come with the transport package.
+ * The transports (MCP tools in `mcp-tools/board.ts`, the console routes in
+ * `routes/admin/board/`) call `run`. The 1.0 tools run through `compat` and
+ * `todos`. `start()` runs once at boot (`ops/board-worker.ts`).
  */
 import type { Json } from '../../control-plane/commands.js';
 import { ownerRuntimeFor, type OwnerRuntime } from '../../control-plane/state/runtime.js';
@@ -18,8 +18,15 @@ import { BoardError } from './errors.js';
 import { boardOp } from './ops/registry.js';
 import type { BoardActor } from './principal.js';
 import type { BoardDeps, OpTier } from './ops/types.js';
-import { importPendingCocoBoards, type CocoImportOutcome } from './import-coco.js';
+import { importPendingCocoBoards, type CocoImportOutcome, type CocoImportReport } from './import-coco.js';
 import { startBoardExportExpiry, sweepOrphanExports } from './export.js';
+import { ImportProgress, type ImportProgressSink } from './import-progress.js';
+import { ProjectCardV1 } from './compat/project-card-v1.js';
+import { ProjectTodosCompat } from './compat/todos.js';
+import { boardReadiness, ensureProjectBoard, importPending } from './provision.js';
+import { mutateOwnerState } from '../../control-plane/state/runtime.js';
+import { boardCommand, projectBySlug } from './model.js';
+import { SYSTEM_ACTOR } from './principal.js';
 
 export interface BoardServiceDeps {
   /** The owner-bound database handle: cold reads only, writes through the owner. */
@@ -29,6 +36,8 @@ export interface BoardServiceDeps {
   readonly now?: () => number;
   /** Where exports are written (`<storageRoot>/board-exports`); DATA_ROOT, else /app/storage. */
   readonly storageRoot?: string;
+  /** Where import runs report their steps (the admin WebSocket in production). */
+  readonly progress?: ImportProgressSink;
 }
 
 export interface BoardStartOptions {
@@ -49,6 +58,13 @@ export class BoardService {
 
   private get runtime(): OwnerRuntime {
     return this.deps.runtime ?? ownerRuntimeFor(this.deps.db);
+  }
+
+  /** The owner runtime the transports build actors against. */
+  ownerRuntime(): OwnerRuntime {
+    const runtime = this.runtime;
+    runtime.assertOwner();
+    return runtime;
   }
 
   private get boardDeps(): BoardDeps & { storageRoot?: string } {
@@ -73,6 +89,7 @@ export class BoardService {
         ? []
         : await importPendingCocoBoards(runtime, {
             nowMs: this.deps.now,
+            progress: this.deps.progress,
             error: (error, project) => report(`board import of project ${project.slug}`)(error),
           });
     await sweepOrphanExports(runtime.state.snapshot(), this.deps.storageRoot, this.deps.now?.() ?? Date.now()).catch(
@@ -98,8 +115,15 @@ export class BoardService {
     if (op.kind === 'read') {
       runtime.assertOwner();
       const snapshot = runtime.state.snapshot();
-      return op.run({ view: snapshot, snapshot, runtime, actor, nowMs, db: this.deps.db }, input);
+      return op.run({ view: snapshot, snapshot, runtime, actor, nowMs, db: this.deps.db, progress: this.deps.progress }, input);
     }
+    if (name === 'board_import_execute') return this.importWithProgress(actor, input, () => this.write_(name, op, actor, input, nowMs));
+    return this.write_(name, op, actor, input, nowMs);
+  }
+
+  private write_(name: string, op: ReturnType<typeof boardOp>, actor: BoardActor, input: Record<string, unknown>, nowMs: number): Promise<BoardWriteOutcome> {
+    if (op.kind !== 'write') throw new Error(`${name} is not a write`);
+    const runtime = this.runtime;
     const deps = this.boardDeps;
     return boardWrite(
       runtime,
@@ -111,6 +135,79 @@ export class BoardService {
       },
       { request_id: input.request_id, dry_run: input.dry_run },
     );
+  }
+
+  /** The console import of one project, reported step by step like the boot import. */
+  private async importWithProgress(actor: BoardActor, input: Record<string, unknown>, run: () => Promise<BoardWriteOutcome>): Promise<BoardWriteOutcome> {
+    const snapshot = this.runtime.state.snapshot();
+    let project: { id: number; slug: string } | null = null;
+    try {
+      project = projectBySlug(snapshot, input.slug);
+    } catch {
+      return run();
+    }
+    const progress = new ImportProgress(this.deps.progress, { trigger: 'console', dryRun: input.dry_run === true, total: 1 });
+    progress.started();
+    progress.project(1, project);
+    try {
+      const outcome = await run();
+      progress.result(1, project, outcome.result as unknown as CocoImportReport);
+      return outcome;
+    } catch (error) {
+      progress.failed(1, project, error);
+      throw error;
+    } finally {
+      progress.done();
+    }
+  }
+
+  /**
+   * Provisions a project's board at creation, from `project_create.board_template`:
+   * `software` or `migration` (free boards with those lanes) or `evidence`.
+   */
+  async provisionBoard(slug: string, template: string): Promise<void> {
+    const runtime = this.runtime;
+    await mutateOwnerState(runtime, {
+      kind: 'board.provision',
+      payload: { slug, template },
+      prepare: (ctx) => {
+        ensureProjectBoard(boardCommand(ctx, runtime, SYSTEM_ACTOR, this.deps.now?.() ?? Date.now()), projectBySlug(ctx.draft, slug), template);
+        return null;
+      },
+    });
+  }
+
+  /** The 1.0 board tools over this board. */
+  get compat(): ProjectCardV1 {
+    return (this.compat_ ??= new ProjectCardV1({ db: this.deps.db, runtime: this.deps.runtime, now: this.deps.now }));
+  }
+  private compat_?: ProjectCardV1;
+
+  /** `project_todo_*` over this board, and over the 1.0 tables while a project waits for its import. */
+  get todos(): ProjectTodosCompat {
+    return (this.todos_ ??= new ProjectTodosCompat({ db: this.deps.db, runtime: this.deps.runtime, now: this.deps.now }));
+  }
+  private todos_?: ProjectTodosCompat;
+
+  /**
+   * Gives a project its default board when it has none (a system command of its
+   * own); refuses a project whose 1.0 board waits for its import.
+   */
+  async ensureBoard(slug: unknown): Promise<void> {
+    const runtime = this.runtime;
+    runtime.assertOwner();
+    const project = projectBySlug(runtime.state.snapshot(), slug);
+    const readiness = boardReadiness(runtime.state.snapshot(), project.id);
+    if (readiness === 'ready') return;
+    if (readiness === 'pending_import') throw importPending(project);
+    await mutateOwnerState(runtime, {
+      kind: 'board.provision',
+      payload: { project: project.id },
+      prepare: (ctx) => {
+        ensureProjectBoard(boardCommand(ctx, runtime, SYSTEM_ACTOR, this.deps.now?.() ?? Date.now()), projectBySlug(ctx.draft, slug));
+        return null;
+      },
+    });
   }
 
   read(name: string, actor: BoardActor, input: Record<string, unknown>): Promise<Json> {

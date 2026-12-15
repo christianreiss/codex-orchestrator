@@ -30,8 +30,12 @@ import { BoardError, fieldError } from './errors.js';
  * `read`: nothing that writes (`projects.read`).
  */
 export type BoardRole = 'manage' | 'agent' | 'participate' | 'read';
-/** How the actor reached the board; `portal` is an operator answering in an agent conversation. */
-export type BoardChannel = 'mcp' | 'console' | 'chatty' | 'portal' | 'import' | 'system';
+/**
+ * How the actor reached the board; `portal` is an operator answering in an
+ * agent conversation, `compat` a 1.0 board tool (`project_card_*`, the 1.0
+ * console card routes) running over this board.
+ */
+export type BoardChannel = 'mcp' | 'console' | 'chatty' | 'portal' | 'import' | 'system' | 'compat';
 export type BoardPrincipalKind = 'agent' | 'admin' | 'system' | 'host';
 
 export interface BoardBinding {
@@ -64,8 +68,15 @@ const AGENT_PREFIX = 'agent:';
 const ADMIN_PREFIX = 'admin:';
 export const agentPrincipal = (addressId: string) => AGENT_PREFIX + addressId;
 export const adminPrincipal = (userId: number) => ADMIN_PREFIX + userId;
+/** Attribution of a caller without an agent identity; the user name is cut to fit the 191-character principal columns. */
 export const legacyHostPrincipal = (hostId: number | null, username?: string | null) =>
-  `legacy:host:${hostId ?? 0}${username ? ':' + username : ''}`;
+  `legacy:host:${hostId ?? 0}${username ? ':' + username.slice(0, 128) : ''}`;
+/** The host of a `legacy:host:<id>[:user]` principal, for the 1.0 `source_host_id`. */
+export function legacyHostId(id: string): number | null {
+  const match = /^legacy:host:(\d+)/.exec(id);
+  const value = match ? Number(match[1]) : NaN;
+  return Number.isSafeInteger(value) && value > 0 ? value : null;
+}
 export const principalAddressId = (id: string) => (id.startsWith(AGENT_PREFIX) ? id.slice(AGENT_PREFIX.length) : null);
 export const principalAdminId = (id: string) => {
   if (!id.startsWith(ADMIN_PREFIX)) return null;

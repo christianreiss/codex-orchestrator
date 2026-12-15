@@ -52,8 +52,9 @@ import {
 import { nowIso } from '../util/timestamp.js';
 import { wsPublisher } from '../ws/publisher.js';
 import { decodedByteLength } from './project-file-encoding.js';
-import { ProjectBoardService, type ProjectTodoWire } from './project-board.js';
-import { HostProjectsService } from './host-projects.js';
+import { BoardService } from './board/index.js';
+import { stageBoardDelete } from './board/delete.js';
+import type { ProjectTodoWire } from './board/compat/todos.js';
 
 const PROJECTS_ENABLED_FLAG = 'projects_module_enabled';
 const MANAGED_SKILL_SLUG = 'coco';
@@ -138,19 +139,12 @@ export function toTodoView(todo: ProjectTodoWire): TodoView {
 export class ProjectsService {
   constructor(private readonly db: Database) {}
 
-  /**
-   * The board `detail` reads todos through, built on first use so that
-   * `new ProjectsService(db)` still means the same thing at every construction
-   * site. `HostProjectsService` is a stateless wrapper over the same `db`.
-   */
-  private board(): ProjectBoardService {
-    this.boardService ??= new ProjectBoardService({
-      db: this.db,
-      projects: new HostProjectsService(this.db),
-    });
+  /** The board `detail` and `summary` read todos through, built on first use. */
+  private board(): BoardService {
+    this.boardService ??= new BoardService({ db: this.db });
     return this.boardService;
   }
-  private boardService: ProjectBoardService | null = null;
+  private boardService: BoardService | null = null;
 
   /**
    * Read the projects_module_enabled flag from the `versions` table.
@@ -222,6 +216,7 @@ export class ProjectsService {
     const owner=ownerRuntimeFor(this.db);const slug=normalizeSlug(rawSlug);await mutateOwnerState(owner,{kind:'project.delete',payload:{slug},prepare:ctx=>{
           const project=ctx.snapshot.table('coordProjects').by('slug',slug)[0];if(!project)throw new NotFoundError('Project not found','project_not_found');
           for(const table of ['coordProjectCardDeps','coordProjectCards','coordProjectBoardColumns','coordProjectBoards','coordProjectNotes','coordProjectTodos','coordProjectFiles','coordProjectFeedback','coordProjectMemories','coordProjectChangelog'] as const)for(const row of ctx.draft.table(table).by('projectId',project.id)){ctx.draft.removeRow(table,row);}
+          stageBoardDelete(ctx,project.id);
           ctx.write(async tx=>{await tx.delete(coordProjectCardDeps).where(eq(coordProjectCardDeps.projectId,project.id));await tx.delete(coordProjectCards).where(eq(coordProjectCards.projectId,project.id));await tx.delete(coordProjectBoardColumns).where(eq(coordProjectBoardColumns.projectId,project.id));await tx.delete(coordProjectBoards).where(eq(coordProjectBoards.projectId,project.id));await tx.delete(coordProjectNotes).where(eq(coordProjectNotes.projectId,project.id));await tx.delete(coordProjectTodos).where(eq(coordProjectTodos.projectId,project.id));await tx.delete(coordProjectFiles).where(eq(coordProjectFiles.projectId,project.id));await tx.delete(coordProjectFeedback).where(eq(coordProjectFeedback.projectId,project.id));await tx.delete(coordProjectMemories).where(eq(coordProjectMemories.projectId,project.id));await tx.delete(coordProjectChangelog).where(eq(coordProjectChangelog.projectId,project.id));await tx.delete(coordProjectEvents).where(eq(coordProjectEvents.projectId,project.id));});stageDelete(ctx,'coordProjects',project.id);adminAudit(ctx,'project.deleted',{slug,project_id:project.id});return null;
         }});wsPublisher.publish('project.deleted',{slug});wsPublisher.publish('project.changed',{slug});return {deleted:slug};
   }
@@ -233,7 +228,7 @@ export class ProjectsService {
     // still reading the frozen copy. See ProjectContentService.
     const [notes, todos, files, feedback, recentChanges] = await Promise.all([
       this.db.select().from(coordProjectNotes).where(eq(coordProjectNotes.projectId, project.id)).orderBy(desc(coordProjectNotes.updatedAt)),
-      this.board().todoRowsFor(project.id),
+      Promise.resolve(this.board().todos.rowsFor(project.id)),
       this.db.select().from(coordProjectFiles).where(eq(coordProjectFiles.projectId, project.id)).orderBy(asc(coordProjectFiles.storedName)),
       this.db.select().from(coordProjectFeedback).where(eq(coordProjectFeedback.projectId, project.id)).orderBy(desc(coordProjectFeedback.updatedAt)),
       this.db.select().from(coordProjectEvents).where(eq(coordProjectEvents.projectId, project.id)).orderBy(desc(coordProjectEvents.seq)).limit(20),
@@ -294,7 +289,7 @@ export class ProjectsService {
     const project = await this.requireProject(rawSlug);
     const [noteRows, todos, fileRows, feedbackRows, memoryRows] = await Promise.all([
       this.db.select({ id: coordProjectNotes.id }).from(coordProjectNotes).where(eq(coordProjectNotes.projectId, project.id)),
-      this.board().todoRowsFor(project.id),
+      Promise.resolve(this.board().todos.rowsFor(project.id)),
       this.db
         .select({ id: coordProjectFiles.id, bytes: sql<number>`octet_length(${coordProjectFiles.content})` })
         .from(coordProjectFiles)

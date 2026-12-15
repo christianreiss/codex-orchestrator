@@ -24,7 +24,7 @@ import { stageProjectEvent } from '../../control-plane/state/projects.js';
 import { BoardError } from './errors.js';
 import { LIMITS } from './constants.js';
 import type { BoardCommand, CardRow, ProjectRow } from './model.js';
-import { legacyHostPrincipal } from './principal.js';
+import { legacyHostId, legacyHostPrincipal } from './principal.js';
 
 export const FEED_EPOCH_SETTING = 'board_feed_epoch';
 
@@ -38,6 +38,23 @@ export interface PlannedBoardEvent {
 }
 
 const planned = new WeakMap<OwnerMutationContext, PlannedBoardEvent[]>();
+
+/** A staged event with its project and seq: what the transports publish once the command committed. */
+export interface StagedBoardEvent {
+  projectId: number;
+  seq: number;
+  type: string;
+  cardId: string | null;
+  entityType: string | null;
+  entityId: string | null;
+  data: Record<string, unknown>;
+}
+const staged = new WeakMap<OwnerMutationContext, StagedBoardEvent[]>();
+
+/** The board events a command staged so far, with project and seq. */
+export function stagedBoardEvents(ctx: OwnerMutationContext): StagedBoardEvent[] {
+  return [...(staged.get(ctx) ?? [])];
+}
 
 /** The board events a command staged so far (a dry-run's preview). */
 export function plannedEvents(ctx: OwnerMutationContext): PlannedBoardEvent[] {
@@ -68,7 +85,7 @@ export function stageBoardEvent(command: BoardCommand, input: BoardEventInput): 
     entityType,
     entityId,
     data,
-    command.actor.binding?.hostId ?? null,
+    command.actor.binding?.hostId ?? legacyHostId(command.actor.principalId),
     { actorId: command.actor.principalId, cardId, cardRevision: input.cardRevision ?? null },
   );
   const list = planned.get(command.ctx) ?? [];
@@ -81,6 +98,9 @@ export function stageBoardEvent(command: BoardCommand, input: BoardEventInput): 
     data,
   });
   planned.set(command.ctx, list);
+  const all = staged.get(command.ctx) ?? [];
+  all.push({ projectId: input.projectId, seq: event.seq, type: input.type, cardId, entityType, entityId, data });
+  staged.set(command.ctx, all);
   return event.seq;
 }
 
@@ -142,10 +162,19 @@ export const LEGACY_CARD_ACTIONS: Readonly<Record<string, string>> = {
   create: 'card.created',
   move: 'card.moved',
   claim: 'claim.acquired',
+  // The same session claiming again, and a retried claim clearing its uncertainty:
+  // both recorded the claim anew.
+  claim_renew: 'claim.acquired',
+  claim_recovered: 'claim.acquired',
+  claim_expired: 'claim.expired',
   release: 'claim.released',
   reclaim: 'claim.released',
+  // An operator took the claim back from the console.
+  force_release: 'claim.taken_over',
   update: 'card.updated',
   archive: 'card.archived',
+  // The 1.0 console's delete archived the card.
+  delete: 'card.archived',
 };
 
 export interface FeedEvent {
@@ -182,7 +211,7 @@ function mapEvent(snapshot: OwnerStateSnapshot, row: EventRow): FeedEvent {
     actor_id: row.actorId ?? (board ? null : legacyHostPrincipal(row.sourceHostId)),
     channel: typeof data.channel === 'string' ? data.channel : board ? null : 'legacy',
     created_at: row.createdAt,
-    data,
+    data: board || !(row.action in LEGACY_CARD_ACTIONS) ? data : { ...data, legacy_action: row.action },
   };
 }
 

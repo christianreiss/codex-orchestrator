@@ -13,8 +13,7 @@ import { GitDirectorService } from '../git-director.js';
 import { GitDirectorNotifications } from '../git-director/notifications.js';
 import { SettingsService } from '../settings.js';
 import { ProjectsService } from '../projects.js';
-import { ProjectBoardService } from '../project-board.js';
-import { HostProjectsService } from '../host-projects.js';
+import { BoardService } from '../board/index.js';
 import { FeedbackService } from '../feedback.js';
 
 type Run = Pick<typeof agentScheduleRuns.$inferSelect, 'scheduleId' | 'status' | 'dueAt' | 'lastError' | 'updatedAt' | 'createdAt'>;
@@ -34,12 +33,7 @@ export function companionToolsDeps(ctx: RouteContext, devices: CompanionDevices,
     cloneArchiveDays: ctx.env.GIT_DIRECTOR_CLONE_ARCHIVE_DAYS,
   });
   const projects = new ProjectsService(ctx.db);
-  const board = new ProjectBoardService({
-    db: ctx.db,
-    projects: new HostProjectsService(ctx.db),
-    settings,
-    freshSeconds: ctx.env.AGENT_PORTAL_HEARTBEAT_FRESH_SECONDS,
-  });
+  const board = new BoardService({ db: ctx.db });
   const feedback = new FeedbackService(ctx.db, ctx.keyring);
   return {
     authorize: (req, capability) => devices.authenticate(req.headers.authorization, capability),
@@ -73,8 +67,11 @@ export function companionToolsDeps(ctx: RouteContext, devices: CompanionDevices,
     gitDirector: { state: () => director.adminState(), clones: () => director.adminClones() },
     projects: {
       list: async () => (await projects.list()) as unknown as { projects: Array<Record<string, unknown>> },
-      boardState: () => board.adminState(),
-      board: (slug) => board.adminBoard(slug),
+      boardState: async () => ({ enabled: board.compat.enabled() }),
+      board: async (slug) => {
+        await board.ensureBoard(slug);
+        return board.compat.companionBoard(slug);
+      },
     },
     feedback: { submit: (input, actor) => feedback.submit(input, actor) as unknown as Promise<Record<string, unknown>> },
     changed: () => wsPublisher.publish('companion.devices.changed', {}),

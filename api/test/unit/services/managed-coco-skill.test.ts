@@ -26,7 +26,7 @@ import type { HostSkillsService } from '../../../src/services/host-skills.js';
 import type { McpFsTools } from '../../../src/services/mcp-fs.js';
 import type { McpMemoriesService } from '../../../src/services/mcp-memories.js';
 import type { SharedMemoriesService } from '../../../src/services/shared-memories.js';
-import type { ProjectBoardService } from '../../../src/services/project-board.js';
+import type { BoardService } from '../../../src/services/board/index.js';
 
 /**
  * Tool handlers are lazy closures, so registration only cares that a dep is
@@ -45,7 +45,7 @@ const registry = new McpToolsRegistry({
   fs: {} as unknown as McpFsTools,
   // The skill tells agents to call the board first, so the board surface has to
   // be present for that instruction to be checkable at all.
-  board: {} as unknown as ProjectBoardService,
+  board: {} as unknown as BoardService,
   // #coco names the changelog tools (conditionally), so they must be checkable.
   changelog: {} as unknown as ProjectChangelogService,
 });
@@ -57,7 +57,7 @@ const registeredTemplates = resources.listTemplates().map((t) => String(t['uriTe
 /** Deliberate exceptions — names #coco may mention that the server does not register. */
 const ALLOWED_UNREGISTERED: string[] = [];
 
-const TOOL_TOKEN_RE = /\b(?:project|shared_memory|memory)_[a-z0-9_]*\*?/g;
+const TOOL_TOKEN_RE = /\b(?:project|shared_memory|memory|board|question|questions|inbox)_[a-z0-9_]*\*?/g;
 const PROJECT_URI_RE = /project:\/\/\{[^\s,.;]*/g;
 
 const guidance = managedCocoBootstrapGuidance();

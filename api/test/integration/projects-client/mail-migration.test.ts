@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { sql } from 'drizzle-orm';
 import { createHash } from 'node:crypto';
 import { HostProjectsService } from '../../../src/services/host-projects.js';
-import { ProjectBoardService } from '../../../src/services/project-board.js';
+import { boardV1 } from '../../helpers/board-v1.js';
 import { getTestDb, type TestDb } from '../../helpers/test-db.js';
 import { connectNativeAgent } from '../../helpers/native-agent.js';
 import { sqlOwner, type SqlOwner } from '../../helpers/test-owner.js';
@@ -27,7 +27,7 @@ describe.skipIf(!handle)('a mail server migration, end to end', () => {
   let db: TestDb;
   let owner: SqlOwner;
   let svc: HostProjectsService;
-  let board: ProjectBoardService;
+  let board: ReturnType<typeof boardV1>;
   let host: Host;
 
   const exec = async (q: string) => db.execute(sql.raw(q));
@@ -56,7 +56,7 @@ describe.skipIf(!handle)('a mail server migration, end to end', () => {
     );
     owner = await sqlOwner(db);
     svc = new HostProjectsService(owner.db);
-    board = new ProjectBoardService({ db: owner.db, projects: svc });
+    board = boardV1(owner.db);
   });
 
   afterAll(async () => {
@@ -163,9 +163,9 @@ describe.skipIf(!handle)('a mail server migration, end to end', () => {
     expect(early.advisories.map((a) => a.code)).toContain('depends_unmet');
     await agent.as(() => board.releaseCard({ slug: SLUG, card: 3, resolution: 'handoff' }, host));
 
-    await expect(
-      board.updateCard({ slug: SLUG, card: 1, depends_on: [3] }, host),
-    ).rejects.toThrow(/cycle: #1 → #3 → #1/);
+    await expect(board.updateCard({ slug: SLUG, card: 1, depends_on: [3] }, host)).rejects.toMatchObject({
+      fieldErrors: [expect.objectContaining({ message: expect.stringContaining('#1 → #3 → #1') })],
+    });
 
     const claim = (await agent.as(() => board.claimCard({ slug: SLUG, card: 2, role: 'ops', ...agent.args }, host))) as Record<string, unknown>;
     expect(claim['claimed']).toBe(true);

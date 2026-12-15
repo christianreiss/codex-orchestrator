@@ -14,6 +14,7 @@ import {
 } from '../import-coco.js';
 import type { StateRow } from '../../../control-plane/state/catalog.js';
 import { projectBySlug } from '../model.js';
+import { ImportProgress } from '../import-progress.js';
 import { canAdministerBoard } from '../permissions.js';
 import type { BoardActor } from '../principal.js';
 import { object, S, writeInput } from './schema.js';
@@ -54,8 +55,22 @@ export const TRANSFER_OPS: readonly BoardOp[] = [
       requireManager(context.actor, 'Previewing an import');
       const projects =
         input.slug === undefined ? projectsWithCocoBoards(context.snapshot) : [projectBySlug(context.view, input.slug)];
+      const progress = new ImportProgress(context.progress, { trigger: 'console', dryRun: true, total: projects.length });
+      progress.started();
       const reports = [];
-      for (const project of projects) reports.push(await previewCocoImport(context.runtime, context.actor, project.id, context.nowMs));
+      for (const [position, project] of projects.entries()) {
+        progress.project(position + 1, project);
+        try {
+          const report = await previewCocoImport(context.runtime, context.actor, project.id, context.nowMs);
+          progress.result(position + 1, project, report);
+          reports.push(report);
+        } catch (error) {
+          progress.failed(position + 1, project, error);
+          progress.done();
+          throw error;
+        }
+      }
+      progress.done();
       return json(input.slug === undefined ? { dry_run: true, kind: COCO_SOURCE, projects: reports } : { dry_run: true, ...reports[0] });
     },
   },

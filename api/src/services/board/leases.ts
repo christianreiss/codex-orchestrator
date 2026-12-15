@@ -142,7 +142,7 @@ export function leaseView(runtime: OwnerRuntime, lease: LeaseRow, nowMs: number,
   return view;
 }
 
-function busy(command: BoardCommand, lease: LeaseRow): BoardError {
+export function busy(command: BoardCommand, lease: LeaseRow): BoardError {
   const bound = leaseBound(lease) && !lease.disconnectedAt;
   const retryAfter = bound ? undefined : Math.max(1, Math.ceil((Date.parse(lease.expiresAt) - command.nowMs) / 1000));
   const mine = lease.holderId === command.actor.principalId;
@@ -426,12 +426,30 @@ export function withCardLease<T>(
   const proof = parseProof(rawProof);
   const channel = command.actor.channel;
   if (proof || channel === 'mcp') return run(requireLease(command, card, proof));
+  return withShortLease(command, board, card, run);
+}
+
+/**
+ * The caller's own live lease on the card, else a short lease inside this
+ * command; `claim_busy` while anyone else holds it. The console, Chatty and the
+ * 1.0 tool adapters change cards this way. A caller without an agent identity
+ * (the 1.0 tools of a host without a session) takes no short lease at all.
+ */
+export function withShortLease<T>(
+  command: BoardCommand,
+  board: BoardRow,
+  card: CardRow,
+  run: (lease: LeaseRow | null) => T,
+  options: { record?: boolean } = {},
+): T {
   const existing = activeLease(command.ctx.draft, card.id);
   if (existing && leaseLive(command.runtime, existing, command.nowMs)) {
     if (existing.holderId === command.actor.principalId) return run(existing);
     throw busy(command, existing);
   }
   if (existing) lapsed(command, existing, board);
+  // A 1.0 tool caller without an agent identity (kind host) holds no lease at all.
+  if ((options.record ?? command.actor.kind !== 'host') === false) return run(null);
   const generation = card.leaseGeneration + 1;
   stageUpdate(command.ctx, 'boardCards', card.id, { leaseGeneration: generation });
   const row = leaseRow(command, board, card, generation, {}, LEASE.consoleShortTtl);

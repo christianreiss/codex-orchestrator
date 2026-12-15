@@ -2,10 +2,9 @@
  * The project board's pure decision logic, which is where a mistake would be
  * SILENT rather than loud.
  *
- * Everything that needs stored cards — who gets a claim, that two concurrent
- * claims resolve to one winner, that an expired claim is taken back, that card
- * events reach `project_changes` — lives in
- * `test/integration/project-board/project-board.test.ts` instead.
+ * The free board template keeps these 1.0 rules (card #3). Everything that
+ * needs stored cards lives in `test/integration/board/`; the 1.0 tools over
+ * the board in `compat-v1.test.ts` and `compat-v1-behaviour.test.ts`.
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -15,29 +14,18 @@ import {
   CARD_RESOLUTIONS,
   DEFAULT_BOARD_TEMPLATE,
   SEEDED_COLUMNS,
-  claimIsLive,
   columnAdvisories,
   findDependencyCycle,
   normalizeBoardTemplate,
-  normalizeCardRef,
-  normalizeDependsOn,
-  normalizeDueAt,
   normalizeResolution,
   resolveReleaseTarget,
-} from '../../../src/services/project-board.js';
+} from '../../../src/services/board/templates/free.js';
+import { parseCardRef } from '../../../src/services/board/model.js';
 import {
   isProjectBoardRole,
   normalizeProjectBoardRole,
   PROJECT_BOARD_ROLES,
 } from '../../../src/services/project-board-roles.js';
-
-describe('claimIsLive', () => {
-  it('holds from the claim until its release, whatever the clock says', () => {
-    expect(claimIsLive({ claimedAt: null, claimReleasedAt: null })).toBe(false);
-    expect(claimIsLive({ claimedAt: '2026-01-01T00:00:00Z', claimReleasedAt: null })).toBe(true);
-    expect(claimIsLive({ claimedAt: '2026-01-01T00:00:00Z', claimReleasedAt: '2026-01-01T00:10:00Z' })).toBe(false);
-  });
-});
 
 describe('columnAdvisories', () => {
   const lane = { key: 'coding', title: 'Coding', allowedRoles: ['code'], wipLimit: null };
@@ -138,25 +126,24 @@ describe('resolveReleaseTarget', () => {
   });
 });
 
-describe('normalizeCardRef', () => {
+describe('parseCardRef', () => {
   it.each([
-    ['17', { id: null, number: 17 }],
-    [17, { id: null, number: 17 }],
-    ['#17', { id: null, number: 17 }],
-    ['  42 ', { id: null, number: 42 }],
-    ['3f2504e0-4f89-41d3-9a0c-0305e82c3301', { id: '3f2504e0-4f89-41d3-9a0c-0305e82c3301', number: null }],
-    ['3F2504E0-4F89-41D3-9A0C-0305E82C3301', { id: '3f2504e0-4f89-41d3-9a0c-0305e82c3301', number: null }],
+    ['17', { number: 17 }],
+    [17, { number: 17 }],
+    ['#17', { number: 17 }],
+    ['  42 ', { number: 42 }],
+    ['3f2504e0-4f89-41d3-9a0c-0305e82c3301', { id: '3f2504e0-4f89-41d3-9a0c-0305e82c3301' }],
+    ['3F2504E0-4F89-41D3-9A0C-0305E82C3301', { id: '3f2504e0-4f89-41d3-9a0c-0305e82c3301' }],
   ])('resolves %o', (input, expected) => {
-    expect(normalizeCardRef(input)).toEqual(expected);
+    expect(parseCardRef(input)).toEqual(expected);
   });
 
-  // Nothing here may resolve to card 0 or card NaN: the caller turns a double
-  // null into a ValidationError, and a guess would silently address the wrong
-  // card or none at all.
+  // Nothing here may resolve to card 0 or card NaN: the caller turns null into
+  // a validation error, and a guess would silently address the wrong card.
   it.each([['seventeen'], [''], ['   '], [null], [undefined], [0], [-4], [1.5], [{}]])(
     'refuses to guess at %o',
     (input) => {
-      expect(normalizeCardRef(input)).toEqual({ id: null, number: null });
+      expect(parseCardRef(input)).toBeNull();
     },
   );
 });
@@ -305,53 +292,6 @@ describe('board templates', () => {
     expect(normalizeBoardTemplate('')).toBe('software');
     expect(normalizeBoardTemplate(' Migration ')).toBe('migration');
     expect(normalizeBoardTemplate('kanban')).toBeNull();
-  });
-});
-
-describe('due dates', () => {
-  it('normalizes to the second-precision spelling the rest of the schema uses', () => {
-    expect(normalizeDueAt('2026-10-15T22:00:00Z')).toBe('2026-10-15T22:00:00Z');
-    expect(normalizeDueAt('2026-10-15T22:00:00.123Z')).toBe('2026-10-15T22:00:00Z');
-    // An offset is a valid instant; it is stored as the UTC one it names.
-    expect(normalizeDueAt('2026-10-16T00:00:00+02:00')).toBe('2026-10-15T22:00:00Z');
-  });
-
-  it('clears on null and empty, so a date can be taken off a card', () => {
-    expect(normalizeDueAt(null)).toBeNull();
-    expect(normalizeDueAt('')).toBeNull();
-    expect(normalizeDueAt(undefined)).toBeNull();
-  });
-
-  it('refuses what it cannot compare, rather than storing it', () => {
-    expect(() => normalizeDueAt('next tuesday')).toThrow(/RFC3339/);
-    expect(() => normalizeDueAt('soon')).toThrow(/RFC3339/);
-  });
-});
-
-describe('depends_on', () => {
-  it('reads card numbers in the spellings the board already accepts elsewhere', () => {
-    expect(normalizeDependsOn([2, 3, 4])).toEqual([2, 3, 4]);
-    expect(normalizeDependsOn(['#2', '3'])).toEqual([2, 3]);
-  });
-
-  it('dedupes while keeping the order given', () => {
-    expect(normalizeDependsOn([4, 2, 4, 3, 2])).toEqual([4, 2, 3]);
-  });
-
-  it('distinguishes "not mentioned" from "cleared"', () => {
-    // undefined means the caller did not touch dependencies; null and [] mean
-    // remove them. Conflating the two would make every card update wipe them.
-    expect(normalizeDependsOn(undefined)).toBeNull();
-    expect(normalizeDependsOn(null)).toEqual([]);
-    expect(normalizeDependsOn([])).toEqual([]);
-  });
-
-  it('refuses anything that is not a positive card number', () => {
-    expect(() => normalizeDependsOn([0])).toThrow(/positive card numbers/);
-    expect(() => normalizeDependsOn([-1])).toThrow(/positive card numbers/);
-    expect(() => normalizeDependsOn([1.5])).toThrow(/positive card numbers/);
-    expect(() => normalizeDependsOn(['nope'])).toThrow(/positive card numbers/);
-    expect(() => normalizeDependsOn('2,3')).toThrow(/must be an array/);
   });
 });
 

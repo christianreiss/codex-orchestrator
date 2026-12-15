@@ -32,7 +32,6 @@ import {
   agentWatchdogs,
 } from '../../db/schema.js';
 import { ProjectContentService } from '../project-content.js';
-import { HostProjectsService } from '../host-projects.js';
 import { OpenAiKeyService } from '../openai-keys.js';
 import { AgentTransfersService } from '../agent-transfers.js';
 import { SkillsService } from '../skills.js';
@@ -51,7 +50,8 @@ import { AdminAuthService } from '../admin-auth.js';
 import { AdminUsersService } from '../admin-users.js';
 import { SecretsService } from '../secrets.js';
 import { GitDirectorService } from '../git-director.js';
-import { ProjectBoardService } from '../project-board.js';
+import { BoardService } from '../board/index.js';
+import { boardActorFromAdmin } from '../board/principal.js';
 import { WatchdogsService } from '../watchdogs.js';
 import { ExternalClientsService } from '../external-clients/index.js';
 import { engineSchema, modelSafe, signature, type ChattyActor } from './contracts.js';
@@ -86,13 +86,28 @@ const host = (c: ToolContext) =>
     events: makeAdminEventsWriter(c.db),
   });
 const content = (c: ToolContext) => new ProjectContentService(c.db, project(c));
-const board = (c: ToolContext) =>
-  new ProjectBoardService({
-    db: c.db,
-    projects: new HostProjectsService(c.db),
-    settings: new SettingsService(c.db),
-    freshSeconds: c.env.AGENT_PORTAL_HEARTBEAT_FRESH_SECONDS,
-  });
+/**
+ * The 1.0 card tools over the board (card #3), acting as the signed-in operator
+ * on channel `chatty`. A confirmed change runs as one owner command keyed by
+ * the Chatty action id.
+ */
+const board = (c: ToolContext) => {
+  const service = new BoardService({ db: c.db });
+  const user = service.ownerRuntime().state.snapshot().table('adminUsers').get(c.actor.userId);
+  const caller = service.compat.adminCaller(
+    boardActorFromAdmin({ id: c.actor.userId, name: user?.name ?? `Operator ${c.actor.userId}`, accessLevel: user?.accessLevel ?? 'viewer' }, 'chatty'),
+  );
+  return {
+    read: async (slug: string) => {
+      await service.ensureBoard(slug);
+      return service.compat.adminBoard(slug, caller);
+    },
+    createCard: (args: Record<string, unknown>) => service.compat.createCard(args, caller),
+    updateCard: (args: Record<string, unknown>) => service.compat.updateCard(args, caller),
+    moveCard: (args: Record<string, unknown>) => service.compat.moveCard(args, caller),
+    archiveCard: (args: Record<string, unknown>) => service.compat.archiveCard(args, caller),
+  };
+};
 const account = (c: ToolContext) => new ProviderAccountsService(c.db, c.keyring);
 const user = (c: ToolContext) =>
   new AdminUsersService(c.db, new AdminAuthService(c.db, c.env));
@@ -740,7 +755,7 @@ export function administrationTools(): ChattyTool[] {
       'Read the project board and cards.',
       'projects.read',
       { slug },
-      async (c, a) => board(c).adminBoard(a.slug),
+      async (c, a) => board(c).read(a.slug),
     ),
     define(
       'project_card_create',
@@ -752,7 +767,7 @@ export function administrationTools(): ChattyTool[] {
         detail: z.string().max(32000).optional(),
         column: slug.optional(),
       },
-      async (c, a) => board(c).createCard(a, null),
+      async (c, a) => board(c).createCard(a),
       { snapshot: projectSnapshot },
     ),
     define(
@@ -766,11 +781,11 @@ export function administrationTools(): ChattyTool[] {
         detail: z.string().max(32000).optional(),
         priority: z.number().int().optional(),
       },
-      async (c, a) => board(c).updateCard(a, null),
+      async (c, a) => board(c).updateCard(a),
       {
         snapshot: async (c, a) => {
           await projectSnapshot(c, a);
-          return board(c).adminBoard(a.slug);
+          return board(c).read(a.slug);
         },
       },
     ),
@@ -779,11 +794,11 @@ export function administrationTools(): ChattyTool[] {
       'Move a planning card to an existing column.',
       'projects.manage',
       { slug, card: slug, column: slug },
-      async (c, a) => board(c).moveCard(a, null),
+      async (c, a) => board(c).moveCard(a),
       {
         snapshot: async (c, a) => {
           await projectSnapshot(c, a);
-          return board(c).adminBoard(a.slug);
+          return board(c).read(a.slug);
         },
       },
     ),
@@ -792,12 +807,12 @@ export function administrationTools(): ChattyTool[] {
       'Archive a planning card.',
       'projects.manage',
       { slug, card: slug },
-      async (c, a) => board(c).archiveCard(a, null),
+      async (c, a) => board(c).archiveCard(a),
       {
         confirm: true,
         snapshot: async (c, a) => {
           await projectSnapshot(c, a);
-          return board(c).adminBoard(a.slug);
+          return board(c).read(a.slug);
         },
       },
     ),
