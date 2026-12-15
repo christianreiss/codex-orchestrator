@@ -31,7 +31,7 @@ function sentences(doc: string): string[] {
       for (const line of b.split('\n')) if (!/^\|\s*-/.test(line)) out.push(norm(line));
       continue;
     }
-    const items = /^(- |\d+\. )/.test(b) ? b.split(/\n(?=- |\d+\. |  - )/) : [b];
+    const items = /^(- |\d+\. )/.test(b) ? b.split(/\n(?=- |\d+\. | {2}- )/) : [b];
     for (const item of items) for (const s of norm(item).split(/(?<=[.!?])\s+(?=[A-Z`*"(])/)) if (s.length > 12) out.push(s);
   }
   return out;
