@@ -4,7 +4,7 @@
     ".github/", "advisor/", "api/", "bin/", "caddy/", "docs/", "frontend/", "media-worker/", "public/", "runner/", "scripts/", "slop-worker/", "storage/", "wrappers/"
   ],
   "frontend": [
-    "api/", "docs/contracts/", "frontend/", "public/admin/", "scripts/slop-grep.sh"
+    "Dockerfile", "api/", "docs/contracts/", "frontend/", "public/admin/", "scripts/slop-grep.sh"
   ],
   "wrappers": [
     "docs/contracts/", "wrappers/"

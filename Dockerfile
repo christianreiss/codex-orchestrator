@@ -19,7 +19,8 @@ WORKDIR /app/frontend
 # .npmrc carries legacy-peer-deps; without it npm ci rejects the lockfile.
 COPY frontend/package.json frontend/package-lock.json frontend/.npmrc ./
 RUN npm ci --no-audit --no-fund
-COPY docs/contracts/agent-states.json /app/docs/contracts/agent-states.json
+# The console imports the shared vocabularies (agent states, status terms); frontend/src/lib/docker-build-inputs.test.ts holds this list against its imports.
+COPY docs/contracts/agent-states.json docs/contracts/status-terms.json /app/docs/contracts/
 # The console imports the account rules from the API's import-free module.
 COPY api/src/services/account-view.ts /app/api/src/services/account-view.ts
 COPY frontend ./
