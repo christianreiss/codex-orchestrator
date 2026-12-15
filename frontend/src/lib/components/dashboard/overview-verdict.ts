@@ -2,7 +2,11 @@
  * The Overview's verdict sentence, built from the signals the page already reads, in the shared
  * order: what needs you (the Needs you list, so the counts are the same), then quota (an engine
  * whose pace runs too hot or whose pool has no room left), then activity (hosts online, agents
- * working). "2 things need you · Claude pace too hot · 5 of 8 hosts online · 1 agent working".
+ * working). "3 things need you · Claude pace too hot · 5 of 8 hosts online · 1 agent working".
+ *
+ * The lead counts what the operator has to do (operator rule C1): the Needs you rows, and once per
+ * engine a Too hot pace (D-17: it carries an action), as the Android app does (C-16). An engine whose
+ * accounts already fill a counted sign-in row is not counted again; Tight is never counted.
  *
  * Pure; `node --test` loads it with the console's extension-less import hook.
  */
@@ -21,8 +25,9 @@ export interface OverviewVerdictInput {
 
 export function overviewVerdict(input: OverviewVerdictInput): Verdict {
   const { needs } = input;
+  const hot = input.quota.status === "ok" ? input.quota.value.filter((fact) => fact.verdict === "hot" && !fact.signIn).length : 0;
   const lead = attentionLead({
-    waiting: needs.rows.reduce((sum, row) => sum + row.count, 0),
+    waiting: needs.rows.reduce((sum, row) => sum + row.count, 0) + hot,
     danger: needs.rows.some((row) => row.tone === "danger"),
     failed: needs.failed.map((entry) => entry.label),
     denied: needs.denied.map((entry) => entry.label),

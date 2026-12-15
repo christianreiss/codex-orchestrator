@@ -27,6 +27,7 @@
   import { overviewVerdict } from "#lib/components/dashboard/overview-verdict.ts";
   import { agentCounts } from "#lib/components/dashboard/overview.ts";
   import { createNeedsYou } from "#lib/components/dashboard/needs-you-state.svelte.ts";
+  import { signInEngines } from "#lib/components/dashboard/needs-you-signals.ts";
   import { isOverviewRead, oldestRead } from "#lib/components/dashboard/overview-reads.ts";
   import CapacityNotice from "#lib/components/dashboard/CapacityNotice.svelte";
   import OnboardingNotice from "#lib/components/dashboard/OnboardingNotice.svelte";
@@ -114,8 +115,10 @@
     agents: sessions.data?.enabled === false ? { status: "hidden" } : readout(auth.can("agent_portal.read"), sessions, (data) => agentCounts(data.sessions ?? [], now)),
     quota: readout(auth.can("auth.read_metadata") && $fleet.enabled.length > 0, accounts, (data) => {
       const paced = new Map(paceEngines(pace.data, $fleet.enabled).map((p) => [p.engine, p.verdict]));
+      // Engines already counted by Needs you's sign-in row (a row, not a notice for a role that cannot act).
+      const signedIn = new Set(needs.list.rows.some((row) => row.id === "accounts") ? signInEngines(data.accounts ?? [], $fleet.isEnabled) : []);
       return enginePools((data.accounts ?? []).filter((account) => $fleet.isEnabled(account.engine)))
-        .map((pool) => ({ label: engineLabel(pool.engine), verdict: paced.get(pool.engine) ?? null, noRoom: pool.nearQuota, atLimit: poolAtLimit(pool), pooled: pool.pooled }));
+        .map((pool) => ({ label: engineLabel(pool.engine), verdict: paced.get(pool.engine) ?? null, noRoom: pool.nearQuota, atLimit: poolAtLimit(pool), pooled: pool.pooled, signIn: signedIn.has(pool.engine) }));
     }),
   }));
   // Every engine suspended: one recovery path instead of an empty quota table, runner and install list.

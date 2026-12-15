@@ -29,6 +29,11 @@ export function accountsSignal(accounts: readonly ProviderAccount[], isEnabled: 
   return { attention: listed.length, renew, engine };
 }
 
+/** The switched-on engines with an account in that sign-in row: a Too hot pace of one is not counted twice (C-16). */
+export function signInEngines(accounts: readonly ProviderAccount[], isEnabled: (engine: Engine) => boolean): Engine[] {
+  return ENGINES.filter((engine) => accounts.some((account) => account.engine === engine && isEnabled(engine) && needsAttention(account)));
+}
+
 /**
  * Claude banked resets of switched-on engines the server advises spending: `useNow` (advice
  * `use_now`) and `inWindow` (advice `window`, a recommended corridor). Counted in resets, not
