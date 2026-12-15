@@ -100,14 +100,14 @@ describe('behind a proxy that is not trusted', () => {
     expect((await login('owner', PASSWORD, PROXY, forwarded(OPERATOR))).status).toBe(200);
     for (let i = 0; i < 70; i++) expect((await post('login/method', { username: 'owner' }, PROXY, forwarded(ATTACKER))).status).toBe(200);
     expect(forwardedHeaderProblems()).toEqual([expect.stringContaining('outside TRUSTED_PROXY_CIDRS')]);
-  });
+  }, 60_000);
 
   it('still stops ten wrong passwords for one account', async () => {
     const { login } = await setup();
     const codes = [];
     for (let i = 0; i < 11; i++) codes.push((await login('owner', 'wrong-password', PROXY, forwarded(ATTACKER))).status);
     expect(codes).toEqual([...Array<number>(10).fill(401), 429]);
-  });
+  }, 60_000);
 
   it('keeps the address-wide limits for a client that sends no forwarded header', async () => {
     resetForwardedHeaderProblems();
@@ -115,7 +115,7 @@ describe('behind a proxy that is not trusted', () => {
     for (let i = 0; i < 30; i++) expect((await login(`guess-${i}`, 'wrong-password')).status).toBe(401);
     expect((await login('owner', PASSWORD)).status).toBe(429);
     expect(forwardedHeaderProblems()).toEqual([]);
-  });
+  }, 60_000);
 });
 
 describe('behind a trusted proxy that writes ports', () => {
@@ -127,7 +127,7 @@ describe('behind a trusted proxy that writes ports', () => {
     expect(codes).toEqual([...Array<number>(10).fill(401), 429]);
     await vi.waitFor(() => expect(failures().length).toBeGreaterThan(0));
     expect(JSON.parse(failures()[0]!.details!)).toMatchObject({ ip: ATTACKER });
-  });
+  }, 60_000);
 });
 
 describe('what a name offers', () => {

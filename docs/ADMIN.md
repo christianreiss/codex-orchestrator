@@ -233,7 +233,7 @@ upgrading does not change behavior.**
 
 | Mode | Who may do what |
 |---|---|
-| `compatible` | The pre-matrix rules for every route that existed then (`PRE_MATRIX_ROUTES`): `owner` and `admin` may do everything, every other role is refused exactly the routes the old gates covered and admitted to the rest. Every route added since is enforced as under `strict`. |
+| `compatible` | The pre-matrix rules for every route that existed then (`api/src/security/pre-matrix-routes.ts`): `owner` and `admin` may do everything, every other role is refused exactly the routes the old gates covered and admitted to the rest. Every route added since is enforced as under `strict`. |
 | `strict` | The matrix above. |
 
 Migration `0022` sets `compatible` on any installation that already had users

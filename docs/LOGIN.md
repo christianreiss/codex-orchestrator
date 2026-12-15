@@ -96,8 +96,8 @@ Setup bootstrap uses `GET /admin/setup/status` (public only while there are no u
 - **Enforcement has a mode, and the matrix above describes `strict`.** An
   installation that already had users when migration `0022` ran is in
   `compatible`, which reproduces the rules it had before the capability layer
-  existed for every route that existed then (`PRE_MATRIX_ROUTES`, the 184 of
-  the original 225 that remain): `owner` and `admin` may do everything, and
+  existed for every route that existed then (the 184 of the original 225 that
+  remain, listed in `api/src/security/pre-matrix-routes.ts`): `owner` and `admin` may do everything, and
   every other role is refused exactly the routes the six old hand-written
   gates covered — no more. A route added after the capability layer had no
   earlier caller to keep, so it is enforced by its capability in both modes,
