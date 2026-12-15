@@ -8,7 +8,7 @@ const {
   accountStatus, isNearQuota, needsAttention, sortAccounts, matchesSearch, sessionHosts, enginePools, nearQuotaCounted, poolCoveredIds, scoreText, displayName, drainUnavailable, drainEndedNote, drainMovesRunning, switchesLive,
   loginHealthOf, drainBadge, configuredReserve, reservePercent, usageCells, signInName, poolDetailText,
   runningDrainElsewhere, loginOkUnproven, loginUnchecked, proofLine, proofGapText, unprovenMoveMessage, verifyOutcome,
-  rowStatus, usageState, sessionsText, readingAge, serverReadNote, loginInUse,
+  rowStatus, usageState, sessionsText, readingAge, serverReadNote, loginInUse, renewalState, renewalPlanned, renewsText,
   poolResets, poolResetOrderText, untilPrecise, drainFacts, windowFull, poolAtLimit, notSwitchTargetsText,
 } = (await import(mod)) as typeof import("./account-state");
 
@@ -54,7 +54,10 @@ describe("account status", () => {
   it("incident 2026-11-29: a verified login whose access token expired days ago is never OK", () => {
     const idle = account({ id: 1, label: "Private", access_expires_at: "2026-11-26T09:00:00Z", verification_checked_at: "2026-11-26T05:00:00Z", login_health: "unchecked" });
     const status = accountStatus(idle, true, false, now);
-    assert.deepEqual([status.tone, status.label, status.signIn], ["warning", "Sign-in not checked", false]);
+    // Nothing checked it and failed: neutral (2026-12-15); a failed renewal makes it the warning.
+    assert.deepEqual([status.tone, status.label, status.signIn], ["neutral", "Sign-in not checked", false]);
+    const failed = { ...idle, renewal: { state: "failed" as const, due_at: "2026-11-26T09:10:00Z", failure: { code: "unverifiable", at: "2026-11-26T09:11:00Z", reason: null, attempts: 1 } } };
+    assert.equal(accountStatus(failed, true, false, now).tone, "warning");
     assert.match(status.detail, /not used as a switch target/);
     assert.deepEqual(status.times.map((t) => t.label), ["Last checked", "Access token expired"]);
     assert.equal(needsAttention(idle), false);
@@ -392,9 +395,11 @@ describe("login proof", () => {
     assert.equal(loginUnchecked(stale), false);
     const status = accountStatus(stale, true);
     assert.deepEqual([status.label, status.tone], ["Sign-in not recently checked", "neutral"]);
-    // Its access token expired while it rests: the one case that warns.
+    // Its access token expired while it rests: neutral until a renewal of it failed (2026-12-15).
     const expired = account({ id: 5, login_health: "ok", proven: false, proof_gap: "access_expired" });
-    assert.deepEqual([accountStatus(expired, true).label, accountStatus(expired, true).tone], ["Sign-in not recently checked", "warning"]);
+    assert.deepEqual([accountStatus(expired, true).label, accountStatus(expired, true).tone], ["Sign-in not recently checked", "neutral"]);
+    const failed = { ...expired, renewal: { state: "failed" as const, due_at: "2026-11-29T07:00:00Z", failure: { code: "rotated_elsewhere", at: "2026-11-29T07:01:00Z", reason: null, attempts: 1 } } };
+    assert.deepEqual([accountStatus(failed, true).label, accountStatus(failed, true).tone], ["Sign-in not recently checked", "warning"]);
     assert.match(status.detail, /older than 30 minutes/);
     // Proven, or an older server without `proven`: OK.
     assert.equal(accountStatus(account({ id: 2, login_health: "ok", proven: true }), true).label, "Sign-in OK");
@@ -571,19 +576,24 @@ describe("Sign-in in use (operator report 2026-11-30)", () => {
     assert.deepEqual(status.times.map((t) => t.label), ["Last checked", "Access token expired"]);
   });
 
-  it("(c) incident 2026-11-29: expired three days ago, nobody on it: still a warning", () => {
-    const a = unchecked({ id: 1, label: "Private", proof_gap: "access_expired", access_expires_at: at(-3 * 1440), ...checked(-3 * 1440 - 60) });
+  it("(c) incident 2026-11-29: expired three days ago, nobody on it, its renewal failed: a warning", () => {
+    const a = unchecked({ id: 1, label: "Private", proof_gap: "access_expired", access_expires_at: at(-3 * 1440), ...checked(-3 * 1440 - 60), renewal: { state: "failed", due_at: at(-3 * 1440 + 10), failure: { code: "unverifiable", at: at(-3 * 1440 + 11), reason: null, attempts: 1 } } });
     const status = accountStatus(a, true, false, now);
     assert.deepEqual([status.tone, status.label], ["warning", "Sign-in not checked"]);
-    assert.match(status.detail, /^Its access token expired 3 days ago, so it is not used as a switch target until a check proves it\. A host that uses it renews it; if the provider refuses, it shows Sign-in needed\. Verify in its actions proves it now\.$/);
+    assert.match(status.detail, /^The server could not renew it: it cannot send this sign-in's refresh token again\. Its access token expired 3 days ago, so it is not used as a switch target until a check proves it\. A host that uses it renews it; if the provider refuses, it shows Sign-in needed\. Verify in its actions proves it now\.$/);
     assert.equal(loginUnchecked(a, now), true);
+    // Without a renewal (a single account: a host renews it when it uses it) nothing failed: neutral.
+    const single = { ...a, renewal: null };
+    assert.deepEqual([accountStatus(single, true, false, now).tone, loginUnchecked(single, now)], ["neutral", false]);
     const [pool] = enginePools([a, account({ id: 2, label: "Bay", login_health: "ok" })]);
   });
 
-  it("(d) expired 30 min ago, with sessions: past the 20-minute grace, a warning", () => {
+  it("(d) expired 30 min ago, with sessions: past the 20-minute grace, neutral until a renewal failed", () => {
     const a = unchecked({ id: 1, proof_gap: "access_expired", access_expires_at: at(-30), ...checked(-60), sessions: sessions(3) });
     assert.equal(loginInUse(a, now), false);
-    assert.deepEqual([accountStatus(a, true, false, now).tone, accountStatus(a, true, false, now).label], ["warning", "Sign-in not checked"]);
+    assert.deepEqual([accountStatus(a, true, false, now).tone, accountStatus(a, true, false, now).label], ["neutral", "Sign-in not checked"]);
+    const failed = { ...a, renewal: { state: "failed" as const, due_at: at(-20), failure: { code: "runner_unavailable", at: at(-1), reason: null, attempts: 3 } } };
+    assert.deepEqual([accountStatus(failed, true, false, now).tone, accountStatus(failed, true, false, now).label], ["warning", "Sign-in not checked"]);
   });
 
   it("(e) a single Codex account, check 40 min ago, in use: neutral", () => {
@@ -714,19 +724,25 @@ describe("pool at limit (quota_colour)", () => {
   });
 });
 
-describe("not checked is neutral, except a resting login whose access token expired (D-10)", () => {
+describe("not checked is neutral, except a sign-in whose renewal failed (D-10, refined 2026-12-15)", () => {
   const now = Date.parse("2026-12-14T12:00:00Z");
   const at = (minutes: number) => new Date(now + minutes * 60_000).toISOString();
-  const resting = account({ id: 1, label: "Private", login_health: "unchecked", proven: false, proof_gap: "access_expired", access_expires_at: at(-600), login_checked_at: at(-700) });
+  const resting = account({
+    id: 1, label: "Private", login_health: "unchecked", proven: false, proof_gap: "access_expired", access_expires_at: at(-600), login_checked_at: at(-700),
+    renewal: { state: "failed", due_at: at(-590), failure: { code: "runner_unavailable", at: at(-5), reason: "runner unreachable", attempts: 3 } },
+  });
   const healing = [
     account({ id: 2, verification_state: "pending", login_health: "pending", proven: false, proof_gap: "not_verified" }),
     account({ id: 3, login_health: "unchecked", proven: false, proof_gap: "never_checked" }),
     account({ id: 4, login_health: "unchecked", proven: false, proof_gap: "check_stale", login_checked_at: at(-40) }),
+    // A resting expired sign-in that nothing renews yet (no renewal): nothing failed, so neutral.
+    account({ id: 6, login_health: "unchecked", proven: false, proof_gap: "access_expired", access_expires_at: at(-600), login_checked_at: at(-700), renewal: null }),
   ];
 
-  it("warns only for the resting expired login, and says what proves it", () => {
+  it("warns only for the sign-in whose renewal failed, and says why and what proves it", () => {
     const status = accountStatus(resting, true, false, now);
     assert.deepEqual([status.label, status.tone], ["Sign-in not checked", "warning"]);
+    assert.match(status.detail, /^The server could not renew it: the credential check could not run, 3 times in a row\. /);
     assert.match(status.detail, /Verify in its actions proves it now\.$/);
     assert.equal(loginUnchecked(resting, now), true);
     for (const a of healing) {
@@ -752,5 +768,67 @@ describe("not checked is neutral, except a resting login whose access token expi
     assert.equal(accountStatus({ ...resting, state: "paused" }, true, false, now).tone, "neutral");
     const used = { ...resting, access_expires_at: at(-5), login_checked_at: at(-20), verification_checked_at: at(-20), sessions: [{ id: "s", host_id: 3, expires_at: at(5) }] };
     assert.deepEqual([accountStatus(used, true, false, now).label, accountStatus(used, true, false, now).tone], ["Sign-in in use", "neutral"]);
+  });
+});
+
+describe("planned renewal (operator report 2026-12-15, account Buffies)", () => {
+  // Access token expired 07:03, renewed 07:19: the server spends the refresh token only after the native window.
+  const now = Date.parse("2026-12-15T07:08:00Z");
+  const at = (minutes: number) => new Date(now + minutes * 60_000).toISOString();
+  const contract = JSON.parse(readFileSync(new URL("../../../../../docs/contracts/status-terms.json", import.meta.url), "utf8")) as { groups: { sign_in: Record<string, { en: string; tone: string | null; glyph: string | null }> } };
+  const clock = (iso: string) => new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" }).format(Date.parse(iso));
+  const dueAt = at(5); // 07:13: expiry 07:03 + 10 min
+  const buffies = (renewal: ProviderAccount["renewal"]) =>
+    account({ id: 7, label: "Buffies", login_health: "unchecked", proven: false, proof_gap: "access_expired", access_expires_at: at(-5), login_checked_at: at(-30), verification_checked_at: at(-30), renewal });
+  const scheduled = buffies({ state: "scheduled", due_at: dueAt, failure: null });
+  const failed = buffies({ state: "failed", due_at: dueAt, failure: { code: "login_rejected", at: at(6), reason: "invalid_grant", attempts: 1 } });
+  const other = account({ id: 8, label: "Bay", login_health: "ok", proven: true });
+
+  it("scheduled: a neutral badge with the local renewal time, and why it waits", () => {
+    const status = accountStatus(scheduled, true, false, now);
+    assert.deepEqual([status.label, status.tone, status.signIn], [`Renews at ${clock(dueAt)}`, "neutral", false]);
+    assert.equal(status.label, contract.groups.sign_in.renews!.en.replace("{time}", clock(dueAt)));
+    assert.equal(contract.groups.sign_in.renews!.tone, "muted");
+    assert.equal(renewsText(dueAt), status.label);
+    assert.equal(status.detail, `Its access token expired 5 min ago. The server renews it once no host can still be renewing the same sign-in, at ${clock(dueAt)}; until then it is not used as a switch target.`);
+    assert.deepEqual(status.times.map((t) => [t.label, t.at]), [["Renews", dueAt], ["Access token expired", at(-5)], ["Last checked", at(-30)]]);
+    assert.doesNotMatch(status.detail, /Verify/);
+    assert.deepEqual([renewalState(scheduled, now), renewalPlanned(scheduled, now), loginUnchecked(scheduled, now)], ["scheduled", true, false]);
+    // The two-part row reads the same.
+    assert.equal(rowStatus(scheduled, true, new Map(), false, now).login.label, status.label);
+    // Before expiry (within the proof margin) it is scheduled too, and says when the token expires.
+    const soon = { ...scheduled, access_expires_at: at(8) };
+    assert.match(accountStatus(soon, true, false, now).detail, /^Its access token expires in 8 min\. The server renews it/);
+  });
+
+  it("overdue: still neutral, says Renewal pending; the clock turns a scheduled row overdue", () => {
+    const later = now + 25 * 60_000; // due 07:13 + 11 min grace has passed
+    assert.equal(renewalState(scheduled, later), "overdue");
+    const status = accountStatus(scheduled, true, false, later);
+    assert.deepEqual([status.label, status.tone], [contract.groups.sign_in.renewal_pending!.en, "neutral"]);
+    assert.match(status.detail, new RegExp(`The server renews it once no host can still be renewing the same sign-in; it was due at ${clock(dueAt)}`));
+    assert.deepEqual(status.times.map((t) => t.label), ["Renewal due", "Access token expired", "Last checked"]);
+    assert.equal(loginUnchecked(scheduled, later), false);
+    const serverOverdue = buffies({ state: "overdue", due_at: dueAt, failure: null });
+    assert.equal(accountStatus(serverOverdue, true, false, now).label, "Renewal pending");
+  });
+
+  it("failed: today's warning with its action", () => {
+    const status = accountStatus(failed, true, false, now);
+    assert.deepEqual([status.label, status.tone], ["Sign-in not checked", "warning"]);
+    assert.match(status.detail, /^The server could not renew it: the provider rejected the sign-in\. /);
+    assert.match(status.detail, /Verify in its actions proves it now\.$/);
+    assert.equal(loginUnchecked(failed, now), true);
+  });
+
+  it("counts: scheduled and overdue are in no count, a failed one is (Accounts tab, Overview)", () => {
+    for (const [row, when] of [[scheduled, now], [scheduled, now + 25 * 60_000]] as const) {
+      const [pool] = enginePools([row, other], when);
+      assert.deepEqual(pool!.unchecked, []);
+      assert.deepEqual(pool!.attention, []);
+      assert.equal(needsAttention(row, when), false);
+    }
+    const [pool] = enginePools([failed, other], now);
+    assert.deepEqual(pool!.unchecked.map((a) => a.id), [7]);
   });
 });

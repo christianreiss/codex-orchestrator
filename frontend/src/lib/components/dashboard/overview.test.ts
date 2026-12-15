@@ -107,12 +107,16 @@ describe("engine logins", () => {
     assert.deepEqual(overview.engineLogins(none), { text: "No usable account", tone: "warning", problem: true });
   });
 
-  it("warns only for resting logins whose access token expired, linking to the engine's Accounts tab (D-10)", () => {
+  it("warns only for sign-ins whose renewal failed, linking to the engine's Accounts tab (2026-12-15)", () => {
     const stale = account(2, "claude", {}, { login_health: "unchecked", proven: false, proof_gap: "check_stale" });
     const pending = account(3, "claude", {}, { login_health: "pending", verification_state: "pending", proven: false, proof_gap: "not_verified" });
     assert.deepEqual(overview.engineLogins(pool([account(1, "claude"), stale, pending])), { text: "1 of 3 OK", tone: "default", problem: false });
-    const expired = account(4, "claude", {}, { login_health: "unchecked", proven: false, proof_gap: "access_expired", access_expires_at: at(-30) });
-    assert.deepEqual(overview.engineLogins(pool([account(1, "claude"), stale, expired])), {
+    const expired = (renewal: ProviderAccount["renewal"]) => account(4, "claude", {}, { login_health: "unchecked", proven: false, proof_gap: "access_expired", access_expires_at: at(-5), renewal });
+    // A planned renewal (scheduled, or pending past its time) heals by itself: plain words, no count.
+    for (const renewal of [{ state: "scheduled", due_at: at(5), failure: null }, { state: "overdue", due_at: at(-30), failure: null }, null] as ProviderAccount["renewal"][])
+      assert.deepEqual(overview.engineLogins(pool([account(1, "claude"), stale, expired(renewal)])), { text: "1 of 3 OK", tone: "default", problem: false });
+    const failed = expired({ state: "failed", due_at: at(-20), failure: { code: "runner_unavailable", at: at(-1), reason: null, attempts: 3 } });
+    assert.deepEqual(overview.engineLogins(pool([account(1, "claude"), stale, failed])), {
       text: "1 not usable as a switch target", tone: "warning", problem: true, href: "accounts?engine=claude",
     });
   });

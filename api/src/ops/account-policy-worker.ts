@@ -12,8 +12,9 @@ import { drainOwnedProviders, isLiveLease, ownedAccountProof, ownedAccountUsable
 import { anyOwnedDrain } from '../services/account-drain/store.js';
 import { accountProverFor, type AccountProver } from '../services/account-live-proof.js';
 import { ACCESS_PROOF_MARGIN_MS, PROOF_MAX_AGE_MS } from '../services/account-proof.js';
+import { NATIVE_REFRESH_WINDOW_MS } from '../services/account-refresh-spend.js';
+import { serverRenewalEngines } from '../services/account-renewal.js';
 import { ENGINES, type Engine } from '../util/engine.js';
-import { engineDisabled } from '../services/engine-switch/flags.js';
 import { sha256Hex } from '../security/hash.js';
 
 const EVALUATE_EVERY_MS = 60_000;
@@ -62,11 +63,7 @@ export function proofRevision(snapshot: OwnerStateSnapshot, now: number): string
 }
 
 /** Engines with a pool (two or more usable accounts), where moves and launch choices depend on proofs. */
-function poolEngines(snapshot: OwnerStateSnapshot): Engine[] {
-  return ENGINES.filter(
-    (engine) => !engineDisabled(snapshot, engine) && snapshot.accounts.by('engine', engine).filter((a) => !a.mergedIntoAccountId && ownedAccountUsable(snapshot, a)).length >= 2,
-  );
-}
+const poolEngines = serverRenewalEngines;
 
 /** The policy worker's obligation (exported for tests). */
 export function accountPolicyObligations(snapshot: OwnerStateSnapshot, now: number) {
@@ -151,6 +148,11 @@ export async function preverifyAccounts(
       const stale = !Number.isFinite(checked) || now - checked >= PREVERIFY_AFTER_MS;
       // Grok/Kimi tokens are renewed by the server on demand; only their check ages.
       const serverRefreshed = engine === 'grok' || engine === 'kimi';
+      // From the proof margin until the native refresh window has passed no check can prove a
+      // Claude/Codex login: a free probe is too close to expiry, and a refresh spend would find
+      // `holder_present`. Picking it then only burned its gap and pushed the renewal past `due_at`
+      // (account-renewal.ts), so it waits and is picked right at `due_at`.
+      if (!serverRefreshed && Number.isFinite(expires) && now >= expires - ACCESS_PROOF_MARGIN_MS && now < expires + NATIVE_REFRESH_WINDOW_MS) continue;
       const expiring = !serverRefreshed && Number.isFinite(expires) && expires <= now + ACCESS_PROOF_MARGIN_MS + PROOF_MAX_AGE_MS - PREVERIFY_AFTER_MS;
       if (!stale && !expiring) continue;
       due.push({ engine, id: account.id, checked: Number.isFinite(checked) ? checked : -Infinity });

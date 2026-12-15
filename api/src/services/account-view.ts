@@ -22,6 +22,19 @@ const ENGINE_ORDER = ['codex', 'claude', 'grok', 'kimi'];
 export type LoginHealth = 'ok' | 'unchecked' | 'rejected' | 'failed' | 'pending';
 export type AccountTone = 'success' | 'warning' | 'danger' | 'neutral';
 
+/**
+ * The server's planned renewal of a resting Claude/Codex login (`renewal`, account-renewal.ts).
+ * `failure` says why a `failed` one failed; null otherwise.
+ */
+export interface RenewalRow {
+  state: 'scheduled' | 'overdue' | 'failed';
+  due_at: string;
+  failure: { code: string; at: string | null; reason: string | null; attempts: number } | null;
+}
+
+/** A planned renewal is overdue once it is this far past `due_at`: one policy pass (1 min) plus 10 min. */
+export const RENEWAL_OVERDUE_GRACE_MS = 11 * 60_000;
+
 export interface DrainRow {
   state: 'active' | 'returning' | 'ended';
   phase: 'open' | 'queued' | 'waiting' | 'returning' | 'ended';
@@ -57,6 +70,8 @@ export interface AccountRow {
   login_rejected_host?: string | null;
   proven?: boolean;
   proof_gap?: string | null;
+  /** The server's planned renewal (absent on older servers; null when the server does not renew it). */
+  renewal?: RenewalRow | null;
   usage: {
     fetched_at: string | null;
     stale: boolean;
@@ -197,15 +212,35 @@ export const loginOkUnproven = (account: AccountRow, now: number): boolean =>
   account.state === 'enabled' && account.proven === false && loginHealthOf(account, now) === 'ok';
 
 /**
- * The one not-checked login that is the operator's to act on (decision D-10, audit OVERVIEW-11 and
- * PROVIDERS-01): an enabled account at rest whose access token has expired (`proof_gap:
- * access_expired`, and not "Sign-in in use"). Nothing renews it until a host uses it, it is no switch
- * target meanwhile, and Verify proves it now. Every other unproven login heals by itself (the
- * verification worker checks a new login, the policy re-proves a stale check, a host renews a token it
- * uses), so it is neutral and not counted. Console `loginUnchecked`; it counts as `pool.unchecked`.
+ * How the server's renewal of the login stands now (account-renewal.ts), or null when it does not
+ * renew it. `scheduled` turns `overdue` by the clock, so a row read a while ago still says the truth.
+ */
+export function renewalState(account: Pick<AccountRow, 'renewal'>, now: number): RenewalRow['state'] | null {
+  const renewal = account.renewal;
+  if (!renewal) return null;
+  if (renewal.state === 'failed') return 'failed';
+  const due = Date.parse(renewal.due_at);
+  return renewal.state === 'overdue' || (Number.isFinite(due) && now > due + RENEWAL_OVERDUE_GRACE_MS) ? 'overdue' : 'scheduled';
+}
+
+/** The server renews the login by itself (scheduled, or pending past its time): neutral words, no count. */
+export const renewalPlanned = (account: Pick<AccountRow, 'renewal'>, now: number): boolean => {
+  const state = renewalState(account, now);
+  return state === 'scheduled' || state === 'overdue';
+};
+
+/**
+ * The one not-checked login that is the operator's to act on (operator rule, 2026-12-15, refining
+ * decision D-10): an enabled account whose access token has expired (`proof_gap: access_expired`, and
+ * not "Sign-in in use") and whose renewal by the server ran and failed (`renewal.state: failed`). It
+ * is no switch target, nothing renews it by itself, and Verify proves it now. A sign-in becomes a
+ * warning only after a check or renewal failed: a planned or pending renewal, a login no worker renews
+ * (a single account, which a host renews when it uses it) and every other unproven login are neutral
+ * and not counted. Console `loginUnchecked`; it counts as `pool.unchecked`.
  */
 export function loginUnchecked(account: AccountRow, now: number): boolean {
   if (account.state !== 'enabled' || !accessExpiredGap(account, now)) return false;
+  if (renewalState(account, now) !== 'failed') return false;
   const health = loginHealthOf(account, now);
   if (health === 'unchecked') return !loginInUse(account, now);
   return loginOkUnproven(account, now);
@@ -266,7 +301,8 @@ export function accountStatus(account: AccountRow, engineOn: boolean, now: numbe
   if (account.state === 'paused') return { code: 'paused', tone: 'neutral', signIn: false };
   if (!engineOn) return { code: 'engine_off', tone: 'neutral', signIn: false };
   // Not verified yet, not checked and not recently checked are neutral unless the login is the one
-  // case the operator acts on (`loginUnchecked`, D-10); the codes stay, only the tone follows it.
+  // case the operator acts on (`loginUnchecked`: its renewal failed); the codes stay, only the tone
+  // follows it. A planned renewal keeps the code `unchecked` and reads neutral.
   const unchecked: AccountTone = loginUnchecked(account, now) ? 'warning' : 'neutral';
   if (health === 'pending') return { code: 'pending', tone: 'neutral', signIn: false };
   if (withUsage && quotaExhausted(account, now)) return { code: 'limit', tone: 'warning', signIn: false };
@@ -435,7 +471,7 @@ export interface EnginePool {
   unread: AccountRow[];
   nearQuota: boolean;
   attention: AccountRow[];
-  /** Resting accounts whose access token expired: no switch target until Verify proves them (`loginUnchecked`). */
+  /** Accounts whose access token expired and whose renewal by the server failed: no switch target until Verify proves them (`loginUnchecked`). */
   unchecked: AccountRow[];
   draining: AccountRow[];
   avgShort: number | null;
@@ -476,7 +512,7 @@ export type PoolCode = 'ok' | 'near_quota' | 'pool_near_quota' | 'no_usable' | '
 
 /**
  * The engine header's one badge (console `poolState`): logins first, then the pool rule.
- * `logins_unchecked` counts only `pool.unchecked` (D-10): resting accounts that are no switch target.
+ * `logins_unchecked` counts only `pool.unchecked`: accounts whose renewal failed, no switch target until checked.
  */
 export function poolState(pool: EnginePool): { code: PoolCode; tone: 'ok' | 'warning' | 'danger'; count: number } {
   if (pool.attention.length) return { code: 'logins_attention', tone: 'danger', count: pool.attention.length };
@@ -534,7 +570,7 @@ export function displayName(account: Pick<AccountRow, 'id' | 'label' | 'email'>)
   return account.email || `${account.label.trim().replace(/( account| \d+)$/, '')} account #${account.id}`;
 }
 
-/** Problems first: attention 0, paused, a resting login whose access token expired (`loginUnchecked`) or near quota 1, the rest 2. */
+/** Problems first: attention 0, paused, a login whose renewal failed (`loginUnchecked`) or near quota 1, the rest 2. */
 export const accountRank = (account: AccountRow, now: number): 0 | 1 | 2 =>
   needsAttention(account, now) ? 0 : account.state === 'paused' || loginUnchecked(account, now) || isNearQuota(account) ? 1 : 2;
 

@@ -532,7 +532,8 @@ const LOGIN_STATUS: Record<string, { label: string; tone: CardTone }> = {
 /**
  * An account card's status: the login in the console's words. Console `accountStatus`: an unchecked
  * login with sessions on it and a recent check reads "Sign-in in use"; a login that is not checked
- * (or not verified yet) warns only when it rests with an expired access token (`loginUnchecked`, D-10).
+ * (or not verified yet) warns only when its access token expired and the server's renewal of it failed
+ * (`loginUnchecked`, 2026-12-15); a planned renewal reads neutral.
  */
 export function accountCardStatus(row: AccountRow, now: number): { label: string; tone: CardTone } | null {
   if (row.state !== 'enabled') return { label: row.state === 'paused' ? 'Paused' : String(row.state), tone: 'neutral' };

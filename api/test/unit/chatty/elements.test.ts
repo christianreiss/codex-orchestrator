@@ -275,15 +275,17 @@ describe('Chatty rich reply elements', () => {
   });
 });
 
-describe('account card status (D-10)', () => {
+describe('account card status (D-10, refined 2026-12-15)', () => {
   const NOW = Date.parse('2026-12-14T12:00:00Z');
   const at = (minutes: number) => new Date(NOW + minutes * 60_000).toISOString();
   const row = (patch: Record<string, unknown>) => ({
     id: 1, engine: 'claude', label: 'Private', state: 'enabled', verification_state: 'verified', login_health: 'unchecked', proven: false,
     access_expires_at: at(-600), login_checked_at: at(-700), sessions: [], usage: { fetched_at: null, stale: false }, ...patch,
   }) as never;
-  it('warns only for a resting login whose access token expired', () => {
-    expect(accountCardStatus(row({ proof_gap: 'access_expired' }), NOW)).toEqual({ label: 'Sign-in not checked', tone: 'warning' });
+  it('warns only for an expired login whose renewal failed; a planned renewal is neutral', () => {
+    expect(accountCardStatus(row({ proof_gap: 'access_expired' }), NOW)).toEqual({ label: 'Sign-in not checked', tone: 'neutral' });
+    expect(accountCardStatus(row({ proof_gap: 'access_expired', renewal: { state: 'scheduled', due_at: at(-590), failure: null } }), NOW)).toEqual({ label: 'Sign-in not checked', tone: 'neutral' });
+    expect(accountCardStatus(row({ proof_gap: 'access_expired', renewal: { state: 'failed', due_at: at(-590), failure: { code: 'unverifiable', at: at(-580), reason: null, attempts: 1 } } }), NOW)).toEqual({ label: 'Sign-in not checked', tone: 'warning' });
     expect(accountCardStatus(row({ proof_gap: 'check_stale', access_expires_at: at(600) }), NOW)).toEqual({ label: 'Sign-in not checked', tone: 'neutral' });
     expect(accountCardStatus(row({ login_health: 'pending', verification_state: 'pending', proof_gap: 'not_verified' }), NOW)?.tone).toBe('neutral');
     expect(accountCardStatus(row({ login_health: 'rejected', proof_gap: 'login_required' }), NOW)).toEqual({ label: 'Sign-in needed', tone: 'danger' });

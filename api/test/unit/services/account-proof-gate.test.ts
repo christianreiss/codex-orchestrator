@@ -12,6 +12,7 @@ import { poolContinuePossible, poolMoveTargets, poolQuotaState, quotaRecoveryGat
 import { proveAccountLive, type AccountLiveProofDeps, type LiveProofResult } from '../../../src/services/account-live-proof.js';
 import { accountUsable, proofInput, accountProof } from '../../../src/services/account-proof.js';
 import { accountPolicyObligations, preverifyAccounts, PREVERIFY_GAP_MS } from '../../../src/ops/account-policy-worker.js';
+import { NATIVE_REFRESH_WINDOW_MS } from '../../../src/services/account-refresh-spend.js';
 import { ApiError } from '../../../src/http/errors.js';
 import type { RunnerClient } from '../../../src/services/runner-client.js';
 
@@ -521,6 +522,23 @@ describe('policy worker', () => {
     expect(prover).toHaveBeenCalledWith('claude', 3, expect.objectContaining({ reason: 'preverify', allowSpend: true }));
     expect(await preverifyAccounts(f.state.snapshot(), prover, attempts, now + MIN)).toEqual([]);
     expect(await preverifyAccounts(f.state.snapshot(), prover, attempts, now + PREVERIFY_GAP_MS)).toEqual([3, 1]);
+  });
+
+  it('leaves a login alone from its proof margin until the native refresh window passed, then picks it at once (2026-12-15)', async () => {
+    // 1: expired 5 min ago (a CLI may still refresh it), 2: expires in 10 min (too close to prove),
+    // 3: expired 11 min ago (past the window: the spend may run), 4: valid for hours, check 25 min old.
+    const f = gate({ accounts: [{ id: 1, accessExpiresIn: -5 * MIN }, { id: 2, accessExpiresIn: 10 * MIN }, { id: 3, accessExpiresIn: -11 * MIN }, { id: 4, accessExpiresIn: 3 * HOUR, checkedAgo: 25 * MIN }] });
+    const prover = okProver();
+    const attempts = new Map<number, number>();
+    const now = Date.now();
+    expect(NATIVE_REFRESH_WINDOW_MS).toBe(10 * MIN);
+    // Before: 1 and 2 were picked here, came back unproven or `holder_present`, and their 10-minute
+    // gap pushed the renewal up to 10 min past the time the console names.
+    expect(await preverifyAccounts(f.state.snapshot(), prover, attempts, now)).toEqual([4, 3]);
+    expect(attempts.has(1)).toBe(false);
+    // Account 1 is picked within the first pass after its renewal is due (expiry + 10 min).
+    expect(await preverifyAccounts(f.state.snapshot(), prover, attempts, now + 5 * MIN + 2_000)).toEqual([1]);
+    expect(prover).toHaveBeenLastCalledWith('claude', 1, expect.objectContaining({ reason: 'preverify', allowSpend: true }));
   });
 });
 

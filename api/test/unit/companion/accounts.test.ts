@@ -184,7 +184,9 @@ describe('GET /companion/v1/accounts', () => {
     expect(compute).not.toHaveBeenCalled();
     expect(body.generated_at).toBe(new Date(NOW).toISOString());
     expect(body.engines.map((e) => e.engine)).toEqual(['codex', 'claude']);
-    expect(body.attention).toEqual({ level: 'warning', count: 2 });
+    // Codex near quota only: account 3's unproven login (unknown expiry without its body) failed no
+    // check and no renewal, so it is neutral and counted nowhere (2026-12-15).
+    expect(body.attention).toEqual({ level: 'warning', count: 1 });
 
     const [codex, claude] = body.engines as [Body['engines'][number], Body['engines'][number]];
     expect(codex).toMatchObject({
@@ -211,15 +213,38 @@ describe('GET /companion/v1/accounts', () => {
 
     expect(claude).toMatchObject({
       stops_open: 1,
-      pool: { code: 'logins_unchecked', tone: 'warning', count: 1, accounts: 3, usable: 2, least_used: { account_id: 1, percent: 64 } },
+      pool: { code: 'ok', tone: 'ok', count: 0, accounts: 3, usable: 2, least_used: { account_id: 1, percent: 64 } },
       scopes: [{ id: 'scope-aaaaaaaaaaaaaaaa', host_id: 7, host_short_name: 'build-02', account_id: 1, bound_reason: null, pending_switch_account_id: 3 }],
     });
     // By the next weekly reset, as the console sorts (2026-12-10); `rank` still says how urgent a row is.
-    expect(claude.accounts.map((a) => [a.id, a.rank, a.login.code])).toEqual([[1, 2, 'ok'], [3, 1, 'unchecked'], [4, 2, 'removing']]);
-    expect(claude.accounts[1]).toMatchObject({ name: 'Claude account #3', label: null, login: { proof_gap: true, proof_gap_code: 'access_expired' } });
+    expect(claude.accounts.map((a) => [a.id, a.rank, a.login.code])).toEqual([[1, 2, 'ok'], [3, 2, 'unchecked'], [4, 2, 'removing']]);
+    expect(claude.accounts[1]).toMatchObject({ name: 'Claude account #3', label: null, login: { tone: 'neutral', proof_gap: true, proof_gap_code: 'access_expired', renewal: null } });
     expect(claude.accounts[2]).toMatchObject({ usage: null, in_use: false });
     expect(claude.accounts[0]).toMatchObject({ label: 'Private', usage: { code: 'active' }, sessions: { count: 1, hosts: ['build-02'], runner: false }, in_use: true });
     expect(JSON.stringify(body)).not.toMatch(/claude-access|claude-refresh|codex-refresh|sbox:v1|Max 5/);
+  });
+
+  it('sends a planned renewal as neutral and uncounted, and a failed one as the warning (2026-12-15)', async () => {
+    const base = seed();
+    // Account 3 rests in the Claude pool; its access token expired 5 min ago: the server renews it at +5 min.
+    const expired = { credentialKind: 'claude_oauth', accessExpiresAt: at(-5) };
+    owner = memoryOwner({ ...base, authPayloads: base.authPayloads.map((p) => (p.id === 3 ? { ...p, ...expired } : p)) });
+    const planned = (await companionAccounts(ctxOf(owner))).engines.find((e) => e.engine === 'claude')!;
+    const row = planned.accounts.find((a) => a.id === 3)!;
+    expect(row).toMatchObject({ rank: 2, login: { code: 'unchecked', tone: 'neutral', renewal: { state: 'scheduled', due_at: at(5), failure: null } } });
+    expect(planned.pool).toMatchObject({ code: 'ok', tone: 'ok', count: 0 });
+    owner.close();
+    // The fence of an earlier spend whose outcome is unknown: the server never sends this token again.
+    const fence = { engine: 'claude', state: 'uncertain', attempt_id: 'a', base_payload_id: 3, base_digest: 'd', base_generation: 1, candidate_payload_id: null, error_code: 'outcome_unknown', started_at: at(6), updated_at: at(6) };
+    owner = memoryOwner({
+      ...base,
+      versions: [{ name: 'account_refresh_spend:3', version: JSON.stringify(fence), updatedAt: at(6) }],
+      authPayloads: base.authPayloads.map((p) => (p.id === 3 ? { ...p, ...expired } : p)),
+    });
+    const failed = await companionAccounts(ctxOf(owner));
+    const claude = failed.engines.find((e) => e.engine === 'claude')!;
+    expect(claude.accounts.find((a) => a.id === 3)).toMatchObject({ rank: 1, login: { code: 'unchecked', tone: 'warning', renewal: { state: 'failed', failure: { code: 'unverifiable' } } } });
+    expect(claude.pool).toMatchObject({ code: 'logins_unchecked', tone: 'warning', count: 1 });
   });
 
   it('reads Grok and Kimi rows the same way and writes nothing', async () => {

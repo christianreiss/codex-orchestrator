@@ -43,16 +43,32 @@ import { resolveProviderAccount } from './provider-account-reference.js';
 import type { RunnerClient, RunnerRefreshResult } from './runner-client.js';
 import { createRunnerValidationService } from './runner-validation.js';
 import type { MessagingHost } from './agent-messaging/types.js';
+import {
+  NATIVE_REFRESH_WINDOW_MS,
+  refreshSpendAttemptFrom,
+  refreshSpendAttemptKey,
+  refreshSpendIntentFrom,
+  refreshSpendIntentKey,
+  RENEWAL_UNAVAILABLE_FAILURES,
+  type RefreshSpendAttempt,
+  type RefreshSpendIntent,
+  type RefreshSpendState,
+  type SpendRefreshCode,
+} from './account-refresh-record.js';
 
 export { PROVIDER_LEASE_TTL_MS };
+// The pure records live in a leaf module (account-renewal.ts reads them without this file's imports).
+export {
+  NATIVE_REFRESH_WINDOW_MS,
+  refreshSpendAttemptFrom,
+  refreshSpendAttemptKey,
+  refreshSpendIntentFrom,
+  refreshSpendIntentKey,
+  RENEWAL_UNAVAILABLE_FAILURES,
+};
+export type { RefreshSpendAttempt, RefreshSpendIntent, RefreshSpendState, SpendRefreshCode };
 /** A host that fetched the head this recently may still be running on it. */
 export const HOLDER_SEEN_WINDOW_MS = PROVIDER_LEASE_TTL_MS + DETACHED_LEASE_GRACE_MS;
-/**
- * How long past access expiry a running CLI could still be refreshing the head.
- * Codex refreshes within 5 minutes of its JWT expiry and Claude Code at expiry;
- * one lease TTL more lets that host's upload of the rotated login land.
- */
-export const NATIVE_REFRESH_WINDOW_MS = 5 * 60_000 + PROVIDER_LEASE_TTL_MS;
 /**
  * A captured candidate whose access token lapses within this margin is not probed:
  * the provider's 401 would judge the clock, not the login.
@@ -63,7 +79,6 @@ const LOCK_WAIT_MS = 60_000;
 const SPEND_LOCK_PENDING = 'oauth_spend_refresh_pending';
 const withRefreshSpendLock = makeAccountLock({ engine: 'oauth_spend', label: 'OAuth' });
 
-export type SpendRefreshCode = 'holder_present' | 'login_rejected' | 'rotated_elsewhere' | 'runner_unavailable' | 'unverifiable';
 export type SpendRefreshResult = { ok: true } | { ok: false; code: SpendRefreshCode; reason: string };
 /** Who asked, for the audit trail. Optional: the proof service's hook is `(engine, accountId)`. */
 export interface SpendRefreshContext {
@@ -78,28 +93,14 @@ export interface AccountRefreshSpendDeps {
   runner: RunnerClient;
 }
 
-export type RefreshSpendState = 'idle' | 'refreshing' | 'captured' | 'done' | 'uncertain' | 'rejected' | 'rotated' | 'superseded';
-/** Durable fence, one `versions` row per account. Holds no credential material. */
-export interface RefreshSpendIntent {
-  engine: Engine;
-  state: RefreshSpendState;
-  attempt_id: string;
-  base_payload_id: number;
-  base_digest: string;
-  base_generation: number;
-  candidate_payload_id: number | null;
-  error_code: string | null;
-  started_at: string;
-  updated_at: string;
-}
-
 export type RefreshSpendHolderKind = 'lease' | 'agent_session' | 'host_fetch' | 'access_recent';
 export interface RefreshSpendHolder {
   kind: RefreshSpendHolderKind;
   detail: string;
 }
 
-export const refreshSpendIntentKey = (accountId: number) => `account_refresh_spend:${accountId}`;
+
+const RUNNER_NOT_CONFIGURED = 'auth runner is not configured';
 
 const fail = (code: SpendRefreshCode, reason: string): SpendRefreshResult => ({ ok: false, code, reason });
 const FENCED =
@@ -160,17 +161,30 @@ export async function findRefreshSpendHolders(
   return holders;
 }
 
-export async function readRefreshSpendIntent(db: Database, accountId: number): Promise<RefreshSpendIntent | null> {
+/** Record a spend's outcome for the head it was made on (`RefreshSpendAttempt`); written only when it changes. */
+export async function recordRefreshSpendAttempt(db: Database, accountId: number, payloadId: number | null, result: SpendRefreshResult, at = nowIso()): Promise<void> {
+  if (result.ok || payloadId === null || result.code === 'holder_present') return;
+  if (result.code === 'runner_unavailable' && result.reason === RUNNER_NOT_CONFIGURED) return;
   const owner = ownerRuntimeFor(db);
-  const raw = owner.state.snapshot().table('versions').get(refreshSpendIntentKey(accountId))?.version;
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw) as RefreshSpendIntent;
-    return parsed && typeof parsed === 'object' && typeof parsed.state === 'string' ? parsed : null;
-  } catch {
-    // An unreadable fence is still a fence: never treat it as permission.
-    return { engine: ENGINE_CLAUDE, state: 'uncertain', attempt_id: '', base_payload_id: -1, base_digest: '', base_generation: 0, candidate_payload_id: null, error_code: 'intent_unreadable', started_at: '', updated_at: '' };
-  }
+  const previous = refreshSpendAttemptFrom(owner.state.snapshot(), accountId);
+  const same = previous?.payload_id === payloadId && previous.code === result.code;
+  if (same && (result.code !== 'runner_unavailable' || previous.attempts >= RENEWAL_UNAVAILABLE_FAILURES)) return;
+  const record: RefreshSpendAttempt = { payload_id: payloadId, code: result.code, reason: result.reason.slice(0, 300), at, attempts: same ? previous.attempts + 1 : 1 };
+  const row = { name: refreshSpendAttemptKey(accountId), version: JSON.stringify(record), updatedAt: at };
+  await mutateOwnerState(owner, {
+    kind: 'account.refresh_spend.attempt',
+    payload: { account_id: accountId, code: record.code, attempts: record.attempts },
+    prepare(ctx) {
+      ctx.draft.upsert('versions', row);
+      ctx.write((tx) => tx.insert(versions).values(row).onDuplicateKeyUpdate({ set: { version: row.version, updatedAt: row.updatedAt } }));
+      return null;
+    },
+  });
+  wsPublisher.publish('accounts.updated', { account_id: accountId });
+}
+
+export async function readRefreshSpendIntent(db: Database, accountId: number): Promise<RefreshSpendIntent | null> {
+  return refreshSpendIntentFrom(ownerRuntimeFor(db).state.snapshot(), accountId);
 }
 
 export async function writeRefreshSpendIntent(db: Database, accountId: number, intent: RefreshSpendIntent): Promise<void> {
@@ -200,7 +214,17 @@ export function createAccountRefreshSpender(deps: AccountRefreshSpendDeps): Spen
     const key = `${engine}:${accountId}`;
     const running = inflight.get(key);
     if (running) return running;
-    const attempt = spendRefreshOnce(deps, engine, accountId, context).finally(() => {
+    // The head this attempt is made on, for the attempt record (read before the spend can move it).
+    let base: number | null = null;
+    try {
+      base = ownerRuntimeFor(deps.db).state.snapshot().accounts.get(accountId)?.payloadId ?? null;
+    } catch {
+      base = null;
+    }
+    const attempt = spendRefreshOnce(deps, engine, accountId, context).then(async (result) => {
+      await recordRefreshSpendAttempt(deps.db, accountId, base, result).catch(() => undefined);
+      return result;
+    }).finally(() => {
       if (inflight.get(key) === attempt) inflight.delete(key);
     });
     inflight.set(key, attempt);
@@ -217,7 +241,7 @@ async function spendRefreshOnce(
   if (engine !== ENGINE_CLAUDE && engine !== ENGINE_CODEX)
     return fail('unverifiable', `${engine} logins are refreshed by the central owner, not by a runner spend`);
   const refresh = engine === ENGINE_CLAUDE ? deps.runner.refreshClaude : deps.runner.refreshCodex;
-  if (!deps.runner.isConfigured() || !refresh) return fail('runner_unavailable', 'auth runner is not configured');
+  if (!deps.runner.isConfigured() || !refresh) return fail('runner_unavailable', RUNNER_NOT_CONFIGURED);
   if (!(await isFleetEngineEnabled(deps.db, engine))) return fail('unverifiable', `${engine} is switched off fleet-wide`);
   try {
     return await withRefreshSpendLock(

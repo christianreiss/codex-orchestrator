@@ -121,8 +121,8 @@ export function engineLogins(pool: EnginePool): EngineLogins {
     return { text: `${n} ${n === 1 ? "sign-in needs" : "sign-ins need"} attention`, tone: "danger", problem: true };
   }
   if (!pool.usable.length) return { text: "No usable account", tone: "warning", problem: true };
-  // D-10: only a resting login whose access token expired warns; Verify on its Accounts tab proves it.
-  // A login that is only not checked yet heals by itself and stays in the plain "N of M OK".
+  // Only a sign-in whose renewal by the server failed warns (2026-12-15); Verify on its Accounts tab
+  // proves it. A planned renewal and a login only not checked yet heal by themselves: plain "N of M OK".
   if (pool.unchecked.length) return { text: notSwitchTargetsText(pool.unchecked.length), tone: "warning", problem: true, href: `accounts?engine=${pool.engine}` };
   const ok = pool.accounts.filter((account) => account.state !== "removing" && loginHealthOf(account) === "ok").length;
   return { text: total === 1 ? (ok ? "OK" : "Not proven") : `${ok} of ${total} OK`, tone: "default", problem: false };

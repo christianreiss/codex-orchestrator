@@ -127,6 +127,7 @@ exports[`console GET /admin/accounts > keeps its full output (the default listin
         ],
       },
       "refresh_expires_at": null,
+      "renewal": null,
       "reserve_percent": 0,
       "reserve_suspended": false,
       "sessions": [
@@ -267,6 +268,7 @@ exports[`console GET /admin/accounts > keeps its full output (the default listin
         ],
       },
       "refresh_expires_at": null,
+      "renewal": null,
       "reserve_percent": 0,
       "reserve_suspended": false,
       "sessions": [
@@ -390,6 +392,7 @@ exports[`console GET /admin/accounts > keeps its full output (the default listin
         "windows": [],
       },
       "refresh_expires_at": null,
+      "renewal": null,
       "reserve_percent": 0,
       "reserve_suspended": false,
       "sessions": [],
@@ -538,6 +541,7 @@ exports[`console GET /admin/accounts > keeps its full output (the default listin
           ],
         },
         "refresh_expires_at": null,
+        "renewal": null,
         "reserve_percent": 0,
         "reserve_suspended": false,
         "sessions": [
@@ -678,6 +682,7 @@ exports[`console GET /admin/accounts > keeps its full output (the default listin
           ],
         },
         "refresh_expires_at": null,
+        "renewal": null,
         "reserve_percent": 0,
         "reserve_suspended": false,
         "sessions": [
@@ -801,6 +806,7 @@ exports[`console GET /admin/accounts > keeps its full output (the default listin
           "windows": [],
         },
         "refresh_expires_at": null,
+        "renewal": null,
         "reserve_percent": 0,
         "reserve_suspended": false,
         "sessions": [],
