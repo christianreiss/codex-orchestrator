@@ -6078,11 +6078,16 @@ changed configuration requires the current version. A terminal task key cannot r
 Disable: `id`, `version`; finish additionally requires explicit
 `status: succeeded|failed|blocked|unknown`. Finish does not replace `agent_task_result`.
 Retries of an identical finish/update receipt are idempotent. Continuations are encrypted.
+The host routes take the same host decision as `/mcp` (key, address binding, reverse DNS
+and, for an untrusted host, its access window: 423 `insecure_window_closed`) and act on
+the agents of the key's own host only: a listing without `target` holds that host's
+watchdogs, a `target` on another host is 403 `watchdog_other_host`, and another host's
+watchdog `id` is 404 `watchdog_not_found`. Fleet-wide selection is `/admin/watchdogs`.
 
 | Surface | Routes |
 | --- | --- |
 | Admin (messaging read/manage capabilities) | `GET /admin/watchdogs`, `GET /admin/watchdogs/:id`, `POST /admin/watchdogs`, `POST /admin/watchdogs/:id/disable`, `GET /admin/quota-stops`, `POST /admin/quota-stops/:id/resume`, `POST /admin/quota-stops/:id/dismiss` |
-| Signed host operator CLI | `POST /host/watchdogs/get`, `POST /host/watchdogs/enable`, `POST /host/watchdogs/disable` |
+| Signed host operator CLI (the key's own host only) | `POST /host/watchdogs/get`, `POST /host/watchdogs/enable`, `POST /host/watchdogs/disable` |
 | Current bridge only | `POST /host/agent-sessions/:id/agent-messaging/watchdog/get`, `POST /host/agent-sessions/:id/agent-messaging/watchdog/enable`, `POST /host/agent-sessions/:id/agent-messaging/watchdog/disable`, `POST /host/agent-sessions/:id/agent-messaging/watchdog/finish` |
 | Wrapper transport | `GET /host/agent-sessions/:id/watchdog/stream`, `POST /host/agent-sessions/:id/watchdog/activity` |
 
