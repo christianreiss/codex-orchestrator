@@ -156,6 +156,24 @@ describe.skipIf(!handle).each(engines)('$engine receiver connection health and f
     await expect(receiver.update(id, token, legacy, 'heartbeat', { claim_gate: { state: 'open', seconds: 0 } })).rejects.toMatchObject({ code: 'receiver_claim_gate_unsupported' });
     expect((await receiver.status(id, token)).receiver).not.toHaveProperty('claim_gate');
   });
+  it('lets a busy timing receiver claim Portal answers, and refuses one without timing', async () => {
+    const previous = receiverState(stored().receiver)!;
+    await owner.setting('agent_portal_enabled', '1');
+    try {
+      await receiver.update(id, token, previous.generation, 'stop', {});
+      const timed = randomUUID();
+      const input = { generation: timed, protocol, native_session_id: previous.native_session_id };
+      const registered = await receiver.register(id, token, { ...input, capabilities: { delivery_timing_v1: true } });
+      expect(registered.capabilities.portal_answer_immediate_v1).toBe(true);
+      expect(await receiver.claim(id, token, timed, 'portal', randomUUID(), true, true)).toEqual({ message: null });
+      await receiver.update(id, token, timed, 'stop', {});
+      const legacy = randomUUID();
+      expect((await receiver.register(id, token, { ...input, generation: legacy })).capabilities.portal_answer_immediate_v1).toBe(false);
+      await expect(receiver.claim(id, token, legacy, 'portal', randomUUID(), true, true)).rejects.toMatchObject({ code: 'delivery_timing_unsupported' });
+    } finally {
+      await owner.setting('agent_portal_enabled', '0');
+    }
+  });
   it('accepts a matching legacy receipt without changing any health or probe state', async () => {
     const session = stored();
     const s = structuredClone(receiverState(session.receiver)!);

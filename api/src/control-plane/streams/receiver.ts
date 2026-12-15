@@ -179,6 +179,8 @@ function response(runtime: OwnerRuntime, id: string) {
       peer_batch_v1: state.peer_batch_v1 === true,
       delivery_timing_v1: state.delivery_timing_v1 === true, claim_gate_v1: state.claim_gate_v1 === true,
       immediate_claim_notice_v1: state.immediate_claim_notice_v1 === true,
+      // A busy receiver may claim the Portal answer to its own question (`immediate_only`).
+      portal_answer_immediate_v1: state.delivery_timing_v1 === true,
     },
     binding_generation: session.bindingGeneration,
     identity,

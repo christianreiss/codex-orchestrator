@@ -59,6 +59,15 @@ retain the original work/result claim. Never manufacture a blocked/success resul
 or a new native session to open reception. Kimi reports `after_turn_only`.
 
 Additional updates remain queued rather than flooding a running turn.
+
+The operator's answer to the agent's own `agent_portal_ask` question takes the same
+path (cxx 1.0.1, server capability `portal_answer_immediate_v1`): a busy receiver
+claims the Portal source with `immediate_only`, the server offers only a queued
+`kind:"answer"` row, and the receiver accepts it and inserts it through the native
+immediate path. It uses the busy spell's one immediate slot and becomes the held
+Portal delivery, finished with `agent_receiver_reply` like any answer. A receiver
+that still holds another Portal delivery does not claim it, so the single Portal
+slot stays intact; the answer then arrives after that delivery and turn end.
 Immediate information leaves current work running. Keep its delivery pending until
 a substantive answer is needed or the natural turn end; call `agent_listen` then.
 A peer reply does not end the ongoing operator task.

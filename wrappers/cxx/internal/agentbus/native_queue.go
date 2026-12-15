@@ -422,6 +422,9 @@ func (q *nativeQueue) quotaLimitFailure() bool {
 	return q.lastQuotaLimit
 }
 
+// errNoActiveTurn: sendImmediate found no running turn and wrote nothing.
+var errNoActiveTurn = errors.New("immediate delivery requires a confirmed active native turn")
+
 // sendImmediate uses the native steering precondition documented by the installed
 // app-server schema. It never starts/cancels a turn and is never retried: a lost
 // reply is uncertain admission, not permission to replay.
@@ -434,7 +437,7 @@ func (q *nativeQueue) sendImmediate(id, content string) (string, error) {
 		return "", err
 	}
 	if turn == nil || turn.ID == "" || turn.Status != "inProgress" {
-		return "", errors.New("immediate delivery requires a confirmed active native turn")
+		return "", errNoActiveTurn
 	}
 	var out struct {
 		TurnID string `json:"turnId"`

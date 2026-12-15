@@ -35,6 +35,24 @@ func (r *autoReceiver) deliver(id, content string) error {
 	return r.output.send(map[string]any{"jsonrpc": "2.0", "method": "notifications/claude/channel", "params": map[string]any{"content": content, "meta": map[string]string{"message_id": id}}})
 }
 
+// deliverPortalAnswer inserts the Portal answer to the agent's own question,
+// claimed during a busy turn, through the native immediate path. It takes the
+// busy spell's one immediate slot. A turn that ended before the write gets the
+// answer the ordinary way, as it would have at the boundary.
+func (r *autoReceiver) deliverPortalAnswer(id, content string) error {
+	r.mu.Lock()
+	r.immediateUsed = true
+	r.mu.Unlock()
+	if r.nativeIdle() {
+		return r.deliver(id, content)
+	}
+	_, err := r.deliverImmediate(id, content)
+	if errors.Is(err, errNoActiveTurn) {
+		return r.deliver(id, content)
+	}
+	return err
+}
+
 func (r *autoReceiver) portalAccept(ctx context.Context, d map[string]any) error {
 	id := stringArg(d, "message_id")
 	body := map[string]any{"session_id": r.client.id, "lease_owner": stringArg(d, "lease_owner"), "outcome": "accepted", "upstream_id": id}

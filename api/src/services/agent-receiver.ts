@@ -3,7 +3,6 @@ import { registerOwnedReceiver, updateOwnedReceiver, statusOwnedReceiver, assert
 import type { Database } from '../db/client.js';
 import type { Env } from '../env.js';
 import type { Keyring } from '../security/keyring.js';
-import { ConflictError } from '../http/errors.js';
 import { createAgentMessagingService } from './agent-messaging.js';
 import { createAgentPortalService } from './agent-portal.js';
 import { wsPublisher } from '../ws/publisher.js';
@@ -50,8 +49,9 @@ export class AgentReceiverService {
   }
 
   async claim(id: string, token: string, generation: string, source: ReceiverSource, claimId: string, informationalOnly = false, immediateOnly = false) {
-    if(immediateOnly && source !== 'peer') throw new ConflictError('Immediate delivery is only available for peer information', 'delivery_timing_unsupported');
-    const owner=ownerRuntimeFor(this.db);assertOwnedReceiverClaim(owner,id,token,generation,source);if(source==='peer'){await this.messaging.notifyPresenceReturn(id);return{delivery:await this.messaging.claimForSession(id,token,claimId,generation,informationalOnly || immediateOnly,immediateOnly)};}return{message:await this.portal.claimMessage(id,token,claimId,undefined,generation)};
+    const owner=ownerRuntimeFor(this.db);assertOwnedReceiverClaim(owner,id,token,generation,source);if(source==='peer'){await this.messaging.notifyPresenceReturn(id);return{delivery:await this.messaging.claimForSession(id,token,claimId,generation,informationalOnly || immediateOnly,immediateOnly)};}
+    // A busy receiver takes from the Portal only the answer to its own question.
+    return{message:await this.portal.claimMessage(id,token,claimId,undefined,generation,immediateOnly)};
   }
 
   async retry(id: string) {
