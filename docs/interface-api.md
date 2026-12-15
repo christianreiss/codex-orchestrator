@@ -2847,7 +2847,10 @@ is rebound on an exact native-transcript resume. A fresh conversation always get
 address, even in the same host/user/engine/cwd. Picker/continue launches recover
 the old address only after native identity is reported; `/clear` or another native
 identity change switches mailboxes without carrying queued mail, subscriptions or
-aliases into the new conversation. Concurrent wrappers cannot bind the same native
+aliases into the new conversation. Work the old conversation had accepted is settled `ambiguous`
+(`native_session_changed`), except a reply or task result it had already given whose storage
+is still being retried: the host keeps sending that body with its original claim until the
+server stores or refuses it (cxx 1.0.0). Concurrent wrappers cannot bind the same native
 transcript. Dormant informational mail without native continuity becomes
 `dead` with `native_transcript_missing`; it cannot launch a replacement agent. A host resume (message, wake, daemon operation, reboot continuation) whose engine answers from another native session than the one it was asked to resume is refused the same way: the worker settles it `dead` with `native_transcript_missing` and never reports the other id as `upstream_session_id`, and a daemon operation fails without it (cxx 1.0.0). `POST /host/agent-sessions/{id}/heartbeat` carries adapter capability,
 receive readiness, upstream-session continuity, and a generation fence.

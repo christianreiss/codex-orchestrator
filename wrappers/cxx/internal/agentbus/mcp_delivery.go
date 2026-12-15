@@ -431,6 +431,11 @@ func (t *channelTracker) completeMatching(ctx context.Context, matches func(*cha
 func (t *channelTracker) completePending(ctx context.Context, messageID string, pending *channelPending) error {
 	pending.opMu.Lock()
 	defer pending.opMu.Unlock()
+	return t.completePendingHeld(ctx, messageID, pending)
+}
+
+// completePendingHeld is completePending for a caller that holds pending.opMu.
+func (t *channelTracker) completePendingHeld(ctx context.Context, messageID string, pending *channelPending) error {
 	if t.get(messageID) != pending {
 		return nil
 	}

@@ -26,6 +26,41 @@ func (t *channelTracker) settleAmbiguous(ctx context.Context, messageID string, 
 	}
 }
 
+// endForSessionChange ends a delivery whose native conversation was replaced
+// (/new, /clear, /resume). Without a stored body its outcome is unknown and it
+// is settled ambiguous. A reply or task result the model already gave, but the
+// server has not stored yet, is not lost to that: it is sent again, in the
+// background after a failure, until the server stores or refuses it; only
+// past trackerSettleFor, or once a refusal cleared the body, is the delivery
+// settled ambiguous. The caller holds pending.opMu.
+func (t *channelTracker) endForSessionChange(ctx context.Context, messageID string, pending *channelPending) {
+	const code = "native_session_changed"
+	stored := func() bool { return pending.reply() != nil || pending.completion() != nil }
+	if !stored() {
+		t.settleAmbiguous(ctx, messageID, pending, code)
+		return
+	}
+	err := t.completePendingHeld(ctx, messageID, pending)
+	if err == nil || t.get(messageID) != pending {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), trackerSettleFor)
+	go func() {
+		defer cancel()
+		retry := backoff.New(receiptRetryFirst, receiptRetryMax)
+		for stored() && waitContext(ctx, retry.Next(retryHint(err))) {
+			if err = t.completePending(ctx, messageID, pending); err == nil || t.get(messageID) != pending {
+				return
+			}
+		}
+		pending.opMu.Lock()
+		defer pending.opMu.Unlock()
+		if t.get(messageID) == pending {
+			t.settleAmbiguous(context.WithoutCancel(ctx), messageID, pending, code)
+		}
+	}()
+}
+
 // repeatReceipt sends a receipt again in the background after its first attempt
 // failed with err. It logs the receipt that finally could not be stored.
 func repeatReceipt(ctx context.Context, messageID, code string, err error, send func(context.Context) error) {

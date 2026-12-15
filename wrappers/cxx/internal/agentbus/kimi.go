@@ -404,7 +404,7 @@ func (r *autoReceiver) rebindKimiNative(ctx context.Context, nativeID string) er
 	r.tracker.mu.Unlock()
 	for id, p := range pending {
 		p.opMu.Lock()
-		r.tracker.settleAmbiguous(ctx, id, p, "native_session_changed")
+		r.tracker.endForSessionChange(ctx, id, p)
 		p.opMu.Unlock()
 	}
 	r.mu.Lock()
