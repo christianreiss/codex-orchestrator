@@ -53,6 +53,15 @@ describe("status-terms contract: C1", () => {
     assert.match(groups.account_now?.at_limit?.note ?? "", /no other usable account of the engine has room/);
     assert.match(rules.quota_colour ?? "", /At limit · back \{time\}/);
   });
+  it("warns on the board only for what waits for the signed-in operator", () => {
+    assert.equal(groups.board?.waiting_for_you?.tone, "warning");
+    assert.equal(groups.board?.waiting_for_you?.glyph, "warning");
+    assert.equal(groups.board?.questions_wait?.tone, "warning");
+    for (const key of ["waiting_for", "lapses", "over_limit"]) {
+      assert.equal(groups.board?.[key]?.glyph, null, `board.${key} carries a glyph`);
+      assert.equal(groups.board?.[key]?.tone, "muted", `board.${key} is not muted`);
+    }
+  });
   it("spells the quota windows once", () => {
     assert.deepEqual(Object.values(groups.quota_window ?? {}).map((term) => term.en), ["5-hour", "Weekly", "Monthly"]);
   });

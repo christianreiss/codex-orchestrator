@@ -136,6 +136,10 @@
     "path": "/admin/project-changelog"
   },
   {
+    "source": "src/routes/project-questions/+page.svelte",
+    "path": "/admin/project-questions"
+  },
+  {
     "source": "src/routes/projects/[slug]/documents/+page.svelte",
     "path": "/admin/projects/fleet-console/documents"
   },

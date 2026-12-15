@@ -68,6 +68,13 @@
       "at_limit": { "en": "At limit · back {time}", "de": "Am Limit · wieder ab {time}", "glyph": null, "tone": "muted", "note": "The provider refused a turn at the account's limit (usage code `cooldown_refused`); {time} is the local time the marker ends, with the day when it is not within 20 hours. It heads the row over a lagging reading, which keeps its figure and its age (95 % · read 2 days ago). It heals by itself at the reset, so muted; the warning tone only when no other usable account of the engine has room (the pool rule, C1)." },
       "usage_silent": { "en": "{host} reports no usage; readings may be behind", "de": "{host} meldet keine Nutzung; Werte können nachhinken", "glyph": null, "tone": "muted", "note": "Claude: a host whose session has run on the account for 2 hours with no usage report from the host since it started and no reading of the account in that time (`usageSilent`). Muted; the warning tone only while a running drain targets the account or no other usable account of the engine has headroom, when the pool's decisions lean on the stale reading." }
     },
+    "board": {
+      "waiting_for_you": { "en": "Waiting for you", "de": "Wartet auf dich", "glyph": "warning", "tone": "warning", "note": "A board card or question whose open question waits for the signed-in principal's answer: a call to action (C1). The Needs-you row, the Projects badge and the Board tab count the same questions." },
+      "questions_wait": { "en": "{count} questions wait for your answer", "de": "{count} Fragen warten auf deine Antwort", "glyph": "warning", "tone": "warning", "note": "The ninth Needs-you signal (coordinator decision N5, 2026-12-15), linking to the Questions page." },
+      "waiting_for": { "en": "Waiting for {who}", "de": "Wartet auf {who}", "glyph": null, "tone": "muted", "note": "Someone else's answer: neutral, never a count that warns." },
+      "lapses": { "en": "Lapses {time}", "de": "Läuft ab {time}", "glyph": null, "tone": "muted", "note": "A lease whose holder disconnected, or a console lease living on its timer. It resolves itself: muted words." },
+      "over_limit": { "en": "Over limit", "de": "Über dem Limit", "glyph": null, "tone": "muted", "note": "A lane past its WIP limit: an advisory the move records, never a refusal or a tone." }
+    },
     "check_result": {
       "passed": { "en": "Passed", "de": "Bestanden", "glyph": "tick", "tone": "success" },
       "warning": { "en": "Warning", "de": "Warnung", "glyph": "warning", "tone": "warning" },

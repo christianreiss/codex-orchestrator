@@ -31,7 +31,8 @@
 
   const qc = useQueryClient();
   let dialogOpen = $state(false);
-  let settingsOpen = $state(false);
+  // `?settings=1` (the board's switched-off state links here) opens the module settings once.
+  let settingsOpen = $state(page.url.searchParams.get("settings") === "1");
   let confirmOpen = $state(false);
   let projectToDelete = $state<ProjectSummary | null>(null);
   const filterState = new UrlFilters({ q: "", sort: "updated", archived: "" });

@@ -67,7 +67,8 @@
   // (D-16); notes and test results are read, never counted.
   const counts = $derived({ reports: project?.counts?.open_reports ?? undefined });
   const tab = $derived(page.url.pathname.split("/").at(-1) ?? "");
-  const offModule = $derived(tab === "board" ? "board" : tab === "slop" ? "slop" : tab === "changelog" ? "changelog" : null);
+  // The board says it is switched off in its own page state (it cannot be read then).
+  const offModule = $derived(tab === "slop" ? "slop" : tab === "changelog" ? "changelog" : null);
 </script>
 
 <PageShell {title} width="wide" description={blurb || (slug !== title ? slug : undefined)}>

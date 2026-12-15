@@ -78,6 +78,10 @@ describe.skipIf(!handle)('board dry-run parity', () => {
     inbox_mark_read: { actor: participantActor, code: 'validation_failed', input: { message_ids: [] } },
     inbox_record_handling: { actor: other.actor, code: 'not_found', input: { message_id: '00000000-0000-4000-8000-000000000000', expected_message_revision: 1, expected_handling_revision: 0, points: [] } },
     inbox_answer_decision: { actor: participantActor, code: 'not_found', input: { message_id: '00000000-0000-4000-8000-000000000000', point_id: 'p', answer: 'B', expected_message_revision: 1, expected_handling_revision: 1 } },
+    // P7 board settings
+    board_column_upsert: { actor: managerActor, code: 'validation_failed', input: { column: 'coding', kind: 'intake' } },
+    board_column_delete: { actor: managerActor, code: 'precondition_failed', input: { column: 'coding' } },
+    board_label_define: { actor: other.actor, code: 'forbidden', input: { kind: 'label', name: 'api' } },
   });
 
   const footprint = () => {

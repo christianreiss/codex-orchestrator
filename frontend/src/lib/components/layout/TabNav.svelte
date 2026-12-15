@@ -12,6 +12,10 @@
     label: string;
     icon?: Component;
     badge?: string | number;
+    /** A count that waits on the operator takes the warning pill; plain counts stay neutral (C1). */
+    badgeVariant?: "secondary" | "warning";
+    /** What the badge counts, for screen readers ("2 questions wait for your answer"). */
+    badgeLabel?: string;
     group?: string;
     /**
      * Base-inclusive path prefix that lights this tab, when it differs from
@@ -99,7 +103,8 @@
     {/if}
     {item.label}
     {#if item.badge !== undefined}
-      <Badge variant="secondary">{item.badge}</Badge>
+      <Badge variant={item.badgeVariant ?? "secondary"} aria-hidden={item.badgeLabel ? "true" : undefined}>{item.badge}</Badge>
+      {#if item.badgeLabel}<span class="sr-only">({item.badgeLabel})</span>{/if}
     {/if}
   </a>
 {/snippet}

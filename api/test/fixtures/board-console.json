@@ -1,0 +1,978 @@
+{
+  "description": "One synthetic project board as the console reads it: the answers of the board op routes for the e2e suite and the screenshot matrix (frontend/e2e/board-fixture.ts). api/test/integration/board/board-console-fixture.test.ts holds the board, search, card and member shapes to the real BoardService output, so a field added, renamed or dropped on either side fails a suite. The question and inbox shapes are the questions package's views (P4: questionView, questions_list with messages, inbox_get). The signed-in console user is admin:1; Vivien (agent) holds #2 and is disconnected, so the lease lapses; #3 waits for admin:1's answer; #4 waits for Kasimir and on #3. inbox_get.open_for_me is filled by board-fixture.ts with the first question (without messages, as the inbox answers).",
+  "board_get": {
+    "board": {
+      "id": "6f2c4f10-6b0f-4b7e-9a51-1c9f3a1e0a01",
+      "slug": "default",
+      "title": "Board",
+      "project_id": 1,
+      "revision": 3,
+      "created_at": "2026-12-10T09:00:00.000Z",
+      "updated_at": "2026-12-15T09:00:00.000Z"
+    },
+    "template": "free",
+    "preset": "software",
+    "capabilities": {
+      "template": "free",
+      "enforce_rules": false,
+      "leases": "fenced"
+    },
+    "columns": [
+      {
+        "id": "c0000000-0000-4000-8000-000000000001",
+        "key": "backlog",
+        "title": "Backlog",
+        "meaning": null,
+        "kind": "intake",
+        "position": 0,
+        "wip_limit": null,
+        "over_wip": false,
+        "allowed_roles": null,
+        "next": "planning",
+        "color": null,
+        "user_writable": true,
+        "template_locked": false,
+        "count": 1
+      },
+      {
+        "id": "c0000000-0000-4000-8000-000000000002",
+        "key": "planning",
+        "title": "Planning",
+        "meaning": null,
+        "kind": "work",
+        "position": 1,
+        "wip_limit": null,
+        "over_wip": false,
+        "allowed_roles": [
+          "plan"
+        ],
+        "next": "coding",
+        "color": null,
+        "user_writable": false,
+        "template_locked": false,
+        "count": 0
+      },
+      {
+        "id": "c0000000-0000-4000-8000-000000000003",
+        "key": "coding",
+        "title": "Coding",
+        "meaning": null,
+        "kind": "work",
+        "position": 2,
+        "wip_limit": 1,
+        "over_wip": true,
+        "allowed_roles": [
+          "code"
+        ],
+        "next": "review",
+        "color": null,
+        "user_writable": false,
+        "template_locked": false,
+        "count": 2
+      },
+      {
+        "id": "c0000000-0000-4000-8000-000000000004",
+        "key": "review",
+        "title": "Review",
+        "meaning": null,
+        "kind": "work",
+        "position": 3,
+        "wip_limit": null,
+        "over_wip": false,
+        "allowed_roles": [
+          "review"
+        ],
+        "next": "verifying",
+        "color": null,
+        "user_writable": false,
+        "template_locked": false,
+        "count": 1
+      },
+      {
+        "id": "c0000000-0000-4000-8000-000000000005",
+        "key": "verifying",
+        "title": "Verifying",
+        "meaning": null,
+        "kind": "work",
+        "position": 4,
+        "wip_limit": null,
+        "over_wip": false,
+        "allowed_roles": [
+          "verify"
+        ],
+        "next": "done",
+        "color": null,
+        "user_writable": false,
+        "template_locked": false,
+        "count": 0
+      },
+      {
+        "id": "c0000000-0000-4000-8000-000000000006",
+        "key": "done",
+        "title": "Done",
+        "meaning": null,
+        "kind": "terminal",
+        "position": 5,
+        "wip_limit": null,
+        "over_wip": false,
+        "allowed_roles": null,
+        "next": null,
+        "color": null,
+        "user_writable": false,
+        "template_locked": false,
+        "count": 1
+      },
+      {
+        "id": "c0000000-0000-4000-8000-000000000007",
+        "key": "blocked",
+        "title": "Blocked",
+        "meaning": null,
+        "kind": "blocked",
+        "position": 6,
+        "wip_limit": null,
+        "over_wip": false,
+        "allowed_roles": null,
+        "next": null,
+        "color": null,
+        "user_writable": false,
+        "template_locked": false,
+        "count": 0
+      }
+    ],
+    "derived_lanes": [
+      {
+        "key": "questions",
+        "title": "Questions",
+        "count": 2
+      }
+    ],
+    "labels": [
+      {
+        "kind": "label",
+        "name": "infra",
+        "color": null
+      },
+      {
+        "kind": "label",
+        "name": "security",
+        "color": null
+      }
+    ],
+    "settings": {
+      "lease_ttl_seconds": 900,
+      "disconnect_grace_seconds": 3600
+    },
+    "counts": {
+      "active": 5,
+      "archived": 1
+    },
+    "my": {
+      "leases": [],
+      "waiting_for_me": [
+        3
+      ]
+    }
+  },
+  "board_members_list": {
+    "members": [
+      {
+        "id": "admin:1",
+        "kind": "admin",
+        "name": "Console Operator",
+        "roles": [
+          "manage",
+          "participate"
+        ]
+      },
+      {
+        "id": "agent:7d3e9a50-2f61-4d8c-9a3b-0c1f5e7a2b11",
+        "kind": "agent",
+        "name": "Vivien",
+        "engine": "claude",
+        "host_id": 1,
+        "roles": [
+          "agent"
+        ]
+      },
+      {
+        "id": "agent:2b8f4c71-9e05-4a6d-8c2e-5d1a7f3b9c22",
+        "kind": "agent",
+        "name": "Kasimir",
+        "engine": "codex",
+        "host_id": 2,
+        "roles": [
+          "agent"
+        ]
+      }
+    ]
+  },
+  "board_cards_search": {
+    "cards": [
+      {
+        "id": "a0000000-0000-4000-8000-000000000003",
+        "number": 3,
+        "title": "Rotate the staging signing keys",
+        "column": "coding",
+        "column_title": "Coding",
+        "prio": "urgent",
+        "card_type": "improvement",
+        "labels": [
+          "security"
+        ],
+        "area": null,
+        "due_at": "2026-12-18T17:00:00.000Z",
+        "blocked_reason": null,
+        "position": 2048,
+        "revision": 4,
+        "cycle": 1,
+        "archived": false,
+        "updated_at": "2026-12-15T08:40:00.000Z",
+        "lease": null,
+        "asking": true,
+        "waiting_for": [
+          "admin:1"
+        ],
+        "waits_on": []
+      },
+      {
+        "id": "a0000000-0000-4000-8000-000000000004",
+        "number": 4,
+        "title": "Document the cutover runbook",
+        "column": "review",
+        "column_title": "Review",
+        "prio": "normal",
+        "card_type": null,
+        "labels": [],
+        "area": null,
+        "due_at": null,
+        "blocked_reason": null,
+        "position": 1024,
+        "revision": 2,
+        "cycle": 1,
+        "archived": false,
+        "updated_at": "2026-12-15T07:10:00.000Z",
+        "lease": null,
+        "asking": true,
+        "waiting_for": [
+          "agent:2b8f4c71-9e05-4a6d-8c2e-5d1a7f3b9c22"
+        ],
+        "waits_on": [
+          3
+        ]
+      },
+      {
+        "id": "a0000000-0000-4000-8000-000000000001",
+        "number": 1,
+        "title": "Refresh the runner image",
+        "column": "backlog",
+        "column_title": "Backlog",
+        "prio": "normal",
+        "card_type": "feature",
+        "labels": [],
+        "area": null,
+        "due_at": null,
+        "blocked_reason": null,
+        "position": 1024,
+        "revision": 1,
+        "cycle": 1,
+        "archived": false,
+        "updated_at": "2026-12-14T16:00:00.000Z",
+        "lease": null,
+        "asking": false,
+        "waiting_for": [],
+        "waits_on": []
+      },
+      {
+        "id": "a0000000-0000-4000-8000-000000000002",
+        "number": 2,
+        "title": "Capture the latency baseline",
+        "column": "coding",
+        "column_title": "Coding",
+        "prio": "normal",
+        "card_type": null,
+        "labels": [
+          "infra"
+        ],
+        "area": null,
+        "due_at": null,
+        "blocked_reason": null,
+        "position": 1024,
+        "revision": 3,
+        "cycle": 1,
+        "archived": false,
+        "updated_at": "2026-12-15T09:00:00.000Z",
+        "lease": {
+          "holder_id": "agent:7d3e9a50-2f61-4d8c-9a3b-0c1f5e7a2b11",
+          "channel": "mcp",
+          "role": "code",
+          "connection_bound": true,
+          "disconnected_at": "2026-12-15T09:30:00.000Z",
+          "expires_at": "2026-12-15T10:30:00.000Z"
+        },
+        "asking": false,
+        "waiting_for": [],
+        "waits_on": []
+      },
+      {
+        "id": "a0000000-0000-4000-8000-000000000005",
+        "number": 5,
+        "title": "Retire the old dashboard",
+        "column": "done",
+        "column_title": "Done",
+        "prio": "someday",
+        "card_type": null,
+        "labels": [],
+        "area": null,
+        "due_at": null,
+        "blocked_reason": null,
+        "position": 1024,
+        "revision": 5,
+        "cycle": 1,
+        "archived": false,
+        "updated_at": "2026-12-12T11:00:00.000Z",
+        "lease": null,
+        "asking": false,
+        "waiting_for": [],
+        "waits_on": []
+      }
+    ],
+    "next_cursor": null,
+    "total": 5
+  },
+  "card_detail": {
+    "id": "a0000000-0000-4000-8000-000000000003",
+    "number": 3,
+    "title": "Rotate the staging signing keys",
+    "column": "coding",
+    "column_title": "Coding",
+    "prio": "urgent",
+    "card_type": "improvement",
+    "labels": [
+      "security"
+    ],
+    "area": null,
+    "due_at": "2026-12-18T17:00:00.000Z",
+    "blocked_reason": null,
+    "position": 2048,
+    "revision": 4,
+    "cycle": 1,
+    "archived": false,
+    "updated_at": "2026-12-15T08:40:00.000Z",
+    "lease": null,
+    "asking": true,
+    "waiting_for": [
+      "admin:1"
+    ],
+    "waits_on": [],
+    "description": "The staging keys are 14 months old. Rotate them before the release freeze.",
+    "problem": null,
+    "goal": "New keys in staging; old keys revoked.",
+    "solution": null,
+    "solution_cycle": null,
+    "repro_steps": null,
+    "acceptance_criteria": null,
+    "affected_version": null,
+    "fixed_in": null,
+    "refs": [],
+    "manual_affected": "unknown",
+    "manual_topics": [],
+    "manual_note": null,
+    "lease_generation": 2,
+    "created_by": "agent:7d3e9a50-2f61-4d8c-9a3b-0c1f5e7a2b11",
+    "updated_by": "agent:7d3e9a50-2f61-4d8c-9a3b-0c1f5e7a2b11",
+    "created_at": "2026-12-12T10:00:00.000Z",
+    "entered_column_at": "2026-12-15T08:00:00.000Z",
+    "archived_at": null,
+    "archive_kind": null,
+    "archive_reason": null,
+    "depends_on": [],
+    "source": null,
+    "permissions": {
+      "editable_fields": [
+        "title",
+        "description",
+        "problem",
+        "goal",
+        "solution",
+        "repro_steps",
+        "acceptance_criteria",
+        "card_type",
+        "prio",
+        "area",
+        "affected_version",
+        "fixed_in",
+        "refs",
+        "manual_affected",
+        "manual_topics",
+        "manual_note"
+      ],
+      "can_manage_labels": true,
+      "can_reorder": true,
+      "can_add_verification": true,
+      "can_add_decision": true,
+      "can_comment": true,
+      "can_ask_question": true,
+      "can_add_test_note": false,
+      "can_claim": true
+    },
+    "lease_detail": null,
+    "allowed_actions": [
+      {
+        "to": "backlog",
+        "rule": "move",
+        "label": "Move",
+        "allowed": true,
+        "missing": [],
+        "advisories": [],
+        "params": [],
+        "reopens": false,
+        "correction": false
+      },
+      {
+        "to": "planning",
+        "rule": "move",
+        "label": "Move",
+        "allowed": true,
+        "missing": [],
+        "advisories": [],
+        "params": [],
+        "reopens": false,
+        "correction": false
+      },
+      {
+        "to": "review",
+        "rule": "move",
+        "label": "Move",
+        "allowed": true,
+        "missing": [],
+        "advisories": [],
+        "params": [],
+        "reopens": false,
+        "correction": false
+      },
+      {
+        "to": "verifying",
+        "rule": "move",
+        "label": "Move",
+        "allowed": true,
+        "missing": [],
+        "advisories": [],
+        "params": [],
+        "reopens": false,
+        "correction": false
+      },
+      {
+        "to": "done",
+        "rule": "move",
+        "label": "Move",
+        "allowed": true,
+        "missing": [],
+        "advisories": [],
+        "params": [],
+        "reopens": false,
+        "correction": false
+      },
+      {
+        "to": "blocked",
+        "rule": "move",
+        "label": "Move",
+        "allowed": true,
+        "missing": [],
+        "advisories": [],
+        "params": [],
+        "reopens": false,
+        "correction": false
+      },
+      {
+        "to": "archive",
+        "rule": "archive",
+        "label": "Archive",
+        "allowed": true,
+        "missing": [],
+        "advisories": [],
+        "params": [
+          {
+            "key": "reason",
+            "required": false,
+            "description": "Why the card leaves the board."
+          }
+        ],
+        "reopens": false,
+        "correction": false
+      }
+    ],
+    "evidence": [
+      {
+        "id": "e0000000-0000-4000-8000-000000000001",
+        "kind": "verification",
+        "cycle": 1,
+        "result": "passed",
+        "verification_kind": "automated",
+        "basis": null,
+        "version": null,
+        "checked_ref": "ci#4412",
+        "release_id": null,
+        "question_id": null,
+        "message_id": null,
+        "body_preview": "Key rotation dry run on staging-02: all services reload the new key.",
+        "body_length": 67,
+        "created_by": "agent:7d3e9a50-2f61-4d8c-9a3b-0c1f5e7a2b11",
+        "channel": "mcp",
+        "created_at": "2026-12-15T08:30:00.000Z",
+        "current": true
+      }
+    ],
+    "questions": [
+      {
+        "id": "q0000000-0000-4000-8000-000000000001",
+        "kind": "question",
+        "state": "open",
+        "author_id": "agent:7d3e9a50-2f61-4d8c-9a3b-0c1f5e7a2b11",
+        "answer_mode": "choice_or_text",
+        "outcome": null,
+        "created_at": "2026-12-15T08:40:00.000Z",
+        "recipients": [
+          {
+            "id": "admin:1",
+            "status": "pending",
+            "round": 1
+          }
+        ]
+      }
+    ],
+    "comments": {
+      "comments": [
+        {
+          "id": "m0000000-0000-4000-8000-000000000001",
+          "card_id": "a0000000-0000-4000-8000-000000000003",
+          "author_id": "agent:2b8f4c71-9e05-4a6d-8c2e-5d1a7f3b9c22",
+          "channel": "mcp",
+          "revision": 1,
+          "created_at": "2026-12-14T15:00:00.000Z",
+          "edited_at": null,
+          "body": "The payment sandbox pins the old key; rotate it last."
+        }
+      ],
+      "next_cursor": null
+    },
+    "history": {
+      "events": [
+        {
+          "id": 104,
+          "seq": 14,
+          "type": "card.moved",
+          "card_id": "a0000000-0000-4000-8000-000000000003",
+          "card_number": 3,
+          "card_revision": 4,
+          "actor_id": "agent:7d3e9a50-2f61-4d8c-9a3b-0c1f5e7a2b11",
+          "channel": "mcp",
+          "created_at": "2026-12-15T08:00:00.000Z",
+          "data": {
+            "from": "planning",
+            "to": "coding",
+            "rule": "move",
+            "channel": "mcp"
+          }
+        },
+        {
+          "id": 101,
+          "seq": 11,
+          "type": "card.created",
+          "card_id": "a0000000-0000-4000-8000-000000000003",
+          "card_number": 3,
+          "card_revision": 1,
+          "actor_id": "agent:7d3e9a50-2f61-4d8c-9a3b-0c1f5e7a2b11",
+          "channel": "mcp",
+          "created_at": "2026-12-12T10:00:00.000Z",
+          "data": {
+            "title": "Rotate the staging signing keys",
+            "channel": "mcp"
+          }
+        }
+      ],
+      "next_cursor": null
+    },
+    "original": {
+      "title": "Rotate the staging signing keys",
+      "description": "The staging keys are 14 months old. Rotate them before the release freeze.",
+      "number": 3
+    }
+  },
+  "questions_list": {
+    "questions": [
+      {
+        "id": "q0000000-0000-4000-8000-000000000001",
+        "project": "fleet-console",
+        "project_id": 1,
+        "board_id": "6f2c4f10-6b0f-4b7e-9a51-1c9f3a1e0a01",
+        "card_id": "a0000000-0000-4000-8000-000000000003",
+        "card_number": 3,
+        "subject": {
+          "kind": "card",
+          "id": "a0000000-0000-4000-8000-000000000003"
+        },
+        "kind": "question",
+        "answer_mode": "choice_or_text",
+        "choices": [
+          {
+            "id": "now",
+            "label": "Rotate now"
+          },
+          {
+            "id": "monday",
+            "label": "Wait for Monday"
+          }
+        ],
+        "recommended": {
+          "choice_id": "now",
+          "reason": "Nothing in staging depends on the old key after the sandbox."
+        },
+        "batch": null,
+        "state": "open",
+        "blocking": true,
+        "waiting_for": [
+          "admin:1"
+        ],
+        "outcome": null,
+        "author_id": "agent:7d3e9a50-2f61-4d8c-9a3b-0c1f5e7a2b11",
+        "via": "mcp",
+        "revision": 1,
+        "created_at": "2026-12-15T08:40:00.000Z",
+        "updated_at": "2026-12-15T08:40:00.000Z",
+        "closed_at": null,
+        "closed_by_id": null,
+        "body_preview": "Rotating the staging keys restarts the payment sandbox for about two minutes. Rotate now, or wait for the Monday window?",
+        "recipients": [
+          {
+            "id": "admin:1",
+            "status": "pending",
+            "round": 1,
+            "requested_at": "2026-12-15T08:40:00.000Z",
+            "answered_at": null,
+            "answer_message_id": null,
+            "answered_via": null,
+            "closed_at": null
+          }
+        ],
+        "pending_ids": [
+          "admin:1"
+        ],
+        "all_answered": false,
+        "open_decision_points": [],
+        "me": {
+          "is_author": false,
+          "is_recipient": true,
+          "my_status": "pending",
+          "can_answer": true,
+          "can_reply": false,
+          "can_close": false,
+          "can_follow_up": false,
+          "can_decide": false
+        },
+        "messages": [
+          {
+            "id": "n0000000-0000-4000-8000-000000000001",
+            "kind": "question",
+            "author_id": "agent:7d3e9a50-2f61-4d8c-9a3b-0c1f5e7a2b11",
+            "via": "mcp",
+            "body": "Rotating the staging keys restarts the payment sandbox for about two minutes. Rotate now, or wait for the Monday window?",
+            "choice_id": null,
+            "target_ids": [
+              "admin:1"
+            ],
+            "revision": 1,
+            "created_at": "2026-12-15T08:40:00.000Z",
+            "edited_at": null,
+            "unread_for_me": false,
+            "handling": null
+          }
+        ]
+      },
+      {
+        "id": "q0000000-0000-4000-8000-000000000002",
+        "project": "fleet-console",
+        "project_id": 1,
+        "board_id": "6f2c4f10-6b0f-4b7e-9a51-1c9f3a1e0a01",
+        "card_id": "a0000000-0000-4000-8000-000000000004",
+        "card_number": 4,
+        "subject": {
+          "kind": "card",
+          "id": "a0000000-0000-4000-8000-000000000004"
+        },
+        "kind": "question",
+        "answer_mode": "text",
+        "choices": [],
+        "recommended": null,
+        "batch": null,
+        "state": "open",
+        "blocking": true,
+        "waiting_for": [
+          "agent:2b8f4c71-9e05-4a6d-8c2e-5d1a7f3b9c22"
+        ],
+        "outcome": null,
+        "author_id": "admin:1",
+        "via": "console",
+        "revision": 2,
+        "created_at": "2026-12-14T17:00:00.000Z",
+        "updated_at": "2026-12-15T07:10:00.000Z",
+        "closed_at": null,
+        "closed_by_id": null,
+        "body_preview": "Does the runbook cover rolling back the DNS change?",
+        "recipients": [
+          {
+            "id": "agent:7d3e9a50-2f61-4d8c-9a3b-0c1f5e7a2b11",
+            "status": "answered",
+            "round": 1,
+            "requested_at": "2026-12-14T17:00:00.000Z",
+            "answered_at": "2026-12-15T07:10:00.000Z",
+            "answer_message_id": "n0000000-0000-4000-8000-000000000012",
+            "answered_via": "mcp",
+            "closed_at": null
+          },
+          {
+            "id": "agent:2b8f4c71-9e05-4a6d-8c2e-5d1a7f3b9c22",
+            "status": "pending",
+            "round": 1,
+            "requested_at": "2026-12-14T17:00:00.000Z",
+            "answered_at": null,
+            "answer_message_id": null,
+            "answered_via": null,
+            "closed_at": null
+          }
+        ],
+        "pending_ids": [
+          "agent:2b8f4c71-9e05-4a6d-8c2e-5d1a7f3b9c22"
+        ],
+        "all_answered": false,
+        "open_decision_points": [],
+        "me": {
+          "is_author": true,
+          "is_recipient": false,
+          "my_status": null,
+          "can_answer": false,
+          "can_reply": false,
+          "can_close": true,
+          "can_follow_up": true,
+          "can_decide": true
+        },
+        "messages": [
+          {
+            "id": "n0000000-0000-4000-8000-000000000011",
+            "kind": "question",
+            "author_id": "admin:1",
+            "via": "console",
+            "body": "Does the runbook cover rolling back the DNS change?",
+            "choice_id": null,
+            "target_ids": [
+              "agent:7d3e9a50-2f61-4d8c-9a3b-0c1f5e7a2b11",
+              "agent:2b8f4c71-9e05-4a6d-8c2e-5d1a7f3b9c22"
+            ],
+            "revision": 1,
+            "created_at": "2026-12-14T17:00:00.000Z",
+            "edited_at": null,
+            "unread_for_me": false,
+            "handling": null
+          },
+          {
+            "id": "n0000000-0000-4000-8000-000000000012",
+            "kind": "answer",
+            "author_id": "agent:7d3e9a50-2f61-4d8c-9a3b-0c1f5e7a2b11",
+            "via": "mcp",
+            "body": "Yes, section 4. The TTL drops to 60 s a day ahead, so a rollback takes effect within a minute.",
+            "choice_id": null,
+            "target_ids": [],
+            "revision": 1,
+            "created_at": "2026-12-15T07:10:00.000Z",
+            "edited_at": null,
+            "unread_for_me": true,
+            "handling": {
+              "revision": 1,
+              "points": [
+                {
+                  "id": "p1",
+                  "status": "resolved",
+                  "summary": "Rollback is covered in section 4."
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "next_cursor": null
+  },
+  "inbox_get": {
+    "counts": {
+      "open_for_me": 1,
+      "decisions_for_me": 0,
+      "waiting_for_you": 1,
+      "new_answers": 1
+    },
+    "open_for_me": [],
+    "decisions_for_me": [],
+    "new_answers": [
+      {
+        "card": {
+          "id": "a0000000-0000-4000-8000-000000000004",
+          "number": 4,
+          "title": "Document the cutover runbook",
+          "column": "review",
+          "archived": false
+        },
+        "question": {
+          "id": "q0000000-0000-4000-8000-000000000002",
+          "project": "fleet-console",
+          "project_id": 1,
+          "board_id": "6f2c4f10-6b0f-4b7e-9a51-1c9f3a1e0a01",
+          "card_id": "a0000000-0000-4000-8000-000000000004",
+          "card_number": 4,
+          "subject": {
+            "kind": "card",
+            "id": "a0000000-0000-4000-8000-000000000004"
+          },
+          "kind": "question",
+          "answer_mode": "text",
+          "choices": [],
+          "recommended": null,
+          "batch": null,
+          "state": "open",
+          "blocking": true,
+          "waiting_for": [
+            "agent:2b8f4c71-9e05-4a6d-8c2e-5d1a7f3b9c22"
+          ],
+          "outcome": null,
+          "author_id": "admin:1",
+          "via": "console",
+          "revision": 2,
+          "created_at": "2026-12-14T17:00:00.000Z",
+          "updated_at": "2026-12-15T07:10:00.000Z",
+          "closed_at": null,
+          "closed_by_id": null,
+          "body_preview": "Does the runbook cover rolling back the DNS change?",
+          "recipients": [
+            {
+              "id": "agent:7d3e9a50-2f61-4d8c-9a3b-0c1f5e7a2b11",
+              "status": "answered",
+              "round": 1,
+              "requested_at": "2026-12-14T17:00:00.000Z",
+              "answered_at": "2026-12-15T07:10:00.000Z",
+              "answer_message_id": "n0000000-0000-4000-8000-000000000012",
+              "answered_via": "mcp",
+              "closed_at": null
+            },
+            {
+              "id": "agent:2b8f4c71-9e05-4a6d-8c2e-5d1a7f3b9c22",
+              "status": "pending",
+              "round": 1,
+              "requested_at": "2026-12-14T17:00:00.000Z",
+              "answered_at": null,
+              "answer_message_id": null,
+              "answered_via": null,
+              "closed_at": null
+            }
+          ],
+          "pending_ids": [
+            "agent:2b8f4c71-9e05-4a6d-8c2e-5d1a7f3b9c22"
+          ],
+          "all_answered": false,
+          "open_decision_points": [],
+          "me": {
+            "is_author": true,
+            "is_recipient": false,
+            "my_status": null,
+            "can_answer": false,
+            "can_reply": false,
+            "can_close": true,
+            "can_follow_up": true,
+            "can_decide": true
+          }
+        },
+        "unread_message_ids": [
+          "n0000000-0000-4000-8000-000000000012"
+        ],
+        "unread_message_revisions": {
+          "n0000000-0000-4000-8000-000000000012": 1
+        }
+      }
+    ],
+    "asked_by_me": [
+      {
+        "card": {
+          "id": "a0000000-0000-4000-8000-000000000004",
+          "number": 4,
+          "title": "Document the cutover runbook",
+          "column": "review",
+          "archived": false
+        },
+        "question": {
+          "id": "q0000000-0000-4000-8000-000000000002",
+          "project": "fleet-console",
+          "project_id": 1,
+          "board_id": "6f2c4f10-6b0f-4b7e-9a51-1c9f3a1e0a01",
+          "card_id": "a0000000-0000-4000-8000-000000000004",
+          "card_number": 4,
+          "subject": {
+            "kind": "card",
+            "id": "a0000000-0000-4000-8000-000000000004"
+          },
+          "kind": "question",
+          "answer_mode": "text",
+          "choices": [],
+          "recommended": null,
+          "batch": null,
+          "state": "open",
+          "blocking": true,
+          "waiting_for": [
+            "agent:2b8f4c71-9e05-4a6d-8c2e-5d1a7f3b9c22"
+          ],
+          "outcome": null,
+          "author_id": "admin:1",
+          "via": "console",
+          "revision": 2,
+          "created_at": "2026-12-14T17:00:00.000Z",
+          "updated_at": "2026-12-15T07:10:00.000Z",
+          "closed_at": null,
+          "closed_by_id": null,
+          "body_preview": "Does the runbook cover rolling back the DNS change?",
+          "recipients": [
+            {
+              "id": "agent:7d3e9a50-2f61-4d8c-9a3b-0c1f5e7a2b11",
+              "status": "answered",
+              "round": 1,
+              "requested_at": "2026-12-14T17:00:00.000Z",
+              "answered_at": "2026-12-15T07:10:00.000Z",
+              "answer_message_id": "n0000000-0000-4000-8000-000000000012",
+              "answered_via": "mcp",
+              "closed_at": null
+            },
+            {
+              "id": "agent:2b8f4c71-9e05-4a6d-8c2e-5d1a7f3b9c22",
+              "status": "pending",
+              "round": 1,
+              "requested_at": "2026-12-14T17:00:00.000Z",
+              "answered_at": null,
+              "answer_message_id": null,
+              "answered_via": null,
+              "closed_at": null
+            }
+          ],
+          "pending_ids": [
+            "agent:2b8f4c71-9e05-4a6d-8c2e-5d1a7f3b9c22"
+          ],
+          "all_answered": false,
+          "open_decision_points": [],
+          "me": {
+            "is_author": true,
+            "is_recipient": false,
+            "my_status": null,
+            "can_answer": false,
+            "can_reply": false,
+            "can_close": true,
+            "can_follow_up": true,
+            "can_decide": true
+          }
+        }
+      }
+    ]
+  }
+}

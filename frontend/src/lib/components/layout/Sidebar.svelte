@@ -13,6 +13,7 @@
   import BrandMark from "#lib/components/brand/BrandMark.svelte";
   import InsecureApprovalsNavAlert from "./InsecureApprovalsNavAlert.svelte";
   import AgentsNavBadge from "./AgentsNavBadge.svelte";
+  import ProjectsNavBadge from "./ProjectsNavBadge.svelte";
   import { fleetDisabledTitle, useFleetEngines } from "#lib/engines/fleet-engines.ts";
   import { engineLabel } from "#lib/constants/engines.ts";
   import * as Tooltip from "#lib/components/ui/tooltip/index.ts";
@@ -111,7 +112,7 @@
                 >
                   <Icon class="h-4 w-4 shrink-0" aria-hidden="true" />
                   <span class="min-w-0 break-words md:max-lg:sr-only">{hub.label}</span>
-                  {#if hub.id === "agents"}<AgentsNavBadge />{/if}
+                  {#if hub.id === "agents"}<AgentsNavBadge />{:else if hub.id === "projects"}<ProjectsNavBadge />{/if}
                 </a>{/snippet}
                 </Tooltip.Trigger>
                 <Tooltip.Content side="right" class="max-w-64 lg:hidden">{hub.label} · {hub.description}</Tooltip.Content>

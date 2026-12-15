@@ -14,6 +14,10 @@ import { listConsoleAccounts } from '../accounts/index.js';
 import { withSleepingLiveness } from '../../../services/companion/remote.js';
 import { countNeedsFreshStart } from '../../../services/agent-messaging/fresh-start-queue.js';
 import { SchedulesService } from '../../../services/schedules.js';
+import { SettingsService } from '../../../services/settings.js';
+import { ownerRuntimeFor } from '../../../control-plane/state/runtime.js';
+import { needsYouQuestionCount } from '../../../services/board/questions/inbox.js';
+import { PROJECT_BOARD_ENABLED_FLAG } from '../../../services/board/module.js';
 import {
   accountsSignal,
   approvalsSignal,
@@ -78,6 +82,12 @@ export function createStartersReader(ctx: RouteContext, log: FastifyRequest['log
       // Only for an operator who may release them (D-12), as on the Overview.
       freshStarts: await read(can('agent_messaging.read') && can('agent_messaging.manage'), async () => countNeedsFreshStart(ctx.db)),
       wakes: await read(can('agent_messaging.read') && can('agent_messaging.manage'), async () => (await new SchedulesService(ctx.db, ctx.keyring).list({ limit: 1 })).needs_operator),
+      // Board questions and decision points waiting for this operator (N5), as the Overview reads them;
+      // hidden while the board is switched off.
+      questions: await read(can('projects.read') && can('projects.participate'), async () => {
+        if (!(await new SettingsService(ctx.db).getFlag(PROJECT_BOARD_ENABLED_FLAG, false))) return null;
+        return needsYouQuestionCount(ownerRuntimeFor(ctx.db).state.snapshot(), input.userId);
+      }),
       // A starter is a call to action: only for what this operator may act on (D-8).
       act: Object.fromEntries((Object.keys(NEEDS_YOU_ACTION) as NeedsYouId[]).map((id) => [id, can(NEEDS_YOU_ACTION[id])])),
     };

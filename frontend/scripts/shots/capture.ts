@@ -86,11 +86,15 @@ function plan(): Shot[] {
 /* ---------- answers ---------- */
 
 type Fixture = (pathname: string) => Record<string, unknown>;
+type BoardFixture = (pathname: string, body: unknown, data?: undefined, options?: { inbox?: "full" | "empty" }) => Record<string, unknown> | undefined;
+/** The project board's op routes (POST reads), answered from the shared board fixture with its full inbox. */
+let boardOps: BoardFixture = () => undefined;
 
 async function loadE2eFixture(): Promise<Fixture> {
   // The e2e fixtures import without file extensions, so they go through Vite's module loader.
   const vite = await createServer({ root: FRONTEND, configFile: false, logLevel: "error", appType: "custom", server: { middlewareMode: true }, optimizeDeps: { noDiscovery: true } });
   const module = (await vite.ssrLoadModule("/e2e/admin-fixtures.ts")) as { fixture: Fixture };
+  boardOps = ((await vite.ssrLoadModule("/e2e/board-fixture.ts")) as { boardFixture: BoardFixture }).boardFixture;
   return module.fixture;
 }
 
@@ -132,6 +136,12 @@ async function capture(context: BrowserContext, origin: string, e2e: Fixture, sh
       let reply: Reply | typeof HOLD | undefined;
       if (shot.signedOut && url.pathname === "/admin/auth/status") reply = unauthenticated;
       reply ??= shot.variant.respond?.(url.pathname, method, url.searchParams, base);
+      if (!reply && url.pathname.startsWith("/admin/board/op/")) {
+        let input: unknown;
+        try { input = request.postDataJSON(); } catch { input = undefined; }
+        const answer = boardOps(url.pathname, input, undefined, { inbox: "full" });
+        if (answer) reply = { body: answer };
+      }
       if (reply === HOLD) {
         await new Promise<void>((done) => page.once("close", () => done()));
         return route.abort().catch(() => {});

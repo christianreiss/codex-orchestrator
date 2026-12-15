@@ -12,6 +12,7 @@
   import * as Sheet from "#lib/components/ui/sheet/index.ts";
   import InsecureApprovalsNavAlert from "./InsecureApprovalsNavAlert.svelte";
   import AgentsNavBadge from "./AgentsNavBadge.svelte";
+  import ProjectsNavBadge from "./ProjectsNavBadge.svelte";
   import { insecureApprovalsPendingQuery } from "#lib/api/overview.ts";
   import { actionableRequests } from "#lib/components/hosts/access-requests.ts";
   import Menu from "@lucide/svelte/icons/menu";
@@ -54,7 +55,7 @@
       {@const active = isActive(item, path)}
       <li>
         <a href={resolve(item.route.slice(1))} class={cn("relative flex h-full min-w-0 flex-col items-center justify-center gap-1 rounded-md text-caption transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring", active ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground")} aria-current={active ? "page" : undefined}>
-          <Icon class="h-[20px] w-[20px] shrink-0" /> <span class="max-w-full truncate @max-[19.5rem]:sr-only">{item.label}</span>{#if item.id === "agents"}<AgentsNavBadge variant="tab" />{/if}
+          <Icon class="h-[20px] w-[20px] shrink-0" /> <span class="max-w-full truncate @max-[19.5rem]:sr-only">{item.label}</span>{#if item.id === "agents"}<AgentsNavBadge variant="tab" />{:else if item.id === "projects"}<ProjectsNavBadge variant="tab" />{/if}
         </a>
       </li>
     {/each}

@@ -70,6 +70,11 @@ class FakeQueryClient {
   isFetching(filters: { queryKey: QueryKey }): number {
     return this.fetching.has(JSON.stringify(filters.queryKey)) ? 1 : 0;
   }
+
+  data = new Map<string, unknown>();
+  setQueryData(key: QueryKey, update: (previous: unknown) => unknown): void {
+    this.data.set(JSON.stringify(key), update(this.data.get(JSON.stringify(key))));
+  }
 }
 
 let qc: FakeQueryClient;
@@ -230,7 +235,6 @@ describe("project-scoped events", () => {
 
   it("adds only the project key for whole-project events", () => {
     for (const type of [
-      "project.changed",
       "project.updated",
       "project.created",
       "project.deleted",
@@ -239,6 +243,10 @@ describe("project-scoped events", () => {
       emit(type, { slug: "acme" });
       assert.deepEqual(qc.keys, [["projects"], ["project", "acme"], ["projects"]], type);
     }
+    // project.changed also carries the board tables, so it refreshes the board and the questions inbox.
+    qc.keys = [];
+    emit("project.changed", { slug: "acme" });
+    assert.deepEqual(qc.keys, [["projects"], ["board"], ["board-inbox"], ["project", "acme"], ["projects"]]);
   });
 
   it("resolves the slug from slug, project or project_slug", () => {
@@ -365,4 +373,14 @@ it("keeps ordinary session and host observations scoped to their views", () => {
     const keys=ownerStateInvalidations({tables:[table]});
     assert.ok(keys.length>0);assert.ok(keys.every(key=>key.length>0),`${table} invalidated all queries`);
   }
+});
+
+describe("board import progress", () => {
+  it("folds board.import.progress into the live steps of the run and invalidates nothing", () => {
+    events.set({ type: "board.import.progress", payload: { run_id: "r1", trigger: "console", dry_run: false, step: "started", total: 1 } } as WsEvent);
+    events.set({ type: "board.import.progress", payload: { run_id: "r1", step: "imported", index: 1, project: { id: 1, slug: "alpha" }, counts: { cards_created: 2, conflicts: 0 } } } as WsEvent);
+    const run = qc.data.get(JSON.stringify(["board-import-progress"])) as { steps: Record<string, { state: string; detail: string }> };
+    assert.deepEqual(run.steps.alpha, { id: "alpha", label: "Import alpha", state: "done", detail: "created 2 cards" });
+    assert.deepEqual(qc.keys, []);
+  });
 });

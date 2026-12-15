@@ -1,5 +1,5 @@
 {
-  "description": "One set of raw response rows and the Needs-you rows both the Overview (frontend needs-you-signals.ts + needs-you.ts) and Chatty's starters (api services/chatty/needs-you.ts) must derive from them. Grok is switched off fleet-wide. Accounts: only a login that needs attention is listed (claude 4 rejected, kimi 5 failed); kimi 7 is being removed, so its rejected login is no task; the row opens the first listed engine's tab in Accounts tab order (claude before kimi); codex 1 at 90 % and claude 3 at 85 % are near quota and deliberately not listed. Banked resets: claude accounts 3 and 4 hold four resets ending within 10 days (two in 1 d 20 h, one in 2 d 23 h and one in 8 d 20 h); the grant in 1 d 20 h holds two resets advised for now, counted as 2 resets, not 1 grant; the one ending in March is too far off and Grok's is ignored. Off-schedule resets (codex accounts 1 and 2, grok) are never listed: they are news, not an action (owner decision 2026-12-04). Open access is never listed either: it closes by itself (operator decision C1, 2026-12-14).",
+  "description": "One set of raw response rows and the Needs-you rows both the Overview (frontend needs-you-signals.ts + needs-you.ts) and Chatty's starters (api services/chatty/needs-you.ts) must derive from them. Grok is switched off fleet-wide. Accounts: only a login that needs attention is listed (claude 4 rejected, kimi 5 failed); kimi 7 is being removed, so its rejected login is no task; the row opens the first listed engine's tab in Accounts tab order (claude before kimi); codex 1 at 90 % and claude 3 at 85 % are near quota and deliberately not listed. Banked resets: claude accounts 3 and 4 hold four resets ending within 10 days (two in 1 d 20 h, one in 2 d 23 h and one in 8 d 20 h); the grant in 1 d 20 h holds two resets advised for now, counted as 2 resets, not 1 grant; the one ending in March is too far off and Grok's is ignored. Off-schedule resets (codex accounts 1 and 2, grok) are never listed: they are news, not an action (owner decision 2026-12-04). Open access is never listed either: it closes by itself (operator decision C1, 2026-12-14). Board questions: 3 questions and decision points wait for this operator's answer (the board inbox's counts.waiting_for_you); they are listed right after the agents and link to the Questions page (coordinator decision N5, 2026-12-15).",
   "now": "2026-11-29T14:00:00.000Z",
   "enabled_engines": ["codex", "claude", "kimi"],
   "can_login": true,
@@ -16,6 +16,7 @@
   "stops": 1,
   "fresh_starts": 2,
   "wakes": 1,
+  "questions": 3,
   "agents": {
     "description": "Counted: listed (liveness live and not read-only, or sleeping) with needs_operator set, and a question only while it can be answered now (operator decision D-13): sleeping wakes on it, a ready receiver (relay_ready) takes it, a busy agent whose receiver holds messages takes a typed answer unless the question is buttons-only. Not counted: a10 (busy, buttons-only) and a12 (paused: no receiver holds messages); a13's blocker counts although it is paused. No presence fallback, no derivation from pending_prompt, notices or attention.",
     "sessions": [
@@ -51,12 +52,13 @@
     { "id": 7, "engine": "kimi", "state": "removing", "verification_state": "failed", "login_health": "rejected", "usage": { "short_used_percent": null, "weekly_used_percent": null }, "pool": { "usable": false, "score": null }, "drain": null, "quota_policy": { "unlimited": false } }
   ],
   "without_action": {
-    "description": "Operator decision D-8: the same signals for a role that may read but not act on access requests, agents and the credential check (NEEDS_YOU_ACTION). Those become neutral notices in words, without tone, glyph or count; the other rows stay. Chatty offers no starter for a notice.",
-    "act": { "approvals": false, "agents": false, "runner": false },
+    "description": "Operator decision D-8: the same signals for a role that may read but not act on access requests, agents, project questions and the credential check (NEEDS_YOU_ACTION). Those become neutral notices in words, without tone, glyph or count; the other rows stay. Chatty offers no starter for a notice.",
+    "act": { "approvals": false, "agents": false, "questions": false, "runner": false },
     "rows": ["freshStarts", "accounts", "resets", "stops", "wakes"],
     "notices": [
       { "id": "approvals", "text": "2 hosts are asking an operator for access", "href": "/hosts?insecure=1" },
       { "id": "agents", "text": "6 agents are waiting for an operator", "href": "/agents" },
+      { "id": "questions", "text": "3 questions wait for an operator's answer", "href": "/project-questions" },
       { "id": "runner", "text": "The credential check cannot run until an operator fixes it", "href": "/dashboard#runner" }
     ]
   },
@@ -69,6 +71,7 @@
     "rows": [
       { "id": "approvals", "count": 2, "tone": "warning", "href": "/hosts?insecure=1", "text": "2 hosts are asking for access" },
       { "id": "agents", "count": 6, "tone": "warning", "href": "/agents", "text": "6 agents need you" },
+      { "id": "questions", "count": 3, "tone": "warning", "href": "/project-questions", "text": "3 questions wait for your answer" },
       { "id": "freshStarts", "count": 2, "tone": "warning", "href": "/agent-messaging?view=deliveries&needs=fresh_start", "text": "2 work items wait for a fresh-start approval" },
       { "id": "runner", "count": 1, "tone": "danger", "href": "/dashboard#runner", "text": "The credential check cannot run: new credentials cannot be stored" },
       { "id": "accounts", "count": 2, "tone": "danger", "href": "/accounts?engine=claude", "text": "2 account sign-ins need attention" },

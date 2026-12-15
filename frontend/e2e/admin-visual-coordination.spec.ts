@@ -70,22 +70,18 @@ for (const width of [320, 1440]) {
     await page.getByRole("button", { name: "Groups", exact: true }).click();
   });
 
-  test(`board claim and due date keep their label at ${width}px`, async ({ page }) => {
+  test(`board holder and due date keep their label at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
-    await installFixtures(page, (path) => {
-      if (path !== "/admin/projects/fleet-console/board") return undefined;
-      const board = structuredClone(fixture(path));
-      const columns = board.columns as { cards: Record<string, unknown>[] }[];
-      columns[1].cards[0].due_at = "2099-01-01T00:00:00Z";
-      return board;
-    });
-    await page.goto("/admin/projects/fleet-console/board");
-    const card = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Capture baseline", exact: true }) });
-    await card.scrollIntoViewIfNeeded();
-    // Claims have no expiry: the badge names the role and the holder, and whether it is connected.
-    await expect(card.getByText(/^code · ada on crane\.example/)).toBeVisible();
+    await installFixtures(page);
+    // The board view, also on a phone, so the tiles are measured rather than the list.
+    await page.goto("/admin/projects/fleet-console/board?view=board&lane=coding");
+    const held = page.locator('[data-lane="coding"] [data-card="2"]');
+    await held.scrollIntoViewIfNeeded();
+    // A lease names its holder and role; a disconnected holder's lease says when it lapses, in plain words.
+    await expect(held.getByText(/^Vivien · code · Lapses /)).toBeVisible();
 
-    const due = card.getByText(/^due /);
+    await page.goto("/admin/projects/fleet-console/board?view=board&lane=questions");
+    const due = page.locator('[data-lane="questions"] [data-card="3"]').getByText(/^Due /);
     const dueSpacing = await due.evaluate((element) => {
       const label = document.createRange();
       label.setStart(element.firstChild!, 0);
