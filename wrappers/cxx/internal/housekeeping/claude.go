@@ -545,7 +545,9 @@ func recoverAside(ctx context.Context, root string, r *Result) error {
 
 // RestoreAside ends an interrupted Claude run without the server: sessions
 // still set aside move back. It is for callers after which no housekeeping
-// run follows (uninstall, housekeeping switched off).
+// run follows (uninstall, housekeeping switched off), and for a resume that
+// finds its session set aside by a run that died (HoldClaudeResume). It
+// fails while a run holds pins.lock.
 func RestoreAside(ctx context.Context, root string) error {
 	if _, err := os.Lstat(asidePath(root)); os.IsNotExist(err) {
 		return nil

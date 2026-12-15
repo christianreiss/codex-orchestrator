@@ -39,7 +39,8 @@ func resumeLockPath(root, id string) string {
 
 // HoldClaudeResume takes the fence of every session the Claude arguments
 // resume (--resume, -r, --session-id), waiting while a run deletes one, and
-// then waits while one of them is set aside by a housekeeping run; both waits
+// then waits while one of them is set aside by a housekeeping run (a run
+// that died is undone at once, RestoreAside); both waits
 // together end at resumeWaitLimit or with ctx. --continue names no session
 // and is not fenced. The returned release ends the hold; call it
 // when the native process has ended. A launch that names no session returns
@@ -95,6 +96,13 @@ fences:
 		}
 	}
 	for setAside(root, ids) && time.Now().Before(deadline) {
+		// A run holds pins.lock for its whole life. A record without that
+		// holder was left by a run that died, and only the next maintenance
+		// tick would move its sessions back: do that now. While a run lives
+		// this fails at once and the launch keeps waiting.
+		if RestoreAside(ctx, root) == nil {
+			continue
+		}
 		if err := pause(ctx, min(200*time.Millisecond, time.Until(deadline))); err != nil {
 			release()
 			return func() {}, err
