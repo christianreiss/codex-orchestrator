@@ -153,6 +153,16 @@ describe("fleet tier", () => {
     const pools = enginePools([
       account(1, "codex"), account(2, "claude", {}, { state: "paused" }), account(3, "claude", {}, { refresh_state: "login_required", login_health: "rejected" }),
     ]);
-    assert.deepEqual(overview.accountCounts(pools), { total: 3, usable: 2, attention: 1, paused: 1 });
+    assert.deepEqual(overview.accountCounts(pools), { total: 3, usable: 1, attention: 1, paused: 1 });
+  });
+
+  it("does not count an account whose sign-in needs attention as usable (C-3)", () => {
+    // The server's pool can still call it usable (an expired refresh token is not `login_required`),
+    // but the strip must not say "4 of 4 usable" beside "1 account sign-in needs attention".
+    const pools = enginePools([
+      account(1, "codex", {}, { login_health: "rejected", pool: { score: 10, usable: true } } as Partial<ProviderAccount>),
+      account(2, "codex"), account(3, "claude", {}, { verification_state: "failed", login_health: "failed" }), account(4, "grok"),
+    ]);
+    assert.deepEqual(overview.accountCounts(pools), { total: 4, usable: 2, attention: 2, paused: 0 });
   });
 });

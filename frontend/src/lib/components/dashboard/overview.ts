@@ -165,12 +165,16 @@ export function agentCounts(sessions: readonly AgentSessionRow[], now = Date.now
   return { live: live.length, working: live.filter((session) => isWorking(session, null, now)).length };
 }
 
-/** Accounts of switched-on engines: how many, how many can take work, and the sign-in problems. */
+/**
+ * Accounts of switched-on engines: how many, how many can take work, and the sign-in problems. An
+ * account whose sign-in needs attention (rejected or failed) is not usable here, even while the
+ * server's pool still lists it (an expired refresh token): the strip and Needs you agree (C-3).
+ */
 export function accountCounts(pools: readonly EnginePool[]): { total: number; usable: number; attention: number; paused: number } {
   const accounts: ProviderAccount[] = pools.flatMap((pool) => pool.accounts);
   return {
     total: accounts.length,
-    usable: pools.reduce((sum, pool) => sum + pool.usable.length, 0),
+    usable: pools.reduce((sum, pool) => sum + pool.usable.filter((account) => !pool.attention.includes(account)).length, 0),
     attention: pools.reduce((sum, pool) => sum + pool.attention.length, 0),
     paused: accounts.filter((account) => account.state !== "enabled").length,
   };

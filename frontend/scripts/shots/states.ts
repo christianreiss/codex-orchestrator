@@ -71,7 +71,12 @@ async function toPassword(page: Page) {
   await page.locator("#password").waitFor({ timeout: 5000 });
 }
 
-/** The Overview's signal list, as the e2e "lists what needs you" spec builds it, on the demo clock. */
+/**
+ * The Overview's signal list on the demo clock, with every one of its eight kinds waiting: access
+ * request, waiting agent, fresh-start approval, credential check down, account sign-in, banked reset
+ * worth using, stopped session and stuck wake-up. Needs you shows at most one row per kind and its
+ * cap (`NEEDS_YOU_LIMIT`) equals the number of kinds, so this is the fullest the list can be.
+ */
 function manySignals(): Respond {
   const base = adminFixture("/admin/agent-sessions", new URLSearchParams()) as { sessions: Record<string, unknown>[] };
   const asking = {
@@ -85,8 +90,9 @@ function manySignals(): Respond {
     verification_checked_at: null, generation: 1, sessions: [], usage: usage(10, 10, 70 * 3600), ...patch,
   });
   const banked = ahead(8 * 86_400 + 45_000);
-  const grant = (key: string, ends: string) => ({ grant_key: key.repeat(64), label: "One full limit reset", kind: "weekly", state: "usable", resets_total: 1, resets_left: 1, starts_at: null, ends_at: ends, clears: ["seven_day"], percent_used: {}, paused: false, usable_now: true, use_requires_limit: false, unavailable_reason: null, advice: null });
-  return (path) => {
+  const useNow = { state: "use_now", from: null, until: null, gain_hours: 7, text: "Use it now on claude-3: it saves about 7 h without capacity." };
+  const grant = (key: string, ends: string, advice: unknown = null) => ({ grant_key: key.repeat(64), label: "One full limit reset", kind: "weekly", state: "usable", resets_total: 1, resets_left: 1, starts_at: null, ends_at: ends, clears: ["seven_day"], percent_used: {}, paused: false, usable_now: true, use_requires_limit: false, unavailable_reason: null, advice });
+  return (path, _method, search, base) => {
     switch (path) {
       case "/admin/insecure-approvals/pending":
         return { body: { requests: [{ id: 7, host_id: 1, fqdn: "build-01.example.net", status: "pending", live: true, requested_at: ago(60), expires_at: ahead(600) }] } };
@@ -95,14 +101,20 @@ function manySignals(): Respond {
       case "/admin/agent-sessions":
         return { body: { ...base, sessions: [asking] } };
       case "/admin/runner":
-        return { body: { runner: { configured: true, ready: true, url: "http://runner.example.net", detail: "", engines: { codex: { state: "fail" }, claude: { state: "ok" } } } } };
+        return { body: { runner: { configured: true, ready: false, url: "http://runner.example.net", detail: "The verification runner did not answer", engines: { codex: { state: "fail" }, claude: { state: "ok" } } } } };
       case "/admin/feedback/summary":
         return { body: { open: 3, in_progress: 1, blocked: 0 } };
+      case "/admin/quota-stops":
+        return { body: { stops: [], open_count: 2, actionable_count: 2 } };
+      case "/admin/agent-messaging/state":
+        return { body: { ...(base("/admin/agent-messaging/state") as Record<string, unknown>), needs_fresh_start: 1 } };
+      case "/admin/schedules":
+        return search.get("limit") === "1" ? { body: { schedules: [], next_cursor: null, needs_operator: 1 } } : undefined;
       case "/admin/accounts":
         return { body: { accounts: [
           account(1, "codex", { refresh_state: "login_required" }),
           account(2, "claude", { usage: usage(92, 40, 20 * 3600) }),
-          account(3, "claude", { sessions: [{ id: "s1", host_id: 2, expires_at: "2099-01-01T00:00:00Z" }], banked_resets: { checked_at: ago(0), eligible_at: null, source: "host", eligible: true, ineligible_reason: null, cooldown_until: null, available: 2, usable: 2, used: 0, next_expiry_at: banked, likely_new_grant: null, grants: [grant("a", banked), grant("b", ahead(40 * 86_400))] } }),
+          account(3, "claude", { sessions: [{ id: "s1", host_id: 2, expires_at: "2099-01-01T00:00:00Z" }], banked_resets: { checked_at: ago(0), eligible_at: null, source: "host", eligible: true, ineligible_reason: null, cooldown_until: null, available: 2, usable: 2, used: 0, next_expiry_at: banked, likely_new_grant: null, grants: [grant("a", banked, useNow), grant("b", ahead(40 * 86_400))] } }),
           account(4, "grok", { usage: { fetched_at: null, stale: false, short_used_percent: null, short_resets_at: null, weekly_used_percent: null, weekly_resets_at: null, current_window: { used_percent: 95, period: "weekly", starts_at: null, resets_at: ahead(30 * 3600), shared: true } } }),
         ] } };
       default:
@@ -222,7 +234,7 @@ export const VARIANTS: Variant[] = [
       await page.keyboard.press("Escape");
       await page.waitForTimeout(300);
     },
-    reached: async (page) => (await page.getByRole("list", { name: "Needs you" }).getByRole("link").count()) >= 5 },
+    reached: async (page) => (await page.getByRole("list", { name: "Needs you" }).getByRole("listitem").count()) === 8 },
   // One engine failed, three never checked: the Fleet strip counts the checked engine only (C-1).
   { id: "credential-partial", only: ["/admin/dashboard"],
     respond: (path) => (path === "/admin/runner"
