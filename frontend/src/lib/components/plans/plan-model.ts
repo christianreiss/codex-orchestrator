@@ -173,8 +173,8 @@ export function outcomeWords(decision: PlanDecision): string {
   if (!outcome) return "No outcome recorded";
   const choice = optionLabel(decision, outcome.choice_id);
   const sources: Record<string, string> = { question: "answered on the board", console: "set in the console", conversation: "recorded by agent from a conversation", agent: "decided by agent" };
-  const paths: Record<string, string> = { console: "in the console", portal: "in the portal", agent: "by an agent" };
-  const how = outcome.path ? `answered ${paths[outcome.path] ?? outcome.path}` : outcome.source ? (sources[outcome.source] ?? outcome.source) : "";
+  const paths: Record<string, string> = { console: "in the console", portal: "in the portal", mcp: "by an agent", agent: "by an agent" };
+  const how = outcome.path ? `answered ${paths[outcome.path] ?? outcome.path}${outcome.accepted_recommendation ? ", recommendation accepted" : ""}` : outcome.source ? (sources[outcome.source] ?? outcome.source) : "";
   return `${choice ? `${choice}: ` : ""}${outcome.text}${how ? ` (${how})` : ""}`;
 }
 

@@ -134,7 +134,8 @@ export interface PlanOutcomeRecord {
   at: string;
   source: "question" | "console" | "conversation" | "agent";
   /** How an answer arrived (P4): the console, the portal or an agent. */
-  path?: "console" | "portal" | "agent";
+  path?: "console" | "portal" | "mcp" | "agent";
+  accepted_recommendation?: boolean;
   question_id?: string;
   reason?: string;
 }
