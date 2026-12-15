@@ -11,6 +11,7 @@ test('account mutations keep errors and safe drafts beside the task', async ({ p
   }));
   await page.goto('/admin/account#security');
   await page.locator('summary').click();
+  await expect(page.getByTestId('password-change-scope')).toHaveText('Your other sessions end, and paired phones and connected apps are signed out too.');
   await page.getByLabel('Current password', { exact: true }).fill('old-password');
   await page.getByLabel('New password', { exact: true }).fill('New-password-123');
   await page.getByLabel('Confirm new password', { exact: true }).fill('New-password-123');

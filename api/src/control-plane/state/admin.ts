@@ -11,6 +11,7 @@ import type { OwnerMutationContext } from './runtime.js';
 import type { PersistenceTransaction } from '../persistence.js';
 import type { StateRow } from './catalog.js';
 import { sha256Hex } from '../../security/hash.js';
+import { stageDelete, stageUpdate } from './rows.js';
 
 export type AdminMetadata = StateRow<'adminUsers'>;
 export function requireCurrentUser(
@@ -119,6 +120,28 @@ export function removeUserPasskeys(ctx: OwnerMutationContext, userId: number): v
   for (const passkey of passkeys) ctx.draft.remove('adminPasskeys', passkey.id);
   if (passkeys.length)
     ctx.write(async (tx) => tx.delete(adminPasskeys).where(eq(adminPasskeys.userId, userId)));
+}
+/**
+ * Ends what a user handed to other devices and apps: paired companion devices
+ * (and open pairing codes) and connector grants. A password reset or a
+ * password set by someone else is the step an operator takes after a
+ * compromise, so nothing minted under the old password may outlive it.
+ */
+export function revokeUserDelegatedCredentials(ctx: OwnerMutationContext, userId: number, now: string): void {
+  for (const device of ctx.draft.table('companionDevices').by('userId', userId))
+    if (!device.revokedAt) stageUpdate(ctx, 'companionDevices', device.id, { revokedAt: now, fcmTokenEnc: null });
+  for (const pairing of ctx.draft.table('companionPairings').by('userId', userId))
+    stageDelete(ctx, 'companionPairings', pairing.tokenHash);
+  for (const record of ctx.draft.table('connectorRecords').all()) {
+    if (record.kind !== 'grant') continue;
+    let owner: unknown;
+    try {
+      owner = (JSON.parse(record.bodyJson) as { userId?: unknown }).userId;
+    } catch {
+      continue;
+    }
+    if (owner === userId) stageDelete(ctx, 'connectorRecords', record.id);
+  }
 }
 export function patchAdminUser(
   ctx: OwnerMutationContext,

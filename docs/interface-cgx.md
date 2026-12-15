@@ -1543,7 +1543,9 @@ An undelivered finish receipt remains indistinguishable from connection loss.
 `watchdog status`, `watchdog on --task-key KEY --stdin` and
 `watchdog off --id UUID --version N` use the private session bridge. Outside a session,
 activation requires `--target agent:UUID` and a signed fleet host configuration;
-status supports `--id`/`--target`. Continuation text is read from stdin, never argv.
+status supports `--id`/`--target`. The host key reaches only agents of its own host, and an
+untrusted host only inside its access window: another host's target is refused
+(`watchdog_other_host`), another host's watchdog id answers `watchdog_not_found`. Continuation text is read from stdin, never argv.
 Options: `--duration 2h`, `--progress-timeout 10m`, `--version N` for an update.
 AI uses the managed `#watchdog` Skill and four local MCP tools (get/enable/disable/finish).
 Defaults are 2 hours lifetime, 10 minutes progress timeout, server keep-alives every

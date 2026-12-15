@@ -39,8 +39,9 @@
       <summary class="w-fit cursor-pointer text-body-sm font-medium">Show the full table</summary>
       {#if docs.authorization_mode === "compatible"}
         <p class="mt-2 text-body-sm text-muted-foreground">
-          Role checks are on Compatible, which keeps the older rules for roles other than Owner and Admin. This table is what
-          Strict enforces. Switch under Settings → Role checks.
+          Role checks are on Compatible, which keeps the older rules for roles other than Owner and Admin on actions that
+          existed before this table. Newer actions, and every action under Strict, follow it. Switch under Settings → Role
+          checks.
         </p>
       {/if}
       <div class="mt-3 overflow-x-auto">

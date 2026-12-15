@@ -52,15 +52,20 @@ export function publicBaseUrl(req: Pick<FastifyRequest, 'protocol' | 'host'>, co
   return `${protocol}://${req.host || 'localhost'}`;
 }
 
+/** A dotted IPv4 address followed by a port, as some proxies write it. */
+const IPV4_WITH_PORT = /^(\d{1,3}(?:\.\d{1,3}){3}):\d{1,5}$/;
+
 export function normaliseIp(s: string): string {
   if (!s) return s;
   // Strip IPv6-mapped IPv4 (::ffff:1.2.3.4)
-  if (s.startsWith('::ffff:')) return s.slice(7);
+  if (s.startsWith('::ffff:')) return normaliseIp(s.slice(7));
   // Strip [v6]:port or ip:port if present
   if (s.startsWith('[')) {
     const end = s.indexOf(']');
     if (end !== -1) return s.slice(1, end);
   }
+  const v4 = IPV4_WITH_PORT.exec(s);
+  if (v4) return v4[1]!;
   return s;
 }
 

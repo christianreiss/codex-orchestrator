@@ -36,6 +36,8 @@
         return "bin/install.sh --only urls";
       case "capacity":
         return "Turn on automatic cleanup: Settings › Data retention";
+      case "forwarded_headers":
+        return "bin/install.sh --only tls --tls none --proxy-cidrs <proxy network>, then bin/orchestrator start";
       default:
         return "docker compose logs api";
     }

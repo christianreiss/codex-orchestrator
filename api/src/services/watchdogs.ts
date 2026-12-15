@@ -12,7 +12,7 @@ import { tickOwnedWatchdogs } from './schedules/watchdog-owner.js';
 import { quotaSnapshot, quotaInterruption } from './quota-observation.js';
 import type { Engine } from '../util/engine.js';
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq, isNotNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Database } from '../db/client.js';
 import type { Keyring } from '../security/keyring.js';
@@ -204,9 +204,22 @@ export class WatchdogsService {
     const [row] = ram ? [ram] : await latest();
     return row ? this.get(row.id) : null;
   }
-  async list(target?: string) {
-    ownerRuntimeFor(this.db).assertOwner();
+  /**
+   * Whether `target` (`agent:<uuid>` or a bare address id) is an agent of host
+   * `hostId`. A host key authenticates one host, so the host routes act on that
+   * host's agents only; fleet-wide selection stays with `/admin/watchdogs`.
+   */
+  hostOwns(hostId: number, target: string): boolean {
+    const owner = ownerRuntimeFor(this.db); owner.assertOwner();
+    const id = (target.startsWith('agent:') ? target.slice(6) : target).toLowerCase();
+    return owner.state.snapshot().addresses.get(id)?.hostId === hostId;
+  }
+  /** `hostId` limits the listing to the agents of that host. */
+  async list(target?: string, hostId?: number) {
+    const owner = ownerRuntimeFor(this.db); owner.assertOwner();
     if (target) z.string().regex(/^agent:[0-9a-f-]{36}$/i).parse(target);
+    const own = hostId === undefined || target ? null : owner.state.snapshot().addresses.all().filter((address) => address.hostId === hostId).map((address) => address.id);
+    if (own?.length === 0) return { watchdogs: [], quota_runs: [] };
     const rows = await this.db
       .select({ id: agentWatchdogs.id })
       .from(agentWatchdogs)
@@ -220,13 +233,13 @@ export class WatchdogsService {
                 .parse(target)
                 .slice(6),
             )
-          : undefined,
+          : own ? inArray(agentWatchdogs.targetAddressId, own) : undefined,
       )
       .orderBy(desc(agentWatchdogs.createdAt))
       .limit(200);
     const quotaRuns = await this.db.select().from(agentScheduleRuns).where(and(
       isNotNull(agentScheduleRuns.quotaRecovery),
-      target ? eq(agentScheduleRuns.targetAddressId, target.slice(6).toLowerCase()) : undefined,
+      target ? eq(agentScheduleRuns.targetAddressId, target.slice(6).toLowerCase()) : own ? inArray(agentScheduleRuns.targetAddressId, own) : undefined,
     )).orderBy(desc(agentScheduleRuns.createdAt)).limit(20);
     return { watchdogs: await Promise.all(rows.map((r) => this.get(r.id))), quota_runs: quotaRuns.map(r => ({
       id: r.id, schedule_id: r.scheduleId, target: `agent:${r.targetAddressId}`, status: r.status,

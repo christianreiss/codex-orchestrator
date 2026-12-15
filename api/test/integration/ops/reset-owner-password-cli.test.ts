@@ -9,7 +9,16 @@ import {
   readDbConfig,
 } from '../../helpers/test-db.js';
 import { ControlPlaneOwnership } from '../../../src/control-plane/owner.js';
-import { adminEvents, adminPasskeys, adminPasswordResets, adminSessions, adminUsers } from '../../../src/db/schema.js';
+import {
+  adminEvents,
+  adminPasskeys,
+  adminPasswordResets,
+  adminSessions,
+  adminUsers,
+  companionDevices,
+  companionPairings,
+  connectorRecords,
+} from '../../../src/db/schema.js';
 import { verify as verifyPassword } from '../../../src/security/password.js';
 
 /**
@@ -33,13 +42,18 @@ afterAll(async () => { await fixture?.close(); }, isolatedDbTeardownTimeoutMs);
 const at = '2026-12-14T10:00:00.000Z';
 async function seed(): Promise<void> {
   const { db } = fixture;
-  for (const table of [adminEvents, adminPasskeys, adminPasswordResets, adminSessions, adminUsers]) await db.delete(table);
+  for (const table of [companionDevices, companionPairings, connectorRecords, adminEvents, adminPasskeys, adminPasswordResets, adminSessions, adminUsers]) await db.delete(table);
   const user = (id: number, username: string, accessLevel: string) =>
     ({ id, name: username, username, email: `${username}@example.org`, passwordHash: 'old', accessLevel, active: 1, createdAt: at, updatedAt: at });
   await db.insert(adminUsers).values([user(1, 'ada', 'owner'), user(2, 'bob', 'operator')]);
   await db.insert(adminPasskeys).values({ userId: 1, credentialId: 'cred', credentialIdHash: 'a'.repeat(64), publicKeyPem: 'pem', coseAlg: -7, createdAt: at });
   await db.insert(adminSessions).values({ userId: 1, tokenHash: 'b'.repeat(64), createdAt: at, lastSeenAt: at, expiresAt: '2099-01-01T00:00:00.000Z' });
   await db.insert(adminPasswordResets).values({ userId: 1, tokenHash: 'c'.repeat(64), expiresAt: '2099-01-01T00:00:00.000Z', createdAt: at });
+  const device = (id: string, userId: number) => ({ id, userId, name: id, tokenHash: id.padEnd(64, '0'), fcmTokenEnc: 'sbox', createdAt: at, lastSeenAt: at, expiresAt: '2099-01-01T00:00:00.000Z' });
+  await db.insert(companionDevices).values([device('d1', 1), device('d2', 2)]);
+  await db.insert(companionPairings).values({ tokenHash: 'e'.repeat(64), userId: 1, expiresAt: '2099-01-01T00:00:00.000Z' });
+  const grant = (id: string, userId: number) => ({ id: `grant:${id}`, kind: 'grant', bodyJson: JSON.stringify({ id, userId }), createdAt: at });
+  await db.insert(connectorRecords).values([grant('g1', 1), grant('g2', 2)]);
 }
 
 function run(password: string, ...args: string[]) {
@@ -62,8 +76,14 @@ it.skipIf(!config)('resets the owner like a consumed reset link: new password, n
   expect(await fixture.db.select().from(adminSessions)).toEqual([]);
   expect((await fixture.db.select().from(adminPasswordResets))[0]?.usedAt).not.toBeNull();
   expect((await fixture.db.select().from(adminEvents)).map((e) => e.type)).toEqual(['admin.auth.password.reset']);
+  // Paired phones, open pairing codes and connector grants of the owner end with it.
+  const devices = await fixture.db.select().from(companionDevices);
+  expect(devices.find((d) => d.id === 'd1')).toMatchObject({ revokedAt: expect.any(String), fcmTokenEnc: null });
+  expect(await fixture.db.select().from(companionPairings)).toEqual([]);
+  expect((await fixture.db.select().from(connectorRecords)).map((r) => r.id)).toEqual(['grant:g2']);
   // The operator account is untouched.
   expect((await fixture.db.select().from(adminUsers).where(eq(adminUsers.id, 2)))[0]?.passwordHash).toBe('old');
+  expect(devices.find((d) => d.id === 'd2')).toMatchObject({ revokedAt: null });
 }, 120_000);
 
 it.skipIf(!config)('refuses while the API owns the database', async () => {

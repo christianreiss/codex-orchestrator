@@ -35,7 +35,14 @@ export async function buildAdminTestApp(envPatch: Partial<Env> = {}): Promise<Ad
 
   const add = (table: unknown, row: object): number => {
     const stored = fake.tables.get(table) ?? [];
-    const id = Number((row as Row).id ?? Math.max(0, ...stored.map((r) => Number(r.id))) + 1);
+    // A table keyed by a string (companion devices, connector records) keeps it.
+    const given = (row as Row).id;
+    if (typeof given === 'string') {
+      fake.tables.set(table, [...stored, { ...row }]);
+      fake.syncOwner();
+      return Number.NaN;
+    }
+    const id = Number(given ?? Math.max(0, ...stored.map((r) => Number(r.id))) + 1);
     fake.tables.set(table, [...stored, { ...row, id }]);
     fake.syncOwner();
     return id;

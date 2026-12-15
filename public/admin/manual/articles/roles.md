@@ -54,10 +54,10 @@ Before this layer, every admin route not covered by one of six hand-written gate
 
 | Mode | Who may do what |
 |---|---|
-| `compatible` | Exactly the pre-matrix rules: `owner` and `admin` may do everything; every other role is refused only the routes in `LEGACY_OWNER_ADMIN_ROUTES` and admitted to the rest. |
+| `compatible` | The pre-matrix rules for every route that existed then (`PRE_MATRIX_ROUTES`): `owner` and `admin` may do everything; every other role is refused only the routes in `LEGACY_OWNER_ADMIN_ROUTES` and admitted to the rest. A route added since is enforced as under `strict`. |
 | `strict` | The matrix above. |
 
-Migration `0022_set_authorization_mode.sql` writes `compatible` on an installation that already had users and `strict` on a fresh one (`DEFAULT_AUTHORIZATION_MODE` is `strict`), so an upgrade changes nobody's access and a new install is secure from first boot. Three capabilities are enforced under **both** modes (`ALWAYS_ENFORCED`): `security.manage_authorization`, `agent_portal.reveal_transcript`, and `agent_portal.manage`.
+Migration `0022_set_authorization_mode.sql` writes `compatible` on an installation that already had users and `strict` on a fresh one (`DEFAULT_AUTHORIZATION_MODE` is `strict`), so that upgrade changed nobody's access and a new install is secure from first boot. Since 1.0.0 every route added after the matrix is held to it in both modes: it had no earlier caller to keep. Three capabilities are enforced under **both** modes (`ALWAYS_ENFORCED`): `security.manage_authorization`, `agent_portal.reveal_transcript`, and `agent_portal.manage`.
 
 While a fleet runs in `compatible`, every request the matrix *would* have refused is recorded. **Settings → Agents → Role checks** (authorization mode; `AuthorizationPolicy`, at `/settings#agents`) reads `GET /admin/authorization` and, while the mode is compatible, lists those distinct role / capability / route triples under *Requests strict mode would refuse* with their last-seen time, so "what breaks if I switch" is answered by your own traffic. Picking **Strict: enforce capabilities** asks once and names how many recorded request patterns strict mode would refuse; **Compatible: legacy role rules** saves at once. Either posts `{ mode }` to `POST /admin/authorization`; the selector needs `security.manage_authorization` (owner and admin only) and is read-only otherwise. Instances cache the mode for up to 30 seconds, so a multi-instance deployment converges within that window without a restart.
 
@@ -101,6 +101,7 @@ The *Delete person* confirmation calls `DELETE /admin/users/{id}` (`users.manage
 - api/src/security/route-capabilities.ts (one capability per admin route)
 - api/src/http/plugins/capabilities.ts (guard attachment, `admin_role_required`, startup failure on a missing route)
 - api/src/security/authorization-mode.ts (`compatible`/`strict`, `LEGACY_OWNER_ADMIN_ROUTES`, `ALWAYS_ENFORCED`)
+- api/src/security/pre-matrix-routes.ts (`PRE_MATRIX_ROUTES`, the routes `compatible` keeps)
 - api/src/db/migrations/0022_set_authorization_mode.sql (upgrade lands in `compatible`, fresh installs in `strict`)
 - api/src/services/admin-auth.ts (role constants, `VALID_ACCESS_LEVELS`, `isEnforced`)
 - api/src/services/admin-users.ts (create/update/delete/wipe)

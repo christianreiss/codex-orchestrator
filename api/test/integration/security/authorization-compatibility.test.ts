@@ -14,7 +14,9 @@
  * The oracle is deliberately dumb, because the old behavior was: two roles
  * could do everything, one flat list of 33 routes was withheld from everyone
  * else, and the remaining 181 guarded routes were open to any authenticated
- * account.
+ * account. It covers the routes that existed then (`PRE_MATRIX_ROUTES`); every
+ * route added since is held to the matrix in both modes, and that is checked
+ * here too.
  *
  * `strict`'s own behavior is pinned by `capability-matrix.test.ts`; what this
  * file adds is that turning it on is a *decision*, not a side effect of
@@ -33,8 +35,9 @@ import {
   effectiveCapabilities,
   legacyAllows,
   LEGACY_OWNER_ADMIN_ROUTES,
+  predatesMatrix,
 } from '../../../src/security/authorization-mode.js';
-import { capabilitiesForRole } from '../../../src/security/capabilities.js';
+import { capabilitiesForRole, roleHasCapability } from '../../../src/security/capabilities.js';
 
 const apps: FastifyInstance[] = [];
 
@@ -114,6 +117,7 @@ describe('compatible mode reproduces the pre-matrix installation', () => {
       for (const route of INVENTORY) {
         if (route.guard.kind === 'public') continue;
         if (ALWAYS_ENFORCED_ROUTES.has(route.key)) continue;
+        if (!predatesMatrix(route.key)) continue;
         probed += 1;
 
         const response = await app.inject({
@@ -133,12 +137,57 @@ describe('compatible mode reproduces the pre-matrix installation', () => {
       // makes the coverage visible: every guarded route bar the two the
       // exceptions cover, checked for every role.
       expect(probed).toBe(
-        INVENTORY.filter((route) => route.guard.kind !== 'public').length -
-          ALWAYS_ENFORCED_ROUTES.size,
+        INVENTORY.filter(
+          (route) =>
+            route.guard.kind !== 'public' &&
+            !ALWAYS_ENFORCED_ROUTES.has(route.key) &&
+            predatesMatrix(route.key),
+        ).length,
       );
-      expect(probed).toBeGreaterThan(200);
+      expect(probed).toBeGreaterThan(150);
     });
   }
+
+  for (const role of VALID_ACCESS_LEVELS) {
+    it(`holds every route added after the matrix to the matrix, for ${role}`, async () => {
+      // These routes had no pre-matrix caller, so `compatible` has nothing to
+      // keep for them: they answer exactly as under `strict`.
+      const seen: Array<{ role: string; capability: string; route: string }> = [];
+      const app = await inventoryApp({ role, mode: 'compatible', onWouldDeny: (r) => seen.push(r) });
+      const wrong: string[] = [];
+      let probed = 0;
+      for (const route of INVENTORY) {
+        if (route.guard.kind === 'public' || predatesMatrix(route.key)) continue;
+        probed += 1;
+        const response = await app.inject({
+          method: route.method as 'GET',
+          url: route.url.replace(/:[A-Za-z0-9_]+/g, '1'),
+        });
+        const expected = roleHasCapability(role, route.guard.capability) ? 200 : 403;
+        const actual = response.statusCode === 403 ? 403 : 200;
+        if (actual !== expected) wrong.push(`${route.key}: expected ${expected}, got ${response.statusCode}`);
+      }
+      expect(wrong, `${role} reaches a newer route the matrix refuses`).toEqual([]);
+      expect(probed).toBeGreaterThan(250);
+      // A refusal is real here, so it is not recorded as one strict would make.
+      expect(seen).toEqual([]);
+    });
+  }
+
+  it('refuses a viewer the newer surfaces that compatible used to open', async () => {
+    const app = await inventoryApp({ role: 'viewer', mode: 'compatible' });
+    for (const [method, url] of [
+      ['POST', '/admin/external-clients'],
+      ['POST', '/admin/provider-keys'],
+      ['POST', '/admin/engines/codex/destroy'],
+      ['POST', '/admin/host-spawn/state'],
+      ['GET', '/admin/transfers/1/content'],
+      ['POST', '/admin/hosts/insecure/window'],
+    ] as const) {
+      const response = await app.inject({ method, url });
+      expect(response.statusCode, `${method} ${url}`).toBe(403);
+    }
+  });
 
   it('withholds exactly the 26 remaining routes the old gates covered, and no more', () => {
     // Guards the oracle itself: if someone adds a route to the legacy set to
@@ -194,6 +243,7 @@ describe('what the console is told it may do', () => {
         // `users.manage` be offered to every role on the strength of
         // `POST /admin/setup/owner`.
         if (route.guard.kind === 'capability-after-bootstrap') continue;
+        if (!predatesMatrix(route.key)) continue;
         if (!legacyAllows(role, route.key)) continue;
         if (!granted.has(route.guard.capability)) {
           hidden.push(`${route.key} needs ${route.guard.capability}`);
@@ -227,14 +277,13 @@ describe('what the console is told it may do', () => {
     expect(granted.has('content.manage')).toBe(true);
     expect(granted.has('keys.manage')).toBe(true);
 
-    // `memory.write` is granted, and that is not an oversight. The six old
-    // gates covered `/admin/memories/*` and never covered the per-scope
-    // `DELETE /admin/shared-memories/:slug` and `DELETE /admin/mcp/memories/:id`
-    // routes (since removed), which carried the same capability — so a
-    // signed-in viewer really could delete shared and MCP memories, and
-    // compatibility keeps that grant rather than quietly fixing it. `strict`
-    // is where it closes.
-    expect(granted.has('memory.write')).toBe(true);
+    // `memory.write` is no longer offered. The six old gates never covered the
+    // per-scope `DELETE /admin/shared-memories/:slug` and
+    // `DELETE /admin/mcp/memories/:id`, so a viewer could delete shared and MCP
+    // memories before the matrix. Both routes are gone; every remaining
+    // `memory.write` route is either in the legacy set or newer than the
+    // matrix, and so refused to a viewer in both modes.
+    expect(granted.has('memory.write')).toBe(false);
     expect(capabilitiesForRole('viewer')).not.toContain('memory.write');
   });
 
@@ -266,12 +315,10 @@ describe('the exceptions are exceptions, not holes', () => {
     // `settings.manage`, which compatible mode grants to everyone — leaving a
     // viewer able to flip the fleet to compatible and back.
     //
-    // The agent-session routes are here for the reason `LEGACY_OWNER_ADMIN_ROUTES`
-    // is pinned: that set records the gates as they stood at `13b4093f` and can
-    // never grow, so *every* route added afterwards is open to every role under
-    // `compatible` unless its capability is always-enforced. For a timeline that
-    // is the fleet's conversations, and for the writes it is instructing, or
-    // ending, someone else's running agent.
+    // The agent-session routes were named here while `compatible` still opened
+    // every route added after the matrix unless its capability was
+    // always-enforced. `predatesMatrix` now holds those routes to the matrix
+    // anyway; the list stays so a capability is never relaxed on any route.
     expect([...ALWAYS_ENFORCED_ROUTES].sort()).toEqual([
       'PUT /admin/connectors/config',
       'POST /admin/agent-supervisor/state',

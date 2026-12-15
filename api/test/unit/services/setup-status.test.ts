@@ -337,6 +337,8 @@ describe('SetupStatusService', () => {
     const memory = installation({ versions: rows }, { rowsPerTable: 10 });
     const status = await service(memory).status();
     expect(status.checks.at(-1)).toMatchObject({ id: 'capacity', ok: false, critical: false, detail: expect.stringContaining('8 of 10 rows in versions') });
+    // Forwarded headers are a warning too, and not part of readiness.
+    expect(status.checks).toContainEqual(expect.objectContaining({ id: 'forwarded_headers', critical: false }));
     // One fact once: the check row carries it, not a second warning.
     expect(status.warnings.some((warning) => warning.startsWith('Record limit'))).toBe(false);
     expect((await service(memory).readiness()).checks.map((check) => check.id)).not.toContain('capacity');

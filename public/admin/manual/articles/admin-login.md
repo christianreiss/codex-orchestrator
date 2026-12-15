@@ -96,7 +96,7 @@ Shows descriptive text identifying the user, an **Authenticate with passkey** bu
 
 ## Password change
 
-Authenticated admins can change their own password via `POST /admin/auth/password/change` (requires a valid session). The request body is `{ current_password, new_password, confirm_password }`. The endpoint delegates to `AdminPasswordService.changePassword` and returns `{ user }` on success.
+Authenticated admins can change their own password via `POST /admin/auth/password/change` (requires a valid session). The request body is `{ current_password, new_password, confirm_password }`. The endpoint delegates to `AdminPasswordService.changePassword` and returns `{ user }` on success. It ends the user's other sessions, open reset links, paired companion devices and connector grants; a reset link and a password set by another admin do the same (a reset also removes passkeys). The account page says so above the form.
 
 ## Sign-out
 
@@ -113,7 +113,7 @@ Without `SMTP_HOST` no link can arrive, so the sign-in page does not offer one. 
 
 ## Sign-in limits
 
-Sign-in routes without a session are limited per client address: 60 requests a minute, 30 failed attempts in 15 minutes, 10 of them on one account. After 50 failures on one account from anywhere, each address gets 3 on it, so other people's attempts never lock an operator out. Every failure is on the **Logs** page as `admin.login_failed`, with the address and, if the account exists, its name.
+Sign-in routes without a session are limited per client address: 60 requests a minute, 30 failed attempts in 15 minutes, 10 of them on one account. After 50 failures on one account from anywhere, each address gets 3 on it, so other people's attempts never lock an operator out. Behind a reverse proxy that is not trusted (`TRUSTED_PROXY_CIDRS`), every client has the proxy's address; a request that carries forwarded headers then skips the two per-address limits and keeps the 10 per account, and `bin/install.sh doctor` names the fix. Every failure is on the **Logs** page as `admin.login_failed`, with the address and, if the account exists, its name.
 
 A user has at most 3 open reset links. Further requests answer the same but send no mail; the last link still works.
 

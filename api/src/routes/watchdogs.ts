@@ -1,7 +1,7 @@
 import {ownerRuntimeFor,ownerReadResponseGuard} from '../control-plane/state/runtime.js';
 import { registerQuotaRoutes } from './quota.js';
 import { registerAdminQuotaStopRoutes } from './admin/quota-stops.js';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
 import type { RouteContext } from './index.js';
@@ -10,7 +10,7 @@ import { WatchdogsService } from '../services/watchdogs.js';
 import { createHostAuthService } from '../services/host-auth.js';
 import { createInsecureWindowService } from '../services/insecure-window.js';
 import { createSseLifecycle } from '../http/sse-lifecycle.js';
-import { ForbiddenError } from '../http/errors.js';
+import { ForbiddenError, NotFoundError } from '../http/errors.js';
 
 export async function registerWatchdogRoutes(app: FastifyInstance, ctx: RouteContext) {
   await registerQuotaRoutes(app, ctx);
@@ -38,20 +38,41 @@ export async function registerWatchdogRoutes(app: FastifyInstance, ctx: RouteCon
     env: ctx.env,
     insecure: createInsecureWindowService({ db: ctx.db, env: ctx.env }),
   });
+  // The host key authenticates one host and is held to its access window like
+  // `/mcp`, so these act on that host's agents only. Another host's watchdog
+  // answers like a missing one; fleet-wide selection is `/admin/watchdogs`.
+  const hostCaller = async (req: FastifyRequest) => app.admitHost(req, await hostAuth.authenticate(req));
+  const notFound = () => new NotFoundError('Watchdog not found', 'watchdog_not_found');
+  const ownTarget = (hostId: number, target: unknown) => {
+    if (typeof target === 'string' && /^agent:[0-9a-f-]{36}$/i.test(target) && !service.hostOwns(hostId, target))
+      throw new ForbiddenError('A host key reaches the agents of its own host only', 'watchdog_other_host');
+  };
   app.post('/host/watchdogs/get', async (req) => {
-    await hostAuth.authenticate(req);
+    const host = await hostCaller(req);
     const v = z
       .object({ id: z.guid().optional(), target: z.string().optional() })
       .strict()
       .parse(req.body);
-    return v.id ? service.get(v.id) : service.list(v.target);
+    if (v.id) {
+      const watchdog = await service.get(v.id);
+      if (!service.hostOwns(host.id, watchdog.target)) throw notFound();
+      return watchdog;
+    }
+    ownTarget(host.id, v.target);
+    return service.list(v.target, host.id);
   });
   app.post('/host/watchdogs/enable', async (req) => {
-    const host = await hostAuth.authenticate(req);
+    const host = await hostCaller(req);
+    ownTarget(host.id, (req.body as { target?: unknown } | null)?.target);
     return service.enable(req.body, `host:${host.id}`);
   });
   app.post('/host/watchdogs/disable', async (req) => {
-    const host = await hostAuth.authenticate(req);
+    const host = await hostCaller(req);
+    const id = (req.body as { id?: unknown } | null)?.id;
+    if (typeof id === 'string' && z.guid().safeParse(id).success) {
+      const watchdog = await service.get(id);
+      if (!service.hostOwns(host.id, watchdog.target)) throw notFound();
+    }
     return service.finish(req.body, `host:${host.id}`, true);
   });
   app.get('/admin/watchdogs', { preHandler: app.requireAdmin }, (req) =>

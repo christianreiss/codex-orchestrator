@@ -23,6 +23,7 @@ import {
   resolveEngineCredentialVerdict,
   type EngineCredentialState,
 } from './runner-validation.js';
+import { forwardedHeaderProblems } from '../http/plugins/client-ip.js';
 import { probeRunnerHealth, readRunnerHealth, type RunnerHealthState } from './runner-health.js';
 
 // The deployed migration files cannot change during one owner epoch. A new
@@ -221,7 +222,7 @@ export class SetupStatusService {
       critical_complete: criticalComplete,
       owner_created: ownerCreated,
       setup_complete: criticalComplete && ownerCreated,
-      checks: [...checks, capacityCheck(owner, capacity)],
+      checks: [...checks, forwardedHeadersCheck(), capacityCheck(owner, capacity)],
       configured_engines: configuredEngines,
       default_engines: defaultEngines,
       canonical_auth: {
@@ -384,6 +385,19 @@ export class SetupStatusService {
 
 function labels(engines: readonly Engine[]): string {
   return engines.map((engine) => ENGINE_LABELS[engine]).join(', ');
+}
+
+/**
+ * Never critical: the API serves, but behind an untrusted proxy every client
+ * has the proxy's address, so IP binding and the per-address sign-in limits
+ * cannot tell them apart. Reports what this process has seen since it started.
+ */
+function forwardedHeadersCheck(): SetupCheck {
+  const problems = forwardedHeaderProblems();
+  return {
+    id: 'forwarded_headers', label: 'Forwarded headers', ok: problems.length === 0, critical: false,
+    detail: problems.length === 0 ? 'none ignored since start' : problems.join('; '),
+  };
 }
 
 /** Never critical: a full store still serves reads, updates and deletions. */

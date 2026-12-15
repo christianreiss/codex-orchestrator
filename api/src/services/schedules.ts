@@ -46,6 +46,23 @@ export class SchedulesService {
       updated_at: row.updatedAt,
     };
   }
+  /**
+   * Whether `target` (`agent:<uuid>`) names an agent of host `hostId`, and
+   * whether a host's secret scope narrows it (see `secret-scope.ts`), both as
+   * the owner state holds them now.
+   */
+  targetsHost(target: unknown, hostId: number): boolean {
+    if (typeof target !== 'string' || !/^agent:[0-9a-f-]{36}$/i.test(target)) return false;
+    const owner = ownerRuntimeFor(this.db); owner.assertOwner();
+    return owner.state.snapshot().addresses.get(target.slice(6).toLowerCase())?.hostId === hostId;
+  }
+  /** The `agent:<uuid>` a schedule wakes, or null for an unknown one. */
+  targetOf(id: unknown): string | null {
+    if (typeof id !== 'string') return null;
+    const owner = ownerRuntimeFor(this.db); owner.assertOwner();
+    const row = owner.state.snapshot().table('agentSchedules').get(id);
+    return row && !row.deletedAt ? `agent:${row.targetAddressId}` : null;
+  }
   async list(args: Record<string, unknown> = {}) {
     const { limit, after } = z
       .object({

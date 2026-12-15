@@ -1,8 +1,17 @@
 import { acquireOfflineDatabase } from './offline-database.js';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { loadEnv } from '../env.js';
 import { createDb } from '../db/client.js';
-import { adminEvents, adminPasskeys, adminPasswordResets, adminSessions, adminUsers } from '../db/schema.js';
+import {
+  adminEvents,
+  adminPasskeys,
+  adminPasswordResets,
+  adminSessions,
+  adminUsers,
+  companionDevices,
+  companionPairings,
+  connectorRecords,
+} from '../db/schema.js';
 import { hash as hashPassword } from '../security/password.js';
 import { createAdminAuthService, ROLE_OWNER } from '../services/admin-auth.js';
 import { nowIso } from '../util/timestamp.js';
@@ -20,7 +29,7 @@ import { nowIso } from '../util/timestamp.js';
  * Does what a consumed reset link does: new password, every session and open
  * reset link ended, every passkey removed (password sign-in is refused while
  * one exists, so a reset that kept them would not let a passkey-less owner in),
- * and one audit event.
+ * paired companion devices and connector grants ended, and one audit event.
  *
  * The password comes on stdin, never as an argument: argv is readable from the
  * process list by every account on the host.
@@ -90,6 +99,22 @@ async function main(): Promise<void> {
         .update(adminPasswordResets)
         .set({ usedAt: at })
         .where(and(eq(adminPasswordResets.userId, target.id), isNull(adminPasswordResets.usedAt)));
+      // Paired phones and connected apps were reached under the old password.
+      await tx
+        .update(companionDevices)
+        .set({ revokedAt: at, fcmTokenEnc: null })
+        .where(and(eq(companionDevices.userId, target.id), isNull(companionDevices.revokedAt)));
+      await tx.delete(companionPairings).where(eq(companionPairings.userId, target.id));
+      const grants = (await tx.select({ id: connectorRecords.id, body: connectorRecords.bodyJson }).from(connectorRecords).where(eq(connectorRecords.kind, 'grant')))
+        .filter((row) => {
+          try {
+            return (JSON.parse(row.body) as { userId?: unknown }).userId === target.id;
+          } catch {
+            return false;
+          }
+        })
+        .map((row) => row.id);
+      if (grants.length > 0) await tx.delete(connectorRecords).where(inArray(connectorRecords.id, grants));
       await tx.insert(adminEvents).values({
         type: 'admin.auth.password.reset',
         hostId: null,

@@ -617,6 +617,7 @@ remedy_for() {
     signer)          printf 'No active wrapper signing key. `bin/install.sh --only signer`.' ;;
     wrappers)        printf 'Wrapper matrix incomplete or signed for another installation. `bin/install.sh --only wrappers --force wrappers`.' ;;
     public_base_url) printf 'PUBLIC_BASE_URL is unset or not a valid http(s) URL. `bin/install.sh --only urls`.' ;;
+    forwarded_headers) printf 'Your reverse proxy is not trusted, or writes X-Forwarded-For entries that are no address. `bin/install.sh --only tls --tls none --proxy-cidrs <proxy network>`, then `bin/orchestrator start`.' ;;
     *)               printf 'See `docker compose logs api`.' ;;
   esac
 }
@@ -1390,6 +1391,14 @@ cmd_doctor() {
 
   if docker info >/dev/null 2>&1; then check_containers || failed=1; fi
 
+  # Without the bundled proxy the API listens on 127.0.0.1 for one of yours, so
+  # unless that proxy is trusted every client arrives with the same address:
+  # IP binding cannot tell hosts apart, and sign-in limits count per account only.
+  if (( ! USE_CADDY )) && [[ "$(env_get TRUST_X_FORWARDED || true)" != 1 || -z "$(env_get TRUSTED_PROXY_CIDRS || true)" ]]; then
+    warn "no trusted proxy networks: behind your reverse proxy every client shares its address"
+    printf '        fix: %s\n' "$(remedy_for forwarded_headers)" >&2
+  fi
+
   # Everything above works with the stack down. Everything below needs the API,
   # and being down is exactly when someone runs doctor — so a missing API is one
   # clear line, not a crash inside `compose exec`.
@@ -1420,6 +1429,13 @@ cmd_doctor() {
     failed=1
   else
     good "container storage maps to the published matrix (${mounted% })"
+  fi
+
+  # The API logs this once per start, when a request first shows it.
+  if compose logs --no-color api 2>/dev/null |
+    grep -qF -e 'Forwarded headers arrive from a peer that TRUSTED_PROXY_CIDRS does not list' -e 'X-Forwarded-For entry that is not an IP address'; then
+    warn "the API ignored forwarded headers since it started (see \`docker compose logs api\`)"
+    printf '        fix: %s\n' "$(remedy_for forwarded_headers)" >&2
   fi
 
   owner_exists ||

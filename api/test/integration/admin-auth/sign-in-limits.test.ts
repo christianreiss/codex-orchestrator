@@ -4,6 +4,8 @@ import { hash } from '../../../src/security/password.js';
 import { ownerRuntimeFor } from '../../../src/control-plane/state/runtime.js';
 import { adminPasswordResets, adminWebauthnChallenges, logs } from '../../../src/db/schema.js';
 import { MAX_OPEN_RESETS } from '../../../src/services/admin-password.js';
+import { forwardedHeaderProblems, resetForwardedHeaderProblems } from '../../../src/http/plugins/client-ip.js';
+import type { Env } from '../../../src/env.js';
 
 const PASSWORD = 'password-long-enough';
 const ATTACKER = '198.51.100.7';
@@ -14,16 +16,17 @@ beforeAll(async () => {
   passwordHash = await hash(PASSWORD);
 });
 
-async function setup(names = ['owner', 'second'], inactive: string[] = []) {
-  const { app, add, addUser, addPasskey, db, rows } = await buildAdminTestApp();
+async function setup(names = ['owner', 'second'], inactive: string[] = [], env: Partial<Env> = {}) {
+  const { app, add, addUser, addPasskey, db, rows } = await buildAdminTestApp(env);
   for (const username of names) addUser({ username, passwordHash, active: inactive.includes(username) ? 0 : 1 });
-  const post = async (url: string, payload: object, remoteAddress = ATTACKER) => {
-    const r = await app.inject({ method: 'POST', url: `/admin/auth/${url}`, payload, remoteAddress });
+  const post = async (url: string, payload: object, remoteAddress = ATTACKER, headers: Record<string, string> = {}) => {
+    const r = await app.inject({ method: 'POST', url: `/admin/auth/${url}`, payload, remoteAddress, headers });
     return { status: r.statusCode, body: r.json() as Record<string, unknown>, headers: r.headers };
   };
-  const login = (username: string, password: string, from?: string) => post('login', { username, password }, from);
+  const login = (username: string, password: string, from?: string, headers?: Record<string, string>) =>
+    post('login', { username, password }, from, headers);
   const failures = () => rows(logs).filter((log) => log.action === 'admin.login_failed');
-  return { add, db, failures, passkey: addPasskey, post, login, rows };
+  return { add, app, db, failures, passkey: addPasskey, post, login, rows };
 }
 type Options = { allowCredentials: Array<{ id: string; transports: string[] }>; challenge: string };
 
@@ -81,6 +84,57 @@ describe('password sign-in', () => {
     await time('warm-up');
     expect(await time('nobody')).toBeGreaterThan((await time('owner')) * 0.3);
   });
+});
+
+describe('behind a proxy that is not trusted', () => {
+  // Every client reaches the API through one proxy, so all of them arrive with
+  // its address; the address the proxy forwards is ignored.
+  const PROXY = '172.30.0.1';
+  const forwarded = (client: string) => ({ 'x-forwarded-for': client });
+
+  it('keeps the operators able to sign in when one client fails thirty times', async () => {
+    resetForwardedHeaderProblems();
+    const { login, post } = await setup();
+    for (let i = 0; i < 30; i++) expect((await login(`guess-${i}`, 'wrong-password', PROXY, forwarded(ATTACKER))).status).toBe(401);
+    expect((await login('guess-30', 'wrong-password', PROXY, forwarded(ATTACKER))).status).toBe(401);
+    expect((await login('owner', PASSWORD, PROXY, forwarded(OPERATOR))).status).toBe(200);
+    for (let i = 0; i < 70; i++) expect((await post('login/method', { username: 'owner' }, PROXY, forwarded(ATTACKER))).status).toBe(200);
+    expect(forwardedHeaderProblems()).toEqual([expect.stringContaining('outside TRUSTED_PROXY_CIDRS')]);
+  }, 60_000);
+
+  it('recognises a proxy by any header it adds, not only X-Forwarded-For', async () => {
+    const { login } = await setup();
+    const proto = { 'x-forwarded-proto': 'https' };
+    for (let i = 0; i < 31; i++) expect((await login(`guess-${i}`, 'wrong-password', PROXY, proto)).status).toBe(401);
+    expect((await login('owner', PASSWORD, PROXY, { via: '1.1 proxy' })).status).toBe(200);
+  }, 60_000);
+
+  it('still stops ten wrong passwords for one account', async () => {
+    const { login } = await setup();
+    const codes = [];
+    for (let i = 0; i < 11; i++) codes.push((await login('owner', 'wrong-password', PROXY, forwarded(ATTACKER))).status);
+    expect(codes).toEqual([...Array<number>(10).fill(401), 429]);
+  }, 60_000);
+
+  it('keeps the address-wide limits for a client that sends no forwarded header', async () => {
+    resetForwardedHeaderProblems();
+    const { login } = await setup();
+    for (let i = 0; i < 30; i++) expect((await login(`guess-${i}`, 'wrong-password')).status).toBe(401);
+    expect((await login('owner', PASSWORD)).status).toBe(429);
+    expect(forwardedHeaderProblems()).toEqual([]);
+  }, 60_000);
+});
+
+describe('behind a trusted proxy that writes ports', () => {
+  it('counts the address, not each connection', async () => {
+    const { login, failures } = await setup(['owner'], [], { TRUST_X_FORWARDED: true, TRUSTED_PROXY_CIDRS: '172.30.0.0/16' });
+    const codes = [];
+    for (let port = 40000; port < 40011; port++)
+      codes.push((await login('owner', 'wrong-password', '172.30.0.1', { 'x-forwarded-for': `${ATTACKER}:${port}` })).status);
+    expect(codes).toEqual([...Array<number>(10).fill(401), 429]);
+    await vi.waitFor(() => expect(failures().length).toBeGreaterThan(0));
+    expect(JSON.parse(failures()[0]!.details!)).toMatchObject({ ip: ATTACKER });
+  }, 60_000);
 });
 
 describe('what a name offers', () => {

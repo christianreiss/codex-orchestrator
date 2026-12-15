@@ -233,7 +233,7 @@ upgrading does not change behavior.**
 
 | Mode | Who may do what |
 |---|---|
-| `compatible` | Exactly the pre-matrix rules: `owner` and `admin` may do everything, every other role is refused exactly the 33 routes the old gates covered and admitted to the rest. |
+| `compatible` | The pre-matrix rules for every route that existed then (`api/src/security/pre-matrix-routes.ts`): `owner` and `admin` may do everything, every other role is refused exactly the routes the old gates covered and admitted to the rest. Every route added since is enforced as under `strict`. |
 | `strict` | The matrix above. |
 
 Migration `0022` sets `compatible` on any installation that already had users
@@ -241,7 +241,14 @@ and `strict` on a fresh one, so **an upgrade is a behavioral no-op and a new
 install is secure from first boot**. `capability-layer-invariants.test.ts`
 pins the no-op: it holds a hand-written copy of the routes that were owner/admin
 only before the layer landed against the runtime legacy-route list, so widening
-either list alone fails.
+either list alone fails, and it pins the list of pre-matrix routes by count and
+digest.
+
+The no-op covers the routes of that time. A route added after the layer,
+including the successor of a route removed or renamed since, is enforced by its
+capability under `compatible`, exactly as under `strict`. Until 1.0.0 `compatible` opened those newer routes to every role;
+the would-deny records under `GET /admin/authorization` show which accounts used
+one before the upgrade.
 
 `security.manage_authorization` is enforced under *both* modes (the mode itself;
 a posture every account could flip would not be one).
