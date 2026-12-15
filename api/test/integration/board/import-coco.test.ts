@@ -315,8 +315,8 @@ describe.skipIf(!handle)('CoCo import (coco_v1)', () => {
       expect(card).toMatchObject({ number: Number(number), sourceId: id, sourceNumber: Number(number), revision: 1, importedRevision: 1 });
     }
     expect(state.table('boardCards').get(seeded.cards[1]!)).toMatchObject({ labels: ['ops', 'dns'], prio: 'normal', createdById: 'legacy:host:7' });
-    expect(state.table('boardCards').get(seeded.cards[2]!)?.prio).toBe('urgent');
-    expect(state.table('boardCards').get(seeded.cards[9]!)?.prio).toBe('someday');
+    // The 1.0 integer only ordered a lane: every imported card is normal, ordered by it instead.
+    for (const id of Object.values(seeded.cards)) expect(state.table('boardCards').get(id)?.prio).toBe('normal');
     expect(state.table('boardCards').get(seeded.cards[4]!)).toMatchObject({ archiveKind: 'legacy', archivedAt: T0 });
     expect(state.table('boardCards').get(seeded.cards[5]!)).toMatchObject({ blockedReason: 'Waiting on a decision', dueAt: '2026-12-31T12:00:00.000Z' });
     // The 1.0 lane order survives: higher priority first.
@@ -329,7 +329,13 @@ describe.skipIf(!handle)('CoCo import (coco_v1)', () => {
       .from(schema.coordProjectEvents)
       .where(and(eq(schema.coordProjectEvents.projectId, seeded.projectId), eq(schema.coordProjectEvents.eventType, 'board')));
     expect(events.map((event) => event.action)).toEqual(['board.imported']);
-    expect((events[0]!.payloadJson as { priorities: Record<string, number> }).priorities).toEqual({ 2: 90, 6: 10, 9: -1 });
+    const priorities = [
+      { card_id: seeded.cards[2], number: 2, priority: 90 },
+      { card_id: seeded.cards[6], number: 6, priority: 10 },
+      { card_id: seeded.cards[9], number: 9, priority: -1 },
+    ];
+    expect((events[0]!.payloadJson as { priorities: unknown }).priorities).toEqual(priorities);
+    expect(mine.report!.priorities).toEqual(priorities);
     const [record] = await db.select().from(schema.boardImports).where(eq(schema.boardImports.projectId, seeded.projectId));
     expect(record).toMatchObject({ status: 'executed', kind: COCO_SOURCE, createdById: 'system' });
     expect(pendingCocoImports(owner.runtime.state.snapshot()).map((project) => project.id)).not.toContain(seeded.projectId);
@@ -487,6 +493,39 @@ describe.skipIf(!handle)('CoCo import (coco_v1)', () => {
     expect(listed.imports.length).toBeGreaterThanOrEqual(5);
     expect(listed.imports.every((row) => row.status === 'executed')).toBe(true);
     other.detach();
+  });
+
+  it('re-places a card by a changed old priority, but never moves a card reordered on the new board', async () => {
+    const card = (n: number) => owner.runtime.state.snapshot().table('boardCards').get(seeded.cards[n]!)!;
+    // Untouched on the new board: the old side's new priority (90 -> 5) puts #2 after #6 (10) and before #9 (-1).
+    await oldCommand(owner, (ctx) => {
+      stageUpdate(ctx, 'coordProjectCards', seeded.cards[2]!, { priority: 5 });
+      return null;
+    });
+    const report = await execute(owner, seeded.slug);
+    expect(report.counts.cards_updated).toBe(1);
+    expect(report.priorities).toEqual([{ card_id: seeded.cards[2], number: 2, priority: 5 }]);
+    expect(card(2).prio).toBe('normal');
+    expect(card(6).position).toBeLessThan(card(2).position);
+    expect(card(2).position).toBeLessThan(card(9).position);
+    // Moved on the new board: an old-side priority change is a conflict and the card keeps its place.
+    await owner.service.write('board_card_reorder', managerActor, {
+      request_id: rid(),
+      slug: seeded.slug,
+      card: 6,
+      expected_revision: card(6).revision,
+      after: 9,
+    });
+    const moved = card(6);
+    expect(moved.position).toBeGreaterThan(card(9).position);
+    await oldCommand(owner, (ctx) => {
+      stageUpdate(ctx, 'coordProjectCards', seeded.cards[6]!, { priority: 100 });
+      return null;
+    });
+    const again = await execute(owner, seeded.slug);
+    expect(again.conflicts).toContainEqual(expect.objectContaining({ reason: 'locally_modified', card_id: seeded.cards[6] }));
+    expect(again.counts.cards_updated).toBe(0);
+    expect(card(6)).toBe(moved);
   });
 
   it('records a failed import as an admin event and leaves the project pending', async () => {
@@ -663,6 +702,8 @@ describe.skipIf(!handle)('import preview over a production-shaped data set', () 
     }).toEqual({ boards: 29, columns: 203, cards: 183, deps: 6, leases: 1, conflicts: 0 });
     expect(mine.flatMap((report) => report.leases).every((lease) => !lease.connected && lease.lapses_at)).toBe(true);
     expect(mine.filter((report) => report.boards[0]!.preset === 'migration')).toHaveLength(7);
+    // 55 cards had a priority above 0; none becomes urgent, all keep the integer in the report.
+    expect(mine.flatMap((report) => report.priorities)).toHaveLength(55);
     expect(owner.runtime.state.snapshot()).toBe(before);
     expect(elapsed).toBeLessThan(10_000);
   });

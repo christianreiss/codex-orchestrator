@@ -116,6 +116,8 @@ export interface CocoImportReport {
   missing_in_source: { card_id: string; number: number }[];
   dependencies_skipped: { card_id: string; depends_on_card_id: string; reason: string }[];
   leases: ImportedLease[];
+  /** The 1.0 integer priority of every card created or updated with a nonzero one; it set the lane order. */
+  priorities: { card_id: string; number: number; priority: number }[];
   /** The import before this one, if any: changes made on the new board since then stay there. */
   previous_import_at: string | null;
   /** True when this run changed board data (the `board.imported` event was written). */
@@ -124,10 +126,13 @@ export interface CocoImportReport {
 
 // ── old-row helpers ──────────────────────────────────────────────────────────
 
-/** 1.0 priority (higher first, 0 default) to the three prios: >0 urgent, 0 normal, <0 someday. */
-export function prioFromPriority(priority: number): CardPrio {
-  return priority > 0 ? 'urgent' : priority < 0 ? 'someday' : 'normal';
-}
+/**
+ * Every imported card is `normal`. The 1.0 integer priority only ordered a
+ * lane (production mixes a 1-3 and a 10-100 scale), while `urgent` is a call
+ * to action here, so the integer becomes the card's position in its lane and
+ * is kept in the import event and report.
+ */
+export const IMPORTED_PRIO: CardPrio = 'normal';
 
 export function columnKind(column: Pick<OldColumn, 'isIntake' | 'isTerminal' | 'isBlocked'>): ColumnKind {
   if (column.isIntake) return 'intake';
@@ -272,6 +277,7 @@ export function stageCocoImport(command: BoardCommand, project: ProjectRow): Coc
     missing_in_source: [],
     dependencies_skipped: [],
     leases: [],
+    priorities: [],
     previous_import_at: previous ?? null,
     changed: false,
   };
@@ -280,26 +286,26 @@ export function stageCocoImport(command: BoardCommand, project: ProjectRow): Coc
   for (const dep of oldDeps) depsOf.set(dep.cardId, [...(depsOf.get(dep.cardId) ?? []), dep.dependsOnCardId]);
   /** New card id → old card, for the cards whose dependencies follow the old side in this run. */
   const syncDeps = new Map<string, { board: BoardRow; old: OldCard }>();
-  const priorities: Record<string, number> = {};
 
   for (const oldBoard of oldBoards) {
     const board = importBoard(command, project, oldBoard, report);
     if (!board) continue;
     const columnMap = importColumns(command, project, board, oldBoard, report);
     const oldCards = [...view.table('coordProjectCards').by('boardId', oldBoard.id)];
-    const rank = new Map<string, number>();
     const byColumn = new Map<string, OldCard[]>();
     for (const card of oldCards) byColumn.set(card.columnId, [...(byColumn.get(card.columnId) ?? []), card]);
-    for (const lane of byColumn.values()) lane.sort(oldOrder).forEach((card, index) => rank.set(card.id, index + 1));
+    for (const lane of byColumn.values()) lane.sort(oldOrder);
+    const fresh = report.boards.some((entry) => entry.board_id === board.id && entry.created);
     const seen = new Set<string>();
     // A renumbered card gets a number above everything the old board handed out,
     // so it cannot take the number of a later old card in the same run.
     const floor = Math.max(oldBoard.nextCardNumber, ...oldCards.map((card) => card.cardNumber + 1));
     for (const old of [...oldCards].sort((a, b) => a.cardNumber - b.cardNumber)) {
       seen.add(old.id);
-      const outcome = importCard(command, project, board, old, { columns: columnMap, rank: rank.get(old.id) ?? 1, floor }, depsOf.get(old.id) ?? [], report);
+      const outcome = importCard(command, project, board, old, { columns: columnMap, lane: byColumn.get(old.columnId) ?? [old], fresh, floor }, depsOf.get(old.id) ?? [], report);
       if (outcome === 'created' || outcome === 'updated') syncDeps.set(old.id, { board, old });
-      if (outcome === 'created' && old.priority !== 0) priorities[String(old.cardNumber)] = old.priority;
+      if ((outcome === 'created' || outcome === 'updated') && old.priority !== 0)
+        report.priorities.push({ card_id: old.id, number: old.cardNumber, priority: old.priority });
       importClaim(command, board, old, report);
     }
     for (const card of view.table('boardCards').by('boardId', board.id))
@@ -329,8 +335,8 @@ export function stageCocoImport(command: BoardCommand, project: ProjectRow): Coc
         renumbered: report.renumbered,
         conflicts: report.conflicts.map(({ reason, card_id, number }) => ({ reason, card_id, number })),
         leases: report.leases.map(({ card_id, holder_id, lapses_at }) => ({ card_id, holder_id, lapses_at })),
-        // The 1.0 integer priorities of the created cards that were not 0 (the new prio keeps only their sign).
-        priorities,
+        // The 1.0 integer priorities; the new cards are all normal and ordered by them instead.
+        priorities: report.priorities,
       },
     });
   return report;
@@ -444,11 +450,11 @@ function importCard(
   project: ProjectRow,
   board: BoardRow,
   old: OldCard,
-  place: { columns: Map<string, string>; rank: number; floor: number },
+  place: { columns: Map<string, string>; lane: readonly OldCard[]; fresh: boolean; floor: number },
   dependsOn: readonly string[],
   report: CocoImportReport,
 ): CardOutcome {
-  const { columns, rank } = place;
+  const { columns } = place;
   const view = command.ctx.draft;
   const hash = oldCardHash(old, dependsOn);
   const linked = view
@@ -470,7 +476,7 @@ function importCard(
     title: old.title,
     description: old.detail === '' ? null : old.detail,
     labels,
-    prio: prioFromPriority(old.priority),
+    prio: IMPORTED_PRIO,
     blockedReason: old.blockedReason ?? null,
     dueAt: old.dueAt ?? null,
   };
@@ -483,7 +489,7 @@ function importCard(
       boardId: board.id,
       number,
       columnId,
-      position: rank * POSITION_STEP,
+      position: lanePosition(view, board, columnId, place.lane, old, place.fresh),
       cardType: null,
       ...fields,
       problem: null,
@@ -534,6 +540,9 @@ function importCard(
   const moved = linked.columnId !== columnId;
   const patch: Partial<Row<'boardCards'>> = {
     ...fields,
+    // Not changed on this side (a reorder here raises the revision and makes it a conflict),
+    // so the old lane order decides its place again.
+    position: lanePosition(view, board, columnId, place.lane, old, false),
     revision: linked.revision + 1,
     importedRevision: linked.revision + 1,
     importedHash: hash,
@@ -543,7 +552,6 @@ function importCard(
   if (moved) {
     patch.columnId = columnId;
     patch.enteredColumnAt = old.enteredColumnAt;
-    patch.position = endPosition(view, board.id, columnId, linked.id);
   }
   if (Boolean(archived) !== Boolean(linked.archivedAt)) {
     patch.archivedAt = archived;
@@ -567,11 +575,36 @@ function importCard(
   return 'updated';
 }
 
-function endPosition(view: BoardStateView, boardId: string, columnId: string, except: string): number {
-  let max = 0;
-  for (const card of view.table('boardCards').by('boardId', boardId))
-    if (card.id !== except && card.columnId === columnId && !card.archivedAt && card.position > max) max = card.position;
-  return max + POSITION_STEP;
+/**
+ * Where an imported card goes in its lane: the 1.0 lane order (old priority
+ * descending, then arrival). On a board this import creates, that is the rank
+ * itself; on an existing board the card goes between its nearest old-order
+ * neighbours already there, so the cards around it keep their places.
+ */
+function lanePosition(
+  view: BoardStateView,
+  board: BoardRow,
+  columnId: string,
+  lane: readonly OldCard[],
+  old: OldCard,
+  fresh: boolean,
+): number {
+  const index = lane.findIndex((card) => card.id === old.id);
+  if (fresh) return (index + 1) * POSITION_STEP;
+  const placed = (card: OldCard | undefined) => {
+    if (!card || card.id === old.id) return undefined;
+    const row = view.table('boardCards').get(card.id);
+    return row && row.boardId === board.id && row.sourceKind === COCO_SOURCE && row.columnId === columnId && !row.archivedAt
+      ? row.position
+      : undefined;
+  };
+  let previous: number | undefined, next: number | undefined;
+  for (let i = index - 1; i >= 0 && previous === undefined; i--) previous = placed(lane[i]);
+  for (let i = index + 1; i < lane.length && next === undefined; i++) next = placed(lane[i]);
+  if (previous !== undefined && next !== undefined) return (previous + next) / 2;
+  if (previous !== undefined) return previous + POSITION_STEP;
+  if (next !== undefined) return next - POSITION_STEP;
+  return (index + 1) * POSITION_STEP;
 }
 
 /** The old number if the new board has no card with it, else the next free number (allocated now). */
