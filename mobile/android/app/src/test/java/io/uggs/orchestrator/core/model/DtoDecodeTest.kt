@@ -108,6 +108,7 @@ class DtoDecodeTest {
         val claude = accounts.engines.single()
         assertEquals(PoolCode.LoginsAttention, claude.pool!!.code)
         assertEquals(PaceVerdict.TooHot, claude.pace!!.verdict)
+        assertEquals("Run about 1 fewer agent.", claude.pace!!.action)
         val alpha = claude.accounts[0]
         assertEquals(LoginCode.Rejected, alpha.login!!.code)
         assertTrue(alpha.login!!.signIn)

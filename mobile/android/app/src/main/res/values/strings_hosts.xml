@@ -34,7 +34,7 @@
     <string name="hosts_reason_daemon_error">Host service error</string>
     <string name="hosts_reason_no_engine">No engine ready</string>
     <string name="hosts_reason_engines_partial">Some engines not ready</string>
-    <string name="hosts_reason_window_closed">No open access</string>
+    <string name="hosts_reason_window_closed">Needs approval</string>
     <string name="hosts_reason_busy">No free capacity</string>
     <string name="hosts_reason_unknown">Needs a look on the host</string>
     <string name="hosts_reason_no_daemon">Remote start not set up</string>

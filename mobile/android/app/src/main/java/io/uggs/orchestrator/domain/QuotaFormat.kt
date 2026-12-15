@@ -58,12 +58,14 @@ fun poolTone(code: PoolCode): QuotaTone = when (code) {
 }
 
 /**
- * The pace (console `VERDICTS`): a forecast, resolved by the next reset and by the account switch, so every verdict is
- * plain information (operator rule C1). "Too hot" is said in words, never in a warning tone.
+ * The pace (`pace` in `docs/contracts/status-terms.json`, decision D-17): Too hot is a shortage that starts within 24 h
+ * or before the weekly reset, so the operator can still act: warning tone, `!` glyph and the server's action. Tight (a
+ * dry span after an account has refilled) and every other verdict resolve by themselves: plain words (rule C1).
  */
 fun paceTone(verdict: PaceVerdict): QuotaTone = when (verdict) {
+    PaceVerdict.TooHot -> QuotaTone.Warning
     PaceVerdict.Room -> QuotaTone.Info
-    PaceVerdict.TooHot, PaceVerdict.OnCourse, PaceVerdict.NoData, PaceVerdict.Unknown -> QuotaTone.Neutral
+    PaceVerdict.Tight, PaceVerdict.OnCourse, PaceVerdict.NoData, PaceVerdict.Unknown -> QuotaTone.Neutral
 }
 
 /**
@@ -183,11 +185,14 @@ fun engineNeedsYou(engine: EngineAccounts): Boolean {
     return pool == PoolCode.LoginsAttention || pool == PoolCode.NoUsable || engine.accounts.any(::loginNeedsYou)
 }
 
-/** Plain information about an engine: its pool is not OK for a reason that resolves by itself, or its pace runs hot. */
+/** Plain information about an engine: its pool is not OK for a reason that resolves by itself. A Too hot pace is not plain: see [engineHot]. */
 fun engineNotice(engine: EngineAccounts): Boolean {
     val pool = engine.pool?.code ?: PoolCode.Ok
-    return !engineNeedsYou(engine) && ((pool != PoolCode.Ok && pool != PoolCode.Unknown) || engine.pace?.verdict == PaceVerdict.TooHot)
+    return !engineNeedsYou(engine) && pool != PoolCode.Ok && pool != PoolCode.Unknown
 }
+
+/** Too hot (D-17) carries an action the operator can still take: it counts as attention, in the warning tone. Tight does not. */
+fun engineHot(engine: EngineAccounts): Boolean = engine.pace?.verdict == PaceVerdict.TooHot
 
 /** A login that needs a sign-in or failed: red on the badge, and named on the summary strip. */
 fun loginNeedsYou(account: Account): Boolean =
@@ -198,14 +203,18 @@ fun loginNeedsYou(account: Account): Boolean =
  * "Nothing needs you" with the engines worth knowing about ("Claude: pace too hot") in muted words.
  */
 data class QuotaSummary(val needsYou: List<String>, val notices: List<String>, val hotEngines: List<String>) {
-    val allOk: Boolean get() = needsYou.isEmpty()
-    val firstProblemEngine: String? get() = needsYou.firstOrNull()
+    /** Too hot engines that are not already named as needing a sign-in or an account. */
+    val hotOnly: List<String> get() = hotEngines.filter { it !in needsYou }
+    /** Everything the summary counts: red items first, then Too hot (warning tone). */
+    val attention: List<String> get() = needsYou + hotOnly
+    val allOk: Boolean get() = attention.isEmpty()
+    val firstProblemEngine: String? get() = attention.firstOrNull()
 }
 
 fun quotaSummary(snapshot: AccountsSnapshot): QuotaSummary = QuotaSummary(
     needsYou = snapshot.engines.filter(::engineNeedsYou).map { it.engine },
     notices = snapshot.engines.filter(::engineNotice).map { it.engine },
-    hotEngines = snapshot.engines.filter { it.pace?.verdict == PaceVerdict.TooHot }.map { it.engine },
+    hotEngines = snapshot.engines.filter(::engineHot).map { it.engine },
 )
 
 /** The Quotas tab badge: a red dot only when the operator can act; nothing else raises it (operator rule C1). */

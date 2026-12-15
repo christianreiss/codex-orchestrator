@@ -152,7 +152,7 @@ private fun RowStatus(label: String, detail: String?, tone: StatusTone, icon: Im
                 if (detail != null) append(" · $detail")
             },
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = if (large) 4 else 1, overflow = TextOverflow.Ellipsis,
+            maxLines = if (large) 4 else 3, overflow = TextOverflow.Ellipsis,
         )
     }
 }

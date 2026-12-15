@@ -21,7 +21,7 @@ no longer apply anywhere.
    above the fold on the screen they open on. When nothing waits, "Nothing needs you" closes the first section's
    title on the same baseline (on its own row above it at large text), so the phone keeps its nine rows. An access request is answered on its row with the console's verb:
    "Allow for 8 hours" (the approval sheet's default, the same as the console's: `access.allow.default_minutes` in
-   `docs/contracts/status-terms.json`), "Deny" and "Other
+   `docs/contracts/status-terms.json`), "Deny access" and "Other
    duration…", which opens the sheet.*
 2. **Live contacts.** List live and sleeping agents (both under Ready, unless one is working). Earlier conversations remain reachable through
    Search › Recent, notifications and `orchestrator://chat/{key}`.
@@ -126,10 +126,10 @@ The only source of state colour in screens; literal colours are not allowed.
 | `Idle` | bedtime | status.idle | Sleeping, paused |
 | `Working` | clock / pulsing ring | primary on primaryContainer | Working |
 | `Info` | — | primary on **secondaryContainer** | quiet facts (quieter than errors in dark) |
-| `Neutral` | — | onSurfaceVariant on surfaceContainerHigh | everything else, including the normal state (Ready, Nothing needs you, "Sign-in OK") and what resolves by itself: Busy, an offline host, an open access window, a hot pace, near quota, a cooldown. Host avatars use this one neutral tone |
+| `Neutral` | — | onSurfaceVariant on surfaceContainerHigh | everything else, including the normal state (Ready, Nothing needs you, "Sign-in OK") and what resolves by itself: Busy, an offline host, an open access window, a Tight pace, near quota, an account at its limit, a Reconnecting banner, Setting up and Installing. Too hot is the one pace that takes the warning tone (D-17). Host avatars use this one neutral tone |
 
 **Operator rule C1:** a warning colour, a count or a highlight exists only when the operator must act. What
-repairs or resolves itself (offline, an open access window, a hot pace, near quota, a cooldown) is a plain
+repairs or resolves itself (offline, an open access window, a Tight pace, near quota, an account at its limit, reconnecting) is a plain
 status word: neutral tone, no chip, no banner, no badge. The "i" glyph (`AppIcons.Info`) is for plain notices
 only, never for Needs you.
 
@@ -191,7 +191,7 @@ sentence case, never all-caps (`SectionHeader`, `Typography.sectionHeader`).
   Coloured by consequence, as the console's `quota_colour`: warning (server `warn`, else 80 %) and danger
   (`critical`, else 95 %) only while no account of the engine has room (server pool `near_quota`,
   `pool_near_quota` or `no_usable`); while another account has room a full bar stays the calm primary and the
-  account says why in words ("Cooldown · back 16:40").
+  account says why in words ("At limit · back 16:40").
 - `SectionHeader`, `Skeleton` rows, the empty/error states in `States.kt`, `Dialogs`. `ConfirmDialog`
   shows a spinner and its busy word ("Wird gestoppt…") in the confirm button while the action runs.
 - Status lines read "Word · fact" with the Inbox separator (" · "), e.g. a host row's
@@ -236,7 +236,7 @@ sentence case, never all-caps (`SectionHeader`, `Typography.sectionHeader`).
     on (operator decision D-8): an agent waiting for an answer counts only with `agent_portal.manage`. Without it
     the agent still stands in Needs you, but the tab has no count.
   - Quotas shows an error badge with "!" for a sign-in, a failed sign-in or an engine without a usable account,
-    and nothing else: near quota, a hot pace and a cooldown resolve by themselves.
+    and nothing else: near quota, a pace and an account at its limit do not raise it.
   - Hosts shows the count of hosts in Needs attention (attention tone), by the console's rule (`hostAttention`):
     only calls to action, which are a waiting access request this device may answer and a host not installed
     yet (added, never contacted: offline, no daemon, no last contact; its row says "Not installed yet · Run the

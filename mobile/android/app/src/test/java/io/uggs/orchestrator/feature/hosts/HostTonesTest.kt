@@ -40,6 +40,12 @@ class HostTonesTest {
         assertEquals("warning", tone)
     }
 
+    /** Setting up and Installing end by themselves (slop 2, A-5): plain words, not the Info tone. */
+    @Test fun settingUpAndInstallingArePlainWords() {
+        assertEquals(StatusTone.Neutral, hostStatusTone(HostStatusCode.SettingUp))
+        assertEquals(StatusTone.Neutral, hostReasonTone(HostReason.Installing))
+    }
+
     @Test fun aProblemStaysRed() {
         assertEquals(StatusTone.Error, hostStatusTone(HostStatusCode.Problem))
     }

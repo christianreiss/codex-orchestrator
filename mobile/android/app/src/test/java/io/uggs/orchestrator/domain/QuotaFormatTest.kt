@@ -58,8 +58,10 @@ class QuotaFormatTest {
         // Only grok (no usable account) needs the operator; claude's hot pace is plain information (C1); kimi's
         // unknown pool code is neutral.
         assertEquals(listOf("grok"), summary.needsYou)
-        assertEquals(listOf("claude"), summary.notices)
+        // Too hot carries an action, so it is attention (warning tone), not a plain notice (D-17).
+        assertEquals(emptyList<String>(), summary.notices)
         assertEquals(listOf("claude"), summary.hotEngines)
+        assertEquals(listOf("grok", "claude"), summary.attention)
         assertEquals("grok", summary.firstProblemEngine)
         assertTrue(quotaSummary(AccountsSnapshot()).allOk)
     }
@@ -174,8 +176,33 @@ class QuotaFormatTest {
         assertNull(findAccount(data, "claude", "x"))
     }
 
-    @Test fun aCooldownAndAHotPaceArePlainInformation() {
-        assertEquals(QuotaTone.Neutral, paceTone(io.uggs.orchestrator.core.model.PaceVerdict.TooHot))
+    /** D-17: Too hot is the one warning pace; Tight resolves by itself and stays plain words. */
+    @Test fun tooHotIsTheWarningPaceAndTightIsPlain() {
+        assertEquals(QuotaTone.Warning, paceTone(io.uggs.orchestrator.core.model.PaceVerdict.TooHot))
+        assertEquals(QuotaTone.Neutral, paceTone(io.uggs.orchestrator.core.model.PaceVerdict.Tight))
+        val tight = snapshot("""{"engines":[{"engine":"claude","pool":{"code":"ok"},"pace":{"verdict":"tight","action":"Run about 1 fewer agent."}}]}""")
+        val pace = tight.engines.single().pace!!
+        assertEquals(io.uggs.orchestrator.core.model.PaceVerdict.Tight, pace.verdict)
+        assertEquals("Run about 1 fewer agent.", pace.action)
+        assertEquals(emptyList<String>(), quotaSummary(tight).hotEngines)
+        assertEquals(emptyList<String>(), quotaSummary(tight).notices)
+    }
+
+    @Test fun aTooHotPaceCountsAsAttentionAndTightDoesNot() {
+        val hot = quotaSummary(snapshot("""{"engines":[{"engine":"claude","pool":{"code":"ok"},"pace":{"verdict":"too_hot"}},{"engine":"codex","pool":{"code":"ok"},"pace":{"verdict":"tight"}}]}"""))
+        assertEquals(listOf("claude"), hot.attention)
+        assertEquals("claude", hot.firstProblemEngine)
+        assertTrue(hot.needsYou.isEmpty())
+        assertEquals(false, hot.allOk)
+        // The red badge is for sign-ins and no usable account only: a pace never raises it.
+        assertEquals(QuotaAlert.None, quotaAlert(snapshot("""{"engines":[{"engine":"claude","pool":{"code":"ok"},"pace":{"verdict":"too_hot"}}]}""")))
+        assertTrue(quotaSummary(snapshot("""{"engines":[{"engine":"codex","pool":{"code":"ok"},"pace":{"verdict":"tight"}}]}""")).allOk)
+        // An engine that needs a sign-in and runs hot is named once.
+        val both = quotaSummary(snapshot("""{"engines":[{"engine":"claude","pool":{"code":"no_usable"},"pace":{"verdict":"too_hot"}}]}"""))
+        assertEquals(listOf("claude"), both.attention)
+    }
+
+    @Test fun aCooldownIsPlainInformation() {
         assertEquals(QuotaTone.Neutral, usageTone(io.uggs.orchestrator.core.model.UsageCode.CooldownRefused))
         assertEquals(QuotaTone.Neutral, usageTone(io.uggs.orchestrator.core.model.UsageCode.CooldownCeiling))
     }

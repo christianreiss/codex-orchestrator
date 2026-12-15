@@ -80,7 +80,7 @@ data class PoolUsageLine(
 data class UnreadAccount(@SerialName("account_id") val accountId: Long = 0, val reason: String? = null)
 
 @Serializable(with = PaceVerdictSerializer::class)
-enum class PaceVerdict(override val wire: String) : WireEnum { Room("room"), OnCourse("on_course"), TooHot("too_hot"), NoData("no_data"), Unknown("") }
+enum class PaceVerdict(override val wire: String) : WireEnum { Room("room"), OnCourse("on_course"), Tight("tight"), TooHot("too_hot"), NoData("no_data"), Unknown("") }
 object PaceVerdictSerializer : WireEnumSerializer<PaceVerdict>("PaceVerdict", PaceVerdict.entries, PaceVerdict.Unknown)
 
 @Immutable
@@ -92,6 +92,8 @@ data class EnginePace(
     @SerialName("with_room") val withRoom: Int? = null,
     val counted: Int? = null,
     @SerialName("computed_at") val computedAt: String? = null,
+    /** The server's advice for a dry forecast (Too hot, Tight); null when it has none or the server predates the field. */
+    val action: String? = null,
 )
 
 @Serializable(with = LoginCodeSerializer::class)

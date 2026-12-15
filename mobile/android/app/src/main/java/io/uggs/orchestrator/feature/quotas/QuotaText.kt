@@ -101,6 +101,7 @@ fun poolLabel(code: PoolCode): PoolText = when (code) {
 @StringRes fun paceLabel(verdict: PaceVerdict): Int = when (verdict) {
     PaceVerdict.Room -> R.string.quotas_pace_room
     PaceVerdict.OnCourse -> R.string.quotas_pace_on_course
+    PaceVerdict.Tight -> R.string.quotas_pace_tight
     PaceVerdict.TooHot -> R.string.quotas_pace_too_hot
     PaceVerdict.NoData -> R.string.quotas_pace_no_data
     PaceVerdict.Unknown -> R.string.quotas_unknown

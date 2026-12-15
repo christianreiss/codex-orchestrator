@@ -34,7 +34,8 @@ fun hostStatusTone(status: HostStatusCode): StatusTone = when (status) {
     // Ready and Busy are plain words (operator rule C1): nothing for the operator to do, so no colour and no tick.
     HostStatusCode.Ready -> StatusTone.Neutral
     HostStatusCode.Busy -> StatusTone.Neutral
-    HostStatusCode.SettingUp -> StatusTone.Info
+    // Setting up ends by itself (operator rule C1): plain words.
+    HostStatusCode.SettingUp -> StatusTone.Neutral
     // Offline is plain status (operator rule C1): the host comes back on its next run; it is never red and never counted.
     HostStatusCode.Offline -> StatusTone.Neutral
     HostStatusCode.Problem -> StatusTone.Error
@@ -96,7 +97,8 @@ fun hostRepairText(reason: HostReason): String = stringResource(when (reason) {
 fun hostReasonTone(reason: HostReason): StatusTone = when (reason) {
     HostReason.AccessBlocked, HostReason.MessagingDisabled, HostReason.UserMismatch, HostReason.DaemonError, HostReason.NoEngine -> StatusTone.Error
     HostReason.HeartbeatExpired, HostReason.Reconnecting -> StatusTone.Idle
-    HostReason.Installing -> StatusTone.Info
+    // Installing settles by itself (operator rule C1).
+    HostReason.Installing -> StatusTone.Neutral
     HostReason.EnginesPartial, HostReason.WindowClosed -> StatusTone.Warning
     // Busy ends when the running work does (operator rule C1).
     HostReason.Busy, HostReason.Unknown -> StatusTone.Neutral

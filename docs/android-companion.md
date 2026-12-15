@@ -28,7 +28,7 @@ only when the device has its capability:
 | Destination | Job | Capability | Badge |
 |---|---|---|---|
 | **Chats** | direct agent chats, rooms and what needs you | `agent_portal.read`, `agent_messaging.read` or `hosts.activate_insecure` | number of items in Needs you |
-| **Quotas** | multi-account usage per engine | `admin.read` + `auth.read_metadata` | "!" (error) when a sign-in is needed or failed, or an engine has no usable account; nothing for near quota, a hot pace or a cooldown, which resolve by themselves |
+| **Quotas** | multi-account usage per engine | `admin.read` + `auth.read_metadata` | "!" (error) when a sign-in is needed or failed, or an engine has no usable account; nothing for near quota, a pace or an account at its limit |
 | **Hosts** | fleet health, open access, start agents | `admin.read` | number of hosts in Needs attention: a waiting access request or a host not installed yet |
 
 - With only one destination left, the navigation is hidden. A route the device may not open shows
@@ -60,7 +60,7 @@ The banner under every app bar appears only when the link is not live:
 | State | Banner |
 |---|---|
 | Connecting | "Connecting…" (spinner) |
-| Reconnecting | "Reconnecting · showing data from 14:02" · Retry |
+| Reconnecting | "Reconnecting · showing data from 14:02" · Retry (neutral tone: it repairs itself) |
 | Offline | "Offline · messages send when online" |
 | 401 that is not a confirmed revoke | "Can't verify this device" · Retry (the pairing stays) |
 | Certificate only an unconfirmed installed authority vouches for | "This server's certificate is not trusted" · Review (see Pairing) |
@@ -185,13 +185,15 @@ From `GET /companion/v1/accounts`. The server computes every code with the conso
 translates them (EN and DE). The list is read-only; the detail sheet can act on an account (below).
 
 - **Summary line** (operator rule C1): a red strip only for what the operator must do (a sign-in, an engine
-  without a usable account), naming the engine; a tap scrolls to it. Otherwise one muted line without a
-  container: "Nothing needs you · Claude: pace too hot · 1 account in cooldown until 8:10".
+  without a usable account), naming the engine; a tap scrolls to it. A Too hot pace carries an action, so it
+  counts too (D-17): alone it is a warning-tone strip, "1 needs you · Claude: pace too hot"; beside a red item it
+  joins the red strip's count. Tight is not counted. Otherwise one muted line without a container: "Nothing needs
+  you · Claude: near quota · 1 account at its limit until 8:10". The tab badge stays red-only.
 - **One block per engine** in server order (Codex, Claude, Grok, Kimi; switched-off engines are absent).
   The header has the logo, the pool badge (OK, Near quota, Pool near quota, No usable account, N logins
-  need attention, N logins not checked: only resting accounts whose access token expired), the pace as plain words (Room to spare, On course, Too hot (also the server's Tight, see `docs/interface-api.md`), Usage
-  unavailable) and a muted line with the weekly average, the least-used account and the usable count.
-- **Account row:** name; login and usage status (Active, Cooldown · back 16:40 as plain words, Draining →
+  need attention, N logins not checked: only resting accounts whose access token expired), the pace as plain words (Room to spare, On course, Tight, Too hot, Usage
+  unavailable; the server sends `tight` and `too_hot` as separate words, see `docs/interface-api.md`). Too hot (a shortage within 24 h or before the weekly reset, D-17) takes the warning tone with a `!` glyph and shows the server's action under it; Tight and the others are plain words) and a muted line with the weekly average, the least-used account and the usable count.
+- **Account row:** name; login and usage status (Active, At limit · back 16:40 as plain words, Draining →
   80 %, Drain queued, Drain done); the short and long window bars, named as the console names them ("5-hour",
   "Weekly", "Monthly"; DE "5-Stunden", "Wöchentlich", "Monatlich"), with percentage and relative reset. Bars
   are coloured by consequence, like the console: amber at 80 % and red at 95 % (or the server's level) only
@@ -235,7 +237,7 @@ translates them (EN and DE). The list is read-only; the detail sheet can act on 
   - Offline: reconnecting, no contact.
   - Setting up: installing, update in progress.
   - Problem: host service error, no engine ready.
-  - No remote start: no open access.
+  - No remote start: needs approval (the contract's `access.needs_approval`; the host has no open access).
   - Busy: no free capacity.
   - Ready.
 - **Sections:**
