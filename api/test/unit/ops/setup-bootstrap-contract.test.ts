@@ -150,7 +150,7 @@ describe('fresh-install setup contract', () => {
     // The API caches the flag in its owner state: `on`/`off` write with it stopped.
     expect(body).toContain('owner_cutover_prepare');
     expect(body).toContain('trap owner_cutover_resume_previous EXIT');
-    expect(body).toContain('compose run --rm -T api node api-traffic.js "$action"');
+    expect(body).toContain('compose run --rm -T --no-deps api node api-traffic.js "$action"');
     // `status` and the no-op check read without stopping anything, and come first.
     expect(body.indexOf('node api-traffic.js status')).toBeLessThan(body.indexOf('owner_cutover_prepare'));
     expect(body.indexOf('(( DRY_RUN ))')).toBeLessThan(body.indexOf('instance_compose_init'));

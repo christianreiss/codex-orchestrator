@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { eq } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/mysql2';
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
 import {
   createIsolatedTestDb,
@@ -9,6 +10,8 @@ import {
   readDbConfig,
 } from '../../helpers/test-db.js';
 import { ControlPlaneOwnership } from '../../../src/control-plane/owner.js';
+import { hydrateOwnerState } from '../../../src/control-plane/state/hydrate.js';
+import * as schema from '../../../src/db/schema.js';
 import { logs, versions } from '../../../src/db/schema.js';
 
 /**
@@ -66,6 +69,26 @@ it.skipIf(!config)('turns traffic back on like the console switch, with the same
   expect(await flag()).toBe('0');
   expect(await audit()).toEqual([{ disabled: false, via: 'installer' }]);
   expect(JSON.parse((await run('status')).stdout)).toMatchObject({ api_traffic: 'on', disabled: false });
+}, 120_000);
+
+it.skipIf(!config)('is what the API reads when it starts again', async () => {
+  // The kill switch answers from the owner's hydrated state, not the table:
+  // the write only counts if boot hydration picks it up.
+  const booted = async () => {
+    const owner = new ControlPlaneOwnership(fixture.pool, fixture.database);
+    await owner.acquire();
+    try {
+      const { store } = await owner.hydrate((connection, epoch) =>
+        hydrateOwnerState(drizzle(connection, { schema, mode: 'default' }), { epoch, sequence: 0n }));
+      return store.snapshot().setting('api_disabled');
+    } finally {
+      await owner.close();
+    }
+  };
+  expect((await run('off')).code).toBe(0);
+  expect(await booted()).toBe('1');
+  expect((await run('on')).code).toBe(0);
+  expect(await booted()).toBe('0');
 }, 120_000);
 
 it.skipIf(!config)('turns traffic off, and changes nothing when it already is', async () => {

@@ -23,7 +23,7 @@
     if (query.isError) return `Failed to load: ${query.error?.message ?? "unknown"}`;
     const state = on
       ? "Hosts, gateways, MCP and this console are answered."
-      : "Off: every route answers 503, this console and sign-in included. This switch still works on a page that stayed open. Without one, turn it back on from the server with bin/install.sh api-traffic on.";
+      : "Off: every route answers 503, this console and sign-in included. This switch still works on a page that stayed open.";
     return canManage ? state : `${state} ${missingCapabilityReason("settings.manage")}`;
   });
 
@@ -41,7 +41,13 @@
   controlled
   disabled={query.isPending || query.isError || !canManage}
   onCheckedChange={set}
+  info={query.isSuccess && !on ? recovery : undefined}
 />
+
+{#snippet recovery()}
+  <!-- Sign-in answers 503 too: without an open page, the server is the way back. -->
+  <p class="text-xs text-muted-foreground">No page left open? Run <code class="font-mono">bin/install.sh api-traffic on</code> on the server.</p>
+{/snippet}
 
 <ConfirmDialog
   bind:open={gate.open}

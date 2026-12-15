@@ -1549,7 +1549,9 @@ cmd_api_traffic() {
   fi
 
   instance_compose_init
-  if ! output="$(compose run --rm -T api node api-traffic.js status 2>&1)"; then
+  # --no-deps: the tool needs only MySQL. `status` must not start services, and
+  # an unhealthy auth-runner must not block the way back.
+  if ! output="$(compose run --rm -T --no-deps api node api-traffic.js status 2>&1)"; then
     fatal "could not read the API traffic state: $(printf '%s\n' "$output" | tail -n 1)"
   fi
   current="$(printf '%s\n' "$output" | sed -n 's/.*"api_traffic"[[:space:]]*:[[:space:]]*"\(on\|off\)".*/\1/p' | tail -n 1)"
@@ -1571,7 +1573,7 @@ cmd_api_traffic() {
   owner_cutover_phase changing
   trap owner_cutover_resume_previous EXIT
   info "turning API traffic $(api_traffic_label "$action") with the API stopped"
-  if ! output="$(compose run --rm -T api node api-traffic.js "$action" 2>&1)"; then
+  if ! output="$(compose run --rm -T --no-deps api node api-traffic.js "$action" 2>&1)"; then
     fatal "could not turn API traffic $(api_traffic_label "$action"): $(printf '%s\n' "$output" | tail -n 1)"
   fi
   trap - EXIT

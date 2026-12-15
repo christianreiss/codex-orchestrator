@@ -233,7 +233,8 @@ describe('install.sh api-traffic recovers the kill switch on the server', () => 
     const runs = f.calls().filter((c) => c.args.includes('api-traffic.js')).map((c) => c.args.at(-1));
     // The owner cutover reads the compose config first; nothing else does here.
     const cutover = f.calls().some((c) => c.args.includes('config') && !c.args.includes('--services'));
-    return { ...r, runs, cutover, stopped: f.calls().some((c) => c.args.includes('stop')) };
+    const noDeps = f.calls().filter((c) => c.args.includes('api-traffic.js')).every((c) => c.args.includes('--no-deps'));
+    return { ...r, runs, cutover, noDeps, stopped: f.calls().some((c) => c.args.includes('stop')) };
   }
 
   it('needs on, off or status', () => {
@@ -265,11 +266,12 @@ describe('install.sh api-traffic recovers the kill switch on the server', () => 
     expect([same.runs, same.cutover]).toEqual([['status'], false]);
   });
 
-  it('turns traffic back on with the writers stopped around the write', () => {
+  it('turns traffic back on through the owner cutover, without starting dependencies', () => {
     const r = traffic(['on', '--json'], { TRAFFIC: 'off' });
     expect(r.status, r.stderr).toBe(0);
     expect(r.runs).toEqual(['status', 'on']);
     expect(r.cutover).toBe(true);
+    expect(r.noDeps).toBe(true);
     expect(JSON.parse(r.stdout.trim().split('\n').at(-1)!)).toEqual({ step: 'api-traffic', ok: true, detail: 'API traffic: On', api_traffic: 'on', changed: true });
   });
 
