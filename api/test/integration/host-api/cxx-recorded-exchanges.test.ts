@@ -19,8 +19,9 @@ import type { WrapperSigner, WrapperSigningKeyService } from '../../../src/servi
  * recorded from each release's own source by
  * wrappers/cxx/internal/selfupdate/record_exchanges_test.go
  * (TestRecordReleaseUpdateExchanges), never written by hand. Each request goes
- * to the current server byte for byte (the API key, address and offered digest
- * filled in), and the answer must carry what that release acts on: the update
+ * to the current server with its recorded method, URL, headers and JSON body
+ * (the API key, address and offered digest filled in, the length recomputed),
+ * and the answer must carry what that release acts on: the update
  * offer, a configuration whose signature verifies over the payload bytes it
  * receives, and the offered build at the offered address.
  */
