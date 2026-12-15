@@ -10,7 +10,11 @@ const {
   runningDrainElsewhere, loginOkUnproven, loginUnchecked, proofLine, proofGapText, unprovenMoveMessage, verifyOutcome,
   rowStatus, usageState, sessionsText, readingAge, serverReadNote, loginInUse, renewalState, renewalPlanned, renewsText,
   poolResets, poolResetOrderText, untilPrecise, drainFacts, windowFull, poolAtLimit, notSwitchTargetsText,
+  atLimitWarns, atLimitText, backTime, inUseText, staleReadingText, drainRefusedMessage, silentUsageHosts, usageSilenceText, usageSilenceWarns,
 } = (await import(mod)) as typeof import("./account-state");
+
+/** A local clock time as the console words it ("21:00"). */
+const hhmm = (iso: string) => new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" }).format(Date.parse(iso));
 
 function account(patch: Partial<ProviderAccount> & { id: number }): ProviderAccount {
   return {
@@ -362,7 +366,8 @@ describe("account drains and usage-limit refusals", () => {
     const now = Date.parse("2026-11-28T10:00:00Z");
     const refused = account({ id: 1, quota_exhausted: { at: "2026-11-28T09:00:00Z", until: "2026-11-28T14:00:00Z", window: "short", source: "provider_reset" } });
     const status = accountStatus(refused, true, false, now);
-    assert.deepEqual([status.label, status.times, status.tone], ["Usage limit reached", [{ label: "Back", at: "2026-11-28T14:00:00Z" }], "warning"]);
+    // It heals by itself at the reset: neutral words (C1, 2026-12-15).
+    assert.deepEqual([status.label, status.times, status.tone], ["Usage limit reached", [{ label: "Back", at: "2026-11-28T14:00:00Z" }], "neutral"]);
     assert.equal(accountStatus(refused, true, false, Date.parse("2026-11-28T15:00:00Z")).label, "Sign-in OK");
   });
 });
@@ -467,14 +472,14 @@ describe("two-part row status", () => {
   const hosts = new Map([[3, "a.example"], [4, "b.example"]]);
   const session = (id: string, host_id: number) => ({ id, host_id, expires_at: "2099-01-01T00:00:00Z" });
   const proven = { login_health: "ok" as const, proven: true };
-  it("reads OK alone for an idle proven login and OK · Active with sessions", () => {
+  it("reads OK alone for an idle proven login and OK · In use with its sessions", () => {
     const idle = rowStatus(account({ id: 1, ...proven }), true, hosts, false, now);
     assert.deepEqual([idle.login.label, idle.login.tone, idle.usage], ["OK", "neutral", null]);
     const busy = rowStatus(account({ id: 2, ...proven, sessions: [session("s1", 3), session("s2", 4), session("s3", 0)] }), true, hosts, false, now);
-    assert.deepEqual([busy.login.label, busy.usage?.label, busy.sessions], ["OK", "Active", 3]);
+    assert.deepEqual([busy.login.label, busy.usage?.label, busy.sessions], ["OK", "In use · 3 sessions", 3]);
     assert.match(busy.usage!.detail, /3 sessions on a\.example, b\.example and the server \(runner task\)/);
   });
-  it("reads Cooldown at the hand-over ceiling with the latest reset over it, and for a provider refusal", () => {
+  it("reads Cooldown at the hand-over ceiling with the latest reset over it, and At limit for a provider refusal", () => {
     const hot = account({ id: 3, ...proven, drain_ceiling_percent: 90, pool: { score: 96, usable: true, emulation_blocked: false },
       usage: { fetched_at: null, stale: false, short_used_percent: 96, short_resets_at: later, weekly_used_percent: 40, weekly_resets_at: "2026-12-03T00:00:00Z" } });
     const state = usageState(hot, hosts, now)!;
@@ -485,7 +490,7 @@ describe("two-part row status", () => {
     assert.equal(usageState({ ...hot, drain_ceiling_percent: null }, hosts, now), null);
     const refused = account({ id: 4, ...proven, quota_exhausted: { at: "2026-11-29T07:00:00Z", until: later, window: "short", source: "provider_reset" } });
     const row = rowStatus(refused, true, hosts, false, now);
-    assert.deepEqual([row.login.label, row.usage?.label, row.usage?.times], ["OK", "Cooldown", [{ label: "Resets", at: later }]]);
+    assert.deepEqual([row.login.label, row.usage?.kind, row.usage?.label, row.usage?.times], ["OK", "at_limit", `At limit · back ${hhmm(later)}`, [{ label: "Back", at: later }]]);
     // The one-part status keeps its own word for the refusal (Overview).
     assert.equal(accountStatus(refused, true, false, now).label, "Usage limit reached");
     // Unlimited accounts never cool down on a reading.
@@ -517,7 +522,7 @@ describe("two-part row status", () => {
     const row = rowStatus(account({ id: 5, ...proven, drain, pool: { score: 97, usable: true, emulation_blocked: false }, drain_ceiling_percent: 90 }), true, hosts, false, now);
     assert.deepEqual([row.login.label, row.usage?.label, row.usage?.kind], ["OK", "Draining", "draining"]);
     const dead = rowStatus(account({ id: 6, refresh_state: "login_required", sessions: [session("s1", 3)] }), true, hosts, false, now);
-    assert.deepEqual([dead.login.label, dead.usage?.label], ["Sign-in needed", "Active"]);
+    assert.deepEqual([dead.login.label, dead.usage?.label], ["Sign-in needed", "In use · 1 session"]);
     assert.equal(rowStatus(account({ id: 7, state: "paused", ...proven }), true, hosts, false, now).login.label, "Paused");
     assert.equal(rowStatus(account({ id: 8, ...proven, sessions: [session("s1", 3)] }), false, hosts, false, now).usage, null);
   });
@@ -560,7 +565,7 @@ describe("Sign-in in use (operator report 2026-11-30)", () => {
     assert.deepEqual(status.times.map((t) => t.label), ["Last checked", "Access token expires"]);
     assert.equal(loginUnchecked(priv, now), false);
     const row = rowStatus(priv, true, new Map(), false, now);
-    assert.deepEqual([row.login.label, row.usage?.label], ["Sign-in in use", "Active"]);
+    assert.deepEqual([row.login.label, row.usage?.label], ["Sign-in in use", "In use · 5 sessions"]);
     // The header does not count it; it is still never the least-used pick.
     const dls = account({ id: 2, label: "Bay", login_health: "ok", proven: true });
     const [pool] = enginePools([priv, dls]);
@@ -836,5 +841,110 @@ describe("planned renewal (operator report 2026-12-15, account Buffies)", () => 
     }
     const [pool] = enginePools([failed, other], now);
     assert.deepEqual(pool!.unchecked.map((a) => a.id), [7]);
+  });
+});
+
+describe("an account the provider refused at its weekly limit (2026-12-15)", () => {
+  const now = Date.parse("2026-12-15T15:22:19Z");
+  const iso = (hours: number) => new Date(now + hours * 3_600_000).toISOString();
+  const hosts = new Map([[282, "tower-werkstatt.docker01.uggs.io"], [7, "mail.example"]]);
+  const contract = JSON.parse(readFileSync(new URL("../../../../../docs/contracts/status-terms.json", import.meta.url), "utf8")) as { groups: { account_now: Record<string, { en: string; tone: string | null }> } };
+  const until = "2026-12-15T20:00:00Z";
+  // Buffies: refused at the weekly limit yesterday, its newest reading two days old at 95 %.
+  const buffies = account({
+    id: 10, label: "Buffies", login_health: "ok", proven: true,
+    quota_exhausted: { at: "2026-12-14T19:54:00Z", until, window: "long", source: "provider_reset" },
+    pool: { score: 100, usable: true, emulation_blocked: false },
+    usage: { fetched_at: "2026-12-13T16:30:00Z", stale: true, short_used_percent: 40, short_resets_at: "2026-12-13T19:00:00Z", weekly_used_percent: 95, weekly_resets_at: until },
+  });
+  const priv = account({ id: 1, label: "Private", login_health: "ok", proven: true, pool: { score: 30, usable: true, emulation_blocked: false } });
+  const ics = account({ id: 9, label: "ICS", login_health: "ok", proven: true, pool: { score: 94, usable: true, emulation_blocked: false } });
+
+  it("heads the row with At limit and the local time it is back, not the stale percentage", () => {
+    const row = rowStatus(buffies, true, hosts, false, now);
+    assert.equal(row.login.label, "OK");
+    assert.deepEqual([row.usage?.kind, row.usage?.label, row.usage?.times], ["at_limit", `At limit · back ${hhmm(until)}`, [{ label: "Back", at: until }]]);
+    assert.equal(row.usage?.label, contract.groups.account_now.at_limit!.en.replace("{time}", backTime(until, now)));
+    assert.match(row.usage!.detail, /refused a turn at its weekly limit/);
+    // The lagging reading says how old it is.
+    assert.match(row.usage!.detail, /Its newest reading, 95% weekly, read 46 h ago, is older than the refusal\./);
+    assert.equal(staleReadingText(buffies, "long", now), "95% weekly, read 46 h ago");
+    assert.equal(staleReadingText({ ...buffies, usage: { ...buffies.usage, stale: false } }, "long", now), "");
+    // A day or more out the time carries the day, so it never reads like today.
+    const far = iso(30);
+    assert.match(atLimitText(far, now), new RegExp(`^At limit · back \\S+ ${hhmm(far)}$`));
+    assert.equal(atLimitText(iso(3), now), `At limit · back ${hhmm(iso(3))}`);
+  });
+
+  it("stays neutral while another account of the engine has room, and warns when none has", () => {
+    assert.equal(atLimitWarns(buffies, [buffies, priv, ics], now), false);
+    // ICS near its limit and Private refused too: no account takes the work.
+    const refusedPriv = { ...priv, quota_exhausted: { at: "2026-12-15T10:00:00Z", until: iso(2), window: "short" as const, source: "provider_reset" } };
+    assert.equal(atLimitWarns(buffies, [buffies, refusedPriv, ics], now), true);
+    assert.equal(atLimitWarns(buffies, [buffies], now), true);
+    // Accounts of other engines are not room.
+    assert.equal(atLimitWarns(buffies, [buffies, { ...priv, engine: "codex" }], now), true);
+    assert.equal(atLimitWarns(priv, [buffies, priv], now), false);
+    assert.equal(contract.groups.account_now.at_limit!.tone, "muted");
+  });
+
+  it("disables Drain on it with the reason, but not Change drain, nor on a 5-hour refusal", () => {
+    const drainable = { ...buffies, drain_max_percent: 100 };
+    assert.equal(drainUnavailable(drainable, now), `Buffies is at its weekly limit until ${hhmm(until)}; a drain can start after the reset`);
+    const running = { ...drainable, drain: { state: "active", phase: "waiting", target_percent: 100, weekly_percent: 95, until, ended_at: null, waiting_until: until, waiting_reason: "provider_limit" } } as unknown as ProviderAccount;
+    assert.equal(drainUnavailable(running, now), null);
+    const short = { ...drainable, quota_exhausted: { ...buffies.quota_exhausted!, window: "short" as const } };
+    assert.equal(drainUnavailable(short, now), null);
+  });
+
+  it("words the server's 409 account_drain_provider_limit with the local time", () => {
+    const error = Object.assign(new Error("Buffies is at its weekly limit until 2026-12-15T20:00:00Z; a drain can start after the reset"), { code: "account_drain_provider_limit", body: { until, window: "long" } });
+    assert.equal(drainRefusedMessage(error, "Buffies", now), `Buffies is at its weekly limit until ${hhmm(until)}; a drain can start after the reset. Nothing changed; a running drain of another account goes on.`);
+    assert.equal(drainRefusedMessage(Object.assign(new Error("x"), { code: "account_drain_at_target" }), "Buffies", now), null);
+    assert.equal(drainRefusedMessage(null, "Buffies", now), null);
+  });
+
+  it("says In use with the session count instead of Active", () => {
+    assert.equal(inUseText(1), contract.groups.account_now.in_use!.en.replace("{count} sessions", "1 session"));
+    assert.equal(inUseText(6), contract.groups.account_now.in_use!.en.replace("{count}", "6"));
+    const session = (id: string, host_id: number) => ({ id, host_id, expires_at: "2099-01-01T00:00:00Z" });
+    const busy = rowStatus({ ...priv, sessions: [1, 2, 3, 4, 5, 6].map((n) => session(`s${n}`, 7)) }, true, hosts, false, now);
+    assert.deepEqual([busy.usage?.kind, busy.usage?.label], ["active", "In use · 6 sessions"]);
+  });
+});
+
+describe("sessions on a host that sends no usage reports (2026-12-15)", () => {
+  const now = Date.parse("2026-12-15T15:22:19Z");
+  const iso = (hours: number) => new Date(now + hours * 3_600_000).toISOString();
+  const hosts = new Map([[282, "tower-werkstatt.docker01.uggs.io"], [7, "mail.example"]]);
+  const session = (id: string, host_id: number, since: string | null) => ({ id, host_id, since, expires_at: "2099-01-01T00:00:00Z" });
+  const reading = (fetched: string | null) => ({ fetched_at: fetched, stale: true, short_used_percent: 40, short_resets_at: null, weekly_used_percent: 95, weekly_resets_at: null });
+  const buffies = account({ id: 10, label: "Buffies", login_health: "ok", proven: true, usage: reading(iso(-47)), sessions: [session("s1", 282, iso(-30)), session("s2", 0, iso(-30))] });
+  const priv = account({ id: 1, label: "Private", login_health: "ok", proven: true, pool: { score: 30, usable: true, emulation_blocked: false } });
+
+  it("names the host whose sessions held the account for two hours without a reading", () => {
+    assert.deepEqual(silentUsageHosts(buffies, now), [282]);
+    assert.equal(usageSilenceText(buffies, hosts, now), "tower-werkstatt reports no usage; readings may be behind");
+    // Never read at all counts the same.
+    assert.deepEqual(silentUsageHosts({ ...buffies, usage: reading(null) }, now), [282]);
+    const two = { ...buffies, sessions: [...buffies.sessions, session("s3", 7, iso(-3))] };
+    assert.equal(usageSilenceText(two, hosts, now), "tower-werkstatt and mail reports no usage; readings may be behind".replace("reports", "report"));
+  });
+
+  it("stays quiet for a fresh reading, a young session, the runner, an unknown bind time and other engines", () => {
+    assert.deepEqual(silentUsageHosts({ ...buffies, usage: reading(iso(-1)) }, now), []);
+    assert.deepEqual(silentUsageHosts({ ...buffies, sessions: [session("s1", 282, iso(-1))] }, now), []);
+    assert.deepEqual(silentUsageHosts({ ...buffies, sessions: [session("s2", 0, iso(-30))] }, now), []);
+    assert.deepEqual(silentUsageHosts({ ...buffies, sessions: [session("s1", 282, null)] }, now), []);
+    assert.deepEqual(silentUsageHosts({ ...buffies, engine: "codex" }, now), []);
+    assert.equal(usageSilenceText({ ...buffies, usage: reading(iso(-1)) }, hosts, now), "");
+  });
+
+  it("warns only when a running drain or the pool's only candidate leans on the reading", () => {
+    assert.equal(usageSilenceWarns(buffies, [buffies, priv], now), false);
+    assert.equal(usageSilenceWarns(buffies, [buffies], now), true);
+    const draining = { ...buffies, drain: { state: "active", phase: "open", target_percent: 100, weekly_percent: 95, until: iso(5), ended_at: null, waiting_until: null } } as unknown as ProviderAccount;
+    assert.equal(usageSilenceWarns(draining, [draining, priv], now), true);
+    assert.equal(usageSilenceWarns(priv, [buffies, priv], now), false);
   });
 });

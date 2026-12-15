@@ -723,6 +723,8 @@ export class ProviderAccountsService {
                 scope_id: s.scopeId,
                 binding_generation: s.bindingGeneration ?? 1,
                 desired_account_id: s.desiredAccountId ?? null,
+                // When the session was bound to this account: a session that ran for hours without a usage report is named (`silentUsageHosts`).
+                since: s.boundAt ?? s.createdAt ?? null,
               })),
           };
         }),

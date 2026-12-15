@@ -40,6 +40,19 @@ describe("status-terms contract: C1", () => {
   it("gives a host that is not installed yet the tone of its Needs attention verdict", () => {
     assert.equal(groups.host_state?.not_installed?.tone, groups.host_state?.needs_you?.tone);
   });
+  it("words what an account carries now: In use with its count, At limit muted (2026-12-15)", () => {
+    assert.equal(groups.account_now?.in_use?.en, "In use · {count} sessions");
+    assert.equal(groups.account_now?.at_limit?.en, "At limit · back {time}");
+    for (const key of ["in_use", "at_limit", "usage_silent"]) {
+      const term = groups.account_now?.[key];
+      assert.ok(term, `missing account_now.${key}`);
+      assert.equal(term.glyph, null, `account_now.${key} carries a glyph`);
+      assert.ok(term.tone === null || term.tone === "muted", `account_now.${key} has tone ${term.tone}`);
+    }
+    // The pool rule decides the warning, and the quota rule names the same words.
+    assert.match(groups.account_now?.at_limit?.note ?? "", /no other usable account of the engine has room/);
+    assert.match(rules.quota_colour ?? "", /At limit · back \{time\}/);
+  });
   it("spells the quota windows once", () => {
     assert.deepEqual(Object.values(groups.quota_window ?? {}).map((term) => term.en), ["5-hour", "Weekly", "Monthly"]);
   });

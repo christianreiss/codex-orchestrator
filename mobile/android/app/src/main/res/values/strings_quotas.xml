@@ -77,7 +77,12 @@
     <string name="quotas_login_ok">Sign-in OK</string>
 
     <!-- Usage (server usage.code; console usageState). -->
-    <string name="quotas_usage_active">Active</string>
+    <!-- Status-terms `account_now.in_use`: several accounts carry sessions at once, so never a bare "Active" (2026-12-15). -->
+    <string name="quotas_usage_active">In use</string>
+    <plurals name="quotas_usage_in_use">
+        <item quantity="one">In use · %d session</item>
+        <item quantity="other">In use · %d sessions</item>
+    </plurals>
     <string name="quotas_usage_cooldown">At limit</string>
     <string name="quotas_usage_cooldown_back">At limit · back %1$s</string>
     <string name="quotas_usage_draining">Draining</string>

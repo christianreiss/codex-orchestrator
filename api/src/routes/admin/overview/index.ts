@@ -9,6 +9,7 @@ import { hostPresenceViews } from '../../../services/host-presence.js';
 import { pruneHosts } from '../../../services/host-lifecycle.js';
 import { HOST_CHECKPOINTS_SINCE, HOST_REMOVAL_REASON, hostPruneGrace, hostRemovalForecast, pruneWindowDays } from '../../../services/host-pruning.js';
 import { hostActivity } from '../../../control-plane/state/host-activity.js';
+import { hostUsageSilence } from '../../../services/claude-usage-silence.js';
 import { ProviderAccountsService } from '../../../services/provider-accounts.js';
 import { createPooledAuthStoreService as createCanonicalAuthStoreService } from '../../../services/pooled-auth-store.js';
 /**
@@ -622,6 +623,8 @@ kimi_recent_digests: [],
         temporary: Boolean(h.expiresAt),
         removal_at: removal ? new Date(removal.at).toISOString() : null,
         removal_reason: removal ? HOST_REMOVAL_REASON[removal.rule] : null,
+        // Claude accounts its sessions use without usage reports for 2 hours (the accounts row's rule, 2026-12-15).
+        claude_usage_silence: hostUsageSilence(owner, h.id),
       } satisfies HostDetailRow<Date>,
       overview: {
         versions: {

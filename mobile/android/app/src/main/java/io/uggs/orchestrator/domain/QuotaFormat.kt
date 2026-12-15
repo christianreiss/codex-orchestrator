@@ -27,8 +27,9 @@ enum class QuotaTone { Ok, Info, Warning, Danger, Neutral }
 fun loginTone(login: AccountLogin?): QuotaTone = when (login?.code) {
     LoginCode.Ok -> QuotaTone.Ok
     LoginCode.Rejected, LoginCode.Failed -> QuotaTone.Danger
-    LoginCode.Pending, LoginCode.Limit, LoginCode.Unchecked, LoginCode.Unproven -> QuotaTone.Warning
-    LoginCode.Removing, LoginCode.Paused, LoginCode.EngineOff, LoginCode.InUse -> QuotaTone.Neutral
+    LoginCode.Pending, LoginCode.Unchecked, LoginCode.Unproven -> QuotaTone.Warning
+    // A refusal heals by itself at the reset (C1, 2026-12-15): the pool badge warns when no account has room.
+    LoginCode.Limit, LoginCode.Removing, LoginCode.Paused, LoginCode.EngineOff, LoginCode.InUse -> QuotaTone.Neutral
     LoginCode.Unknown, null -> QuotaTone.Neutral
 }
 

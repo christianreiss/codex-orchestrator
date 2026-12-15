@@ -134,6 +134,12 @@ export interface HostDetailRow<Time = string> extends HostRowCommon<Time> {
   removal_at: string | null;
   /** The rule behind `removal_at`: the temporary expiry, the inactivity window, or never installed. */
   removal_reason: 'temporary' | 'inactive' | 'not_installed' | null;
+  /**
+   * Claude accounts this host's live sessions have used for 2 hours while no usage reading of the
+   * account arrived (`services/claude-usage-silence.ts`, the accounts row's `usageSilent` rule):
+   * readings may be behind. Empty when none; absent on older servers.
+   */
+  claude_usage_silence?: Array<{ account_id: number; account_label: string; since: string; last_reading_at: string | null }>;
 }
 
 /** `overview` of `GET /admin/hosts/:id/detail`: the fleet's targets and settings. */

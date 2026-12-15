@@ -10,6 +10,12 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { it, mock } from "node:test";
 import type { ProviderAccount } from "../../api/accounts";
 
+// Clock words ("At limit · back 09:30") follow the viewer's locale and zone: the golden pins both
+// (en-GB, UTC) so it reads the same on every machine and in CI.
+const NativeDateTimeFormat = Intl.DateTimeFormat;
+Intl.DateTimeFormat = function (locales?: string | string[], options?: Intl.DateTimeFormatOptions) {
+  return new NativeDateTimeFormat(locales ?? "en-GB", { timeZone: "UTC", ...options });
+} as unknown as typeof Intl.DateTimeFormat;
 const mod: string = "./account-state.ts";
 const s = (await import(mod)) as typeof import("./account-state");
 const GOLDEN = new URL("./account-state.golden.json", import.meta.url);

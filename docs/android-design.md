@@ -257,7 +257,7 @@ sentence case, never all-caps (`SectionHeader`, `Typography.sectionHeader`).
   - Waiting approvals count towards Needs you as well.
   - Quotas (slop review A-1, A-5, A-6): an account whose sign-in is fine says "Sign-in OK" as plain muted text, with
     no mark and no colour; an engine whose pool is fine shows no chip (a green OK per engine under "Nothing needs
-    you" claimed success nobody asked for). The account in use is marked by its "Active" chip alone: no tint and no
+    you" claimed success nobody asked for). The account in use is marked by its "In use · N sessions" chip alone (status-terms `account_now.in_use`, 2026-12-15): no tint and no
     leading rail. The approval sheet says "Waits 10 more minutes" (whole minutes, rounded up) and never prints seconds.
 - The Settings avatar ends every top-level app bar; Search sits in the Chats app bar. Agents provides the extended Start agent button.
 

@@ -71,7 +71,11 @@
     <string name="quotas_login_unproven">Noch nicht bestätigt</string>
     <string name="quotas_login_ok">Anmeldung OK</string>
 
-    <string name="quotas_usage_active">Aktiv</string>
+    <string name="quotas_usage_active">In Benutzung</string>
+    <plurals name="quotas_usage_in_use">
+        <item quantity="one">In Benutzung · %d Sitzung</item>
+        <item quantity="other">In Benutzung · %d Sitzungen</item>
+    </plurals>
     <string name="quotas_usage_cooldown">Am Limit</string>
     <string name="quotas_usage_cooldown_back">Am Limit · wieder ab %1$s</string>
     <string name="quotas_usage_draining">Wird aufgebraucht</string>

@@ -262,3 +262,86 @@ test("a drain onto a login that cannot be proven says so in the dialog and keeps
   );
   await expect(dialog.getByRole("button", { name: "Start drain" })).toBeEnabled();
 });
+
+test("a drain start the provider refuses at the weekly limit says so in the dialog and ends no other drain (2026-12-15)", async ({ page }) => {
+  const writes = await fixtures(page);
+  const until = new Date(Date.now() + 3 * 3_600_000).toISOString();
+  await page.route("**/admin/accounts/2/drain", (route) =>
+    route.fulfill({ status: 409, json: { status: "error", code: "account_drain_provider_limit", message: `Claude Beta is at its weekly limit until ${until}; a drain can start after the reset`, until, window: "long" } }),
+  );
+  await page.goto("/admin/accounts?open=claude");
+  await rowOf(page, /^Claude Beta/).getByRole("button", { name: "Actions for Claude Beta" }).click();
+  await page.getByRole("menuitem", { name: "Drain…", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Start drain" }).click();
+  await expect(dialog.getByRole("alert")).toHaveText(
+    /^Claude Beta is at its weekly limit until \d{1,2}:\d{2}(\s?[AP]M)?; a drain can start after the reset\. Nothing changed; a running drain of another account goes on\.$/,
+  );
+  // The server's ISO time is not shown; the dialog stays open and Alpha keeps draining.
+  await expect(dialog.getByRole("alert")).not.toContainText("T");
+  await expect(dialog.getByRole("button", { name: "Start drain" })).toBeEnabled();
+  expect(writes.filter((w) => w.path === "/admin/accounts/1/drain")).toEqual([]);
+});
+
+test("an account at its weekly limit reads At limit with the reading's age, and Drain says why it is off (2026-12-15)", async ({ page }) => {
+  await fixtures(page, "claude", true, 100, 95, activeDrain);
+  const until = new Date(Date.now() + 4 * 3_600_000).toISOString();
+  const twoDaysAgo = new Date(Date.now() - 47 * 3_600_000).toISOString();
+  const buffies = {
+    ...account(3, "Buffies", 95, null, "claude", 100, 95),
+    usage: { supported: true, fetched_at: twoDaysAgo, checked_at: twoDaysAgo, stale: true, current_window: null, short_used_percent: 40, short_resets_at: twoDaysAgo, weekly_used_percent: 95, weekly_resets_at: until },
+    quota_exhausted: { at: twoDaysAgo, until, window: "long", source: "provider_reset" },
+    pool: { score: 100, used: 95, usable: true },
+  };
+  const ics = { ...account(4, "ICS", 30, null, "claude", 100, 95), pool: { score: 30, used: 30, usable: true }, quota_exhausted: { at: twoDaysAgo, until: new Date(Date.now() + 3_600_000).toISOString(), window: "short", source: "provider_reset" } };
+  await page.route("**/admin/accounts", (route) =>
+    ["fetch", "xhr"].includes(route.request().resourceType()) && route.request().method() === "GET"
+      ? route.fulfill({ json: { status: "ok", data: { accounts: [account(1, "Claude Alpha", 88, activeDrain, "claude", 100, 95), { ...account(2, "Claude Beta", 30, null, "claude", 100, 95), pool: { score: 30, used: 30, usable: true } }, buffies, ics] } } })
+      : route.fallback(),
+  );
+  await page.goto("/admin/accounts?open=claude");
+  const row = rowOf(page, /^Buffies/);
+  // The refusal heads the row, neutral while Beta has room; the stale 95 % keeps its figure and says its age.
+  const now = row.getByTestId("account-usage-state");
+  await expect(now).toHaveText(/^At limit · back \d{1,2}:\d{2}/);
+  await expect(now).toHaveAttribute("data-tone", "neutral");
+  const weekly = row.getByTestId("usage-cell").nth(1);
+  await expect(weekly.getByTestId("usage-limit")).toHaveText(/^At limit · back in /);
+  await expect(weekly.getByTestId("usage-stale")).toHaveText("read 47 h ago");
+  await row.getByRole("button", { name: "Actions for Buffies" }).click();
+  const blocked = page.getByRole("menuitem", { name: "Drain…" });
+  await expect(blocked).toBeDisabled();
+  await expect(blocked).toHaveAttribute("title", /^Buffies is at its weekly limit until \d{1,2}:\d{2}(\s?[AP]M)?; a drain can start after the reset$/);
+  await page.keyboard.press("Escape");
+  // A 5-hour refusal does not block a start: the dialog says the drain waits.
+  await rowOf(page, /^ICS/).getByRole("button", { name: "Actions for ICS" }).click();
+  await page.getByRole("menuitem", { name: "Drain…", exact: true }).click();
+  await expect(page.getByRole("dialog").getByTestId("drain-waits")).toContainText("refused a turn at its 5-hour limit; the drain starts now and takes work once the account is back at");
+});
+
+test("an account whose sessions run on a host that sends no usage says so under its state (2026-12-15)", async ({ page }) => {
+  await fixtures(page, "claude", true);
+  const since = new Date(Date.now() - 30 * 3_600_000).toISOString();
+  const read = new Date(Date.now() - 47 * 3_600_000).toISOString();
+  const silent = {
+    ...account(3, "Buffies", 70),
+    usage: { supported: true, fetched_at: read, checked_at: read, stale: true, current_window: null, short_used_percent: 40, short_resets_at: read, weekly_used_percent: 70, weekly_resets_at: reset },
+    sessions: [{ id: "s1", host_id: 282, since, expires_at: "2099-01-01T00:00:00Z" }],
+    pool: { score: 70, used: 70, usable: true },
+  };
+  await page.route("**/admin/accounts", (route) =>
+    ["fetch", "xhr"].includes(route.request().resourceType()) && route.request().method() === "GET"
+      ? route.fulfill({ json: { status: "ok", data: { accounts: [{ ...account(2, "Claude Beta", 30), pool: { score: 30, used: 30, usable: true } }, silent] } } })
+      : route.fallback(),
+  );
+  await page.route("**/admin/hosts", (route) =>
+    ["fetch", "xhr"].includes(route.request().resourceType()) ? route.fulfill({ json: { status: "ok", data: { hosts: [{ id: 282, fqdn: "tower-werkstatt.docker01.uggs.io" }] } } }) : route.fallback(),
+  );
+  await page.goto("/admin/accounts?open=claude");
+  const row = rowOf(page, /^Buffies/);
+  await expect(row.getByTestId("account-usage-state")).toHaveText("In use · 1 session");
+  const note = row.getByTestId("account-usage-silence");
+  await expect(note).toHaveText("tower-werkstatt reports no usage; readings may be behind");
+  // Beta has room: muted words, not a warning.
+  await expect(note).toHaveAttribute("data-tone", "neutral");
+});

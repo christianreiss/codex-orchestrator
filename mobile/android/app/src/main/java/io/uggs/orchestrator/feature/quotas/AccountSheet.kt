@@ -173,7 +173,7 @@ private fun SheetTitle(engine: EngineAccounts, account: Account, now: Long) {
         Text(sub, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s2), verticalArrangement = Arrangement.spacedBy(Space.s1), itemVerticalAlignment = Alignment.CenterVertically) {
             LoginStatus(account)
-            account.usage?.let { UsageStatus(it, now) }
+            account.usage?.let { UsageStatus(it, now, sessions = account.sessions?.count ?: 0) }
         }
     }
 }

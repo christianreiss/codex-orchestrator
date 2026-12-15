@@ -44,6 +44,15 @@ export function hostEngineInfo(host: HostDetail, disabledEngines: readonly strin
   const wrapper = hostCxxWrapperState(host);
   if (wrapper.drift) notes.push({ id: "agent-drift", text: `Host agent versions differ between engines: ${wrapper.display}` });
 
+  // Sessions here use a Claude account while no usage reading arrives (the accounts row says the same,
+  // status-terms `account_now.usage_silent`): muted, the readings may be behind (2026-12-15).
+  const silent = host.claude_usage_silence ?? [];
+  if (silent.length) {
+    const names = silent.map((entry) => entry.account_label);
+    const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+    notes.push({ id: "claude-usage-silent", text: `This host reports no usage for ${list}; readings may be behind` });
+  }
+
   for (const engine of assigned.filter((e) => disabledEngines.includes(e))) {
     notes.push({ id: `${engine}-fleet-off`, text: `${engineLabel(engine)} is switched off fleet-wide, so this host does not run or sync it` });
   }

@@ -54,6 +54,10 @@ class GlossaryTest {
         if (problems.isNotEmpty()) fail("Banned terms (see docs/android-design.md › Terms):\n" + problems.joinToString("\n"))
     }
 
+    private fun plural(dir: String, file: String, key: String): List<String> =
+        item.findAll(Regex("<plurals\\s+name=\"$key\"[^>]*>(.*?)</plurals>", RegexOption.DOT_MATCHES_ALL).find(File(resDir(), "$dir/$file").readText())!!.groupValues[1])
+            .map { it.groupValues[1] }.toList()
+
     private fun value(dir: String, file: String, key: String): String =
         Regex("<string\\s+name=\"$key\"[^>]*>(.*?)</string>").find(File(resDir(), "$dir/$file").readText())!!.groupValues[1]
 
@@ -73,6 +77,12 @@ class GlossaryTest {
         assertEquals("Wöchentlich", value("values-de", "strings_quotas.xml", "quotas_window_weekly"))
         assertEquals("Monatlich", value("values-de", "strings_quotas.xml", "quotas_window_monthly"))
         assertEquals("Allow for %s", value("values", "strings_approvals.xml", "approval_allow"))
+        // Status-terms `account_now` (2026-12-15): "In use · N sessions", never "Active"; "At limit · back {time}".
+        assertEquals(listOf("In use · %d session", "In use · %d sessions"), plural("values", "strings_quotas.xml", "quotas_usage_in_use"))
+        assertEquals(listOf("In Benutzung · %d Sitzung", "In Benutzung · %d Sitzungen"), plural("values-de", "strings_quotas.xml", "quotas_usage_in_use"))
+        assertEquals("In use", value("values", "strings_quotas.xml", "quotas_usage_active"))
+        assertEquals("At limit · back %1\$s", value("values", "strings_quotas.xml", "quotas_usage_cooldown_back"))
+        assertEquals("Am Limit · wieder ab %1\$s", value("values-de", "strings_quotas.xml", "quotas_usage_cooldown_back"))
         assertEquals("Zulassen für %s", value("values-de", "strings_approvals.xml", "approval_allow"))
         assertEquals("Deny access", value("values", "strings_approvals.xml", "approval_deny"))
         assertEquals("Zugriff ablehnen", value("values-de", "strings_approvals.xml", "approval_deny"))

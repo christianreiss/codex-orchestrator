@@ -1373,7 +1373,7 @@
     },
     "usage": {
      "kind": "active",
-     "label": "Active",
+     "label": "In use · 1 session",
      "detail": "In use: 1 session on host-three.example.",
      "times": []
     },
@@ -1392,7 +1392,7 @@
    },
    "usageState": {
     "kind": "active",
-    "label": "Active",
+    "label": "In use · 1 session",
     "detail": "In use: 1 session on host-three.example.",
     "times": []
    },
@@ -1692,7 +1692,7 @@
     },
     "usage": {
      "kind": "active",
-     "label": "Active",
+     "label": "In use · 3 sessions",
      "detail": "In use: 3 sessions on host-four.example, host-five.example and the server (runner task).",
      "times": []
     },
@@ -1711,7 +1711,7 @@
    },
    "usageState": {
     "kind": "active",
-    "label": "Active",
+    "label": "In use · 3 sessions",
     "detail": "In use: 3 sessions on host-four.example, host-five.example and the server (runner task).",
     "times": []
    },
@@ -1754,10 +1754,11 @@
    "draining": false,
    "liveDrain": null,
    "exhausted": {
-    "until": "2026-11-29T09:30:00.000Z"
+    "until": "2026-11-29T09:30:00.000Z",
+    "window": "short"
    },
    "status": {
-    "tone": "warning",
+    "tone": "neutral",
     "label": "Usage limit reached",
     "detail": "The provider refused a turn at its usage limit; new sessions use other accounts until then.",
     "times": [
@@ -1801,12 +1802,12 @@
      "signIn": false
     },
     "usage": {
-     "kind": "cooldown",
-     "label": "Cooldown",
-     "detail": "The provider refused a turn at its usage limit; new sessions use other accounts until its limit resets.",
+     "kind": "at_limit",
+     "label": "At limit · back 09:30",
+     "detail": "The provider refused a turn at its 5-hour limit; new sessions use other accounts until it is back, by itself at the reset.",
      "times": [
       {
-       "label": "Resets",
+       "label": "Back",
        "at": "2026-11-29T09:30:00.000Z"
       }
      ]
@@ -1825,12 +1826,12 @@
     "sessions": 0
    },
    "usageState": {
-    "kind": "cooldown",
-    "label": "Cooldown",
-    "detail": "The provider refused a turn at its usage limit; new sessions use other accounts until its limit resets.",
+    "kind": "at_limit",
+    "label": "At limit · back 09:30",
+    "detail": "The provider refused a turn at its 5-hour limit; new sessions use other accounts until it is back, by itself at the reset.",
     "times": [
      {
-      "label": "Resets",
+      "label": "Back",
       "at": "2026-11-29T09:30:00.000Z"
      }
     ]
