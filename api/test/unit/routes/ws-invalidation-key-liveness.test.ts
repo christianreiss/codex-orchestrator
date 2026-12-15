@@ -26,10 +26,6 @@ const EVENTS_FILE = 'lib/ws/events.ts';
 
 /** Mapped key roots that deliberately match no query, and why. */
 const UNUSED_QUERY_ROOTS: Record<string, string> = {
-  // Card #2: the owner already announces plan tables; the console pages that read
-  // these keys arrive with its package P6. Remove both entries then.
-  plans: 'plan list page (card #2 P6)',
-  plan: 'plan detail page (card #2 P6)',
 };
 
 interface MappedKey {
