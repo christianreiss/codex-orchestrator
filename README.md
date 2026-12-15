@@ -42,7 +42,9 @@ move work already in progress. [Compare rollover across the four engines.](#roll
 > [!NOTE]
 > **1.0.0 is the first stable release.** Hosts update themselves from any `cxx`
 > 0.9.248 or newer, and `bin/orchestrator update` brings the server along. The
-> host communicator that carries agent messages is now on by default. Read
+> host communicator that carries agent messages is now on by default; whether
+> agents may message each other is still the Agent messaging switch, which a
+> fresh install leaves off. Read
 > [what changed and what to check before upgrading](CHANGELOG.md) first: an
 > upgraded database cannot go back below 0.9.250 without a restore.
 >
@@ -354,7 +356,7 @@ AI account; host work is dispatched through remote sessions and agent tools.
 
 - 🔒 Provider credentials, secrets and supported private message bodies are **encrypted at rest** with libsodium secretbox; keys rotate with KID tracking. File-transfer and chat-media bytes are stored separately on the data volume.
 - 🧷 Host API keys are **hashed and IP-bound** on first use. A sidecar runner **verifies credentials** before they're accepted.
-- 🚪 **Insecure hosts** need an approval — per host, per domain, or fleet-wide while you're at your desk.
+- 🚪 **Untrusted (insecure) hosts** need an approved access request — per host, per domain, or fleet-wide while you're at your desk.
 - 👥 **Six console roles** behind a default-deny capability matrix, **passkey (WebAuthn)** login, and a **global kill switch** that cuts host access fleet-wide in seconds.
 - 📈 **Codex, Claude and Kimi quota controls** warn or block launches; VIP hosts use warn-only behavior. Audit events and MCP request logs support operational diagnosis with configurable retention.
 

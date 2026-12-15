@@ -59,7 +59,7 @@ interface DemoHost {
 
 const HOSTS: DemoHost[] = [
   { id: 1, fqdn: "atlas.example.net", engines: "codex,claude,grok,kimi", vip: true, seen: 40, ip4: "192.0.2.10" },
-  { id: 2, fqdn: "crane.example.net", engines: "codex,claude,grok,kimi", seen: 95, ip4: "192.0.2.11" },
+  { id: 2, fqdn: "kestrel.example.net", engines: "codex,claude,grok,kimi", seen: 95, ip4: "192.0.2.11" },
   { id: 3, fqdn: "forge.example.net", engines: "codex", seen: 300, ip4: "192.0.2.12" },
   { id: 4, fqdn: "harbor.example.net", engines: "claude,grok", seen: 620, ip4: "192.0.2.13" },
   { id: 5, fqdn: "build-02.example.net", engines: "codex,claude", seen: 1800, codex: "0.156.0", ip4: "198.51.100.4" },
@@ -130,7 +130,7 @@ const SESSIONS = [
     work: { task: "Split the payment webhook handler into idempotent steps", branch: "feat/webhook-idempotency", target_branch: "main", address_alias: "brisk-heron" },
   },
   {
-    id: "22222222-2222-4222-8222-222222222222", engine: "codex", host: "crane.example.net", host_id: 2,
+    id: "22222222-2222-4222-8222-222222222222", engine: "codex", host: "kestrel.example.net", host_id: 2,
     username: "ada", cwd: "/srv/checkout", presence: "working", started: 5100, turn: 210,
     work: { task: "Add contract tests for the refunds API", branch: "test/refund-contracts", target_branch: "main", address_alias: "quiet-lynx" },
   },
@@ -239,7 +239,7 @@ function memoryGraph(search: URLSearchParams) {
   add({ id: "engine:grok", kind: "engine", label: "grok" });
 
   const memories: Array<[string, string, string, number | null, string | null, string[], string]> = [
-    ["deploy.crane", "shared", "Deploy runbook: crane", 2, null, ["deploy", "runbook"], "codex"],
+    ["deploy.kestrel", "shared", "Deploy runbook: kestrel", 2, null, ["deploy", "runbook"], "codex"],
     ["conventions.git", "shared", "Branch and commit conventions", 1, null, ["convention"], "claude"],
     ["postgres.upgrades", "shared", "Postgres major upgrades", 3, null, ["postgres", "runbook"], "codex"],
     ["incident.2026-09-12", "shared", "Webhook retry storm post-mortem", 1, null, ["payments"], "claude"],
@@ -332,7 +332,7 @@ function board() {
       ], { is_intake: true }),
       col("col-coding", "coding", "Coding", 1, [
         card(42, "Split webhook handler into idempotent steps", coding, { labels: ["payments"], priority: 2, claim: claim("atlas.example.net", "code", 38) }),
-        card(44, "Contract tests for the refunds API", coding, { labels: ["tests"], claim: claim("crane.example.net", "code", 85) }),
+        card(44, "Contract tests for the refunds API", coding, { labels: ["tests"], claim: claim("kestrel.example.net", "code", 85) }),
       ], { wip_limit: 3, allowed_roles: ["code"] }),
       col("col-review", "review", "Review", 2, [
         card(39, "Retry budget per merchant", review, { labels: ["payments"], claim: claim("harbor.example.net", "review", 12) }),

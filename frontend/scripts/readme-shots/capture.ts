@@ -339,6 +339,7 @@ const only = new Set(process.argv.slice(2));
 // Android frames come from the emulator run (docs/android-design.md › Review); without them the shot is skipped.
 for (const shot of SHOTS) if (shot.android && !process.env.ANDROID_FRAMES) shot.hold = "set ANDROID_FRAMES to a directory of companion-*.png frames from tools/screens/capture-all.sh";
 const selected = SHOTS.filter((shot) => (only.size === 0 && !shot.hold) || (only.has(shot.name) && !(shot.android && !process.env.ANDROID_FRAMES)));
+for (const shot of SHOTS) if (only.has(shot.name) && shot.android && !process.env.ANDROID_FRAMES) console.log(`  skipped ${shot.name}: ${shot.hold}`);
 for (const shot of SHOTS) if (shot.hold && only.size === 0) console.log(`  skipped ${shot.name}: ${shot.hold}`);
 const unknown = [...only].filter((name) => !SHOTS.some((shot) => shot.name === name));
 if (unknown.length) throw new Error(`Unknown screenshots: ${unknown.join(", ")}`);
