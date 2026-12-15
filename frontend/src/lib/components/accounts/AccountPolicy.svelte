@@ -213,7 +213,7 @@
               {/if}
             </div>
             {#if draft.strategy === "reset_aware" && draft.use_up_before_reset_hours !== undefined}
-              <FormField id={`${prefix}-use-up`} label="Use up to the limit in the last N hours before a weekly reset" hint={`An account whose weekly reset is this close is used up to ${draft.hard_ceiling} %, before accounts that reset later, so its quota does not expire unused. 0 to 72; 0 turns it off.`} error={issues.use_up_before_reset_hours}>
+              <FormField id={`${prefix}-use-up`} label="Use up to the limit in the last N hours before a weekly reset" hint={`An account whose weekly reset is this close is used before accounts that reset later, up to ${draft.hard_ceiling - 5} % while another account has room and up to ${draft.hard_ceiling} % when none has, so its quota does not expire unused. 0 to 72; 0 turns it off.`} error={issues.use_up_before_reset_hours}>
                 {#snippet children(f)}
                   <Input id={`${prefix}-use-up`} class="sm:max-w-48" type="number" min={0} max={72} step={1} required value={draft!.use_up_before_reset_hours} oninput={(e) => edit({ use_up_before_reset_hours: e.currentTarget.valueAsNumber })} aria-describedby={f.describedBy} aria-invalid={f.invalid} />
                 {/snippet}

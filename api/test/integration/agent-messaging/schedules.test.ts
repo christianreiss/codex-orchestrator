@@ -429,6 +429,29 @@ describe.skipIf(!handle)('durable Wake/Cron schedules on MySQL', { timeout: 1200
     await service.tick(due()); const [run]=await runs(schedule.id);
     await expect(bus.approveMessageFreshStart(run!.messageId!,1,'Fresh wake','host:fixture')).rejects.toThrow();
   });
+  it('approves a fresh start for dead work after an owner restart left it out of memory',async()=>{
+    const sender=await agent('codex'),target=await agent('grok');
+    const sent=await bus.sendMessage(sender.id,sender.token,{to:target.address.address,content:'restarted task',kind:'request',clientMessageId:randomUUID()});
+    const messageId=String((sent.message as Record<string,unknown>).id),claimId=randomUUID();
+    await bus.claimForSession(target.id,target.token,claimId);
+    await bus.acknowledgeSessionDelivery(target.id,target.token,messageId,{claimId,outcome:'dead',errorCode:'native_transcript_missing'});
+    await owner.sync();
+    expect(owner.snapshot().table('agentBusMessages').get(messageId)).toBeUndefined();
+    await bus.approveMessageFreshStart(messageId,1,'Operator requests replacement','host:fixture');
+    const [message]=await db.select().from(agentBusMessages).where(eq(agentBusMessages.id,messageId));
+    expect(message).toMatchObject({status:'queued',executionVersion:2,lastErrorCode:null});
+    expect(owner.snapshot().table('agentBusMessages').get(messageId)?.status).toBe('queued');
+    const [grant]=await db.select().from(agentFreshStartGrants).where(eq(agentFreshStartGrants.messageId,messageId));
+    expect(grant).toMatchObject({executionVersion:2,consumedClaimId:null});
+    // The replacement starts through the host relay, as without the restart.
+    await bus.finishSession(target.id,target.token,'completed');
+    const relay=await bus.registerRelay(host,{username:'ztest-schedules',instanceId:randomUUID(),wrapperVersion:'test',capabilities:{execution_contract_version:2}});
+    const nextClaim=randomUUID();
+    const replacement=await bus.claimForRelay(String(relay.relay_id),String(relay.relay_token),nextClaim);
+    expect(replacement?.target.fresh_start_approved).toBe(true);
+    await bus.acknowledgeRelayDelivery(String(relay.relay_id),String(relay.relay_token),messageId,{claimId:nextClaim,outcome:'accepted'});
+    expect((await db.select().from(agentFreshStartGrants).where(eq(agentFreshStartGrants.messageId,messageId)))[0]?.consumedClaimId).toBe(nextClaim);
+  });
   it('pauses the entire schedule when recovery attempts are exhausted and starts a new budget on re-enable',async()=>{
     const target=await agent('codex'),schedule=await create(target.address.address);
     await service.update({id:schedule.id,version:1,max_recovery_attempts:1},'host:fixture');

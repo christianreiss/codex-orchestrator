@@ -432,7 +432,7 @@ export class AgentMessagingService {
     const why = normalizeMessageBody(reason);
     if (Buffer.byteLength(why, 'utf8') > 500) throw new ValidationError('Reason exceeds 500 bytes');
     const owner = ownerRuntimeFor(this.db);
-    const result = await approveOwnedFreshStart(owner, id, version, why, actor) as {grant: import('../control-plane/commands.js').Json};
+    const result = await approveOwnedFreshStart(owner, this.db, id, version, why, actor) as {grant: import('../control-plane/commands.js').Json};
     wsPublisher.publish('agent_messaging.message.changed', { message_id: id });
     return { grant: result.grant };
   }

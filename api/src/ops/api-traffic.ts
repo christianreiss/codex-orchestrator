@@ -9,8 +9,8 @@ import { nowIso } from '../util/timestamp.js';
 /**
  * Server-side recovery for the global API kill switch (`versions.api_disabled`).
  *
- * The kill switch blocks every HTTP route except `/admin/api/state`, console
- * sign-in and session status included. An operator who turns API traffic off
+ * The kill switch blocks every HTTP route except `/admin/api/state` and the health
+ * probes (`KILL_SWITCH_EXEMPT`), console sign-in and session status included. An operator who turns API traffic off
  * and then loses the console tab or session cannot sign in to turn it back on.
  * `bin/install.sh api-traffic on|off|status` runs this in the API image.
  *

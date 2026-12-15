@@ -12,6 +12,8 @@ import { testKeyring } from '../../helpers/test-keyring.js';
 import { RebootHandoffs } from '../../../src/services/reboot-handoffs.js';
 import { expireRebootHandoffs } from '../../../src/services/reboot-handoffs/binding.js';
 import { approveOwnedFreshStart } from '../../../src/services/agent-messaging/task-execution.js';
+import { maintainOwnedMessaging } from '../../../src/services/agent-messaging/owned-maintenance.js';
+import { isoOffsetSeconds } from '../../../src/util/timestamp.js';
 import { memoryOwner } from '../../helpers/memory-owner.js';
 import { sha256Hex } from '../../../src/security/hash.js';
 const open: Array<() => void> = [];
@@ -204,10 +206,60 @@ describe('owned reboot and replacement lifecycle', () => {
       other.claimId,
     );
   });
+  /** Runs messaging maintenance a few milliseconds into the second a stored deadline names. */
+  async function maintainInDueSecond(h: ReturnType<typeof fixture>, deadline: string) {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse(deadline) + 3 });
+    try {
+      return await maintainOwnedMessaging(h.owner);
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+  it('messaging maintenance expires a queued message in the second it is due', async () => {
+    const h = fixture('codex'),
+      deadline = isoOffsetSeconds(60);
+    await mutateOwnerState(h.owner, {
+      kind: 'test.queued',
+      payload: {},
+      prepare: (c) => {
+        stageUpdate(c, 'agentBusMessages', h.messageId, {
+          status: 'queued',
+          leaseOwner: null,
+          claimId: null,
+          expiresAt: deadline,
+        });
+        return null;
+      },
+    });
+    expect(await maintainInDueSecond(h, deadline)).toMatchObject({ expired: 1 });
+    expect(h.state.snapshot().table('agentBusMessages').get(h.messageId)?.status).toBe('expired');
+  });
+  it('messaging maintenance expires a hand-off in its due second and releases the old session', async () => {
+    const h = fixture('claude'),
+      deadline = isoOffsetSeconds(60);
+    await h.service.arm(h.sessionId, h.id);
+    expect(h.state.snapshot().table('agentSessions').get(h.sessionId)?.status).toBe('reboot_wait');
+    await mutateOwnerState(h.owner, {
+      kind: 'test.deadline',
+      payload: {},
+      prepare: (c) => {
+        stageUpdate(c, 'agentRebootHandoffs', h.id, { expiresAt: deadline });
+        return null;
+      },
+    });
+    await maintainInDueSecond(h, deadline);
+    expect(h.state.snapshot().table('agentRebootHandoffs').get(h.id)?.status).toBe('expired');
+    expect(h.state.snapshot().table('agentBusMessages').get(h.messageId)).toMatchObject({
+      status: 'ambiguous',
+      claimId: h.claimId,
+      lastErrorCode: 'reboot_handoff_expired',
+    });
+    expect(h.state.snapshot().table('agentSessions').get(h.sessionId)?.status).toBe('active');
+  });
   it('fresh-start rejects accepted work and grants one exact blocked execution', async () => {
     const h = fixture('claude');
     await expect(
-      approveOwnedFreshStart(h.owner, h.messageId, 1, 'operator approved', 'admin:1'),
+      approveOwnedFreshStart(h.owner, h.db, h.messageId, 1, 'operator approved', 'admin:1'),
     ).rejects.toThrow('missing native transcript');
     await mutateOwnerState(h.owner, {
       kind: 'test.missing_transcript',
@@ -220,15 +272,15 @@ describe('owned reboot and replacement lifecycle', () => {
         return null;
       },
     });
-    await approveOwnedFreshStart(h.owner, h.messageId, 1, 'operator approved', 'admin:1');
+    await approveOwnedFreshStart(h.owner, h.db, h.messageId, 1, 'operator approved', 'admin:1');
     expect(h.state.snapshot().table('agentBusMessages').get(h.messageId)).toMatchObject({
       status: 'queued',
       executionVersion: 2,
       claimId: null,
       ownerInstanceId: null,
     });
-    await approveOwnedFreshStart(h.owner, h.messageId, 1, 'operator approved', 'admin:1');
-    await expect(approveOwnedFreshStart(h.owner, h.messageId, 1, 'different', 'admin:1')).rejects.toThrow(
+    await approveOwnedFreshStart(h.owner, h.db, h.messageId, 1, 'operator approved', 'admin:1');
+    await expect(approveOwnedFreshStart(h.owner, h.db, h.messageId, 1, 'different', 'admin:1')).rejects.toThrow(
       'Message changed',
     );
     expect(h.select).not.toHaveBeenCalled();

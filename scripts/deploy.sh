@@ -72,11 +72,32 @@ Backups and rollback:
   None. Bareos backs up the host and git is the rollback: deploy an earlier
   commit. The deploy creates no database dumps, storage archives, credential
   copies or rollback image tags, and removes its cutover metadata on success.
+  Once migration 0197 has run, a release below 0.9.250 needs the database
+  restored from before the upgrade.
 EOF
 }
 
 log() {
   printf '[deploy] %s\n' "$*"
+}
+
+# Migration 0197 drops tables and columns that releases up to 0.9.249 read when
+# they start, so a database migrated past it cannot run them again. Reads
+# `migrate.js --list --json` on stdin and says so once when 0197 is still
+# pending on a database that has a ledger (not on a fresh install).
+rollback_floor_notice() {
+  if python3 -c '
+import json, sys
+try:
+    states = json.load(sys.stdin)["states"]
+except Exception:
+    sys.exit(1)
+ledger = any(s.get("status") != "pending" for s in states)
+crosses = any(s.get("version") == "0197" and s.get("status") == "pending" for s in states)
+sys.exit(0 if ledger and crosses else 1)
+'; then
+    log "this upgrade cannot be rolled back below 0.9.250 without restoring the database from before it (migration 0197 drops schema older releases read)"
+  fi
 }
 
 fail() {
@@ -507,6 +528,7 @@ if [[ "${deploys_api}" -eq 1 ]]; then
   owner_cutover_prepare || fail "quiescent cutover failed; inspect previous-container recovery status"
   owner_cutover_phase changing
   activate_wrappers
+  "${compose[@]}" run --rm -T api node migrate.js --list --json 2>/dev/null | rollback_floor_notice || true
   log "applying database migrations under exclusive database ownership"
   "${compose[@]}" run --rm -T api node migrate.js
 else

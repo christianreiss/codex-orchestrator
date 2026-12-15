@@ -41,6 +41,8 @@ const BAD: Array<{ method: 'POST' | 'PUT'; url: string; payload: unknown; param:
   { method: 'POST', url: '/admin/quota-mode', payload: { hard_fail: 'x' }, param: 'hard_fail' },
   { method: 'POST', url: '/admin/quota-mode', payload: { hard_fail: true, limit_percent: 'abc' }, param: 'limit_percent' },
   { method: 'POST', url: '/admin/quota-mode', payload: { hard_fail: true, week_partition: 9 }, param: 'week_partition' },
+  // `off` turns partitioning off; `0` is refused (docs/interface-api.md).
+  { method: 'POST', url: '/admin/quota-mode', payload: { hard_fail: true, week_partition: 0 }, param: 'week_partition' },
   { method: 'POST', url: '/admin/prune-policy', payload: { inactivity_days: 'abc' }, param: 'inactivity_days' },
   { method: 'POST', url: '/admin/prune-policy/preview', payload: { inactivity_days: 'abc' }, param: 'inactivity_days' },
   { method: 'POST', url: '/admin/prune-policy/preview', payload: { inactivity_days: 61 }, param: 'inactivity_days' },

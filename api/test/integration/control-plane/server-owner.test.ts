@@ -100,6 +100,20 @@ describe.skipIf(!handle)('complete owner server composition', () => {
       pools.mockRestore();
       expect(app.controlPlane.ownership.status()).toBe('ready');
       expect((await app.inject('/healthz')).statusCode).toBe(200);
+      // API traffic off pauses the fleet, not the probes: the container healthcheck and
+      // `compose up --wait` read them, and the state route turns traffic back on.
+      const readyBefore = await app.inject('/readyz');
+      await new SettingsService(app.db).set('api_disabled', '1');
+      expect((await app.inject('/versions')).json()).toMatchObject({ code: 'api_disabled' });
+      expect((await app.inject('/healthz')).statusCode).toBe(200);
+      const readyOff = await app.inject('/readyz');
+      expect(readyOff.statusCode).toBe(readyBefore.statusCode);
+      expect(readyOff.body).not.toContain('api_disabled');
+      const state = await app.inject('/admin/api/state');
+      expect(state.statusCode).not.toBe(503);
+      expect(state.body).not.toContain('api_disabled');
+      await new SettingsService(app.db).set('api_disabled', '0');
+      expect((await app.inject('/versions')).statusCode).toBe(200);
       const runtime = app.controlPlane.runtime;
       await expect(acquireOfflineDatabase(handle!.pool, database)).rejects.toThrow(
         'Another control-plane owner',

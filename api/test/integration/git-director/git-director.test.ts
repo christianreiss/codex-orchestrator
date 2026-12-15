@@ -446,6 +446,28 @@ describe.skipIf(!handle)('git director against a real database', () => {
     expect(promoted['verdict']).toBe('allow');
   });
 
+  it('answers a poll for a completed request older than the working set from MySQL', async () => {
+    await register(MAIN_WT);
+    const granted = (await requestMerge(MAIN_WT, ['api/old.ts'])) as Record<string, unknown>;
+    await release(MAIN_WT, { request_id: granted['request_id'] });
+    const clone = rowsOf(await exec(`SELECT id FROM git_clones WHERE host_id = ${host.id}`))[0]!['id'] as string;
+    const worktree = rowsOf(await exec(`SELECT id FROM git_worktrees WHERE clone_id = '${clone}' LIMIT 1`))[0]!['id'] as string;
+    const old = isoSeconds(new Date(Date.now() - 86_400_000));
+    await exec(`UPDATE git_merge_requests SET completed_at = '${old}', decided_at = '${old}', requested_at = '${old}' WHERE id = '${String(granted['request_id'])}'`);
+    // Owner memory keeps only the newest 25 completed decisions of a clone.
+    for (let i = 0; i < 30; i++) {
+      const at = isoSeconds(new Date(Date.now() - (i + 1) * 60_000));
+      await exec(
+        `INSERT INTO git_merge_requests (id, clone_id, worktree_id, client_request_id, target_branch, verdict, decided_by, requested_at, decided_at, completed_at, created_at, updated_at)
+         VALUES ('${randomUUID()}', '${clone}', '${worktree}', '${randomUUID()}', 'main', 'allow', 'policy', '${at}', '${at}', '${at}', '${at}', '${at}')`,
+      );
+    }
+    await owner.sync();
+    expect(owner.runtime.state.snapshot().table('gitMergeRequests').get(String(granted['request_id']))).toBeUndefined();
+    const status = (await poll(MAIN_WT, granted['request_id'])) as Record<string, unknown>;
+    expect(status).toMatchObject({ request_id: granted['request_id'], completed_at: old });
+  });
+
   it('rejects an operator second lease, inactive registration and completed request', async () => {
     await register(MAIN_WT);
     await register(LINKED_WT);

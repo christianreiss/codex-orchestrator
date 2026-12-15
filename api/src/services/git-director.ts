@@ -2163,7 +2163,7 @@ export class GitDirectorService {
     if (!request && this.snapshot(tx)) {
       request=(await this.deps.db.select().from(gitMergeRequests).where(eq(gitMergeRequests.id,requestId)).limit(1))[0];
       if (request && !request.completedAt) throw new Error('Unresolved Git request missing from authoritative working set');
-      if(request)this.command().ctx.draft.upsert('gitMergeRequests',request);
+      if(request)this.ownedContext.getStore()?.ctx.draft.upsert('gitMergeRequests',request);
     }
     if (!request) throw new NotFoundError('Merge request not found', 'git_director_request_not_found');
     const clones = this.rows(tx, 'gitClones');

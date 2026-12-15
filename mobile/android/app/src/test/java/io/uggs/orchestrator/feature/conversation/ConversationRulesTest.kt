@@ -107,6 +107,8 @@ class ConversationRulesTest {
         assertEquals(RecipientState.Delivering, recipientState("leased", "leased", false, false))
         assertEquals(RecipientState.Delivered, recipientState("accepted", "accepted", false, false))
         assertEquals(RecipientState.Working, recipientState("accepted", "accepted", false, working = true))
+        assertEquals(RecipientState.Delivered, recipientState("digested", "digested", false, false))
+        assertEquals(RecipientState.Working, recipientState("digested", "digested", false, working = true))
         assertEquals(RecipientState.Answered, recipientState("completed", "completed", answered = true, working = false))
         assertEquals(RecipientState.NoAnswer, recipientState("completed", "completed", false, false))
         assertEquals(RecipientState.Expired, recipientState("expired", "expired", false, false))

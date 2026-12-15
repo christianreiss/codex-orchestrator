@@ -5,7 +5,7 @@ Machine-readable JSON schemas for the shared host API used by `cdx`, `clx`,
 engine’s interface contract describes its auth and configuration differences.
 
 Current schemas:
-- `auth-retrieve.schema.json` - `POST /auth` retrieve (`command=retrieve` or omitted): `data.status` = `valid|upload_required|outdated|missing`; a failed canonical is `outdated` without an `auth` blob
+- `auth-retrieve.schema.json` - `POST /auth` retrieve (`command=retrieve` or omitted): `data.status` = `valid|upload_required|outdated|missing`; a failed canonical is `outdated` without an `auth` blob; a Grok or Kimi `metadata_only` probe answers `available|missing` without `auth` or `canonical_digest`
 - `auth-store.schema.json` - `POST /auth` store (`command=store`): `data.status` = `updated|valid|outdated`; every status carries authoritative `auth`
 - `versions.schema.json` - `GET /versions`
 - `sync-status.schema.json` - `POST /sync/status` (`api/src/services/host-sync.ts` with `bootstrap=false`)
@@ -19,6 +19,7 @@ Contract guardrails:
   - `auth-retrieve.schema.json`, `auth-store.schema.json` — `auth-store.test.ts`
   - `sync-bootstrap.schema.json` — `sync-bootstrap.test.ts`
   - `sync-status.schema.json` — `sync-bootstrap.test.ts`
+  - `sync-bootstrap.schema.json`, `sync-status.schema.json` — `auth-store.test.ts`
   - `auth-retrieve.schema.json`, `auth-store.schema.json`, `sync-bootstrap.schema.json`, `sync-status.schema.json` — `claude-usage-snapshot.test.ts`
   - `versions.schema.json` — `versions.test.ts`
   - `auth-retrieve.schema.json` — `login-rejection.test.ts`

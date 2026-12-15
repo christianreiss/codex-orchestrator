@@ -7,6 +7,7 @@ import {
   authEntries,
   authPayloads,
   chatgptUsageSnapshots,
+  grokUsageSnapshots,
   providerAccounts,
   providerAccountSessions,
   hostAuthDigests,
@@ -20,8 +21,9 @@ import { Keyring } from '../../../src/security/keyring.js';
 import { encrypt } from '../../../src/security/secret-box.js';
 import { hashApiKey } from '../../../src/util/api-key-helpers.js';
 import { createRunnerValidationService } from '../../../src/services/runner-validation.js';
-import { assertContract } from '../../helpers/contract-schema.js';
+import { assertContract, compileContract } from '../../helpers/contract-schema.js';
 import { ProviderAccountsService } from '../../../src/services/provider-accounts.js';
+import { GROK_AUTH_SCOPE } from '../../../src/services/grok-auth.js';
 
 const baseEnv = {
   INSTALLATION_ID: 'inst',
@@ -779,10 +781,56 @@ describe('Grok metadata-only probes', () => {
       const response = await app.inject({ method: 'POST', url: '/auth', headers: { authorization: `Bearer ${apiKey}` }, payload: { engine: 'grok', command: 'retrieve', metadata_only: true } });
       expect(response.statusCode).toBe(200);
       expect(response.json()).toMatchObject({ account_pool: true, metadata_only: true, status: 'missing', verification_state: 'unknown', pool_verified_accounts: 0, grok_usage: { status: 'unavailable' } });
+      assertContract('auth-retrieve.schema.json', response.json());
       expect(response.json()).not.toHaveProperty('auth');
       expect(providerCalls(fetch)).toEqual([]);
       expect(db.updates.filter(entry => entry.table === authPayloads)).toEqual([]);
       expect(db.inserts.filter(entry => entry.table === hostAuthStates)).toEqual([]);
+    } finally { leasable.mockRestore(); await app.close(); }
+  });
+
+  it('answers an account with a stored head as available, with the reading\'s period start, within the published contract', async () => {
+    const apiKey = 'sk-grok-metadata-available'; const db = seedDb(apiKey);
+    db.tables.set(hostsTable, [hostRow(apiKey, { engines: 'grok' })]);
+    const keyring = makeKeyring(), lastRefresh = new Date(Date.now() - 60_000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+    const validation = createRunnerValidationService({ db: asDatabase(db), keyring });
+    const source = {
+      last_refresh: lastRefresh,
+      [GROK_AUTH_SCOPE]: { auth_mode: 'oidc', key: 'fixture-access-token-123456789012345', refresh_token: 'fixture-refresh-token', create_time: lastRefresh, expires_at: new Date(Date.now() + 3_600_000).toISOString(), user_id: 'fixture-user' },
+    };
+    const withFallback = validation.ensureAuthsFallback(source, 'grok');
+    const encoded = JSON.stringify(validation.canonicalizeAuthPayload(withFallback, validation.normalizeAuthEntries(withFallback, 'grok'), lastRefresh, 'grok'));
+    db.tables.set(authPayloads, [{
+      id: 41, accountId: 4, engine: 'grok', lastRefresh, sha256: validation.calculateDigest(encoded), body: encrypt(encoded, keyring),
+      verificationState: 'verified', verificationCheckedAt: lastRefresh, verificationReason: null, generation: 12, sourceKind: 'host', sourceHostId: null, createdAt: lastRefresh,
+    }]);
+    db.tables.set(providerAccounts, [{ id: 4, engine: 'grok', label: 'Grok', identityKey: 'grok:fixture-user', mergedIntoAccountId: null, state: 'enabled', payloadId: 41, generation: 12, lastSelectedAt: null, createdAt: lastRefresh, updatedAt: lastRefresh }]);
+    const startsAt = '2026-12-01T00:00:00Z', resetsAt = new Date(Date.now() + 86_400_000).toISOString();
+    db.tables.set(grokUsageSnapshots, [{ accountId: 4, usedPercent: 40, periodType: 'monthly', periodStartsAt: startsAt, periodResetsAt: resetsAt, fetchedAt: new Date().toISOString() }]);
+    const leasable = vi.spyOn(ProviderAccountsService.prototype, 'countLeasable').mockResolvedValue(1);
+    const fetch = vi.fn(async () => { throw new Error('metadata probe must not call provider'); });
+    vi.stubGlobal('fetch', fetch);
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env: baseEnv, keyring });
+    try {
+      const response = await app.inject({ method: 'POST', url: '/auth', headers: { authorization: `Bearer ${apiKey}` }, payload: { engine: 'grok', command: 'retrieve', metadata_only: true, account_id: 4 } });
+      expect(response.statusCode, response.body).toBe(200);
+      expect(response.json()).toMatchObject({ metadata_only: true, status: 'available', canonical_generation: 12, grok_usage: { status: 'ok', starts_at: startsAt } });
+      expect(response.json()).not.toHaveProperty('auth');
+      assertContract('auth-retrieve.schema.json', response.json());
+      // `available` belongs to the probe only, and an ordinary retrieve still names its digest.
+      const ordinary = response.json();
+      delete ordinary.data.metadata_only;
+      expect(compileContract('auth-retrieve.schema.json')(ordinary)).toBe(false);
+      // Startup sync carries the same answer, period start included.
+      const sync = async (url: string) => {
+        const res = await app.inject({ method: 'POST', url, headers: { authorization: `Bearer ${apiKey}` }, payload: { engine: 'grok', metadata_only: true, account_id: 4, include_content: false } });
+        expect(res.statusCode, res.body).toBe(200);
+        expect(res.json().auth).toMatchObject({ grok_usage: { status: 'ok', starts_at: startsAt } });
+        return res.json();
+      };
+      assertContract('sync-status.schema.json', await sync('/sync/status'));
+      assertContract('sync-bootstrap.schema.json', await sync('/sync/bootstrap'));
+      expect(providerCalls(fetch)).toEqual([]);
     } finally { leasable.mockRestore(); await app.close(); }
   });
 

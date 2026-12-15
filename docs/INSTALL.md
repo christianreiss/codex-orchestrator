@@ -471,6 +471,12 @@ It creates no database dump, storage archive, credential copy or rollback image
 tag. Backups belong to the host backup system and git is the rollback: deploy an
 earlier commit. `--no-backup` is accepted and ignored; `--backup` was removed.
 
+One exception: an upgrade to 1.0.0 or later cannot be rolled back below 0.9.250
+without restoring the database from before the upgrade. Migration 0197 drops
+tables and columns that releases up to 0.9.249 read when they start, so such a
+release crash-loops on the migrated database. The deploy says so in one line
+before it migrates a database that has not reached 0197 yet.
+
 It also publishes the `cxx` wrapper matrix. When `VERSION` in
 `wrappers/Makefile` is not yet the served version, it builds all five platforms
 in the `wrappers/Dockerfile.build` toolchain container (no Go, make or python
