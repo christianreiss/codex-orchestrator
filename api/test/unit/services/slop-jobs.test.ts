@@ -183,6 +183,7 @@ describe('slop review protocol', () => {
     expect(q).toContain('Python Pillow (python3 -I, from PIL import Image)');
     expect(q).toContain('full MANIFEST.json files[].path verbatim');
     expect(q).toContain('cite "shots/phone/home.png" even when its archive_name is "shots/shots/phone/home.png"');
+    expect(q).toContain('cited as "internal/tui/view.go:467", never "tree/internal/tui/view.go:467"');
     expect(q).toContain('absent for this run');
     expect(q).toContain('including Go');
     expect(q).toContain('PTY transcript/text evidence under tree/');
