@@ -42,6 +42,7 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/claude/ui"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/quotaadvice"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/rtk"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/terminalui"
 )
 
 type Options struct {
@@ -514,10 +515,10 @@ func Run(ctx context.Context, opts Options) (exitCode int, retErr error) {
 			if launchcard.Verbose(ctx, logger) {
 				launchcard.PrintVerbose(updateprogress.Output(ctx, os.Stderr), footerCaps(ui.DetectCaps(themeFromConfig(cfg)), opts.Minimal), "clx", daemonStatus, commStats)
 			}
-		} else if state.QuotaWarn != "" {
+		} else if note := terminalui.QuotaNotice(state.QuotaHot, state.QuotaWarn); note != "" {
 			// Suppressed startup screens still need advisory usage in cron/CI logs.
-			ui.Say(updateprogress.Output(ctx, os.Stderr), "clx", ui.ToneWarn, ui.TopicQuota, state.QuotaWarn)
-			logger.Warn("quota approaching limit", "warn", state.QuotaWarn)
+			ui.Say(updateprogress.Output(ctx, os.Stderr), "clx", ui.ToneWarn, ui.TopicQuota, note)
+			logger.Warn("quota approaching limit", "warn", note)
 		}
 		if opts.SkipBoot && state.LoginWarning != "" {
 			ui.Say(updateprogress.Output(ctx, os.Stderr), "clx", ui.ToneWarn, ui.TopicAuth, state.LoginWarning)

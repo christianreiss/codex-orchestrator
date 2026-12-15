@@ -29,7 +29,7 @@ A warning, a count or a highlighted item exists only when the operator has to do
 | Another session is active and managed sync paused | `· cdx session  another session is active; managed sync paused`, muted, not a bold `!` |
 | Credentials removed on a host that needs approval | `· cdx auth  credentials removed: this host needs approval` (trust vocabulary; the word "insecure" never appears in user-facing text, `--minimal` keys stay) |
 | A doctor check the operator cannot act on (for example a config that syncs on the next run) | `· Config  …` in the muted ink, not `!`, and not counted; a `!` row always has a matching Guidance step (a `Hint`, or the report's Guidance list) |
-| Pace, a hot window, a full window while another account has room, a forecast | the quota row and its words (`at limit · reset 2h 18m`); a `notice |` record |
+| Pace, a hot window, a full window while another account has room, a forecast | the quota row and its words (`at limit · reset 2h 18m`); a `notice |` record. The card does not repeat a hot window as a note under the rows: its sentence (`5-hour quota high (86% used; …)`, `ScreenInput.QuotaHot`) goes to compact and headless output only (`TestHotQuotaSentenceIsLeftToTheRow`) |
 | An open access window | `needs approval` in the context line |
 | A credential the server has not checked yet, or re-checks | the `auth` dot in the muted ink |
 | The `auth` check while an access request is the listed Needs-you step | `· auth waits for access`, muted: the request in Needs you is the one remedy; compact output keeps `auth=warn` (`TestAuthDotPointsAtTheAccessRequest`) |

@@ -40,7 +40,7 @@ func TestDailyPartitionDecodesAndEnforcesSamePolicy(t *testing.T) {
 		if found != tc.want {
 			t.Fatalf("%+v: rows=%+v", tc, got.QuotaRows)
 		}
-		if tc.partition != 0 && tc.used*tc.partition >= 90 && got.QuotaBlock == "" && got.QuotaWarn == "" {
+		if tc.partition != 0 && tc.used*tc.partition >= 90 && got.QuotaBlock == "" && got.QuotaHot == "" {
 			t.Fatal("advisory daily limit silent")
 		}
 	}
@@ -57,7 +57,7 @@ func TestDailyPartitionNeverInventsUsageOrOverridesOff(t *testing.T) {
 		{"explicit-off", &orchestrator.AuthRetrieveResponse{QuotaWeekPartition: &zero, ChatGPT: &orchestrator.ChatGPTQuota{DailyUsed: &used, WeekPart: &five}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			rows, warn, block := buildQuotaFor(tc.auth, false)
+			rows, warn, _, block := buildQuotaFor(tc.auth, false)
 			if block != "" {
 				t.Fatal(block)
 			}

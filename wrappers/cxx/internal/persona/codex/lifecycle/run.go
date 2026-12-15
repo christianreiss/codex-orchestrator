@@ -40,6 +40,7 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/codex/ui"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/quotaadvice"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/rtk"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/terminalui"
 )
 
 type Options struct {
@@ -582,11 +583,11 @@ func Run(ctx context.Context, opts Options) (exitCode int, runErr error) {
 			if launchcard.Verbose(ctx, logger) {
 				launchcard.PrintVerbose(updateprogress.Output(ctx, os.Stderr), footerCaps(ui.DetectCaps(themeFromConfig(cfg)), opts.Minimal), "cdx", daemonStatus, commStats)
 			}
-		} else if state.QuotaWarn != "" {
+		} else if note := terminalui.QuotaNotice(state.QuotaHot, state.QuotaWarn); note != "" {
 			// Headless path: surface the quota warning so cron/CI logs capture
-			// it. The boot-screen path already renders this text inline.
-			ui.Say(updateprogress.Output(ctx, os.Stderr), "cdx", ui.ToneWarn, ui.TopicQuota, state.QuotaWarn)
-			logger.Warn("quota approaching limit", "warn", state.QuotaWarn)
+			// it. The boot-screen path shows it through the quota rows.
+			ui.Say(updateprogress.Output(ctx, os.Stderr), "cdx", ui.ToneWarn, ui.TopicQuota, note)
+			logger.Warn("quota approaching limit", "warn", note)
 		}
 	}
 

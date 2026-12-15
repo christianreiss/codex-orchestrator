@@ -27,18 +27,21 @@ func quotaLimits(auth *orchestrator.AuthRetrieveResponse) (limit, warnAt int) {
 // account of the pool can take work) keeps a high reading or forecast from
 // raising attention: the pool policy, not the operator, handles it. Telemetry
 // problems (stale, invalid, reset passed) still warn.
-func buildQuotaFor(auth *orchestrator.AuthRetrieveResponse, now time.Time, poolHeadroom bool) ([]ui.QuotaRow, string) {
+//
+// It returns the rows, the telemetry note the rows do not show, and the
+// near-limit sentence its row already shows (hot: compact and headless
+// output only, TD-10).
+func buildQuotaFor(auth *orchestrator.AuthRetrieveResponse, now time.Time, poolHeadroom bool) (rows []ui.QuotaRow, warning, hot string) {
 	if auth != nil && auth.QuotaUnlimited {
-		return nil, ""
+		return nil, "", ""
 	}
 	if auth == nil || auth.ClaudeUsage == nil {
-		return nil, ""
+		return nil, "", ""
 	}
 	q := auth.ClaudeUsage
 	fetchedAt, freshnessWarning := quotaReportTime(q, now)
 	limit, warnAt := quotaLimits(auth)
-	var rows []ui.QuotaRow
-	warning := freshnessWarning
+	warning = freshnessWarning
 	addWindow := func(label string, used *int, resetAtText string, window time.Duration) {
 		if used == nil {
 			return
@@ -94,17 +97,17 @@ func buildQuotaFor(auth *orchestrator.AuthRetrieveResponse, now time.Time, poolH
 			}
 		}
 		rows = append(rows, row)
-		if current && *used >= warnAt && warning == "" && !poolHeadroom {
+		if current && *used >= warnAt && hot == "" && !poolHeadroom {
 			resetDetail := "; reset unknown"
 			if row.ResetAfter > 0 {
 				resetDetail = "; resets in " + ui.ResetInText(row.ResetAfter)
 			}
-			warning = fmt.Sprintf("Claude %s quota high (%d%% reported%s); advisory only.", ui.QuotaWindowProse(label), *used, resetDetail)
+			hot = fmt.Sprintf("Claude %s quota high (%d%% reported%s); advisory only.", ui.QuotaWindowProse(label), *used, resetDetail)
 		}
 	}
 	addWindow("5h", q.FiveHourUsed, q.FiveHourResetsAt, 5*time.Hour)
 	addWindow("weekly", q.SevenDayUsed, q.SevenDayResetsAt, 7*24*time.Hour)
-	return rows, warning
+	return rows, warning, hot
 }
 
 func quotaReportTime(q *orchestrator.ClaudeUsageSnapshot, now time.Time) (time.Time, string) {

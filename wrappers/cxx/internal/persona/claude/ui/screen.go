@@ -33,6 +33,7 @@ type ScreenInput struct {
 	QuotaNote         string
 	QuotaPace         terminalui.PaceNote
 	QuotaWarn         string
+	QuotaHot          string // compact and headless only; the quota row shows it on the card
 	QuotaBlock        string
 	SessionRows       []SessionRow
 
@@ -72,6 +73,7 @@ func sharedScreen(in ScreenInput) terminalui.ScreenInput {
 		QuotaNote:         in.QuotaNote,
 		QuotaPace:         in.QuotaPace,
 		QuotaWarn:         in.QuotaWarn,
+		QuotaHot:          in.QuotaHot,
 		QuotaBlock:        in.QuotaBlock,
 		SessionRows:       in.SessionRows,
 		NeedsYou:          in.NeedsYou,

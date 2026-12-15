@@ -340,7 +340,8 @@ func preview(engine, scene string, minimal bool) {
 		in.Dots[3].Tone, in.Dots[3].Note = cdx.ToneDim, terminalui.RetriesNote
 		in.QuotaRows[0].Used = 86
 		if engine != "grok" { // Grok reports no quota windows
-			in.QuotaWarn = "5-hour quota high (86% used; resets in 2h 18m)"
+			// The 5-hour row shows these facts; only compact output repeats them.
+			in.QuotaHot = "5-hour quota high (86% used; resets in 2h 18m)"
 		}
 		in.WrapperTone, in.WrapperTarget = cdx.ToneDim, "0.8.1"
 		in.NeedsYou = []terminalui.NeedItem{terminalui.AccessRequestNeed(in.HostFQDN)}
@@ -376,7 +377,7 @@ func preview(engine, scene string, minimal bool) {
 	if engine == "grok" || engine == "kimi" {
 		// Grok and Kimi render through terminalui directly, as their real
 		// wrappers do; without this Kimi fell through to the Codex card.
-		input := terminalui.ScreenInput{Prefix: prefix, EngineName: engine, WrapperVersion: in.WrapperVersion, WrapperTone: in.WrapperTone, WrapperTarget: in.WrapperTarget, EngineVersion: version, HostFQDN: in.HostFQDN, Insecure: in.Insecure, Model: model, Effort: in.Effort, Dots: in.Dots, SessionRows: in.SessionRows, Concurrent: in.Concurrent, ConcurrentNote: in.ConcurrentNote, ResultLabel: in.ResultLabel, ResultTone: in.ResultTone, QuotaAccounts: in.QuotaAccounts, QuotaWarn: in.QuotaWarn, QuotaBlock: in.QuotaBlock, NeedsYou: in.NeedsYou}
+		input := terminalui.ScreenInput{Prefix: prefix, EngineName: engine, WrapperVersion: in.WrapperVersion, WrapperTone: in.WrapperTone, WrapperTarget: in.WrapperTarget, EngineVersion: version, HostFQDN: in.HostFQDN, Insecure: in.Insecure, Model: model, Effort: in.Effort, Dots: in.Dots, SessionRows: in.SessionRows, Concurrent: in.Concurrent, ConcurrentNote: in.ConcurrentNote, ResultLabel: in.ResultLabel, ResultTone: in.ResultTone, QuotaAccounts: in.QuotaAccounts, QuotaWarn: in.QuotaWarn, QuotaHot: in.QuotaHot, QuotaBlock: in.QuotaBlock, NeedsYou: in.NeedsYou}
 		if engine == "kimi" {
 			input.QuotaRows = in.QuotaRows
 		}
@@ -397,7 +398,7 @@ func preview(engine, scene string, minimal bool) {
 			WrapperVersion: in.WrapperVersion, WrapperTone: in.WrapperTone,
 			ClaudeVersion: version, ClaudeTone: in.CodexTone,
 			HostFQDN: in.HostFQDN, Insecure: in.Insecure, Model: model, Effort: in.Effort, APICalls: in.APICalls,
-			NeedsYou: in.NeedsYou, Dots: in.Dots, QuotaRows: in.QuotaRows, QuotaWarn: in.QuotaWarn, QuotaBlock: in.QuotaBlock, QuotaAccounts: in.QuotaAccounts,
+			NeedsYou: in.NeedsYou, Dots: in.Dots, QuotaRows: in.QuotaRows, QuotaWarn: in.QuotaWarn, QuotaHot: in.QuotaHot, QuotaBlock: in.QuotaBlock, QuotaAccounts: in.QuotaAccounts,
 			SessionRows: in.SessionRows, Concurrent: in.Concurrent, ConcurrentNote: in.ConcurrentNote,
 			ResultLabel: in.ResultLabel, ResultTone: in.ResultTone, BypassPermissions: scene == "security",
 			Animate: animate,

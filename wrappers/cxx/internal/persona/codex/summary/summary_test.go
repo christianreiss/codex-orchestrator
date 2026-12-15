@@ -98,8 +98,9 @@ func TestBuildKeepsHighQuotaAsInformation(t *testing.T) {
 			ChatGPT: &orchestrator.ChatGPTQuota{PrimaryUsed: &used},
 		},
 	})
-	if got.QuotaWarn == "" || ui.Verdict(got) != ui.ToneOK {
-		t.Fatalf("high quota: warn=%q verdict=%q, want the note and Ready", got.QuotaWarn, ui.Verdict(got))
+	// The row shows the facts; the sentence is for compact output only (T-3).
+	if got.QuotaHot == "" || got.QuotaWarn != "" || ui.Verdict(got) != ui.ToneOK {
+		t.Fatalf("high quota: hot=%q warn=%q verdict=%q, want the notice and Ready", got.QuotaHot, got.QuotaWarn, ui.Verdict(got))
 	}
 }
 
@@ -113,8 +114,8 @@ func TestBuildKeepsAdvisoryQuotaOverageLaunchable(t *testing.T) {
 			ChatGPT: &orchestrator.ChatGPTQuota{PrimaryUsed: &used},
 		},
 	})
-	if got.QuotaBlock != "" || got.QuotaWarn == "" || ui.Verdict(got) != ui.ToneOK {
-		t.Fatalf("advisory overage was not reclassified: block=%q warn=%q verdict=%q", got.QuotaBlock, got.QuotaWarn, ui.Verdict(got))
+	if got.QuotaBlock != "" || got.QuotaHot == "" || ui.Verdict(got) != ui.ToneOK {
+		t.Fatalf("advisory overage was not reclassified: block=%q hot=%q verdict=%q", got.QuotaBlock, got.QuotaHot, ui.Verdict(got))
 	}
 }
 
@@ -129,8 +130,8 @@ func TestBuildAdvisoryQuotaNeverDowngradesFailure(t *testing.T) {
 			ChatGPT: &orchestrator.ChatGPTQuota{PrimaryUsed: &used},
 		},
 	})
-	if got.QuotaBlock != "" || got.QuotaWarn == "" || got.ResultTone != ui.ToneFail || got.ResultLabel != "Sync failed: sync exploded." {
-		t.Fatalf("advisory quota hid failure: block=%q warn=%q result=%q label=%q", got.QuotaBlock, got.QuotaWarn, got.ResultTone, got.ResultLabel)
+	if got.QuotaBlock != "" || got.QuotaHot == "" || got.ResultTone != ui.ToneFail || got.ResultLabel != "Sync failed: sync exploded." {
+		t.Fatalf("advisory quota hid failure: block=%q hot=%q result=%q label=%q", got.QuotaBlock, got.QuotaHot, got.ResultTone, got.ResultLabel)
 	}
 }
 
@@ -144,8 +145,8 @@ func TestBuildHealthFailureOutranksQuotaWarning(t *testing.T) {
 			ChatGPT: &orchestrator.ChatGPTQuota{PrimaryUsed: &used},
 		},
 	})
-	if got.QuotaWarn == "" || ui.Verdict(got) != ui.ToneFail {
-		t.Fatalf("health failure did not outrank quota warning: warn=%q verdict=%q", got.QuotaWarn, ui.Verdict(got))
+	if got.QuotaHot == "" || ui.Verdict(got) != ui.ToneFail {
+		t.Fatalf("health failure did not outrank quota warning: hot=%q verdict=%q", got.QuotaHot, ui.Verdict(got))
 	}
 }
 
@@ -322,7 +323,7 @@ func TestBuildClassifiesQuotaProjectionTone(t *testing.T) {
 		{name: "crosses limit", used: 50, limitSec: 18_000, resetAfter: 14_400, want: ui.ToneFail},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			rows, _, _ := buildQuotaFor(&orchestrator.AuthRetrieveResponse{
+			rows, _, _, _ := buildQuotaFor(&orchestrator.AuthRetrieveResponse{
 				QuotaLimitPercent: &limit,
 				ChatGPT: &orchestrator.ChatGPTQuota{
 					PrimaryUsed:       &tc.used,
@@ -341,7 +342,7 @@ func TestBuildQuotaDerivesLabelsFromProviderWindowDuration(t *testing.T) {
 	used := 23
 	limitSeconds := int64(7 * 24 * 60 * 60)
 	resetAfter := int64(5 * 24 * 60 * 60)
-	rows, _, _ := buildQuotaFor(&orchestrator.AuthRetrieveResponse{
+	rows, _, _, _ := buildQuotaFor(&orchestrator.AuthRetrieveResponse{
 		ChatGPT: &orchestrator.ChatGPTQuota{
 			PrimaryUsed:       &used,
 			PrimaryLimitSec:   &limitSeconds,
@@ -356,7 +357,7 @@ func TestBuildQuotaDerivesLabelsFromProviderWindowDuration(t *testing.T) {
 func TestBuildQuotaPreservesMeasuredZeroPercent(t *testing.T) {
 	used := 0
 	limitSeconds := int64(5 * 60 * 60)
-	rows, _, _ := buildQuotaFor(&orchestrator.AuthRetrieveResponse{
+	rows, _, _, _ := buildQuotaFor(&orchestrator.AuthRetrieveResponse{
 		ChatGPT: &orchestrator.ChatGPTQuota{PrimaryUsed: &used, PrimaryLimitSec: &limitSeconds},
 	}, false)
 	if len(rows) != 1 || rows[0].Used != 0 || rows[0].Label != "5h" {
@@ -366,7 +367,7 @@ func TestBuildQuotaPreservesMeasuredZeroPercent(t *testing.T) {
 
 func TestBuildQuotaUnknownResetNeverClaimsImminentReset(t *testing.T) {
 	used, limit := 95, 100
-	_, warn, _ := buildQuotaFor(&orchestrator.AuthRetrieveResponse{
+	_, _, warn, _ := buildQuotaFor(&orchestrator.AuthRetrieveResponse{
 		QuotaLimitPercent: &limit,
 		ChatGPT:           &orchestrator.ChatGPTQuota{PrimaryUsed: &used},
 	}, false)
@@ -375,7 +376,7 @@ func TestBuildQuotaUnknownResetNeverClaimsImminentReset(t *testing.T) {
 	}
 
 	used = 100
-	_, _, block := buildQuotaFor(&orchestrator.AuthRetrieveResponse{
+	_, _, _, block := buildQuotaFor(&orchestrator.AuthRetrieveResponse{
 		QuotaLimitPercent: &limit,
 		ChatGPT:           &orchestrator.ChatGPTQuota{PrimaryUsed: &used},
 	}, false)
@@ -387,7 +388,7 @@ func TestBuildQuotaUnknownResetNeverClaimsImminentReset(t *testing.T) {
 func TestBuildQuotaKnownResetKeepsCountdown(t *testing.T) {
 	used, limit := 95, 100
 	resetAfter := int64(2 * 60 * 60)
-	_, warn, _ := buildQuotaFor(&orchestrator.AuthRetrieveResponse{
+	_, _, warn, _ := buildQuotaFor(&orchestrator.AuthRetrieveResponse{
 		QuotaLimitPercent: &limit,
 		ChatGPT: &orchestrator.ChatGPTQuota{
 			PrimaryUsed:       &used,
@@ -401,7 +402,7 @@ func TestBuildQuotaKnownResetKeepsCountdown(t *testing.T) {
 
 func TestBuildQuotaProviderDeniedWithoutPercentageBlocksActiveLane(t *testing.T) {
 	allowed := false
-	_, _, block := buildQuotaFor(&orchestrator.AuthRetrieveResponse{
+	_, _, _, block := buildQuotaFor(&orchestrator.AuthRetrieveResponse{
 		Host:    &orchestrator.HostInfo{LanePreference: "normal"},
 		ChatGPT: &orchestrator.ChatGPTQuota{RateAllowed: &allowed},
 	}, false)
@@ -411,7 +412,7 @@ func TestBuildQuotaProviderDeniedWithoutPercentageBlocksActiveLane(t *testing.T)
 }
 
 func TestBuildQuotaProviderRateLimitedStatusBlocksWithoutPercentage(t *testing.T) {
-	_, _, block := buildQuotaFor(&orchestrator.AuthRetrieveResponse{
+	_, _, _, block := buildQuotaFor(&orchestrator.AuthRetrieveResponse{
 		Host:    &orchestrator.HostInfo{LanePreference: "normal"},
 		ChatGPT: &orchestrator.ChatGPTQuota{Status: "rate_limited"},
 	}, false)
@@ -484,7 +485,7 @@ func TestBuildQuotaUnavailableAndStaleTelemetryWarn(t *testing.T) {
 		{name: "stale", q: orchestrator.ChatGPTQuota{Status: "ok", FetchedAt: time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)}, want: "ChatGPT quota telemetry is stale"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, warn, _ := buildQuotaFor(&orchestrator.AuthRetrieveResponse{ChatGPT: &tc.q}, false)
+			_, warn, _, _ := buildQuotaFor(&orchestrator.AuthRetrieveResponse{ChatGPT: &tc.q}, false)
 			if warn != tc.want {
 				t.Fatalf("telemetry warning = %q, want %q", warn, tc.want)
 			}
@@ -497,7 +498,7 @@ func TestStaleQuotaTelemetryNeverGatesLaunch(t *testing.T) {
 	allowed := false
 	limitSeconds, resetAfter := int64(5*60*60), int64(4*60*60)
 	stale := time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)
-	rows, warn, block := buildQuotaFor(&orchestrator.AuthRetrieveResponse{
+	rows, warn, _, block := buildQuotaFor(&orchestrator.AuthRetrieveResponse{
 		QuotaLimitPercent: &limit,
 		Host:              &orchestrator.HostInfo{LanePreference: "normal"},
 		ChatGPT: &orchestrator.ChatGPTQuota{

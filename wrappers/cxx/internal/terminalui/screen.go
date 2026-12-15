@@ -43,8 +43,13 @@ type ScreenInput struct {
 	QuotaNote     string
 	// QuotaPace is the server's pool pace line (quota pace v1); the zero
 	// value, sent by older servers, renders nothing.
-	QuotaPace   PaceNote
-	QuotaWarn   string
+	QuotaPace PaceNote
+	QuotaWarn string
+	// QuotaHot is a window near or at its limit, said in a sentence
+	// ("5-hour quota high (86% used; resets in 2h 18m)"). Its quota row
+	// already shows those facts, so the card leaves it to the row; compact
+	// output and headless launches print it as a notice (TD-10).
+	QuotaHot    string
 	QuotaBlock  string
 	SessionRows []SessionRow
 
@@ -663,9 +668,11 @@ func printMinimalScreen(w io.Writer, in ScreenInput, caps Caps) {
 	if in.ConcurrentNote != "" && in.Concurrent {
 		printPlainLine(w, caps, "notice | "+PlainInline(in.ConcurrentNote))
 	}
-	if in.QuotaWarn != "" {
-		// Near the limit resets by itself: a notice, not a warning.
-		printPlainLine(w, caps, "notice | "+PlainInline(in.QuotaWarn))
+	// Near the limit resets by itself: a notice, not a warning.
+	for _, note := range []string{in.QuotaHot, in.QuotaWarn} {
+		if note != "" {
+			printPlainLine(w, caps, "notice | "+PlainInline(note))
+		}
 	}
 	if in.QuotaBlock != "" {
 		printPlainLine(w, caps, "blocked | "+PlainInline(in.QuotaBlock))
@@ -686,6 +693,18 @@ func communicatorFields(summary string) string {
 		}
 	}
 	return strings.Join(fields, " | ")
+}
+
+// QuotaNotice is the one quota sentence of a headless launch (cron,
+// --execute): the near-limit sentence and the quota note, joined.
+func QuotaNotice(hot, warn string) string {
+	var parts []string
+	for _, part := range []string{hot, warn} {
+		if part = strings.TrimSpace(part); part != "" {
+			parts = append(parts, part)
+		}
+	}
+	return strings.Join(parts, "; ")
 }
 
 // isLaunchProblemNeed and the bypass item are already records of their own
