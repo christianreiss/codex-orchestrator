@@ -11,7 +11,7 @@ import { BoardError } from '../../../services/board/errors.js';
 import { PROJECT_BOARD_ENABLED_FLAG } from '../../../services/board/module.js';
 import { publishImportProgress } from '../../../services/board/events.js';
 import { exportFile, recordExportDownload } from '../../../services/board/export.js';
-import { consoleActor, OP_TIERS, runConsoleOp } from '../../../services/board/ops/http-handlers.js';
+import { consoleActor, runConsoleOp } from '../../../services/board/ops/http-handlers.js';
 import { sharedLegacyToolUse } from '../../../services/board/compat/usage.js';
 import { SettingsService } from '../../../services/settings.js';
 import { wsPublisher } from '../../../ws/publisher.js';
@@ -72,10 +72,16 @@ export async function registerAdminBoardRoutes(app: FastifyInstance, ctx: RouteC
     return moduleState();
   });
 
-  for (const tier of OP_TIERS)
-    app.post(`/admin/board/op/${tier}/:name`, { preHandler: app.requireAdmin }, async (req: FastifyRequest) =>
-      runConsoleOp(board, tier, String((req.params as { name?: unknown }).name ?? ''), consoleActor(req), req.body ?? {}),
-    );
+  const opName = (req: FastifyRequest) => String((req.params as { name?: unknown }).name ?? '');
+  app.post('/admin/board/op/read/:name', { preHandler: app.requireAdmin }, async (req) =>
+    runConsoleOp(board, 'read', opName(req), consoleActor(req), req.body ?? {}),
+  );
+  app.post('/admin/board/op/participate/:name', { preHandler: app.requireAdmin }, async (req) =>
+    runConsoleOp(board, 'participate', opName(req), consoleActor(req), req.body ?? {}),
+  );
+  app.post('/admin/board/op/manage/:name', { preHandler: app.requireAdmin }, async (req) =>
+    runConsoleOp(board, 'manage', opName(req), consoleActor(req), req.body ?? {}),
+  );
 
   app.get('/admin/board/exports/:id/download', { preHandler: app.requireAdmin }, async (req, reply) => {
     const id = String((req.params as { id?: unknown }).id ?? '');

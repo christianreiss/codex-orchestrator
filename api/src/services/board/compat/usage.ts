@@ -4,11 +4,13 @@
  * There is no per-tool MCP access log, so the adapters count their own calls:
  * `{tool: {count, last_called_at, last_host_id}}` in the `versions` key
  * `board_legacy_tool_use`. Calls are counted in memory and written at most once
- * a minute (and on shutdown) through the settings path without a publish, so
- * no console refreshes on it. Board settings show it; the adapters are removed
+ * a minute (and on shutdown) through the settings path without a publish, and
+ * the key is one of the quiet `versions` keys (`ws/publisher.ts`), so no
+ * console refreshes on it. Board settings show it; the adapters are removed
  * (P8) after 14 days without a call and the owner's go.
  */
 import type { SettingsService } from '../../settings.js';
+import { withOwnerBackgroundScope } from '../../../control-plane/state/runtime.js';
 
 export const LEGACY_TOOL_USE_KEY = 'board_legacy_tool_use';
 export const LEGACY_TOOL_USE_FLUSH_MS = 60_000;
@@ -66,10 +68,14 @@ export class LegacyToolUseCounter {
     const now = (this.options.now?.() ?? new Date()).toISOString();
     const before = this.pending[tool];
     this.pending[tool] = { count: (before?.count ?? 0) + 1, last_called_at: now, last_host_id: hostId };
-    this.timer ??= setTimeout(() => {
-      this.timer = null;
-      void this.flush();
-    }, this.options.flushMs ?? LEGACY_TOOL_USE_FLUSH_MS);
+    // The timer starts inside an MCP request; its write is the system's own,
+    // never a continuation of that request's principal and proofs.
+    this.timer ??= withOwnerBackgroundScope(() =>
+      setTimeout(() => {
+        this.timer = null;
+        void withOwnerBackgroundScope(() => this.flush());
+      }, this.options.flushMs ?? LEGACY_TOOL_USE_FLUSH_MS),
+    );
     this.timer.unref?.();
   }
 

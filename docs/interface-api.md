@@ -1704,10 +1704,10 @@ All four engine config GET/store routes share the revision contract: `revision` 
     missing file is `404 not_found`. Exports live under
     `<DATA_ROOT>/board-exports` (mode 0600, owned by the API user) for seven
     days.
-  - The 1.0 board page's routes `GET /admin/projects/{slug}/board` (JSON) and
-    `POST|DELETE /admin/projects/{slug}/board/cards…` are removed; the page
-    URL is served by the SPA fallback, and the console reads and changes the
-    board through the op routes.
+  - The 1.0 board page's JSON read of a project's board and its card routes
+    (create, edit, move, release, delete under the project's board path) are
+    removed; the page URL is served by the SPA fallback, and the console reads
+    and changes the board through the op routes.
   - **Errors.** Every refusal is a `board_error` with a stable `code`, an
     English `message`, `retryable`, and where it helps `field_errors[{field,
     reason, message, next_step}]` (`reason` is `required`, `format`, `max`,

@@ -74,6 +74,22 @@ describe('the 1.0 tool counter', () => {
     expect(s.set).toHaveBeenCalledTimes(1);
   });
 
+  it('writes a minute after the first call, on its own timer', async () => {
+    vi.useFakeTimers();
+    try {
+      const s = settings();
+      const counter = new LegacyToolUseCounter(s);
+      counter.record('project_card_get', 2);
+      await vi.advanceTimersByTimeAsync(59_000);
+      expect(s.set).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(s.set).toHaveBeenCalledTimes(1);
+      expect(parseLegacyToolUse(s.store.get(LEGACY_TOOL_USE_KEY))).toMatchObject({ project_card_get: { count: 1, last_host_id: 2 } });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps the counts when a write fails and writes them with the next flush', async () => {
     const s = settings();
     s.set.mockRejectedValueOnce(new Error('owner busy'));

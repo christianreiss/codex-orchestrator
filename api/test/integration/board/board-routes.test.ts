@@ -73,6 +73,14 @@ describe('board console routes', () => {
     expect((await op('manage', 'board_exports_list', { slug: SLUG })).json().data).toMatchObject({ exports: [] });
   });
 
+  it('creates an evidence board for a project without a board', async () => {
+    await setBoard(true);
+    const created = await op('manage', 'board_create', { slug: SLUG, template: 'evidence', request_id: randomUUID() });
+    expect(created.statusCode, created.body).toBe(200);
+    expect(created.json().data.result).toMatchObject({ template: 'evidence', board: { slug: 'default' } });
+    expect((await op('read', 'board_get', { slug: SLUG })).json().data).toMatchObject({ template: 'evidence' });
+  });
+
   it('checks a dry run without writing', async () => {
     await setBoard(true);
     await op('participate', 'board_card_create', { slug: SLUG, title: 'Once', request_id: randomUUID() });

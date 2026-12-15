@@ -25,6 +25,8 @@ import { registerBoardQuestionNotices } from '../../../src/services/board/notice
 import { registerBoardEvents } from '../../../src/services/board/events.js';
 import { closeSharedLegacyToolUse, LEGACY_TOOL_USE_KEY } from '../../../src/services/board/compat/usage.js';
 import { wsPublisher } from '../../../src/ws/publisher.js';
+import { ProjectsService } from '../../../src/services/projects.js';
+import { hydrateOwnerState } from '../../../src/control-plane/state/hydrate.js';
 import { decrypt } from '../../../src/security/secret-box.js';
 import type { Engine } from '../../../src/util/engine.js';
 import type { Database } from '../../../src/db/client.js';
@@ -274,6 +276,43 @@ describe.skipIf(!config)('board tools over /mcp with native principals (MySQL)',
     const back = await db.select().from(schema.agentBusMessages).where(eq(schema.agentBusMessages.targetSessionId, codex.session));
     const answered = back.filter((row) => decrypt(row.contentEnc, keyring).startsWith('BOARD-QUESTION/1'));
     expect(answered.map((row) => row.deliveryClass)).toContain('progress');
+  });
+
+  it('checks a question to an agent in a dry run without writing or notifying', async () => {
+    const [codex, claude] = clients as [Client, Client];
+    const before = await db.select().from(schema.agentBusMessages).where(eq(schema.agentBusMessages.targetSessionId, claude.session));
+    const questions = plane.runtime.state.snapshot().table('boardQuestions').by('projectId', projectId).length;
+    const dry = await call(codex, 'question_ask', {
+      slug, body: 'Dry run question', recipient_ids: [`agent:${claude.address}`], request_id: rid(), dry_run: true,
+    });
+    expect(dry).toMatchObject({ dry_run: true, planned_events: [expect.objectContaining({ type: 'question.created' })] });
+    expect(plane.runtime.state.snapshot().table('boardQuestions').by('projectId', projectId)).toHaveLength(questions);
+    expect(await db.select().from(schema.agentBusMessages).where(eq(schema.agentBusMessages.targetSessionId, claude.session))).toHaveLength(before.length);
+  });
+
+  it('deletes every board row with its project, and the owner still hydrates', async () => {
+    const [codex, claude] = clients as [Client, Client];
+    const other = `${prefix}-gone`;
+    await new ProjectsService(db).create({ slug: other });
+    const card = await call(codex, 'board_card_create', { slug: other, title: 'Doomed', request_id: rid() });
+    if (card.refused) return expect.fail(JSON.stringify(card.refused));
+    await call(codex, 'board_claim_acquire', { slug: other, card: 1, request_id: rid() });
+    const asked = await call(codex, 'question_ask', { slug: other, card: 1, body: 'Still needed?', recipient_ids: [`agent:${claude.address}`], request_id: rid() });
+    await call(claude, 'question_reply', { question_id: asked.result.question_id ?? asked.result.id, body: 'No', request_id: rid() });
+    const view = plane.runtime.state.snapshot();
+    const pid = view.table('coordProjects').by('slug', other)[0]!.id;
+    const boardIds = view.table('boardBoards').by('projectId', pid).map((row) => row.id);
+    expect(boardIds).toHaveLength(1);
+    await new ProjectsService(db).deleteBySlug(other);
+    const after = plane.runtime.state.snapshot();
+    for (const table of ['boardBoards', 'boardCards', 'boardColumns', 'boardQuestions', 'boardCardDeps'] as const)
+      expect(after.table(table).by('projectId', pid), table).toEqual([]);
+    expect(after.table('boardLeases').by('boardId', boardIds[0]!)).toEqual([]);
+    for (const table of [schema.boardCards, schema.boardColumns, schema.boardLeases])
+      expect(await db.select().from(table).where(eq(table.boardId, boardIds[0]!))).toEqual([]);
+    expect(await db.select().from(schema.boardQuestions).where(eq(schema.boardQuestions.projectId, pid))).toEqual([]);
+    expect(await db.select().from(schema.boardBoards).where(eq(schema.boardBoards.projectId, pid))).toEqual([]);
+    await expect(hydrateOwnerState(db, { epoch: randomUUID(), sequence: 0n }, { keyring })).resolves.toBeDefined();
   });
 
   it('counts the 1.0 tool calls and reads the board resources', async () => {

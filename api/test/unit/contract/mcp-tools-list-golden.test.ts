@@ -34,7 +34,7 @@ const ALL_DEPS = {
   secrets: {},
   gitDirector: {},
   // The board tools are listed while project_board_enabled and projects_module_enabled are on.
-  board: { ownerRuntime: () => ({ state: { snapshot: () => ({ setting: () => '1' }) } }) },
+  board: { toolsVisible: async () => true },
   transfers: {},
   workflows: {},
   slopJobs: on,

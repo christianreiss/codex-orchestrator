@@ -21,9 +21,6 @@ import { skillTools } from './mcp-tools/skills.js';
 import { workflowTools } from './mcp-tools/workflows.js';
 import { resourceTools } from './mcp-tools/resources.js';
 import { boardTools, BOARD_TOOL_NAMES } from './mcp-tools/board.js';
-import { boardModuleEnabled } from './board/module.js';
-import { PROJECTS_ENABLED_FLAG } from './managed-coco-skill.js';
-import { isTruthyFlagValue } from './settings.js';
 import type { LegacyToolUseCounter } from './board/compat/usage.js';
 import { gitDirectorTools } from './mcp-tools/git-director.js';
 import { slopJobTools } from './mcp-tools/slop-jobs.js';
@@ -183,7 +180,7 @@ export class McpToolsRegistry {
     const slop = await this.deps.slopJobs?.getEnabled().catch(() => false) ?? false;
     const changelog = await this.deps.changelog?.getEnabled().catch(() => false) ?? false;
     const plans = host ? await this.deps.plans?.toolsVisible(host).catch(() => false) ?? false : false;
-    const board = this.boardToolsVisible();
+    const board = (await this.deps.board?.toolsVisible().catch(() => false)) ?? false;
     return this.list(capability).filter(
       (entry) =>
         (enabled || !entry.name.startsWith('feedback_')) &&
@@ -194,16 +191,7 @@ export class McpToolsRegistry {
     );
   }
 
-  /** The board tools are listed while the board and the projects module are on. */
-  private boardToolsVisible(): boolean {
-    if (!this.deps.board) return false;
-    try {
-      const snapshot = this.deps.board.ownerRuntime().state.snapshot();
-      return boardModuleEnabled(snapshot) && isTruthyFlagValue(snapshot.setting(PROJECTS_ENABLED_FLAG));
-    } catch {
-      return false;
-    }
-  }
+
 
   /**
    * Return tool definitions visible to the given capability. Operator-only

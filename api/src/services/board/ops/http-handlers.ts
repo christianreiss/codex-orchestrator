@@ -15,8 +15,6 @@ import type { BoardWriteOutcome } from '../contract.js';
 import { boardOp } from './registry.js';
 import type { OpTier } from './types.js';
 
-export const OP_TIERS: readonly OpTier[] = ['read', 'participate', 'manage'];
-
 /** The console user of a request as a board actor. */
 export function consoleActor(req: FastifyRequest): BoardActor {
   const user = req.admin?.user;
@@ -39,6 +37,9 @@ export async function runConsoleOp(
     throw new BoardError('unknown_board_op', `There is no ${tier} board operation "${name}".`);
   if (!boardModuleEnabled(board.ownerRuntime().state.snapshot())) throw boardDisabled();
   const input = body as Record<string, unknown>;
-  if (typeof input.slug === 'string' && input.dry_run !== true && !name.startsWith('board_import_')) await board.ensureBoard(input.slug);
+  // A project without a board gets its default board first; not on a dry-run,
+  // not for the import (it brings the previous board) and not for board_create.
+  if (typeof input.slug === 'string' && input.dry_run !== true && !name.startsWith('board_import_') && name !== 'board_create')
+    await board.ensureBoard(input.slug);
   return board.run(name, actor, input, tier);
 }

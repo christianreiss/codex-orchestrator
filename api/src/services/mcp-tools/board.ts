@@ -3,12 +3,10 @@ import type { ToolDeps } from '../mcp-tools.js';
 import type { Host } from '../../db/schema.js';
 import { PROJECT_BOARD_ROLES } from '../project-board-roles.js';
 import { boardToolDefinitions, boardToolNames } from '../board/ops/mcp-inputs.js';
-import { boardActorFromMcp } from '../board/principal.js';
-import { boardDisabled, boardModuleEnabled } from '../board/module.js';
-import { ServiceUnavailableError } from '../../http/errors.js';
+import type { LegacyBoardTool } from '../board/index.js';
 
 /** The 1.0 board tools, kept as adapters until the usage counter shows them unused (P8). */
-export const LEGACY_BOARD_TOOLS = [
+export const LEGACY_BOARD_TOOLS: readonly LegacyBoardTool[] = [
   'project_board_list',
   'project_card_create',
   'project_card_claim',
@@ -16,7 +14,7 @@ export const LEGACY_BOARD_TOOLS = [
   'project_card_release',
   'project_card_update',
   'project_card_get',
-] as const;
+];
 
 const DEPRECATED = (replacement: string) => `Deprecated: use ${replacement}. `;
 
@@ -43,35 +41,15 @@ export function boardTools(deps: Pick<ToolDeps, 'board' | 'changelog' | 'boardUs
   for (const tool of boardToolDefinitions()) {
     inputs.push({
       definition: { name: tool.name, description: tool.description, inputSchema: tool.inputSchema },
-      handler: async (args, host) => {
-        const runtime = board.ownerRuntime();
-        if (!boardModuleEnabled(runtime.state.snapshot())) {
-          if (tool.name === 'board_get') return { status: 'disabled', template: null, columns: [], derived_lanes: [] };
-          throw boardDisabled();
-        }
-        const actor = boardActorFromMcp(runtime, host.id, { required: tool.op.kind === 'write' });
-        // A project that never had a board gets its default board on first use.
-        // A dry-run provisions nothing.
-        if (typeof args['slug'] === 'string' && args['dry_run'] !== true) await board.ensureBoard(args['slug']);
-        const result = await board.run(tool.name, actor, args);
-        return tool.name === 'board_get' ? { status: 'available', ...(result as Record<string, unknown>) } : result;
-      },
+      handler: (args, host) => board.mcpTool(tool.name, args, host.id),
     });
   }
 
   // ── the 1.0 tools ──────────────────────────────────────────────────────────
   // Registration only describes handlers; the adapters are reached when a tool runs.
-  const counted = (name: string, run: (args: Record<string, unknown>, host: Host) => Promise<unknown> | unknown) =>
-    async (args: Record<string, unknown>, host: Host) => {
-      deps.boardUsage?.record(name, host.id);
-      return run(args, host);
-    };
-  const requireBoard = () => {
-    if (!board.compat.enabled())
-      throw new ServiceUnavailableError(
-        'The project board is not enabled for this fleet. An operator turns it on in the console under Projects. `project_todo_*` works regardless.',
-        'project_board_disabled',
-      );
+  const counted = (name: LegacyBoardTool) => async (args: Record<string, unknown>, host: Host) => {
+    deps.boardUsage?.record(name, host.id);
+    return board.legacyTool(name, args, host.id);
   };
 
   inputs.push({
@@ -96,7 +74,7 @@ export function boardTools(deps: Pick<ToolDeps, 'board' | 'changelog' | 'boardUs
         additionalProperties: false,
       },
     },
-    handler: counted('project_board_list', (args, host) => board.compat.listBoards(args, board.compat.mcpCaller(host, args))),
+    handler: counted('project_board_list'),
   });
 
   inputs.push({
@@ -124,10 +102,7 @@ export function boardTools(deps: Pick<ToolDeps, 'board' | 'changelog' | 'boardUs
         required: ['slug', 'title'],
       },
     },
-    handler: counted('project_card_create', async (args, host) => {
-      requireBoard();
-      return board.compat.createCard(args, board.compat.mcpCaller(host, args));
-    }),
+    handler: counted('project_card_create'),
   });
 
   inputs.push({
@@ -153,10 +128,7 @@ export function boardTools(deps: Pick<ToolDeps, 'board' | 'changelog' | 'boardUs
         required: ['slug', 'card', 'role'],
       },
     },
-    handler: counted('project_card_claim', async (args, host) => {
-      requireBoard();
-      return board.compat.claimCard(args, board.compat.mcpCaller(host, args));
-    }),
+    handler: counted('project_card_claim'),
   });
 
   inputs.push({
@@ -180,10 +152,7 @@ export function boardTools(deps: Pick<ToolDeps, 'board' | 'changelog' | 'boardUs
         required: ['slug', 'card', 'column'],
       },
     },
-    handler: counted('project_card_move', async (args, host) => {
-      requireBoard();
-      return board.compat.moveCard(args, board.compat.mcpCaller(host, args));
-    }),
+    handler: counted('project_card_move'),
   });
 
   inputs.push({
@@ -207,10 +176,7 @@ export function boardTools(deps: Pick<ToolDeps, 'board' | 'changelog' | 'boardUs
         required: ['slug', 'card'],
       },
     },
-    handler: counted('project_card_release', async (args, host) => {
-      requireBoard();
-      return board.compat.releaseCard(args, board.compat.mcpCaller(host, args));
-    }),
+    handler: counted('project_card_release'),
   });
 
   inputs.push({
@@ -238,10 +204,7 @@ export function boardTools(deps: Pick<ToolDeps, 'board' | 'changelog' | 'boardUs
         required: ['slug', 'card'],
       },
     },
-    handler: counted('project_card_update', async (args, host) => {
-      requireBoard();
-      return board.compat.updateCard(args, board.compat.mcpCaller(host, args));
-    }),
+    handler: counted('project_card_update'),
   });
 
   inputs.push({
@@ -264,9 +227,8 @@ export function boardTools(deps: Pick<ToolDeps, 'board' | 'changelog' | 'boardUs
         required: ['slug', 'card'],
       },
     },
-    handler: counted('project_card_get', async (args, host) => {
-      requireBoard();
-      const out = await board.compat.getCard(args, board.compat.mcpCaller(host, args));
+    handler: async (args, host) => {
+      const out = (await counted('project_card_get')(args, host)) as Record<string, unknown>;
       // The card's newest changelog entries, while the changelog is on.
       const cardId = (out['card'] as { id?: unknown } | undefined)?.id;
       if (deps.changelog && typeof cardId === 'string' && (await deps.changelog.getEnabled().catch(() => false))) {
@@ -274,7 +236,7 @@ export function boardTools(deps: Pick<ToolDeps, 'board' | 'changelog' | 'boardUs
         out['changelog'] = found.entries;
       }
       return out;
-    }),
+    },
   });
 
   return inputs;

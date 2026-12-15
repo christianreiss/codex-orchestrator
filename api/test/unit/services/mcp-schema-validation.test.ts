@@ -433,15 +433,15 @@ describe('McpToolsRegistry.dispatch', () => {
 
   it.each([false, true])('passes null through to clear a card due date and block reason (enforce %s)', async (enforceSchema) => {
     forgetObservedSchemaViolations();
-    const updateCard = vi.fn(async (_args: Record<string, unknown>) => ({ card: {} }));
+    const legacyTool = vi.fn(async (_name: string, _args: Record<string, unknown>) => ({ card: {} }));
     const log = { warn: vi.fn() };
     // The 1.0 card tools run over the board's adapters (card #3).
-    const compat = { enabled: () => true, mcpCaller: () => ({}), updateCard };
-    const board = { compat };
+    const board = { legacyTool };
     const registry = new McpToolsRegistry({ board, projects: {}, skills: {} } as unknown as ToolDeps, { enforceSchema, log });
     const args = { slug: 'p', card: 7, due_at: null, blocked_reason: null };
     expect(await registry.dispatch('project_card_update', args, HOST)).toMatchObject({ isError: false });
-    expect(updateCard.mock.calls[0]![0]).toMatchObject({ due_at: null, blocked_reason: null });
+    expect(legacyTool.mock.calls[0]![0]).toBe('project_card_update');
+    expect(legacyTool.mock.calls[0]![1]).toMatchObject({ due_at: null, blocked_reason: null });
     expect(log.warn).not.toHaveBeenCalled();
   });
 

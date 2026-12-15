@@ -483,7 +483,7 @@ else: print('{"ok":true,"checks":[]}\\n200', end='')
     const r = f.run(['setup', '--only', 'dataroot', '--non-interactive', '--data-root', root]);
     expect(r.status).toBe(1);
     const quoted = root.replace(' ', '\\ ');
-    expect(r.stderr).toContain(`sudo chown -R 10001:10001 ${['slop', 'transfers', 'agent-chat', 'advisor', '.control-plane-owner.lock']
+    expect(r.stderr).toContain(`sudo chown -R 10001:10001 ${['slop', 'transfers', 'agent-chat', 'advisor', 'board-exports', '.control-plane-owner.lock']
       .map(name => `${quoted}/store/${name}`).join(' ')}\n`);
     expect(envValue(f, 'DATA_ROOT')).toBe(root);
     expect(existsSync(join(root, 'backups'))).toBe(false);

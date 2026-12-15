@@ -26,7 +26,11 @@ import { ProjectTodosCompat } from './compat/todos.js';
 import { boardReadiness, ensureProjectBoard, importPending } from './provision.js';
 import { mutateOwnerState } from '../../control-plane/state/runtime.js';
 import { boardCommand, projectBySlug } from './model.js';
-import { SYSTEM_ACTOR } from './principal.js';
+import { SYSTEM_ACTOR, boardActorFromMcp } from './principal.js';
+import { boardDisabled, boardModuleEnabled } from './module.js';
+import { isTruthyFlagValue } from '../settings.js';
+import { PROJECTS_ENABLED_FLAG } from '../managed-coco-skill.js';
+import { ServiceUnavailableError } from '../../http/errors.js';
 
 export interface BoardServiceDeps {
   /** The owner-bound database handle: cold reads only, writes through the owner. */
@@ -52,6 +56,16 @@ export interface BoardStarted {
   readonly imports: readonly CocoImportOutcome[];
   close(): Promise<void>;
 }
+
+/** The 1.0 board tools the adapters serve until P8. */
+export type LegacyBoardTool =
+  | 'project_board_list'
+  | 'project_card_create'
+  | 'project_card_claim'
+  | 'project_card_move'
+  | 'project_card_release'
+  | 'project_card_update'
+  | 'project_card_get';
 
 export class BoardService {
   constructor(private readonly deps: BoardServiceDeps) {}
@@ -175,6 +189,60 @@ export class BoardService {
         return null;
       },
     });
+  }
+
+  /**
+   * One board MCP tool call: the module switch (`board_get` answers
+   * `status: "disabled"`, the rest `board_disabled`), the caller (writes need
+   * the agent principal), the project's board on first use (not for a
+   * dry-run), then the op.
+   */
+  async mcpTool(name: string, args: Record<string, unknown>, hostId: number): Promise<unknown> {
+    const runtime = this.ownerRuntime();
+    if (!boardModuleEnabled(runtime.state.snapshot())) {
+      if (name === 'board_get') return { status: 'disabled', template: null, columns: [], derived_lanes: [] };
+      throw boardDisabled();
+    }
+    const actor = boardActorFromMcp(runtime, hostId, { required: boardOp(name).kind === 'write' });
+    if (typeof args.slug === 'string' && args.dry_run !== true) await this.ensureBoard(args.slug);
+    const result = await this.run(name, actor, args);
+    return name === 'board_get' ? { status: 'available', ...(result as Record<string, unknown>) } : result;
+  }
+
+  /** Whether the board tools are listed: the board and the projects module are on. */
+  async toolsVisible(): Promise<boolean> {
+    const snapshot = this.ownerRuntime().state.snapshot();
+    return boardModuleEnabled(snapshot) && isTruthyFlagValue(snapshot.setting(PROJECTS_ENABLED_FLAG));
+  }
+
+  /**
+   * One call of a 1.0 board tool over the adapters. Every tool but
+   * `project_board_list` answers `project_board_disabled` while the board is off,
+   * as in 1.0.
+   */
+  async legacyTool(name: LegacyBoardTool, args: Record<string, unknown>, hostId: number): Promise<Record<string, unknown>> {
+    const compat = this.compat;
+    const caller = compat.mcpCaller({ id: hostId }, args);
+    if (name === 'project_board_list') return compat.listBoards(args, caller);
+    if (!compat.enabled())
+      throw new ServiceUnavailableError(
+        'The project board is not enabled for this fleet. An operator turns it on in the console under Projects. `project_todo_*` works regardless.',
+        'project_board_disabled',
+      );
+    switch (name) {
+      case 'project_card_create':
+        return compat.createCard(args, caller);
+      case 'project_card_claim':
+        return compat.claimCard(args, caller);
+      case 'project_card_move':
+        return compat.moveCard(args, caller);
+      case 'project_card_release':
+        return compat.releaseCard(args, caller);
+      case 'project_card_update':
+        return compat.updateCard(args, caller);
+      case 'project_card_get':
+        return compat.getCard(args, caller);
+    }
   }
 
   /** The 1.0 board tools over this board. */
