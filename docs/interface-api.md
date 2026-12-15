@@ -7695,6 +7695,53 @@ All four engines use the same contract.
 
 Responses include canonical IDs, versions and an authenticated `report_url`; claims alone return the private claim token. Lists and task/event reads are bounded; follow returned pagination metadata. Evidence carries `id`, `description`, `type`, `time` and optional `uri`, `hash`, `execution_host`, `expires_at`; no arbitrary URI is fetched by the server. Definition changes publish `workflow.changed`, run progress publishes `workflow.run.changed`, and module changes publish `workflow.state.changed`; payloads invalidate query caches and do not carry private claim tokens or chat bodies.
 
+## Plans
+
+Durable work plans (card #2). Model, agent contract and limits: [plans.md](plans.md).
+All routes need an admin session; `plans_enabled` (default off) switches the
+module (see below). Every write takes `request_id` (8 to 64 of `A-Za-z0-9._:-`) and
+runs as one owner command under the principal `admin:<user>`: a retry with the
+same id returns the stored result (`replayed: true`), the same id with another
+payload is `409 command_id_conflict`. Writes answer a compact acknowledgement
+`{plan_id, slug, revision, object, object_key, object_revision, status, journal_seq,
+report_url, ...}`. `:id` is the plan id or its slug. `/admin/plans` and
+`/admin/plans/:id` are also console pages: a browser navigation gets the SPA
+shell, the API client gets JSON. Errors are `{code, message, field_errors?, current?}`
+(`plan_not_found` 404, `plan_revision_conflict` 409, `plan_transition_invalid`
+409, `plan_state_invalid` 409, `plan_confirm_mismatch` 422, `plan_address_not_found`
+404, `plan_decision_asked` 409, `validation_failed` 422).
+
+- `GET /admin/plans/state` (`plans.read`) returns `{enabled, protocol_hosts: {ready, outdated}, open_plans}`; `protocol_hosts` counts hosts whose live sessions report `plan_notice_version >= 1`.
+- `PUT /admin/plans/state` (`plans.manage`) takes `{enabled}`, sets the `plans_enabled` setting and returns the state. Off means no new plans and no injected briefs; open plans drain.
+- `GET /admin/plans` (`plans.read`) lists plans. Query: `project` (slug or id), `state`, `attention=1` (only plans that need the operator), `archived=1`, `q` (title or slug), `cursor`, `limit` (1-100). Returns `{enabled, needs_operator, active, items, next_cursor}`. Rows carry `state`, `outcome`, `revision`, `project`, `current_step`, `steps {accepted, terminal, total}`, `operator_decisions`, `coordinator` (name, host, engine, `connected`, `detached_at`, `takeover_open`, `assignment`), `needs_operator`, `coordinator_lost` and the timestamps. Order: plans with operator decisions, then lost coordinators, then latest update.
+- `GET /admin/plans/:id` (`plans.read`) returns the full plan without tokens or token hashes: `plan`, `list`, `brief`, `base` (the verbatim `order` only for `plans.manage` and the console requester, otherwise `order: null, order_redacted: true`; plus `order_sha256`, requester, rules), `start`, `target`, `coordinator`, `steps` (with `ready`, `waiting_on`, hand-offs), `decisions`, `complaints`, `ledger`, `handoffs`, `journal_tail`, `blockers`, `complete_ready`, `force_close` and `report`. A completed plan is served from its final snapshot.
+- `GET /admin/plans/:id/journal` (`plans.read`) pages the journal newest first. Query `cursor` (a `seq`), `step`, `limit` (1-200). Returns `{items: [{seq, at, kind, step_key, text, actor}], next_cursor}`.
+- `GET /admin/plans/:id/checks` (`plans.read`) pages recorded checks with the same query (`cursor` is an offset). Returns name, command, outcome, counts, commit, `log_ref` and who ran it.
+- `GET /admin/plans/:id/revisions/:rev` (`plans.read`) returns one structural or final snapshot with its diff.
+- `POST /admin/plans/:id/steps/:step/review` (`plans.review`) takes `{request_id, expected_revision, verdict: accept|reject, evidence}`; independence is `human`. Reject reopens the step.
+- `POST /admin/plans/:id/steps/:step/decline` (`plans.review`) takes `{request_id, expected_revision, reason}`; the step becomes `declined`, its hand-offs and claim end.
+- `POST /admin/plans/:id/complaints` (`plans.review`) takes `{request_id, step, text, complaint_key?, mode?: reopen|follow_up, follow_up?}` for an accepted or reviewed step.
+- `POST /admin/plans/:id/decisions/:key/override` (`plans.review`) takes `{request_id, expected_revision, choice_id?, text}`; refused with `plan_decision_asked` while the decision is `asked` (it settles through its board question). Accepted steps the decision blocked get a "decision changed" complaint.
+- `POST /admin/plans/:id/coordinator` (`plans.manage`) takes `{request_id, address_id, reason?}`: moves coordination to that agent address at once, revokes every hand-off and invalidates the old coordinator token; the agent then calls `plan_coordinate`.
+- `POST /admin/plans/:id/cancel` (`plans.manage`) takes `{request_id, reason}`: `closing`, outcome `canceled`. A plan with a clear ledger completes in the same command (`completed: true`); otherwise `open_ledger` lists what still blocks.
+- `POST /admin/plans/:id/force-close` (`plans.manage`) takes `{request_id, reason, confirm_slug, outcome?}`: archives the plan now and records every uncleared ledger entry as left behind. `confirm_slug` must equal the plan slug.
+- `POST /admin/plans/:id/archive` (`plans.manage`) takes `{request_id}`: hides a completed plan from default lists.
+
+Answers to `asked` decisions have no plan route: they go through the board question
+the decision references (console inbox, agent portal or the asking agent).
+
+Admin audit events (not broadcast): `plan.review`, `plan.decline`, `plan.complaint`,
+`plan.decision_override`, `plan.coordinator_assigned`, `plan.canceled`,
+`plan.force_closed`, `plan.archived`, `plan.module_toggled`.
+
+WebSocket events (admin bus): `plan.changed {plan_id, revision, tables}` once per
+committed change to a plan table, from any writer (plan tools, these routes, the
+auto-ledger inside Git Director, claim and watchdog commands, the detach observer);
+`plans.changed` when list membership changes (created, state, archive,
+coordinator, title) and `plans.changed {module: true, enabled}` when the switch
+moves; `settings.changed {kind: "plans", enabled}` as well. The console invalidates
+its `plans` and `plan` queries from these.
+
 ## Account quota warnings and reset recovery
 
 Warnings read the raw window figures; the reset-recovery gate adds the account's quota reserve, so a resume never spends it (*Account quota reserve*).

@@ -167,6 +167,20 @@ requires evaluation before completion; improvements publish a new workflow
 version. The module starts disabled and existing runs can drain after it is
 disabled again. See [Workflows and shared runs](workflows.md).
 
+## Plans
+
+A plan is the server-side, versioned record of one long task: order, rules,
+target, steps with dependencies, subagent hand-offs, checks, reviews, complaints,
+decisions, a resource ledger that cannot be deleted, and a journal. Any agent on
+any engine reads it, so work survives compaction, resume, account switches and
+wakes: the server renders a short `PLAN/1` brief and puts it in front of the agent
+(guidance and `agent_self`, wake and notice continuations, and per-engine hooks).
+Agents use fourteen `plan_*` tools; decisions can be asked as board questions and
+answered in the console inbox or as one portal batch. A plan completes only behind
+a gate (all steps terminal, nothing open, every ledger entry verified or kept).
+The module `plans_enabled` starts disabled and open plans drain after it is
+switched off. See [Plans](plans.md).
+
 ## Smart queue delivery v1
 
 Native receivers negotiate an opt-in catch-up digest and a coordination lane
