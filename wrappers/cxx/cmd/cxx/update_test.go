@@ -142,7 +142,7 @@ func TestHostUpdateRefreshesAssignmentsBeforeUpdatingEngines(t *testing.T) {
 			if added == "kimi" {
 				wantInstalls = 4
 			}
-			if len(f.installs) != wantInstalls || strings.Join(f.syncs, ",") != "codex,claude,grok,kimi" || !strings.Contains(out.String(), "installed | synced") {
+			if len(f.installs) != wantInstalls || strings.Join(f.syncs, ",") != "codex,claude,grok,kimi" || !strings.Contains(out.String(), "installed - synced") {
 				t.Fatalf("installs=%v syncs=%v output=%s", f.installs, f.syncs, &out)
 			}
 		})
@@ -204,7 +204,7 @@ func TestHostUpdateNativeUpdatesAndKeepsPartialFailureVisible(t *testing.T) {
 	if len(f.installs) != 4 || len(f.syncs) != 4 || len(f.reports) != 4 {
 		t.Fatalf("installs=%v syncs=%v reports=%v", f.installs, f.syncs, f.reports)
 	}
-	for _, text := range []string{"sync paused: active session", "Claude", "Grok", "updated | synced"} {
+	for _, text := range []string{"sync paused: active session", "Claude", "Grok", "updated - synced"} {
 		if !strings.Contains(out.String(), text) {
 			t.Fatalf("missing %q: %s", text, &out)
 		}
@@ -352,7 +352,7 @@ func TestHostUpdateFailedNativeInstallStillSyncsAndContinues(t *testing.T) {
 	if code := updateHost(context.Background(), nil, &out, ui.Caps{}, f.deps, false); code != 1 {
 		t.Fatalf("code=%d", code)
 	}
-	if strings.Join(f.syncs, ",") != "codex,grok" || len(f.reports) != 2 || !strings.Contains(out.String(), "checksum mismatch | synced") {
+	if strings.Join(f.syncs, ",") != "codex,grok" || len(f.reports) != 2 || !strings.Contains(out.String(), "checksum mismatch - synced") {
 		t.Fatalf("partial result: %s", &out)
 	}
 }

@@ -148,7 +148,7 @@ The wrapper never asks the terminal for its background (an OSC 11 query can bloc
 
 ## 6. Compact output (`--minimal`, pipes, logs)
 
-One record per physical line, never wrapped (TD-6; `scripts/check-terminal-ui.py`, `TestMinimalOrderPutsTheVerdictFirstAndKeepsRecordsWhole`). A record is `<key> | field=value | …` with a lowercase key of one or two words. The order follows the card:
+One record per physical line, never wrapped (TD-6; `scripts/check-terminal-ui.py`, `TestMinimalOrderPutsTheVerdictFirstAndKeepsRecordsWhole`). A record is `<key> | field=value | …` with a lowercase key of one or two words. `|` only ever separates fields: a `·` inside a value folds to `-` in ASCII output (`updated - synced`), and a record whose fields come from a `·`-joined card line splits them explicitly (`communicator | running | pid 1436`; `TestPlainInlineIsPortableASCII`, `TestLaunchInfoMinimalFields`). The order follows the card:
 
 `<prefix> | status=…` (header) · `result | …` (the verdict sentence: the first Needs-you item, or the ready sentence) · `needs_you | …` (one record per item) · `quota |`, `account |`, `pace |` · `activity |` · `communicator |` · `health |` · `warning |`, `notice |`, `blocked |` · `path |`.
 

@@ -251,7 +251,7 @@ func PlainInline(s string) string {
 	}
 	s = strings.NewReplacer(
 		"⚡", "spark", "→", "->", "←", "<-", "—", "-", "–", "-", "…", "...",
-		"✓", "OK", "×", "x", "✗", "x", "↑", "^", "⬆", "^", "·", "|",
+		"✓", "OK", "×", "x", "✗", "x", "↑", "^", "⬆", "^", "·", "-",
 	).Replace(s)
 	return strings.Map(func(r rune) rune {
 		if r >= 0x20 && r <= 0x7e {

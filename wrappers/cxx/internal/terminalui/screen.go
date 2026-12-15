@@ -640,7 +640,7 @@ func printMinimalScreen(w io.Writer, in ScreenInput, caps Caps) {
 		}
 		printPlainLine(w, caps, "activity | "+strings.Join(parts, " | "))
 	}
-	if comm := PlainInline(in.Launch.Communicator); comm != "" {
+	if comm := communicatorFields(in.Launch.Communicator); comm != "" {
 		printPlainLine(w, caps, "communicator | "+comm)
 	}
 	if len(in.Dots) > 0 {
@@ -671,6 +671,19 @@ func printMinimalScreen(w io.Writer, in ScreenInput, caps Caps) {
 	if path := PlainInline(in.ActionPath); path != "" {
 		printPlainLine(w, caps, "path | "+path)
 	}
+}
+
+// communicatorFields turns the card's "running · pid 1436 · 0 sessions"
+// into the record's fields. PlainInline folds a "·" to "-", never to the
+// record separator, so the split is explicit here.
+func communicatorFields(summary string) string {
+	var fields []string
+	for _, part := range strings.Split(CleanInline(summary), "·") {
+		if part = PlainInline(part); part != "" {
+			fields = append(fields, part)
+		}
+	}
+	return strings.Join(fields, " | ")
 }
 
 // isLaunchProblemNeed and the bypass item are already records of their own
