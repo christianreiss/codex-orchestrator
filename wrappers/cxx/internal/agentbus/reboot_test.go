@@ -69,6 +69,22 @@ func TestRebootReadinessIPMismatchCannotWaitPastDeadline(t *testing.T) {
 	}
 }
 
+// An interactive continuation can stay open for days; asking every 15 seconds
+// was a constant 60 requests per 15 minutes in the 2026-12-15 census.
+func TestRebootObserveBacksOffToAMinute(t *testing.T) {
+	wait, seen := rebootObserveEvery, []time.Duration{}
+	for range 5 {
+		wait = nextRebootObserve(wait)
+		seen = append(seen, wait)
+	}
+	want := []time.Duration{30 * time.Second, time.Minute, time.Minute, time.Minute, time.Minute}
+	for i := range want {
+		if seen[i] != want[i] {
+			t.Fatalf("waits = %v, want %v", seen, want)
+		}
+	}
+}
+
 func TestRebootContinuationRequiresOriginalWorkReceipts(t *testing.T) {
 	for _, text := range []string{"agent_task_result", "agent_receiver_reply", "original message ID", "does not store these receipts"} {
 		if !strings.Contains(rebootOutputInstruction, text) {
