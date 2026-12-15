@@ -22,8 +22,8 @@ jobs:
       # PyGObject belongs to the system Python.
       - name: credential helper
         run: /usr/bin/python3 plasmoid/test/credential_store.py
-      - name: room history
+      - name: QML components
         if: ${{ !cancelled() }}
         env:
           QT_QPA_PLATFORM: offscreen
-        run: /usr/lib/qt6/bin/qmltestrunner -input plasmoid/test/tst_RoomHistory.qml
+        run: /usr/lib/qt6/bin/qmltestrunner -input plasmoid/test

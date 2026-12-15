@@ -123,6 +123,7 @@ PlasmoidItem {
         token = ""; pairedServer = ""; online = false; requests = []; windows = []; rooms = []; history.clear()
         engines = []; fleet = { open: false, enabled_until: null }
         firstPoll = true; seenMaxId = 0; error = message
+        schedule.forget()
         if (server) {
             secretLoaded = false
             shell.run("secret-tool clear " + secretAttributes(server), () => { secretLoaded = true })
@@ -233,14 +234,20 @@ PlasmoidItem {
     // ── polling ─────────────────────────────────────────────────────────────
     function poll() {
         if (!paired) return
+        // Armed before the read too: a read that never calls back must not end polling.
+        pollTimer.restart()
         request("GET", "/companion/v1/approvals", null, (ok, d, msg) => {
             online = ok
             error = ok ? "" : msg
-            if (!ok) return
-            requests = d.requests || []
-            windows = d.active_windows || []
-            fleet = d.fleet_window || { open: false, enabled_until: null }
-            notifyNew()
+            if (ok) {
+                requests = d.requests || []
+                windows = d.active_windows || []
+                fleet = d.fleet_window || { open: false, enabled_until: null }
+                notifyNew()
+            }
+            // `generated_at` changes on every read; the rest only when something happened.
+            schedule.observe(ok ? JSON.stringify([requests, windows, fleet]) : null)
+            pollTimer.restart()
         })
         // Approvals drive notifications and the badge. Quotas, rooms and an open
         // room's history are only shown in the popup: read them while it is
@@ -257,12 +264,18 @@ PlasmoidItem {
         })
         if (roomId) loadRoom(roomId)
     }
-    onExpandedChanged: if (expanded) pollView()
+    onExpandedChanged: if (expanded) poll()
 
+    // Restarted after every approvals read, so its interval follows the schedule.
+    PollSchedule {
+        id: schedule
+        baseSeconds: Plasmoid.configuration.pollSeconds
+        active: root.expanded || root.requests.length > 0 || root.windows.length > 0 || !!root.fleet.open
+    }
     Timer {
-        interval: Math.max(5, Plasmoid.configuration.pollSeconds) * 1000
-        running: root.paired
-        repeat: true
+        id: pollTimer
+        interval: schedule.intervalMs
+        repeat: false
         onTriggered: root.poll()
     }
     Component.onCompleted: loadToken()
@@ -270,18 +283,18 @@ PlasmoidItem {
     // ── approvals & hosts ───────────────────────────────────────────────────
     function decide(id, approve, minutes) {
         request("POST", "/companion/v1/approvals/" + id + (approve ? "/approve" : "/deny"),
-            approve ? { duration_minutes: minutes } : {}, (ok, d, msg) => { if (!ok) error = msg; poll() })
+            approve ? { duration_minutes: minutes } : {}, (ok, d, msg) => { if (!ok) error = msg; schedule.reset(); poll() })
     }
     function enableHost(hostId, minutes) {
         request("POST", "/companion/v1/hosts/" + hostId + "/insecure/enable",
-            { duration_minutes: minutes }, (ok, d, msg) => { if (!ok) error = msg; poll() })
+            { duration_minutes: minutes }, (ok, d, msg) => { if (!ok) error = msg; schedule.reset(); poll() })
     }
     function disableHost(hostId) {
         request("POST", "/companion/v1/hosts/" + hostId + "/insecure/disable", {},
-            (ok, d, msg) => { if (!ok) error = msg; poll() })
+            (ok, d, msg) => { if (!ok) error = msg; schedule.reset(); poll() })
     }
     function closeFleet() {
-        request("POST", "/companion/v1/insecure/window/close", {}, (ok, d, msg) => { if (!ok) error = msg; poll() })
+        request("POST", "/companion/v1/insecure/window/close", {}, (ok, d, msg) => { if (!ok) error = msg; schedule.reset(); poll() })
     }
 
     Notification {
