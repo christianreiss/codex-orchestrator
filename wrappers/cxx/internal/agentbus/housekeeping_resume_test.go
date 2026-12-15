@@ -150,9 +150,11 @@ func TestClaudeDeliveryDuringHousekeepingFindsItsSession(t *testing.T) {
 	}
 }
 
-// A session still set aside when the wait ends (a run that stopped mid-way)
-// is not proven gone: the worker retries the delivery instead of settling it
-// dead. Without a run's record the same absence is native_transcript_missing.
+// A session still set aside when the wait ends (a run that is alive but
+// stalled: it holds pins.lock) is not proven gone: the worker retries the
+// delivery instead of settling it dead. Without a run's record the same
+// absence is native_transcript_missing. (The record of a run that died is
+// undone at once, housekeeping.HoldClaudeResume.)
 func TestClaudeDeliveryForASessionStillSetAsideIsRetried(t *testing.T) {
 	const id = headlessUUID
 	defer func(wait time.Duration) { nativeSetAsideWait = wait }(nativeSetAsideWait)
@@ -180,6 +182,11 @@ func TestClaudeDeliveryForASessionStillSetAsideIsRetried(t *testing.T) {
 				if err := os.WriteFile(filepath.Join(root, ".cxx-housekeeping", "aside.json"), record, 0o600); err != nil {
 					t.Fatal(err)
 				}
+				run, err := ipc.TryAcquireExclusivePath(filepath.Join(root, ".cxx-housekeeping", "pins.lock"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer run.Release()
 			}
 			var requests []recordedRequest
 			client := &relayClient{id: "55555555-5555-4555-8555-555555555555", token: "relay-token", baseURL: "https://relay.invalid"}
