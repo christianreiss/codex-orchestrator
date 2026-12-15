@@ -246,6 +246,10 @@ export interface AllowedAction {
   missing: FieldError[];
   advisories: { code: string; message: string }[];
   params: ParamSpec[];
+  /** A move to a new card version: older evidence stops counting. */
+  reopens: boolean;
+  /** A manager's or agent's move outside the rules: sent with `correction: true` and a reason. */
+  correction: boolean;
 }
 
 export interface CardPermissions {

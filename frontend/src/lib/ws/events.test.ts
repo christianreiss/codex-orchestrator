@@ -70,6 +70,11 @@ class FakeQueryClient {
   isFetching(filters: { queryKey: QueryKey }): number {
     return this.fetching.has(JSON.stringify(filters.queryKey)) ? 1 : 0;
   }
+
+  data = new Map<string, unknown>();
+  setQueryData(key: QueryKey, update: (previous: unknown) => unknown): void {
+    this.data.set(JSON.stringify(key), update(this.data.get(JSON.stringify(key))));
+  }
 }
 
 let qc: FakeQueryClient;
@@ -368,4 +373,14 @@ it("keeps ordinary session and host observations scoped to their views", () => {
     const keys=ownerStateInvalidations({tables:[table]});
     assert.ok(keys.length>0);assert.ok(keys.every(key=>key.length>0),`${table} invalidated all queries`);
   }
+});
+
+describe("board import progress", () => {
+  it("folds board.import.progress into the live steps of the run and invalidates nothing", () => {
+    events.set({ type: "board.import.progress", payload: { run_id: "r1", mode: "import", phase: "started", projects: ["alpha"] } } as WsEvent);
+    events.set({ type: "board.import.progress", payload: { run_id: "r1", phase: "imported", project: "alpha", counts: { cards_created: 2 } } } as WsEvent);
+    const run = qc.data.get(JSON.stringify(["board-import-progress"])) as { steps: Record<string, { state: string; detail: string }> };
+    assert.deepEqual(run.steps.alpha, { id: "alpha", label: "Import alpha", state: "done", detail: "created 2 cards" });
+    assert.deepEqual(qc.keys, []);
+  });
 });

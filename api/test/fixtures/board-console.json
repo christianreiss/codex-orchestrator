@@ -424,7 +424,9 @@
         "allowed": true,
         "missing": [],
         "advisories": [],
-        "params": []
+        "params": [],
+        "reopens": false,
+        "correction": false
       },
       {
         "to": "planning",
@@ -433,7 +435,9 @@
         "allowed": true,
         "missing": [],
         "advisories": [],
-        "params": []
+        "params": [],
+        "reopens": false,
+        "correction": false
       },
       {
         "to": "review",
@@ -442,7 +446,9 @@
         "allowed": true,
         "missing": [],
         "advisories": [],
-        "params": []
+        "params": [],
+        "reopens": false,
+        "correction": false
       },
       {
         "to": "verifying",
@@ -451,7 +457,9 @@
         "allowed": true,
         "missing": [],
         "advisories": [],
-        "params": []
+        "params": [],
+        "reopens": false,
+        "correction": false
       },
       {
         "to": "done",
@@ -460,7 +468,9 @@
         "allowed": true,
         "missing": [],
         "advisories": [],
-        "params": []
+        "params": [],
+        "reopens": false,
+        "correction": false
       },
       {
         "to": "blocked",
@@ -469,7 +479,9 @@
         "allowed": true,
         "missing": [],
         "advisories": [],
-        "params": []
+        "params": [],
+        "reopens": false,
+        "correction": false
       },
       {
         "to": "archive",
@@ -484,7 +496,9 @@
             "required": false,
             "description": "Why the card leaves the board."
           }
-        ]
+        ],
+        "reopens": false,
+        "correction": false
       }
     ],
     "evidence": [

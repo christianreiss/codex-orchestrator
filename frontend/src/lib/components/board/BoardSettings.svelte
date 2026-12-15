@@ -25,6 +25,9 @@
   import Timestamp from "#lib/components/page/Timestamp.svelte";
   import { base } from "#lib/utils/base-path.ts";
   import ImportReport from "./ImportReport.svelte";
+  import ImportProgress from "./ImportProgress.svelte";
+  import { reduceImport, type ImportProgressEvent, type ImportRun } from "./import-progress";
+  import { BOARD_IMPORT_PROGRESS_KEY } from "#lib/ws/events.ts";
   import { fieldErrorMap, newRequestId } from "./board-model";
   import {
     boardKeys,
@@ -41,7 +44,8 @@
   const qc = useQueryClient();
   const refresh = () => void qc.invalidateQueries({ queryKey: boardKeys.all });
   const KIND_WORDS: Record<string, string> = { intake: "Intake", work: "Work", terminal: "Done (terminal)", blocked: "Blocked" };
-  const ROLES = ["plan", "code", "review", "verify", "ops"] as const;
+  // The fleet-fixed role vocabulary (project-board-roles.ts); a typed list, not a query-key-shaped `as const`.
+  const ROLES: readonly string[] = ["plan", "code", "review", "verify", "ops"];
   const fixedLanes = $derived(board.template === "evidence");
 
   // ── board: title, lease lifetime, grace ──
@@ -153,15 +157,26 @@
   let importBusy = $state(false);
   let importError = $state<string | null>(null);
   let importId = $state<string | null>(null);
+  // The console's own steps of the run; the server's progress events move the same steps.
+  const progress = (event: ImportProgressEvent) =>
+    qc.setQueryData<ImportRun | null>(BOARD_IMPORT_PROGRESS_KEY, (run) => reduceImport(event.phase === "started" ? null : (run ?? null), event));
+  const finished = (report: Report, mode: "preview" | "import") => {
+    progress({ phase: report.conflicts.length ? "conflicts" : "imported", mode, project: slug, counts: report.counts, conflicts: report.conflicts.length });
+    progress({ phase: "done" });
+  };
   async function runPreview() {
     importBusy = true;
     imported = null;
+    progress({ phase: "started", mode: "preview", projects: [slug] });
+    progress({ phase: "project", project: slug });
     try {
       preview = await previewImport(slug);
       importError = null;
+      finished(preview, "preview");
     } catch (error) {
       preview = null;
       importError = error instanceof Error ? error.message : "Could not preview the import.";
+      progress({ phase: "failed", project: slug, message: importError });
     } finally {
       importBusy = false;
     }
@@ -169,10 +184,13 @@
   async function runImport() {
     importId ??= newRequestId();
     importBusy = true;
+    progress({ phase: "started", mode: "import", projects: [slug] });
+    progress({ phase: "project", project: slug });
     const result = await runBoardWrite<Report>("board_import_execute", { slug }, importId);
     importBusy = false;
-    if (result.ok) { imported = result.value.result; preview = null; importId = null; importError = null; refresh(); return; }
+    if (result.ok) { imported = result.value.result; preview = null; importId = null; importError = null; finished(imported, "import"); refresh(); return; }
     importError = result.message;
+    progress({ phase: "failed", project: slug, message: result.uncertain ? "No answer from the server; the import may have run. Try again: it is not run twice." : result.message });
     if (!result.uncertain) importId = null;
   }
 
@@ -280,6 +298,7 @@
           <Button size="sm" variant="outline" disabled={importBusy} onclick={() => void runPreview()}>{importBusy && !preview ? "Checking…" : "Preview"}</Button>
           {#if preview}<Button size="sm" disabled={importBusy} onclick={() => void runImport()}>{importBusy ? "Importing…" : "Import"}</Button>{/if}
         </div>
+        <ImportProgress />
         {#if importError}<p role="alert" class="text-body-sm text-destructive">{importError}</p>{/if}
         {#if preview}<ImportReport report={preview} preview {nameOf} />{/if}
         {#if imported}<p role="status" class="text-body-sm text-muted-foreground">Imported.</p><ImportReport report={imported} preview={false} {nameOf} />{/if}

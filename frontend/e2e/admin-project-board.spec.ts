@@ -237,3 +237,24 @@ test("Axe finds nothing on the board, the list and the card sheet", async ({ pag
     expect(results.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target).join(", ")}`), url).toEqual([]);
   }
 });
+
+test("an import preview and the import run as live steps, one per project", async ({ page }) => {
+  const posted = await serve(page);
+  await page.goto(BOARD);
+  await page.getByRole("button", { name: "Board settings" }).click();
+  const settings = page.getByRole("dialog", { name: "Board settings" });
+  await settings.getByRole("button", { name: "Preview" }).click();
+  const steps = settings.getByRole("list", { name: "Preview progress" });
+  await expect(steps.getByRole("listitem")).toHaveCount(1);
+  await expect(steps).toContainText("Preview fleet-console");
+  await expect(steps).toContainText("would create 3 cards, would update 1, 2 unchanged; 1 conflict to check");
+  await expect(settings.getByText("Changed on both boards since the last import")).toBeVisible();
+  // The preview is a read: no request id, on the manage route.
+  const preview = posted.find((entry) => entry.op === "board_import_preview")!;
+  expect([preview.tier, preview.body.request_id]).toEqual(["manage", undefined]);
+  await settings.getByRole("button", { name: "Import", exact: true }).click();
+  const run = settings.getByRole("list", { name: "Import progress" });
+  await expect(run).toContainText("Import fleet-console");
+  await expect(run).toContainText("created 3 cards, updated 1, 2 unchanged; 1 conflict to check");
+  expect(posted.find((entry) => entry.op === "board_import_execute")!.body.request_id).toMatch(/^[A-Za-z0-9._:-]{8,64}$/);
+});

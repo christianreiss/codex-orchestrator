@@ -208,11 +208,13 @@
 
   // ── moves ──
   const actions = $derived(card?.allowed_actions ?? []);
-  const moves = $derived(actions.filter((action) => action.to !== "archive" && action.to !== "restore"));
+  // Corrections (outside the rules, with a reason) go through "Correct lane…", never a plain button.
+  const moves = $derived(actions.filter((action) => action.to !== "archive" && action.to !== "restore" && !action.correction));
+  const mayCorrect = $derived(canManage || actions.some((action) => action.correction && action.allowed));
   const allowedMoves = $derived(moves.filter((action) => action.allowed));
   const blockedMoves = $derived(moves.filter((action) => !action.allowed));
-  const archive = $derived(actions.find((action) => action.to === "archive" && action.allowed) ?? null);
-  const restore = $derived(actions.find((action) => action.to === "restore" && action.allowed) ?? null);
+  const archive = $derived(actions.find((action) => action.to === "archive" && action.allowed && !action.correction) ?? null);
+  const restore = $derived(actions.find((action) => action.to === "restore" && action.allowed && !action.correction) ?? null);
   let moveTarget = $state("");
   let dialogOpen = $state(false);
   let dialogAction = $state<AllowedAction | null>(null);
@@ -421,7 +423,7 @@
                   />
                 </div>
                 <Button size="sm" disabled={!moveTarget || moveBusy} onclick={moveSelected}>Move</Button>
-                {#if canManage}<Button size="sm" variant="ghost" onclick={() => { dialogAction = null; dialogCorrection = true; dialogOpen = true; }}>Correct lane…</Button>{/if}
+                {#if mayCorrect}<Button size="sm" variant="ghost" onclick={() => { dialogAction = null; dialogCorrection = true; dialogOpen = true; }}>Correct lane…</Button>{/if}
               </div>
             {/if}
             {#if blockedMoves.length}

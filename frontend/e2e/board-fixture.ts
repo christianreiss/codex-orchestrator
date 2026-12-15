@@ -44,9 +44,24 @@ export function cardDetail(data: ReturnType<typeof boardData>, ref: unknown): Js
     lease_detail: summary.lease
       ? { ...(summary.lease as Json), card_id: summary.id, generation: 1, connected: false, acquired_at: "2026-12-15T08:00:00.000Z", renewed_at: null, server_time: "2026-12-15T10:00:00.000Z" }
       : null,
-    allowed_actions: (base.allowed_actions as Json[]).filter((action) => action.to !== summary.column).concat(summary.column === "coding" ? [] : [{ to: "coding", rule: "move", label: "Move", allowed: true, missing: [], advisories: [], params: [] }]),
+    allowed_actions: (base.allowed_actions as Json[]).filter((action) => action.to !== summary.column).concat(summary.column === "coding" ? [] : [{ to: "coding", rule: "move", label: "Move", allowed: true, missing: [], advisories: [], params: [], reopens: false, correction: false }]),
   };
 }
+
+/** A coco_v1 import of fleet-console: three cards, one conflict, the held card's lease carried over. */
+export const importReport = () => ({
+  kind: "coco_v1",
+  project: { id: 1, slug: "fleet-console" },
+  at: "2026-12-15T10:00:00.000Z",
+  boards: [{ old_board_id: "b-old", board_id: "6f2c4f10-6b0f-4b7e-9a51-1c9f3a1e0a01", slug: "default", created: false, preset: "software" }],
+  counts: { boards_created: 0, columns_created: 0, cards_created: 3, cards_updated: 1, cards_unchanged: 2, conflicts: 1, renumbered: 0, deps_created: 0, deps_removed: 0, leases_created: 1 },
+  columns_differ: [],
+  conflicts: [{ reason: "both_changed", card_id: "a0000000-0000-4000-8000-000000000004", number: 4, board_id: "6f2c4f10-6b0f-4b7e-9a51-1c9f3a1e0a01", message: "Changed on both boards since the last import; the new board keeps its version." }],
+  renumbered: [],
+  missing_in_source: [],
+  dependencies_skipped: [],
+  leases: [{ card_id: "a0000000-0000-4000-8000-000000000002", number: 2, lease_id: "l1", holder_id: "agent:7d3e9a50-2f61-4d8c-9a3b-0c1f5e7a2b11", connected: false, lapses_at: "2026-12-15T11:00:00.000Z" }],
+});
 
 const outcome = (result: unknown) => ({ result, replayed: false, dry_run: false, request_id: "fixture-request" });
 
@@ -76,6 +91,8 @@ export function boardFixture(pathname: string, body: unknown, data = boardData()
         ? data.inbox_get
         : { counts: { open_for_me: 0, decisions_for_me: 0, waiting_for_you: 0, new_answers: 0 }, open_for_me: [], decisions_for_me: [], new_answers: [], asked_by_me: [] };
     case "board_exports_list": return { exports: [] };
+    case "board_import_preview": return { dry_run: true, ...importReport() };
+    case "board_import_execute": return outcome({ import_id: "i0000000-0000-4000-8000-000000000001", ...importReport() });
     case "board_card_create": return outcome({ ...cardDetail(data, 1), number: 6, title: String(input.title ?? "New card"), revision: 1 });
     case "board_card_update":
     case "board_card_transition": return outcome(cardDetail(data, input.card ?? 3));

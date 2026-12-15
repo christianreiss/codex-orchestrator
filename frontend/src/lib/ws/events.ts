@@ -13,6 +13,10 @@ import type { QueryClient, QueryKey } from "@tanstack/svelte-query";
 import type { Readable } from "svelte/store";
 import { toast } from "svelte-sonner";
 import type { WsEvent } from "./client";
+import { reduceImport, type ImportProgressEvent, type ImportRun } from "#lib/components/board/import-progress.ts";
+
+/** The running board import or preview, fed by `board.import.progress` (BoardSettings reads it). Outside the `board` root, so no invalidation of the board ever refetches it away. */
+export const BOARD_IMPORT_PROGRESS_KEY = ["board-import-progress"] as const;
 
 export type WsInvalidationMap = Record<string, QueryKey[]>;
 
@@ -651,6 +655,13 @@ export function wireWsToQueryClient(
     if (!event || !event.type) return;
     if (event.type === "toast") {
       showServerToast(event.payload);
+      return;
+    }
+    // Live progress, not a stale read: folded into the cache where the import's live steps read it.
+    if (event.type === "board.import.progress") {
+      const progress = event.payload as ImportProgressEvent | null;
+      if (progress && typeof progress.phase === "string")
+        qc.setQueryData<ImportRun | null>(BOARD_IMPORT_PROGRESS_KEY, (run) => reduceImport(run ?? null, progress));
       return;
     }
     const keys = event.type === "control_state.changed" ? ownerStateInvalidations(event.payload) : invalidations[event.type];

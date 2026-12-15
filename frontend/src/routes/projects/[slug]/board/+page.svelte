@@ -184,7 +184,8 @@
     const lane = columns.find((column) => column.key === laneKey)?.title ?? laneKey;
     const detail = await fetchCardDetail(slug, number).catch(() => null);
     if (!detail) { dropError = `Could not read card #${number}; open it and use Move.`; return; }
-    const action = detail.allowed_actions?.find((entry) => entry.to === laneKey);
+    const action = detail.allowed_actions?.find((entry) => entry.to === laneKey && !entry.correction);
+    const correctable = canManage || !!detail.allowed_actions?.some((entry) => entry.to === laneKey && entry.correction && entry.allowed);
     if (action?.allowed && !action.params.length) {
       const result = await runBoardWrite("board_card_transition", { slug, card: detail.id, expected_revision: detail.revision, to: laneKey }, newRequestId());
       if (result.ok) { refresh(); return; }
@@ -192,7 +193,7 @@
       dialogAction = { ...action, missing: result.error.field_errors };
     } else if (action) {
       dialogAction = action;
-    } else if (canManage) {
+    } else if (correctable) {
       dialogAction = null;
       dialogCorrection = true;
       dialogCard = detail;
