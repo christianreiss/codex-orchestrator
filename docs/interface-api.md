@@ -2230,8 +2230,17 @@ and a requested scope may not be wider than its own (`null`, or an entry it
 does not cover, is `403 secret_scope_wider_than_source`). The scope is set only
 when the host is created; re-registration never changes it.
 
-Known limit: the managed AGENTS.md guidance still mentions the fleet-wide
-secret count to a restricted host. Values stay hidden.
+A restricted host also may not have an unrestricted agent elsewhere do what its
+scope forbids: its `schedule_create` and `schedule_update` reach only agents
+of its own host (`403 schedule_target_outside_scope`, also for updating a
+schedule that wakes another host's agent), and `schedule_get` leaves out the
+`prompt` of another host's schedule. An unrestricted host is unaffected.
+
+Known limits: the managed AGENTS.md guidance still mentions the fleet-wide
+secret count to a restricted host; values stay hidden. The scope limits direct
+secret reads and the schedule tools. It does not stop the host's agents from
+asking another agent for something through Agent Messaging; that agent decides
+for itself.
 
 ## Auth + IP rules
 

@@ -11,9 +11,11 @@
  * - entries: an exact slug (`tower.recherche-token`) or a slug prefix ending in
  *   `*` (`tower.*` matches `tower.a` but not `tower` or `towerx`).
  *
- * Enforced server-side in `SecretsService`'s host-facing methods only; admin
- * and console paths are unaffected. A stored value that is not a string array
- * denies everything rather than falling open.
+ * Enforced server-side in `SecretsService`'s host-facing methods; the MCP
+ * schedule tools also hold a restricted host to its own agents
+ * (`mcp-tools/schedules.ts`). Admin and console paths are unaffected. A stored
+ * value that is not a string array denies everything rather than falling open.
+ * It limits direct reads: a peer request over Agent Messaging is not stopped.
  */
 import { ValidationError } from '../http/errors.js';
 
