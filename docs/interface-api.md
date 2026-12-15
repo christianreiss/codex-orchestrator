@@ -4990,7 +4990,13 @@ drain. It is an override on top of the distribution policy, not a strategy, and 
   hand-over ceiling), `account_drain_unavailable` (paused, unverified, unlimited or removed),
   `account_drain_no_reading` (no current weekly reading with a proven reset), `account_drain_at_target`,
   `account_drain_target_unproven` (a new drain on an account whose login is not proven and a live check did
-  not prove it; *Account switch safety*).
+  not prove it; *Account switch safety*), `account_drain_provider_limit` (a new drain on an account the
+  provider refused at its weekly limit, `account_quota_exhausted_<id>` with `window: "long"`; body `until`,
+  `window`; message "<name> is at its weekly limit until <until>; a drain can start after the reset"). The
+  refusal comes before anything is written: the engine's running drain is not superseded (2026-12-15). A
+  refusal of the 5-hour window, or of an unknown window, does not block a start: the drain waits
+  (`waiting_reason: provider_limit`) and opens at the reset. A change of a running drain is not refused; the
+  next policy pass ends it `provider_limit`.
 - `DELETE /admin/accounts/:id/drain` stops it (`ended`, reason `stopped`; idempotent, `drain: null`
   without one). Every stop hands the scopes back: the stored drain gets `hand_back_until` (the stop plus the policy's `min_dwell_minutes`, at
   least 15 minutes) and rule 5 applies.

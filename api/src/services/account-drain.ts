@@ -47,13 +47,17 @@ export { readStoredDrains } from './account-drain/store.js';
  * 2026-11-30: a drain takes precedence over the other accounts); `pull` is no
  * longer a choice, a start ignores it and every drain reports `pull: true`.
  * - active → ended `superseded`: at most one drain per engine is active, so
- *   starting one ends the other in the same step (`startAccountDrain`).
+ *   starting one ends the other in the same step (`startAccountDrain`). A
+ *   start the provider's weekly refusal blocks (`account_drain_provider_limit`)
+ *   is refused before that step and ends nothing.
  * An ended drain stays on record for DRAIN_ENDED_KEEP_MS, then settle removes it.
  */
 
 /** The fields of a pool account a drain reads (`PoolAccount` in services/account-switch.ts). */
 export interface DrainAccount {
   id: number;
+  /** The account's name, for the operator's messages (`PoolAccount.label`). */
+  label?: string | null;
   state: string;
   verified: boolean;
   unlimited: boolean;
@@ -311,6 +315,20 @@ export async function startAccountDrain(
     throw new ConflictError('A drain needs a weekly limit; this Grok account has another billing period', 'account_drain_unsupported_period');
   const existing = await readStoredDrain(db, input.accountId);
   const editing = existing?.state === 'active';
+  // The provider refused the account at its weekly limit (2026-12-15): a new
+  // drain would end `provider_limit` in the same pass, after superseding the
+  // engine's running drain for nothing. Refused before anything is written.
+  // A 5-hour refusal or one of an unknown window passes: the drain waits
+  // (`provider_limit` waiting) and opens when the window resets.
+  if (!editing) {
+    const marker = await readQuotaExhaustion(db, input.accountId, now);
+    if (marker?.window === 'long')
+      throw new ConflictError(
+        `${account.label?.trim() || 'The account'} is at its weekly limit until ${marker.until}; a drain can start after the reset`,
+        'account_drain_provider_limit',
+        { until: marker.until, window: marker.window },
+      );
+  }
   const overdrive = input.overdrive ?? (editing && existing.overdrive === true);
   // The configured reserve, also while a running overdrive drain suspends it.
   const configured = reservePercentOf(account.reserve_configured_percent ?? account.reserve_percent);
