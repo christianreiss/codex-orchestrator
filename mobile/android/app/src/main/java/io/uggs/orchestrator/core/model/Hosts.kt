@@ -57,7 +57,12 @@ data class DecisionRequest(@SerialName("duration_minutes") val durationMinutes: 
 
 @Immutable
 @Serializable
-data class DecisionResponse(@SerialName("request_id") val requestId: Long? = null, val decision: String? = null)
+data class DecisionResponse(
+    @SerialName("request_id") val requestId: Long? = null,
+    val decision: String? = null,
+    /** Not sent by the server: the open window's deadline, when a retried Allow was found decided ([io.uggs.orchestrator.data.ApprovalsRepository]). */
+    @SerialName("enabled_until") val enabledUntil: String? = null,
+)
 
 @Immutable
 @Serializable

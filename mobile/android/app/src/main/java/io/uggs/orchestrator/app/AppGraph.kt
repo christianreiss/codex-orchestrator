@@ -28,6 +28,8 @@ import io.uggs.orchestrator.data.dictation.DictationProbe
 import io.uggs.orchestrator.data.dictation.DictationRepository
 import io.uggs.orchestrator.data.dictation.MediaAudioRecorder
 import io.uggs.orchestrator.data.outbox.OutboxScheduler
+import io.uggs.orchestrator.push.NotificationPresenter
+import io.uggs.orchestrator.push.PushJournal
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -138,7 +140,7 @@ class AppGraph(
             flags = flags,
             legacyStart = { connectionStore.loadLegacyPendingStart(connection.deviceId) },
             clearLegacyStart = connectionStore::clearLegacyPendingStart,
-            onFirebaseChanged = { firebase -> runCatching { connectionStore.save(connection.copy(firebase = firebase)) } },
+            onFirebaseChanged = { firebase -> saveFirebase(connection, firebase) },
             reads = unread.asReadCursorSync(),
             outboxScheduler = outboxScheduler,
             inspectTrust = { server -> UserCaTrust.inspect(http, server) },
@@ -146,6 +148,13 @@ class AppGraph(
         sessionState.value = graph
         return graph
     }
+
+    /**
+     * A changed `/me.firebase` block, saved with [connection]'s pairing only while that pairing's graph is the current
+     * one: a late `/me` of a signed-out (or reopened) session must not write its pairing back. False when not saved.
+     */
+    internal fun saveFirebase(connection: Connection, firebase: kotlinx.serialization.json.JsonObject?): Boolean =
+        saveFirebaseIfCurrent(this, { sessionState.value?.connection }, connectionStore, connection, firebase)
 
     /**
      * The user confirmed on a paired device what pairing asks: certificates installed on the phone may vouch for this
@@ -165,7 +174,8 @@ class AppGraph(
     }
 
     /**
-     * Sign-out, local first (Settings): the pairing, outbox, pending starts and caches go at once.
+     * Sign-out, local first (Settings): the pairing, outbox, pending starts, caches, dictation clips and the push
+     * journal go at once.
      * The server revoke is queued in the store before the pairing is removed and sent now, bounded; when it
      * does not get through it is retried on the next [restore] (see [DeviceRevoker]).
      */
@@ -212,7 +222,7 @@ class AppGraph(
         unread.clear()
         runCatching { graph.wipe() }
         (SESSION_FILES + SessionFiles.OUTBOX).forEach { File(app.noBackupFilesDir, it).delete() }
-        File(app.cacheDir, DOWNLOADS).deleteRecursively()
+        wipeDeviceCaches(app.cacheDir, NotificationPresenter.journal(app))
     }
 
     companion object {
@@ -226,10 +236,35 @@ class AppGraph(
         const val DOWNLOADS = "chat-downloads"
         const val REVOKE_TIMEOUT_MS = 10_000L
         const val DICTATION_CLIPS = "dictation"
+        /** A recording in progress, in `cacheDir`, before it becomes a clip. */
+        const val DICTATION_RECORDING_PREFIX = "dictation-recording-"
         /** The per-pairing caches besides the outbox (owned by the transcript and room repositories). */
         val SESSION_FILES = listOf(SessionFiles.TRANSCRIPTS, SessionFiles.ROOMS, io.uggs.orchestrator.data.StartRepository.FILE)
     }
 }
+
+/**
+ * What a sign-out removes outside the session graph: chat downloads, dictation clips kept for Retry (Retry would
+ * upload them to the next paired server) and unfinished recordings in [cacheDir], and the push [journal].
+ */
+internal fun wipeDeviceCaches(cacheDir: File, journal: PushJournal) {
+    File(cacheDir, AppGraph.DOWNLOADS).deleteRecursively()
+    File(cacheDir, AppGraph.DICTATION_CLIPS).deleteRecursively()
+    cacheDir.listFiles { f -> f.isFile && f.name.startsWith(AppGraph.DICTATION_RECORDING_PREFIX) }.orEmpty().forEach { it.delete() }
+    journal.clear()
+}
+
+/**
+ * [AppGraph.saveFirebase]: under [lock] (the graph's), saves [firebase] with [connection]'s pairing only while
+ * [current] is that very connection, so neither a signed-out session nor a replaced one writes its pairing back.
+ */
+internal fun saveFirebaseIfCurrent(
+    lock: Any,
+    current: () -> Connection?,
+    store: ConnectionStore,
+    connection: Connection,
+    firebase: kotlinx.serialization.json.JsonObject?,
+): Boolean = synchronized(lock) { current() === connection && runCatching { store.save(connection.copy(firebase = firebase)) }.isSuccess }
 
 /** The ledger as the agents read sees it ([io.uggs.orchestrator.data.AgentsRepository]). */
 fun UnreadLedger.asReadCursorSync(): ReadCursorSync = object : ReadCursorSync {

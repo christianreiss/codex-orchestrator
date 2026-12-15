@@ -185,3 +185,31 @@ print(json.dumps({{'text': json.dumps({{'kind':'answer','text':'OK'}}), 'stopRea
             self.assertIn(key, prepared)
         self.assertEqual(prepared, {key: child.get(key) for key in prepared})
         self.assertNotIn("RUNNER_SHARED_SECRET", child)
+
+
+class ClaudeChattyTest(unittest.TestCase):
+    def test_claude_turn_keeps_the_switch_that_keeps_claude_ai_connectors_out(self):
+        import claude
+        app = FastAPI()
+        def prepare(auth, engine):
+            self.assertEqual("claude", engine)
+            env, home, path = claude.prepare_env(auth)
+            env["RUNNER_SHARED_SECRET"] = "must-not-inherit"
+            return env, home, path
+        chatty.register_chatty(app, lambda _: None, prepare, "claude", grok, {"claude": types.SimpleNamespace(available=True)})
+        with tempfile.TemporaryDirectory() as out:
+            dump = os.path.join(out, "env.json")
+            script = f'''import json,os,sys
+sys.stdin.read()
+json.dump(dict(os.environ), open({dump!r}, "w"))
+print(json.dumps({{"is_error": False, "result": json.dumps({{"kind": "answer", "text": "OK"}})}}))
+'''
+            with patch.object(chatty, "commands", lambda *_: ([sys.executable, "-c", script], b"hi", None)):
+                response = TestClient(app).post("/chatty/turn", json={"protocol": 1, "engine": "claude", "model": "claude-opus-5-5",
+                    "prompt": "hi", "auth_json": {"claudeAiOauth": {"accessToken": "sk-ant-oat01-test-token", "expiresAt": 4102444800000}}})
+            self.assertEqual(200, response.status_code, response.text)
+            with open(dump, encoding="utf-8") as handle:
+                child = json.load(handle)
+        self.assertEqual("false", child.get("ENABLE_CLAUDEAI_MCP_SERVERS"))
+        self.assertEqual("1", child.get("CLAUDE_CODE_DISABLE_ATTACHMENTS"))
+        self.assertNotIn("RUNNER_SHARED_SECRET", child)

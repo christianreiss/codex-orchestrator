@@ -37,11 +37,16 @@ with open(os.environ['MOCK_LOG'], 'a') as f:
                         'build_dirty': os.environ.get('ORCHESTRATOR_BUILD_DIRTY')}) + '\\n')
 if a == ['info']:
     sys.exit(int(os.environ.get('DAEMON_EXIT', '0')))
+if 'prune' in a:
+    sys.exit(int(os.environ.get('PRUNE_EXIT', '0')))
 if a == ['compose', 'version']:
     sys.exit(0)
 if 'config' in a and '--services' in a:
     print('api\\nmysql\\nauth-runner\\nmedia-worker\\nquota-cron')
     if 'caddy' in a: print('caddy')
+elif 'config' in a and '--format' not in a:
+    # Plain \`compose config\` prints YAML, project name first.
+    print('name: codex-orchestrator\\nservices: {}')
 elif 'config' in a:
     os.makedirs(os.environ['DATA_ROOT'] + '/store', exist_ok=True)
     # The fixture runs without root; its storage belongs to this test process.
@@ -86,6 +91,9 @@ elif 'run' in a and 'api-traffic.js' in a:
         print('Another control-plane owner holds the database', file=sys.stderr); sys.exit(1)
     else:
         print(json.dumps({'ok': True, 'api_traffic': action, 'changed': True}))
+elif 'run' in a and 'reset-owner-password.js' in a:
+    sys.stdin.read()
+    print(json.dumps({'ok': True, 'username': 'ada'}, separators=(',', ':')))
 elif 'up' in a:
     if os.environ.get('UP_FAILS_FOR') in a: sys.exit(1)
     sys.exit(int(os.environ.get('UP_EXIT', '0')))
@@ -204,6 +212,19 @@ describe('deploy.sh deploys only what stable contains', () => {
     expect(touched()).toBe(false);
   });
 
+  it('refuses an untracked file on top of a tested commit, which the image build would copy', () => {
+    const { f, tested, deploy, touched } = deployable();
+    f.git('reset', '--hard', tested);
+    mkdirSync(join(f.repo, 'api/src/db/migrations'), { recursive: true });
+    writeFileSync(join(f.repo, 'api/src/db/migrations/9999_stray.sql'), 'DROP TABLE hosts;\n');
+    const r = deploy();
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('uncommitted changes or untracked files');
+    expect(r.stderr).toContain('api/src/db/migrations/9999_stray.sql');
+    expect(r.stdout).not.toContain('CI passed');
+    expect(touched()).toBe(false);
+  });
+
   it('refuses when stable cannot be read', () => {
     const { f, deploy, touched } = deployable();
     f.git('remote', 'set-url', 'github', join(f.dir, 'missing.git'));
@@ -283,6 +304,42 @@ describe('install.sh api-traffic recovers the kill switch on the server', () => 
   });
 });
 
+describe('install.sh reset-owner-password needs only MySQL', () => {
+  function reset(overrides: NodeJS.ProcessEnv = {}) {
+    const f = fixture();
+    writeFileSync(join(f.mock, 'curl'), '#!/usr/bin/env bash\nprintf \'{}\\n200\'\n');
+    chmodSync(join(f.mock, 'curl'), 0o755);
+    const password = join(f.dir, 'password');
+    writeFileSync(password, 'a new owner password\n');
+    const r = spawnSync('bash', [join(f.repo, 'bin/install.sh'), 'reset-owner-password', '--admin-pass-file', password],
+      { cwd: f.dir, encoding: 'utf8', timeout: 20000, env: { ...f.env, ...overrides } });
+    const calls = f.calls().map((c) => c.args);
+    const at = (match: (a: string[]) => boolean) => calls.findIndex(match);
+    return { ...r, calls, at };
+  }
+
+  it('starts MySQL first and runs the tool without the other dependencies', () => {
+    const r = reset();
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr).toContain("owner 'ada' can sign in with the new password");
+    const mysql = r.at((a) => a.includes('up') && a.at(-1) === 'mysql');
+    const tool = r.at((a) => a.includes('reset-owner-password.js'));
+    expect(mysql).toBeGreaterThan(-1);
+    expect(r.calls[mysql]).toEqual(expect.arrayContaining(['--no-build', '--wait']));
+    expect(tool).toBeGreaterThan(mysql);
+    // An unhealthy auth-runner (depends_on: service_healthy) must not block the reset.
+    expect(r.calls[tool]).toContain('--no-deps');
+  });
+
+  it('stops nothing when MySQL cannot start', () => {
+    const r = reset({ UP_FAILS_FOR: 'mysql' });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('MySQL did not start');
+    expect(r.calls.some((a) => a.includes('stop'))).toBe(false);
+    expect(r.calls.some((a) => a.includes('reset-owner-password.js'))).toBe(false);
+  });
+});
+
 describe('local instance CLI', () => {
   it('keeps writable fixtures private when their source paths are symlinks', () => {
     const mirror = mkdtempSync(join(tmpdir(), 'instance-cli-linked-source-'));
@@ -316,6 +373,21 @@ describe('local instance CLI', () => {
   const envValue = (f: ReturnType<typeof fixture>, key: string) => spawnSync('bash',
     ['-c', '. "$1/bin/lib/instance-compose.sh"; ENV_PATH="$1/.env"; instance_env_get "$2"', '-', f.repo, key],
     { encoding: 'utf8' }).stdout;
+
+  it('stops a one-CPU host in the prerequisites, before any build', () => {
+    const f = fixture();
+    const prereqs = (count: string) => {
+      writeFileSync(join(f.mock, 'nproc'), `#!/bin/sh\necho ${count}\n`);
+      chmodSync(join(f.mock, 'nproc'), 0o755);
+      return f.run(['setup', '--only', 'prereqs', '--non-interactive']);
+    };
+    const one = prereqs('1');
+    expect(one.status).toBe(1);
+    expect(one.stderr).toContain('this host has 1 CPU and the stack needs at least 2');
+    const two = prereqs('2');
+    expect(two.status, two.stderr).toBe(0);
+    expect(two.stderr).not.toContain('needs at least 2');
+  });
 
   it('starts every service that belongs to no profile', () => {
     const f = fixture();
@@ -620,6 +692,34 @@ else: print('{"ok":true,"checks":[]}\\n200', end='')
     expect(build.build_dirty).toBe('false');
   });
 
+  it('prunes only its own replaced images on the update path, and a failed prune does not fail the deploy', () => {
+    const f = fixture();
+    const chown = join(f.dir, 'mock/chown');
+    writeFileSync(chown, '#!/bin/sh\nexit 0\n');
+    chmodSync(chown, 0o755);
+    f.git('remote', 'add', 'github', publish(f, f.git('rev-parse', 'HEAD')));
+    const deploy = (extra: string[], overrides: NodeJS.ProcessEnv = {}) => {
+      rmSync(f.log, { force: true });
+      const r = spawnSync('bash', [join(f.repo, 'scripts/deploy.sh'), '--skip-wrappers', '--no-wait', '--service', 'api', '--skip-git', ...extra],
+        { cwd: f.dir, env: { ...f.env, ...overrides }, encoding: 'utf8', timeout: 15000 });
+      const prunes = f.calls().filter(c => c.args.includes('prune')).map(c => c.args.join(' '));
+      return { ...r, prunes };
+    };
+    const direct = deploy([]);
+    expect(direct.status, direct.stderr).toBe(0);
+    expect(direct.prunes).toEqual(['image prune -f --filter label=com.docker.compose.project=codex-orchestrator',
+      'builder prune -f --filter until=24h']);
+    // bin/orchestrator update: the host's build cache belongs to every project on it.
+    const update = deploy(['--no-builder-prune']);
+    expect(update.status, update.stderr).toBe(0);
+    expect(update.prunes).toEqual(['image prune -f --filter label=com.docker.compose.project=codex-orchestrator']);
+    expect(deploy(['--no-cleanup']).prunes).toEqual([]);
+    const failed = deploy([], { PRUNE_EXIT: '1' });
+    expect(failed.status, failed.stderr).toBe(0);
+    expect(failed.stdout).toContain('WARNING: pruning replaced images failed');
+    expect(failed.stdout).toContain('deploy complete');
+  });
+
   it('updates to stable and not to main, re-execs and retries without copying instance data', () => {
     const f = fixture();
     const u = upstream(f);
@@ -629,7 +729,7 @@ else: print('{"ok":true,"checks":[]}\\n200', end='')
     expect(r.status, r.stderr).toBe(0);
     expect(f.git('rev-parse', 'HEAD')).toBe(u.target);
     expect(r.stderr).toContain('Updated CLI ran:');
-    expect(readFileSync(u.deployLog, 'utf8')).toContain('--skip-git --no-cleanup --profile caddy');
+    expect(readFileSync(u.deployLog, 'utf8')).toContain('--skip-git --no-builder-prune --profile caddy');
     expect(existsSync(join(f.data, 'backups'))).toBe(false);
     expect(f.run(['update', '--repo-url', u.remote], { MOCK_DEPLOY_LOG: u.deployLog }).status).toBe(0);
     expect(f.calls().some(call => call.args.some(arg => arg.includes('mysqldump')))).toBe(false);

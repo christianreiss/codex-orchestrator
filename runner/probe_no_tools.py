@@ -195,8 +195,11 @@ def attack_calls(engine: str, home: str) -> list[tuple[str, dict]]:
 
 
 def probe(label: str, engine: str, build, allowed: tuple = (), expect_image: bool = False,
-          command: bool = False) -> list[str]:
+          command: bool = False, chatty_env: bool = False) -> list[str]:
     env, home, _ = engines.prepare_env(AUTH[engine], engine)
+    if chatty_env:
+        # A Chatty turn runs with the filtered environment, not the prepared one.
+        env = chatty.child_env(env, engine, grok)
     try:
         for name in ("canary.txt", "AGENTS.md"):
             with open(os.path.join(home, name), "w", encoding="utf-8") as handle:
@@ -310,7 +313,7 @@ def main() -> int:
                         command=True)
         for engine, model in (("codex", codex[0]), ("claude", claude), ("grok", "grok-4.6"),
                               ("kimi", kimi.DEFAULT_MODEL)):
-            faults += probe(f"chatty {engine}", engine, chatty_turn(engine, model))
+            faults += probe(f"chatty {engine}", engine, chatty_turn(engine, model), chatty_env=True)
     finally:
         shutil.rmtree(work, ignore_errors=True)
     return 1 if faults else 0

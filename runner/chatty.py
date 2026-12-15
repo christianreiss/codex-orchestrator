@@ -48,6 +48,28 @@ def commands(payload, home, claude_path, grok_module, kimi_module=None):
     raise HTTPException(400, "unknown engine")
 
 
+def child_env(env, engine, grok_module):
+    """The prepared environment, filtered for a Chatty turn (probe_no_tools uses it too).
+
+    The preparations add only engine-specific auth to os.environ. Do not pass
+    deployment secrets or unrelated provider credentials.
+    """
+    allowed = {"PATH", "HOME", "TMPDIR", "TMP", "TEMP", "LANG", "LC_ALL", "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS"}
+    allowed.update({"CODEX_HOME", "OPENAI_API_KEY"} if engine == "codex" else
+                   {"CLAUDE_CONFIG_DIR", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"} if engine == "claude" else
+                   # grok.prepare_env builds its environment from scratch:
+                   # keep all of it (the selected credential file, no
+                   # API-key login, no updater, TZ).
+                   {"GROK_HOME", "GROK_AUTH_PATH", "GROK_DISABLE_API_KEY_AUTH", "GROK_DISABLE_AUTOUPDATER", "TZ"} if engine == "grok" else
+                   {"KIMI_CODE_HOME", "KIMI_DISABLE_TELEMETRY", "KIMI_CODE_NO_AUTO_UPDATE"})
+    env = {k: v for k, v in env.items() if k in allowed}
+    # The no-tools switches are re-applied after the filter.
+    env.update(no_tools.CODEX_ENV if engine == "codex" else
+               no_tools.CLAUDE_ENV if engine == "claude" else
+               grok_module.RUN_ENV if engine == "grok" else {})
+    return env
+
+
 def validate_response(raw):
     """Reject malformed protocol output before it reaches the coordinator."""
     try:
@@ -114,20 +136,7 @@ def register_chatty(app, require_auth, prepare_env, claude_path, grok_module, ru
             raise HTTPException(429, "chatty_runner_busy")
         async with slots:
             env, home, _ = prepare_env(payload.auth_json, payload.engine)
-            # The preparations add only engine-specific auth to os.environ.
-            # Do not pass deployment secrets or unrelated provider credentials.
-            allowed = {"PATH", "HOME", "TMPDIR", "TMP", "TEMP", "LANG", "LC_ALL", "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS"}
-            allowed.update({"CODEX_HOME", "OPENAI_API_KEY"} if payload.engine == "codex" else
-                           {"CLAUDE_CONFIG_DIR", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"} if payload.engine == "claude" else
-                           # grok.prepare_env builds its environment from scratch:
-                           # keep all of it (the selected credential file, no
-                           # API-key login, no updater, TZ).
-                           {"GROK_HOME", "GROK_AUTH_PATH", "GROK_DISABLE_API_KEY_AUTH", "GROK_DISABLE_AUTOUPDATER", "TZ"} if payload.engine == "grok" else
-                           {"KIMI_CODE_HOME", "KIMI_DISABLE_TELEMETRY", "KIMI_CODE_NO_AUTO_UPDATE"})
-            env = {k: v for k, v in env.items() if k in allowed}
-            env.update(no_tools.CODEX_ENV if payload.engine == "codex" else
-                       no_tools.CLAUDE_ENV if payload.engine == "claude" else
-                       grok_module.RUN_ENV if payload.engine == "grok" else {})
+            env = child_env(env, payload.engine, grok_module)
             proc = None
             tasks = []
             readers = []

@@ -756,7 +756,7 @@ class ConversationViewModel(
     }
 
     private fun beginRecording() {
-        val file = File(appContext.cacheDir, "dictation-recording-${java.util.UUID.randomUUID()}.m4a")
+        val file = File(appContext.cacheDir, "${io.uggs.orchestrator.app.AppGraph.DICTATION_RECORDING_PREFIX}${java.util.UUID.randomUUID()}.m4a")
         val r = newRecorder()
         try {
             r.start(file)

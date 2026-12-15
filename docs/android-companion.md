@@ -290,7 +290,9 @@ translates them (EN and DE). The list is read-only; the detail sheet can act on 
 - **In Chats › Needs you** an access request is answered on its row with the console's verb: "Allow for
   8 hours" (the sheet's default duration, the console's too: `access.allow.default_minutes`), "Deny", and
   "Other duration…", which opens the sheet. The decision reuses its idempotency key on a retry; offline the
-  row says "Reconnect to answer".
+  row says "Reconnect to answer". The server does not replay a decision: a retried Allow whose first answer was
+  lost meets 409, and when the re-read list then shows the host's access window open, the app reports the
+  Allow as decided (with the window's end) instead of "Already handled". A 409 on Deny stays "Already handled".
 - **Approval sheet** (from "Other duration…", a host row, the host detail or the notification):
   - Host, address, engine, when it asked, and how long the host keeps waiting.
   - Duration chips 15 min / 1 h / 8 h, with 8 h selected (the console's default too, `access.allow.default_minutes`
@@ -306,7 +308,9 @@ Server & device (host, user, device name and expiry, server version, permissions
 Notifications (master switch, permission and channel health with fix buttons, channel settings);
 Appearance (System, Light, Dark); Dictation (availability and Test); Help (report a problem:
 `POST /companion/v1/feedback` through the outbox); About (version, licences for Inter and lobe-icons);
-Sign out (local first; the server revoke is queued and best-effort). The revoke is never sent over a connection
+Sign out (local first; the server revoke is queued and best-effort). It removes the pairing, outbox, pending
+starts, caches, dictation clips and the push journal at once, and a late answer of the old session cannot store
+the pairing again. The revoke is never sent over a connection
 the pairing does not trust. If the server's certificate is vouched for only by an installed authority the pairing
 never confirmed, the revoke is given up at once; any other certificate failure is tried at most five times (the
 sign-out and later starts). Then the pairing screen says the sign-out finished on this phone only and the device
@@ -389,7 +393,8 @@ the draft for review; nothing is sent automatically.
 - When the service cannot be reached from this network the mic is shown disabled. A tap explains
   "Dictation works on the home network or VPN. Use your keyboard's mic instead." No recording starts.
 - A failed transcription keeps the clip: "Dictation not transcribed · Retry · Discard". Retry uses the same
-  idempotency key. A clip is deleted on success, on Discard, or after 24 h.
+  idempotency key. A clip is deleted on success, on Discard, after 24 h, or at sign-out (with any unfinished
+  recording), so a Retry never uploads it to the next paired server.
 - Privacy: the audio goes to the speech service, which can be a second host. What it keeps, and for how
   long, is that service's own policy.
 - Trust: `network_security_config.xml` accepts the system store only. The dictation client follows the

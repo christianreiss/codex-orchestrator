@@ -132,7 +132,7 @@ describe('fresh-install setup contract', () => {
     // The API owns the accounts in memory: the tool runs with it stopped.
     expect(body).toContain('owner_cutover_prepare');
     expect(body).toContain('trap owner_cutover_resume_previous EXIT');
-    expect(body).toContain('compose run --rm -T api node reset-owner-password.js');
+    expect(body).toContain('compose run --rm -T --no-deps api node reset-owner-password.js');
     // stdin, not an argument or an HTTP call.
     expect(body).toMatch(/printf '%s\\n' "\$password" \| compose run/);
     expect(body).not.toContain('curl');

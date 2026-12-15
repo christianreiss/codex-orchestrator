@@ -23,6 +23,10 @@ wrapper exposed through the `cdx` / `clx` / `cgx` / `ckx` aliases.
 - **Python 3, `curl`, `openssl`, `awk`, `flock`, `tar`, and GNU coreutils**
   (including `du`, `df`, `realpath`, and `sha256sum`) on the host. The installer
   checks these before proceeding; Python validates rollback configuration.
+- At least 2 CPUs. `media-worker` and `auth-login` are limited to 2 CPUs each and
+  Docker refuses a limit above the host's count, so the installer stops a
+  one-CPU host before it builds anything. It warns below 3 GB of memory, which
+  the API image build needs.
 - A host Go toolchain and `make` are optional: wrapper compilation uses a
   container when they are absent.
 - Internet egress at build time. The API image installs the API and admin console
@@ -158,8 +162,9 @@ bin/install.sh reset-owner-password --admin-user ada
 Sets a new password for an owner who cannot sign in, on the server itself. It
 needs no mail server, and it is the way back in for a sole owner when SMTP is
 not configured (the sign-in page then says so instead of offering a reset link).
-It stops the API for a moment, because the API keeps the accounts in memory,
-and starts again what was running. Like a used reset link, it ends that owner's
+It starts MySQL if it is stopped, stops the API for a moment, because the API
+keeps the accounts in memory, and starts again what was running. It needs no
+other service: an unhealthy `auth-runner` does not block it. Like a used reset link, it ends that owner's
 sessions and open reset links and removes their passkeys, since password sign-in
 is refused while a passkey exists. `--admin-user` is required when there are
 several owners; the password comes from `--admin-pass-file` or a prompt. There
@@ -389,7 +394,10 @@ changes nothing; it works again once `stable` contains that commit.
 The command pins the fetched revision, starts MySQL if necessary, fast-forwards
 and re-executes the updated CLI under the same lock. The deploy helper builds
 images, quiesces writers, publishes wrappers, migrates and starts the replacement.
-The CLI then checks critical readiness. Updating a stopped instance starts it.
+It then removes the images this installation's update replaced (Compose project
+`codex-orchestrator` only) and leaves the Docker host's build cache to Docker,
+since other projects on the host share it. The CLI then checks critical
+readiness. Updating a stopped instance starts it.
 
 Failures name the stage and the previous and target Git revisions. After a failed
 deployment, fix the cause and rerun `update` on the same revision. Your host
@@ -440,13 +448,16 @@ It checks the git worktree, fast-forwards from the configured upstream, checks
 that CI passed for the commit, quiesces writers for cutover, builds the compose services, restarts with
 `--wait` (bounded by the startup budget above) when supported, verifies MySQL,
 `auth-runner` and `/healthz`, scans
-fresh logs for critical failures, and prunes unused Docker build artifacts. Add
+fresh logs for critical failures, and removes this installation's replaced images
+and the Docker host's build cache older than 24 hours (`--no-builder-prune` keeps the cache,
+`--no-cleanup` both). A failed prune is a warning; the deploy has passed by then. Add
 `--caddy` when this checkout owns the bundled Caddy profile, `--service api` for
 an API-only restart, or `--skip-git` to deploy the checkout as it is, without a
 pull.
 
 The deploy refuses a commit that GitHub's `stable` does not contain, uncommitted
-changes, and a `stable` it cannot fetch, before it changes anything. `--skip-git`
+changes or untracked files (ignored ones are fine), and a `stable` it cannot
+fetch, before it changes anything. `--skip-git`
 does not change that. Wait for CI on `main`, or, in an emergency that cannot wait,
 pass `--allow-untested-commit`. `--stable-url URL` reads `stable` from another
 repository, for an installation that follows its own fork. A new wrapper version

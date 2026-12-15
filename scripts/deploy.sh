@@ -17,6 +17,7 @@ instance_env_path
 
 original_args=("$@")
 cleanup=1
+builder_prune=1
 pull_rebase=0
 skip_git=0
 no_wait=0
@@ -39,6 +40,8 @@ Build, restart, and verify the codex-orchestrator Docker stack.
 Options:
   --no-backup          Accepted for compatibility; deploys never create backups.
   --no-cleanup         Skip Docker image/builder pruning after deploy.
+  --no-builder-prune   Prune only this installation's replaced images, not the
+                       Docker host's build cache (bin/orchestrator update).
   --pull-rebase        Run git pull --rebase before deploying.
   --skip-git           Skip clean-worktree and git pull checks.
   --profile NAME       Enable a docker compose profile, e.g. caddy.
@@ -54,7 +57,8 @@ Options:
 Tested commits only:
   CI on GitHub moves the branch stable to a commit once every check passed. The
   deploy fetches it and refuses a commit it does not contain, uncommitted
-  changes, and a stable it cannot read. --skip-git does not change that.
+  changes or untracked files, and a stable it cannot read. --skip-git does not
+  change that.
   --allow-untested-commit does, for an emergency that cannot wait for CI.
 
 Wrappers:
@@ -93,6 +97,9 @@ while [[ $# -gt 0 ]]; do
       ;;
     --no-cleanup)
       cleanup=0
+      ;;
+    --no-builder-prune)
+      builder_prune=0
       ;;
     --pull-rebase)
       pull_rebase=1
@@ -194,8 +201,13 @@ require_tested_commit() {
     return 0
   fi
   head="$(git rev-parse HEAD 2>/dev/null)" || fail "not a git checkout, so CI cannot vouch for it; --allow-untested-commit overrides this"
-  git diff --quiet --ignore-submodules HEAD -- \
-    || fail "the worktree has uncommitted changes, which CI never saw; --allow-untested-commit overrides this"
+  # Untracked files count too: the image build copies them, and an untracked
+  # migration would run against the database. Ignored files stay allowed.
+  local changed
+  changed="$(git status --porcelain --untracked-files=all --ignore-submodules)" \
+    || fail "could not read the worktree state of ${head}; --allow-untested-commit overrides this"
+  [[ -z "${changed}" ]] \
+    || fail "the worktree has uncommitted changes or untracked files, which CI never saw: $(printf '%s\n' "${changed}" | cut -c4- | head -n 5 | paste -sd ' ' -); --allow-untested-commit overrides this"
   stable="$(stable_fetch "$(stable_source "${stable_url}")")" \
     || fail "could not fetch branch stable to check ${head}; --allow-untested-commit overrides this"
   git merge-base --is-ancestor "${head}" "${stable}" \
@@ -574,11 +586,21 @@ fi
 rm -f /tmp/codex-orchestrator-deploy-log-hits.$$
 
 if [[ "${cleanup}" -eq 1 ]]; then
-  log "pruning this installation's replaced images and old build cache"
+  # The deploy is verified by now: a failed prune is reported, never fatal.
+  log "pruning this installation's replaced images"
   # Other projects on the same Docker host keep their untagged images.
-  project="$("${compose[@]}" config | sed -n 's/^name: //p')"
-  [[ -z "${project}" ]] || docker image prune -f --filter "label=com.docker.compose.project=${project}" >/dev/null
-  docker builder prune -f --filter until=24h >/dev/null
+  project="$("${compose[@]}" config 2>/dev/null | sed -n 's/^name: //p')" || project=""
+  if [[ -z "${project}" ]]; then
+    log "WARNING: could not read the Compose project name; replaced images were not pruned"
+  elif ! docker image prune -f --filter "label=com.docker.compose.project=${project}" >/dev/null; then
+    log "WARNING: pruning replaced images failed; \`docker image prune --filter label=com.docker.compose.project=${project}\` retries it"
+  fi
+  # The build cache belongs to every project on the Docker host.
+  # bin/orchestrator update passes --no-builder-prune and leaves it to Docker.
+  if [[ "${builder_prune}" -eq 1 ]]; then
+    log "pruning build cache older than 24 hours"
+    docker builder prune -f --filter until=24h >/dev/null || log "WARNING: pruning the build cache failed"
+  fi
 fi
 
 # A verified deploy needs no recovery metadata; keep it only on failure.
