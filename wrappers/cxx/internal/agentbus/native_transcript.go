@@ -12,6 +12,7 @@ import (
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/housekeeping"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/ipc"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/sessionguard"
 	"github.com/google/uuid"
 )
@@ -23,6 +24,10 @@ var (
 	// errNativeTranscriptSetAside: not in its place, but a housekeeping run
 	// may still move it back. Never proof of absence.
 	errNativeTranscriptSetAside = errors.New("native session is set aside by a housekeeping run; retry later")
+	// errNativeTranscriptInHousekeeping: not found while a Codex, Grok or Kimi
+	// housekeeping run holds the store, or left a journal to recover. Never
+	// proof of absence.
+	errNativeTranscriptInHousekeeping = errors.New("native session store is being cleaned by housekeeping; retry later")
 )
 
 // nativeSetAsideWait bounds how long a resume waits for a Claude session that
@@ -35,14 +40,14 @@ var nativeSetAsideWait = 2 * time.Minute
 // and the run keeps a session whose fence is held. Past nativeSetAsideWait it
 // goes ahead without the fence, and a session still set aside is
 // errNativeTranscriptSetAside, never missing. Release the fence once the
-// native process has ended. Codex, Grok and Kimi are only checked: their
-// runs move sessions under the exclusive maintenance lock, with no native
-// process running and a server reservation, and this fence does not cover
-// them.
+// native process has ended. Codex, Grok and Kimi runs move sessions under
+// the exclusive maintenance lock, with no native process running, and this
+// fence does not cover them: confirmMissing looks again under the launch
+// lock before a session of theirs counts as missing.
 func holdNativeResume(ctx context.Context, engine, id string) (func(), error) {
 	release := func() {}
 	if engine != config.EngineClaude {
-		return release, checkNativeTranscript(engine, id)
+		return release, confirmMissing(ctx, engine, id, checkNativeTranscript(engine, id))
 	}
 	deadline := time.Now().Add(nativeSetAsideWait)
 	if root, err := sessionguard.Root(engine); err == nil {
@@ -67,6 +72,42 @@ func holdNativeResume(ctx context.Context, engine, id string) (func(), error) {
 		case <-ctx.Done():
 			release()
 			return func() {}, ctx.Err()
+		case <-time.After(min(200*time.Millisecond, time.Until(deadline))):
+		}
+	}
+}
+
+// confirmMissing repeats a check that found a Codex, Grok or Kimi session
+// missing while holding the shared launch lock, which no housekeeping run
+// holds at the same time: a run may have the session in quarantine and roll
+// it back. It waits for a run like a resume waits for a Claude session set
+// aside (nativeSetAsideWait). A run still going then, or a journal waiting
+// for recovery, is errNativeTranscriptInHousekeeping, never missing.
+func confirmMissing(ctx context.Context, engine, id string, err error) error {
+	if !errors.Is(err, errNativeTranscriptMissing) {
+		return err
+	}
+	root, rootErr := sessionguard.Root(engine)
+	if rootErr != nil {
+		return err
+	}
+	if _, statErr := os.Lstat(root); os.IsNotExist(statErr) {
+		return err // no store: nothing to clean, nothing to wait for
+	}
+	deadline := time.Now().Add(nativeSetAsideWait)
+	for {
+		lock, lockErr := sessionguard.LaunchAt(root)
+		if lockErr == nil {
+			err = checkNativeTranscript(engine, id)
+			_ = lock.Release()
+			return err
+		}
+		if !errors.Is(lockErr, ipc.ErrHeld) || !time.Now().Before(deadline) {
+			return fmt.Errorf("%w: %v", errNativeTranscriptInHousekeeping, lockErr)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
 		case <-time.After(min(200*time.Millisecond, time.Until(deadline))):
 		}
 	}
