@@ -45,7 +45,11 @@ export type TransitionTarget =
 
 export interface ParamSpec {
   key: string;
-  required: boolean | 'agent_or_manager';
+  /**
+   * `on_behalf`: required when the actor records the act for someone else, which
+   * is every actor but a console user acting for themselves (`recordsOnBehalf`).
+   */
+  required: boolean | 'on_behalf';
   description: string;
 }
 

@@ -8,12 +8,15 @@
  *   - no question action moves a card (the Questions lane is derived);
  *   - a commit or merge is no proof of production: `release` needs an explicit
  *     `production_confirmed` and the version that is live;
- *   - an acceptance is never generated: a manager or an agent recording one
- *     quotes the customer's actual feedback in `params.note`.
+ *   - an acceptance is never generated: an agent (or any actor that is not a
+ *     console user accepting for themselves) records one only by quoting the
+ *     customer's actual feedback in `params.note`.
  *
  * Roles: the original board's administrator is a manager or an agent here
  * (`actsAsManager`); its user, the customer, is a participant, who may accept
- * or return work in the test lane and nothing else.
+ * or return work in the test lane and nothing else. Who accepts for whom is
+ * not a role question: every console user accepts for themselves (basis
+ * `customer`), an agent records the customer's acceptance (basis `recorded`).
  */
 import type { Json } from '../../../control-plane/commands.js';
 import { fieldError, type FieldError } from '../errors.js';
@@ -134,9 +137,9 @@ export const TRANSITIONS: readonly TransitionRule[] = [
     params: [
       {
         key: 'note',
-        required: 'agent_or_manager',
+        required: 'on_behalf',
         description:
-          'Required when a manager or an agent records the acceptance: quote the customer feedback or instruction that actually exists. Never invent customer statements.',
+          'Required when an agent records the acceptance for the customer: quote the customer feedback or instruction that actually exists. Never invent customer statements. A console user accepting for themselves needs none.',
       },
     ],
     reopens: false,
@@ -355,9 +358,17 @@ function checkRequirements(view: BoardStateView, card: CardRow, requires: readon
   return missing;
 }
 
+/**
+ * Does the actor record the act for someone else? A console user (or Chatty
+ * acting for them) accepts for themselves, whatever their role; an agent or
+ * any other actor can only record what the customer said. The board has no
+ * "on behalf of" parameter, so a console user always acts for themselves.
+ */
+export const recordsOnBehalf = (actor: BoardActor) => actor.kind !== 'admin';
+
 /** Is a parameter required of this actor? */
 const requiredOf = (spec: ParamSpec, actor: BoardActor) =>
-  spec.required === true || (spec.required === 'agent_or_manager' && actsAsManager(actor));
+  spec.required === true || (spec.required === 'on_behalf' && recordsOnBehalf(actor));
 
 /** The parameters a transition needs, checked against what the caller sent. */
 function checkParams(view: BoardStateView, actor: BoardActor, card: CardRow, rule: TransitionRule, to: Location, params: Record<string, unknown>): FieldError[] {
@@ -394,7 +405,7 @@ function checkParams(view: BoardStateView, actor: BoardActor, card: CardRow, rul
         if (blank(params.note))
           need(
             'note',
-            'A manager or an agent recording an acceptance quotes the customer feedback or instruction that actually exists.',
+            'An agent recording an acceptance for the customer quotes the feedback or instruction that actually exists.',
             'Fill params.note with the real feedback (its source and wording or date). Never invent it.',
           );
         break;
@@ -479,8 +490,8 @@ function recorder(rule: TransitionRule, to: Location, params: Record<string, unk
         release('confirmed');
         break;
       case 'accept':
-        // The customer accepting for themselves, or a manager or agent recording the customer's actual feedback.
-        accept(actsAsManager(command.actor) ? 'recorded' : 'customer');
+        // A console user accepting for themselves, or an agent recording the customer's actual feedback.
+        accept(recordsOnBehalf(command.actor) ? 'recorded' : 'customer');
         break;
       case 'test_failed': {
         const current = currentRelease(view, card);
@@ -701,7 +712,7 @@ function rules(columns: readonly ColumnRow[]): Json {
     notes: [
       'Lanes, releases, acceptances and QA results change only through these transitions and board_evidence_add, never through board_card_update.',
       'To test means the change is live in production. A commit or a merge is no proof of production.',
-      'An acceptance recorded by a manager or an agent quotes the customer feedback that actually exists in params.note. An acceptance is never generated.',
+      'A console user accepts for themselves. An agent records an acceptance only by quoting the customer feedback that actually exists in params.note. An acceptance is never generated.',
       'A reopen raises cycle: earlier releases, acceptances, QA results and verifications stay in the history but do not count for the new version.',
       'Questions is not a lane: a card with an open addressed question (question_ask) shows in the Questions lane until every recipient answered or the question is closed. Asking, answering, reading or closing never moves a card.',
       'next moves to the lane after the current one under its regular rule.',

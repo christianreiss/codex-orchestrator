@@ -173,22 +173,28 @@ describe('every rule with each missing requirement', () => {
     expect(fields(judge(seed, subject, [], 'to_test', { params: { production_confirmed: true, release_version: '2.4.1' } }).missing)).toEqual(['verification']);
   });
 
-  it('accept needs the current release; a manager or an agent must quote the actual feedback (N6)', () => {
+  it('accept needs the current release; console users accept for themselves, an agent must quote the actual feedback (N6)', () => {
     const seed = evidenceBoard();
     const subject = ready(seed, 'to_test');
     const release = ev(subject, 'release', { basis: 'confirmed', version: '2.4.1' });
     const noRelease = judge(seed, subject, [], 'accepted', { actor: actors.participant });
     expect([noRelease.allowed, fields(noRelease.missing)]).toEqual([false, ['production_confirmation']]);
-    expect(judge(seed, subject, [release], 'accepted', { actor: actors.participant })).toMatchObject({ allowed: true, rule: 'accept' });
-    for (const actor of [actors.agent, actors.manager]) {
+    // Any console user allowed to accept does so for themselves, without a note: owner or admin (manage) and participants alike, also through Chatty.
+    const chatty: BoardActor = { ...actors.manager, channel: 'chatty' };
+    for (const actor of [actors.participant, actors.manager, chatty]) {
+      const own = judge(seed, subject, [release], 'accepted', { actor });
+      expect(own, `${actor.role}/${actor.channel}`).toMatchObject({ allowed: true, rule: 'accept', missing: [] });
+      expect(own.params, `${actor.role}/${actor.channel}`).toEqual([expect.objectContaining({ key: 'note', required: false })]);
+    }
+    // An agent, or any actor that is not a console user, only records what the customer said.
+    const system: BoardActor = { principalId: 'system', kind: 'system', role: 'manage', channel: 'system', display: 'System' };
+    for (const actor of [actors.agent, system]) {
       const silent = judge(seed, subject, [release], 'accepted', { actor });
-      expect([silent.allowed, fields(silent.missing)], actor.role).toEqual([false, ['params.note']]);
+      expect([silent.allowed, fields(silent.missing)], actor.kind).toEqual([false, ['params.note']]);
       expect(silent.missing[0]?.next_step).toMatch(/real feedback/);
+      expect(silent.params).toEqual([expect.objectContaining({ key: 'note', required: true })]);
       expect(judge(seed, subject, [release], 'accepted', { actor, params: { note: 'Customer mail of 14 Dec: "works for us"' } }).allowed).toBe(true);
     }
-    // The participant is told the note is optional for them, a manager that it is required.
-    expect(judge(seed, subject, [release], 'accepted', { actor: actors.participant }).params).toEqual([expect.objectContaining({ key: 'note', required: false })]);
-    expect(judge(seed, subject, [release], 'accepted', { actor: actors.agent }).params).toEqual([expect.objectContaining({ key: 'note', required: true })]);
   });
 
   it('test_failed needs the feedback and starts a new version', () => {

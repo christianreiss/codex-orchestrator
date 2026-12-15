@@ -189,11 +189,15 @@ describe.skipIf(!handle)('evidence board workflow', () => {
       expect((await get(card)).evidence?.filter((row) => row.kind === 'release').map((row) => row.body_preview)).toEqual(['Rolled out at 09:00']);
     });
 
-    it('lets the customer accept for themselves; an agent records an acceptance only with the actual feedback (AK 6, N6)', async () => {
-      const own = await report('Accepted by the customer');
-      await drive(own, 'to_test');
-      const accepted = await move(own, 'accepted', {}, participantActor);
-      expect([accepted.column, accepted.evidence_state.acceptance?.basis]).toEqual(['accepted', 'customer']);
+    it('lets a console user accept for themselves; an agent records an acceptance only with the actual feedback (AK 6, N6)', async () => {
+      // Any console user allowed to accept, the owner or an admin included, accepts as the customer without a note.
+      for (const actor of [participantActor, managerActor]) {
+        const own = await report(`Accepted by ${actor.display}`);
+        await drive(own, 'to_test');
+        const accepted = await move(own, 'accepted', {}, actor);
+        expect([accepted.column, accepted.evidence_state.acceptance?.basis], actor.display).toEqual(['accepted', 'customer']);
+        expect((await get(own)).evidence?.find((row) => row.kind === 'acceptance'), actor.display).toMatchObject({ basis: 'customer', body_preview: '' });
+      }
 
       const recorded = await report('Accepted on record');
       const inTest = await drive(recorded, 'to_test');

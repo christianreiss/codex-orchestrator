@@ -194,11 +194,18 @@ describe.skipIf(!handle)('evidence board write contract', () => {
     expect((await get(card)).evidence_state.verification.ok).toBe(true);
   });
 
-  it('keeps the customer acceptance apart from one recorded for them (N6)', async () => {
-    const { card, proof } = await cardIn('Customer', 'to_test');
-    await write('board_claim_release', agent, { card: card.number, lease: proof });
-    const accepted = await write('board_card_transition', participantActor, { card: card.number, expected_revision: card.revision, to: 'accepted' });
-    expect(accepted.evidence_state.acceptance?.basis).toBe('customer');
-    expect(evidenceRows(card.id).find((row) => row.kind === 'acceptance')).toMatchObject({ basis: 'customer', createdById: participantActor.principalId, bodyLength: 0 });
+  it('keeps a console user\'s own acceptance apart from one an agent records for the customer (N6)', async () => {
+    for (const actor of [participantActor, managerActor]) {
+      const { card, proof } = await cardIn(`Own acceptance ${actor.display}`, 'to_test');
+      await write('board_claim_release', agent, { card: card.number, lease: proof });
+      const accepted = await write('board_card_transition', actor, { card: card.number, expected_revision: card.revision, to: 'accepted' });
+      expect(accepted.evidence_state.acceptance?.basis, actor.display).toBe('customer');
+      expect(evidenceRows(card.id).find((row) => row.kind === 'acceptance'), actor.display).toMatchObject({ basis: 'customer', createdById: actor.principalId, bodyLength: 0 });
+    }
+    const { card, proof } = await cardIn('Recorded acceptance', 'to_test');
+    const quote = 'Customer ticket 9 of 2026-12-15: "Accepted."';
+    const recorded = await write('board_card_transition', agent, { card: card.number, expected_revision: card.revision, lease: proof, to: 'accepted', params: { note: quote } });
+    expect(recorded.evidence_state.acceptance?.basis).toBe('recorded');
+    expect(evidenceRows(card.id).find((row) => row.kind === 'acceptance')).toMatchObject({ basis: 'recorded', createdById: agent.principalId, bodyPreview: quote });
   });
 });
