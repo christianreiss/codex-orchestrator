@@ -19,6 +19,7 @@ Contract guardrails:
   - `auth-retrieve.schema.json`, `auth-store.schema.json` — `auth-store.test.ts`
   - `sync-bootstrap.schema.json` — `sync-bootstrap.test.ts`
   - `sync-status.schema.json` — `sync-bootstrap.test.ts`
+  - `sync-bootstrap.schema.json`, `sync-status.schema.json` — `auth-store.test.ts`
   - `auth-retrieve.schema.json`, `auth-store.schema.json`, `sync-bootstrap.schema.json`, `sync-status.schema.json` — `claude-usage-snapshot.test.ts`
   - `versions.schema.json` — `versions.test.ts`
   - `auth-retrieve.schema.json` — `login-rejection.test.ts`
