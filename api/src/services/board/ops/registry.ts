@@ -8,13 +8,14 @@
  */
 import { BoardError } from '../errors.js';
 import { CORE_OPS } from './core.js';
+import { TRANSFER_OPS } from './transfer.js';
 import type { BoardOp } from './types.js';
 
 export const BOARD_OPS: readonly BoardOp[] = [
   ...CORE_OPS,
   // P3: ...EVIDENCE_OPS,
   // P4: ...QUESTION_OPS,
-  // P6: ...TRANSFER_OPS,
+  ...TRANSFER_OPS,
 ];
 
 const byName = new Map<string, BoardOp>();

@@ -20,6 +20,8 @@ structured errors. Nothing calls it yet; transports arrive with P5.
 | `views.ts`, `search.ts`, `members.ts` | read models |
 | `templates/` | `free` (P2); `evidence` registers in `templates/index.ts` (P3) |
 | `questions/blocking.ts` | subject kinds, resolution hooks, the `StageQuestionAsk` shape (P4 implements) |
+| `import-coco.ts` | the repeatable import of the 1.0 boards (`coco_v1`): preview, execute, boot import, failure record |
+| `export.ts` | the full export (`orchestrator-board-export/1`, gzip JSON under `<DATA_ROOT>/board-exports`), listing, download lookup and audit, expiry and orphan sweep |
 | `ops/` | the operation registry: one definition per op for MCP, console and dry-run |
 | `../../control-plane/state/board-leases.ts` | presence tracker and lease expiry deadlines |
 | `../../control-plane/state/dry-run.ts` | `ownerDryRun`, reusable by any module |
@@ -62,3 +64,13 @@ beyond verification and decision register with `registerEvidenceKind`.
   the 1.0 tracker (`board-ownership.ts`) still runs there.
 - No MCP tool, route, WebSocket event or `project_board_enabled` gate uses
   the service.
+- `BoardService.start()` is not called. At the cutover it runs once the owner
+  has hydrated: it imports every project whose 1.0 board has no imported
+  counterpart (one command per project; a failure becomes the admin event
+  `board.import_failed` and the project stays pending), sweeps orphaned export
+  files and starts the `board_exports` expiry worker. Construct the service
+  with `storageRoot: env.DATA_ROOT`.
+- The export download route (`GET /admin/board/exports/:id/download`) uses
+  `exportFile()` for the path and `recordExportDownload()` for the audit.
+- `<DATA_ROOT>/board-exports` must be writable by the API user (uid 10001), as
+  `transfers` is; an unwritable store answers `board_export_store_unwritable`.

@@ -66,6 +66,8 @@ describe.skipIf(!handle)('board dry-run parity', () => {
     board_claim_takeover: { actor: other.actor, code: 'claim_busy', input: { card: busy.number, observed_generation: holderLease.generation, mode: 'take', reason: 'Testing' } },
     board_comment_add: { actor: participantActor, code: 'forbidden', input: { card: working.number, body: 'Not in this lane' } },
     board_comment_edit: { actor: other.actor, code: 'forbidden', input: { comment_id: comment.id, body: 'Not mine', expected_revision: 1 } },
+    board_import_execute: { actor: other.actor, code: 'forbidden', input: {} },
+    board_export_create: { actor: participantActor, code: 'forbidden', input: { scope: 'project' } },
   });
 
   const footprint = () => {
