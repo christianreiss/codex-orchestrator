@@ -12,7 +12,7 @@ const { groups, rules } = contract;
 
 describe("status-terms contract: C1", () => {
   it("states that resolve themselves are plain or muted, never a warning", () => {
-    for (const [group, key] of [["attention", "nothing"], ["host_state", "online"], ["host_state", "offline"], ["access", "open"], ["access", "open_fleet"], ["pace", "tight"]] as const) {
+    for (const [group, key] of [["attention", "nothing"], ["host_state", "online"], ["host_state", "offline"], ["access", "open"], ["access", "open_fleet"], ["pace", "tight"], ["sign_in", "ok"]] as const) {
       const term = groups[group]?.[key];
       assert.ok(term, `missing ${group}.${key}`);
       assert.equal(term.glyph, null, `${group}.${key} carries a glyph`);
