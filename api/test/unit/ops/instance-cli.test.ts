@@ -374,6 +374,21 @@ describe('local instance CLI', () => {
     ['-c', '. "$1/bin/lib/instance-compose.sh"; ENV_PATH="$1/.env"; instance_env_get "$2"', '-', f.repo, key],
     { encoding: 'utf8' }).stdout;
 
+  it('stops a one-CPU host in the prerequisites, before any build', () => {
+    const f = fixture();
+    const prereqs = (count: string) => {
+      writeFileSync(join(f.mock, 'nproc'), `#!/bin/sh\necho ${count}\n`);
+      chmodSync(join(f.mock, 'nproc'), 0o755);
+      return f.run(['setup', '--only', 'prereqs', '--non-interactive']);
+    };
+    const one = prereqs('1');
+    expect(one.status).toBe(1);
+    expect(one.stderr).toContain('this host has 1 CPU and the stack needs at least 2');
+    const two = prereqs('2');
+    expect(two.status, two.stderr).toBe(0);
+    expect(two.stderr).not.toContain('needs at least 2');
+  });
+
   it('starts every service that belongs to no profile', () => {
     const f = fixture();
     for (const step of ['datatier', 'apptier']) {

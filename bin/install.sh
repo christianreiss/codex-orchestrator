@@ -651,6 +651,18 @@ step_prereqs() {
     fatal "Docker Compose v2 is required (install the compose plugin; the legacy docker-compose binary will not do)"
   fi
 
+  # media-worker and auth-login are limited to 2 CPUs, and Docker refuses a
+  # limit above the host's count: say so now, not after the image builds.
+  local cpus mem_kb
+  cpus="$(nproc 2>/dev/null || true)"
+  if [[ "$cpus" =~ ^[0-9]+$ ]] && (( cpus < 2 )); then
+    fatal "this host has $cpus CPU and the stack needs at least 2: Docker refuses the 2-CPU limit of media-worker and auth-login on it"
+  fi
+  mem_kb="$(awk '/^MemTotal:/ { print $2 }' /proc/meminfo 2>/dev/null || true)"
+  if [[ "$mem_kb" =~ ^[0-9]+$ ]] && (( mem_kb < 3 * 1024 * 1024 )); then
+    warn "this host has $(( mem_kb / 1024 )) MB of memory; building the API image needs about 3 GB free, so the build may fail"
+  fi
+
   # Wrapper compilation can use a container when host Go/make is absent.
   # Python remains required for rollback configuration validation.
   if require_cmd go && require_cmd make && require_cmd python3; then

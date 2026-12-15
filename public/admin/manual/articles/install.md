@@ -45,7 +45,7 @@ docker compose --profile caddy up -d
 
 For the pfSense pilot, assign only Codex, enable managed updates, and select a host posture permitting full filesystem access. The installer accepts pfSense CE 2.9.0 on amd64 with FreeBSD OSVERSION 1600018. When run as root, Codex tools have root access to the firewall. Restricted sandbox profiles cannot be enforced on this port.
 
-`bin/install.sh` takes an empty Docker host to a working console. Docker with the Compose v2 plugin, `curl`, `openssl` and coreutils are the only hard dependencies — a Go toolchain, `make` and `python3` are used when present and run in a purpose-built container when they are not. `bin/setup.sh` remains as a shim that execs this script.
+`bin/install.sh` takes an empty Docker host to a working console. Docker with the Compose v2 plugin, `curl`, `openssl` and coreutils are the only hard dependencies — a Go toolchain, `make` and `python3` are used when present and run in a purpose-built container when they are not. The host needs at least 2 CPUs: `media-worker` and `auth-login` are limited to 2 each and Docker refuses a limit above the host's count, so `prereqs` stops a one-CPU host before any build. It warns below 3 GB of memory, which the API image build needs. `bin/setup.sh` remains as a shim that execs this script.
 
 Twelve steps run in order, each independently re-runnable: `prereqs`, `secrets`, `dataroot`, `urls`, `tls`, `wrappers`, `datatier`, `schema`, `apptier`, `signer`, `owner`, `verify`. The database and API start in separate steps deliberately — the API fails closed on a pending migration, so the schema has to exist before it opens a listener.
 

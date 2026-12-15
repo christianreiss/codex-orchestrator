@@ -23,6 +23,10 @@ wrapper exposed through the `cdx` / `clx` / `cgx` / `ckx` aliases.
 - **Python 3, `curl`, `openssl`, `awk`, `flock`, `tar`, and GNU coreutils**
   (including `du`, `df`, `realpath`, and `sha256sum`) on the host. The installer
   checks these before proceeding; Python validates rollback configuration.
+- At least 2 CPUs. `media-worker` and `auth-login` are limited to 2 CPUs each and
+  Docker refuses a limit above the host's count, so the installer stops a
+  one-CPU host before it builds anything. It warns below 3 GB of memory, which
+  the API image build needs.
 - A host Go toolchain and `make` are optional: wrapper compilation uses a
   container when they are absent.
 - Internet egress at build time. The API image installs the API and admin console
