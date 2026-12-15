@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -65,8 +66,10 @@ func (f *approvalFixture) write(agent, line string) {
 	}
 }
 
+// rejected is the line Claude Code 2.1.347 wrote for a subagent stopped at its
+// prompt (captured 2026-12-15; only the cwd is shortened).
 func rejected(tool string) string {
-	return `{"type":"user","message":{"role":"user","content":[{"type":"tool_result","content":"The user doesn't want to proceed with this tool use.","is_error":true,"tool_use_id":"` + tool + `"}]}}`
+	return `{"parentUuid":"ad8a3594-7177-4951-8333-380bc2d09d87","isSidechain":true,"promptId":"9be77571-1f10-41c8-a383-3faa807b65b7","agentId":"a6e2a1dd2f475d82f","type":"user","message":{"role":"user","content":[{"type":"tool_result","content":"The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.","is_error":true,"tool_use_id":"` + tool + `"}]},"uuid":"e1241cd6-253f-43c8-b433-2cb73c5da35d","timestamp":"2026-12-15T15:29:44.373Z","toolUseResult":"User rejected tool use","toolDenialKind":"user-rejected","toolDenialBeforeRun":true,"toolCallEnded":"stopped_before_run","sourceToolAssistantUUID":"ad8a3594-7177-4951-8333-380bc2d09d87","userType":"external","entrypoint":"cli","cwd":"/work","sessionId":"2544341d-742f-4589-acf5-92211c170bb4","version":"2.1.347","gitBranch":"HEAD","dataFlowOn":true,"toolLimits":{"tools":["*"]}}`
 }
 
 func waitsForApproval(a ActivityObservation) bool {
@@ -187,7 +190,7 @@ func TestToolResultFoundAcrossReads(t *testing.T) {
 	if err := os.WriteFile(path, []byte(line), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	split := int64(len(line) - 10)
+	split := int64(strings.Index(line, `"tool_use_id":"toolu_x"`) + 10)
 	// The first read ends inside the needle; the second still finds it.
 	done, offset := toolResultWritten(path+".missing", "toolu_x", 0)
 	if done || offset != 0 {

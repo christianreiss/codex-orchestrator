@@ -111,7 +111,7 @@
         {@const original = portal.timeline.find(e => e.cursor === item.event.payload.reply_to)}
         {@const question = item.role === "you" && typeof item.event.payload.prompt_id === "string" ? portal.timeline.find(e => e.type === "waiting_input" && e.payload.prompt_id === item.event.payload.prompt_id) : undefined}
         {@const messageId = typeof item.event.payload.message_id === "string" ? item.event.payload.message_id : null}
-        {@const noticeId = item.event.type === "attention" && typeof item.event.payload.notice_id === "string" && openNotices.has(item.event.payload.notice_id) ? item.event.payload.notice_id : null}
+        {@const noticeId = typeof item.event.payload.notice_id === "string" && openNotices.has(item.event.payload.notice_id) ? item.event.payload.notice_id : null}
         {@const marked = highlight(item.event)}
         {@const cursor = item.event.cursor}
         <MessageBubble

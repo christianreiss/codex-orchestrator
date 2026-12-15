@@ -153,7 +153,10 @@ test("an important message stays red until Got it, then reads as an ordinary mes
   const state = await fixtures(page);
   const important = { cursor: ++cursor, session_id: ID, type: "assistant_message", source: "engine", payload: { text: "Release notes are ready: read them before you deploy.", important: true }, created_at: ago(60_000) };
   const plain = { cursor: ++cursor, session_id: ID, type: "assistant_message", source: "engine", payload: { text: "Routine progress update." }, created_at: ago(50_000) };
-  state.events = [important, plain];
+  const notice = "7d7d7d7d-7d7d-4d7d-8d7d-7d7d7d7d7d7d";
+  const noticed = { cursor: ++cursor, session_id: ID, type: "assistant_message", source: "engine", payload: { text: "Disk nearly full on build-02.", severity: "critical", notice_id: notice, important: true }, created_at: ago(40_000) };
+  state.row = session({ notices: [{ id: notice, severity: "critical", summary: "Disk nearly full on build-02.", since: ago(40_000) }] });
+  state.events = [important, plain, noticed];
   const path = `/admin/agent-sessions/${ID}/important/acknowledge`;
   await page.route(`**${path}`, async (route) => {
     const body = route.request().postDataJSON() as { event_cursor: number };
@@ -163,12 +166,16 @@ test("an important message stays red until Got it, then reads as an ordinary mes
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(receipt) });
   });
   await open(page);
-  const message = page.getByRole("article", { name: "Important message from Dora" });
+  const message = page.getByRole("article", { name: "Important message from Dora" }).filter({ hasText: "Release notes" });
   await expect(message).toContainText("Release notes are ready");
   await expect(message).toHaveClass(/border-destructive/);
   await expect(page.getByRole("article", { name: "Message from Dora" }).filter({ hasText: "Routine progress" }).getByRole("button", { name: "Got it" })).toHaveCount(0);
   await expect(new AxeBuilder({ page }).include("#client-detail").analyze().then((r) => r.violations.filter((v) => ["serious", "critical"].includes(v.impact ?? "")))).resolves.toEqual([]);
   expect(state.posts.filter((post) => post.path === path)).toHaveLength(0);
+  // An open notice keeps its own action and its highlight.
+  const open_ = page.getByRole("article", { name: "Important message from Dora" }).filter({ hasText: "Disk nearly full" });
+  await expect(open_.getByRole("button", { name: "Mark resolved" })).toBeVisible();
+  await expect(open_.getByRole("button", { name: "Got it" })).toHaveCount(0);
 
   // Keyboard only: focus the action and press Enter.
   await message.getByRole("button", { name: "Got it" }).focus();
@@ -179,12 +186,12 @@ test("an important message stays red until Got it, then reads as an ordinary mes
   await expect(settled).not.toHaveClass(/border-destructive/);
   await expect(settled.getByText("Important", { exact: true })).toBeVisible();
   await expect(settled.getByRole("button", { name: "Got it" })).toHaveCount(0);
-  await expect(page.getByRole("article", { name: "Important message from Dora" })).toHaveCount(0);
+  await expect(page.getByRole("article", { name: "Important message from Dora" }).filter({ hasText: "Release notes" })).toHaveCount(0);
 
   await page.reload();
   await expect(page.getByRole("heading", { name: "Dora", level: 2 })).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole("article", { name: "Message from Dora" }).filter({ hasText: "Release notes are ready" })).not.toHaveClass(/border-destructive/);
-  await expect(page.getByRole("article", { name: "Important message from Dora" })).toHaveCount(0);
+  await expect(page.getByRole("article", { name: "Important message from Dora" }).filter({ hasText: "Release notes" })).toHaveCount(0);
   expect(state.posts.filter((post) => post.path === path)).toHaveLength(1);
 });
 
