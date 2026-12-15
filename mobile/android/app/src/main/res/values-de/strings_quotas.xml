@@ -3,6 +3,10 @@
     <string name="quotas_refresh_a11y">Stand %1$s. Aktualisieren</string>
     <string name="quotas_refresh">Aktualisieren</string>
     <string name="quotas_summary_ok">Nichts braucht dich</string>
+    <plurals name="quotas_summary_needs_you">
+        <item quantity="one">%d braucht dich</item>
+        <item quantity="other">%d brauchen dich</item>
+    </plurals>
     <plurals name="quotas_summary_attention">
         <item quantity="one">%d Engine braucht Aufmerksamkeit</item>
         <item quantity="other">%d Engines brauchen Aufmerksamkeit</item>

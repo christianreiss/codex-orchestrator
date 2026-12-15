@@ -96,9 +96,9 @@ class QuotasUiTest {
         Assert.assertFalse(exists("engine:kimi"))
         compose.onNodeWithText("main@example.org").assertIsDisplayed()
         compose.onNodeWithTag("account:11").assert(hasDescription(weekly() + ", " + pct(33)))
-        // One pace too hot and one account in cooldown while the other has room: nothing needs the operator. The summary
-        // says so in plain words and names the hot engine; no banner, no badge (operator rule C1).
-        compose.onNodeWithTag("quotas-summary").assert(hasText(str(R.string.quotas_summary_ok), substring = true))
+        // One pace too hot carries an action, so the summary counts it in the warning tone (D-17); the account in
+        // cooldown is plain. No badge: only a sign-in or no usable account raises one (operator rule C1).
+        compose.onNodeWithTag("quotas-summary").assert(hasText(context.resources.getQuantityString(R.plurals.quotas_summary_needs_you, 1, 1), substring = true))
         compose.onNodeWithTag("quotas-summary").assert(hasText(str(R.string.quotas_summary_hot, "Claude"), substring = true))
         Assert.assertFalse("no badge for what resolves by itself", badge("warning") || badge("error"))
         compose.screenshot("quotas-normal")

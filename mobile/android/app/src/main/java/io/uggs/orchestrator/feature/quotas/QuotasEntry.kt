@@ -283,12 +283,11 @@ private fun SummaryStrip(snapshot: AccountsSnapshot, now: Long, onClick: () -> U
         firstBack != null -> pluralStringResource(R.plurals.quotas_summary_cooldown_until, cooling.size, cooling.size, whenText(firstBack, now))
         else -> pluralStringResource(R.plurals.quotas_summary_cooldown, cooling.size, cooling.size)
     }
-    if (summaryAlert(snapshot) == QuotaAlert.None) {
+    if (summaryAlert(snapshot) == QuotaAlert.None && summary.hotOnly.isEmpty()) {
         // Plain information only: muted text, no container, no glyph that reads as a warning.
         val notices = summary.notices.mapNotNull(byEngine::get).map { engine ->
             val pool = engine.pool?.takeIf { it.code != PoolCode.Ok && it.code != PoolCode.Unknown }
-            if (pool != null) stringResource(R.string.quotas_summary_engine, engineName(engine.engine), poolText(pool.code, pool.count))
-            else stringResource(R.string.quotas_summary_hot, engineName(engine.engine))
+            stringResource(R.string.quotas_summary_engine, engineName(engine.engine), poolText(pool!!.code, pool.count))
         }
         val text = (listOf(stringResource(R.string.quotas_summary_ok)) + notices + listOfNotNull(coolingText)).joinToString(" · ")
         Text(text, Modifier.fillMaxWidth().testTag("quotas-summary").padding(horizontal = Space.s1, vertical = Space.s1),
@@ -306,12 +305,18 @@ private fun SummaryStrip(snapshot: AccountsSnapshot, now: Long, onClick: () -> U
             else -> stringResource(R.string.quotas_summary_server)
         }
     }
+    // Too hot carries an action, so it counts (D-17) in the warning tone; with a red item the strip stays red.
+    val hotClauses = summary.hotOnly.mapNotNull(byEngine::get).map { stringResource(R.string.quotas_summary_hot, engineName(it.engine)) }
+    val redOnly = summary.needsYou.isNotEmpty() || summaryAlert(snapshot) != QuotaAlert.None
+    val all = (if (summary.needsYou.isEmpty() && redOnly) listOf(stringResource(R.string.quotas_summary_server)) else clauses) + hotClauses
     val text = when {
-        clauses.isEmpty() -> stringResource(R.string.quotas_summary_server)
-        clauses.size == 1 -> clauses.single()
-        else -> (listOf(pluralStringResource(R.plurals.quotas_summary_attention, clauses.size, clauses.size)) + clauses).joinToString(" · ")
+        all.isEmpty() -> stringResource(R.string.quotas_summary_server)
+        !redOnly -> (listOf(pluralStringResource(R.plurals.quotas_summary_needs_you, all.size, all.size)) + all).joinToString(" · ")
+        all.size == 1 -> all.single()
+        else -> (listOf(pluralStringResource(R.plurals.quotas_summary_attention, all.size, all.size)) + all).joinToString(" · ")
     }
-    val colors = StatusTone.Error.colors()
+    val tone = if (redOnly) StatusTone.Error else StatusTone.Warning
+    val colors = tone.colors()
     val showLabel = stringResource(R.string.quotas_summary_show)
     val clickable = if (summary.allOk) Modifier else Modifier.clickable(onClickLabel = showLabel, role = Role.Button, onClick = onClick)
     Surface(Modifier.fillMaxWidth(), shape = AppShape.Card, color = colors.container, contentColor = colors.onContainer) {
@@ -319,7 +324,7 @@ private fun SummaryStrip(snapshot: AccountsSnapshot, now: Long, onClick: () -> U
             clickable.testTag("quotas-summary").heightIn(min = Size.TouchMin).padding(horizontal = Space.s4, vertical = Space.s2).semantics(mergeDescendants = true) {},
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s3),
         ) {
-            Icon(AppIcons.Error, null, Modifier.size(Size.IconSmall), tint = colors.onContainer)
+            Icon(if (redOnly) AppIcons.Error else AppIcons.Warning, null, Modifier.size(Size.IconSmall), tint = colors.onContainer)
             Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
             if (!summary.allOk) Icon(AppIcons.Chevron, null, Modifier.size(Size.IconSmall), tint = colors.onContainer)
         }

@@ -185,8 +185,10 @@ From `GET /companion/v1/accounts`. The server computes every code with the conso
 translates them (EN and DE). The list is read-only; the detail sheet can act on an account (below).
 
 - **Summary line** (operator rule C1): a red strip only for what the operator must do (a sign-in, an engine
-  without a usable account), naming the engine; a tap scrolls to it. Otherwise one muted line without a
-  container: "Nothing needs you · Claude: pace too hot · 1 account at its limit until 8:10".
+  without a usable account), naming the engine; a tap scrolls to it. A Too hot pace carries an action, so it
+  counts too (D-17): alone it is a warning-tone strip, "1 needs you · Claude: pace too hot"; beside a red item it
+  joins the red strip's count. Tight is not counted. Otherwise one muted line without a container: "Nothing needs
+  you · Claude: near quota · 1 account at its limit until 8:10". The tab badge stays red-only.
 - **One block per engine** in server order (Codex, Claude, Grok, Kimi; switched-off engines are absent).
   The header has the logo, the pool badge (OK, Near quota, Pool near quota, No usable account, N logins
   need attention, N logins not checked: only resting accounts whose access token expired), the pace as plain words (Room to spare, On course, Tight, Too hot, Usage
