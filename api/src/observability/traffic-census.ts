@@ -14,7 +14,14 @@ import diagnosticsChannel from 'node:diagnostics_channel';
  * - WebSocket frames in and out by channel and frame type;
  * - internal timer ticks by name (owner deadlines and the few raw intervals);
  * - SQL statements and transactions, attributed to the request, frame or timer
- *   whose async context issued them.
+ *   whose async context issued them;
+ * - fleet MCP tool calls by tool name and engine, fleet Skill reads by slug and
+ *   engine, and typed errors by code (fleet guidance proposal, M0).
+ *
+ * The MCP counts see `/mcp` only. `cxx-agent` tools (`agent_*`,
+ * `resource_claim_*`, `advisor_*` …) reach the API as ordinary HTTP routes and
+ * are counted there by route pattern. Skill reads from disk (native Claude, Grok
+ * and Kimi Skills) never reach the server and are not counted.
  *
  * Nothing is written to the database. Each interval ends in one structured log
  * line, and `GET /admin/traffic` reads the running and the last full interval.
@@ -55,6 +62,14 @@ export interface CensusSnapshot {
   http: CensusEntry[];
   ws: CensusEntry[];
   timers: CensusEntry[];
+  mcp: {
+    /** `<tool> | <engine>` for every `tools/call` of a tool this server serves. */
+    tools: CensusEntry[];
+    /** `<slug> | <engine>` for `resources/read skill://<slug>…` and `skill_retrieve`. */
+    skill_reads: CensusEntry[];
+  };
+  /** `mcp <code>` for a failed tool call, `http <code>` for a typed HTTP error. */
+  errors: CensusEntry[];
   db: {
     total: DbCounts;
     by_source: Array<{ source: string } & DbCounts>;
@@ -74,6 +89,9 @@ function sorted(map: Map<string, number>, limit?: number): CensusEntry[] {
   entries.sort((a, b) => b.count - a.count || a.key.localeCompare(b.key));
   return limit === undefined ? entries : entries.slice(0, limit);
 }
+
+/** Error codes are identifiers such as `claim_connection_required`; anything else is counted as `other`. */
+const ERROR_CODE = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
 
 const UUID_LIKE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ID_LIKE = /^(?:\d+|[0-9a-f]{16,})$/i;
@@ -166,6 +184,9 @@ export class TrafficCensus {
   #http = new Map<string, number>();
   #ws = new Map<string, number>();
   #timers = new Map<string, number>();
+  #mcpTools = new Map<string, number>();
+  #skillReads = new Map<string, number>();
+  #errors = new Map<string, number>();
   #statements = new Map<string, number>();
   #db = new Map<string, DbCounts>();
   #total = emptyDb();
@@ -231,6 +252,21 @@ export class TrafficCensus {
     return this.run('timer', `timer ${name}`, run);
   }
 
+  /** One `tools/call` of a served tool. Callers pass registered names only: the table caps at 400 keys. */
+  mcpTool(tool: string, engine: string | null): void {
+    bump(this.#mcpTools, `${tool} | ${engine ?? 'unknown'}`);
+  }
+
+  /** One read of a fleet Skill's manifest or support file. */
+  skillRead(slug: string, engine: string | null): void {
+    bump(this.#skillReads, `${slug} | ${engine ?? 'unknown'}`);
+  }
+
+  /** One typed error; `origin` is `mcp` or `http`. */
+  error(origin: 'mcp' | 'http', code: string): void {
+    bump(this.#errors, `${origin} ${ERROR_CODE.test(code) ? code : 'other'}`);
+  }
+
   statement(sql: string): void {
     const { verb, table, kind } = classifyStatement(sql);
     const source = this.current();
@@ -263,6 +299,8 @@ export class TrafficCensus {
       http: sorted(this.#http, limit),
       ws: sorted(this.#ws, limit),
       timers: sorted(this.#timers, limit),
+      mcp: { tools: sorted(this.#mcpTools, limit), skill_reads: sorted(this.#skillReads, limit) },
+      errors: sorted(this.#errors, limit),
       db: {
         total: { ...this.#total },
         by_source: limit === undefined ? bySource : bySource.slice(0, limit),
@@ -279,6 +317,9 @@ export class TrafficCensus {
     this.#http = new Map();
     this.#ws = new Map();
     this.#timers = new Map();
+    this.#mcpTools = new Map();
+    this.#skillReads = new Map();
+    this.#errors = new Map();
     this.#statements = new Map();
     this.#db = new Map();
     this.#total = emptyDb();
@@ -297,6 +338,8 @@ export function trimCensus(snapshot: CensusSnapshot, limit: number): CensusSnaps
     http: snapshot.http.slice(0, limit),
     ws: snapshot.ws.slice(0, limit),
     timers: snapshot.timers.slice(0, limit),
+    mcp: { tools: snapshot.mcp.tools.slice(0, limit), skill_reads: snapshot.mcp.skill_reads.slice(0, limit) },
+    errors: snapshot.errors.slice(0, limit),
     db: {
       total: snapshot.db.total,
       by_source: snapshot.db.by_source.slice(0, limit),

@@ -311,8 +311,9 @@ Prefer `bin/install.sh` to generate `.env`. If you edit manually instead:
      read by the SDK itself. See `docs/wrapper-v2-architecture.md`.
    - Traffic census: `TRAFFIC_CENSUS_INTERVAL_SECONDS` (default 900, `0`
      turns it off) writes one `traffic census` log line per interval with the
-     requests by route and client kind, WebSocket frames, timer ticks and SQL
-     statements by the work that issued them; `GET /admin/traffic` reads the
+     requests by route and client kind, WebSocket frames, timer ticks, SQL
+     statements by the work that issued them, fleet MCP tool calls, Skill reads
+     and typed errors by code; `GET /admin/traffic` reads the
      running and the last interval. In memory only. To rank idle traffic, read
      a weekday's lines with `docker compose logs api | grep 'traffic census'`.
      See `docs/interface-api.md` → *Traffic census*.

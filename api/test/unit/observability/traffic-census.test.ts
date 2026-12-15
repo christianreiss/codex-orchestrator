@@ -144,6 +144,33 @@ describe('TrafficCensus', () => {
   });
 });
 
+describe('fleet guidance counts (proposal M0)', () => {
+  it('counts MCP tools, Skill reads and typed errors, and rotates and trims them with the rest', () => {
+    const census = new TrafficCensus();
+    census.mcpTool('git_list', 'claude');
+    census.mcpTool('git_list', 'claude');
+    census.mcpTool('git_list', null);
+    census.skillRead('fleet-reflect', 'codex');
+    census.error('mcp', 'claim_connection_required');
+    census.error('http', 'FST_ERR_CTP_INVALID_MEDIA_TYPE');
+    census.error('http', 'not a code; drop table');
+    const snapshot = census.snapshot();
+    expect(snapshot.mcp.tools).toEqual([{ key: 'git_list | claude', count: 2 }, { key: 'git_list | unknown', count: 1 }]);
+    expect(snapshot.mcp.skill_reads).toEqual([{ key: 'fleet-reflect | codex', count: 1 }]);
+    expect(snapshot.errors.map((entry) => entry.key).sort()).toEqual(['http FST_ERR_CTP_INVALID_MEDIA_TYPE', 'http other', 'mcp claim_connection_required']);
+    const done = census.rotate();
+    expect(done.mcp.tools).toHaveLength(2);
+    expect(census.snapshot().mcp).toEqual({ tools: [], skill_reads: [] });
+    expect(census.snapshot().errors).toEqual([]);
+    for (let i = 0; i < 60; i++) census.mcpTool(`tool_${i}`, 'codex');
+    const lines: Array<Record<string, unknown>> = [];
+    const stop = startTrafficCensus({ info: (object) => { lines.push(object); } }, 900, census);
+    stop();
+    expect((lines[0]!.census as { mcp: { tools: unknown[] } }).mcp.tools).toHaveLength(40);
+    expect(census.last()?.mcp.tools).toHaveLength(60);
+  });
+});
+
 describe('traffic census plugin', () => {
   it('counts requests by route pattern and client kind, and bills the handler SQL after body parsing', async () => {
     const census = new TrafficCensus();

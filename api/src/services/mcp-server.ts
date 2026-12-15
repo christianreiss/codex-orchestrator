@@ -6,6 +6,7 @@ import type { Host } from '../db/schema.js';
 import { callerError, type CallTrace, type Capability, type McpToolsRegistry } from './mcp-tools.js';
 import type { McpResourcesService } from './mcp-resources.js';
 import { ENGINE_CODEX, type Engine } from '../util/engine.js';
+import { trafficCensus, type TrafficCensus } from '../observability/traffic-census.js';
 
 /**
  * Served in every `initialize` response, so it is the one policy channel with
@@ -53,6 +54,8 @@ export class McpServer {
   constructor(
     private readonly tools: McpToolsRegistry,
     private readonly resources: McpResourcesService,
+    /** Counts tool calls, Skill reads and typed errors (fleet guidance proposal, M0). */
+    private readonly census: TrafficCensus = trafficCensus,
   ) {}
 
   async handlePayload(rawBody: unknown, ctx: DispatchContext): Promise<JsonRpcResponse | JsonRpcResponse[] | null> {
@@ -146,6 +149,14 @@ export class McpServer {
             break;
           }
           const result = await this.tools.dispatch(name, args, ctx.host, capability, ctx.engine ?? null, ctx.trace);
+          const tool = name.trim();
+          this.census.mcpTool(tool, ctx.engine ?? null);
+          if (isToolError(result)) this.census.error('mcp', toolErrorCode(result));
+          else {
+            const slug = tool === 'skill_retrieve' ? validSlug(stringArg(args, 'slug'))
+              : tool === 'resource_read' ? skillSlugFromUri(stringArg(args, 'uri')) : null;
+            if (slug) this.census.skillRead(slug, ctx.engine ?? null);
+          }
           response = okResponse(id, result);
           break;
         }
@@ -167,6 +178,8 @@ export class McpServer {
             break;
           }
           response = okResponse(id, await this.resources.read(uri, ctx.host, ctx.engine ?? ENGINE_CODEX));
+          const slug = skillSlugFromUri(uri);
+          if (slug) this.census.skillRead(slug, ctx.engine ?? null);
           break;
         }
         case 'resources/create': {
@@ -212,11 +225,45 @@ export class McpServer {
           break;
       }
     } catch (err) {
-      response = errorResponse(id, -32603, 'Internal error', callerError(err, { method, hostId: ctx.host.id }, ctx.trace).message);
+      const error = callerError(err, { method, hostId: ctx.host.id }, ctx.trace);
+      this.census.error('mcp', typeof error['code'] === 'string' ? error['code'] : 'server_error');
+      response = errorResponse(id, -32603, 'Internal error', error['message']);
     }
 
     if (isNotification) return null;
     return response;
+  }
+}
+
+function isToolError(result: unknown): boolean {
+  return typeof result === 'object' && result !== null && (result as { isError?: unknown }).isError === true;
+}
+
+/** The code of a failed tool call: the thrown error's, or what the dispatcher refused. */
+function toolErrorCode(result: unknown): string {
+  const code = (result as { structuredContent?: { error?: { code?: unknown } } }).structuredContent?.error?.code;
+  if (typeof code === 'string') return code;
+  const text = (result as { content?: Array<{ text?: unknown }> }).content?.[0]?.text;
+  return typeof text === 'string' && text.startsWith('Invalid params') ? 'invalid_params' : 'tool_error';
+}
+
+function stringArg(args: unknown, key: string): string | null {
+  const value = typeof args === 'object' && args !== null ? (args as Record<string, unknown>)[key] : undefined;
+  return typeof value === 'string' ? value.trim() : null;
+}
+
+/** A slug-shaped key, or null: the census table caps at 400 keys. */
+function validSlug(slug: string | null): string | null {
+  return slug !== null && /^[a-z0-9][a-z0-9._-]{0,63}$/i.test(slug) ? slug : null;
+}
+
+/** `skill://<slug>` or `skill://<slug>/<path>` → slug; anything else → null. */
+function skillSlugFromUri(uri: string | null): string | null {
+  if (!uri?.startsWith('skill://')) return null;
+  try {
+    return validSlug(decodeURIComponent(uri.slice('skill://'.length).split('/')[0] ?? ''));
+  } catch {
+    return null;
   }
 }
 

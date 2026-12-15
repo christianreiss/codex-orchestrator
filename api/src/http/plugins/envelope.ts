@@ -4,6 +4,7 @@ import { ZodError } from 'zod';
 import { ApiError, ValidationError } from '../errors.js';
 import { selectFormatter } from '../envelope/select.js';
 import { isOkResult } from '../reply.js';
+import { trafficCensus } from '../../observability/traffic-census.js';
 
 /**
  * Two responsibilities:
@@ -57,6 +58,7 @@ export const envelopePlugin = fp(
 
     app.setErrorHandler((err: unknown, request: FastifyRequest, reply: FastifyReply) => {
       const apiErr = toApiError(err);
+      trafficCensus.error('http', apiErr.code);
       if (apiErr.status >= 500) {
         request.log.error({ err }, apiErr.message);
       } else {
