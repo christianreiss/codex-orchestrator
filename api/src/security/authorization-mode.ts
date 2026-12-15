@@ -16,12 +16,15 @@
  *
  * So enforcement has two modes:
  *
- * - `compatible` reproduces the pre-matrix behavior exactly. `owner` and
- *   `admin` keep everything; every other role is refused exactly the 33 routes
- *   the old gates covered and admitted to the other 181. Upgrading into this
- *   mode is a behavioral no-op, which is a claim
+ * - `compatible` reproduces the pre-matrix behavior for every route that
+ *   existed then ({@link PRE_MATRIX_ROUTES}). `owner` and `admin` keep
+ *   everything; every other role is refused exactly the 33 routes the old
+ *   gates covered and admitted to the other 181. Upgrading into this mode was
+ *   a behavioral no-op, which is a claim
  *   `test/integration/security/authorization-compatibility.test.ts` proves
- *   route by route rather than asserts.
+ *   route by route rather than asserts. A route added after the matrix had no
+ *   pre-matrix caller to keep, so it is enforced by its capability in both
+ *   modes, like any new surface.
  * - `strict` applies the matrix.
  *
  * Migration `0022` picks the mode per installation: an existing one (the user
@@ -38,6 +41,7 @@
 import { ROLE_ADMIN, ROLE_OWNER } from '../services/admin-auth.js';
 import { CAPABILITIES, capabilitiesForRole, type Capability } from './capabilities.js';
 import { ROUTE_CAPABILITIES } from './route-capabilities.js';
+import { PRE_MATRIX_ROUTES } from './pre-matrix-routes.js';
 
 /** `versions` row holding the mode. */
 export const AUTHORIZATION_MODE_FLAG = 'authorization_mode';
@@ -114,10 +118,10 @@ export const LEGACY_OWNER_ADMIN_ROUTES: ReadonlySet<string> = new Set([
  *
  * - `agent_portal.reveal_transcript` guards the session timelines, which carry
  *   the message bodies agents and operators exchanged. The routes are new, so
- *   there is no prior workflow to keep; and because `LEGACY_OWNER_ADMIN_ROUTES`
- *   is pinned to the gates as they stood at `13b4093f`, a route added after it
- *   is open to every role under `compatible` unless it is named here. Left out,
- *   this mode would hand a `viewer` every conversation the fleet has had.
+ *   there is no prior workflow to keep. It was named here while `compatible`
+ *   still opened every route added after the matrix; {@link predatesMatrix}
+ *   now enforces those anyway, and the entry stays so that no route carrying
+ *   the capability is ever relaxed.
  * - `agent_portal.manage` is the same trap seen from the other side. Every
  *   route carrying it happened to sit in the legacy set, which is the only
  *   reason `compatible` did not reach it; adding one route outside that set --
@@ -161,6 +165,15 @@ export function isAlwaysEnforced(capability: Capability): boolean {
 }
 
 /**
+ * Whether `compatible` has a pre-matrix answer to reproduce for `routeKey`.
+ * Only a route that existed before the matrix does; every later route is
+ * enforced by its capability under both modes.
+ */
+export function predatesMatrix(routeKey: string): boolean {
+  return PRE_MATRIX_ROUTES.has(routeKey);
+}
+
+/**
  * Whether the pre-matrix installation would have admitted `role` to `routeKey`.
  *
  * The whole of `compatible`, in four lines, because that is genuinely all the
@@ -174,7 +187,8 @@ export function legacyAllows(role: string, routeKey: string): boolean {
 
 /**
  * The capabilities `compatible` leaves reachable for a role the matrix would
- * refuse: every capability with at least one route the old gates did not cover.
+ * refuse: every capability with at least one pre-matrix route the old gates
+ * did not cover.
  *
  * A capability whose routes are *all* in the legacy set — `secrets.manage`,
  * `memory.write`, `agent_portal.manage` — is genuinely unreachable, so it is
@@ -193,6 +207,8 @@ const COMPATIBLE_CAPABILITIES: readonly Capability[] = (() => {
     // where that route has been closed since the day it was set up.
     if (guard.kind === 'capability-after-bootstrap') continue;
     if (LEGACY_OWNER_ADMIN_ROUTES.has(key)) continue;
+    // A newer route is enforced by its capability, so it opens nothing here.
+    if (!predatesMatrix(key)) continue;
     reachable.add(guard.capability);
   }
   for (const capability of ALWAYS_ENFORCED) reachable.delete(capability);

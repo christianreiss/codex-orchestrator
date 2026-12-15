@@ -27,6 +27,7 @@ import {
   DEFAULT_AUTHORIZATION_MODE,
   isAlwaysEnforced,
   legacyAllows,
+  predatesMatrix,
   LEGACY_OWNER_ADMIN_ROUTES,
   type AuthorizationMode,
 } from '../../security/authorization-mode.js';
@@ -149,11 +150,17 @@ export function makeCapabilitiesPlugin(options: CapabilitiesPluginOptions = {}) 
           });
         };
 
-        // Two things force the matrix regardless of posture: a capability that
-        // compatibility never relaxes, and a check with no route key — which
-        // has no pre-matrix answer to reproduce. Both leave `route` unused
-        // below, so the narrowing here is the invariant, not a convenience.
-        if (route === null || isAlwaysEnforced(capability) || (await currentMode()) === 'strict') {
+        // Three things force the matrix regardless of posture: a capability
+        // that compatibility never relaxes, a check with no route key, and a
+        // route added after the matrix. The last two have no pre-matrix answer
+        // to reproduce. All leave `route` unused below, so the narrowing here
+        // is the invariant, not a convenience.
+        if (
+          route === null ||
+          isAlwaysEnforced(capability) ||
+          !predatesMatrix(route) ||
+          (await currentMode()) === 'strict'
+        ) {
           if (!holdsCapability) refuse();
           req.grantedCapability = capability;
           return;

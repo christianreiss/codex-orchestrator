@@ -25,8 +25,10 @@ import { fileURLToPath } from 'node:url';
 import { sourceFiles, stripComments } from '../routes/registered-routes.js';
 import { VALID_ACCESS_LEVELS } from '../../../src/services/admin-auth.js';
 import { roleHasCapability, type Capability } from '../../../src/security/capabilities.js';
-import { guardForRoute } from '../../../src/security/route-capabilities.js';
+import { guardForRoute, ROUTE_CAPABILITIES } from '../../../src/security/route-capabilities.js';
+import { createHash } from 'node:crypto';
 import { LEGACY_OWNER_ADMIN_ROUTES } from '../../../src/security/authorization-mode.js';
+import { PRE_MATRIX_ROUTES } from '../../../src/security/pre-matrix-routes.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const API_SRC = resolve(HERE, '../../../src');
@@ -95,6 +97,22 @@ describe('the compatibility oracle', () => {
     expect([...LEGACY_OWNER_ADMIN_ROUTES].sort()).toEqual(
       PREVIOUSLY_OWNER_ADMIN_ONLY.map(([method, url]) => `${method} ${url}`).sort(),
     );
+  });
+});
+
+describe('the routes compatibility keeps', () => {
+  it('stay exactly the pre-matrix routes that still exist', () => {
+    // `compatible` opens these to every role it opened them to before the
+    // matrix; every other route is held to the matrix. Adding one here opens it
+    // on every `compatible` installation, so the list is pinned by count and
+    // digest: the routes at `bb1fe4ddc` (225) minus the 41 removed since.
+    const keys = [...PRE_MATRIX_ROUTES].sort();
+    expect(keys).toHaveLength(184);
+    expect(createHash('sha256').update(keys.join('\n')).digest('hex')).toBe(
+      '03e74b6d57bb804c402b78ea364b07fc8e54e40226e530fb8538ab56216d0e19',
+    );
+    expect(keys.filter((key) => !(key in ROUTE_CAPABILITIES)), 'a pinned route that no longer exists').toEqual([]);
+    expect([...LEGACY_OWNER_ADMIN_ROUTES].filter((key) => !PRE_MATRIX_ROUTES.has(key))).toEqual([]);
   });
 });
 

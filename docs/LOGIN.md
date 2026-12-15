@@ -95,15 +95,29 @@ Setup bootstrap uses `GET /admin/setup/status` (public only while there are no u
 - **Enforcement has a mode, and the matrix above describes `strict`.** An
   installation that already had users when migration `0022` ran is in
   `compatible`, which reproduces the rules it had before the capability layer
-  existed: `owner` and `admin` may do everything, and every other role is
-  refused exactly the 33 routes the six old hand-written gates covered — no
-  more. Upgrading is therefore a behavioral no-op; a fresh install gets
-  `strict` and is default-deny from first boot. `GET`/`POST
-  /admin/authorization` read and change it, and `GET` also returns what
-  `strict` would have refused on this fleet's own traffic. `security.manage_authorization` is
-  enforced under both modes. See `api/src/security/authorization-mode.ts`
-  and the route-by-route proof in
+  existed for every route that existed then (`PRE_MATRIX_ROUTES`, the 184 of
+  the original 225 that remain): `owner` and `admin` may do everything, and
+  every other role is refused exactly the routes the six old hand-written
+  gates covered — no more. A route added after the capability layer had no
+  earlier caller to keep, so it is enforced by its capability in both modes,
+  like any new surface. Upgrading into `compatible` was therefore a behavioral
+  no-op for the routes of its time; a fresh install gets `strict` and is
+  default-deny from first boot. `GET`/`POST /admin/authorization` read and
+  change the mode, and `GET` also returns what `strict` would have refused on
+  this fleet's own traffic. `security.manage_authorization` is enforced under
+  both modes. See `api/src/security/authorization-mode.ts`,
+  `api/src/security/pre-matrix-routes.ts` and the route-by-route proof in
   `api/test/integration/security/authorization-compatibility.test.ts`.
+- **1.0.0 closed the newer routes on `compatible` installations.** Before it,
+  `compatible` opened every route added after the capability layer to every
+  role, unless its capability was always enforced: external clients, provider
+  keys, engine removal, System Spawn, the account pool, transfers, feedback,
+  the Git Director and more. A `viewer`, `user`, `trusted_user` or
+  `fleet_operator` who used one of those now gets 403
+  `admin_role_required`. Before the upgrade, the would-deny records under
+  `GET /admin/authorization` (*Settings → Agents → Role checks*) list each
+  role, capability and route that was used that way; give those accounts the
+  role they need.
 - Five reads carry their own capability instead of the domain's `.read`,
   because each returns bearer material or private content:
   - `GET /admin/agent-portal/users/{id}/link` → `agent_portal.reveal_link`. The
