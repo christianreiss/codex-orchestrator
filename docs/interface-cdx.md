@@ -2878,13 +2878,14 @@ server-internal host is never a target.
   and the deadlines before and after (`admin.host.insecure_enable`,
   `admin.host.insecure_revoke`).
 
-A fresh daemon heartbeat renews an already-open window to at least now plus
-the stored host duration only for accepted, reported active execution or a
-retained native conversation within its idle/question timeout. Queue entries,
-unknown transcripts, stale generations and an idle daemon do not renew it.
-Heartbeat renewal does not reset session activity or its timeout. Once the
-last session ends, the remaining window expires normally. Manual Disable
-fences renewal until an explicit enable/approval; accepted work may finish.
+A daemon heartbeat never renews an open window. What slides an open window
+is the host's own traffic, admitted through the insecure-window check, which
+moves it to at least now plus the stored host duration. Work the daemon
+accepted while the window was open may finish after it closes, and a
+retained native conversation keeps its idle/question timeout, but neither
+starts a new turn once the window is closed (`daemon_insecure_window_closed`).
+Manual Disable stops the sliding until an explicit enable/approval; accepted
+work may finish.
 Natural fleet-window expiry preserves a later renewed host grant; explicit
 fleet closure removes it. No automatic provider session or credential sync is
 kept alive merely because the daemon is online.
