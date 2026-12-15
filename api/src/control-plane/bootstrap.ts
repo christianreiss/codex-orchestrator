@@ -2,6 +2,7 @@ import { OPEN_HOST_TRANSPORT } from '../services/host-pruning.js';
 import { startWatchdogProgress } from './progress.js';
 import { publishOwnerStateChanges } from '../ws/publisher.js';
 import { trackBoardOwnership } from './state/board-ownership.js';
+import { trackPlans } from '../services/plans/presence.js';
 import type { Pool, PoolConnection } from 'mysql2/promise';
 import { drizzle } from 'drizzle-orm/mysql2';
 import { and, eq, inArray, isNull, isNotNull } from 'drizzle-orm';
@@ -190,9 +191,11 @@ export async function createOwnedControlPlane(options: {
     });
     bindOwnerRuntime(options.handle, runtime);
     let stopBoard = () => {},
+      stopPlans = () => {},
       stopStateEvents = () => {};
     stopState = () => {
       stopBoard();
+      stopPlans();
       stopStateEvents();
       stopHostActivity(runtime);
       stopSessionActivity(runtime);
@@ -207,6 +210,7 @@ export async function createOwnedControlPlane(options: {
     trackSessionActivity(runtime, (error) => ownership.lose(error));
     startWatchdogProgress(runtime);
     stopBoard = trackBoardOwnership(runtime);
+    stopPlans = trackPlans(runtime);
     stopStateEvents = publishOwnerStateChanges(runtime);
     lap('owner start');
     return {
@@ -225,6 +229,7 @@ export async function createOwnedControlPlane(options: {
       reconciledProviderTasks: hydrated.reconciledProviderTasks,
       async close() {
         stopBoard();
+        stopPlans();
         stopStateEvents();
         // An orderly disconnect has an observed time. A lost owner leaves its markers for hydration.
         if (ownership.status() === 'ready') presence.close();

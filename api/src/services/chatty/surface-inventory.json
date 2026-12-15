@@ -372,7 +372,22 @@
       "POST /admin/accounts/scopes/switch",
       "POST /admin/accounts/:id/drain",
       "DELETE /admin/accounts/:id/drain",
-      "POST /admin/quota-stops/:id/dismiss"
+      "POST /admin/quota-stops/:id/dismiss",
+      "GET /admin/plans/state",
+      "PUT /admin/plans/state",
+      "GET /admin/plans",
+      "GET /admin/plans/:id",
+      "GET /admin/plans/:id/journal",
+      "GET /admin/plans/:id/checks",
+      "GET /admin/plans/:id/revisions/:rev",
+      "POST /admin/plans/:id/steps/:step/review",
+      "POST /admin/plans/:id/steps/:step/decline",
+      "POST /admin/plans/:id/complaints",
+      "POST /admin/plans/:id/decisions/:key/override",
+      "POST /admin/plans/:id/coordinator",
+      "POST /admin/plans/:id/cancel",
+      "POST /admin/plans/:id/force-close",
+      "POST /admin/plans/:id/archive"
     ]
   },
   "excluded": {

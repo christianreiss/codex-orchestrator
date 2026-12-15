@@ -1,4 +1,6 @@
 import { visibleHost } from '../internal-hosts.js';
+import { hostPresenceViews } from '../host-presence.js';
+import { hostEnginesList } from '../host-engine-policy.js';
 import { z } from 'zod';
 import { RESERVE_MAX_PERCENT } from '../account-selection.js';
 import { forgetEnginePace } from '../quota-pace/cache.js';
@@ -158,23 +160,77 @@ function mergeSettings(
   }
   return merged;
 }
+export const HOSTS_SEARCH_DEFAULT_LIMIT = 25;
+export const HOSTS_SEARCH_MAX_LIMIT = 100;
+
+/**
+ * The coordinator hands the model at most 16000 characters of a tool result and
+ * replaces anything larger by a cut-off excerpt. A full host row is about 1.5
+ * KiB, so a page is trimmed to this budget instead; `next_offset` then points
+ * at the first host that did not fit and the note says so.
+ */
+const HOSTS_SEARCH_BUDGET = 14000;
+
+/**
+ * Filters, sorts, pages and annotates host rows. Pure so the filters, the
+ * paging and the truncation note are testable without a database.
+ */
+export function searchHosts<T extends { id: number; fqdn: string; engines: string; secure: number }>(
+  all: readonly T[],
+  presenceOf: (row: T) => 'online' | 'offline',
+  args: { engine?: string; online?: boolean; secure?: boolean; limit: number; offset: number },
+  budget = HOSTS_SEARCH_BUDGET,
+): Record<string, unknown> {
+  const matches = all
+    .filter((row) => !args.engine || (hostEnginesList(row.engines) as string[]).includes(args.engine))
+    .filter((row) => args.secure === undefined || (row.secure === 1) === args.secure)
+    .filter((row) => args.online === undefined || (presenceOf(row) === 'online') === args.online)
+    .sort((x, y) => x.fqdn.localeCompare(y.fqdn) || x.id - y.id);
+  const total = matches.length;
+  const rows = matches
+    .slice(args.offset, args.offset + args.limit)
+    .map((row) => ({ ...hostListRow(row), presence: presenceOf(row) }));
+  // Keep the whole result under the budget, always at least one row.
+  let size = JSON.stringify(modelSafe(rows)).length + 600;
+  let trimmed = false;
+  while (rows.length > 1 && size > budget) {
+    const dropped = rows.pop()!;
+    size -= JSON.stringify(modelSafe(dropped)).length + 1;
+    trimmed = true;
+  }
+  const end = args.offset + rows.length;
+  const nextOffset = end < total ? end : null;
+  const note =
+    nextOffset !== null
+      ? `INCOMPLETE: showing ${rows.length} of ${total} matching hosts (offsets ${args.offset}-${end - 1}${trimmed ? ', shortened to fit the result size' : ''}). ${total - end} more are not shown. Call hosts_search again with offset=${nextOffset} to continue; do not state a list as complete from this page alone.`
+      : rows.length === 0 && total > 0
+        ? `No hosts at offset ${args.offset}: there are only ${total} matching hosts.`
+        : `COMPLETE: all ${total} matching hosts are listed.`;
+  return { total, offset: args.offset, limit: args.limit, returned: rows.length, next_offset: nextOffset, note, hosts: rows };
+}
 /** Each entry invokes a named domain operation; no arbitrary HTTP, SQL or code. */
 export function administrationTools(): ChattyTool[] {
   const tools: ChattyTool[] = [
     define(
       'hosts_search',
-      'Find registered hosts by FQDN. Resolve exact IDs before changes.',
+      'List registered hosts, optionally filtered, with paging. Filters (all optional, combined with AND): query (substring of the FQDN), engine (hosts with that engine assigned), online (true = connected now, false = offline), secure (true = secure hosts, false = insecure hosts). Rows carry a presence field (online/offline). The result states total (all matches; use limit 1 for a bare count), offset, limit, returned and next_offset (null when everything was returned). A page may hold fewer rows than limit; when next_offset is set the list is incomplete, so call again with offset=next_offset before answering a "which hosts" question. Resolve exact IDs before changes.',
       'hosts.read',
-      { query },
-      async (c, a) =>
-        modelSafe(
-          await c.db
-            .select()
-            .from(hosts)
-            .where(and(like(hosts.fqdn, `%${a.query}%`), visibleHost))
-            .limit(50)
-            .then((rows) => rows.map(hostListRow)),
-        ),
+      {
+        query,
+        engine: engineSchema.optional(),
+        online: z.boolean().optional(),
+        secure: z.boolean().optional(),
+        limit: z.number().int().min(1).max(HOSTS_SEARCH_MAX_LIMIT).default(HOSTS_SEARCH_DEFAULT_LIMIT),
+        offset: z.number().int().min(0).default(0),
+      },
+      async (c, a) => {
+        const rows = await c.db
+          .select()
+          .from(hosts)
+          .where(and(a.query ? like(hosts.fqdn, `%${a.query}%`) : undefined, visibleHost));
+        const presence = await hostPresenceViews(c.db, rows);
+        return modelSafe(searchHosts(rows, (row) => presence.get(row.id)?.presence ?? 'offline', a));
+      },
     ),
     define(
       'host_read',

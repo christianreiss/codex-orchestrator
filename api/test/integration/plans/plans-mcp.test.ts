@@ -43,6 +43,7 @@ interface Client {
   native: string;
   username: string;
   generation: number;
+  connection: { detach(): void; instance: string };
 }
 
 const PLAN_TOOLS = [
@@ -73,9 +74,9 @@ describe.skipIf(!config)('plan tools over /mcp with native principals (MySQL)', 
       resumed: Boolean(previous), requestedAddress: previous ? `agent:${previous.address}` : undefined, expectedBindingGeneration: previous?.generation,
       adapterProtocol: 'plans-test-v1', adapterCapabilities: { execution_contract_version: 2 },
     });
-    await connectNative(plane, session);
+    const connection = await connectNative(plane, session);
     const address = out.address as { id: string; binding_generation: number };
-    return { engine, host, apiKey, session, token, address: address.id, native, username, generation: address.binding_generation };
+    return { engine, host, apiKey, session, token, address: address.id, native, username, generation: address.binding_generation, connection };
   }
 
   async function rpc(client: Client, method: string, params: Result = {}, native = true) {
@@ -164,6 +165,8 @@ describe.skipIf(!config)('plan tools over /mcp with native principals (MySQL)', 
       const [addresses] = await pool.query<mysql.RowDataPacket[]>('SELECT id FROM agent_bus_addresses WHERE host_id IN (?)', [ids]);
       const principals = addresses.map((row) => `agent:${row.id as string}`);
       if (principals.length) await pool.query('DELETE FROM control_plane_command_receipts WHERE principal IN (?)', [principals]);
+      await pool.query('DELETE FROM agent_schedule_runs WHERE schedule_id IN (SELECT id FROM agent_schedules WHERE target_address_id IN (SELECT id FROM agent_bus_addresses WHERE host_id IN (?)))', [ids]);
+      await pool.query('DELETE FROM agent_schedules WHERE target_address_id IN (SELECT id FROM agent_bus_addresses WHERE host_id IN (?))', [ids]);
       await pool.query('DELETE FROM agent_name_leases WHERE address_id IN (SELECT id FROM agent_bus_addresses WHERE host_id IN (?))', [ids]);
       await pool.query('DELETE FROM agent_sessions WHERE host_id IN (?)', [ids]);
       await pool.query('DELETE FROM agent_bus_addresses WHERE host_id IN (?)', [ids]);
@@ -195,6 +198,8 @@ describe.skipIf(!config)('plan tools over /mcp with native principals (MySQL)', 
     const codex = clients[0]!;
     const out = await refused(codex, 'plan_create', createArgs(`${prefix}-anon`), 'plan_identity_required', false);
     expect(out.next_step).toMatch(/cxx/);
+    // A precondition on an authenticated host call, not an authentication failure (aligned with the board).
+    expect(out.type).toBe('conflict_error');
     expect(await call(codex, 'plan_list', {}, false)).toMatchObject({ items: expect.any(Array) });
     expect(await call(codex, 'plan_next', {}, false)).toMatchObject({ brief: null, plans: [] });
   });
@@ -377,6 +382,53 @@ describe.skipIf(!config)('plan tools over /mcp with native principals (MySQL)', 
     expect(await call(codex, 'plan_journal', { ...journal, dry_run: true })).toMatchObject({ dry_run: true });
     expect(await call(codex, 'plan_journal', journal)).toMatchObject({ replayed: false, journal_seq: 2 });
     expect(await call(codex, 'plan_journal', journal)).toMatchObject({ replayed: true, journal_seq: 2 });
+  });
+  it('stamps a detached coordinator and clears the stamp when its session reattaches', async () => {
+    const fresh = await register(3);
+    clients.push(fresh);
+    const created = await call(fresh, 'plan_create', createArgs(`${prefix}-presence`));
+    const head = () => plane.runtime.state.snapshot().table('plans').get(created.plan_id)!;
+    const until = async (done: () => boolean) => {
+      for (let i = 0; i < 100 && !done(); i++) await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(done()).toBe(true);
+    };
+    await until(() => head().coordinatorDetachedAt === null);
+    fresh.connection.detach();
+    await until(() => typeof head().coordinatorDetachedAt === 'string');
+    expect((await call(fresh, 'plan_next', { plan: created.slug }, false)).plans[0].coordinator_connected).toBe(false);
+    fresh.connection = await connectNative(plane, fresh.session, fresh.connection.instance);
+    await until(() => head().coordinatorDetachedAt === null);
+    expect((await call(fresh, 'plan_next', { plan: created.slug }, false)).plans[0].coordinator_connected).toBe(true);
+    // Drift caused by a tool write (not by presence) is reconciled outside that request's scope.
+    fresh.connection.detach();
+    await until(() => typeof head().coordinatorDetachedAt === 'string');
+    const later = await call(fresh, 'plan_create', createArgs(`${prefix}-presence-2`));
+    const laterHead = () => plane.runtime.state.snapshot().table('plans').get(later.plan_id)!;
+    await until(() => typeof laterHead().coordinatorDetachedAt === 'string');
+  });
+
+  it('auto-records a schedule created over /mcp with the native principal and verifies it when deleted', async () => {
+    const fresh = await register(3);
+    clients.push(fresh);
+    const created = await call(fresh, 'plan_create', createArgs(`${prefix}-auto`));
+    const schedule = await call(fresh, 'schedule_create', {
+      name: `${prefix} wake`, target: `agent:${fresh.address}`, prompt: 'Continue the plan.', kind: 'once',
+      at: new Date(Date.now() + 3600_000).toISOString(),
+    });
+    const id = (schedule.schedule ?? schedule).id as string;
+    const ledger = () => plane.runtime.state.snapshot().table('planLedgerEntries').by('planId', created.plan_id);
+    expect(ledger()).toEqual([expect.objectContaining({ kind: 'schedule', origin: 'auto', state: 'active', serverRef: { table: 'agent_schedules', id } })]);
+    expect(ledger()[0]!.createdBy).toMatchObject({ kind: 'agent', id: fresh.address, session_id: fresh.session });
+    // Without the native principal, a host-key call is attributed to nobody.
+    const anonymous = await call(fresh, 'schedule_create', {
+      name: `${prefix} anon`, target: `agent:${fresh.address}`, prompt: 'x', kind: 'once', at: new Date(Date.now() + 3600_000).toISOString(),
+    }, false);
+    expect(ledger()).toHaveLength(1);
+    const version = (schedule.schedule ?? schedule).version as number;
+    await call(fresh, 'schedule_delete', { id, version });
+    expect(ledger()[0]).toMatchObject({ state: 'verified', verification: { method: 'server' } });
+    const anonymousSchedule = anonymous.schedule ?? anonymous;
+    await call(fresh, 'schedule_delete', { id: anonymousSchedule.id, version: anonymousSchedule.version });
   });
 });
 

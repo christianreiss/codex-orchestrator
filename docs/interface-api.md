@@ -8201,3 +8201,148 @@ strictly between compact renewals of the same revision. A business change,
 or a switch to unbounded authority, still needs a full revision. The server
 rechecks authority before sending, and closes on revocation. A client lacking
 the opt-in continues to receive a full delta. See the communicator contract for processing and replay fencing.
+
+## Plans: console routes, auto-ledger and coordinator presence
+
+Plans (card #2) are durable work plans that agents write through the `plan_*` MCP
+tools (see [MCP](MCP.md)). This section covers the operator surface and the
+server-side observers. All admin routes need a session. Capabilities:
+`plans.read` (every role; the decrypted order is narrower, see the detail
+route), `plans.review` (owner, admin, fleet operator, trusted
+user), `plans.manage` (owner, admin). They are enforced in both compatible and
+strict modes, because plans had no pre-matrix caller.
+
+Every write takes `request_id` (`^[A-Za-z0-9._:-]{8,64}$`) and runs as one owner
+command under the principal `admin:<user id>`. A retry with the same id returns
+the stored result with `replayed: true`. The same id with another body is 409
+`command_id_conflict`. Writes answer the compact acknowledgement the tools use:
+`{plan_id, slug, revision, object, object_key?, object_revision, status,
+journal_seq, report_url, replayed}`. Errors keep the plan codes (`plan_not_found`,
+`plan_revision_conflict` with `current`, `plan_transition_invalid` with `from`,
+`to` and `allowed`, `plan_state_invalid`, `plan_decision_asked`, and
+`validation_failed` with `field_errors`). No response carries a token or a token
+hash, and revision snapshots don't either.
+
+- `GET /admin/plans/state` (read): `{enabled, protocol_hosts: {ready, outdated},
+  open_plans}`. `protocol_hosts` counts hosts with a live session, by whether one
+  of them reports `plan_notice_version >= 1`.
+- `PUT /admin/plans/state` (manage): `{enabled: boolean}` sets `plans_enabled`.
+  Off stops new plans (`plans_disabled`); open plans drain.
+- `GET /admin/plans` (read). Query parameters:
+  - `project`: slug or id;
+  - `state`;
+  - `attention=1`: only plans that need the operator;
+  - `archived=1`: include archived plans (they are hidden by default unless
+    `state` is given);
+  - `q`: title or slug substring;
+  - `cursor` and `limit` (at most 100).
+
+  Returns `{enabled, needs_operator, active, items, next_cursor}`. Items are
+  ordered with answerable operator decisions first, then lost coordinators, then
+  by `updated_at`. Each item carries `id, slug, title, state, outcome, revision,
+  project {id, slug}, current_step, steps {accepted, terminal, total},
+  operator_decisions, coordinator, coordinator_connected, needs_operator,
+  coordinator_lost` and the timestamps. `coordinator` is `{address_id, name,
+  host_id, engine, session_id, generation, connected, detached_at, session_ended,
+  takeover_open, token_issued, assignment}` or `null`. `coordinator_lost` means
+  the coordinator's session ended or has been detached for five minutes, and
+  nobody is assigned.
+- `GET /admin/plans/:id` (read; `:id` is the id or the slug). Returns `{enabled,
+  plan, list, brief, base, start, target, coordinator, steps, decisions,
+  complaints, ledger, handoffs, journal_tail, blockers, complete_ready,
+  force_close, report}`.
+  - `base.order` is the decrypted verbatim order only for a holder of
+    `plans.manage` (owner, admin) or for the plan's requester when the
+    requester is a console user (`requester.kind: "admin"` with that user's
+    id). Every other reader gets `order: null` and `order_redacted: true`;
+    `order_sha256` is always present. This holds in both authorization modes.
+    MCP keeps the participant rule (D18).
+  - `steps[]` adds `ready` and `waiting_on`.
+  - `blockers` is the completion gate (`null` once completed).
+  - A completed plan is served from its `final` snapshot.
+- `GET /admin/plans/:id/journal?cursor=&step=&limit=` (read): the cold journal,
+  newest first.
+- `GET /admin/plans/:id/checks?cursor=&step=&limit=` (read): the recorded checks,
+  newest first.
+- `GET /admin/plans/:id/revisions/:rev` (read): a `structural` or `final` snapshot.
+- `POST /admin/plans/:id/steps/:step/review` (review): `{request_id,
+  expected_revision, verdict: accept|reject, evidence}`. The step must be in
+  `review`. Independence is `human`. Rejecting reopens the step, and active review
+  hand-offs end.
+- `POST /admin/plans/:id/steps/:step/decline` (review): `{request_id,
+  expected_revision, reason}`. Any non-terminal step becomes `declined`. Its
+  hand-offs are revoked and its claim token stops working.
+- `POST /admin/plans/:id/complaints` (review): `{request_id, step, text,
+  complaint_key?, mode?: reopen|follow_up, follow_up?: {key, title, goal, …}}`
+  against an accepted or reviewed step.
+- `POST /admin/plans/:id/decisions/:key/override` (review): `{request_id,
+  expected_revision, choice_id?, text}`.
+  - Works on a settled decision (`decided` by an agent, or `answered`). The
+    decision becomes `answered` with source `console`, and the previous outcome
+    moves to `supersedes`.
+  - Every accepted step the decision blocked gets a system complaint "decision
+    changed" and is reopened.
+  - An `asked` decision is 409 `plan_decision_asked`: it settles through its
+    project question.
+- `POST /admin/plans/:id/coordinator` (manage): `{request_id, address_id,
+  reason?}`.
+  - Coordination moves to that agent address at once, without a token, so the
+    previous coordinator token stops working. Every active hand-off is revoked.
+  - The record goes into `coordinator_assignment`.
+  - Only the assigned address may call `plan_coordinate`; others get 409
+    `plan_coordinator_assigned`. Its call issues the token and consumes the
+    assignment.
+- `POST /admin/plans/:id/cancel` (manage): `{request_id, reason}`. The plan becomes
+  `closing` with outcome `canceled`, and no new work starts.
+  - If the ledger is already clear, the plan completes in the same command
+    (`completed: true`).
+  - Otherwise `open_ledger` lists what is left. The coordinator then completes the
+    plan with `plan_complete {outcome: canceled}`, which only the ledger gate
+    blocks, or the operator force-closes it.
+- `POST /admin/plans/:id/force-close` (manage): `{request_id, reason, confirm_slug,
+  outcome?: partial|failed|canceled}`.
+  - `confirm_slug` must equal the plan slug, otherwise 422
+    `plan_confirm_mismatch`.
+  - The plan is archived into its `final` snapshot, and `force_close: {by, reason,
+    leftovers}` lists the ledger entries that were never cleared.
+  - The outcome defaults to `canceled`.
+- `POST /admin/plans/:id/archive` (manage): `{request_id}`. Only a completed plan
+  can be archived. It is then hidden from default lists.
+
+**Identity.** A plan tool write without an agent identity answers 409
+`plan_identity_required`. An authenticated host call without a native principal
+fails a precondition; it is not an authentication failure. This matches the
+board's `board_identity_required`.
+
+**Auto-ledger (D16).**
+- Server-visible resources are recorded in the plan ledger inside the command
+  that creates them: claims, Git Director worktrees and merge requests,
+  watchdogs, agent-created schedules (not a watchdog's own schedule), transfers
+  and slop jobs. The entry has `origin: "auto"` and `server_ref {table, id}`.
+- An entry is recorded only when the acting agent address holds exactly one open
+  plan role. The acting address is the native principal of the call, the command
+  principal (`agent:` or `session:`), or the session the row records as its
+  creator.
+- With two or more roles nothing is recorded, and `plan_next` lists
+  `unrecorded_server_resources`. Transfers and slop jobs record no agent, so they
+  are never listed.
+- The command that ends such a row verifies the entry (`verified`, method
+  `server`): claim released, worktree released, merge request completed, watchdog
+  finished, schedule deleted, transfer expired or deleted, slop job closed.
+- `plan_complete`, cancel and force-close repeat the check for this plan's
+  entries first. That covers rows that ended outside a watched command.
+
+**Coordinator presence.**
+- `plans.coordinator_detached_at` is set while the coordinator's live session has
+  ended or has no proven transport attachment, and is cleared on reattach.
+- Presence starts empty after an owner restart, so coordinators are stamped at
+  boot and cleared as their sessions reconnect.
+- Another address may take over with `plan_coordinate` five minutes after the
+  stamp, or at once when the session ended.
+
+**Events.** Every committed change to a plan table publishes `plan.changed
+{plan_id, revision, state, tables}` once per plan. Changes to a plan's list
+fields (created, state, outcome, archive, title, coordinator, detachment,
+assignment) and the module switch also publish `plans.changed`.
+`control_state.changed` still names the plan tables for owner-state
+invalidation.

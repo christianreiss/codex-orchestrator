@@ -24,7 +24,6 @@ import { ownerRuntimeFor } from '../control-plane/state/runtime.js';
 import type { OwnerStateSnapshot } from '../control-plane/state/store.js';
 import { currentNativePrincipal } from '../control-plane/state/native-principal.js';
 import { ownedNativeSession } from '../control-plane/state/messaging.js';
-import { wsPublisher } from '../ws/publisher.js';
 import {
   parseInput,
   planCheckInput,
@@ -42,9 +41,10 @@ import {
   planReviewInput,
   planStepInput,
   planUpdateInput,
+  PLANS_ENABLED_FLAG,
   type PlanHead,
 } from './plans/contract.js';
-import { commandPayload, runPlanCommand, type PlanCaller, type PlanWork } from './plans/owner.js';
+import { commandPayload, executePlanCommand, runPlanCommand, type PlanCaller, type PlanWork } from './plans/owner.js';
 import { renderPlanBrief, currentStep, type BriefViewer, type PlanRole, type PlanView } from './plans/brief.js';
 import { complaintView, decisionView, findPlan, handoffView, ledgerView, liveView, planSummary, stepView, viewOf } from './plans/store.js';
 import { coordinatorConnected, hostHoldsPlanRole, planRolesFor, plansEnabled } from './plans/module.js';
@@ -56,6 +56,29 @@ import { ledgerCommand } from './plans/ledger.js';
 import { completePlan } from './plans/completion.js';
 import { addressBrief, briefDigest, sessionBriefFields } from './plans/reinject.js';
 import { noticeStepMoved, type PlanNotifier } from './plans/notices.js';
+import { unrecordedServerResources } from './plans/auto-ledger.js';
+import {
+  adminArchive,
+  adminArchiveInput,
+  adminAssignCoordinator,
+  adminAssignInput,
+  adminCancel,
+  adminCancelInput,
+  adminComplaint,
+  adminComplaintInput,
+  adminDecline,
+  adminDeclineInput,
+  adminForceClose,
+  adminForceCloseInput,
+  adminOverride,
+  adminOverrideInput,
+  adminReview,
+  adminReviewInput,
+  type AdminPlanCaller,
+} from './plans/admin.js';
+import { adminJournalQuery, adminListQuery, adminState, consoleOrderVisible, detail, listFilter, listRow, sortRows, type ConsoleOrderViewer } from './plans/console.js';
+import { SettingsService } from './settings.js';
+import { wsPublisher } from '../ws/publisher.js';
 
 /** Who is calling: always a host, and for writes an agent identity. */
 export interface PlanContext {
@@ -137,11 +160,8 @@ export class PlansService {
       dryRun: args.dry_run === true,
       prepare: (work) => run(work, caller, args as never, this.planDeps),
     });
-    if (!result.dry_run && !result.replayed) {
-      wsPublisher.publish('plan.changed', { plan_id: result.plan_id, revision: result.revision, kinds: [kind] });
-      if (kind === 'create' || kind === 'complete') wsPublisher.publish('plans.changed', { plan_id: result.plan_id });
-      if (before) await noticeStepMoved(this.deps.notify, this.snapshot(), before, caller.addressId);
-    }
+    // plan.changed and plans.changed are published by the owner's plan observer (plans/presence.ts) for every writer.
+    if (!result.dry_run && !result.replayed && before) await noticeStepMoved(this.deps.notify, this.snapshot(), before, caller.addressId);
     return result;
   }
 
@@ -288,7 +308,9 @@ export class PlansService {
         coordinator_connected: coordinatorConnected(snapshot, entry.plan),
       });
     }
-    return { brief, plans };
+    // D16: with two or more plan roles, auto-recording is ambiguous; list what is not in any ledger.
+    const unrecorded = caller && !args.plan && entries.length >= 2 ? unrecordedServerResources(snapshot, caller.addressId) : [];
+    return { brief, plans, ...(unrecorded.length ? { unrecorded_server_resources: unrecorded } : {}) };
   }
 
   async get(input: unknown, context: PlanContext) {
@@ -400,6 +422,120 @@ export class PlansService {
       })),
       next_cursor: rows.length > limit ? String(offset + limit) : null,
     };
+  }
+
+  // ── console (admin routes, §4.3) ────────────────────────────────────────
+
+  async adminState() {
+    return adminState(this.snapshot());
+  }
+
+  async setEnabled(enabled: boolean) {
+    await new SettingsService(this.deps.db).setFlag(PLANS_ENABLED_FLAG, enabled, { publish: false });
+    wsPublisher.publish('settings.changed', { kind: 'plans', enabled });
+    wsPublisher.publish('plans.changed', { module: true, enabled });
+    return this.adminState();
+  }
+
+  async adminList(query: unknown) {
+    const args = parseInput(adminListQuery, query);
+    const snapshot = this.snapshot();
+    const now = Date.now();
+    const filter = listFilter(snapshot, args);
+    const heads = (snapshot.table('plans').all() as PlanHead[]).filter(filter);
+    // Sorting never needs cold data: a completed plan has no operator decision and no lost coordinator.
+    const rows = heads.map((plan) => listRow(snapshot, liveView(snapshot, plan), now));
+    const attention = args.attention === '1' || args.attention === 'true';
+    const sorted = sortRows(attention ? rows.filter((row) => row.needs_operator) : rows);
+    const offset = Number(args.cursor ?? 0);
+    const limit = args.limit ?? 50;
+    const page = sorted.slice(offset, offset + limit);
+    // Completed plans keep only their head in RAM; the page's step counts come from their final snapshots.
+    for (const [index, row] of page.entries()) {
+      if (row.state !== 'completed') continue;
+      const head = snapshot.table('plans').get(row.id) as PlanHead;
+      page[index] = listRow(snapshot, await viewOf(this.deps.db, snapshot, head), now);
+    }
+    return {
+      enabled: adminState(snapshot).enabled,
+      needs_operator: rows.filter((row) => row.needs_operator).length,
+      active: rows.filter((row) => row.state === 'active').length,
+      items: page,
+      next_cursor: offset + limit < sorted.length ? String(offset + limit) : null,
+    };
+  }
+
+  private async adminPlan(ref: string) {
+    const snapshot = this.snapshot();
+    const plan = findPlan(snapshot, ref);
+    if (!plan) throw planErrors.notFound();
+    return { snapshot, plan };
+  }
+
+  async adminGet(ref: string, viewer: ConsoleOrderViewer) {
+    const { snapshot, plan } = await this.adminPlan(ref);
+    const view = await viewOf(this.deps.db, snapshot, plan);
+    let order: string | null = null;
+    if (consoleOrderVisible(plan, viewer)) {
+      const [row] = await this.deps.db.select({ orderEnc: plansTable.orderEnc }).from(plansTable).where(eq(plansTable.id, plan.id)).limit(1);
+      order = row ? decrypt(row.orderEnc, this.deps.keyring) : null;
+    }
+    return { enabled: adminState(snapshot).enabled, ...detail(snapshot, view, order) };
+  }
+
+  async adminJournal(ref: string, query: unknown) {
+    const args = parseInput(adminJournalQuery, query);
+    const { plan } = await this.adminPlan(ref);
+    return this.journalPage(plan.id, args.step, args.cursor, args.limit);
+  }
+
+  async adminChecks(ref: string, query: unknown) {
+    const args = parseInput(adminJournalQuery, query);
+    const { snapshot, plan } = await this.adminPlan(ref);
+    return this.checksPage(await viewOf(this.deps.db, snapshot, plan), args.step, args.cursor, args.limit);
+  }
+
+  async adminRevision(ref: string, revision: number) {
+    const { plan } = await this.adminPlan(ref);
+    const [row] = await this.deps.db.select().from(planRevisions).where(and(eq(planRevisions.planId, plan.id), eq(planRevisions.revision, revision))).limit(1);
+    if (!row) throw planErrors.notFound('Revision');
+    return { plan: planSummary(plan), revision: { revision: row.revision, kind: row.kind, at: row.at, actor: row.actor, diff: row.diff, snapshot: JSON.parse(row.snapshot) as unknown } };
+  }
+
+  private async adminWrite<S extends z.ZodType>(kind: string, schema: S, input: unknown, admin: AdminPlanCaller, run: (work: PlanWork, args: z.infer<S>) => Record<string, unknown>) {
+    const args = parseInput(schema, input) as z.infer<S> & { request_id: string };
+    return executePlanCommand(ownerRuntimeFor(this.deps.db), {
+      principal: `admin:${admin.userId}`,
+      requestId: args.request_id,
+      kind: `admin.${kind}`,
+      payload: commandPayload(args as Record<string, unknown>),
+      prepare: (work) => run(work, args),
+    });
+  }
+
+  adminReview(ref: string, step: string, input: unknown, admin: AdminPlanCaller) {
+    return this.adminWrite('review', adminReviewInput, input, admin, (work, args) => adminReview(work, admin, ref, step, args, this.planDeps));
+  }
+  adminDecline(ref: string, step: string, input: unknown, admin: AdminPlanCaller) {
+    return this.adminWrite('decline', adminDeclineInput, input, admin, (work, args) => adminDecline(work, admin, ref, step, args, this.planDeps));
+  }
+  adminComplaint(ref: string, input: unknown, admin: AdminPlanCaller) {
+    return this.adminWrite('complaint', adminComplaintInput, input, admin, (work, args) => adminComplaint(work, admin, ref, args, this.planDeps));
+  }
+  adminOverride(ref: string, decision: string, input: unknown, admin: AdminPlanCaller) {
+    return this.adminWrite('override', adminOverrideInput, input, admin, (work, args) => adminOverride(work, admin, ref, decision, args, this.planDeps));
+  }
+  adminAssign(ref: string, input: unknown, admin: AdminPlanCaller) {
+    return this.adminWrite('coordinator', adminAssignInput, input, admin, (work, args) => adminAssignCoordinator(work, admin, ref, args, this.planDeps));
+  }
+  adminCancel(ref: string, input: unknown, admin: AdminPlanCaller) {
+    return this.adminWrite('cancel', adminCancelInput, input, admin, (work, args) => adminCancel(work, admin, ref, args, this.planDeps));
+  }
+  adminForceClose(ref: string, input: unknown, admin: AdminPlanCaller) {
+    return this.adminWrite('force_close', adminForceCloseInput, input, admin, (work, args) => adminForceClose(work, admin, ref, args, this.planDeps));
+  }
+  adminArchive(ref: string, input: unknown, admin: AdminPlanCaller) {
+    return this.adminWrite('archive', adminArchiveInput, input, admin, (work) => adminArchive(work, admin, ref, this.planDeps));
   }
 
   /**

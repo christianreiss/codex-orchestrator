@@ -370,5 +370,7 @@ export function currentSchemaColumns(): Map<string, Set<string>> {
   if (!/CREATE TABLE IF NOT EXISTS insecure_agent_grants/.test(grants) || grantColumns.length !== 15)
     throw new Error('Migration 0227 insecure agent grants inventory changed; cannot project the bootstrap schema');
   tables.set('insecure_agent_grants', new Set(grantColumns));
+  // Migration 0213 adds the operator coordinator assignment (card #2, P5).
+  tables.get('plans')!.add('coordinator_assignment');
   return tables;
 }

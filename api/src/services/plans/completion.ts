@@ -5,6 +5,7 @@ import { isTerminal } from './steps.js';
 import { openLedger } from './ledger.js';
 import { actorFor, assertRevision, loadOpenPlan, planAck, requireCoordinator, resolveToken, type PlanCaller, type PlanWork } from './owner.js';
 import { stageJournal } from './journal.js';
+import { reconcileServerRefs } from './auto-ledger.js';
 import { frozenView, liveView, planSummary } from './store.js';
 import type { PlanDeps } from './structure.js';
 import { stageProjectChangelogEntry } from '../project-changelog.js';
@@ -98,13 +99,26 @@ export function stagePlanFinal(
   return revision;
 }
 
+/**
+ * A canceled plan (`closing`, set by the operator) completes with outcome
+ * `canceled` once its ledger is clear; its steps, decisions, complaints and
+ * criteria no longer block, because the work was called off.
+ */
+export function closingBlockers(blockers: PlanBlockers): PlanBlockers {
+  return { steps: [], complaints: [], decisions: [], criteria: [], ledger: blockers.ledger };
+}
+
 export function completePlan(work: PlanWork, caller: PlanCaller, args: z.infer<typeof planCompleteInput>, deps: PlanDeps) {
   const plan = loadOpenPlan(work, args.plan);
   const role = resolveToken(work, plan, caller, { coordinator_token: args.coordinator_token });
   requireCoordinator(role);
   assertRevision('Plan', args.expected_revision, plan, planSummary(plan));
   if (plan.state === 'draft') throw planErrors.state('draft', 'activate it before completing');
-  const blockers = planBlockers(liveView(work.ctx.draft, plan));
+  if (plan.state === 'closing' && args.outcome !== 'canceled') throw planErrors.state('closing', 'the operator canceled it; complete it with outcome canceled');
+  // The net under the auto-ledger: server rows that ended without a watched command verify here.
+  reconcileServerRefs(work, plan.id);
+  const all = planBlockers(liveView(work.ctx.draft, work.get('plans', plan.id)!));
+  const blockers = plan.state === 'closing' ? closingBlockers(all) : all;
   if (hasBlockers(blockers)) throw planErrors.incomplete(blockers);
   const actor = actorFor(caller, role);
   let changelog: 'appended' | 'skipped_no_project' | 'skipped_module_off' | null = null;

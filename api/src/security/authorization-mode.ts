@@ -158,6 +158,8 @@ export const ALWAYS_ENFORCED: readonly Capability[] = [
   // it turns VIP on, because VIP makes the host a System Spawn source (its
   // agents may register new hosts) and registering hosts is this capability.
   'hosts.security_transition',
+  // Plans (card #2) are a new surface with no legacy caller (phase 7 decision S-02).
+  'plans.read', 'plans.review', 'plans.manage',
 ];
 
 export function isAlwaysEnforced(capability: Capability): boolean {

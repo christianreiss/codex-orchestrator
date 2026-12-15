@@ -11,6 +11,7 @@ import type { z } from 'zod';
 import { planErrors, SERVER_LEDGER_KINDS, type LedgerRow, type PlanActor, type TokenRef, type planLedgerInput } from './contract.js';
 import { actorFor, assertRevision, loadOpenPlan, loadStep, planAck, requireCoordinator, resolveToken, type PlanCaller, type PlanWork, type TokenRole } from './owner.js';
 import { stageJournal } from './journal.js';
+import { assertServerRef } from './auto-ledger.js';
 import { flat } from './brief.js';
 import type { PlanDeps } from './structure.js';
 
@@ -77,6 +78,7 @@ export function ledgerCommand(work: PlanWork, caller: PlanCaller, args: z.infer<
   if (args.action === 'add') {
     if (!args.kind || !args.locator || !args.purpose) throw planErrors.validation('add needs kind, locator and purpose', 'kind');
     if (args.server_ref && !isServerKind(args.kind)) throw planErrors.validation(`server_ref belongs to server kinds only, not ${args.kind}`, 'server_ref');
+    if (args.server_ref) assertServerRef(work.ctx.draft, args.kind, args.server_ref);
     const hostId = args.host_id ?? null;
     const existing = entries.find((entry) => entry.state === 'active' && entry.kind === args.kind && entry.hostId === hostId && entry.locator === args.locator);
     if (existing) return planAck(work, plan.id, { kind: 'ledger', key: existing.id, revision: existing.revision, status: existing.state }, deps.baseUrl, { entry_id: existing.id, existing: true });
