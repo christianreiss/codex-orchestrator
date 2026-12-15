@@ -243,6 +243,8 @@ export const DEFAULT_INVALIDATIONS: WsInvalidationMap = {
   "host.created": [["hosts"], ["overview"], ["setup"]],
   "host.deleted": [["hosts"], ["overview"], ["agent-messaging"]],
   "host.pruned": [["hosts"], ["overview"], ["agent-messaging"]],
+  // The cxx of a host reported a phase of its self-update: the host detail and list carry it.
+  "host.cxx_update": [["hosts"]],
 
   // Users
   "user.updated": [["users"]],

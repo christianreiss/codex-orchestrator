@@ -764,6 +764,8 @@ interface HostRowInConsole {
  * Row of GET /admin/hosts, from the API's import-free contract (`api/src/contracts/hosts.ts`;
  * `import type`, erased from the bundle), so a renamed or removed server field fails svelte-check.
  */
+export type CxxUpdateView = HostWire.CxxUpdateView;
+
 export interface HostListItem extends Omit<HostWire.HostListRow, "presence_heartbeat_at">, HostRowInConsole {}
 
 /** `host` of GET /admin/hosts/:id/detail. */
