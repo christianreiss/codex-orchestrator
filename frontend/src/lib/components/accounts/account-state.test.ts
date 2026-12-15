@@ -917,7 +917,8 @@ describe("sessions on a host that sends no usage reports (2026-12-15)", () => {
   const now = Date.parse("2026-12-15T15:22:19Z");
   const iso = (hours: number) => new Date(now + hours * 3_600_000).toISOString();
   const hosts = new Map([[282, "tower-werkstatt.docker01.uggs.io"], [7, "mail.example"]]);
-  const session = (id: string, host_id: number, since: string | null) => ({ id, host_id, since, expires_at: "2099-01-01T00:00:00Z" });
+  // `host_reported_at` null: the host sent no usage report on record (tower-werkstatt, cxx 0.9.238).
+  const session = (id: string, host_id: number, since: string | null, host_reported_at: string | null = null) => ({ id, host_id, since, host_reported_at, expires_at: "2099-01-01T00:00:00Z" });
   const reading = (fetched: string | null) => ({ fetched_at: fetched, stale: true, short_used_percent: 40, short_resets_at: null, weekly_used_percent: 95, weekly_resets_at: null });
   const buffies = account({ id: 10, label: "Buffies", login_health: "ok", proven: true, usage: reading(iso(-47)), sessions: [session("s1", 282, iso(-30)), session("s2", 0, iso(-30))] });
   const priv = account({ id: 1, label: "Private", login_health: "ok", proven: true, pool: { score: 30, usable: true, emulation_blocked: false } });
@@ -931,7 +932,16 @@ describe("sessions on a host that sends no usage reports (2026-12-15)", () => {
     assert.equal(usageSilenceText(two, hosts, now), "tower-werkstatt and mail reports no usage; readings may be behind".replace("reports", "report"));
   });
 
-  it("stays quiet for a fresh reading, a young session, the runner, an unknown bind time and other engines", () => {
+  it("stays quiet for a host that reported since the session started: an idle session after its last turn", () => {
+    // The statusline renders only while Claude Code draws; an idle session sends nothing, and that is no gap.
+    assert.deepEqual(silentUsageHosts({ ...buffies, sessions: [session("s1", 282, iso(-30), iso(-29))] }, now), []);
+    // A report from before the session started does not cover it.
+    assert.deepEqual(silentUsageHosts({ ...buffies, sessions: [session("s1", 282, iso(-30), iso(-31))] }, now), [282]);
+    // An older server sends no `host_reported_at`: unknown, never silent.
+    assert.deepEqual(silentUsageHosts({ ...buffies, sessions: [{ id: "s1", host_id: 282, since: iso(-30), expires_at: "2099-01-01T00:00:00Z" }] }, now), []);
+  });
+
+  it("stays quiet for a fresh reading, a young session, the runner, an unknown start time and other engines", () => {
     assert.deepEqual(silentUsageHosts({ ...buffies, usage: reading(iso(-1)) }, now), []);
     assert.deepEqual(silentUsageHosts({ ...buffies, sessions: [session("s1", 282, iso(-1))] }, now), []);
     assert.deepEqual(silentUsageHosts({ ...buffies, sessions: [session("s2", 0, iso(-30))] }, now), []);

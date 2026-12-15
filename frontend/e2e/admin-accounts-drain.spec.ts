@@ -326,7 +326,7 @@ test("an account whose sessions run on a host that sends no usage says so under 
   const silent = {
     ...account(3, "Buffies", 70),
     usage: { supported: true, fetched_at: read, checked_at: read, stale: true, current_window: null, short_used_percent: 40, short_resets_at: read, weekly_used_percent: 70, weekly_resets_at: reset },
-    sessions: [{ id: "s1", host_id: 282, since, expires_at: "2099-01-01T00:00:00Z" }],
+    sessions: [{ id: "s1", host_id: 282, since, host_reported_at: null, expires_at: "2099-01-01T00:00:00Z" }],
     pool: { score: 70, used: 70, usable: true },
   };
   await page.route("**/admin/accounts", (route) =>

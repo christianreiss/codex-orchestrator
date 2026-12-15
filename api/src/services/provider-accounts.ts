@@ -35,6 +35,7 @@ import { kimiIdentityValue, lookupKimiIdentity, type KimiIdentityLookup } from '
 import { codexEmail, codexIdentityParts, codexIdentityValue, codexWorkspaceKey } from './codex-identity.js';
 import { ApiError } from '../http/errors.js';
 import { appendAuditLog } from './audit-log.js';
+import { claudeUsageHostReportedAt } from './claude-usage-silence.js';
 import { sha256Hex } from '../security/hash.js';
 
 type Account = typeof providerAccounts.$inferSelect;
@@ -723,8 +724,9 @@ export class ProviderAccountsService {
                 scope_id: s.scopeId,
                 binding_generation: s.bindingGeneration ?? 1,
                 desired_account_id: s.desiredAccountId ?? null,
-                // When the session was bound to this account: a session that ran for hours without a usage report is named (`silentUsageHosts`).
-                since: s.boundAt ?? s.createdAt ?? null,
+                // A Claude session that ran for hours on a host that sent no usage report since is named (`silentUsageHosts`).
+                since: s.createdAt ?? null,
+                host_reported_at: a.engine === 'claude' ? claudeUsageHostReportedAt(owner.state.snapshot(), s.hostId) : null,
               })),
           };
         }),

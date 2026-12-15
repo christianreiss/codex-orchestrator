@@ -19,6 +19,8 @@ private val DRAIN_ERRORS = mapOf(
     "account_drain_target_unproven" to R.string.quotas_error_drain_target_unproven,
     "account_drain_exists" to R.string.quotas_error_drain_exists,
     "account_drain_changed" to R.string.quotas_error_drain_changed,
+    // The provider refused the account at its weekly limit; nothing was started or ended (2026-12-15).
+    "account_drain_provider_limit" to R.string.quotas_error_drain_provider_limit,
 )
 
 /** The sentence for a failed account action (pure, so the code table is unit tested). */

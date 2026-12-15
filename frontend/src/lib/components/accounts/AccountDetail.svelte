@@ -48,7 +48,7 @@
   // The one sentence of a state that is not the normal one; where the sessions run is its own line.
   const usageNote = $derived.by(() => {
     if (drain) return drain.note;
-    if (usage?.kind === "cooldown") return where ? usage.detail.replace(` ${where}.`, "") : usage.detail;
+    if (usage?.kind === "cooldown" || usage?.kind === "at_limit") return where ? usage.detail.replace(` ${where}.`, "") : usage.detail;
     return !usage && nearQuotaNote ? nearQuotaNote : null;
   });
   const usageFacts = $derived<DetailFact[]>(drain ? drain.facts : usage ? usage.times.map((time) => ({ key: time.label, label: time.label, at: time.at })) : []);

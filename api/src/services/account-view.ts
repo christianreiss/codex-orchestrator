@@ -94,8 +94,11 @@ export interface AccountRow {
   quota_policy?: { unlimited?: boolean } | null;
   /** The provider's refusal (`account_quota_exhausted_<id>`); `window` is absent on older servers. */
   quota_exhausted?: { until: string; window?: 'short' | 'long' | null } | null;
-  /** Live sessions; `since` is when the session was bound to the account (absent on older servers). */
-  sessions: ReadonlyArray<{ host_id: number; since?: string | null }>;
+  /**
+   * Live sessions. `since`: when the session started; `host_reported_at`: the host's last Claude usage
+   * report (null: none on record). Both absent on older servers, which never reads as silent.
+   */
+  sessions: ReadonlyArray<{ host_id: number; since?: string | null; host_reported_at?: string | null }>;
   /** `score` carries the quota reserve; `used` is the raw figure (absent on older servers: `score`). */
   pool?: { score: number | null; used?: number | null; reserve_percent?: number; short?: number | null; weekly?: number | null; usable: boolean };
   drain?: DrainRow | null;
@@ -628,19 +631,31 @@ export function sortAccounts<T extends AccountRow>(accounts: readonly T[], now: 
  * whose sessions do not render or send the statusline (print-mode `-p` agents, a project
  * `statusLine` that overrides the fleet's, a closed insecure window) uses the account blind: on
  * 2026-12-15 a reading stayed at 95 % for two days until the provider refused at the weekly limit.
- * A session that has held the account this long while no reading arrived in that time says so.
+ * A session that has run this long on a host that sent no report since it started, while no
+ * reading of the account arrived in that time, says so. A host that reported since (an idle
+ * session after its last turn) is not silent.
  */
 export const USAGE_SILENCE_MS = 2 * 3_600_000;
 
 /**
- * Whether a session bound at `since` has run on the account for USAGE_SILENCE_MS without any
- * reading of it in that time (`fetchedAt`: the account's newest reading). Claude only; the other
- * engines' readings come from the server. The host page applies the same rule (`hostUsageSilence`).
+ * Whether a session that started at `since` has run for USAGE_SILENCE_MS on a host whose last
+ * usage report (`hostReportedAt`, null: none on record) is older than the session, without any
+ * reading of the account in that time (`fetchedAt`: its newest reading). `hostReportedAt`
+ * undefined (an older server) is unknown and never silent. Claude only; the other engines'
+ * readings come from the server. The host page applies the same rule (`hostUsageSilence`).
  */
-export function usageSilent(engine: string, since: string | null | undefined, fetchedAt: string | null | undefined, now: number): boolean {
-  if (engine !== 'claude') return false;
-  const bound = since ? Date.parse(since) : NaN;
-  if (!Number.isFinite(bound) || now - bound < USAGE_SILENCE_MS) return false;
+export function usageSilent(
+  engine: string,
+  since: string | null | undefined,
+  fetchedAt: string | null | undefined,
+  hostReportedAt: string | null | undefined,
+  now: number,
+): boolean {
+  if (engine !== 'claude' || hostReportedAt === undefined) return false;
+  const started = since ? Date.parse(since) : NaN;
+  if (!Number.isFinite(started) || now - started < USAGE_SILENCE_MS) return false;
+  const reported = hostReportedAt ? Date.parse(hostReportedAt) : NaN;
+  if (Number.isFinite(reported) && reported >= started) return false;
   const read = fetchedAt ? Date.parse(fetchedAt) : NaN;
   return !Number.isFinite(read) || now - read >= USAGE_SILENCE_MS;
 }
@@ -648,7 +663,9 @@ export function usageSilent(engine: string, since: string | null | undefined, fe
 /** Real hosts (not the runner) whose sessions use the account without usage reports (`usageSilent`), in order. */
 export function silentUsageHosts(account: AccountRow, now: number): number[] {
   if (account.quota_policy?.unlimited || account.usage.supported === false || account.state === 'removing') return [];
-  const ids = account.sessions.filter((s) => s.host_id !== 0 && usageSilent(account.engine, s.since, account.usage.fetched_at, now)).map((s) => s.host_id);
+  const ids = account.sessions
+    .filter((s) => s.host_id !== 0 && usageSilent(account.engine, s.since, account.usage.fetched_at, s.host_reported_at, now))
+    .map((s) => s.host_id);
   return [...new Set(ids)];
 }
 

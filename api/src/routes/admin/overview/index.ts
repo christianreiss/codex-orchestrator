@@ -624,7 +624,7 @@ kimi_recent_digests: [],
         removal_at: removal ? new Date(removal.at).toISOString() : null,
         removal_reason: removal ? HOST_REMOVAL_REASON[removal.rule] : null,
         // Claude accounts its sessions use without usage reports for 2 hours (the accounts row's rule, 2026-12-15).
-        claude_usage_silence: hostUsageSilence(owner, h.id),
+        claude_usage_silence: await hostUsageSilence(ctx.db, h.id),
       } satisfies HostDetailRow<Date>,
       overview: {
         versions: {
