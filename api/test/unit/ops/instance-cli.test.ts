@@ -37,11 +37,16 @@ with open(os.environ['MOCK_LOG'], 'a') as f:
                         'build_dirty': os.environ.get('ORCHESTRATOR_BUILD_DIRTY')}) + '\\n')
 if a == ['info']:
     sys.exit(int(os.environ.get('DAEMON_EXIT', '0')))
+if 'prune' in a:
+    sys.exit(int(os.environ.get('PRUNE_EXIT', '0')))
 if a == ['compose', 'version']:
     sys.exit(0)
 if 'config' in a and '--services' in a:
     print('api\\nmysql\\nauth-runner\\nmedia-worker\\nquota-cron')
     if 'caddy' in a: print('caddy')
+elif 'config' in a and '--format' not in a:
+    # Plain \`compose config\` prints YAML, project name first.
+    print('name: codex-orchestrator\\nservices: {}')
 elif 'config' in a:
     os.makedirs(os.environ['DATA_ROOT'] + '/store', exist_ok=True)
     # The fixture runs without root; its storage belongs to this test process.
@@ -620,6 +625,34 @@ else: print('{"ok":true,"checks":[]}\\n200', end='')
     expect(build.build_dirty).toBe('false');
   });
 
+  it('prunes only its own replaced images on the update path, and a failed prune does not fail the deploy', () => {
+    const f = fixture();
+    const chown = join(f.dir, 'mock/chown');
+    writeFileSync(chown, '#!/bin/sh\nexit 0\n');
+    chmodSync(chown, 0o755);
+    f.git('remote', 'add', 'github', publish(f, f.git('rev-parse', 'HEAD')));
+    const deploy = (extra: string[], overrides: NodeJS.ProcessEnv = {}) => {
+      rmSync(f.log, { force: true });
+      const r = spawnSync('bash', [join(f.repo, 'scripts/deploy.sh'), '--skip-wrappers', '--no-wait', '--service', 'api', '--skip-git', ...extra],
+        { cwd: f.dir, env: { ...f.env, ...overrides }, encoding: 'utf8', timeout: 15000 });
+      const prunes = f.calls().filter(c => c.args.includes('prune')).map(c => c.args.join(' '));
+      return { ...r, prunes };
+    };
+    const direct = deploy([]);
+    expect(direct.status, direct.stderr).toBe(0);
+    expect(direct.prunes).toEqual(['image prune -f --filter label=com.docker.compose.project=codex-orchestrator',
+      'builder prune -f --filter until=24h']);
+    // bin/orchestrator update: the host's build cache belongs to every project on it.
+    const update = deploy(['--no-builder-prune']);
+    expect(update.status, update.stderr).toBe(0);
+    expect(update.prunes).toEqual(['image prune -f --filter label=com.docker.compose.project=codex-orchestrator']);
+    expect(deploy(['--no-cleanup']).prunes).toEqual([]);
+    const failed = deploy([], { PRUNE_EXIT: '1' });
+    expect(failed.status, failed.stderr).toBe(0);
+    expect(failed.stdout).toContain('WARNING: pruning replaced images failed');
+    expect(failed.stdout).toContain('deploy complete');
+  });
+
   it('updates to stable and not to main, re-execs and retries without copying instance data', () => {
     const f = fixture();
     const u = upstream(f);
@@ -629,7 +662,7 @@ else: print('{"ok":true,"checks":[]}\\n200', end='')
     expect(r.status, r.stderr).toBe(0);
     expect(f.git('rev-parse', 'HEAD')).toBe(u.target);
     expect(r.stderr).toContain('Updated CLI ran:');
-    expect(readFileSync(u.deployLog, 'utf8')).toContain('--skip-git --no-cleanup --profile caddy');
+    expect(readFileSync(u.deployLog, 'utf8')).toContain('--skip-git --no-builder-prune --profile caddy');
     expect(existsSync(join(f.data, 'backups'))).toBe(false);
     expect(f.run(['update', '--repo-url', u.remote], { MOCK_DEPLOY_LOG: u.deployLog }).status).toBe(0);
     expect(f.calls().some(call => call.args.some(arg => arg.includes('mysqldump')))).toBe(false);

@@ -389,7 +389,10 @@ changes nothing; it works again once `stable` contains that commit.
 The command pins the fetched revision, starts MySQL if necessary, fast-forwards
 and re-executes the updated CLI under the same lock. The deploy helper builds
 images, quiesces writers, publishes wrappers, migrates and starts the replacement.
-The CLI then checks critical readiness. Updating a stopped instance starts it.
+It then removes the images this installation's update replaced (Compose project
+`codex-orchestrator` only) and leaves the Docker host's build cache to Docker,
+since other projects on the host share it. The CLI then checks critical
+readiness. Updating a stopped instance starts it.
 
 Failures name the stage and the previous and target Git revisions. After a failed
 deployment, fix the cause and rerun `update` on the same revision. Your host
@@ -440,7 +443,9 @@ It checks the git worktree, fast-forwards from the configured upstream, checks
 that CI passed for the commit, quiesces writers for cutover, builds the compose services, restarts with
 `--wait` (bounded by the startup budget above) when supported, verifies MySQL,
 `auth-runner` and `/healthz`, scans
-fresh logs for critical failures, and prunes unused Docker build artifacts. Add
+fresh logs for critical failures, and removes this installation's replaced images
+and the Docker host's build cache older than 24 hours (`--no-builder-prune` keeps the cache,
+`--no-cleanup` both). A failed prune is a warning; the deploy has passed by then. Add
 `--caddy` when this checkout owns the bundled Caddy profile, `--service api` for
 an API-only restart, or `--skip-git` to deploy the checkout as it is, without a
 pull.
