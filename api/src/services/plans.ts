@@ -47,7 +47,7 @@ import {
 import { commandPayload, runPlanCommand, type PlanCaller, type PlanWork } from './plans/owner.js';
 import { renderPlanBrief, currentStep, type BriefViewer, type PlanRole, type PlanView } from './plans/brief.js';
 import { complaintView, decisionView, findPlan, handoffView, ledgerView, liveView, planSummary, stepView, viewOf } from './plans/store.js';
-import { hostHoldsPlanRole, planRolesFor, plansEnabled } from './plans/module.js';
+import { coordinatorConnected, hostHoldsPlanRole, planRolesFor, plansEnabled } from './plans/module.js';
 import { isReady, waitingOn } from './plans/steps.js';
 import { coordinatePlan, createPlan, updatePlan, type PlanDeps } from './plans/structure.js';
 import { checkCommand, complaintCommand, journalCommand, reviewStep, stepCommand } from './plans/step-commands.js';
@@ -254,7 +254,6 @@ export class PlansService {
     for (const entry of entries) {
       const view = await viewOf(this.deps.db, snapshot, entry.plan);
       brief ??= renderPlanBrief(view, entry.viewer);
-      const coordinator = entry.plan.coordinatorSessionId ? snapshot.sessions.get(entry.plan.coordinatorSessionId) : undefined;
       plans.push({
         id: entry.plan.id,
         slug: entry.plan.slug,
@@ -267,7 +266,7 @@ export class PlansService {
           .filter((step) => step.status === 'blocked' || (step.status === 'pending' && !isReady(step, view.steps, view.decisions)))
           .slice(0, 10)
           .map((step) => ({ step_key: step.stepKey, status: step.status, waiting_on: step.status === 'blocked' ? step.blockedReason : waitingOn(step, view.steps, view.decisions) })),
-        coordinator_connected: Boolean(coordinator && !coordinator.endedAt && !entry.plan.coordinatorDetachedAt),
+        coordinator_connected: coordinatorConnected(snapshot, entry.plan),
       });
     }
     return { brief, plans };

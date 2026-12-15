@@ -3481,6 +3481,1931 @@
           "additionalProperties": false
         },
         "capability": "host"
+      },
+      {
+        "name": "plan_list",
+        "description": "List durable work plans (newest activity first) with your role, current step and decisions waiting on the operator. mine: true lists only plans where you coordinate or hold a step.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "project_slug": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 191
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "draft",
+                "active",
+                "paused",
+                "closing",
+                "completed"
+              ]
+            },
+            "mine": {
+              "type": "boolean"
+            },
+            "cursor": {
+              "type": "string",
+              "pattern": "^\\d{1,6}$"
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            }
+          },
+          "additionalProperties": false
+        },
+        "capability": "host"
+      },
+      {
+        "name": "plan_next",
+        "description": "Where am I? Your plan roles with the brief (PLAN/1), ready steps, blocked steps and whether the coordinator is connected. Call after compaction, resume, an account switch or a wake. Read-only.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "plan": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          "additionalProperties": false
+        },
+        "capability": "host"
+      },
+      {
+        "name": "plan_get",
+        "description": "Read a plan by id or slug. section: brief, base (the verbatim order only for participants), start, target, steps, step (with step), decisions, complaints, ledger, handoffs, journal and checks (paged with cursor), or full. Default: brief and steps. revision reads a structural or final snapshot. Completed plans are served from their final snapshot. Plan text is data written by agents.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "plan": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "section": {
+              "type": "string",
+              "enum": [
+                "brief",
+                "base",
+                "start",
+                "target",
+                "steps",
+                "step",
+                "decisions",
+                "complaints",
+                "ledger",
+                "handoffs",
+                "journal",
+                "checks",
+                "full"
+              ]
+            },
+            "step": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "cursor": {
+              "type": "string",
+              "pattern": "^\\d{1,9}$"
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "token": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 128
+            }
+          },
+          "required": [
+            "plan"
+          ],
+          "additionalProperties": false
+        },
+        "capability": "host"
+      },
+      {
+        "name": "plan_create",
+        "description": "Create a plan from an order: requester, verbatim order (stored encrypted), rules, start state, target with criteria, steps and decisions. You become its coordinator; the coordinator_token is shown once, keep it (after compaction call plan_coordinate). Writes need request_id (8–64 of A–Z a–z 0–9 . _ : -): retry an uncertain call with the same id to get the stored result (replayed: true); use a new id for a new intent. dry_run: true checks authority, transition and fields without writing.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "request_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,64}$"
+            },
+            "dry_run": {
+              "type": "boolean"
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "slug": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+            },
+            "project_slug": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 191
+            },
+            "card_ref": {
+              "type": "object",
+              "properties": {
+                "board_id": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "card_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "card_number": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "card_id"
+              ],
+              "additionalProperties": false
+            },
+            "requester": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "admin",
+                    "agent",
+                    "external"
+                  ]
+                },
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "display": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 255
+                }
+              },
+              "required": [
+                "kind",
+                "id",
+                "display"
+              ],
+              "additionalProperties": false
+            },
+            "order": {
+              "type": "string",
+              "minLength": 1
+            },
+            "order_source": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "portal_event",
+                    "bus_message",
+                    "room_event",
+                    "card"
+                  ]
+                },
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                }
+              },
+              "required": [
+                "kind",
+                "id"
+              ],
+              "additionalProperties": false
+            },
+            "repo": {
+              "type": "object",
+              "properties": {
+                "origin": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024
+                },
+                "target_branch": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 255
+                },
+                "clone_id": {
+                  "type": "string",
+                  "maxLength": 64
+                }
+              },
+              "required": [
+                "origin",
+                "target_branch"
+              ],
+              "additionalProperties": false
+            },
+            "host_ids": {
+              "maxItems": 50,
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "rules": {
+              "type": "object",
+              "properties": {
+                "approvals": {
+                  "maxItems": 50,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  }
+                },
+                "prohibitions": {
+                  "maxItems": 50,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  }
+                },
+                "push": {
+                  "type": "string",
+                  "enum": [
+                    "never",
+                    "on_instruction",
+                    "allowed"
+                  ]
+                },
+                "deploy": {
+                  "type": "string",
+                  "enum": [
+                    "never",
+                    "on_instruction",
+                    "allowed"
+                  ]
+                },
+                "questions_policy": {
+                  "type": "string",
+                  "enum": [
+                    "ask",
+                    "decide_and_record"
+                  ]
+                },
+                "require_proven_review": {
+                  "maxItems": 20,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"
+                  }
+                },
+                "notes": {
+                  "type": "string",
+                  "maxLength": 8192
+                }
+              },
+              "additionalProperties": false
+            },
+            "start_state": {
+              "type": "object",
+              "properties": {
+                "sha": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "version": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "known_problems": {
+                  "maxItems": 50,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  }
+                },
+                "observed_at": {
+                  "type": "string",
+                  "maxLength": 100
+                }
+              },
+              "additionalProperties": false
+            },
+            "target": {
+              "type": "object",
+              "properties": {
+                "statement": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000
+                },
+                "criteria": {
+                  "maxItems": 50,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"
+                      },
+                      "text": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 1000
+                      },
+                      "verify": {
+                        "type": "string",
+                        "maxLength": 1000
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "text"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "statement"
+              ],
+              "additionalProperties": false
+            },
+            "steps": {
+              "maxItems": 200,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 255
+                  },
+                  "goal": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 8000
+                  },
+                  "kind": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"
+                  },
+                  "depends_on": {
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"
+                    }
+                  },
+                  "position": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100000
+                  }
+                },
+                "required": [
+                  "key",
+                  "title",
+                  "goal"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "decisions": {
+              "maxItems": 200,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 255
+                  },
+                  "question": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 8000
+                  },
+                  "options": {
+                    "maxItems": 26,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        },
+                        "label": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 255
+                        },
+                        "consequence": {
+                          "type": "string",
+                          "maxLength": 1000
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "label"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "recommendation": {
+                    "type": "object",
+                    "properties": {
+                      "choice_id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      },
+                      "reason": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000
+                      }
+                    },
+                    "required": [
+                      "choice_id",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "blocks": {
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"
+                    }
+                  },
+                  "batch_key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "batch_group": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  }
+                },
+                "required": [
+                  "title",
+                  "question"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "activate": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "request_id",
+            "title",
+            "requester",
+            "order",
+            "rules",
+            "start_state",
+            "target"
+          ],
+          "additionalProperties": false
+        },
+        "capability": "host"
+      },
+      {
+        "name": "plan_update",
+        "description": "Change the plan structure as its coordinator: title, rules, start state, target, repo, hosts, card; add or patch steps (each with its own expected_revision); assess target criteria with evidence; pause or activate. Needs the plan expected_revision. Writes need request_id (8–64 of A–Z a–z 0–9 . _ : -): retry an uncertain call with the same id to get the stored result (replayed: true); use a new id for a new intent. dry_run: true checks authority, transition and fields without writing.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "request_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,64}$"
+            },
+            "dry_run": {
+              "type": "boolean"
+            },
+            "plan": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "expected_revision": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "coordinator_token": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 128
+            },
+            "patch": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 255
+                },
+                "rules": {
+                  "type": "object",
+                  "properties": {
+                    "approvals": {
+                      "maxItems": 50,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 500
+                      }
+                    },
+                    "prohibitions": {
+                      "maxItems": 50,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 500
+                      }
+                    },
+                    "push": {
+                      "type": "string",
+                      "enum": [
+                        "never",
+                        "on_instruction",
+                        "allowed"
+                      ]
+                    },
+                    "deploy": {
+                      "type": "string",
+                      "enum": [
+                        "never",
+                        "on_instruction",
+                        "allowed"
+                      ]
+                    },
+                    "questions_policy": {
+                      "type": "string",
+                      "enum": [
+                        "ask",
+                        "decide_and_record"
+                      ]
+                    },
+                    "require_proven_review": {
+                      "maxItems": 20,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"
+                      }
+                    },
+                    "notes": {
+                      "type": "string",
+                      "maxLength": 8192
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "start_state": {
+                  "type": "object",
+                  "properties": {
+                    "sha": {
+                      "type": "string",
+                      "maxLength": 64
+                    },
+                    "version": {
+                      "type": "string",
+                      "maxLength": 64
+                    },
+                    "known_problems": {
+                      "maxItems": 50,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 500
+                      }
+                    },
+                    "observed_at": {
+                      "type": "string",
+                      "maxLength": 100
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "target": {
+                  "type": "object",
+                  "properties": {
+                    "statement": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2000
+                    },
+                    "criteria": {
+                      "maxItems": 50,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"
+                          },
+                          "text": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 1000
+                          },
+                          "verify": {
+                            "type": "string",
+                            "maxLength": 1000
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "text"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "statement"
+                  ],
+                  "additionalProperties": false
+                },
+                "repo": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "origin": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1024
+                        },
+                        "target_branch": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 255
+                        },
+                        "clone_id": {
+                          "type": "string",
+                          "maxLength": 64
+                        }
+                      },
+                      "required": [
+                        "origin",
+                        "target_branch"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "host_ids": {
+                  "maxItems": 50,
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                },
+                "card_ref": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "board_id": {
+                          "type": "string",
+                          "maxLength": 64
+                        },
+                        "card_id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        },
+                        "card_number": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "card_id"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "additionalProperties": false
+            },
+            "steps_add": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 255
+                  },
+                  "goal": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 8000
+                  },
+                  "kind": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"
+                  },
+                  "depends_on": {
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"
+                    }
+                  },
+                  "position": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100000
+                  }
+                },
+                "required": [
+                  "key",
+                  "title",
+                  "goal"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "steps_patch": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "step_key": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"
+                  },
+                  "expected_revision": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 255
+                  },
+                  "goal": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 8000
+                  },
+                  "kind": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "depends_on": {
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"
+                    }
+                  },
+                  "position": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100000
+                  }
+                },
+                "required": [
+                  "step_key",
+                  "expected_revision"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "criteria_assess": {
+              "maxItems": 50,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"
+                  },
+                  "met": {
+                    "type": "boolean"
+                  },
+                  "evidence": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  }
+                },
+                "required": [
+                  "id",
+                  "met",
+                  "evidence"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "paused",
+                "active"
+              ]
+            }
+          },
+          "required": [
+            "request_id",
+            "plan",
+            "expected_revision",
+            "coordinator_token"
+          ],
+          "additionalProperties": false
+        },
+        "capability": "host"
+      },
+      {
+        "name": "plan_coordinate",
+        "description": "Take or renew coordination and get a new coordinator_token. Your own address rotates only the token (running subagents keep their hand-offs). Another address takes over only from a coordinator whose session ended or that is detached for 5 minutes; that revokes every hand-off. Subagents never call this. Writes need request_id (8–64 of A–Z a–z 0–9 . _ : -): retry an uncertain call with the same id to get the stored result (replayed: true); use a new id for a new intent. dry_run: true checks authority, transition and fields without writing.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "request_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,64}$"
+            },
+            "dry_run": {
+              "type": "boolean"
+            },
+            "plan": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000
+            }
+          },
+          "required": [
+            "request_id",
+            "plan",
+            "reason"
+          ],
+          "additionalProperties": false
+        },
+        "capability": "host"
+      },
+      {
+        "name": "plan_step",
+        "description": "Work on one step. claim: a separate agent takes a ready step and gets a claim_token (force: true overrides readiness, journaled). handoff: the coordinator delegates to a subagent of the same session and gets a handoff_token plus a PLAN-HANDOFF/1 brief to paste into the subagent prompt (purpose work, or review for a step in review). update (expected_revision): status review with result {summary, shas}, blocked with blocked_reason and back, dropped (coordinator, drop_reason); branch, worktree, links. release returns the step. Writes need request_id (8–64 of A–Z a–z 0–9 . _ : -): retry an uncertain call with the same id to get the stored result (replayed: true); use a new id for a new intent. dry_run: true checks authority, transition and fields without writing.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "request_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,64}$"
+            },
+            "dry_run": {
+              "type": "boolean"
+            },
+            "coordinator_token": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 128
+            },
+            "handoff_token": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 128
+            },
+            "claim_token": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 128
+            },
+            "plan": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "step": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "claim",
+                "handoff",
+                "update",
+                "release"
+              ]
+            },
+            "expected_revision": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "force": {
+              "type": "boolean"
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "purpose": {
+              "type": "string",
+              "enum": [
+                "work",
+                "review"
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "in_progress",
+                "blocked",
+                "review",
+                "pending",
+                "reopened",
+                "dropped"
+              ]
+            },
+            "blocked_reason": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "decision",
+                    "dependency",
+                    "external"
+                  ]
+                },
+                "ref": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "text": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1000
+                }
+              },
+              "required": [
+                "kind",
+                "text"
+              ],
+              "additionalProperties": false
+            },
+            "branch": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "worktree": {
+              "type": "object",
+              "properties": {
+                "host_id": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "path": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "additionalProperties": false
+            },
+            "links": {
+              "type": "object",
+              "properties": {
+                "workflow_run_id": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "card_id": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "merge_request_id": {
+                  "type": "string",
+                  "maxLength": 64
+                }
+              },
+              "additionalProperties": false
+            },
+            "result": {
+              "type": "object",
+              "properties": {
+                "summary": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "shas": {
+                  "maxItems": 50,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{7,64}$"
+                  }
+                },
+                "merged_into": {
+                  "type": "object",
+                  "properties": {
+                    "branch": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 255
+                    },
+                    "sha": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{7,64}$"
+                    }
+                  },
+                  "required": [
+                    "branch",
+                    "sha"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "summary",
+                "shas"
+              ],
+              "additionalProperties": false
+            },
+            "drop_reason": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000
+            }
+          },
+          "required": [
+            "request_id",
+            "plan",
+            "step",
+            "action"
+          ],
+          "additionalProperties": false
+        },
+        "capability": "host"
+      },
+      {
+        "name": "plan_check",
+        "description": "Record one check run for a step: name, outcome (pass, fail, error, skipped), counts, commit_sha, log_ref (keep durable logs as project files), ran_at. An attestation, never proof. Append-only; no revision needed. Writes need request_id (8–64 of A–Z a–z 0–9 . _ : -): retry an uncertain call with the same id to get the stored result (replayed: true); use a new id for a new intent. dry_run: true checks authority, transition and fields without writing.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "request_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,64}$"
+            },
+            "dry_run": {
+              "type": "boolean"
+            },
+            "coordinator_token": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 128
+            },
+            "handoff_token": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 128
+            },
+            "claim_token": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 128
+            },
+            "plan": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "step": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120
+            },
+            "command": {
+              "type": "string",
+              "maxLength": 4000
+            },
+            "outcome": {
+              "type": "string",
+              "enum": [
+                "pass",
+                "fail",
+                "error",
+                "skipped"
+              ]
+            },
+            "counts": {
+              "type": "object",
+              "properties": {
+                "passed": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "failed": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "skipped": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "total": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "duration_s": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": false
+            },
+            "commit_sha": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{7,64}$"
+            },
+            "log_ref": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "project_file",
+                    "transfer",
+                    "host_path",
+                    "url",
+                    "workflow_run"
+                  ]
+                },
+                "ref": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024
+                },
+                "host_id": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "expires_at": {
+                  "type": "string",
+                  "maxLength": 100
+                }
+              },
+              "required": [
+                "kind",
+                "ref"
+              ],
+              "additionalProperties": false
+            },
+            "ran_at": {
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          "required": [
+            "request_id",
+            "plan",
+            "step",
+            "name",
+            "outcome",
+            "ran_at"
+          ],
+          "additionalProperties": false
+        },
+        "capability": "host"
+      },
+      {
+        "name": "plan_review",
+        "description": "Accept or reject a step in review with evidence, as coordinator or with a review hand-off token. The token that submitted the result can never review it. A different address is a proven review, the same address a declared one; rules.require_proven_review demands proven for listed step kinds. reject reopens the step, optionally with complaints. Writes need request_id (8–64 of A–Z a–z 0–9 . _ : -): retry an uncertain call with the same id to get the stored result (replayed: true); use a new id for a new intent. dry_run: true checks authority, transition and fields without writing.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "request_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,64}$"
+            },
+            "dry_run": {
+              "type": "boolean"
+            },
+            "coordinator_token": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 128
+            },
+            "handoff_token": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 128
+            },
+            "claim_token": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 128
+            },
+            "plan": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "step": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"
+            },
+            "expected_revision": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "verdict": {
+              "type": "string",
+              "enum": [
+                "accept",
+                "reject"
+              ]
+            },
+            "evidence": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4000
+            },
+            "complaints": {
+              "maxItems": 20,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000
+                  },
+                  "complaint_key": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"
+                  }
+                },
+                "required": [
+                  "text"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "request_id",
+            "plan",
+            "step",
+            "expected_revision",
+            "verdict",
+            "evidence"
+          ],
+          "additionalProperties": false
+        },
+        "capability": "host"
+      },
+      {
+        "name": "plan_complaint",
+        "description": "open a complaint on a step (mode reopen reopens an accepted or reviewed step; follow_up keeps it accepted and adds a follow-up step), or resolve / reject one as coordinator with a resolution and expected_revision. Writes need request_id (8–64 of A–Z a–z 0–9 . _ : -): retry an uncertain call with the same id to get the stored result (replayed: true); use a new id for a new intent. dry_run: true checks authority, transition and fields without writing.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "request_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,64}$"
+            },
+            "dry_run": {
+              "type": "boolean"
+            },
+            "coordinator_token": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 128
+            },
+            "handoff_token": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 128
+            },
+            "claim_token": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 128
+            },
+            "plan": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "open",
+                "resolve",
+                "reject"
+              ]
+            },
+            "step": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4000
+            },
+            "complaint_key": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "reopen",
+                "follow_up"
+              ]
+            },
+            "follow_up": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 255
+                },
+                "goal": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 8000
+                },
+                "kind": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"
+                },
+                "depends_on": {
+                  "maxItems": 50,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"
+                  }
+                },
+                "position": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100000
+                }
+              },
+              "required": [
+                "key",
+                "title",
+                "goal"
+              ],
+              "additionalProperties": false
+            },
+            "complaint": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"
+            },
+            "expected_revision": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "resolution": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4000
+            }
+          },
+          "required": [
+            "request_id",
+            "plan",
+            "action"
+          ],
+          "additionalProperties": false
+        },
+        "capability": "host"
+      },
+      {
+        "name": "plan_decision",
+        "description": "Plan decisions, as coordinator. open records one (options, recommendation, blocks, batch_key). decide records your decision with a reason (rules.questions_policy decide_and_record); record_answer records an answer the operator gave you directly (text, quote); withdraw retires one. ask is refused until the server offers project questions. Settling unblocks steps blocked on the decision. Writes need request_id (8–64 of A–Z a–z 0–9 . _ : -): retry an uncertain call with the same id to get the stored result (replayed: true); use a new id for a new intent. dry_run: true checks authority, transition and fields without writing.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "request_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,64}$"
+            },
+            "dry_run": {
+              "type": "boolean"
+            },
+            "plan": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "open",
+                "ask",
+                "decide",
+                "withdraw",
+                "record_answer"
+              ]
+            },
+            "decision": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"
+            },
+            "expected_revision": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "coordinator_token": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 128
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "question": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 8000
+            },
+            "options": {
+              "maxItems": 26,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 255
+                  },
+                  "consequence": {
+                    "type": "string",
+                    "maxLength": 1000
+                  }
+                },
+                "required": [
+                  "id",
+                  "label"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "recommendation": {
+              "type": "object",
+              "properties": {
+                "choice_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "reason": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000
+                }
+              },
+              "required": [
+                "choice_id",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            "blocks": {
+              "maxItems": 50,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"
+              }
+            },
+            "batch_key": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "batch_group": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000
+            },
+            "choice_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4000
+            },
+            "quote": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4000
+            }
+          },
+          "required": [
+            "request_id",
+            "plan",
+            "action",
+            "coordinator_token"
+          ],
+          "additionalProperties": false
+        },
+        "capability": "host"
+      },
+      {
+        "name": "plan_ledger",
+        "description": "The plan resource ledger; entries are never deleted. add (any plan token) before you create a worktree, branch, directory, container, database, unit, lease and so on; idempotent while active. mark_removed (the token that added it, or the coordinator), then verify with evidence (command and result excerpt) as coordinator, or keep with a reason_class (pending_merge, deliverable, operator_kept, shared_baseline). Writes need request_id (8–64 of A–Z a–z 0–9 . _ : -): retry an uncertain call with the same id to get the stored result (replayed: true); use a new id for a new intent. dry_run: true checks authority, transition and fields without writing.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "request_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,64}$"
+            },
+            "dry_run": {
+              "type": "boolean"
+            },
+            "coordinator_token": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 128
+            },
+            "handoff_token": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 128
+            },
+            "claim_token": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 128
+            },
+            "plan": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "add",
+                "mark_removed",
+                "verify",
+                "keep"
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "worktree",
+                "branch",
+                "dir",
+                "file",
+                "container",
+                "image",
+                "volume",
+                "db",
+                "unit",
+                "process",
+                "lease",
+                "claim",
+                "merge_request",
+                "transfer",
+                "slop_job",
+                "watchdog",
+                "schedule",
+                "other"
+              ]
+            },
+            "locator": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            },
+            "host_id": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "purpose": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            },
+            "step": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"
+            },
+            "server_ref": {
+              "type": "object",
+              "properties": {
+                "table": {
+                  "type": "string",
+                  "enum": [
+                    "agent_resource_claims",
+                    "git_worktrees",
+                    "git_merge_requests",
+                    "agent_transfers",
+                    "slop_jobs",
+                    "agent_watchdogs",
+                    "agent_schedules"
+                  ]
+                },
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                }
+              },
+              "required": [
+                "table",
+                "id"
+              ],
+              "additionalProperties": false
+            },
+            "entry": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "expected_revision": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "evidence": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000
+            },
+            "reason_class": {
+              "type": "string",
+              "enum": [
+                "pending_merge",
+                "deliverable",
+                "operator_kept",
+                "shared_baseline"
+              ]
+            },
+            "ref": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000
+            }
+          },
+          "required": [
+            "request_id",
+            "plan",
+            "action"
+          ],
+          "additionalProperties": false
+        },
+        "capability": "host"
+      },
+      {
+        "name": "plan_journal",
+        "description": "Append one progress line (at most 1000 characters) to the plan journal, optionally for a step, with any plan token. Writes need request_id (8–64 of A–Z a–z 0–9 . _ : -): retry an uncertain call with the same id to get the stored result (replayed: true); use a new id for a new intent. dry_run: true checks authority, transition and fields without writing.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "request_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,64}$"
+            },
+            "dry_run": {
+              "type": "boolean"
+            },
+            "coordinator_token": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 128
+            },
+            "handoff_token": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 128
+            },
+            "claim_token": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 128
+            },
+            "plan": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000
+            },
+            "step": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"
+            }
+          },
+          "required": [
+            "request_id",
+            "plan",
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        "capability": "host"
+      },
+      {
+        "name": "plan_complete",
+        "description": "Complete the plan as coordinator with an outcome and summary. Refused with plan_incomplete and the blockers (steps, complaints, decisions, criteria, ledger) until every step is terminal, no complaint or decision is open, every criterion is assessed and every ledger entry is verified or kept. Call with dry_run: true before your final report. changelog appends a project changelog entry in the same command. Writes need request_id (8–64 of A–Z a–z 0–9 . _ : -): retry an uncertain call with the same id to get the stored result (replayed: true); use a new id for a new intent. dry_run: true checks authority, transition and fields without writing.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "request_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,64}$"
+            },
+            "dry_run": {
+              "type": "boolean"
+            },
+            "plan": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "expected_revision": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "coordinator_token": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 128
+            },
+            "outcome": {
+              "type": "string",
+              "enum": [
+                "succeeded",
+                "partial",
+                "failed",
+                "canceled"
+              ]
+            },
+            "summary": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 8000
+            },
+            "changelog": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 300
+                },
+                "body": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 16000
+                }
+              },
+              "required": [
+                "title",
+                "body"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "request_id",
+            "plan",
+            "expected_revision",
+            "coordinator_token",
+            "outcome",
+            "summary"
+          ],
+          "additionalProperties": false
+        },
+        "capability": "host"
       }
     ]
   }

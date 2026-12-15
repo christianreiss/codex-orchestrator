@@ -27,7 +27,7 @@ import {
 import { actorFor, assertRevision, loadOpenPlan, newToken, planAck, requireCoordinator, resolveToken, type PlanCaller, type PlanWork } from './owner.js';
 import { assertDependencies, emptyChecksSummary } from './steps.js';
 import { stageJournal } from './journal.js';
-import { plansEnabled } from './module.js';
+import { coordinatorSession, plansEnabled } from './module.js';
 import { planSummary, structuralSnapshot } from './store.js';
 
 export interface PlanDeps {
@@ -310,7 +310,7 @@ export function coordinatePlan(work: PlanWork, caller: PlanCaller, args: z.infer
   const plan = loadOpenPlan(work, args.plan);
   const same = plan.coordinatorAddressId === caller.addressId;
   if (!same && plan.coordinatorAddressId) {
-    const session = plan.coordinatorSessionId ? work.ctx.snapshot.sessions.get(plan.coordinatorSessionId) : undefined;
+    const session = coordinatorSession(work.ctx.snapshot, plan);
     const ended = !session || Boolean(session.endedAt);
     const detached = plan.coordinatorDetachedAt !== null && Date.parse(plan.coordinatorDetachedAt) <= Date.parse(work.now) - COORDINATOR_TAKEOVER_MS;
     if (!ended && !detached)

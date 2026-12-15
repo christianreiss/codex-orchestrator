@@ -45,3 +45,19 @@ export function hostHoldsPlanRole(snapshot: OwnerStateSnapshot, hostId: number):
   }
   return false;
 }
+
+/**
+ * The coordinator's live lifecycle: the current session of its address (a
+ * resume moves the address to a new session row), else the recorded session.
+ */
+export function coordinatorSession(snapshot: OwnerStateSnapshot, plan: Pick<PlanHead, 'coordinatorAddressId' | 'coordinatorSessionId'>) {
+  const address = plan.coordinatorAddressId ? snapshot.addresses.get(plan.coordinatorAddressId) : undefined;
+  const id = address?.currentSessionId ?? plan.coordinatorSessionId;
+  return id ? snapshot.sessions.get(id) : undefined;
+}
+
+/** Connected: a live coordinator session and no detachment recorded. */
+export function coordinatorConnected(snapshot: OwnerStateSnapshot, plan: PlanHead): boolean {
+  const session = coordinatorSession(snapshot, plan);
+  return Boolean(session && !session.endedAt && !plan.coordinatorDetachedAt);
+}

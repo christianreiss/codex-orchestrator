@@ -16,7 +16,7 @@ import type { McpResourcesService } from '../../../src/services/mcp-resources.js
  * per engine.
  *
  * The deps are every service `routes/mcp/index.ts` wires. Registry construction
- * never calls a service, so empty objects are enough, except the three switches
+ * never calls a service, so empty objects are enough, except the switches
  * `listAvailable` reads: those are on, so their tools are listed too.
  */
 const on = { getEnabled: async () => true };
@@ -38,6 +38,7 @@ const ALL_DEPS = {
   workflows: {},
   slopJobs: on,
   changelog: on,
+  plans: { toolsVisible: async () => true },
 } as unknown as ToolDeps;
 
 /** Only the services `ToolDeps` requires: what a narrow registry lists. */

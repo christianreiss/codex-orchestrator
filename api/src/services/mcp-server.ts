@@ -128,7 +128,7 @@ export class McpServer {
           break;
         }
         case 'tools/list': {
-          response = okResponse(id, { tools: await this.tools.listAvailable(capability) });
+          response = okResponse(id, { tools: await this.tools.listAvailable(capability, ctx.host) });
           break;
         }
         case 'tools/call': {

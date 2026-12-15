@@ -24,6 +24,7 @@ import { adminSpaHtmlPreHandler } from '../admin/pages/static.js';
 import type { RouteContext } from '../index.js';
 import { registerAgentGroupRoutes } from './groups.js';
 import { sha256Hex } from '../../security/hash.js';
+import { PlansService } from '../../services/plans.js';
 
 // RFC 1035 length plus room for one trailing root dot.
 const fqdnSchema = z.string().trim().min(1).max(254);
@@ -43,6 +44,7 @@ export async function registerAgentMessagingRoutes(
   ctx: RouteContext,
 ): Promise<void> {
   const messaging = createAgentMessagingService(ctx.db, ctx.env, ctx.keyring);
+  const plans = new PlansService({ db: ctx.db, keyring: ctx.keyring, publicBaseUrl: ctx.env.PUBLIC_BASE_URL });
   registerAgentGroupRoutes(app, ctx, messaging);
   registerCoordinationRoutes(app, ctx, messaging);
   registerWorkflowBridgeRoutes(app, createWorkflowsService(ctx, messaging), messaging);
@@ -273,7 +275,10 @@ export async function registerAgentMessagingRoutes(
     const id = stringParam(req.params, 'id');
     const token = requireToken(req, BRIDGE_TOKEN_HEADER, 'agent_bridge_token_required');
     z.object({}).strict().parse(req.body ?? {});
-    return await messaging.self(id, token);
+    const self = await messaging.self(id, token);
+    // The active plan role of this address with its brief (card #2), so the
+    // agent_self ritual after resume or compaction delivers it with no extra call.
+    return { ...self, plan: await plans.selfPlan(String(self.uuid)) };
   });
   app.post('/host/agent-sessions/:id/agent-messaging/translate', async req => {
     const id = stringParam(req.params, 'id');

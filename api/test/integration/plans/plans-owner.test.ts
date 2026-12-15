@@ -52,7 +52,7 @@ describe.skipIf(!config)('plans on the control-plane owner (MySQL)', { timeout: 
   const query = async <T = RowDataPacket>(sql: string, params: unknown[] = []) => (await pool.query<RowDataPacket[]>(sql, params))[0] as unknown as T[];
   const snapshot = () => plane.runtime.state.snapshot();
 
-  function createArgs(extra: Result = {}) {
+  function createArgs(extra: Result = {}): Result {
     return {
       request_id: rid(),
       title: 'Overhaul twelve',
