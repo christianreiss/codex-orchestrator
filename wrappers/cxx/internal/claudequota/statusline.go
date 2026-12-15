@@ -420,7 +420,11 @@ func writeState(path string, st reportState) {
 }
 
 func reportBody(fiveHour, sevenDay *reportWindow) map[string]any {
-	body := map[string]any{"source": "statusline"}
+	return sourcedReportBody("statusline", fiveHour, sevenDay)
+}
+
+func sourcedReportBody(source string, fiveHour, sevenDay *reportWindow) map[string]any {
+	body := map[string]any{"source": source}
 	accountpool.AddEnvironmentBinding(body)
 	if fiveHour != nil {
 		body["five_hour"] = map[string]any{"used_percent": fiveHour.UsedPercent, "resets_at": fiveHour.ResetsAt}
@@ -435,7 +439,7 @@ func reportBody(fiveHour, sevenDay *reportWindow) map[string]any {
 // Any failure (no config yet, unreachable orchestrator, ...) is swallowed:
 // the next statusline render tries again, and the statusline itself must
 // never fail or print an error on account of the network.
-func attemptReport(cfg *config.Config, account int64, fiveHour, sevenDay *reportWindow) (*reportResponse, bool) {
+func attemptReport(cfg *config.Config, account int64, source string, fiveHour, sevenDay *reportWindow) (*reportResponse, bool) {
 	if cfg == nil {
 		return nil, false
 	}
@@ -450,7 +454,7 @@ func attemptReport(cfg *config.Config, account int64, fiveHour, sevenDay *report
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), networkTimeout)
 	defer cancel()
-	body := reportBody(fiveHour, sevenDay)
+	body := sourcedReportBody(source, fiveHour, sevenDay)
 	if account > 0 {
 		body["account_id"] = account
 	}
@@ -485,20 +489,29 @@ func RunCommand(stdin io.Reader, stdout, _ io.Writer) int {
 	if fiveHour == nil && sevenDay == nil || pathErr != nil {
 		return 0
 	}
+	reportIfDue(cfg, account, statePath, "statusline", fiveHour, sevenDay, now)
+	return 0
+}
+
+// reportIfDue posts the readings once the throttle allows it and records the
+// outcome. Statusline renders and headless runs of one account share the
+// state file and its lock, so they never double-report.
+func reportIfDue(cfg *config.Config, account int64, statePath, source string, fiveHour, sevenDay *reportWindow, now time.Time) {
+	prev := readState(statePath)
 	if !shouldReport(prev, fiveHour, sevenDay, now) {
-		return 0
+		return
 	}
 	// Every session on the account renders its own statusline: one of them
 	// reports, the others see its state on their next render.
 	lock, err := ipc.TryAcquireExclusivePath(statePath + ".lock")
 	if err != nil {
-		return 0
+		return
 	}
 	defer func() { _ = lock.Release() }()
 	if prev = readState(statePath); !shouldReport(prev, fiveHour, sevenDay, now) {
-		return 0
+		return
 	}
-	if resp, ok := attemptReport(cfg, account, fiveHour, sevenDay); ok {
+	if resp, ok := attemptReport(cfg, account, source, fiveHour, sevenDay); ok {
 		writeState(statePath, newState(fiveHour, sevenDay, now, resp, prev))
 	} else {
 		failed := reportState{ReportedAt: now.Format(time.RFC3339)}
@@ -508,5 +521,4 @@ func RunCommand(stdin io.Reader, stdout, _ io.Writer) int {
 		failed.FailedAt = now.Format(time.RFC3339)
 		writeState(statePath, failed)
 	}
-	return 0
 }

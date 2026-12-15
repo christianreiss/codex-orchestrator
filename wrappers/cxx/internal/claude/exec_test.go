@@ -3,6 +3,7 @@ package claude
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -232,5 +233,37 @@ func TestRunCaptureWaitsForAHousekeepingDeletionOfItsSession(t *testing.T) {
 	}
 	if err := <-done; err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A headless native run draws no statusline; HeadlessStdout is how its output
+// (the rate_limit_event lines) reaches the quota package.
+func TestHeadlessStdoutSeesOnlyPrintRuns(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	bin := filepath.Join(t.TempDir(), "claude")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\nprintf '%s\\n' '{\"type\":\"rate_limit_event\"}'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CLX_CLAUDE_BIN", bin)
+	old := HeadlessStdout
+	t.Cleanup(func() { HeadlessStdout = old })
+	for _, tc := range []struct {
+		args []string
+		want string
+		done int
+	}{
+		{[]string{"-p", "hi", "--output-format", "stream-json", "--verbose"}, "{\"type\":\"rate_limit_event\"}\n", 1},
+		{[]string{"--version"}, "", 0},
+	} {
+		var seen strings.Builder
+		done := 0
+		HeadlessStdout = func() (io.Writer, func()) { return &seen, func() { done++ } }
+		if _, _, err := RunCaptureWithAuthSession(context.Background(), &config.Config{}, tc.args, nil); err != nil {
+			t.Fatal(err)
+		}
+		if seen.String() != tc.want || done != tc.done {
+			t.Fatalf("%v: saw %q, done %d; want %q, %d", tc.args, seen.String(), done, tc.want, tc.done)
+		}
 	}
 }

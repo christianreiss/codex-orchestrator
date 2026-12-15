@@ -139,6 +139,11 @@ func isWrapperSelf(path string) bool {
 	return nativeentry.IsWrapperOrShim(path, self)
 }
 
+// HeadlessStdout, when set, observes the stdout of a headless (`-p`) native
+// run: the writer sees every byte, done runs once the process has exited. The
+// quota package installs it to relay the run's rate-limit events.
+var HeadlessStdout func() (tap io.Writer, done func())
+
 func RunWithAuthSession(ctx context.Context, cfg *config.Config, args []string, session *AuthSession) (int, error) {
 	exit, _, err := RunCaptureWithAuthSession(ctx, cfg, args, session)
 	return exit, err
@@ -311,11 +316,18 @@ func runCaptureWithHeldAuthLeaseUsing(
 	cmd.Stderr = schedulewatch.Writer(ctx, os.Stderr)
 
 	var capture *ringBuffer
+	var headlessDone func()
 	if stdoutIsTTY {
 		cmd.Stdout = os.Stdout
 	} else {
 		capture = newRingBuffer(captureMaxBytes)
-		cmd.Stdout = schedulewatch.Writer(ctx, io.MultiWriter(os.Stdout, capture))
+		writers := []io.Writer{os.Stdout, capture}
+		if HeadlessStdout != nil && nativePrintMode(args) {
+			if tap, done := HeadlessStdout(); tap != nil {
+				writers, headlessDone = append(writers, tap), done
+			}
+		}
+		cmd.Stdout = schedulewatch.Writer(ctx, io.MultiWriter(writers...))
 	}
 
 	closeExtras, err := attachAuthLeaseFiles(cmd, session, childLease, guard)
@@ -340,6 +352,9 @@ func runCaptureWithHeldAuthLeaseUsing(
 	waitErr := cmd.Wait()
 	supervisor.Close()
 	stopScheduleWatch()
+	if headlessDone != nil {
+		headlessDone()
+	}
 	var leaseErr error
 	if closeChildLease {
 		leaseErr = childLease.Close()
