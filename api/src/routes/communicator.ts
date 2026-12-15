@@ -13,6 +13,7 @@ import { StreamAuthorization } from '../control-plane/streams/authorization.js';
 import { ownerPresence } from '../control-plane/presence.js';
 import { McpSessionService } from '../services/mcp-session.js';
 import { hashApiKey, parseBearer } from '../util/api-key-helpers.js';
+import { isEngine } from '../util/engine.js';
 import { EventEmitter } from 'node:events';
 import { attachHostDaemonSocket, type DaemonSocket } from './host-daemon.js';
 import { randomUUID } from 'node:crypto';
@@ -323,6 +324,10 @@ export async function registerCommunicatorRoutes(app: FastifyInstance, ctx: Rout
       let dirty = false;
       const dirtyScopes = new Set<string>();
       let authDirty = false;
+      // Engines whose /auth alone changed (`quota.pace.updated`, about once a
+      // minute per engine with leases): `auth_changed` names the engine, so
+      // the other engines' scopes on the host do not refetch.
+      const authDirtyEngines = new Set<string>();
       let updateDirty = false;
       const knownAccounts = new Map<string, number>();
       const authChanges = new Map<string, { engine: string; account_id: number; generation: number }>();
@@ -357,6 +362,12 @@ export async function registerCommunicatorRoutes(app: FastifyInstance, ctx: Rout
             } else {
               authDirty = true;
             }
+            return;
+          }
+          // An engine's pace rides only that engine's /auth (pool extras). cxx
+          // honours an engine-only `auth_changed` since 0.9.73.
+          if (event.type === 'quota.pace.updated' && typeof payload?.engine === 'string' && isEngine(payload.engine)) {
+            authDirtyEngines.add(payload.engine);
             return;
           }
           // Quota readings and policy ride the /auth response, so they invalidate it
@@ -407,7 +418,7 @@ export async function registerCommunicatorRoutes(app: FastifyInstance, ctx: Rout
           // change this host's update target.
           if (/^(version|settings\.changed$|host\.updated$)/.test(event.type)) updateDirty = true;
         } finally {
-          if (dirty || authDirty || updateDirty || authChanges.size) scheduleInvalidation();
+          if (dirty || authDirty || updateDirty || authChanges.size || authDirtyEngines.size) scheduleInvalidation();
         }
       });
       const flushInvalidations = () => {
@@ -417,7 +428,12 @@ export async function registerCommunicatorRoutes(app: FastifyInstance, ctx: Rout
         }
         if (authDirty && greeted) {
           authDirty = false;
+          authDirtyEngines.clear();
           send({ type: 'auth_changed' });
+        }
+        if (authDirtyEngines.size && greeted) {
+          for (const engine of authDirtyEngines) send({ type: 'auth_changed', engine });
+          authDirtyEngines.clear();
         }
         if (dirty && greeted) {
           dirty = false;

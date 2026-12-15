@@ -517,6 +517,31 @@ it('targets only previously authorized account metadata', async () => {
   ws.close();
 });
 
+// Census 2026-12-15: quota.pace.updated was most of every connection's
+// auth_changed frames, and each one refetched /auth for every engine on the host.
+it('names the engine when only its quota pace changed', async () => {
+  await setup();
+  const ws = await open();
+  const frames: unknown[] = [];
+  ws.on('message', (data: unknown) => frames.push(JSON.parse(String(data))));
+  wsPublisher.publish('quota.pace.updated', { engine: 'claude', verdict: 'on_track' });
+  wsPublisher.publish('quota.pace.updated', { engine: 'claude', verdict: 'ahead' });
+  wsPublisher.publish('quota.pace.updated', { engine: 'codex', verdict: 'on_track' });
+  await new Promise(resolve => setTimeout(resolve, 350));
+  expect(frames).toEqual([{ type: 'auth_changed', engine: 'claude' }, { type: 'auth_changed', engine: 'codex' }]);
+  frames.length = 0;
+  // A pace event without a known engine, or alongside a fleet-wide change, stays fleet-wide.
+  wsPublisher.publish('quota.pace.updated', { engine: 'nonsense' });
+  await new Promise(resolve => setTimeout(resolve, 350));
+  expect(frames).toEqual([{ type: 'auth_changed' }]);
+  frames.length = 0;
+  wsPublisher.publish('quota.pace.updated', { engine: 'kimi', verdict: 'on_track' });
+  wsPublisher.publish('accounts.updated', { engine: 'kimi' });
+  await new Promise(resolve => setTimeout(resolve, 350));
+  expect(frames).toEqual([{ type: 'auth_changed' }]);
+  ws.close();
+});
+
 it('preserves account acquisition, heartbeat and release for all native engines', async () => {
   await setup();
   const ws = await open();
