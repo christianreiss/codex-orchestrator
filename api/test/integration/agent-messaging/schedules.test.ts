@@ -443,6 +443,14 @@ describe.skipIf(!handle)('durable Wake/Cron schedules on MySQL', { timeout: 1200
     expect(owner.snapshot().table('agentBusMessages').get(messageId)?.status).toBe('queued');
     const [grant]=await db.select().from(agentFreshStartGrants).where(eq(agentFreshStartGrants.messageId,messageId));
     expect(grant).toMatchObject({executionVersion:2,consumedClaimId:null});
+    // The replacement starts through the host relay, as without the restart.
+    await bus.finishSession(target.id,target.token,'completed');
+    const relay=await bus.registerRelay(host,{username:'ztest-schedules',instanceId:randomUUID(),wrapperVersion:'test',capabilities:{execution_contract_version:2}});
+    const nextClaim=randomUUID();
+    const replacement=await bus.claimForRelay(String(relay.relay_id),String(relay.relay_token),nextClaim);
+    expect(replacement?.target.fresh_start_approved).toBe(true);
+    await bus.acknowledgeRelayDelivery(String(relay.relay_id),String(relay.relay_token),messageId,{claimId:nextClaim,outcome:'accepted'});
+    expect((await db.select().from(agentFreshStartGrants).where(eq(agentFreshStartGrants.messageId,messageId)))[0]?.consumedClaimId).toBe(nextClaim);
   });
   it('pauses the entire schedule when recovery attempts are exhausted and starts a new budget on re-enable',async()=>{
     const target=await agent('codex'),schedule=await create(target.address.address);
