@@ -245,7 +245,7 @@ export const VARIANTS: Variant[] = [
     respond: (path, _method, _search, base) => (path === "/admin/hosts/insecure"
       ? { body: { ...(base() as Record<string, unknown>), fleet_window: { open: true, until: ahead(3 * 3600), opened_at: ago(600) } } }
       : undefined),
-    reached: (page) => page.getByRole("banner").getByRole("link", { name: /^Open access for all hosts until / }).isVisible() },
+    reached: (page) => page.getByRole("banner").getByRole("link", { name: /Open access for all hosts until / }).isVisible() },
 
   // Overlays that have no route of their own, in their main states.
   { id: "add-host-sheet", only: ["/admin/hosts"], url: "/admin/hosts?add=1", reached: dialogShown("New host") },
