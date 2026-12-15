@@ -532,6 +532,21 @@ function secondsBetween(from: string | null, to: string): number | null {
   return Math.max(0, Math.round((end.getTime() - start.getTime()) / 1000));
 }
 
+/** The decisions the Director gives; `expired` and `withdrawn` in `verdict` are rows from before migration 0228. */
+const DECIDED_VERDICTS = new Set(['allow', 'wait', 'deny']);
+function decidedVerdict(row: Pick<GitMergeRequest, 'verdict'>): string | null {
+  return DECIDED_VERDICTS.has(row.verdict) ? row.verdict : null;
+}
+/** The verdict agents polling `git_merge_status` have always read: it turns `expired` / `withdrawn` once the request is over. */
+function agentVerdict(row: Pick<GitMergeRequest, 'verdict' | 'outcome' | 'completedAt'>): string {
+  if (!row.completedAt || row.verdict === 'deny' || !DECIDED_VERDICTS.has(row.verdict)) return row.verdict;
+  return row.outcome === 'expired' ? 'expired' : 'withdrawn';
+}
+/** How a request ended after the agent's `git_release` report: an abandoned merge failed, an unreported one is withdrawn. */
+function outcomeOfReport(reported: string): 'merged' | 'failed' | 'withdrawn' {
+  return reported === 'merged' ? 'merged' : reported === 'aborted' ? 'failed' : 'withdrawn';
+}
+
 function isExpired(at: string | null | undefined, now: string): boolean {
   if (!at) return false;
   const deadline = parseIso(at);
@@ -849,8 +864,8 @@ export class GitDirectorService {
     }
     for (const request of orphaned) {
       await this.updateRows('gitMergeRequests', [request.id], request.verdict === 'allow'
-        ? { verdict: 'expired', completedAt: now, reason: 'Lease reclaimed: the holding agent is no longer registered in this clone.', updatedAt: now }
-        : { verdict: 'withdrawn', completedAt: now, reason: 'Withdrawn: the requesting agent went offline and its registration was abandoned.', updatedAt: now });
+        ? { outcome: 'expired', completedAt: now, reason: 'Lease reclaimed: the holding agent is no longer registered in this clone.', updatedAt: now }
+        : { outcome: 'withdrawn', completedAt: now, reason: 'Withdrawn: the requesting agent went offline and its registration was abandoned.', updatedAt: now });
     }
     for (const row of abandoned) {
       await this.updateRows('gitWorktrees', [row.id], { status: 'abandoned', releasedAt: now, updatedAt: now });
@@ -859,7 +874,7 @@ export class GitDirectorService {
       await this.notify(db, { kind: 'registration_abandoned', clone: snapshot.table('gitClones').get(row.cloneId), worktree: row, audience: 'branch', includeActor: true, detail: { recheck_required: true, withdrawn_requests: live.map(request => request.id) } });
     }
     for (const row of expired) {
-      await this.updateRows('gitMergeRequests', [row.id], { verdict: 'expired', completedAt: now, updatedAt: now,
+      await this.updateRows('gitMergeRequests', [row.id], { outcome: 'expired', completedAt: now, updatedAt: now,
         reason: 'Lease expired: it was never released with git_release.' });
       // The holder may still be merging: it has to learn that its lease is gone.
       await this.notify(db, { kind: 'lease_expired', clone: snapshot.table('gitClones').get(row.cloneId), worktree: snapshot.table('gitWorktrees').get(row.worktreeId), requestId: row.id, targetBranch: row.targetBranch, audience: 'branch', includeActor: true, detail: { recheck_required: true } });
@@ -986,7 +1001,7 @@ export class GitDirectorService {
       for (const row of superseded) {
         const pending = await this.liveRequestsForWorktree(tx, row.id, now);
         if (pending.length)
-          await this.updateRows('gitMergeRequests', pending.map((request) => request.id), { verdict: 'withdrawn', reason: 'Withdrawn by git_release or superseding registration; merge outcome is unknown.', completedAt: now, updatedAt: now });
+          await this.updateRows('gitMergeRequests', pending.map((request) => request.id), { outcome: 'withdrawn', reason: 'Withdrawn by git_release or superseding registration; merge outcome is unknown.', completedAt: now, updatedAt: now });
         await this.updateRows('gitWorktrees', [row.id], { status: 'superseded', releasedAt: now, updatedAt: now });
         supersededRegistrations.push({ worktree_id: row.id, withdrawn_request_ids: pending.map(r => r.id) });
         this.publish(tx, 'worktree', row.cloneId);
@@ -1078,7 +1093,7 @@ export class GitDirectorService {
       }
 
       const reboundRequests = rebound ? await this.liveRequestsForWorktree(tx, existing.id, now) : [];
-      if (reboundRequests.length) await this.updateRows('gitMergeRequests', reboundRequests.map(r => r.id), { verdict: 'withdrawn', reason: 'Withdrawn: registration owner binding changed.', completedAt: now, updatedAt: now });
+      if (reboundRequests.length) await this.updateRows('gitMergeRequests', reboundRequests.map(r => r.id), { outcome: 'withdrawn', reason: 'Withdrawn: registration owner binding changed.', completedAt: now, updatedAt: now });
       await this.updateRows('gitWorktrees', [existing.id], {
           ...ownership,
           username,
@@ -1583,6 +1598,7 @@ export class GitDirectorService {
         requestedAt: existing?.requestedAt ?? now2,
         decidedAt: now2,
         renewedAt: updateRequestId === null ? null : now2,
+        outcome: resolved.verdict === 'deny' ? 'denied' : null,
         completedAt: resolved.verdict === 'deny' ? now2 : null,
         createdAt: existing?.createdAt ?? now2,
         updatedAt: now2,
@@ -1601,6 +1617,7 @@ export class GitDirectorService {
             leaseExpiresAt,
             decidedAt: now2,
             renewedAt: now2,
+            outcome: resolved.verdict === 'deny' ? 'denied' : null,
             completedAt: resolved.verdict === 'deny' ? now2 : null,
             updatedAt: now2,
           });
@@ -1749,12 +1766,16 @@ export class GitDirectorService {
             throw new ConflictError('A different outcome was already reported for this request', 'git_director_outcome_conflict');
           }
           if (request.reportedOutcome == null || refinement) {
-            await this.updateRows('gitMergeRequests', [request.id], { reportedOutcome: outcome, reportedTargetHeadSha: targetHeadSha, outcomeReportedAt: now, updatedAt: now });
+            // A report is also how the request ended; a refinement of a completed request corrects its outcome.
+            await this.updateRows('gitMergeRequests', [request.id], { reportedOutcome: outcome, reportedTargetHeadSha: targetHeadSha, outcomeReportedAt: now, updatedAt: now,
+              ...(request.completedAt && outcome !== 'unknown' ? { outcome: outcomeOfReport(outcome) } : {}) });
             reported = request;
           }
         }
         if (!request.completedAt) {
-          await this.updateRows('gitMergeRequests', [request.id], { verdict: 'withdrawn', reason: 'Withdrawn by git_release or superseding registration; merge outcome is unknown.', completedAt: now, updatedAt: now });
+          await this.updateRows('gitMergeRequests', [request.id], { outcome: outcomeOfReport(outcome),
+            reason: outcome === 'unknown' ? 'Withdrawn by git_release or superseding registration; merge outcome is unknown.' : `Released by git_release; the agent reported its merge as ${outcome}.`,
+            completedAt: now, updatedAt: now });
           released += 1;
           releasedRequests.push(request);
         }
@@ -1768,7 +1789,7 @@ export class GitDirectorService {
         cloneId = clone.id;
         const live = args.outcome !== undefined && requestId && !deregister ? [] : await this.liveRequestsForWorktree(tx, worktree.id, now);
         if (live.length > 0) {
-          await this.updateRows('gitMergeRequests', live.map((row) => row.id), { verdict: 'withdrawn', reason: 'Withdrawn by git_release or superseding registration; merge outcome is unknown.', completedAt: now, updatedAt: now });
+          await this.updateRows('gitMergeRequests', live.map((row) => row.id), { outcome: 'withdrawn', reason: 'Withdrawn by git_release or superseding registration; merge outcome is unknown.', completedAt: now, updatedAt: now });
           released += live.length;
           releasedRequests.push(...live);
         }
@@ -1849,6 +1870,7 @@ export class GitDirectorService {
           reason: reason?.trim() || `Forced ${verdict} by an operator from the console.`,
           leaseExpiresAt,
           decidedAt: now,
+          outcome: verdict === 'deny' ? 'denied' : null,
           completedAt: verdict === 'deny' ? now : null,
           updatedAt: now,
         });
@@ -1890,7 +1912,7 @@ export class GitDirectorService {
       const live = await this.liveRequestsForWorktree(tx, worktree.id, now);
       if (live.length > 0) {
         await this.updateRows('gitMergeRequests', live.map((row) => row.id), {
-            verdict: 'withdrawn',
+            outcome: 'withdrawn',
             completedAt: now,
             reason: 'Withdrawn: an operator evicted the holding registration from the console.',
             updatedAt: now,
@@ -2426,6 +2448,7 @@ export class GitDirectorService {
       worktree_id: row.worktreeId,
       target_branch: row.targetBranch,
       verdict: row.verdict,
+      outcome: row.outcome,
       decided_by: row.decidedBy,
       reason: row.reason,
       overlap: readOverlap(row.overlap),
@@ -2447,7 +2470,10 @@ export class GitDirectorService {
       request_id: row.id,
       worktree_id: row.worktreeId,
       target_branch: row.targetBranch,
-      verdict: row.verdict,
+      // The decision, and how the request ended, as separate facts; null while it is open.
+      // Rows from before migration 0228 lost their decision: it reads null here.
+      verdict: decidedVerdict(row),
+      outcome: row.outcome,
       decided_by: row.decidedBy,
       reason: row.reason,
       model: row.model,
@@ -2476,7 +2502,11 @@ export class GitDirectorService {
     const out: Record<string, unknown> = {
       coordination_revision: await this.notificationRevision(revisionDb),
       request_id: request.id,
-      verdict: request.verdict,
+      // Agents keep the verdict they always read: once a request is over it reads expired or
+      // withdrawn (deny stays deny). `decided_verdict` and `outcome` carry the two facts apart.
+      verdict: agentVerdict(request),
+      decided_verdict: decidedVerdict(request),
+      outcome: request.outcome ?? null,
       decided_by: request.decidedBy,
       reason: request.reason,
       target_branch: request.targetBranch,

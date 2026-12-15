@@ -2059,7 +2059,15 @@ All four engine config GET/store routes share the revision contract: `revision` 
   alone proves neither integration, push nor deployment. The first report is stored even after expiry/withdrawal; identical retries
   are silent, `unknown` may be refined once, and conflicting terminal reports return `git_director_outcome_conflict`.
   `git_merge_status` exposes `reported_outcome`, `reported_target_head_sha` and
-  `outcome_reported_at`. A `merged` report requires a request with a grant timestamp/lease expiry; it never reactivates a lease. The path is a caller consistency assertion, not additional authentication: the MCP credential is shared by a host. An explicit report releases only the named request unless deregistering. Registration replies
+  `outcome_reported_at`. A request carries two separate facts (migration 0228): the
+  decision the Director gave, `decided_verdict` (`allow`, `wait` or `deny`; never overwritten), and how
+  the request ended, `outcome` (`merged`, `failed`, `withdrawn`, `expired` or `denied`; null while open).
+  A `git_release` that reports `merged` ends the request as `merged`, `aborted` as `failed`, a release
+  without a report as `withdrawn`; a lease that runs out or is reclaimed ends as `expired`, a refusal as
+  `denied`. For agents already polling, `verdict` keeps its old reading: once the request is over it
+  reads `expired` or `withdrawn` (`deny` stays `deny`), so a poller never mistakes a finished `allow`
+  for a live lease; read `decided_verdict` and `outcome` for the two facts. A `merged` report is
+  also the outcome of a request that had already expired. A `merged` report requires a request with a grant timestamp/lease expiry; it never reactivates a lease. The path is a caller consistency assertion, not additional authentication: the MCP credential is shared by a host. An explicit report releases only the named request unless deregistering. Registration replies
   expose `superseded_registrations: [{worktree_id, withdrawn_request_ids}]`. A completed merged report can later be corrected: `git_release` accepts `correction_id` (stable UUID) and `correction_reason` with a completed merged request and replacement full `target_head_sha`. This appends `git_director.outcome_correction` to the audit; the original report and ended lease remain unchanged. Corrections cannot deregister or release other work.
 
   `POST /host/agent-sessions/:id/agent-messaging/git/remote` — bridge-authenticated `agent_git_remote`: `{target_host_id, claim_id, common_dir, branch, operation, args}`. Operations are `register|join|list|merge_request|merge_status|release`; `args.worktree_path` is required. Canonical absolute paths, the active originating binding and its remote path/branch claim are checked. `args.target_branch` must equal `branch`. Registration preserves the origin agent/session/generation; later operations cannot use a foreign registration or request. It records coordination only; the agent runs SSH and Git. Cross-host merge grants recheck live claim coverage after judging even if new coordination is disabled.
@@ -2075,7 +2083,10 @@ All four engine config GET/store routes share the revision contract: `revision` 
   - `GET /admin/git-director` — `{clones:[…]}`, each with its live worktrees,
     the current lease and queue per target branch, and the 25 most recent
     verdicts carrying `decided_by` and the reason. `recent` lists only
-    decisions that are over (`completed_at` set); each carries what the agent
+    decisions that are over (`completed_at` set); each carries `verdict` (the
+    decision: `allow`, `wait`, `deny`, or null for a request from before
+    migration 0228, whose decision was lost) and `outcome` (how it ended), as
+    two separate facts, and what the agent
     reported on release, `reported_outcome` (`merged`, `aborted`, `unknown` or
     null) and `reported_target_head_sha`. `stale` here also lists registrations
     that ended with `git_release` or an operator's eviction (`status:

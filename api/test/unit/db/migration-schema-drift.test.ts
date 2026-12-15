@@ -531,6 +531,8 @@ describe('migrations against the test baseline', () => {
       'coord_project_events.card_revision',
       // 0213: the operator coordinator assignment of a plan (card #2, P5).
       'plans.coordinator_assignment',
+      // 0228: how a Git merge request ended, apart from the decided verdict.
+      'git_merge_requests.outcome',
     ]);
   });
 
