@@ -16,6 +16,7 @@ import { quotaStopsQuery } from "#lib/api/quota-stops.ts";
 import { createRunnerStateQuery } from "#lib/api/runner.ts";
 import { agentMessagingStateQuery } from "#lib/api/agentMessaging.ts";
 import { stuckWakeUpsQuery } from "#lib/api/schedules.ts";
+import { boardDisabled, inboxQueryOptions } from "#lib/api/board.ts";
 import { ApiError } from "#lib/api/client.ts";
 import { accountsSignal, agentsSignal, resetsSignal, runnerSignal } from "./needs-you-signals";
 import { actionableRequests } from "../hosts/access-requests";
@@ -41,6 +42,8 @@ export function createNeedsYou(): NeedsYouReads {
   const canReadStops = $derived(auth.can("agent_messaging.read"));
   // Fresh-start approvals and stuck wake-ups: only for an operator who may release them (D-12).
   const canRelease = $derived(auth.can("agent_messaging.read") && auth.can("agent_messaging.manage"));
+  // Board questions can only be addressed to someone who may take part (N5).
+  const canAnswer = $derived(auth.can("projects.read") && auth.can("projects.participate"));
 
   // Same keys as the rail alert, top bar, Agents, Accounts and Runner views.
   const approvals = insecureApprovalsPendingQuery();
@@ -53,6 +56,8 @@ export function createNeedsYou(): NeedsYouReads {
   const messaging = agentMessagingStateQuery(() => canRelease);
   // schedules.changed keeps it current.
   const wakes = stuckWakeUpsQuery(() => canRelease);
+  // Same key as the Projects badge and the Questions page; question changes keep it current.
+  const inbox = createQuery(() => inboxQueryOptions(canAnswer));
 
   type Readable<D> = { isPending: boolean; isError: boolean; error?: unknown; data: D | undefined };
   function read<D, T>(allowed: boolean, query: Readable<D>, pick: (data: D) => T): Source<T> {
@@ -76,6 +81,8 @@ export function createNeedsYou(): NeedsYouReads {
       stops: read(canReadStops, stops, (data) => data.actionable_count ?? data.open_count ?? 0),
       freshStarts: read(canRelease, messaging, (data) => data.needs_fresh_start ?? 0),
       wakes: read(canRelease, wakes, (data) => data.needs_operator ?? 0),
+      // A switched-off board asks nobody anything: hidden, not failed.
+      questions: boardDisabled(inbox.error) ? { status: "hidden" } : read(canAnswer, inbox, (data) => data.counts?.open_for_me ?? 0),
       // What this operator may not act on is a neutral notice, never a count (D-8).
       act: Object.fromEntries((Object.keys(NEEDS_YOU_ACTION) as NeedsYouId[]).map((id) => [id, auth.can(NEEDS_YOU_ACTION[id])])),
     }),
@@ -95,6 +102,7 @@ export function createNeedsYou(): NeedsYouReads {
         stops: () => stops.refetch(),
         freshStarts: () => messaging.refetch(),
         wakes: () => wakes.refetch(),
+        questions: () => inbox.refetch(),
       };
       for (const entry of list.failed) void refetch[entry.id]();
     },

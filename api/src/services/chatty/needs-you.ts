@@ -14,11 +14,17 @@
 import { actionableRequestCount, type AccessRequestFacts } from '../access-request-rule.js';
 import type { Capability } from '../../security/capabilities.js';
 
-export type NeedsYouId = 'approvals' | 'agents' | 'freshStarts' | 'runner' | 'accounts' | 'resets' | 'stops' | 'wakes';
+export type NeedsYouId = 'approvals' | 'agents' | 'questions' | 'freshStarts' | 'runner' | 'accounts' | 'resets' | 'stops' | 'wakes';
 export type Source<T> = { status: 'hidden' } | { status: 'error' } | { status: 'ok'; value: T };
 export interface NeedsYouInput {
   approvals: Source<number>;
   agents: Source<number>;
+  /**
+   * Board questions and decision points waiting for this operator's answer (the board inbox's
+   * `counts.open_for_me`, design D8 / coordinator decision N5). Absent: hidden (no
+   * `projects.participate`, or the board module is off).
+   */
+  questions?: Source<number>;
   /** Whether the credential check service runs: `ready`, `unavailable`, `unconfigured` or `none`. */
   runner: Source<RunnerHealth>;
   /** Accounts whose login needs attention; near quota is not counted (owner decision 2026-12-04). */
@@ -39,6 +45,7 @@ export interface NeedsYouInput {
 export const NEEDS_YOU_ACTION: Record<NeedsYouId, Capability> = {
   approvals: 'hosts.activate_insecure',
   agents: 'agent_portal.manage',
+  questions: 'projects.participate',
   freshStarts: 'agent_messaging.manage',
   runner: 'settings.manage',
   accounts: 'auth.login',
@@ -68,11 +75,12 @@ export interface NeedsYouState {
   calm: boolean;
 }
 
-export const NEEDS_YOU_LIMIT = 8;
-const ORDER: readonly NeedsYouId[] = ['approvals', 'agents', 'freshStarts', 'runner', 'accounts', 'resets', 'stops', 'wakes'];
+export const NEEDS_YOU_LIMIT = 9;
+const ORDER: readonly NeedsYouId[] = ['approvals', 'agents', 'questions', 'freshStarts', 'runner', 'accounts', 'resets', 'stops', 'wakes'];
 const SOURCE_LABEL: Record<NeedsYouId, string> = {
   approvals: 'access requests',
   agents: 'waiting agents',
+  questions: 'project questions',
   runner: 'the credential runner',
   accounts: 'accounts',
   resets: 'banked resets',
@@ -97,6 +105,12 @@ function row(id: NeedsYouId, input: NeedsYouInput): NeedsYouRow | null {
       if (s.status !== 'ok' || s.value <= 0) return null;
       const n = s.value;
       return { id, count: n, tone: 'warning', href: '/agents', text: `${n} ${plural(n, 'agent needs', 'agents need')} you` };
+    }
+    case 'questions': {
+      const s = input.questions ?? HIDDEN;
+      if (s.status !== 'ok' || s.value <= 0) return null;
+      const n = s.value;
+      return { id, count: n, tone: 'warning', href: '/project-questions', text: `${n} ${plural(n, 'question waits', 'questions wait')} for your answer` };
     }
     case 'runner': {
       const s = input.runner;
@@ -152,6 +166,7 @@ function noticeText(entry: NeedsYouRow): string {
   switch (entry.id) {
     case 'approvals': return `${n} ${plural(n, 'host is', 'hosts are')} asking an operator for access`;
     case 'agents': return `${n} ${plural(n, 'agent is', 'agents are')} waiting for an operator`;
+    case 'questions': return `${n} ${plural(n, 'question waits', 'questions wait')} for an operator's answer`;
     case 'runner': return 'The credential check cannot run until an operator fixes it';
     case 'accounts': return `${n} account ${plural(n, 'sign-in waits', 'sign-ins wait')} for an operator`;
     case 'resets': return `${n} banked ${plural(n, 'reset waits', 'resets wait')} for an operator to use ${plural(n, 'it', 'them')}`;
@@ -287,6 +302,7 @@ export function runnerSignal(runner: unknown, enabledEngines: readonly string[])
 const PROMPTS: Record<NeedsYouId, string> = {
   approvals: 'Which hosts are asking for access, and what should I check before allowing them?',
   agents: 'Which agents need me, and for what?',
+  questions: 'Which project questions wait for my answer, and what do they ask?',
   runner: 'Why can the credential check not run, and how do I fix it?',
   accounts: 'Which account sign-ins need attention, and what should I do about it?',
   resets: 'Which Claude banked resets are worth using now or in their window, and how do I use them?',

@@ -113,7 +113,7 @@ describe("needs you", () => {
     assert.equal(only.notices[0]!.text, "1 agent is waiting for an operator");
     assert.equal(needsYou({ ...quiet, runner: ok("unavailable"), act: { runner: false } }).notices[0]!.text, "The credential check cannot run until an operator fixes it");
     // Every signal names the capability that acts on it.
-    assert.deepEqual(Object.keys(NEEDS_YOU_ACTION).sort(), ["accounts", "agents", "approvals", "freshStarts", "resets", "runner", "stops", "wakes"]);
+    assert.deepEqual(Object.keys(NEEDS_YOU_ACTION).sort(), ["accounts", "agents", "approvals", "freshStarts", "questions", "resets", "runner", "stops", "wakes"]);
   });
 
   it("lists work waiting for a fresh-start approval and stuck wake-ups only when readable (D-12)", () => {
@@ -136,6 +136,25 @@ describe("needs you", () => {
       { id: "freshStarts", label: "fresh-start approvals" },
       { id: "wakes", label: "wake-ups" },
     ]);
+  });
+
+  it("lists board questions waiting for this operator right after the agents, only when readable (N5)", () => {
+    const state = needsYou({ ...quiet, agents: ok(1), questions: ok(3), freshStarts: ok(1) });
+    assert.deepEqual(state.rows.map(({ id, count, href, tone }) => [id, count, href, tone]), [
+      ["agents", 1, "/agents", "warning"],
+      ["questions", 3, "/project-questions", "warning"],
+      ["freshStarts", 1, "/agent-messaging?view=deliveries&needs=fresh_start", "warning"],
+    ]);
+    assert.equal(state.rows[1]!.text, "3 questions wait for your answer");
+    assert.equal(needsYou({ ...quiet, questions: ok(1) }).rows[0]!.text, "1 question waits for your answer");
+    // Hidden (no projects.participate or the board off) is neither counted nor named; a failed read is named.
+    assert.equal(needsYou({ ...quiet, questions: { status: "hidden" } }).calm, true);
+    assert.deepEqual(needsYou({ ...quiet, questions: { status: "error" } }).failed, [{ id: "questions", label: "project questions" }]);
+    assert.equal(NEEDS_YOU_ACTION.questions, "projects.participate");
+    // Nine kinds, nine rows at most: the cap never hides a kind.
+    const all = needsYou({ ...quiet, approvals: ok(1), agents: ok(1), questions: ok(1), runner: ok("unavailable"), accounts: ok({ attention: 1 }), resets: ok({ useNow: 1, inWindow: 0 }), stops: ok(1), freshStarts: ok(1), wakes: ok(1) });
+    assert.equal(all.rows.length, 9);
+    assert.equal(NEEDS_YOU_LIMIT, 9);
   });
 
   it("lists open quota stops after accounts, and leaves them out when hidden", () => {

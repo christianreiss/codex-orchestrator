@@ -40,6 +40,7 @@ describe('Chatty starters: the Overview Needs-you rules on the server', () => {
       stops: ok(fixture.stops),
       freshStarts: ok(fixture.fresh_starts),
       wakes: ok(fixture.wakes),
+      questions: ok(fixture.questions),
     });
     expect(state.rows).toEqual(fixture.expected.rows);
     // Starters carry the Overview's own sentence and count, plus a prompt; no tool names.
@@ -49,7 +50,7 @@ describe('Chatty starters: the Overview Needs-you rules on the server', () => {
     // D-8: what this role may not act on is a notice, and Chatty offers no starter for it.
     const limited = needsYou({
       approvals: ok(approvals), agents: ok(agents), runner: ok(runner), accounts: ok(accounts), resets: ok(resets), stops: ok(fixture.stops),
-      freshStarts: ok(fixture.fresh_starts), wakes: ok(fixture.wakes), act: fixture.without_action.act,
+      freshStarts: ok(fixture.fresh_starts), wakes: ok(fixture.wakes), questions: ok(fixture.questions), act: fixture.without_action.act,
     });
     expect(limited.rows.map((r) => r.id)).toEqual(fixture.without_action.rows);
     expect(limited.notices).toEqual(fixture.without_action.notices);
@@ -71,6 +72,22 @@ describe('Chatty starters: the Overview Needs-you rules on the server', () => {
     expect(needsYou({ ...base, freshStarts: hidden, wakes: hidden }).calm).toBe(true);
     expect(needsYou({ ...base, wakes: { status: 'error' } }).failed).toEqual([{ id: 'wakes', label: 'wake-ups' }]);
   });
+  it('lists board questions waiting for the operator right after the agents, and hides them when not readable (N5)', () => {
+    const hidden = { status: 'hidden' } as const;
+    const base: NeedsYouInput = { approvals: hidden, agents: ok(1), runner: hidden, accounts: hidden, stops: ok(0) };
+    const state = needsYou({ ...base, questions: ok(1) });
+    expect(state.rows.map((r) => [r.id, r.count, r.href, r.text, r.tone])).toEqual([
+      ['agents', 1, '/agents', '1 agent needs you', 'warning'],
+      ['questions', 1, '/project-questions', '1 question waits for your answer', 'warning'],
+    ]);
+    expect(needsYouStarters(state)[1]!.prompt).toBe('Which project questions wait for my answer, and what do they ask?');
+    expect(needsYou({ ...base, questions: ok(0) }).rows.map((r) => r.id)).toEqual(['agents']);
+    expect(needsYou({ ...base, questions: { status: 'error' } }).failed).toEqual([{ id: 'questions', label: 'project questions' }]);
+    expect(needsYou({ ...base, questions: ok(2), act: { questions: false } }).notices).toEqual([
+      { id: 'questions', text: "2 questions wait for an operator's answer", href: '/project-questions' },
+    ]);
+  });
+
   it('hides zero and unreadable signals, names failed ones and is calm only when everything answered', () => {
     const quiet: NeedsYouInput = {
       approvals: ok(0), agents: ok(0), runner: ok('ready'),

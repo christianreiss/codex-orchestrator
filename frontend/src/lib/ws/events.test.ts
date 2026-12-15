@@ -230,7 +230,6 @@ describe("project-scoped events", () => {
 
   it("adds only the project key for whole-project events", () => {
     for (const type of [
-      "project.changed",
       "project.updated",
       "project.created",
       "project.deleted",
@@ -239,6 +238,10 @@ describe("project-scoped events", () => {
       emit(type, { slug: "acme" });
       assert.deepEqual(qc.keys, [["projects"], ["project", "acme"], ["projects"]], type);
     }
+    // project.changed also carries the board tables, so it refreshes the board and the questions inbox.
+    qc.keys = [];
+    emit("project.changed", { slug: "acme" });
+    assert.deepEqual(qc.keys, [["projects"], ["board"], ["board-inbox"], ["project", "acme"], ["projects"]]);
   });
 
   it("resolves the slug from slug, project or project_slug", () => {

@@ -11,7 +11,8 @@
  * it closes by itself when its time runs out, so it is plain status on Hosts
  * (operator decision C1, 2026-12-14). Work waiting for a fresh-start approval
  * and stuck wake-ups are listed only for an operator who may release them
- * (operator decision D-12, 2026-12-14).
+ * (operator decision D-12, 2026-12-14). Board questions and decision points addressed to this
+ * operator are the ninth signal (coordinator decision N5, 2026-12-15): the question waits for them.
  *
  * A signal this operator may read but not act on is no call to action: it
  * becomes a neutral notice ("1 agent is waiting for an operator") without a
@@ -22,7 +23,7 @@
  */
 import type { Capability } from "../../auth/capabilities";
 
-export type NeedsYouId = "approvals" | "agents" | "freshStarts" | "runner" | "accounts" | "resets" | "stops" | "wakes";
+export type NeedsYouId = "approvals" | "agents" | "questions" | "freshStarts" | "runner" | "accounts" | "resets" | "stops" | "wakes";
 
 /**
  * One signal as the page can read it. `hidden`: this operator may not read
@@ -43,6 +44,12 @@ export interface NeedsYouInput {
   approvals: Source<number>;
   /** Agents in the Chats list waiting on the operator's answer. */
   agents: Source<number>;
+  /**
+   * Board questions and decision points waiting for this operator's answer: the board inbox's
+   * `counts.open_for_me` (design D8, coordinator decision N5). Absent: hidden (no
+   * `projects.participate`, or the board module is off).
+   */
+  questions?: Source<number>;
   /** Whether the credential check service runs (`runner-state.ts` `runnerHealth`). */
   runner: Source<"ready" | "unavailable" | "unconfigured" | "none">;
   /**
@@ -86,6 +93,7 @@ export interface NeedsYouInput {
 export const NEEDS_YOU_ACTION: Record<NeedsYouId, Capability> = {
   approvals: "hosts.activate_insecure",
   agents: "agent_portal.manage",
+  questions: "projects.participate",
   freshStarts: "agent_messaging.manage",
   runner: "settings.manage",
   accounts: "auth.login",
@@ -131,14 +139,15 @@ export interface NeedsYouState {
   calm: boolean;
 }
 
-export const NEEDS_YOU_LIMIT = 8;
+export const NEEDS_YOU_LIMIT = 9;
 
 /** Rows appear in this order: what expires or blocks someone first. */
-const ORDER: readonly NeedsYouId[] = ["approvals", "agents", "freshStarts", "runner", "accounts", "resets", "stops", "wakes"];
+const ORDER: readonly NeedsYouId[] = ["approvals", "agents", "questions", "freshStarts", "runner", "accounts", "resets", "stops", "wakes"];
 
 const SOURCE_LABEL: Record<NeedsYouId, string> = {
   approvals: "access requests",
   agents: "waiting agents",
+  questions: "project questions",
   runner: "the credential runner",
   accounts: "accounts",
   resets: "banked resets",
@@ -165,6 +174,12 @@ function row(id: NeedsYouId, input: NeedsYouInput): NeedsYouRow | null {
       if (source.status !== "ok" || source.value <= 0) return null;
       const n = source.value;
       return { id, count: n, tone: "warning", href: "/agents", text: `${n} ${plural(n, "agent needs", "agents need")} you` };
+    }
+    case "questions": {
+      const source = input.questions ?? HIDDEN;
+      if (source.status !== "ok" || source.value <= 0) return null;
+      const n = source.value;
+      return { id, count: n, tone: "warning", href: "/project-questions", text: `${n} ${plural(n, "question waits", "questions wait")} for your answer` };
     }
     case "runner": {
       const source = input.runner;
@@ -222,6 +237,7 @@ function noticeText(entry: NeedsYouRow): string {
   switch (entry.id) {
     case "approvals": return `${n} ${plural(n, "host is", "hosts are")} asking an operator for access`;
     case "agents": return `${n} ${plural(n, "agent is", "agents are")} waiting for an operator`;
+    case "questions": return `${n} ${plural(n, "question waits", "questions wait")} for an operator's answer`;
     case "runner": return "The credential check cannot run until an operator fixes it";
     case "accounts": return `${n} account ${plural(n, "sign-in waits", "sign-ins wait")} for an operator`;
     case "resets": return `${n} banked ${plural(n, "reset waits", "resets wait")} for an operator to use ${plural(n, "it", "them")}`;

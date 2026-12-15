@@ -1,0 +1,247 @@
+/**
+ * The board console's rules, kept pure and import-free so `node --test` loads
+ * them: the write retry, the words of a card tile, the badge count, the lane
+ * grouping and the conflict and busy answers. The components only render what
+ * these return; the server's answers (`allowed_actions`, `permissions`,
+ * `waiting_for`, `my.waiting_for_me`) decide, the browser never re-derives a role.
+ *
+ * Words follow DESIGN.md C1: only what waits on the signed-in operator takes the
+ * warning tone ("Waiting for you"); others' questions, lapsing leases, WIP over
+ * the limit, unmet dependencies and dates are plain or muted words.
+ */
+
+// ─────────────────────────── writes ─────────────────────────────
+
+/** One id per intent: a UUID, which the server's `^[A-Za-z0-9._:-]{8,64}$` accepts. */
+export function newRequestId(): string {
+  return globalThis.crypto.randomUUID();
+}
+
+/**
+ * Sends one write, and once more with the same request id when the first try
+ * failed in transport (no answer from the server): the server either did not
+ * see it, or replays the stored result (`replayed: true`) without acting twice.
+ * A server answer, refusal or not, is never retried.
+ */
+export async function sendWrite<T>(run: () => Promise<T>, isTransportError: (error: unknown) => boolean): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    if (!isTransportError(error)) throw error;
+    return run();
+  }
+}
+
+// ─────────────────────────── shapes this module reads ─────────────────────────────
+
+interface FieldErrorLike {
+  field: string;
+  message: string;
+  next_step?: string;
+}
+interface ErrorLike {
+  code: string;
+  message: string;
+  field_errors?: FieldErrorLike[];
+  retry_after?: number;
+  details?: Record<string, unknown>;
+}
+interface LeaseLike {
+  holder_id: string;
+  connection_bound: boolean;
+  disconnected_at: string | null;
+  expires_at: string;
+}
+interface CardLike {
+  id: string;
+  number: number;
+  column: string | null;
+  prio: string;
+  asking: boolean;
+  waiting_for: string[];
+  waits_on: number[];
+  lease: LeaseLike | null;
+}
+interface MemberLike {
+  id: string;
+  name: string;
+}
+interface ColumnLike {
+  key: string;
+  title: string;
+  wip_limit: number | null;
+  count: number;
+}
+
+// ─────────────────────────── names ─────────────────────────────
+
+/** The signed-in console user as a board principal (design D3: `admin:<admin_users.id>`). */
+export function consolePrincipal(user: { id: number | string } | null | undefined): string | null {
+  return user ? `admin:${user.id}` : null;
+}
+
+/** A principal's display name from the board members, else a short readable form of the id. */
+export function principalName(id: string | null | undefined, members: readonly MemberLike[] | undefined, me?: string | null): string {
+  if (!id) return "Unknown";
+  if (me && id === me) return "You";
+  const member = members?.find((entry) => entry.id === id);
+  if (member) return member.name;
+  if (id === "system") return "System";
+  const [kind, rest = ""] = id.split(":");
+  if (kind === "agent") return `Agent ${rest.slice(0, 8)}`;
+  if (kind === "admin") return `Console user ${rest}`;
+  if (kind === "legacy") return "Earlier board";
+  return id;
+}
+
+// ─────────────────────────── card tile words ─────────────────────────────
+
+/** Only the prio that differs from normal is said; normal is no word at all. */
+export function prioWord(prio: string): string | null {
+  return prio === "urgent" ? "Urgent" : prio === "someday" ? "Someday" : null;
+}
+
+/** The questions marker: warning words only for the signed-in recipient (C1). */
+export function waitingWords(
+  card: Pick<CardLike, "asking" | "waiting_for">,
+  me: string | null,
+  members?: readonly MemberLike[],
+): { text: string; mine: boolean } | null {
+  if (!card.asking || !card.waiting_for.length) return null;
+  if (me && card.waiting_for.includes(me)) return { text: "Waiting for you", mine: true };
+  const n = card.waiting_for.length;
+  return { text: n === 1 ? `Waiting for ${principalName(card.waiting_for[0], members)}` : `Waiting for ${n}`, mine: false };
+}
+
+/** "Waits on #4, #7" (muted); nothing when every dependency is done. */
+export function waitsOnWords(card: Pick<CardLike, "waits_on">): string | null {
+  return card.waits_on.length ? `Waits on ${card.waits_on.map((n) => `#${n}`).join(", ")}` : null;
+}
+
+/**
+ * The holder line: who holds the card and, while a connection-bound holder is
+ * detached or the lease lives only by its timer, when it lapses. Never a warning.
+ */
+export function holderWords(
+  lease: LeaseLike | null,
+  members: readonly MemberLike[] | undefined,
+  me: string | null,
+): { text: string; lapsesAt: string | null; free: boolean } {
+  if (!lease) return { text: "Free", lapsesAt: null, free: true };
+  const lapses = !lease.connection_bound || lease.disconnected_at !== null;
+  return { text: principalName(lease.holder_id, members, me), lapsesAt: lapses ? lease.expires_at : null, free: false };
+}
+
+/** "4 of 3" with the muted "Over limit": an advisory, never a tone. */
+export function wipWords(column: ColumnLike): { text: string; over: boolean } | null {
+  if (!column.wip_limit) return null;
+  return { text: `${column.count} of ${column.wip_limit}`, over: column.count > column.wip_limit };
+}
+
+// ─────────────────────────── grouping ─────────────────────────────
+
+export const QUESTIONS_LANE = "questions";
+
+/**
+ * The lanes as the board and the list show them: the derived Questions lane
+ * first (its cards keep their real lane), then every lane in board order.
+ */
+export function groupCards<C extends CardLike>(columns: readonly { key: string }[], cards: readonly C[]): { questions: C[]; lanes: Map<string, C[]> } {
+  const lanes = new Map<string, C[]>(columns.map((column) => [column.key, [] as C[]]));
+  const questions: C[] = [];
+  for (const card of cards) {
+    if (card.asking) questions.push(card);
+    else lanes.get(card.column ?? "")?.push(card);
+  }
+  return { questions, lanes };
+}
+
+// ─────────────────────────── calls to action ─────────────────────────────
+
+/**
+ * The count a Board tab or Projects rail badge shows: questions and decision
+ * points waiting for the signed-in operator. `undefined` (no badge) at zero,
+ * while the inbox has not answered, or when it failed: never "0" (NAV-4).
+ */
+export function waitingBadge(inbox: { counts?: { open_for_me?: number } } | undefined, failed: boolean): number | undefined {
+  if (failed || !inbox?.counts) return undefined;
+  const n = inbox.counts.open_for_me ?? 0;
+  return n > 0 ? n : undefined;
+}
+
+/** "2 cards wait for your answer": the board's one warning, only above zero. */
+export function needsYouStrip(waitingForMe: readonly number[] | undefined): string | null {
+  const n = waitingForMe?.length ?? 0;
+  if (!n) return null;
+  return n === 1 ? "1 card waits for your answer" : `${n} cards wait for your answer`;
+}
+
+// ─────────────────────────── refusals ─────────────────────────────
+
+/** A `version_conflict`: who changed the card and when, for "Show their version" / "Keep mine". */
+export function conflictOf(error: ErrorLike | null): { currentRevision: number; by: string | null; at: string | null } | null {
+  if (!error || error.code !== "version_conflict") return null;
+  const details = error.details ?? {};
+  const current = typeof details.current_revision === "number" ? details.current_revision : null;
+  if (current === null) return null;
+  return {
+    currentRevision: current,
+    by: typeof details.updated_by === "string" ? details.updated_by : null,
+    at: typeof details.updated_at === "string" ? details.updated_at : null,
+  };
+}
+
+/** A `claim_busy`: who holds the card and when to try again. */
+export function busyOf(error: ErrorLike | null): { holder: string | null; retryAfter: number | null; nextStep: string | null } | null {
+  if (!error || error.code !== "claim_busy") return null;
+  const claim = (error.details?.claim ?? null) as { holder_id?: unknown } | null;
+  return {
+    holder: typeof claim?.holder_id === "string" ? claim.holder_id : null,
+    retryAfter: typeof error.retry_after === "number" ? error.retry_after : null,
+    nextStep: typeof error.details?.next_step === "string" ? error.details.next_step : null,
+  };
+}
+
+/**
+ * Field errors keyed by the form field they belong to. A server path such as
+ * `patch.goal` or `params.release_version` lands on `goal` / `release_version`.
+ */
+export function fieldErrorMap(errors: readonly FieldErrorLike[] | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const error of errors ?? []) {
+    const key = error.field.replace(/^(patch|params)\./, "");
+    const text = error.next_step ? `${error.message} ${error.next_step}` : error.message;
+    out[key] = out[key] ? `${out[key]} ${text}` : text;
+  }
+  return out;
+}
+
+/** The sentence beside the control that caused a refusal (INT-5). */
+export function refusalSentence(error: ErrorLike | null, names?: (id: string) => string): string | null {
+  if (!error) return null;
+  const busy = busyOf(error);
+  if (busy) {
+    const holder = busy.holder ? (names ? names(busy.holder) : busy.holder) : "Someone else";
+    const later = busy.retryAfter ? ` Try again in ${busy.retryAfter < 120 ? `${busy.retryAfter} s` : `${Math.ceil(busy.retryAfter / 60)} min`}.` : "";
+    return `${holder} is working on this card.${later}`;
+  }
+  return error.message;
+}
+
+// ─────────────────────────── questions ─────────────────────────────
+
+/** Choices shown as buttons: one to three, and the question allows a choice (AGT-4). */
+export function inlineChoices<C>(question: { answer_mode: string; choices: readonly C[] }): readonly C[] {
+  if (question.answer_mode === "text") return [];
+  return question.choices.length >= 1 && question.choices.length <= 3 ? question.choices : [];
+}
+
+/** Per-recipient state words: Pending, Answered, Closed. */
+export function recipientWord(status: string): string {
+  return status === "pending" ? "Pending" : status === "answered" ? "Answered" : "Closed";
+}
+
+/** The draft key of a reply composer, per question and signed-in principal. */
+export function draftKey(questionId: string, me: string | null): string {
+  return `board.reply.${me ?? "anon"}.${questionId}`;
+}

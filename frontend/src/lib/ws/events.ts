@@ -240,7 +240,9 @@ export const DEFAULT_INVALIDATIONS: WsInvalidationMap = {
   "admin.user.wipe": [["users"]],
 
   // Projects (both list and project-scoped detail; per-project keys handled in wireWsToQueryClient)
-  "project.changed": [["projects"]],
+  // Board tables (OWNED_TABLE_EVENTS) arrive as project.changed: it refreshes the board views
+  // and the questions inbox with its badges and the questions row of the Overview (lib/api/board.ts keys).
+  "project.changed": [["projects"], ["board"], ["board-inbox"]],
   "project.updated": [["projects"]],
   "project.created": [["projects"]],
   "project.deleted": [["projects"]],

@@ -1,0 +1,529 @@
+/**
+ * The project board's console client (card #3).
+ *
+ * Every board operation is one registry op on the server, reached through one
+ * of three routes by the capability its tier needs (design §4.2):
+ *
+ *   POST /admin/board/op/read/:name         projects.read
+ *   POST /admin/board/op/participate/:name  projects.participate
+ *   POST /admin/board/op/manage/:name       projects.manage
+ *
+ * A route refuses an op of another tier with 404 `unknown_board_op`, so the
+ * tier of each op is fixed here in one table (`OP_TIERS`). Writes carry a
+ * `request_id` per intent and are retried once, with the same id, when the
+ * network dropped the answer (`sendWrite` in `board-model.ts`): the server
+ * replays the stored result instead of acting twice.
+ *
+ * The wire types mirror `api/src/services/board/views.ts` and the op results
+ * in `api/src/services/board/ops/*`; `api/test/integration/board/board-console-fixture.test.ts`
+ * holds the e2e fixture (`api/test/fixtures/board-console.json`) to the real
+ * output, so a shape change on either side fails a suite. The question and
+ * inbox shapes follow the original kanban board's question views, translated
+ * to principals (design D3, D13); the questions package answers them.
+ */
+import { api, ApiError } from "./client";
+import { newRequestId, sendWrite } from "#lib/components/board/board-model.ts";
+
+// ─────────────────────────── op routing ─────────────────────────────
+
+export type BoardTier = "read" | "participate" | "manage";
+
+/** The console route of every op the console calls; the server's registry decides the same tier. */
+export const OP_TIERS = {
+  board_get: "read",
+  board_rules: "read",
+  board_members_list: "read",
+  board_cards_search: "read",
+  board_cards_get: "read",
+  board_changes_since: "read",
+  questions_list: "read",
+  inbox_get: "read",
+  board_exports_list: "manage",
+  board_import_report: "manage",
+  board_card_create: "participate",
+  board_card_update: "participate",
+  board_card_transition: "participate",
+  board_card_reorder: "participate",
+  board_evidence_add: "participate",
+  board_claim_acquire: "participate",
+  board_claim_renew: "participate",
+  board_claim_release: "participate",
+  board_comment_add: "participate",
+  board_comment_edit: "participate",
+  question_ask: "participate",
+  question_reply: "participate",
+  question_followup: "participate",
+  question_close: "participate",
+  question_message_edit: "participate",
+  inbox_mark_read: "participate",
+  inbox_record_handling: "participate",
+  inbox_answer_decision: "participate",
+  board_claim_takeover: "manage",
+  board_settings_update: "manage",
+  board_column_upsert: "manage",
+  board_column_delete: "manage",
+  board_label_define: "manage",
+  board_import_preview: "manage",
+  board_import_execute: "manage",
+  board_export_create: "manage",
+} as const satisfies Record<string, BoardTier>;
+export type BoardOpName = keyof typeof OP_TIERS;
+
+/** The three routes, as path builders the route inventory test resolves. */
+const OP_ROUTES = {
+  read: (op: string) => `/admin/board/op/read/${op}`,
+  participate: (op: string) => `/admin/board/op/participate/${op}`,
+  manage: (op: string) => `/admin/board/op/manage/${op}`,
+} as const;
+
+/** A read op (no request id); `board_exports_list` and `board_import_report` read on the manage route. */
+export function boardRead<T>(name: BoardOpName, input: Record<string, unknown>): Promise<T> {
+  return api.post<T>(OP_ROUTES[OP_TIERS[name]](name), input);
+}
+
+export interface WriteOutcome<T> {
+  result: T;
+  replayed: boolean;
+  dry_run: boolean;
+  request_id: string | null;
+  planned_events?: { type: string; card_id: string | null; data: Record<string, unknown> }[];
+}
+
+/**
+ * One write intent. `requestId` is created by the caller once per intent and kept
+ * while the same intent is retried (a "Try again" after an uncertain outcome).
+ */
+export function boardWrite<T>(name: BoardOpName, input: Record<string, unknown>, requestId: string = newRequestId()): Promise<WriteOutcome<T>> {
+  return sendWrite(
+    () => api.post<WriteOutcome<T>>(OP_ROUTES[OP_TIERS[name]](name), { ...input, request_id: requestId }),
+    (error) => !(error instanceof ApiError),
+  );
+}
+
+// ─────────────────────────── errors ─────────────────────────────
+
+export type FieldReason = "required" | "format" | "max" | "min" | "missing_evidence" | "not_member" | "invalid_point" | "locked";
+export interface FieldError {
+  field: string;
+  reason: FieldReason;
+  message: string;
+  next_step?: string;
+}
+
+/** A refused board call, as the envelope carries it (`BoardError.body()`). */
+export interface BoardErrorBody {
+  code: string;
+  message: string;
+  field_errors?: FieldError[];
+  ids?: string[];
+  retryable?: boolean;
+  retry_after?: number;
+  details?: Record<string, unknown>;
+}
+
+export function boardErrorOf(error: unknown): BoardErrorBody | null {
+  if (!(error instanceof ApiError)) return null;
+  const body = (error.body ?? {}) as Record<string, unknown>;
+  return {
+    code: error.code ?? "unknown",
+    message: error.message,
+    field_errors: Array.isArray(body.field_errors) ? (body.field_errors as FieldError[]) : undefined,
+    ids: Array.isArray(body.ids) ? (body.ids as string[]) : undefined,
+    retryable: body.retryable === true,
+    retry_after: typeof body.retry_after === "number" ? body.retry_after : undefined,
+    details: body.details && typeof body.details === "object" ? (body.details as Record<string, unknown>) : undefined,
+  };
+}
+
+// ─────────────────────────── board and cards ─────────────────────────────
+
+export type BoardTemplate = "free" | "evidence";
+export type ColumnKind = "intake" | "work" | "terminal" | "blocked";
+export type CardPrio = "urgent" | "normal" | "someday";
+
+export interface BoardColumn {
+  id: string;
+  key: string;
+  title: string;
+  meaning: string | null;
+  kind: ColumnKind;
+  position: number;
+  wip_limit: number | null;
+  over_wip: boolean;
+  allowed_roles: string[] | null;
+  next: string | null;
+  color: string | null;
+  user_writable: boolean;
+  template_locked: boolean;
+  count: number;
+}
+
+export interface LeaseView {
+  lease_id?: string;
+  card_id: string;
+  generation: number;
+  holder_id: string;
+  channel: string;
+  role: string | null;
+  connection_bound: boolean;
+  connected: boolean;
+  disconnected_at: string | null;
+  acquired_at: string;
+  renewed_at: string | null;
+  expires_at: string;
+  server_time: string;
+}
+
+/** `board_get`. */
+export interface BoardView {
+  board: { id: string; slug: string; title: string; project_id: number; revision: number; created_at: string; updated_at: string };
+  template: BoardTemplate;
+  preset: string | null;
+  capabilities: { template: BoardTemplate; enforce_rules: boolean; leases: "fenced" };
+  columns: BoardColumn[];
+  derived_lanes: { key: "questions"; title: string; count: number }[];
+  labels: { kind: "label" | "area"; name: string; color: string | null }[];
+  settings: { lease_ttl_seconds: number; disconnect_grace_seconds: number };
+  counts: { active: number; archived: number };
+  my: { leases: LeaseView[]; waiting_for_me: number[] };
+}
+
+export interface CardLeaseSummary {
+  holder_id: string;
+  channel: string;
+  role: string | null;
+  connection_bound: boolean;
+  disconnected_at: string | null;
+  expires_at: string;
+}
+
+/** One card in a lane or list (`board_cards_search`). */
+export interface CardSummary {
+  id: string;
+  number: number;
+  title: string;
+  column: string | null;
+  column_title: string | null;
+  prio: CardPrio;
+  card_type: string | null;
+  labels: string[];
+  area: string | null;
+  due_at: string | null;
+  blocked_reason: string | null;
+  position: number;
+  revision: number;
+  cycle: number;
+  archived: boolean;
+  updated_at: string;
+  lease: CardLeaseSummary | null;
+  /** In the Questions lane: an open question about the card still waits on someone. */
+  asking: boolean;
+  /** Who the open questions wait for (principal ids). */
+  waiting_for: string[];
+  /** Card numbers of unfinished dependencies. */
+  waits_on: number[];
+}
+
+export interface CardSearch {
+  cards: CardSummary[];
+  next_cursor: string | null;
+  total: number;
+}
+
+export interface ParamSpec {
+  key: string;
+  required: boolean | "agent_or_manager";
+  description: string;
+}
+
+export interface AllowedAction {
+  to: string;
+  rule: string;
+  label: string;
+  allowed: boolean;
+  missing: FieldError[];
+  advisories: { code: string; message: string }[];
+  params: ParamSpec[];
+}
+
+export interface CardPermissions {
+  editable_fields: string[];
+  can_manage_labels: boolean;
+  can_reorder: boolean;
+  can_add_verification: boolean;
+  can_add_decision: boolean;
+  can_comment: boolean;
+  can_ask_question: boolean;
+  can_add_test_note: boolean;
+  can_claim: boolean;
+}
+
+export interface EvidenceView {
+  id: string;
+  kind: string;
+  cycle: number;
+  result: string | null;
+  verification_kind: string | null;
+  basis: string | null;
+  version: string | null;
+  checked_ref: string | null;
+  release_id: string | null;
+  question_id: string | null;
+  message_id: string | null;
+  body_preview: string | null;
+  body_length: number | null;
+  created_by: string;
+  channel: string;
+  created_at: string;
+  /** Evidence of the card's current version; older cycles stay in history. */
+  current: boolean;
+}
+
+export interface CommentView {
+  id: string;
+  card_id: string;
+  author_id: string;
+  channel: string;
+  revision: number;
+  created_at: string;
+  edited_at: string | null;
+  body?: string;
+  body_preview?: string | null;
+}
+
+export interface FeedEvent {
+  id: number;
+  seq: number;
+  type: string;
+  card_id: string | null;
+  card_number: number | null;
+  card_revision: number | null;
+  actor_id: string | null;
+  channel: string | null;
+  created_at: string;
+  data: Record<string, unknown>;
+}
+
+/** The card's own questions as `board_cards_get include:["questions"]` lists them. */
+export interface CardQuestionSummary {
+  id: string;
+  kind: string;
+  state: "open" | "closed";
+  author_id: string;
+  answer_mode: string;
+  outcome: string | null;
+  created_at: string;
+  recipients: { id: string; status: string; round: number }[];
+}
+
+/** `board_cards_get` with every include. */
+export interface CardDetail extends CardSummary {
+  description: string | null;
+  problem: string | null;
+  goal: string | null;
+  solution: string | null;
+  solution_cycle: number | null;
+  repro_steps: string | null;
+  acceptance_criteria: string | null;
+  affected_version: string | null;
+  fixed_in: string | null;
+  refs: { kind: string; ref: string; label?: string }[];
+  manual_affected: string;
+  manual_topics: string[];
+  manual_note: string | null;
+  lease_generation: number;
+  created_by: string | null;
+  updated_by: string | null;
+  created_at: string;
+  entered_column_at: string | null;
+  archived_at: string | null;
+  archive_kind: string | null;
+  archive_reason: string | null;
+  depends_on: number[];
+  source: { kind: string; id: string | null; number: number | null } | null;
+  permissions: CardPermissions;
+  lease_detail?: LeaseView | null;
+  allowed_actions?: AllowedAction[];
+  evidence?: EvidenceView[];
+  questions?: CardQuestionSummary[];
+  comments?: { comments: CommentView[]; next_cursor: string | null };
+  history?: { events: FeedEvent[]; next_cursor: string | null };
+  original?: Record<string, unknown> | null;
+}
+
+export interface BoardMember {
+  id: string;
+  kind: "agent" | "admin";
+  name: string;
+  engine?: string;
+  host_id?: number;
+  roles: string[];
+}
+
+// ─────────────────────────── questions and inbox ─────────────────────────────
+
+export interface QuestionChoice {
+  id: string;
+  label: string;
+}
+
+export type HandlingStatus = "in_progress" | "resolved" | "waiting_on_other" | "needs_author_decision";
+export interface HandlingPoint {
+  id: string;
+  status: HandlingStatus;
+  text: string;
+  followup_message_id?: string;
+  assignee_id?: string;
+  answer?: string;
+}
+
+export interface QuestionMessage {
+  id: string;
+  kind: "question" | "answer" | "reply" | "followup" | "close";
+  author: { id: string; name: string | null };
+  body: string;
+  choice_id: string | null;
+  target_ids: string[];
+  created_at: string;
+  edited_at: string | null;
+  revision: number;
+  /** Only for the asker: an answer by someone else not yet marked read. */
+  unread_for_me: boolean;
+  handling: { revision: number; points: HandlingPoint[] } | null;
+}
+
+/** One question thread (`questions_list`, `inbox_get`). */
+export interface QuestionView {
+  id: string;
+  project: string;
+  subject_kind: string;
+  subject_id: string;
+  card_id: string | null;
+  card_number: number | null;
+  kind: "question" | "decision";
+  answer_mode: "text" | "choice" | "choice_or_text";
+  choices: QuestionChoice[];
+  recommended_choice_id?: string | null;
+  recommended_reason?: string | null;
+  state: "open" | "closed";
+  outcome: "answered" | "decided" | "closed" | null;
+  outcome_choice_id: string | null;
+  outcome_note: string | null;
+  author: { id: string; name: string | null };
+  created_at: string;
+  updated_at: string;
+  closed_at: string | null;
+  revision: number;
+  recipients: { id: string; name: string | null; status: "pending" | "answered" | "closed"; round: number; requested_at: string; answered_at: string | null }[];
+  pending_ids: string[];
+  messages: QuestionMessage[];
+  me: { is_author: boolean; is_recipient: boolean; my_status: string | null; can_answer: boolean; can_reply: boolean; can_close: boolean; can_follow_up: boolean };
+}
+
+export interface InboxCardRef {
+  id: string;
+  number: number;
+  title: string;
+  column: string | null;
+  column_title?: string | null;
+  archived: boolean;
+}
+
+export interface InboxEntry {
+  project: string;
+  card: InboxCardRef | null;
+  question: QuestionView;
+}
+
+/** `inbox_get`: a pure read; nothing is marked read by it. */
+export interface InboxView {
+  /**
+   * `open_for_me`: questions waiting for this principal's answer plus decision points assigned to
+   * them (the original board's `inboxCounts`); the Needs-you row, the rail and tab badges count it.
+   */
+  counts: { open_for_me: number; new_answers: number };
+  open_for_me: InboxEntry[];
+  decisions_for_me: (InboxEntry & { message_id: string; point_id?: string })[];
+  new_answers: (InboxEntry & { unread_message_ids: string[] })[];
+  asked_open?: InboxEntry[];
+}
+
+// ─────────────────────────── administration ─────────────────────────────
+
+export interface ImportReport {
+  id: string;
+  status: "previewed" | "executed" | "failed";
+  created: number;
+  updated: number;
+  unchanged: number;
+  conflicts: { card: number | null; reason: string }[];
+  leases?: { card: number; holder: string; lapses_at: string | null }[];
+}
+
+export interface ExportRow {
+  id: string;
+  scope: "project" | "fleet";
+  size_bytes: number;
+  sha256: string;
+  created_at: string;
+  expires_at: string;
+  counts: Record<string, number>;
+}
+
+/** Download link of an export file (a plain GET under the session, not an op). */
+export const exportDownloadPath = (id: string) => `/admin/board/exports/${encodeURIComponent(id)}/download`;
+
+// ─────────────────────────── query keys ─────────────────────────────
+
+/**
+ * Board queries live under `["board"]`, the inbox under `["board-inbox"]`: the
+ * live-update map (`ws/events.ts`) refreshes the first on any board change and
+ * the second, with the Overview, on any question change.
+ */
+export const boardKeys = {
+  all: ["board"] as const,
+  board: (slug: string) => ["board", slug, "board"] as const,
+  cards: (slug: string, filters: Record<string, unknown>) => ["board", slug, "cards", filters] as const,
+  card: (slug: string, ref: string) => ["board", slug, "card", ref] as const,
+  members: (slug: string) => ["board", slug, "members"] as const,
+  rules: (slug: string) => ["board", slug, "rules"] as const,
+  questions: (slug: string | null) => ["board-inbox", "questions", slug ?? "*"] as const,
+  inbox: () => ["board-inbox", "inbox"] as const,
+  exports: (slug: string) => ["board", slug, "exports"] as const,
+};
+
+// ─────────────────────────── reads ─────────────────────────────
+
+export const fetchBoardView = (slug: string) => boardRead<BoardView>("board_get", { slug });
+export const fetchBoardMembers = (slug: string) => boardRead<{ members: BoardMember[] }>("board_members_list", { slug });
+export const searchBoardCards = (slug: string, filters: Record<string, unknown>) =>
+  boardRead<CardSearch>("board_cards_search", { slug, ...filters });
+
+export const CARD_INCLUDES = ["allowed_actions", "questions", "evidence", "comments", "history", "lease", "original"] as const;
+export async function fetchCardDetail(slug: string, ref: string | number): Promise<CardDetail | null> {
+  const { cards } = await boardRead<{ cards: CardDetail[] }>("board_cards_get", { slug, cards: [ref], include: [...CARD_INCLUDES] });
+  return cards[0] ?? null;
+}
+export const fetchCardHistory = (slug: string, ref: string | number, cursor: string) =>
+  boardRead<{ cards: CardDetail[] }>("board_cards_get", { slug, cards: [ref], include: ["history"], history_cursor: cursor });
+
+export const fetchQuestions = (input: { slug?: string; card?: string | number; state?: "open" | "closed" }) =>
+  boardRead<{ questions: QuestionView[]; next_cursor?: string | null }>("questions_list", input);
+export const fetchInbox = (input: { slug?: string } = {}) => boardRead<InboxView>("inbox_get", input);
+export const fetchExports = (slug: string) => boardRead<{ exports: ExportRow[] }>("board_exports_list", { slug });
+
+/**
+ * The signed-in operator's inbox, one query shared by the Needs-you row, the
+ * Projects rail and Board tab badges and the Questions page. No polling: the
+ * live-update map refreshes `["board-inbox"]` on every question change.
+ */
+export const inboxQueryOptions = (enabled: boolean) => ({
+  queryKey: boardKeys.inbox(),
+  queryFn: () => fetchInbox(),
+  enabled,
+  // A switched-off board module answers 503 `board_disabled`: not a failure to retry.
+  retry: (count: number, error: unknown) => !(error instanceof ApiError && (error.status < 500 || error.code === "board_disabled")) && count < 2,
+});
+
+/** The board module is switched off fleet-wide: a state to explain, not a failed read. */
+export const boardDisabled = (error: unknown) => error instanceof ApiError && error.code === "board_disabled";

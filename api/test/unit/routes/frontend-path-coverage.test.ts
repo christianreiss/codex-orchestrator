@@ -48,7 +48,11 @@ const FRONTEND_ROOTS = ['frontend/src/lib', 'frontend/src/routes'];
  * Empty today: `/admin/manual/*` looks like a static file tree but is served by
  * `registerAdminManualRoutes`.
  */
-const NON_ROUTE_ENDPOINTS: Record<string, string> = {};
+const NON_ROUTE_ENDPOINTS: Record<string, string> = {
+  'POST /admin/board/op/read/:param': 'Board op routes (card #3) are registered by P5 in routes/admin/board; the P7 console is built ahead of them. Remove these three entries when P5 lands.',
+  'POST /admin/board/op/participate/:param': 'Board op routes (card #3) are registered by P5 in routes/admin/board; the P7 console is built ahead of them.',
+  'POST /admin/board/op/manage/:param': 'Board op routes (card #3) are registered by P5 in routes/admin/board; the P7 console is built ahead of them.',
+};
 
 /** Files that call a path built at runtime, and what feeds that path. */
 const RUNTIME_PATH_CALLERS: Record<string, string> = {
