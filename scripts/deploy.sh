@@ -57,7 +57,8 @@ Options:
 Tested commits only:
   CI on GitHub moves the branch stable to a commit once every check passed. The
   deploy fetches it and refuses a commit it does not contain, uncommitted
-  changes, and a stable it cannot read. --skip-git does not change that.
+  changes or untracked files, and a stable it cannot read. --skip-git does not
+  change that.
   --allow-untested-commit does, for an emergency that cannot wait for CI.
 
 Wrappers:
@@ -200,8 +201,13 @@ require_tested_commit() {
     return 0
   fi
   head="$(git rev-parse HEAD 2>/dev/null)" || fail "not a git checkout, so CI cannot vouch for it; --allow-untested-commit overrides this"
-  git diff --quiet --ignore-submodules HEAD -- \
-    || fail "the worktree has uncommitted changes, which CI never saw; --allow-untested-commit overrides this"
+  # Untracked files count too: the image build copies them, and an untracked
+  # migration would run against the database. Ignored files stay allowed.
+  local changed
+  changed="$(git status --porcelain --untracked-files=all --ignore-submodules)" \
+    || fail "could not read the worktree state of ${head}; --allow-untested-commit overrides this"
+  [[ -z "${changed}" ]] \
+    || fail "the worktree has uncommitted changes or untracked files, which CI never saw: $(printf '%s\n' "${changed}" | cut -c4- | head -n 5 | paste -sd ' ' -); --allow-untested-commit overrides this"
   stable="$(stable_fetch "$(stable_source "${stable_url}")")" \
     || fail "could not fetch branch stable to check ${head}; --allow-untested-commit overrides this"
   git merge-base --is-ancestor "${head}" "${stable}" \

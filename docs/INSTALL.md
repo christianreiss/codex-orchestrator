@@ -451,7 +451,8 @@ an API-only restart, or `--skip-git` to deploy the checkout as it is, without a
 pull.
 
 The deploy refuses a commit that GitHub's `stable` does not contain, uncommitted
-changes, and a `stable` it cannot fetch, before it changes anything. `--skip-git`
+changes or untracked files (ignored ones are fine), and a `stable` it cannot
+fetch, before it changes anything. `--skip-git`
 does not change that. Wait for CI on `main`, or, in an emergency that cannot wait,
 pass `--allow-untested-commit`. `--stable-url URL` reads `stable` from another
 repository, for an installation that follows its own fork. A new wrapper version

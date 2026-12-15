@@ -209,6 +209,19 @@ describe('deploy.sh deploys only what stable contains', () => {
     expect(touched()).toBe(false);
   });
 
+  it('refuses an untracked file on top of a tested commit, which the image build would copy', () => {
+    const { f, tested, deploy, touched } = deployable();
+    f.git('reset', '--hard', tested);
+    mkdirSync(join(f.repo, 'api/src/db/migrations'), { recursive: true });
+    writeFileSync(join(f.repo, 'api/src/db/migrations/9999_stray.sql'), 'DROP TABLE hosts;\n');
+    const r = deploy();
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('uncommitted changes or untracked files');
+    expect(r.stderr).toContain('api/src/db/migrations/9999_stray.sql');
+    expect(r.stdout).not.toContain('CI passed');
+    expect(touched()).toBe(false);
+  });
+
   it('refuses when stable cannot be read', () => {
     const { f, deploy, touched } = deployable();
     f.git('remote', 'set-url', 'github', join(f.dir, 'missing.git'));
