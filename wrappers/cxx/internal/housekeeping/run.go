@@ -154,6 +154,7 @@ func writeJSON(path string, v any) error {
 	}
 	return atomicJSONBytes(path, raw)
 }
+
 // loadPins reads the cxx pins, keyed in lower case: native ids are lower
 // case, and a pin typed in upper case must still match.
 func loadPins(root string) (map[string]bool, error) {
@@ -684,6 +685,7 @@ func removeEmptyParents(root, dir string) {
 		dir = filepath.Dir(dir)
 	}
 }
+
 // Pin protects (or stops protecting) a native session of engine from
 // housekeeping. A Kimi session may be named by its UUID alone.
 func Pin(root, engine, id string, enabled bool) error {
