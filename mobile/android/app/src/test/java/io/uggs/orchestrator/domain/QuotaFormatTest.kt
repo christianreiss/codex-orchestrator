@@ -174,8 +174,19 @@ class QuotaFormatTest {
         assertNull(findAccount(data, "claude", "x"))
     }
 
-    @Test fun aCooldownAndAHotPaceArePlainInformation() {
-        assertEquals(QuotaTone.Neutral, paceTone(io.uggs.orchestrator.core.model.PaceVerdict.TooHot))
+    /** D-17: Too hot is the one warning pace; Tight resolves by itself and stays plain words. */
+    @Test fun tooHotIsTheWarningPaceAndTightIsPlain() {
+        assertEquals(QuotaTone.Warning, paceTone(io.uggs.orchestrator.core.model.PaceVerdict.TooHot))
+        assertEquals(QuotaTone.Neutral, paceTone(io.uggs.orchestrator.core.model.PaceVerdict.Tight))
+        val tight = snapshot("""{"engines":[{"engine":"claude","pool":{"code":"ok"},"pace":{"verdict":"tight","action":"Run about 1 fewer agent."}}]}""")
+        val pace = tight.engines.single().pace!!
+        assertEquals(io.uggs.orchestrator.core.model.PaceVerdict.Tight, pace.verdict)
+        assertEquals("Run about 1 fewer agent.", pace.action)
+        assertEquals(emptyList<String>(), quotaSummary(tight).hotEngines)
+        assertEquals(emptyList<String>(), quotaSummary(tight).notices)
+    }
+
+    @Test fun aCooldownIsPlainInformation() {
         assertEquals(QuotaTone.Neutral, usageTone(io.uggs.orchestrator.core.model.UsageCode.CooldownRefused))
         assertEquals(QuotaTone.Neutral, usageTone(io.uggs.orchestrator.core.model.UsageCode.CooldownCeiling))
     }

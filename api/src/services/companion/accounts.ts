@@ -34,10 +34,11 @@ import {
 } from '../account-view.js';
 
 /**
- * `pace.verdict` as the companion names it. Tight (a dry span after an account has refilled) keeps
- * the companion's `too_hot` until the app knows the word: the app already shows that one neutral.
+ * `pace.verdict` as the companion names it. Tight (a dry span after an account has refilled; D-17) is
+ * its own word, neutral in the app; Too hot (a shortage within 24 h or before the weekly reset) is the
+ * warning and carries `action`.
  */
-const PACE_VERDICT = { room: 'room', on_course: 'on_course', tight: 'too_hot', hot: 'too_hot', unknown: 'no_data' } as const;
+const PACE_VERDICT = { room: 'room', on_course: 'on_course', tight: 'tight', hot: 'too_hot', unknown: 'no_data' } as const;
 
 const shortName = (fqdn: string | null | undefined, id: number) => (fqdn ? fqdn.split('.')[0] || fqdn : `#${id}`);
 const passed = (iso: string | null, now: number) => {
@@ -110,6 +111,7 @@ function paceOf(pace: EnginePace | null) {
     with_room: pace.now.with_room,
     counted: pace.now.counted,
     computed_at: pace.computed_at,
+    action: pace.text?.action ?? null,
   };
 }
 

@@ -279,11 +279,29 @@ describe('GET /companion/v1/accounts', () => {
     const claude = (await companionAccounts(ctxOf(owner))).engines.find((e) => e.engine === 'claude')!;
     const counted = pace.accounts.find((a) => a.account_id === 1)!;
     expect(claude.pace).toEqual({
-      verdict: { room: 'room', on_course: 'on_course', tight: 'too_hot', hot: 'too_hot', unknown: 'no_data' }[pace.verdict],
-      confidence: pace.confidence, since: pace.verdict_since, with_room: pace.now.with_room, counted: pace.now.counted, computed_at: pace.computed_at,
+      verdict: { room: 'room', on_course: 'on_course', tight: 'tight', hot: 'too_hot', unknown: 'no_data' }[pace.verdict],
+      confidence: pace.confidence, since: pace.verdict_since, with_room: pace.now.with_room, counted: pace.now.counted, computed_at: pace.computed_at, action: pace.text.action,
     });
     const private1 = claude.accounts.find((a) => a.id === 1)!;
     expect([private1.pace_mark, private1.pace_mark_kind]).toEqual([counted.long.delta === null ? null : Math.round(counted.long.delta), counted.mark]);
+  });
+
+  it('sends Tight as its own word and only Too hot as too_hot, both with the server action (D-17)', async () => {
+    owner = memoryOwner(seed());
+    const base = buildEnginePace(
+      {
+        engine: 'claude', now: NOW, target_percent: 95, mode: 'auto', strategy: 'balanced',
+        accounts: [{ id: 1, label: 'Private', state: 'enabled', verification_state: 'verified', unlimited: false, plan: null, sessions: 1, exhausted_until: null,
+          long: { used_percent: 64, resets_at: at(3000), limit_seconds: 604800, observed_at: at(-2), history: null }, short: null }],
+      },
+      null,
+    );
+    for (const [verdict, wire] of [['tight', 'tight'], ['hot', 'too_hot']] as const) {
+      writeEnginePace('claude', { ...base, verdict, text: { ...base.text, action: 'Run about 1 fewer agent.' } });
+      const claude = (await companionAccounts(ctxOf(owner))).engines.find((e) => e.engine === 'claude')!;
+      expect(claude.pace?.verdict).toBe(wire);
+      expect(claude.pace?.action).toBe('Run about 1 fewer agent.');
+    }
   });
 
   it('authorises before and after the read', async () => {

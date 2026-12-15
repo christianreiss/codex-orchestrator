@@ -58,12 +58,14 @@ fun poolTone(code: PoolCode): QuotaTone = when (code) {
 }
 
 /**
- * The pace (console `VERDICTS`): a forecast, resolved by the next reset and by the account switch, so every verdict is
- * plain information (operator rule C1). "Too hot" is said in words, never in a warning tone.
+ * The pace (`pace` in `docs/contracts/status-terms.json`, decision D-17): Too hot is a shortage that starts within 24 h
+ * or before the weekly reset, so the operator can still act: warning tone, `!` glyph and the server's action. Tight (a
+ * dry span after an account has refilled) and every other verdict resolve by themselves: plain words (rule C1).
  */
 fun paceTone(verdict: PaceVerdict): QuotaTone = when (verdict) {
+    PaceVerdict.TooHot -> QuotaTone.Warning
     PaceVerdict.Room -> QuotaTone.Info
-    PaceVerdict.TooHot, PaceVerdict.OnCourse, PaceVerdict.NoData, PaceVerdict.Unknown -> QuotaTone.Neutral
+    PaceVerdict.Tight, PaceVerdict.OnCourse, PaceVerdict.NoData, PaceVerdict.Unknown -> QuotaTone.Neutral
 }
 
 /**

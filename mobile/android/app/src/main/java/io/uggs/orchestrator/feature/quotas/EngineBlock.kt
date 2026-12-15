@@ -26,7 +26,9 @@ import androidx.compose.ui.unit.dp
 import io.uggs.orchestrator.R
 import io.uggs.orchestrator.core.model.Account
 import io.uggs.orchestrator.core.model.EngineAccounts
+import io.uggs.orchestrator.core.model.PaceVerdict
 import io.uggs.orchestrator.core.model.PoolCode
+import io.uggs.orchestrator.ui.components.defaultIcon
 import io.uggs.orchestrator.domain.PoolLine
 import io.uggs.orchestrator.domain.WindowLabel
 import io.uggs.orchestrator.domain.engineHasRoom
@@ -98,11 +100,18 @@ private fun EngineHeader(engine: EngineAccounts) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s2), verticalArrangement = Arrangement.spacedBy(Space.s1), itemVerticalAlignment = Alignment.CenterVertically) {
                 val word = stringResource(paceLabel(pace.verdict))
                 // The pace is a forecast that the next reset settles: plain words, never a warning chip (operator rule C1).
-                StatusWord(stringResource(R.string.quotas_pace_a11y, word), paceTone(pace.verdict).status(), Modifier.testTag("pace:${engine.engine}"), icon = AppIcons.Quotas, maxLines = CHIP_MAX_LINES)
+                // Only Too hot (D-17) takes the warning tone and its `!` glyph; Tight and the rest are plain words.
+                val paceStatus = paceTone(pace.verdict).status()
+                StatusWord(stringResource(R.string.quotas_pace_a11y, word), paceStatus, Modifier.testTag("pace:${engine.engine}"),
+                    icon = if (pace.verdict == PaceVerdict.TooHot) paceStatus.defaultIcon() else AppIcons.Quotas, maxLines = CHIP_MAX_LINES)
                 if (room != null) Text(
                     stringResource(R.string.quotas_room_now, room.first, room.second), Modifier.testTag("room-now:${engine.engine}"),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+            // Too hot carries the server's action (D-17); Tight and the rest say nothing more.
+            if (pace.verdict == PaceVerdict.TooHot) pace.action?.takeIf { it.isNotBlank() }?.let { action ->
+                Text(action, Modifier.testTag("pace-action:${engine.engine}"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
             }
         }
         poolLine(engine, stringResource(R.string.quotas_account_unnamed))?.let { line -> poolLineText(line, engine) }?.takeIf { it.isNotBlank() }?.let { text ->

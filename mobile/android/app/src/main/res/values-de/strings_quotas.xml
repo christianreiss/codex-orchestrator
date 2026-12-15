@@ -40,6 +40,7 @@
 
     <string name="quotas_pace_room">Luft übrig</string>
     <string name="quotas_pace_on_course">Im Plan</string>
+    <string name="quotas_pace_tight">Knapp</string>
     <string name="quotas_pace_too_hot">Zu schnell</string>
     <string name="quotas_pace_no_data">Nutzung nicht verfügbar</string>
     <string name="quotas_pace_a11y">Tempo: %1$s</string>
@@ -67,8 +68,8 @@
     <string name="quotas_login_ok">Anmeldung OK</string>
 
     <string name="quotas_usage_active">Aktiv</string>
-    <string name="quotas_usage_cooldown">Cooldown</string>
-    <string name="quotas_usage_cooldown_back">Cooldown · wieder ab %1$s</string>
+    <string name="quotas_usage_cooldown">Am Limit</string>
+    <string name="quotas_usage_cooldown_back">Am Limit · wieder ab %1$s</string>
     <string name="quotas_usage_draining">Wird aufgebraucht</string>
     <string name="quotas_usage_draining_to">Wird aufgebraucht → %1$s</string>
     <string name="quotas_usage_draining_back">Wird aufgebraucht · wieder ab %1$s</string>
@@ -193,12 +194,12 @@
     </plurals>
     <string name="quotas_pace_mark_on">Gleichmäßiges Tempo im langen Fenster</string>
     <plurals name="quotas_summary_cooldown">
-        <item quantity="one">%d Konto im Cooldown</item>
-        <item quantity="other">%d Konten im Cooldown</item>
+        <item quantity="one">%d Konto am Limit</item>
+        <item quantity="other">%d Konten am Limit</item>
     </plurals>
     <plurals name="quotas_summary_cooldown_until">
-        <item quantity="one">%1$d Konto im Cooldown bis %2$s</item>
-        <item quantity="other">%1$d Konten im Cooldown, das erste bis %2$s</item>
+        <item quantity="one">%1$d Konto am Limit bis %2$s</item>
+        <item quantity="other">%1$d Konten am Limit, das erste bis %2$s</item>
     </plurals>
 
     <!-- Kontoaktionen (Entscheidung 2026-12-11: Aufbrauchen, Pausieren, Prüfen und Limits im Detailblatt). -->

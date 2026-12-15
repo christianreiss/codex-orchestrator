@@ -31,7 +31,7 @@
     <string name="hosts_reason_daemon_error">Fehler im Host-Dienst</string>
     <string name="hosts_reason_no_engine">Keine Engine bereit</string>
     <string name="hosts_reason_engines_partial">Nicht alle Engines bereit</string>
-    <string name="hosts_reason_window_closed">Kein offener Zugriff</string>
+    <string name="hosts_reason_window_closed">Braucht Freigabe</string>
     <string name="hosts_reason_busy">Keine freie Kapazität</string>
     <string name="hosts_reason_unknown">Auf dem Host prüfen</string>
     <string name="hosts_reason_no_daemon">Fernstart nicht eingerichtet</string>

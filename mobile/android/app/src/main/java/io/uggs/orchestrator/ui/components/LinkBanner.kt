@@ -56,12 +56,23 @@ sealed interface LinkBannerState {
     data class Untrusted(val issuer: String) : LinkBannerState
 }
 
+/**
+ * The tone of each banner. Reconnecting repairs itself, so it is neutral (operator rule C1) and keeps its sentence, the
+ * data age and Retry; only states the operator can act on take a colour.
+ */
+internal fun linkBannerTone(state: LinkBannerState): StatusTone = when (state) {
+    LinkBannerState.Connecting, is LinkBannerState.Reconnecting, LinkBannerState.Offline -> StatusTone.Neutral
+    LinkBannerState.Unverified, LinkBannerState.Revoked, is LinkBannerState.Untrusted -> StatusTone.Error
+    LinkBannerState.ServiceDisabled -> StatusTone.Warning
+    LinkBannerState.ServerUpdateNeeded -> StatusTone.Attention
+}
+
 private data class BannerLook(val icon: ImageVector?, val tone: StatusTone, val text: String, val action: Boolean, val progress: Boolean = false, val actionLabel: Int = R.string.action_retry)
 
 @Composable
 private fun LinkBannerState.look(): BannerLook = when (this) {
     LinkBannerState.Connecting -> BannerLook(null, StatusTone.Neutral, stringResource(R.string.link_connecting), action = false, progress = true)
-    is LinkBannerState.Reconnecting -> BannerLook(AppIcons.Refresh, StatusTone.Warning,
+    is LinkBannerState.Reconnecting -> BannerLook(AppIcons.Refresh, linkBannerTone(this),
         asOf?.let { stringResource(R.string.link_reconnecting_as_of, formatClock(it)) } ?: stringResource(R.string.link_reconnecting), action = true)
     LinkBannerState.Offline -> BannerLook(AppIcons.CloudOff, StatusTone.Neutral, stringResource(R.string.link_offline), action = false)
     LinkBannerState.Unverified -> BannerLook(AppIcons.Lock, StatusTone.Error, stringResource(R.string.link_unverified), action = true)
