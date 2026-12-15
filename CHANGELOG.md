@@ -1,5 +1,7 @@
 # 2026-12-15
 
+**README and website:** fresh 1.0.0 screenshots from neutral demo data. A host status page and the Android companion are new, and the images are about a third of their old size. The README text now covers 1.0.0: the update path from cxx 0.9.248, the rollback floor at 0.9.250, the messaging transport being on by default, and `bin/install.sh api-traffic`.
+
 **Server and cxx 1.0.0**
 
 This release closes the overhaul that ran from release A (0.9.250) through 0.9.258. It is the first version numbered as stable. Hosts update themselves from any cxx 0.9.248 or newer. The update was tested from 0.9.248, 0.9.251 and 0.9.257 on all 14 update paths.
