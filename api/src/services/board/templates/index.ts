@@ -4,7 +4,7 @@
  * and the feed are the same for every template.
  *
  *   free      editable lanes, any lane to any lane, advisories never refuse
- *   evidence  fixed lanes and rules, evidence per card version (P3)
+ *   evidence  fixed lanes and rules, evidence per card version
  *
  * A template's `evaluate` never throws for a refused transition: it returns
  * `allowed: false` with the missing requirements as field errors, so the same
@@ -14,9 +14,10 @@ import type { Json } from '../../../control-plane/commands.js';
 import type { FieldError } from '../errors.js';
 import { BoardError } from '../errors.js';
 import type { BoardActor } from '../principal.js';
-import type { BoardRow, BoardStateView, CardRow, ColumnRow } from '../model.js';
+import type { BoardCommand, BoardRow, BoardStateView, CardRow, ColumnRow } from '../model.js';
 import type { BoardTemplateName } from '../constants.js';
 import { freeTemplate } from './free.js';
+import { evidenceTemplate } from './evidence.js';
 
 export interface Advisory {
   code: string;
@@ -48,6 +49,14 @@ export interface ParamSpec {
   description: string;
 }
 
+/** What a transition records besides the move (the evidence template's releases, acceptances and reasons). */
+export interface TransitionEffects {
+  /** Merged into the move event's data: the ids of the rows recorded. */
+  data: Record<string, unknown>;
+  /** Further events, staged after the move with the card's new revision. */
+  events: { type: string; entityType: string; entityId: string; data: Record<string, unknown> }[];
+}
+
 export interface TransitionEvaluation {
   /** What the caller asked for: a lane key, `archive`, `restore` or `next`. */
   to: string;
@@ -62,6 +71,13 @@ export interface TransitionEvaluation {
   /** A reopen starts a new card version: older evidence stops counting. */
   reopens: boolean;
   params: ParamSpec[];
+  /**
+   * Stages the rows an allowed transition records, against the card as it was
+   * before the move (so a reopen's rows keep the old cycle). Runs only after
+   * the evaluation allowed the move, and never refuses: every check belongs in
+   * `evaluate`, so a dry-run refuses exactly what the real call refuses.
+   */
+  effects?: (command: BoardCommand, card: CardRow) => TransitionEffects;
 }
 
 export interface EvaluateInput {
@@ -91,8 +107,11 @@ export interface BoardTemplate {
   rules(columns: readonly ColumnRow[]): Json;
 }
 
-/** The registered templates. The evidence template (P3) adds its entry here. */
-const TEMPLATES = new Map<string, BoardTemplate>([[freeTemplate.name, freeTemplate]]);
+/** The registered templates. */
+const TEMPLATES = new Map<string, BoardTemplate>([
+  [freeTemplate.name, freeTemplate],
+  [evidenceTemplate.name, evidenceTemplate],
+]);
 
 export function registerBoardTemplate(template: BoardTemplate): void {
   TEMPLATES.set(template.name, template);
