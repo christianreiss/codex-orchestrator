@@ -28,6 +28,9 @@ var (
 	// housekeeping run holds the store, or left a journal to recover. Never
 	// proof of absence.
 	errNativeTranscriptInHousekeeping = errors.New("native session store is being cleaned by housekeeping; retry later")
+	// errNativeSessionChanged: a resume came back from another session. The
+	// requested one was not continued, so it counts as missing.
+	errNativeSessionChanged = fmt.Errorf("native engine did not resume the session: %w", errNativeTranscriptMissing)
 )
 
 // nativeSetAsideWait bounds how long a resume waits for a Claude session that

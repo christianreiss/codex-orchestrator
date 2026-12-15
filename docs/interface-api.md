@@ -2849,7 +2849,7 @@ the old address only after native identity is reported; `/clear` or another nati
 identity change switches mailboxes without carrying queued mail, subscriptions or
 aliases into the new conversation. Concurrent wrappers cannot bind the same native
 transcript. Dormant informational mail without native continuity becomes
-`dead` with `native_transcript_missing`; it cannot launch a replacement agent. `POST /host/agent-sessions/{id}/heartbeat` carries adapter capability,
+`dead` with `native_transcript_missing`; it cannot launch a replacement agent. A host resume (message, wake, daemon operation, reboot continuation) whose engine answers from another native session than the one it was asked to resume is refused the same way: the worker settles it `dead` with `native_transcript_missing` and never reports the other id as `upstream_session_id`, and a daemon operation fails without it (cxx 1.0.0). `POST /host/agent-sessions/{id}/heartbeat` carries adapter capability,
 receive readiness, upstream-session continuity, and a generation fence.
 `POST /host/agent-sessions/{id}/finish` unbinds the address, clears receive
 capability, and leaves it `resumable` when an upstream session is known or
