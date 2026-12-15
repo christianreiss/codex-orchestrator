@@ -61,6 +61,8 @@ Image building lives in `datatier`, not `apptier`. After editing the API or rebu
 
 Diagnosis: `bin/install.sh doctor` maps each failing check to the command that fixes it and works with the stack down — it reports the API as unreachable rather than crashing inside `compose exec`. `verify` re-runs the readiness checks; `print-env` prints the resolved configuration with secrets masked.
 
+Recovery on the server, without the console: `bin/install.sh reset-owner-password` sets a new password for a locked-out owner, and `bin/install.sh api-traffic on|off|status` turns API traffic back on after **API traffic: Off** left nobody signed in (sign-in answers 503 too). Both stop the API for a moment around the write and start it again; `api-traffic status` only reads. Neither has an HTTP route.
+
 ## The first-run setup wizard
 
 `/admin/setup` is the console's front door on an unclaimed installation, and `/admin` stands down in its favour until the auth state has settled. Nine steps:

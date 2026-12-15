@@ -78,6 +78,14 @@ elif 'exec' in a and 'api' in a:
     if os.environ.get('READY_EXIT'): sys.exit(int(os.environ['READY_EXIT']))
     print(json.dumps({'ok': not bool(os.environ.get('NOT_READY')),
                       'checks': [{'id': 'database', 'ok': not bool(os.environ.get('NOT_READY')), 'critical': True}]}))
+elif 'run' in a and 'api-traffic.js' in a:
+    action = a[-1]
+    if action == 'status':
+        print(json.dumps({'ok': True, 'api_traffic': os.environ.get('TRAFFIC', 'on')}))
+    elif os.environ.get('TRAFFIC_WRITE_FAILS'):
+        print('Another control-plane owner holds the database', file=sys.stderr); sys.exit(1)
+    else:
+        print(json.dumps({'ok': True, 'api_traffic': action, 'changed': True}))
 elif 'up' in a:
     if os.environ.get('UP_FAILS_FOR') in a: sys.exit(1)
     sys.exit(int(os.environ.get('UP_EXIT', '0')))
@@ -211,6 +219,65 @@ describe('deploy.sh deploys only what stable contains', () => {
     const r = deploy('--allow-untested-commit');
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toContain('WARNING: --allow-untested-commit');
+  });
+});
+
+describe('install.sh api-traffic recovers the kill switch on the server', () => {
+  function traffic(args: string[], overrides: NodeJS.ProcessEnv = {}) {
+    const f = fixture();
+    // The API answers /readyz at once; a real curl would wait two minutes for nothing.
+    writeFileSync(join(f.mock, 'curl'), '#!/usr/bin/env bash\nprintf \'{}\\n200\'\n');
+    chmodSync(join(f.mock, 'curl'), 0o755);
+    const r = spawnSync('bash', [join(f.repo, 'bin/install.sh'), 'api-traffic', ...args], { cwd: f.dir, encoding: 'utf8', timeout: 20000,
+      env: { ...f.env, ...overrides } });
+    const runs = f.calls().filter((c) => c.args.includes('api-traffic.js')).map((c) => c.args.at(-1));
+    // The owner cutover reads the compose config first; nothing else does here.
+    const cutover = f.calls().some((c) => c.args.includes('config') && !c.args.includes('--services'));
+    return { ...r, runs, cutover, stopped: f.calls().some((c) => c.args.includes('stop')) };
+  }
+
+  it('needs on, off or status', () => {
+    for (const args of [[], ['enable'], ['--json']]) {
+      const r = traffic(args);
+      expect(r.status).toBe(2);
+      expect(r.stderr).toContain('api-traffic needs one of: on, off, status');
+      expect(r.runs).toEqual([]);
+    }
+  });
+
+  it('reads the state without stopping anything', () => {
+    const human = traffic(['status'], { TRAFFIC: 'off' });
+    expect(human.status, human.stderr).toBe(0);
+    expect(human.stdout).toBe('API traffic: Off\n');
+    const json = traffic(['status', '--json'], { TRAFFIC: 'on' });
+    expect(JSON.parse(json.stdout)).toEqual({ step: 'api-traffic', ok: true, detail: 'API traffic: On', api_traffic: 'on', changed: false });
+    for (const r of [human, json]) expect([r.runs, r.cutover, r.stopped]).toEqual([['status'], false, false]);
+  });
+
+  it('changes nothing in a dry run or when traffic already is as asked', () => {
+    const dry = traffic(['on', '--dry-run'], { TRAFFIC: 'off' });
+    expect(dry.status, dry.stderr).toBe(0);
+    expect(dry.stderr).toContain('dry run: would read the current state');
+    expect([dry.runs, dry.cutover]).toEqual([[], false]);
+    const same = traffic(['on', '--json'], { TRAFFIC: 'on' });
+    expect(same.status, same.stderr).toBe(0);
+    expect(JSON.parse(same.stdout)).toMatchObject({ api_traffic: 'on', changed: false });
+    expect([same.runs, same.cutover]).toEqual([['status'], false]);
+  });
+
+  it('turns traffic back on with the writers stopped around the write', () => {
+    const r = traffic(['on', '--json'], { TRAFFIC: 'off' });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.runs).toEqual(['status', 'on']);
+    expect(r.cutover).toBe(true);
+    expect(JSON.parse(r.stdout.trim().split('\n').at(-1)!)).toEqual({ step: 'api-traffic', ok: true, detail: 'API traffic: On', api_traffic: 'on', changed: true });
+  });
+
+  it('reports a refused write instead of claiming success', () => {
+    const r = traffic(['off', '--json'], { TRAFFIC: 'on', TRAFFIC_WRITE_FAILS: '1' });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('could not turn API traffic Off: Another control-plane owner');
+    expect(JSON.parse(r.stdout.trim().split('\n').at(-1)!)).toMatchObject({ step: 'api-traffic', ok: false });
   });
 });
 

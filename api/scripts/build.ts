@@ -113,9 +113,16 @@ await esbuild.build({
   outfile: resolve(dist, 'reset-owner-password.js'),
 });
 
+// The kill-switch recovery of `bin/install.sh api-traffic`: same rules.
+await esbuild.build({
+  ...sharedBuildOptions,
+  entryPoints: [resolve(root, 'src/ops/api-traffic.ts')],
+  outfile: resolve(dist, 'api-traffic.js'),
+});
+
 // TypeScript checks source semantics; verify the emitted modules with the same
 // Node runtime that will start them. Async import cycles can expose bundler bugs.
-for (const file of ['server.js', 'migrate.js', 'setup-signing-key.js', 'rotate-signing-key.js', 'rotate-encryption-key.js', 'reset-owner-password.js']) {
+for (const file of ['server.js', 'migrate.js', 'setup-signing-key.js', 'rotate-signing-key.js', 'rotate-encryption-key.js', 'reset-owner-password.js', 'api-traffic.js']) {
   execFileSync(process.execPath, ['--check', resolve(dist, file)], { stdio: 'inherit' });
 }
 

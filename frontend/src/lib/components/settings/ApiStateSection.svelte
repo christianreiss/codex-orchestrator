@@ -23,7 +23,7 @@
     if (query.isError) return `Failed to load: ${query.error?.message ?? "unknown"}`;
     const state = on
       ? "Hosts, gateways, MCP and this console are answered."
-      : "Off: every route answers 503, this console and sign-in included. This switch still works on a page that stayed open.";
+      : "Off: every route answers 503, this console and sign-in included. This switch still works on a page that stayed open. Without one, turn it back on from the server with bin/install.sh api-traffic on.";
     return canManage ? state : `${state} ${missingCapabilityReason("settings.manage")}`;
   });
 

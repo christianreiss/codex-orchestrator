@@ -144,6 +144,28 @@ describe('fresh-install setup contract', () => {
     expect(importers).toEqual([]);
   });
 
+  it('recovers the API kill switch offline, never over HTTP, and always restarts what it stopped', () => {
+    const body = install.slice(install.indexOf('cmd_api_traffic() {'), install.indexOf('\n# Owner password reset without email'));
+    expect(install).toContain('api-traffic) cmd_api_traffic ;;');
+    // The API caches the flag in its owner state: `on`/`off` write with it stopped.
+    expect(body).toContain('owner_cutover_prepare');
+    expect(body).toContain('trap owner_cutover_resume_previous EXIT');
+    expect(body).toContain('compose run --rm -T api node api-traffic.js "$action"');
+    // `status` and the no-op check read without stopping anything, and come first.
+    expect(body.indexOf('node api-traffic.js status')).toBeLessThan(body.indexOf('owner_cutover_prepare'));
+    expect(body.indexOf('(( DRY_RUN ))')).toBeLessThan(body.indexOf('instance_compose_init'));
+    // No HTTP route: sign-in itself is what the kill switch blocks.
+    expect(body).not.toContain('API_LOCAL/admin');
+    const source = resolve(root, 'api/src');
+    const importers = (readdirSync(source, { recursive: true }) as string[])
+      .filter((file) => file.endsWith('.ts') && /from '[./]*(ops\/)?api-traffic/.test(readFileSync(resolve(source, file), 'utf8')));
+    expect(importers).toEqual([]);
+    // It ships in the image beside reset-owner-password.js.
+    const build = readFileSync(resolve(root, 'api/scripts/build.ts'), 'utf8');
+    expect(build).toContain("outfile: resolve(dist, 'api-traffic.js')");
+    expect(build).toMatch(/for \(const file of \[[^\]]*'api-traffic\.js'\]/);
+  });
+
   it('validates the owner like the server does and surfaces its error message', () => {
     expect(install).toContain('username="${username,,}"');
     expect(install).toContain('^[a-z0-9._-]{3,64}$');

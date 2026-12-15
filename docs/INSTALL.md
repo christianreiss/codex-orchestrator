@@ -166,6 +166,27 @@ several owners; the password comes from `--admin-pass-file` or a prompt. There
 is no HTTP route for this: whoever controls Docker and `.env` on the server is
 the owner of the installation.
 
+### API traffic turned off
+
+```bash
+bin/install.sh api-traffic status   # prints "API traffic: On" or "API traffic: Off"
+bin/install.sh api-traffic on       # traffic flows again
+bin/install.sh api-traffic off      # the global kill switch, as in the console
+```
+
+**API traffic: Off** (Access, API keys, Routing) answers every route with 503,
+console sign-in included; only `/admin/api/state` stays reachable for a session
+that is already signed in. If that session expires or its tab is closed, nobody
+can turn traffic back on from the console. `api-traffic on` does it on the
+server. `status` only reads. `on` and `off` stop the API for a moment, because
+the API keeps the flag in memory, write `versions.api_disabled`, record the same
+`admin.api.state` log entry as the console switch (with `"via":"installer"`) and
+start again what was running. When the state is already the one asked for,
+nothing is stopped. `--json` prints one object with `api_traffic` (`on`/`off`)
+and `changed`; `--dry-run` says what `on`/`off` would do and touches nothing.
+As with `reset-owner-password`, there is no HTTP route: control of Docker and
+`.env` on the server is the proof of authority.
+
 ### Notes
 
 - The default data root is `/var/docker_data/<public host>`. Override with
