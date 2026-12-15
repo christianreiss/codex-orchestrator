@@ -105,6 +105,8 @@ export function transitionCard(command: BoardCommand, board: BoardRow, input: Tr
     if (!evaluation.allowed || !evaluation.target) throw refusal(card, evaluation);
     const from = view.table('boardColumns').get(card.columnId)!;
     const target = evaluation.target;
+    // Rows the template records with the move, on the card's version before it.
+    const effects = evaluation.effects?.(command, card);
     const move: Partial<Row<'boardCards'>> = {};
     let type = 'card.moved';
     let toKey: string;
@@ -151,8 +153,11 @@ export function transitionCard(command: BoardCommand, board: BoardRow, input: Tr
         ...(correction ? { correction: true, reason: given.reason } : {}),
         ...(evaluation.reopens ? { cycle: updated.cycle } : {}),
         ...(Object.keys(given).length ? { params: given } : {}),
+        ...(effects?.data ?? {}),
       },
     });
+    for (const event of effects?.events ?? [])
+      stageBoardEvent(command, { projectId: board.projectId, cardId: card.id, cardRevision: updated.revision, ...event });
     return { card: updated, rule: evaluation.rule, advisories: evaluation.advisories };
   });
 }
