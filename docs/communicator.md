@@ -330,7 +330,8 @@ config has no communicator keeps heartbeats, polling and timed provider leases, 
 agent messages on its own: the server refuses a receiver registration without a control-state
 connection (`receiver_expired`) and accepts a delivery claim only from a session or relay
 attached over one (`deliveryAttachment`), so neither running sessions nor the host relay get
-messages while `CXX_COMMUNICATOR_ENABLED` is off, which is the shipped default.
+messages while `CXX_COMMUNICATOR_ENABLED` is off. It is on by default from 1.0.0; an installation
+that sets it to `false` opts out of agent messaging.
 `cdx|clx|cgx|ckx doctor` shows a `Messaging` row on such a host.
 Ordinary tunnelled requests, downloads and self-update do not need control state.
 
@@ -574,7 +575,7 @@ still reports `api`, and the scheduled cron update path is unchanged.
 
 ## Operation
 
-Enable `CXX_COMMUNICATOR_ENABLED=true` in the API environment and recreate the API.
+`CXX_COMMUNICATOR_ENABLED` is on by default from 1.0.0 (earlier releases needed `true` in the API environment and a recreated API).
 The signed wrapper config then includes `orchestrator.communicator_protocol: 1`.
 Wrappers that do not know this optional field ignore it. Managed MCP rendering changes to
 `cxx communicator mcp <engine>` only once that engine reports a cxx release
@@ -1282,7 +1283,7 @@ commands. Windows has no persona links.
 
 ## Central sync ownership
 
-`CXX_COMMUNICATOR_SYNC_ENABLED=true`, together with the transport flag, adds the
+`CXX_COMMUNICATOR_SYNC_ENABLED` (on by default from 1.0.0), together with the transport flag, adds the
 signed `orchestrator.communicator_sync_protocol: 1` capability. Roll out the
 compatible API and wrapper before enabling it. An older owner keeps new clients on the legacy sync lifecycle until it is
 replaced with the new communicator; native sessions are not restarted. Older wrappers retain their existing lifecycle.

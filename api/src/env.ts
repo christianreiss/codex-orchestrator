@@ -59,8 +59,10 @@ const schema = z
     CXX_PEER_BATCH_V1_ENABLED: boolish.default(true),
     CXX_QUEUE_DELIVERY_V1_ENABLED: boolish.default(false),
     CXX_QUEUE_DELIVERY_V1_HOST_IDS: z.string().default(''),
-    CXX_COMMUNICATOR_ENABLED: boolish.default(false),
-    CXX_COMMUNICATOR_SYNC_ENABLED: boolish.default(false),
+    // On by default from 1.0.0: agent messaging needs the control-state transport, and every
+    // supported cxx (>= 0.9.248) speaks it. Set false to opt out (no agent messages then).
+    CXX_COMMUNICATOR_ENABLED: boolish.default(true),
+    CXX_COMMUNICATOR_SYNC_ENABLED: boolish.default(true),
     CXX_COMMUNICATOR_UPDATE_ENABLED: boolish.default(false),
     /** Staged cxx rollout (services/wrapper-rollout.ts): canary hosts, then percentage waves. */
     CXX_WRAPPER_ROLLOUT_ENABLED: boolish.default(false),

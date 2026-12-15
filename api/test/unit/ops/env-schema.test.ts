@@ -150,6 +150,14 @@ describe('env coercions', () => {
     expect((await envWith({ ADMIN_WS_ENABLED: undefined })).ADMIN_WS_ENABLED).toBe(false);
   });
 
+  it('turns the communicator transport and sync on by default, and lets an installation opt out', async () => {
+    // Agent messaging needs the control-state transport; a default install without it receives none.
+    const unset = await envWith({ CXX_COMMUNICATOR_ENABLED: undefined, CXX_COMMUNICATOR_SYNC_ENABLED: undefined, CXX_COMMUNICATOR_UPDATE_ENABLED: undefined });
+    expect([unset.CXX_COMMUNICATOR_ENABLED, unset.CXX_COMMUNICATOR_SYNC_ENABLED, unset.CXX_COMMUNICATOR_UPDATE_ENABLED]).toEqual([true, true, false]);
+    const off = await envWith({ CXX_COMMUNICATOR_ENABLED: 'false', CXX_COMMUNICATOR_SYNC_ENABLED: 'false' });
+    expect([off.CXX_COMMUNICATOR_ENABLED, off.CXX_COMMUNICATOR_SYNC_ENABLED]).toEqual([false, false]);
+  });
+
   it('falls back to the intish default for empty and non-finite values', async () => {
     expect((await envWith({ AUTH_RUNNER_TIMEOUT: '20' })).AUTH_RUNNER_TIMEOUT).toBe(20);
     expect((await envWith({ AUTH_RUNNER_TIMEOUT: '' })).AUTH_RUNNER_TIMEOUT).toBe(8);

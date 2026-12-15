@@ -3816,8 +3816,8 @@ the cdx doctor's API row shows the declared levels from `/versions`. See
 
 Signed `orchestrator.communicator_sync_protocol: 1` enables
 central scheduling of finite startup/content operations and active-session auth
-convergence. Enable `CXX_COMMUNICATOR_SYNC_ENABLED` alongside the existing transport
-flag. Native login, account assignment, refresh ownership and session lifetimes
+convergence. `CXX_COMMUNICATOR_SYNC_ENABLED` and the transport flag are on by
+default from 1.0.0. Native login, account assignment, refresh ownership and session lifetimes
 retain their engine-specific contracts. Short native-home fences take the place of
 broad session-lifetime sync pauses; local credential changes and server auth
 invalidations converge through the existing validated writers. Local materialization
