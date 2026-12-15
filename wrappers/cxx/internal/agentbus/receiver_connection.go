@@ -438,13 +438,7 @@ func (r *autoReceiver) connection(parent context.Context) error {
 				}
 				deliver := r.deliver
 				if immediateOnly {
-					// The answer takes this busy spell's one immediate slot.
-					r.mu.Lock()
-					r.immediateUsed = true
-					r.mu.Unlock()
-					if !r.nativeIdle() {
-						deliver = func(id, prompt string) error { _, err := r.deliverImmediate(id, prompt); return err }
-					}
+					deliver = r.deliverPortalAnswer
 				}
 				if err := deliver(id, prompt); err != nil {
 					r.portalUndelivered(ctx, d, err)

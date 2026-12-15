@@ -3,6 +3,7 @@ package agentbus
 import (
 	"context"
 	"encoding/json"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/agentportal"
 	"io"
 	"net/http"
 	"strings"
@@ -23,11 +24,14 @@ func TestBusyReceiverClaimsPortalAnswerImmediately(t *testing.T) {
 		advertised bool
 		held       bool // a Portal delivery is already held by this receiver
 		offer      string
+		ended      bool  // the turn ends between the claim and the write
 		claims     int32 // Portal claims expected during the busy turn
 		steers     int32
-		failed     bool // the connection ends with an error
+		queued     int32 // answers handed to the native queue instead
+		failed     bool  // the connection ends with an error
 	}{
 		{name: "answer", advertised: true, offer: answer, claims: 1, steers: 1},
+		{name: "turn ended before the write", advertised: true, ended: true, offer: answer, claims: 1, queued: 1},
 		{name: "older server", offer: answer},
 		{name: "portal delivery held", advertised: true, held: true, offer: answer},
 		{name: "instruction refused", advertised: true, offer: instruction, claims: 1, failed: true},
@@ -35,7 +39,8 @@ func TestBusyReceiverClaimsPortalAnswerImmediately(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("CXX_AGENT_PORTAL_ENGINE", "codex")
 			t.Setenv("CODEX_HOME", t.TempDir())
-			var steers, claims, accepted atomic.Int32
+			var steers, claims, accepted, queued atomic.Int32
+			delivered := make(chan struct{}, 1)
 			socket, _ := fakeCodexAppServer(t, func(method string, params map[string]any) nativeAnswer {
 				switch method {
 				case "thread/loaded/list":
@@ -43,7 +48,16 @@ func TestBusyReceiverClaimsPortalAnswerImmediately(t *testing.T) {
 				case "thread/read":
 					return nativeAnswer{result: map[string]any{"thread": map[string]any{"id": "native", "source": "cli", "status": map[string]any{"type": "active"}}}}
 				case "thread/turns/list":
-					return nativeAnswer{result: map[string]any{"data": []any{map[string]any{"id": "existing-turn", "status": "inProgress"}}}}
+					status := "inProgress"
+					// The claim loop has seen the turn running; it is over by the write.
+					if tc.ended && accepted.Load() > 0 {
+						status = "completed"
+					}
+					return nativeAnswer{result: map[string]any{"data": []any{map[string]any{"id": "existing-turn", "status": status}}}}
+				case "thread/queue/add":
+					queued.Add(1)
+					delivered <- struct{}{}
+					return nativeAnswer{result: map[string]any{"queuedSubmission": map[string]any{"id": "queued", "clientUserMessageId": params["clientUserMessageId"]}}}
 				case "turn/steer":
 					if len(params) == 0 {
 						return nativeAnswer{err: map[string]any{"code": -32602}}
@@ -53,6 +67,7 @@ func TestBusyReceiverClaimsPortalAnswerImmediately(t *testing.T) {
 						t.Errorf("the answer did not steer the running turn: %s", wire)
 					}
 					steers.Add(1)
+					delivered <- struct{}{}
 					return nativeAnswer{result: map[string]any{"turnId": "existing-turn"}}
 				default:
 					t.Errorf("unexpected native method %s", method)
@@ -89,23 +104,28 @@ func TestBusyReceiverClaimsPortalAnswerImmediately(t *testing.T) {
 			tracker.receiver = r
 			done := make(chan error, 1)
 			go func() { done <- r.connection(ctx) }()
+			// A delivery ends the wait early; later polls must claim nothing more.
 			var err error
 			select {
 			case err = <-done:
+			case <-delivered:
+				time.Sleep(10 * r.pace.poll)
 			case <-time.After(40 * r.pace.poll):
+			}
+			if err == nil {
 				cancel()
 				err = <-done
 			}
 			if failed := err != nil && ctx.Err() == nil; failed != tc.failed {
 				t.Fatalf("connection error %v, want failure %t", err, tc.failed)
 			}
-			if claims.Load() != tc.claims || steers.Load() != tc.steers {
-				t.Fatalf("claims=%d steers=%d, want %d and %d", claims.Load(), steers.Load(), tc.claims, tc.steers)
+			if claims.Load() != tc.claims || steers.Load() != tc.steers || queued.Load() != tc.queued {
+				t.Fatalf("claims=%d steers=%d queued=%d, want %d, %d and %d", claims.Load(), steers.Load(), queued.Load(), tc.claims, tc.steers, tc.queued)
 			}
 			r.mu.Lock()
 			defer r.mu.Unlock()
 			switch {
-			case tc.steers > 0:
+			case tc.steers > 0 || tc.queued > 0:
 				// The answer is the held Portal delivery, finished with
 				// agent_receiver_reply, and used this busy spell's one slot.
 				if stringArg(r.pendingPortal, "message_id") != "answer" || !r.immediateUsed || accepted.Load() != 1 {
@@ -121,5 +141,26 @@ func TestBusyReceiverClaimsPortalAnswerImmediately(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Claude has no steering call: the answer goes out as a channel notification,
+// which Claude Code queues into the running turn, and uses the one slot.
+func TestClaudePortalAnswerUsesTheChannelAndTheImmediateSlot(t *testing.T) {
+	t.Setenv("CXX_AGENT_PORTAL_ENGINE", "claude")
+	var output strings.Builder
+	r := &autoReceiver{tracker: newChannelTracker(nil), deliveryTimingV1: true, output: &mcpWriter{w: &output},
+		claudeActivity: activityObservation{State: "working", TurnProof: &agentportal.ClaudeTurnProof{State: "active"}}}
+	if !r.immediateClaimAllowed("thread_working") {
+		t.Fatal("a working Claude turn should claim immediately")
+	}
+	if err := r.deliverPortalAnswer("answer", "Operator portal instruction. 82 cm"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(output.String(), `"notifications/claude/channel"`) || !strings.Contains(output.String(), `"message_id":"answer"`) || !strings.Contains(output.String(), "82 cm") {
+		t.Fatalf("channel write missing: %s", output.String())
+	}
+	if r.immediateClaimAllowed("thread_working") {
+		t.Fatal("the answer did not use the busy spell's immediate slot")
 	}
 }
