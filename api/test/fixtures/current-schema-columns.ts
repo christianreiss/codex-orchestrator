@@ -334,5 +334,25 @@ export function currentSchemaColumns(): Map<string, Set<string>> {
   if (!/^CALL drop_retired_column\('chatty_sessions', 'summary_enc'\);/m.test(chattySummary))
     throw new Error('Migration 0198 Chatty summary inventory changed; cannot project the bootstrap schema');
   tables.get('chatty_sessions')!.delete('summary_enc');
+  // Migration 0200 creates the fifteen board tables.
+  const board = splitSqlStatements(
+    readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0200_add_board_tables.sql'), 'utf8'),
+  );
+  const boardTables: string[] = [];
+  for (const statement of board) {
+    const name = /^CREATE TABLE IF NOT EXISTS (board_[a-z_]+)/i.exec(statement.trim())?.[1];
+    if (!name) continue;
+    const columns = [...statement.matchAll(/^\s+([a-z_0-9]+)\s+(?:CHAR|VARCHAR|BIGINT|INT|TINYINT|DOUBLE|TEXT|MEDIUMTEXT|JSON)\b/gm)].map((m) => m[1]!);
+    if (!columns.length) throw new Error(`Migration 0200 columns of ${name} could not be read`);
+    tables.set(name, new Set(columns));
+    boardTables.push(name);
+  }
+  if (boardTables.length !== 15) throw new Error('Migration 0200 board table inventory changed; cannot project the bootstrap schema');
+  // Migration 0201 adds the board event columns to coord_project_events.
+  const boardEvents = readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0201_board_event_columns.sql'), 'utf8');
+  const eventColumns = [...boardEvents.matchAll(/'ALTER TABLE coord_project_events ADD COLUMN ([a-z_]+) /g)].map((m) => m[1]!);
+  if (eventColumns.join() !== 'actor_id,card_id,card_revision')
+    throw new Error('Migration 0201 board event column inventory changed; cannot project the bootstrap schema');
+  for (const column of eventColumns) tables.get('coord_project_events')!.add(column);
   return tables;
 }

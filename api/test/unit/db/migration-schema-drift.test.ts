@@ -298,6 +298,21 @@ describe('migrations against the test baseline', () => {
       'chatty_conversations',
       'provider_banked_resets',
       'provider_billing_orgs',
+      'board_boards',
+      'board_columns',
+      'board_cards',
+      'board_card_deps',
+      'board_labels',
+      'board_leases',
+      'board_evidence',
+      'board_comments',
+      'board_questions',
+      'board_question_recipients',
+      'board_question_messages',
+      'board_message_reads',
+      'board_answer_handling',
+      'board_imports',
+      'board_exports',
     ]);
     expect(additions.filter((a) => a.column !== undefined).map((a) => `${a.table}.${a.column}`)).toEqual([
       'auth_payloads.generation',
@@ -498,6 +513,9 @@ describe('migrations against the test baseline', () => {
       'provider_api_keys.credit_renewed_at',
       'host_daemon_sessions.standing_name',
       'hosts.secret_scope',
+      'coord_project_events.actor_id',
+      'coord_project_events.card_id',
+      'coord_project_events.card_revision',
     ]);
   });
 

@@ -112,6 +112,15 @@ function scalarKey(value: unknown): string {
   throw new Error('State index requires a scalar value');
 }
 
+/** Tables whose `body` stays out of owner state; the owner keeps its first 280 characters and length. */
+const BODY_PREVIEW_TABLES: ReadonlySet<OwnedTableName> = new Set<OwnedTableName>([
+  'coordProjectNotes',
+  'coordProjectChangelog',
+  'boardEvidence',
+  'boardComments',
+  'boardQuestionMessages',
+]);
+
 const projectionColumnCache = new Map<OwnedTableName, ReadonlySet<string>>();
 /** Stored state columns plus the derived metadata fields a table keeps in owner state. */
 function projectionColumns(name: OwnedTableName): ReadonlySet<string> {
@@ -124,7 +133,7 @@ function projectionColumns(name: OwnedTableName): ReadonlySet<string> {
   if (name === 'coordProjects') columns.add('recentEvents');
   if (name === 'authPayloads') columns.add('canonicalBodyProof');
   if (name === 'adminUsers') columns.add('credentialDigest');
-  if (name === 'coordProjectNotes' || name === 'coordProjectChangelog') {
+  if (BODY_PREVIEW_TABLES.has(name)) {
     columns.add('bodyPreview');
     columns.add('bodyLength');
   }
@@ -180,7 +189,7 @@ function projectRow<K extends OwnedTableName>(name: K, record: RecordRow): State
     projected.roomHead ??= { eventCount: 0, lastAt: null, actorCounts: {} };
   if (name === 'agentRoomReads') projected.unreadCount = Number(projected.unreadCount ?? 0);
   if (name === 'coordProjects') projected.recentEvents ??= [];
-  if (name === 'coordProjectNotes' || name === 'coordProjectChangelog') {
+  if (BODY_PREVIEW_TABLES.has(name)) {
     if (typeof record.body === 'string') {
       projected.bodyPreview = record.body.slice(0, 280);
       projected.bodyLength = record.body.length;

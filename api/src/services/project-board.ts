@@ -73,6 +73,37 @@ import type { SettingsService } from './settings.js';
 import type { HostProjectsService, ProjectEventTx } from './host-projects.js';
 import { normalizeProjectBoardRole, PROJECT_BOARD_ROLES } from './project-board-roles.js';
 import { sha256Hex } from '../security/hash.js';
+// Free-template helpers moved to the board service; re-exported until this file retires.
+export {
+  SEEDED_COLUMNS,
+  BOARD_TEMPLATES,
+  DEFAULT_BOARD_TEMPLATE,
+  normalizeBoardTemplate,
+  boardTemplateList,
+  findDependencyCycle,
+  columnAdvisories,
+  resolveReleaseTarget,
+  CARD_RESOLUTIONS,
+  normalizeResolution,
+} from './board/templates/free.js';
+export type {
+  SeededColumn,
+  Advisory,
+  AdvisoryColumn,
+  ReleaseColumn,
+  CardResolution,
+} from './board/templates/free.js';
+import {
+  SEEDED_COLUMNS,
+  BOARD_TEMPLATES,
+  DEFAULT_BOARD_TEMPLATE,
+  findDependencyCycle,
+  columnAdvisories,
+  resolveReleaseTarget,
+  CARD_RESOLUTIONS,
+  normalizeResolution,
+  type Advisory,
+} from './board/templates/free.js';
 
 /** The `versions` row that switches the whole module on. Absent means off. */
 export const PROJECT_BOARD_ENABLED_FLAG = 'project_board_enabled';
@@ -91,112 +122,9 @@ const RECENT_EVENTS = 20;
 
 export type ProjectBoardDb = Pick<Database, 'insert' | 'update' | 'select' | 'delete'>;
 
-/**
- * The seeded lanes, which must stay in step with the backfill in
- * `migrations/0026_add_project_board.sql`. They are duplicated rather than
- * shared because SQL cannot import TypeScript; `project-board.test.ts` pins the
- * two spellings against each other so a divergence fails the build.
- *
- * `ops` deliberately has no lane of its own — it is the role that acts on the
- * open ones, where `allowedRoles` is null.
- */
-export interface SeededColumn {
-  key: string;
-  title: string;
-  allowedRoles: string[] | null;
-  next: string | null;
-  isIntake?: boolean;
-  isTerminal?: boolean;
-  isBlocked?: boolean;
-}
-
-/**
- * The default lanes, and the ones migration 0026 seeds. Kept as the `software`
- * template rather than being renamed, because that is what every existing board
- * already has.
- */
-export const SEEDED_COLUMNS: readonly SeededColumn[] = [
-  { key: 'backlog', title: 'Backlog', allowedRoles: null, next: 'planning', isIntake: true },
-  { key: 'planning', title: 'Planning', allowedRoles: ['plan'], next: 'coding' },
-  { key: 'coding', title: 'Coding', allowedRoles: ['code'], next: 'review' },
-  { key: 'review', title: 'Review', allowedRoles: ['review'], next: 'verifying' },
-  { key: 'verifying', title: 'Verifying', allowedRoles: ['verify'], next: 'done' },
-  { key: 'done', title: 'Done', allowedRoles: null, next: null, isTerminal: true },
-  { key: 'blocked', title: 'Blocked', allowedRoles: null, next: null, isBlocked: true },
-];
-
-/**
- * Lane sets a project can be provisioned with.
- *
- * The default set is a software pipeline, and for infrastructure work it does
- * not fit: on the live `dns_switch_work` board every card sits in `backlog`,
- * `done` or `blocked`, and `planning`/`coding`/`review`/`verifying` are all
- * empty — not because the work had no stages, but because its stages were
- * discovery, a staged rollout and a canary, none of which those lanes name.
- * Columns were already per-project rows carrying `allowed_roles` and
- * `default_next_column_id`; only the seed was fixed.
- *
- * Roles stay the fleet-fixed five. A template chooses which lanes exist and who
- * is expected in each, not a new vocabulary — an agent that knows `plan` and
- * `verify` can work either board.
- */
-export const BOARD_TEMPLATES: Readonly<Record<string, readonly SeededColumn[]>> = {
-  software: SEEDED_COLUMNS,
-  migration: [
-    { key: 'backlog', title: 'Backlog', allowedRoles: null, next: 'discovery', isIntake: true },
-    { key: 'discovery', title: 'Discovery', allowedRoles: ['plan'], next: 'plan' },
-    { key: 'plan', title: 'Plan', allowedRoles: ['plan'], next: 'cutover' },
-    { key: 'cutover', title: 'Cutover', allowedRoles: ['ops'], next: 'verify' },
-    { key: 'verify', title: 'Verify', allowedRoles: ['verify'], next: 'done' },
-    { key: 'done', title: 'Done', allowedRoles: null, next: null, isTerminal: true },
-    { key: 'blocked', title: 'Blocked', allowedRoles: null, next: null, isBlocked: true },
-  ],
-};
-
-export const DEFAULT_BOARD_TEMPLATE = 'software';
-
-export function normalizeBoardTemplate(value: unknown): string | null {
-  if (value === undefined || value === null || value === '') return DEFAULT_BOARD_TEMPLATE;
-  const name = String(value).trim().toLowerCase();
-  return Object.prototype.hasOwnProperty.call(BOARD_TEMPLATES, name) ? name : null;
-}
-
-export function boardTemplateList(): string {
-  return Object.keys(BOARD_TEMPLATES).join(', ');
-}
 
 // ── pure helpers (exported for unit tests) ───────────────────────────────────
 
-/**
- * The cycle through `start`, as a list of card ids ending where it began, or
- * null. Depth-first with an on-stack marker: the stack at the moment an on-stack
- * node is reached again IS the cycle, which is what lets the error name it.
- */
-export function findDependencyCycle(
-  adjacency: Map<string, string[]>,
-  start: string,
-): string[] | null {
-  const stack: string[] = [];
-  const onStack = new Set<string>();
-  const done = new Set<string>();
-
-  const walk = (node: string): string[] | null => {
-    if (onStack.has(node)) return [...stack.slice(stack.indexOf(node)), node];
-    if (done.has(node)) return null;
-    stack.push(node);
-    onStack.add(node);
-    for (const next of adjacency.get(node) ?? []) {
-      const found = walk(next);
-      if (found) return found;
-    }
-    stack.pop();
-    onStack.delete(node);
-    done.add(node);
-    return null;
-  };
-
-  return walk(start);
-}
 
 /**
  * A due date, normalized to the RFC3339 spelling `nowIso()` writes so the column
@@ -237,10 +165,6 @@ export function normalizeDependsOn(value: unknown): number[] | null {
 }
 
 
-export interface Advisory {
-  code: string;
-  message: string;
-}
 
 /**
  * A card reference as an agent may spell it: the UUID, or the per-project card
@@ -279,87 +203,6 @@ export type ClaimDecision =
 export const claimIsLive = (card: Pick<CoordProjectCard, 'claimedAt' | 'claimReleasedAt'>): boolean =>
   Boolean(card.claimedAt && !card.claimReleasedAt);
 
-export interface AdvisoryColumn {
-  key: string;
-  title: string;
-  allowedRoles: string[] | null;
-  wipLimit: number | null;
-}
-
-/**
- * What is wrong with this move, without stopping it.
- *
- * A missing role produces nothing: admin moves from the console have no role to
- * declare, and advising on every one of them would train readers to ignore the
- * field. Only a role that was declared and does not match is worth saying out
- * loud, because that is a claim about capacity the board can check.
- */
-export function columnAdvisories(input: {
-  role: string | null;
-  column: AdvisoryColumn;
-  occupancy: number;
-}): Advisory[] {
-  const advisories: Advisory[] = [];
-  const allowed = input.column.allowedRoles;
-  if (input.role && allowed && allowed.length > 0 && !allowed.includes(input.role)) {
-    advisories.push({
-      code: 'role_not_allowed',
-      message: `"${input.column.title}" expects ${allowed.join(' or ')}; this card was moved by ${input.role}.`,
-    });
-  }
-  const limit = input.column.wipLimit;
-  if (limit !== null && limit > 0 && input.occupancy + 1 > limit) {
-    advisories.push({
-      code: 'wip_limit_exceeded',
-      message: `"${input.column.title}" has a WIP limit of ${limit} and would hold ${input.occupancy + 1}.`,
-    });
-  }
-  return advisories;
-}
-
-export interface ReleaseColumn {
-  id: string;
-  defaultNextColumnId: string | null;
-}
-
-/**
- * Where a released card lands. Precedence, highest first:
- *
- *   1. a column the caller named — an explicit instruction always wins
- *   2. `resolution: 'handoff'` — stay put, because a handoff means somebody else
- *      picks this card up where it is, not that the work advanced
- *   3. `resolution: 'blocked'` — the blocked lane
- *   4. `resolution: 'done'` — the terminal lane
- *   5. the current column's `default_next_column_id` — the auto-advance, which
- *      is what a bare release does
- *   6. the current column, when the chain ends there
- *
- * This exact order is repeated in `project_card_release`'s tool description. An
- * agent that has to guess it will guess wrong, and a card that silently did not
- * move is the kind of wrong nobody notices until the board is stale.
- */
-export function resolveReleaseTarget(input: {
-  current: ReleaseColumn;
-  requestedColumnId: string | null;
-  resolution: CardResolution | null;
-  terminalColumnId: string | null;
-  blockedColumnId: string | null;
-}): string {
-  if (input.requestedColumnId) return input.requestedColumnId;
-  if (input.resolution === 'handoff') return input.current.id;
-  if (input.resolution === 'blocked' && input.blockedColumnId) return input.blockedColumnId;
-  if (input.resolution === 'done' && input.terminalColumnId) return input.terminalColumnId;
-  return input.current.defaultNextColumnId ?? input.current.id;
-}
-
-export const CARD_RESOLUTIONS = ['done', 'blocked', 'handoff'] as const;
-export type CardResolution = (typeof CARD_RESOLUTIONS)[number];
-
-export function normalizeResolution(value: unknown): CardResolution | null {
-  if (value === null || value === undefined) return null;
-  const text = String(value).trim().toLowerCase();
-  return (CARD_RESOLUTIONS as readonly string[]).includes(text) ? (text as CardResolution) : null;
-}
 
 // ── argument coercion ────────────────────────────────────────────────────────
 

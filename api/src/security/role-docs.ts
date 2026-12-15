@@ -104,6 +104,7 @@ const CAPABILITY_TEXT: Record<Capability, string> = {
   'memory.write': 'Edit and delete memories',
   'projects.read': 'Read projects',
   'projects.manage': 'Edit projects, boards and reports',
+  'projects.participate': 'Work on board cards and answer questions',
   'workflows.read': 'Read workflows and runs',
   'workflows.manage': 'Create and edit workflows',
   'workflows.run': 'Start and control workflow runs',
