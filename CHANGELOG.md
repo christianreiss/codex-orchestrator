@@ -19,6 +19,8 @@ Plans (card #2, behind `plans_enabled`):
 - **Decisions.** `plan_decision ask` sends decisions to the operator as board questions, in the same step as the plan record. A batch also arrives as one portal message. Each group can be answered with "Empfehlung passt", or each decision on its own. The console inbox and the portal write the same answer, counted once, and the answer unblocks the waiting steps at once.
 - **Console.** Plans pages under Coordination show a verdict, steps that advance live, decisions to answer in place, and review, decline and cancel actions. Plans appears in the navigation only while the module is on or a plan is open.
 - **Admin side.** Admin routes, the `plans.read`, `plans.review` and `plans.manage` capabilities, and an auto-ledger that records worktrees, claims and other server resources by itself. Console readers without `plans.manage` see a plan's verbatim order redacted.
+- **Coordinator notices.** The coordinator gets an informational notice when a decision is answered or overridden, the operator accepts or rejects a step or opens a complaint, or coordination is reassigned.
+- **Retention.** Server history offers "Delete finished plans automatically" with a day count. It is off by default. It deletes whole completed plans, never active ones, and records each deletion as an admin event.
 
 Accounts and quota:
 - **Draining at the limit.** Draining an account that is at its weekly limit is refused (409 `account_drain_provider_limit`) without ending the drain of the other account.
@@ -56,6 +58,8 @@ Tests:
 - **Recorded requests.** The requests released cxx builds send when they update themselves are recorded and replayed in tests.
 - **New refusal tests.** They cover the agent messaging host routes, the external client API, FCM push sending and the Git Director judge failing closed.
 - **Two flakes fixed.** The supervisor integration test hydrates a Server address left by an earlier file. The evidence board's Axe scan waits for the release dialog to close.
+
+**README:** the project board screenshot shows the new board.
 
 **README and website:** fresh 1.0.0 screenshots from neutral demo data. A host status page and the Android companion are new, and the images are about a third of their old size. The README text now covers 1.0.0: the update path from cxx 0.9.248, the rollback floor at 0.9.250, the messaging transport being on by default, and `bin/install.sh api-traffic`.
 
