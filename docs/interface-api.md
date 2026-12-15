@@ -2902,6 +2902,11 @@ metadata; omitted metadata preserves the existing value. Old sessions remain val
 
 - `POST /host/agent-sessions/{id}/agent-messaging/list` — discover eligible
   peer addresses, excluding the caller, optionally filtered by engine or host.
+  The `name` filter is a case-insensitive substring of the current launch name,
+  alias or address and also of the address's earlier launch names (its name
+  lease history), so an agent renamed since is still found by the name the
+  caller last saw; such a row adds `matched_previous_name`. Earlier names are
+  never resolved to an address; see `agent_translate`.
   Optional `scope` is `fleet` (default), `directory`, `checkout` or `project`, always relative
   to the authenticated caller. Directory matches canonical cwd on the same host.
   Checkout matches the same canonical `git_root` on the same
@@ -5925,7 +5930,13 @@ Message/request recipients and conference invitation recipients accept names
 directly. Accepted messages and invitations persist the resolved UUID and
 historical names, including receipt retries after reuse. An expired unassigned
 name returns `agent_name_not_found`; UUID lookup still returns its latest
-historical assignment. Manual aliases cannot claim pool names; pre-existing
+historical assignment. A name always resolves to its current holder, never to
+an agent that carried it earlier, because names are reused. When a name lookup
+fails, the 404 message and `former_holders` (`[{name, uuid, address}]`, newest
+first, at most five, only reachable agents outside internal hosts) say which
+agents held that name before and what they are called now, so the caller can
+pick a UUID deliberately. Sends and invitations that name a recipient return the
+same hint and still deliver nothing. Manual aliases cannot claim pool names; pre-existing
 alias collisions keep the affected name out of allocation.
 
 External clients (see [external-clients.md](external-clients.md) → Name

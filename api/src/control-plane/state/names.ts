@@ -3,6 +3,7 @@ import { agentNameLeases } from '../../db/schema.js';
 import { ConflictError, NotFoundError, ValidationError } from '../../http/errors.js';
 import { AGENT_NAME_COOLDOWN_SECONDS, agentNameKey } from '../../services/agent-messaging/names.js';
 import { ENGINE_EXTERNAL } from '../../util/engine.js';
+import { EXTERNAL_ROLE } from '../../services/internal-hosts.js';
 import { isoOffsetSeconds } from '../../util/timestamp.js';
 import { ownedAddress } from './messaging.js';
 import type { OwnerMutationContext } from './runtime.js';
@@ -330,6 +331,59 @@ export function stageEndNames(context: OwnerMutationContext, sessionId: string, 
   }
 }
 
+/** Most former holders a failed name lookup names. */
+const FORMER_HOLDER_LIMIT = 5;
+
+/**
+ * A name resolves only to whoever holds it now; names are reused after their
+ * quarantine, so a lookup never falls back to an earlier holder. It does say
+ * which reachable agents carried the name before and what they are called now,
+ * so a caller who only knew the old name can pick the UUID deliberately.
+ */
+export function formerNameHolders(
+  snapshot: OwnerStateSnapshot,
+  raw: string,
+  now: string,
+): { name: string; uuid: string; address: string }[] {
+  const nameKey = agentNameKey(raw.trim().toLowerCase()),
+    at = Date.parse(now),
+    seen = new Set<string>(),
+    holders: { name: string; uuid: string; address: string }[] = [];
+  const leases = snapshot
+    .table('agentNameLeases')
+    .all()
+    .filter((row) => row.nameKey === nameKey)
+    .sort((a, b) => b.startedAt.localeCompare(a.startedAt) || b.id - a.id);
+  for (const lease of leases) {
+    if (holders.length >= FORMER_HOLDER_LIMIT) break;
+    if (seen.has(lease.addressId)) continue;
+    seen.add(lease.addressId);
+    const address = snapshot.addresses.get(lease.addressId);
+    if (!address?.launchName || agentNameKey(address.launchName) === nameKey) continue;
+    // The same visibility as discovery: no internal host, nothing unreachable.
+    const role = snapshot.hosts.get(address.hostId)?.internalRole;
+    if (role && role !== EXTERNAL_ROLE) continue;
+    try {
+      ownedAddress(snapshot, address.id, at);
+    } catch {
+      continue;
+    }
+    holders.push({ name: address.launchName, uuid: address.id, address: address.address });
+  }
+  return holders;
+}
+
+function nameNotFound(snapshot: OwnerStateSnapshot, raw: string, message: string, now: string): NotFoundError {
+  const holders = formerNameHolders(snapshot, raw, now);
+  if (!holders.length) return new NotFoundError(message, 'agent_name_not_found');
+  const renamed = holders.map((row) => `${row.name} (${row.address})`).join(', ');
+  return new NotFoundError(
+    `${message}. ${raw.trim()} was earlier the name of: ${renamed}. Names are reused, so address that agent by its UUID if it is the one you mean`,
+    'agent_name_not_found',
+    { former_holders: holders },
+  );
+}
+
 export function translateOwnedAgent(
   snapshot: OwnerStateSnapshot,
   raw: string,
@@ -408,10 +462,10 @@ export function translateOwnedAgent(
     lease = chosen?.lease;
     fixed = !!chosen?.fixed;
   }
-  if (!lease) throw new NotFoundError('No launch name assignment found', 'agent_name_not_found');
+  if (!lease) throw nameNotFound(snapshot, raw, 'No launch name assignment found', now);
   const state = ownedNameLeaseState(lease, snapshot.sessions.get(lease.sessionId) ?? null, now);
   if (!uuid && !fixed && !state.reserved)
-    throw new NotFoundError('Name is free; use the previous agent UUID', 'agent_name_not_found');
+    throw nameNotFound(snapshot, raw, 'Name is free; use the previous agent UUID', now);
   return {
     name: lease.name,
     uuid: lease.addressId,

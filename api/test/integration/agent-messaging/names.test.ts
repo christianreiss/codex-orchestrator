@@ -473,6 +473,49 @@ describe.skipIf(!readDbConfig())('German launch name leases on MySQL', { timeout
       name: 'Claudia',
     });
   });
+  it('finds a renamed agent by its earlier name without resolving that name to it', async () => {
+    await onlyFree('claudia');
+    const first = await launch();
+    await service.finishSession(first.sessionId, first.token, 'completed');
+    await expireCooldown(first.sessionId);
+    const other = await launch();
+    await db!
+      .update(agentNamePool)
+      .set({ currentSessionId: null })
+      .where(eq(agentNamePool.currentSessionId, sentinel));
+    await owner.sync();
+    const picker = await launch('codex', { native: null, username: first.input.username });
+    const receiver = owner.connect(new AgentReceiverService(owner.db, loadTestEnv(), testKeyring()));
+    await receiver.register(picker.sessionId, picker.token, {
+      generation: randomUUID(),
+      protocol: 'codex-queue-v1',
+      native_session_id: first.input.upstreamSessionId!,
+    });
+    const renamed = String((await service.self(picker.sessionId, picker.token)).name);
+    expect(renamed).not.toBe('Claudia');
+    // The name belongs to its current holder; the list also shows the agent that had it.
+    expect((await service.translate('claudia')).uuid).toBe(other.address.id);
+    const listed = (await service.listAddresses(other.sessionId, other.token, { name: 'Claudia' })) as {
+      addresses: Array<Record<string, unknown>>;
+    };
+    expect(listed.addresses).toEqual([
+      expect.objectContaining({ id: first.address.id, name: renamed, matched_previous_name: 'Claudia' }),
+    ]);
+    const current = (await service.listAddresses(other.sessionId, other.token, { name: renamed })) as {
+      addresses: Array<Record<string, unknown>>;
+    };
+    const mine = current.addresses.find((row) => row.id === first.address.id);
+    expect(mine).toMatchObject({ name: renamed });
+    expect(mine).not.toHaveProperty('matched_previous_name');
+    // Once the name is free again, the lookup still fails but names the earlier holder.
+    await service.finishSession(other.sessionId, other.token, 'completed');
+    await expireCooldown(other.sessionId);
+    await expect(service.translate('Claudia')).rejects.toMatchObject({
+      code: 'agent_name_not_found',
+      extra: { former_holders: [{ name: renamed, uuid: first.address.id, address: `agent:${first.address.id}` }] },
+      message: expect.stringContaining(`${renamed} (agent:${first.address.id})`),
+    });
+  });
   it('serializes a resume racing name reuse without allocating a replacement name', async () => {
     await onlyFree('claudia');
     const first = await launch();
