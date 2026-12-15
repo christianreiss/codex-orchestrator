@@ -3,7 +3,8 @@
    * One glanceable account row: Account | Login | Now | 5-hour | Weekly | (Banked, Claude) | Actions,
    * plus an optional detail row (`AccountDetail`: login, now, exceptions, banked resets, plan, tokens). At most one
    * badge per row: Login is plain "OK" text when the login is proven and a badge only for a problem;
-   * Now is one plain word ("Active", "Cooldown", "Draining"; empty when idle); Banked is plain text with
+   * Now is plain words ("In use · 3 sessions", "At limit · back 21:00", "Cooldown", "Draining"; empty when idle),
+   * muted unless no other account of the engine has room; Banked is plain text with
    * the server's "Use now"/"Use …" verdict in warning tone only when it advises spending one (D-11), the
    * expiry a muted caption. Each value's explanation sits in its tooltip; the
    * detail row gives the facts behind it, and the sentence too when the state is not the normal one.
@@ -28,7 +29,7 @@
   import {
     displayName, drainUnavailable, isDraining, liveDrain, rowStatus, serverReadNote, sessionsText, usageCells, type StatusTime,
     bankedCell, earlyResetBadge, earlyResetWindows,
-    isNearQuota,
+    isNearQuota, atLimitWarns, quotaExhausted, usageSilenceText, usageSilenceWarns,
   } from "./account-state";
   import { accountMark } from "./pace";
   import type { LoginAttemptSummary } from "#lib/api/logins.ts";
@@ -49,6 +50,8 @@
     nested?: boolean;
     /** Another account of the engine has room: high readings are not coloured as a warning. */
     calm?: boolean;
+    /** The accounts of the same engine: whether a refusal or a reporting gap leaves the pool without room (C1). */
+    peers?: readonly ProviderAccount[];
     /** The table has the Banked column (Claude). */
     bankedColumn?: boolean;
     onQuota: () => void;
@@ -69,7 +72,7 @@
     onCancelLogin?: (attemptId: string) => void;
   };
   let {
-    account, engineOn, canManage, hostNames, busy, busyAction = null, poolCovered = false, nested = false, calm = false, bankedColumn = false, onQuota, onRename, onReplace, onVerify, onToggle, onRemove,
+    account, engineOn, canManage, hostNames, busy, busyAction = null, poolCovered = false, nested = false, calm = false, peers = [], bankedColumn = false, onQuota, onRename, onReplace, onVerify, onToggle, onRemove,
     onDrain, onStopDrain, onRenew, login = null, canLogin = false, onCancelLogin,
   }: Props = $props();
 
@@ -86,6 +89,13 @@
   const where = $derived(sessionsText(account, hostNames));
   const mark = $derived(accountMark(pace.data, account.engine, account.id));
   const stale = $derived(account.usage.stale && account.engine !== "grok");
+  // The provider's refusal heads the window it names, also over a stale reading (2026-12-15).
+  const refused = $derived(quotaExhausted(account));
+  // At limit heals by itself: muted, a warning only when no other account of the engine has room (C1).
+  const atLimitWarn = $derived(atLimitWarns(account, peers));
+  // Sessions on a host that sends no usage: muted words, a warning when the pool leans on this reading.
+  const silence = $derived(usageSilenceText(account, hostNames));
+  const silenceWarn = $derived(usageSilenceWarns(account, peers));
   const emulatedNote = $derived(
     account.quota_snapshot?.emulation.enabled && !account.quota_policy?.unlimited && account.quota_snapshot.short?.source !== "emulated" && typeof account.usage.short_used_percent !== "number"
       ? "Emulated quota unavailable: waiting for reliable weekly observations."
@@ -184,24 +194,28 @@
   <Table.Cell class="whitespace-nowrap max-sm:order-3 max-sm:grow max-sm:basis-1/2 max-sm:!pt-0">
     {#if usageNow}
       <InfoTip label={`${usageNow.label}: ${name}`}>
-        <span class={cn("text-body-sm", usageNow.kind === "active" ? "font-medium text-foreground" : "text-muted-foreground")} data-testid="account-usage-state">{usageNow.label}{#if usageNow.kind === "active" && account.sessions.length > 1}<span class="font-normal text-muted-foreground">{" · "}{account.sessions.length}</span>{/if}</span>
+        <span class={cn("text-body-sm", usageNow.kind === "active" ? "font-medium text-foreground" : usageNow.kind === "at_limit" && atLimitWarn ? "font-medium text-warning" : "text-muted-foreground")} data-testid="account-usage-state" data-tone={usageNow.kind === "at_limit" ? (atLimitWarn ? "warning" : "neutral") : undefined}>{usageNow.label}</span>
         {#snippet content()}
           <div class="grid gap-1 whitespace-normal"><p>{usageNow.detail}</p>{@render times(usageNow.times)}{#if usageNow.kind !== "active" && where}<p class="text-muted-foreground">In use: {where}.</p>{/if}</div>
         {/snippet}
       </InfoTip>
     {/if}
+    {#if silence}
+      <!-- A host that sends no usage reports: the readings lag behind what its sessions spend (2026-12-15). -->
+      <p class={cn("max-w-56 whitespace-normal text-caption", silenceWarn ? "font-medium text-warning" : "text-muted-foreground")} data-testid="account-usage-silence" data-tone={silenceWarn ? "warning" : "neutral"}>{silence}</p>
+    {/if}
   </Table.Cell>
   <!-- At least 9rem each: with large text (320 px at 200 %) the two windows stack instead of breaking "5-hour" (C-9). -->
   <Table.Cell class="max-sm:order-4 max-sm:min-w-[min(9rem,100%)] max-sm:basis-[calc(50%-0.375rem)]">
     {#if cells.short || !cells.note}
-      <UsageCell cell={cells.short} column="5-hour" accountName={name} {stale} {calm} allowed={account.quota_snapshot?.short?.source === "emulated" && account.quota_snapshot.short.status === "stale"} early={earlyWindows.has("short")} staleSince={account.usage.fetched_at} notes={[emulatedNote, readNote, ...(earlyWindows.has("short") ? earlyTag?.lines ?? [] : [])].filter((note): note is string => !!note)} />
+      <UsageCell cell={cells.short} column="5-hour" accountName={name} {stale} calm={calm && !atLimitWarn} refusedUntil={refused?.window === "short" ? refused.until : null} allowed={account.quota_snapshot?.short?.source === "emulated" && account.quota_snapshot.short.status === "stale"} early={earlyWindows.has("short")} staleSince={account.usage.fetched_at} notes={[emulatedNote, readNote, ...(earlyWindows.has("short") ? earlyTag?.lines ?? [] : [])].filter((note): note is string => !!note)} />
     {:else}
       <span class="text-caption text-muted-foreground">{cells.note}</span>
     {/if}
   </Table.Cell>
   <Table.Cell class="max-sm:order-5 max-sm:min-w-[min(9rem,100%)] max-sm:basis-[calc(50%-0.375rem)]">
     {#if cells.long || !cells.note}
-      <UsageCell cell={cells.long} column="Weekly" accountName={name} {stale} {calm} early={earlyWindows.has("long")} staleSince={account.usage.fetched_at} notes={[mark, readNote, ...(earlyWindows.has("long") ? earlyTag?.lines ?? [] : [])].filter((note): note is string => !!note)} />
+      <UsageCell cell={cells.long} column="Weekly" accountName={name} {stale} calm={calm && !atLimitWarn} refusedUntil={refused?.window === "long" ? refused.until : null} early={earlyWindows.has("long")} staleSince={account.usage.fetched_at} notes={[mark, readNote, ...(earlyWindows.has("long") ? earlyTag?.lines ?? [] : [])].filter((note): note is string => !!note)} />
     {:else if cells.short}
       <span class="text-caption text-muted-foreground">{cells.note}</span>
     {/if}

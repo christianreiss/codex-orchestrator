@@ -11,6 +11,7 @@ import { readEnginePace, statuslinePace } from '../../services/quota-pace/cache.
 import { assertHostEngineEnabled } from '../../services/host-engine-policy.js';
 import { readFleetEngineState } from '../../services/engine-switch.js';
 import { readPayload, assertApiNotDisabled, maybeEnforceInsecure, accountIdFrom, opaqueId } from './shared.js';
+import { noteClaudeUsageReport } from '../../services/claude-usage-silence.js';
 import { type AuthRoutesCore } from './core.js';
 
 export function registerReportRoutes(core: AuthRoutesCore): void {
@@ -38,6 +39,9 @@ export function registerReportRoutes(core: AuthRoutesCore): void {
       const sent = payload.five_hour !== undefined || payload.seven_day !== undefined;
       return sent ? { status: 'ignored', reason: 'no_current_window' } : { status: 'ignored' };
     }
+    // The host's statusline runs and sends readings, whatever the pool does with this one
+    // (`claude_usage_host_reported_<host>`): a host without it is named on Accounts (2026-12-15).
+    await noteClaudeUsageReport(ctx.db, host.id, now);
     if (claimed !== undefined) claimed = await accounts.canonicalId(claimed, ENGINE_CLAUDE);
     const target = await switches.usageReportAccount(
       host.id,

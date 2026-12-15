@@ -34,8 +34,13 @@
     early?: boolean;
     /** Work continues past 100 % (a stale emulated window): no "At limit". */
     allowed?: boolean;
+    /**
+     * The provider refused the account at this window's limit until then: the cell says "At limit · back in …"
+     * whatever the (older) reading shows, which keeps its figure and its age (2026-12-15).
+     */
+    refusedUntil?: string | null;
   };
-  let { cell, column, accountName, staleSince = null, stale = false, notes = [], calm = false, early = false, allowed = false }: Props = $props();
+  let { cell, column, accountName, staleSince = null, stale = false, notes = [], calm = false, early = false, allowed = false, refusedUntil = null }: Props = $props();
 
   const used = $derived(cell && typeof cell.used === "number" && Number.isFinite(cell.used) ? cell.used : null);
   const clamped = $derived(used === null ? 0 : Math.min(100, Math.max(0, used)));
@@ -60,16 +65,20 @@
   });
   // The one status sentence: a full window, coloured by consequence like the bar.
   // A stale reading is the last known one, not a block: it keeps "resets in".
-  const atLimit = $derived(windowFull(used) && !stale && !allowed);
+  const refusedAt = $derived(refusedUntil ? Date.parse(refusedUntil) : NaN);
+  const refused = $derived(Number.isFinite(refusedAt) && refusedAt > Date.now());
+  const atLimit = $derived(refused || (windowFull(used) && !stale && !allowed));
   const age = $derived(stale && used !== null ? readingAge(staleSince) : "");
   // The window's own name ("Period" for Grok) wins over the column's word; on phones it is the label above the bar.
   const windowWord = $derived(cell?.label || column);
   const rest = $derived([early ? "reset early" : "", atLimit ? "" : reset].filter(Boolean).join(" · "));
   const caption = $derived([cell?.label, rest].filter(Boolean).join(" · "));
-  const limitText = $derived(atLimit ? ["At limit", reset.replace(/^resets in /, "back in ")].filter(Boolean).join(" · ") : "");
+  const limitText = $derived(
+    !atLimit ? "" : refused ? `At limit · back in ${untilPrecise(refusedAt)}` : ["At limit", reset.replace(/^resets in /, "back in ")].filter(Boolean).join(" · "),
+  );
   const staleCaption = $derived(stale && used !== null ? (age ? `read ${age}` : "last known") : "");
   const tip = $derived(stale || notes.length > 0 || reserve > 0);
-  const name = $derived(`${column}${cell?.label ? ` (${cell.label})` : ""} usage of ${accountName}: ${used === null ? "no reading" : `${Math.round(used)}%`}${reset ? `, ${reset}` : ""}${stale ? ", last known reading" : ""}${reserveText ? `, ${reserveText}` : ""}`);
+  const name = $derived(`${column}${cell?.label ? ` (${cell.label})` : ""} usage of ${accountName}: ${used === null ? "no reading" : `${Math.round(used)}%`}${reset ? `, ${reset}` : ""}${refused ? ", at limit: the provider refused a turn" : ""}${stale ? ", last known reading" : ""}${reserveText ? `, ${reserveText}` : ""}`);
 </script>
 
 {#snippet body()}

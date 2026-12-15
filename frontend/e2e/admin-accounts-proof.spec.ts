@@ -195,7 +195,7 @@ test("an unchecked login with sessions on it reads Sign-in in use, neutral, and 
   await page.goto("/admin/accounts?open=claude");
   const status = rowOf(page, /^Private/).getByTestId("account-status");
   await expect(status).toContainText("Sign-in in use");
-  await expect(rowOf(page, /^Private/).getByTestId("account-usage-state")).toHaveText("Active");
+  await expect(rowOf(page, /^Private/).getByTestId("account-usage-state")).toHaveText("In use · 1 session");
   await expect(status).not.toContainText("Sign-in not checked");
   await expect(page.getByTestId("summary-logins")).not.toContainText("not checked");
   await page.getByRole("button", { name: "Details for Private", exact: true }).click();

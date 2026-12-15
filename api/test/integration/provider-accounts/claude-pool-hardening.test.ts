@@ -28,6 +28,8 @@ import { readAccountPolicy, writeAccountPolicy } from '../../../src/services/acc
 import { AccountSwitchService, SWITCH_STALE_READING_MS } from '../../../src/services/account-switch.js';
 import { CLAUDE_READING_HOLD_MS, ClaudeUsageService, forgetClaudeReadingConfirmations } from '../../../src/services/claude-usage.js';
 import type { RunnerClient } from '../../../src/services/runner-client.js';
+import { claudeUsageHostReportedKey } from '../../../src/services/claude-usage-silence.js';
+import { SettingsService } from '../../../src/services/settings.js';
 
 // A fixed date here made every test in this file fail once that day had passed:
 // the store refuses to verify a login whose access token has expired.
@@ -198,6 +200,13 @@ describe.skipIf(!handle)('Claude account pool hardening on MySQL', () => {
       expect((await snapshots(a)).map((row) => [row.hostId, row.fiveHourUsedPercent, row.sevenDayUsedPercent])).toEqual([[runs.id, 41, null], [runs.id, 41, 12]]);
       // Another host's session id is not a lease of this host.
       expect((await report(stranger.key, { session_id: session, five_hour: window(99) })).status).toBe(404);
+      // Both hosts sent readings with a current window: their statuslines run, whatever the pool kept
+      // (`claude_usage_host_reported_<host>`, 2026-12-15); a host that sent none has no marker.
+      const settings = new SettingsService(owned);
+      const reported = (id: number) => settings.getString(claudeUsageHostReportedKey(id));
+      expect(await reported(runs.id)).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+      expect(await reported(stranger.id)).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+      expect(await reported((await host()).id)).toBeNull();
     });
 
     it('files banked resets like a usage report, by the session lease, and never keeps a raw grant id', async () => {

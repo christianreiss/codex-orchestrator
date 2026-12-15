@@ -107,19 +107,95 @@ export const switchesLive = (engine: Engine, liveSwitch: boolean | null | undefi
  */
 export const drainMovesRunning = switchesLive;
 
-/** Why "Drain…" cannot be used on this account, or null when it can. */
-export function drainUnavailable(account: ProviderAccount): string | null {
+/**
+ * Why "Drain…" cannot be used on this account, or null when it can. A new drain on an account the
+ * provider refused at its weekly limit is refused by the server (409 `account_drain_provider_limit`),
+ * so the action says so up front; changing a running drain stays open.
+ */
+export function drainUnavailable(account: ProviderAccount, now = Date.now()): string | null {
   if (account.drain_max_percent === undefined) return "This server does not offer account drains";
   if (account.drain_max_percent === null)
     return account.usage.current_window?.period === "monthly" ? "Drains need a weekly limit; this account has a monthly one" : "Drains need a weekly limit; none is known for this account";
   if (account.state !== "enabled" || account.verification_state !== "verified") return "Only an enabled, verified account can be drained";
   if (account.quota_policy?.unlimited) return "An unlimited account has no usage to drain";
+  const refused = quotaExhausted(account, now);
+  if (refused?.window === "long" && !isDraining(account)) return weeklyLimitText(displayName(account), refused.until, now);
   return null;
 }
 
-/** The refusal marker, while it still holds the account back. */
-export const quotaExhausted = (account: Pick<ProviderAccount, "quota_exhausted">, now = Date.now()): { until: string } | null =>
+/** "Buffies is at its weekly limit until 21:00; a drain can start after the reset" (409 `account_drain_provider_limit`). */
+export const weeklyLimitText = (name: string, until: string, now = Date.now()): string =>
+  `${name} is at its weekly limit until ${backTime(until, now)}; a drain can start after the reset`;
+
+/**
+ * The message for a drain start the server refused because the provider refused the account at its
+ * weekly limit (409 `account_drain_provider_limit`, `until` in the body), or null for any other error.
+ */
+export function drainRefusedMessage(error: unknown, name: string, now = Date.now()): string | null {
+  if (!error || typeof error !== "object") return null;
+  const e = error as { code?: unknown; body?: unknown };
+  if (e.code !== "account_drain_provider_limit") return null;
+  const until = (e.body && typeof e.body === "object" ? (e.body as { until?: unknown }).until : null);
+  return typeof until === "string" && Number.isFinite(Date.parse(until))
+    ? `${weeklyLimitText(name, until, now)}. Nothing changed; a running drain of another account goes on.`
+    : `${name} is at its weekly limit; a drain can start after the reset. Nothing changed; a running drain of another account goes on.`;
+}
+
+/** The refusal marker, while it still holds the account back (`window`: which limit, null when unknown). */
+export const quotaExhausted = (account: Pick<ProviderAccount, "quota_exhausted">, now = Date.now()): { until: string; window: "short" | "long" | null } | null =>
   rules.quotaExhausted(account, now);
+
+/** A refused account warns only when no other usable account of its engine has room (C1; shared `atLimitWarns`). */
+export const atLimitWarns = (account: ProviderAccount, accounts: readonly ProviderAccount[], now = Date.now()): boolean => rules.atLimitWarns(account, accounts, now);
+
+/**
+ * When a refused account is back, in the local clock: "21:00" within 20 hours, else with the day
+ * ("Wed 21:00"), so a weekly reset a day out never reads like today (status-terms `account_now.at_limit`).
+ */
+export function backTime(iso: string, now = Date.now()): string {
+  const at = Date.parse(iso);
+  if (!Number.isFinite(at)) return iso;
+  const time = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" }).format(at);
+  if (at - now < 20 * 3_600_000) return time;
+  return `${new Intl.DateTimeFormat(undefined, { weekday: "short" }).format(at)} ${time}`;
+}
+
+/** The usage word of an account the provider refused: "At limit · back 21:00" (status-terms `account_now.at_limit`). */
+export const atLimitText = (until: string, now = Date.now()): string => `At limit · back ${backTime(until, now)}`;
+
+/** "In use · 1 session", "In use · 6 sessions" (status-terms `account_now.in_use`): several accounts can carry sessions at once. */
+export const inUseText = (count: number): string => `In use · ${count} ${count === 1 ? "session" : "sessions"}`;
+
+/**
+ * The newest reading's age when it is old (`usage.stale`): "95% weekly, read 2 days ago", for the
+ * window the refusal names (the weekly one when unknown); "" when the reading is current or absent.
+ */
+export function staleReadingText(account: ProviderAccount, window: "short" | "long" | null, now = Date.now()): string {
+  if (!account.usage.stale || account.engine === "grok") return "";
+  const value = window === "short" ? account.usage.short_used_percent : account.usage.weekly_used_percent;
+  const age = readingAge(account.usage.fetched_at, now);
+  if (typeof value !== "number" || !age) return "";
+  return `${Math.round(value)}% ${window === "short" ? "in the 5-hour window" : "weekly"}, read ${age}`;
+}
+
+/** Real hosts whose sessions use the account without usage reports (shared `silentUsageHosts`, Claude only). */
+export const silentUsageHosts = (account: ProviderAccount, now = Date.now()): number[] => rules.silentUsageHosts(account, now);
+/** The silence warns only when a running drain or the pool's only candidate leans on the reading (shared `usageSilenceWarns`). */
+export const usageSilenceWarns = (account: ProviderAccount, accounts: readonly ProviderAccount[], now = Date.now()): boolean => rules.usageSilenceWarns(account, accounts, now);
+
+/** "tower-werkstatt.docker01.uggs.io" → "tower-werkstatt": the host's own name, short enough for a row. */
+const shortHost = (fqdn: string): string => fqdn.split(".")[0] || fqdn;
+
+/**
+ * "tower-werkstatt reports no usage; readings may be behind" for the hosts whose sessions have run
+ * on the account for 2 hours without any reading of it, or "" when there are none.
+ */
+export function usageSilenceText(account: ProviderAccount, hostNames: ReadonlyMap<number, string>, now = Date.now()): string {
+  const hosts = silentUsageHosts(account, now).map((id) => shortHost(hostNames.get(id) ?? `host #${id}`));
+  if (!hosts.length) return "";
+  const list = hosts.length === 1 ? hosts[0] : `${hosts.slice(0, -1).join(", ")} and ${hosts[hosts.length - 1]}`;
+  return `${list} ${hosts.length === 1 ? "reports" : "report"} no usage; readings may be behind`;
+}
 
 /** Highest usage percent across the windows an account reports, or null. */
 export const peakUsage = (account: ProviderAccount): number | null => rules.peakUsage(account);
@@ -684,7 +760,8 @@ export function accountStatus(account: ProviderAccount, engineOn: boolean, poolC
     case "limit": {
       const exhausted = quotaExhausted(account, now);
       return {
-        tone: "warning", label: "Usage limit reached",
+        // Heals by itself at the reset: neutral words (C1); the pool header warns when no account has room.
+        tone, label: "Usage limit reached",
         detail: "The provider refused a turn at its usage limit; new sessions use other accounts until then.",
         times: exhausted ? [{ label: "Back", at: exhausted.until }] : [], signIn: false,
       };
@@ -728,8 +805,8 @@ export function readingAge(at: string | null | undefined, now = Date.now()): str
 
 /** The usage half of a row status: what the account is doing now. Null: idle. */
 export interface UsageState {
-  kind: "active" | "cooldown" | "reserve" | "draining";
-  /** "Active", "Cooldown", "Reserve", "Draining", "Drain queued" or "Drain done". */
+  kind: "active" | "at_limit" | "cooldown" | "reserve" | "draining";
+  /** "In use · 3 sessions", "At limit · back 21:00", "Cooldown", "Reserve", "Draining", "Drain queued" or "Drain done". */
   label: string;
   /** Full sentences for the tooltip and the detail row, including where its sessions run. */
   detail: string;
@@ -757,11 +834,11 @@ export function sessionsText(account: ProviderAccount, hostNames: ReadonlyMap<nu
 }
 
 /**
- * What the account is doing, in one word: Cooldown while the provider's refusal holds or while its
- * pool score is at or over the engine's hand-over ceiling (`drain_ceiling_percent`, 100 where the
+ * What the account is doing: At limit while the provider's refusal holds ("At limit · back 21:00"),
+ * Cooldown while its pool score is at or over the engine's hand-over ceiling (`drain_ceiling_percent`, 100 where the
  * server names none), until the windows over it reset; Draining (or Drain queued / Drain done)
  * while a drain steers it; Reserve when only its quota reserve takes it to the ceiling (the rest is
- * kept for the operator); Active with live sessions; otherwise idle (null). A provider refusal
+ * kept for the operator); In use with live sessions ("In use · 3 sessions"); otherwise idle (null). A provider refusal
  * outranks a drain; a drain outranks the ceiling, because a drain may run past it on purpose.
  */
 export function usageState(account: ProviderAccount, hostNames: ReadonlyMap<number, string> = new Map(), now = Date.now()): UsageState | null {
@@ -773,12 +850,17 @@ export function usageState(account: ProviderAccount, hostNames: ReadonlyMap<numb
   const resets = state.until ? [{ label: "Resets", at: state.until }] : [];
   const score = poolScore(account);
   switch (state.code) {
-    case "cooldown_refused":
+    case "cooldown_refused": {
+      // The refusal is the one authority (C1, 2026-12-15): it heads the row, not the lagging reading.
+      const refused = quotaExhausted(account, now);
+      const limit = refused?.window === "long" ? "weekly limit" : refused?.window === "short" ? "5-hour limit" : "usage limit";
+      const reading = staleReadingText(account, refused?.window ?? null, now);
       return {
-        kind: "cooldown", label: "Cooldown",
-        detail: `The provider refused a turn at its usage limit; new sessions use other accounts until its limit resets.${tail}`,
-        times: resets,
+        kind: "at_limit", label: atLimitText(state.until!, now),
+        detail: `The provider refused a turn at its ${limit}; new sessions use other accounts until it is back, by itself at the reset.${reading ? ` Its newest reading, ${reading}, is older than the refusal.` : ""}${tail}`,
+        times: [{ label: "Back", at: state.until! }],
       };
+    }
     case "draining":
     case "drain_waiting":
     case "drain_queued":
@@ -800,7 +882,7 @@ export function usageState(account: ProviderAccount, hostNames: ReadonlyMap<numb
         times: resets,
       };
     case "active":
-      return { kind: "active", label: "Active", detail: `In use: ${where}.`, times: [] };
+      return { kind: "active", label: inUseText(account.sessions.length), detail: `In use: ${where}.`, times: [] };
   }
 }
 

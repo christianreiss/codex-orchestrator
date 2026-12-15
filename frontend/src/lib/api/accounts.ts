@@ -147,7 +147,8 @@ export interface ProviderAccount {
       shared: boolean | null;
     } | null;
   };
-  sessions: Array<{ id: string; host_id: number; expires_at: string; scope_id?: string; binding_generation?: number; account_switch?: AccountSwitchDirective | null }>;
+  /** `since`: when the session started; `host_reported_at`: its host's last Claude usage report, null: none (both absent on older servers). */
+  sessions: Array<{ id: string; host_id: number; expires_at: string; since?: string | null; host_reported_at?: string | null; scope_id?: string; binding_generation?: number; account_switch?: AccountSwitchDirective | null }>;
   /**
    * Position in the engine's account pool, scored like live switching: `used` is max(short, weekly)
    * used percent (a passed reset is no reading, unlimited 0, an emulated block 100); `score` is `used`

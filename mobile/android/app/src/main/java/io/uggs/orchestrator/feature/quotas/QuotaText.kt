@@ -71,6 +71,9 @@ import java.util.Locale
     UsageCode.Unknown -> R.string.quotas_unknown
 }
 
+/** "In use · 3 sessions" (status-terms `account_now.in_use`), with the row's session count. */
+@PluralsRes fun usageInUse(): Int = R.plurals.quotas_usage_in_use
+
 @StringRes fun usageDetail(code: UsageCode): Int? = when (code) {
     UsageCode.Active -> R.string.quotas_usage_detail_active
     UsageCode.CooldownRefused -> R.string.quotas_usage_detail_cooldown_refused

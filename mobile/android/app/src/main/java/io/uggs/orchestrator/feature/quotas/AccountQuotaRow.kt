@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -88,7 +89,7 @@ fun AccountQuotaRow(account: Account, now: Long, onClick: () -> Unit, modifier: 
                 style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             LoginStatus(account)
-            account.usage?.let { UsageStatus(it, now) }
+            account.usage?.let { UsageStatus(it, now, sessions = account.sessions?.count ?: 0) }
         }
         AccountWindows(account, now, calm)
     }
@@ -105,16 +106,16 @@ fun LoginStatus(account: Account, modifier: Modifier = Modifier) {
 }
 
 /**
- * The usage half: "Active", "Cooldown · back 16:40", "Draining → 80%", "Drain queued", "Drain done". A neutral state
+ * The usage half: "In use · 3 sessions" ([sessions], the row's count), "At limit · back 16:40", "Draining → 80%", "Drain queued", "Drain done". A neutral state
  * (a cooldown ends by itself) is plain words; only a state with a tone gets a chip.
  */
 @Composable
-fun UsageStatus(usage: AccountUsage, now: Long, modifier: Modifier = Modifier) {
+fun UsageStatus(usage: AccountUsage, now: Long, modifier: Modifier = Modifier, sessions: Int = 0) {
     val tone = usageTone(usage.code).status()
     val tagged = modifier.testTag("usage:${usage.code.wire.ifEmpty { "unknown" }}")
     // The chip wraps instead of cutting its only variable part, the time ("Cooldown · wieder ab 17:…").
-    if (tone == StatusTone.Neutral) StatusWord(usageText(usage, now), tone, tagged, icon = usageIcon(usage.code), maxLines = CHIP_MAX_LINES)
-    else StatusChip(usageText(usage, now), tone, tagged, icon = usageIcon(usage.code), maxLines = CHIP_MAX_LINES)
+    if (tone == StatusTone.Neutral) StatusWord(usageText(usage, now, sessions), tone, tagged, icon = usageIcon(usage.code), maxLines = CHIP_MAX_LINES)
+    else StatusChip(usageText(usage, now, sessions), tone, tagged, icon = usageIcon(usage.code), maxLines = CHIP_MAX_LINES)
 }
 
 private fun usageIcon(code: UsageCode) = when (code) {
@@ -123,9 +124,11 @@ private fun usageIcon(code: UsageCode) = when (code) {
 }
 
 @Composable
-fun usageText(usage: AccountUsage, now: Long): String {
+fun usageText(usage: AccountUsage, now: Long, sessions: Int = 0): String {
     val until = epochMillis(usage.until)?.takeIf { it > now }
     return when (usage.code) {
+        UsageCode.Active ->
+            if (sessions > 0) pluralStringResource(usageInUse(), sessions, sessions) else stringResource(usageLabel(usage.code))
         UsageCode.CooldownRefused, UsageCode.CooldownCeiling ->
             if (until != null) stringResource(R.string.quotas_usage_cooldown_back, whenText(until, now)) else stringResource(R.string.quotas_usage_cooldown)
         UsageCode.Draining ->

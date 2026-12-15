@@ -92,8 +92,13 @@ export interface AccountRow {
   };
   quota_snapshot?: { short?: { source: string; used_percent: number; limit_seconds: number | null; resets_at: string | null; observed_at?: string | null } | null } | null;
   quota_policy?: { unlimited?: boolean } | null;
-  quota_exhausted?: { until: string } | null;
-  sessions: ReadonlyArray<{ host_id: number }>;
+  /** The provider's refusal (`account_quota_exhausted_<id>`); `window` is absent on older servers. */
+  quota_exhausted?: { until: string; window?: 'short' | 'long' | null } | null;
+  /**
+   * Live sessions. `since`: when the session started; `host_reported_at`: the host's last Claude usage
+   * report (null: none on record). Both absent on older servers, which never reads as silent.
+   */
+  sessions: ReadonlyArray<{ host_id: number; since?: string | null; host_reported_at?: string | null }>;
   /** `score` carries the quota reserve; `used` is the raw figure (absent on older servers: `score`). */
   pool?: { score: number | null; used?: number | null; reserve_percent?: number; short?: number | null; weekly?: number | null; usable: boolean };
   drain?: DrainRow | null;
@@ -109,10 +114,20 @@ export const liveDrain = (account: Pick<AccountRow, 'drain'>): DrainRow | null =
 
 export const isDraining = (account: Pick<AccountRow, 'drain'>): boolean => account.drain?.state === 'active';
 
-/** The refusal marker, while it still holds the account back. */
-export function quotaExhausted(account: Pick<AccountRow, 'quota_exhausted'>, now: number): { until: string } | null {
+/** The refusal marker, while it still holds the account back; `window` null when the provider did not say which. */
+export function quotaExhausted(account: Pick<AccountRow, 'quota_exhausted'>, now: number): { until: string; window: 'short' | 'long' | null } | null {
   const until = account.quota_exhausted?.until;
-  return until && Date.parse(until) > now ? { until } : null;
+  return until && Date.parse(until) > now ? { until, window: account.quota_exhausted?.window ?? null } : null;
+}
+
+/**
+ * A refused account heals by itself at the reset, so its "At limit" reads neutral (operator rule C1,
+ * 2026-12-15). It warns only when no other usable account of its engine has room: no other account
+ * with headroom (`hasHeadroom`) that is not refused itself, the pool rule the console's calm meters use.
+ */
+export function atLimitWarns(account: AccountRow, accounts: readonly AccountRow[], now: number): boolean {
+  if (!quotaExhausted(account, now)) return false;
+  return !accounts.some((other) => other.id !== account.id && other.engine === account.engine && hasHeadroom(other) && !quotaExhausted(other, now));
 }
 
 // ---------------------------------------------------------------------------
@@ -305,7 +320,8 @@ export function accountStatus(account: AccountRow, engineOn: boolean, now: numbe
   // follows it. A planned renewal keeps the code `unchecked` and reads neutral.
   const unchecked: AccountTone = loginUnchecked(account, now) ? 'warning' : 'neutral';
   if (health === 'pending') return { code: 'pending', tone: 'neutral', signIn: false };
-  if (withUsage && quotaExhausted(account, now)) return { code: 'limit', tone: 'warning', signIn: false };
+  // A refusal heals at its reset: neutral words (C1); the pool header warns when no account has room.
+  if (withUsage && quotaExhausted(account, now)) return { code: 'limit', tone: 'neutral', signIn: false };
   if (health === 'unchecked') return loginInUse(account, now) ? { code: 'in_use', tone: 'neutral', signIn: false } : { code: 'unchecked', tone: unchecked, signIn: false };
   if (loginOkUnproven(account, now)) return { code: 'unproven', tone: unchecked, signIn: false };
   // The normal state is plain words, without a tick or the success colour (contract `sign_in.ok`, C1).
@@ -315,6 +331,10 @@ export function accountStatus(account: AccountRow, engineOn: boolean, now: numbe
 // ---------------------------------------------------------------------------
 // Usage half of the row status
 
+/**
+ * Wire codes (the companion parses them): `active` reads "In use · N sessions" and `cooldown_refused`
+ * "At limit · back <time>" (status-terms `account_now`); several accounts can carry sessions at once.
+ */
 export type UsageCode = 'active' | 'cooldown_refused' | 'cooldown_ceiling' | 'reserve' | 'draining' | 'drain_waiting' | 'drain_queued' | 'drain_done';
 
 export interface UsageState {
@@ -600,6 +620,64 @@ export function sortAccounts<T extends AccountRow>(accounts: readonly T[], now: 
       a.label.localeCompare(b.label) ||
       a.id - b.id,
   );
+}
+
+// ---------------------------------------------------------------------------
+// Usage reports (Claude)
+
+/**
+ * Claude usage reaches the server only from a host's statusline (`cxx claude-quota-statusline`,
+ * `POST /claude/usage/report`) or a server read after a reset; the server never polls it. A host
+ * whose sessions do not render or send the statusline (print-mode `-p` agents, a project
+ * `statusLine` that overrides the fleet's, a closed insecure window) uses the account blind: on
+ * 2026-12-15 a reading stayed at 95 % for two days until the provider refused at the weekly limit.
+ * A session that has run this long on a host that sent no report since it started, while no
+ * reading of the account arrived in that time, says so. A host that reported since (an idle
+ * session after its last turn) is not silent.
+ */
+export const USAGE_SILENCE_MS = 2 * 3_600_000;
+
+/**
+ * Whether a session that started at `since` has run for USAGE_SILENCE_MS on a host whose last
+ * usage report (`hostReportedAt`, null: none on record) is older than the session, without any
+ * reading of the account in that time (`fetchedAt`: its newest reading). `hostReportedAt`
+ * undefined (an older server) is unknown and never silent. Claude only; the other engines'
+ * readings come from the server. The host page applies the same rule (`hostUsageSilence`).
+ */
+export function usageSilent(
+  engine: string,
+  since: string | null | undefined,
+  fetchedAt: string | null | undefined,
+  hostReportedAt: string | null | undefined,
+  now: number,
+): boolean {
+  if (engine !== 'claude' || hostReportedAt === undefined) return false;
+  const started = since ? Date.parse(since) : NaN;
+  if (!Number.isFinite(started) || now - started < USAGE_SILENCE_MS) return false;
+  const reported = hostReportedAt ? Date.parse(hostReportedAt) : NaN;
+  if (Number.isFinite(reported) && reported >= started) return false;
+  const read = fetchedAt ? Date.parse(fetchedAt) : NaN;
+  return !Number.isFinite(read) || now - read >= USAGE_SILENCE_MS;
+}
+
+/** Real hosts (not the runner) whose sessions use the account without usage reports (`usageSilent`), in order. */
+export function silentUsageHosts(account: AccountRow, now: number): number[] {
+  if (account.quota_policy?.unlimited || account.usage.supported === false || account.state === 'removing') return [];
+  const ids = account.sessions
+    .filter((s) => s.host_id !== 0 && usageSilent(account.engine, s.since, account.usage.fetched_at, s.host_reported_at, now))
+    .map((s) => s.host_id);
+  return [...new Set(ids)];
+}
+
+/**
+ * The silence warns only when the pool's decisions lean on the stale reading (C1): the account is
+ * the target of a running drain, or no other usable account of its engine has headroom (it is the
+ * only candidate). Otherwise it is muted words.
+ */
+export function usageSilenceWarns(account: AccountRow, accounts: readonly AccountRow[], now: number): boolean {
+  if (!silentUsageHosts(account, now).length) return false;
+  if (isDraining(account)) return true;
+  return !accounts.some((other) => other.id !== account.id && other.engine === account.engine && hasHeadroom(other) && !quotaExhausted(other, now));
 }
 
 /** Distinct real host ids using the account (host 0 is the server-side runner). */

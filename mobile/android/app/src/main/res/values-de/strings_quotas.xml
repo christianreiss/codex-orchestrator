@@ -71,7 +71,11 @@
     <string name="quotas_login_unproven">Noch nicht bestätigt</string>
     <string name="quotas_login_ok">Anmeldung OK</string>
 
-    <string name="quotas_usage_active">Aktiv</string>
+    <string name="quotas_usage_active">In Benutzung</string>
+    <plurals name="quotas_usage_in_use">
+        <item quantity="one">In Benutzung · %d Sitzung</item>
+        <item quantity="other">In Benutzung · %d Sitzungen</item>
+    </plurals>
     <string name="quotas_usage_cooldown">Am Limit</string>
     <string name="quotas_usage_cooldown_back">Am Limit · wieder ab %1$s</string>
     <string name="quotas_usage_draining">Wird aufgebraucht</string>
@@ -288,5 +292,6 @@
     <string name="quotas_error_drain_at_target">Das Konto liegt schon auf oder über diesem Ziel.</string>
     <string name="quotas_error_drain_target_unproven">Der Server kann nicht bestätigen, dass dieses Konto das Ziel erreicht. Wähl ein niedrigeres.</string>
     <string name="quotas_error_drain_exists">Auf diesem Konto läuft schon ein Aufbrauchen.</string>
+    <string name="quotas_error_drain_provider_limit">Das Konto ist an seinem Wochenlimit; Aufbrauchen geht erst nach dem Reset. Nichts wurde geändert.</string>
     <string name="quotas_error_drain_changed">Das Konto hat sich währenddessen geändert. Die Ansicht ist wieder aktuell; sieh nach und versuch es noch einmal.</string>
 </resources>

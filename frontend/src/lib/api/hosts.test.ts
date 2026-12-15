@@ -721,4 +721,13 @@ describe("hostEngineInfo: plain information, never counted", () => {
       "Grok is switched off fleet-wide, so this host does not run or sync it",
     ]);
   });
+
+  it("names the Claude accounts its sessions use without usage reports (2026-12-15)", () => {
+    const silence = (label: string, id: number) => ({ account_id: id, account_label: label, since: iso(NOW - 30 * 3_600_000), last_reading_at: iso(NOW - 47 * 3_600_000) });
+    const one = detail({ claude_usage_silence: [silence("Buffies", 10)] } as Partial<HostListItem>);
+    assert.deepEqual(hostEngineInfo(one, [], NOW), [{ id: "claude-usage-silent", text: "This host reports no usage for Buffies; readings may be behind" }]);
+    const two = detail({ claude_usage_silence: [silence("ICS", 9), silence("Buffies", 10)] } as Partial<HostListItem>);
+    assert.equal(hostEngineInfo(two, [], NOW)[0]?.text, "This host reports no usage for ICS and Buffies; readings may be behind");
+    assert.deepEqual(hostEngineInfo(detail({ claude_usage_silence: [] } as Partial<HostListItem>), [], NOW), []);
+  });
 });

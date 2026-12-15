@@ -486,6 +486,34 @@ describe('one active drain per engine', () => {
     expect((await readAccountPolicy(f.db, 'claude')).drains?.map((d) => d.account_id)).toEqual([A]);
   });
 
+  it('refuses a start on an account the provider refused at its weekly limit, and leaves the running drain alone (2026-12-15)', async () => {
+    const f = pool({ a: { short: 20, weekly: 95 } });
+    await start(f, { id: B, target_percent: 80 });
+    const marker = await recordQuotaExhaustion(f.db, { engine: 'claude', accountId: A, hostId: HOST, sessionId: 's', retryNotBefore: at(30 * HOUR) });
+    expect(marker?.window).toBe('long');
+    const before = f.fake.inserts.length;
+    await expect(start(f, { id: A, target_percent: 100 })).rejects.toMatchObject({
+      status: 409,
+      code: 'account_drain_provider_limit',
+      extra: { until: marker!.until, window: 'long' },
+      message: expect.stringMatching(/^alpha@example\.test is at its weekly limit until .+; a drain can start after the reset$/),
+    });
+    // Nothing was written: the drain on B runs on, untouched and not superseded.
+    expect(stored(f, B)).toMatchObject({ state: 'active', target_percent: 80 });
+    expect(stored(f, A)).toBeNull();
+    expect(activeDrains(f).map((d) => d!.account_id)).toEqual([B]);
+    expect(f.fake.inserts.slice(before).filter((x) => String((x.values as Record<string, unknown>).action ?? '').startsWith('provider_account.drain'))).toEqual([]);
+  });
+
+  it('starts a drain on an account refused at its 5-hour limit: it waits for the reset', async () => {
+    const f = pool();
+    await start(f, { id: B });
+    const marker = await recordQuotaExhaustion(f.db, { engine: 'claude', accountId: A, hostId: HOST, sessionId: 's', retryNotBefore: at(2 * HOUR) });
+    expect(marker?.window).toBe('short');
+    expect(await start(f, { id: A })).toMatchObject({ account_id: A, state: 'active' });
+    expect(stored(f, B)).toMatchObject({ state: 'ended', ended_reason: 'superseded' });
+  });
+
   it('leaves exactly one active drain when two starts race', async () => {
     const f = pool();
     await Promise.all([start(f, { id: A }), start(f, { id: B })]);

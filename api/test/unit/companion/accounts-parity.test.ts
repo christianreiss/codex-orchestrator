@@ -68,9 +68,16 @@ const loginLabel = (table: Record<LoginCode, string>, code: LoginCode, account: 
   return view.renewalState(account, NOW) === 'scheduled' ? `Renews at ${clock(account.renewal!.due_at)}` : 'Renewal pending';
 };
 const renewalFailed = (minutes: number): view.RenewalRow => ({ state: 'failed', due_at: at(minutes), failure: { code: 'unverifiable', at: at(minutes + 1), reason: null, attempts: 1 } });
-const USAGE_LABEL: Record<UsageCode, { kind: string; label: string; time: string | null }> = {
-  active: { kind: 'active', label: 'Active', time: null },
-  cooldown_refused: { kind: 'cooldown', label: 'Cooldown', time: 'Resets' },
+/** The local time a refused account is back (console `backTime`): the clock, with the day from 20 h out. */
+const back = (iso: string) => {
+  const at = Date.parse(iso);
+  return at - NOW < 20 * 3_600_000 ? clock(iso) : `${new Intl.DateTimeFormat(undefined, { weekday: 'short' }).format(at)} ${clock(iso)}`;
+};
+/** Status-terms `account_now`: "In use · N sessions" and "At limit · back {time}" (2026-12-15). */
+type UsageLabel = string | ((account: Row, until: string | null) => string);
+const USAGE_LABEL: Record<UsageCode, { kind: string; label: UsageLabel; time: string | null }> = {
+  active: { kind: 'active', label: (a) => `In use · ${a.sessions.length} ${a.sessions.length === 1 ? 'session' : 'sessions'}`, time: null },
+  cooldown_refused: { kind: 'at_limit', label: (_a, until) => `At limit · back ${back(until!)}`, time: 'Back' },
   cooldown_ceiling: { kind: 'cooldown', label: 'Cooldown', time: 'Resets' },
   reserve: { kind: 'reserve', label: 'Reserve', time: 'Resets' },
   draining: { kind: 'draining', label: 'Draining', time: 'Ends' },
@@ -309,7 +316,8 @@ describe('account view parity with the console', () => {
       }
       seen.add(mine.code);
       const expected = USAGE_LABEL[mine.code];
-      expect([expected.kind, expected.label], `#${account.id}`).toEqual([theirs.kind, theirs.label]);
+      const label = typeof expected.label === 'function' ? expected.label(account, mine.until) : expected.label;
+      expect([expected.kind, label], `#${account.id}`).toEqual([theirs.kind, theirs.label]);
       const time = theirs.times[0];
       expect(time ? [time.label, time.at] : null, `#${account.id} time`).toEqual(mine.until ? [expected.time, mine.until] : null);
       if (mine.code === 'draining' || mine.code === 'drain_waiting' || mine.code === 'drain_queued') expect(mine.target_percent).toBe(account.drain!.target_percent);

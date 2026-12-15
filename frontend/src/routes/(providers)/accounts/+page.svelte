@@ -27,7 +27,7 @@
   import PacePanel from "#lib/components/accounts/PacePanel.svelte";
   import QuotaStops from "#lib/components/accounts/QuotaStops.svelte";
   import {
-    displayName, enginePools, matchesSearch, needsAttention, poolAtLimit, poolCoveredIds, poolResets, signInName, sortAccounts, switchesLive, unprovenMoveMessage, verifyOutcome,
+    displayName, enginePools, matchesSearch, needsAttention, poolAtLimit, poolCoveredIds, poolResets, signInName, sortAccounts, switchesLive, unprovenMoveMessage, drainRefusedMessage, verifyOutcome,
   } from "#lib/components/accounts/account-state.ts";
   import { UrlFilters } from "#lib/utils/url-filters.svelte.ts";
   import { loginKeys, loginsApi } from "#lib/api/logins.ts";
@@ -178,7 +178,7 @@
       const ended = input.stop ? undefined : (result as Awaited<ReturnType<typeof accountsApi.startDrain>>).superseded?.[0];
       toast.success(input.stop ? "Drain stopped" : ended ? `Drain saved; the drain of ${ended.account_label ?? `#${ended.account_id}`} ended` : "Drain saved");
     },
-    onError: (error, input) => { drainError = unprovenMoveMessage(error, displayName(input.account)) ?? error.message; },
+    onError: (error, input) => { drainError = unprovenMoveMessage(error, displayName(input.account)) ?? drainRefusedMessage(error, displayName(input.account)) ?? error.message; },
     onSettled: () => { void qc.invalidateQueries({ queryKey: accountsKeys.all() }); },
   }));
   const openDialog = (next: AccountDialog) => { drainError = null; dialog = next; };
@@ -333,6 +333,7 @@
     {account}
     nested
     calm={calmFor(account)}
+    peers={tabAccounts}
     {bankedColumn}
     engineOn={$fleet.isEnabled(account.engine)}
     {canManage}

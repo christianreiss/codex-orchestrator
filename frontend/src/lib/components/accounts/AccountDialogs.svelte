@@ -22,7 +22,7 @@
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { accountsApi, accountsKeys } from "#lib/api/accounts.ts";
   import { authStore } from "#lib/stores/auth.ts";
-  import { configuredReserve, displayName, drainMovesRunning, isDraining, runningDrainElsewhere, signInName } from "./account-state";
+  import { backTime, configuredReserve, displayName, drainMovesRunning, isDraining, quotaExhausted, readingAge, runningDrainElsewhere, signInName } from "./account-state";
 
   type Props = {
     dialog: AccountDialog | null;
@@ -115,8 +115,12 @@
     if (account.engine === "grok") return `Now ${pct(account.pool?.weekly ?? account.usage.current_window?.used_percent)} weekly`;
     const weekly = account.pool?.weekly ?? account.usage.weekly_used_percent;
     const short = account.pool?.short ?? account.usage.short_used_percent;
-    return `Now ${pct(weekly)} weekly, ${pct(short)} in the 5-hour window`;
+    // An old reading says its age (C1): the operator read a two-day-old 95 % as current on 2026-12-15.
+    const age = account.usage.stale && account.usage.fetched_at ? readingAge(account.usage.fetched_at) : "";
+    return `Now ${pct(weekly)} weekly, ${pct(short)} in the 5-hour window${age ? `, read ${age}` : ""}`;
   };
+  // A refusal of the 5-hour window (or of an unknown one) does not block a start: the drain waits until it is back.
+  const drainRefused = $derived(drainAccount ? quotaExhausted(drainAccount) : null);
 
   let label = $state("");
   let renameValue = $state("");
@@ -246,6 +250,9 @@
           <p class="text-body-sm text-muted-foreground">
             {usageLine(drainAccount)}{#if drainResetsAt}; the weekly window resets <Timestamp value={drainResetsAt} />{/if}.
           </p>
+          {#if drainRefused && drainRefused.window !== "long"}
+            <p class="text-body-sm text-muted-foreground" data-testid="drain-waits">The provider refused a turn at its {drainRefused.window === "short" ? "5-hour" : "usage"} limit; the drain starts now and takes work once the account is back at {backTime(drainRefused.until)}.</p>
+          {/if}
           {#if drainReplaces}
             <p class="text-body-sm text-foreground" data-testid="drain-replaces">Only one drain per engine runs at a time. Starting this one ends the running drain of {displayName(drainReplaces)}; its running sessions move here like all others while this account has room.</p>
           {/if}
