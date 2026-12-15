@@ -135,8 +135,8 @@ describe('D-3: Add host refuses a known name, Renew key changes only the key', (
   it.each([
     ['advisor.internal', 'advisor', {}],
     ['Advisor.Internal.', 'advisor', {}],
-    ['external.internal', 'external', { engines: ['codex'] }],
-  ] as const)('never re-keys the server-owned host %s by name', async (name, role, extra) => {
+    ['external.internal', 'external', { engines: ['codex' as const] }],
+  ])('never re-keys the server-owned host %s by name', async (name, role, extra) => {
     const owned = { ...existingHost('codex'), fqdn: role === 'advisor' ? 'advisor.internal' : 'external.internal', internalRole: role };
     const { fake, service } = harness([owned]);
     const publish = vi.spyOn(wsPublisher, 'publish');
