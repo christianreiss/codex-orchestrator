@@ -98,8 +98,8 @@ describe.skipIf(!handle)('the 1.0 board tools over the new board', () => {
     const settings = new SettingsService(owner.db);
     const board = boardV1(owner.db);
     await settings.setFlag(PROJECT_BOARD_ENABLED_FLAG, false, { publish: false });
-    out.list_disabled = board.listBoards({}, host);
-    out.summary_disabled = board.summaryFor(SLUG, host, { username: 'chris', worktree_path: '/srv/a' });
+    out.list_disabled = await board.listBoards({}, host);
+    out.summary_disabled = await board.summaryFor(SLUG, host, { username: 'chris', worktree_path: '/srv/a' });
     await settings.setFlag(PROJECT_BOARD_ENABLED_FLAG, true, { publish: false });
     await settings.setFlag('agent_messaging_enabled', true, { publish: false });
     const chris = await connectNativeAgent(db, owner, { hostId: host.id, engine: 'claude', username: 'chris', worktree: '/srv/a' });

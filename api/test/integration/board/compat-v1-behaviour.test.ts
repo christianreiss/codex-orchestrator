@@ -217,7 +217,7 @@ describe.skipIf(!handle)('the 1.0 board tools over the new board: behaviour', ()
     chris.disconnect();
     // Detached, the lease lives on for the grace period: still held, now uncertain.
     expect(await shownClaim(chris, 1)).toMatchObject({ held: true, yours: true, ownership_state: 'uncertain' });
-    const summary = chris.as(() => board.summaryFor(SLUG, host, chris.args));
+    const summary = await chris.as(() => board.summaryFor(SLUG, host, chris.args));
     expect(summary['your_claims']).toEqual([expect.objectContaining({ number: 1 })]);
     expect(summary['open_cards']).toEqual([expect.objectContaining({ number: 1, held_by: 'chris' })]);
     expect((await claim(1, 'review', dana))['claimed']).toBe(false);
@@ -374,7 +374,7 @@ describe.skipIf(!handle)('the 1.0 board tools over the new board: behaviour', ()
     expect(owner.runtime.state.snapshot().table('boardBoards').by('projectId', pid)).toEqual([]);
     // The board tools wait for the import.
     expect((await refusal(Promise.resolve().then(() => board.listBoards({ slug }, host)))).boardCode).toBe('board_disabled');
-    expect(board.summaryFor(slug, host)).toMatchObject({ status: 'import_pending' });
+    expect(await board.summaryFor(slug, host)).toMatchObject({ status: 'import_pending' });
     await wipe(slug);
   });
 });

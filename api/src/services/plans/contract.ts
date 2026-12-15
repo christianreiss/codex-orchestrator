@@ -79,9 +79,20 @@ export class PlanError extends ApiError {
 
 export const planErrors = {
   disabled: () => new PlanError(503, 'plans_disabled', 'Plans are disabled for this fleet. Existing plans keep draining; an operator turns the module on to create new ones.'),
+  // 409 with the shape of the board's `board_identity_required` (card #3): the
+  // credential is valid, the caller lacks the agent identity a write needs.
   identity: () =>
-    new PlanError(401, 'plan_identity_required', 'Plan writes need an agent identity.', {
+    new PlanError(409, 'plan_identity_required', 'Plan writes need an agent identity.', {
       next_step: 'Start the session through cxx (cdx, clx, cgx or ckx) with Agent Messaging on, then call agent_self.',
+      retryable: false,
+      field_errors: [
+        {
+          field: 'principal',
+          reason: 'required',
+          message: 'Plan writes need an agent identity.',
+          next_step: 'Start the session through cxx (cdx, clx, cgx or ckx) with Agent Messaging on, then call agent_self.',
+        },
+      ],
     }),
   notFound: (what = 'Plan') => new PlanError(404, what === 'Plan' ? 'plan_not_found' : `plan_${what.toLowerCase()}_not_found`, `${what} not found`),
   revision: (object: string, expected: number, current: unknown) =>

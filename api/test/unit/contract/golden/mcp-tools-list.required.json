@@ -248,7 +248,7 @@
       },
       {
         "name": "project_create",
-        "description": "Create a shared project. board_template picks the lane set — \"software\" (plan/code/review/verify, the default) or \"migration\" (discovery/plan/cutover/verify).",
+        "description": "Create a shared project. board_template picks its board — \"software\" (plan/code/review/verify, the default) or \"migration\" (discovery/plan/cutover/verify), both free boards; or \"evidence\", the strict workflow with solution, verifications, production release, acceptance and QA per card version.",
         "inputSchema": {
           "type": "object",
           "properties": {

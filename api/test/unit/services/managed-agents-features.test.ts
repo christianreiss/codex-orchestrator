@@ -345,7 +345,9 @@ describe('served document size budget', () => {
       // 2026-12-12: +100 for the sentence that names the orchestrator server as a sender.
       // 2026-12-15: +150 for the requester's agent_processed acknowledgement (feedback b42fd40d,
       // operator decision).
-      expect(Buffer.byteLength(out.body, 'utf8')).toBeLessThan(32_000);
+      // 2026-12-15: +250 for the board line of the Projects section (card #3: board_*, the lease
+      // release after To test, durable questions); it is served only while the board is on.
+      expect(Buffer.byteLength(out.body, 'utf8')).toBeLessThan(32_250);
       expect(out.body).toContain('Before heavy work or large delegation call `quota_get`');
       expect(out.body).toContain('report unavailable and continue authorized work');
       expect(out.body).toContain('`#reboot-safe` before `agent_reboot`');
@@ -471,9 +473,11 @@ describe('served document byte invariance', () => {
     // 2026-12-15: a requester settles the queued replies and result notice of its own finished work
     // with agent_processed; reads acknowledge nothing (feedback b42fd40d, operator decision).
     // 2026-12-15: host_insecure_enable is a grant that host_insecure_revoke ends (feedback 4a9fae94).
-    expect(out.features_sha256).toBe('231daeefb4807632354aa774e49a20867119ba3a73b5ac9cfeebf39e0312153c');
-    expect(out.managed_sha256).toBe('043356995b286bd3a5b09296f7470cdec19b10f5592cf4a4a09c86b74bb9ec09');
-    expect(sha256(out.body)).toBe('31ccea325389216a99f8745dcb24f42d57403ad6f89a6fdbccabe026ee0deec2');
+    // 2026-12-15: card #3 board guidance in the Projects section: board_* via #coco, release the lease
+    // after a move to To test, question_ask and inbox_get for durable questions.
+    expect(out.features_sha256).toBe('887686b34ddb21050f15bba21f8299d76a5ea4f5544d7dd85b49075588819ad4');
+    expect(out.managed_sha256).toBe('b150debc824729d7da510c0e4171454333f713c152e841787d8569b4785531e1');
+    expect(sha256(out.body)).toBe('36dd3bed15ec349b7d43fc84190c8e439966cc3c28f7e663c8b0e29271dddf40');
   });
 });
 
@@ -483,6 +487,17 @@ describe('renderManagedAgentFeatures', () => {
     expect(out.body).toContain('`project_summary` for the active project');
     expect(out.body).toContain('`project_files`');
     expect(out.body).not.toContain('`project_bootstrap`');
+  });
+  it.each(ENGINES)('serves %s the board line only while the board is on', (engine) => {
+    const on = renderManagedAgentFeatures('# Fleet rules', context(engine, { projects: enabled(), projectBoard: enabled() }));
+    expect(on.body).toContain('after a move to To test release your lease');
+    expect(on.body).toContain('`question_ask`, answers in `inbox_get`');
+    const off = renderManagedAgentFeatures(
+      '# Fleet rules',
+      context(engine, { projects: enabled(), projectBoard: disabled('project_board_disabled') }),
+    );
+    expect(off.body).not.toContain('board_*');
+    expect(off.managed_sha256).not.toBe(on.managed_sha256);
   });
   it('drops the slop paragraph when the slop switch is off', () => {
     const on = renderManagedAgentFeatures('# Fleet rules', context(ENGINE_CLAUDE, { projects: enabled() }));

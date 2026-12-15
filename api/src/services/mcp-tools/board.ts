@@ -20,9 +20,6 @@ export const LEGACY_BOARD_TOOLS = [
 
 const DEPRECATED = (replacement: string) => `Deprecated: use ${replacement}. `;
 
-// Every 1.0 board handler read `engine` off its arguments without declaring
-// it; the closed schemas keep accepting it, and it is ignored.
-const engine = { type: 'string' };
 
 /** Board tool names, for the listing gate in `mcp-tools.ts`. */
 export const BOARD_TOOL_NAMES: ReadonlySet<string> = boardToolNames();
@@ -63,14 +60,14 @@ export function boardTools(deps: Pick<ToolDeps, 'board' | 'changelog' | 'boardUs
   }
 
   // ── the 1.0 tools ──────────────────────────────────────────────────────────
-  const compat = board.compat;
+  // Registration only describes handlers; the adapters are reached when a tool runs.
   const counted = (name: string, run: (args: Record<string, unknown>, host: Host) => Promise<unknown> | unknown) =>
     async (args: Record<string, unknown>, host: Host) => {
       deps.boardUsage?.record(name, host.id);
       return run(args, host);
     };
   const requireBoard = () => {
-    if (!compat.enabled())
+    if (!board.compat.enabled())
       throw new ServiceUnavailableError(
         'The project board is not enabled for this fleet. An operator turns it on in the console under Projects. `project_todo_*` works regardless.',
         'project_board_disabled',
@@ -93,12 +90,13 @@ export function boardTools(deps: Pick<ToolDeps, 'board' | 'changelog' | 'boardUs
           unclaimed: { type: 'boolean' },
           worktree_path: { type: 'string' },
           username: { type: 'string' },
-          engine,
+          // Every 1.0 board handler read engine off its arguments; the closed schema keeps accepting it, and it is ignored.
+          engine: { type: 'string' },
         },
         additionalProperties: false,
       },
     },
-    handler: counted('project_board_list', (args, host) => compat.listBoards(args, compat.mcpCaller(host, args))),
+    handler: counted('project_board_list', (args, host) => board.compat.listBoards(args, board.compat.mcpCaller(host, args))),
   });
 
   inputs.push({
@@ -119,7 +117,8 @@ export function boardTools(deps: Pick<ToolDeps, 'board' | 'changelog' | 'boardUs
           priority: { type: 'integer' },
           due_at: { type: 'string' },
           depends_on: { type: 'array', items: { type: 'integer' } },
-          engine,
+          // Every 1.0 board handler read engine off its arguments; the closed schema keeps accepting it, and it is ignored.
+          engine: { type: 'string' },
         },
         additionalProperties: false,
         required: ['slug', 'title'],
@@ -127,7 +126,7 @@ export function boardTools(deps: Pick<ToolDeps, 'board' | 'changelog' | 'boardUs
     },
     handler: counted('project_card_create', async (args, host) => {
       requireBoard();
-      return compat.createCard(args, compat.mcpCaller(host, args));
+      return board.compat.createCard(args, board.compat.mcpCaller(host, args));
     }),
   });
 
@@ -147,7 +146,8 @@ export function boardTools(deps: Pick<ToolDeps, 'board' | 'changelog' | 'boardUs
           username: { type: 'string' },
           note: { type: 'string' },
           client_request_id: { type: 'string' },
-          engine,
+          // Every 1.0 board handler read engine off its arguments; the closed schema keeps accepting it, and it is ignored.
+          engine: { type: 'string' },
         },
         additionalProperties: false,
         required: ['slug', 'card', 'role'],
@@ -155,7 +155,7 @@ export function boardTools(deps: Pick<ToolDeps, 'board' | 'changelog' | 'boardUs
     },
     handler: counted('project_card_claim', async (args, host) => {
       requireBoard();
-      return compat.claimCard(args, compat.mcpCaller(host, args));
+      return board.compat.claimCard(args, board.compat.mcpCaller(host, args));
     }),
   });
 
@@ -173,7 +173,8 @@ export function boardTools(deps: Pick<ToolDeps, 'board' | 'changelog' | 'boardUs
           column: { type: 'string' },
           role: { type: 'string', enum: [...PROJECT_BOARD_ROLES] },
           note: { type: 'string' },
-          engine,
+          // Every 1.0 board handler read engine off its arguments; the closed schema keeps accepting it, and it is ignored.
+          engine: { type: 'string' },
         },
         additionalProperties: false,
         required: ['slug', 'card', 'column'],
@@ -181,7 +182,7 @@ export function boardTools(deps: Pick<ToolDeps, 'board' | 'changelog' | 'boardUs
     },
     handler: counted('project_card_move', async (args, host) => {
       requireBoard();
-      return compat.moveCard(args, compat.mcpCaller(host, args));
+      return board.compat.moveCard(args, board.compat.mcpCaller(host, args));
     }),
   });
 
@@ -199,7 +200,8 @@ export function boardTools(deps: Pick<ToolDeps, 'board' | 'changelog' | 'boardUs
           column: { type: 'string' },
           resolution: { type: 'string', enum: ['done', 'blocked', 'handoff'] },
           note: { type: 'string' },
-          engine,
+          // Every 1.0 board handler read engine off its arguments; the closed schema keeps accepting it, and it is ignored.
+          engine: { type: 'string' },
         },
         additionalProperties: false,
         required: ['slug', 'card'],
@@ -207,7 +209,7 @@ export function boardTools(deps: Pick<ToolDeps, 'board' | 'changelog' | 'boardUs
     },
     handler: counted('project_card_release', async (args, host) => {
       requireBoard();
-      return compat.releaseCard(args, compat.mcpCaller(host, args));
+      return board.compat.releaseCard(args, board.compat.mcpCaller(host, args));
     }),
   });
 
@@ -229,7 +231,8 @@ export function boardTools(deps: Pick<ToolDeps, 'board' | 'changelog' | 'boardUs
           blocked_reason: { type: ['string', 'null'] },
           due_at: { type: ['string', 'null'] },
           depends_on: { type: 'array', items: { type: 'integer' } },
-          engine,
+          // Every 1.0 board handler read engine off its arguments; the closed schema keeps accepting it, and it is ignored.
+          engine: { type: 'string' },
         },
         additionalProperties: false,
         required: ['slug', 'card'],
@@ -237,7 +240,7 @@ export function boardTools(deps: Pick<ToolDeps, 'board' | 'changelog' | 'boardUs
     },
     handler: counted('project_card_update', async (args, host) => {
       requireBoard();
-      return compat.updateCard(args, compat.mcpCaller(host, args));
+      return board.compat.updateCard(args, board.compat.mcpCaller(host, args));
     }),
   });
 
@@ -254,7 +257,8 @@ export function boardTools(deps: Pick<ToolDeps, 'board' | 'changelog' | 'boardUs
           card: { type: ['string', 'integer'] },
           worktree_path: { type: 'string' },
           username: { type: 'string' },
-          engine,
+          // Every 1.0 board handler read engine off its arguments; the closed schema keeps accepting it, and it is ignored.
+          engine: { type: 'string' },
         },
         additionalProperties: false,
         required: ['slug', 'card'],
@@ -262,7 +266,7 @@ export function boardTools(deps: Pick<ToolDeps, 'board' | 'changelog' | 'boardUs
     },
     handler: counted('project_card_get', async (args, host) => {
       requireBoard();
-      const out = await compat.getCard(args, compat.mcpCaller(host, args));
+      const out = await board.compat.getCard(args, board.compat.mcpCaller(host, args));
       // The card's newest changelog entries, while the changelog is on.
       const cardId = (out['card'] as { id?: unknown } | undefined)?.id;
       if (deps.changelog && typeof cardId === 'string' && (await deps.changelog.getEnabled().catch(() => false))) {

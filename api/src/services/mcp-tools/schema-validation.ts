@@ -324,6 +324,8 @@ function ownViolation(path: string, field: string, schema: Schema, value: unknow
 function enumViolation(path: string, property: { enum?: unknown }, value: unknown): Omit<SchemaViolation, 'field'> | null {
   const allowed = property.enum;
   if (!Array.isArray(allowed) || allowed.length === 0) return null;
+  // A nullable enum (`type: ['string', 'null']`) lists its strings only; null is its clearing value.
+  if (value === null && (declaredTypes((property as Schema)['type']) ?? []).includes('null')) return null;
   const members = allowed.map((entry) => String(entry));
   const foldable = members.every((member) => member === member.toLowerCase());
   const candidate = typeof value === 'string' && foldable ? value.trim().toLowerCase() : value;

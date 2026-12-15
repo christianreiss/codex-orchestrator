@@ -55,7 +55,8 @@ const registeredTools = registry.list().map((t) => t.name);
 const registeredTemplates = resources.listTemplates().map((t) => String(t['uriTemplate']));
 
 /** Deliberate exceptions — names #coco may mention that the server does not register. */
-const ALLOWED_UNREGISTERED: string[] = [];
+// `board_template` is an argument of project_create, not a tool.
+const ALLOWED_UNREGISTERED: string[] = ['board_template'];
 
 const TOOL_TOKEN_RE = /\b(?:project|shared_memory|memory|board|question|questions|inbox)_[a-z0-9_]*\*?/g;
 const PROJECT_URI_RE = /project:\/\/\{[^\s,.;]*/g;

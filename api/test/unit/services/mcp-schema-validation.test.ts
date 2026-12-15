@@ -435,7 +435,9 @@ describe('McpToolsRegistry.dispatch', () => {
     forgetObservedSchemaViolations();
     const updateCard = vi.fn(async (_args: Record<string, unknown>) => ({ card: {} }));
     const log = { warn: vi.fn() };
-    const board = { getEnabled: async () => true, updateCard };
+    // The 1.0 card tools run over the board's adapters (card #3).
+    const compat = { enabled: () => true, mcpCaller: () => ({}), updateCard };
+    const board = { compat };
     const registry = new McpToolsRegistry({ board, projects: {}, skills: {} } as unknown as ToolDeps, { enforceSchema, log });
     const args = { slug: 'p', card: 7, due_at: null, blocked_reason: null };
     expect(await registry.dispatch('project_card_update', args, HOST)).toMatchObject({ isError: false });

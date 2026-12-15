@@ -50,6 +50,8 @@ export interface ManagedAgentFeatureContext {
   slopJobs?: ManagedFeatureState;
   /** Project changelog fleet switch; its guidance rides in the Projects section. Absent counts as on. */
   projectChangelog?: ManagedFeatureState;
+  /** Project board fleet switch (`project_board_enabled`); its guidance rides in the Projects section. Absent counts as on. */
+  projectBoard?: ManagedFeatureState;
   browseros: ManagedFeatureState;
   secrets: ManagedFeatureState;
   apiKeysInChat: ManagedFeatureState;
@@ -321,6 +323,10 @@ const SLOP_GUIDANCE = `
 \`slop_job_run\` (quick scan or full with Advisor) → \`slop_job_result\`. Fix, re-upload, re-run, check
 \`slop_job_diff\` and report open findings as incomplete. \`slop_job_close\`.`;
 
+const BOARD_GUIDANCE = `
+Coordinated work: \`board_*\` (follow \`#coco\`); after a move to To test release your lease.
+Questions to people or agents: \`question_ask\`, answers in \`inbox_get\`; \`agent_portal_ask\` only when blocked in this turn.`;
+
 const CHANGELOG_GUIDANCE = `
 Log meaningful work with \`project_changelog_append\` (why, +\`card_id\`); read
 \`project_changelog_search\` before project work; edit only your own.`;
@@ -334,7 +340,7 @@ function projectsSection(context: ManagedAgentFeatureContext): RenderedSection |
 Use \`#coco\` for managed workflows; \`project_*\` for shared state, handoffs and workstream memory.
 Read \`project_summary\` for the active project first, then relevant memories and files
 (\`project_files\`: metadata; \`project_file_read\`: bodies). Correct facts with
-\`project_memory_upsert\` on the same key, never a near-duplicate.${context.projectChangelog?.enabled === false ? '' : CHANGELOG_GUIDANCE}${context.slopJobs?.enabled === false ? '' : SLOP_GUIDANCE}`,
+\`project_memory_upsert\` on the same key, never a near-duplicate.${context.projectBoard?.enabled === false ? '' : BOARD_GUIDANCE}${context.projectChangelog?.enabled === false ? '' : CHANGELOG_GUIDANCE}${context.slopJobs?.enabled === false ? '' : SLOP_GUIDANCE}`,
   );
 }
 

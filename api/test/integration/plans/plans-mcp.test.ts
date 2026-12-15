@@ -191,6 +191,8 @@ describe.skipIf(!config)('plan tools over /mcp with native principals (MySQL)', 
     const codex = clients[0]!;
     const out = await refused(codex, 'plan_create', createArgs(`${prefix}-anon`), 'plan_identity_required', false);
     expect(out.next_step).toMatch(/cxx/);
+    // The shape of board_identity_required (card #3).
+    expect(out).toMatchObject({ type: 'conflict_error', retryable: false, field_errors: [{ field: 'principal', reason: 'required' }] });
     expect(await call(codex, 'plan_list', {}, false)).toMatchObject({ items: expect.any(Array) });
     expect(await call(codex, 'plan_next', {}, false)).toMatchObject({ brief: null, plans: [] });
   });

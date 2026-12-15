@@ -91,6 +91,18 @@ const NON_TOOL_TOKENS: Record<string, string> = {
  adapter_upgrade_required: 'queued delivery reason when its adapter lacks contract v2',
 
   next_cursor: 'schedule_list pagination response field, not a tool',
+  // The board write contract #coco teaches (card #3): arguments, answer fields and error codes.
+  cursor_expired: 'board_changes_since error code that asks for a fresh sync, not a tool',
+  lease_id: 'the lease proof field board_claim_acquire returns, not a tool',
+  expected_revision: 'the optimistic-concurrency argument of every board card change, not a tool',
+  version_conflict: 'board error code for a card changed since it was read, not a tool',
+  'claim_*': 'the board lease error codes (claim_required, claim_busy, claim_expired, claim_invalid), not tools',
+  dry_run: 'the check-only argument of every board write, not a tool',
+  field_errors: 'the per-field part of a structured board error, not a tool',
+  next_step: 'the instruction a structured board error carries per field, not a tool',
+  allowed_actions: 'a board_cards_get include and card field, not a tool',
+  production_confirmed: 'a board_card_transition parameter of the release rule, not a tool',
+  release_version: 'a board_card_transition parameter of the release rule, not a tool',
   interval_minutes: 'schedule timing argument, not a tool',
   progress_timeout_seconds: 'explicit recovery timeout argument, not a tool',
   stored_name: 'the file key in project:// resource URIs and the project_file_* argument, not a tool',
@@ -109,7 +121,6 @@ const NON_TOOL_TOKENS: Record<string, string> = {
   content_sha256: 'the checksum on a transfer_get reply that lets a peer verify the bytes, not a tool',
   due_at: 'the card scheduling argument of project_card_create/_update, not a tool',
   depends_on: 'the card ordering argument of project_card_create/_update, not a tool',
-  waiting_on: 'the unfinished dependencies a card render carries back, not a tool',
   card_id: 'the card argument of the project_changelog_* tools, not a tool',
   board_template: 'the lane set project_create provisions the board with, not a tool',
   receiver_unavailable:

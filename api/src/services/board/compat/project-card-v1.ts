@@ -217,7 +217,9 @@ export class ProjectCardV1 {
   summaryFor(slug: string, caller: V1Caller): Record<string, unknown> {
     const snapshot = this.snapshot();
     if (!boardModuleEnabled(snapshot)) return { status: 'disabled', columns: [], open_cards: [], your_claims: [] };
-    const project = projectBySlug(snapshot, slug);
+    // project_summary reads archived projects too.
+    const project = snapshot.table('coordProjects').by('slug', slug).find((row) => !row.archivedAt) ?? snapshot.table('coordProjects').by('slug', slug)[0];
+    if (!project) throw new BoardError('not_found', 'Project was not found.', { ids: [slug] });
     if (boardReadiness(snapshot, project.id) === 'pending_import')
       return { status: 'import_pending', columns: [], open_cards: [], your_claims: [] };
     const board = this.renderBoard(snapshot, project, caller, NO_FILTERS, false);

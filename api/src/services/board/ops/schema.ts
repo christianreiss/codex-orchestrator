@@ -25,7 +25,7 @@ export const S = {
   names: { type: 'array', items: { type: 'string', maxLength: LIMITS.labelMax }, maxItems: LIMITS.labelsMax },
   cardRefs: { type: 'array', items: { type: ['string', 'integer'] }, maxItems: 50 },
   prio: { type: 'string', enum: [...CARD_PRIOS] },
-  cardType: { type: ['string', 'null'], enum: [...CARD_TYPES, null] },
+  cardType: { type: ['string', 'null'], enum: [...CARD_TYPES] },
   refs: {
     type: 'array',
     maxItems: LIMITS.refsMax,
