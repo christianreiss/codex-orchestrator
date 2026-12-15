@@ -1,4 +1,5 @@
 import { ApiError } from '../errors.js';
+import { KILL_SWITCH_EXEMPT } from './api-kill-switch.js';
 import { isTruthyFlagValue } from '../../services/settings.js';
 import { Transform, Readable } from 'node:stream';
 import type { FastifyInstance, FastifyReply } from 'fastify';
@@ -146,7 +147,7 @@ export function installOwnerResponseBoundary(app: FastifyInstance, runtime: Owne
     const transport = { allowCommitted: req.routeOptions.config.ownerResponse === 'committed-action' };
     transports.set(reply, transport);
     protectTransport(reply, runtime, transport);
-    if (req.routeOptions.url !== '/admin/api/state')
+    if (!KILL_SWITCH_EXEMPT.has(req.routeOptions.url ?? ''))
       addOwnerResponseProof('api-kill-switch', (snapshot) => {
         if (isTruthyFlagValue(snapshot.setting('api_disabled')))
           throw new ApiError('API disabled by administrator', { status: 503, code: 'api_disabled' });
