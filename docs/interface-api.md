@@ -42,7 +42,11 @@ supported policy, not reading or actual current-turn consumption.
 
 Receiver registration negotiates `delivery_timing_v1`; busy claims use optional
 `immediate_only` to select one eligible informational message without accepting
-parallel work. Exact native/receiver authorization is revalidated at commit.
+parallel work. With `source: "portal"`, `immediate_only` selects only a queued
+answer (`kind:"answer"`) to the session's own question, never an instruction, and
+nothing while another Portal message is on offer; the registration reports
+`portal_answer_immediate_v1` when that is available (it needs `delivery_timing_v1`,
+else the claim is refused with `delivery_timing_unsupported`). Exact native/receiver authorization is revalidated at commit.
 Claude's separate ordered `turn_proof` activity evidence governs turn boundaries,
 without replacing existing activity-progress freshness or creating SQL probes.
 See [delivery timing](agent-messaging-timing.md) for ordering and native limits.
@@ -2136,9 +2140,12 @@ All four engine config GET/store routes share the revision contract: `revision` 
     keeps the original text with `prompt_id`. The response shows `kind` and
     `prompt_id`; an idempotent retry returns that answer. A buttons-only
     question, or none, leaves the message an instruction. The companion send
-    route behaves the same. The answer reaches the agent like any answer,
-    through the Portal receiver source, which a busy native turn does not
-    claim until that turn ends.
+    route behaves the same. The answer reaches the agent through the Portal
+    receiver source. A busy native turn of a receiver with
+    `portal_answer_immediate_v1` (cxx 1.0.1, Codex, Claude and Grok) claims it
+    with `immediate_only` and gets it inside the turn, on the immediate path and
+    within that turn's one immediate slot, unless it still holds another Portal
+    delivery; otherwise, and on Kimi, it arrives when the turn ends.
   - `POST /admin/agent-sessions/{id}/prompts/{promptId}/answer` —
     `{client_message_id, answer, version?}`, `202`. Answering also clears the
     session's outstanding attention notice. When the Portal session belongs to

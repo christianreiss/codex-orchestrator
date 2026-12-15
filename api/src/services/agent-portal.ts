@@ -393,8 +393,8 @@ export class AgentPortalService {
     const owner = this.owned(); return await owner.forceClose(actor,input) as Record<string,unknown>;
   }
 
-  async claimMessage(sessionId: string, bridgeToken: string, claimId: string, hostId?: number, receiverGeneration?: string): Promise<ClaimedMessage | null> {
-    const owner = this.owned(); return await owner.claim(sessionId,bridgeToken,claimId,hostId,receiverGeneration);
+  async claimMessage(sessionId: string, bridgeToken: string, claimId: string, hostId?: number, receiverGeneration?: string, answersOnly = false): Promise<ClaimedMessage | null> {
+    const owner = this.owned(); return await owner.claim(sessionId,bridgeToken,claimId,hostId,receiverGeneration,answersOnly);
   }
 
   async acknowledgeMessage(sessionId: string, bridgeToken: string, input: { messageId: string; leaseOwner: string; outcome: PortalAckOutcome; upstreamId?: string | null; error?: string | null }, hostId?: number): Promise<Record<string, unknown>> {

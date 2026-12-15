@@ -1238,21 +1238,33 @@ export class OwnedPortal {
     claimId: string,
     hostId?: number,
     generation?: string,
+    answersOnly = false,
   ): Promise<ClaimedMessage | null> {
     const claim = normalizeUuid(claimId, 'claim_id');
     const check = (s: OwnerStateSnapshot) => {
       const session = this.authority(s, id, token, hostId);
       if (receiverState(session.receiver)?.generation !== generation && session.receiver)
         throw new ConflictError('Receiver generation changed', 'receiver_generation_changed');
+      if (answersOnly && receiverState(session.receiver)?.delivery_timing_v1 !== true)
+        throw new ConflictError('Receiver does not support immediate delivery', 'delivery_timing_unsupported');
       return session;
     };
+    // A busy receiver (immediate_only) may take the answer to its own question,
+    // never an instruction, and not while another instruction is on offer.
+    const eligible = (rows: Readonly<StateRow<'agentMessages'>>[]) =>
+      answersOnly
+        ? rows.some((m) => m.kind !== 'answer' && m.status === 'leased')
+          ? []
+          : rows.filter((m) => m.kind === 'answer' && m.promptId)
+        : rows;
     const initial = this.snapshot();
     check(initial);
-    const pending = initial
-      .table('agentMessages')
-      .by('sessionId', id)
-      .filter((m) => ['queued', 'leased'].includes(m.status))
-      .sort((a, b) => a.id - b.id);
+    const pending = eligible(
+      initial
+        .table('agentMessages')
+        .by('sessionId', id)
+        .filter((m) => ['queued', 'leased'].includes(m.status)),
+    ).sort((a, b) => a.id - b.id);
     if (!pending.length) return null;
     if (
       initial
@@ -1279,11 +1291,12 @@ export class OwnedPortal {
           native = instance(this.runtime, ctx.snapshot, session),
           now = nowIso();
         offeredInstance = native;
-        for (const row of ctx.draft
-          .table('agentMessages')
-          .by('sessionId', id)
-          .filter((m) => ['queued', 'leased'].includes(m.status))
-          .sort((a, b) => a.id - b.id)) {
+        for (const row of eligible(
+          ctx.draft
+            .table('agentMessages')
+            .by('sessionId', id)
+            .filter((m) => ['queued', 'leased'].includes(m.status)),
+        ).sort((a, b) => a.id - b.id)) {
           // The session asks again without having accepted: the earlier answer was
           // lost on its way. Offer the instruction anew once that answer is stale.
           const lostOffer = row.status === 'leased' && row.leaseOwner !== claim;

@@ -18,6 +18,7 @@ type autoReceiver struct {
 	queueDeliveryV1            bool
 	queuePolicyV1              bool
 	deliveryTimingV1           bool
+	portalAnswerImmediate      bool // busy claims may take the Portal answer to its own question
 	approvalAttentionV1        bool
 	immediateUsed              bool
 	immediateBudgetInitialized bool

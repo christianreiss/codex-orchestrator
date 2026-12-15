@@ -176,6 +176,7 @@ func (r *autoReceiver) connection(parent context.Context) error {
 			QueueDelivery        bool `json:"queue_delivery_v1"`
 			QueuePolicy          bool `json:"queue_policy_v1"`
 			DeliveryTiming       bool `json:"delivery_timing_v1"`
+			PortalAnswer         bool `json:"portal_answer_immediate_v1"`
 		} `json:"capabilities"`
 		BindingGeneration int `json:"binding_generation"`
 	}
@@ -194,6 +195,7 @@ func (r *autoReceiver) connection(parent context.Context) error {
 	r.queueDeliveryV1 = registered.Capabilities.QueueDelivery
 	r.approvalAttentionV1 = registered.Capabilities.ApprovalAttention
 	r.deliveryTimingV1 = registered.Capabilities.DeliveryTiming && nativeTimingReady
+	r.portalAnswerImmediate = r.deliveryTimingV1 && registered.Capabilities.PortalAnswer
 	r.immediateUnsupported = !nativeTimingReady
 	r.queuePolicyV1 = registered.Capabilities.QueuePolicy || registered.Capabilities.QueueDelivery
 	r.sources = slices.Clone(registered.Sources)
@@ -371,7 +373,12 @@ func (r *autoReceiver) connection(parent context.Context) error {
 		}
 		claimSources := registered.Sources
 		if immediateOnly {
-			claimSources = slices.DeleteFunc(slices.Clone(claimSources), func(source string) bool { return source == "portal" })
+			// A busy turn takes from the Portal only the answer to its own
+			// question, and only while no Portal delivery is held here.
+			r.mu.Lock()
+			portalAnswers := r.portalAnswerImmediate && r.pendingPortal == nil
+			r.mu.Unlock()
+			claimSources = slices.DeleteFunc(slices.Clone(claimSources), func(source string) bool { return source == "portal" && !portalAnswers })
 		}
 		if (!busy || immediateOnly) && len(claimSources) > 0 && stateClaims > 0 {
 			stateClaims--
@@ -413,10 +420,10 @@ func (r *autoReceiver) connection(parent context.Context) error {
 					return err
 				}
 			} else if claimed.Message != nil {
-				if immediateOnly {
+				d := claimed.Message
+				if immediateOnly && (source != "portal" || stringArg(d, "kind") != "answer") {
 					return errors.New("busy receiver refused portal work during immediate informational claim")
 				}
-				d := claimed.Message
 				id := stringArg(d, "message_id")
 				r.mu.Lock()
 				r.pendingPortal = d
@@ -429,7 +436,17 @@ func (r *autoReceiver) connection(parent context.Context) error {
 					r.portalUndelivered(ctx, d, err)
 					return err
 				}
-				if err := r.deliver(id, prompt); err != nil {
+				deliver := r.deliver
+				if immediateOnly {
+					// The answer takes this busy spell's one immediate slot.
+					r.mu.Lock()
+					r.immediateUsed = true
+					r.mu.Unlock()
+					if !r.nativeIdle() {
+						deliver = func(id, prompt string) error { _, err := r.deliverImmediate(id, prompt); return err }
+					}
+				}
+				if err := deliver(id, prompt); err != nil {
 					r.portalUndelivered(ctx, d, err)
 					return err
 				}
