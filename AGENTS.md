@@ -86,7 +86,7 @@ Before landing an engine-agnostic feature, add Codex (`cdx`), Claude (`clx`), Gr
 - For an explicitly requested rollout that changes Docker services or baked wrapper binaries, rebuild + restart the stack.
 - Schema change ⇒ add `api/src/db/migrations/NNNN_*.sql` (idempotent) **and** update `schema.ts` in the same commit. The migration runner applies it on boot and in `scripts/deploy.sh`; never hand-pipe SQL into the mysql container, and never edit an already-applied migration when a new number will do.
 - Never lose `AUTH_ENCRYPTION_KEY`; secretbox protects API keys + auth payloads. Bootstrapped into `.env` if missing.
-- API kill switch (`/admin/api/state`) blocks every route except `/admin/api/state`.
+- API kill switch (`/admin/api/state`) blocks every route except `/admin/api/state` and the health probes `/healthz` and `/readyz`; `bin/install.sh api-traffic on` lifts it from the server.
 - When AGENTS/cdx/clx/cgx behavior changes, also update `docs/interface-*.md`, dashboard copy, and wrapper code as needed.
 - Quota tracking supports both ChatGPT (Codex) and Claude usage quotas. The admin dashboard shows per-engine usage breakdowns.
 
@@ -130,7 +130,7 @@ Before landing an engine-agnostic feature, add Codex (`cdx`), Claude (`clx`), Gr
 5. **Admin panel (session-gated)**
    - `/admin/*` is gated by the admin session cookie; admin session/capability checks gate mutating routes.
    - `/admin/setup/*` is the documented exception: `status`, `owner`, and `wizard` sit behind `requireAdminAfterSetup`, public only while `admin_users` is empty. `owner` is the serialized one-time claim and issues the session inline; `wizard` stores first-run position/completion in `setup_wizard_state` (a `versions` K/V blob) with `publish: false`, so nothing reacts to a step change. `setup_complete` is `criticalComplete && ownerCreated` and is true from step two of nine — do not treat it as "wizard finished".
-   - `/admin/api/state` is the only reachable route when API kill switch is on.
+   - `/admin/api/state` and the health probes (`/healthz`, `/readyz`) are the only reachable routes when the API kill switch is on.
    - `/admin/hosts/*` manages secure/insecure/roaming/IPv4/curl/reverse-DNS, model/version/agent-document overrides, VIP, keeping a temporary host (clears its expiry), insecure approvals/domain allows, and delete.
    - `/admin/quota-mode` manages `quota_hard_fail`, `quota_limit_percent` (clamped 50–100), and `quota_week_partition` (`off|5|7`); `/admin/hosts/{id}/vip` forces warn-only behavior for VIP hosts.
    - `/admin/config*`, `/admin/agents*`, `/admin/skills*`, `/admin/memories/*`, `/admin/logs`, and `/admin/ws/info` back dashboard operations.

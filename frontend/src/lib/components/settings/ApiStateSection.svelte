@@ -41,7 +41,13 @@
   controlled
   disabled={query.isPending || query.isError || !canManage}
   onCheckedChange={set}
+  info={query.isSuccess && !on ? recovery : undefined}
 />
+
+{#snippet recovery()}
+  <!-- Sign-in answers 503 too: without an open page, the server is the way back. -->
+  <p class="text-xs text-muted-foreground">No page left open? Run <code class="font-mono">bin/install.sh api-traffic on</code> on the server.</p>
+{/snippet}
 
 <ConfirmDialog
   bind:open={gate.open}

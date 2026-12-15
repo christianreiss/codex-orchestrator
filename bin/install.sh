@@ -151,6 +151,7 @@ ARG_DB_PASS_FILE=""
 SKIP_OWNER=0
 SKIP_PUBLIC_READY=0
 SKIP_BUILD=0
+ARG_TRAFFIC_ACTION=""
 
 ALL_STEPS=(prereqs secrets urls dataroot tls wrappers datatier schema signer apptier owner verify)
 
@@ -175,6 +176,12 @@ Subcommands
                      starts it again. Takes --admin-user (required when there
                      are several owners) and --admin-pass-file; prompts for the
                      password otherwise.
+  api-traffic on|off|status
+                     Turn all API traffic on or off on the server itself, or
+                     print whether it is On or Off. The way back when API
+                     traffic was turned off and no console session is left:
+                     sign-in answers 503 too. `on` and `off` stop the API for a
+                     moment and start it again; `status` changes nothing.
 
 Options
   --json                     One JSON object per step on stdout; the human UI
@@ -232,6 +239,7 @@ Examples
       --admin-pass-file /run/secrets/owner-password
   bin/install.sh doctor
   bin/install.sh reset-owner-password --admin-user ada
+  bin/install.sh api-traffic on
   bin/install.sh --from wrappers --force wrappers
 EOF
 }
@@ -247,6 +255,13 @@ need_value() {
 parse_args() {
   case "${1-}" in
     install|doctor|verify|print-env|reset-owner-password) SUBCOMMAND="$1"; shift ;;
+    api-traffic)
+      SUBCOMMAND="$1"; shift
+      case "${1-}" in
+        on|off|status) ARG_TRAFFIC_ACTION="$1"; shift ;;
+        *) die_usage "api-traffic needs one of: on, off, status" ;;
+      esac
+      ;;
   esac
 
   while (( $# )); do
@@ -1507,6 +1522,81 @@ cmd_install() {
   hr
 }
 
+# Global API kill switch recovery. With API traffic off, every route except
+# /admin/api/state answers 503, console sign-in included, so an operator whose
+# session is gone cannot turn it back on from the console. Proof of authority is
+# control of this server (Docker and the env file), as for reset-owner-password,
+# and there is no HTTP route. `status` reads while the API runs. `on`/`off`
+# write with the API stopped: the API caches the flag in its owner state, so a
+# write behind its back would not take effect (see api/src/ops/api-traffic.ts).
+api_traffic_json() {
+  (( JSON_MODE )) || return 0
+  printf '{"step":"%s","ok":true,"detail":"%s","api_traffic":"%s","changed":%s}\n' \
+    "$CURRENT_STEP" "$(json_escape "$1")" "$2" "$3"
+}
+
+api_traffic_label() { [[ "$1" == on ]] && printf 'On' || printf 'Off'; }
+
+cmd_api_traffic() {
+  banner
+  CURRENT_STEP="api-traffic"
+  local action="$ARG_TRAFFIC_ACTION" output current label
+  [[ -f "$ENV_PATH" ]] || fatal "no env file at $ENV_PATH; run this on the server of an installed instance"
+  detect_compose || fatal "Docker Compose v2 is required"
+  if (( DRY_RUN )) && [[ "$action" != status ]]; then
+    ui "  dry run: would read the current state and, if it differs, stop the API, turn API traffic $(api_traffic_label "$action"), record it in the audit log like the console switch, and start the API again"
+    return 0
+  fi
+
+  instance_compose_init
+  # --no-deps: the tool needs only MySQL. `status` must not start services, and
+  # an unhealthy auth-runner must not block the way back.
+  if ! output="$(compose run --rm -T --no-deps api node api-traffic.js status 2>&1)"; then
+    fatal "could not read the API traffic state: $(printf '%s\n' "$output" | tail -n 1)"
+  fi
+  current="$(printf '%s\n' "$output" | sed -n 's/.*"api_traffic"[[:space:]]*:[[:space:]]*"\(on\|off\)".*/\1/p' | tail -n 1)"
+  [[ -n "$current" ]] || fatal "could not read the API traffic state: $(printf '%s\n' "$output" | tail -n 1)"
+  label="API traffic: $(api_traffic_label "$current")"
+
+  if [[ "$action" == status ]]; then
+    (( JSON_MODE )) || printf '%s\n' "$label"
+    api_traffic_json "$label" "$current" false
+    return 0
+  fi
+  if [[ "$current" == "$action" ]]; then
+    good "$label already; nothing changed"
+    api_traffic_json "$label" "$current" false
+    return 0
+  fi
+
+  owner_cutover_prepare || fatal "writer quiescence failed; inspect previous-container recovery status"
+  owner_cutover_phase changing
+  trap owner_cutover_resume_previous EXIT
+  info "turning API traffic $(api_traffic_label "$action") with the API stopped"
+  if ! output="$(compose run --rm -T --no-deps api node api-traffic.js "$action" 2>&1)"; then
+    fatal "could not turn API traffic $(api_traffic_label "$action"): $(printf '%s\n' "$output" | tail -n 1)"
+  fi
+  trap - EXIT
+  owner_cutover_resume_previous
+  label="API traffic: $(api_traffic_label "$action")"
+  info "waiting for the API"
+  if [[ "$action" == on ]]; then
+    fetch_url "$API_LOCAL/readyz" 60 any >/dev/null || warn "the API is not answering yet; \`docker compose logs api\`"
+    good "$label: hosts, gateways, MCP and the console are answered again"
+  else
+    # Off answers every route with 503, /readyz included: any HTTP answer means it is up.
+    local i code=000
+    for ((i = 1; i <= 60; i++)); do
+      code="$(curl -s -o /dev/null --max-time 8 -w '%{http_code}' "$API_LOCAL/healthz" 2>/dev/null || true)"
+      [[ "$code" != 000 && -n "$code" ]] && break
+      sleep 2
+    done
+    [[ "$code" != 000 && -n "$code" ]] || warn "the API is not answering yet; \`docker compose logs api\`"
+    good "$label: every route except /admin/api/state answers 503, sign-in included; \`bin/install.sh api-traffic on\` turns it back on"
+  fi
+  api_traffic_json "$label" "$action" true
+}
+
 # Owner password reset without email (D-1). Proof of ownership is control of
 # this server: Docker and the env file. The tool runs in the API image with the
 # API stopped, because the API owns the accounts in memory, and it is never
@@ -1579,6 +1669,7 @@ main() {
     verify)    banner; run_checks ;;
     print-env) cmd_print_env ;;
     reset-owner-password) cmd_reset_owner_password ;;
+    api-traffic) cmd_api_traffic ;;
   esac
 }
 
