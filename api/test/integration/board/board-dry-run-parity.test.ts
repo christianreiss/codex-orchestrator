@@ -66,6 +66,10 @@ describe.skipIf(!handle)('board dry-run parity', () => {
     board_claim_takeover: { actor: other.actor, code: 'claim_busy', input: { card: busy.number, observed_generation: holderLease.generation, mode: 'take', reason: 'Testing' } },
     board_comment_add: { actor: participantActor, code: 'forbidden', input: { card: working.number, body: 'Not in this lane' } },
     board_comment_edit: { actor: other.actor, code: 'forbidden', input: { comment_id: comment.id, body: 'Not mine', expected_revision: 1 } },
+    // P7 board settings
+    board_column_upsert: { actor: managerActor, code: 'validation_failed', input: { column: 'coding', kind: 'intake' } },
+    board_column_delete: { actor: managerActor, code: 'precondition_failed', input: { column: 'coding' } },
+    board_label_define: { actor: other.actor, code: 'forbidden', input: { kind: 'label', name: 'api' } },
   });
 
   const footprint = () => {
