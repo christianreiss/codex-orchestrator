@@ -1,4 +1,4 @@
-import { authorizeAgentInsecureEnable } from '../control-plane/streams/insecure-enable.js';
+import { authorizeAgentInsecureEnable, authorizeAgentInsecureRevoke } from '../control-plane/streams/insecure-enable.js';
 import { startOwnerWorker } from '../ops/owner-worker.js';
 import { trafficCensus } from '../observability/traffic-census.js';
 import { daemonSweepObligations } from '../control-plane/streams/daemon-deadlines.js';
@@ -118,27 +118,38 @@ export async function registerHostDaemonRoutes(app: FastifyInstance, ctx: RouteC
       .parse(req.body);
     return service.turn(sessionId(req), body.prompt, body.client_message_id);
   });
-  app.post('/host/agent-sessions/:sessionId/agent-messaging/insecure-enable', async (req) => {
+  // host_insecure_enable / host_insecure_revoke: an agent's bounded, revocable grant (insecure-window-admin.ts).
+  const grantCaller = async (req: FastifyRequest) => {
     const { session, host } = await messaging.authenticateBridge(
       (req.params as { sessionId: string }).sessionId,
       String(req.headers['x-agent-bridge-token'] ?? ''),
     );
+    if (!session.agentBusAddressId) throw new ForbiddenError('Agent identity required');
+    const proof = {
+      sessionId: session.id, bridgeToken: String(req.headers['x-agent-bridge-token'] ?? ''),
+      bindingGeneration: session.bindingGeneration, hostId: host.id, addressId: session.agentBusAddressId,
+    };
+    const actor = { host_id: host.id, agent_address: `agent:${session.agentBusAddressId}`, address_id: session.agentBusAddressId, session_id: session.id };
+    return { session, host, proof, actor };
+  };
+  const insecureAdmin = () => new InsecureWindowAdminService({ db: ctx.db, env: ctx.env, events: makeAdminEventsWriter(ctx.db) });
+  app.post('/host/agent-sessions/:sessionId/agent-messaging/insecure-enable', async (req) => {
+    const { host, proof, actor } = await grantCaller(req);
     const body = z.object({
       host_id: z.number().int().positive(),
       duration_minutes: z.number().int().min(0).max(480).optional(),
+      // Optional so an older cxx without the field keeps working; current ones require it.
+      reason: z.string().trim().min(1).max(500).optional(),
     }).strict().parse(req.body);
-    if (host.secure !== 1 || !session.agentBusAddressId)
+    if (host.secure !== 1)
       throw new ForbiddenError('An authenticated agent on a secure host is required', 'secure_host_required');
-    const opened = await new InsecureWindowAdminService({ db: ctx.db, env: ctx.env, events: makeAdminEventsWriter(ctx.db) }).enable(
-        body.host_id, body.duration_minutes ?? null,
-        { host_id: host.id, agent_address: `agent:${session.agentBusAddressId}`, session_id: session.id },
-        snapshot => authorizeAgentInsecureEnable(snapshot, {
-          sessionId: session.id, bridgeToken: String(req.headers['x-agent-bridge-token'] ?? ''),
-          bindingGeneration: session.bindingGeneration, hostId: host.id,
-          addressId: session.agentBusAddressId!, targetHostId: body.host_id,
-        }),
-      );
-    return { host_id: opened.id, enabled_until: opened.insecureEnabledUntil, window_minutes: opened.insecureWindowMinutes };
+    return insecureAdmin().agentGrant(body.host_id, body.duration_minutes ?? null, body.reason ?? null, actor,
+      snapshot => authorizeAgentInsecureEnable(snapshot, { ...proof, targetHostId: body.host_id }));
+  });
+  app.post('/host/agent-sessions/:sessionId/agent-messaging/insecure-revoke', async (req) => {
+    const { proof, actor } = await grantCaller(req);
+    const body = z.object({ grant_id: z.guid() }).strict().parse(req.body);
+    return insecureAdmin().agentRevoke(body.grant_id.toLowerCase(), actor, snapshot => authorizeAgentInsecureRevoke(snapshot, proof));
   });
   app.post('/host/agent-sessions/:sessionId/agent-messaging/spawn', async (req) => {
     const actor = await owner(req);

@@ -488,7 +488,7 @@ func (b *Broker) allowedPath(path string) bool {
 	for _, operation := range []string{
 		"reboot/prepare", "reboot/arm", "reboot/status", "reboot/restore", "reboot/disarm",
 		"work-state", "quota/get", "provider-account/status", "provider-account/switch", "watchdog/get", "watchdog/enable", "watchdog/disable", "watchdog/finish",
-		"spawn", "spawn-status", "stop", "insecure-enable",
+		"spawn", "spawn-status", "stop", "insecure-enable", "insecure-revoke",
 		"advisor/ask", "advisor/close", "advisor/status",
 		"list", "self", "translate", "send", "reply", "wait", "message", "digest", "processed", "cancel", "bind", "mailbox", "deliveries/claim",
 		"chats/list", "chats/read", "chats/send",

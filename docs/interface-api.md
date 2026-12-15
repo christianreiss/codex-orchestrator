@@ -6701,10 +6701,35 @@ allowed outside the window; new starts, offers, acceptance and resume require
 an open window. Provider credential distribution retains its existing gate.
 
 WebUI uses the existing host-window activation. Authenticated agents on any
-active secure host may use `host_insecure_enable(host_id, duration_minutes?)`
-through cxx-agent, for Codex, Claude, Grok and Kimi alike. Duration defaults to the
-target's stored value and is bounded to 0–480 minutes. Source host, agent,
-session, target and duration are audited. Insecure callers cannot activate.
+active secure host without a secret scope may grant a window with
+`host_insecure_enable(host_id, reason, duration_minutes?)` through cxx-agent, for
+Codex, Claude, Grok and Kimi alike, and end their own grant early with
+`host_insecure_revoke(grant_id)`. Insecure and scoped callers cannot grant, and a
+server-internal host is never a target.
+
+- **Deadline:** the later of the current deadline and now + duration, so
+  repeated calls never stack past 480 minutes and a grant never shortens a
+  window. Duration defaults to the target's stored value, bounded to 0–480.
+- **Stored duration:** a grant never changes the host's stored
+  `insecure_window_minutes`. While the window is open, the host's own traffic
+  still slides it by that stored value, as for any open window.
+- **Zero:** grants nothing and writes nothing (not even the Disable fence);
+  it returns the current deadline with `grant_id: null`.
+- **One grant per agent and host:** repeating extends it under the same
+  `grant_id`.
+- **Revoke:** the window falls back to the later of what stood before the
+  first agent grant on the open window and the other agents' live grants, and
+  closes (restoring a Disable fence) when neither is left. A window that was
+  already open before the grant keeps at least now + its stored duration, the
+  slide host traffic would have given it, so a revoke is never a Disable.
+  Any operator act on
+  the window after the grant (approval, enable, extend, domain allow, fleet
+  window, re-registration) supersedes it: revoking then leaves the window
+  alone. Only the granting agent may revoke; another agent's `grant_id` is
+  404 `insecure_grant_not_found`. Idempotent.
+- **Audit:** source host, agent, session, target, duration, reason, grant id
+  and the deadlines before and after (`admin.host.insecure_enable`,
+  `admin.host.insecure_revoke`).
 
 A fresh daemon heartbeat renews an already-open window to at least now plus
 the stored host duration only for accepted, reported active execution or a
@@ -6717,7 +6742,8 @@ Natural fleet-window expiry preserves a later renewed host grant; explicit
 fleet closure removes it. No automatic provider session or credential sync is
 kept alive merely because the daemon is online.
 
-- `POST /host/agent-sessions/:sessionId/agent-messaging/insecure-enable`: bridge-authenticated secure-source activation; body `{host_id, duration_minutes?}`, result `{host_id, enabled_until, window_minutes}`. The owner commits the grant and audit together, rechecking the exact bridge credential, session binding, active secure caller and active target inside the serialized command. New work errors use `daemon_insecure_window_closed`.
+- `POST /host/agent-sessions/:sessionId/agent-messaging/insecure-enable`: bridge-authenticated secure-source grant; body `{host_id, duration_minutes?, reason?}` (`reason` 1–500 characters, optional on the wire for older cxx; the tool requires it), result `{host_id, grant_id, granted_minutes, enabled_until, previous_until, window_minutes}` where `window_minutes` is the host's stored sliding duration, which the grant leaves unchanged (before 2026-12-15 it echoed the granted minutes, which were also stored). The owner commits the grant row (`insecure_agent_grants`), host window and audit together, rechecking the exact bridge credential, session binding, active secure caller without a secret scope (403 `insecure_grant_outside_scope`) and active non-internal target inside the serialized command. New work errors use `daemon_insecure_window_closed`.
+- `POST /host/agent-sessions/:sessionId/agent-messaging/insecure-revoke`: body `{grant_id}`, result `{grant_id, host_id, revoked: true, window_changed, enabled_until}`. Only the granting agent address; any other id is 404 `insecure_grant_not_found`. Rechecks the caller's bridge inside the serialized command; revoking only narrows access, so it needs no secure caller.
 
 ## Local session housekeeping
 

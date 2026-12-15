@@ -1002,6 +1002,7 @@ POST /host/agent-sessions/:sessionId/agent-messaging/advisor/ask
 POST /host/agent-sessions/:sessionId/agent-messaging/advisor/close
 POST /host/agent-sessions/:sessionId/agent-messaging/advisor/status
 POST /host/agent-sessions/:sessionId/agent-messaging/insecure-enable
+POST /host/agent-sessions/:sessionId/agent-messaging/insecure-revoke
 POST /host/agent-sessions/:sessionId/agent-messaging/spawn
 POST /host/agent-sessions/:sessionId/agent-messaging/spawn-status
 POST /host/agent-sessions/:sessionId/agent-messaging/stop

@@ -380,10 +380,11 @@ describe('agent insecure enable owner authorization', () => {
       targetHostId: 2,
     };
     const grant = () =>
-      service.enable(
+      service.agentGrant(
         2,
         10,
-        { host_id: 1, agent_address: `agent:${h.addressId}`, session_id: h.sessionId },
+        null,
+        { host_id: 1, agent_address: `agent:${h.addressId}`, address_id: h.addressId, session_id: h.sessionId },
         (snapshot) => authorizeAgentInsecureEnable(snapshot, proof),
       );
     return { ...h, grant, proof };

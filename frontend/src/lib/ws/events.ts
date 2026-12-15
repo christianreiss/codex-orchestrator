@@ -48,6 +48,7 @@ export const OWNED_TABLE_EVENTS: Record<string, readonly string[]> = {
   hostSpawns: ["host.spawn.state_changed"],
   insecureAuthRequests: ["host.updated", "settings.changed"],
   insecureDomainAllows: ["host.updated", "settings.changed"],
+  insecureAgentGrants: ["host.updated", "settings.changed"],
   // Accounts, quota and sign-in
   authPayloads: ["accounts.updated"],
   authCanonicalHeads: ["accounts.updated"],

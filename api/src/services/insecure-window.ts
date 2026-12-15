@@ -14,6 +14,7 @@ import { ForbiddenError, LockedError } from '../http/errors.js';
 import { isoOffsetSeconds } from '../util/timestamp.js';
 import { wsPublisher } from '../ws/publisher.js';
 import { sha256Hex } from '../security/hash.js';
+import { supersedeAgentGrants } from './insecure-agent-grants.js';
 
 /**
  * Tracks per-host insecure access
@@ -178,6 +179,7 @@ export function createInsecureWindowService(deps: InsecureWindowDeps): InsecureW
         });
         if (domain) {
           const until = new Date(now.getTime() + minutes * 60_000); updateHost(until, computeGrace(until, minutes, env));
+          supersedeAgentGrants(ctx, current.id, at);
           const patch = { enabledUntil: isoLocalAtom(new Date(now.getTime() + clampWindow(domain.windowMinutes) * 60_000)), updatedAt: at };
           ctx.draft.upsert('insecureDomainAllows', { ...domain, ...patch });
           ctx.write(async tx => tx.update(insecureDomainAllows).set(patch).where(eq(insecureDomainAllows.id, domain.id)));

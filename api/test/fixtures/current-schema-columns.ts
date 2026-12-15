@@ -364,5 +364,11 @@ export function currentSchemaColumns(): Map<string, Set<string>> {
   });
   if (planTables.join() !== 'plans,plan_steps,plan_handoffs,plan_complaints,plan_decisions,plan_ledger_entries,plan_checks,plan_journal,plan_revisions')
     throw new Error('Migration 0210 plan table inventory changed; cannot project the bootstrap schema');
+  // Migration 0227 creates insecure_agent_grants.
+  const grants = readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0227_insecure_agent_grants.sql'), 'utf8');
+  const grantColumns = [...grants.matchAll(/^\s+([a-z_]+)\s+(?:char|varchar|tinyint|int|bigint)\b/gim)].map((m) => m[1]!);
+  if (!/CREATE TABLE IF NOT EXISTS insecure_agent_grants/.test(grants) || grantColumns.length !== 15)
+    throw new Error('Migration 0227 insecure agent grants inventory changed; cannot project the bootstrap schema');
+  tables.set('insecure_agent_grants', new Set(grantColumns));
   return tables;
 }

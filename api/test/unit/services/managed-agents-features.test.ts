@@ -470,9 +470,10 @@ describe('served document byte invariance', () => {
     // 2026-12-12: a delivery with sender engine `server` is the orchestrator server's, not an agent's.
     // 2026-12-15: a requester settles the queued replies and result notice of its own finished work
     // with agent_processed; reads acknowledge nothing (feedback b42fd40d, operator decision).
-    expect(out.features_sha256).toBe('621cb47e8aab20c0a858c87781f72756b2485a2f5e16acfb3bbc4ec1f9863da9');
-    expect(out.managed_sha256).toBe('dd235e0adac758dd69452e87e0e0a8a54aacfdf6de02bcb51296393fd04f0881');
-    expect(sha256(out.body)).toBe('127806ea20c7ff60760d8d4f65f22bf14295faaa6763dfbc6247d53468d71318');
+    // 2026-12-15: host_insecure_enable is a grant that host_insecure_revoke ends (feedback 4a9fae94).
+    expect(out.features_sha256).toBe('231daeefb4807632354aa774e49a20867119ba3a73b5ac9cfeebf39e0312153c');
+    expect(out.managed_sha256).toBe('043356995b286bd3a5b09296f7470cdec19b10f5592cf4a4a09c86b74bb9ec09');
+    expect(sha256(out.body)).toBe('31ccea325389216a99f8745dcb24f42d57403ad6f89a6fdbccabe026ee0deec2');
   });
 });
 

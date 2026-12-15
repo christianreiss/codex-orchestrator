@@ -89,6 +89,7 @@ export const TABLE_POLICY = {
   adminEvents: 'cold',
   insecureAuthRequests: 'owned',
   insecureDomainAllows: 'owned',
+  insecureAgentGrants: 'owned',
   chatgptUsageSnapshots: 'owned',
   claudeUsageSnapshots: 'owned',
   providerBankedResets: 'owned',

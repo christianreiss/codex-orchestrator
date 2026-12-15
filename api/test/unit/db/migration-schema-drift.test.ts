@@ -324,6 +324,8 @@ describe('migrations against the test baseline', () => {
       'plan_checks',
       'plan_journal',
       'plan_revisions',
+      // 0227: agent insecure-window grants (feedback 4a9fae94).
+      'insecure_agent_grants',
     ]);
     expect(additions.filter((a) => a.column !== undefined).map((a) => `${a.table}.${a.column}`)).toEqual([
       'auth_payloads.generation',
