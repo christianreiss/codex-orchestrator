@@ -88,7 +88,14 @@
     save.mutate(draft);
   }
   const save = createMutation(() => ({ mutationFn: (value: Policy) => api.post<Effective>(`${endpoint}/${engine}`, value),
-    onSuccess: () => { baseline = ""; void qc.invalidateQueries({ queryKey }); },
+    // The saved rule is the new baseline at once: an edit typed before the refetch lands stays a
+    // draft instead of being overwritten by it (the refetch adopts only while nothing is edited).
+    onSuccess: (saved, value) => {
+      const stored = saved ?? { ...value, source: "fleet", override: null, fleet: value };
+      qc.setQueryData<Policies>(queryKey, (old) => (old ? { ...old, [engine]: { ...old[engine], ...stored } } : old));
+      baseline = signature(stored as Effective);
+      void qc.invalidateQueries({ queryKey });
+    },
     onSettled: () => { void qc.invalidateQueries({ queryKey }); },
   }));
 </script>
