@@ -36,7 +36,8 @@
 
 <Section title="Delete host" description="Permanently removes this host from the fleet. This cannot be undone." danger>
   {#if !canDelete}<ReadOnlyNote capability="hosts.security_transition" />{/if}
-  <Button variant="destructive" disabled={!canDelete} onclick={() => { error = null; open = true; }}><Trash2 class="h-4 w-4" /> Delete host</Button>
+  <!-- An outline on the calm page (C1); the solid red belongs to the confirm dialog's own button. -->
+  <Button variant="outline" class="text-destructive" disabled={!canDelete} onclick={() => { error = null; open = true; }}><Trash2 class="h-4 w-4" /> Delete host</Button>
 </Section>
 
 <ConfirmDialog

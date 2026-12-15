@@ -94,6 +94,11 @@ test('page order: status, then what to do, settings and Advanced collapsed, Rene
   await expect(page.getByRole('tab')).toHaveCount(0);
   // Command output filtering is a collapsed one-line block, not a heading, until opened.
   expect((await page.locator('main').getByRole('heading', { level: 2 }).allTextContents()).slice(0, 3)).toEqual(['Needs attention', 'Renew key', 'Delete host']);
+  // A calm page is not red (C-6): the danger headings are in the text ink and Delete is an outline;
+  // the solid red stays in the confirm dialog.
+  for (const name of ['Renew key', 'Delete host']) await expect(page.getByRole('heading', { name, level: 2 })).not.toHaveClass(/text-destructive/);
+  await expect(page.getByRole('button', { name: 'Delete host', exact: true })).not.toHaveClass(/bg-destructive/);
+  await expect(page.getByRole('button', { name: 'Delete host', exact: true })).toHaveClass(/border/);
   await expect(page.getByTestId('host-settings')).not.toHaveAttribute('open', '');
   // The folded summary names the values, not the section names.
   await expect(page.getByTestId('host-settings').locator(':scope > summary')).toContainText('Codex, Claude, Grok, Kimi Code · Trusted · 192.0.2.10');
