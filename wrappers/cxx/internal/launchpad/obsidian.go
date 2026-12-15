@@ -94,7 +94,7 @@ func (p *picker) renderObsidian() string {
 	}
 	width = min(132, width)
 	bodyHeight := min(22, height-2-footerRows)
-	if p.stage == stageHub && bodyHeight < p.crossRows() {
+	if (p.stage == stageHub && bodyHeight < p.crossRows()) || (p.stage == stageModels && bodyHeight < p.modelCrossRows()) {
 		// The cross does not fit: the compact list keeps the same order. An
 		// opened grid is one card and needs no cross.
 		return p.renderCompact(width, height)
@@ -106,6 +106,8 @@ func (p *picker) renderObsidian() string {
 	// One origin is shared by all branches and every frame of a stage.
 	if p.stage == stageHub {
 		nodeRow = p.hubCards(body, mid, panelWidth)
+	} else if p.stage == stageModels {
+		nodeRow = p.modelCrossCards(body, mid, panelWidth)
 	} else {
 		x, y, w := 0, 0, panelWidth
 		switch {
@@ -655,6 +657,9 @@ func (p *picker) navLine() string {
 		}
 		return p.dim(strings.Join(keys, "   ") + legend)
 	}
+	if p.stage == stageModels {
+		return p.dim(p.crossNav() + legend)
+	}
 	var nav []string
 	if len(p.current().Models) > 0 {
 		// Spaced pairs: some fonts fuse ←→ into one arrow.
@@ -663,7 +668,7 @@ func (p *picker) navLine() string {
 			nav = []string{"up/down model", "left/right effort"}
 		}
 	}
-	if len(p.engines) > 1 {
+	if len(p.engines) > 1 || p.escToCross() {
 		nav = append(nav, "esc back")
 	}
 	return p.dim(strings.Join(nav, "   ") + legend)
@@ -723,6 +728,9 @@ func (p *picker) renderCompact(width, height int) string {
 			minimum = 2
 		}
 	}
+	if p.stage == stageModels {
+		minimum = len(p.crossOrder()) // one row per model on the cross
+	}
 	bottom := []string{p.fit(p.actionsLine(width), width)}
 	var notice []string
 	if text := p.noticeText(); text != "" {
@@ -735,6 +743,8 @@ func (p *picker) renderCompact(width, height int) string {
 	var lines []string
 	if p.stage == stageHub {
 		lines = p.compactHub(width, height-len(bottom))
+	} else if p.stage == stageModels {
+		lines = p.compactModels(width, height-len(bottom))
 	} else {
 		lines = p.compactGrid(width, height-len(bottom))
 	}

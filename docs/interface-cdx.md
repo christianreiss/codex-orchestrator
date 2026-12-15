@@ -524,7 +524,9 @@ The config:
       "default_model": "gpt-6-astra",
       "models": [
         { "model": "gpt-6-astra", "efforts": ["low", "medium", "high", "xhigh", "max", "ultra"],
-          "session_efforts": [], "default_effort": "medium" }
+          "session_efforts": [], "default_effort": "medium",
+          // additive: fleet tier (1-5, operator placements included)
+          "tier": 5 }
       ],
       // additive (model registry): every known native CLI floor, also for
       // models omitted above for an old observed CLI
@@ -1637,7 +1639,7 @@ on stderr and exits 2.
   explains the suspension); a Codex/Claude engine whose native CLI is missing is
   shown greyed out with the reason and cannot be launched.
 - **Weekly usage.** The main compass shows a compact `week N% used`
-  notice under each engine; the single-engine grid shows it below the title.
+  notice under each engine; the single-engine grid shows it below the title, the single-engine model cross on its engine line under the cross.
   It reads observations cached during verified `/auth` or `/sync/bootstrap`
   account sync. Codex selects the weekly window by duration, not primary/secondary
   position; Claude uses its reported seven-day window. Readings retain the
@@ -1659,6 +1661,19 @@ on stderr and exits 2.
   The effort strip shows only the efforts the highlighted model accepts, and it
   snaps to the model's default when the previous effort is not valid there.
   `esc`/`backspace` returns to the compass; `q` or `ctrl+c` quits (exit 130).
+- **One engine: model cross.** When exactly one engine is available and its
+  signed catalog ranks at least two launchable models (`model_catalog.models[].tier`),
+  the launchpad opens on a cross of that engine's models instead of the single
+  model card: ↑ the highest tier, → the second, ← the third, ↓ the lowest (one
+  model per tier first, then by rank; at most four). The arrows (or `hjkl`)
+  select a model, `enter`/`c`/`r` launch it with the same native argv as the
+  grid, `d` saves it as the fleet default, and `tab` opens the full model and
+  effort grid on it, from which `esc` returns to the cross. The selection
+  starts on the cursor below, so `enter` without moving launches what it did
+  before. Each model keeps the effort it was last shown with; a model not yet
+  selected launches at its default effort. A catalog without tiers (older
+  server), a disabled engine or a start model the cross cannot hold keep the
+  single card. Layout, fallbacks and the star rule: `docs/terminal-design.md` §8.
 - **Start.** `enter` starts a new chat, `c` continues the most recent session in
   this directory, and `r` opens the native resume picker. Grok has no picker,
   because its bare `--resume` takes the latest session, so `r` is not offered for

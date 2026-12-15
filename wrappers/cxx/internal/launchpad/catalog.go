@@ -40,6 +40,8 @@ type Model struct {
 	DefaultEffort  string
 	Unavailable    string
 	SessionEfforts []string
+	// Tier is the signed catalog's fleet tier (1-5); 0 means unranked.
+	Tier int
 }
 
 // noModelsReason disables an engine whose verified menu is empty.
@@ -225,7 +227,7 @@ func menu(engine string, cfg *config.Config, src Sources) []Model {
 }
 
 func catalogModel(engine string, entry config.ModelCatalogEntry, observed string, catalog *config.ModelCatalog) Model {
-	m := Model{ID: entry.Model}
+	m := Model{ID: entry.Model, Tier: entry.Tier}
 	if err := config.CheckModelVersion(engine, entry.Model, observed, catalog); err != nil {
 		m.Unavailable = err.Error()
 	}

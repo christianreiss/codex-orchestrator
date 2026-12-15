@@ -56,7 +56,7 @@ const unavailableNotice = "Fleet defaults require a server update"
 
 // loadFleet reads the focused engine's default when its grid opens.
 func (p *picker) loadFleet() tea.Cmd {
-	if p.stage != stageGrid {
+	if p.stage == stageHub {
 		return nil
 	}
 	return p.fetchFleet(p.focus)
@@ -101,7 +101,7 @@ func (p *picker) fetchFleet(i int) tea.Cmd {
 }
 
 func (p *picker) saveFleet() tea.Cmd {
-	if p.stage != stageGrid || p.defaults == nil || p.saving {
+	if p.stage == stageHub || p.defaults == nil || p.saving {
 		return nil
 	}
 	e := p.current()
@@ -176,7 +176,7 @@ func (p *picker) acceptFleet(msg fleetMsg) {
 			state.value = nil
 		}
 		// Only the open grid explains a failure; the compass stays quiet.
-		if p.stage == stageGrid && msg.engine == p.current().Name {
+		if p.stage != stageHub && msg.engine == p.current().Name {
 			p.notice = "Fleet default: " + msg.err.Error()
 			if errors.Is(msg.err, ErrDefaultsUnavailable) {
 				p.notice = unavailableNotice
@@ -257,7 +257,7 @@ func (p *picker) isFleetDefault() bool { return p.isDefaultPair(p.focus) }
 // label means the key is not offered.
 func (p *picker) defaultAction() (label, short string, live bool) {
 	e := p.current()
-	if p.defaults == nil || p.stage != stageGrid || e.Disabled != "" || len(e.Models) == 0 {
+	if p.defaults == nil || p.stage == stageHub || e.Disabled != "" || len(e.Models) == 0 {
 		return "", "", false
 	}
 	if p.saving {
