@@ -20,6 +20,7 @@ export function projectHostDeletion(draft: OwnerStateDraft, hostId: number): voi
     'sessionHousekeepingReservations',
     'advisorSessions',
     'engineDestroyHosts',
+    'insecureAgentGrants',
   ] as const) {
     for (const row of draft.table(table).by('hostId', hostId)) draft.removeRow(table, row);
   }

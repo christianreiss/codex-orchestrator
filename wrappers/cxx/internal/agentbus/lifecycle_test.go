@@ -113,7 +113,7 @@ func TestNativeSessionHookDecodesBothEngineSpellings(t *testing.T) {
 				t.Fatal(err)
 			}
 			server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-				var body map[string]string
+				var body map[string]any
 				if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
 					t.Error(err)
 				}
@@ -122,7 +122,9 @@ func TestNativeSessionHookDecodesBothEngineSpellings(t *testing.T) {
 					_, _ = io.WriteString(w, `{}`)
 					return
 				}
-				if req.URL.Path != "/host/agent-sessions/session/receiver/native" || body["native_session_id"] != "native-session" {
+				// The report asks for the plan brief (card #2); a session without a
+				// plan role gets none, and the native prompt stays unchanged.
+				if req.URL.Path != "/host/agent-sessions/session/receiver/native" || body["native_session_id"] != "native-session" || body["plan"] != true {
 					t.Errorf("unexpected native identity: %s %v", req.URL.Path, body)
 				}
 				_, _ = io.WriteString(w, `{}`)

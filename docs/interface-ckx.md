@@ -766,6 +766,30 @@ and reject controls requiring exact telemetry instead of inventing values.
   (`available: false`, `reason: "not_available_yet"`): no attended console
   login has been observed, and Kimi has no provider identity, so a renewal could
   not detect a wrong account. Upload and the one-time command remain the paths.
+- Plan brief after compaction arrives at the next prompt or tool call (no idle
+  push); see *Plan brief re-injection* and `docs/engine-parity.md`.
+
+## Plan brief re-injection
+
+The server renders one `PLAN/1` brief (card #2, `api/src/services/plans/reinject.ts`);
+this wrapper only delivers it. A session that announces `plan_notice_version: 1`
+(`wrappers/cxx/internal/agentportal/capabilities.json`) receives `plan_brief_digest`
+in its `agent-messaging/self` response and `plan_brief` plus the digest in its
+`agent-messaging/mailbox` response, only while `plans_enabled` is on and its address
+holds an open plan role. cxx stores the text per session in
+`~/.cache/codex-orchestrator/plan-notices/<session>/` (`internal/plannotice`) and
+appends it once per digest to the next `cxx-agent` tool result; `agent_self`, which
+already shows `plan.brief`, acknowledges it instead. The digest leaves out the
+brief's `Last:` journal line, so progress lines do not re-inject it. Server-built
+continuations and the `ACCOUNT/1` notice carry the brief as well, independent of
+the wrapper. `cxx doctor` names the delivery class in its `Plans` row.
+
+Kimi: `SessionStart` (`cxx agent native-session`) asks the broker for the brief.
+With a `source` other than `startup` (compaction, resume) it is recorded with a new
+context epoch; a `startup` records it once per plan. It reaches the model at the
+next `UserPromptSubmit` on the hook's plain stdout, or the next `cxx-agent` tool
+result: there is no idle push. The hook prints nothing at `SessionStart`, because
+whether that stdout enters Kimi's context has not been verified on a live session.
 
 ## CLI surface
 

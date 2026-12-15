@@ -46,6 +46,7 @@ func doctorReport(in doctorInput) terminalui.DoctorReport {
 	report.Rows = append(report.Rows, launcherRow)
 	launcherdoctor.AppendPersonaLinksRow(&report.Rows, in.Config)
 	launcherdoctor.AppendMessagingRow(&report.Rows, in.Config)
+	report.Rows = append(report.Rows, launcherdoctor.PlanRow(config.EngineGrok))
 	suspended := in.Config.EngineSuspended(config.EngineGrok)
 	if refusal := launchRefusal(in.Config, in.AuthErr); refusal != nil && refusal.Error() == config.FleetDisabledMessage(config.EngineGrok) {
 		suspended = true

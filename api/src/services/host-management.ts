@@ -60,6 +60,7 @@ import { ModelDefaultsService } from './model-defaults.js';
 import { readFleetEngineState } from './engine-switch.js';
 import { fleetEngineConflictError, type FleetEngineState } from './host-engine-policy.js';
 import { sha256Hex } from '../security/hash.js';
+import { supersedeAgentGrants } from './insecure-agent-grants.js';
 
 // ────────────────────────────────────────────────────────────────────────────
 // Constants
@@ -320,6 +321,7 @@ export class HostManagementService {
         const stored = clampInsecureMinutes(req.duration_minutes ?? kept ?? DEFAULT_INSECURE_WINDOW_MINUTES, DEFAULT_INSECURE_WINDOW_MINUTES);
         const until = new Date(Date.now() + provision * 60_000);
         Object.assign(patch, { insecureEnabledUntil: until, insecureSessionRenewalBlocked: 0, insecureGraceUntil: computeGraceUntil(until, stored, clampInsecureMinutes(this.env.INSECURE_GRACE_MINUTES, 60)), insecureWindowMinutes: stored });
+        if (previous) supersedeAgentGrants(ctx, previous.id, now);
       }
       const finish = () => {
         const host = ctx.draft.table('hosts').get(hostId)!;

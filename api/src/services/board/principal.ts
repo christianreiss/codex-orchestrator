@@ -30,7 +30,8 @@ import { BoardError, fieldError } from './errors.js';
  * `read`: nothing that writes (`projects.read`).
  */
 export type BoardRole = 'manage' | 'agent' | 'participate' | 'read';
-export type BoardChannel = 'mcp' | 'console' | 'chatty' | 'import' | 'system';
+/** How the actor reached the board; `portal` is an operator answering in an agent conversation. */
+export type BoardChannel = 'mcp' | 'console' | 'chatty' | 'portal' | 'import' | 'system';
 export type BoardPrincipalKind = 'agent' | 'admin' | 'system' | 'host';
 
 export interface BoardBinding {
@@ -89,8 +90,8 @@ export interface AdminIdentity {
   readonly accessLevel: string;
 }
 
-/** A console user, or Chatty acting for them after a confirmed change card. */
-export function boardActorFromAdmin(user: AdminIdentity, channel: 'console' | 'chatty' = 'console'): BoardActor {
+/** A console user, Chatty acting for them after a confirmed change card, or their answer in the agent portal. */
+export function boardActorFromAdmin(user: AdminIdentity, channel: 'console' | 'chatty' | 'portal' = 'console'): BoardActor {
   return Object.freeze({
     principalId: adminPrincipal(user.id),
     kind: 'admin',

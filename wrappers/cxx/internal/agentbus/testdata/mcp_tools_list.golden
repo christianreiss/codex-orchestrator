@@ -51,7 +51,7 @@
     "name": "account_switch"
    },
    {
-    "description": "Open an insecure host access window from an authenticated agent on an active secure host. Defaults to the target host window duration; this is audited and does not start work.",
+    "description": "Grant an insecure host an access window, from an agent on an active secure host without a secret scope. The deadline becomes the later of the current one and now + duration_minutes (default: the host's stored duration), so repeats never stack past 480 minutes. The host's stored duration is not changed; while the window is open, host traffic still slides it by that stored duration. 0 grants nothing and returns the current deadline. One grant per agent and host: repeating extends it under the same grant_id. Audited with reason; does not start work. End it early with host_insecure_revoke.",
     "inputSchema": {
      "additionalProperties": false,
      "properties": {
@@ -63,14 +63,38 @@
       "host_id": {
        "minimum": 1,
        "type": "integer"
+      },
+      "reason": {
+       "description": "Why the host needs access; audited",
+       "maxLength": 500,
+       "minLength": 1,
+       "type": "string"
       }
      },
      "required": [
-      "host_id"
+      "host_id",
+      "reason"
      ],
      "type": "object"
     },
     "name": "host_insecure_enable"
+   },
+   {
+    "description": "Revoke your own host_insecure_enable grant. The window falls back to what stood before your grant or to another agent's live grant, whichever is later, and closes when neither is left; a window open before your grant stays open, and an operator approval made after it stays. Idempotent; another agent's grant_id is not found.",
+    "inputSchema": {
+     "additionalProperties": false,
+     "properties": {
+      "grant_id": {
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     "required": [
+      "grant_id"
+     ],
+     "type": "object"
+    },
+    "name": "host_insecure_revoke"
    },
    {
     "description": "Start a helper on an enabled remote host. Keep client_message_id for retries. Returns operation_id and session_id; use agent_spawn_status, then existing messaging with its address.",
@@ -4404,7 +4428,7 @@
     "name": "account_switch"
    },
    {
-    "description": "Open an insecure host access window from an authenticated agent on an active secure host. Defaults to the target host window duration; this is audited and does not start work.",
+    "description": "Grant an insecure host an access window, from an agent on an active secure host without a secret scope. The deadline becomes the later of the current one and now + duration_minutes (default: the host's stored duration), so repeats never stack past 480 minutes. The host's stored duration is not changed; while the window is open, host traffic still slides it by that stored duration. 0 grants nothing and returns the current deadline. One grant per agent and host: repeating extends it under the same grant_id. Audited with reason; does not start work. End it early with host_insecure_revoke.",
     "inputSchema": {
      "additionalProperties": false,
      "properties": {
@@ -4416,14 +4440,38 @@
       "host_id": {
        "minimum": 1,
        "type": "integer"
+      },
+      "reason": {
+       "description": "Why the host needs access; audited",
+       "maxLength": 500,
+       "minLength": 1,
+       "type": "string"
       }
      },
      "required": [
-      "host_id"
+      "host_id",
+      "reason"
      ],
      "type": "object"
     },
     "name": "host_insecure_enable"
+   },
+   {
+    "description": "Revoke your own host_insecure_enable grant. The window falls back to what stood before your grant or to another agent's live grant, whichever is later, and closes when neither is left; a window open before your grant stays open, and an operator approval made after it stays. Idempotent; another agent's grant_id is not found.",
+    "inputSchema": {
+     "additionalProperties": false,
+     "properties": {
+      "grant_id": {
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     "required": [
+      "grant_id"
+     ],
+     "type": "object"
+    },
+    "name": "host_insecure_revoke"
    },
    {
     "description": "Start a helper on an enabled remote host. Keep client_message_id for retries. Returns operation_id and session_id; use agent_spawn_status, then existing messaging with its address.",
@@ -8720,7 +8768,7 @@
     "name": "quota_get"
    },
    {
-    "description": "Open an insecure host access window from an authenticated agent on an active secure host. Defaults to the target host window duration; this is audited and does not start work.",
+    "description": "Grant an insecure host an access window, from an agent on an active secure host without a secret scope. The deadline becomes the later of the current one and now + duration_minutes (default: the host's stored duration), so repeats never stack past 480 minutes. The host's stored duration is not changed; while the window is open, host traffic still slides it by that stored duration. 0 grants nothing and returns the current deadline. One grant per agent and host: repeating extends it under the same grant_id. Audited with reason; does not start work. End it early with host_insecure_revoke.",
     "inputSchema": {
      "additionalProperties": false,
      "properties": {
@@ -8732,14 +8780,38 @@
       "host_id": {
        "minimum": 1,
        "type": "integer"
+      },
+      "reason": {
+       "description": "Why the host needs access; audited",
+       "maxLength": 500,
+       "minLength": 1,
+       "type": "string"
       }
      },
      "required": [
-      "host_id"
+      "host_id",
+      "reason"
      ],
      "type": "object"
     },
     "name": "host_insecure_enable"
+   },
+   {
+    "description": "Revoke your own host_insecure_enable grant. The window falls back to what stood before your grant or to another agent's live grant, whichever is later, and closes when neither is left; a window open before your grant stays open, and an operator approval made after it stays. Idempotent; another agent's grant_id is not found.",
+    "inputSchema": {
+     "additionalProperties": false,
+     "properties": {
+      "grant_id": {
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     "required": [
+      "grant_id"
+     ],
+     "type": "object"
+    },
+    "name": "host_insecure_revoke"
    },
    {
     "description": "Start a helper on an enabled remote host. Keep client_message_id for retries. Returns operation_id and session_id; use agent_spawn_status, then existing messaging with its address.",

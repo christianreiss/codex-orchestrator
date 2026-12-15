@@ -1585,18 +1585,44 @@ allowed outside the window; new starts, offers, acceptance and resume require
 an open window. Provider credential distribution retains its existing gate.
 
 WebUI uses the existing host-window activation. Authenticated agents on any
-active secure host may use `host_insecure_enable(host_id, duration_minutes?)`
-through cxx-agent, for Codex, Claude, Grok and Kimi alike. Duration defaults to the
-target's stored value and is bounded to 0–480 minutes. Source host, agent,
-session, target and duration are audited. Insecure callers cannot activate.
+active secure host without a secret scope may grant a window with
+`host_insecure_enable(host_id, reason, duration_minutes?)` through cxx-agent, for
+Codex, Claude, Grok and Kimi alike, and end their own grant early with
+`host_insecure_revoke(grant_id)`. Insecure and scoped callers cannot grant, and a
+server-internal host is never a target.
 
-A fresh daemon heartbeat renews an already-open window to at least now plus
-the stored host duration only for accepted, reported active execution or a
-retained native conversation within its idle/question timeout. Queue entries,
-unknown transcripts, stale generations and an idle daemon do not renew it.
-Heartbeat renewal does not reset session activity or its timeout. Once the
-last session ends, the remaining window expires normally. Manual Disable
-fences renewal until an explicit enable/approval; accepted work may finish.
+- **Deadline:** the later of the current deadline and now + duration, so
+  repeated calls never stack past 480 minutes and a grant never shortens a
+  window. Duration defaults to the target's stored value, bounded to 0–480.
+- **Stored duration:** a grant never changes the host's stored
+  `insecure_window_minutes`. While the window is open, the host's own traffic
+  still slides it by that stored value, as for any open window.
+- **Zero:** grants nothing and writes nothing (not even the Disable fence);
+  it returns the current deadline with `grant_id: null`.
+- **One grant per agent and host:** repeating extends it under the same
+  `grant_id`.
+- **Revoke:** the window falls back to the later of what stood before the
+  first agent grant on the open window and the other agents' live grants, and
+  closes (restoring a Disable fence) when neither is left. A window that was
+  already open before the grant keeps at least now + its stored duration, the
+  slide host traffic would have given it, so a revoke is never a Disable.
+  Any operator act on
+  the window after the grant (approval, enable, extend, domain allow, fleet
+  window, re-registration) supersedes it: revoking then leaves the window
+  alone. Only the granting agent may revoke; another agent's `grant_id` is
+  404 `insecure_grant_not_found`. Idempotent.
+- **Audit:** source host, agent, session, target, duration, reason, grant id
+  and the deadlines before and after (`admin.host.insecure_enable`,
+  `admin.host.insecure_revoke`).
+
+A daemon heartbeat never renews an open window. What slides an open window
+is the host's own traffic, admitted through the insecure-window check, which
+moves it to at least now plus the stored host duration. Work the daemon
+accepted while the window was open may finish after it closes, and a
+retained native conversation keeps its idle/question timeout, but neither
+starts a new turn once the window is closed (`daemon_insecure_window_closed`).
+Manual Disable stops the sliding until an explicit enable/approval; accepted
+work may finish.
 Natural fleet-window expiry preserves a later renewed host grant; explicit
 fleet closure removes it. No automatic provider session or credential sync is
 kept alive merely because the daemon is online.

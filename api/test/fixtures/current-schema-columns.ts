@@ -354,5 +354,21 @@ export function currentSchemaColumns(): Map<string, Set<string>> {
   if (eventColumns.join() !== 'actor_id,card_id,card_revision')
     throw new Error('Migration 0201 board event column inventory changed; cannot project the bootstrap schema');
   for (const column of eventColumns) tables.get('coord_project_events')!.add(column);
+  // Migration 0210 creates the plan tables (card #2).
+  const plansSql = readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0210_plans.sql'), 'utf8');
+  const planTables = splitSqlStatements(plansSql).flatMap((statement) => {
+    const name = /^CREATE TABLE IF NOT EXISTS `([a-z_]+)`/i.exec(statement)?.[1];
+    if (!name) return [];
+    tables.set(name, new Set([...statement.matchAll(/^\s*`([^`]+)`\s+[a-z]/gm)].map((column) => column[1]!)));
+    return [name];
+  });
+  if (planTables.join() !== 'plans,plan_steps,plan_handoffs,plan_complaints,plan_decisions,plan_ledger_entries,plan_checks,plan_journal,plan_revisions')
+    throw new Error('Migration 0210 plan table inventory changed; cannot project the bootstrap schema');
+  // Migration 0227 creates insecure_agent_grants.
+  const grants = readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0227_insecure_agent_grants.sql'), 'utf8');
+  const grantColumns = [...grants.matchAll(/^\s+([a-z_]+)\s+(?:char|varchar|tinyint|int|bigint)\b/gim)].map((m) => m[1]!);
+  if (!/CREATE TABLE IF NOT EXISTS insecure_agent_grants/.test(grants) || grantColumns.length !== 15)
+    throw new Error('Migration 0227 insecure agent grants inventory changed; cannot project the bootstrap schema');
+  tables.set('insecure_agent_grants', new Set(grantColumns));
   return tables;
 }

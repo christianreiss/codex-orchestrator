@@ -1,6 +1,8 @@
 
 import { type AgentBusConference, type AgentBusMessage } from '../../db/schema.js';
 import type { OwnerStateSnapshot } from '../../control-plane/state/store.js';
+import type { OwnerMutationContext } from '../../control-plane/state/runtime.js';
+import { stageUpdate } from '../../control-plane/state/rows.js';
 import { ConflictError } from '../../http/errors.js';
 import { isoOffsetSeconds } from '../../util/timestamp.js';
 import {
@@ -90,4 +92,65 @@ export function ownedConferenceAdmissionOpen(snapshot: OwnerStateSnapshot, messa
     const conference = snapshot.table('agentBusConferences').get(member.conferenceId);
     return !conference || Date.parse(conference.deadlineAt) > Date.parse(now);
   });
+}
+
+/**
+ * Member states of an invitation that has not been joined. `declined`: the
+ * invitee's relay ran the INVITE turn and answered without joining (a headless
+ * turn is over once it answers). `unavailable`: the INVITE can no longer reach
+ * the invitee (dead or ambiguous delivery). Both keep the seat like `invited`:
+ * the invitee may still join by `conference_id`, and the chair may invite again.
+ */
+export const CONFERENCE_UNJOINED_STATES: readonly string[] = ['invited', 'declined', 'unavailable'];
+
+/**
+ * End a pending invitation when its INVITE settles without a join, so the
+ * roster does not show `invited` forever (feedback 97b96eda). `answeredByRelay`
+ * is a relay's final reply or completed receipt for the INVITE; a dead or
+ * ambiguous INVITE makes the member unavailable whoever reported it. An
+ * attached receiver's reply or receipt changes nothing: it may still join.
+ */
+export function stageConferenceInviteOutcome(
+  ctx: OwnerMutationContext,
+  message: Pick<AgentBusMessage, 'id' | 'status' | 'conversationId' | 'senderAddressId' | 'targetAddressId'>,
+  now: string,
+  answeredByRelay: boolean,
+): void {
+  const state = ['dead', 'ambiguous'].includes(message.status)
+    ? 'unavailable'
+    : answeredByRelay
+      ? 'declined'
+      : null;
+  if (!state) return;
+  const member = ctx.draft
+    .table('agentBusConferenceMembers')
+    .by('conversationId', message.conversationId)
+    .find((m) => m.state === 'invited' && m.addressId === message.targetAddressId);
+  const room = member && ctx.draft.table('agentBusConferences').get(member.conferenceId);
+  if (!member || !room || message.senderAddressId !== room.ownerAddressId) return;
+  // An invited member is sent nothing but its INVITE, so the chair's newest
+  // message in this conversation is the INVITE; an older one predates it.
+  const newest = ctx.draft
+    .table('agentBusMessages')
+    .by('conversationId', message.conversationId)
+    .filter((m) => m.senderAddressId === room.ownerAddressId && m.targetAddressId === member.addressId)
+    .sort((a, b) => b.sequence - a.sequence)[0];
+  if (newest?.id !== message.id) return;
+  stageUpdate(ctx, 'agentBusConferenceMembers', member.id, { state, updatedAt: now });
+}
+
+/** The INVITE whose outcome a `declined` or `unavailable` member reports, for the roster. */
+export function conferenceInviteOutcome(
+  snapshot: OwnerStateSnapshot,
+  member: { state: string; conversationId: string | null; addressId: string; conferenceId: string },
+): Record<string, unknown> | null {
+  if ((member.state !== 'declined' && member.state !== 'unavailable') || !member.conversationId) return null;
+  const room = snapshot.table('agentBusConferences').get(member.conferenceId);
+  const invite = snapshot.messages
+    .by('conversationId', member.conversationId)
+    .filter((m) => m.senderAddressId === room?.ownerAddressId && m.targetAddressId === member.addressId)
+    .sort((a, b) => b.sequence - a.sequence)[0];
+  return invite
+    ? { message_id: invite.id, status: invite.status, error_code: invite.lastErrorCode ?? null }
+    : null;
 }

@@ -34,9 +34,10 @@ The server records and fences work; the agents execute it within their existing 
    remain pending for clarification. Take preparation coordination with
    agent_workflow_run_control action coordinator_acquire if no coordinator exists.
    Do not start tasks or perform their external changes before explicit confirmation.
-3. After resume/compaction call agent_self, then agent_workflow_run_current. Reconcile
-   open invitations, membership bindings, coordination and task claims before writes.
-   Several open runs are possible: every write explicitly names run_id.
+3. After resume/compaction call agent_self (read its plan, if any, or call plan_next),
+   then agent_workflow_run_current. Reconcile open invitations, membership bindings,
+   coordination and task claims before writes. Several open runs are possible: every
+   write explicitly names run_id.
 4. Keep a stable client_request_id for retries of the same mutation. If its response was
    lost, retry the identical body and UUID before deciding whether the action occurred.
    A different body needs a new UUID. A stale binding is resolved explicitly, never by

@@ -959,7 +959,7 @@ Suspending an engine keeps everything; *destroy* removes it from every host.
 - `POST /admin/engines/{engine}/destroy` (`settings.manage`) `{confirm: "<engine>"}` requires the engine to be suspended. One transaction writes the `versions` row `<engine>_engine_destroy` (`{request_id, requested_at, requested_by}`), inserts one `engine_destroy_hosts` row (`pending`) per targeted host, bumps every host's `config_version` and audits `admin.engine.destroy`. Idempotent: an open request is returned with `already_open`, and hosts targeted since are added. An engine that is not suspended is refused with `409 engine_not_suspended`. `GET` returns `{engine, request, counts, hosts:[{host_id,fqdn,status,residue,reported_at}]}`; `POST .../destroy/purge` takes `{force?}` and drops the engine's stored credentials, accounts and host assignments, refused with `409 engine_destroy_incomplete` while hosts are unfinished unless `force` is set.
 - The signed wrapper config carries `host.destroy_engines: [{engine, request_id}]` for hosts that have a progress row **or are targeted without one** (a host that came back later with an old install). Progress lists such a host as `pending`, purge counts it as unfinished, and its first `POST /host/engine-destroy/report` creates its row; a report from a host the request does not target is ignored (`recorded:false`). Wrappers that predate the field self-update on their next cron tick (fleet `auto_update_enabled`) and then apply it.
 - The internal advisor host is re-created at boot with every engine except those with an open destroy request, so purge stays effective across restarts.
-- The cxx cron coordinator (`internal/cron/destroy.go`) runs `internal/enginedestroy` once per request id: native shim, alias, signed config, `~/.cxx/engines/<engine>`, npm-global install, the engine's home (`~/.grok` + `~/.cgx`; `~/.claude` + `~/.clx` + managed `mcpServers` in `~/.claude.json`; `$CODEX_HOME`/`~/.codex`), recognized idle temp runtime dirs and shell alias lines.
+- The cxx cron coordinator (`internal/cron/destroy.go`) runs `internal/enginedestroy` once per request id: native shim, alias, signed config, `~/.cxx/engines/<engine>`, npm-global install, the engine's home (`~/.grok` + `~/.cgx`; `~/.claude` + `~/.clx` + managed `mcpServers` in `~/.claude.json`; `$CODEX_HOME`/`~/.codex`), recognized idle temp runtime dirs and shell alias lines (the `alias <native>='<wrapper>'` line and its `# Added by <wrapper>` comment in `~/.bashrc` and `~/.zshrc`, for every engine since routine 3; routines 1–2 stripped only Grok's and Kimi's).
   - Destruction refuses the user home and every ancestor (also through intermediate symlinks); custom native homes in dedicated directories remain supported.
   - Shared-temp Grok cleanup requires a private directory owned by the current UID, its regular lifetime marker, an exclusive lease and an idle process fence.
   - Unrecognized or foreign directories are preserved, and active owned directories are reported as residue for retry. User-authored `mcpServers` and other engines are untouched.
@@ -2909,6 +2909,11 @@ metadata; omitted metadata preserves the existing value. Old sessions remain val
 
 - `POST /host/agent-sessions/{id}/agent-messaging/list` — discover eligible
   peer addresses, excluding the caller, optionally filtered by engine or host.
+  The `name` filter is a case-insensitive substring of the current launch name,
+  alias or address and also of the address's earlier launch names (its name
+  lease history), so an agent renamed since is still found by the name the
+  caller last saw; such a row adds `matched_previous_name`. Earlier names are
+  never resolved to an address; see `agent_translate`.
   Optional `scope` is `fleet` (default), `directory`, `checkout` or `project`, always relative
   to the authenticated caller. Directory matches canonical cwd on the same host.
   Checkout matches the same canonical `git_root` on the same
@@ -3079,7 +3084,8 @@ metadata; omitted metadata preserves the existing value. Old sessions remain val
   attempt burned) and, unlike `deliveries/claim`, it does **not** require
   receive-capability — an agent that has never called `agent_listen` is exactly
   who needs it. Carries sender identity, `kind`, `delivery_class` and `expires_at`, never
-  message bodies. Pending, due operator Portal commands also appear for every engine
+  message bodies. For a wrapper with `plan_notice_version: 1` it also carries the
+  session's `plan_brief` and `plan_brief_digest` (see *Confirmed launch identity*). Pending, due operator Portal commands also appear for every engine
   as `{source:"portal", message_id, kind:"portal", from, expires_at:null}`.
   `from` identifies the active administrator (`address: "admin:<id>", alias,
   engine: "operator", fqdn:null`). Portal commands have no per-message expiry.
@@ -3119,7 +3125,8 @@ metadata; omitted metadata preserves the existing value. Old sessions remain val
   `joined: false`, `role: "owner"` and the PIN as before.
 - `POST /host/agent-sessions/{id}/agent-messaging/conf/list` — body `{}`. The
   caller's live rooms (not adjourned, before deadline) where it has a member row
-  that has not left: chair, `invited`, `seated` or `dispatched`. Per room:
+  that has not left: chair, `invited`, `declined`, `unavailable`, `seated` or
+  `dispatched`. Per room:
   `conference_id`, `topic`, `purpose`, `status`, `deadline_at`, `created_at`,
   `max_members`, `member_count`, `chair` (address/name/alias/engine/fqdn), the
   caller's `role` and `state`, `messages_used`, `messages_budget`. At most 50,
@@ -3141,7 +3148,18 @@ metadata; omitted metadata preserves the existing value. Old sessions remain val
   `pin` or `conference_id`. The PIN is **multi-use** and is never consumed by a
   join; `conference_id` admits only an already-invited
   member. Invitations reserve capacity as `state: invited`, `joined_at: null`;
-  they receive no broadcast or task until they call join. Joining sets the
+  they receive no broadcast or task until they call join. An invitation that
+  settles without a join does not stay `invited`: when the invitee's relay
+  answers the `INVITE` (a final reply or a completed receipt) the member becomes
+  `declined`, because a headless turn is over once it answers (for example a
+  run that could not get approval for the join tool); when the `INVITE` goes
+  `dead` or `ambiguous`, on any channel, it becomes `unavailable`. An attached
+  receiver's reply or receipt changes nothing, since it may still join. Both
+  states keep the seat and `joined_at: null`, cannot speak or be dispatched,
+  may still join by `conference_id`, and may be invited again, which sends a new
+  `INVITE` and returns the member to `invited`. Their roster and join/open
+  roster rows add `invite: {message_id, status, error_code}` for the `INVITE`;
+  the invitee's answer, if any, is the reply to that message. Joining sets the
   actual `joined_at`, changes state to `seated`, and queues `HELLO` to the chair.
   Both join forms require the chair's current derived presence to be `listening`.
   Otherwise they return `409 agent_messaging_conference_chair_not_listening`
@@ -4362,7 +4380,8 @@ binding file and ignores every answer below it).
   two accounts do not order each other.
 - Each agent session that followed gets one server notice (`ACCOUNT/1 switched: …`, idempotent per
   scope and binding generation) naming the new and the previous account with their 5h and weekly
-  usage, the reason, and that work continues. When the new account is drained on purpose and below its
+  usage, the reason, and that work continues. A session holding an open plan role gets its current
+  `PLAN/1` brief appended while `plans_enabled` is on (card #2). When the new account is drained on purpose and below its
   target, the notice says so ("is being drained to N% weekly usage on purpose, so its high usage is
   expected"), so a high weekly figure is no false alarm. A commit with `switch_mode: "restart"` says the wrapper
   restarted the backend; for Kimi the server says "switched in place" instead when the previous and the
@@ -5693,7 +5712,7 @@ Create fields: `name`, stable `target=agent:<uuid>`, `prompt` (max 30000 UTF-8 b
 
 A persistent schedule needs the target address's recorded native session (`last_upstream_session_id` with `continuity: native`); without one, create or switch is refused with 422 `validation_failed` and a message saying so. An agent started with `agent_spawn` records it only when its first turn ends (its operation result then carries `upstream_session_id` in `agent_spawn_status`); the server does not learn it earlier, so create the persistent schedule after that.
 
-Each run snapshots `persistent`, `progress_timeout_seconds`, `max_recovery_attempts` and the prompt when it is minted. A PATCH of an enabled schedule that changes any of them replaces every pending run nothing executes yet (`waiting`, `queued`, `recovering` or `capacity_wait`, with no leased, accepted or reboot-held delivery): the run is `canceled` with `last_error: replaced_by_update`, its queued delivery is canceled, and `next_due_at` becomes the update time if it was later, so the next tick mints the replacement under the new policy at once. An explicit update thereby also starts a new recovery counter, as re-enabling does. Leased and accepted work keeps its snapshot. Runs are single-flight: while one is pending no new run is minted and `next_due_at` may lie in the past; that marks the one coalesced follow-up still owed, not a stalled schedule.
+Each run snapshots `persistent`, `progress_timeout_seconds`, `max_recovery_attempts` and the prompt when it is minted. When the wake is staged and the target address holds an open plan role while `plans_enabled` is on, the delivered message is that prompt plus a blank line and the address's current `PLAN/1` brief, rendered at staging (card #2 D10); the stored prompt is never changed. Watchdog, quota-switch and auth-switch continuations are wakes and carry it the same way. A PATCH of an enabled schedule that changes any of them replaces every pending run nothing executes yet (`waiting`, `queued`, `recovering` or `capacity_wait`, with no leased, accepted or reboot-held delivery): the run is `canceled` with `last_error: replaced_by_update`, its queued delivery is canceled, and `next_due_at` becomes the update time if it was later, so the next tick mints the replacement under the new policy at once. An explicit update thereby also starts a new recovery counter, as re-enabling does. Leased and accepted work keeps its snapshot. Runs are single-flight: while one is pending no new run is minted and `next_due_at` may lie in the past; that marks the one coalesced follow-up still owed, not a stalled schedule.
 
 Ordinary schedules await a live receiver; their messages can never be claimed by a headless relay. Explicit persistent schedules use the per-user cxx-agent worker and exact native-session resume adapters for all four engines; they exist only for agents on persistent hosts, and creating or enabling (`enabled` and `persistent`) a schedule whose target agent's host is not persistent is refused with 403 `schedule_host_not_persistent` ([host runtime policy](host-runtime-policy.md)). No transcript means blocked, never a fresh-session fallback. A wake has no queue TTL (its delivery's `expires_at` is 9999-12-31): for an ended agent without a running host worker it stays queued until it is claimed or its run is canceled (pause, delete, a policy update, or the agent-gone sweep below). A wake for an ordinary daemon helper that is `closed` (an operator stop or the idle timeout) is never claimed, so its run is `blocked` with `last_error: daemon_session_closed` instead, and a wake still queued when the helper closes is canceled with it; the next due time tries again ([Standing agents](#standing-agents)). No host power-on is performed. Every interval wakes healthy idle sessions too; one unfinished execution per schedule coalesces downtime and busy intervals into one follow-up. Bus FIFO, process writer locks and binding/lease generations prevent concurrent native writers.
 
@@ -5953,7 +5972,13 @@ Message/request recipients and conference invitation recipients accept names
 directly. Accepted messages and invitations persist the resolved UUID and
 historical names, including receipt retries after reuse. An expired unassigned
 name returns `agent_name_not_found`; UUID lookup still returns its latest
-historical assignment. Manual aliases cannot claim pool names; pre-existing
+historical assignment. A name always resolves to its current holder, never to
+an agent that carried it earlier, because names are reused. When a name lookup
+fails, the 404 message and `former_holders` (`[{name, uuid, address}]`, newest
+first, at most five, only reachable agents outside internal hosts) say which
+agents held that name before and what they are called now, so the caller can
+pick a UUID deliberately. Sends and invitations that name a recipient return the
+same hint and still deliver nothing. Manual aliases cannot claim pool names; pre-existing
 alias collisions keep the affected name out of allocation.
 
 External clients (see [external-clients.md](external-clients.md) → Name
@@ -6015,6 +6040,12 @@ The response contains `identity_version: 1`, `name`, `uuid`, `address`,
 `session_id`, nullable `native_session_id`, `engine`, `binding_generation`,
 `previous_names` for this address and nullable `task_title` for the current binding.
 MCP exposes the same read-only lookup as `agent_self` without arguments.
+It also carries `plan`: the address's active plan role with its `PLAN/1` brief, or
+null (card #2). A session whose wrapper announced `plan_notice_version: 1` also
+gets `plan_brief_digest` (the digest of `plan.brief` without its `Last:` line),
+while `plans_enabled` is on; the mailbox peek below then carries `plan_brief` and
+`plan_brief_digest` too (null without an open plan role). The wrapper re-injects
+the brief once per digest (`docs/engine-parity.md` → *Plan re-injection*).
 The shared wrapper command `cxx agent self` reads this endpoint through the
 managed session broker and prints the JSON identity for local tooling.
 The local Codex MCP adapter adds nullable `session_model`
@@ -6678,23 +6709,50 @@ allowed outside the window; new starts, offers, acceptance and resume require
 an open window. Provider credential distribution retains its existing gate.
 
 WebUI uses the existing host-window activation. Authenticated agents on any
-active secure host may use `host_insecure_enable(host_id, duration_minutes?)`
-through cxx-agent, for Codex, Claude, Grok and Kimi alike. Duration defaults to the
-target's stored value and is bounded to 0–480 minutes. Source host, agent,
-session, target and duration are audited. Insecure callers cannot activate.
+active secure host without a secret scope may grant a window with
+`host_insecure_enable(host_id, reason, duration_minutes?)` through cxx-agent, for
+Codex, Claude, Grok and Kimi alike, and end their own grant early with
+`host_insecure_revoke(grant_id)`. Insecure and scoped callers cannot grant, and a
+server-internal host is never a target.
 
-A fresh daemon heartbeat renews an already-open window to at least now plus
-the stored host duration only for accepted, reported active execution or a
-retained native conversation within its idle/question timeout. Queue entries,
-unknown transcripts, stale generations and an idle daemon do not renew it.
-Heartbeat renewal does not reset session activity or its timeout. Once the
-last session ends, the remaining window expires normally. Manual Disable
-fences renewal until an explicit enable/approval; accepted work may finish.
+- **Deadline:** the later of the current deadline and now + duration, so
+  repeated calls never stack past 480 minutes and a grant never shortens a
+  window. Duration defaults to the target's stored value, bounded to 0–480.
+- **Stored duration:** a grant never changes the host's stored
+  `insecure_window_minutes`. While the window is open, the host's own traffic
+  still slides it by that stored value, as for any open window.
+- **Zero:** grants nothing and writes nothing (not even the Disable fence);
+  it returns the current deadline with `grant_id: null`.
+- **One grant per agent and host:** repeating extends it under the same
+  `grant_id`.
+- **Revoke:** the window falls back to the later of what stood before the
+  first agent grant on the open window and the other agents' live grants, and
+  closes (restoring a Disable fence) when neither is left. A window that was
+  already open before the grant keeps at least now + its stored duration, the
+  slide host traffic would have given it, so a revoke is never a Disable.
+  Any operator act on
+  the window after the grant (approval, enable, extend, domain allow, fleet
+  window, re-registration) supersedes it: revoking then leaves the window
+  alone. Only the granting agent may revoke; another agent's `grant_id` is
+  404 `insecure_grant_not_found`. Idempotent.
+- **Audit:** source host, agent, session, target, duration, reason, grant id
+  and the deadlines before and after (`admin.host.insecure_enable`,
+  `admin.host.insecure_revoke`).
+
+A daemon heartbeat never renews an open window. What slides an open window
+is the host's own traffic, admitted through the insecure-window check, which
+moves it to at least now plus the stored host duration. Work the daemon
+accepted while the window was open may finish after it closes, and a
+retained native conversation keeps its idle/question timeout, but neither
+starts a new turn once the window is closed (`daemon_insecure_window_closed`).
+Manual Disable stops the sliding until an explicit enable/approval; accepted
+work may finish.
 Natural fleet-window expiry preserves a later renewed host grant; explicit
 fleet closure removes it. No automatic provider session or credential sync is
 kept alive merely because the daemon is online.
 
-- `POST /host/agent-sessions/:sessionId/agent-messaging/insecure-enable`: bridge-authenticated secure-source activation; body `{host_id, duration_minutes?}`, result `{host_id, enabled_until, window_minutes}`. The owner commits the grant and audit together, rechecking the exact bridge credential, session binding, active secure caller and active target inside the serialized command. New work errors use `daemon_insecure_window_closed`.
+- `POST /host/agent-sessions/:sessionId/agent-messaging/insecure-enable`: bridge-authenticated secure-source grant; body `{host_id, duration_minutes?, reason?}` (`reason` 1–500 characters, optional on the wire for older cxx; the tool requires it), result `{host_id, grant_id, granted_minutes, enabled_until, previous_until, window_minutes}` where `window_minutes` is the host's stored sliding duration, which the grant leaves unchanged (before 2026-12-15 it echoed the granted minutes, which were also stored). The owner commits the grant row (`insecure_agent_grants`), host window and audit together, rechecking the exact bridge credential, session binding, active secure caller without a secret scope (403 `insecure_grant_outside_scope`) and active non-internal target inside the serialized command. New work errors use `daemon_insecure_window_closed`.
+- `POST /host/agent-sessions/:sessionId/agent-messaging/insecure-revoke`: body `{grant_id}`, result `{grant_id, host_id, revoked: true, window_changed, enabled_until}`. Only the granting agent address; any other id is 404 `insecure_grant_not_found`. Rechecks the caller's bridge inside the serialized command; revoking only narrows access, so it needs no secure caller.
 
 ## Local session housekeeping
 

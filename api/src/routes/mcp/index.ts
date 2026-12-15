@@ -54,6 +54,7 @@ import { SettingsService } from '../../services/settings.js';
 import { FeedbackService } from '../../services/feedback.js';
 import { ProjectBoardService } from '../../services/project-board.js';
 import { createWorkflowsService } from '../agent-messaging/workflows.js';
+import { PlansService } from '../../services/plans.js';
 import { ENGINE_CLAUDE } from '../../util/engine.js';
 import { assertHostEngineEnabled } from '../../services/host-engine-policy.js';
 import { readFleetEngineState } from '../../services/engine-switch.js';
@@ -154,6 +155,13 @@ export async function registerMcpRoutes(app: FastifyInstance, ctx: RouteContext)
     workflows,
     slopJobs: slopJobsService(ctx),
     changelog: new ProjectChangelogService(ctx.db),
+    plans: new PlansService({
+      db: ctx.db,
+      keyring: ctx.keyring,
+      publicBaseUrl: ctx.env.PUBLIC_BASE_URL,
+      // Plan event notices (card #2 §4.4) ride the bus as server notices.
+      notify: (addressIds, content, noticeId) => taskMessaging.noticeAddresses(addressIds, content, noticeId),
+    }),
   }, { enforceSchema: ctx.env.MCP_SCHEMA_ENFORCE, log: app.log });
   const server = new McpServer(tools, resources);
 

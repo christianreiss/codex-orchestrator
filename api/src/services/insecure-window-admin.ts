@@ -2,14 +2,16 @@ import type { OwnerStateSnapshot } from '../control-plane/state/store.js';
 import {persistAuditLog} from './audit-log.js';
 import { admissionInterestAt, pendingWithInterest } from '../control-plane/state/admission-interest.js';
 import { mutateOwnerState, ownerRuntimeFor, type OwnerMutationContext } from '../control-plane/state/runtime.js';
-import { stageUpdate } from '../control-plane/state/rows.js';
+import { stageDelete, stageUpdate } from '../control-plane/state/rows.js';
 import { adminAudit } from '../control-plane/state/admin.js';
 import type { ManagedHost as Host } from '../control-plane/state/host-registration.js';
 import type { Json } from '../control-plane/commands.js';
 import { eq } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import type { Env } from '../env.js';
-import { insecureDomainAllows, versions } from '../db/schema.js';
+import { insecureAgentGrants, insecureDomainAllows, versions } from '../db/schema.js';
+import { supersedeAgentGrants } from './insecure-agent-grants.js';
+import { randomUUID } from 'node:crypto';
 import { isoOffsetSeconds, nowIso } from '../util/timestamp.js';
 import { wsPublisher } from '../ws/publisher.js';
 import { NotFoundError, ValidationError, ConflictError } from '../http/errors.js';
@@ -98,6 +100,36 @@ export interface InsecureWindowActor {
   device_id: string;
 }
 
+/** The agent behind `host_insecure_enable` / `host_insecure_revoke`. */
+export interface AgentGrantActor {
+  host_id: number;
+  agent_address: string;
+  address_id: string;
+  session_id: string;
+}
+
+export interface AgentGrantResult {
+  host_id: number;
+  /** Null when the call granted nothing (zero minutes). */
+  grant_id: string | null;
+  granted_minutes: number;
+  /** The host's window deadline after the call. */
+  enabled_until: string | null;
+  /** The host's window deadline before the call. */
+  previous_until: string | null;
+  /** The host's stored sliding duration, which a grant never changes. */
+  window_minutes: number | null;
+}
+
+export interface AgentRevokeResult {
+  grant_id: string;
+  host_id: number;
+  revoked: true;
+  /** False when nothing of the grant was left to take back. */
+  window_changed: boolean;
+  enabled_until: string | null;
+}
+
 export interface ActiveInsecureWindow {
   host_id: number;
   fqdn: string;
@@ -174,8 +206,13 @@ export class InsecureWindowAdminService {
   private ownedGrant(ctx: OwnerMutationContext, host: Host, minutes: number): Date {
     const now = Date.now(); const current = parseDate(host.insecureEnabledUntil)?.getTime() ?? 0;
     const until = new Date(Math.max(current, now) + minutes * 60_000);
-    stageUpdate(ctx, 'hosts', host.id, { insecureEnabledUntil: until, insecureSessionRenewalBlocked: 0, insecureGraceUntil: computeGraceUntil(until, minutes, clampInsecureMinutes(this.env.INSECURE_GRACE_MINUTES, 60)), insecureWindowMinutes: minutes, updatedAt: nowIso() });
+    stageUpdate(ctx, 'hosts', host.id, { insecureEnabledUntil: until, insecureSessionRenewalBlocked: 0, insecureGraceUntil: this.grace(until, minutes), insecureWindowMinutes: minutes, updatedAt: nowIso() });
+    supersedeAgentGrants(ctx, host.id);
     return until;
+  }
+
+  private grace(until: Date, minutes: number): Date | null {
+    return computeGraceUntil(until, minutes, clampInsecureMinutes(this.env.INSECURE_GRACE_MINUTES, 60));
   }
 
   /**
@@ -262,6 +299,7 @@ export class InsecureWindowAdminService {
       for (const host of ctx.draft.table('hosts').all()) {
         if (host.secure === 1) continue;
         stageUpdate(ctx, 'hosts', host.id, { insecureEnabledUntil: until, insecureGraceUntil: null, insecureSessionRenewalBlocked: 0, updatedAt: at });
+        supersedeAgentGrants(ctx, host.id, at);
         publish('host.updated', { id: host.id }); hostsOpened++;
       }
       for (const req of ctx.draft.table('insecureAuthRequests').by('status', 'pending')) {
@@ -333,11 +371,12 @@ export class InsecureWindowAdminService {
   // ────────── enable / disable ──────────
 
   /**
-   * `actor` is either a secure host's agent (audited with `source: 'secure_host'`)
-   * or a paired companion device's administrator (audited like `disable`).
+   * An operator's enable; `actor` is a paired companion device's administrator
+   * (audited like `disable`). Additive, and it stores the duration as the
+   * host's sliding window. Agents use `agentGrant`, which does neither.
    */
-  async enable(hostId: number, durationMinutes: number | null, actor?: { host_id: number; agent_address: string; session_id: string } | InsecureWindowActor, authorize?: (snapshot: OwnerStateSnapshot) => void): Promise<Host> {
-    const actorDetails = actor ? ('admin_user_id' in actor ? { actor } : { source: 'secure_host', actor }) : {};
+  async enable(hostId: number, durationMinutes: number | null, actor?: InsecureWindowActor): Promise<Host> {
+    const actorDetails = actor ? { actor } : {};
     return this.owned('insecure.host.enable', { hostId, durationMinutes, actor }, (ctx, publish) => {
       const host = ctx.draft.table('hosts').get(hostId);
       if (!host) throw new NotFoundError('Host not found');
@@ -349,6 +388,107 @@ export class InsecureWindowAdminService {
       this.ownedLog(ctx, hostId, 'admin.host.insecure_enable', details); adminAudit(ctx, 'insecure.requested', details, nowIso(), hostId);
       publish('insecure.approval.changed', { host_id: hostId, fqdn: host.fqdn, source: 'admin_enable' });
       return ctx.draft.table('hosts').get(hostId)!;
+    });
+  }
+
+  /**
+   * An agent's grant (`host_insecure_enable`). Bounded and leaves no trace on
+   * the host's settings:
+   *
+   * - The deadline becomes `max(current, now + minutes)`: repeating a call never
+   *   stacks past now + 480 minutes, and a grant never shortens a window.
+   * - `insecure_window_minutes`, the sliding duration operators set, is not
+   *   written. Host traffic still slides an open window by that stored value.
+   * - Zero minutes grants nothing and writes nothing, not even the renewal fence.
+   * - One live grant per agent and host: repeating extends it under the same id.
+   *
+   * The row keeps the window as it stood before the chain's first grant, which
+   * is what `agentRevoke` restores. `authorize` rechecks the caller's bridge
+   * inside the serialized command.
+   */
+  async agentGrant(hostId: number, durationMinutes: number | null, reason: string | null, actor: AgentGrantActor, authorize: (snapshot: OwnerStateSnapshot) => void): Promise<AgentGrantResult> {
+    return this.owned('insecure.host.agent_grant', { hostId, durationMinutes, reason, actor }, (ctx, publish) => {
+      const host = ctx.draft.table('hosts').get(hostId);
+      if (!host) throw new NotFoundError('Host not found');
+      if (host.secure === 1) throw new ValidationError('Host is secure; insecure window not applicable');
+      const fallback = host.insecureWindowMinutes ?? DEFAULT_INSECURE_WINDOW_MINUTES;
+      const minutes = clampInsecureMinutes(durationMinutes ?? fallback, fallback);
+      const now = Date.now(); const at = nowIso();
+      const before = parseDate(host.insecureEnabledUntil); const current = before?.getTime() ?? 0;
+      const result: AgentGrantResult = { host_id: hostId, grant_id: null, granted_minutes: minutes, enabled_until: current > now ? before!.toISOString() : null, previous_until: current > now ? before!.toISOString() : null, window_minutes: host.insecureWindowMinutes ?? null };
+      if (minutes === 0) return result;
+      // A closed window ends the old chain: nothing of it is left to restore.
+      const closed = current <= now;
+      if (closed) for (const old of [...ctx.draft.table('insecureAgentGrants').by('hostId', hostId)]) stageDelete(ctx, 'insecureAgentGrants', old.id);
+      const grantedUntil = new Date(now + minutes * 60_000).toISOString();
+      const mine = closed ? undefined : [...ctx.draft.table('insecureAgentGrants').by('hostId', hostId)].find(row => row.grantorAddressId === actor.address_id && !row.revokedAt && !row.supersededAt);
+      let grantId: string;
+      if (mine) {
+        grantId = mine.id;
+        stageUpdate(ctx, 'insecureAgentGrants', mine.id, { grantorSessionId: actor.session_id, reason, grantedMinutes: minutes, grantedUntil: grantedUntil > mine.grantedUntil ? grantedUntil : mine.grantedUntil, updatedAt: at });
+      } else {
+        grantId = randomUUID();
+        const row = { id: grantId, hostId, grantorHostId: actor.host_id, grantorAddressId: actor.address_id, grantorSessionId: actor.session_id, reason, grantedMinutes: minutes, grantedUntil, previousUntil: before?.toISOString() ?? null, previousGraceUntil: parseDate(host.insecureGraceUntil)?.toISOString() ?? null, previousRenewalBlocked: host.insecureSessionRenewalBlocked ? 1 : 0, supersededAt: null, revokedAt: null, createdAt: at, updatedAt: at };
+        ctx.draft.upsert('insecureAgentGrants', row);
+        ctx.write(async tx => { await tx.insert(insecureAgentGrants).values(row); });
+      }
+      const until = new Date(Math.max(current, Date.parse(grantedUntil)));
+      if (until.getTime() !== current || host.insecureSessionRenewalBlocked)
+        stageUpdate(ctx, 'hosts', hostId, { insecureEnabledUntil: until, insecureSessionRenewalBlocked: 0, insecureGraceUntil: this.grace(until, host.insecureWindowMinutes ?? DEFAULT_INSECURE_WINDOW_MINUTES), updatedAt: at });
+      Object.assign(result, { grant_id: grantId, enabled_until: until.toISOString() });
+      const details = { host_id: hostId, fqdn: host.fqdn, grant_id: grantId, reason, granted_minutes: minutes, enabled_until: result.enabled_until, previous_until: result.previous_until, window_minutes: result.window_minutes, source: 'secure_host', actor: { host_id: actor.host_id, agent_address: actor.agent_address, session_id: actor.session_id } };
+      this.ownedLog(ctx, hostId, 'admin.host.insecure_enable', details); adminAudit(ctx, 'insecure.requested', details, at, hostId);
+      publish('insecure.approval.changed', { host_id: hostId, fqdn: host.fqdn, source: 'agent_grant' });
+      return result;
+    }, authorize);
+  }
+
+  /**
+   * Take back one's own grant (`host_insecure_revoke`). Only the granting agent
+   * address may; anyone else gets the same 404 as an unknown id.
+   *
+   * The window falls back to the later of what stood before the chain's first
+   * grant and the other live agent grants' own deadlines, and never grows; a
+   * window that was already open keeps at least now + its stored duration. A
+   * grant an operator act superseded is only marked revoked. Closing the window
+   * restores the renewal fence an operator Disable had set. Idempotent.
+   */
+  async agentRevoke(grantId: string, actor: AgentGrantActor, authorize: (snapshot: OwnerStateSnapshot) => void): Promise<AgentRevokeResult> {
+    return this.owned('insecure.host.agent_revoke', { grantId, actor }, (ctx, publish) => {
+      const grant = ctx.draft.table('insecureAgentGrants').get(grantId);
+      if (!grant || grant.grantorAddressId !== actor.address_id) throw new NotFoundError('Grant not found', 'insecure_grant_not_found');
+      const host = ctx.draft.table('hosts').get(grant.hostId);
+      const open = (until: Date | null) => until && until.getTime() > Date.now() ? until.toISOString() : null;
+      const result: AgentRevokeResult = { grant_id: grantId, host_id: grant.hostId, revoked: true, window_changed: false, enabled_until: open(parseDate(host?.insecureEnabledUntil)) };
+      if (grant.revokedAt) return result;
+      const now = Date.now(); const at = nowIso();
+      stageUpdate(ctx, 'insecureAgentGrants', grantId, { revokedAt: at, updatedAt: at });
+      const current = parseDate(host?.insecureEnabledUntil)?.getTime() ?? 0;
+      if (host && host.secure !== 1 && !grant.supersededAt && current > now) {
+        // Within a chain the window only grows, so the chain's first grant is the
+        // one with the earliest previous deadline; timestamps can tie, deadlines tell.
+        const prior = (row: { previousUntil: string | null }) => Date.parse(row.previousUntil ?? '') || 0;
+        const chain = [...ctx.draft.table('insecureAgentGrants').by('hostId', host.id)].filter(row => !row.supersededAt).sort((a, b) => prior(a) - prior(b) || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+        const base = chain[0]!;
+        // A window already open before the chain slid on with host traffic the
+        // grants never caused; it keeps what that slide holds (now + the stored
+        // duration, never more than now), so a revoke is never an agent Disable.
+        const stored = host.insecureWindowMinutes ?? DEFAULT_INSECURE_WINDOW_MINUTES;
+        const wasOpen = prior(base) > Date.parse(base.createdAt);
+        const keep = Math.max(prior(base), wasOpen ? Math.min(current, now + stored * 60_000) : 0, ...chain.filter(row => !row.revokedAt).map(row => Date.parse(row.grantedUntil) || 0));
+        if (keep < current) {
+          const until = keep > now ? new Date(keep) : null;
+          const baseGrace = parseDate(base.previousGraceUntil);
+          stageUpdate(ctx, 'hosts', host.id, until
+            ? { insecureEnabledUntil: until, insecureGraceUntil: this.grace(until, stored), updatedAt: at }
+            : { insecureEnabledUntil: null, insecureGraceUntil: baseGrace && baseGrace.getTime() > now ? baseGrace : null, insecureSessionRenewalBlocked: base.previousRenewalBlocked, updatedAt: at });
+          Object.assign(result, { window_changed: true, enabled_until: until?.toISOString() ?? null });
+        }
+      }
+      const details = { host_id: grant.hostId, fqdn: host?.fqdn ?? null, grant_id: grantId, superseded: grant.supersededAt !== null, window_changed: result.window_changed, enabled_until: result.enabled_until, source: 'secure_host', actor: { host_id: actor.host_id, agent_address: actor.agent_address, session_id: actor.session_id } };
+      this.ownedLog(ctx, grant.hostId, 'admin.host.insecure_revoke', details); adminAudit(ctx, 'insecure.approval.changed', details, at, grant.hostId);
+      publish('insecure.approval.changed', { host_id: grant.hostId, source: 'agent_revoke' });
+      return result;
     }, authorize);
   }
 

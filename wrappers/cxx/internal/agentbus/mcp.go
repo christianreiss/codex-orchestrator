@@ -139,7 +139,7 @@ func runMCPProtocol(client *sessionClient, channel bool, stdin io.Reader, stdout
 			request := req
 			go func() {
 				response := handleMCPRequest(ctx, client, request, channel, channelState)
-				notice := prepareSessionNotices(response, os.Getenv("CXX_AGENT_PORTAL_ENGINE"), client.id)
+				notice := prepareSessionNotices(response, os.Getenv("CXX_AGENT_PORTAL_ENGINE"), client.id, calledTool(request))
 				if err := output.send(response); err != nil {
 					notice.Abort()
 					cancel()
@@ -154,7 +154,7 @@ func runMCPProtocol(client *sessionClient, channel bool, stdin io.Reader, stdout
 		response := handleMCPRequest(ctx, client, req, channel, channelState)
 		var notices sessionNotices
 		if req.Method == "tools/call" {
-			notices = prepareSessionNotices(response, os.Getenv("CXX_AGENT_PORTAL_ENGINE"), client.id)
+			notices = prepareSessionNotices(response, os.Getenv("CXX_AGENT_PORTAL_ENGINE"), client.id, calledTool(req))
 		}
 		if err := output.send(response); err != nil {
 			notices.Abort()

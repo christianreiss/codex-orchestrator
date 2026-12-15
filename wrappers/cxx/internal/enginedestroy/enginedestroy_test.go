@@ -303,3 +303,47 @@ func TestDestroyPreservesUnownedAndBusyTempDirectories(t *testing.T) {
 		t.Fatalf("err=%v residue=%v unowned=%v busy=%v", err, res.Residue, exists(unowned), exists(busy))
 	}
 }
+
+// Every engine's wrapper appends `alias <native>='<wrapper>'` under an
+// "# Added by <wrapper>" comment; destroying the engine removes exactly its own
+// two lines from both rc files and leaves the other engines' lines alone.
+func TestRunStripsTheEnginesOwnShellAlias(t *testing.T) {
+	rc := "export A=1\n\n# Added by cdx\nalias codex='cdx'\n\n# Added by clx\nalias claude='clx'\n\n# Added by cgx\nalias grok='cgx'\n\n# Added by ckx\nalias kimi='ckx'\nexport B=2\n"
+	for engine, want := range map[string][2]string{
+		"codex":  {"alias codex='cdx'", "# Added by cdx"},
+		"claude": {"alias claude='clx'", "# Added by clx"},
+		"grok":   {"alias grok='cgx'", "# Added by cgx"},
+		"kimi":   {"alias kimi='ckx'", "# Added by ckx"},
+	} {
+		t.Run(engine, func(t *testing.T) {
+			home := t.TempDir()
+			for _, name := range []string{".bashrc", ".zshrc"} {
+				write(t, filepath.Join(home, name), rc)
+			}
+			var calls []string
+			if _, err := Run(context.Background(), engine, testOpts(home, &calls)); err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range []string{".bashrc", ".zshrc"} {
+				b, err := os.ReadFile(filepath.Join(home, name))
+				if err != nil {
+					t.Fatal(err)
+				}
+				got := string(b)
+				for _, line := range want {
+					if strings.Contains(got, line+"\n") {
+						t.Errorf("%s still has %q", name, line)
+					}
+				}
+				for other, lines := range map[string]string{"codex": "alias codex='cdx'", "claude": "alias claude='clx'", "grok": "alias grok='cgx'", "kimi": "alias kimi='ckx'"} {
+					if other != engine && !strings.Contains(got, lines) {
+						t.Errorf("%s lost %s's alias", name, other)
+					}
+				}
+				if !strings.Contains(got, "export A=1") || !strings.Contains(got, "export B=2") {
+					t.Errorf("%s lost unrelated lines: %q", name, got)
+				}
+			}
+		})
+	}
+}

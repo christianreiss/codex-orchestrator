@@ -167,7 +167,33 @@ export async function discoverOwnedAddresses(
         b.address.lastSeenAt.localeCompare(a.address.lastSeenAt) ||
         a.address.address.localeCompare(b.address.address),
     );
-  const page = pageAgentAddresses(ranked, filters);
+  // Earlier launch names of each address, as agent_self counts them: leases on
+  // the address and leases of sessions bound to it (a picker resume first ran
+  // under a provisional address and name). A renamed agent stays findable by
+  // the name the caller last saw, and the row says which old name matched.
+  const leases = snapshot.table('agentNameLeases');
+  const previousNames = (addressId: string, current: string | null) => [
+    ...new Set(
+      [
+        ...leases.by('addressId', addressId),
+        ...snapshot.sessions.by('agentBusAddressId', addressId).flatMap((session) => leases.by('sessionId', session.id)),
+      ]
+        .map((row) => row.name)
+        .filter((name) => name !== current),
+    ),
+  ];
+  const wanted = filters.name?.trim().toLowerCase();
+  const formerMatch = (address: (typeof ranked)[number]['address']) =>
+    wanted &&
+    ![address.launchName, address.displayAlias, address.address].some((value) =>
+      value?.toLowerCase().includes(wanted),
+    )
+      ? (previousNames(address.id, address.launchName).find((name) => name.toLowerCase().includes(wanted)) ?? null)
+      : null;
+  const withFormerMatch = (name: string | null) => (name ? { matched_previous_name: name } : {});
+  const page = pageAgentAddresses(ranked, filters, (row) =>
+    wanted ? previousNames(row.address.id, row.address.launchName) : [],
+  );
   ownedBridge(runtime.state.snapshot(), id, token, { generation: me.bindingGeneration });
   return {
     ...page,
@@ -184,6 +210,7 @@ export async function discoverOwnedAddresses(
     ),
     addresses: page.addresses.map((row) => ({
       ...publicAddress(row.address, row.fqdn, row.presence),
+      ...withFormerMatch(formerMatch(row.address)),
       presence_source: 'connection',
       receiver: withDelivery(row.receiver, snapshot, row.address.id, row.session?.id),
       cwd: readWorkspace(row.session?.workspace)?.cwd ?? row.session?.cwd ?? row.address.cwd,

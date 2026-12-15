@@ -1632,6 +1632,39 @@ export const insecureDomainAllows = mysqlTable(
   }),
 );
 
+/**
+ * One agent's grant of an insecure window on one host (`host_insecure_enable`,
+ * migration 0227). It never touches the host's stored sliding duration; the
+ * `previous_*` columns are the window as it stood before the first grant of the
+ * current chain, so `host_insecure_revoke` can put it back. `superseded_at`
+ * marks a grant an operator act (approval, enable, extend, fleet window,
+ * re-registration) overtook: revoking it then changes no window. A grant onto a
+ * closed window starts a new chain and deletes the host's older rows.
+ */
+export const insecureAgentGrants = mysqlTable(
+  'insecure_agent_grants',
+  {
+    id: char('id', { length: 36 }).primaryKey(),
+    hostId: bigint('host_id', { mode: 'number', unsigned: true }).notNull().references(() => hosts.id, { onDelete: 'cascade' }),
+    grantorHostId: bigint('grantor_host_id', { mode: 'number', unsigned: true }).notNull(),
+    grantorAddressId: char('grantor_address_id', { length: 36 }).notNull(),
+    grantorSessionId: char('grantor_session_id', { length: 36 }).notNull(),
+    reason: varchar('reason', { length: 500 }),
+    grantedMinutes: int('granted_minutes').notNull(),
+    grantedUntil: varchar('granted_until', { length: 100 }).notNull(),
+    previousUntil: varchar('previous_until', { length: 100 }),
+    previousGraceUntil: varchar('previous_grace_until', { length: 100 }),
+    previousRenewalBlocked: tinyint('previous_renewal_blocked').notNull().default(0),
+    supersededAt: varchar('superseded_at', { length: 100 }),
+    revokedAt: varchar('revoked_at', { length: 100 }),
+    createdAt: varchar('created_at', { length: 100 }).notNull(),
+    updatedAt: varchar('updated_at', { length: 100 }).notNull(),
+  },
+  (t) => ({
+    hostIdx: index('idx_insecure_agent_grants_host').on(t.hostId),
+  }),
+);
+
 export const chatgptUsageSnapshots = mysqlTable(
   'chatgpt_usage_snapshots',
   {
@@ -3538,3 +3571,185 @@ export const kimiUsageSnapshots = mysqlTable('kimi_usage_snapshots', {
   checkedAt: varchar('checked_at', { length: 100 }).notNull(),
   errorCode: varchar('error_code', { length: 48 }),
 });
+
+// ── Plans (card #2; migration 0210) ─────────────────────────────────────────
+// Live state is owned by the control plane; checks, journal and revision
+// snapshots are cold history. JSON shapes are in services/plans/contract.ts.
+export const plans = mysqlTable('plans', {
+  id: char('id', { length: 36 }).primaryKey(),
+  slug: varchar('slug', { length: 64 }).notNull(),
+  title: varchar('title', { length: 255 }).notNull(),
+  state: varchar('state', { length: 16 }).notNull().default('draft'),
+  outcome: varchar('outcome', { length: 16 }),
+  revision: int('revision').notNull().default(1),
+  projectId: bigint('project_id', { mode: 'number', unsigned: true }),
+  cardRef: json('card_ref').$type<Record<string, unknown>>(),
+  requester: json('requester').$type<Record<string, unknown>>().notNull(),
+  orderEnc: longtext('order_enc').notNull(),
+  orderSha256: char('order_sha256', { length: 64 }).notNull(),
+  orderSource: json('order_source').$type<Record<string, unknown>>(),
+  repo: json('repo').$type<Record<string, unknown>>(),
+  hostIds: json('host_ids').$type<number[]>().notNull(),
+  rules: json('rules').$type<Record<string, unknown>>().notNull(),
+  startState: json('start_state').$type<Record<string, unknown>>().notNull(),
+  target: json('target').$type<Record<string, unknown>>().notNull(),
+  coordinatorAddressId: char('coordinator_address_id', { length: 36 }),
+  coordinatorSessionId: char('coordinator_session_id', { length: 36 }),
+  coordinatorBindingGeneration: int('coordinator_binding_generation'),
+  coordinatorTokenHash: char('coordinator_token_hash', { length: 64 }),
+  coordinatorGeneration: int('coordinator_generation').notNull().default(0),
+  coordinatorDetachedAt: varchar('coordinator_detached_at', { length: 100 }),
+  journalSeq: int('journal_seq').notNull().default(0),
+  journalTail: json('journal_tail').$type<Record<string, unknown>[]>().notNull(),
+  createdBy: json('created_by').$type<Record<string, unknown>>().notNull(),
+  forceClose: json('force_close').$type<Record<string, unknown>>(),
+  createdAt: varchar('created_at', { length: 100 }).notNull(),
+  updatedAt: varchar('updated_at', { length: 100 }).notNull(),
+  completedAt: varchar('completed_at', { length: 100 }),
+  archivedAt: varchar('archived_at', { length: 100 }),
+}, (t) => ({
+  slugUnique: uniqueIndex('uq_plans_slug').on(t.slug),
+  projectIdx: index('idx_plans_project').on(t.projectId, t.state),
+  coordinatorIdx: index('idx_plans_coordinator').on(t.coordinatorAddressId, t.state),
+}));
+
+export const planSteps = mysqlTable('plan_steps', {
+  id: char('id', { length: 36 }).primaryKey(),
+  planId: char('plan_id', { length: 36 }).notNull(),
+  stepKey: varchar('step_key', { length: 32 }).notNull(),
+  position: int('position').notNull(),
+  kind: varchar('kind', { length: 32 }),
+  title: varchar('title', { length: 255 }).notNull(),
+  goal: text('goal').notNull(),
+  dependsOn: json('depends_on').$type<string[]>().notNull(),
+  status: varchar('status', { length: 16 }).notNull().default('pending'),
+  blockedReason: json('blocked_reason').$type<Record<string, unknown>>(),
+  revision: int('revision').notNull().default(1),
+  assigneeAddressId: char('assignee_address_id', { length: 36 }),
+  assigneeSessionId: char('assignee_session_id', { length: 36 }),
+  assigneeBindingGeneration: int('assignee_binding_generation'),
+  claimTokenHash: char('claim_token_hash', { length: 64 }),
+  claimGeneration: int('claim_generation').notNull().default(0),
+  branch: varchar('branch', { length: 255 }),
+  worktree: json('worktree').$type<Record<string, unknown>>(),
+  links: json('links').$type<Record<string, unknown>>().notNull(),
+  result: json('result').$type<Record<string, unknown>>(),
+  acceptance: json('acceptance').$type<Record<string, unknown>>(),
+  dropReason: text('drop_reason'),
+  checksSummary: json('checks_summary').$type<Record<string, unknown>>().notNull(),
+  createdAt: varchar('created_at', { length: 100 }).notNull(),
+  updatedAt: varchar('updated_at', { length: 100 }).notNull(),
+}, (t) => ({
+  keyUnique: uniqueIndex('uq_plan_steps_key').on(t.planId, t.stepKey),
+  planIdx: index('idx_plan_steps_plan').on(t.planId, t.position),
+}));
+
+export const planHandoffs = mysqlTable('plan_handoffs', {
+  id: char('id', { length: 36 }).primaryKey(),
+  planId: char('plan_id', { length: 36 }).notNull(),
+  stepId: char('step_id', { length: 36 }).notNull(),
+  purpose: varchar('purpose', { length: 16 }).notNull(),
+  label: varchar('label', { length: 64 }).notNull(),
+  tokenHash: char('token_hash', { length: 64 }).notNull(),
+  issuedBySessionId: char('issued_by_session_id', { length: 36 }).notNull(),
+  issuedCoordinatorAddressId: char('issued_coordinator_address_id', { length: 36 }).notNull(),
+  state: varchar('state', { length: 16 }).notNull(),
+  createdAt: varchar('created_at', { length: 100 }).notNull(),
+  updatedAt: varchar('updated_at', { length: 100 }).notNull(),
+}, (t) => ({
+  tokenUnique: uniqueIndex('uq_plan_handoffs_token').on(t.tokenHash),
+  stepIdx: index('idx_plan_handoffs_step').on(t.planId, t.stepId),
+}));
+
+export const planComplaints = mysqlTable('plan_complaints', {
+  id: char('id', { length: 36 }).primaryKey(),
+  planId: char('plan_id', { length: 36 }).notNull(),
+  stepId: char('step_id', { length: 36 }).notNull(),
+  complaintKey: varchar('complaint_key', { length: 32 }).notNull(),
+  text: text('text').notNull(),
+  raisedBy: json('raised_by').$type<Record<string, unknown>>().notNull(),
+  state: varchar('state', { length: 16 }).notNull(),
+  resolution: text('resolution'),
+  followUpStepId: char('follow_up_step_id', { length: 36 }),
+  revision: int('revision').notNull().default(1),
+  createdAt: varchar('created_at', { length: 100 }).notNull(),
+  updatedAt: varchar('updated_at', { length: 100 }).notNull(),
+}, (t) => ({ keyUnique: uniqueIndex('uq_plan_complaints_key').on(t.planId, t.complaintKey) }));
+
+export const planDecisions = mysqlTable('plan_decisions', {
+  id: char('id', { length: 36 }).primaryKey(),
+  planId: char('plan_id', { length: 36 }).notNull(),
+  decisionKey: varchar('decision_key', { length: 32 }).notNull(),
+  batchKey: varchar('batch_key', { length: 64 }),
+  batchGroup: varchar('batch_group', { length: 120 }),
+  title: varchar('title', { length: 255 }).notNull(),
+  question: text('question').notNull(),
+  options: json('options').$type<Record<string, unknown>[]>().notNull(),
+  recommendation: json('recommendation').$type<Record<string, unknown>>(),
+  blocksStepKeys: json('blocks_step_keys').$type<string[]>().notNull(),
+  state: varchar('state', { length: 16 }).notNull(),
+  questionRef: json('question_ref').$type<Record<string, unknown>>(),
+  outcome: json('outcome').$type<Record<string, unknown>>(),
+  supersedes: json('supersedes').$type<Record<string, unknown>>(),
+  revision: int('revision').notNull().default(1),
+  createdAt: varchar('created_at', { length: 100 }).notNull(),
+  updatedAt: varchar('updated_at', { length: 100 }).notNull(),
+}, (t) => ({
+  keyUnique: uniqueIndex('uq_plan_decisions_key').on(t.planId, t.decisionKey),
+  batchIdx: index('idx_plan_decisions_batch').on(t.planId, t.batchKey),
+}));
+
+export const planLedgerEntries = mysqlTable('plan_ledger_entries', {
+  id: char('id', { length: 36 }).primaryKey(),
+  planId: char('plan_id', { length: 36 }).notNull(),
+  stepId: char('step_id', { length: 36 }),
+  kind: varchar('kind', { length: 24 }).notNull(),
+  locator: varchar('locator', { length: 1024 }).notNull(),
+  hostId: bigint('host_id', { mode: 'number', unsigned: true }),
+  purpose: varchar('purpose', { length: 500 }).notNull(),
+  serverRef: json('server_ref').$type<Record<string, unknown>>(),
+  origin: varchar('origin', { length: 16 }).notNull(),
+  state: varchar('state', { length: 16 }).notNull(),
+  keep: json('keep').$type<Record<string, unknown>>(),
+  verification: json('verification').$type<Record<string, unknown>>(),
+  createdBy: json('created_by').$type<Record<string, unknown>>().notNull(),
+  revision: int('revision').notNull().default(1),
+  createdAt: varchar('created_at', { length: 100 }).notNull(),
+  updatedAt: varchar('updated_at', { length: 100 }).notNull(),
+}, (t) => ({ planIdx: index('idx_plan_ledger_plan').on(t.planId, t.state) }));
+
+export const planChecks = mysqlTable('plan_checks', {
+  id: char('id', { length: 36 }).primaryKey(),
+  planId: char('plan_id', { length: 36 }).notNull(),
+  stepId: char('step_id', { length: 36 }).notNull(),
+  name: varchar('name', { length: 120 }).notNull(),
+  command: text('command'),
+  outcome: varchar('outcome', { length: 16 }).notNull(),
+  counts: json('counts').$type<Record<string, unknown>>(),
+  commitSha: varchar('commit_sha', { length: 64 }),
+  logRef: json('log_ref').$type<Record<string, unknown>>(),
+  ranBy: json('ran_by').$type<Record<string, unknown>>().notNull(),
+  ranAt: varchar('ran_at', { length: 100 }).notNull(),
+  createdAt: varchar('created_at', { length: 100 }).notNull(),
+}, (t) => ({ stepIdx: index('idx_plan_checks_step').on(t.planId, t.stepId, t.ranAt) }));
+
+export const planJournal = mysqlTable('plan_journal', {
+  id: bigint('id', { mode: 'number', unsigned: true }).primaryKey().autoincrement(),
+  planId: char('plan_id', { length: 36 }).notNull(),
+  seq: int('seq').notNull(),
+  at: varchar('at', { length: 100 }).notNull(),
+  actor: json('actor').$type<Record<string, unknown>>().notNull(),
+  stepKey: varchar('step_key', { length: 32 }),
+  kind: varchar('kind', { length: 24 }).notNull(),
+  text: varchar('text', { length: 1000 }).notNull(),
+}, (t) => ({ seqUnique: uniqueIndex('uq_plan_journal_seq').on(t.planId, t.seq) }));
+
+export const planRevisions = mysqlTable('plan_revisions', {
+  planId: char('plan_id', { length: 36 }).notNull(),
+  revision: int('revision').notNull(),
+  kind: varchar('kind', { length: 16 }).notNull(),
+  at: varchar('at', { length: 100 }).notNull(),
+  actor: json('actor').$type<Record<string, unknown>>().notNull(),
+  diff: json('diff').$type<Record<string, unknown>>(),
+  snapshot: longtext('snapshot').notNull(),
+}, (t) => ({ pk: primaryKey({ columns: [t.planId, t.revision] }) }));

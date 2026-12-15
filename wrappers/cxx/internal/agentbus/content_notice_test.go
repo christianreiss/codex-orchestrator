@@ -31,7 +31,7 @@ func TestContentNoticeRidesMCPResultBesideAuthNoticeOnce(t *testing.T) {
 		}
 		result := map[string]any{"content": []map[string]any{{"type": "text", "text": "original"}}}
 		response := mcpSuccess(json.RawMessage("3"), result)
-		if err := prepareSessionNotices(response, engine, "agent").Commit(); err != nil {
+		if err := prepareSessionNotices(response, engine, "agent", "").Commit(); err != nil {
 			t.Fatal(err)
 		}
 		content := result["content"].([]map[string]any)
@@ -46,7 +46,7 @@ func TestContentNoticeRidesMCPResultBesideAuthNoticeOnce(t *testing.T) {
 			t.Fatalf("%s: auth notice lost: %+v", engine, content)
 		}
 		before := len(content)
-		prepareSessionNotices(response, engine, "agent").Commit()
+		prepareSessionNotices(response, engine, "agent", "").Commit()
 		if len(result["content"].([]map[string]any)) != before {
 			t.Fatalf("%s: notice repeated", engine)
 		}

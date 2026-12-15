@@ -41,6 +41,7 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/accountgate"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/authnotice"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/contentnotice"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/plannotice"
 )
 
 const (
@@ -79,6 +80,11 @@ type mailboxEntry struct {
 type mailbox struct {
 	Pending []mailboxEntry `json:"pending"`
 	Missed  []mailboxEntry `json:"missed"`
+	// The session's plan brief and its digest (card #2, L2). Sent only to a
+	// session that announced plan_notice_version 1, and only for an address
+	// holding an open plan role; an older server omits both.
+	PlanBrief  string `json:"plan_brief,omitempty"`
+	PlanDigest string `json:"plan_brief_digest,omitempty"`
 }
 
 // needsAnswer reports whether a queued message is something a Stop block can be
@@ -233,6 +239,10 @@ func emitHook(stdout io.Writer, event string, box *mailbox, end *turnEnd) error 
 	if ringHooksDisabled() {
 		return nil
 	}
+	if box != nil && box.PlanDigest != "" {
+		// Recorded at every turn boundary; delivered once per plan change.
+		_ = plannotice.Observe(hookEngine(), os.Getenv(envSessionID), box.PlanDigest, box.PlanBrief)
+	}
 	if end.pushesPending(event) {
 		// A healthy receiver will push what is pending into the conversation,
 		// waking it if idle. Ringing it as well would send the model to
@@ -266,7 +276,16 @@ func emitHook(stdout io.Writer, event string, box *mailbox, end *turnEnd) error 
 		}
 	}
 	defer contentDelivery.Abort()
-	if len(fresh) == 0 && authContext == "" && contentContext == "" && heldText == "" {
+	var planContext string
+	var planDelivery *plannotice.Delivery
+	if event == hookEventPrompt {
+		if delivery, err := plannotice.Prepare(hookEngine(), os.Getenv(envSessionID)); err == nil && delivery != nil {
+			planDelivery = delivery
+			planContext = delivery.Notice.Message()
+		}
+	}
+	defer planDelivery.Abort()
+	if len(fresh) == 0 && authContext == "" && contentContext == "" && planContext == "" && heldText == "" {
 		return nil
 	}
 	summary := ringSummary(fresh, end.ringMode())
@@ -304,6 +323,16 @@ func emitHook(stdout io.Writer, event string, box *mailbox, end *turnEnd) error 
 		summary.context += contentContext
 		summary.human += "Fleet content updated"
 	}
+	if planContext != "" {
+		if summary.context != "" {
+			summary.context += "\n\n"
+		}
+		if summary.human != "" {
+			summary.human += "\n"
+		}
+		summary.context += planContext
+		summary.human += "Plan brief re-injected"
+	}
 	// Only commit the ledger once the ring is certain to be emitted, so a write
 	// that fails here cannot silently swallow a call. A Stop ring that could not
 	// be recorded is dropped instead: it would block every later turn end too.
@@ -331,7 +360,7 @@ func emitHook(stdout io.Writer, event string, box *mailbox, end *turnEnd) error 
 		}); err != nil {
 			return err
 		}
-		return errors.Join(authDelivery.Commit(), contentDelivery.Commit())
+		return errors.Join(authDelivery.Commit(), contentDelivery.Commit(), planDelivery.Commit())
 	}
 	// Stop blocks, because that is the whole point: informing the agent after
 	// the turn has already ended reaches nobody until the next prompt, which

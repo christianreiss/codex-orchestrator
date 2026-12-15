@@ -1,3 +1,4 @@
+import { hostHoldsPlanRole, plansEnabled } from './plans/module.js';
 import { versionCompare } from './wrapper-bin-registry.js';
 import { speechInputPolicy } from './speech-input.js';
 import { mutateOwnerState, ownerRuntimeFor } from '../control-plane/state/runtime.js';
@@ -677,6 +678,11 @@ export class HostAgentsService {
             .table('workflowRuns')
             .all()
             .some((row) => row.status !== 'completed'));
+    // Plans (card #2): on, or draining while an agent of this host still holds
+    // an open plan role (D13). Served with Agent Messaging and the fleet MCP.
+    const plansSnapshot = owner.state.snapshot();
+    const plansOn = plansEnabled(plansSnapshot);
+    const plansDraining = !plansOn && hostHoldsPlanRole(plansSnapshot, host.id);
     return {
       engine,
       skills,
@@ -713,6 +719,11 @@ export class HostAgentsService {
                 workflowsEnabled || workflowsDraining,
                 workflowsEnabled ? 'ok' : workflowsDraining ? 'workflows_draining' : 'workflows_disabled',
               ),
+      plans: !agentMessaging.enabled
+        ? state(false, agentMessaging.reason)
+        : !mcp.enabled
+          ? state(false, mcp.reason)
+          : state(plansOn || plansDraining, plansOn ? 'ok' : plansDraining ? 'plans_draining' : 'plans_disabled'),
       feedback:
         feedbackEnabled === null
           ? state(false, 'service_unavailable')

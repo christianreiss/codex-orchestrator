@@ -28,6 +28,13 @@ host_insecure_enable	upstream-409	{"id":1,"jsonrpc":"2.0","result":{"content":[{
 host_insecure_enable	upstream-429-busy	{"id":1,"jsonrpc":"2.0","result":{"content":[{"text":"agent messaging insecure-enable: Too Many Requests (communicator_busy)","type":"text"}],"isError":true}}
 host_insecure_enable	upstream-503-unavailable	{"id":1,"jsonrpc":"2.0","result":{"content":[{"text":"agent messaging insecure-enable: Service Unavailable (communicator_unavailable)","type":"text"}],"isError":true}}
 host_insecure_enable	upstream-503-plain	{"id":1,"jsonrpc":"2.0","result":{"content":[{"text":"agent messaging insecure-enable: HTTP 503: Service Unavailable","type":"text"}],"isError":true}}
+host_insecure_revoke	upstream-400	{"id":1,"jsonrpc":"2.0","result":{"content":[{"text":"agent messaging insecure-revoke: HTTP 400: Bad Request","type":"text"}],"isError":true}}
+host_insecure_revoke	upstream-401	{"id":1,"jsonrpc":"2.0","result":{"content":[{"text":"agent messaging insecure-revoke: HTTP 401: Unauthorized","type":"text"}],"isError":true}}
+host_insecure_revoke	upstream-404	{"id":1,"jsonrpc":"2.0","result":{"content":[{"text":"agent messaging insecure-revoke: HTTP 404: Not Found","type":"text"}],"isError":true}}
+host_insecure_revoke	upstream-409	{"id":1,"jsonrpc":"2.0","result":{"content":[{"text":"agent messaging insecure-revoke: Conflict (fixture_conflict)","type":"text"}],"isError":true}}
+host_insecure_revoke	upstream-429-busy	{"id":1,"jsonrpc":"2.0","result":{"content":[{"text":"agent messaging insecure-revoke: Too Many Requests (communicator_busy)","type":"text"}],"isError":true}}
+host_insecure_revoke	upstream-503-unavailable	{"id":1,"jsonrpc":"2.0","result":{"content":[{"text":"agent messaging insecure-revoke: Service Unavailable (communicator_unavailable)","type":"text"}],"isError":true}}
+host_insecure_revoke	upstream-503-plain	{"id":1,"jsonrpc":"2.0","result":{"content":[{"text":"agent messaging insecure-revoke: HTTP 503: Service Unavailable","type":"text"}],"isError":true}}
 agent_spawn	upstream-400	{"id":1,"jsonrpc":"2.0","result":{"content":[{"text":"agent messaging spawn: HTTP 400: Bad Request","type":"text"}],"isError":true}}
 agent_spawn	upstream-401	{"id":1,"jsonrpc":"2.0","result":{"content":[{"text":"agent messaging spawn: HTTP 401: Unauthorized","type":"text"}],"isError":true}}
 agent_spawn	upstream-404	{"id":1,"jsonrpc":"2.0","result":{"content":[{"text":"agent messaging spawn: HTTP 404: Not Found","type":"text"}],"isError":true}}

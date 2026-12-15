@@ -281,6 +281,9 @@ func (b *Broker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if strings.HasSuffix(r.URL.Path, "/receiver/native") {
 		var input struct {
 			NativeID string `json:"native_session_id"`
+			// A SessionStart report asks for the plan brief (card #2, L3);
+			// identity polls do not, so they never pay for the read.
+			Plan bool `json:"plan"`
 		}
 		_ = json.Unmarshal(raw, &input)
 		if input.NativeID != "" && !validNativeIdentity(b.session.Engine, input.NativeID) {
@@ -299,7 +302,13 @@ func (b *Broker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			id = ""
 		}
 		b.nativeMu.Unlock()
-		_ = json.NewEncoder(w).Encode(map[string]string{"native_session_id": id})
+		reply := map[string]string{"native_session_id": id}
+		if input.Plan && input.NativeID != "" {
+			if digest, brief := b.nativePlanBrief(); digest != "" {
+				reply["plan_brief_digest"], reply["plan_brief"] = digest, brief
+			}
+		}
+		_ = json.NewEncoder(w).Encode(reply)
 		return
 	}
 	if strings.HasSuffix(r.URL.Path, "/receiver/channel-deliver") {
@@ -374,6 +383,7 @@ func (b *Broker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// launch. Cache only an authenticated self response, never caller hints.
 	if strings.HasSuffix(r.URL.Path, "/agent-messaging/self") {
 		b.session.observeIdentity(output)
+		b.session.observePlan(output)
 	}
 	if strings.HasSuffix(r.URL.Path, "/receiver/register") {
 		var registration struct {
@@ -488,7 +498,7 @@ func (b *Broker) allowedPath(path string) bool {
 	for _, operation := range []string{
 		"reboot/prepare", "reboot/arm", "reboot/status", "reboot/restore", "reboot/disarm",
 		"work-state", "quota/get", "provider-account/status", "provider-account/switch", "watchdog/get", "watchdog/enable", "watchdog/disable", "watchdog/finish",
-		"spawn", "spawn-status", "stop", "insecure-enable",
+		"spawn", "spawn-status", "stop", "insecure-enable", "insecure-revoke",
 		"advisor/ask", "advisor/close", "advisor/status",
 		"list", "self", "translate", "send", "reply", "wait", "message", "digest", "processed", "cancel", "bind", "mailbox", "deliveries/claim",
 		"chats/list", "chats/read", "chats/send",

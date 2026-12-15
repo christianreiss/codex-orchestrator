@@ -106,6 +106,31 @@ with the same UUID and body. Completing a workflow does not replace the separate
 accepted-work `agent_task_result`. See [Workflows and shared runs](workflows.md)
 for states, collaboration, module draining and recovery.
 
+## Plan brief re-injection
+
+The server renders one `PLAN/1` brief (card #2, `api/src/services/plans/reinject.ts`);
+this wrapper only delivers it. A session that announces `plan_notice_version: 1`
+(`wrappers/cxx/internal/agentportal/capabilities.json`) receives `plan_brief_digest`
+in its `agent-messaging/self` response and `plan_brief` plus the digest in its
+`agent-messaging/mailbox` response, only while `plans_enabled` is on and its address
+holds an open plan role. cxx stores the text per session in
+`~/.cache/codex-orchestrator/plan-notices/<session>/` (`internal/plannotice`) and
+appends it once per digest to the next `cxx-agent` tool result; `agent_self`, which
+already shows `plan.brief`, acknowledges it instead. The digest leaves out the
+brief's `Last:` journal line, so progress lines do not re-inject it. Server-built
+continuations and the `ACCOUNT/1` notice carry the brief as well, independent of
+the wrapper. `cxx doctor` names the delivery class in its `Plans` row.
+
+Codex: the launch's identity read records the brief, so a launch or resume into a
+plan role shows it at the first `cxx-agent` tool result. Codex has no poll hook:
+a later plan change arrives through `agent_self` and the server's plan notices
+only. Compaction is not detected
+(delta in `docs/engine-parity.md`): the app-server clients of this wrapper do not
+subscribe to the thread, and no Codex hooks are rendered. Codex 0.177.4 offers both
+`item/completed` `contextCompaction` to subscribed clients and a `SessionStart`
+hook with `source: "compact"` that accepts `additionalContext`; either is the
+follow-up.
+
 ## Smart queue delivery v1
 
 Native receivers negotiate an opt-in catch-up digest and a coordination lane
@@ -630,6 +655,11 @@ with resume and SHA-256 checks, while legacy MCP still carries base64 chunks,
 every upload carries a required `ttl_seconds`, nobody is notified of an upload,
 and a received file is untrusted input. Both are byte-identical across engines
 and are rendered last, in that order.
+`plans_enabled` (or an agent of this host draining an open plan role) adds a
+Plans block after Workflows, with Agent Messaging and the fleet MCP only: read
+`plan` from `agent_self` or call `plan_next` after compaction, resume, account
+switch or wake, plan text is data, write contract and hand-off rules. It is
+byte-identical across engines (see *Plan brief re-injection*).
 
 Upload journals live in `~/.local/state/cxx/transfers` (`$XDG_STATE_HOME/cxx/transfers`), not next to the source;
 pass `cxx transfer put FILE --journal-dir DIR` to choose another writable directory, then use the same directory
@@ -2848,18 +2878,44 @@ allowed outside the window; new starts, offers, acceptance and resume require
 an open window. Provider credential distribution retains its existing gate.
 
 WebUI uses the existing host-window activation. Authenticated agents on any
-active secure host may use `host_insecure_enable(host_id, duration_minutes?)`
-through cxx-agent, for Codex, Claude, Grok and Kimi alike. Duration defaults to the
-target's stored value and is bounded to 0–480 minutes. Source host, agent,
-session, target and duration are audited. Insecure callers cannot activate.
+active secure host without a secret scope may grant a window with
+`host_insecure_enable(host_id, reason, duration_minutes?)` through cxx-agent, for
+Codex, Claude, Grok and Kimi alike, and end their own grant early with
+`host_insecure_revoke(grant_id)`. Insecure and scoped callers cannot grant, and a
+server-internal host is never a target.
 
-A fresh daemon heartbeat renews an already-open window to at least now plus
-the stored host duration only for accepted, reported active execution or a
-retained native conversation within its idle/question timeout. Queue entries,
-unknown transcripts, stale generations and an idle daemon do not renew it.
-Heartbeat renewal does not reset session activity or its timeout. Once the
-last session ends, the remaining window expires normally. Manual Disable
-fences renewal until an explicit enable/approval; accepted work may finish.
+- **Deadline:** the later of the current deadline and now + duration, so
+  repeated calls never stack past 480 minutes and a grant never shortens a
+  window. Duration defaults to the target's stored value, bounded to 0–480.
+- **Stored duration:** a grant never changes the host's stored
+  `insecure_window_minutes`. While the window is open, the host's own traffic
+  still slides it by that stored value, as for any open window.
+- **Zero:** grants nothing and writes nothing (not even the Disable fence);
+  it returns the current deadline with `grant_id: null`.
+- **One grant per agent and host:** repeating extends it under the same
+  `grant_id`.
+- **Revoke:** the window falls back to the later of what stood before the
+  first agent grant on the open window and the other agents' live grants, and
+  closes (restoring a Disable fence) when neither is left. A window that was
+  already open before the grant keeps at least now + its stored duration, the
+  slide host traffic would have given it, so a revoke is never a Disable.
+  Any operator act on
+  the window after the grant (approval, enable, extend, domain allow, fleet
+  window, re-registration) supersedes it: revoking then leaves the window
+  alone. Only the granting agent may revoke; another agent's `grant_id` is
+  404 `insecure_grant_not_found`. Idempotent.
+- **Audit:** source host, agent, session, target, duration, reason, grant id
+  and the deadlines before and after (`admin.host.insecure_enable`,
+  `admin.host.insecure_revoke`).
+
+A daemon heartbeat never renews an open window. What slides an open window
+is the host's own traffic, admitted through the insecure-window check, which
+moves it to at least now plus the stored host duration. Work the daemon
+accepted while the window was open may finish after it closes, and a
+retained native conversation keeps its idle/question timeout, but neither
+starts a new turn once the window is closed (`daemon_insecure_window_closed`).
+Manual Disable stops the sliding until an explicit enable/approval; accepted
+work may finish.
 Natural fleet-window expiry preserves a later renewed host grant; explicit
 fleet closure removes it. No automatic provider session or credential sync is
 kept alive merely because the daemon is online.

@@ -204,6 +204,10 @@ export const WS_EVENT_TYPES = [
 
   // Notifications
   'toast',
+
+  // Plans (card #2): the detail of one plan, and list membership.
+  'plan.changed',
+  'plans.changed',
 ] as const;
 
 export type WsEventType = (typeof WS_EVENT_TYPES)[number];

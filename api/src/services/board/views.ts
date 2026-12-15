@@ -10,20 +10,20 @@ import { boardColumns, type BoardRow, type BoardStateView, type CardRow, type Co
 import type { BoardActor } from './principal.js';
 import { cardAccess } from './access.js';
 import { permissionSummary } from './permissions.js';
-import { questionBlocks } from './questions/blocking.js';
+import { questionBlocks, questionWaitsFor } from './questions/blocking.js';
 import { boardTemplate } from './templates/index.js';
 import { unmetDependencies } from './templates/free.js';
 import { leasePolicy } from './leases.js';
+import { evidenceState } from './evidence.js';
 
-/** Open questions about the card that still wait, and who they wait for. */
+/** Open questions about the card that still wait, and who they wait for (pending recipients and decision assignees). */
 export function cardQuestionState(view: BoardStateView, cardId: string): { asking: boolean; waitingFor: string[] } {
   const waiting = new Set<string>();
   let asking = false;
   for (const question of view.table('boardQuestions').by('cardId', cardId)) {
     if (question.state !== 'open' || !questionBlocks(view, question)) continue;
     asking = true;
-    for (const recipient of view.table('boardQuestionRecipients').by('questionId', question.id))
-      if (recipient.status === 'pending') waiting.add(recipient.recipientId);
+    for (const id of questionWaitsFor(view, question)) waiting.add(id);
   }
   return { asking, waitingFor: [...waiting].sort() };
 }
@@ -75,6 +75,13 @@ export function cardSummary(context: ViewContext, card: CardRow) {
 }
 export type CardSummary = ReturnType<typeof cardSummary>;
 
+/**
+ * The moves the caller can take from where the card is. On an evidence board
+ * these are the template's rules the caller's role may take, judged on the card
+ * as it stands (`missing` names each requirement with its next step; the
+ * parameters are listed, not checked), and for managers and agents one
+ * `correction` per other active lane, which needs `correction: true` and a reason.
+ */
 export function allowedActions(context: ViewContext, board: BoardRow, card: CardRow) {
   const column = context.view.table('boardColumns').get(card.columnId)!;
   const lease = activeLease(context.view, card.id);
@@ -95,6 +102,8 @@ export function allowedActions(context: ViewContext, board: BoardRow, card: Card
       missing: evaluation.missing,
       advisories: evaluation.advisories,
       params: evaluation.params,
+      reopens: evaluation.reopens,
+      correction: evaluation.rule === 'correction',
     }));
 }
 
@@ -133,6 +142,8 @@ export function cardDetail(context: ViewContext, board: BoardRow, card: CardRow,
       .sort((a, b) => a - b),
     source: card.sourceKind ? { kind: card.sourceKind, id: card.sourceId, number: card.sourceNumber } : null,
     permissions: permissionSummary(context.actor, cardAccess(view, card)),
+    // What confirms the current version; older cycles' evidence no longer counts.
+    ...(board.template === 'evidence' ? { evidence_state: evidenceState(view, card) } : {}),
     ...(include.has('lease')
       ? { lease_detail: lease ? leaseView(context.runtime, lease, context.nowMs, lease.holderId === context.actor.principalId) : null }
       : {}),

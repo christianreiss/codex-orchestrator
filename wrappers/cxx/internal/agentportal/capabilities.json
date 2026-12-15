@@ -1,6 +1,7 @@
 {
   "session": {
     "execution_contract_version": 2,
+    "plan_notice_version": 1,
     "reboot_protocol_version": 1,
     "scope_protocol_version": 1,
     "shared_room_chat_version": 1,

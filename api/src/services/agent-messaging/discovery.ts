@@ -47,10 +47,14 @@ export function normalizeFqdnFilter(values: readonly string[] | undefined): Set<
   return normalized;
 }
 
-/** Page a presence-ranked list; name matching is literal and case insensitive. */
+/**
+ * Page a presence-ranked list; name matching is literal and case insensitive.
+ * `previousNames` adds the earlier launch names of an address to the match, so
+ * an agent renamed since is still found by the name the caller knew.
+ */
 export function pageAgentAddresses<
   T extends { address: { address: string; launchName: string | null; displayAlias: string | null } },
->(ranked: T[], filters: AgentDiscoveryFilters) {
+>(ranked: T[], filters: AgentDiscoveryFilters, previousNames?: (row: T) => readonly string[]) {
   const limit = filters.limit ?? AGENT_MESSAGING_LIST_LIMIT;
   const offset = filters.offset ?? 0;
   if (
@@ -66,9 +70,9 @@ export function pageAgentAddresses<
   }
   const name = filters.name?.trim().toLowerCase();
   const matched = name
-    ? ranked.filter(({ address }) =>
-        [address.launchName, address.displayAlias, address.address].some((value) =>
-          value?.toLowerCase().includes(name),
+    ? ranked.filter((row) =>
+        [row.address.launchName, row.address.displayAlias, row.address.address, ...(previousNames?.(row) ?? [])].some(
+          (value) => value?.toLowerCase().includes(name),
         ),
       )
     : ranked;
