@@ -137,6 +137,9 @@ func TestClaudeUnsafeArtifactKeepsOnlyItsSession(t *testing.T) {
 		"link inside the edit backups": "file-history/" + idOld + "/3f2a@v3",
 		"debug log is a link":          "debug/" + idOld + ".txt",
 		"todo list is a link":          "todos/" + idOld + "-agent-" + idChild + ".json",
+		// The session's own folder below projects/ (HK-04) and its transcript.
+		"link inside the session folder": "projects/p/" + idOld + "/tool-results/b.txt",
+		"transcript is a link":           "projects/p/" + idOld + ".jsonl",
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()
@@ -159,7 +162,9 @@ func TestClaudeUnsafeArtifactKeepsOnlyItsSession(t *testing.T) {
 			if !held {
 				t.Fatalf("the session is not held for its unsafe artifact: %+v", r.Held)
 			}
-			exists(t, filepath.Join(root, "projects/p", idOld+".jsonl"), true)
+			if _, err := os.Lstat(filepath.Join(root, "projects/p", idOld+".jsonl")); err != nil {
+				t.Fatal(err)
+			}
 			exists(t, filepath.Join(root, "projects/p", idOther+".jsonl"), false)
 			exists(t, outside, true)
 			noLeftovers(t, root)

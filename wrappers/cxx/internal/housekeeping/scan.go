@@ -150,18 +150,22 @@ func usableClaudeParts(root string, parts []string) []string {
 	return out
 }
 
-// addClaudeExtras adds what Claude Code keeps outside the project folder for
-// the session. An extra that is a link, not a regular file or unreadable keeps
-// this session (unsafe_native_artifact) instead of stopping the scan; one
-// that vanished meanwhile is an error, so the scan is repeated.
-func addClaudeExtras(root, id string, todos []os.DirEntry, s *session) error {
-	unsafe := func(err error) error {
-		if errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-		s.Protected, s.Reason = true, "unsafe_native_artifact"
-		return nil
+// keepUnsafe keeps a Claude session one of whose files is a link, not a
+// regular file or unreadable (unsafe_native_artifact) instead of stopping the
+// scan of every session. One that vanished meanwhile stays an error, so the
+// scan is repeated.
+func keepUnsafe(s *session, err error) error {
+	if err == nil || errors.Is(err, fs.ErrNotExist) {
+		return err
 	}
+	s.Protected, s.Reason = true, "unsafe_native_artifact"
+	return nil
+}
+
+// addClaudeExtras adds what Claude Code keeps outside the project folder for
+// the session, under keepUnsafe.
+func addClaudeExtras(root, id string, todos []os.DirEntry, s *session) error {
+	unsafe := func(err error) error { return keepUnsafe(s, err) }
 	for _, part := range usableClaudeParts(root, claudeExtraParts(id)) {
 		path := filepath.Join(root, part)
 		st, err := os.Lstat(path)
@@ -282,12 +286,12 @@ func scan(root, engine string) ([]session, error) {
 					result = append(result, session{ID: id, IDs: []string{id}})
 				}
 				s := &result[i]
-				if err = addArtifact(root, filepath.Join(base, f.Name()), s); err != nil {
+				if err = keepUnsafe(s, addArtifact(root, filepath.Join(base, f.Name()), s)); err != nil {
 					return nil, err
 				}
 				artifacts := filepath.Join(base, id)
 				if _, err = os.Lstat(artifacts); err == nil {
-					if err = addTree(root, artifacts, s); err != nil {
+					if err = keepUnsafe(s, addTree(root, artifacts, s)); err != nil {
 						return nil, err
 					}
 				} else if !os.IsNotExist(err) {
