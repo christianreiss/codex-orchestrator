@@ -93,6 +93,10 @@ describe('Chatty activity lines', () => {
       target: { kind: 'host', id: 8, name: 'web01.example.org' },
     });
     expect(readActivity(tool('hosts_search'), { query: 'web' }, []).label).toBe('Searched hosts for “web”');
+    expect(readActivity(tool('hosts_search'), { engine: 'codex' }, { hosts: [] })).toEqual({
+      kind: 'read',
+      label: 'Searched hosts for Codex',
+    });
     expect(readActivity(tool('host_read'), { id: 8 }, null).label).toBe('Read host 8');
   });
   it('uses fixed verbs for discovery', () => {

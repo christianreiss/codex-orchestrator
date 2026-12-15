@@ -321,7 +321,8 @@ export function readActivity(
   if (tool.name === 'ui_actions_check') return { kind: 'check', label: 'Checked the suggested actions' };
   if (tool.name === 'interactive_handoff') return { kind: 'check', label: 'Prepared a link to the right page' };
   const title = toolTitle(tool);
-  const target = targetOf(tool, args, undefined, result);
+  // hosts_search's engine argument is a filter, not the thing that was read.
+  const target = tool.name === 'hosts_search' ? null : targetOf(tool, args, undefined, result);
   const query = QUERY_KEYS.map((k) => args[k]).find((v): v is string => typeof v === 'string' && v.trim() !== '');
   let label = pastTense(title);
   if (target && target.kind !== 'engine') label += ` ${target.name}`;
