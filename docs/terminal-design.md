@@ -110,6 +110,10 @@ Status colours are the console's dark-theme tokens and nothing else may express 
 
 Quota is coloured by **consequence** (TD-3): room left is primary blue at every level, because a window near or at its limit resets by itself. Only a window at its limit while no account of the engine has room, which blocks the launch, is destructive. A full window says so in words (`at limit`), never in colour alone. Never success green, never a gradient.
 
+### Truecolor skin
+
+On a truecolor Unicode TTY (inside tmux only with its RGB/`Tc` feature) the launch and status card uses the token hex values above directly (`nebula.go`; the doctor card, help, footers and prompts keep the plain frame): a neutral frame whose left rule and prefix carry the persona, section rules in the border colour, quota bars coloured by consequence with eighth-block precision, the `┃` pace tick and a faint `░` forecast ghost, and a warning or failure behind a coloured `▌` stripe that keeps its `!` or `×`. It changes colours and a few glyphs only: text, visible widths and line counts equal the plain card (`TestNebulaCardKeepsPlainGeometry`). 256 or 16 colours, `NO_COLOR`, ASCII, `dumb`, redirects and `--minimal` keep the plain card. There is no glow, gradient or motion: the card is written once, never animated in (operator decision 2026-12-14, `TestTruecolorCardIsDrawnOnce`). `CXX_REDUCED_MOTION=1` keeps the launchpad's reveal still, the only motion left (§8).
+
 ### Personas
 
 The engine persona is the one identity colour of an engine, the same on the console and the phone app. On the terminal it appears in two places only: the left rule of every card and the prefix (`CLX`) (TD-4).
@@ -193,7 +197,7 @@ The launchpad (`cxx` without arguments) is one card renderer at every colour dep
 | TD-1 | The verdict word and the first next step are in the first three lines of the card. | `TestGoldenBootCardVerdictFirst`, `TestVerdictFirstAtEveryWidth` |
 | TD-2 | One tick, warning and cross set; no emoji; colour never the only signal. | `TestStatusIconsAreTheCardGlyphs`, `TestStatusGlyphsAreTheTD2Set`, `check-terminal-ui.py` (rejects `▲ ✗ ↻ › ✔ ✘ ⚠` in every scene) |
 | TD-3 | Quota is coloured by consequence: primary while there is room anywhere, destructive only when the launch is blocked. | `TestQuotaFillIsColouredByConsequence`, `TestQuotaToneByConsequence` |
-| TD-4 | The persona colour appears on the left rule and the prefix only; the values equal the contract and pass the shared constraint set. | `TestThemesResolveToPersonaColours`, `TestEngineIdentityChangesOnlyAccentAndPrefix`, `TestPersonaPaletteIsDistinctFromStatusAndEachOther`, `TestPersonaPaletteEqualsTheContract` |
+| TD-4 | The persona colour appears on the left rule and the prefix only; the values equal the contract and pass the shared constraint set. The truecolor skin changes colours only and never moves. | `TestTruecolorCardIsDrawnOnce`, `TestNebulaCardKeepsPlainGeometry`, `TestThemesResolveToPersonaColours`, `TestEngineIdentityChangesOnlyAccentAndPrefix`, `TestPersonaPaletteIsDistinctFromStatusAndEachOther`, `TestPersonaPaletteEqualsTheContract` |
 | TD-5 | Every coloured line paints the canvas; 4.5:1 on a white and a black terminal. | `TestCardsAreReadableOnLightAndDarkTerminals` |
 | TD-6 | Compact output is one record per line, verdict second, stable `status=` values. | `TestMinimalRecordsAreNeverWrapped`, `check-terminal-ui.py` |
 | TD-7 | Agent states use the shared contract's words and never guess one. | `TestAgentStatesMatchTheSharedContract`, `TestRawStatesMapThroughTheContractWithoutGuessing` |

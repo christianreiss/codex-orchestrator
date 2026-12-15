@@ -19,9 +19,8 @@ type card struct {
 	inner  int
 	// neb carries the truecolor skin; rows then buffers every content line
 	// so the frame can be shaded once the card's height is known.
-	neb     *nebula
-	rows    *[]string
-	animate bool
+	neb  *nebula
+	rows *[]string
 }
 
 // Frames are assembled in memory and emitted with one write, preventing a
@@ -71,15 +70,11 @@ func (c card) bottom() {
 	}
 	if c.target != nil {
 		frame := c.w.(*strings.Builder).String()
-		if c.animate && c.neb != nil && warpAllowed() {
-			playWarp(c.target, frame, c.width)
-			return
-		}
 		_, _ = io.WriteString(c.target, frame)
 	}
 }
 
-// shadeFrame writes the buffered rows inside a glowing frame.
+// shadeFrame writes the buffered rows inside the truecolor frame.
 func (c card) shadeFrame() {
 	g := c.caps.BannerSym
 	fmt.Fprintln(c.w, onCanvas(c.caps, c.neb.edge(g.BoxTL, g.BoxH, g.BoxTR, c.width)))

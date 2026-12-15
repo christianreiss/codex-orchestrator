@@ -65,9 +65,6 @@ type ScreenInput struct {
 	// never ellipsized or split inside the frame, so it can be copied.
 	ActionPath string
 	Theme      string
-	// Animate asks for the warp-in entrance. Only interactive launches set
-	// it; it still needs the nebula skin, a terminal on stdin and no opt-out.
-	Animate bool
 
 	Launch LaunchInfo
 }
@@ -146,7 +143,6 @@ func printBootScreen(w io.Writer, in ScreenInput, caps Caps) {
 	needs := needsYou(in)
 	resultTone := verdictOf(in, needs)
 	c := newNebulaFrame(w, caps)
-	c.animate = in.Animate
 	reset := caps.Palette.Reset
 	brand := caps.BannerColor() + strings.ToUpper(in.Prefix) + reset + caps.Palette.Dim + "  /  " + reset + caps.Palette.Bold + strings.ToUpper(in.EngineName) + reset
 	if c.neb != nil {
@@ -522,7 +518,7 @@ func renderToneTextLimited(c card, tone Tone, text string, maxLines int) {
 	}
 }
 
-// renderNebulaAlert draws a warning or failure behind a glowing side stripe:
+// renderNebulaAlert draws a warning or failure behind a coloured side stripe:
 // "▌ ! text", continuation lines keep the stripe. The tone symbol stays, so
 // colour is never the only signal.
 func renderNebulaAlert(c card, tone Tone, text string, maxLines int) {

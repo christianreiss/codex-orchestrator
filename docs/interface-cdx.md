@@ -1118,13 +1118,8 @@ keep their `!`/`×` symbol. Visible widths, line counts and text are identical
 to the plain card; 256/16 colours, tmux without RGB, `NO_COLOR`, ASCII, `dumb`,
 redirects and `--minimal` keep the plain card. On 16-colour terminals Grok's
 and Kimi's prefixes use the text colour: no further slot reaches 4.5:1 beside
-the status colours. An interactive launch (not
-`status`) whose stdin and stderr are terminals, with a card shorter than the
-terminal, plays a ~250 ms warp-in: the
-card appears on its own lines, lit by a diagonal sweep, and ends byte-identical
-to the static card (cursor hidden meanwhile, `Ctrl-C` skips to the end and
-still reaches the launcher). `CXX_REDUCED_MOTION=1`, `NO_COLOR` or `CI` turn
-the warp-in off.
+the status colours. The card is printed once, without motion, on every launch
+(operator decision 2026-12-14; the earlier warp-in entrance is gone).
 
 The compact form (`--minimal`, pipes) keeps one record per physical line and
 its keys; only the order and the words moved with the card. After the

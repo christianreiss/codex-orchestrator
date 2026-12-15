@@ -577,7 +577,6 @@ func Run(ctx context.Context, opts Options) (exitCode int, runErr error) {
 			if opts.Minimal {
 				ui.PrintMinimalScreen(updateprogress.Output(ctx, os.Stderr), state)
 			} else {
-				state.Animate = true
 				ui.PrintBootScreen(updateprogress.Output(ctx, os.Stderr), state)
 			}
 			if launchcard.Verbose(ctx, logger) {

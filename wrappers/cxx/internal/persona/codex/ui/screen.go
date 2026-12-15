@@ -45,7 +45,6 @@ type ScreenInput struct {
 	ResultTone  Tone
 	ActionPath  string // printed whole after the card; see terminalui.ScreenInput
 	Theme       string
-	Animate     bool // warp-in on interactive launches
 
 	Launch LaunchInfo
 }
@@ -83,7 +82,6 @@ func sharedScreen(in ScreenInput) terminalui.ScreenInput {
 		ResultTone:     in.ResultTone,
 		ActionPath:     in.ActionPath,
 		Theme:          in.Theme,
-		Animate:        in.Animate,
 		Launch:         in.Launch,
 	}
 }

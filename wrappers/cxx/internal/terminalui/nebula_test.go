@@ -2,8 +2,7 @@ package terminalui
 
 import (
 	"bytes"
-	"io"
-	"strconv"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -157,81 +156,16 @@ func TestTmuxTrueColorGuard(t *testing.T) {
 	}
 }
 
-func stubWarp(t *testing.T, tty bool) *int {
-	t.Helper()
-	sleep, stdin, rows := warpSleep, stdinIsTTY, terminalRows
-	t.Cleanup(func() { warpSleep, stdinIsTTY, terminalRows = sleep, stdin, rows })
-	frames := 0
-	warpSleep = func(time.Duration) { frames++ }
-	stdinIsTTY = func() bool { return tty }
-	terminalRows = func(io.Writer) int { return 60 }
-	t.Setenv("CXX_REDUCED_MOTION", "")
-	t.Setenv("NO_COLOR", "")
-	t.Setenv("CI", "")
-	return &frames
-}
-
-func TestWarpEndsOnTheStaticCard(t *testing.T) {
-	frames := stubWarp(t, true)
-	in := nebulaScenes()["full"]
-	caps := nebulaTestCaps(94, colorprofile.TrueColor)
-	var static, animated bytes.Buffer
-	printBootScreen(&static, in, caps)
-	in.Animate = true
-	printBootScreen(&animated, in, caps)
-	out := animated.String()
-	if *frames == 0 || !strings.HasPrefix(out, "\033[?25l") || !strings.HasSuffix(out, static.String()+"\033[?25h") {
-		t.Fatalf("warp did not end on the static card (frames %d):\n%q", *frames, out[max(0, len(out)-200):])
-	}
-	height := strings.Count(static.String(), "\n")
-	for i, frame := range strings.Split(out, "\033["+strconv.Itoa(height)+"F")[1:] {
-		if got := strings.Count(frame, "\n"); got != height {
-			t.Fatalf("frame %d has %d lines, card has %d", i+1, got, height)
-		}
-	}
-}
-
-func TestWarpStaysOffWithoutAnInteractiveTerminal(t *testing.T) {
-	in := nebulaScenes()["full"]
-	in.Animate = true
-	for name, setup := range map[string]func(t *testing.T) Caps{
-		"stdin not a tty": func(t *testing.T) Caps { stubWarp(t, false); return nebulaTestCaps(94, colorprofile.TrueColor) },
-		"opt-out": func(t *testing.T) Caps {
-			stubWarp(t, true)
-			t.Setenv("CXX_REDUCED_MOTION", "1")
-			return nebulaTestCaps(94, colorprofile.TrueColor)
-		},
-		"256 colours": func(t *testing.T) Caps { stubWarp(t, true); return nebulaTestCaps(94, colorprofile.ANSI256) },
-		"card taller than the terminal": func(t *testing.T) Caps {
-			stubWarp(t, true)
-			terminalRows = func(io.Writer) int { return 20 }
-			return nebulaTestCaps(94, colorprofile.TrueColor)
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			caps := setup(t)
-			var static, animated bytes.Buffer
-			plain := in
-			plain.Animate = false
-			printBootScreen(&static, plain, caps)
-			printBootScreen(&animated, in, caps)
-			if animated.String() != static.String() {
-				t.Fatalf("animated output differs from the static card")
-			}
-		})
-	}
-}
-
-func TestParseWarpLineKeepsEveryCell(t *testing.T) {
-	var buf bytes.Buffer
-	printBootScreen(&buf, nebulaScenes()["full"], nebulaTestCaps(94, colorprofile.TrueColor))
-	for i, line := range strings.Split(strings.TrimSuffix(buf.String(), "\n"), "\n") {
-		cells := parseWarpLine(line)
-		if len(cells) != VisibleWidth(line) {
-			t.Fatalf("line %d: %d cells, width %d", i+1, len(cells), VisibleWidth(line))
-		}
-		if got := StripANSI(warpFrame(cells, i, 0.5, 94)); got != StripANSI(line) {
-			t.Fatalf("line %d: frame text %q differs from %q", i+1, got, StripANSI(line))
+// T-13: the operator decided on 2026-12-14 against motion on the cards.
+// The truecolor launch card is written once, as the static card: no hidden
+// cursor, no redraw of earlier lines, on every launch path.
+func TestTruecolorCardIsDrawnOnce(t *testing.T) {
+	for name, in := range nebulaScenes() {
+		var buf bytes.Buffer
+		printBootScreen(&buf, in, nebulaTestCaps(94, colorprofile.TrueColor))
+		out := buf.String()
+		if strings.Contains(out, "\033[?25l") || strings.Contains(out, "\033[?25h") || regexp.MustCompile(`\x1b\[\d+F`).MatchString(out) {
+			t.Fatalf("%s: card moves the cursor:\n%q", name, out)
 		}
 	}
 }

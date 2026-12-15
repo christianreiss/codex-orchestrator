@@ -27,7 +27,6 @@ func main() {
 	engine := flag.String("engine", "codex", "codex, claude, grok, or kimi")
 	scene := flag.String("scene", "startup", "startup, attention, blocked, concurrent, stale, forecast, security, doctor, doctor-fail, accounts, accounts-empty, status-red, help, session, updates, notices, progress, host-update, prompt, or launchpad")
 	minimal := flag.Bool("minimal", false, "portable ASCII output")
-	flag.BoolVar(&animate, "animate", false, "boot card scenes: play the truecolor warp-in like an interactive launch")
 	engines := flag.String("engines", "codex,claude,grok,kimi", "launchpad scene: comma-separated engines on the compass")
 	defaultsState := flag.String("defaults-state", "ok", "launchpad defaults fixture: ok, offline, reject-once, lost-reply, or slow")
 	last := flag.String("last", "", "launchpad scene: engine of the previous launch, the one enter starts")
@@ -147,9 +146,6 @@ func (d *previewDefaults) Set(ctx context.Context, selected launchpad.Selection)
 	}
 	return value, nil
 }
-
-// animate mirrors ScreenInput.Animate for the boot card scenes.
-var animate bool
 
 func preview(engine, scene string, minimal bool) {
 	caps := cdx.DetectCapsFor(os.Stdout, "auto")
@@ -385,7 +381,6 @@ func preview(engine, scene string, minimal bool) {
 			input.ResultLabel = "Grok quota telemetry is unavailable; subscription sign-in remains usable."
 			input.ResultTone = terminalui.ToneWarn
 		}
-		input.Animate = animate
 		if minimal {
 			terminalui.PrintMinimalScreen(os.Stdout, input)
 		} else {
@@ -401,7 +396,6 @@ func preview(engine, scene string, minimal bool) {
 			NeedsYou: in.NeedsYou, Dots: in.Dots, QuotaRows: in.QuotaRows, QuotaWarn: in.QuotaWarn, QuotaHot: in.QuotaHot, QuotaBlock: in.QuotaBlock, QuotaAccounts: in.QuotaAccounts,
 			SessionRows: in.SessionRows, Concurrent: in.Concurrent, ConcurrentNote: in.ConcurrentNote,
 			ResultLabel: in.ResultLabel, ResultTone: in.ResultTone, BypassPermissions: scene == "security",
-			Animate: animate,
 		}
 		if minimal {
 			clx.PrintMinimalScreen(os.Stdout, input)
@@ -410,7 +404,6 @@ func preview(engine, scene string, minimal bool) {
 		}
 		return
 	}
-	in.Animate = animate
 	if minimal {
 		cdx.PrintMinimalScreen(os.Stdout, in)
 	} else {
