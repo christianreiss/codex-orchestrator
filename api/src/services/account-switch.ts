@@ -1451,6 +1451,9 @@ export class AccountSwitchService {
       weeklyResetsAt: a.unlimited ? null : a.weekly_resets_at,
       weekly: a.unlimited ? null : weeklyScore(a, now),
       fiveHour: !a.unlimited && a.short_used_percent !== null,
+      // Enabled and verified, held back only by its proof: the advice names it rather than call it full.
+      unproven: !!bound && a.id !== bound.id && this.usable(pool, a.id) && !a.proven,
+      proofGap: a.proof_gap,
     });
     const candidates = this.candidates(pool, bound?.id ?? null);
     // With the scope's `boundAt` and `boundReason` the advice respects the dwell

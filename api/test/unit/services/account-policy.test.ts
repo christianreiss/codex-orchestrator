@@ -124,6 +124,24 @@ describe('pool-aware quota recommendation', () => {
     expect(r.action).toBe('pause');
   });
 
+  it('names an account with room whose sign-in is unproven instead of calling it full', () => {
+    const ics = { ...view(3, 49, false), label: 'ICS', unproven: true, proofGap: 'access_expired' };
+    const r = poolRecommendation(policy(), { ...view(1, 100), label: 'DLS' }, [{ ...view(1, 100), label: 'DLS' }, { ...view(2, 100), label: 'Buffies' }, ics], 85, 95, true, null);
+    expect(r.action).toBe('pause');
+    expect(r.message).toContain('ICS has room (49%) but its sign-in needs a check');
+    expect(r.message).toContain('access token has expired');
+    expect(r.message).toContain('Accounts \u2192 ICS \u2192 Verify');
+    expect(r.message).toContain('Buffies 100%');
+    expect(r.message).not.toContain('every account in the pool is at its limit');
+    expect(r.message).not.toMatch(/ICS 49%/);
+  });
+
+  it('an unproven account that is itself full still reads as at its limit', () => {
+    const full = { ...view(3, 99, false), unproven: true, proofGap: 'check_stale' };
+    const r = poolRecommendation(policy(), view(1, 99), [view(1, 99), view(2, 97), full], 85, 95, true, null);
+    expect(r.message).toContain('every account in the pool is at its limit');
+  });
+
   it('engines without live switching keep working and use the pool at the next launch', () => {
     const r = poolRecommendation(policy(), view(1, 99), [view(1, 99), view(2, 10)], 85, 95, false, null);
     expect(r).toMatchObject({ action: 'continue' });

@@ -7,7 +7,7 @@ const mod: string = "./account-state.ts";
 const {
   accountStatus, isNearQuota, needsAttention, sortAccounts, matchesSearch, sessionHosts, enginePools, nearQuotaCounted, poolCoveredIds, scoreText, displayName, drainUnavailable, drainEndedNote, drainMovesRunning, switchesLive,
   loginHealthOf, drainBadge, configuredReserve, reservePercent, usageCells, signInName, poolDetailText,
-  runningDrainElsewhere, loginOkUnproven, loginUnchecked, proofLine, proofGapText, unprovenMoveMessage, verifyOutcome,
+  runningDrainElsewhere, isStranded, loginOkUnproven, loginUnchecked, proofLine, proofGapText, unprovenMoveMessage, verifyOutcome,
   rowStatus, usageState, sessionsText, readingAge, serverReadNote, loginInUse, renewalState, renewalPlanned, renewsText,
   poolResets, poolResetOrderText, untilPrecise, drainFacts, windowFull, poolAtLimit, notSwitchTargetsText,
   atLimitWarns, atLimitText, backTime, inUseText, staleReadingText, drainRefusedMessage, silentUsageHosts, usageSilenceText, usageSilenceWarns,
@@ -422,6 +422,41 @@ describe("login proof", () => {
   });
   it("says a paused account moves its sessions to a proven account", () => {
     assert.match(accountStatus(account({ id: 1, state: "paused" }), true).detail, /running sessions move to another account whose sign-in is proven/);
+  });
+});
+
+describe("stranded pool: the only room waits on a sign-in check (2026-12-15)", () => {
+  const at = (minutes: number) => new Date(now + minutes * 60_000).toISOString();
+  const now = Date.parse("2026-12-15T19:45:00Z");
+  const usage = (weekly: number) => ({ fetched_at: at(-2), stale: false, short_used_percent: weekly === 49 ? 0 : weekly, short_resets_at: at(120), weekly_used_percent: weekly, weekly_resets_at: at(3000) });
+  const full = (id: number) => account({ id, label: `Full ${id}`, login_health: "ok", proven: true, usage: usage(100) });
+  const ics = (patch: Partial<ProviderAccount> = {}) =>
+    account({ id: 9, label: "ICS", login_health: "unchecked", proven: false, proof_gap: "access_expired", access_expires_at: at(-30), usage: usage(49), ...patch });
+
+  it("warns on the unproven account with room, and counts it, until it is proven", () => {
+    const accounts = [full(1), full(2), ics()];
+    const pool = enginePools(accounts, now)[0]!;
+    assert.deepEqual(pool.stranded.map((a) => a.id), [9]);
+    assert.deepEqual(pool.unchecked.map((a) => a.id), [9]);
+    assert.equal(isStranded(accounts[2]!, accounts, now), true);
+    assert.equal(isStranded(accounts[0]!, accounts, now), false);
+    const row = rowStatus(accounts[2]!, true, new Map(), false, now, true);
+    assert.equal(row.login.tone, "warning");
+    assert.match(row.login.detail, /only room left.*Verify/);
+    // Without the pool the same row stays neutral: the warning is the pool's, not the account's.
+    assert.equal(rowStatus(accounts[2]!, true, new Map(), false, now).login.tone, "neutral");
+    // Proven again: nothing is stranded.
+    const proven = [full(1), full(2), ics({ proven: true, proof_gap: null, login_health: "ok", access_expires_at: at(300) })];
+    assert.deepEqual(enginePools(proven, now)[0]!.stranded, []);
+  });
+
+  it("is not stranded when a proven account has room, or the server renews it by itself", () => {
+    const room = [full(1), account({ id: 2, login_health: "ok", proven: true, usage: usage(30) }), ics()];
+    assert.deepEqual(enginePools(room, now)[0]!.stranded, []);
+    const planned = ics({ renewal: { state: "scheduled", due_at: at(10), failure: null } });
+    assert.deepEqual(enginePools([full(1), full(2), planned], now)[0]!.stranded, []);
+    // A lone account is no pool: nothing else to be stranded from.
+    assert.deepEqual(enginePools([ics()], now)[0]!.stranded, []);
   });
 });
 

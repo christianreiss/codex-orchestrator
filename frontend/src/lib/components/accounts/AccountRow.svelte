@@ -27,7 +27,7 @@
   import UsageCell from "./UsageCell.svelte";
   import AccountDetail from "./AccountDetail.svelte";
   import {
-    displayName, drainUnavailable, isDraining, rowStatus, serverReadNote, sessionsText, usageCells, type StatusTime,
+    displayName, drainUnavailable, isDraining, isStranded, rowStatus, serverReadNote, sessionsText, usageCells, type StatusTime,
     bankedCell, earlyResetBadge, earlyResetWindows,
     isNearQuota, atLimitWarns, quotaExhausted, usageSilenceText, usageSilenceWarns,
   } from "./account-state";
@@ -82,7 +82,8 @@
   const meta = $derived(ENGINE_META[account.engine]);
   const name = $derived(displayName(account));
   const email = $derived(account.provider_email ?? account.email ?? null);
-  const row = $derived(rowStatus(account, engineOn, hostNames, poolCovered));
+  const stranded = $derived(engineOn && peers.length > 0 && account.state === "enabled" && isStranded(account, peers));
+  const row = $derived(rowStatus(account, engineOn, hostNames, poolCovered, Date.now(), stranded));
   const status = $derived(row.login);
   const usageNow = $derived(row.usage);
   const cells = $derived(usageCells(account));
@@ -244,6 +245,9 @@
     <div class="flex items-center justify-end gap-1">
       {#if showSignIn}
         <Button size="sm" variant="outline" class="h-8 whitespace-nowrap" aria-label={`Sign in for ${name}`} onclick={onRenew}>Sign in…</Button>
+      {/if}
+      {#if stranded && canManage && !showSignIn}
+        <Button size="sm" variant="outline" class="h-8 whitespace-nowrap" aria-label={`Verify the sign-in of ${name}`} disabled={busy} onclick={onVerify}>{busyAction === "verify" ? "Verifying…" : "Verify"}</Button>
       {/if}
       {#if canManage && account.state !== "removing"}<RowActions {actions} label={`Actions for ${name}`} />{/if}
     </div>
