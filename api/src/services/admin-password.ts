@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mutateOwnerState, ownerRuntimeFor } from '../control-plane/state/runtime.js';
-import { adminAudit, expireUserResetTokens, patchAdminUser, requireCurrentUser, revokeUserSessions, removeUserPasskeys } from '../control-plane/state/admin.js';
+import { adminAudit, expireUserResetTokens, patchAdminUser, requireCurrentUser, revokeUserDelegatedCredentials, revokeUserSessions, removeUserPasskeys } from '../control-plane/state/admin.js';
+import { wsPublisher } from '../ws/publisher.js';
 import type { Json } from '../control-plane/commands.js';
 import type { Database } from '../db/client.js';
 import { adminPasswordResets } from '../db/schema.js';
@@ -71,9 +72,11 @@ export class AdminPasswordService {
       requireCurrentUser(ctx, userId, sha256Hex(user.passwordHash));
       const next = patchAdminUser(ctx, userId, { passwordHash: nextHash, updatedAt: now });
       revokeUserSessions(ctx, userId, keepTokenHash); expireUserResetTokens(ctx, userId, now);
+      revokeUserDelegatedCredentials(ctx, userId, now);
       adminAudit(ctx, 'admin.auth.password.change', { user_id: userId });
       return this.auth.sanitizeUser(next) as unknown as Json;
     } });
+    wsPublisher.publish('companion.devices.changed', {});
     return result as unknown as SanitizedAdminUser;
   }
 
@@ -155,9 +158,11 @@ export class AdminPasswordService {
       if (!target.active) throw new NotFoundError('User not found', 'user_not_found');
       const next = patchAdminUser(ctx, target.id, { passwordHash: nextHash, updatedAt: at });
       revokeUserSessions(ctx, target.id); expireUserResetTokens(ctx, target.id, at); removeUserPasskeys(ctx, target.id);
+      revokeUserDelegatedCredentials(ctx, target.id, at);
       adminAudit(ctx, 'admin.auth.password.reset', { user_id: target.id });
       return this.auth.sanitizeUser(next) as unknown as Json;
     } });
+    wsPublisher.publish('companion.devices.changed', {});
     return result as unknown as SanitizedAdminUser;
   }
 }

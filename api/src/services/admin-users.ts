@@ -1,6 +1,6 @@
 import { projectAdminUserDeletion } from '../control-plane/state/deletion.js';
 import { mutateOwnerState, ownerRuntimeFor, type OwnerRuntime } from '../control-plane/state/runtime.js';
-import { adminAudit, expireUserResetTokens, guardLastOwner, guardOwnerAuthority, patchAdminUser, requireCurrentUser, revokeUserSessions, removeUserPasskeys } from '../control-plane/state/admin.js';
+import { adminAudit, expireUserResetTokens, guardLastOwner, guardOwnerAuthority, patchAdminUser, requireCurrentUser, revokeUserDelegatedCredentials, revokeUserSessions, removeUserPasskeys } from '../control-plane/state/admin.js';
 import type { Json } from '../control-plane/commands.js';
 import { eq } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
@@ -17,6 +17,7 @@ import {
   type SanitizedAdminUser,
 } from './admin-auth.js';
 import { sha256Hex } from '../security/hash.js';
+import { wsPublisher } from '../ws/publisher.js';
 
 /**
  * Admin user CRUD. Validation lives here (uniqueness, role validity,
@@ -199,11 +200,15 @@ export class AdminUsersService {
       if (patch.email && users.by('email', patch.email).some(row => row.id !== id)) throw new ConflictError('Email already exists', 'email_taken');
       const next = patchAdminUser(ctx, id, patch);
       if (patch.passwordHash !== undefined || patch.active === 0) revokeUserSessions(ctx, id);
-      if (patch.passwordHash !== undefined) expireUserResetTokens(ctx, id, patch.updatedAt!);
+      if (patch.passwordHash !== undefined) {
+        expireUserResetTokens(ctx, id, patch.updatedAt!);
+        revokeUserDelegatedCredentials(ctx, id, patch.updatedAt!);
+      }
       const sanitized = this.auth.sanitizeUser(next);
       adminAudit(ctx, 'user.updated', { user: sanitized });
       return sanitized as unknown as Json;
     } });
+    if (patch.passwordHash !== undefined) wsPublisher.publish('companion.devices.changed', {});
     return result as unknown as SanitizedAdminUser;
   }
 

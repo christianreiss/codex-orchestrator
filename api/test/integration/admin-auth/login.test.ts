@@ -1,6 +1,15 @@
 import { describe, it, expect, vi } from 'vitest';
 import bcrypt from 'bcryptjs';
-import { adminPasskeys, adminPasswordResets, adminSessions, adminUsers, adminWebauthnChallenges } from '../../../src/db/schema.js';
+import {
+  adminPasskeys,
+  adminPasswordResets,
+  adminSessions,
+  adminUsers,
+  adminWebauthnChallenges,
+  companionDevices,
+  companionPairings,
+  connectorRecords,
+} from '../../../src/db/schema.js';
 import { buildAdminTestApp } from '../../helpers/build-admin-app.js';
 import { hash as argonHash, verify as verifyPassword } from '../../../src/security/password.js';
 import { sha256Hex } from '../../../src/security/hash.js';
@@ -222,6 +231,82 @@ describe('GET /admin/auth/status', () => {
     expect(body.status).toBe('ok');
     expect(body.has_users).toBe(false);
     expect(body.authenticated).toBe(false);
+    await app.close();
+  });
+});
+
+describe('a new password ends what the old one handed out', () => {
+  const later = () => new Date(Date.now() + 60 * 60_000).toISOString();
+  const nowIso = () => new Date().toISOString();
+  /** A paired phone, an open pairing code and a connector grant for each user. */
+  function delegate(add: Awaited<ReturnType<typeof buildAdminTestApp>>['add'], users: number[]) {
+    for (const userId of users) {
+      add(companionDevices, {
+        id: `device-${userId}`, userId, name: 'phone', tokenHash: sha256Hex(`device-${userId}`), fcmTokenEnc: 'sbox:v1:x',
+        readSyncProtocol: 0, pushProtocol: 1, notifications: 1, eventCursor: 0, roomChangeCursor: 0, visibleSessionId: null,
+        visibleUntil: null, createdAt: nowIso(), lastSeenAt: nowIso(), expiresAt: later(), revokedAt: null,
+      });
+      add(companionPairings, { tokenHash: sha256Hex(`pairing-${userId}`), userId, deviceId: null, expiresAt: later() });
+      add(connectorRecords, {
+        id: `grant:g${userId}`, kind: 'grant', bodyJson: JSON.stringify({ id: `g${userId}`, userId, clientId: 'c', provider: 'claude' }),
+        createdAt: nowIso(), expiresAt: later(),
+      });
+    }
+  }
+  function expectEnded(rows: Awaited<ReturnType<typeof buildAdminTestApp>>['rows'], ended: number, kept: number) {
+    const device = (userId: number) => rows(companionDevices).find((row) => row.userId === userId);
+    expect(device(ended)).toMatchObject({ revokedAt: expect.any(String), fcmTokenEnc: null });
+    expect(device(kept)).toMatchObject({ revokedAt: null });
+    expect(rows(companionPairings).map((row) => row.userId)).toEqual([kept]);
+    expect(rows(connectorRecords).map((row) => row.id)).toEqual([`grant:g${kept}`]);
+  }
+
+  it('on a reset link', async () => {
+    const { app, rows, add, addUser } = await buildAdminTestApp();
+    const token = 'reset-token-devices';
+    addUser({ passwordHash: await argonHash('old-password-long-enough') });
+    addUser({ username: 'other' });
+    add(adminPasswordResets, { userId: 1, tokenHash: sha256Hex(token), expiresAt: later(), usedAt: null, createdAt: nowIso() });
+    delegate(add, [1, 2]);
+    const response = await app.inject({
+      method: 'POST',
+      url: '/admin/auth/password/reset',
+      payload: { token, new_password: 'new-password-long-enough', confirm_password: 'new-password-long-enough' },
+    });
+    expect(response.statusCode).toBe(200);
+    expectEnded(rows, 1, 2);
+    await app.close();
+  });
+
+  it('on a change of your own password', async () => {
+    const { app, rows, add, addUser, addSession } = await buildAdminTestApp();
+    addUser({ passwordHash: await argonHash('old-password-long-enough') });
+    addUser({ username: 'other' });
+    delegate(add, [1, 2]);
+    const response = await app.inject({
+      method: 'POST',
+      url: '/admin/auth/password/change',
+      headers: { cookie: addSession(1) },
+      payload: { current_password: 'old-password-long-enough', new_password: 'new-password-long-enough', confirm_password: 'new-password-long-enough' },
+    });
+    expect(response.statusCode).toBe(200);
+    expectEnded(rows, 1, 2);
+    await app.close();
+  });
+
+  it('on a password another admin sets', async () => {
+    const { app, rows, add, addUser, addSession } = await buildAdminTestApp();
+    addUser();
+    addUser({ username: 'member', accessLevel: 'viewer' });
+    delegate(add, [2, 1]);
+    const response = await app.inject({
+      method: 'POST',
+      url: '/admin/users/2',
+      headers: { cookie: addSession(1) },
+      payload: { password: 'set-by-owner-long-enough' },
+    });
+    expect(response.statusCode).toBe(200);
+    expectEnded(rows, 2, 1);
     await app.close();
   });
 });

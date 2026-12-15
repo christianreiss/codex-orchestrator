@@ -82,6 +82,8 @@
     <Alert variant="destructive"><AlertDescription>{formError}</AlertDescription></Alert>
   {/if}
 
+  <p class="text-body-sm text-muted-foreground" data-testid="password-change-scope">Your other sessions end, and paired phones and connected apps are signed out too.</p>
+
   <FormField id="current" label="Current password" error={fieldErrors.current}>
     <Input id="current" type="password" autocomplete="current-password" bind:value={current} aria-invalid={fieldErrors.current ? "true" : undefined} />
   </FormField>

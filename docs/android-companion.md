@@ -70,6 +70,8 @@ The banner under every app bar appears only when the link is not live:
 
 At large text, Retry sits under the sentence.
 
+The server revokes a device when its user removes it, and also when that user's password changes: a reset link, a change on the account page, a password set by another admin, or `bin/install.sh reset-owner-password`. The app then shows "Device access revoked" and the phone has to be paired again.
+
 ## Liveness: what is listed
 
 - An agent is listed only when its `liveness` is `live` (connected, not ended, not read-only) or

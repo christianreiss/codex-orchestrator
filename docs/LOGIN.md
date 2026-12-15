@@ -37,7 +37,7 @@
   - `POST /admin/auth/logout` — clears the current session and expires the cookie.
   - `POST /admin/auth/passkey/login/options` — `{username}`; returns WebAuthn request options with that user’s passkeys. A name without a passkey gets invented credentials, so the answer does not reveal accounts.
   - `POST /admin/auth/passkey/login` — completes passkey login and issues the same admin session cookie as password login.
-  - `POST /admin/auth/password/change` — `{current_password, new_password, confirm_password}`; requires a session, verifies the caller's current password, applies password policy, then expires the caller's other sessions and any outstanding reset tokens.
+  - `POST /admin/auth/password/change` — `{current_password, new_password, confirm_password}`; requires a session, verifies the caller's current password, applies password policy, then expires the caller's other sessions and any outstanding reset tokens, revokes the caller's paired companion devices and open pairing codes, and removes the caller's connector grants.
   - `POST /admin/auth/password/request` — `{username}` or `{email}`; always returns the same success shape and sends a one-hour, single-use reset link when an active account matches, with at most 3 open links per user.
   - `POST /admin/auth/password/reset` — `{token, new_password, confirm_password}`; consumes the token, applies password policy, expires existing sessions, and invalidates outstanding reset tokens.
 
@@ -56,6 +56,7 @@ Setup bootstrap uses `GET /admin/setup/status` (public only while there are no u
   - `POST /admin/passkeys/{id}/name`
   - `DELETE /admin/passkeys/{id}`
 - Recovery for lost passkeys uses the same email password-recovery flow; a successful password reset also removes the user's registered passkeys so password login is available again.
+- Every new password, whether set by a reset link, by the user, by another admin (`POST /admin/users/{id}` with `password`) or by `bin/install.sh reset-owner-password`, also revokes the user's paired companion devices and open pairing codes and removes the user's connector grants. A password change is what an operator does after a compromise, so nothing paired or approved under the old one may outlive it.
 
 ## Sessions
 - Cookie name: `ADMIN_SESSION_COOKIE` (default `codex_admin_session`).

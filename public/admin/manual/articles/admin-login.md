@@ -96,7 +96,7 @@ Shows descriptive text identifying the user, an **Authenticate with passkey** bu
 
 ## Password change
 
-Authenticated admins can change their own password via `POST /admin/auth/password/change` (requires a valid session). The request body is `{ current_password, new_password, confirm_password }`. The endpoint delegates to `AdminPasswordService.changePassword` and returns `{ user }` on success.
+Authenticated admins can change their own password via `POST /admin/auth/password/change` (requires a valid session). The request body is `{ current_password, new_password, confirm_password }`. The endpoint delegates to `AdminPasswordService.changePassword` and returns `{ user }` on success. It ends the user's other sessions, open reset links, paired companion devices and connector grants; a reset link and a password set by another admin do the same (a reset also removes passkeys). The account page says so above the form.
 
 ## Sign-out
 
