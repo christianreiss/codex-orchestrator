@@ -281,7 +281,7 @@ func (d daemonDeployment) stage(pid int, body []byte, digest string, unit []byte
 			return false, "", err
 		}
 	}
-	unitChanged, err := writeProtectedFileIfChanged(d.unitPath, unit)
+	unitChanged, err := writePublicFileIfChanged(d.unitPath, unit)
 	if err != nil {
 		return false, "", err
 	}
@@ -550,6 +550,27 @@ func sameFilePath(a, b string) bool {
 
 // writePublicFile atomically writes a root-owned file every account may read:
 // the daemon account and unprivileged reconciles read these markers.
+// writePublicFileIfChanged keeps a unit file at 0644. The unit holds no secret
+// (HOME and engine config paths only), and systemd warns on every
+// daemon-reload about a world-inaccessible unit. An unchanged file whose mode
+// drifted (older installs wrote 0600) is repaired in place.
+func writePublicFileIfChanged(path string, body []byte) (bool, error) {
+	existing, err := os.ReadFile(path)
+	if err == nil && bytes.Equal(existing, body) {
+		if err := os.Chmod(path, 0o644); err != nil {
+			return false, err
+		}
+		return false, nil
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return false, err
+	}
+	if err := writePublicFile(path, body); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 func writePublicFile(path string, body []byte) error {
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".cxx-daemon-*")
 	if err != nil {

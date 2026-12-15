@@ -980,3 +980,24 @@ func TestSelfRestartGuardIsPerStagedMarker(t *testing.T) {
 		t.Fatal("a restart loop was not bounded")
 	}
 }
+
+func TestWritePublicFileIfChangedKeepsUnitReadableAndRepairsOldMode(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cxx-daemon.service")
+	changed, err := writePublicFileIfChanged(path, []byte("unit"))
+	if err != nil || !changed {
+		t.Fatalf("new file: %v %v", changed, err)
+	}
+	if info, _ := os.Stat(path); info.Mode().Perm() != 0o644 {
+		t.Fatalf("mode %v", info.Mode().Perm())
+	}
+	if err := os.Chmod(path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	changed, err = writePublicFileIfChanged(path, []byte("unit"))
+	if err != nil || changed {
+		t.Fatalf("unchanged file: %v %v", changed, err)
+	}
+	if info, _ := os.Stat(path); info.Mode().Perm() != 0o644 {
+		t.Fatalf("old 0600 unit not repaired: %v", info.Mode().Perm())
+	}
+}
