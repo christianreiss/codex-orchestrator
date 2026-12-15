@@ -91,7 +91,7 @@
       <Badge variant="warning" title={runnerQuery.error?.message ?? "Runner status may be stale"}>Stale</Badge>
     {/if}
     <span class="min-w-0 flex-1 basis-48 break-words text-body-sm text-muted-foreground">
-      {#if health !== "ready"}New credentials cannot be stored; credentials already checked keep serving.{#if runner.detail}{" "}{runner.detail}.{/if}
+      {#if health !== "ready"}New credentials cannot be stored; credentials already checked keep serving.{#if runner.detail}{" "}{runner.detail.replace(/[.\s]+$/, "")}.{/if}
       {:else if runnerQuery.isError}Showing the last runner state.
       {:else}Each engine's result is on <a class="underline underline-offset-2 hover:text-foreground" href={resolve("accounts")}>Accounts</a>.{/if}
     </span>
