@@ -250,7 +250,7 @@ describe('quota pace: Too hot or Tight (D-17)', () => {
     // Tight: a fact, not an action (C1).
     expect(buildEnginePace(input, null).text.action).toBe('The pool does not last at this pace.');
     // Too hot: Private's reset moves past the first dry span, so nothing refills before it.
-    input.accounts[0] = { ...account(1, 'Private', 86, 100, rows(100, [-25, 16], [-61 / 60, 85], [-10 / 60, 86]), { sessions: 1 }), sessions: 0 };
+    input.accounts = [{ ...account(1, 'Private', 86, 100, rows(100, [-25, 16], [-61 / 60, 85], [-10 / 60, 86]), { sessions: 1 }), sessions: 0 }, ...input.accounts.slice(1)];
     const hot = buildEnginePace(input, null);
     expect(hot.verdict).toBe('hot');
     expect(hot.text.action).toBe('Add an account or run fewer agents.');
