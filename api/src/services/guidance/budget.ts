@@ -39,12 +39,14 @@
  * +1,647 B, the Native children paragraph -732 B (it moved into the Child lane), the consent
  * sentence in the Safety Floor +230 B, the conditional closing review +244 B, the Director heading
  * -7 B. Rules P-CONFIRM, L-* and S-REFLECT. Stage 1 recovers it once M3/M4 move text to Skills.
+ * 2026-12-15: +113 B on every engine for the Git Director package's sentence that the server releases
+ * what an agent offline for 24 h holds (rule SC-OFFLINE), merged from overhaul/rel-2.
  */
 export const GUIDANCE_FLOOR_BYTES = 300;
 
 export const GUIDANCE_CEILINGS: Readonly<Record<string, Readonly<Record<string, number>>>> = {
-  fleet: { codex: 32_900, claude: 32_800, grok: 32_400, kimi: 32_400 },
-  'fleet-vip': { codex: 33_800, claude: 33_600, grok: 33_200, kimi: 33_100 },
-  'all-on': { codex: 34_700, claude: 34_500, grok: 34_100, kimi: 34_000 },
-  'all-on-standard': { codex: 35_600, claude: 35_400, grok: 35_000, kimi: 34_900 },
+  fleet: { codex: 33_100, claude: 33_000, grok: 32_600, kimi: 32_500 },
+  'fleet-vip': { codex: 33_900, claude: 33_700, grok: 33_300, kimi: 33_200 },
+  'all-on': { codex: 34_900, claude: 34_600, grok: 34_200, kimi: 34_200 },
+  'all-on-standard': { codex: 35_700, claude: 35_500, grok: 35_100, kimi: 35_000 },
 };

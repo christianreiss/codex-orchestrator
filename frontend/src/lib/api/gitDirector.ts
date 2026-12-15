@@ -6,7 +6,10 @@ import {
 } from "@tanstack/svelte-query";
 import { api } from "./client";
 
-export type GitVerdict = "allow" | "wait" | "deny" | "expired" | "withdrawn";
+/** What the Director decided. Requests from before the verdict was kept apart read `expired` / `withdrawn` from the wire as null (decision unknown). */
+export type GitVerdict = "allow" | "wait" | "deny";
+/** How a request ended; null while it is open. */
+export type GitOutcome = "merged" | "failed" | "withdrawn" | "expired" | "denied";
 export type GitDecidedBy = "policy" | "llm" | "operator";
 
 export interface GitDirectorState {
@@ -69,7 +72,8 @@ export interface GitLeaseRow {
   request_id: string;
   worktree_id: string;
   target_branch: string;
-  verdict: GitVerdict;
+  /** Null for a request from before the decision was kept: it is unknown. */
+  verdict: GitVerdict | null;
   decided_by: GitDecidedBy;
   reason: string | null;
   overlap: string[];
@@ -80,6 +84,8 @@ export interface GitLeaseRow {
 export interface GitRequestRow extends GitLeaseRow {
   model: string | null;
   completed_at: string | null;
+  /** How the request ended, apart from the decision. */
+  outcome?: GitOutcome | null;
   /** What the agent reported on release; null when it never did. */
   reported_outcome?: "merged" | "aborted" | "unknown" | null;
   reported_target_head_sha?: string | null;

@@ -35,7 +35,7 @@ import { sqlOwner, type SqlOwner } from '../../helpers/test-owner.js';
  * the path that must keep working when inference is unreachable.
  */
 
-const MIGRATIONS = ['0025_add_git_director.sql', '0073_git_worktree_head_observed_at.sql', '0087_git_worktree_notice_binding.sql', '0088_git_merge_reported_outcome.sql'].map((f) =>
+const MIGRATIONS = ['0025_add_git_director.sql', '0073_git_worktree_head_observed_at.sql', '0087_git_worktree_notice_binding.sql', '0088_git_merge_reported_outcome.sql', '0228_git_merge_request_outcome.sql'].map((f) =>
   join(dirname(fileURLToPath(import.meta.url)), '../../../src/db/migrations/', f),
 );
 
@@ -190,9 +190,8 @@ describe.skipIf(!handle)('git director against a real database', () => {
       rowsOf(await exec(`SELECT status FROM git_worktrees WHERE id = '${old.worktree_id}'`))[0]?.status,
     ).toBe('superseded');
     expect(
-      rowsOf(await exec(`SELECT verdict FROM git_merge_requests WHERE id = '${queued.request_id}'`))[0]
-        ?.verdict,
-    ).toBe('withdrawn');
+      rowsOf(await exec(`SELECT verdict, outcome FROM git_merge_requests WHERE id = '${queued.request_id}'`))[0],
+    ).toMatchObject({ verdict: 'wait', outcome: 'withdrawn' });
     expect(
       rowsOf(await exec(`SELECT verdict FROM git_merge_requests WHERE id = '${holder.request_id}'`))[0]
         ?.verdict,
@@ -619,9 +618,9 @@ describe.skipIf(!handle)('git director against a real database', () => {
       expect(after['verdict']).toBe('allow');
 
       const reclaimed = rowsOf(
-        await exec(`SELECT verdict, reason FROM git_merge_requests WHERE id = '${granted['request_id']}'`),
+        await exec(`SELECT verdict, outcome, reason FROM git_merge_requests WHERE id = '${granted['request_id']}'`),
       )[0]!;
-      expect(reclaimed['verdict']).toBe('expired');
+      expect(reclaimed).toMatchObject({ verdict: 'allow', outcome: 'expired' });
       // The reason has to record that it was abandoned rather than finished, or
       // a human reading the history cannot tell a clean merge from a vanished agent.
       expect(String(reclaimed['reason'])).toContain('no longer registered');
@@ -643,9 +642,9 @@ describe.skipIf(!handle)('git director against a real database', () => {
       expect(after['verdict']).toBe('allow');
 
       const reclaimed = rowsOf(
-        await exec(`SELECT verdict, reason FROM git_merge_requests WHERE id = '${granted['request_id']}'`),
+        await exec(`SELECT verdict, outcome, reason FROM git_merge_requests WHERE id = '${granted['request_id']}'`),
       )[0]!;
-      expect(reclaimed['verdict']).toBe('expired');
+      expect(reclaimed).toMatchObject({ verdict: 'allow', outcome: 'expired' });
       expect(String(reclaimed['reason'])).toContain('never released');
       // The registration itself must survive: the agent never went anywhere.
       expect(
@@ -669,9 +668,9 @@ describe.skipIf(!handle)('git director against a real database', () => {
       )[0]!;
       expect(holder['status']).toBe('abandoned');
       const reclaimed = rowsOf(
-        await exec(`SELECT verdict, reason FROM git_merge_requests WHERE id = '${granted['request_id']}'`),
+        await exec(`SELECT verdict, outcome, reason FROM git_merge_requests WHERE id = '${granted['request_id']}'`),
       )[0]!;
-      expect(reclaimed['verdict']).toBe('expired');
+      expect(reclaimed).toMatchObject({ verdict: 'allow', outcome: 'expired' });
       expect(String(reclaimed['reason'])).toContain('no longer registered');
     });
 
@@ -684,7 +683,7 @@ describe.skipIf(!handle)('git director against a real database', () => {
       await leave(caller, 'finished');
       await svc.list({ scope: 'host' }, host);
       expect(rowsOf(await exec(`SELECT status FROM git_worktrees WHERE worktree_path = '${MAIN_WT}'`))[0]!['status']).toBe('abandoned');
-      expect(rowsOf(await exec(`SELECT verdict FROM git_merge_requests WHERE id = '${granted['request_id']}'`))[0]!['verdict']).toBe('expired');
+      expect(rowsOf(await exec(`SELECT verdict, outcome FROM git_merge_requests WHERE id = '${granted['request_id']}'`))[0]).toMatchObject({ verdict: 'allow', outcome: 'expired' });
     });
 
     it('binds the caller, never another agent working in the same directory', async () => {
@@ -856,9 +855,9 @@ describe.skipIf(!handle)('git director against a real database', () => {
       expect(out['released']).toBe(1);
 
       const lease = rowsOf(
-        await exec(`SELECT verdict FROM git_merge_requests WHERE id = '${granted['request_id']}'`),
+        await exec(`SELECT verdict, outcome FROM git_merge_requests WHERE id = '${granted['request_id']}'`),
       )[0]!;
-      expect(lease['verdict']).toBe('withdrawn');
+      expect(lease).toMatchObject({ verdict: 'allow', outcome: 'withdrawn' });
 
       const next = (await requestMerge(LINKED_WT, ['api/a.ts'])) as Record<string, unknown>;
       expect(next['verdict']).toBe('allow');
@@ -1010,6 +1009,142 @@ describe.skipIf(!handle)('git director against a real database', () => {
     const later = director({ now: () => new Date(Date.now() + 30 * 86_400_000).toISOString() });
     await later.list({}, host);
     expect(rowsOf(await exec(`SELECT archived_at FROM git_clones WHERE host_id = ${host.id}`))[0]?.archived_at).toBeNull();
+  });
+
+  describe('verdict and outcome', () => {
+    const SHA = 'c'.repeat(40);
+    const stored = async (id: unknown) =>
+      rowsOf(await exec(`SELECT verdict, outcome, reported_outcome, completed_at FROM git_merge_requests WHERE id = '${id}'`))[0]!;
+
+    it('keeps allow and records merged when the agent releases a reported merge', async () => {
+      await register(MAIN_WT);
+      const granted = await requestMerge(MAIN_WT, ['api/a.ts']);
+      expect(granted.verdict).toBe('allow');
+      await release(MAIN_WT, { worktree_path: MAIN_WT, request_id: granted.request_id, outcome: 'merged', target_head_sha: SHA });
+      expect(await stored(granted.request_id)).toMatchObject({ verdict: 'allow', outcome: 'merged', reported_outcome: 'merged' });
+      // Agents keep the terminal word they always read; the two facts come beside it.
+      expect(await poll(MAIN_WT, granted.request_id)).toMatchObject({ verdict: 'withdrawn', decided_verdict: 'allow', outcome: 'merged' });
+      // The console's History says the decision and the outcome as two facts.
+      const recent = ((await svc.adminClones()).flatMap((c) => c['recent'] as Array<Record<string, unknown>>));
+      expect(recent.find((r) => r['request_id'] === granted.request_id)).toMatchObject({ verdict: 'allow', outcome: 'merged' });
+    });
+
+    it('records failed for an aborted merge and withdrawn for a release without a report', async () => {
+      await register(MAIN_WT);
+      const aborted = await requestMerge(MAIN_WT, ['api/a.ts']);
+      await release(MAIN_WT, { worktree_path: MAIN_WT, request_id: aborted.request_id, outcome: 'aborted' });
+      expect(await stored(aborted.request_id)).toMatchObject({ verdict: 'allow', outcome: 'failed' });
+      const silent = await requestMerge(MAIN_WT, ['api/b.ts']);
+      await release(MAIN_WT, { worktree_path: MAIN_WT });
+      expect(await stored(silent.request_id)).toMatchObject({ verdict: 'allow', outcome: 'withdrawn', reported_outcome: null });
+    });
+
+    it('keeps wait when a queued request is withdrawn, and says it is not open any more', async () => {
+      await register(MAIN_WT);
+      await register(LINKED_WT);
+      await requestMerge(LINKED_WT, ['shared.ts']);
+      const queued = await requestMerge(MAIN_WT, ['shared.ts']);
+      expect(queued.verdict).toBe('wait');
+      expect(await stored(queued.request_id)).toMatchObject({ verdict: 'wait', outcome: null, completed_at: null });
+      await release(MAIN_WT, { worktree_path: MAIN_WT });
+      expect(await stored(queued.request_id)).toMatchObject({ verdict: 'wait', outcome: 'withdrawn' });
+      expect(await poll(MAIN_WT, queued.request_id)).toMatchObject({ verdict: 'withdrawn', decided_verdict: 'wait', outcome: 'withdrawn' });
+    });
+
+    it('records deny as the decision and denied as the end', async () => {
+      await register(MAIN_WT);
+      await register(LINKED_WT);
+      await requestMerge(LINKED_WT, ['shared.ts']);
+      const queued = await requestMerge(MAIN_WT, ['shared.ts']);
+      await svc.adminDecide(String(queued.request_id), 'deny', 'not now');
+      expect(await stored(queued.request_id)).toMatchObject({ verdict: 'deny', outcome: 'denied' });
+      expect(await poll(MAIN_WT, queued.request_id)).toMatchObject({ verdict: 'deny', decided_verdict: 'deny', outcome: 'denied' });
+    });
+
+    it('keeps allow when the lease runs out, and an operator eviction withdraws', async () => {
+      await register(MAIN_WT);
+      const granted = await requestMerge(MAIN_WT, ['api/a.ts']);
+      const later = director({ now: () => isoSeconds(new Date(Date.now() + 3_600_000)) });
+      await later.list({ scope: 'host' }, host);
+      expect(await stored(granted.request_id)).toMatchObject({ verdict: 'allow', outcome: 'expired' });
+      expect(await poll(MAIN_WT, granted.request_id)).toMatchObject({ verdict: 'expired', decided_verdict: 'allow', outcome: 'expired' });
+    });
+
+    it('derives the outcome of rows from before the column and keeps their verdict', async () => {
+      await register(MAIN_WT);
+      const granted = await requestMerge(MAIN_WT, ['api/a.ts']);
+      await store(`UPDATE git_merge_requests SET verdict = 'withdrawn', outcome = NULL, completed_at = '2026-01-01T00:00:00Z', reported_outcome = 'merged' WHERE id = '${granted.request_id}'`);
+      for (const stmt of splitSqlStatements(readFileSync(MIGRATIONS.at(-1)!, 'utf8'))) await exec(stmt);
+      await owner.sync();
+      expect(await stored(granted.request_id)).toMatchObject({ verdict: 'withdrawn', outcome: 'merged' });
+      // The lost decision reads as unknown, not as withdrawn.
+      const recent = ((await svc.adminClones()).flatMap((c) => c['recent'] as Array<Record<string, unknown>>));
+      expect(recent.find((r) => r['request_id'] === granted.request_id)).toMatchObject({ verdict: null, outcome: 'merged' });
+    });
+  });
+
+  describe('the 24 h backstop for an agent that stays offline', () => {
+    const HOUR = 3_600_000;
+    const events = async (...ids: unknown[]) =>
+      rowsOf(await exec(`SELECT payload FROM admin_events WHERE type = 'git_director.owner_offline_release'`))
+        .map((row) => (typeof row['payload'] === 'string' ? JSON.parse(row['payload'] as string) : row['payload']) as Record<string, unknown>)
+        .filter((payload) => ids.some((id) => JSON.stringify(payload).includes(String(id))));
+    const stored = async (id: unknown) => rowsOf(await exec(`SELECT verdict, outcome, reason, completed_at FROM git_merge_requests WHERE id = '${id}'`))[0]!;
+    const registration = async (path: string) => rowsOf(await exec(`SELECT status, uncertainty_reason FROM git_worktrees WHERE worktree_path = '${path}'`))[0]!;
+    /**
+     * MAIN_WT's agent holds a lease on `develop` and waits on `main`, behind LINKED_WT's lease. Its
+     * registration is held `uncertain` for a reason no softer rule ever clears (an operator hold).
+     */
+    const stage = async (stayConnected = false) => {
+      await register(MAIN_WT);
+      await register(LINKED_WT);
+      const other = await requestMerge(LINKED_WT, ['api/a.ts']);
+      expect(other.verdict).toBe('allow');
+      const waiting = await requestMerge(MAIN_WT, ['api/a.ts']);
+      expect(waiting.verdict).toBe('wait');
+      const lease = (await (await agent(MAIN_WT)).as(() => svc.requestMerge(
+        { worktree_path: MAIN_WT, target_branch: 'develop', client_request_id: randomUUID(), base_sha: 'aaaa', head_sha: 'bbbb', changed_paths: ['docs/x.md'] }, host))) as Record<string, unknown>;
+      expect(lease.verdict).toBe('allow');
+      if (!stayConnected) await leave(await agent(MAIN_WT), 'disconnected');
+      await store(`UPDATE git_worktrees SET status = 'uncertain', uncertainty_reason = 'held_for_operator' WHERE worktree_path = '${MAIN_WT}'`);
+      return { other, waiting, lease };
+    };
+    const at = (hours: number) => director({ now: () => isoSeconds(new Date(Date.now() + hours * HOUR)) });
+
+    it('releases the registration, lease and pending request of an agent offline for 25 h, with the reason and one audit row each', async () => {
+      const { other, waiting, lease } = await stage();
+      await at(25).list({ scope: 'host' }, host);
+      expect(await registration(MAIN_WT)).toMatchObject({ status: 'abandoned', uncertainty_reason: 'owner_offline_24h' });
+      expect(await stored(lease.request_id)).toMatchObject({ verdict: 'allow', outcome: 'expired' });
+      expect(String((await stored(lease.request_id))['reason'])).toContain('owner_offline_24h');
+      expect(await stored(waiting.request_id)).toMatchObject({ verdict: 'wait', outcome: 'withdrawn' });
+      expect(String((await stored(waiting.request_id))['reason'])).toContain('owner_offline_24h');
+      // Each release is audited: the registration once, every request once.
+      const audited = await events(lease.request_id, waiting.request_id);
+      expect(audited.filter((e) => e['kind'] === 'merge_request').map((e) => e['request_id']).sort()).toEqual([String(lease.request_id), String(waiting.request_id)].sort());
+      expect(audited.filter((e) => e['kind'] === 'registration')).toMatchObject([{ reason: 'owner_offline_24h', previous_status: 'uncertain' }]);
+      expect(audited).toHaveLength(3);
+      // The connected agent keeps its registration; its lease ran out by its own TTL, not by this rule.
+      expect(await registration(LINKED_WT)).toMatchObject({ status: 'active' });
+      expect(String((await stored(other.request_id))['reason'])).not.toContain('owner_offline_24h');
+      expect(await events(other.request_id)).toHaveLength(0);
+    });
+
+    it('leaves an agent offline for 23 h alone', async () => {
+      const { waiting, lease } = await stage();
+      await at(23).list({ scope: 'host' }, host);
+      expect(await registration(MAIN_WT)).toMatchObject({ status: 'uncertain', uncertainty_reason: 'held_for_operator' });
+      expect(await stored(waiting.request_id)).toMatchObject({ outcome: null, completed_at: null });
+      expect(await events(lease.request_id, waiting.request_id)).toHaveLength(0);
+    });
+
+    it('never releases a connected agent', async () => {
+      const { waiting } = await stage(true);
+      await at(48).list({ scope: 'host' }, host);
+      expect(await registration(MAIN_WT)).toMatchObject({ status: 'uncertain', uncertainty_reason: 'held_for_operator' });
+      expect(await stored(waiting.request_id)).toMatchObject({ outcome: null, completed_at: null });
+      expect(await events(waiting.request_id)).toHaveLength(0);
+    });
   });
 
   it('applies its migration twice without error', async () => {

@@ -467,12 +467,13 @@ describe('served document byte invariance', () => {
     // 2026-12-15: host_insecure_enable is a grant that host_insecure_revoke ends (feedback 4a9fae94).
     // 2026-12-15: card #3 board guidance in the Projects section: board_* via #coco, release the lease
     // after a move to To test, question_ask and inbox_get for durable questions.
+    // 2026-12-15: the server releases a Git registration, merge lease and path/git claim of an agent offline 24 h.
     // 2026-12-15: guidance M2: the closing review runs only when the fleet failed the agent or could do
     // better (owner decision D2); "Native children" moved into the Child lane of the policy block; the
-    // Git Director's first duty is "Before you change a repository".
-    expect(out.features_sha256).toBe('f3286bdeb7e5ff8480078c5a4a757326529100d5bc386f1a866e48330c1a2723');
-    expect(out.managed_sha256).toBe('26816fb5b563fedc77c3e48e591a17088d7e2e501643ab4322f27d37c6a7f432');
-    expect(sha256(out.body)).toBe('b73b4c5573e8b5ab12cb4e5ff3aeb2f6d3e86f193ae51b89cf1ad9c7135795a1');
+    // Git Director's first duty is "Before you change a repository". Recomputed after merging the 24 h sentence.
+    expect(out.features_sha256).toBe('dad4917f9280ac6eb901a6595bc6fc58bcbb7f67280cb8a645ba5fc148d419e5');
+    expect(out.managed_sha256).toBe('aa4fda311047ba130d7af2d46437b6f4a4afba68ac06eb2da1fb699e3e689088');
+    expect(sha256(out.body)).toBe('45be20ed27679b335a1c1e387c130fc8d11c570dafa33bf984a4dbadd7ca3099');
   });
 });
 

@@ -1144,3 +1144,53 @@ describe('sole-agent release of a stale foreign claim', () => {
     } finally { clock.mockRestore(); }
   });
 });
+
+describe('the 24 h backstop for claims of an offline agent', () => {
+  const HOUR = 3_600_000;
+  const audits = (h: ReturnType<typeof setup>, type: string) =>
+    h.fake.inserts.filter((row) => row.table === schema.adminEvents && (row.values as { type: string }).type === type);
+  /** A claim whose outcome was reported unknown: no softer rule ever releases it, only an operator, a peer or this backstop. */
+  const held = async (resources: unknown[] = [{ kind: 'path', host_id: 1, path: '/repo' }], detach = true) => {
+    const h = setup(undefined, 1), owner = h.peers[0]!;
+    const claim = await h.service.claims.acquire(owner.id, owner.token, { client_request_id: randomUUID(), purpose: 'held by an agent', resources });
+    await h.service.claims.release(owner.id, owner.token, { claim_id: claim.id, outcome: 'unknown', reason: 'lost the outcome' });
+    if (detach) { owner.live.detach(); await h.service.reconcileOwned(); }
+    expect(h.state.snapshot().claims.get(claim.id)).toMatchObject({ state: 'uncertain', uncertaintyReason: 'reported_unknown' });
+    return { h, claim };
+  };
+
+  it('releases the path claim of an agent offline for 25 h, with the reason and an audit row', async () => {
+    const { h, claim } = await held();
+    await h.service.reconcileOwned(Date.now() + 25 * HOUR);
+    expect(h.state.snapshot().claims.get(claim.id)).toMatchObject({ state: 'released' });
+    expect(audits(h, 'agent_coordination.owner_offline_24h_release')).toHaveLength(1);
+    expect((audits(h, 'agent_coordination.owner_offline_24h_release')[0]!.values as { payload: Record<string, unknown> }).payload)
+      .toMatchObject({ claim_id: claim.id, reason: 'owner_offline_24h', previous_state: 'uncertain' });
+  });
+
+  it('releases a git claim of such an agent too', async () => {
+    const { h, claim } = await held([{ kind: 'git', host_id: 1, common_dir: '/repo/.git', branch: 'main' }]);
+    await h.service.reconcileOwned(Date.now() + 25 * HOUR);
+    expect(h.state.snapshot().claims.get(claim.id)?.state).toBe('released');
+  });
+
+  it('leaves the claim of an agent offline for 23 h alone', async () => {
+    const { h, claim } = await held();
+    await h.service.reconcileOwned(Date.now() + 23 * HOUR);
+    expect(h.state.snapshot().claims.get(claim.id)?.state).toBe('uncertain');
+    expect(audits(h, 'agent_coordination.owner_offline_24h_release')).toHaveLength(0);
+  });
+
+  it('never touches a connected agent, however old its claim is', async () => {
+    const { h, claim } = await held(undefined, false);
+    await h.service.reconcileOwned(Date.now() + 48 * HOUR);
+    expect(h.state.snapshot().claims.get(claim.id)?.state).toBe('uncertain');
+    expect(audits(h, 'agent_coordination.owner_offline_24h_release')).toHaveLength(0);
+  });
+
+  it('is not the Director\'s to release a claim on anything but files and branches', async () => {
+    const { h, claim } = await held([{ kind: 'remote', fqdn: 'lab.example.org', service: 'vm:cm-debian12' }]);
+    await h.service.reconcileOwned(Date.now() + 25 * HOUR);
+    expect(h.state.snapshot().claims.get(claim.id)?.state).toBe('uncertain');
+  });
+});

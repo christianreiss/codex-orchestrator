@@ -372,5 +372,7 @@ export function currentSchemaColumns(): Map<string, Set<string>> {
   tables.set('insecure_agent_grants', new Set(grantColumns));
   // Migration 0213 adds the operator coordinator assignment (card #2, P5).
   tables.get('plans')!.add('coordinator_assignment');
+  // Migration 0228 adds the Git merge request outcome (apart from the decided verdict).
+  tables.get('git_merge_requests')!.add('outcome');
   return tables;
 }

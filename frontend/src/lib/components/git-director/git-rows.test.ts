@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 const modulePath: string = "./git-rows.ts";
-const { buildGitRows, mergeBranches, requestOutcome, staleLabel, verdictVariant } = (await import(modulePath)) as typeof import("./git-rows");
+const { buildGitRows, mergeBranches, requestOutcome, staleLabel, verdictLabel, verdictVariant } = (await import(modulePath)) as typeof import("./git-rows");
 
 const clone = (over: Record<string, unknown> = {}) =>
   ({
@@ -23,6 +23,19 @@ describe("git merges rows", () => {
     assert.equal(requestOutcome({ ...base, reported_outcome: "aborted" }), "Aborted");
     assert.equal(requestOutcome({ ...base, reported_outcome: null }), "Outcome not reported");
     assert.equal(requestOutcome({ verdict: "deny", reported_outcome: null, reported_target_head_sha: null }), null);
+  });
+  it("words how a request ended apart from its decision", () => {
+    const none = { reported_outcome: null, reported_target_head_sha: null };
+    assert.equal(requestOutcome({ verdict: "allow", outcome: "merged", reported_outcome: "merged", reported_target_head_sha: "0123456789abcdef" }), "Merged at 01234567");
+    assert.equal(requestOutcome({ verdict: "allow", outcome: "failed", ...none }), "Failed");
+    assert.equal(requestOutcome({ verdict: "wait", outcome: "withdrawn", ...none }), "Withdrawn");
+    assert.equal(requestOutcome({ verdict: "allow", outcome: "expired", ...none }), "Lease expired");
+    assert.equal(requestOutcome({ verdict: "deny", outcome: "denied", ...none }), "Denied");
+    // A request from before the decision was kept: unknown decision, but how it ended is still said.
+    assert.equal(requestOutcome({ verdict: null, outcome: "withdrawn", ...none }), "Withdrawn");
+    assert.equal(verdictLabel(null), "decision unknown");
+    assert.equal(verdictLabel("allow"), "allow");
+    assert.equal(verdictVariant(null), "secondary");
   });
   it("names the source branch and requester of a request", () => {
     assert.deepEqual(mergeBranches(clone(), { worktree_id: "w1", target_branch: "main" }), { source: "feat/a", requester: "dev · codex" });

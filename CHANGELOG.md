@@ -30,6 +30,10 @@ Accounts and quota:
 - **Unproven sign-ins.** An account may have room while its sign-in is unproven, for example after its access token expired. The pool recommendation now names that account, the reason and the fix (Accounts → account → Verify) instead of calling every account "at its limit". If the only room is on such an account, its row, the pool header and the Overview warn, and the row offers Verify until the sign-in is proven.
 - **Headless usage.** Headless Claude runs now report their account usage from Claude Code's own rate-limit events. Before, the pool steered blind on an account used mainly by wakes, relays and helpers.
 
+Git Director:
+- **Verdicts are kept.** A merge request's decision (`allow`, `wait`, `deny`) is now stored apart from how it ended, in a new field `outcome`: `merged`, `failed`, `withdrawn`, `expired` or `denied` (migration 0228). Until now every request ended as `withdrawn`. The Git merges page shows both. Older requests read "decision unknown".
+- **Offline for 24 hours.** When an agent has been offline for more than 24 hours, the server releases what it held: Git registrations, merge leases, open requests, and path and Git claims. Each release records the reason `owner_offline_24h` and its own audit entry. Connected agents and agents seen within 24 hours are never touched.
+
 Agents and messaging:
 - **Important messages.** They stay red only until the operator presses "Got it".
 - **Approval waits.** A wait that Claude Code ends without a hook no longer leaves a stale "waiting for terminal approval".

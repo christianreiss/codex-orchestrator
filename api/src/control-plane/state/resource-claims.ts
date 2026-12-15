@@ -11,6 +11,8 @@ import { adminAudit } from './admin.js';
 import {
   bindingReleasable,
   holderAttached,
+  holdsPathOrGit,
+  offlineReleasable,
   ownerSettled,
   sessionLastSeen,
   HOLDER_TAKEOVER_GRACE_MS,
@@ -228,6 +230,19 @@ function attachedContinuer(owner: OwnerRuntime, snapshot: OwnerStateSnapshot, se
   return snapshot.sessions.by('agentBusAddressId', session.agentBusAddressId)
     .find((next) => next.id !== session.id && next.upstreamSessionId === session.upstreamSessionId && attached(next));
 }
+/**
+ * The 24 h backstop (`OWNER_OFFLINE_RELEASE_MS`): a path or git claim, in any live state,
+ * whose agent has been offline that long. Never true while the agent, or any session on
+ * its address, is connected, and never for an agent seen within the window.
+ */
+export function claimOfflineExpired(
+  owner: OwnerRuntime,
+  snapshot: OwnerStateSnapshot,
+  claim: StateRow<'agentResourceClaims'>,
+  now = Date.now(),
+): boolean {
+  return claim.state !== 'released' && holdsPathOrGit(claim.resources) && offlineReleasable(owner, snapshot, claim.sessionId, now);
+}
 export function claimReconciliationNeeded(
   owner: OwnerRuntime,
   snapshot: OwnerStateSnapshot,
@@ -235,7 +250,7 @@ export function claimReconciliationNeeded(
 ): boolean {
   // Promotion is part of reconciliation, so a free queue head must schedule it.
   return snapshot.claims.all().some((claim) => {
-    if (claimOwnerGone(owner, snapshot, claim, now)) return true;
+    if (claimOfflineExpired(owner, snapshot, claim, now) || claimOwnerGone(owner, snapshot, claim, now)) return true;
     if (claim.state === 'active') return !claimContinuouslyHeld(owner, snapshot, claim);
     return Boolean(reportedActive(owner, snapshot, claim));
   }) || Boolean(promotableClaim(owner, snapshot));
@@ -249,7 +264,29 @@ export function stageClaimReconciliation(
   let changed = false;
   for (const claim of ctx.draft.table('agentResourceClaims').all()) {
     const snapshot = ctx.draft.view();
-    if (claim.state === 'active' && !claimContinuouslyHeld(owner, snapshot, claim)) {
+    if (claimOfflineExpired(owner, snapshot, claim, now)) {
+      // The server's backstop, ahead of every softer rule: nothing an offline agent holds outlives 24 h.
+      if (claim.state === 'waiting') stageConflictNoticeWithdrawal(ctx, claim);
+      stageUpdate(ctx, 'agentResourceClaims', claim.id, {
+        state: 'released',
+        uncertaintyReason: null,
+        updatedAt: new Date(now).toISOString(),
+      });
+      stageClaimAnnouncement(ctx, keyring, claim.sessionId, {
+        claim_id: claim.id,
+        action: 'released',
+        reason: 'owner_offline_24h',
+        purpose: claim.purpose,
+      });
+      adminAudit(ctx, 'agent_coordination.owner_offline_24h_release', {
+        claim_id: claim.id,
+        session_id: claim.sessionId,
+        previous_state: claim.state,
+        previous_reason: claim.uncertaintyReason,
+        reason: 'owner_offline_24h',
+      });
+      changed = true;
+    } else if (claim.state === 'active' && !claimContinuouslyHeld(owner, snapshot, claim)) {
       stageUpdate(ctx, 'agentResourceClaims', claim.id, {
         state: 'uncertain',
         uncertaintyReason: 'disconnected',

@@ -587,7 +587,8 @@ Retry the same acquire request UUID. Own claim of an earlier binding/resumed tra
 continues, release ends it. Sole agent present (owner offline 60s+, no other agent on its hosts; fleet if
 remote): release another's uncertain/waiting claim, completed/canceled plus reason. Never a connected
 agent's active claim; an agent UUID alone never permits takeover. A claim is not an OS sandbox: shell writes rely
-on this protocol. Never mutate with an invalid claim. Git Director merges need path and target-branch claims.`,
+on this protocol. Never mutate with an invalid claim. Git Director merges need path and target-branch claims.
+The server releases an agent's Git registrations, merge leases and path/git claims once it has been offline 24h.`,
     'mcp',
   );
 }

@@ -2516,8 +2516,14 @@ export const gitMergeRequests = mysqlTable(
     baseSha: varchar('base_sha', { length: 64 }),
     headSha: varchar('head_sha', { length: 64 }),
     changedPaths: json('changed_paths'),
-    /** allow | wait | deny | expired | withdrawn */
+    /**
+     * The decision the Director gave: allow | wait | deny. Never overwritten by
+     * how the request ended (`outcome`). Rows written before migration 0228 may
+     * still read expired | withdrawn here: their decision was lost.
+     */
     verdict: varchar('verdict', { length: 16 }).notNull(),
+    /** How the request ended: merged | failed | withdrawn | expired | denied. NULL while it is open (0228). */
+    outcome: varchar('outcome', { length: 16 }),
     /** policy | llm | operator */
     decidedBy: varchar('decided_by', { length: 16 }).notNull(),
     reason: text('reason'),

@@ -33,21 +33,31 @@ export function repoName(path: string): string {
 }
 
 /** A waiting request resolves itself on the agent's next poll, so it is information, not a warning. */
-export function verdictVariant(verdict: GitVerdict | string): "success" | "info" | "destructive" | "secondary" {
+export function verdictVariant(verdict: GitVerdict | string | null): "success" | "info" | "destructive" | "secondary" {
   return verdict === "allow" ? "success" : verdict === "wait" ? "info" : verdict === "deny" ? "destructive" : "secondary";
+}
+
+/** The decision as a word. A request from before the decision was kept says so instead of guessing. */
+export function verdictLabel(verdict: GitVerdict | null): string {
+  return verdict ?? "decision unknown";
 }
 
 export function staleLabel(status: GitStaleWorktreeRow["status"]): string {
   return status === "superseded" ? "Reassigned" : status === "abandoned" ? "Session ended" : status === "released" ? "Released" : "Went quiet";
 }
 
-/** What History says about a finished decision: the agent's report when there is one to give. */
-export function requestOutcome(request: Pick<GitRequestRow, "verdict" | "reported_outcome" | "reported_target_head_sha">): string | null {
-  if (request.verdict !== "allow") return null;
-  if (request.reported_outcome === "merged") return request.reported_target_head_sha ? `Merged at ${request.reported_target_head_sha.slice(0, 8)}` : "Merged";
-  if (request.reported_outcome === "aborted") return "Aborted";
+/** How a finished request ended, as a separate fact from its decision (muted words, never a warning). */
+export function requestOutcome(request: Pick<GitRequestRow, "verdict" | "outcome" | "reported_outcome" | "reported_target_head_sha">): string | null {
+  const outcome = request.outcome ?? null;
+  if (outcome === "merged" || (outcome === null && request.reported_outcome === "merged"))
+    return request.reported_target_head_sha ? `Merged at ${request.reported_target_head_sha.slice(0, 8)}` : "Merged";
+  if (outcome === "failed" || (outcome === null && request.reported_outcome === "aborted")) return request.reported_outcome === "aborted" ? "Aborted" : "Failed";
+  if (outcome === "withdrawn") return request.reported_outcome === "unknown" ? "Withdrawn, agent reported an unknown outcome" : "Withdrawn";
+  if (outcome === "expired") return "Lease expired";
+  if (outcome === "denied") return "Denied";
+  if (request.verdict === "deny") return null;
   if (request.reported_outcome === "unknown") return "Agent reported an unknown outcome";
-  return "Outcome not reported";
+  return request.verdict === "allow" || request.verdict === null ? "Outcome not reported" : null;
 }
 
 /** The instant a History entry belongs at: when it ended, else when it was asked or last seen. */

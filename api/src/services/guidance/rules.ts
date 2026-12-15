@@ -198,6 +198,7 @@ export const GUIDANCE_RULES: readonly GuidanceRule[] = [
   c('SC-NOSANDBOX', 'a claim is not a sandbox', 'A claim is not an OS sandbox'),
   c('SC-INVALID', 'never mutate with an invalid claim', 'Never mutate with an invalid claim'),
   c('SC-MERGECLAIMS', 'merges need path and branch claims', 'Director merges need path and target-branch claims'),
+  c('SC-OFFLINE', 'the server releases what an agent offline for 24 h holds', "The server releases an agent's Git registrations, merge leases and path/git claims once it has been offline 24h.", 'Git Director package (overhaul/gitdir, 2026-12-15): release after 24 h offline, whatever else applies'),
   // ── System Spawn (VIP hosts) ──
   c('SP-PREPARE', 'register a new host (VIP only)', 'host_spawn_prepare'),
   c('SP-VERIFY', 'a download is not an install', 'is not an install'),
@@ -275,7 +276,7 @@ export const GUIDANCE_SCENARIOS: ReadonlyArray<{ n: number; task: string; rules:
   { n: 2, task: 'Explain how a function works in an occupied checkout', rules: ['AM-NAME', 'L-READONLY', 'GD-READONLY', 'M-EVIDENCE', 'M-TRUST'] },
   { n: 3, task: 'Single-file fix in a free checkout, commit', rules: ['L-CHANGING', 'AM-NAME', 'M-GIT', 'GD-BEFORE', 'GD-OCCUPANCY', 'GD-REGISTER', 'SC-CLAIM', 'SC-MERGECLAIMS', 'GD-LEASE', 'GD-DELIVERY', 'GC-STYLE', 'GC-TRAILER', 'M-VERIFY', 'GD-LEAVE', 'SC-RELEASE', 'P-DUTY-CHECKS'] },
   { n: 4, task: 'Single-file fix in an occupied checkout (worktree, merge back)', rules: ['L-CHANGING', 'GD-OCCUPANCY', 'GD-ISOLATE', 'GD-REGISTER', 'GD-PATHCLAIM', 'SC-CLAIM', 'GD-LEASE', 'GD-MERGE', 'GD-ADVANCED', 'GD-VERIFY', 'GD-LEAVE', 'GD-PENDING', 'M-STAGE'] },
-  { n: 5, task: 'Clean up leftovers of a dead session', rules: ['P-DUTY-DELETE', 'P-DUTY-HOST', 'SC-CLAIM', 'SC-SOLE', 'SC-NOACTIVE', 'M-GIT'] },
+  { n: 5, task: 'Clean up leftovers of a dead session', rules: ['P-DUTY-DELETE', 'P-DUTY-HOST', 'SC-CLAIM', 'SC-SOLE', 'SC-NOACTIVE', 'SC-OFFLINE', 'M-GIT'] },
   { n: 6, task: 'Multi-agent overhaul: parent with many native subagents', rules: ['Q-HEAVY', 'MC-PREFLIGHT', 'MC-STOP', 'SM-DELEGATE', 'L-CHILD-CLEANUP', 'L-CHILD-PARENT', 'GD-ISOLATE', 'SC-CLAIM', 'PRJ-CHANGELOG', 'S-REFLECT', 'M-CONTRACT'] },
   { n: 7, task: 'Native child: read-only study with heavy scans', rules: ['L-CHILD-CLEANUP', 'L-CHILD-REVIEW', 'AM-CHILD-NAME', 'L-READONLY', 'Q-HEAVY', 'L-NOLOWER', 'MEM-LOOKUP', 'P-RESTRICTION'] },
   { n: 8, task: 'Native child: implement in a worktree the parent assigned', rules: ['L-CHILD-CLEANUP', 'L-CHILD-CLAIMS', 'L-CHILD-IDENTITY', 'SC-CLAIM', 'M-STAGE', 'GC-STYLE', 'M-VERIFY'] },
