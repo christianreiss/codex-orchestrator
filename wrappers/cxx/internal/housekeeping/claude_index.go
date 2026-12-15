@@ -9,10 +9,20 @@ import (
 	"time"
 )
 
-var errHistoryBusy = errors.New("Claude's prompt history is in use; its entries are removed by the next run")
+var (
+	errHistoryBusy = errors.New("Claude's prompt history is in use; its entries are removed by the next run")
+	errIndexBusy   = errors.New("a Claude session index changed while it was rewritten; its entries are removed by the next run")
+)
+
+// indexRewritten runs between reading a session index and replacing it
+// (tests only).
+var indexRewritten = func(string) {}
 
 // cleanClaudeIndexes removes the prompt history and index entries of deleted
-// sessions. Both may be written by running sessions.
+// sessions. Both may be written by running sessions. Claude Code writes
+// sessions-index.json without a lock cxx could take, so a file is replaced
+// only when it names a deleted session and is still the one that was read;
+// otherwise the record stays and the next run tries again.
 func cleanClaudeIndexes(ctx context.Context, root string, ids map[string]bool) error {
 	if err := cleanClaudeHistory(ctx, root, ids); err != nil {
 		return err
@@ -23,6 +33,10 @@ func cleanClaudeIndexes(ctx context.Context, root string, ids map[string]bool) e
 	}
 	for _, p := range paths {
 		if err = safePath(root, p); err != nil {
+			return err
+		}
+		before, err := os.Lstat(p)
+		if err != nil {
 			return err
 		}
 		raw, err := os.ReadFile(p)
@@ -37,7 +51,7 @@ func cleanClaudeIndexes(ctx context.Context, root string, ids map[string]bool) e
 		if err = json.Unmarshal(v["entries"], &entries); err != nil {
 			return err
 		}
-		kept := entries[:0]
+		var kept []map[string]json.RawMessage
 		for _, e := range entries {
 			var id string
 			_ = json.Unmarshal(e["sessionId"], &id)
@@ -45,9 +59,23 @@ func cleanClaudeIndexes(ctx context.Context, root string, ids map[string]bool) e
 				kept = append(kept, e)
 			}
 		}
+		if len(kept) == len(entries) {
+			continue // names none of them: leave it to Claude
+		}
+		if kept == nil {
+			kept = []map[string]json.RawMessage{}
+		}
 		v["entries"], _ = json.Marshal(kept)
 		raw, _ = json.Marshal(v)
-		if err = atomicJSONBytes(p, raw); err != nil {
+		indexRewritten(p)
+		err = atomicJSONBytesChecked(p, raw, func() error {
+			now, err := os.Lstat(p)
+			if err != nil || !os.SameFile(before, now) || before.Size() != now.Size() || !before.ModTime().Equal(now.ModTime()) {
+				return errIndexBusy
+			}
+			return nil
+		})
+		if err != nil {
 			return err
 		}
 	}

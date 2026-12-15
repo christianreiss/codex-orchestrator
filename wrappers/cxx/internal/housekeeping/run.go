@@ -105,6 +105,12 @@ type journal struct {
 }
 
 func atomicJSONBytes(path string, raw []byte) error {
+	return atomicJSONBytesChecked(path, raw, nil)
+}
+
+// atomicJSONBytesChecked replaces path only if check, asked right before the
+// rename, agrees.
+func atomicJSONBytesChecked(path string, raw []byte, check func() error) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
 	}
@@ -125,6 +131,11 @@ func atomicJSONBytes(path string, raw []byte) error {
 	}
 	if err = f.Close(); err != nil {
 		return err
+	}
+	if check != nil {
+		if err = check(); err != nil {
+			return err
+		}
 	}
 	if err = os.Rename(f.Name(), path); err != nil {
 		return err
