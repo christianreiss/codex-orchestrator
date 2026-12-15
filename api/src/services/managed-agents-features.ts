@@ -88,6 +88,8 @@ export interface ManagedAgentFeatureSections {
   response_style: ManagedAgentFeatureSection;
   /** Always present: formal vs informal address (agent-address-form.ts). */
   address_form: ManagedAgentFeatureSection;
+  /** Read-only, changing and child lanes; present while Agent Messaging or the Git Director is on. */
+  work_lanes: ManagedAgentFeatureSection;
   skills: ManagedAgentFeatureSection;
   memories: ManagedAgentFeatureSection;
   /** Compatibility alias for clients that consumed the former memory block. */
@@ -182,6 +184,31 @@ interface RenderedSection {
   metadata: ManagedAgentFeatureSection;
 }
 
+/**
+ * Work lanes (proposal §6.2): what a task changes decides which fleet duties apply. One text
+ * for all four engines. It closes the policy block, after Address Form and before the composer
+ * modules, so the duties below are read through it.
+ *
+ * There is deliberately no "small" lane: a tiny change cannot skip the Director or its claims
+ * by self-assessment, because the Director is advisory and its merge guard matches claims.
+ * The Child lane carries every clause of the former "Native children" paragraph of Agent
+ * Messaging (feedback 09f237f6 for the cleanup rule). Bullets are fine here: the no-bullet
+ * rule of `managed-agents-features.test.ts` covers the feature block from `## Secrets` on.
+ */
+export const WORK_LANES_GUIDANCE = `## Work lanes
+
+What a task changes decides which duties apply. Decide from the facts below, not from how small the task feels, and decide again the moment they change.
+
+- **Read-only:** you change nothing anyone else reads or depends on: no file in a repository checkout, no host configuration or service, no shared record (memory, project, secret store), no request to a peer. Scratch under your own work root and a report the user asked for do not count. Name the session, then answer: no claim, no Git Director call, no worktree.
+- **Changing (default):** everything else, however small. The Git Director, claim and delivery rules below apply in full; a one-line fix skips none of them.
+- **Child:** a native subagent may share its parent's authenticated MCP session; a separate native transcript or worktree does not establish another fleet identity, and a shared UUID explains attribution limits, not historical files or a session/generation rebind. It reads \`agent_self\` and follows its brief. The parent coordinates session naming, \`agent_context_update\`, binding and shared-claim release; children use task-specific claims, and only the parent reports shared task state or changes shared globals. Children run no closing review and never run a closing cleanup, even one host or repository rules prescribe: they keep the parent's work root, lists, worktrees and branches, only add sub-paths and list lines, and report what they created and any fleet problem they met; the parent removes it.
+
+No lane lowers a duty a grant carries, a mechanical stop or a host-specific instruction. \`quota_get\` follows the weight of the work, not the lane.`;
+
+function workLanesMarkdown(context: ManagedAgentFeatureContext): string | null {
+  return context.agentMessaging.enabled || context.gitDirector.enabled ? WORK_LANES_GUIDANCE : null;
+}
+
 const OWN_BLOCK = new RegExp(
   `${escapeRegExp(MANAGED_FEATURES_START)}[\\s\\S]*?${escapeRegExp(MANAGED_FEATURES_END)}[ \\t]*(?:\\r?\\n)?`,
   'g',
@@ -257,9 +284,14 @@ function present(
 
 function skillsSection(context: ManagedAgentFeatureContext): RenderedSection | null {
   if (!context.skills.enabled) return null;
-  const reflection = `Before the final response or managed work-result delivery for each completed work item,
-including failed or blocked work, read and follow the available \`fleet-reflect\` Skill once;
-progress messages, acknowledgements and result retries need no new review.
+  // Owner decision D2 (2026-12-15): the review runs only when the fleet failed the agent or
+  // could have served it better. The question stays here; the ~1,400-token Skill read is
+  // skipped when the answer is no (proposal §6.4).
+  const reflection = `**Closing review.** If, during a work item, an orchestrator tool, a fleet rule or this guidance
+failed you (an error, a wrong refusal, a missing capability, a misleading instruction) or could be
+done better (an improvement worth reporting), read and follow the available \`fleet-reflect\` Skill once
+before the final response or managed work-result delivery, including failed or blocked work. With
+nothing to report, skip it; progress messages, acknowledgements and result retries need no new review.
 If the Skill is unavailable, finish the original work and mention any actionable fleet finding that
 could not be reported.`;
   if (context.engine === ENGINE_CLAUDE && context.skillsTransport === 'mcp') {
@@ -461,17 +493,8 @@ at-least-once; "queued" means stored, never read; untaken messages expire.
 
 **Session name.** On every first turn, even a question, and after resume, call \`agent_self\` and
 \`agent_session_name\` (the task's purpose in the operator's language, at most 160 characters, no host,
-path or credential) before responding. A native child follows the rule below
+path or credential) before responding. A native child follows the Child lane
 instead of renaming that session.
-
-**Native children.** Native engine subagents may share the parent's authenticated MCP session.
-A separate native transcript or worktree does not establish another fleet identity. Read \`agent_self\`;
-the parent coordinates session naming, \`agent_context_update\`, binding and shared-claim release.
-Children use task-specific claims; only the parent reports shared task state or changes shared globals.
-Children never run a closing cleanup, even one host or repository rules prescribe: they keep the
-parent's work root, lists, worktrees and branches, only add sub-paths and list lines, and report what
-they created; the parent removes it.
-A shared UUID explains attribution limits, not historical files or a session/generation rebind.
 
 **Peers.** Names ("(Claudia) Task title") are recipients; \`agent_translate\` gives durable UUIDs.
 Use \`agent_list\` with \`scope:"project", online:true\` or \`scope:"directory"\`.
@@ -612,7 +635,7 @@ grants no commit, push or deploy.`;
 The Director tracks worktrees and arbitrates shared-branch merges. Run git yourself.
 Honor Director verdicts and report suspected errors.
 
-**Before you start work in a repository.** Call \`git_list\`, then record
+**Before you change a repository.** Call \`git_list\`, then record
 \`git rev-parse --path-format=absolute --show-toplevel --git-common-dir\`, \`git branch --show-current\`,
 \`git rev-parse HEAD\` and \`origin\`. Call \`agent_list\` with \`scope: "checkout", online: true\`, no
 filters. The checkout is free only when \`total\` is 0, \`effective_scope\` is "checkout",
@@ -762,6 +785,7 @@ export function renderManagedAgentFeatures(
   const strippedBase = overrideMarkdown === null ? { body: baseBody, stripped: false } : stripResponseStyleModule(baseBody);
   const responseStyleActive = overrideMarkdown !== null && strippedBase.stripped;
   const addressFormMarkdown = renderAddressFormMarkdown(normalizeAddressForm(addressForm ?? DEFAULT_ADDRESS_FORM));
+  const workLanes = workLanesMarkdown(context);
   baseBody = dedupeGitModule(strippedBase.body, context);
 
   const skills = skillsSection(context);
@@ -876,6 +900,9 @@ when the original request, Conference or Wake delivery requires it.
       ? { present: true, reason: 'level_override', sha256: sha256Hex(overrideMarkdown as string) }
       : { present: false, reason: overrideMarkdown === null ? 'level_0_default' : 'module_disabled' },
     address_form: { present: true, reason: 'mandatory', sha256: sha256Hex(addressFormMarkdown) },
+    work_lanes: workLanes === null
+      ? { present: false, reason: 'no_messaging_or_director' }
+      : { present: true, reason: 'ok', sha256: sha256Hex(workLanes) },
     skills: skillsMetadata,
     memories: memoryMetadata,
     memory_routing: memoryMetadata,
@@ -924,7 +951,7 @@ when the original request, Conference or Wake delivery requires it.
   );
   const renderedSections = presentFeatures.map((entry) => entry.section.text);
   const stripped = stripManagedContent(baseBody);
-  const policyMarkdown = `${responseStyleActive ? `${policy.markdown}\n\n${overrideMarkdown}` : policy.markdown}\n\n${addressFormMarkdown}`;
+  const policyMarkdown = `${responseStyleActive ? `${policy.markdown}\n\n${overrideMarkdown}` : policy.markdown}\n\n${addressFormMarkdown}${workLanes === null ? '' : `\n\n${workLanes}`}`;
   const policyBlock = `${MANAGED_POLICY_START}\n${policyMarkdown}\n${MANAGED_POLICY_END}\n`;
   const managedBlock = renderedSections.length === 0
     ? ''
@@ -966,6 +993,14 @@ when the original request, Conference or Wake delivery requires it.
     group: 'policy',
     headings: documentHeadings(addressFormMarkdown),
   });
+  if (workLanes !== null) {
+    provenance.push({
+      key: 'policy:work_lanes',
+      label: 'Work lanes',
+      group: 'policy',
+      headings: documentHeadings(workLanes),
+    });
+  }
   if (baseProvenance !== undefined) provenance.push(...baseProvenance.map((entry) => ({ ...entry })));
   else if (cleaned !== '') {
     provenance.push({

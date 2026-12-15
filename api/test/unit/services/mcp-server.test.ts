@@ -13,6 +13,7 @@ import type { McpMemoriesService } from '../../../src/services/mcp-memories.js';
 import type { HostProjectsService } from '../../../src/services/host-projects.js';
 import type { HostSkillsService } from '../../../src/services/host-skills.js';
 import type { Host } from '../../../src/db/schema.js';
+import { TrafficCensus } from '../../../src/observability/traffic-census.js';
 
 const stubMemories = {
   store: async () => ({}),
@@ -269,6 +270,30 @@ describe('McpServer batch handling', () => {
     const responses = r as JsonRpcResponse[];
     expect(responses).toHaveLength(1);
     expect(responses[0]!.id).toBe(7);
+  });
+});
+
+describe('McpServer traffic census (fleet guidance proposal, M0)', () => {
+  it('counts served tool calls by engine, Skill reads by slug and failed calls by code', async () => {
+    const census = new TrafficCensus();
+    const readable = { read: async () => ({ contents: [] }) } as unknown as McpResourcesService;
+    const reading = new McpServer(new McpToolsRegistry({ memories: stubMemories, projects: stubProjects, skills: stubSkills, resources: readable }), readable, census);
+    const claude: DispatchContext = { ...ctx, engine: 'claude' };
+    await reading.handlePayload({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'skill_retrieve', arguments: { slug: 'fleet-reflect' } } }, claude);
+    await reading.handlePayload({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'resource_read', arguments: { uri: 'skill://gime/scripts/x.sh' } } }, claude);
+    await reading.handlePayload({ jsonrpc: '2.0', id: 3, method: 'resources/read', params: { uri: 'skill://conference' } }, { ...ctx, engine: 'codex' });
+    await reading.handlePayload({ jsonrpc: '2.0', id: 4, method: 'resources/read', params: { uri: 'memory://x' } }, claude);
+    await reading.handlePayload({ jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'no_such_tool' } }, claude);
+    await reading.handlePayload({ jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'skill_retrieve', arguments: {} } }, claude);
+    const snapshot = census.snapshot();
+    expect(snapshot.mcp.tools).toEqual([{ key: 'skill_retrieve | claude', count: 2 }, { key: 'resource_read | claude', count: 1 }]);
+    expect(snapshot.mcp.skill_reads.map((entry) => entry.key).sort()).toEqual(['conference | codex', 'fleet-reflect | claude', 'gime | claude']);
+    expect(snapshot.errors).toEqual([{ key: 'mcp invalid_params', count: 1 }]);
+
+    const missing = { ...stubMemories, retrieve: async () => { throw new NotFoundError('missing', 'memory_not_found'); } } as unknown as McpMemoriesService;
+    const throwing = new McpServer(new McpToolsRegistry({ memories: missing, projects: stubProjects, skills: stubSkills }), resources, census);
+    await throwing.handlePayload({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'memory_retrieve', arguments: { id: 'k' } } }, claude);
+    expect(census.snapshot().errors).toContainEqual({ key: 'mcp memory_not_found', count: 1 });
   });
 });
 

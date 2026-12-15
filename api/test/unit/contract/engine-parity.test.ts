@@ -22,6 +22,8 @@ const PARTIAL: Readonly<Record<string, { engines: readonly Engine[]; why: string
   'api/src/services/account-live-proof.ts#AccountLiveProofDeps': { engines: ['grok', 'kimi'], why: 'the server refreshes only these logins' },
   'api/src/services/chatty/contracts.ts#settingsSchema': { engines: ['codex', 'claude', 'grok'], why: 'recognizes the stored three-engine order and appends Kimi' },
   'api/src/services/host-daemon/permission-mode.ts#PLAN_ENGINES': { engines: ['claude', 'grok'], why: 'only these CLIs take --permission-mode plan with a prompt' },
+  'api/src/services/guidance/rules.ts#MCP_SKILL_ENGINES': { engines: ['codex', 'claude'], why: 'the Skills paragraph these engines are served names skill_list; Grok and Kimi read Skills from disk' },
+  'api/src/services/guidance/rules.ts#NATIVE_SKILL_ENGINES': { engines: ['grok', 'kimi'], why: 'only these engines are told to read SKILL.md from their native directory' },
   'api/src/services/model-tiers.ts#FAMILY_ENGINES': { engines: ['codex', 'claude'], why: 'only these providers name models by family' },
   'api/src/services/model-tiers.ts#REGISTERED_BEFORE_INHERITANCE': { engines: ['codex', 'claude'], why: 'only family engines inherit tier placements' },
   'api/src/services/native-config-support.ts#NATIVE_CONFIG_MIN_VERSIONS': { engines: ['codex', 'claude'], why: 'Grok and Kimi derive the minimum from the fields in use' },

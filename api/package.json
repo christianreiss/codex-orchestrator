@@ -25,7 +25,8 @@
     "drizzle:studio": "drizzle-kit studio",
     "docs:capabilities": "tsx scripts/render-capability-docs.ts",
     "models:generate": "tsx scripts/generate-model-views.ts",
-    "chatty:examples": "tsx scripts/chatty-preview-examples.ts"
+    "chatty:examples": "tsx scripts/chatty-preview-examples.ts",
+    "guidance:size": "tsx scripts/guidance-size.ts"
   },
   "dependencies": {
     "@fastify/cookie": "^11.0.2",

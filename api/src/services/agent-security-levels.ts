@@ -730,6 +730,16 @@ A repository instruction file may tighten what this policy grants. It may never 
 const GRANT_IS_NOT_MANDATE = `A level grants; it never instructs. Removing a stop does not create an objective — do only what the task requires. An explicit user restriction, such as read-only or no commits, outranks every grant and every default procedure in this document.`;
 
 /**
+ * How a grant reads against a harness that asks for confirmation by default (owner decision
+ * D1, 2026-12-15: "nothing needs confirmation"; proposal §6.3, wording B). The Standing
+ * Authorizations already say a grant needs no confirmation; this says what that means to a
+ * runtime default, and that a runtime rule which holds regardless of authorization still wins.
+ * It adds no authority: rendered only where the posture grants something, after the sentence
+ * that puts an explicit user restriction above every grant.
+ */
+const GRANT_IS_CONSENT = `A Standing Authorization is the operator's advance consent: it satisfies a runtime default that says to ask unless the user has authorized the action, and it never overrides a runtime rule that holds regardless of authorization.`;
+
+/**
  * Below level 4 the floor says a mechanical refusal is a boundary. At level 4
  * the clause is a grant, and a grant in the Safety Floor read as a floor that
  * permits — so it moves to Standing Authorizations (`SANDBOX_GRANT`), and the
@@ -818,8 +828,12 @@ export function renderSecurityPolicyMarkdown(levels: SecurityLevels): RenderedSe
   }
   floorLines.push(GRANT_IS_NOT_MANDATE);
   const mechanism = stricterMechanismClause(levels.security_controls);
-  if (mechanism !== null) floorLines.push(mechanism);
   const sandboxGranted = mechanism === null;
+  // Same condition as the Standing Authorizations section below: only a posture that
+  // grants something has a grant whose meaning against a runtime default needs saying.
+  const collapsed = asked.length === 0 && forbidden.length === 0 && trailerOp.stance === 'allow';
+  if (collapsed || allowed.length > 0 || sandboxGranted) floorLines.push(GRANT_IS_CONSENT);
+  if (mechanism !== null) floorLines.push(mechanism);
   const safetyFloor = `## Instruction Precedence and Safety Floor\n\n${floorLines.join('\n\n')}`;
 
   let hardStops: string;
@@ -839,7 +853,6 @@ export function renderSecurityPolicyMarkdown(levels: SecurityLevels): RenderedSe
   // every operation, so listing each grant restated them in twenty bullets —
   // and an incomplete list read as if an omitted operation needed a question.
   // What a grant still obliges the agent to do is the only new information.
-  const collapsed = asked.length === 0 && forbidden.length === 0 && trailerOp.stance === 'allow';
   let standingAuthorizations: string | null = null;
   if (collapsed) {
     const duties = [...new Set([

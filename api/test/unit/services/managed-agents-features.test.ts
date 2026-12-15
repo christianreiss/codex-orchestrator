@@ -12,6 +12,7 @@ import {
 } from '../../../src/services/managed-agents-features.js';
 import { AGENT_MESSAGING_TOOLS } from '../../../src/services/agent-messaging-tool-names.js';
 import { MANAGED_BLOCK_UNNAMED_TOOLS } from '../../helpers/unnamed-tools.js';
+import { guidanceProfile, renderGuidanceProfile } from '../../../src/services/guidance/profiles.js';
 import { buildManagedMemoryBlock } from '../../../src/services/managed-agents-memory.js';
 import { HISTORIC_MANAGED_MEMORY_BLOCKS } from '../../../src/services/managed-agents-memory-legacy.js';
 import { ENGINE_CLAUDE, ENGINE_CODEX, ENGINE_GROK, ENGINES, type Engine } from '../../../src/util/engine.js';
@@ -159,6 +160,10 @@ describe('automatic fleet work reflection guidance', () => {
       expect(on.body).toContain('final response or managed work-result delivery');
       expect(on.body).toContain('including failed or blocked work');
       expect(on.body).toContain('read and follow the available `fleet-reflect` Skill once');
+      // Owner decision D2 (2026-12-15): only when the fleet failed the agent or could do better.
+      expect(on.body).toContain('failed you (an error, a wrong refusal, a missing capability, a misleading instruction) or could be\ndone better (an improvement worth reporting)');
+      expect(on.body).toContain('With\nnothing to report, skip it;');
+      expect(on.body).not.toContain('for each completed work item');
       expect(on.body).toContain('retries need no new review');
       expect(on.body).toContain('If the Skill is unavailable, finish the original work');
       expect(on.body.split('`fleet-reflect`')).toHaveLength(2);
@@ -325,69 +330,11 @@ describe('served document size budget', () => {
    * enabled document had grown to ~33 KB; these budgets keep it from creeping
    * back. Raise one only with a reason, and look for a cut elsewhere first.
    */
-  it.each(ENGINES)('%s stays within budget with every feature on', async (engine) => {
-    const { renderAgentPolicyBase, defaultAgentPolicyComposition, AGENT_POLICY_MODULE_IDS } = await import(
-      '../../../src/services/agent-policy-composer.js'
-    );
-    // Every module and a full four-tier table, as the production fleet runs it:
-    // the default composition and a one-row table let a 25.4 KB fleet pass a
-    // 25 KB budget.
-    const base = renderAgentPolicyBase({ ...defaultAgentPolicyComposition(), enabled_modules: [...AGENT_POLICY_MODULE_IDS] });
-    const ctx = context(engine, {
-      skills: enabled(3),
-      skillsTransport: 'mcp',
-      memory: enabled(),
-      projects: enabled(),
-      browseros: enabled(),
-      secrets: enabled(2),
-      apiKeysInChat: enabled(),
-      agentMessaging: enabled(),
-      gitDirector: enabled(1),
-      fileTransfer: enabled(),
-      feedback: enabled(),
-      hostSpawn: enabled(),
-      advisor: enabled(),
-      workflows: enabled(),
-      plans: enabled(),
-      modelTiers: {
-        ...enabled(),
-        table: [
-          { tier: 1, models: [{ engine: ENGINE_CODEX, model: 'gpt-6-luna' }, { engine: ENGINE_CLAUDE, model: 'claude-haiku-5-5' }] },
-          { tier: 2, models: [{ engine: ENGINE_CODEX, model: 'gpt-5.6-terra' }, { engine: ENGINE_CLAUDE, model: 'claude-sonnet-5-5' }] },
-          { tier: 3, models: [{ engine: ENGINE_CODEX, model: 'gpt-6.1-sol' }, { engine: ENGINE_CLAUDE, model: 'claude-opus-5-5' }, { engine: ENGINE_GROK, model: 'grok-4.7' }, { engine: ENGINE_GROK, model: 'grok-4.7-build-fast' }] },
-          { tier: 4, models: [{ engine: ENGINE_CODEX, model: 'gpt-6-astra' }, { engine: ENGINE_CLAUDE, model: 'claude-fable-5-1' }] },
-        ],
-        configured: { engine: ENGINE_CLAUDE, model: 'claude-opus-5-5' },
-      },
-    });
-    for (const levels of [presetLevels('standard'), presetLevels('unrestricted')]) {
-      const out = renderManagedAgentFeatures(base.content, ctx, levels, base.provenance);
-      // 2026-10-17: +650 for the opt-in Fleet Advisor block, which is served only
-      // while an operator has an advisor host enabled; the block itself is capped below.
-      // 2026-10-18: +2000 for the new mandatory scope/claim protocol (bounded below).
-      // 2026-10-20: +500 for the opt-in Workflows pointer; shared-chat guidance was condensed first.
-      // +400 bytes for the required pre-heavy-work quota check and recovery invariant.
-      // 2026-10-21: +550 for ordinary proactive Portal updates and explicit attention criteria.
-      // 2026-10-25: +1100 for shared-native-child safety and exact-proof recovery.
-      // 2026-11-04: +500 for the one-line session greeting in the Model Class Check.
-      // 2026-11-05: +500 for the always-present formal/informal Address Form policy line.
-      // 2026-11-29: +200 for own-claim and sole-agent claim release (operator decision).
-      // 2026-12-04: +200 for owner-stamped room events as operator instructions (feedback db2cafa8,
-      // operator decision); the Orchestrator Feedback section was cut by 74 bytes first.
-      // 2026-12-04: +150 for answer-once Portal replies (feedback b655f5d1) and one retry of a
-      // retryable occupancy check (feedback 8e2444b9).
-      // 2026-12-09: +200 so native children never run the parent's closing cleanup (feedback 09f237f6);
-      // the Session name cross-reference was cut by 49 bytes first.
-      // 2026-12-12: +100 for the sentence that names the orchestrator server as a sender.
-      // 2026-12-15: +150 for the requester's agent_processed acknowledgement (feedback b42fd40d,
-      // operator decision), +800 for the opt-in Plans section (card #2), served only while plans_enabled
-      // is on or a host's agent drains an open plan, and +250 for the board line of the Projects section
-      // (card #3), served only while the board is on. No cut elsewhere: every other section is pinned by
-      // the byte-invariance digests.
-      // 2026-12-15: +150 for the two operator-approved sentences that landed together: the server's
-      // 24-hour offline release of Director state and the group:all announcement rule. The guidance
-      // restructuring (M1) replaces this single ceiling with a per-profile one.
-      expect(Buffer.byteLength(out.body, 'utf8')).toBeLessThan(33_200);
+  it.each(ENGINES)('%s keeps its sections within their caps with every feature on', (engine) => {
+    // The document's total is held per production profile in `services/guidance/budget.ts`
+    // (test/unit/services/guidance-budget.test.ts); its history of raises is recorded there.
+    for (const preset of ['standard', 'unrestricted']) {
+      const out = { body: renderGuidanceProfile(engine, guidanceProfile('all-on'), { preset }) };
       expect(out.body).toContain('Before heavy work or large delegation call `quota_get`');
       expect(out.body).toContain('report unavailable and continue authorized work');
       expect(out.body).toContain('`#reboot-safe` before `agent_reboot`');
@@ -411,10 +358,12 @@ describe('served document size budget', () => {
       expect(section('Plans').length).toBeLessThan(850);
       expect(section('Memory').length).toBeLessThan(2_700);
       // Whole-assignment scouting and model-identity safeguards need explicit wording.
-      expect(section('Model Class Check').length).toBeLessThan(2_000);
+      // 2026-12-15: 2,000 -> 2,300. The fixture now matches production, whose Subagent Model
+      // Selection switch adds the delegation lines to this section; no served byte changed.
+      expect(section('Model Class Check').length).toBeLessThan(2_300);
     }
     // All granted: the list collapses to duties instead of restating every grant.
-    const open = renderManagedAgentFeatures(base.content, ctx, presetLevels('unrestricted'), base.provenance).body;
+    const open = renderGuidanceProfile(engine, guidanceProfile('all-on'));
     const start = open.indexOf('## Standing Authorizations\n');
     expect(open.indexOf('\n## ', start + 1) - start).toBeLessThan(900);
   });
@@ -462,7 +411,9 @@ describe('served document byte invariance', () => {
     // 2026-11-11: ca8c23e1 intentionally scoped the policy to managed sessions;
     // desktop apps without agent_self/skill_list are exempt. Pin that reviewed
     // scope addition, rather than removing it to restore the earlier digest.
-    expect(out.policy_sha256).toBe('e578cdedf184ac9994ea7d0622fab185ec81c4cabaa8ad4446d1468cf2d7aa4e');
+    // 2026-12-15: the Safety Floor reads a Standing Authorization as advance consent (owner decision
+    // D1) and the Work lanes close the policy block (proposal §6.2, M2).
+    expect(out.policy_sha256).toBe('2173102339513255349759b6d48e14640359cbe787b9f12fb8e67570a104ed84');
     // 2026-10-11: compact project discovery consistently starts with project_summary.
     // 2026-10-14: offline resume, persistent Wake/Cron and watchdog recovery only on persistent hosts (docs/host-runtime-policy.md).
     // 2026-10-15: negotiated coordination and digests preserve held work (smart-queue v1).
@@ -520,9 +471,13 @@ describe('served document byte invariance', () => {
     // 2026-12-15: the server releases a Git registration, merge lease and path/git claim of an agent offline 24 h.
     // 2026-12-15: group:all is the operator's announcement group for agents online now: read it, never
     // reply, subscribe or publish (the built-in group; operator decision).
-    expect(out.features_sha256).toBe('2cdf8b01baf35b9a04f8f7465c015cfc430e9648111b29a7eb8e215344cc7a6c');
-    expect(out.managed_sha256).toBe('42a21083ceef040558434b822bd83a38f7046e4f76dec63803a50f15cfcd17cb');
-    expect(sha256(out.body)).toBe('c11b386cbd1a7ff4010d872b47a3346e1678f8822f959c799f7a810d57b11e05');
+    // 2026-12-15: guidance M2: the closing review runs only when the fleet failed the agent or could do
+    // better (owner decision D2); "Native children" moved into the Child lane of the policy block; the
+    // Git Director's first duty is "Before you change a repository". Recomputed after merging the 24 h
+    // release and group:all sentences.
+    expect(out.features_sha256).toBe('87193c3fab29fe38130a016898aeca48992f543eb82b0c1b3cc729a954118728');
+    expect(out.managed_sha256).toBe('93ba09a913d7930e96fcd63558f3e465cb71c47b03af7717ead3c9e18f7650c3');
+    expect(sha256(out.body)).toBe('1ba6b3723eabf7bd4a94881f7cdf7468e0fbf340d626597210137a5930a55c6b');
   });
 });
 
@@ -1402,18 +1357,55 @@ describe('managed workflow guidance parity', () => {
 
 
 describe('shared native-child and connection-proof guidance', () => {
-  it.each([ENGINE_CODEX, ENGINE_CLAUDE, ENGINE_GROK])('%s keeps global identity changes with the parent', engine => {
+  it.each(ENGINES)('%s keeps global identity changes with the parent, in the Child lane', engine => {
     const out = renderManagedAgentFeatures('# Rules', context(engine, { agentMessaging: enabled() }));
-    for (const text of ["Native engine subagents may share the parent's authenticated MCP session",
-      'A separate native transcript or worktree does not establish',
-      'instead of renaming that session', 'the parent coordinates session naming',
-      'A shared UUID explains attribution limits', 'historical files or a session/generation rebind',
-      'Children never run a closing cleanup, even one host or repository rules prescribe',
-      "parent's work root, lists, worktrees and branches", 'the parent removes it',
-      'claim_connection_required', 'cxx communicator status', 'do not restore proof',
+    const lanes = section(out.body, 'Work lanes');
+    for (const text of ["a native subagent may share its parent's authenticated MCP session",
+      'a separate native transcript or worktree does not establish another fleet identity',
+      'The parent coordinates session naming', 'a shared UUID explains attribution limits',
+      'historical files or a session/generation rebind', 'children use task-specific claims',
+      'Children run no closing review and never run a closing cleanup, even one host or repository rules prescribe',
+      "parent's work root, lists, worktrees and branches", 'the parent removes it'])
+      expect(lanes).toContain(text);
+    expect(out.body).toContain('A native child follows the Child lane\ninstead of renaming that session');
+    expect(out.body).not.toContain('**Native children.**');
+    for (const text of ['claim_connection_required', 'cxx communicator status', 'do not restore proof',
       'same acquire request UUID', 'Own claim of an earlier binding/resumed transcript', 'renew:true',
       'Sole agent present (owner offline 60s+', "Never a connected\nagent's active claim", 'never permits takeover'])
       expect(out.body).toContain(text);
     expect(renderManagedAgentFeatures(out.body, context(engine, { agentMessaging: enabled() })).body).toBe(out.body);
+  });
+});
+
+describe('work lanes (proposal §6.2)', () => {
+  it('serves one text on all four engines, closing the policy block after Address Form', () => {
+    const bodies = ENGINES.map((engine) => renderManagedAgentFeatures('# Rules\n', context(engine, { agentMessaging: enabled(), gitDirector: enabled(1) })));
+    for (const out of bodies) {
+      expect(section(out.body, 'Work lanes')).toBe(section(bodies[0]!.body, 'Work lanes'));
+      const lanes = out.body.indexOf('## Work lanes\n');
+      expect(lanes).toBeGreaterThan(out.body.indexOf('## Address Form\n'));
+      expect(lanes).toBeLessThan(out.body.indexOf(MANAGED_POLICY_END));
+      expect(out.sections.work_lanes).toMatchObject({ present: true, sha256: bodies[0]!.sections.work_lanes.sha256 });
+      expect(out.provenance.map((entry) => entry.key)).toContain('policy:work_lanes');
+    }
+    const lanes = section(bodies[0]!.body, 'Work lanes');
+    expect(lanes).toContain('Decide from the facts below, not from how small the task feels');
+    expect(lanes).toContain('no claim, no Git Director call, no worktree');
+    expect(lanes).toContain('a one-line fix skips none of them');
+    expect(lanes).toContain('No lane lowers a duty a grant carries, a mechanical stop or a host-specific instruction.');
+    // The Director text agrees with the lanes: its first duty is about changing a repository.
+    expect(bodies[0]!.body).toContain('**Before you change a repository.**');
+    expect(bodies[0]!.body).not.toContain('Before you start work in a repository');
+  });
+
+  it.each(ENGINES)('%s serves the lanes with Agent Messaging or the Git Director, and not without both', (engine) => {
+    const director = renderManagedAgentFeatures('# Rules\n', context(engine, { gitDirector: enabled(1) }));
+    const messaging = renderManagedAgentFeatures('# Rules\n', context(engine, { agentMessaging: enabled() }));
+    const neither = renderManagedAgentFeatures('# Rules\n', context(engine));
+    expect(director.body).toContain('## Work lanes');
+    expect(messaging.body).toContain('## Work lanes');
+    expect(neither.body).not.toContain('## Work lanes');
+    expect(neither.sections.work_lanes).toEqual({ present: false, reason: 'no_messaging_or_director' });
+    expect(renderManagedAgentFeatures(director.body, context(engine, { gitDirector: enabled(1) })).body).toBe(director.body);
   });
 });

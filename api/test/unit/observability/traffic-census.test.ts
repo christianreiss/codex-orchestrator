@@ -10,6 +10,8 @@ import {
   trafficCensus,
 } from '../../../src/observability/traffic-census.js';
 import { makeTrafficCensusPlugin } from '../../../src/http/plugins/traffic-census.js';
+import { envelopePlugin } from '../../../src/http/plugins/envelope.js';
+import { NotFoundError } from '../../../src/http/errors.js';
 import { DeadlineQueue } from '../../../src/control-plane/deadlines.js';
 
 // mysql2 publishes every statement here (lib/tracing.js); the census only reads `query`.
@@ -141,6 +143,45 @@ describe('TrafficCensus', () => {
     expect(lines).toHaveLength(1);
     expect((lines[0]!.census as { http: unknown[] }).http).toHaveLength(40);
     expect(census.last()?.http).toHaveLength(60);
+  });
+});
+
+describe('fleet guidance counts (proposal M0)', () => {
+  it('counts MCP tools, Skill reads and typed errors, and rotates and trims them with the rest', () => {
+    const census = new TrafficCensus();
+    census.mcpTool('git_list', 'claude');
+    census.mcpTool('git_list', 'claude');
+    census.mcpTool('git_list', null);
+    census.skillRead('fleet-reflect', 'codex');
+    census.error('mcp', 'claim_connection_required');
+    census.error('http', 'FST_ERR_CTP_INVALID_MEDIA_TYPE');
+    census.error('http', 'not a code; drop table');
+    const snapshot = census.snapshot();
+    expect(snapshot.mcp.tools).toEqual([{ key: 'git_list | claude', count: 2 }, { key: 'git_list | unknown', count: 1 }]);
+    expect(snapshot.mcp.skill_reads).toEqual([{ key: 'fleet-reflect | codex', count: 1 }]);
+    expect(snapshot.errors.map((entry) => entry.key).sort()).toEqual(['http FST_ERR_CTP_INVALID_MEDIA_TYPE', 'http other', 'mcp claim_connection_required']);
+    const done = census.rotate();
+    expect(done.mcp.tools).toHaveLength(2);
+    expect(census.snapshot().mcp).toEqual({ tools: [], skill_reads: [] });
+    expect(census.snapshot().errors).toEqual([]);
+    for (let i = 0; i < 60; i++) census.mcpTool(`tool_${i}`, 'codex');
+    const lines: Array<Record<string, unknown>> = [];
+    const stop = startTrafficCensus({ info: (object) => { lines.push(object); } }, 900, census);
+    stop();
+    expect((lines[0]!.census as { mcp: { tools: unknown[] } }).mcp.tools).toHaveLength(40);
+    expect(census.last()?.mcp.tools).toHaveLength(60);
+  });
+
+  it('counts every typed error the HTTP error handler renders, by code', async () => {
+    const app = Fastify();
+    await app.register(envelopePlugin);
+    app.get('/missing', async () => { throw new NotFoundError('gone', 'claim_not_found'); });
+    await app.ready();
+    const count = () => trafficCensus.snapshot().errors.find((entry) => entry.key === 'http claim_not_found')?.count ?? 0;
+    const before = count();
+    expect((await app.inject({ method: 'GET', url: '/missing' })).statusCode).toBe(404);
+    expect(count() - before).toBe(1);
+    await app.close();
   });
 });
 
