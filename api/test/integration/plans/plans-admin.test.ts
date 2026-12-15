@@ -447,6 +447,9 @@ describe.skipIf(!config)('plan console routes and observers (MySQL)', { timeout:
     const token = plan.coordinator_token as string;
     const claim = await stageClaim('system:test');
     expect(ledger(plan.plan_id)).toEqual([]);
+    // A made-up or mismatched server_ref is refused, so the reconcile below can never verify it.
+    await rejects(plans.ledger({ request_id: rid(), plan: plan.slug, action: 'add', kind: 'claim', locator: 'ghost', purpose: 'p', server_ref: { table: 'agent_resource_claims', id: randomUUID() }, coordinator_token: token }, as(coordinator)), 'validation_failed');
+    await rejects(plans.ledger({ request_id: rid(), plan: plan.slug, action: 'add', kind: 'worktree', locator: 'wrong kind', purpose: 'p', server_ref: { table: 'agent_resource_claims', id: claim }, coordinator_token: token }, as(coordinator)), 'validation_failed');
     await plans.ledger({ request_id: rid(), plan: plan.slug, action: 'add', kind: 'claim', locator: 'held claim', purpose: 'p', server_ref: { table: 'agent_resource_claims', id: claim }, coordinator_token: token }, as(coordinator));
     // Ended without the observer: a raw SQL change the owner reloads would be the same fact.
     await mutateOwnerState(plane.runtime, { kind: 'test.claim.silent', persistence: 'volatile', payload: {}, prepare(ctx) { stageUpdate(ctx, 'agentResourceClaims', claim, { state: 'released' }); return null; } });

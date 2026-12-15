@@ -352,6 +352,12 @@ describe.skipIf(!config)('plan tools over /mcp with native principals (MySQL)', 
     fresh.connection = await connectNative(plane, fresh.session, fresh.connection.instance);
     await until(() => head().coordinatorDetachedAt === null);
     expect((await call(fresh, 'plan_next', { plan: created.slug }, false)).plans[0].coordinator_connected).toBe(true);
+    // Drift caused by a tool write (not by presence) is reconciled outside that request's scope.
+    fresh.connection.detach();
+    await until(() => typeof head().coordinatorDetachedAt === 'string');
+    const later = await call(fresh, 'plan_create', createArgs(`${prefix}-presence-2`));
+    const laterHead = () => plane.runtime.state.snapshot().table('plans').get(later.plan_id)!;
+    await until(() => typeof laterHead().coordinatorDetachedAt === 'string');
   });
 
   it('auto-records a schedule created over /mcp with the native principal and verifies it when deleted', async () => {

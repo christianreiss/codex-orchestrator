@@ -16,7 +16,7 @@
  *   auto-ledger inside git, claim and watchdog commands, and this observer.
  */
 import type { OwnerRuntime } from '../../control-plane/state/runtime.js';
-import { mutateOwnerState } from '../../control-plane/state/runtime.js';
+import { mutateOwnerState, withOwnerBackgroundScope } from '../../control-plane/state/runtime.js';
 import type { OwnerStateChanges, OwnerStateSnapshot } from '../../control-plane/state/store.js';
 import { ownerPresence, type ConnectionPresence } from '../../control-plane/presence.js';
 import { stageUpdate } from '../../control-plane/state/rows.js';
@@ -84,7 +84,8 @@ export function trackPlans(owner: OwnerRuntime): () => void {
       if (closed) return;
       const drift = detachDrift(owner.state.snapshot(), presence);
       if (!drift.length) return;
-      void mutateOwnerState(owner, {
+      // A system obligation, never part of the request whose commit triggered it (its scope and proofs).
+      void withOwnerBackgroundScope(() => mutateOwnerState(owner, {
         kind: 'plan.coordinator_presence',
         payload: { plans: drift.map((entry) => entry.id) },
         prepare: (ctx) => {
@@ -99,7 +100,7 @@ export function trackPlans(owner: OwnerRuntime): () => void {
           }
           return null;
         },
-      }).catch(() => {
+      })).catch(() => {
         /* Owner command failures are handled by the executor; the next presence or state change retries. */
       });
     });

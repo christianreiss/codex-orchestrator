@@ -24,7 +24,7 @@ import type { OwnerStateSnapshot } from '../../control-plane/state/store.js';
 import type { OwnedTableName } from '../../control-plane/state/catalog.js';
 import { nowIso } from '../../util/timestamp.js';
 import { WATCHDOG_LIVE } from '../watchdog-lifecycle.js';
-import type { LedgerRow, PlanActor, PlanHead } from './contract.js';
+import { planErrors, type LedgerRow, type PlanActor, type PlanHead } from './contract.js';
 import { PlanWork } from './owner.js';
 import { stageJournal } from './journal.js';
 import { flat } from './brief.js';
@@ -216,6 +216,19 @@ const TABLE_BY_REF: Record<string, OwnedTableName> = Object.fromEntries(
 );
 
 /**
+ * An explicit `server_ref` names a row of the matching kind that exists now, so
+ * the completion reconcile can never verify a made-up id as "no longer exists".
+ * Slop jobs are cold and are not checked here.
+ */
+export function assertServerRef(source: TableSource, kind: string, ref: { table: string; id: string }): void {
+  const table = TABLE_BY_REF[ref.table];
+  if (!table) return;
+  const spec = WATCHED_TABLES[table]!;
+  if (spec.kind !== kind) throw planErrors.validation(`server_ref ${ref.table} belongs to kind ${spec.kind}, not ${kind}`, 'server_ref');
+  if (!source.table(table).get(ref.id as never)) throw planErrors.validation(`server_ref ${ref.table} ${ref.id} does not exist`, 'server_ref.id');
+}
+
+/**
  * The net under the observer (§7): before completion, cancel and force-close,
  * every server entry of this plan whose owned row is terminal or gone is
  * verified. Slop jobs are cold and verified only by their close command.
@@ -259,9 +272,22 @@ export function planAutoLedgerObserver(ctx: OwnerMutationContext, observed: Owne
   const view = ctx.draft.view();
   const open = (view.table('plans').all() as PlanHead[]).some((plan) => plan.state !== 'completed');
   if (!open) return;
-  const acting = actingAddress(view, observed);
   const created: Creation[] = [];
   const ended: Ending[] = [];
+  try {
+    collect(view, observed, touched, created, ended);
+  } catch {
+    // Reading foreign rows must never fail the domain command that owns them; the
+    // completion reconcile and an explicit plan_ledger add cover what was missed.
+    return;
+  }
+  for (const creation of created) stagePlanAutoLedger(ctx, creation);
+  for (const ending of ended) stagePlanServerRefTerminal(ctx, ending);
+}
+
+function collect(view: View, observed: OwnerCommandObservation, touched: OwnedTableName[], created: Creation[], ended: Ending[]): void {
+  const changes = observed.changes;
+  const acting = actingAddress(view, observed);
   for (const name of touched) {
     const spec = WATCHED_TABLES[name]!;
     changes.forEach(name, (before, after) => {
@@ -288,8 +314,6 @@ export function planAutoLedgerObserver(ctx: OwnerMutationContext, observed: Owne
       }
     });
   }
-  for (const creation of created) stagePlanAutoLedger(ctx, creation);
-  for (const ending of ended) stagePlanServerRefTerminal(ctx, ending);
 }
 
 /**
