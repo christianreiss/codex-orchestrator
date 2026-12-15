@@ -154,7 +154,7 @@ class AppGraph(
      * one: a late `/me` of a signed-out (or reopened) session must not write its pairing back. False when not saved.
      */
     internal fun saveFirebase(connection: Connection, firebase: kotlinx.serialization.json.JsonObject?): Boolean =
-        synchronized(this) { sessionState.value?.connection === connection && runCatching { connectionStore.save(connection.copy(firebase = firebase)) }.isSuccess }
+        saveFirebaseIfCurrent(this, { sessionState.value?.connection }, connectionStore, connection, firebase)
 
     /**
      * The user confirmed on a paired device what pairing asks: certificates installed on the phone may vouch for this
@@ -253,6 +253,18 @@ internal fun wipeDeviceCaches(cacheDir: File, journal: PushJournal) {
     cacheDir.listFiles { f -> f.isFile && f.name.startsWith(AppGraph.DICTATION_RECORDING_PREFIX) }.orEmpty().forEach { it.delete() }
     journal.clear()
 }
+
+/**
+ * [AppGraph.saveFirebase]: under [lock] (the graph's), saves [firebase] with [connection]'s pairing only while
+ * [current] is that very connection, so neither a signed-out session nor a replaced one writes its pairing back.
+ */
+internal fun saveFirebaseIfCurrent(
+    lock: Any,
+    current: () -> Connection?,
+    store: ConnectionStore,
+    connection: Connection,
+    firebase: kotlinx.serialization.json.JsonObject?,
+): Boolean = synchronized(lock) { current() === connection && runCatching { store.save(connection.copy(firebase = firebase)) }.isSuccess }
 
 /** The ledger as the agents read sees it ([io.uggs.orchestrator.data.AgentsRepository]). */
 fun UnreadLedger.asReadCursorSync(): ReadCursorSync = object : ReadCursorSync {
