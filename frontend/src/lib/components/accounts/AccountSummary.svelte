@@ -27,7 +27,7 @@
   const login = $derived.by(() => {
     if (pool.attention.length)
       return { tone: "danger" as const, value: `${pool.attention.length} ${pool.attention.length === 1 ? "needs" : "need"} you`, sub: pool.attention.map(displayName).join(", ") };
-    // Only a resting login whose access token expired warns (D-10): no switch target until Verify proves it.
+    // Only a sign-in whose renewal by the server failed warns (2026-12-15): no switch target until Verify proves it.
     if (pool.unchecked.length)
       return { tone: "warning" as const, value: notSwitchTargetsText(pool.unchecked.length), sub: pool.unchecked.map(displayName).join(", ") };
     return { tone: "default" as const, value: total === 1 ? (ok ? "OK" : "Not proven") : `${ok} of ${total} OK`, sub: "" };

@@ -41,7 +41,9 @@
     "sign_in": {
       "verb": { "en": "Sign in", "de": "Melde dich an", "glyph": null, "tone": null },
       "ok": { "en": "Sign-in OK", "de": "Anmeldung OK", "glyph": null, "tone": null },
-      "attention": { "en": "Sign-in needs attention", "de": "Anmeldung braucht Aufmerksamkeit", "glyph": "cross", "tone": "danger" }
+      "attention": { "en": "Sign-in needs attention", "de": "Anmeldung braucht Aufmerksamkeit", "glyph": "cross", "tone": "danger" },
+      "renews": { "en": "Renews at {time}", "de": "Wird um {time} erneuert", "glyph": null, "tone": "muted", "note": "A resting Claude/Codex sign-in whose expired access token the server renews by itself at `renewal.due_at`, local clock time. It heals by itself, so it is muted and counted nowhere (operator rule C1, 2026-12-15)." },
+      "renewal_pending": { "en": "Renewal pending", "de": "Erneuerung steht aus", "glyph": null, "tone": "muted", "note": "The planned renewal is past its time (a host may still hold the sign-in). Still muted: only a renewal that ran and failed warns (2026-12-15)." }
     },
     "credential_check": {
       "name": { "en": "Credential check", "de": "Zugangsprüfung", "glyph": null, "tone": null },

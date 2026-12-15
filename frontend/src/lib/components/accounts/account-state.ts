@@ -208,8 +208,9 @@ export interface EnginePool {
   /** Accounts whose login or verification is broken. */
   attention: ProviderAccount[];
   /**
-   * Resting enabled accounts whose access token expired: no switch target until Verify proves them
-   * (`loginUnchecked`, D-10). Other unproven logins heal by themselves and are not counted.
+   * Enabled accounts whose access token expired and whose renewal by the server failed: no switch
+   * target until Verify proves them (`loginUnchecked`, 2026-12-15). A planned or pending renewal and
+   * other unproven logins heal by themselves and are not counted.
    */
   unchecked: ProviderAccount[];
   /** Accounts with a running drain, for the group header. */
@@ -224,7 +225,7 @@ export interface EnginePool {
   weeklyReporting: number;
 }
 
-/** The warning words for `pool.unchecked` (D-10), on Accounts and on the Overview: "1 not usable as a switch target". */
+/** The warning words for `pool.unchecked` (a failed renewal), on Accounts and on the Overview: "1 not usable as a switch target". */
 export const notSwitchTargetsText = (n: number): string => `${n} not usable as ${n === 1 ? "a switch target" : "switch targets"}`;
 
 // The rows pass through untouched, so the server's pools hold the console's own account objects.
@@ -355,11 +356,17 @@ export const signInName = (account: ProviderAccount): string => account.provider
 export const needsAttention = (account: ProviderAccount, now = Date.now()): boolean => rules.needsAttention(account, now);
 
 /**
- * The one not-checked login the operator acts on (D-10): enabled, at rest, its access token expired
- * (`proof_gap: access_expired`, not "Sign-in in use"). Nothing renews it until a host uses it, so it is
- * no switch target meanwhile; Verify proves it now. The warning tone and every count follow this.
+ * The one not-checked login the operator acts on (2026-12-15, refining D-10): enabled, its access
+ * token expired (`proof_gap: access_expired`, not "Sign-in in use"), and the server's renewal of it ran
+ * and failed (`renewal.state: failed`). A sign-in becomes a warning only after a check or renewal
+ * failed: a planned or pending renewal is neutral. The warning tone and every count follow this.
  */
 export const loginUnchecked = (account: ProviderAccount, now = Date.now()): boolean => rules.loginUnchecked(account, now);
+
+/** How the server's renewal of the sign-in stands now (`scheduled` turns `overdue` by the clock), or null. */
+export const renewalState = (account: ProviderAccount, now = Date.now()): "scheduled" | "overdue" | "failed" | null => rules.renewalState(account, now);
+/** The server renews the sign-in by itself (scheduled or pending): neutral words, no count. */
+export const renewalPlanned = (account: ProviderAccount, now = Date.now()): boolean => rules.renewalPlanned(account, now);
 
 /**
  * How old the last check of a "Sign-in in use" may be: the verification worker's longest re-check
@@ -515,12 +522,77 @@ function checkedTime(account: ProviderAccount, label = "Last checked"): StatusTi
 
 const NOT_A_TARGET = "so it is not used as a switch target until a check proves it";
 /**
- * The action of the one warning case (`loginUnchecked`): nothing else renews a resting login. With
- * sessions on it Verify does not spend the refresh token a host may still hold, so it is not offered.
+ * The action of the one warning case (`loginUnchecked`: the server's renewal failed). With sessions on
+ * it Verify does not spend the refresh token a host may still hold, so it is not offered.
  */
-const verifyNow = (account: ProviderAccount, tone: AccountTone): string =>
-  tone === "warning" && !account.sessions.length ? " Verify in its actions proves it now." : "";
+const verifyNow = (account: ProviderAccount, tone: AccountTone): string => {
+  if (tone !== "warning") return "";
+  // Verify runs the same renewal, which refuses a fenced or already used refresh token again: only a
+  // new sign-in (or a host's upload of a renewed one) helps there. It retries an unreachable runner.
+  const code = renewalState(account) === "failed" ? account.renewal?.failure?.code : null;
+  if (code && code !== "runner_unavailable") return ` Sign in again as ${signInName(account)}, or let a host that uses it upload a renewed sign-in.`;
+  return account.sessions.length ? "" : " Verify in its actions proves it now.";
+};
 const HOST_RENEWS = "A host that uses it renews it; if the provider refuses, it shows Sign-in needed.";
+/** Why the server waits before it renews a resting sign-in (the refresh token rotates per use). */
+const SERVER_WAITS = "The server renews it once no host can still be renewing the same sign-in";
+
+/** A local clock time, "08:10": short visible words whose tooltip keeps the zoned time (`times`). */
+const clock = (iso: string): string => {
+  const at = Date.parse(iso);
+  return Number.isFinite(at) ? new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" }).format(at) : iso;
+};
+
+/** The badge of a planned renewal (status-terms `sign_in.renews` / `sign_in.renewal_pending`). */
+export const renewsText = (dueAt: string): string => `Renews at ${clock(dueAt)}`;
+export const RENEWAL_PENDING = "Renewal pending";
+
+/** Why the server could not renew a sign-in (`renewal.failure.code`), finishing "The server could not renew it: …". */
+function renewalFailureText(failure: NonNullable<NonNullable<ProviderAccount["renewal"]>["failure"]> | null): string {
+  switch (failure?.code) {
+    case "runner_unavailable":
+      return `the credential check could not run, ${failure.attempts} times in a row`;
+    case "unverifiable":
+      return "it cannot send this sign-in's refresh token again";
+    case "rotated_elsewhere":
+      return "its refresh token was already used elsewhere";
+    case "login_rejected":
+      return "the provider rejected the sign-in";
+    default:
+      return failure?.code ? failure.code.replaceAll("_", " ") : "the renewal failed";
+  }
+}
+
+/** "Its access token expired 5 min ago." or "Its access token expires in 8 min." */
+function accessSentence(account: ProviderAccount, now: number): string {
+  const expires = timeOf(account.access_expires_at);
+  if (!Number.isFinite(expires)) return "";
+  return expires > now ? `Its access token expires in ${untilShort(expires, now)}. ` : `Its access token expired ${readingAge(account.access_expires_at, now)}. `;
+}
+
+/** "Renews at 08:10" / "Renewal pending": the server renews this resting sign-in by itself (neutral, C1). */
+function plannedRenewal(account: ProviderAccount, now: number): Pick<AccountStatus, "label" | "detail" | "times"> | null {
+  const renewal = account.renewal;
+  const state = renewalState(account, now);
+  if (!renewal || (state !== "scheduled" && state !== "overdue")) return null;
+  if (state === "scheduled")
+    return {
+      label: renewsText(renewal.due_at),
+      detail: `${accessSentence(account, now)}${SERVER_WAITS}, at ${clock(renewal.due_at)}; until then it is not used as a switch target.`,
+      times: [{ label: "Renews", at: renewal.due_at }, ...accessTime(account, now)],
+    };
+  return {
+    label: RENEWAL_PENDING,
+    detail: `${accessSentence(account, now)}${SERVER_WAITS}; it was due at ${clock(renewal.due_at)} and waits while a host may still hold it. Until then it is not used as a switch target.`,
+    times: [{ label: "Renewal due", at: renewal.due_at }, ...accessTime(account, now)],
+  };
+}
+
+/** The first sentence of a failed renewal, or "". */
+function failedRenewal(account: ProviderAccount, now: number): string {
+  if (renewalState(account, now) !== "failed") return "";
+  return `The server could not renew it: ${renewalFailureText(account.renewal?.failure ?? null)}. `;
+}
 
 /** "Sign-in in use" in words, by why the login is not proven (`proof_gap`); absolute times go in `times`. */
 function inUseDetail(account: ProviderAccount, now: number): string {
@@ -619,8 +691,11 @@ export function accountStatus(account: ProviderAccount, engineOn: boolean, poolC
     }
     case "in_use":
       return { tone: "neutral", label: "Sign-in in use", detail: inUseDetail(account, now) + tail(), times: [...checkedTime(account), ...accessTime(account, now)], signIn: false };
-    case "unchecked":
-      return { tone, label: "Sign-in not checked", detail: uncheckedDetail(account, now) + verifyNow(account, tone) + tail(), times: [...checkedTime(account), ...accessTime(account, now)], signIn: false };
+    case "unchecked": {
+      const planned = plannedRenewal(account, now);
+      if (planned) return { tone, ...planned, detail: planned.detail + tail(), times: [...planned.times, ...checkedTime(account)], signIn: false };
+      return { tone, label: "Sign-in not checked", detail: failedRenewal(account, now) + uncheckedDetail(account, now) + verifyNow(account, tone) + tail(), times: [...checkedTime(account), ...accessTime(account, now)], signIn: false };
+    }
     case "unproven":
       return {
         tone, label: "Sign-in not recently checked",
@@ -628,8 +703,9 @@ export function accountStatus(account: ProviderAccount, engineOn: boolean, poolC
         times: [...checkedTime(account), ...accessTime(account, now)], signIn: false,
       };
     case "ok":
+      // Plain words, no success colour: the normal state needs nothing (contract `sign_in.ok`, C1).
       return {
-        tone: "success", label: "Sign-in OK",
+        tone: "neutral", label: "Sign-in OK",
         detail: (account.proven ? "Proven to work; running sessions may move here." : "Verified, and its access token is still valid.") + tail(),
         times: [...checkedTime(account), ...accessTime(account, now)], signIn: false,
       };

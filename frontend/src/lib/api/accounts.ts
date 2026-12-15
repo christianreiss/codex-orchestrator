@@ -104,6 +104,15 @@ export interface ProviderAccount {
   /** Proven to work right now (the switch-target rule), and why not. */
   proven?: boolean;
   proof_gap?: "account_unusable" | "not_verified" | "login_required" | "access_expired" | "check_stale" | "never_checked" | null;
+  /**
+   * The server's planned renewal of a resting Claude/Codex sign-in (`renewal`, 2026-12-15): it spends
+   * the refresh token at `due_at`, once no host can still be renewing it. Null when it does not renew it.
+   */
+  renewal?: {
+    state: "scheduled" | "overdue" | "failed";
+    due_at: string;
+    failure: { code: string; at: string | null; reason: string | null; attempts: number } | null;
+  } | null;
   /** The provider's e-mail for this login, even when the label is custom ("Private"). */
   provider_email?: string | null;
   plan?: {

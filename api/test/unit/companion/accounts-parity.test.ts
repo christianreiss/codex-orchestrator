@@ -57,6 +57,17 @@ const LOGIN_LABEL: Record<LoginCode, string> = {
 };
 /** The row status says "OK" for a proven login (`rowStatus`). */
 const ROW_LOGIN_LABEL: Record<LoginCode, string> = { ...LOGIN_LABEL, ok: 'OK' };
+/**
+ * A planned renewal keeps the code `unchecked` (older apps word it "Sign-in not checked", neutral);
+ * the console words it from `renewal` (status-terms `sign_in.renews` / `sign_in.renewal_pending`),
+ * which the companion sends as `login.renewal`.
+ */
+const clock = (iso: string) => new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' }).format(Date.parse(iso));
+const loginLabel = (table: Record<LoginCode, string>, code: LoginCode, account: Row): string => {
+  if (code !== 'unchecked' || !view.renewalPlanned(account, NOW)) return table[code];
+  return view.renewalState(account, NOW) === 'scheduled' ? `Renews at ${clock(account.renewal!.due_at)}` : 'Renewal pending';
+};
+const renewalFailed = (minutes: number): view.RenewalRow => ({ state: 'failed', due_at: at(minutes), failure: { code: 'unverifiable', at: at(minutes + 1), reason: null, attempts: 1 } });
 const USAGE_LABEL: Record<UsageCode, { kind: string; label: string; time: string | null }> = {
   active: { kind: 'active', label: 'Active', time: null },
   cooldown_refused: { kind: 'cooldown', label: 'Cooldown', time: 'Resets' },
@@ -123,10 +134,10 @@ function inUseRows(): Row[] {
     unchecked({ label: 'Private', proof_gap: 'access_expired', access_expires_at: at(8), login_checked_at: at(-1), verification_checked_at: at(-1), sessions: used }),
     // (b) expired 10 min ago, the host has not uploaded the renewed login yet
     unchecked({ proof_gap: 'access_expired', access_expires_at: at(-10), login_checked_at: at(-25), verification_checked_at: at(-25), sessions: [session(3)] }),
-    // (c) incident 2026-11-29: expired three days ago, nobody on it
-    unchecked({ proof_gap: 'access_expired', access_expires_at: at(-3 * 1440), login_checked_at: at(-3 * 1440 - 60), verification_checked_at: at(-3 * 1440 - 60) }),
-    // (d) expired 30 min ago, with sessions: past the 20-minute grace
-    unchecked({ proof_gap: 'access_expired', access_expires_at: at(-30), login_checked_at: at(-60), verification_checked_at: at(-60), sessions: [session(3)] }),
+    // (c) incident 2026-11-29: expired three days ago, nobody on it, its renewal failed
+    unchecked({ proof_gap: 'access_expired', access_expires_at: at(-3 * 1440), login_checked_at: at(-3 * 1440 - 60), verification_checked_at: at(-3 * 1440 - 60), renewal: renewalFailed(-3 * 1440 + 10) }),
+    // (d) expired 30 min ago, with sessions: past the 20-minute grace, its renewal failed
+    unchecked({ proof_gap: 'access_expired', access_expires_at: at(-30), login_checked_at: at(-60), verification_checked_at: at(-60), sessions: [session(3)], renewal: renewalFailed(-20) }),
     // (e) a single Codex account nobody re-proves: check 40 min ago, token valid for days, in use
     unchecked({ engine: 'codex', label: 'ChatGPT', proof_gap: 'check_stale', access_expires_at: at(4 * 1440), login_checked_at: at(-40), verification_checked_at: at(-40), sessions: [session(6)] }),
     // (f) check_stale without sessions
@@ -152,7 +163,10 @@ const fixtures: Row[] = [
   row({ login_health: 'failed', verification_state: 'failed', verification_reason: 'bad token', proven: false, proof_gap: 'not_verified', pool: { score: 20, usable: false } }),
   row({ state: 'paused', pool: { score: 20, usable: false } }),
   row({ login_health: 'pending', verification_state: 'pending', proven: false, proof_gap: 'not_verified', pool: { score: null, usable: false } }),
-  row({ login_health: 'unchecked', proven: false, proof_gap: 'access_expired', access_expires_at: at(-3 * 1440) }),
+  row({ login_health: 'unchecked', proven: false, proof_gap: 'access_expired', access_expires_at: at(-3 * 1440), renewal: renewalFailed(-3 * 1440 + 10) }),
+  // A planned renewal (2026-12-15): scheduled, and pending past its time; both neutral.
+  row({ login_health: 'unchecked', proven: false, proof_gap: 'access_expired', access_expires_at: at(-5), renewal: { state: 'scheduled', due_at: at(5), failure: null } }),
+  row({ login_health: 'unchecked', proven: false, proof_gap: 'access_expired', access_expires_at: at(-40), renewal: { state: 'scheduled', due_at: at(-30), failure: null } }),
   row({ login_health: 'ok', proven: false, proof_gap: 'check_stale' }),
   row({ login_health: undefined, proven: undefined, access_expires_at: at(-60) }),
   // Sign-in in use (2026-11-30): unchecked, but sessions on a host and a recent check
@@ -237,9 +251,9 @@ describe('Sign-in in use (operator report 2026-11-30)', () => {
   it('reads an unchecked login with sessions and a recent check as in use, never as a warning', () => {
     expect(codes).toEqual(['in_use', 'in_use', 'unchecked', 'unchecked', 'in_use', 'unchecked', 'unchecked', 'unchecked', 'unchecked', 'unchecked', 'unchecked', 'rejected']);
     expect(view.accountStatus(rows[0]!, true, NOW).tone).toBe('neutral');
-    // D-10: only an access token that expired (or expires within the margin) on a login not in use
-    // counts and warns; a stale or missing check, an older server's unexpired token heal by themselves.
-    const counted = [false, false, true, true, false, false, false, true, true, false, false, false];
+    // 2026-12-15 (refining D-10): only an expired access token on a login not in use whose renewal
+    // failed counts and warns; no renewal, a stale or missing check, an older server's row are neutral.
+    const counted = [false, false, true, true, false, false, false, false, false, false, false, false];
     expect(rows.map((r) => view.loginUnchecked(r, NOW))).toEqual(counted);
     expect(rows.map((r) => view.accountStatus(r, true, NOW, false).tone)).toEqual(
       codes.map((code, i) => (code === 'rejected' ? 'danger' : counted[i] ? 'warning' : 'neutral')),
@@ -273,12 +287,12 @@ describe('account view parity with the console', () => {
         for (const withUsage of [true, false]) {
           const code = view.accountStatus(account, engineOn, NOW, withUsage);
           const web1 = web.accountStatus(account, engineOn, false, NOW, withUsage);
-          expect([LOGIN_LABEL[code.code], code.tone, code.signIn], `#${account.id} engineOn=${engineOn} withUsage=${withUsage}`).toEqual([web1.label, web1.tone, web1.signIn]);
+          expect([loginLabel(LOGIN_LABEL, code.code, account), code.tone, code.signIn], `#${account.id} engineOn=${engineOn} withUsage=${withUsage}`).toEqual([web1.label, web1.tone, web1.signIn]);
           seen.add(code.code);
         }
         const mine = view.rowStatus(account, engineOn, NOW);
         const theirs = web.rowStatus(account, engineOn, new Map(), false, NOW);
-        expect([ROW_LOGIN_LABEL[mine.login.code], mine.login.tone, mine.login.signIn, mine.sessions], `row #${account.id}`).toEqual([theirs.login.label, theirs.login.tone, theirs.login.signIn, theirs.sessions]);
+        expect([loginLabel(ROW_LOGIN_LABEL, mine.login.code, account), mine.login.tone, mine.login.signIn, mine.sessions], `row #${account.id}`).toEqual([theirs.login.label, theirs.login.tone, theirs.login.signIn, theirs.sessions]);
       }
     }
     expect([...seen].sort()).toEqual(Object.keys(LOGIN_LABEL).sort());

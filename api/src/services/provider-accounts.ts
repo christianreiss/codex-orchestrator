@@ -23,6 +23,7 @@ import { bankedResetViews, withBankedAdvice } from './banked-resets/view.js';
 import { readEnginePace } from './quota-pace/cache.js';
 import { type AcquireOptions } from './account-policy.js';
 import { accountProof, proofInput } from './account-proof.js';
+import { ownedAccountRenewal, serverRenewalEngines } from './account-renewal.js';
 import { wsPublisher } from '../ws/publisher.js';
 import { decrypt } from '../security/secret-box.js';
 import { createRunnerValidationService } from './runner-validation.js';
@@ -625,6 +626,8 @@ export class ProviderAccountsService {
     // Banked resets are compared across the whole Claude pool (likely_new_grant).
     const claudePool = accounts.filter((a) => a.engine === 'claude' && a.state !== 'removed' && !a.mergedIntoAccountId).map((a) => a.id);
     const banked = await bankedResetViews(this.db, claudePool, nowMs);
+    // The engines whose resting logins the server renews itself (account-renewal.ts).
+    const renewing = new Set<string>(serverRenewalEngines(owner.state.snapshot()));
     // When to spend them, from the cached Claude pace (never computed here).
     const bankedAdvice = readEnginePace('claude')?.banked?.advice ?? {};
     return Promise.all(
@@ -690,6 +693,8 @@ export class ProviderAccountsService {
             login_rejected_host: loginRejected ? hostLoginRejectionHost(payload?.verificationReason) : null,
             proven: proof.proven,
             proof_gap: proof.gap,
+            /** The server's planned renewal of a resting Claude/Codex login, or null (account-renewal.ts). */
+            renewal: ownedAccountRenewal(owner.state.snapshot(), a, { renewing, credentialKind, accessExpiresAt, refreshExpiresAt, proofGap: proof.gap }, nowMs),
             access_expires_at: accessExpiresAt,
             refresh_expires_at: refreshExpiresAt,
             last_refresh: payload?.lastRefresh ?? null,
