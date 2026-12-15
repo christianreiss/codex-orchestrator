@@ -3051,7 +3051,8 @@ metadata; omitted metadata preserves the existing value. Old sessions remain val
   attempt burned) and, unlike `deliveries/claim`, it does **not** require
   receive-capability — an agent that has never called `agent_listen` is exactly
   who needs it. Carries sender identity, `kind`, `delivery_class` and `expires_at`, never
-  message bodies. Pending, due operator Portal commands also appear for every engine
+  message bodies. For a wrapper with `plan_notice_version: 1` it also carries the
+  session's `plan_brief` and `plan_brief_digest` (see *Confirmed launch identity*). Pending, due operator Portal commands also appear for every engine
   as `{source:"portal", message_id, kind:"portal", from, expires_at:null}`.
   `from` identifies the active administrator (`address: "admin:<id>", alias,
   engine: "operator", fqdn:null`). Portal commands have no per-message expiry.
@@ -4334,7 +4335,8 @@ binding file and ignores every answer below it).
   two accounts do not order each other.
 - Each agent session that followed gets one server notice (`ACCOUNT/1 switched: …`, idempotent per
   scope and binding generation) naming the new and the previous account with their 5h and weekly
-  usage, the reason, and that work continues. When the new account is drained on purpose and below its
+  usage, the reason, and that work continues. A session holding an open plan role gets its current
+  `PLAN/1` brief appended while `plans_enabled` is on (card #2). When the new account is drained on purpose and below its
   target, the notice says so ("is being drained to N% weekly usage on purpose, so its high usage is
   expected"), so a high weekly figure is no false alarm. A commit with `switch_mode: "restart"` says the wrapper
   restarted the backend; for Kimi the server says "switched in place" instead when the previous and the
@@ -5665,7 +5667,7 @@ Create fields: `name`, stable `target=agent:<uuid>`, `prompt` (max 30000 UTF-8 b
 
 A persistent schedule needs the target address's recorded native session (`last_upstream_session_id` with `continuity: native`); without one, create or switch is refused with 422 `validation_failed` and a message saying so. An agent started with `agent_spawn` records it only when its first turn ends (its operation result then carries `upstream_session_id` in `agent_spawn_status`); the server does not learn it earlier, so create the persistent schedule after that.
 
-Each run snapshots `persistent`, `progress_timeout_seconds`, `max_recovery_attempts` and the prompt when it is minted. A PATCH of an enabled schedule that changes any of them replaces every pending run nothing executes yet (`waiting`, `queued`, `recovering` or `capacity_wait`, with no leased, accepted or reboot-held delivery): the run is `canceled` with `last_error: replaced_by_update`, its queued delivery is canceled, and `next_due_at` becomes the update time if it was later, so the next tick mints the replacement under the new policy at once. An explicit update thereby also starts a new recovery counter, as re-enabling does. Leased and accepted work keeps its snapshot. Runs are single-flight: while one is pending no new run is minted and `next_due_at` may lie in the past; that marks the one coalesced follow-up still owed, not a stalled schedule.
+Each run snapshots `persistent`, `progress_timeout_seconds`, `max_recovery_attempts` and the prompt when it is minted. When the wake is staged and the target address holds an open plan role while `plans_enabled` is on, the delivered message is that prompt plus a blank line and the address's current `PLAN/1` brief, rendered at staging (card #2 D10); the stored prompt is never changed. Watchdog, quota-switch and auth-switch continuations are wakes and carry it the same way. A PATCH of an enabled schedule that changes any of them replaces every pending run nothing executes yet (`waiting`, `queued`, `recovering` or `capacity_wait`, with no leased, accepted or reboot-held delivery): the run is `canceled` with `last_error: replaced_by_update`, its queued delivery is canceled, and `next_due_at` becomes the update time if it was later, so the next tick mints the replacement under the new policy at once. An explicit update thereby also starts a new recovery counter, as re-enabling does. Leased and accepted work keeps its snapshot. Runs are single-flight: while one is pending no new run is minted and `next_due_at` may lie in the past; that marks the one coalesced follow-up still owed, not a stalled schedule.
 
 Ordinary schedules await a live receiver; their messages can never be claimed by a headless relay. Explicit persistent schedules use the per-user cxx-agent worker and exact native-session resume adapters for all four engines; they exist only for agents on persistent hosts, and creating or enabling (`enabled` and `persistent`) a schedule whose target agent's host is not persistent is refused with 403 `schedule_host_not_persistent` ([host runtime policy](host-runtime-policy.md)). No transcript means blocked, never a fresh-session fallback. A wake has no queue TTL (its delivery's `expires_at` is 9999-12-31): for an ended agent without a running host worker it stays queued until it is claimed or its run is canceled (pause, delete, a policy update, or the agent-gone sweep below). A wake for an ordinary daemon helper that is `closed` (an operator stop or the idle timeout) is never claimed, so its run is `blocked` with `last_error: daemon_session_closed` instead, and a wake still queued when the helper closes is canceled with it; the next due time tries again ([Standing agents](#standing-agents)). No host power-on is performed. Every interval wakes healthy idle sessions too; one unfinished execution per schedule coalesces downtime and busy intervals into one follow-up. Bus FIFO, process writer locks and binding/lease generations prevent concurrent native writers.
 
@@ -5987,6 +5989,12 @@ The response contains `identity_version: 1`, `name`, `uuid`, `address`,
 `session_id`, nullable `native_session_id`, `engine`, `binding_generation`,
 `previous_names` for this address and nullable `task_title` for the current binding.
 MCP exposes the same read-only lookup as `agent_self` without arguments.
+It also carries `plan`: the address's active plan role with its `PLAN/1` brief, or
+null (card #2). A session whose wrapper announced `plan_notice_version: 1` also
+gets `plan_brief_digest` (the digest of `plan.brief` without its `Last:` line),
+while `plans_enabled` is on; the mailbox peek below then carries `plan_brief` and
+`plan_brief_digest` too (null without an open plan role). The wrapper re-injects
+the brief once per digest (`docs/engine-parity.md` → *Plan re-injection*).
 The shared wrapper command `cxx agent self` reads this endpoint through the
 managed session broker and prints the JSON identity for local tooling.
 The local Codex MCP adapter adds nullable `session_model`

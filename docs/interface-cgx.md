@@ -95,6 +95,27 @@ with the same UUID and body. Completing a workflow does not replace the separate
 accepted-work `agent_task_result`. See [Workflows and shared runs](workflows.md)
 for states, collaboration, module draining and recovery.
 
+## Plan brief re-injection
+
+The server renders one `PLAN/1` brief (card #2, `api/src/services/plans/reinject.ts`);
+this wrapper only delivers it. A session that announces `plan_notice_version: 1`
+(`wrappers/cxx/internal/agentportal/capabilities.json`) receives `plan_brief_digest`
+in its `agent-messaging/self` response and `plan_brief` plus the digest in its
+`agent-messaging/mailbox` response, only while `plans_enabled` is on and its address
+holds an open plan role. cxx stores the text per session in
+`~/.cache/codex-orchestrator/plan-notices/<session>/` (`internal/plannotice`) and
+appends it once per digest to the next `cxx-agent` tool result; `agent_self`, which
+already shows `plan.brief`, acknowledges it instead. The digest leaves out the
+brief's `Last:` journal line, so progress lines do not re-inject it. Server-built
+continuations and the `ACCOUNT/1` notice carry the brief as well, independent of
+the wrapper. `cxx doctor` names the delivery class in its `Plans` row.
+
+Grok: compaction sends no signal and `SessionStart` carries no `source`, so every
+`SessionStart` (`cxx agent native-session`) of a session with a plan role counts
+as a resume: the brief is recorded with a new context epoch and rides the next
+`cxx-agent` tool result. The hook prints nothing, because Grok's `SessionStart`
+output contract has not been captured from a real session.
+
 ## Smart queue delivery v1
 
 Native receivers negotiate an opt-in catch-up digest and a coordination lane

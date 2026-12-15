@@ -106,6 +106,29 @@ with the same UUID and body. Completing a workflow does not replace the separate
 accepted-work `agent_task_result`. See [Workflows and shared runs](workflows.md)
 for states, collaboration, module draining and recovery.
 
+## Plan brief re-injection
+
+The server renders one `PLAN/1` brief (card #2, `api/src/services/plans/reinject.ts`);
+this wrapper only delivers it. A session that announces `plan_notice_version: 1`
+(`wrappers/cxx/internal/agentportal/capabilities.json`) receives `plan_brief_digest`
+in its `agent-messaging/self` response and `plan_brief` plus the digest in its
+`agent-messaging/mailbox` response, only while `plans_enabled` is on and its address
+holds an open plan role. cxx stores the text per session in
+`~/.cache/codex-orchestrator/plan-notices/<session>/` (`internal/plannotice`) and
+appends it once per digest to the next `cxx-agent` tool result; `agent_self`, which
+already shows `plan.brief`, acknowledges it instead. The digest leaves out the
+brief's `Last:` journal line, so progress lines do not re-inject it. Server-built
+continuations and the `ACCOUNT/1` notice carry the brief as well, independent of
+the wrapper. `cxx doctor` names the delivery class in its `Plans` row.
+
+Codex: the launch's identity read records the brief, so a launch or resume into a
+plan role shows it at the first `cxx-agent` tool result. Compaction is not detected
+(delta in `docs/engine-parity.md`): the app-server clients of this wrapper do not
+subscribe to the thread, and no Codex hooks are rendered. Codex 0.177.4 offers both
+`item/completed` `contextCompaction` to subscribed clients and a `SessionStart`
+hook with `source: "compact"` that accepts `additionalContext`; either is the
+follow-up.
+
 ## Smart queue delivery v1
 
 Native receivers negotiate an opt-in catch-up digest and a coordination lane

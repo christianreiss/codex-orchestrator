@@ -404,8 +404,8 @@ export class PlansService {
 
   /**
    * `agent_self.plan`: this address's active plan role with its brief; with
-   * several, the most recently updated one and how many others. `digest` is
-   * the value the session's `plan_brief_digest` carries for the same text.
+   * several, the most recently updated one and how many others. The session's
+   * `plan_brief_digest` (`sessionBrief`) is the digest of this same text.
    */
   async selfPlan(addressId: string): Promise<Record<string, unknown> | null> {
     const found = addressBrief(this.snapshot(), addressId);

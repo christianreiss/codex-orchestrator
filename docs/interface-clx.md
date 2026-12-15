@@ -103,6 +103,32 @@ with the same UUID and body. Completing a workflow does not replace the separate
 accepted-work `agent_task_result`. See [Workflows and shared runs](workflows.md)
 for states, collaboration, module draining and recovery.
 
+## Plan brief re-injection
+
+The server renders one `PLAN/1` brief (card #2, `api/src/services/plans/reinject.ts`);
+this wrapper only delivers it. A session that announces `plan_notice_version: 1`
+(`wrappers/cxx/internal/agentportal/capabilities.json`) receives `plan_brief_digest`
+in its `agent-messaging/self` response and `plan_brief` plus the digest in its
+`agent-messaging/mailbox` response, only while `plans_enabled` is on and its address
+holds an open plan role. cxx stores the text per session in
+`~/.cache/codex-orchestrator/plan-notices/<session>/` (`internal/plannotice`) and
+appends it once per digest to the next `cxx-agent` tool result; `agent_self`, which
+already shows `plan.brief`, acknowledges it instead. The digest leaves out the
+brief's `Last:` journal line, so progress lines do not re-inject it. Server-built
+continuations and the `ACCOUNT/1` notice carry the brief as well, independent of
+the wrapper. `cxx doctor` names the delivery class in its `Plans` row.
+
+Claude: the plugin's `SessionStart` hook (`cxx agent native-session`) asks the
+broker for the brief (`receiver/native` with `"plan": true`; the broker reads
+`agent-messaging/self` within 1.5 s and answers without it on any failure). For
+`source` `compact`, `resume`, `clear` and a `startup` with a plan role the hook
+prints `{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":…}}`
+and acknowledges the brief, so the next prompt does not repeat it. Without a plan
+role stdout stays empty. A plan change rides the next `UserPromptSubmit`
+`additionalContext` (systemMessage "Plan brief re-injected") or `cxx-agent` tool
+result; a `Stop` hook records it but never blocks for it. The live account switch
+publishes no local brief: the session keeps its context and `ACCOUNT/1` carries it.
+
 ## Smart queue delivery v1
 
 Native receivers negotiate an opt-in catch-up digest and a coordination lane
