@@ -25,7 +25,7 @@ import { fileURLToPath } from "node:url";
 import { chromium, type Browser, type Page } from "@playwright/test";
 import { ownerStream } from "../../e2e/owner-stream.ts";
 import { RUN_ID } from "../../e2e/workflow-fixtures.ts";
-import { adminFixture, DEMO_TIME } from "./fixtures.ts";
+import { adminFixture, boardOpFixture, DEMO_TIME } from "./fixtures.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FRONTEND = resolve(HERE, "../..");
@@ -100,8 +100,7 @@ const SHOTS: Shot[] = [
     await page.locator("#client-44444444-4444-4444-8444-444444444444").waitFor();
   } },
   { name: "memory-atlas", title: "Memories · Checkout v2", path: "/library?type=memories&view=map&project=checkout-v2&layers=tags", viewport: { width: 1440, height: 1160 }, prepare: focusAtlas },
-  { name: "project-board", title: "Projects / checkout-v2", path: "/projects/checkout-v2/board", viewport: { width: 1680, height: 900 },
-    hold: "the project board is being replaced (card #3); refresh this image with the new board" },
+  { name: "project-board", title: "Projects / checkout-v2", path: "/projects/checkout-v2/board", viewport: { width: 2100, height: 1000 } },
   { name: "git-director", title: "Git merges · Worktrees", path: "/git-director?view=worktrees" },
   { name: "git-director-merges", title: "Git Director · Merge requests", path: "/git-director?view=merges", prepare: async (page) => {
     await page.getByRole("button", { name: /wait main Both touch/ }).click();
@@ -136,7 +135,7 @@ async function stub(page: Page, unmocked: Set<string>, shared: Set<string>, shot
     }
     if (!request.headers().accept?.includes("application/json")) return route.continue();
     const url = new URL(request.url());
-    let body = adminFixture(url.pathname, url.searchParams, { accessRequest: shot.accessRequest ?? false });
+    let body = boardOpFixture(url.pathname) ?? adminFixture(url.pathname, url.searchParams, { accessRequest: shot.accessRequest ?? false });
     // Sections the demo fleet does not tell a story about (settings, module
     // switches, counters) come from the e2e fixtures, which use the same
     // neutral data. A path neither knows still fails the capture.

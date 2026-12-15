@@ -297,54 +297,86 @@ function memoryGraph(search: URLSearchParams) {
 
 /* ---------- project board ---------- */
 
-function card(id: number, title: string, column: { id: string; key: string; title: string }, extra: Record<string, unknown> = {}) {
-  return {
-    id: `card-${id}`, number: id, title, detail: "", labels: [], priority: 0, blocked_reason: null, column, claim: null,
-    entered_column_at: ago(3600 * id), created_at: ago(86400 + id * 600), updated_at: ago(600 * id), ...extra,
-  };
-}
+// The board is answered through the console's board op routes (POST
+// /admin/board/op/<tier>/<op>). The columns, members, question and lease shapes
+// come from the API's synthetic board fixture, which an API suite holds to the
+// real service; the cards below are the checkout-v2 demo.
 
-function claim(host: string, role: string, minutes: number) {
-  return {
-    held: true, role, username: "ada", host, worktree_path: "/srv/checkout",
-    claimed_at: ago(minutes * 60), expires_at: ahead(1800), agent_address_bound: true, yours: false,
-  };
-}
+type Json = Record<string, any>;
+const BOARD_RAW = JSON.parse(readFileSync(new URL("../../../api/test/fixtures/board-console.json", import.meta.url), "utf8")) as Record<string, Json>;
+const VIVIEN = "agent:7d3e9a50-2f61-4d8c-9a3b-0c1f5e7a2b11";
+const KASIMIR = "agent:2b8f4c71-9e05-4a6d-8c2e-5d1a7f3b9c22";
 
-function board() {
-  const col = (id: string, key: string, title: string, position: number, cards: unknown[], extra: Record<string, unknown> = {}) => ({
-    id, key, title, position, wip_limit: null, allowed_roles: null, default_next_column_id: null,
-    is_intake: false, is_terminal: false, is_blocked: false, card_count: cards.length, over_wip: false, truncated: false, cards, ...extra,
+function boardCards(): Json[] {
+  const lane: Record<string, string> = { backlog: "Backlog", planning: "Planning", coding: "Coding", review: "Review", verifying: "Verifying", done: "Done", blocked: "Blocked" };
+  const lease = (holder: string, role: string, minutes: number) => ({
+    holder_id: holder, channel: "mcp", role, connection_bound: true, disconnected_at: null, expires_at: ahead(minutes * 60),
   });
-  const backlog = { id: "col-backlog", key: "backlog", title: "Backlog" };
-  const coding = { id: "col-coding", key: "coding", title: "Coding" };
-  const review = { id: "col-review", key: "review", title: "Review" };
-  const done = { id: "col-done", key: "done", title: "Done" };
-  return {
-    project: "checkout-v2",
-    board_slug: "default",
-    latest_seq: 42,
-    columns: [
-      col("col-backlog", "backlog", "Backlog", 0, [
-        card(48, "Expose refund status on the order page", backlog, { labels: ["frontend"] }),
-        card(51, "Rate-limit webhook replays per merchant", backlog, { labels: ["payments"], priority: 1 }),
-        card(53, "Document the idempotency key format", backlog, { labels: ["docs"] }),
-      ], { is_intake: true }),
-      col("col-coding", "coding", "Coding", 1, [
-        card(42, "Split webhook handler into idempotent steps", coding, { labels: ["payments"], priority: 2, claim: claim("atlas.example.net", "code", 38) }),
-        card(44, "Contract tests for the refunds API", coding, { labels: ["tests"], claim: claim("kestrel.example.net", "code", 85) }),
-      ], { wip_limit: 3, allowed_roles: ["code"] }),
-      col("col-review", "review", "Review", 2, [
-        card(39, "Retry budget per merchant", review, { labels: ["payments"], claim: claim("harbor.example.net", "review", 12) }),
-      ], { allowed_roles: ["review"] }),
-      col("col-done", "done", "Done", 3, [
-        card(31, "Move refunds to the outbox pattern", done, { labels: ["payments"] }),
-        card(35, "Pin Node 22 in CI", done, { labels: ["infra"] }),
-      ], { is_terminal: true }),
-    ],
-    your_claims: [],
-    reclaimed_recently: [],
-  };
+  const make = (number: number, title: string, column: string, minutesAgo: number, extra: Json = {}): Json => ({
+    id: `b0000000-0000-4000-8000-${String(number).padStart(12, "0")}`, number, title, column, column_title: lane[column], prio: "normal",
+    card_type: null, labels: [], area: null, due_at: null, blocked_reason: null, position: 1024 * (number + 1), revision: 2, cycle: 1,
+    archived: false, updated_at: ago(minutesAgo * 60), lease: null, asking: false, waiting_for: [], waits_on: [], ...extra,
+  });
+  return [
+    make(14, "Expose refund status on the order page", "backlog", 300, { labels: ["frontend"], card_type: "feature" }),
+    make(15, "Retry budget for webhook delivery", "backlog", 420, { labels: ["payments"] }),
+    make(16, "Localise the receipt emails", "backlog", 2400, { prio: "someday", labels: ["frontend"] }),
+    make(12, "Settle the partial-refund ledger model", "planning", 90, { prio: "urgent", labels: ["payments"], due_at: ahead(86400 * 2) }),
+    make(13, "Plan the card-network sandbox switch", "planning", 150, { labels: ["infra"] }),
+    make(9, "Split the payment webhook handler into idempotent steps", "coding", 35, { labels: ["payments"], lease: lease(VIVIEN, "code", 14), revision: 4 }),
+    make(10, "Contract tests for the refunds API", "coding", 12, { labels: ["testing"], lease: lease(KASIMIR, "code", 11), revision: 3 }),
+    make(11, "Expire idempotency keys after 24 hours?", "coding", 55, { labels: ["payments"], asking: true, waiting_for: ["admin:1"], waits_on: [9] }),
+    make(8, "Refund API: validate partial amounts", "review", 180, { labels: ["payments"] }),
+    make(7, "Order page: refund banner", "review", 240, { labels: ["frontend"] }),
+    make(6, "Replay last week's webhooks on staging", "verifying", 200, { labels: ["testing"] }),
+    make(17, "Sandbox credentials for the card network", "blocked", 1500, { labels: ["infra"], blocked_reason: "Waiting for the provider to approve access" }),
+    make(4, "Refund ledger migration", "done", 2900, { labels: ["payments"] }),
+    make(5, "Nightly dependency audit", "done", 4300, { prio: "someday", labels: ["infra"] }),
+  ];
+}
+
+function boardView(cards: Json[]) {
+  const view = structuredClone(BOARD_RAW.board_get) as Json;
+  view.board.title = "Checkout v2";
+  view.columns = view.columns.map((column: Json) => {
+    const count = cards.filter((entry) => entry.column === column.key).length;
+    // Coding allows four cards at once; the demo board stays within it.
+    return { ...column, count, wip_limit: column.key === "coding" ? 4 : column.wip_limit, over_wip: false };
+  });
+  view.derived_lanes = [{ key: "questions", title: "Questions", count: cards.filter((entry) => entry.asking).length }];
+  view.labels = ["payments", "frontend", "infra", "testing"].map((name) => ({ kind: "label", name, color: null }));
+  view.counts = { active: cards.length, archived: 3 };
+  view.my = { leases: [], waiting_for_me: cards.filter((entry) => entry.waiting_for.includes("admin:1")).map((entry) => entry.number) };
+  return view;
+}
+
+/** The board op routes for checkout-v2 (every project slug gets this board); undefined for any other path. */
+export function boardOpFixture(pathname: string): unknown {
+  const match = /^\/admin\/board\/op\/(?:read|participate|manage)\/([a-z_]+)$/.exec(pathname);
+  if (!match) return undefined;
+  const cards = boardCards();
+  switch (match[1]) {
+    case "board_get": return boardView(cards);
+    case "board_members_list": return BOARD_RAW.board_members_list;
+    case "board_cards_search": return { cards, next_cursor: null, total: cards.length };
+    case "inbox_get": {
+      const asked = cards.find((entry) => entry.number === 11)!;
+      const { messages: _messages, ...question } = structuredClone(BOARD_RAW.questions_list.questions[0]) as Json;
+      Object.assign(question, {
+        project: "checkout-v2", card_id: asked.id, card_number: 11, subject: { kind: "card", id: asked.id }, author_id: VIVIEN,
+        answer_mode: "choice_or_text", choices: [{ id: "24h", label: "Expire after 24 hours" }, { id: "never", label: "Keep until refunded" }],
+        recommended: { choice_id: "24h", reason: "Gateway retries stop after 24 hours." }, body_preview: "Gateway retries stop after 24 hours. Should idempotency keys expire then, or live as long as the refund?",
+        created_at: ago(55 * 60), updated_at: ago(55 * 60),
+      });
+      question.recipients = question.recipients.map((recipient: Json) => ({ ...recipient, requested_at: ago(55 * 60) }));
+      return {
+        counts: { open_for_me: 1, decisions_for_me: 0, waiting_for_you: 1, new_answers: 0 },
+        open_for_me: [{ card: { id: asked.id, number: 11, title: asked.title, column: "coding", archived: false }, question }],
+        decisions_for_me: [], new_answers: [], asked_by_me: [],
+      };
+    }
+    default: return undefined;
+  }
 }
 
 /* ---------- git director ---------- */
@@ -704,8 +736,6 @@ export function adminFixture(pathname: string, search: URLSearchParams, options:
         roster_markdown: "# Roster\n- @ada — owner", latest_seq: 42, created_at: ago(86400 * 12), updated_at: ago(300),
         counts: { notes: 4, open_todos: 3, done_todos: 9, files: 2, feedback: 1 }, feedback_by_type: { bug: 1, status_open: 1 },
       } };
-    case "/admin/projects/checkout-v2/board":
-      return board();
     case "/admin/git-director/state":
       return { enabled: true, model: "claude-sonnet-5", clones: 2, worktrees: 4, updated_at: ago(20) };
     case "/admin/git-director":
