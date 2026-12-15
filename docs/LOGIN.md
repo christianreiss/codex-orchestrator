@@ -99,9 +99,11 @@ Setup bootstrap uses `GET /admin/setup/status` (public only while there are no u
   existed for every route that existed then (the 184 of the original 225 that
   remain, listed in `api/src/security/pre-matrix-routes.ts`): `owner` and `admin` may do everything, and
   every other role is refused exactly the routes the six old hand-written
-  gates covered — no more. A route added after the capability layer had no
-  earlier caller to keep, so it is enforced by its capability in both modes,
-  like any new surface. Upgrading into `compatible` was therefore a behavioral
+  gates covered — no more. A route added after the capability layer is
+  enforced by its capability in both modes, like any new surface. That
+  includes the successors of the 41 routes removed or renamed since (engine
+  state, log retention, project todos and others): their new routes are held
+  to the matrix too. Upgrading into `compatible` was therefore a behavioral
   no-op for the routes of its time; a fresh install gets `strict` and is
   default-deny from first boot. `GET`/`POST /admin/authorization` read and
   change the mode, and `GET` also returns what `strict` would have refused on

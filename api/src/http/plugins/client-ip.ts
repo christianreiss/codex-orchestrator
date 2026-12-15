@@ -8,9 +8,10 @@ declare module 'fastify' {
   interface FastifyRequest {
     clientIp: string;
     /**
-     * The request carried `X-Forwarded-For` or `X-Real-IP` from a peer that is
-     * not a trusted proxy, so `clientIp` is that peer, and most likely a proxy
-     * every client shares. Limits kept per address cannot tell clients apart.
+     * The request carried a header a proxy adds (`X-Forwarded-*`, `X-Real-IP`,
+     * `Forwarded`, `Via`) from a peer that is not a trusted proxy, so
+     * `clientIp` is that peer, and most likely a proxy every client shares.
+     * Limits kept per address cannot tell clients apart.
      */
     forwardedIgnored: boolean;
   }
@@ -79,7 +80,9 @@ function resolveClientIp(
   const direct = normaliseIp(req.socket.remoteAddress ?? '') || '0.0.0.0';
   const xff = headerOne(req, 'x-forwarded-for');
   const real = headerOne(req, 'x-real-ip');
-  if (!trust.trusts(direct)) return { ip: direct, ignored: Boolean(xff || real), invalidHop: null };
+  // Any header a proxy adds says the peer is one, whether or not it names the client.
+  if (!trust.trusts(direct))
+    return { ip: direct, ignored: Boolean(xff || real || PROXY_HEADERS.some((name) => headerOne(req, name))), invalidHop: null };
 
   if (xff) {
     // Each proxy appends the address it saw, so only the entries our own proxies
@@ -95,6 +98,8 @@ function resolveClientIp(
   }
   return { ip: direct, ignored: false, invalidHop: null };
 }
+
+const PROXY_HEADERS = ['forwarded', 'x-forwarded-proto', 'x-forwarded-host', 'via'];
 
 function headerOne(req: FastifyRequest, key: string): string | undefined {
   const v = req.headers[key];

@@ -244,9 +244,9 @@ only before the layer landed against the runtime legacy-route list, so widening
 either list alone fails, and it pins the list of pre-matrix routes by count and
 digest.
 
-The no-op covers the routes of that time. A route added after the layer had no
-caller to keep, so `compatible` enforces it by its capability, exactly as
-`strict` does. Until 1.0.0 `compatible` opened those newer routes to every role;
+The no-op covers the routes of that time. A route added after the layer,
+including the successor of a route removed or renamed since, is enforced by its
+capability under `compatible`, exactly as under `strict`. Until 1.0.0 `compatible` opened those newer routes to every role;
 the would-deny records under `GET /admin/authorization` show which accounts used
 one before the upgrade.
 

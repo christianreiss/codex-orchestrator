@@ -102,6 +102,13 @@ describe('behind a proxy that is not trusted', () => {
     expect(forwardedHeaderProblems()).toEqual([expect.stringContaining('outside TRUSTED_PROXY_CIDRS')]);
   }, 60_000);
 
+  it('recognises a proxy by any header it adds, not only X-Forwarded-For', async () => {
+    const { login } = await setup();
+    const proto = { 'x-forwarded-proto': 'https' };
+    for (let i = 0; i < 31; i++) expect((await login(`guess-${i}`, 'wrong-password', PROXY, proto)).status).toBe(401);
+    expect((await login('owner', PASSWORD, PROXY, { via: '1.1 proxy' })).status).toBe(200);
+  }, 60_000);
+
   it('still stops ten wrong passwords for one account', async () => {
     const { login } = await setup();
     const codes = [];
