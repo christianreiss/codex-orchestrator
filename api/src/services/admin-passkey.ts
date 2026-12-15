@@ -231,6 +231,9 @@ export class AdminPasskeyService {
       expectedOrigin: this.origin(req),
       expectedRPID: this.rpId(req),
       requireUserVerification: true,
+    }).catch(() => {
+      // The library throws for a wrong origin, RP ID, type or missing user verification.
+      throw new ConflictError('Registration verification failed', 'verification_failed');
     });
     if (!verification.verified || !verification.registrationInfo) {
       throw new ConflictError('Registration verification failed', 'verification_failed');
@@ -333,6 +336,7 @@ export class AdminPasskeyService {
       throw new ConflictError('Invalid or expired challenge', 'challenge_invalid');
     }
 
+    if (typeof response.rawId !== 'string' || !response.rawId) throw passkeyRefused('missing rawId');
     const rawIdBytes = Buffer.from(response.rawId, 'base64url');
     const credentialIdHash = sha256Hex(rawIdBytes);
     void rawIdBytes;
