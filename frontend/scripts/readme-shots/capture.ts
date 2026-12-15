@@ -1,8 +1,12 @@
 /**
  * Regenerates the README screenshots in docs/img/.
  *
- *   npm run shots:readme                 # every shot
+ *   npm run shots:readme                 # every shot except those on hold
  *   npm run shots:readme -- hosts active-clients  # only the named shots
+ *
+ * Each PNG is reduced to a 256-colour palette by compress.py (Python 3 with
+ * Pillow and libimagequant; without them the lossless PNG is kept), and the
+ * Agents shot also refreshes the website's example view.
  *
  * The console runs from a dedicated local Vite server against the demo fleet in
  * fixtures.ts, so no orchestrator, database or real data is involved. Each
@@ -14,6 +18,7 @@
  *   python3 scripts/readme-shots/terminals.py
  */
 import { createServer, type ViteDevServer } from "vite";
+import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -38,6 +43,14 @@ interface Shot {
   viewport?: { width: number; height: number };
   /** Terminal persona instead of a browser page. */
   terminal?: "cdx" | "clx" | "cgx" | "ckx";
+  /** Android frames (companion-<name>.png from mobile/android/tools/screens) shown side by side. */
+  android?: string[];
+  /** Serve lab-01's pending access request (Overview and Hosts tell that story). */
+  accessRequest?: boolean;
+  /** Also write a scaled WebP copy for the website (path from the repository root). */
+  website?: string;
+  /** Kept out of a full run; regenerated only when named. The reason is printed. */
+  hold?: string;
   prepare?: (page: Page) => Promise<void>;
 }
 
@@ -45,22 +58,27 @@ interface Shot {
 async function focusAtlas(page: Page) {
   await page.getByRole("region", { name: "Relationship map" }).scrollIntoViewIfNeeded();
   await page.locator(".svelte-flow__controls-fitview").click();
+  // One step back keeps the map's legend clear of the first node.
+  await page.locator(".svelte-flow__controls-zoomout").click();
   await page.waitForTimeout(600);
 }
 
 const SHOTS: Shot[] = [
-  { name: "overview", title: "Overview", path: "/dashboard", scheme: "dark", viewport: { width: 1440, height: 1200 } },
-  { name: "overview-light", title: "Overview", path: "/dashboard", viewport: { width: 1440, height: 1200 } },
+  { name: "overview", title: "Overview", path: "/dashboard", scheme: "dark", viewport: { width: 1440, height: 1200 }, accessRequest: true },
+  { name: "overview-light", title: "Overview", path: "/dashboard", viewport: { width: 1440, height: 1200 }, accessRequest: true },
   { name: "cdx-launch", title: "~ — cdx", terminal: "cdx" },
   { name: "clx-launch", title: "~ — clx", terminal: "clx" },
   { name: "cgx-launch", title: "~ — cgx", terminal: "cgx" },
   { name: "ckx-launch", title: "~ — ckx", terminal: "ckx" },
-  { name: "hosts", title: "Hosts", path: "/hosts" },
-  { name: "active-clients", title: "Agents", path: "/agents?session=33333333-3333-4333-8333-333333333333", viewport: { width: 1440, height: 1050 }, prepare: async (page) => {
+  { name: "hosts", title: "Hosts", path: "/hosts", accessRequest: true },
+  { name: "android-companion", title: "Android companion", android: ["inbox-approval-inline", "quotas-normal"] },
+  { name: "host-detail", title: "Hosts · lab-01.example.net", path: "/hosts/8", accessRequest: true },
+  { name: "active-clients", title: "Agents", path: "/agents?session=33333333-3333-4333-8333-333333333333", viewport: { width: 1440, height: 1050 }, website: "website/assets/sessions.webp", prepare: async (page) => {
     await page.locator("#client-33333333-3333-4333-8333-333333333333").waitFor();
   } },
   { name: "agent-graph", title: "Agents · Connections", path: "/agents?view=graph", viewport: { width: 1440, height: 1050 } },
   { name: "accounts", title: "Accounts · Claude", path: "/accounts?engine=claude", viewport: { width: 1440, height: 1240 }, prepare: async (page) => {
+    await page.getByTestId("pace-forecast-toggle").first().click();
     await page.getByTestId("pace-chart-plot").waitFor();
   } },
   { name: "account-rollover", title: "Accounts · Running sessions and distribution policy", path: "/accounts?engine=claude", prepare: async (page) => {
@@ -81,8 +99,9 @@ const SHOTS: Shot[] = [
   { name: "remote-sessions", title: "Agents · Remote session", path: "/agents?remote=bbbbbbb1-1111-4111-8111-111111111111", prepare: async (page) => {
     await page.locator("#client-44444444-4444-4444-8444-444444444444").waitFor();
   } },
-  { name: "memory-atlas", title: "Memories · Checkout v2", path: "/library?type=memories&view=map&project=checkout-v2&layers=tags", scheme: "dark", viewport: { width: 1440, height: 1160 }, prepare: focusAtlas },
-  { name: "project-board", title: "Projects / checkout-v2", path: "/projects/checkout-v2/board", viewport: { width: 1680, height: 900 } },
+  { name: "memory-atlas", title: "Memories · Checkout v2", path: "/library?type=memories&view=map&project=checkout-v2&layers=tags", viewport: { width: 1440, height: 1160 }, prepare: focusAtlas },
+  { name: "project-board", title: "Projects / checkout-v2", path: "/projects/checkout-v2/board", viewport: { width: 1680, height: 900 },
+    hold: "the project board is being replaced (card #3); refresh this image with the new board" },
   { name: "git-director", title: "Git merges · Worktrees", path: "/git-director?view=worktrees" },
   { name: "git-director-merges", title: "Git Director · Merge requests", path: "/git-director?view=merges", prepare: async (page) => {
     await page.getByRole("button", { name: /wait main Both touch/ }).click();
@@ -93,7 +112,10 @@ const SHOTS: Shot[] = [
 
 /* ---------- API stubs ---------- */
 
-async function stub(page: Page, unmocked: Set<string>) {
+/** The e2e path fixtures, loaded through Vite once the server is up (their imports omit extensions). */
+let e2eFixture: (pathname: string) => Record<string, unknown> = () => ({ status: "ok" });
+
+async function stub(page: Page, unmocked: Set<string>, shared: Set<string>, shot: Shot) {
   // Keep the synthetic event feed open like the real SSE endpoint; a finite
   // route.fulfill stream would immediately display a reconnection warning.
   await page.addInitScript(() => {
@@ -114,7 +136,17 @@ async function stub(page: Page, unmocked: Set<string>) {
     }
     if (!request.headers().accept?.includes("application/json")) return route.continue();
     const url = new URL(request.url());
-    const body = adminFixture(url.pathname, url.searchParams);
+    let body = adminFixture(url.pathname, url.searchParams, { accessRequest: shot.accessRequest ?? false });
+    // Sections the demo fleet does not tell a story about (settings, module
+    // switches, counters) come from the e2e fixtures, which use the same
+    // neutral data. A path neither knows still fails the capture.
+    if (body === undefined) {
+      const fallback = e2eFixture(url.pathname.replace(/\/admin\/engines\/active$/, "/admin/engines/state"));
+      if (JSON.stringify(fallback) !== JSON.stringify({ status: "ok" })) {
+        body = fallback;
+        shared.add(url.pathname);
+      }
+    }
     if (body === undefined) unmocked.add(`${request.method()} ${url.pathname}`);
     return route.fulfill({ contentType: "application/json", body: JSON.stringify(body ?? { status: "ok" }) });
   });
@@ -132,14 +164,23 @@ async function capturePage(browser: Browser, shot: Shot, origin: string): Promis
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   const unmocked = new Set<string>();
-  await stub(page, unmocked);
+  const shared = new Set<string>();
+  await stub(page, unmocked, shared, shot);
   const url = `${origin}/admin${shot.path}`;
   await page.goto(url);
   await page.waitForLoadState("networkidle").catch(() => {});
   await page.locator("h1, h2").first().waitFor({ timeout: 15_000 });
   await page.waitForTimeout(1500);
+  // Pages other than the Overview raise a waiting access request as a dialog;
+  // the product shot shows the page with the request in its row.
+  const asking = page.getByRole("dialog", { name: /is asking for access/ });
+  if (await asking.isVisible()) {
+    await page.keyboard.press("Escape");
+    await asking.waitFor({ state: "hidden" });
+  }
   await shot.prepare?.(page);
   if (unmocked.size) throw new Error(`Unmocked API calls: ${[...unmocked].join(", ")}`);
+  if (shared.size) console.log(`  ${shot.name}: e2e fixtures served ${[...shared].sort().join(", ")}`);
   await page.evaluate((localOrigin) => {
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -166,7 +207,8 @@ function escapeHtml(text: string): string {
  * Pinning every non-ASCII glyph to one cell keeps the grid a grid.
  */
 function cellHtml(text: string): string {
-  return escapeHtml(text).replace(/[^\x00-\x7f]/g, (ch) => `<span class="cell">${ch}</span>`);
+  // Vertical box strokes stretch over the 1.5 line height, as in a terminal, so the frame has no gaps.
+  return escapeHtml(text).replace(/[^\x00-\x7f]/g, (ch) => `<span class="cell${/[│╭╮╰╯├┤]/.test(ch) ? " tall" : ""}">${ch}</span>`);
 }
 
 /** SGR subset the boot screen emits: reset, bold, and 24-bit foregrounds. */
@@ -241,22 +283,35 @@ body::before{content:"";position:fixed;inset:0;opacity:.35;
 .dot{width:12px;height:12px;border-radius:50%}
 .title{flex:1;text-align:center;margin-right:52px;font-size:13px;font-weight:500;color:${dark ? "#a5abc3" : "#5b6280"}}
 .window img{display:block}
+.phones{position:relative;display:flex;gap:56px}
+.phone{display:block;border-radius:36px;border:10px solid #05060c;box-shadow:0 40px 80px -20px rgba(0,0,0,.65),0 0 0 1px rgba(255,255,255,.12)}
 .terminal{padding:28px 34px 34px;background:#0c0f1b}
 pre{font-family:"JetBrains Mono",monospace;font-size:16px;line-height:1.5;color:#e4e7f2;font-variant-ligatures:none}
 .cell{display:inline-block;width:1ch;text-align:center;overflow:visible;white-space:pre}
+.tall{transform:scaleY(1.25)}
 .prompt{color:#34d399;font-weight:700}.path{color:#60a5fa}.dollar{color:#8b90a5}.dim{color:#8b90a5}
 </style></head><body>
-<div class="window">
+${shot.android ? inner : `<div class="window">
 <div class="bar"><span class="dot" style="background:#ff5f57"></span><span class="dot" style="background:#febc2e"></span><span class="dot" style="background:#28c840"></span><span class="title">${escapeHtml(shot.title)}</span></div>
 ${inner}
-</div></body></html>`;
+</div>`}</body></html>`;
+}
+
+/** Phone frames side by side, without a window bar. */
+function androidHtml(frames: string[]): string {
+  const dir = process.env.ANDROID_FRAMES!;
+  return `<div class="phones">${frames.map((name) =>
+    `<img class="phone" src="data:image/png;base64,${readFileSync(resolve(dir, `companion-${name}.png`)).toString("base64")}" width="405" height="900">`).join("")}</div>`;
 }
 
 async function compose(browser: Browser, shot: Shot, raw: Buffer | null): Promise<void> {
   let width = 1600;
   let height = 1040;
   let inner: string;
-  if (shot.terminal) {
+  if (shot.android) {
+    width = 1100;
+    inner = androidHtml(shot.android);
+  } else if (shot.terminal) {
     height = 820;
     inner = terminalHtml(shot.terminal);
   } else {
@@ -272,13 +327,19 @@ async function compose(browser: Browser, shot: Shot, raw: Buffer | null): Promis
   const file = resolve(OUT, `${shot.name}.png`);
   writeFileSync(file, await page.screenshot());
   await context.close();
-  console.log(`  wrote docs/img/${shot.name}.png`);
+  const website = shot.website ? resolve(FRONTEND, "..", shot.website) : null;
+  const shrink = spawnSync("python3", ["-I", resolve(HERE, "compress.py"), file, ...(website ? ["--webp", website] : [])], { stdio: "inherit" });
+  if (shrink.status !== 0) console.warn(`  ${shot.name}: compress.py exited ${shrink.status}; kept the lossless PNG`);
+  console.log(`  wrote docs/img/${shot.name}.png${website ? ` and ${shot.website}` : ""}`);
 }
 
 /* ---------- main ---------- */
 
 const only = new Set(process.argv.slice(2));
-const selected = SHOTS.filter((shot) => only.size === 0 || only.has(shot.name));
+// Android frames come from the emulator run (docs/android-design.md › Review); without them the shot is skipped.
+for (const shot of SHOTS) if (shot.android && !process.env.ANDROID_FRAMES) shot.hold = "set ANDROID_FRAMES to a directory of companion-*.png frames from tools/screens/capture-all.sh";
+const selected = SHOTS.filter((shot) => (only.size === 0 && !shot.hold) || (only.has(shot.name) && !(shot.android && !process.env.ANDROID_FRAMES)));
+for (const shot of SHOTS) if (shot.hold && only.size === 0) console.log(`  skipped ${shot.name}: ${shot.hold}`);
 const unknown = [...only].filter((name) => !SHOTS.some((shot) => shot.name === name));
 if (unknown.length) throw new Error(`Unknown screenshots: ${unknown.join(", ")}`);
 const needsAdmin = selected.some((s) => s.path);
@@ -293,10 +354,11 @@ try {
     const address = server.httpServer?.address();
     if (!address || typeof address === "string") throw new Error("Local console has no TCP port");
     origin = `http://127.0.0.1:${address.port}`;
+    e2eFixture = ((await server.ssrLoadModule("/e2e/admin-fixtures.ts")) as { fixture: typeof e2eFixture }).fixture;
   }
   browser = await chromium.launch();
   for (const shot of selected) {
-    const raw = shot.terminal ? null : await capturePage(browser, shot, origin);
+    const raw = shot.terminal || shot.android ? null : await capturePage(browser, shot, origin);
     await compose(browser, shot, raw);
   }
 } finally {

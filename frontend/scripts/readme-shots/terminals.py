@@ -53,12 +53,12 @@ func main() {
 # Reset durations are minutes. Grok has one subscription period; Kimi can
 # expose two distinct monthly limits in addition to the short and weekly ones.
 EXAMPLES = {
-    "codex": ("cdx", "CODEX_VERSION", "gpt-6.2-astra", "high",
+    "codex": ("cdx", "CODEX_VERSION", "gpt-6.3-astra", "high",
               [("5h", 32, 138), ("weekly", 41, 4620)]),
     "claude": ("clx", "CLAUDE_CODE_VERSION", "claude-opus-5-5", "medium",
                [("5h", 18, 176), ("weekly", 36, 5730)]),
     "grok": ("cgx", "GROK_VERSION", "grok-4.7", "high", [("weekly", 44, 5940)]),
-    "kimi": ("ckx", "KIMI_VERSION", "kimi-code/k3.1-pro", "max",
+    "kimi": ("ckx", "KIMI_VERSION", "kimi-code/kimi-for-coding", "max",
              [("5h", 23, 152), ("weekly", 34, 4380),
               ("month total", 38, 23280), ("month code", 29, 23280)]),
 }
@@ -74,7 +74,8 @@ def pinned_version(source, pattern):
 def screen_input(engine, wrapper, runner):
     persona, pin, model, effort, quota = EXAMPLES[engine]
     subscription_lease = engine in ("grok", "kimi")
-    dots = [{"Name": name, "Tone": "ok"} for name in ("api", "auth", "skills", "config", "runner")]
+    # cxx 0.9.257 dropped the runner dot: the credential check lives in the console.
+    dots = [{"Name": name, "Tone": "ok"} for name in ("api", "auth", "skills", "config")]
     sessions = [("hosts 30m", 3), ("syncs UTC day", 27), ("syncs UTC month", 416)]
     if subscription_lease:
         # The Grok/Kimi runtime reports configured MCP without a connectivity probe.
@@ -121,7 +122,10 @@ def main():
                         f"{engine} {screen['EngineVersion']}", f"{screen['Model']}/{screen['Effort']}"]
             # Long quota labels can occupy a line above their meter.
             text = " ".join(word for line in plain.splitlines() for word in line.strip("│ ").split())
-            expected += [f"{row['Label']} {row['Used']}%" for row in screen["QuotaRows"]]
+            # The card spells windows as the console does: 5h reads "5-hour", weekly "Weekly".
+            names = {"5h": "5-hour", "weekly": "Weekly", "month": "Month"}
+            expected += [" ".join(names.get(w, w) for w in row["Label"].split()) + f" {row['Used']}%"
+                         for row in screen["QuotaRows"]]
             for item in expected:
                 if item not in text:
                     raise ValueError(f"{persona} card is missing {item!r}")

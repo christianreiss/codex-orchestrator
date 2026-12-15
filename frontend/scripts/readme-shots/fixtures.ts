@@ -65,7 +65,7 @@ const HOSTS: DemoHost[] = [
   { id: 5, fqdn: "build-02.example.net", engines: "codex,claude", seen: 1800, codex: "0.156.0", ip4: "198.51.100.4" },
   { id: 6, fqdn: "nova.example.net", engines: "codex", seen: 5400, ip4: "198.51.100.7" },
   { id: 7, fqdn: "kiosk.example.net", engines: "claude", secure: false, seen: 7200, outdated: true, ip4: "203.0.113.21" },
-  { id: 8, fqdn: "lab-01.example.net", engines: "codex,claude", secure: false, seen: 86400, claude: "2.1.170", ip4: "203.0.113.30" },
+  { id: 8, fqdn: "lab-01.example.net", engines: "codex,claude", secure: false, seen: 200, claude: "2.1.170", ip4: "203.0.113.30" },
 ];
 
 function hostRow(h: DemoHost) {
@@ -488,11 +488,45 @@ const REMOTE_SESSION = {
   operations: [{ id: "operation-1", status: "completed", result: { reply: "Refund contract review complete.\n\n18 scenarios checked: duplicate delivery, expired keys, partial refunds and retry budgets. Two edge cases need tests; findings are attached to the project board.\n\nReady for the next instruction." } }],
 };
 
-export function adminFixture(pathname: string, search: URLSearchParams): unknown {
-  if (/^\/admin\/hosts\/\d+\/detail$/.test(pathname)) return undefined;
+/** lab-01 asks for open access; the Overview and Hosts answer it in place. */
+const ACCESS_REQUEST = { id: 31, host_id: 8, fqdn: "lab-01.example.net", status: "pending", live: true, requested_at: ago(180), expires_at: ahead(420) };
+
+/** The host page reads one host and its per-host settings. */
+function hostDetail(h: DemoHost, rest: string): unknown {
+  const engines = ["codex", "claude", "grok", "kimi"];
+  const daemon = h.id === 4;
+  switch (rest) {
+    case "/detail":
+      return { host: { ...hostRow(h), engines_list: h.engines.split(","), presence_heartbeat_at: ago(h.seen), presence_observed_at: ago(h.seen),
+        presence_fresh_seconds: 45, last_cron_check: ago(h.seen + 600), users: [{ username: "ada", hostname: h.fqdn, last_seen: ago(h.seen) }],
+        model_override: null, effective_auto_update_enabled: true, reverse_dns_mode: "global" } };
+    case "/rtk":
+      return { engines: Object.fromEntries(engines.map((engine) => [engine, { enabled: false, fleet: false, override: null, source: "fleet", policy_revision: null, assigned: h.engines.includes(engine), adapter_mode: "instructions", observation: null }])) };
+    case "/session-housekeeping": {
+      const rule = { enabled: true, retention_days: 30, max_bytes: 5 * 1024 ** 3, min_age_days: 7 };
+      return { policies: Object.fromEntries(engines.map((engine) => [engine, { ...rule, source: "fleet", override: null, fleet: rule }])), last_runs: {} };
+    }
+    case "/agents-extra":
+      return { host_id: h.id, fqdn: h.fqdn, content: null, size_bytes: 0, sha256: null, max_bytes: 16384 };
+    case "/secret-scope":
+      return { host_id: h.id, fqdn: h.fqdn, restricted: false, scope: null };
+    case "/daemon":
+      return { host_id: h.id, enabled: daemon, username: "ada", default_cwd: "/srv/checkout", max_parallel: 4, idle_minutes: 60, question_minutes: 1440,
+        access: { secure: h.secure ?? true, allowed: true }, health: { state: daemon ? "green" : "off", reasons: [], heartbeat_at: ago(5), used_slots: daemon ? 1 : 0, max_slots: 4 }, sessions: [] };
+  }
+  return undefined;
+}
+
+export function adminFixture(pathname: string, search: URLSearchParams, options: { accessRequest: boolean } = { accessRequest: false }): unknown {
+  const detail = /^\/admin\/hosts\/(\d+)(\/.*)?$/.exec(pathname);
+  if (detail && pathname !== "/admin/hosts/insecure") {
+    const host = HOSTS.find((h) => h.id === Number(detail[1]));
+    if (!host) return undefined;
+    return hostDetail(host, detail[2] ?? "");
+  }
   const policy = /^\/admin\/model-policy\/(codex|claude|grok|kimi)$/.exec(pathname);
   if (policy) {
-    const models = { codex: "gpt-6-astra", claude: "claude-sonnet-5", grok: "grok-4.7", kimi: "k3.1-pro" };
+    const models = { codex: "gpt-6.3-astra", claude: "claude-opus-5-5", grok: "grok-4.7", kimi: "kimi-for-coding" };
     const engine = policy[1] as keyof typeof models;
     return { engine, latest_only: false, latest_models: [models[engine]], replacements: {} };
   }
@@ -524,8 +558,11 @@ export function adminFixture(pathname: string, search: URLSearchParams): unknown
     case "/admin/accounts/policy/claude":
       return { mode: "auto", strategy: "reset_aware", spread: "normal", spread_points: 20, soft_ceiling: 90, hard_ceiling: 100,
         min_dwell_minutes: 15, pause: "off", pause_after_seconds: 120, pause_hold_seconds: 30, auto_drain: false };
+    case "/admin/accounts/live-switch/codex":
     case "/admin/accounts/live-switch/claude":
-      return { engine: "claude", live_switch: true, always: true };
+    case "/admin/accounts/live-switch/grok":
+    case "/admin/accounts/live-switch/kimi":
+      return { engine: pathname.split("/").pop(), live_switch: true, always: true };
     case "/admin/accounts/scopes":
       return ACCOUNTS.filter((a) => a.engine === search.get("engine")).flatMap((a) => a.sessions.map((session) => ({
         host_id: session.host_id, host_fqdn: HOSTS.find((h) => h.id === session.host_id)!.fqdn, scope_id: session.id,
@@ -575,11 +612,11 @@ export function adminFixture(pathname: string, search: URLSearchParams): unknown
     case "/admin/grok/settings":
       return { default_model: "grok-4.7", disabled: false };
     case "/admin/kimi/settings":
-      return { default_model: "k3", disabled: false };
+      return { default_model: "kimi-for-coding", disabled: false };
     case "/admin/grok/models":
       return { models: [{ id: "grok-4.7", enabled: true, ownedBy: "xai" }] };
     case "/admin/kimi/models":
-      return { models: [{ id: "k3", enabled: true, ownedBy: "moonshot" }] };
+      return { models: [{ id: "kimi-for-coding", enabled: true, ownedBy: "moonshot" }] };
     case "/admin/grok/keys":
       return [{ id: 5, name: "Contract review helper", backend_engine: "grok", key_prefix: "sk-cgx-DEMO", is_active: true, use_count: 218, last_used_at: ago(480), expires_at: ahead(86400 * 45), created_at: ago(86400 * 20) }];
     case "/admin/kimi/keys":
@@ -616,7 +653,20 @@ export function adminFixture(pathname: string, search: URLSearchParams): unknown
         kimi: { state: "ok", last_check: ago(900), last_ok: ago(900), login_expiry: { state: "ok", expires_at: ahead(86400 * 24), days_remaining: 24 } },
       } } };
     case "/admin/insecure-approvals/pending":
-      return { requests: [] };
+      return { requests: options.accessRequest ? [ACCESS_REQUEST] : [] };
+    case "/admin/host-spawn/state":
+      return { enabled: false, vip_required: true };
+    case "/admin/communicators":
+      return { enabled: true, connections: HOSTS.filter((h) => h.seen < 3600).map((h) => ({ host_id: h.id, username: "ada", version: WRAPPER,
+        sessions: 2, transport_leases: 2, managed_sessions: 2, requests: 48, connected_at: ago(9600), synced_at: ago(90) })) };
+    case "/admin/communicator/api-version": {
+      const reported = HOSTS.filter((h) => h.seen < 3600).length;
+      return { api_version: 1, min_api: 1, default_min_api: 1, override_min_api: null, override_updated_at: null, clients: {
+        hosts: { observed: reported, below_min: 0, below_current: 0, at_current: reported, unreported: HOSTS.length - reported },
+        communicators: { observed: reported, below_min: 0, below_current: 0, at_current: reported, unreported: 0 } } };
+    }
+    case "/admin/wrapper/rollout":
+      return { enabled: true, rollout: { status: "completed", target_version: WRAPPER, from_version: "0.9.258", admitted_host_ids: HOSTS.map((h) => h.id) } };
     case "/admin/hosts/insecure":
       return {
         count: 2, active: 1, domains: [], domains_active: 0, fleet_window: { open: false, until: null, opened_at: null },
