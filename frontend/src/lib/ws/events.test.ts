@@ -346,6 +346,14 @@ it("routes owner changes centrally and conservatively resnapshots unknown domain
 });
 
 
+it("re-reads the engine destroy progress when a host report lands in the owner", () => {
+  const keys = ownerStateInvalidations({ tables: ["engineDestroyHosts"] });
+  // ["settings"] is the root of ["settings", "engine-destroy", engine] (EngineDestroyPanel's live rows).
+  assert.ok(keys.some((key) => key.length === 1 && key[0] === "settings"));
+  assert.ok(keys.some((key) => key.length === 1 && key[0] === "hosts"));
+});
+
+
 it("refreshes only the queries that show a changed table", () => {
   assert.deepEqual(ownerStateInvalidations({ tables: ["connectorRecords"] }), [["connectors"]]);
   assert.deepEqual(ownerStateInvalidations({ tables: ["providerBankedResets"] }), DEFAULT_INVALIDATIONS["accounts.updated"]);
