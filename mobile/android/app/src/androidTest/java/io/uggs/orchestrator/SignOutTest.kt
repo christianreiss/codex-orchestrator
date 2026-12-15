@@ -40,8 +40,8 @@ class SignOutTest {
         val journal = NotificationPresenter.journal(context)
         journal.trackOp(connection.unreadScope, "op-1", "A conversation title")
         graph.signOut()
-        waitUntil { !clip.exists() && !recording.exists() }
-        Assert.assertTrue(journal.trackedOps(connection.unreadScope).isEmpty())
+        // The wipe runs after the sign-out returns.
+        waitUntil { !clip.exists() && !recording.exists() && journal.trackedOps(connection.unreadScope).isEmpty() }
     }
 
     @Test fun aLateFirebaseChangeOfASignedOutSessionDoesNotPairAgain() {
