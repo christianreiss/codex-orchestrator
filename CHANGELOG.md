@@ -1,12 +1,12 @@
-# 2026-12-14
+# 2026-12-15
 
-**Later the same day: server and cxx 0.9.257 (one design across console, terminal and app)**
+**Server and cxx 0.9.257: one design across console, terminal and app, and the logic-audit decisions**
 
 Console, terminal and Android app now share one set of status words, glyphs (✓ ! ×), engine colours and fact order (`docs/contracts/status-terms.json`). Every page leads with one verdict sentence, and a warning appears only when you have to act.
 
 - **Overview:**
   - A verdict sentence sits under the title.
-  - Needs you comes first. A single access request can be answered in place ("Allow for 8 hours" or "Deny"), and so can a short agent question with up to three choices.
+  - Needs you comes first. A single access request can be answered in place ("Allow for 8 hours" or "Deny access"), and so can a short agent question with up to three choices.
   - Open access is no longer listed, because it closes by itself.
   - When the server cannot be reached, the page says so once, with one Retry. A section that fails names what failed, once.
   - The fleet figures are one inline strip after Quota by engine.
@@ -105,6 +105,40 @@ Console, terminal and Android app now share one set of status words, glyphs (✓
   - Notices fill the card width, so several in a row read as one surface on a light terminal.
   - At 80×24 with four engines the launchpad shows the list instead of a clipped card. ↑ Kimi opens above the centre.
   - The footer reads "SIGN-IN FAILED", and the runner is called the credential check.
+- **Second design review:**
+  - Console: the credential figure counts only checked engines and names the rest. Ready is plain text in agent headers. Near quota is explained once, and a stale pace is a quiet note. Inline alerts carry their glyph.
+  - Console: the Hosts list puts the daemon on its own muted line, and the host page shows slots, reasons and last contact. Open access is muted words. "Not installed yet" is amber everywhere, with one sentence and one button. Phone usage cells say 5-hour, Weekly or Period.
+  - Android: "Sign-in OK" is plain text, and the active account is marked only by its chip. The Hosts summary leads with what needs attention; open access reads "Open access · until …" on the row. The access sheet says "Waits 10 more minutes". Sleeping agents sit under Ready.
+- **Security and access:**
+  - Add host refuses a hostname that is already registered and links to it. Replacing a key is "Renew key…" on the host page, and you type the hostname back.
+  - Turning off API traffic, strict role checks, trusting a host, giving a client operator trust, and turning off the secrets store or agent sessions each ask once. The kill switch reads "API traffic: On/Off".
+  - A shorter retention (inactive hosts, server history, session housekeeping) asks first and names what it deletes. Automatic cleanup is turned on separately from "Delete eligible history now".
+  - Without a mail server, the sign-in page points to `bin/install.sh reset-owner-password`, which resets an owner's password on the server and removes their passkeys and sessions. The account page says a passkey turns password sign-in off.
+  - The per-host agent-rules pin editor is gone; an existing pin can still be cleared.
+- **What counts as a signal:**
+  - Needs you counts only what the reader can act on; roles that cannot act see a neutral line. Fresh-start approvals and stuck wake-ups are new rows for operators. An agent's question counts only while it can be answered.
+  - Banked resets count and colour only on the server's advice ("use now", "use in window"), no longer by a 10-day expiry.
+  - A sign-in that is not checked is neutral, unless the account rests with an expired token.
+  - The Overview credential check says only whether the check service runs; per-engine results and Claude's sign-in expiry are on Accounts.
+  - The host page says when a host will be removed by itself, with "Keep host" for a temporary one.
+  - A fleet-wide access window is a neutral "Fleet open until …" chip. A second chip counts reports awaiting a decision, and the reports list opens on open and blocked.
+  - Project reports count only open bugs, issues and features, also as a column in the project list.
+- **Accounts and workflows:**
+  - New "Use up to the limit in the last N hours before a weekly reset" (default 24 h): an account close to its weekly reset is filled up to its hard ceiling first, so its points do not expire unused. A running session moves onto it only while 5 points are left.
+  - The ceilings are now "Prefer below" and "Use up to", linked both ways with Usage limits.
+  - "Too hot" warns only when a shortage starts within 24 hours or before the weekly reset; otherwise the pace reads "Tight". The action is in the visible line.
+  - "Where sessions run" appears for every engine that switches live. A session that can only change account at its next launch says so.
+  - A workflow run whose coordinator is gone comes first and opens with "Coordinator not connected" and "Assign coordinator". A run canceled before it started closes at once as "Canceled before execution".
+- **Hosts:**
+  - The host page's install dialog shows the same live progress as Add host.
+  - A collapsed "Session cleanup" block shows the per-host rule for each engine, with override or inherit.
+  - "Offline" means a host was online before and is gone now; never-installed hosts sit under Needs attention, on the console and in the app.
+  - A new gateway key's engine is optional and defaults to "API default".
+- **Cleanup:**
+  - Setup ticks steps by their real state, and skipped steps read "skipped". The Codex model choice appears only when Codex is chosen.
+  - "/" opens the command palette. The Library hides deleted items behind "Show deleted". The agent-rules preview has its host and engine pickers inline. The project event log moved to the project menu, the profile is a header on Account, and the host agent log sits under the Hosts table.
+  - People shows a role matrix generated from the capabilities the server enforces.
+  - The manual no longer shows "Verified on …". INSTALL.md starts with `bin/orchestrator setup`, and the install texts mention `sudo chown`.
 - **Compatibility:**
   - `--minimal` records are reordered. The key is `needs_you |` (was `needs you |`), a quota notice is a `notice |` record, `health |` has no `runner=`, and a retrying sync reads `config=retries`.
   - The Chatty Needs you no longer lists open access.
@@ -118,6 +152,11 @@ Console, terminal and Android app now share one set of status words, glyphs (✓
   - `POST /admin/agent-sessions/{id}/prompts/{promptId}/answer` wakes a sleeping daemon session.
   - API Chatty and `--minimal` prose say "sign-in"; account codes and record keys are unchanged.
   - `docs/contracts/status-terms.json` adds `access.allow.default_minutes` (480).
+  - New: `POST /admin/hosts/{id}/rotate-key`, `POST /admin/hosts/{id}/temporary`, `POST /admin/prune-policy/preview` and `GET /admin/users/roles`. `POST /admin/hosts/register` accepts `create_only`, and `POST /admin/server-retention/preview` accepts a candidate `{policy}`.
+  - The distribution policy adds `use_up_before_reset_hours` (0–72, default 24). Workflow run reads add `coordinator_connected`, `attention` and `attention_due_at`.
+  - The feedback inbox accepts several comma-separated statuses. Manual articles no longer carry `verified`.
+
+# 2026-12-14
 
 **Later the same day: server (1.0 logic audit, first fixes)**
 
