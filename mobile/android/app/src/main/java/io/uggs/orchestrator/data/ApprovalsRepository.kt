@@ -49,7 +49,10 @@ class ApprovalsRepository(
 
     suspend fun deny(id: Long, idempotencyKey: String): ApiResult<DecisionResponse> = decide(Endpoints.deny(id), id, null, idempotencyKey, allow = false)
 
-    /** The request's host per decision key sent: a key sent again is a retry after a lost answer. */
+    /**
+     * The request's host per decision key sent without a definitive answer: a key sent again is a retry after a lost
+     * answer. A definitive answer (done, gone, already decided) forgets the key.
+     */
     private val attempts = mutableMapOf<String, Long?>()
 
     private suspend fun decide(path: String, id: Long, minutes: Int?, key: String, allow: Boolean): ApiResult<DecisionResponse> {
@@ -60,8 +63,10 @@ class ApprovalsRepository(
         }
         val result = api.send("POST", path, DecisionRequest(minutes), DecisionRequest.serializer(), DecisionResponse.serializer(), key)
         // Gone (404) or already decided (409) means the request is no longer pending either.
-        if (result is ApiResult.Ok || result.errorOrNull() is AppError.NotFound || result.errorOrNull() is AppError.Conflict)
+        if (result is ApiResult.Ok || result.errorOrNull() is AppError.NotFound || result.errorOrNull() is AppError.Conflict) {
             resource.update { s -> s.copy(requests = s.requests.filterNot { it.id == id }) }
+            synchronized(attempts) { attempts.remove(key) }
+        }
         refresh(RefreshReason.Action)
         // A retried Allow that meets 409 while a fresh list shows the host's window open went through the first
         // time: report it as this device's decision, with the window's deadline. A Deny leaves nothing to prove it.

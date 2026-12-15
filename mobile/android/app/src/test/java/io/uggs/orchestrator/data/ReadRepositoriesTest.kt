@@ -79,13 +79,22 @@ class ReadRepositoriesTest {
         api.on("POST /approvals/8/deny", error(409, "conflict"))
         val repo = ApprovalsRepository(api.client(), { admin }, { 1L })
         repo.refresh(RefreshReason.Start)
-        // A first tap that meets 409 was decided elsewhere, even with the window open.
+        // A first tap that meets 409 was decided elsewhere, even with the window open; so is a second tap after it.
         assertTrue(repo.approve(7, 60, "first").errorOrNull() is AppError.Conflict)
-        // A retry without an open window (someone denied), or without a fresh list, proves nothing either.
+        assertTrue(repo.approve(7, 60, "first").errorOrNull() is AppError.Conflict)
+        // A retry after a lost answer, but without an open window (someone denied) or a fresh list, proves nothing.
+        api.on("POST /approvals/7/approve", MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+        assertTrue(repo.approve(7, 60, "lost") is ApiResult.Err)
+        api.on("POST /approvals/7/approve", error(409, "conflict"))
         api.on("GET /approvals", ok(noWindow))
-        assertTrue(repo.approve(7, 60, "first").errorOrNull() is AppError.Conflict)
+        assertTrue(repo.approve(7, 60, "lost").errorOrNull() is AppError.Conflict)
+        api.on("GET /approvals", ok(approvals))
+        repo.refresh(RefreshReason.Pull)
+        api.on("POST /approvals/7/approve", MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+        assertTrue(repo.approve(7, 60, "lost-offline") is ApiResult.Err)
+        api.on("POST /approvals/7/approve", error(409, "conflict"))
         api.on("GET /approvals", error(503, "offline"))
-        assertTrue(repo.approve(7, 60, "first").errorOrNull() is AppError.Conflict)
+        assertTrue(repo.approve(7, 60, "lost-offline").errorOrNull() is AppError.Conflict)
         // A Deny leaves nothing on the server to prove it.
         repo.deny(8, "deny")
         assertTrue(repo.deny(8, "deny").errorOrNull() is AppError.Conflict)
