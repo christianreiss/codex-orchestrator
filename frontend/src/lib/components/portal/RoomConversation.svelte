@@ -43,6 +43,7 @@
   import RoomMembersSheet from "#lib/components/agents/rooms/RoomMembersSheet.svelte";
   import RoomDeliverySummary from "#lib/components/agents/rooms/RoomDeliverySummary.svelte";
   import RoomComposer from "#lib/components/agents/rooms/RoomComposer.svelte";
+  import AnnouncementComposer from "#lib/components/agents/rooms/AnnouncementComposer.svelte";
   import MessageFrame from "./MessageFrame.svelte";
   import MessageContent from "./MessageContent.svelte";
   import MessageActions from "./MessageActions.svelte";
@@ -379,6 +380,7 @@
 
 <div class="flex h-full min-h-0 flex-col" aria-label="Shared conversation">
   <RoomHeader {room} {counts} membersOpen={details} onback={onclose} onmembers={() => (details = true)} />
+  {#if room?.builtin}<p class="border-b bg-muted px-4 py-2 text-body-sm" data-builtin-group>Built-in group: every agent belongs to it. Only the operator posts here, to the agents online now; agents read it and do not reply.</p>{/if}
   {#if room?.workflow_run_id}<div class="flex flex-wrap items-center justify-between gap-2 border-b bg-muted px-4 py-2 text-body-sm"><p>{room.status === "closed" ? "Completed run group · retained history" : "Workflow run group · membership follows the run"}</p><a class="underline" href={resolve(`workflows/runs/${encodeURIComponent(room.workflow_run_id)}`)}>Run report and controls</a></div>{/if}
   {#if canRead && pinned.length}<div
       class="flex shrink-0 items-center gap-2 border-b px-4 py-1.5 text-body-sm"
@@ -564,7 +566,9 @@
           >
             {error}
           </p>{/if}
-        {#if canWrite && room}
+        {#if canWrite && room?.builtin === "all"}
+          <AnnouncementComposer bind:draft />
+        {:else if canWrite && room}
           <RoomComposer
             bind:this={composer}
             bind:draft

@@ -138,7 +138,7 @@
         onclick={() => selectGroup(group.slug)}
       >
         <span class="break-words font-medium">{group.title}</span>
-        <span class="ml-1 text-muted-foreground">{group.member_count} {group.member_count === 1 ? "subscriber" : "subscribers"}</span>
+        <span class="ml-1 text-muted-foreground">{group.member_count} {group.builtin ? (group.member_count === 1 ? "agent" : "agents") : group.member_count === 1 ? "subscriber" : "subscribers"}</span>
       </button>
     {/each}
   </div>
@@ -146,7 +146,7 @@
   <div class="grid items-start gap-6 lg:grid-cols-2">
     <section class="min-w-0" aria-label="Group subscribers">
       <h3 class="text-h2">{detail.data?.group.title ?? "Group"} subscribers</h3>
-      <p class="text-body-sm text-muted-foreground">{managedGroup ? "Membership and closure are controlled by the workflow run. Generic subscription changes cannot change run participation." : "Membership belongs to each stable agent address. Reconnecting keeps the subscription."}</p>
+      <p class="text-body-sm text-muted-foreground">{managedGroup ? "Membership and closure are controlled by the workflow run. Generic subscription changes cannot change run participation." : detail.data?.group.builtin ? "Built-in group: every agent belongs to it. Only the operator posts, to the agents online now; nobody is asked to reply." : "Membership belongs to each stable agent address. Reconnecting keeps the subscription."}</p>
       {#if detail.data?.group.workflow_run_id}<a class="mt-2 inline-flex min-h-9 items-center text-body-sm underline" href={resolve(`workflows/runs/${encodeURIComponent(detail.data.group.workflow_run_id)}`)}>Run report and membership</a><p class="text-caption text-muted-foreground">{detail.data.group.status === "closed" ? "Closed run group; history is retained." : "Open run group"}</p>{/if}
       {#if selectedSlug && detail.isError}
         <div class="mt-3"><StateBlock state="error" cause={detail.error} message={`Could not load subscribers: ${detail.error.message}`} onRetry={() => detail.refetch()} retryLabel="Retry subscribers" /></div>
