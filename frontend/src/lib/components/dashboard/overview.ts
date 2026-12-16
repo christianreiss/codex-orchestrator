@@ -209,21 +209,22 @@ export function hostBreakdown(kinds: readonly string[]): { total: number; online
 }
 
 /**
- * Live agents as the Agents list counts them, split for the status bar: working a turn now,
- * waiting for the operator (the Needs-you rule, `needsOperatorListed`, so the warning tone appears
- * exactly where Needs you counts, C1) and idle. The three add up to `live`.
+ * Live agents as the Agents list counts them, split for the status bar: waiting for the operator
+ * (the Needs-you rule, `needsOperatorListed`, first: an agent mid-turn that waits on an approval
+ * waits on the operator), working a turn now, and idle. The three add up to `live`. A sleeping
+ * agent that needs you is in Needs you but not here: the bar counts live agents only.
  */
 export function agentBreakdown(sessions: readonly AgentSessionRow[], now = Date.now()): { live: number; working: number; segments: StatusSegment[] } {
   const live = sessions.filter((session) => liveness(session) === "live");
-  const working = live.filter((session) => isWorking(session, null, now));
-  const waiting = live.filter((session) => !working.includes(session) && needsOperatorListed(session));
+  const waiting = live.filter((session) => needsOperatorListed(session));
+  const working = live.filter((session) => !waiting.includes(session) && isWorking(session, null, now));
   return {
     live: live.length,
     working: working.length,
     segments: [
       { id: "working", label: "working", count: working.length, tone: "primary" },
       { id: "needs-you", label: "need you", count: waiting.length, tone: "warning" },
-      { id: "idle", label: "idle", count: live.length - working.length - waiting.length, tone: "muted" },
+      { id: "idle", label: "idle", count: live.length - working.length - waiting.length, tone: "faint" },
     ],
   };
 }

@@ -157,13 +157,15 @@ describe("fleet tier", () => {
     const agents = overview.agentBreakdown([
       row("live", { presence: "working" } as Partial<AgentSessionRow>),
       row("live", { needs_operator: { kind: "approval" } } as Partial<AgentSessionRow>),
+      // Mid-turn but waiting on an approval: it waits on the operator, as Needs you counts it.
+      row("live", { presence: "working", needs_operator: { kind: "approval" } } as Partial<AgentSessionRow>),
       row("live"),
       row("sleeping", { needs_operator: { kind: "approval" } } as Partial<AgentSessionRow>),
       row("ended"),
     ], NOW);
-    assert.equal(agents.live, 3);
+    assert.equal(agents.live, 4);
     assert.equal(agents.working, 1);
-    assert.deepEqual(agents.segments.map((s) => [s.id, s.count]), [["working", 1], ["needs-you", 1], ["idle", 1]]);
+    assert.deepEqual(agents.segments.map((s) => [s.id, s.count]), [["working", 1], ["needs-you", 2], ["idle", 1]]);
     assert.equal(agents.segments.reduce((sum, s) => sum + s.count, 0), agents.live);
   });
 

@@ -1,6 +1,7 @@
 import { ownerStream } from "./owner-stream";
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { readFileSync } from "node:fs";
 import type { ModelDefaultsValue } from "../src/lib/api/types";
 import { CAPABILITIES } from "../src/lib/auth/capabilities";
 
@@ -515,6 +516,50 @@ test("Overview counts hosts and stored accounts", async ({ page }) => {
   await expect(accounts).toContainText("Accounts usable");
 });
 
+test("an operator who cannot answer agents sees them waiting in plain words, not in the warning colour (D-8)", async ({ page }) => {
+  const sessions = fixture("/admin/agent-sessions") as { sessions: Record<string, unknown>[] };
+  const asking = { ...sessions.sessions[0], liveness: "live", read_only: false,
+    pending_prompt: { id: "p1", version: 1, question: "Merge now?", options: [], created_at: new Date().toISOString() },
+    needs_operator: { kind: "question", since: new Date().toISOString(), summary: "Merge now?", prompt_id: "p1", prompt_version: 1, answer_mode: "both", choices: [] } };
+  await installFixtures(page, (path) => {
+    if (path === "/admin/auth/status") return { ...(fixture(path) as Record<string, unknown>), capabilities: CAPABILITIES.filter((c) => c !== "agent_portal.manage") };
+    if (path === "/admin/agent-sessions") return { ...sessions, sessions: [asking] };
+    return undefined;
+  });
+  await page.goto("/admin/dashboard");
+  const bar = page.getByTestId("agents-bar");
+  await expect(bar.locator('li[data-part="needs-you"]')).toHaveText(/^\s*1\s+waiting for an operator$/);
+  await expect(bar.locator(".text-warning, .bg-warning")).toHaveCount(0);
+});
+
+test("Overview draws each engine's pace as a small picture that opens the full chart, and leaves it out quietly when the chart fails", async ({ page }) => {
+  const example = (JSON.parse(readFileSync(new URL("./quota-pace-chart-examples.json", import.meta.url), "utf8")) as Record<string, { pace: Record<string, unknown>; chart: { computed_at: string } }>).normal!;
+  await installFixtures(page, (path) => {
+    if (path === "/admin/accounts") return { accounts: oneAccountPerEngine(["claude"]) };
+    if (path === "/admin/accounts/pace") return { computed_at: example.chart.computed_at, engines: { claude: example.pace } };
+    if (path === "/admin/accounts/pace/chart") return { computed_at: example.chart.computed_at, engines: { claude: example.chart } };
+    return undefined;
+  });
+  await page.goto("/admin/dashboard");
+  const claude = page.locator('[data-testid=engine-quota][data-engine="claude"]');
+  const spark = claude.getByTestId("pace-sparkline");
+  await expect(spark).toBeVisible();
+  await expect(spark).toHaveAttribute("href", "/admin/accounts?engine=claude#pace-claude");
+  // Named by the server's one-sentence summary, the picture itself is hidden from assistive tech.
+  await expect(spark).toHaveAttribute("aria-label", /^Claude quota pace: \S/);
+  await expect(spark.locator("svg")).toHaveAttribute("aria-hidden", "true");
+  const findings = await new AxeBuilder({ page }).include("section#usage").analyze();
+  expect(findings.violations.filter((v) => ["serious", "critical"].includes(v.impact ?? ""))).toEqual([]);
+
+  await page.route("**/admin/accounts/pace/chart", (route) => route.fulfill({ status: 500, json: { status: "error", message: "Chart cache down" } }));
+  await page.reload();
+  await expect(claude.getByTestId("engine-pace")).toContainText("Tight");
+  await expect(claude.getByTestId("pace-sparkline")).toHaveCount(0);
+  // The figures carry the answer; the failed chart is named on Accounts, not here.
+  await expect(page.locator("section#usage")).not.toContainText("Chart cache down");
+  await expect(page.getByTestId("overview-outage")).toHaveCount(0);
+});
+
 test.describe("Overview on a phone (coarse pointer)", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
   test("the verdict keeps only its lead below 640 px, so Needs you starts in the first screen at 320 px and 200 % text", async ({ page }) => {
@@ -792,6 +837,10 @@ test("Overview lists what needs you, counted like the owning pages and linked to
   for (const part of await page.getByTestId("verdict").getByTestId("verdict-part").all()) {
     if (/Grok/.test(await part.innerText())) await expect(part).toHaveAttribute("data-tone", "muted");
   }
+  // The Fleet bar counts the same live agent as waiting for you, in the warning colour (one rule, agents/inbox.ts).
+  const waiting = page.getByTestId("agents-bar").locator('li[data-part="needs-you"]');
+  await expect(waiting).toHaveText(/^\s*1\s+need you$/);
+  await expect(waiting).toHaveClass(/text-warning/);
   // The rail's Agents hub counts the same agent as the Overview row (one rule, agents/inbox.ts).
   const rail = page.getByRole("navigation", { name: "Primary navigation" });
   await expect(rail.getByTestId("agents-nav-badge")).toHaveText("1");

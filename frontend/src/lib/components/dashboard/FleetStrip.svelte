@@ -27,6 +27,7 @@
   import { enginePools } from "#lib/components/accounts/account-state.ts";
   import { accountCounts, agentBreakdown, hostBreakdown } from "./overview";
   import RunnerStatus from "./RunnerStatus.svelte";
+  import { NEEDS_YOU_ACTION } from "./needs-you";
 
   type Props = {
     /** Reads whose failure another region of the page already names with its Retry: the strip shows "—" for them and no second line. */
@@ -68,7 +69,15 @@
 
   const hostParts = $derived(hosts.data ? hostBreakdown((hosts.data.hosts ?? []).map((host) => hostStatusKind(host, now))) : null);
   const agentsOff = $derived(sessions.data?.enabled === false);
-  const agentParts = $derived(sessions.data && !agentsOff ? agentBreakdown(sessions.data.sessions ?? [], now) : null);
+  // Agents waiting for an operator take the warning tone only for one who can answer them, as in
+  // Needs you; for the others they are a plain part in words (D-8, C1).
+  const canAnswer = $derived(auth.can(NEEDS_YOU_ACTION.agents));
+  const agentParts = $derived.by(() => {
+    if (!sessions.data || agentsOff) return null;
+    const parts = agentBreakdown(sessions.data.sessions ?? [], now);
+    if (canAnswer) return parts;
+    return { ...parts, segments: parts.segments.map((part) => (part.id === "needs-you" ? { ...part, label: "waiting for an operator", tone: "muted" as const } : part)) };
+  });
   const accountParts = $derived(accounts.data ? accountCounts(enginePools((accounts.data.accounts ?? []).filter((account) => $fleet.isEnabled(account.engine)))) : null);
 
   const failures = $derived([

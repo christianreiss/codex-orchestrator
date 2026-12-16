@@ -78,8 +78,10 @@
   // `?tab=engines#engines` from Engines) still land on the matching section.
   const LEGACY_TABS: Record<string, string> = { runner: "runner", engines: "engines", provider: "usage" };
   $effect(() => {
-    const target = LEGACY_TABS[page.url.searchParams.get("tab") ?? ""];
-    if (!target) return;
+    const wanted = LEGACY_TABS[page.url.searchParams.get("tab") ?? ""];
+    if (!wanted) return;
+    // The credential check is a Fleet figure, drawn only with admin.read: without it land on Fleet.
+    const target = wanted === "runner" && !auth.can("admin.read") ? "fleet" : wanted;
     untrack(() => {
       const params = new URLSearchParams(page.url.search);
       params.delete("tab");
