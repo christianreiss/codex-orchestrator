@@ -3527,7 +3527,7 @@ that metadata; every mutation and plaintext reveal requires `owner` or `admin`:
   the direction summaries' `pending`), `messages.reboot_hold`, and
   `needs_fresh_start` (dead or ambiguous work with `native_transcript_missing`,
   an ordinary work kind and no fresh-start grant yet: the one Messaging state
-  only an operator can release).
+  only an operator can release, by approving a fresh start or discarding it).
 - `POST /admin/agent-messaging/state` — toggle the default-off master switch.
 - `GET /admin/agent-messaging` — SPA/JSON address inventory compatibility path.
 - `GET /admin/agent-messaging/addresses` — address/host eligibility and queue
@@ -6024,6 +6024,7 @@ quota stop's resume can wait out a weekly limit). Actions are recorded as
 `schedule.expired` / `schedule.paused_agent_gone` admin events by `system:sweep`.
 
 - `POST /admin/agent-messaging/messages/:id/fresh-start` — requires agent_messaging.manage; closed body `{version, reason}`, authorizes one ordinary replacement session after native_transcript_missing. Wakes are rejected; version conflicts return 409; repeated identical approval is idempotent.
+- `POST /admin/agent-messaging/messages/:id/discard` — requires agent_messaging.manage; closed body `{version, reason}`; the other way out of the fresh-start queue. Work counted by `needs_fresh_start` becomes `canceled` with no grant, so nothing can run it; the row, its `execution_version` and `last_error_code: native_transcript_missing` stay. Returns `{message_id, status: "canceled", discarded_at}` and records an `agent_messaging.fresh_start.discarded` admin event carrying the reason. Work outside the queue returns 409 `agent_fresh_start_not_blocked`, granted work `agent_fresh_start_already_granted`, a stale version `agent_execution_version_conflict`; repeating a discard that landed answers the same.
 - Delivery ACK bodies additionally accept `task_result` only with `outcome: completed`. Session replies accept `claim_id` and `task_result`; relay replies accept `task_result`. Atomic result/reply/transport updates reject stale claims and binding generations (one exception: a relay's terminal `ambiguous`/`dead` ACK of accepted work, see [Remote daemon route inventory](#remote-daemon-route-inventory)). Reveal includes encrypted report history through the existing reveal-content capability.
 
 A result-only peer completion also queues one correlated reply containing its summary in the same transaction; wakes produce no peer reply. Retrying the same result never queues a second summary.

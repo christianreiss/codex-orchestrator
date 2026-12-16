@@ -43,6 +43,11 @@ async function fixtures(page: Page, manage = true) {
     if (path === "/admin/agent-messaging/addresses") return json({ addresses: peers });
     if (path === "/admin/agent-messaging/conversations") return json({ conversations: [] });
     if (path === "/admin/agent-messaging/messages") return json({ messages: new URL(request.url()).searchParams.get("needs") === "fresh_start" ? state.messages.filter((m: { needs_fresh_start?: boolean }) => m.needs_fresh_start) : state.messages });
+    if (path.endsWith('/discard')) {
+      const id=path.split('/').at(-2);state.bodies.push({path,body:request.postDataJSON()});
+      state.messages=state.messages.map((m)=>m.id===id?{...m,status:'canceled',needs_fresh_start:false,redrivable:false}:m);
+      return json({message_id:id,status:'canceled',discarded_at:now});
+    }
     if (path.endsWith('/fresh-start')) {
       state.bodies.push({path,body:request.postDataJSON()});
       state.messages[0] = {...state.messages[0],status:'queued',execution_version:2,last_error_code:null,needs_fresh_start:false,redrivable:false};
@@ -246,6 +251,35 @@ test('ordinary missing transcripts require one explicit approval, while wakes an
   await expect(page.getByText('Task: unknown · agent report')).toBeVisible();
 });
 
+
+test('work waiting for a fresh start can be discarded one by one or all at once, with a reason',async({page})=>{
+  const state=await fixtures(page),now=new Date().toISOString();
+  const message={conversation_id:CLAUDE,sequence:1,kind:'request',work_kind:'request',status:'dead',execution_version:1,task_result_status:null,last_error_code:'native_transcript_missing',content_bytes:5,attempts:1,created_at:now,sender:peer(CLAUDE,'claude'),target:peer(GROK,'grok'),needs_fresh_start:true,redrivable:false};
+  state.messages=[{...message,id:CODEX},{...message,id:CLAUDE,execution_version:3},{...message,id:GROK}];
+  await page.goto('/admin/agent-messaging');
+  await expect(page.getByText('3 work items wait for a fresh-start approval. Approve a fresh start or discard them.')).toBeVisible();
+  await page.getByRole('button',{name:'Review them'}).click();
+  await expect(page.getByRole('button',{name:'Discard',exact:true})).toHaveCount(3);
+  // One item: its own dialog, its own version.
+  await page.getByRole('button',{name:'Discard',exact:true}).nth(1).click();
+  const dialog=page.getByRole('dialog');
+  await expect(dialog.getByRole('button',{name:'Discard work',exact:true})).toBeDisabled();
+  await dialog.getByLabel('Why is the work discarded?').fill('Stale task');
+  await dialog.getByRole('button',{name:'Discard work',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Discard',exact:true})).toHaveCount(2);
+  expect(state.bodies.at(-1)).toEqual({path:`/admin/agent-messaging/messages/${CLAUDE}/discard`,body:{version:3,reason:'Stale task'}});
+  // The rest at once: one reason, one call each.
+  await page.getByRole('button',{name:'Discard all 2'}).click();
+  await dialog.getByLabel('Why is the work discarded?').fill('Cleanup');
+  await dialog.getByRole('button',{name:'Discard 2',exact:true}).click();
+  await expect(page.getByText('No work is waiting for a fresh-start approval')).toBeVisible();
+  expect(state.bodies.slice(-2).map(b=>b.path).sort()).toEqual([`/admin/agent-messaging/messages/${CODEX}/discard`,`/admin/agent-messaging/messages/${GROK}/discard`].sort());
+  // Read-only operators see no discard.
+  const readOnly=await fixtures(page,false);readOnly.messages=[{...message,id:CODEX}];
+  await page.goto('/admin/agent-messaging?view=deliveries&needs=fresh_start');
+  await expect(page.getByText('Task: unknown · agent report')).toBeVisible();
+  await expect(page.getByRole('button',{name:/^Discard/})).toHaveCount(0);
+});
 
 test("watchdog operator controls protect all four engines and show authoritative metadata", async ({page})=>{
   const state=await fixtures(page);await page.goto("/admin/agent-messaging?view=addresses");

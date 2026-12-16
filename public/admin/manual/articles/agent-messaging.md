@@ -676,6 +676,11 @@ Approval gives the replacement a fresh 24-hour queue window and attempt budget,
 so an expired original message can recover. Retrying the same approval does not
 extend that window. Completed work keeps its original completion time on receipt retries.
 
+If the work is not worth a replacement, **Discard** it instead (one item, or **Discard all N**
+while the log lists only work waiting for a fresh start). Discarding asks for a reason, cancels
+the work without a grant so nothing runs it again, and keeps the delivery in the log; the reason
+is recorded as an `agent_messaging.fresh_start.discarded` admin event.
+
 Persistent schedules may set `max_recovery_attempts`; empty means unlimited. Exponential
 backoff with positive jitter respects provider reset times. Repeated failures warn after
 three attempts; reaching the limit pauses the whole schedule. Re-enabling creates a new

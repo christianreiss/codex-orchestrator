@@ -23,7 +23,7 @@ import { translateOwnedAgent } from '../control-plane/state/names.js';
 import { listHostInventory, type HostInventoryFilters } from './agent-messaging/host-inventory.js';
 import { jsonRecord } from './agent-messaging/normalize.js';
 import { agentTaskResults } from '../db/schema.js';
-import { approveOwnedFreshStart, taskResultSchema, type TaskResult } from './agent-messaging/task-execution.js';
+import { approveOwnedFreshStart, discardOwnedFreshStart, taskResultSchema, type TaskResult } from './agent-messaging/task-execution.js';
 import { receiverState } from './agent-receiver-state.js';
 import type { WatchdogFailure } from './watchdog-lifecycle.js';
 import {
@@ -441,6 +441,14 @@ export class AgentMessagingService {
     const result = await approveOwnedFreshStart(owner, this.db, id, version, why, actor) as {grant: import('../control-plane/commands.js').Json};
     wsPublisher.publish('agent_messaging.message.changed', { message_id: id });
     return { grant: result.grant };
+  }
+
+  async discardMessageFreshStart(messageId: string, version: number, actor: string): Promise<Record<string, unknown>> {
+    const id = normalizeUuid(messageId, 'message_id');
+    const owner = ownerRuntimeFor(this.db);
+    const result = await discardOwnedFreshStart(owner, this.db, id, version, actor) as Record<string, unknown>;
+    wsPublisher.publish('agent_messaging.message.changed', { message_id: id });
+    return result;
   }
 
   async renewSessionDelivery(sessionId: string, bridgeToken: string, messageId: string, claimId: string): Promise<Record<string, unknown>> {

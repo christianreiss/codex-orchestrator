@@ -436,3 +436,8 @@ export function agentMessageRedriveMutation(opts: MutationOpts<unknown, string> 
 export async function approveAgentFreshStart(id: string, version: number, reason: string) {
   return api.post(`/admin/agent-messaging/messages/${id}/fresh-start`, { version, reason });
 }
+
+/** The other way out of the fresh-start queue: cancel the work, write no grant. */
+export async function discardAgentFreshStart(id: string, version: number, reason: string) {
+  return api.post(`/admin/agent-messaging/messages/${id}/discard`, { version, reason });
+}

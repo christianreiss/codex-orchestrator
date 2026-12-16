@@ -254,6 +254,16 @@ export async function registerAgentMessagingRoutes(
     const body = z.object({ version: z.number().int().positive(), reason: z.string().trim().min(1).max(500) }).strict().parse(req.body);
     return messaging.approveMessageFreshStart(stringParam(req.params, 'id'), body.version, body.reason, `admin:${actor(req)}`);
   });
+  app.post('/admin/agent-messaging/messages/:id/discard', { preHandler: app.requireAdmin }, async req => {
+    const body = z.object({ version: z.number().int().positive(), reason: z.string().trim().min(1).max(500) }).strict().parse(req.body);
+    const result = await messaging.discardMessageFreshStart(stringParam(req.params, 'id'), body.version, `admin:${actor(req)}`);
+    // The reason lives in the paper trail, not on the message row.
+    await events.record(
+      { type: 'agent_messaging.fresh_start.discarded', payload: { ...result, version: body.version, reason: body.reason, admin_user_id: actor(req) } },
+      { broadcast: false },
+    );
+    return result;
+  });
   app.post(
     '/admin/agent-messaging/messages/:id/redrive',
     { preHandler: app.requireAdmin },

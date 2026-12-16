@@ -1,4 +1,4 @@
-import { mutateOwnerState, type OwnerRuntime } from '../../control-plane/state/runtime.js';
+import { mutateOwnerState, type OwnerMutationContext, type OwnerRuntime } from '../../control-plane/state/runtime.js';
 import { stageUpdate } from '../../control-plane/state/rows.js';
 import { requireOwnedMessaging, ownedAddress } from '../../control-plane/state/messaging.js';
 import { nowIso } from '../../util/timestamp.js';
@@ -52,6 +52,29 @@ export function taskNotAcceptedError(
   );
 }
 
+/**
+ * Settled `dead` work stays out of RAM after a restart (`workingSetPredicate`), but the
+ * fresh-start queue lists it from MySQL. Read it back so the operator can act on it.
+ */
+async function freshStartCandidate(
+  context: OwnerMutationContext,
+  db: Pick<Database, 'select'>,
+  messageId: string,
+) {
+  let message: Omit<AgentBusMessage, 'contentEnc' | 'forwardedEnc' | 'lastErrorEnc'> | undefined = context.draft.table('agentBusMessages').get(messageId);
+  if (!message) {
+    const [cold] = await db.select().from(agentBusMessages).where(eq(agentBusMessages.id, messageId)).limit(1);
+    if (cold) {
+      context.draft.upsert('agentBusMessages', cold);
+      message = cold;
+    }
+  }
+  if (!message) throw new NotFoundError('Message not found', 'agent_messaging_message_not_found');
+  if (message.kind === 'schedule' || !message.workKind)
+    throw new ValidationError('Fresh-start grants apply only to ordinary work');
+  return message;
+}
+
 export async function approveOwnedFreshStart(
   runtime: OwnerRuntime,
   db: Pick<Database, 'select'>,
@@ -65,21 +88,9 @@ export async function approveOwnedFreshStart(
     payload: { messageId, version, reason, actor },
     authorize: requireOwnedMessaging,
     prepare: async (context) => {
-      let message = context.draft.table('agentBusMessages').get(messageId);
-      if (!message) {
-        // Settled `dead` work stays out of RAM after a restart (`workingSetPredicate`), but
-        // the fresh-start queue lists it from MySQL. Read it back so it can be approved.
-        const [cold] = await db.select().from(agentBusMessages).where(eq(agentBusMessages.id, messageId)).limit(1);
-        if (cold) {
-          context.draft.upsert('agentBusMessages', cold);
-          message = cold;
-        }
-      }
-      if (!message) throw new NotFoundError('Message not found', 'agent_messaging_message_not_found');
+      const message = await freshStartCandidate(context, db, messageId);
       const target = ownedAddress(context.draft.view(), message.targetAddressId),
         existing = context.draft.table('agentFreshStartGrants').get(message.id);
-      if (message.kind === 'schedule' || !message.workKind)
-        throw new ValidationError('Fresh-start grants apply only to ordinary work');
       if (
         existing?.executionVersion === version + 1 &&
         message.executionVersion === version + 1 &&
@@ -142,6 +153,57 @@ export async function approveOwnedFreshStart(
         updatedAt: now,
       });
       return { grant, hostId: target.hostId, engine: target.engine };
+    },
+  });
+}
+
+/**
+ * The other way out of the fresh-start queue: the operator decides the work is not
+ * worth a replacement session. It is canceled, never deleted, so its identity and
+ * `native_transcript_missing` stay readable; no grant is written, so nothing can run it.
+ */
+export async function discardOwnedFreshStart(
+  runtime: OwnerRuntime,
+  db: Pick<Database, 'select'>,
+  messageId: string,
+  version: number,
+  actor: string,
+) {
+  return mutateOwnerState(runtime, {
+    kind: 'message.fresh_start_discard',
+    payload: { messageId, version, actor },
+    authorize: requireOwnedMessaging,
+    prepare: async (context) => {
+      const message = await freshStartCandidate(context, db, messageId);
+      // Repeating a discard that already landed answers the same, so a lost response is safe to retry.
+      if (
+        message.status === 'canceled' &&
+        message.lastErrorCode === 'native_transcript_missing' &&
+        message.executionVersion === version
+      )
+        return { message_id: message.id, status: message.status, discarded_at: message.canceledAt };
+      if (message.executionVersion !== version)
+        throw new ConflictError('Message changed; retrieve it again', 'agent_execution_version_conflict');
+      if (!['dead', 'ambiguous'].includes(message.status) || message.lastErrorCode !== 'native_transcript_missing')
+        throw new ConflictError(
+          'Only work waiting for a fresh-start approval can be discarded',
+          'agent_fresh_start_not_blocked',
+        );
+      if (context.draft.table('agentFreshStartGrants').get(message.id))
+        throw new ConflictError(
+          'This message already used its replacement grant',
+          'agent_fresh_start_already_granted',
+        );
+      const now = nowIso();
+      stageUpdate(context, 'agentBusMessages', message.id, {
+        status: 'canceled',
+        cancelRequestedAt: message.cancelRequestedAt ?? now,
+        canceledAt: now,
+        leaseOwner: null,
+        leaseUntil: null,
+        updatedAt: now,
+      });
+      return { message_id: message.id, status: 'canceled', discarded_at: now };
     },
   });
 }

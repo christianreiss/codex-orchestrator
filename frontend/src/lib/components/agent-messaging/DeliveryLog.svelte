@@ -5,7 +5,7 @@
    * The delivery log: every message as a chat bubble with its decoded text and
    * time (one audited read per load, `agent_messaging.reveal_content`), the
    * per-message plumbing (status, attempts, errors) beneath it, plus redrive
-   * and one-time fresh-start approval. Without the content grant it falls back
+   * and one-time fresh-start approval or discard. Without the content grant it falls back
    * to metadata only.
    */
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
@@ -24,6 +24,7 @@
     agentMessagingMessagesQuery,
     agentMessagingTranscriptQuery,
     approveAgentFreshStart,
+    discardAgentFreshStart,
     type AgentMessageMetadata,
   } from "#lib/api/agentMessaging.ts";
   import MessageThread from "./MessageThread.svelte";
@@ -63,6 +64,11 @@
   let freshBusy = $state(false);
   let freshError = $state<string | null>(null);
   let freshUncertain = $state(false);
+  // One discard dialog for one item or every listed one; each is its own call.
+  let discardTargets = $state<AgentMessageMetadata[] | null>(null);
+  let discardReason = $state("");
+  let discardBusy = $state(false);
+  let discardError = $state<string | null>(null);
 
   function clearMessageLink() {
     const url = new URL(page.url.href);
@@ -98,9 +104,38 @@
     }
   }
 
+  function openDiscard(targets: AgentMessageMetadata[]) {
+    discardReason = "";
+    discardError = null;
+    discardTargets = targets;
+  }
+
+  async function discardFresh(targets: AgentMessageMetadata[], reason: string) {
+    if (discardBusy) return;
+    discardBusy = true; discardError = null;
+    const failed: string[] = [];
+    for (const item of targets) {
+      try {
+        await discardAgentFreshStart(item.id, item.execution_version ?? 1, reason);
+      } catch (error) {
+        failed.push(`${item.id.slice(0, 8)}: ${error instanceof Error ? error.message : "Discard failed"}`);
+      }
+    }
+    await queryClient.invalidateQueries({ queryKey: agentMessagingKeys.all });
+    discardBusy = false;
+    const done = targets.length - failed.length;
+    if (failed.length) {
+      discardError = `${done} of ${targets.length} discarded. ${failed.join(" · ")}`;
+      return;
+    }
+    toast.success(done === 1 ? "Work discarded" : `${done} work items discarded`);
+    discardTargets = null;
+  }
+
   // The server decides what it would accept; the console never offers a refused action.
   const needsFreshStart = (m: AgentMessageMetadata) => canMutate && m.needs_fresh_start === true;
   const canRedrive = (m: AgentMessageMetadata) => canMutate && m.redrivable === true;
+  const waiting = $derived((messages.data?.messages ?? []).filter(needsFreshStart));
   const retained = (id: string) => resolve(`agent-messaging?view=deliveries&message_id=${id}`);
 </script>
 
@@ -125,6 +160,7 @@
     {#if needsFreshStart(message) || canRedrive(message)}
       <div class="flex flex-wrap gap-2 pt-1">
         {#if needsFreshStart(message)}<Button size="sm" variant="outline" disabled={freshBusy || !enabled} onclick={() => { freshReason = ""; freshError = null; freshUncertain = false; freshTarget = message; }}>Approve one fresh start</Button>{/if}
+        {#if needsFreshStart(message)}<Button size="sm" variant="outline" disabled={discardBusy || !enabled} onclick={() => openDiscard([message])}>Discard</Button>{/if}
         {#if canRedrive(message)}<Button size="sm" variant="outline" disabled={redrive.isPending || !enabled} onclick={() => (redriveTarget = message)}>Redrive</Button>{/if}
       </div>
     {/if}
@@ -145,6 +181,9 @@
     <p class="text-body-sm text-muted-foreground">
       {#if canReveal}The newest messages in time order, as the agents wrote them. Each load is audited.{:else}Every message with its delivery status. Message text needs the content permission.{/if}
     </p>
+    {#if filters.needs && waiting.length > 1}
+      <p class="mt-2"><Button size="sm" variant="outline" disabled={discardBusy || !enabled} onclick={() => openDiscard(waiting)}>Discard all {waiting.length}</Button></p>
+    {/if}
     {#if messageId}
       <p class="mt-1 text-caption text-muted-foreground">Showing linked message history · {messageId} <Button size="sm" variant="ghost" onclick={clearMessageLink}>Clear filter</Button></p>
     {/if}
@@ -183,4 +222,16 @@
   confirmDisabled={freshUncertain}
   confirmLabel="Approve fresh start"
   onConfirm={(reason) => { if (freshTarget) void approveFresh(freshTarget, reason); }}
+/>
+<ReasonDialog
+  open={discardTargets !== null}
+  title={discardTargets && discardTargets.length > 1 ? `Discard ${discardTargets.length} work items` : "Discard this work"}
+  description="Cancels the work instead of starting a replacement session. Nothing runs it again; the delivery stays in the log for audit."
+  label="Why is the work discarded?"
+  bind:value={discardReason}
+  onClose={() => { if (!discardBusy) discardTargets = null; }}
+  busy={discardBusy}
+  error={discardError}
+  confirmLabel={discardTargets && discardTargets.length > 1 ? `Discard ${discardTargets.length}` : "Discard work"}
+  onConfirm={(reason) => { if (discardTargets) void discardFresh(discardTargets, reason); }}
 />

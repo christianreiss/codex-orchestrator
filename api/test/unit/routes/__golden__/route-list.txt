@@ -615,6 +615,7 @@ POST /admin/agent-messaging/chats/seen
 POST /admin/agent-messaging/chats/send
 POST /admin/agent-messaging/conversations/:id/cancel
 POST /admin/agent-messaging/groups
+POST /admin/agent-messaging/messages/:id/discard
 POST /admin/agent-messaging/messages/:id/fresh-start
 POST /admin/agent-messaging/messages/:id/quota-retry
 POST /admin/agent-messaging/messages/:id/redrive

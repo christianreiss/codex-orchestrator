@@ -176,6 +176,8 @@ describe('admin query and body validation', () => {
     ['/admin/agent-messaging/messages/read', { limit: 0 }],
     [`/admin/agent-messaging/messages/${MESSAGE}/fresh-start`, { version: 0, reason: 'r' }],
     [`/admin/agent-messaging/messages/${MESSAGE}/fresh-start`, { version: 1, reason: '   ' }],
+    [`/admin/agent-messaging/messages/${MESSAGE}/discard`, { version: 0, reason: 'r' }],
+    [`/admin/agent-messaging/messages/${MESSAGE}/discard`, { version: 1, reason: '   ' }],
     ['/admin/agent-messaging/messages/not-a-guid/quota-retry', {}],
   ])('POST %s refuses %j and records no admin event', async (url, payload) => {
     const before = writes();

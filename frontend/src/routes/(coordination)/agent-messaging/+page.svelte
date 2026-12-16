@@ -65,7 +65,7 @@
 
   {#if needsFreshStart > 0}
     <p role="status" class="flex flex-wrap items-center gap-3 rounded-md border border-warning/25 bg-warning-muted px-3 py-2 text-body-sm text-warning-muted-foreground">
-      <span class="min-w-0">{needsFreshStart === 1 ? "1 work item waits" : `${needsFreshStart} work items wait`} for a fresh-start approval. Only an operator can release them.</span>
+      <span class="min-w-0">{needsFreshStart === 1 ? "1 work item waits" : `${needsFreshStart} work items wait`} for a fresh-start approval. Approve a fresh start or discard {needsFreshStart === 1 ? "it" : "them"}.</span>
       <Button size="sm" variant="outline" onclick={showFreshStart}>Review {needsFreshStart === 1 ? "it" : "them"}</Button>
     </p>
   {/if}

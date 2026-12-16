@@ -452,6 +452,28 @@ describe.skipIf(!handle)('durable Wake/Cron schedules on MySQL', { timeout: 1200
     await bus.acknowledgeRelayDelivery(String(relay.relay_id),String(relay.relay_token),messageId,{claimId:nextClaim,outcome:'accepted'});
     expect((await db.select().from(agentFreshStartGrants).where(eq(agentFreshStartGrants.messageId,messageId)))[0]?.consumedClaimId).toBe(nextClaim);
   });
+  it('discards work waiting for a fresh start without a grant, also after an owner restart',async()=>{
+    const sender=await agent('codex'),target=await agent('grok');
+    const sent=await bus.sendMessage(sender.id,sender.token,{to:target.address.address,content:'unwanted task',kind:'request',clientMessageId:randomUUID()});
+    const messageId=String((sent.message as Record<string,unknown>).id),claimId=randomUUID();
+    await bus.claimForSession(target.id,target.token,claimId);
+    await expect(bus.discardMessageFreshStart(messageId,1,'admin:1')).rejects.toMatchObject({code:'agent_fresh_start_not_blocked'});
+    await bus.acknowledgeSessionDelivery(target.id,target.token,messageId,{claimId,outcome:'dead',errorCode:'native_transcript_missing'});
+    await owner.sync();
+    expect(owner.snapshot().table('agentBusMessages').get(messageId)).toBeUndefined();
+    await expect(bus.discardMessageFreshStart(messageId,2,'admin:1')).rejects.toMatchObject({code:'agent_execution_version_conflict'});
+    expect(await bus.discardMessageFreshStart(messageId,1,'admin:1')).toMatchObject({message_id:messageId,status:'canceled'});
+    // A lost response is safe to retry; approving afterwards is refused.
+    expect(await bus.discardMessageFreshStart(messageId,1,'admin:1')).toMatchObject({message_id:messageId,status:'canceled'});
+    await expect(bus.approveMessageFreshStart(messageId,1,'Too late','admin:1')).rejects.toMatchObject({code:'agent_fresh_start_not_blocked'});
+    const [message]=await db.select().from(agentBusMessages).where(eq(agentBusMessages.id,messageId));
+    expect(message).toMatchObject({status:'canceled',lastErrorCode:'native_transcript_missing',executionVersion:1});
+    expect(message?.canceledAt).toBeTruthy();
+    expect(await db.select().from(agentFreshStartGrants).where(eq(agentFreshStartGrants.messageId,messageId))).toEqual([]);
+    await bus.finishSession(target.id,target.token,'completed');
+    const relay=await bus.registerRelay(host,{username:'ztest-schedules',instanceId:randomUUID(),wrapperVersion:'test',capabilities:{execution_contract_version:2}});
+    expect(await bus.claimForRelay(String(relay.relay_id),String(relay.relay_token),randomUUID())).toBeNull();
+  });
   it('pauses the entire schedule when recovery attempts are exhausted and starts a new budget on re-enable',async()=>{
     const target=await agent('codex'),schedule=await create(target.address.address);
     await service.update({id:schedule.id,version:1,max_recovery_attempts:1},'host:fixture');
