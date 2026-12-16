@@ -314,12 +314,25 @@ test("a terminal-approval wait says where to decide and offers no Reply; an ordi
   await expect(bar).not.toContainText("Approve or deny in the terminal");
 });
 
+test("a terminal-approval notice can be dismissed, which posts its cursor", async ({ page }) => {
+  // An older cxx can keep reporting a finished wait; a reply cannot clear the notice.
+  const state = await fixtures(page);
+  state.row = session({ attention: { since: ago(3 * 3600_000), summary: "Claude has been waiting for terminal approval for two minutes.", wait_reason: "approval", cursor: 4711 } });
+  await open(page);
+  const bar = page.getByRole("region", { name: "Needs attention", exact: true });
+  await expect(bar).toContainText("Raised 3 hours ago");
+  await bar.getByRole("button", { name: "Dismiss", exact: true }).click();
+  await expect.poll(() => state.posts.find((post) => post.path === `/admin/agent-sessions/${ID}/attention/dismiss`)?.body.event_cursor).toBe(4711);
+  await expect(new AxeBuilder({ page }).include("#client-detail").analyze().then((r) => r.violations.filter((v) => ["serious", "critical"].includes(v.impact ?? "")))).resolves.toEqual([]);
+});
+
 test("a viewer also learns where a terminal approval is decided, without its text", async ({ page }) => {
   const state = await fixtures(page, { manage: false });
   state.row = session({ attention: { since: ago(5_000), summary: null, wait_reason: "approval" }, needs_operator: { kind: "attention", since: ago(5_000), wait_reason: "approval" } });
   await open(page);
   const bar = page.getByRole("region", { name: "Needs attention", exact: true });
   await expect(bar).toContainText("Approve or deny in the terminal on build-02.example.test.");
+  await expect(bar.getByRole("button")).toHaveCount(0);
 });
 
 test("the conversation has exactly one polite live region", async ({ page }) => {

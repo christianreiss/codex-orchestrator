@@ -216,10 +216,24 @@ export function attentionOpen(session: AttentionCursors, payload?: Record<string
   return payload?.wait_reason === 'approval' || session.portalAttentionCursor > session.portalAttentionClearedCursor;
 }
 
-/** A delayed terminal-approval alert only needs action during the same wait. */
-export function attentionApplies(payload: Record<string, unknown>, rawActivity: unknown, view: ReturnType<typeof activityView>) {
+/**
+ * How long a terminal-approval alert stays current. A wrapper can lose the end
+ * of a wait and report it for the rest of its process life; past this age the
+ * alert is no longer shown, even if the approval really is still open.
+ */
+export const APPROVAL_ATTENTION_MAX_MS = 24 * 60 * 60 * 1000;
+
+/** A delayed terminal-approval alert only needs action during the same wait, and for one day at most. */
+export function attentionApplies(
+  payload: Record<string, unknown>,
+  rawActivity: unknown,
+  view: ReturnType<typeof activityView>,
+  since?: string,
+  now = Date.now(),
+) {
   if (payload.severity) return false;
   if (payload.wait_reason !== 'approval') return true;
+  if (since !== undefined && now - Date.parse(since) >= APPROVAL_ATTENTION_MAX_MS) return false;
   return view.state === 'waiting' && view.wait_reason === 'approval' &&
     typeof payload.approval_id === 'string' && payload.approval_id === record(rawActivity)?.approval_id;
 }

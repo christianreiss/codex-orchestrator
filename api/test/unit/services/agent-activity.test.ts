@@ -3,6 +3,7 @@ import {
   acceptActivity,
   activityView,
   attentionApplies,
+  APPROVAL_ATTENTION_MAX_MS,
   approvalWaitEnded,
   activityInputSchema,
   appliedObservations,
@@ -49,6 +50,10 @@ describe('native activity observation', () => {
     expect(attentionApplies(payload, reported, activityView({ ...resumed, activity: reported }, now + 100))).toBe(true);
     expect(attentionApplies({ ...payload, approval_id: input.generation }, waiting, view)).toBe(false);
     expect(attentionApplies(payload, waiting, { ...view, state: 'unknown', wait_reason: null })).toBe(false);
+    const since = new Date(now).toISOString();
+    expect(attentionApplies(payload, waiting, view, since, now + APPROVAL_ATTENTION_MAX_MS - 1)).toBe(true);
+    expect(attentionApplies(payload, waiting, view, since, now + APPROVAL_ATTENTION_MAX_MS)).toBe(false);
+    expect(attentionApplies({}, null, view, since, now + APPROVAL_ATTENTION_MAX_MS)).toBe(true);
     expect(attentionApplies({}, null, view)).toBe(true);
   });
   it('expires evidence independently of wrapper contact and turn age', () => {

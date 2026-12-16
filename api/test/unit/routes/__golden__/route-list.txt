@@ -632,6 +632,7 @@ POST /admin/agent-portal/state
 POST /admin/agent-sessions/:id/attachments
 POST /admin/agent-sessions/:id/attachments/:attachmentId/chunks
 POST /admin/agent-sessions/:id/attachments/:attachmentId/seal
+POST /admin/agent-sessions/:id/attention/dismiss
 POST /admin/agent-sessions/:id/close
 POST /admin/agent-sessions/:id/close/force
 POST /admin/agent-sessions/:id/important/acknowledge
@@ -887,6 +888,7 @@ POST /companion/v1/agents
 POST /companion/v1/agents/:id/attachments
 POST /companion/v1/agents/:id/attachments/:attachmentId/chunks
 POST /companion/v1/agents/:id/attachments/:attachmentId/seal
+POST /companion/v1/agents/:id/attention/dismiss
 POST /companion/v1/agents/:id/important/acknowledge
 POST /companion/v1/agents/:id/messages
 POST /companion/v1/agents/:id/messages/:messageId/cancel

@@ -1602,6 +1602,51 @@ export class OwnedPortal {
     );
   }
   /**
+   * The operator's "Dismiss" on a terminal-approval alert: an older cxx can keep
+   * reporting a wait that ended long ago, and a reply cannot clear it. It
+   * approves and denies nothing. A cursor that is no longer the open alert
+   * changes nothing, so a late click never hides a newer one.
+   */
+  async dismissApproval(admin: PortalActor, id: string, cursor: number) {
+    if (!Number.isSafeInteger(cursor) || cursor < 1) throw new ValidationError('event_cursor must be a positive integer', { param: 'event_cursor' });
+    const snapshot = this.snapshot();
+    const [row] = await this.db
+      .select({ sessionId: agentEvents.sessionId, eventType: agentEvents.eventType, payloadEnc: agentEvents.payloadEnc })
+      .from(agentEvents)
+      .where(eq(agentEvents.id, cursor))
+      .limit(1);
+    if (!row || !snapshot.sessions.has(row.sessionId) || conversation(snapshot, row.sessionId) !== conversation(snapshot, id))
+      throw new NotFoundError('Notice not found');
+    if (row.eventType !== 'attention' || this.decode<Record<string, unknown>>(row.payloadEnc, {}).wait_reason !== 'approval')
+      throw new ValidationError('Only a terminal-approval notice can be dismissed', { param: 'event_cursor' });
+    const sessionId = row.sessionId;
+    const dismissed = await mutateOwnerState(this.runtime, {
+      kind: 'portal.approval-dismissed',
+      principal: `admin:${admin.user.id}`,
+      payload: json({ id: sessionId, cursor }),
+      authorize: (s) => {
+        enabled(s);
+        actor(s, admin);
+        visiblePortalSession(s, sessionId);
+      },
+      prepare: (ctx) => {
+        const current = ctx.snapshot.sessions.get(sessionId);
+        if (!current || current.portalAttentionCursor !== cursor || cursor <= current.portalAttentionClosedCursor) return false;
+        stagePortalEvent(ctx, {
+          sessionId,
+          clientEventId: `attention-dismissed:${cursor}`,
+          eventType: 'attention_resolved',
+          source: 'portal',
+          payloadEnc: this.encode({ summary: 'Dismissed by the operator.' }),
+          createdAt: nowIso(),
+        }, { once: true });
+        return true;
+      },
+    });
+    if (dismissed) sessionChanged(sessionId);
+    return { dismissed };
+  }
+  /**
    * The operator's "Got it" on an important message: a receipt event in the
    * message's own session. Its client event ID is derived from the message,
    * so every device and retry lands on the same receipt.
@@ -1769,12 +1814,15 @@ export class OwnedPortal {
           !session.endedAt &&
           attention &&
           attentionOpen(session, attention.payload) &&
-          attentionApplies(attention.payload, session.activity, activity)
+          attentionApplies(attention.payload, session.activity, activity, attention.createdAt, at ?? Date.now())
             ? {
                 since: attention.createdAt,
                 summary: attention.payload.summary ?? null,
                 // Decided in the terminal on the host; a reply cannot answer it.
-                ...(attention.payload.wait_reason === 'approval' ? { wait_reason: 'approval' as const } : {}),
+                // The cursor is what "Dismiss" names.
+                ...(attention.payload.wait_reason === 'approval'
+                  ? { wait_reason: 'approval' as const, cursor: session.portalAttentionCursor }
+                  : {}),
               }
             : null,
         attentionView = sessionNotices[0] ?? cursorAttention;
