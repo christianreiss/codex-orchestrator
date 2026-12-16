@@ -1670,9 +1670,10 @@ on stderr and exits 2.
   the launchpad opens on a cross of that engine's models instead of the single
   model card: ↑ the highest tier, → the second, ← the third, ↓ the lowest (one
   model per tier first, then by rank; at most four). The arrows (or `hjkl`)
-  select a model, `enter`/`c`/`r` launch it with the same native argv as the
-  grid, `d` saves it as the fleet default, and `tab` opens the full model and
-  effort grid on it, from which `esc` returns to the cross. The selection
+  select a model and `+`/`-` (`=` counts as `+`) set its effort, shown in the
+  strip under the cross; `enter`/`c`/`r` launch it with the same native argv as
+  the grid, `d` saves it as the fleet default, and `tab` opens the full model
+  and effort grid on it, from which `esc` returns to the cross. The selection
   starts on the cursor below, so `enter` without moving launches what it did
   before. Each model keeps the effort it was last shown with; a model not yet
   selected launches at its default effort. A catalog without tiers (older

@@ -393,7 +393,7 @@ func AppendMessagingRow(rows *[]terminalui.DoctorRow, cfg *config.Config) {
 // the per-engine delta is visible on the host. Information, not a fault.
 func PlanRow(engine string) terminalui.DoctorRow {
 	value := map[string]string{
-		config.EngineClaude: "hook: SessionStart after compaction, resume or clear; a plan change at the next prompt or cxx-agent tool result",
+		config.EngineClaude: "hook: SessionStart after compaction, resume or clear; a plan change at the next prompt or cxx-agent tool result; a reminder when a native plan is approved",
 		config.EngineKimi:   "next turn: after compaction or a plan change, at the next prompt or cxx-agent tool result (no idle push)",
 		config.EngineGrok:   "tool-result only: after a session start, at the next cxx-agent tool result; plan changes through agent_self and plan notices; compaction sends no signal",
 		config.EngineCodex:  "tool-result only: after a launch or resume, at the next cxx-agent tool result; plan changes through agent_self and plan notices; compaction is not detected",

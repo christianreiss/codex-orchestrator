@@ -166,6 +166,54 @@ func (p *picker) selectSlot(slot int) {
 	}
 }
 
+// stepEffort moves the selected model's effort and stops at both ends; a
+// model without the setting keeps none. No reveal replays: the cross stays
+// still.
+func (p *picker) stepEffort(delta int) {
+	c := &p.cursors[p.focus]
+	next := c.effort + delta
+	if next >= 0 && next < len(p.current().Models[c.model].Efforts) {
+		c.effort = next
+	}
+}
+
+const crossEffortLabel = "Effort"
+
+// crossEffortLine is the selected model's effort strip.
+func (p *picker) crossEffortLine(width int) string {
+	strip := p.effortSegments(width - len(crossEffortLabel))
+	c := p.cursors[p.focus]
+	// The strip brings its own two-cell margin, except without a setting;
+	// a scrolled one fills it with "<" and needs the gap after the label.
+	switch {
+	case len(p.current().Models[c.model].Efforts) == 0:
+		strip = "  " + strip
+	case strings.HasPrefix(ansi.Strip(strip), "<"):
+		strip = " " + strip
+	}
+	return p.fit(p.dim(crossEffortLabel)+strip, width)
+}
+
+// crossEffortWidth is the widest effort line any model on the cross can
+// show, so the line keeps its place while the selection moves.
+func (p *picker) crossEffortWidth() int {
+	// A cross without any effort setting still says so uncut.
+	widest := ansi.StringWidth("  no effort setting")
+	for _, row := range p.slots {
+		if row < 0 {
+			continue
+		}
+		// Each value in its brackets and one space between, inside the
+		// two-cell scroll margins; one more cell for the default's star.
+		strip := 4
+		for _, effort := range p.current().Models[row].Efforts {
+			strip += ansi.StringWidth(effort) + 3
+		}
+		widest = max(widest, strip)
+	}
+	return len(crossEffortLabel) + widest
+}
+
 // crossEffort is the effort the model in row launches with.
 func (p *picker) crossEffort(row int) string {
 	m := p.current().Models[row]
@@ -291,9 +339,9 @@ func (p *picker) crossFacts(width int) string {
 }
 
 // modelCrossCards lays out the model cross on the shared origin: ↑ above,
-// ← and → beside it, ↓ below, the engine's facts under the cross. The
-// stems and paths stay neutral except the one leading to the selection. It
-// returns the origin's row.
+// ← and → beside it, ↓ below, the engine's facts and the selected model's
+// effort strip under the cross. The stems and paths stay neutral except the
+// one leading to the selection. It returns the origin's row.
 func (p *picker) modelCrossCards(body scene, mid, panelWidth int) int {
 	e := p.current()
 	var cards [4][]string
@@ -337,6 +385,8 @@ func (p *picker) modelCrossCards(body scene, mid, panelWidth int) int {
 	}
 	facts := p.crossFacts(mid * 2)
 	body.put(max(0, mid-ansi.StringWidth(facts)/2), bottom+1, facts)
+	width := min(p.crossEffortWidth(), mid*2)
+	body.put(max(0, mid-width/2), bottom+2, p.crossEffortLine(width))
 	return nodeRow
 }
 
@@ -344,7 +394,7 @@ func (p *picker) modelCrossCards(body scene, mid, panelWidth int) int {
 // cards like crossRows: a terminal too short for it gets the compact list.
 func (p *picker) modelCrossRows() int {
 	height := len(p.crossCard(3, 40))
-	rows := height + 1 + height + 2 // ↑, stem, the side row, facts
+	rows := height + 1 + height + 3 // ↑, stem, the side row, facts, effort
 	if p.slots[2] >= 0 {
 		rows += 1 + height
 	}
@@ -352,7 +402,8 @@ func (p *picker) modelCrossRows() int {
 }
 
 // compactModels lists the cross's models one per row in screen order, the
-// selection marked > and carrying "enter"; the engine's facts head the list.
+// selection marked > and carrying "enter"; the engine's facts head the list
+// and the selected model's effort strip follows it.
 func (p *picker) compactModels(width, avail int) []string {
 	e := p.current()
 	c := p.cursors[p.focus]
@@ -404,7 +455,7 @@ func (p *picker) compactModels(width, avail int) []string {
 	}
 	showTitle, showHeader, showStatus, showBlank := true, true, status != "", true
 	count := func() int {
-		n := len(rows)
+		n := len(rows) + 1 // models and the effort strip
 		for _, on := range []bool{showTitle, showHeader, showStatus, showBlank} {
 			if on {
 				n++
@@ -412,7 +463,8 @@ func (p *picker) compactModels(width, avail int) []string {
 		}
 		return n
 	}
-	// The models are never dropped; the rest goes least useful first.
+	// The models and the effort strip are never dropped; the rest goes least
+	// useful first.
 	for count() > avail {
 		switch {
 		case showBlank:
@@ -438,22 +490,28 @@ func (p *picker) compactModels(width, avail int) []string {
 		lines = append(lines, status)
 	}
 	lines = append(lines, rows...)
+	lines = append(lines, p.crossEffortLine(width))
 	if showBlank {
 		lines = append(lines, "")
 	}
 	return lines
 }
 
-// crossNav is the navigation row of the model cross: the live arrows, then
-// the way to the full grid for effort and the models beyond the cross.
+// crossNav is the navigation row of the model cross: the live arrows, the
+// effort keys when the selected model has a choice, then the way to the full
+// grid for the models beyond the cross.
 func (p *picker) crossNav() string {
 	var keys []string
 	for _, slot := range p.crossOrder() {
 		keys = append(keys, p.slotKey(slot))
 	}
-	sep := " "
+	sep, effortKeys := " ", "- +"
 	if !p.richCards() {
-		sep = "/"
+		sep, effortKeys = "/", "-/+"
 	}
-	return strings.Join(keys, sep) + " model   tab effort and all models"
+	nav := strings.Join(keys, sep) + " model"
+	if len(p.current().Models[p.cursors[p.focus].model].Efforts) > 1 {
+		nav += "   " + effortKeys + " effort"
+	}
+	return nav + "   tab all models"
 }

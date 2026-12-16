@@ -55,12 +55,15 @@
  * 2026-12-16: every ceiling raised by 100–200 B for guidance M6 (card #7): one sentence under the
  * pointer table says the server refuses `agent_reboot`, `agent_conf_open` and a persistent
  * `schedule_create` until the Skill was read (skill-read-gate.ts, rule K-GATE). fleet/claude 30,370 B.
+ * 2026-12-16: `all-on` and `all-on-standard` raised by 500 B for the Plans paragraph on approved
+ * native plans (rules PL-NATIVE, PL-NATIVE-ONCE, operator decision): only large work becomes an
+ * orchestrator plan. Served only with the Plans module, so the other profiles are unchanged.
  */
 export const GUIDANCE_FLOOR_BYTES = 300;
 
 export const GUIDANCE_CEILINGS: Readonly<Record<string, Readonly<Record<string, number>>>> = {
   fleet: { codex: 30_500, claude: 30_400, grok: 30_000, kimi: 30_000 },
   'fleet-vip': { codex: 31_400, claude: 31_200, grok: 30_800, kimi: 30_700 },
-  'all-on': { codex: 32_300, claude: 32_100, grok: 31_700, kimi: 31_600 },
-  'all-on-standard': { codex: 33_200, claude: 33_000, grok: 32_600, kimi: 32_500 },
+  'all-on': { codex: 32_800, claude: 32_600, grok: 32_200, kimi: 32_100 },
+  'all-on-standard': { codex: 33_700, claude: 33_500, grok: 33_100, kimi: 33_000 },
 };

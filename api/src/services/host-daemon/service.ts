@@ -10,7 +10,8 @@ import { daemonHealth, daemonExpired, type DaemonRuntime, type DaemonSettings } 
 import { ENGINE_HOST_FIELDS, type Engine } from '../../util/engine.js';
 
 import { daemonAccess } from './access.js';
-import { type DaemonPermissionMode } from './permission-mode.js';
+import { planApprovedPrompt, type DaemonPermissionMode } from './permission-mode.js';
+import { plansEnabled } from '../plans/module.js';
 export interface PortalDaemonInput {
   /** The companion device that follows the conversation; absent when the console sends it. */
   deviceId?: string;
@@ -150,6 +151,10 @@ export class HostDaemonService {
    */
   async setPermissionMode(id: string, mode: DaemonPermissionMode, owner?: string, actor = owner ?? 'operator') {
     return this.owned.setPermissionMode(id,mode,owner,actor);
+  }
+  /** The turn that resumes a session after the operator approved its plan. */
+  approvedPlanPrompt(): string {
+    return planApprovedPrompt(plansEnabled(this.owned.owner.state.snapshot()));
   }
   /** Mark or unmark a standing agent (operator only); see ./standing.ts. */
   async setStanding(id: string, standing: boolean, actor: string) {

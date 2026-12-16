@@ -25,7 +25,7 @@ func RunCommand(args []string, stdin io.Reader, stdout, stderr io.Writer, versio
 		return 2
 	}
 	switch args[0] {
-	case "self", "translate", "mcp", "poll", "message", "status", "doctor", "activity-event", "watchdog-event", "native-session", "service":
+	case "self", "translate", "mcp", "poll", "message", "status", "doctor", "activity-event", "plan-approved", "watchdog-event", "native-session", "service":
 		if clihelp.Requested(args[1:]) {
 			printHelp(stdout)
 			return 0
@@ -59,6 +59,10 @@ func RunCommand(args []string, stdin io.Reader, stdout, stderr io.Writer, versio
 		// Telemetry is best effort. Only a confirmed transcript conflict
 		// produces a native hook decision.
 		_ = reportActivityHook(args[1:], stdin, stdout)
+	case "plan-approved":
+		// Claude's PostToolUse on ExitPlanMode. Best effort: a missing
+		// sentence must never disturb the approved turn.
+		_ = reportPlanApproved(stdin, stdout)
 	case "account-gate":
 		// Holds the hook while the scope's account is switched; it reports
 		// nothing and never fails (internal/accountgate).

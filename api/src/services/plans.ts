@@ -54,7 +54,7 @@ import { checkCommand, complaintCommand, journalCommand, reviewStep, stepCommand
 import { decisionCommand } from './plans/decisions.js';
 import { ledgerCommand } from './plans/ledger.js';
 import { completePlan } from './plans/completion.js';
-import { addressBrief, briefDigest, sessionBriefFields } from './plans/reinject.js';
+import { addressBrief, briefDigest, planApprovalNote, sessionBriefFields } from './plans/reinject.js';
 import { noticeStepMoved, type PlanNotifier } from './plans/notices.js';
 import { sendBatchPrompt, type PlanPortalSender } from './plans/portal.js';
 import { planBoardActor } from './plans/questions.js';
@@ -584,6 +584,11 @@ export class PlansService {
    */
   sessionBrief(sessionId: string, options: { text?: boolean } = {}) {
     return sessionBriefFields(this.snapshot(), sessionId, options);
+  }
+
+  /** The plan-approval sentence for this address (`planApprovalNote`); null while the module is off. */
+  approvalNote(addressId: string): string | null {
+    return planApprovalNote(this.snapshot(), addressId);
   }
 
   /** Exposed for tests and the console: the digest of a brief as L2 compares it. */

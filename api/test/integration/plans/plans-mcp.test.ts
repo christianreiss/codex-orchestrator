@@ -230,6 +230,10 @@ describe.skipIf(!config)('plan tools over /mcp with native principals (MySQL)', 
       expect(self.statusCode, self.payload).toBe(200);
       expect(self.json().plan).toMatchObject({ slug, role: 'coordinator', current_step: 'P1', others: expect.any(Number) });
       expect(self.json().plan.brief).toBe(next.brief);
+      const note = await app.inject({ method: 'POST', url: `/host/agent-sessions/${client.session}/agent-messaging/plan-approval-note`, headers: { 'x-agent-bridge-token': client.token }, payload: {} });
+      expect(note.statusCode, note.payload).toBe(200);
+      expect(note.json().note).toContain(`you already hold a role in plan ${slug}`);
+      expect(self.json().plan_approval_note).toBeUndefined();
       shapes.push(JSON.stringify(Object.keys(created).sort()) + JSON.stringify(Object.keys(read.step).sort()) + next.brief.replaceAll(client.engine, 'ENGINE').replace(/\d{2}:\d{2}/g, 'HH:MM'));
     }
     expect(new Set(shapes).size).toBe(1);

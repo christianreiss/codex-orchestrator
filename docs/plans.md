@@ -261,6 +261,25 @@ Per engine, after context loss (details in [engine-parity.md](engine-parity.md))
 `planReinjection()` derives this class per engine for the console. Everything
 here disappears while the module is off.
 
+## Approved native plans
+
+Agents keep planning in their CLI's native plan mode. Once the requester
+approves such a plan, it becomes an orchestrator plan **only for large work**:
+likely to outlast one context window (compaction) or shared between several
+agents, or when the requester asks for it. A small change gets none (operator
+decision 2026-12-16). The agent judges, and re-checks when the scope grows.
+
+Three places say so, all only while `plans_enabled` is on:
+
+- the managed `## Plans` guidance, on every engine (rules `PL-NATIVE`,
+  `PL-NATIVE-ONCE`);
+- attended Claude sessions: the `PostToolUse` hook on `ExitPlanMode`
+  (`docs/interface-clx.md` → *Approved native plans*);
+- daemon sessions approved from the console or Companion: the resumed turn
+  (`planApprovedPrompt`, `api/src/services/host-daemon/permission-mode.ts`).
+
+The server creates nothing by itself; `plan_create` stays the agent's call.
+
 ## Auto-ledger
 
 Server-visible resources are recorded in the plan ledger inside the command

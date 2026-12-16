@@ -31,6 +31,7 @@ function deps(role = 'owner', overrides: Partial<CompanionToolsDeps> = {}) {
       stop: vi.fn(async (id: string) => ({ id, status: 'closed' })),
       setPermissionMode: vi.fn(async (id: string, mode: 'plan' | 'default') => ({ session_id: id, permission_mode: mode, changed: true })),
       turn: vi.fn(async (id: string) => ({ operation_id: 'op-1', session_id: id })),
+      approvedPlanPrompt: vi.fn(() => PLAN_APPROVED_PROMPT),
     },
     ownSession: vi.fn(async (id: string) => (id === sessionId ? { id, status: 'waiting' } : null)),
     workflowRuns: vi.fn(async () => ({

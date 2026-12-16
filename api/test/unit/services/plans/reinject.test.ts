@@ -16,6 +16,7 @@ import {
   addressBrief,
   bodiesWithPlanBrief,
   briefDigest,
+  planApprovalNote,
   planReinjection,
   sessionBriefFields,
   withPlanBrief,
@@ -171,6 +172,19 @@ describe('L1 and L2 against the owner state', () => {
     await fx.setPlans(false);
     expect(sessionBriefFields(fx.f.state.snapshot(), coordinator!.id)).toEqual({});
     expect(sessionBriefFields(fx.f.state.snapshot(), randomUUID())).toEqual({});
+  });
+
+  it('tells an approval about large work only while the module is on, and points a role holder at its plan', async () => {
+    const fx = fixture();
+    const [coordinator, other] = fx.f.agents;
+    const { slug } = await createPlan(fx);
+    const snapshot = fx.f.state.snapshot();
+    expect(planApprovalNote(snapshot, other!.addressId)).toMatch(/^Plans are on\. If the approved work is large .*A small change gets no plan\.$/);
+    expect(planApprovalNote(snapshot, coordinator!.addressId)).toContain(`you already hold a role in plan ${slug}`);
+    expect(fx.plans.approvalNote(other!.addressId)).toBe(planApprovalNote(snapshot, other!.addressId));
+    await fx.setPlans(false);
+    expect(planApprovalNote(fx.f.state.snapshot(), coordinator!.addressId)).toBeNull();
+    expect(fx.plans.approvalNote(other!.addressId)).toBeNull();
   });
 
   it('keeps agent_self.plan and the self digest on the same text', async () => {

@@ -54,3 +54,18 @@ func (b *Broker) nativePlanBrief() (digest, brief string) {
 	digest, brief, _ = planBriefFrom(raw)
 	return digest, brief
 }
+
+// planApprovalNote reads the server's sentence about recording an approved
+// native plan as an orchestrator plan (card #2). "" when the Plans module is
+// off, the server predates the route, or anything fails: the hook never waits.
+func (b *Broker) planApprovalNote() string {
+	ctx, cancel := context.WithTimeout(b.ctx, planNativeBudget)
+	defer cancel()
+	var out struct {
+		Note string `json:"note"`
+	}
+	if err := b.session.bridgeJSON(ctx, http.MethodPost, "/host/agent-sessions/"+url.PathEscape(b.session.ID)+"/agent-messaging/plan-approval-note", map[string]any{}, &out); err != nil {
+		return ""
+	}
+	return out.Note
+}
