@@ -21,14 +21,14 @@ A profile with a ceiling must stay at or below it and above the floor 300 B unde
 | `fleet-vip` | yes | claude | 31,133 | ~8,648 | 31,200 | 67 |
 | `fleet-vip` | yes | grok | 30,740 | ~8,539 | 30,800 | 60 |
 | `fleet-vip` | yes | kimi | 30,663 | ~8,518 | 30,700 | 37 |
-| `all-on` | no | codex | 32,274 | ~8,965 | 32,300 | 26 |
-| `all-on` | no | claude | 32,046 | ~8,902 | 32,100 | 54 |
-| `all-on` | no | grok | 31,653 | ~8,793 | 31,700 | 47 |
-| `all-on` | no | kimi | 31,576 | ~8,771 | 31,600 | 24 |
-| `all-on-standard` | no | codex | 33,147 | ~9,208 | 33,200 | 53 |
-| `all-on-standard` | no | claude | 32,919 | ~9,144 | 33,000 | 81 |
-| `all-on-standard` | no | grok | 32,526 | ~9,035 | 32,600 | 74 |
-| `all-on-standard` | no | kimi | 32,449 | ~9,014 | 32,500 | 51 |
+| `all-on` | no | codex | 32,686 | ~9,079 | 32,800 | 114 |
+| `all-on` | no | claude | 32,458 | ~9,016 | 32,600 | 142 |
+| `all-on` | no | grok | 32,065 | ~8,907 | 32,200 | 135 |
+| `all-on` | no | kimi | 31,988 | ~8,886 | 32,100 | 112 |
+| `all-on-standard` | no | codex | 33,559 | ~9,322 | 33,700 | 141 |
+| `all-on-standard` | no | claude | 33,331 | ~9,259 | 33,500 | 169 |
+| `all-on-standard` | no | grok | 32,938 | ~9,149 | 33,100 | 162 |
+| `all-on-standard` | no | kimi | 32,861 | ~9,128 | 33,000 | 139 |
 | `messaging-off` | no | codex | 22,751 | ~6,320 |  |  |
 | `messaging-off` | no | claude | 22,646 | ~6,291 |  |  |
 | `messaging-off` | no | grok | 22,253 | ~6,181 |  |  |

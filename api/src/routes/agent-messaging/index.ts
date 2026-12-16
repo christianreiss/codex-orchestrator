@@ -287,6 +287,15 @@ export async function registerAgentMessagingRoutes(
     // before re-injecting the same text (L2, card #2 §5.2).
     return { ...self, plan: await plans.selfPlan(String(self.uuid)), ...plans.sessionBrief(id, { text: false }) };
   });
+  // Read by `cxx agent plan-approved` (Claude PostToolUse on ExitPlanMode). Its
+  // own route, not a `self` field: agent_self shows that response to the agent.
+  app.post('/host/agent-sessions/:id/agent-messaging/plan-approval-note', async req => {
+    const id = stringParam(req.params, 'id');
+    const token = requireToken(req, BRIDGE_TOKEN_HEADER, 'agent_bridge_token_required');
+    z.object({}).strict().parse(req.body ?? {});
+    const self = await messaging.self(id, token);
+    return { note: plans.approvalNote(String(self.uuid)) };
+  });
   app.post('/host/agent-sessions/:id/agent-messaging/translate', async req => {
     const id = stringParam(req.params, 'id');
     const token = requireToken(req, BRIDGE_TOKEN_HEADER, 'agent_bridge_token_required');

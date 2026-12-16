@@ -478,7 +478,8 @@ func TestClaudePluginHooksCombineActivityAndFailureLifecycle(t *testing.T) {
 			}
 			var parsed struct {
 				Hooks map[string][]struct {
-					Hooks []struct {
+					Matcher string
+					Hooks   []struct {
 						Type, Command string
 						Timeout       int
 					}
@@ -504,6 +505,7 @@ func TestClaudePluginHooksCombineActivityAndFailureLifecycle(t *testing.T) {
 					}
 					expected[event] = append(expected[event], cmd)
 				}
+				expected["PostToolUse"] = append(expected["PostToolUse"], "plan-approved")
 			}
 			if len(parsed.Hooks) != len(expected) {
 				t.Fatalf("unexpected hook events: %s", raw)
@@ -518,6 +520,9 @@ func TestClaudePluginHooksCombineActivityAndFailureLifecycle(t *testing.T) {
 						t.Fatalf("%s has invalid hook entries: %s", event, raw)
 					}
 					hook := entries[i].Hooks[0]
+					if (command == "plan-approved") != (entries[i].Matcher == "ExitPlanMode") {
+						t.Fatalf("%s matcher %q on %s", event, entries[i].Matcher, command)
+					}
 					if hook.Type != "command" || !strings.HasSuffix(hook.Command, " agent "+command) || hook.Timeout <= 0 {
 						t.Fatalf("%s lost %s: %s", event, command, raw)
 					}

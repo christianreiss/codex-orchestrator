@@ -1,4 +1,5 @@
 import { ApiError, ConflictError } from '../../http/errors.js';
+import { LARGE_WORK } from '../plans/contract.js';
 
 /**
  * Per-session native permission mode for host daemon sessions (migration 0118).
@@ -64,6 +65,17 @@ export const PLAN_MODE_ADDENDUM =
 /** Sent as the resumed turn after the operator approves the plan. */
 export const PLAN_APPROVED_PROMPT =
   'The operator approved your plan. This session now runs with normal permissions. Execute the approved plan now, then report the result through cxx portal say or cxx portal ask with --summary.';
+
+/**
+ * The resumed turn after approval; with the Plans module on it also says when
+ * the approved plan becomes an orchestrator plan. A headless session gets no
+ * ExitPlanMode hook, so this text is where it is told.
+ */
+export function planApprovedPrompt(plansOn: boolean): string {
+  return plansOn
+    ? `${PLAN_APPROVED_PROMPT} Plans are on: if this work is ${LARGE_WORK} or the operator asked for a plan, first record the approved plan with plan_create (unless you already hold a role in a plan for this task) and work it there. A small change gets no plan.`
+    : PLAN_APPROVED_PROMPT;
+}
 
 export function planModePrompt(prompt: string, mode: string | null | undefined): string {
   return mode === 'plan' ? `${prompt}\n\n${PLAN_MODE_ADDENDUM}` : prompt;

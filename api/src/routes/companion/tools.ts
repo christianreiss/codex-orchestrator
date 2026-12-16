@@ -6,7 +6,6 @@ import { feedbackSubmitSchema, type FeedbackActor } from '../../services/feedbac
 import { ApiError, NotFoundError } from '../../http/errors.js';
 import {
   DAEMON_PERMISSION_MODES,
-  PLAN_APPROVED_PROMPT,
   type DaemonPermissionMode,
 } from '../../services/host-daemon/permission-mode.js';
 import type { PortalDaemonInput } from '../../services/host-daemon/service.js';
@@ -36,6 +35,7 @@ export interface CompanionToolsDeps {
       owner: string,
       portalInput: PortalDaemonInput,
     ): Promise<{ operation_id: string; session_id: string }>;
+    approvedPlanPrompt(): string;
   };
   /** The daemon session if it belongs to this operator; null when unknown. */
   ownSession(id: string, userId: number): Promise<{ id: string; status: string } | null>;
@@ -206,7 +206,7 @@ export function registerCompanionTools(app: FastifyInstance, deps: CompanionTool
       const metadata: ChatMetadata | undefined = body.prompt_id ? { choice_value: 'approve' } : undefined;
       operation = await deps.daemon.turn(
         id,
-        PLAN_APPROVED_PROMPT + (body.prompt_id ? '\n\nThis answers your open Portal question with Approve.' : ''),
+        deps.daemon.approvedPlanPrompt() + (body.prompt_id ? '\n\nThis answers your open Portal question with Approve.' : ''),
         body.client_message_id,
         owner,
         {

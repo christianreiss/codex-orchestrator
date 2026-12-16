@@ -129,6 +129,23 @@ role stdout stays empty. A plan change rides the next `UserPromptSubmit`
 result; a `Stop` hook records it but never blocks for it. The live account switch
 publishes no local brief: the session keeps its context and `ACCOUNT/1` carries it.
 
+## Approved native plans
+
+Attended Claude launches (the receiver plugin) register `PostToolUse` with matcher
+`ExitPlanMode`: `cxx agent plan-approved`. It asks the broker
+(`receiver/plan-approval`), which reads
+`agent-messaging/plan-approval-note` within 1.5 s, and prints the returned
+sentence as `hookSpecificOutput.additionalContext`. Nothing is printed for a
+subagent, a null note (Plans off), an older server or any failure; the hook never
+blocks. The sentence is conditional: an orchestrator plan only for work likely to
+outlast one context window or shared between several agents, or when the
+requester asks. Headless and daemon launches get no hook (the daemon's approval
+turn carries the rule). Measured: `PostToolUse` runs after a normal approval and
+its `additionalContext` reaches the model (Claude Code 2.1.273 and 2.1.348); a
+rejected plan runs no `PostToolUse` (2.1.348). The approval option that clears the
+context (listed only with `showClearContextOnPlanAccept`) runs none either
+(2.1.348), and the managed `## Plans` guidance then carries the rule alone.
+
 ## Smart queue delivery v1
 
 Native receivers negotiate an opt-in catch-up digest and a coordination lane
