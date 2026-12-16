@@ -144,18 +144,16 @@ test("Credential check on the Overview says only whether the check runs; engine 
     grok: { state: "fail", last_fail: iso(12 * 60_000), last_error: "Grok credential failed its check" },
     kimi: { state: "idle" },
   }));
-  await expect(page.getByRole("heading", { name: "Credential check", level: 2 })).toBeVisible();
-  const section = page.locator("section#runner");
-  await expect(section.getByTestId("runner-state")).toContainText("Ready");
-  await expect(section.getByRole("link", { name: "Accounts" })).toHaveAttribute("href", "/admin/accounts");
+  // The credential check is one Fleet figure (2026-12-16): its word links to Accounts, where each engine's result is.
+  const section = page.getByTestId("health-runner");
+  await expect(section.getByTestId("state-word")).toHaveText("Ready");
+  await expect(section.getByTestId("state-word")).toHaveAttribute("href", "/admin/accounts");
   // No engine lines, no verdicts and no failure text here: an engine's failed check is its account's sign-in problem.
   await expect(page.getByRole("list", { name: "Credential check by engine" })).toHaveCount(0);
   await expect(section).not.toContainText("Grok credential failed its check");
   await expect(section).not.toContainText("Not checked yet");
-  // The strip says the same word, never a figure such as "0 of 4" (the root of C-1).
-  const cell = page.getByTestId("health-runner");
-  await expect(cell.getByTestId("state-word")).toHaveText("Ready");
-  await expect(cell.getByTestId("figure")).toHaveCount(0);
+  // A word, never a figure such as "0 of 4" (the root of C-1).
+  await expect(section.getByTestId("figure")).toHaveCount(0);
   // A ready runner is nothing to do; an engine's failure is not a Needs-you row of its own.
   await expect(page.locator("section").filter({ has: page.getByRole("heading", { name: "Needs you", level: 2 }) })).not.toContainText("credential check");
 });
@@ -167,7 +165,7 @@ test("Overview: an account's sign-in problem is not called a login verification 
   await expect(page.getByRole("list", { name: "Needs you" })).toContainText("1 account sign-in needs attention");
   await expect(page.getByTestId("verdict")).not.toContainText(/login/i);
   await expect(page.getByTestId("engine-logins").first()).toContainText("1 sign-in needs attention");
-  await expect(page.getByRole("columnheader", { name: "Sign-in" })).toBeVisible();
+  await expect(page.getByTestId("engine-quota").first()).not.toContainText(/verification/i);
 });
 
 test("Overview: a 403 reads No access once per cell, with no Retry and no link to a page that is closed", async ({ page }) => {

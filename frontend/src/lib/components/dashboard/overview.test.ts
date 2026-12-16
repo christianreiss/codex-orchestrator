@@ -144,6 +144,29 @@ describe("fleet tier", () => {
     assert.deepEqual(counts, { live: 2, working: 1 });
   });
 
+  it("splits hosts into online, offline and not installed for the status bar", () => {
+    const hosts = overview.hostBreakdown(["online", "offline", "online", "not-installed", "offline", "offline"]);
+    assert.equal(hosts.total, 6);
+    assert.equal(hosts.online, 2);
+    assert.deepEqual(hosts.segments.map((s) => [s.id, s.count]), [["online", 2], ["offline", 3], ["not-installed", 1]]);
+    assert.deepEqual(overview.hostBreakdown([]).segments.map((s) => s.count), [0, 0, 0]);
+  });
+
+  it("splits live agents into working, waiting for you and idle; the parts add up to live", () => {
+    const row = (liveness: string, extra: Partial<AgentSessionRow> = {}) => ({ id: liveness, liveness, read_only: false, ...extra }) as AgentSessionRow;
+    const agents = overview.agentBreakdown([
+      row("live", { presence: "working" } as Partial<AgentSessionRow>),
+      row("live", { needs_operator: { kind: "approval" } } as Partial<AgentSessionRow>),
+      row("live"),
+      row("sleeping", { needs_operator: { kind: "approval" } } as Partial<AgentSessionRow>),
+      row("ended"),
+    ], NOW);
+    assert.equal(agents.live, 3);
+    assert.equal(agents.working, 1);
+    assert.deepEqual(agents.segments.map((s) => [s.id, s.count]), [["working", 1], ["needs-you", 1], ["idle", 1]]);
+    assert.equal(agents.segments.reduce((sum, s) => sum + s.count, 0), agents.live);
+  });
+
   it("says only whether the credential check service runs (D-9)", () => {
     const runner = { configured: true, ready: true, url: null, detail: "", engines: { codex: { state: "fail", last_check: at(-1) } } };
     assert.equal(runnerHealth(runner), "ready", "an engine's failed check is Accounts' business, not the runner's health");

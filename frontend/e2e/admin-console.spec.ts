@@ -24,6 +24,10 @@ test.beforeEach(async ({ page }) => {
   await installFixtures(page);
 });
 
+/** One engine's figure under Engine installs ("Codex installed"). */
+const installOf = (page: import("@playwright/test").Page, label: string) =>
+  page.getByTestId("engine-installs").getByTestId("engine-install").filter({ hasText: `${label} installed` });
+
 test("working secrets are shared across engines without a scope selector", async ({ page }) => {
   let saved: Record<string, unknown> | undefined;
   const secret = { id: 1, slug: "fixture-token", name: "Fixture token", description: "Test service",
@@ -508,7 +512,7 @@ test("Overview counts hosts and stored accounts", async ({ page }) => {
   const accounts = page.getByTestId("health-accounts");
   await expect(accounts.getByTestId("figure")).toHaveAttribute("href", "/admin/accounts");
   await expect(accounts.getByTestId("figure")).toHaveText("2 of 3");
-  await expect(accounts).toContainText("accounts usable");
+  await expect(accounts).toContainText("Accounts usable");
 });
 
 test.describe("Overview on a phone (coarse pointer)", () => {
@@ -532,7 +536,7 @@ test.describe("Overview on a phone (coarse pointer)", () => {
   test("Quota by engine keeps the window words whole: side by side at 390 px, stacked at 320 px and 200 % text (C-9)", async ({ page }) => {
     await installFixtures(page, (path) => (path === "/admin/accounts" ? { accounts: oneAccountPerEngine(["codex"]) } : undefined));
     await page.goto("/admin/dashboard");
-    const row = page.getByRole("table", { name: "Quota by engine" }).locator("tr[data-engine]")
+    const row = page.getByRole("list", { name: "Quota by engine" }).locator("[data-testid=engine-quota][data-engine]")
       .filter({ has: page.getByTestId("engine-short").getByRole("meter") }).filter({ has: page.getByTestId("engine-long").getByRole("meter") }).first();
     const cells = async () => Promise.all(["engine-short", "engine-long"].map((id) => row.getByTestId(id).evaluate((el) => {
       const r = el.getBoundingClientRect();
@@ -544,7 +548,8 @@ test.describe("Overview on a phone (coarse pointer)", () => {
     await page.setViewportSize({ width: 320, height: 844 });
     await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
     await expect.poll(async () => { [short, long] = await cells(); return long!.top >= short!.bottom - 1; }).toBe(true);
-    for (const word of await row.locator("td span.xl\\:hidden").all()) {
+    // Each figure's label stays on one line.
+    for (const word of await row.locator("dt").all()) {
       const lines = await word.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));
       expect(lines).toBe(1);
     }
@@ -582,16 +587,17 @@ test.describe("Overview on a phone (coarse pointer)", () => {
     expect((await page.locator("a.skip-link").boundingBox())!.height).toBeGreaterThanOrEqual(44);
   });
 
-  test("Quota by engine stacks its cells without overlap (a coarse pointer's 48 px cell height does not apply to a stacked cell)", async ({ page }) => {
+  test("Quota by engine wraps its figures without overlap under a coarse pointer", async ({ page }) => {
+    await installFixtures(page, (path) => (path === "/admin/accounts" ? { accounts: oneAccountPerEngine() } : undefined));
     await page.goto("/admin/dashboard");
-    const rows = page.getByRole("table", { name: "Quota by engine" }).locator("tr[data-engine]");
-    await expect(rows.first()).toBeVisible();
+    const rows = page.getByRole("list", { name: "Quota by engine" }).locator("[data-testid=engine-quota][data-engine]");
+    await expect(rows.first().locator("dl > div").first()).toBeVisible();
     for (const row of await rows.all()) {
-      const boxes = await row.locator(":scope > td").evaluateAll((cells) => cells.filter((cell) => cell.getBoundingClientRect().height > 0).map((cell) => {
+      const boxes = await row.locator("dl > div").evaluateAll((cells) => cells.filter((cell) => cell.getBoundingClientRect().height > 0).map((cell) => {
         const r = cell.getBoundingClientRect();
         return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, content: cell.scrollHeight - cell.clientHeight };
       }));
-      // No cell's content spills out of it, and no two cells share any area.
+      // No figure's content spills out of it, and no two figures share any area.
       for (const box of boxes) expect(box.content).toBeLessThanOrEqual(1);
       for (const [i, a] of boxes.entries()) for (const b of boxes.slice(i + 1)) {
         const overlap = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1 && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1;
@@ -686,11 +692,11 @@ test("Overview says calmly when nothing needs you", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Needs you", level: 2 })).toBeVisible();
   await expect(page.getByText("Nothing needs you right now.", { exact: true })).toBeVisible();
   await expect(page.getByRole("list", { name: "Needs you" })).toHaveCount(0);
-  // The verdict sentence leaves the calm lead out (2026-12-16) and opens with its first fact; then the shared order: Needs you, quota, activity. No tabs.
+  // The verdict sentence leaves the calm lead out, and hosts and agents are the Fleet figures' (both 2026-12-16):
+  // with nothing to say about quota either there is no sentence at all. Then the shared order: Needs you, quota, activity. No tabs.
   await expect(page.getByTestId("verdict-lead")).toHaveCount(0);
-  await expect(page.getByTestId("verdict")).toHaveAttribute("data-tone", "ok");
-  await expect(page.getByTestId("verdict")).not.toContainText("Nothing needs you");
-  await expect(page.getByTestId("verdict")).toHaveText(/^[A-Z0-9]/);
+  await expect(page.getByTestId("verdict")).toHaveCount(0);
+  await expect(page.getByTestId("health-hosts").getByTestId("figure")).toBeVisible();
   const needsYou = await page.getByRole("heading", { name: "Needs you", level: 2 }).boundingBox();
   const quota = await page.getByRole("heading", { name: "Quota by engine", level: 2 }).boundingBox();
   const fleet = await page.getByTestId("fleet-health").boundingBox();
@@ -771,7 +777,7 @@ test("Overview lists what needs you, counted like the owning pages and linked to
   await expect(list.locator("svg.lucide-triangle-alert")).toHaveCount(0);
   // Near quota stays where quota is read: Grok's row says so in words. Its one account at 95 % lasts
   // until the reset, so the words are muted and the bars keep the calm colour (quota_colour, P1-1).
-  const grokQuota = page.getByRole("table", { name: "Quota by engine" }).locator('tr[data-engine="grok"]');
+  const grokQuota = page.getByRole("list", { name: "Quota by engine" }).locator('[data-testid=engine-quota][data-engine="grok"]');
   await expect(grokQuota).toContainText("Near quota");
   await expect(grokQuota.getByTestId("engine-quota-words")).toHaveAttribute("data-warns", "false");
   await expect(grokQuota.getByTestId("engine-quota-words")).toHaveClass(/text-muted-foreground/);
@@ -779,9 +785,9 @@ test("Overview lists what needs you, counted like the owning pages and linked to
   await expect(grokQuota.locator(".bg-destructive, .bg-warning")).toHaveCount(0);
   await expect(grokQuota.locator(".bg-primary").first()).toBeVisible();
   // An engine with no account has no pace to judge: Kimi says "No account" and no pace verdict (P2-7).
-  const kimiQuota = page.getByRole("table", { name: "Quota by engine" }).locator('tr[data-engine="kimi"]');
+  const kimiQuota = page.getByRole("list", { name: "Quota by engine" }).locator('[data-testid=engine-quota][data-engine="kimi"]');
   await expect(kimiQuota.getByTestId("engine-accounts")).toHaveText("No account");
-  await expect(kimiQuota.getByTestId("engine-pace")).not.toContainText(/Room to spare|On course|Too hot|expire unused/);
+  await expect(kimiQuota.getByTestId("engine-pace")).toHaveCount(0);
   // The verdict does not raise it either: no quota part takes the warning tone.
   for (const part of await page.getByTestId("verdict").getByTestId("verdict-part").all()) {
     if (/Grok/.test(await part.innerText())) await expect(part).toHaveAttribute("data-tone", "muted");
@@ -799,7 +805,7 @@ test("Overview lists what needs you, counted like the owning pages and linked to
   // The verdict sentence counts what the list counts; the quota table judges Claude as one pool.
   // One per row: the request, the agent, the sign-in and the banked reset (an engine's failed check is the sign-in, D-9).
   await expect(page.getByTestId("verdict-lead")).toHaveText("4 things need you");
-  const claude = page.getByRole("table", { name: "Quota by engine" }).locator('tr[data-engine="claude"]');
+  const claude = page.getByRole("list", { name: "Quota by engine" }).locator('[data-testid=engine-quota][data-engine="claude"]');
   await expect(claude.getByTestId("engine-accounts")).toHaveText("2 accounts · 1 session");
   await expect(claude.getByTestId("engine-logins")).toContainText("2 of 2 OK");
   // The pool is drawn as one meter per window, the mean of its accounts, with its coverage.
@@ -817,7 +823,7 @@ test("Overview lists what needs you, counted like the owning pages and linked to
   await expect(claude.getByTestId("engine-pace")).toContainText("52 points expire unused");
   await expect(claude.getByTestId("engine-pace").getByRole("link")).toHaveAttribute("href", "/admin/accounts?engine=claude#pace-claude");
   // The broken Codex login is the row's one badge.
-  const codex = page.getByRole("table", { name: "Quota by engine" }).locator('tr[data-engine="codex"]');
+  const codex = page.getByRole("list", { name: "Quota by engine" }).locator('[data-testid=engine-quota][data-engine="codex"]');
   await expect(codex.getByTestId("engine-logins")).toContainText("1 sign-in needs attention");
   await expect(page.getByRole("list", { name: "Needs you" })).toContainText("1 account sign-in needs attention");
   await expect(page.getByText("Nothing needs you right now.")).toHaveCount(0);
@@ -932,7 +938,7 @@ test("Overview shows each engine's quota pace, links to Accounts, counts Too hot
     : path === "/admin/accounts" ? { accounts: oneAccountPerEngine() } : undefined);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  const pace = (engine: string) => page.getByRole("table", { name: "Quota by engine" }).locator(`tr[data-engine="${engine}"]`).getByTestId("engine-pace");
+  const pace = (engine: string) => page.getByRole("list", { name: "Quota by engine" }).locator(`[data-testid=engine-quota][data-engine="${engine}"]`).getByTestId("engine-pace");
   for (const [width, scheme] of [[1440, "light"], [1440, "dark"], [390, "light"], [390, "dark"], [320, "light"]] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     await page.setViewportSize({ width, height: 1000 });
@@ -982,7 +988,7 @@ test("Overview: a near-quota engine on course explains it once; a stale pace is 
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto("/admin/dashboard");
   const section = page.locator("section#usage");
-  const row = section.locator('tr[data-engine="claude"]');
+  const row = section.locator('[data-testid=engine-quota][data-engine="claude"]');
   await expect(row.getByTestId("engine-pace")).toContainText("On course", { timeout: 15_000 });
   // The fact by the bars ("Near quota") and one explanation under the pace, never a third line (C-4).
   await expect(row.getByTestId("engine-quota-words")).toHaveText("Near quota");
@@ -1033,10 +1039,10 @@ test("Overview quota pace says it could not load and recovers on Retry", async (
   const section = page.locator("section#usage");
   await expect(section.getByRole("alert")).toContainText("Could not load quota pace: Pace cache unavailable", { timeout: 10_000 });
   // Usage stays: a pace failure never blanks the bars.
-  await expect(section.getByRole("table", { name: "Quota by engine" })).toBeVisible();
+  await expect(section.getByRole("list", { name: "Quota by engine" })).toBeVisible();
   fail = false;
   await section.getByRole("button", { name: "Retry" }).click();
-  await expect(section.locator('tr[data-engine="claude"]').getByTestId("engine-pace")).toContainText("Room to spare");
+  await expect(section.locator('[data-testid=engine-quota][data-engine="claude"]').getByTestId("engine-pace")).toContainText("Room to spare");
   await expect(section.getByRole("alert")).toHaveCount(0);
 });
 
@@ -1098,8 +1104,8 @@ test("Overview names a signal it could not read instead of calling the fleet cal
   // The failed read carries the warning glyph of its tone (C-8).
   await expect(page.getByTestId("needs-you-failed").locator("svg[data-glyph]")).toHaveAttribute("data-glyph", "warning");
   await expect(page.getByText("Nothing needs you right now.")).toHaveCount(0);
-  // The verdict names it too; the fleet strip shows "—" (never 0) and leaves the failure to the
-  // Credential check section, which names it with its own Retry: one line per region, not two.
+  // The verdict names it too; the credential check figure shows "—" (never 0) and names the failure
+  // under it with its own Retry: one line per region, not two.
   await expect(page.getByTestId("verdict-lead")).toHaveText("Could not check the credential runner");
   await expect(page.getByTestId("health-runner").getByTestId("figure")).toHaveText(/^—/);
   await expect(page.getByTestId("fleet-problem-runner")).toHaveCount(0);
@@ -1921,17 +1927,16 @@ test("control dashboard is accessible with both engines at desktop and mobile si
     await page.setViewportSize({ width, height: 1000 });
     await page.goto("/admin/dashboard");
     await expect(page.getByRole("heading", { name: "Overview", level: 1 })).toBeVisible({ timeout: 15_000 });
-    // One page, no tabs, in the shared order: Needs you, Quota by engine, Fleet, then the credential check and engine installs.
+    // One page, no tabs, in the shared order: Needs you, Quota by engine, Fleet (with the credential check), then engine installs.
     await expect(page.getByRole("tab")).toHaveCount(0);
     expect(await page.evaluate(() => [...document.querySelectorAll("main section")].map((section) => section.querySelector(":scope > div > div > h2")?.textContent?.trim()).filter(Boolean)))
-      .toEqual(["Needs you", "Quota by engine", "Fleet", "Credential check", "Engine installs"]);
-    await expect(page.getByRole("table", { name: "Quota by engine" }).getByRole("meter")).toHaveCount(3);
-    const engines = page.getByRole("table", { name: "Engine installs and latest versions" });
-    await expect(engines.getByRole("row", { name: /Codex/ })).toContainText("9 of 12");
-    await expect(engines.getByRole("row", { name: /Claude/ })).toContainText("8 of 12");
-    await expect(engines.getByRole("row", { name: /Grok/ })).toContainText("No data");
+      .toEqual(["Needs you", "Quota by engine", "Fleet", "Engine installs"]);
+    await expect(page.getByRole("list", { name: "Quota by engine" }).getByRole("meter")).toHaveCount(3);
+    await expect(installOf(page, "Codex")).toContainText("9 of 12");
+    await expect(installOf(page, "Claude")).toContainText("8 of 12");
+    await expect(installOf(page, "Grok")).toContainText("No data");
     await expect(page.getByText("No CLI version reported by 1 host.", { exact: false })).toBeVisible();
-    // The fleet strip and the section say only whether the check runs; each engine's result is on Accounts (D-9).
+    // The Fleet figure says only whether the check runs; each engine's result is on Accounts (D-9).
     await expect(page.getByTestId("health-runner").getByTestId("state-word")).toHaveText("Ready");
     await expect(page.getByRole("list", { name: "Credential check by engine" })).toHaveCount(0);
     await expect(page.getByRole("link", { name: "Add host" })).toBeVisible();
@@ -1966,7 +1971,7 @@ test("Grok account usage shows real periods and follows live updates without inv
     }] };
     return controlFixture(path);
   });
-  const row = page.getByRole("table", { name: "Quota by engine" }).locator('tr[data-engine="grok"]');
+  const row = page.getByRole("list", { name: "Quota by engine" }).locator('[data-testid=engine-quota][data-engine="grok"]');
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 1000 });
     await page.goto("/admin/dashboard");
@@ -1994,7 +1999,7 @@ test("Grok account usage shows real periods and follows live updates without inv
   await expect(row.getByTestId("engine-stale")).toContainText("Last known, read");
   available = false;
   update();
-  await expect(row.getByTestId("engine-short")).toHaveText("No quota windows reported");
+  await expect(row.getByTestId("engine-short").getByTestId("figure-value")).toHaveText("No quota windows reported");
   await expect(row.getByRole("meter")).toHaveCount(0);
 });
 
@@ -2092,7 +2097,7 @@ test("host table engine chips show assignments and drop fleet-suspended engines 
   await expect(row.getByRole("img", { name: /^Claude:/ })).toHaveCount(0);
 });
 
-test("engine table reports independent counts, zeroes, and unavailable snapshots", async ({ page }) => {
+test("engine installs report independent counts, zeroes, and unavailable snapshots", async ({ page }) => {
   let hosts = 130;
   let available = true;
   let counts = { codex: 121, claude: 30, grok: 2 };
@@ -2106,11 +2111,11 @@ test("engine table reports independent counts, zeroes, and unavailable snapshots
     } : null,
   } : controlFixture(path));
   const coverage = page.locator("section#engines");
-  const rows = coverage.getByRole("row");
+  const [codex, claude, grok] = ["Codex", "Claude", "Grok"].map((label) => installOf(page, label));
   await page.goto("/admin/dashboard");
-  await expect(rows.nth(1)).toContainText("121 of 130 (93%)");
-  await expect(rows.nth(2)).toContainText("30 of 130 (23%)");
-  await expect(rows.nth(3)).toContainText("2 of 130 (2%)");
+  await expect(codex).toContainText("121 of 130 hosts (93%)");
+  await expect(claude).toContainText("30 of 130 hosts (23%)");
+  await expect(grok).toContainText("2 of 130 hosts (2%)");
   await expect(coverage).toContainText("No CLI version reported by 9 hosts.");
   await expect(coverage).toContainText("Hosts with several engines count towards each.");
   await expect(coverage.getByText("Codex + Claude", { exact: true })).toHaveCount(0);
@@ -2118,20 +2123,20 @@ test("engine table reports independent counts, zeroes, and unavailable snapshots
   counts = { codex: 130, claude: 0, grok: 0 };
   unreported = 0;
   await page.reload();
-  await expect(rows.nth(1)).toContainText("130 of 130 (100%)");
-  await expect(rows.nth(2)).toContainText("0 of 130 (0%)");
+  await expect(codex).toContainText("130 of 130 hosts (100%)");
+  await expect(claude).toContainText("0 of 130 hosts (0%)");
   await expect(coverage).toContainText("No CLI version reported by 0 hosts.");
 
   counts = { codex: 0, claude: 0, grok: 0 };
   unreported = 130;
   await page.reload();
-  await expect(rows.nth(1)).toContainText("0 of 130 (0%)");
+  await expect(codex).toContainText("0 of 130 hosts (0%)");
   await expect(coverage).toContainText("No CLI version reported by 130 hosts.");
 
   hosts = 0;
   await page.reload();
   await expect(coverage).toContainText("Register a host to start building your fleet.");
-  await expect(coverage.getByRole("table")).toHaveCount(0);
+  await expect(coverage.getByTestId("engine-install")).toHaveCount(0);
 
   available = false;
   await page.reload();
@@ -2151,16 +2156,16 @@ test("control overview distinguishes unavailable, stale, and recovered snapshots
   await expect(engines).toContainText("unavailable");
   failed = false;
   await engines.getByRole("alert").getByRole("button", { name: "Retry", exact: true }).click();
-  await expect(engines.getByRole("row", { name: /Codex/ })).toContainText("9 of 12 (75%)");
-  await expect(engines.getByRole("row", { name: /Claude/ })).toContainText("8 of 12 (67%)");
+  await expect(installOf(page, "Codex")).toContainText("9 of 12 hosts (75%)");
+  await expect(installOf(page, "Claude")).toContainText("8 of 12 hosts (67%)");
   failed = true;
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
   await expect(page.getByText("Overview could not refresh", { exact: false })).toBeVisible();
-  await expect(engines.getByRole("row", { name: /Codex/ })).toContainText("9 of 12 (75%)");
+  await expect(installOf(page, "Codex")).toContainText("9 of 12 hosts (75%)");
   failed = false;
   await engines.getByRole("alert").getByRole("button", { name: "Retry", exact: true }).click();
   await expect(page.getByText("Overview could not refresh", { exact: false })).toHaveCount(0);
-  await expect(engines.getByRole("row", { name: /Codex/ })).toContainText("9 of 12 (75%)");
+  await expect(installOf(page, "Codex")).toContainText("9 of 12 hosts (75%)");
 });
 
 test("control usage preserves missing windows and bounds over-limit meter semantics", async ({ page }) => {
@@ -2172,8 +2177,8 @@ test("control usage preserves missing windows and bounds over-limit meter semant
     return controlFixture(path);
   });
   await page.goto("/admin/dashboard");
-  const usage = page.getByRole("table", { name: "Quota by engine" });
-  await expect(usage.locator('tr[data-engine="codex"]').getByTestId("engine-short")).toHaveText("No quota windows reported");
+  const usage = page.getByRole("list", { name: "Quota by engine" });
+  await expect(usage.locator('[data-testid=engine-quota][data-engine="codex"]').getByTestId("engine-short").getByTestId("figure-value")).toHaveText("No quota windows reported");
   await expect(usage.getByRole("meter")).toHaveCount(1);
   await expect(usage.getByRole("meter")).toHaveAttribute("aria-valuenow", "100");
   await expect(usage.getByRole("meter")).toHaveAttribute("aria-valuetext", "108% used");
@@ -2201,8 +2206,9 @@ test("one Run credential check checks every switched-on engine in turn and goes 
     await route.fulfill({ json: engine === "claude" ? { status: "fail", engine, reason: "Claude credential rejected" } : { status: "ok", engine } });
   });
   await page.goto("/admin/dashboard");
-  const runner = page.locator("section#runner");
-  await expect(runner.getByTestId("runner-state")).toContainText("Ready");
+  // The run button sits beside the credential check's word in the Fleet figures.
+  const runner = page.getByTestId("health-runner");
+  await expect(runner.getByTestId("state-word")).toHaveText("Ready");
   const engines = 4; // every engine of the control fixture is switched on
   const all = runner.getByRole("button", { name: "Run credential check for every engine" });
   await all.click();
@@ -2302,8 +2308,8 @@ test("the Overview's credential check shows no engine verdicts or Claude sign-in
     } } }),
   }));
   await page.goto("/admin/dashboard");
-  const runner = page.locator("section#runner");
-  await expect(runner.getByTestId("runner-state")).toContainText("Ready");
+  const runner = page.getByTestId("health-runner");
+  await expect(runner.getByTestId("state-word")).toHaveText("Ready");
   await expect(runner).not.toContainText("Claude sign-in expires");
   await expect(runner).not.toContainText("/login");
   await expect(runner).not.toContainText("Claude credential rejected");

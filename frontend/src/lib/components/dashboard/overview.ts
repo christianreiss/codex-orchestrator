@@ -11,6 +11,7 @@ import type { EnginePace } from "../../api/accounts-pace";
 import type { AgentSessionRow } from "../../api/agentSessions";
 import { displayName, loginHealthOf, notSwitchTargetsText, poolResets, resetPassed, type EnginePool } from "../accounts/account-state";
 import { isWorking, liveness } from "../../agents/liveness";
+import { needsOperatorListed } from "../../agents/inbox";
 import { poolQuotaRows, type PoolQuotaRow } from "./account-usage";
 
 /** One drawn window of an engine: the pool's mean over its usable accounts that report it. */
@@ -177,5 +178,52 @@ export function accountCounts(pools: readonly EnginePool[]): { total: number; us
     usable: pools.reduce((sum, pool) => sum + pool.usable.filter((account) => !pool.attention.includes(account)).length, 0),
     attention: pools.reduce((sum, pool) => sum + pool.attention.length, 0),
     paused: accounts.filter((account) => account.state !== "enabled").length,
+  };
+}
+
+/** One part of a status bar (`StackBar`): a count in words, never a made-up zero. */
+export interface StatusSegment {
+  id: string;
+  label: string;
+  count: number;
+  tone: "primary" | "warning" | "muted" | "faint";
+}
+
+/**
+ * Hosts by their state as the Hosts list words it (`hostStatusKind`): online, offline and not
+ * installed yet. The caller passes each host's kind, so this stays import-free of the hosts API.
+ */
+export function hostBreakdown(kinds: readonly string[]): { total: number; online: number; segments: StatusSegment[] } {
+  const count = (kind: string) => kinds.filter((k) => k === kind).length;
+  const online = count("online");
+  const notInstalled = count("not-installed");
+  return {
+    total: kinds.length,
+    online,
+    segments: [
+      { id: "online", label: "online", count: online, tone: "primary" },
+      { id: "offline", label: "offline", count: kinds.length - online - notInstalled, tone: "muted" },
+      { id: "not-installed", label: "not installed yet", count: notInstalled, tone: "faint" },
+    ],
+  };
+}
+
+/**
+ * Live agents as the Agents list counts them, split for the status bar: working a turn now,
+ * waiting for the operator (the Needs-you rule, `needsOperatorListed`, so the warning tone appears
+ * exactly where Needs you counts, C1) and idle. The three add up to `live`.
+ */
+export function agentBreakdown(sessions: readonly AgentSessionRow[], now = Date.now()): { live: number; working: number; segments: StatusSegment[] } {
+  const live = sessions.filter((session) => liveness(session) === "live");
+  const working = live.filter((session) => isWorking(session, null, now));
+  const waiting = live.filter((session) => !working.includes(session) && needsOperatorListed(session));
+  return {
+    live: live.length,
+    working: working.length,
+    segments: [
+      { id: "working", label: "working", count: working.length, tone: "primary" },
+      { id: "needs-you", label: "need you", count: waiting.length, tone: "warning" },
+      { id: "idle", label: "idle", count: live.length - working.length - waiting.length, tone: "muted" },
+    ],
   };
 }

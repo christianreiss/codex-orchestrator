@@ -71,6 +71,27 @@ export function chartFrame(chart: Pick<PaceChart, "from" | "until" | "computed_a
 }
 
 /**
+ * A sparkline's frame (the Overview's small pace picture): the same time span as the chart (an
+ * engine without history a day back), no gutters, `pad` pixels of air so a line at 0 or 100 % stays
+ * inside. It reuses `linePaths` and the chart's clamping, so both pictures agree.
+ */
+export function sparkFrame(chart: Pick<PaceChart, "from" | "until" | "computed_at"> & { history?: boolean }, width: number, height: number, pad = 2): Pick<ChartFrame, "x" | "y" | "now" | "from" | "until"> {
+  const now = ms(chart.computed_at);
+  const from = chart.history === false ? Math.max(ms(chart.from), now - NO_HISTORY_PAST_MS) : ms(chart.from);
+  const until = ms(chart.until);
+  const span = Math.max(1, until - from);
+  const w = Math.max(1, width - 2 * pad);
+  const h = Math.max(1, height - 2 * pad);
+  return {
+    now,
+    from,
+    until,
+    x: (t) => pad + ((Math.min(until, Math.max(from, t)) - from) / span) * w,
+    y: (used) => pad + (1 - Math.min(100, Math.max(0, used)) / 100) * h,
+  };
+}
+
+/**
  * SVG path data for a polyline, split where the stretch changes between read and not read, so
  * each part can be drawn solid or dotted. A reset (two points at one instant) is drawn solid.
  */

@@ -1,10 +1,11 @@
 <script lang="ts">
   /**
    * Overview: an operator's five-second read, in the order every surface shares (Direction B):
-   * one verdict sentence under the title, then what is waiting on the operator (Needs you), then
-   * each engine's quota pool and pace, then the fleet's activity as one strip (hosts, agents,
-   * accounts, credential check). Credential check and engine installs follow as reference; every
-   * part links to the page that owns it.
+   * one verdict sentence under the title (what needs you and quota; operator decision 2026-12-16),
+   * then what is waiting on the operator (Needs you), then each engine's quota pool as key figures
+   * beside a small pace picture, then the fleet's activity as figures with status bars (hosts,
+   * agents, accounts, credential check with its run button). Engine installs follow as reference;
+   * every part links to the page that owns it.
    */
   import { tick, untrack } from "svelte";
   import { goto } from "$app/navigation";
@@ -34,8 +35,7 @@
   import NeedsYou from "#lib/components/dashboard/NeedsYou.svelte";
   import FleetStrip from "#lib/components/dashboard/FleetStrip.svelte";
   import EngineQuota from "#lib/components/dashboard/EngineQuota.svelte";
-  import EngineTable from "#lib/components/dashboard/EngineTable.svelte";
-  import RunnerStatus from "#lib/components/dashboard/RunnerStatus.svelte";
+  import EngineInstalls from "#lib/components/dashboard/EngineInstalls.svelte";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import Plus from "@lucide/svelte/icons/plus";
   import { accessDenied, errorText, loadFailure, sharedDenial } from "#lib/api/access-denied.ts";
@@ -218,33 +218,26 @@
 
     <!-- Activity comes after quota (the shared fact order); what needs you is said above, once. -->
     <Section id="fleet" title="Fleet">
-      <!-- Quota by engine and Credential check name their own failed read with Retry; the strip says "—" for those. -->
-      <FleetStrip namedElsewhere={allDisabled ? [] : ["accounts", "runner"]} />
+      <!-- Quota by engine names its own failed accounts read with Retry; the figure says "—" for it. The credential check names its own. -->
+      <FleetStrip namedElsewhere={allDisabled ? [] : ["accounts"]} />
     </Section>
 
     {#if !allDisabled}
-      <!-- grid-cols-1 is minmax(0, 1fr): an implicit auto track would grow to the tables' width and scroll the page at 320 px / 200 % text (ACC-4). -->
-      <div class="grid grid-cols-1 gap-8 xl:grid-cols-2">
-        <Section id="runner" title="Credential check" description="The runner checks a credential with the provider before it is stored.">
-          <RunnerStatus />
-        </Section>
-
-        <Section id="engines" title="Engine installs" description="Hosts reporting each CLI, and the latest release.">
-          {#snippet actions()}<Button size="sm" variant="outline" href={resolve("engines")}>Configure engines</Button>{/snippet}
-          {#if overview.isError}
-            <div class="mb-2">
-              <StateBlock
-                state="error"
-                cause={overview.error}
-                message={`${overview.data ? "Overview could not refresh; showing the last snapshot" : "Could not load fleet overview"}: ${overview.error?.message || "the server returned no reason"}`}
-                onRetry={() => overview.refetch()}
-              />
-            </div>
-          {/if}
-          <!-- The error block above already says why there is no snapshot; a second "unavailable" line would repeat it. -->
-          {#if overview.data || !overview.isError}<EngineTable overview={overview.data} loading={overview.isPending} />{/if}
-        </Section>
-      </div>
+      <Section id="engines" title="Engine installs" description="Hosts reporting each CLI, and the latest release.">
+        {#snippet actions()}<Button size="sm" variant="outline" href={resolve("engines")}>Configure engines</Button>{/snippet}
+        {#if overview.isError}
+          <div class="mb-2">
+            <StateBlock
+              state="error"
+              cause={overview.error}
+              message={`${overview.data ? "Overview could not refresh; showing the last snapshot" : "Could not load fleet overview"}: ${overview.error?.message || "the server returned no reason"}`}
+              onRetry={() => overview.refetch()}
+            />
+          </div>
+        {/if}
+        <!-- The error block above already says why there is no snapshot; a second "unavailable" line would repeat it. -->
+        {#if overview.data || !overview.isError}<EngineInstalls overview={overview.data} loading={overview.isPending} />{/if}
+      </Section>
     {/if}
   </div>
   {/if}

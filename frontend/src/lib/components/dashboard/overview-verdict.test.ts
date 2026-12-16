@@ -26,12 +26,12 @@ describe("Overview verdict", () => {
       quota: { status: "ok", value: [{ label: "Claude", verdict: "hot", noRoom: false }, { label: "Codex", verdict: "on_course", noRoom: false }] },
     });
     // Two rows of 1 and 2, and Claude's Too hot pace once (C-16).
-    assert.equal(verdictText(verdict), "4 things need you · Claude pace too hot · 5 of 8 hosts online · 1 agent working");
+    assert.equal(verdictText(verdict), "4 things need you · Claude pace too hot");
     assert.equal(verdict.lead.tone, "warning");
   });
   it("counts a Too hot pace once per engine, never Tight, and never says Nothing needs you beside it (C-16)", () => {
     const hotOnly = overviewVerdict({ ...base, quota: { status: "ok", value: [{ label: "Claude", verdict: "hot", noRoom: false }, { label: "Codex", verdict: "tight", noRoom: false }] } });
-    assert.equal(verdictText(hotOnly), "1 thing needs you · Claude pace too hot · Codex pace tight · 5 of 8 hosts online · 1 agent working");
+    assert.equal(verdictText(hotOnly), "1 thing needs you · Claude pace too hot · Codex pace tight");
     assert.equal(hotOnly.lead.tone, "warning");
     const tightOnly = overviewVerdict({ ...base, quota: { status: "ok", value: [{ label: "Codex", verdict: "tight", noRoom: false }] } });
     assert.equal(tightOnly.lead.text, "Nothing needs you");
@@ -54,7 +54,7 @@ describe("Overview verdict", () => {
     const verdict = overviewVerdict(base);
     assert.equal(verdict.lead.text, "Nothing needs you");
     assert.equal(verdict.lead.tone, "ok");
-    assert.equal(verdictText(verdict), "Nothing needs you · quota on course · 5 of 8 hosts online · 1 agent working");
+    assert.equal(verdictText(verdict), "Nothing needs you · quota on course");
   });
   it("names an unreadable signal instead of claiming calm", () => {
     const verdict = overviewVerdict({ ...base, needs: { ...calm, failed: [{ id: "approvals", label: "access requests" }, { id: "agents", label: "waiting agents" }] } });
@@ -97,8 +97,10 @@ describe("Overview verdict", () => {
     const verdict = overviewVerdict({ ...base, hosts: { status: "pending" }, agents: { status: "denied" }, quota: { status: "hidden" } });
     assert.equal(verdictText(verdict), "Nothing needs you");
   });
-  it("leaves out agents when none is live and says when there are no hosts", () => {
-    const verdict = overviewVerdict({ ...base, hosts: { status: "ok", value: { total: 0, online: 0 } }, agents: { status: "ok", value: { live: 0, working: 0 } } });
-    assert.equal(verdictText(verdict), "Nothing needs you · quota on course · no hosts yet");
+  it("leaves hosts and agents to the Fleet figures, whatever they count (2026-12-16)", () => {
+    for (const hosts of [{ total: 0, online: 0 }, { total: 8, online: 5 }]) {
+      const verdict = overviewVerdict({ ...base, hosts: { status: "ok", value: hosts }, agents: { status: "ok", value: { live: 2, working: 1 } } });
+      assert.equal(verdictText(verdict), "Nothing needs you · quota on course");
+    }
   });
 });

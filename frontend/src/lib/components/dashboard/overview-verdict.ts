@@ -1,8 +1,9 @@
 /**
  * The Overview's verdict sentence, built from the signals the page already reads, in the shared
  * order: what needs you (the Needs you list, so the counts are the same), then quota (an engine
- * whose pace runs too hot or whose pool has no room left), then activity (hosts online, agents
- * working). "3 things need you · Claude pace too hot · 5 of 8 hosts online · 1 agent working".
+ * whose pace runs too hot or whose pool has no room left): "3 things need you · Claude pace too hot".
+ * Hosts online and agents working are the Fleet figures' (2026-12-16); the sentence names only a
+ * read of them that failed.
  *
  * The lead counts what the operator has to do (operator rule C1): the Needs you rows, and once per
  * engine a Too hot pace (D-17: it carries an action), as the Android app does (C-16). An engine whose
@@ -41,19 +42,9 @@ export function overviewVerdict(input: OverviewVerdictInput): Verdict {
   } else if (input.quota.status === "error") {
     parts.push({ text: "quota unavailable", tone: "muted" });
   }
-  // Activity.
-  if (input.hosts.status === "ok") {
-    const { total, online } = input.hosts.value;
-    parts.push(total === 0
-      ? { text: "no hosts yet", tone: "muted", href: "/hosts" }
-      : { text: `${online} of ${plural(total, "host", "hosts")} online`, tone: "muted", href: "/hosts" });
-  } else if (input.hosts.status === "error") {
-    parts.push({ text: "hosts unavailable", tone: "muted", href: "/hosts" });
-  }
-  if (input.agents.status === "ok" && input.agents.value.live > 0) {
-    parts.push({ text: `${plural(input.agents.value.working, "agent", "agents")} working`, tone: "muted", href: "/agents" });
-  } else if (input.agents.status === "error") {
-    parts.push({ text: "agents unavailable", tone: "muted", href: "/agents" });
-  }
+  // Activity is counted once, in the Fleet figures below (operator decision 2026-12-16): the
+  // sentence keeps only a read it could not make, so a failure is never silent ("hosts unavailable").
+  if (input.hosts.status === "error") parts.push({ text: "hosts unavailable", tone: "muted", href: "/hosts" });
+  if (input.agents.status === "error") parts.push({ text: "agents unavailable", tone: "muted", href: "/agents" });
   return { lead, parts };
 }

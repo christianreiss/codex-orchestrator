@@ -63,11 +63,11 @@ async function fixtures(page: Page, accounts: ProviderAccount[], options: { wait
 }
 
 const USAGE = "Quota by engine";
-const quota = (page: Page) => page.getByRole("table", { name: USAGE });
-const engineRow = (page: Page, engine: Engine) => quota(page).locator(`tr[data-engine="${engine}"]`);
+const quota = (page: Page) => page.getByRole("list", { name: USAGE });
+const engineRow = (page: Page, engine: Engine) => quota(page).locator(`[data-testid=engine-quota][data-engine="${engine}"]`);
 const accountsFigure = (page: Page) => page.getByTestId("health-accounts").getByTestId("figure");
 
-test("four engines share one quota table in light/dark desktop, tablet and mobile layouts", async ({ page }, info) => {
+test("four engines share one quota list in light/dark desktop, tablet and mobile layouts", async ({ page }, info) => {
   test.setTimeout(90_000);
   await fixtures(page, providers());
   const errors: string[] = [];
@@ -76,9 +76,9 @@ test("four engines share one quota table in light/dark desktop, tablet and mobil
     await page.setViewportSize({ width, height: 1000 });
     await page.emulateMedia({ colorScheme: scheme });
     await page.goto("/admin/dashboard");
-    await expect(quota(page).locator("tbody tr")).toHaveCount(4);
+    await expect(quota(page).getByTestId("engine-quota")).toHaveCount(4);
     // One row per engine in fleet order; per-account plans and labels live on Accounts.
-    expect(await quota(page).locator("tbody tr").evaluateAll(rows => rows.map(row => row.getAttribute("data-engine")))).toEqual(["codex", "claude", "grok", "kimi"]);
+    expect(await quota(page).getByTestId("engine-quota").evaluateAll(rows => rows.map(row => row.getAttribute("data-engine")))).toEqual(["codex", "claude", "grok", "kimi"]);
     await expect(quota(page)).not.toContainText("Max 20×");
     // Codex reports only its weekly window: one bar, never a 0 % stand-in for the missing one.
     await expect(engineRow(page, "codex").getByRole("meter")).toHaveCount(1);
@@ -91,17 +91,17 @@ test("four engines share one quota table in light/dark desktop, tablet and mobil
     // One Grok account at 87 %: no account of the engine has room, so the row says so in words.
     await expect(engineRow(page, "grok")).toContainText("Near quota");
     await expect(engineRow(page, "grok").getByTestId("engine-reset").locator(`time[datetime='${reset}']`)).toHaveCount(1);
-    await expect(quota(page).getByRole("columnheader", { name: "Next reset" })).toBeAttached();
+    await expect(engineRow(page, "grok").getByTestId("engine-reset")).toContainText("Next reset");
     // Kimi's four windows: two bars, the monthly ones in one caption, so the row keeps its height.
     await expect(engineRow(page, "kimi").getByRole("meter")).toHaveCount(2);
     await expect(engineRow(page, "kimi").getByRole("meter", { name: "Kimi Code 5-hour" })).toHaveAttribute("aria-valuenow", "0");
     await expect(engineRow(page, "kimi").getByTestId("extra-windows")).toHaveText("Monthly: total 24% · code 18%");
-    // One compact table: every meter has the same height and the page never scrolls sideways.
+    // One compact list: every meter has the same height and the page never scrolls sideways.
     const heights = await quota(page).getByRole("meter").evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().height));
     expect(new Set(heights).size).toBe(1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    // Below 1280 px the rows stack: the table's own region never scrolls sideways either, so no column (Pace) is cut off.
-    expect(await quota(page).evaluate(table => table.parentElement!.scrollWidth <= table.parentElement!.clientWidth)).toBe(true);
+    // The figures wrap: the list never scrolls sideways either, so no figure (Pace) is cut off.
+    expect(await quota(page).evaluate(list => list.scrollWidth <= list.clientWidth)).toBe(true);
     const findings = await new AxeBuilder({ page }).include("section#usage").include("[data-testid=fleet-health]").analyze();
     expect(findings.violations.filter(v => ["serious", "critical"].includes(v.impact ?? ""))).toEqual([]);
     await page.locator("section#usage").screenshot({ path: info.outputPath(`providers-${width}-${scheme}.png`) });
@@ -154,14 +154,14 @@ test("unknown, unavailable and login-required accounts never show zero quota", a
   accounts[3].usage = { ...accounts[3].usage, windows: [], fetched_at: null, checked_at: null };
   await fixtures(page, accounts);
   await page.goto("/admin/dashboard");
-  await expect(quota(page).locator("tbody tr")).toHaveCount(4);
+  await expect(quota(page).getByTestId("engine-quota")).toHaveCount(4);
   await expect(quota(page).getByRole("meter")).toHaveCount(0);
-  await expect(engineRow(page, "codex").getByTestId("engine-short")).toHaveText("No reading yet");
-  await expect(engineRow(page, "claude").getByTestId("engine-short")).toHaveText("Quota not reported");
+  await expect(engineRow(page, "codex").getByTestId("engine-short").getByTestId("figure-value")).toHaveText("No reading yet");
+  await expect(engineRow(page, "claude").getByTestId("engine-short").getByTestId("figure-value")).toHaveText("Quota not reported");
   // A login that needs a sign-in still counts as usable (the Accounts rule); it has no reading, never 0 %.
-  await expect(engineRow(page, "grok").getByTestId("engine-short")).toHaveText("No reading yet");
+  await expect(engineRow(page, "grok").getByTestId("engine-short").getByTestId("figure-value")).toHaveText("No reading yet");
   await expect(engineRow(page, "grok").getByTestId("engine-logins")).toContainText("1 sign-in needs attention");
-  await expect(engineRow(page, "kimi").getByTestId("engine-short")).toHaveText("No reading yet");
+  await expect(engineRow(page, "kimi").getByTestId("engine-short").getByTestId("figure-value")).toHaveText("No reading yet");
   await expect(quota(page)).not.toContainText("0%");
 });
 
@@ -212,7 +212,7 @@ test("a passed reset removes the marker instead of pinning it at the end", async
   await fixtures(page, accounts);
   await page.goto("/admin/dashboard");
   // The pool scores a window whose reset has passed as unknown (the Accounts rule): no bar, no pinned marker, never 0 %.
-  await expect(engineRow(page, "codex").getByTestId("engine-short")).toHaveText("Not read since its reset");
+  await expect(engineRow(page, "codex").getByTestId("engine-short").getByTestId("figure-value")).toHaveText("Not read since its reset");
   await expect(engineRow(page, "codex").getByRole("meter")).toHaveCount(0);
   await expect(engineRow(page, "codex").getByTestId("elapsed-marker")).toHaveCount(0);
 });
@@ -228,24 +228,24 @@ for (const engine of ENGINES) test(`disabled ${engine} is absent from every Over
   disabled.state = "paused"; // A retained suspended account must not inflate the operational warning count.
   await fixtures(page, accounts, { disabled: [engine] });
   await page.goto("/admin/dashboard");
-  await expect(quota(page).locator("tbody tr")).toHaveCount(3);
+  await expect(quota(page).getByTestId("engine-quota")).toHaveCount(3);
   await expect(engineRow(page, engine)).toHaveCount(0);
   await expect(accountsFigure(page)).toHaveText("3 of 3");
   await expect(page.getByRole("link", { name: "Open Accounts", exact: true })).toHaveAttribute("href", "/admin/accounts");
 
-  const installs = page.getByRole("table", { name: "Engine installs and latest versions" });
-  await expect(installs.locator("tbody tr")).toHaveCount(3);
-  await expect(installs.getByRole("cell", { name: ENGINE_META[engine].label, exact: true })).toHaveCount(0);
+  const installs = page.getByTestId("engine-installs");
+  await expect(installs.getByTestId("engine-install")).toHaveCount(3);
+  await expect(installs.getByText(`${ENGINE_META[engine].label} installed`, { exact: true })).toHaveCount(0);
   await expect(page.locator("section#engines").getByRole("link", { name: "Configure engines", exact: true })).toHaveAttribute("href", "/admin/engines");
   // The credential check names the service only (D-9): no engine lines to filter.
   await expect(page.getByRole("list", { name: "Credential check by engine" })).toHaveCount(0);
   if (engine === "grok") {
     await page.locator("section#engines").screenshot({ path: info.outputPath("disabled-grok-engines-390-light.png") });
-    await page.locator("section#runner").screenshot({ path: info.outputPath("disabled-grok-runner-390-light.png") });
-    const a11y = await new AxeBuilder({ page }).include("section#runner").include("section#engines").analyze();
+    await page.locator("section#fleet").screenshot({ path: info.outputPath("disabled-grok-fleet-390-light.png") });
+    const a11y = await new AxeBuilder({ page }).include("section#fleet").include("section#engines").analyze();
     await info.attach("disabled-grok-a11y", { body: JSON.stringify(a11y, null, 2), contentType: "application/json" });
     expect(a11y.violations.filter(v => ["serious", "critical"].includes(v.impact ?? ""))).toEqual([]);
-    await info.attach("disabled-grok-runner-accessibility", { body: await page.locator("section#runner").ariaSnapshot(), contentType: "text/plain" });
+    await info.attach("disabled-grok-fleet-accessibility", { body: await page.locator("section#fleet").ariaSnapshot(), contentType: "text/plain" });
   }
 });
 
@@ -255,16 +255,16 @@ test("late engine state filters retained Grok accounts and live re-enable restor
   const emit = await fixtures(page, providers(), options);
   await page.goto("/admin/dashboard");
   // Loading engine state is unknown, so account data is preserved until the authoritative answer arrives.
-  await expect(quota(page).locator("tbody tr")).toHaveCount(4);
+  await expect(quota(page).getByTestId("engine-quota")).toHaveCount(4);
   release();
-  await expect(quota(page).locator("tbody tr")).toHaveCount(3);
+  await expect(quota(page).getByTestId("engine-quota")).toHaveCount(3);
   await expect(engineRow(page, "grok")).toHaveCount(0);
   for (const enabled of [true, false]) {
     options.disabled = enabled ? [] : ["grok"];
     await emit();
-    await expect(quota(page).locator("tbody tr")).toHaveCount(enabled ? 4 : 3);
+    await expect(quota(page).getByTestId("engine-quota")).toHaveCount(enabled ? 4 : 3);
     await expect(accountsFigure(page)).toHaveText(enabled ? "4 of 4" : "3 of 3");
-    await expect(page.getByRole("table", { name: "Engine installs and latest versions" }).locator("tbody tr")).toHaveCount(enabled ? 4 : 3);
+    await expect(page.getByTestId("engine-installs").getByTestId("engine-install")).toHaveCount(enabled ? 4 : 3);
   }
 });
 
@@ -272,13 +272,13 @@ for (const engineFail of [false, true]) test(`unknown engine state (HTTP error: 
   const options = { unknownState: true, engineFail, disabled: ["grok"] as Engine[] };
   await fixtures(page, providers(), options);
   await page.goto("/admin/dashboard");
-  await expect(quota(page).locator("tbody tr")).toHaveCount(4);
-  await expect(page.getByTestId("health-accounts")).toContainText("stored accounts usable");
+  await expect(quota(page).getByTestId("engine-quota")).toHaveCount(4);
+  await expect(page.getByTestId("health-accounts")).toContainText("Stored accounts usable");
   await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled({ timeout: 20_000 });
   options.unknownState = false;
   options.engineFail = false;
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
-  await expect(quota(page).locator("tbody tr")).toHaveCount(3);
+  await expect(quota(page).getByTestId("engine-quota")).toHaveCount(3);
 });
 
 test("all engines disabled has one management path and no operational rows", async ({ page }, info) => {
@@ -313,28 +313,28 @@ test("a runner that cannot verify is named by its consequence, coloured by what 
   const capabilities = ["settings.read", "settings.manage", "auth.read_metadata", "admin.read"];
   const options: { capabilities: string[]; runner: unknown } = { capabilities, runner: { configured: false, ready: false, url: null, detail: "AUTH_RUNNER_URL is not set" } };
   await fixtures(page, providers(), options);
+  // The credential check is one Fleet figure: its word, and under it the consequence while it cannot check.
   const cell = page.getByTestId("health-runner");
-  const strip = page.locator("section#runner").getByTestId("runner-state");
 
   // Not configured is how the installation is set up: a warning, in words, with the consequence. Needs you stays calm.
   await page.goto("/admin/dashboard");
   await expect(cell.getByTestId("state-word")).toHaveText("Not configured");
   await expect(cell.getByTestId("figure")).toHaveCount(0);
   await expect(cell.getByTestId("state-word")).toHaveClass(/text-warning/);
-  await expect(strip).toContainText("Not configured");
-  await expect(strip).toContainText("New credentials cannot be stored; credentials already checked keep serving. AUTH_RUNNER_URL is not set.");
-  await expect(page.locator("section#runner .bg-destructive")).toHaveCount(0);
+  await expect(cell).toContainText("Not configured");
+  await expect(cell).toContainText("New credentials cannot be stored; credentials already checked keep serving. AUTH_RUNNER_URL is not set.");
+  await expect(cell.locator(".text-destructive, .bg-destructive")).toHaveCount(0);
   await expect(page.locator("section").filter({ has: page.getByRole("heading", { name: "Needs you", level: 2 }) })).not.toContainText("credential check");
   const needsRunner = page.getByRole("list", { name: "Needs you" }).getByRole("link", { name: /credential check/ });
 
-  // Configured but unable to run is a failure, under one word in the strip and the section; it blocks every new
+  // Configured but unable to run is a failure, under one word in the figure; it blocks every new
   // credential until someone fixes the configuration, so Needs you names it once.
   options.runner = { configured: true, ready: false, url: "http://runner/verify", detail: "AUTH_RUNNER_SHARED_SECRET missing" };
   await page.reload();
   await expect(cell.getByTestId("state-word")).toHaveText("Unavailable");
   await expect(cell.getByTestId("state-word")).toHaveClass(/text-destructive/);
-  await expect(strip).toContainText("Unavailable");
-  await expect(strip).toContainText("AUTH_RUNNER_SHARED_SECRET missing");
+  await expect(cell).toContainText("Unavailable");
+  await expect(cell).toContainText("AUTH_RUNNER_SHARED_SECRET missing");
   await expect(needsRunner).toHaveText("The credential check cannot run: new credentials cannot be stored");
   await expect(needsRunner).toHaveAttribute("data-tone", "danger");
 
@@ -343,9 +343,9 @@ test("a runner that cannot verify is named by its consequence, coloured by what 
   await page.reload();
   await expect(cell.getByTestId("state-word")).toHaveText("No status reported");
   await expect(cell).not.toContainText("Not configured");
-  await expect(page.locator("section#runner")).toContainText("No runner status reported");
+  await expect(cell.getByTestId("runner-detail")).toHaveCount(0);
 
-  // Ready: one plain word in the strip and the section. An engine's failed check is not shown here and is no
+  // Ready: one plain word, no consequence line. An engine's failed check is not shown here and is no
   // Needs-you row of its own: it fails its account's sign-in, which Accounts shows and repairs (D-9).
   const checked = new Date(Date.now() - 15 * 60_000).toISOString();
   const ok = { state: "ok", last_check: checked, last_ok: checked };
@@ -355,18 +355,19 @@ test("a runner that cannot verify is named by its consequence, coloured by what 
   await page.reload();
   await expect(cell.getByTestId("state-word")).toHaveText("Ready");
   await expect(cell.getByTestId("figure")).toHaveCount(0);
-  await expect(strip).toContainText("Ready");
+  await expect(cell.getByTestId("runner-detail")).toHaveCount(0);
   await expect(page.locator("section").filter({ has: page.getByRole("heading", { name: "Needs you", level: 2 }) })).not.toContainText("credential check");
   await expect(page.getByRole("list", { name: "Credential check by engine" })).toHaveCount(0);
-  await expect(page.locator("section#runner")).not.toContainText("token expired");
+  await expect(page.locator("section#fleet")).not.toContainText("token expired");
 });
 
 test("links from the former tabs land on their section", async ({ page }) => {
-  await fixtures(page, providers());
+  await fixtures(page, providers(), { capabilities: ["settings.read", "auth.read_metadata", "admin.read"] });
+  // The credential check is no section of its own any more: `#runner` is its Fleet figure.
   for (const [tab, id] of [["runner", "runner"], ["engines", "engines"], ["provider", "usage"]] as const) {
     await page.goto(`/admin/dashboard?tab=${tab}`);
     await expect(page).toHaveURL(new RegExp(`/admin/dashboard#${id}$`));
-    await expect(page.locator(`section#${id}`)).toBeInViewport();
+    await expect(page.locator(`#${id}`)).toBeInViewport();
   }
 });
 

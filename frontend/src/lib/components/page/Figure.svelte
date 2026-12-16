@@ -30,8 +30,10 @@
     children?: Snippet;
     testId?: string;
     state?: string;
+    /** An anchor target (`#runner`). */
+    id?: string;
   };
-  let { label, value, tone = "default", sub, subTone = "muted", tip, tipLabel, action, extra, children, testId, state }: Props = $props();
+  let { label, value, tone = "default", sub, subTone = "muted", tip, tipLabel, action, extra, children, testId, state, id }: Props = $props();
 
   const TONES: Record<Tone, string> = {
     default: "text-foreground",
@@ -41,7 +43,7 @@
   };
 </script>
 
-<div class="flex min-w-0 max-w-full flex-col gap-0.5" data-testid={testId} data-state={state}>
+<div {id} class="flex min-w-0 max-w-full scroll-mt-20 flex-col gap-0.5" data-testid={testId} data-state={state}>
   <dt class="text-caption text-muted-foreground">
     {#if tip}
       <!-- The name starts with the visible label (WCAG 2.5.3); the rest says what the tip explains. -->

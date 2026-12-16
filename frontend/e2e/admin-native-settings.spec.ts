@@ -495,6 +495,6 @@ for (const entry of codexVersionCases) {
     await reports.click();
     // The Overview has no tabs any more: the legacy link lands on its Engine installs section.
     await expect(page).toHaveURL(/\/admin\/dashboard#engines$/);
-    await expect(page.getByRole("table", { name: "Engine installs and latest versions" })).toBeInViewport();
+    await expect(page.getByTestId("engine-installs")).toBeInViewport();
   });
 }

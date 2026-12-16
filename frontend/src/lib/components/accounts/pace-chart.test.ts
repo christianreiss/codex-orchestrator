@@ -179,3 +179,15 @@ it("labels the reset the summary names and every coming reset where points expir
     }
   }
 });
+
+it("scales a sparkline onto its box with the same span and clamping as the chart", () => {
+  const frame = chartLib.sparkFrame(normal, 240, 56);
+  assert.equal(frame.x(ms(normal.from)), 2);
+  assert.equal(frame.x(ms(normal.until)), 238);
+  assert.equal(frame.y(100), 2);
+  assert.equal(frame.y(0), 54);
+  assert.equal(frame.y(140), 2, "over 100 % stays inside the box");
+  assert.equal(frame.x(ms(normal.until) + 86_400_000), 238, "past the end stays inside the box");
+  const paths = chartLib.linePaths(normal.average.measured, frame);
+  assert.ok(paths.length > 0 && paths[0]!.d.startsWith("M"));
+});

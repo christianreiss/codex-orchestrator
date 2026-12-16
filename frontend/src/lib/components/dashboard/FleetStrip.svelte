@@ -1,9 +1,10 @@
 <script lang="ts">
   /**
-   * The Overview's activity strip (Direction B, after quota): hosts online, live agents working,
-   * accounts usable and whether the credential check runs, as one inline `StatStrip`. What needs the operator
-   * is said once, in the verdict sentence and Needs you; the strip only counts, in ink, and links
-   * each figure to its owner.
+   * The Overview's activity figures (Direction B, after quota): hosts online and live agents working,
+   * each with a status bar of its parts, accounts usable and the credential check, as one
+   * `FigureRow` (operator decision 2026-12-16: the numbers are said here once, not again in the
+   * verdict sentence). What needs the operator is said in the verdict sentence and Needs you; the
+   * figures only count, in ink, and link to their owner. The credential check is `RunnerStatus`.
    *
    * A signal this operator may not read is left out (and not requested), a pending one shows a
    * placeholder, a failed one "—" with one line naming it and Retry, a refused one "No access"
@@ -14,7 +15,8 @@
   import { createQuery } from "@tanstack/svelte-query";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { InfoIcon, WarningIcon } from "#lib/verdict/tone-icons.ts";
-  import { StatStrip, type Stat } from "#lib/components/page/index.ts";
+  import { Figure, FigureRow, StackBar } from "#lib/components/page/index.ts";
+  import { Skeleton } from "#lib/components/ui/skeleton/index.ts";
   import { authStore } from "#lib/stores/auth.ts";
   import { accessDenied, type AccessDenial } from "#lib/api/access-denied.ts";
   import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
@@ -22,11 +24,9 @@
   import type { HostsListResponse } from "#lib/api/types.ts";
   import { agentSessionsQueryOptions, type AgentSessionsResponse } from "#lib/api/agentSessions.ts";
   import { accountsQuery } from "#lib/api/accounts.ts";
-  import { createRunnerStateQuery } from "#lib/api/runner.ts";
   import { enginePools } from "#lib/components/accounts/account-state.ts";
-  import { accountCounts, agentCounts } from "./overview";
-  import { runnerHealth } from "./runner-state";
-  import { NEEDS_YOU_ACTION } from "./needs-you";
+  import { accountCounts, agentBreakdown, hostBreakdown } from "./overview";
+  import RunnerStatus from "./RunnerStatus.svelte";
 
   type Props = {
     /** Reads whose failure another region of the page already names with its Retry: the strip shows "—" for them and no second line. */
@@ -43,7 +43,6 @@
 
   const hosts = createQuery<HostsListResponse>(() => ({ ...hostsListQueryOptions(), enabled: canHosts }));
   const accounts = accountsQuery();
-  const runner = createRunnerStateQuery();
   const sessions = createQuery<AgentSessionsResponse>(() => ({ ...agentSessionsQueryOptions(), enabled: canAgents }));
 
   let now = $state(Date.now());
@@ -54,55 +53,73 @@
 
   type Readable<D> = { isPending: boolean; isError: boolean; error?: unknown; data: D | undefined; refetch: () => unknown };
   type Problem = { id: string; what: string; denied: AccessDenial | null; stale: boolean; retry: () => unknown };
+  type State = "ok" | "pending" | "error" | "denied";
 
-  /** One strip item from a query: its state first, the figure only once there is data. */
-  function item<D>(query: Readable<D>, base: Omit<Stat, "label">, label: string, pick: (data: D) => Partial<Stat>): Stat {
-    if (query.data !== undefined) return { ...base, label, ...pick(query.data) };
-    if (!query.isError) return { ...base, label, state: "pending" };
-    return { ...base, label, state: accessDenied(query.error) ? "denied" : "error" };
+  /** A read's state for its figure: the figure once there is data, else pending, refused or failed. */
+  function stateOf<D>(query: Readable<D>): State {
+    if (query.data !== undefined) return "ok";
+    if (!query.isError) return "pending";
+    return accessDenied(query.error) ? "denied" : "error";
   }
   function problem<D>(id: string, what: string, query: Readable<D>): Problem | null {
     if (!query.isError) return null;
     return { id, what, denied: accessDenied(query.error), stale: query.data !== undefined, retry: query.refetch };
   }
 
-  const RUNNER_WORD = { ready: "Ready", unconfigured: "Not configured", unavailable: "Unavailable", none: "No status reported" } as const;
+  const hostParts = $derived(hosts.data ? hostBreakdown((hosts.data.hosts ?? []).map((host) => hostStatusKind(host, now))) : null);
+  const agentsOff = $derived(sessions.data?.enabled === false);
+  const agentParts = $derived(sessions.data && !agentsOff ? agentBreakdown(sessions.data.sessions ?? [], now) : null);
+  const accountParts = $derived(accounts.data ? accountCounts(enginePools((accounts.data.accounts ?? []).filter((account) => $fleet.isEnabled(account.engine)))) : null);
 
-  const items = $derived.by<Stat[]>(() => {
-    const list: Stat[] = [];
-    if (canHosts) list.push(item(hosts, { href: resolve("hosts"), testId: "health-hosts" }, "hosts online", (data) => {
-      const all = data.hosts ?? [];
-      if (!all.length) return { word: "No hosts registered", label: "hosts" };
-      return { value: `${all.filter((host) => hostStatusKind(host, now) === "online").length} of ${all.length}` };
-    }));
-    if (canAgents) list.push(item(sessions, { href: resolve("agents"), testId: "health-agents" }, "live agents working", (data) => {
-      if (data.enabled === false) return { word: "Agent sessions are off", label: "agents", href: resolve("settings#agent-sessions") };
-      const counts = agentCounts(data.sessions ?? [], now);
-      return counts.live ? { value: `${counts.working} of ${counts.live}` } : { word: "None live", label: "agents" };
-    }));
-    if (canAccounts) list.push(item(accounts, { href: resolve("accounts"), testId: "health-accounts" }, $fleet.known ? "accounts usable" : "stored accounts usable", (data) => {
-      const counts = accountCounts(enginePools((data.accounts ?? []).filter((account) => $fleet.isEnabled(account.engine))));
-      return counts.total ? { value: `${counts.usable} of ${counts.total}` } : { word: "No accounts", label: "for switched-on engines" };
-    }));
-    if (canRunner) list.push(item(runner, { href: $fleet.known && !$fleet.enabled.length ? resolve("engines") : "#runner", testId: "health-runner" }, "credential check", (data) => {
-      // Only whether the check service runs (D-9): each engine's result is on Accounts.
-      const health = runnerHealth(data.runner ?? null);
-      // Coloured only for an operator who can fix it (D-8); for the others the word alone says it.
-      const tone = !auth.can(NEEDS_YOU_ACTION.runner) ? "default" : health === "unavailable" ? "danger" : health === "unconfigured" ? "warning" : "default";
-      return { word: RUNNER_WORD[health], tone };
-    }));
-    return list;
-  });
   const failures = $derived([
     canHosts ? problem("hosts", "hosts", hosts) : null,
     canAgents ? problem("agents", "agent sessions", sessions) : null,
     canAccounts ? problem("accounts", "accounts", accounts) : null,
-    canRunner ? problem("runner", "the credential check", runner) : null,
   ].filter((entry): entry is Problem => entry !== null && !namedElsewhere.includes(entry.id as never)));
 </script>
 
-{#if items.length}
-  <StatStrip {items} label="Fleet at a glance" testId="fleet-health" />
+<!-- One figure: a number linking to its owner, or a state in words at body size, never a made-up 0 (INT-6, INT-7). -->
+{#snippet figureValue(state: State, href: string, value: string | null, word: string | null, what: string)}
+  {#if state === "pending"}
+    <span role="status" aria-label={`Loading ${what}`}><Skeleton class="h-6 w-16" /></span>
+  {:else if state === "error"}
+    <span class="text-muted-foreground" data-testid="figure">—<span class="sr-only"> (could not load)</span></span>
+  {:else if state === "denied"}
+    <span class="text-body font-medium" data-testid="state-word">No access</span>
+  {:else if word !== null}
+    <a href={href} class="rounded text-body font-medium underline-offset-2 outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center" data-testid="state-word">{word}</a>
+  {:else}
+    <a href={href} class="rounded whitespace-nowrap outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center" data-testid="figure">{value}</a>
+  {/if}
+{/snippet}
+
+{#if canHosts || canAgents || canAccounts || canRunner}
+  <FigureRow label="Fleet at a glance" testId="fleet-health" class="gap-x-12 gap-y-5">
+    {#if canHosts}
+      {@const st = stateOf(hosts)}
+      {@const none = hostParts?.total === 0}
+      <Figure label={none ? "Hosts" : "Hosts online"} testId="health-hosts" state={st}>
+        {@render figureValue(st, resolve("hosts"), hostParts ? `${hostParts.online} of ${hostParts.total}` : null, none ? "No hosts registered" : null, "hosts")}
+        {#snippet extra()}{#if hostParts && !none}<dd><StackBar parts={hostParts.segments} testId="hosts-bar" /></dd>{/if}{/snippet}
+      </Figure>
+    {/if}
+    {#if canAgents}
+      {@const st = stateOf(sessions)}
+      {@const word = agentsOff ? "Agent sessions are off" : agentParts && !agentParts.live ? "None live" : null}
+      <Figure label={word ? "Agents" : "Live agents working"} testId="health-agents" state={st}>
+        {@render figureValue(st, agentsOff ? resolve("settings#agent-sessions") : resolve("agents"), agentParts ? `${agentParts.working} of ${agentParts.live}` : null, word, "agents")}
+        {#snippet extra()}{#if agentParts && agentParts.live}<dd><StackBar parts={agentParts.segments} testId="agents-bar" /></dd>{/if}{/snippet}
+      </Figure>
+    {/if}
+    {#if canAccounts}
+      {@const st = stateOf(accounts)}
+      {@const none = accountParts?.total === 0}
+      <Figure label={none ? "Accounts for switched-on engines" : $fleet.known ? "Accounts usable" : "Stored accounts usable"} testId="health-accounts" state={st}>
+        {@render figureValue(st, resolve("accounts"), accountParts ? `${accountParts.usable} of ${accountParts.total}` : null, none ? "No accounts" : null, "accounts")}
+      </Figure>
+    {/if}
+    {#if canRunner}<RunnerStatus />{/if}
+  </FigureRow>
   {#each failures as failure (failure.id)}
     {#if failure.denied}
       <!-- A 403 does not change on retry: "No access", with what is missing, and no Retry (INT-7). -->
