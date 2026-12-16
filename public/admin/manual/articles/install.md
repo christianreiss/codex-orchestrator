@@ -136,6 +136,7 @@ These are the variables consumed by `api/src/env.ts`. The file is parsed with Zo
 
 - `DB_CHARSET` — default `utf8mb4`.
 - `DB_POOL_SIZE` — default `10`.
+- `DB_ALLOW_PUBLIC_KEY_RETRIEVAL` — empty by default: the API fetches MySQL's RSA key for the first `caching_sha2_password` sign-in only from the bundled `mysql` service. The key is not verified; set `true` for an external MySQL on a trusted network, `false` to refuse it always.
 
 ### Proxy / host validation
 

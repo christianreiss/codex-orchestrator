@@ -1,3 +1,7 @@
+# 2026-12-16
+
+- **Fresh installs reach MySQL again.** MySQL 8.4 signs users in with `caching_sha2_password`, and the first sign-in after a server start needs the server's RSA key. The API refused to fetch it, so `bin/install.sh` failed at "schema provisioning failed" on an empty volume, and a running server could lose its database after a MySQL restart until something else signed in first. The API now fetches the key, by default only from the bundled `mysql` service on the private compose network. The key is not verified, so an attacker able to intercept traffic on that network could swap it; for an external MySQL it stays off unless you set `DB_ALLOW_PUBLIC_KEY_RETRIEVAL=true`.
+
 # 2026-12-15
 
 **Server and cxx 1.1.0: the new project board, plans, live progress and a sweep of operator reports**

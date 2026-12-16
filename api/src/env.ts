@@ -82,6 +82,8 @@ const schema = z
     DB_PASSWORD: z.string(),
     DB_CHARSET: z.string().default('utf8mb4'),
     DB_POOL_SIZE: intish(10),
+    // Empty means: allow only for the bundled `mysql` service (see db/client.ts).
+    DB_ALLOW_PUBLIC_KEY_RETRIEVAL: z.string().optional(),
 
     // Encryption (kept compatible with legacy AUTH_ENCRYPTION_KEY / KEYS / ACTIVE_KID)
     ENCRYPTION_ACTIVE_KEY: z.string().optional(),
