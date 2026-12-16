@@ -293,7 +293,7 @@ test("a drain start the provider refuses at the weekly limit says so in the dial
   expect(writes.filter((w) => w.path === "/admin/accounts/1/drain")).toEqual([]);
 });
 
-test("an account at its weekly limit reads At limit with the reading's age, and Drain says why it is off (2026-12-15)", async ({ page }) => {
+test("an account at its weekly limit reads At limit and 100 %, and Drain says why it is off (2026-12-16)", async ({ page }) => {
   await fixtures(page, "claude", true, 100, 95, activeDrain);
   const until = new Date(Date.now() + 4 * 3_600_000).toISOString();
   const twoDaysAgo = new Date(Date.now() - 47 * 3_600_000).toISOString();
@@ -311,13 +311,16 @@ test("an account at its weekly limit reads At limit with the reading's age, and 
   );
   await page.goto("/admin/accounts?open=claude");
   const row = rowOf(page, /^Buffies/);
-  // The refusal heads the row, neutral while Beta has room; the stale 95 % keeps its figure and says its age.
+  // The refusal heads the row, neutral while Beta has room; the refused window is full, not the stale 95 %.
   const now = row.getByTestId("account-usage-state");
   await expect(now).toHaveText(/^At limit · back \d{1,2}:\d{2}/);
   await expect(now).toHaveAttribute("data-tone", "neutral");
   const weekly = row.getByTestId("usage-cell").nth(1);
   await expect(weekly.getByTestId("usage-limit")).toHaveText(/^At limit · back in /);
-  await expect(weekly.getByTestId("usage-stale")).toHaveText("read 47 h ago");
+  await expect(weekly.getByTestId("usage-figure")).toHaveText("100%");
+  await expect(weekly.getByTestId("usage-stale")).toHaveCount(0);
+  // The other window keeps its reading and its age.
+  await expect(row.getByTestId("usage-cell").nth(0).getByTestId("usage-stale")).toHaveText("read 47 h ago");
   await row.getByRole("button", { name: "Actions for Buffies" }).click();
   const blocked = page.getByRole("menuitem", { name: "Drain…" });
   await expect(blocked).toBeDisabled();

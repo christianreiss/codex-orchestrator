@@ -29,6 +29,7 @@ import {
   sessionHosts,
   sortAccounts,
   usageCells,
+  quotaExhausted,
   usageLevel,
   type AccountRow,
   type UsageCell,
@@ -65,13 +66,15 @@ async function fleetRows(ctx: RouteContext, now: string) {
 }
 
 function windowsOf(row: AccountRow, now: number) {
-  const cells = usageCells(row);
+  const cells = usageCells(row, now);
   // The console greys nothing for a stale reading but captions it; Grok readings are never stale there.
   const stale = row.usage.stale && row.engine !== 'grok';
   const observed = row.usage.fetched_at;
   const window = (slot: 'short' | 'long' | 'extra', cell: UsageCell) => {
     const emulated = cell.kind === 'emulated';
-    const at = emulated ? (row.quota_snapshot?.short?.observed_at ?? null) : observed;
+    // A refused window reads full from the refusal itself: it is as old as that, not as the last reading.
+    const refused = !emulated && slot !== 'extra' && quotaExhausted(row, now)?.window === slot;
+    const at = emulated ? (row.quota_snapshot?.short?.observed_at ?? null) : refused ? (row.quota_exhausted?.at ?? observed) : observed;
     return {
       slot,
       kind: cell.kind,
@@ -82,8 +85,8 @@ function windowsOf(row: AccountRow, now: number) {
       resets_at: cell.reset,
       reset_passed: passed(cell.reset, now),
       observed_at: at,
-      stale,
-      reading_age: stale && cell.used !== null ? readingAge(at, now) : null,
+      stale: stale && !refused,
+      reading_age: stale && !refused && cell.used !== null ? readingAge(at, now) : null,
     };
   };
   return {

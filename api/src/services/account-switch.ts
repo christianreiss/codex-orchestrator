@@ -1,4 +1,6 @@
 import { and, eq } from 'drizzle-orm';
+import { readQuotaExhaustion } from './quota-exhaustion.js';
+import { windowNow } from './account-view.js';
 import type { Database } from '../db/client.js';
 import { providerAccounts, providerAccountSessions } from '../db/schema.js';
 import { ApiError, ConflictError, NotFoundError, ServiceUnavailableError } from '../http/errors.js';
@@ -1478,7 +1480,19 @@ export class AccountSwitchService {
     const launch = pickLaunchAccount(snapshot, projectPool(snapshot, engine, now), { threshold: limitPercent }).account;
     const ceiling = policyCeiling(policy, limitPercent);
     const views = drainViews(await readStoredDrains(this.db, engine), (id) => pool.find((a) => a.id === id), (id) => accountCeiling(policy, id, ceiling), now);
-    const withDrain = pool.map((a) => ({ ...a, drain: (views.get(a.id) as DrainView | undefined) ?? null }));
+    // What hosts and agents read: a refused window is full (`windowNow`). The pool above keeps
+    // the readings, because the drain and the ranking judge by them.
+    const withDrain = await Promise.all(
+      pool.map(async (a) => {
+        const marker = { quota_exhausted: await readQuotaExhaustion(this.db, a.id, now) };
+        return {
+          ...a,
+          short_used_percent: windowNow(marker, 'short', a.short_used_percent, null, now).used,
+          weekly_used_percent: windowNow(marker, 'long', a.weekly_used_percent, null, now).used,
+          drain: (views.get(a.id) as DrainView | undefined) ?? null,
+        };
+      }),
+    );
     return {
       policy,
       accounts: withDrain,

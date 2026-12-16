@@ -1,12 +1,19 @@
 import type { ProviderAccount } from "../../api/accounts";
+// The shared rules (import-free): a refused window reads full here as on the Accounts page.
+import { windowNow } from "../../../../../api/src/services/account-view.ts";
 
 /** Only supplied readings become meters; zero is a valid reading. */
-export function accountQuotaRows(account: Pick<ProviderAccount, "engine" | "usage" | "quota_snapshot">) {
+export function accountQuotaRows(account: Pick<ProviderAccount, "engine" | "usage" | "quota_snapshot" | "quota_exhausted">, now = Date.now()) {
   const { usage, engine } = account;
   if (engine === "grok" || usage.supported === false) return [];
   const emulated = account.quota_snapshot?.short?.source === "emulated" ? account.quota_snapshot.short : null;
   if (engine === "kimi") {
-    const native = usage.windows ?? [];
+    const native = (usage.windows ?? []).map(window => {
+      const slot = window.kind === "five_hour" ? "short" as const : window.kind === "weekly" ? "long" as const : null;
+      if (!slot) return window;
+      const { used, reset, refused } = windowNow(account, slot, window.used_percent, window.resets_at, now);
+      return refused ? { ...window, used_percent: used as number, resets_at: reset } : window;
+    });
     const windows = emulated
       ? [{ kind: "five_hour" as const, used_percent: emulated.used_percent, resets_at: emulated.resets_at }, ...native.filter(window => window.kind !== "five_hour")]
       : native;
@@ -19,9 +26,11 @@ export function accountQuotaRows(account: Pick<ProviderAccount, "engine" | "usag
         : { five_hour: "5-hour window", weekly: "Weekly window", month_total: "Monthly total", month_code: "Monthly code" }[window.kind],
     }));
   }
+  const short = windowNow(account, "short", usage.short_used_percent, usage.short_resets_at, now);
+  const long = windowNow(account, "long", usage.weekly_used_percent, usage.weekly_resets_at, now);
   const windows = [
-    { key: "short", value: emulated?.used_percent ?? usage.short_used_percent, reset: emulated?.resets_at ?? usage.short_resets_at, seconds: emulated?.limit_seconds ?? usage.short_limit_seconds, fallback: engine === "claude" ? "5-hour window" : "Short window" },
-    { key: "weekly", value: usage.weekly_used_percent, reset: usage.weekly_resets_at, seconds: usage.weekly_limit_seconds, fallback: "Weekly window" },
+    { key: "short", value: emulated?.used_percent ?? short.used, reset: emulated?.resets_at ?? short.reset, seconds: emulated?.limit_seconds ?? usage.short_limit_seconds, fallback: engine === "claude" ? "5-hour window" : "Short window" },
+    { key: "weekly", value: long.used, reset: long.reset, seconds: usage.weekly_limit_seconds, fallback: "Weekly window" },
   ];
   return windows
     .filter((window): window is typeof window & { value: number } => typeof window.value === "number" && Number.isFinite(window.value))
@@ -57,7 +66,7 @@ export interface PoolQuotaRow {
  * server's pool score; an unmeasured account is never counted as zero.
  */
 export function poolQuotaRows(
-  accounts: readonly Pick<ProviderAccount, "engine" | "usage" | "quota_snapshot">[],
+  accounts: readonly Pick<ProviderAccount, "engine" | "usage" | "quota_snapshot" | "quota_exhausted">[],
   /** `periodElapsedPercent`, passed in so this module stays import-free for `node --test`. */
   elapsedOf: (reset: string | null | undefined, period: { startsAt?: string | null; limitSeconds?: number | null }, now: number) => number | null,
   now = Date.now(),
@@ -66,14 +75,16 @@ export function poolQuotaRows(
   for (const account of accounts) {
     if (account.usage.supported === false) continue;
     // Grok reports one current period, plus the emulated short window when a budget emulates one.
-    const grok = account.engine === "grok" ? account.usage.current_window : null;
+    const period = account.engine === "grok" ? account.usage.current_window : null;
+    const full = period ? windowNow(account, "long", period.used_percent, period.resets_at, now) : null;
+    const grok = period && full?.refused ? { ...period, used_percent: full.used as number, resets_at: full.reset } : period;
     const emulated = account.engine === "grok" && account.quota_snapshot?.short?.source === "emulated" ? account.quota_snapshot.short : null;
     const rows = account.engine === "grok"
       ? [
         ...(emulated ? [{ key: "short", label: `Emulated ${Math.round((emulated.limit_seconds ?? 18000) / 3600)}-hour window`, value: emulated.used_percent, reset: emulated.resets_at, seconds: (emulated.limit_seconds ?? 18000) as number | undefined, starts: null as string | null }] : []),
         ...(grok ? [{ key: "current", label: grok.period === "weekly" ? "Weekly usage" : grok.period === "monthly" ? "Monthly usage" : "Current period", value: grok.used_percent, reset: grok.resets_at, seconds: undefined as number | undefined, starts: grok.starts_at }] : []),
       ]
-      : accountQuotaRows(account).map((row) => ({ ...row, starts: null as string | null }));
+      : accountQuotaRows(account, now).map((row) => ({ ...row, starts: null as string | null }));
     for (const row of rows) {
       if (typeof row.value !== "number" || !Number.isFinite(row.value)) continue;
       const end = row.reset ? new Date(row.reset).getTime() : NaN;

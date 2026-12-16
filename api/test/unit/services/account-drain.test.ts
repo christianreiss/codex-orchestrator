@@ -313,6 +313,9 @@ describe('a drain in the policy passes', () => {
     await switches.evaluate('claude');
     expect(stored(f, A)).toMatchObject({ state: 'returning', ended_reason: 'provider_limit' });
     expect(lease(f)).toMatchObject({ desiredAccountId: B, desiredReason: 'drain' });
+    // Hosts and agents read the refused window as full, not as its older 97 % (2026-12-16).
+    const after = await switches.poolView('claude', A, 30, lease(f).boundAt);
+    expect(after.accounts.find((a) => a.id === A)!.weekly_used_percent).toBe(100);
     // The refused turn can go on elsewhere: the watchdog arms one continuation (watchdogs.ts).
     expect(await poolContinuePossible(f.db, 'claude', A)).toBe(true);
   });

@@ -66,6 +66,28 @@ describe('companion quota projection', () => {
     expect(JSON.stringify(result)).not.toContain('never disclose');
   });
 
+  it('reads a refused window full, also one that has no reading (2026-12-16)', async () => {
+    const until = new Date(Date.now() + 86_400_000).toISOString();
+    const marker = (window: string) => JSON.stringify({ at: new Date().toISOString(), until, window, source: 'provider_reset' });
+    const rows = ['claude', 'grok'].map((engine, index) => ({ id: index + 1, engine, label: engine, state: 'enabled' }));
+    fleet.state = { codex: true, claude: true, grok: true, kimi: true };
+    const { db, close } = memoryOwner({
+      providerAccounts: rows,
+      versions: [
+        { name: 'account_quota_exhausted_1', version: marker('long'), updatedAt: until },
+        { name: 'account_quota_exhausted_2', version: marker('long'), updatedAt: until },
+      ],
+    });
+    open.push(close);
+    const result = await companionQuotas({ db, keyring: {} } as unknown as RouteContext);
+    const windows = (engine: string) => result.engines.find((e) => e.engine === engine)!.accounts[0]!.windows;
+    expect(windows('claude')).toEqual([
+      expect.objectContaining({ kind: 'short', used_percent: 12 }),
+      expect.objectContaining({ kind: 'weekly', used_percent: 100, resets_at: until }),
+    ]);
+    expect(windows('grok')).toEqual([expect.objectContaining({ kind: 'monthly', used_percent: 100 })]);
+  });
+
   it('omits engines switched off fleet-wide, accounts included', async () => {
     const rows = ['codex', 'claude', 'grok', 'kimi'].map((engine, index) => ({ id: index + 1, engine, label: engine, state: 'enabled' }));
     fleet.state = { codex: true, claude: true, grok: false, kimi: false };

@@ -248,6 +248,19 @@ describe('GET /companion/v1/accounts', () => {
     expect(claude.pool).toMatchObject({ code: 'logins_unchecked', tone: 'warning', count: 1 });
   });
 
+  it('reads a refused window full, with the age of the refusal rather than of the last reading (2026-12-16)', async () => {
+    const base = seed();
+    const marker = { at: at(-1), until: at(3000), window: 'long', source: 'provider_reset', short_resets_at: at(120), long_resets_at: at(3000), host_id: 7, session_id: 's' };
+    owner = memoryOwner({ ...base, versions: [{ name: 'account_quota_exhausted_1', version: JSON.stringify(marker), updatedAt: at(-1) }] });
+    const claude = (await companionAccounts(ctxOf(owner))).engines.find((e) => e.engine === 'claude')!;
+    expect(claude.accounts.find((a) => a.id === 1)!.windows).toEqual([
+      expect.objectContaining({ slot: 'short', used_percent: 30 }),
+      expect.objectContaining({ slot: 'long', used_percent: 100, level: 'critical', observed_at: at(-1), stale: false, reading_age: null, resets_at: at(3000) }),
+    ]);
+    // The pool average counts the account at 100, not at its older 64.
+    expect(claude.pool.avg_weekly_percent).toBe(100);
+  });
+
   it('reads Grok and Kimi rows the same way and writes nothing', async () => {
     const base = seed();
     owner = memoryOwner({

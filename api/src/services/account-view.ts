@@ -93,7 +93,7 @@ export interface AccountRow {
   quota_snapshot?: { short?: { source: string; used_percent: number; limit_seconds: number | null; resets_at: string | null; observed_at?: string | null } | null } | null;
   quota_policy?: { unlimited?: boolean } | null;
   /** The provider's refusal (`account_quota_exhausted_<id>`); `window` is absent on older servers. */
-  quota_exhausted?: { until: string; window?: 'short' | 'long' | null } | null;
+  quota_exhausted?: { until: string; window?: 'short' | 'long' | null; at?: string } | null;
   /**
    * Live sessions. `since`: when the session started; `host_reported_at`: the host's last Claude usage
    * report (null: none on record). Both absent on older servers, which never reads as silent.
@@ -118,6 +118,22 @@ export const isDraining = (account: Pick<AccountRow, 'drain'>): boolean => accou
 export function quotaExhausted(account: Pick<AccountRow, 'quota_exhausted'>, now: number): { until: string; window: 'short' | 'long' | null } | null {
   const until = account.quota_exhausted?.until;
   return until && Date.parse(until) > now ? { until, window: account.quota_exhausted?.window ?? null } : null;
+}
+
+/**
+ * A window's figure and reset as they stand now (2026-12-16). While a refusal holds a window, that
+ * window is full, whatever the older reading says; a refusal without a known window marks none.
+ */
+export function windowNow(
+  account: Pick<AccountRow, 'quota_exhausted'>,
+  window: 'short' | 'long',
+  used: number | null | undefined,
+  reset: string | null | undefined,
+  now: number,
+): { used: number | null; reset: string | null; refused: boolean } {
+  const marker = quotaExhausted(account, now);
+  if (marker?.window !== window) return { used: used ?? null, reset: reset ?? null, refused: false };
+  return { used: 100, reset: reset && Date.parse(reset) > now ? reset : marker.until, refused: true };
 }
 
 /**
@@ -190,8 +206,9 @@ export function serverReadNote(account: Pick<AccountRow, 'usage'>): string | nul
 export const hasHeadroom = (account: AccountRow): boolean => isUsable(account) && (poolScore(account) ?? 0) < NEAR_QUOTA_PERCENT;
 
 /** One window as the pool scores it: the server's value, else the raw reading. */
-function windowValue(account: AccountRow, window: 'short' | 'weekly'): number | null {
-  const value = account.pool && window in account.pool ? account.pool[window] : window === 'short' ? account.usage.short_used_percent : account.usage.weekly_used_percent;
+function windowValue(account: AccountRow, window: 'short' | 'weekly', now: number): number | null {
+  const scored = account.pool && window in account.pool ? account.pool[window] : window === 'short' ? account.usage.short_used_percent : account.usage.weekly_used_percent;
+  const { used: value } = windowNow(account, window === 'short' ? 'short' : 'long', scored, null, now);
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
@@ -375,7 +392,7 @@ export function usageState(account: AccountRow, now: number): UsageState | null 
   const ceiling = account.drain_ceiling_percent ?? 100;
   // Raw readings: the resets of the windows over the ceiling (with `extra` points added).
   const resetsOver = (extra: number) => {
-    const cells = usageCells(account);
+    const cells = usageCells(account, now);
     const resets = [cells.short, cells.long]
       .filter((cell): cell is UsageCell => !!cell && typeof cell.used === 'number' && cell.used + extra >= ceiling && !!cell.reset && Date.parse(cell.reset) > now)
       .map((cell) => cell.reset as string)
@@ -398,7 +415,7 @@ export function rowStatus(account: AccountRow, engineOn: boolean, now: number): 
 }
 
 // ---------------------------------------------------------------------------
-// Usage cells (raw readings)
+// Usage cells (the readings; a refused window reads full)
 
 export interface UsageCell {
   /** Which reading: `five_hour`, `weekly`, `monthly`, `period` or `emulated`. */
@@ -414,8 +431,15 @@ export interface UsageCell {
 export type UsageNote = 'unsupported' | 'no_reading' | 'waiting';
 
 /** The two fixed usage columns of a row (console `usageCells`); Kimi's month totals are `extraWindows`. */
-export function usageCells(account: AccountRow): { short: UsageCell | null; long: UsageCell | null; note: UsageNote | null } {
-  const cells = providerCells(account);
+export function usageCells(account: AccountRow, now = Date.now()): { short: UsageCell | null; long: UsageCell | null; note: UsageNote | null } {
+  const read = providerCells(account);
+  // A refusal is about the provider's windows: an emulated budget keeps its own figure.
+  const full = (window: 'short' | 'long', cell: UsageCell | null): UsageCell | null => {
+    if (!cell || cell.kind === 'emulated') return cell;
+    const { used, reset, refused } = windowNow(account, window, cell.used, cell.reset, now);
+    return refused ? { ...cell, used, reset } : cell;
+  };
+  const cells = { ...read, short: full('short', read.short), long: full('long', read.long) };
   const reserve = account.quota_policy?.unlimited ? 0 : reservePercent(account);
   if (!reserve) return cells;
   // The reserve is part of the provider's quota: on its windows, never on an emulated budget (console `usageCells`).
@@ -533,11 +557,11 @@ export function enginePools(accounts: readonly AccountRow[], now: number): Engin
       attention: mine.filter((account) => needsAttention(account, now)),
       unchecked, stranded,
       draining: mine.filter(isDraining),
-      avgShort: average(usable.map((account) => windowValue(account, 'short'))),
-      avgWeekly: average(usable.map((account) => windowValue(account, 'weekly'))),
+      avgShort: average(usable.map((account) => windowValue(account, 'short', now))),
+      avgWeekly: average(usable.map((account) => windowValue(account, 'weekly', now))),
       reporting: usable.filter((account) => poolScore(account) !== null).length,
-      shortReporting: usable.filter((account) => windowValue(account, 'short') !== null).length,
-      weeklyReporting: usable.filter((account) => windowValue(account, 'weekly') !== null).length,
+      shortReporting: usable.filter((account) => windowValue(account, 'short', now) !== null).length,
+      weeklyReporting: usable.filter((account) => windowValue(account, 'weekly', now) !== null).length,
     };
   });
 }

@@ -22,7 +22,7 @@
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { accountsApi, accountsKeys } from "#lib/api/accounts.ts";
   import { authStore } from "#lib/stores/auth.ts";
-  import { backTime, configuredReserve, displayName, drainMovesRunning, isDraining, quotaExhausted, readingAge, runningDrainElsewhere, signInName } from "./account-state";
+  import { backTime, configuredReserve, displayName, drainMovesRunning, isDraining, quotaExhausted, readingAge, runningDrainElsewhere, signInName, usedNow } from "./account-state";
 
   type Props = {
     dialog: AccountDialog | null;
@@ -112,9 +112,9 @@
   }));
   const usageLine = (account: ProviderAccount) => {
     const pct = (value: number | null | undefined) => (typeof value === "number" ? `${Math.round(value)}%` : "no reading");
-    if (account.engine === "grok") return `Now ${pct(account.pool?.weekly ?? account.usage.current_window?.used_percent)} weekly`;
-    const weekly = account.pool?.weekly ?? account.usage.weekly_used_percent;
-    const short = account.pool?.short ?? account.usage.short_used_percent;
+    if (account.engine === "grok") return `Now ${pct(usedNow(account, "long", account.pool?.weekly ?? account.usage.current_window?.used_percent))} weekly`;
+    const weekly = usedNow(account, "long", account.pool?.weekly ?? account.usage.weekly_used_percent);
+    const short = usedNow(account, "short", account.pool?.short ?? account.usage.short_used_percent);
     // An old reading says its age (C1): the operator read a two-day-old 95 % as current on 2026-12-15.
     const age = account.usage.stale && account.usage.fetched_at ? readingAge(account.usage.fetched_at) : "";
     return `Now ${pct(weekly)} weekly, ${pct(short)} in the 5-hour window${age ? `, read ${age}` : ""}`;

@@ -5370,6 +5370,12 @@ its live switching is on:
 - `GET /admin/accounts` rows carry `quota_exhausted` (the marker or `null`) and `pool.exhausted_until`;
   pool accounts in `quota_pool` and `GET /auth/accounts` carry `exhausted_until`. The stored percentages
   are unchanged.
+- **Display:** while the marker holds and names a window, that window reads 100 % (`windowNow` in
+  `account-view.ts`): console Accounts and Overview, companion accounts and quotas, Chatty's account
+  card, and `weekly_used_percent`/`short_used_percent` in `quota_pool`, `GET /auth/accounts` and
+  `quota_get`'s pool. A marker with `window: null` changes no figure. `usage.*` in
+  `GET /admin/accounts`, the pace chart, the drain and the ranking, the `/auth` usage blocks and
+  `quota_snapshot` keep the readings.
 - Audit actions `provider_account.quota_exhausted` (`until`, `window`, `source`, `replaced`) and
   `provider_account.quota_exhaustion_cleared` (`reason` `new_window` or `expired`); both publish
   `accounts.updated`.

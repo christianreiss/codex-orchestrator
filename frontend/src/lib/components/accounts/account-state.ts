@@ -954,14 +954,18 @@ export interface UsageCell {
   reserve?: number;
 }
 
+/** A window's figure as it stands now: 100 while a refusal holds that window (`windowNow`). */
+export const usedNow = (account: ProviderAccount, window: "short" | "long", used: number | null | undefined, now = Date.now()) =>
+  rules.windowNow(account, window, used, null, now).used;
+
 /**
  * The two fixed usage columns (5-hour, Weekly) of a row. Grok's one reported period lands in the
  * long column with its own name; Kimi's monthly totals are not shown here (the detail row has them).
  */
-export function usageCells(account: ProviderAccount): { short: UsageCell | null; long: UsageCell | null; note: string | null } {
+export function usageCells(account: ProviderAccount, now = Date.now()): { short: UsageCell | null; long: UsageCell | null; note: string | null } {
   // Which windows exist and their readings are the shared rule; the words follow. The reserve
   // mark uses the console's `reservePercent`, which also reads a top-level `reserve_percent`.
-  const cells = rules.usageCells(account);
+  const cells = rules.usageCells(account, now);
   const reserve = account.quota_policy?.unlimited ? 0 : reservePercent(account);
   const NOTE = { unsupported: "Quota not reported by this provider", no_reading: "Usage unavailable", waiting: "Waiting for usage data" } as const;
   const LONG_LABEL: Record<string, string | null> = { weekly: null, monthly: "Monthly", period: "Period" };

@@ -95,7 +95,7 @@
    "engine": "claude",
    "pooled": true,
    "nearQuota": false,
-   "avgShort": 26,
+   "avgShort": 30,
    "avgWeekly": 35,
    "reporting": 20,
    "shortReporting": 20,
@@ -167,7 +167,7 @@
     18,
     19
    ],
-   "detail": "5-hour average 26% over 20 of 22 usable accounts. Weekly average 35% over 20 of 22 usable accounts. Least used leaves out Account 8, Account 10: sign-in not OK. Least used leaves out Account 9: sign-in in use, not proven right now. No current reading for Account 24, Account 25: unknown until one arrives, never counted as its old figure or as 0%.",
+   "detail": "5-hour average 30% over 20 of 22 usable accounts. Weekly average 35% over 20 of 22 usable accounts. Least used leaves out Account 8, Account 10: sign-in not OK. Least used leaves out Account 9: sign-in in use, not proven right now. No current reading for Account 24, Account 25: unknown until one arrives, never counted as its old figure or as 0%.",
    "resets": [
     [
      3,
@@ -1840,7 +1840,7 @@
    "cells": {
     "short": {
      "label": null,
-     "used": 10,
+     "used": 100,
      "reset": "2026-11-29T10:00:00.000Z"
     },
     "long": {

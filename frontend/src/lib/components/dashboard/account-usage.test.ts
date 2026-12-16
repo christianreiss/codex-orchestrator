@@ -80,3 +80,16 @@ it("Grok pools average the reported period; unsupported usage adds nothing", () 
   const rows = poolQuotaRows([grok(20), grok(50), account("grok", { supported: false })], elapsedOf, NOW);
   assert.deepEqual(rows.map(({ label, value, reporting, of }) => ({ label, value, reporting, of })), [{ label: "Weekly usage", value: 35, reporting: 2, of: 3 }]);
 });
+
+it("reads a refused window full on the meters and in the pool mean (2026-12-16)", () => {
+  const now = Date.parse("2026-11-29T08:00:00Z");
+  const until = "2026-12-04T11:00:00Z";
+  const refused = {
+    ...account("claude", { short_used_percent: 40, weekly_used_percent: 90, weekly_resets_at: until }),
+    quota_exhausted: { at: "2026-11-27T09:00:00Z", until, window: "long" as const, source: "provider_reset" },
+  };
+  assert.deepEqual(accountQuotaRows(refused, now).map((row) => row.value), [40, 100]);
+  const other = account("claude", { weekly_used_percent: 50, weekly_resets_at: until });
+  assert.equal(poolQuotaRows([refused, other], () => null, now).find((row) => row.key === "weekly")?.value, 75);
+  assert.deepEqual(accountQuotaRows(refused, Date.parse("2026-12-05T00:00:00Z")).map((row) => row.value), [40, 90]);
+});

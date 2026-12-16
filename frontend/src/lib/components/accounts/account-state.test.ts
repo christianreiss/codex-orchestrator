@@ -372,6 +372,23 @@ describe("account drains and usage-limit refusals", () => {
   });
 });
 
+describe("a refused window", () => {
+  const now = Date.parse("2026-11-29T08:00:00Z");
+  const usage = { fetched_at: "2026-11-27T08:00:00Z", stale: true, short_used_percent: 40, short_resets_at: "2026-11-27T13:00:00Z", weekly_used_percent: 90, weekly_resets_at: "2026-12-04T11:00:00Z" };
+  const refused = (window: "short" | "long" | null) =>
+    account({ id: 1, usage, quota_exhausted: { at: "2026-11-27T09:00:00Z", until: "2026-12-04T11:00:00Z", window, source: "provider_reset" } });
+  it("reads full while the refusal holds, not the older reading (2026-12-16)", () => {
+    const cells = usageCells(refused("long"), now);
+    assert.deepEqual([cells.long?.used, cells.long?.reset, cells.short?.used], [100, "2026-12-04T11:00:00Z", 40]);
+    // A passed reset of the old reading gives way to the refusal's.
+    assert.deepEqual([usageCells(refused("short"), now).short?.used, usageCells(refused("short"), now).short?.reset], [100, "2026-12-04T11:00:00Z"]);
+  });
+  it("keeps the readings without a known window, and once the refusal ended", () => {
+    assert.equal(usageCells(refused(null), now).long?.used, 90);
+    assert.equal(usageCells(refused("long"), Date.parse("2026-12-05T00:00:00Z")).long?.used, 90);
+  });
+});
+
 describe("drain moving running sessions", () => {
   it("moves running sessions where the engine switches live", () => {
     assert.equal(drainMovesRunning("claude", undefined), true);

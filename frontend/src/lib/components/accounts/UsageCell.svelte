@@ -35,8 +35,8 @@
     /** Work continues past 100 % (a stale emulated window): no "At limit". */
     allowed?: boolean;
     /**
-     * The provider refused the account at this window's limit until then: the cell says "At limit · back in …"
-     * whatever the (older) reading shows, which keeps its figure and its age (2026-12-15).
+     * The provider refused the account at this window's limit until then: the cell says "At limit · back in …".
+     * Its figure is then the refusal's 100 % (`usageCells`), so the older reading's age is left off (2026-12-16).
      */
     refusedUntil?: string | null;
   };
@@ -68,7 +68,8 @@
   const refusedAt = $derived(refusedUntil ? Date.parse(refusedUntil) : NaN);
   const refused = $derived(Number.isFinite(refusedAt) && refusedAt > Date.now());
   const atLimit = $derived(refused || (windowFull(used) && !stale && !allowed));
-  const age = $derived(stale && used !== null ? readingAge(staleSince) : "");
+  const aged = $derived(stale && !refused);
+  const age = $derived(aged && used !== null ? readingAge(staleSince) : "");
   // The window's own name ("Period" for Grok) wins over the column's word; on phones it is the label above the bar.
   const windowWord = $derived(cell?.label || column);
   const rest = $derived([early ? "reset early" : "", atLimit ? "" : reset].filter(Boolean).join(" · "));
@@ -76,9 +77,9 @@
   const limitText = $derived(
     !atLimit ? "" : refused ? `At limit · back in ${untilPrecise(refusedAt)}` : ["At limit", reset.replace(/^resets in /, "back in ")].filter(Boolean).join(" · "),
   );
-  const staleCaption = $derived(stale && used !== null ? (age ? `read ${age}` : "last known") : "");
-  const tip = $derived(stale || notes.length > 0 || reserve > 0);
-  const name = $derived(`${column}${cell?.label ? ` (${cell.label})` : ""} usage of ${accountName}: ${used === null ? "no reading" : `${Math.round(used)}%`}${reset ? `, ${reset}` : ""}${refused ? ", at limit: the provider refused a turn" : ""}${stale ? ", last known reading" : ""}${reserveText ? `, ${reserveText}` : ""}`);
+  const staleCaption = $derived(aged && used !== null ? (age ? `read ${age}` : "last known") : "");
+  const tip = $derived(aged || notes.length > 0 || reserve > 0);
+  const name = $derived(`${column}${cell?.label ? ` (${cell.label})` : ""} usage of ${accountName}: ${used === null ? "no reading" : `${Math.round(used)}%`}${reset ? `, ${reset}` : ""}${refused ? ", at limit: the provider refused a turn" : ""}${aged ? ", last known reading" : ""}${reserveText ? `, ${reserveText}` : ""}`);
 </script>
 
 {#snippet body()}
@@ -120,7 +121,7 @@
       {@render body()}
       {#snippet content()}
         <div class="grid gap-1">
-          {#if stale}<p>Last known reading{#if staleSince}, taken <Timestamp value={staleSince} />{/if}; it may be out of date.</p>{/if}
+          {#if aged}<p>Last known reading{#if staleSince}, taken <Timestamp value={staleSince} />{/if}; it may be out of date.</p>{/if}
           {#each notes as note (note)}<p>{note}</p>{/each}
           {#if reserve}<p>Reserve: {reserve}% kept for your own use, from {100 - reserve}%; sessions move to other accounts before it.</p>{/if}
         </div>

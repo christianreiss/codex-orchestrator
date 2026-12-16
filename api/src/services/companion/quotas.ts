@@ -1,3 +1,5 @@
+import { windowNow } from '../account-view.js';
+import { readQuotaExhaustion } from '../quota-exhaustion.js';
 import { quotaSnapshot } from '../quota-observation.js';
 import { ownerRuntimeFor } from '../../control-plane/state/runtime.js';
 import { ProviderAccountsService } from '../provider-accounts.js';
@@ -54,16 +56,26 @@ export async function companionQuotas(ctx: RouteContext) {
                         resets_at: usage.weekly_resets_at,
                         limit_seconds: 'weekly_limit_seconds' in usage ? usage.weekly_limit_seconds : null,
                       },
-                    ].filter((w) => w.used_percent !== null);
+                    ];
               const q = await quotaSnapshot(ctx.db, a.id, engine);
-              if (q?.short?.source === 'emulated') windows.unshift({ kind: 'emulated_short', used_percent: q.short.used_percent, resets_at: q.short.resets_at, limit_seconds: q.short.limit_seconds });
+              const marker = { quota_exhausted: await readQuotaExhaustion(ctx.db, a.id) };
+              // A refused window reads full (`windowNow`); Kimi's month totals are neither window.
+              const shown = windows
+                .map((w) => {
+                  const slot = engine === 'grok' || w.kind === 'weekly' ? 'long' : w.kind === 'short' || w.kind === 'five_hour' ? 'short' : null;
+                  if (!slot) return w;
+                  const { used, reset, refused } = windowNow(marker, slot, w.used_percent, w.resets_at, Date.now());
+                  return refused ? { ...w, used_percent: used, resets_at: reset } : w;
+                })
+                .filter((w) => w.used_percent !== null);
+              if (q?.short?.source === 'emulated') shown.unshift({ kind: 'emulated_short', used_percent: q.short.used_percent, resets_at: q.short.resets_at, limit_seconds: q.short.limit_seconds });
               return {
                 id: a.id,
                 label: a.label,
                 state: a.state,
                 fetched_at: usage.fetched_at,
                 stale: usage.stale,
-                windows,
+                windows: shown,
               };
             }),
         ),

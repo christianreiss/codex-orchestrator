@@ -7,7 +7,7 @@ import { visibleHost } from '../internal-hosts.js';
 import { SkillsService } from '../skills.js';
 import { ClaudeArtifactsService } from '../claude-artifacts.js';
 import { ProviderAccountsService } from '../provider-accounts.js';
-import { loginInUse, loginUnchecked, type AccountRow } from '../account-view.js';
+import { loginInUse, loginUnchecked, windowNow, type AccountRow } from '../account-view.js';
 import { ManualStore } from '../manual-articles.js';
 import { SettingsService } from '../settings.js';
 import { WorkflowsService } from '../workflows.js';
@@ -547,8 +547,11 @@ async function accountCard(c: ToolContext, id: number): Promise<CardData | null>
   const row = (await new ProviderAccountsService(c.db, c.keyring).list()).find((a) => a.id === id);
   if (!row || row.state === 'removing') return null;
   const usage = (row.usage ?? {}) as Record<string, unknown>;
-  const meter = (label: string, percent: unknown, resets: unknown) =>
-    typeof percent === 'number' ? [{ label, percent, resets_at: typeof resets === 'string' ? resets : null }] : [];
+  const meter = (label: string, window: 'short' | 'long', percent: unknown, resets: unknown) => {
+    // Grok has no such window here: a refusal must not give it a meter it never had.
+    const { used, reset } = windowNow(row.engine === 'grok' ? { quota_exhausted: null } : (row as unknown as AccountRow), window, typeof percent === 'number' ? percent : null, typeof resets === 'string' ? resets : null, Date.now());
+    return used === null ? [] : [{ label, percent: used, resets_at: reset }];
+  };
   const status = accountCardStatus(row as unknown as AccountRow, Date.now());
   return {
     kicker: `Account · ${ENGINE_NAMES[row.engine] ?? row.engine}`,
@@ -557,8 +560,8 @@ async function accountCard(c: ToolContext, id: number): Promise<CardData | null>
     updated: typeof usage.fetched_at === 'string' ? { label: 'Usage read', at: usage.fetched_at } : null,
     fields: [],
     meters: [
-      ...meter('5-hour', usage.short_used_percent, usage.short_resets_at),
-      ...meter('Weekly', usage.weekly_used_percent, usage.weekly_resets_at),
+      ...meter('5-hour', 'short', usage.short_used_percent, usage.short_resets_at),
+      ...meter('Weekly', 'long', usage.weekly_used_percent, usage.weekly_resets_at),
     ],
     path: '/accounts',
     link_label: 'Open Accounts',
