@@ -205,7 +205,7 @@ func (p *picker) Init() tea.Cmd {
 	case stageGrid:
 		return tea.Batch(p.restart(true), p.loadFleet())
 	case stageModels:
-		return tea.Batch(p.idleTick(), p.loadFleet()) // the cross opens still, as the compass does
+		return tea.Batch(p.idleTick(), p.loadFleet()) // no reveal: the cross opens in place, as the compass does
 	}
 	return tea.Batch(p.idleTick(), p.prefetchFleet())
 }

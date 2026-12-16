@@ -295,7 +295,7 @@ func (p *picker) modelSceneRows() int {
 // a pill of light behind it (see hubScene).
 func (p *picker) lightKey(key string, live bool) string {
 	if !live {
-		return p.paint(p.caps.Palette.Border, " "+key+" ")
+		return p.paint(p.caps.Palette.Dim, " "+key+" ") // muted ink: the border colour draws frames only
 	}
 	return p.bold(p.paint(p.caps.Palette.Text, " "+key+" "))
 }

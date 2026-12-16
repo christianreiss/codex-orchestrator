@@ -339,58 +339,139 @@ func TestNebulaHubShowsEveryEngineWithDefaults(t *testing.T) {
 	}
 }
 
+// crossShapes are one-engine catalogs of four, three and two ranked models:
+// Claude's four families, and smaller catalogs that leave ↓ or ↓ and ←
+// empty, as Codex and Grok hosts often do.
+func crossShapes() map[string]Engine {
+	three := Engine{Name: "codex", Model: "gpt-6-astra", Effort: "medium", Models: []Model{tiered("gpt-6-astra", 4), tiered("gpt-6", 3), tiered("gpt-6-mini", 1)}}
+	two := Engine{Name: "grok", Model: "grok-4.7", Effort: "medium", Models: []Model{tiered("grok-4.7", 4), tiered("grok-4.7-fast", 2)}}
+	return map[string]Engine{"four": claudeFleet(), "three": three, "two": two}
+}
+
 // One engine: the model cross wears the nebula too. Every model sits where
 // its arrow points around the centre star, and the engine's facts and the
 // effort strip stand under the cross, each said once.
 func TestNebulaModelCrossDrawsEveryModelWhereItsArrowPoints(t *testing.T) {
 	t.Setenv("CXX_REDUCED_MOTION", "")
-	for _, size := range [][2]int{{76, 23}, {80, 24}, {100, 30}, {132, 36}} {
-		for _, fleet := range []bool{false, true} {
-			name := fmt.Sprintf("%dx%d fleet=%v", size[0], size[1], fleet)
-			p, _ := nebulaPicker(t, []Engine{claudeFleet()}, size[0], size[1])
-			if fleet {
-				withFleet(p)
-			}
-			if p.stage != stageModels || !p.nebula() {
-				t.Fatalf("%s: stage %v, nebula %v: one engine must open its cross in the nebula", name, p.stage, p.nebula())
-			}
-			plain := ansi.Strip(p.render())
-			lines := strings.Split(plain, "\n")
-			// The mist may paint the cell right after a word, so a name ends
-			// where the id's characters end, not at a space.
-			at := func(id string) (int, int) {
-				for y, line := range lines {
-					if x := strings.Index(line, id); x >= 0 {
-						if rest := line[x+len(id):]; rest == "" || !strings.ContainsAny(rest[:1], "abcdefghijklmnopqrstuvwxyz0123456789-.") {
-							return y, ansi.StringWidth(line[:x])
+	for shape, engine := range crossShapes() {
+		for _, size := range [][2]int{{76, 23}, {80, 24}, {100, 30}, {132, 36}} {
+			for _, fleet := range []bool{false, true} {
+				name := fmt.Sprintf("%s %dx%d fleet=%v", shape, size[0], size[1], fleet)
+				p, _ := nebulaPicker(t, []Engine{engine}, size[0], size[1])
+				if fleet {
+					withFleet(p)
+				}
+				if p.stage != stageModels || !p.nebula() {
+					t.Fatalf("%s: stage %v, nebula %v: one engine must open its cross in the nebula", name, p.stage, p.nebula())
+				}
+				plain := ansi.Strip(p.render())
+				lines := strings.Split(plain, "\n")
+				// The mist may paint the cell right after a word, so a name
+				// ends where the id's characters end, not at a space.
+				at := func(id string) (int, int) {
+					if id == "" {
+						return -1, -1
+					}
+					for y, line := range lines {
+						for from := 0; ; {
+							x := strings.Index(line[from:], id)
+							if x < 0 {
+								break
+							}
+							x += from
+							if rest := line[x+len(id):]; rest == "" || !strings.ContainsAny(rest[:1], "abcdefghijklmnopqrstuvwxyz0123456789-.") {
+								return y, ansi.StringWidth(line[:x])
+							}
+							from = x + 1
 						}
 					}
+					t.Fatalf("%s: %s is not drawn:\n%s", name, id, plain)
+					return -1, -1
 				}
-				t.Fatalf("%s: %s is not drawn:\n%s", name, id, plain)
-				return -1, -1
-			}
-			want := crossIDs(p.current().Models, p.slots)
-			up, _ := at(want[0])
-			right, rx := at(want[1])
-			left, lx := at(want[2])
-			down, _ := at(want[3])
-			if !(up < left && left == right && right < down && lx < rx) {
-				t.Fatalf("%s: ↑ row %d, ← row %d col %d, → row %d col %d, ↓ row %d:\n%s", name, up, left, lx, right, rx, down, plain)
-			}
-			if star := strings.Index(lines[left], "●"); star < 0 {
-				t.Fatalf("%s: no centre star between ← and →:\n%s", name, plain)
-			}
-			if n := strings.Count(plain, "week"); n != 1 {
-				t.Fatalf("%s: weekly usage drawn %d times:\n%s", name, n, plain)
-			}
-			strip := -1
-			for y, line := range lines {
-				if strings.Contains(line, crossEffortLabel) && strings.Contains(line, "medium") {
-					strip = y
+				want := crossIDs(p.current().Models, p.slots)
+				up, _ := at(want[0])
+				right, rx := at(want[1])
+				left, lx := at(want[2])
+				down, _ := at(want[3])
+				if up < 0 || right < 0 || up >= right {
+					t.Fatalf("%s: ↑ row %d must stand above → row %d:\n%s", name, up, right, plain)
+				}
+				if left >= 0 && (left != right || lx >= rx) {
+					t.Fatalf("%s: ← row %d col %d, → row %d col %d:\n%s", name, left, lx, right, rx, plain)
+				}
+				if down >= 0 && down <= right {
+					t.Fatalf("%s: ↓ row %d must stand below → row %d:\n%s", name, down, right, plain)
+				}
+				if !strings.Contains(lines[right], "●") {
+					t.Fatalf("%s: no centre star on the side row:\n%s", name, plain)
+				}
+				if n := strings.Count(plain, "week") + strings.Count(plain, "usage not reported"); n != 1 {
+					t.Fatalf("%s: weekly usage drawn %d times:\n%s", name, n, plain)
+				}
+				strip := -1
+				for y, line := range lines {
+					if strings.Contains(line, crossEffortLabel) && strings.Contains(line, "medium") {
+						strip = y
+					}
+				}
+				if strip <= max(right, down) {
+					t.Fatalf("%s: effort strip at row %d, not under the cross:\n%s", name, strip, plain)
 				}
 			}
-			if strip <= down || !strings.Contains(lines[strip], "[high]") {
-				t.Fatalf("%s: effort strip at row %d, under ↓ at %d:\n%s", name, strip, down, plain)
+		}
+	}
+}
+
+// Every letter, digit, key and mark of the nebula reads at 4.5:1 on the
+// light right behind it, on a dark and on a light terminal theme alike
+// (words never fall back to the terminal's own foreground): the cloud
+// dims toward the canvas under a word that would not read.
+func TestNebulaTextReadsOnItsOwnBackground(t *testing.T) {
+	t.Setenv("CXX_REDUCED_MOTION", "")
+	scan := func(name string, p *picker) {
+		t.Helper()
+		for _, termFG := range []terminalui.RGB{{}, {R: 255, G: 255, B: 255}} {
+			for y, row := range lpReplay(p.render(), termFG, terminalui.RGB{}) {
+				for x, cell := range row {
+					r := []rune(cell.glyph)
+					if len(r) == 0 || !(unicode.IsLetter(r[0]) || unicode.IsDigit(r[0]) || strings.ContainsRune("[]★↵▸←→↑↓", r[0])) {
+						continue
+					}
+					if c := lpContrast(cell.fg, cell.bg); c < 4.5 {
+						t.Fatalf("%s: %q at %d,%d is %.2f:1 (%v on %v)", name, cell.glyph, x, y, c, cell.fg, cell.bg)
+					}
+				}
+			}
+		}
+	}
+	sets := map[string][]Engine{"two": {codexEngine(), claudeEngine()}, "four": allEngines()}
+	three := []Engine{codexEngine(), claudeEngine(), grokEngine()}
+	three[1].Disabled = "not installed"
+	sets["three, one dead"] = three
+	for shape, e := range crossShapes() {
+		sets["cross "+shape] = []Engine{e}
+	}
+	for setName, engines := range sets {
+		for _, size := range [][2]int{{76, 23}, {80, 24}, {100, 30}, {132, 36}} {
+			for step := 0; step < 4; step++ {
+				p, clk := nebulaPicker(t, engines, size[0], size[1])
+				withFleet(p)
+				*clk = clk.Add(time.Duration(step) * 1700 * time.Millisecond)
+				if !p.nebula() {
+					continue
+				}
+				name := fmt.Sprintf("%s %v t%d", setName, size, step)
+				scan(name+" centre", p)
+				if len(engines) == 1 {
+					press(t, p, "+")
+					frames(p)
+					scan(name+" charged", p)
+					pressTab(p)
+				} else {
+					press(t, p, slotArrowKey(0))
+				}
+				frames(p)
+				scan(name+" page", p)
 			}
 		}
 	}

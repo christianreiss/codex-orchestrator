@@ -96,7 +96,19 @@ func (p *picker) paintSky(cv *canvas, f *field, pills []pill, t float64, hubOff 
 				}
 			}
 			if cell.Style.Bg == nil {
-				cell.Style.Bg = bg.RGBA()
+				light := bg
+				i := y*cv.w + x
+				if cv.text[i] && cell.Style.Fg == nil && cell.Content != " " && cell.Content != "" {
+					// Words without a colour of their own take the nebula's
+					// ink, never the terminal's default foreground.
+					cell.Style.Fg = nebText.RGBA()
+				}
+				if cell.Style.Fg != nil && cv.text[i] && cv.dim[i] == 0 && cell.Content != " " && cell.Content != "" {
+					// A word keeps 4.5:1 on the light behind it: the cloud
+					// dims toward the canvas under that cell only.
+					light = readableBehind(rgbOf(cell.Style.Fg), bg)
+				}
+				cell.Style.Bg = light.RGBA()
 			}
 			if d := cv.dim[y*cv.w+x]; d > 0 {
 				ink := nebText
@@ -193,4 +205,37 @@ func (p *picker) shootingStar(cv *canvas, f *field, t float64) {
 			cell.Style.Bg = bg.RGBA()
 		}
 	}
+}
+
+// contrast is the WCAG contrast ratio of two colours.
+func contrast(a, b rgb) float64 {
+	lum := func(c rgb) float64 {
+		lin := func(v float64) float64 {
+			v /= 255
+			if v <= 0.04045 {
+				return v / 12.92
+			}
+			return math.Pow((v+0.055)/1.055, 2.4)
+		}
+		return 0.2126*lin(c.R) + 0.7152*lin(c.G) + 0.0722*lin(c.B)
+	}
+	x, y := lum(a), lum(b)
+	return (max(x, y) + 0.05) / (min(x, y) + 0.05)
+}
+
+// readableBehind is the light behind a cell of ink: bg itself where the ink
+// reads at 4.5:1, otherwise bg mixed toward the canvas just far enough. The
+// design tokens all read at 4.5:1 on the canvas itself.
+func readableBehind(ink, bg rgb) rgb {
+	// A little above 4.5:1: the colour is rounded to 8 bits on its way out.
+	const floor = 4.6
+	if contrast(ink, bg) >= floor {
+		return bg
+	}
+	for t := 0.05; t < 1; t += 0.05 {
+		if c := bg.Mix(nebCanvas, t); contrast(ink, c) >= floor {
+			return c
+		}
+	}
+	return nebCanvas
 }

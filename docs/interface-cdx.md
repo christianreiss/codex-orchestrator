@@ -1669,7 +1669,8 @@ on stderr and exits 2.
   crosses it; the next key ends this and still acts. Frames tick at 30 fps
   while something moves and 12 fps otherwise; between idle frames about 2-3 %
   of the cells change on average. Stars and streaks never draw over or beside
-  words. Title and footer stay in place throughout. 256- and 16-colour
+  words, and every word reads at 4.5:1 on the light behind it (the cloud dims
+  under a word that would not). Title and footer stay in place throughout. 256- and 16-colour
   terminals, `NO_COLOR`, minimal/ASCII output and smaller terminals keep the
   cards or the compact viewport, which never tick while idle;
   `CXX_REDUCED_MOTION=1` keeps the nebula as a still image and opens pages

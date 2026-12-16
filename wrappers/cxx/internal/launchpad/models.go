@@ -303,6 +303,9 @@ func (p *picker) crossHeading(slot, width int, key func(k string, live bool) str
 	selected := row == p.cursors[p.focus].model
 	if selected {
 		name = p.bold(p.paint(p.accent(e.Name), p.selectMark()+name))
+	} else {
+		// Its own ink: the nebula has no card text colour to inherit.
+		name = p.paint(p.caps.Palette.Text, name)
 	}
 	left := key(p.slotKey(slot), true) + " " + name
 	if !selected {
