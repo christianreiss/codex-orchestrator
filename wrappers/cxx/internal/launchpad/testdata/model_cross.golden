@@ -20,10 +20,10 @@
                              ╰────────────────────────────────────────╯                             
                                                                                                     
                                            Claude  week --                                          
+                              Effort   low   medium  [high]★  xhigh                                 
                                                                                                     
               enter  new    c  continue    r  resume    d  set fleet default    q  quit             
-                             ↑ ← → ↓ model   tab effort and all models                              
-                                                                                                    
+                            ↑ ← → ↓ model   - + effort   tab all models                             
                                                                                                     
                                                                                                     
                                                                                                     
@@ -36,10 +36,10 @@ Claude  week --
   claude-sonnet-5-5 (left)        Tier 3 · medium                               
 > claude-opus-5-5 (right, enter)  Tier 4 · high  ★ fleet default                
   claude-haiku-5-5 (down)         Tier 1 · medium                               
+Effort   low   medium  [high]★  xhigh                                           
                                                                                 
  enter  new    c  continue    r  resume    d  set fleet default    q  quit      
-↑ ← → ↓ model   tab effort and all models                                       
-                                                                                
+↑ ← → ↓ model   - + effort   tab all models                                     
                                                                                 
                                                                                 
                                                                                 
@@ -61,6 +61,7 @@ Claude  week --
   claude-sonnet-5-5 (left)        Tier 3 - medium
 > claude-opus-5-5 (right, enter)  Tier 4 - high  * fleet default
   claude-haiku-5-5 (down)         Tier 1 - medium
+Effort   low   medium  [high]*  xhigh   
 
  enter  new    c  continue    r  resume    d  set fleet default    q  quit
-up/left/right/down model   tab effort and all models
+up/left/right/down model   -/+ effort   tab all models

@@ -335,8 +335,9 @@ func TestModelCrossDrawsEveryModelWhereItsArrowPoints(t *testing.T) {
 	}
 }
 
-// The star is on the fleet-default model's card and nowhere else; the
-// engine's facts are said once, under the cross, never on every card.
+// One star tells the models apart, on the fleet-default model's card; only
+// the effort strip also stars the default's effort. The engine's facts are
+// said once, under the cross, never on every card.
 func TestModelCrossSaysEngineFactsOnce(t *testing.T) {
 	used := 42
 	e := claudeFleet()
@@ -349,8 +350,16 @@ func TestModelCrossSaysEngineFactsOnce(t *testing.T) {
 				t.Fatalf("%s %v: weekly usage drawn %d times:\n%s", v.name, size, n, plain)
 			}
 			star := p.glyphs().star
-			if n := strings.Count(plain, star); n != 1 && !strings.Contains(plain, "fleet default  claude-opus-5-5") {
-				t.Fatalf("%s %v: %d stars:\n%s", v.name, size, n, plain)
+			stars, onStrip := 0, 0
+			for _, line := range strings.Split(plain, "\n") {
+				if strings.Contains(line, crossEffortLabel+" ") {
+					onStrip += strings.Count(line, star)
+					continue
+				}
+				stars += strings.Count(line, star)
+			}
+			if stars != 1 && !strings.Contains(plain, "fleet default  claude-opus-5-5") || onStrip > 1 {
+				t.Fatalf("%s %v: %d stars, %d on the effort strip:\n%s", v.name, size, stars, onStrip, plain)
 			}
 			if n := strings.Count(plain, "Claude"); n != 1 {
 				t.Fatalf("%s %v: the engine is named %d times:\n%s", v.name, size, n, plain)
@@ -493,4 +502,157 @@ func TestModelCrossGolden(t *testing.T) {
 		fmt.Fprintf(&b, "== %s %dx%d ==\n%s\n", c.v.name, c.size[0], c.size[1], ansi.Strip(p.render()))
 	}
 	assertEngineFactsGolden(t, "model_cross.golden", b.String())
+}
+
+// effortLineOf is the cross's effort strip as drawn, and its column.
+func effortLineOf(t *testing.T, p *picker) (string, int) {
+	t.Helper()
+	for _, line := range strings.Split(ansi.Strip(p.render()), "\n") {
+		if at := strings.Index(line, crossEffortLabel+" "); at >= 0 {
+			return strings.TrimSpace(line), ansi.StringWidth(line[:at])
+		}
+	}
+	t.Fatalf("no effort strip:\n%s", ansi.Strip(p.render()))
+	return "", 0
+}
+
+// + and - set the effort on the cross itself: they stop at both ends, never
+// launch, and the launch carries the value.
+func TestModelCrossPlusAndMinusSetTheEffort(t *testing.T) {
+	cases := []struct {
+		keys   []string
+		effort string
+	}{
+		{[]string{"+"}, "xhigh"}, {[]string{"="}, "xhigh"}, {[]string{"+", "+", "+"}, "xhigh"},
+		{[]string{"-"}, "medium"}, {[]string{"-", "-", "-", "-"}, "low"}, {[]string{"-", "-", "-", "+"}, "medium"},
+	}
+	for _, tc := range cases {
+		p := newPicker([]Engine{claudeFleet()}, nil, terminalui.Caps{})
+		press(t, p, tc.keys...)
+		if p.result != nil || p.cancelled || p.stage != stageModels || p.moving() {
+			t.Fatalf("%v: stage %v, result %+v, moving %v: the keys only set the effort", tc.keys, p.stage, p.result, p.moving())
+		}
+		press(t, p, "enter")
+		want := []string{"--model", "claude-opus-5-5", "--effort", tc.effort}
+		if args := NativeArgs(*p.result); !reflect.DeepEqual(args, want) {
+			t.Fatalf("%v: argv = %q, want %q", tc.keys, args, want)
+		}
+	}
+}
+
+// Each model keeps the effort set for it, across the arrows and the full
+// grid; a model without the setting ignores the keys and says so.
+func TestModelCrossEffortStaysWithItsModel(t *testing.T) {
+	p := newPicker([]Engine{claudeFleet()}, nil, terminalui.Caps{})
+	press(t, p, "+", "up", "-", "right", "enter")
+	if p.result.Model != "claude-opus-5-5" || p.result.Effort != "xhigh" {
+		t.Fatalf("start model: result = %+v, want xhigh", p.result)
+	}
+	p = newPicker([]Engine{claudeFleet()}, nil, terminalui.Caps{})
+	press(t, p, "up", "-", "right", "up")
+	pressTab(p)
+	press(t, p, "esc", "enter")
+	if p.result.Model != "claude-fable-5-2" || p.result.Effort != "low" {
+		t.Fatalf("after the grid: result = %+v, want claude-fable-5-2 low", p.result)
+	}
+	e := claudeFleet()
+	e.Models[indexOf(e.Models, "claude-haiku-5-5")].Efforts = nil
+	p = newPicker([]Engine{e}, nil, terminalui.Caps{})
+	p.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	press(t, p, "down", "+", "-")
+	if line, _ := effortLineOf(t, p); line != "Effort  no effort setting" {
+		t.Fatalf("strip = %q", line)
+	}
+	if strings.Contains(p.navLine(), "effort") {
+		t.Fatalf("effort keys offered without a choice: %q", p.navLine())
+	}
+	press(t, p, "enter")
+	if p.result.Model != "claude-haiku-5-5" || p.result.Effort != "" {
+		t.Fatalf("no effort setting: result = %+v", p.result)
+	}
+}
+
+// A strip too wide for the terminal scrolls; its marker keeps clear of the
+// label and the choice stays on screen.
+func TestModelCrossEffortStripScrolls(t *testing.T) {
+	e := claudeFleet()
+	opus := indexOf(e.Models, e.Model)
+	e.Models[opus].Efforts = append(append([]string(nil), crossEfforts...), "max")
+	for _, v := range lpVariants() {
+		p := crossScreen(v, [2]int{40, 12}, e, &FleetDefault{Engine: "claude", Model: "claude-opus-5-5", Effort: "high"})
+		press(t, p, "+", "+")
+		if line, _ := effortLineOf(t, p); !strings.HasPrefix(line, "Effort < ") || !strings.Contains(line, "[max]") {
+			t.Fatalf("%s: strip = %q", v.name, line)
+		}
+	}
+}
+
+// A cross on which no model has the setting says so in full.
+func TestModelCrossWithoutAnyEffortSetting(t *testing.T) {
+	e := claudeFleet()
+	for i := range e.Models {
+		e.Models[i].Efforts, e.Models[i].DefaultEffort = nil, ""
+	}
+	e.Effort = ""
+	p := crossScreen(lpVariants()[0], [2]int{100, 30}, e, nil)
+	if line, _ := effortLineOf(t, p); line != "Effort  no effort setting" {
+		t.Fatalf("strip = %q", line)
+	}
+}
+
+// d saves the pair on screen; a session-only effort stays unsaved, as in the
+// full grid.
+func TestModelCrossEffortAndFleetDefault(t *testing.T) {
+	p := newPicker([]Engine{claudeFleet()}, nil, terminalui.Caps{})
+	f := &defaultsFake{}
+	p.defaults = f
+	press(t, p, "+")
+	_, cmd := p.key("d")
+	if cmd == nil {
+		t.Fatal("d did not save")
+	}
+	p.Update(cmd())
+	if f.saved.Model != "claude-opus-5-5" || f.saved.Effort != "xhigh" {
+		t.Fatalf("saved = %+v, want claude-opus-5-5 xhigh", f.saved)
+	}
+
+	e := claudeFleet()
+	opus := indexOf(e.Models, e.Model)
+	e.Models[opus].Efforts = append(append([]string(nil), crossEfforts...), "max")
+	e.Models[opus].SessionEfforts = []string{"max"}
+	p = newPicker([]Engine{e}, nil, terminalui.Caps{})
+	f = &defaultsFake{}
+	p.defaults = f
+	press(t, p, "+", "+")
+	if _, cmd := p.key("d"); cmd != nil || f.sets != 0 || !strings.Contains(p.notice, "session-only") {
+		t.Fatalf("max was saved: sets %d, notice %q", f.sets, p.notice)
+	}
+	press(t, p, "enter")
+	if p.result.Effort != "max" {
+		t.Fatalf("result = %+v, want max for this session", p.result)
+	}
+}
+
+// The strip is on every layout of the cross, follows the keys, and keeps its
+// column while the selection moves.
+func TestModelCrossEffortStripOnEveryLayout(t *testing.T) {
+	fleet := &FleetDefault{Engine: "claude", Model: "claude-opus-5-5", Effort: "high"}
+	for _, v := range lpVariants() {
+		for _, size := range [][2]int{{132, 36}, {100, 30}, {80, 24}, {60, 18}, {60, 10}} {
+			p := crossScreen(v, size, claudeFleet(), fleet)
+			star := p.glyphs().star
+			line, column := effortLineOf(t, p)
+			if !strings.Contains(line, "[high]"+star) {
+				t.Fatalf("%s %v: strip = %q", v.name, size, line)
+			}
+			press(t, p, "-")
+			if line, _ = effortLineOf(t, p); !strings.Contains(line, "[medium]") || !strings.Contains(line, "high"+star) {
+				t.Fatalf("%s %v after -: strip = %q", v.name, size, line)
+			}
+			press(t, p, "up")
+			if line, moved := effortLineOf(t, p); moved != column || !strings.Contains(line, "[medium]") || strings.Contains(line, star) {
+				t.Fatalf("%s %v after up: column %d want %d, strip = %q", v.name, size, moved, column, line)
+			}
+		}
+	}
 }

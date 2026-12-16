@@ -729,7 +729,7 @@ func (p *picker) renderCompact(width, height int) string {
 		}
 	}
 	if p.stage == stageModels {
-		minimum = len(p.crossOrder()) // one row per model on the cross
+		minimum = len(p.crossOrder()) + 1 // the cross's models and the effort strip
 	}
 	bottom := []string{p.fit(p.actionsLine(width), width)}
 	var notice []string

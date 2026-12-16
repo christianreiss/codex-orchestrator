@@ -244,6 +244,12 @@ func (p *picker) key(k string) (tea.Model, tea.Cmd) {
 			// The full grid: effort and the models beyond the cross.
 			p.stage = stageGrid
 			return p, p.restart(true)
+		case "+", "=": // "=" is the unshifted + of US layouts
+			p.stepEffort(1)
+			return p, nil
+		case "-":
+			p.stepEffort(-1)
+			return p, nil
 		}
 		for slot, keys := range slotKeys {
 			if k == keys[0] || k == keys[1] {
