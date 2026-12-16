@@ -158,12 +158,12 @@ jq -n --arg m "$(cat docs/skills/<slug>.SKILL.md)" \
 
 ## Managed skills (code-derived, never stored)
 
-`afk`, `coco`, `conference`, `reboot-safe`, `wake-cron`, `watchdog`, and `skill-manager` are NOT rows in the `skills`
+`afk`, `claims`, `coco`, `conference`, `messaging`, `reboot-safe`, `wake-cron`, `watchdog`, and `skill-manager` are NOT rows in the `skills`
 table and must never be stored with `POST /admin/skills/store` or MCP `skill_store`; the
 mutation paths reject every managed slug. Their manifests are constants in
 `api/src/services/managed-afk-skill.ts`, `api/src/services/managed-coco-skill.ts`,
-`api/src/services/managed-conference-skill.ts`,
-`api/src/services/managed-watchdog-skill.ts`, `api/src/services/managed-wake-cron-skill.ts`,
+`api/src/services/managed-conference-skill.ts`, `api/src/services/managed-messaging-skill.ts`,
+`api/src/services/managed-claims-skill.ts`, `api/src/services/managed-watchdog-skill.ts`, `api/src/services/managed-wake-cron-skill.ts`,
 and `api/src/services/managed-skill-manager.ts`, assembled by
 `api/src/services/managed-skills.ts`, and served through the normal `/skills` and
 MCP paths. A managed slug shadows any same-named row left over from before, so an
@@ -173,7 +173,7 @@ Editing the constant and shipping the API image IS the release: the manifest sha
 host picks it up on its next sync. `docs/skills/context.SKILL.md` used to be the authoring copy for
 `context` and was deleted when it moved into code — a checked-in file that ships nothing is exactly
 the drift this change removes. `coco` is served only while
-`projects_module_enabled = 1`; `afk`, `conference` and `skill-manager` are unconditional.
+`projects_module_enabled = 1`; `afk`, `claims`, `conference`, `messaging` and `skill-manager` are unconditional.
 
 `conference` is managed rather than stored for a sharper reason than convenience: its verb
 table describes a turn discipline that the `agent_conf_*` tools enforce, and a stored row
@@ -219,6 +219,18 @@ image as the tools.
   `api/src/services/managed-conference-skill.ts`, unconditional. The chair /
   participant verb table for `agent_conf_*`, shipped in the same image as the
   tools for the deadlock reason given above.
+
+- `#messaging` and `#claims` — code-derived in `api/src/services/managed-messaging-skill.ts` and
+  `api/src/services/managed-claims-skill.ts`, unconditional (guidance M3, card #6, 2026-12-16). They
+  hold the rare messaging procedures (groups and publishing, operator questions, helpers and the
+  insecure window, scope rooms, answering a shared chat room round) and the rare claim cases (a
+  waiting or refused claim and the 120-second isolation rule, `claim_connection_required` recovery,
+  continuing an own earlier claim, the sole-agent release). The sentences stood in the served
+  guidance until 2026-12-16 and moved word for word; a row of the guidance's "Read first" pointer
+  table names their tools. Managed for the `conference` reason: they describe tool behaviour and
+  ship with the tools. While Skills are not served to a host, or the fleet setting
+  `guidance_messaging_inline` / `guidance_claims_inline` is `1`, the sentences stay inline in the
+  guidance and the row is omitted.
 
 - `#skill-manager` — code-derived in
   `api/src/services/managed-skill-manager.ts`. It answers how Skill management

@@ -56,6 +56,8 @@ import {
   type AgentsGenerationMode,
 } from './agents-generation-mode.js';
 import {
+  GUIDANCE_CLAIMS_INLINE_KEY,
+  GUIDANCE_MESSAGING_INLINE_KEY,
   renderManagedAgentFeatures,
   type ManagedAgentFeatureContext,
   type ManagedFeatureState,
@@ -734,6 +736,18 @@ export class HostAgentsService {
       ),
       gitDirector,
       fileTransfer,
+      // Guidance M3: a family's rare procedures move to its managed Skill while Skills are
+      // served, unless the operator put them back inline with the family's fleet setting.
+      messagingSkill: !skills.enabled
+        ? state(false, skills.reason)
+        : (await this.settings.getFlag(GUIDANCE_MESSAGING_INLINE_KEY, false).catch(() => true))
+          ? state(false, 'guidance_messaging_inline')
+          : state(true, 'ok'),
+      claimsSkill: !skills.enabled
+        ? state(false, skills.reason)
+        : (await this.settings.getFlag(GUIDANCE_CLAIMS_INLINE_KEY, false).catch(() => true))
+          ? state(false, 'guidance_claims_inline')
+          : state(true, 'ok'),
       advisor: !agentMessaging.enabled
         ? state(false, agentMessaging.reason)
         : await this.advisorState(host).catch(() => state(false, 'service_unavailable')),

@@ -22,6 +22,8 @@ import { buildManagedConferenceSkill, isManagedConferenceSlug } from './managed-
 import { buildManagedSkillManager, isManagedSkillManagerSlug } from './managed-skill-manager.js';
 import { buildManagedRebootSafeSkill, isManagedRebootSafeSlug } from './managed-reboot-safe-skill.js';
 import { buildManagedAccountSwitchSkill, isManagedAccountSwitchSlug } from './managed-account-switch-skill.js';
+import { buildManagedMessagingSkill, isManagedMessagingSlug } from './managed-messaging-skill.js';
+import { buildManagedClaimsSkill, isManagedClaimsSlug } from './managed-claims-skill.js';
 
 export interface ManagedSkillManifest {
   slug: string;
@@ -53,6 +55,8 @@ export function isManagedSkillSlug(slug: string): boolean {
     || isManagedSkillManagerSlug(slug)
     || isManagedRebootSafeSlug(slug)
     || isManagedAccountSwitchSlug(slug)
+    || isManagedMessagingSlug(slug)
+    || isManagedClaimsSlug(slug)
   );
 }
 
@@ -68,6 +72,8 @@ export async function listManagedSkills(db: Database): Promise<ManagedSkillManif
   out.push(buildManagedSkillManager(MANAGED_UPDATED_AT));
   out.push(buildManagedRebootSafeSkill(MANAGED_UPDATED_AT));
   out.push(buildManagedAccountSwitchSkill(MANAGED_UPDATED_AT));
+  out.push(buildManagedMessagingSkill(MANAGED_UPDATED_AT));
+  out.push(buildManagedClaimsSkill(MANAGED_UPDATED_AT));
   out.push(...await managedWorkflowSkills(db, MANAGED_UPDATED_AT));
   out.sort((a, b) => (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0));
   return out;

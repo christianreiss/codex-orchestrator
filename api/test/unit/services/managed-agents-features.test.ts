@@ -337,8 +337,8 @@ describe('served document size budget', () => {
       const out = { body: renderGuidanceProfile(engine, guidanceProfile('all-on'), { preset }) };
       expect(out.body).toContain('Before heavy work or large delegation call `quota_get`');
       expect(out.body).toContain('report unavailable and continue authorized work');
-      // 2026-12-16 (card #7 M6): the server refuses agent_reboot until #reboot-safe was read.
-      expect(out.body).toContain('`agent_reboot` (`#reboot-safe`), `agent_conf_open` (`#conference`) and a persistent `schedule_create` (`#wake-cron`) refuse until this session read that Skill via MCP.');
+      // Guidance M3 (2026-12-16): the gate sentences became rows of the pointer table.
+      expect(out.body).toContain('| `agent_reboot`, `agent_reboot_status` | `#reboot-safe` |');
       const section = (heading: string): string => {
         const start = out.body.indexOf(`## ${heading}\n`);
         expect(start).toBeGreaterThanOrEqual(0);
@@ -403,6 +403,9 @@ describe('served document byte invariance', () => {
         secrets: enabled(2),
         apiKeysInChat: enabled(),
         agentMessaging: enabled(),
+        // Guidance M3: what host-agents.ts builds while Skills are served and no family is inline.
+        messagingSkill: enabled(),
+        claimsSkill: enabled(),
       }),
       presetLevels('standard'),
       base.provenance,
@@ -476,11 +479,13 @@ describe('served document byte invariance', () => {
     // better (owner decision D2); "Native children" moved into the Child lane of the policy block; the
     // Git Director's first duty is "Before you change a repository". Recomputed after merging the 24 h
     // release and group:all sentences.
-    // 2026-12-16: card #7 M6: agent_reboot, agent_conf_open and a persistent schedule_create are refused
-    // by the server until their Skill was read; the conference tools are named as `agent_conf_*`.
-    expect(out.features_sha256).toBe('a00e1566f05ae0a4b6d1a37e7f4ca5ad3f8386111479fa7c9819d1dc2c8f795b');
-    expect(out.managed_sha256).toBe('a66873988e59385686bb5e277f91b691ae91c252a4146032ef34ce0fb0ecbdb7');
-    expect(sha256(out.body)).toBe('5a23b19f704d0fedbea542355b317bad4ae0b556d614d95ed8b136e2bf03a27e');
+    // 2026-12-16: guidance M3/M4 (card #6): the pointer table replaces "Read the Skill first"; rare
+    // messaging and claim cases moved to the managed `messaging` and `claims` Skills (this fixture serves
+    // Skills with both families moved, as production serves them); six sentences a tool description or the
+    // wrapper prompt states were removed (Secrets 2, reception 2, Advisor 2).
+    expect(out.features_sha256).toBe('d6fd26a9e37f0a54b827ad9acb6951b0fd8cf8e6884cefd652322c5b5a4f8fde');
+    expect(out.managed_sha256).toBe('04bbc1e69cbb0eeebedc97771353a9c64fe2687a5d70d5a656de4f4cbfb522dd');
+    expect(sha256(out.body)).toBe('78dce3befd68c3310eb5933f5fb0a387508370e841f30c08c107bec2c0a3fc85');
   });
 });
 
@@ -855,13 +860,9 @@ describe('managed Secrets guidance', () => {
     // the `secrets_exposure` axis's call; this block only points at it.
     expect(out.body).toMatch(/set by the Hard Stop Lines and Standing Authorizations above/i);
     expect(out.body).not.toMatch(/never write a secret value into your reply/i);
-    expect(out.body).toMatch(/tool-native secret parameter/i);
-    expect(out.body).toMatch(
-      /stdin, an inherited file\s+descriptor, or a process-scoped environment variable/i,
-    );
-    expect(out.body).toMatch(/do not enable shell tracing/i);
-    expect(out.body).toMatch(/sanitize diagnostic subprocess\s+output/i);
-    expect(out.body).toMatch(/unset process-scoped secret variables/i);
+    // Guidance M4 (2026-12-16): how to pass a value and the tracing/sanitize/unset duties are
+    // stated by the `secret_get` description; guidance-rules.test.ts ('trimmed') holds them there.
+    expect(out.body).not.toMatch(/do not enable shell tracing/i);
     // The store does not create a local copy; task-authorized work may.
     expect(out.body).toMatch(/does not automatically write its values to this machine's disk/i);
   });
@@ -1103,14 +1104,45 @@ describe('managed Agent Messaging guidance', () => {
     expect(on.body).toContain('## Fleet Advisor');
     expect(on.body).toContain('advisor_close');
     // The tools are served by cxx-agent, not the orchestrator MCP (feedback 289cfa53).
-    expect(on.body).toContain('Its tools are on `cxx-agent`, beside `agent_*`.');
+    expect(on.body).toContain('Its tools, `advisor_ask`, `advisor_status` and `advisor_close`, are on `cxx-agent`, beside `agent_*`.');
     expect(on.sections.advisor?.present).toBe(true);
     const off = renderManagedAgentFeatures('# Base\n', context(ENGINE_CLAUDE, { agentMessaging: enabled(), advisor: disabled('advisor_disabled') }));
     expect(off.body).not.toContain('## Fleet Advisor');
     expect(off.sections.advisor).toEqual({ present: false, reason: 'advisor_disabled' });
     const noMessaging = renderManagedAgentFeatures('# Base\n', context(ENGINE_CLAUDE, { advisor: enabled() }));
-    expect(noMessaging.body).not.toContain('advisor_ask');
+    expect(noMessaging.body).not.toContain('advisor_');
     expect(noMessaging.sections.advisor?.reason).toBe('master_disabled');
+  });
+
+  it('moves the rare messaging and claim cases to their Skills only while Skills are served and the family is not inline (guidance M3)', () => {
+    const base = { agentMessaging: enabled(), skills: enabled(3) };
+    const moved = renderManagedAgentFeatures('# Base\n', context(ENGINE_CODEX, { ...base, messagingSkill: enabled(), claimsSkill: enabled() })).body;
+    expect(moved).toContain('| `#messaging` |');
+    expect(moved).toContain('| `#claims` |');
+    expect(moved).not.toContain('Waiting claims contact owners');
+    expect(moved).not.toContain('`agent_publish` reaches subscribers only.');
+    expect(moved).not.toContain('Operator rounds and explicit');
+    // What stays: authority, the no-reply rule, the claim floor.
+    expect(moved).toContain('Publications and `presence_notice` need no reply.');
+    expect(moved).toContain('`author_role: "owner"`');
+    expect(moved).toContain("Never release a connected\nagent's active claim");
+    // The fleet setting puts one family back inline without touching the other.
+    const messagingInline = renderManagedAgentFeatures('# Base\n', context(ENGINE_CODEX, {
+      ...base, messagingSkill: disabled('guidance_messaging_inline'), claimsSkill: enabled(),
+    })).body;
+    expect(messagingInline).not.toContain('| `#messaging` |');
+    expect(messagingInline).toContain('`agent_publish` reaches subscribers only.');
+    expect(messagingInline).toContain('Operator rounds and explicit');
+    expect(messagingInline).not.toContain('Waiting claims contact owners');
+    // Without served Skills nothing moves, whatever the family state says.
+    const noSkills = renderManagedAgentFeatures('# Base\n', context(ENGINE_CODEX, {
+      agentMessaging: enabled(), skills: disabled('no_skills'), messagingSkill: enabled(), claimsSkill: enabled(),
+    })).body;
+    expect(noSkills).not.toContain('`#messaging`');
+    expect(noSkills).not.toContain('`#claims`');
+    expect(noSkills).toContain('Waiting claims contact owners');
+    expect(noSkills).toContain('**Helpers and reboots.**');
+    expect(noSkills).toContain("Never a connected\nagent's active claim");
   });
 
   it('names every tool the fleet actually provisions', () => {
@@ -1123,8 +1155,9 @@ describe('managed Agent Messaging guidance', () => {
     for (const tool of AGENT_MESSAGING_TOOLS) {
       if (tool in MANAGED_BLOCK_UNNAMED_TOOLS) continue;
       if (tool.startsWith('agent_workflow_') && body.includes('`agent_workflow_*`')) continue;
-      // 2026-12-16 (card #7 M6): the conference tools are named as the `agent_conf_*` family.
-      if (tool.startsWith('agent_conf_') && body.includes('`agent_conf_*`')) continue;
+      // Guidance M3 (2026-12-16): the pointer table names families
+      // (`agent_conf_*`, `watchdog_*`), as the reachability guard in guidance-rules.test.ts does.
+      if ([...body.matchAll(/`([a-z_]+_)\*`/g)].some((match) => tool.startsWith(match[1]!))) continue;
       expect(body, tool).toContain(tool);
     }
     expect(body).not.toContain('#call');
@@ -1172,11 +1205,12 @@ describe('managed Agent Messaging guidance', () => {
     for (const engine of [ENGINE_CODEX, ENGINE_CLAUDE, ENGINE_GROK]) {
       const body = rendered(engine).body;
       expect(body).toContain('reply is informational by default');
-      expect(body).toContain('Never acknowledge an acknowledgement');
-      expect(body).toContain('Austausch beendet');
+      // Guidance M4 (2026-12-16): "never acknowledge an acknowledgement" and "agent_listen once,
+      // then yield" are stated by the wrapper's receiver prompt with every delivery
+      // (guidance-rules.test.ts 'trimmed' holds them there); the core no longer repeats them.
+      expect(body).not.toContain('Never acknowledge an acknowledgement');
       expect(body).toContain('Immediate information: keep work running');
       expect(body).toContain('pending until reply or natural turn end');
-      expect(body).toMatch(/Complete that delivery with `agent_listen` once and yield, without sending\s+another peer message/);
     }
   });
 

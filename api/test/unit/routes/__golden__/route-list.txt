@@ -131,6 +131,8 @@ GET /admin/grok/config
 GET /admin/grok/keys
 GET /admin/grok/models
 GET /admin/grok/settings
+GET /admin/guidance/claims-inline
+GET /admin/guidance/messaging-inline
 GET /admin/host-daemons
 GET /admin/host-spawn/state
 GET /admin/hosts
@@ -393,6 +395,8 @@ HEAD /admin/grok/config
 HEAD /admin/grok/keys
 HEAD /admin/grok/models
 HEAD /admin/grok/settings
+HEAD /admin/guidance/claims-inline
+HEAD /admin/guidance/messaging-inline
 HEAD /admin/host-daemons
 HEAD /admin/host-spawn/state
 HEAD /admin/hosts
@@ -719,6 +723,8 @@ POST /admin/grok/keys/:id/toggle
 POST /admin/grok/models/:model/toggle
 POST /admin/grok/settings
 POST /admin/grok/version
+POST /admin/guidance/claims-inline
+POST /admin/guidance/messaging-inline
 POST /admin/host-spawn/state
 POST /admin/hosts/:id/agents-version
 POST /admin/hosts/:id/auto-update

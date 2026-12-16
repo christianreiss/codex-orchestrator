@@ -124,7 +124,9 @@ describe('admin-content routes registration', () => {
       skills: [
         { slug: 'account-switch', managed: true },
         { slug: 'afk', managed: true },
+        { slug: 'claims', managed: true },
         { slug: 'conference', managed: true },
+        { slug: 'messaging', managed: true },
         { slug: 'reboot-safe', managed: true },
         { slug: 'skill-manager', managed: true },
         { slug: 'wake-cron', managed: true },
