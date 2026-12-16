@@ -382,9 +382,9 @@ describe('SkillsService reads', () => {
 
     // `afk` and `skill-manager` are among the code-derived ones, which are always served.
     const live = await service.list();
-    expect(live.map((s) => s.slug)).toEqual(['account-switch', 'afk', 'agentic', 'conference', 'reboot-safe', 'skill-manager', 'wake-cron', 'watchdog']);
+    expect(live.map((s) => s.slug)).toEqual(['account-switch', 'afk', 'agentic', 'claims', 'conference', 'messaging', 'reboot-safe', 'skill-manager', 'wake-cron', 'watchdog']);
     const all = await service.list({ includeDeleted: true });
-    expect(all.map((s) => s.slug)).toEqual(['account-switch', 'afk', 'agentic', 'conference', 'reboot-safe', 'retired', 'skill-manager', 'wake-cron', 'watchdog']);
+    expect(all.map((s) => s.slug)).toEqual(['account-switch', 'afk', 'agentic', 'claims', 'conference', 'messaging', 'reboot-safe', 'retired', 'skill-manager', 'wake-cron', 'watchdog']);
   });
 
   it('exposes provenance and marks a source-owned row read-only', async () => {

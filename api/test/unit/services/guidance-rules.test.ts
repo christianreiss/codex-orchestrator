@@ -8,6 +8,8 @@ import { buildManagedWakeCronSkill } from '../../../src/services/managed-wake-cr
 import { buildManagedWatchdogSkill } from '../../../src/services/managed-watchdog-skill.js';
 import { buildManagedConferenceSkill } from '../../../src/services/managed-conference-skill.js';
 import { buildManagedRebootSafeSkill } from '../../../src/services/managed-reboot-safe-skill.js';
+import { buildManagedMessagingSkill } from '../../../src/services/managed-messaging-skill.js';
+import { buildManagedClaimsSkill } from '../../../src/services/managed-claims-skill.js';
 import { managedCocoManifest } from '../../../src/services/managed-coco-skill.js';
 import { buildManagedWorkflowSkills } from '../../../src/services/managed-workflows-skill.js';
 import type { Engine } from '../../../src/util/engine.js';
@@ -52,6 +54,8 @@ const SKILLS: Record<string, string> = {
   watchdog: buildManagedWatchdogSkill(at).manifest,
   conference: buildManagedConferenceSkill(at).manifest,
   'reboot-safe': buildManagedRebootSafeSkill(at).manifest,
+  messaging: buildManagedMessagingSkill(at).manifest,
+  claims: buildManagedClaimsSkill(at).manifest,
   coco: managedCocoManifest(),
   ...Object.fromEntries(buildManagedWorkflowSkills(at).map((skill) => [skill.slug, skill.manifest])),
 };
@@ -76,6 +80,7 @@ describe('guidance rule registry', () => {
         if (!repoAgents.includes(rule.text)) missing.push(`${rule.id}: not in AGENTS.md`);
         continue;
       }
+      if (rule.place?.startsWith('source:')) continue; // checked by the M4 test below
       for (const engine of enginesOf(rule)) {
         if (!norm(current.get(engine)!).includes(norm(rule.text))) missing.push(`${rule.id}/${engine}: ${rule.text}`);
       }
@@ -87,6 +92,23 @@ describe('guidance rule registry', () => {
       }
     }
     expect(missing).toEqual([]);
+  });
+
+  // Proposal §9 M4: the core dropped these sentences because a tool description or the wrapper's
+  // prompt states them at the moment of use. If that source loses the statement, the rule is gone
+  // from both places; this test fails instead.
+  it('trimmed: every rule the core left to a tool description or wrapper prompt still stands there', () => {
+    const trimmed = GUIDANCE_RULES.filter((rule) => rule.place?.startsWith('source:'));
+    expect(trimmed.map((rule) => rule.id).sort()).toEqual(
+      ['ADV-FIELDS', 'ADV-FOLLOWUP', 'ADV-MODELS', 'AM-LISTEN', 'AM-LISTEN-AUTO', 'AM-NOACK', 'SEC-HANDLING', 'SEC-PASSVALUE'],
+    );
+    for (const rule of trimmed) {
+      const source = readFileSync(new URL(`../../../../${rule.place!.slice('source:'.length)}`, import.meta.url), 'utf8');
+      expect(norm(source).includes(norm(rule.text)), `${rule.id}: ${rule.place} lacks ${rule.text}`).toBe(true);
+      for (const engine of GUIDANCE_ENGINES) {
+        if (rule.released !== undefined) expect(norm(current.get(engine)!).includes(norm(rule.released)), `${rule.id}/${engine} still in the core`).toBe(false);
+      }
+    }
   });
 
   it('forward: every scenario names known rules only', () => {

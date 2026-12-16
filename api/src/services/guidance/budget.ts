@@ -47,12 +47,17 @@
  * what an agent offline for 24 h holds (rule SC-OFFLINE), merged from overhaul/rel-2.
  * 2026-12-15: +116 B on every engine for the messaging package's group:all sentence (rule
  * AM-GROUP-ALL), merged from overhaul/rel-2.
+ * 2026-12-16: every ceiling lowered by about 2,800 B for guidance M3/M4 (card #6): the pointer table
+ * replaces "Read the Skill first"; 23 sentences of rare messaging and claim cases moved to the managed
+ * `messaging` and `claims` Skills (plus the reboot sentence to `#reboot-safe`); six sentences that a
+ * tool description or the wrapper prompt states were removed (rules with `place: 'source:…'`).
+ * fleet/claude 33,019 → 30,241 B.
  */
 export const GUIDANCE_FLOOR_BYTES = 300;
 
 export const GUIDANCE_CEILINGS: Readonly<Record<string, Readonly<Record<string, number>>>> = {
-  fleet: { codex: 33_200, claude: 33_100, grok: 32_700, kimi: 32_600 },
-  'fleet-vip': { codex: 34_100, claude: 33_800, grok: 33_400, kimi: 33_400 },
-  'all-on': { codex: 35_000, claude: 34_700, grok: 34_400, kimi: 34_300 },
-  'all-on-standard': { codex: 35_800, claude: 35_600, grok: 35_200, kimi: 35_100 },
+  fleet: { codex: 30_400, claude: 30_300, grok: 29_900, kimi: 29_800 },
+  'fleet-vip': { codex: 31_300, claude: 31_100, grok: 30_700, kimi: 30_600 },
+  'all-on': { codex: 32_200, claude: 32_000, grok: 31_600, kimi: 31_500 },
+  'all-on-standard': { codex: 33_100, claude: 32_800, grok: 32_400, kimi: 32_400 },
 };

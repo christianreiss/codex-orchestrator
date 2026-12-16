@@ -62,6 +62,8 @@ const managedSlugs = [
   MANAGED_CONFERENCE_SKILL_SLUG,
   MANAGED_SKILL_MANAGER_SLUG,
   'reboot-safe',
+  'messaging',
+  'claims',
   'wake-cron',
   'watchdog',
 ];

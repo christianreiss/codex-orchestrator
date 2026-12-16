@@ -129,6 +129,8 @@ export function profileContext(engine: Engine, s: GuidanceSwitches, table: Model
     secrets: mcp && s.secrets ? on(177) : no('secrets_disabled'),
     apiKeysInChat: s.apiKeys ? on() : no('disabled'),
     agentMessaging: s.messaging ? on() : no('master_disabled'),
+    messagingSkill: s.skills && (engine !== ENGINE_CODEX || mcp) ? on() : no('no_skills'),
+    claimsSkill: s.skills && (engine !== ENGINE_CODEX || mcp) ? on() : no('no_skills'),
     hostSpawn: mcp && s.vip ? on() : no('vip_and_fleet_switch'),
     gitDirector: mcp && s.director ? on(1) : no('git_director_disabled'),
     fileTransfer: mcp && s.transfers ? on() : no('transfers_disabled'),
