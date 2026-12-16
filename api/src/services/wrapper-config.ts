@@ -29,7 +29,7 @@ import { normalizeClaudeModelReference } from './claude-models.js';
 import { CLAUDE_AUTO_COMPACT_DEFAULT, claudeAutoCompactFragment, loadClaudeAutoCompact, type ClaudeAutoCompact } from './claude-auto-compact.js';
 import { loadClaudeSkipAccountDialog } from './claude-account-dialog.js';
 import { upgradeKimiModelId } from './kimi-models.js';
-import { isTruthyFlagValue, SettingsService } from './settings.js';
+import { isTruthyFlagValue, LAUNCH_PICKER_ENABLED_KEY, SettingsService } from './settings.js';
 import { withSpan, type TraceSpan } from '../observability/tracing.js';
 import { sha256Hex } from '../security/hash.js';
 
@@ -107,6 +107,8 @@ export interface WrapperConfigPayload {
     fqdn: string;
     secure: boolean;
     browseros_mcp_enabled?: boolean;
+    /** The wrapper shows its model picker before an interactive launch; absent when off. */
+    launch_picker?: true;
     engines: string;
     engines_list: Engine[];
     /** Engines switched off fleet-wide; omitted when none are. */
@@ -196,6 +198,8 @@ export interface WrapperConfigSettingsLoader {
   silentFlag(engine: Engine): Promise<boolean>;
   adminThemeHint(): Promise<string | null>;
   autoUpdateDefault(): Promise<boolean>;
+  /** Fleet default of the launch picker; hosts may override it. Absent: off. */
+  launchPickerDefault?(): Promise<boolean>;
   wrapperTrack(): Promise<string>;
   /** Raw `model_tier_overrides`: the launch picker sorts by the operator's placements. */
   modelTierOverrides?(): Promise<string | null>;
@@ -235,6 +239,7 @@ export function createWrapperConfigSettingsLoader(db: Database): WrapperConfigSe
     silentFlag: (engine) => settings.getFlag(SILENT_FLAG_KEYS[engine], false),
     adminThemeHint: async () => (await settings.getString('admin_theme'))?.trim().toLowerCase() || null,
     autoUpdateDefault: () => settings.getFleetAutoUpdate(),
+    launchPickerDefault: () => settings.getFlag(LAUNCH_PICKER_ENABLED_KEY, false),
     wrapperTrack: async () => 'stable',
     modelTierOverrides: () => settings.getRaw(MODEL_TIER_OVERRIDES_KEY),
     claudeAutoCompact: () => loadClaudeAutoCompact(settings),
@@ -408,6 +413,13 @@ if (engine === 'kimi') {
     };
   }
 
+  /** The effective launch-picker setting: the host's override, else the fleet default. */
+  async function launchPickerFor(host: Host): Promise<boolean> {
+    if (host.launchPickerOverride !== null && host.launchPickerOverride !== undefined) return host.launchPickerOverride === 1;
+    // An unreadable row leaves the launch as it is without the picker.
+    return (settings.launchPickerDefault?.() ?? Promise.resolve(false)).catch(() => false);
+  }
+
   async function wrapperBlock(host: Host, engine: Engine, publicBaseUrl: string, requested?: BakePlatform) {
     // The effective setting: the host's override, else the fleet default. The wrapper schedules its only
     // maintenance cron (nightly) from this, so it must be per host (docs/host-runtime-policy.md).
@@ -501,6 +513,7 @@ if (engine === 'kimi') {
       tierOverrides,
       autoCompact,
       skipAccountDialog,
+      launchPicker,
     ] = await withSpan('wrapper.config.collect', { 'wrapper.engine': engine }, () =>
       Promise.all([
         activeAgentsDocSha(engine, host.agentsDocumentIdOverride ?? null),
@@ -523,6 +536,7 @@ if (engine === 'kimi') {
         engine === 'claude'
           ? (settings.claudeSkipAccountDialog?.() ?? Promise.resolve(true)).catch(() => true)
           : Promise.resolve(true),
+        launchPickerFor(host),
       ]),
     );
     // Assigned *and* not switched off fleet-wide. A suspended engine still
@@ -587,6 +601,8 @@ if (engine === 'kimi') {
         fqdn: host.fqdn,
         secure: Boolean(host.secure),
         browseros_mcp_enabled: Boolean(host.browserosMcpEnabled),
+        // Absent when off, so hosts that never turn it on keep their config fingerprint.
+        ...(launchPicker ? { launch_picker: true as const } : {}),
         engines: host.engines,
         engines_list: hostEnginesList(host.engines),
         ...(fleetDisabled.length > 0 ? { fleet_disabled_engines: fleetDisabled } : {}),

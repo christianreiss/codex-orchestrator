@@ -27,7 +27,7 @@ import type { RouteContext } from '../../index.js';
 import { ok } from '../../../http/reply.js';
 import { ValidationError, NotFoundError } from '../../../http/errors.js';
 import { hosts } from '../../../db/schema.js';
-import { SettingsService } from '../../../services/settings.js';
+import { LAUNCH_PICKER_ENABLED_KEY, SettingsService } from '../../../services/settings.js';
 import { makeAdminEventsWriter } from '../../../services/admin-events-writer.js';
 import { InsecureWindowAdminService } from '../../../services/insecure-window-admin.js';
 import { createVersionSnapshotService } from '../../../services/version-snapshot.js';
@@ -487,6 +487,7 @@ kimi_canonical_digest: h.kimiAuthDigest,
           engines: h.engines,
           engines_list: hostEngines(h.engines),
           auto_update_override: h.autoUpdateOverride === null ? null : h.autoUpdateOverride === 1,
+          launch_picker_override: h.launchPickerOverride === null ? null : h.launchPickerOverride === 1,
           canonical_digest: h.authDigest,
           claude_canonical_digest: h.claudeAuthDigest,
           recent_digests: [],
@@ -519,6 +520,7 @@ kimi_recent_digests: [],
       codexAvailable,
       claudeAvailable,
       autoUpdateEnabled,
+      launchPickerEnabled,
       reverseDnsEnabled,
       inactivityWindowDays,
       codexCanonical,
@@ -531,6 +533,7 @@ kimi_recent_digests: [],
         clientVersions.availableClientVersion(false, 'codex'),
         clientVersions.availableClientVersion(false, 'claude'),
         settings.getFleetAutoUpdate(),
+        settings.getFlag(LAUNCH_PICKER_ENABLED_KEY, false),
         settings.getFlag('reverse_dns_enabled', false),
         settings.getInt('inactivity_window_days', 30),
         canonicalMetadata(ENGINE_CODEX),
@@ -621,6 +624,9 @@ kimi_recent_digests: [],
         effective_auto_update_enabled:
           h.autoUpdateOverride === null ? autoUpdateEnabled : h.autoUpdateOverride === 1,
         auto_update_label: null,
+        launch_picker_override: h.launchPickerOverride === null ? null : h.launchPickerOverride === 1,
+        effective_launch_picker_enabled:
+          h.launchPickerOverride === null ? launchPickerEnabled : h.launchPickerOverride === 1,
         config_version: Number(h.configVersion ?? 0),
         ...installerState(installerRows[0]),
         temporary: Boolean(h.expiresAt),
@@ -646,6 +652,7 @@ kimi_version_stale: isClientVersionStale(kimiAvailable?.fetched_at),
         },
         reverse_dns_enabled: reverseDnsEnabled,
         auto_update_enabled: autoUpdateEnabled,
+        launch_picker_enabled: launchPickerEnabled,
         inactivity_window_days: inactivityWindowDays,
       } satisfies HostDetailOverview,
     });

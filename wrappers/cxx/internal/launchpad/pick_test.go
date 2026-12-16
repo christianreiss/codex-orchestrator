@@ -1,61 +1,12 @@
 package launchpad
 
 import (
-	"os"
-	"path/filepath"
 	"reflect"
 	"testing"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/terminalui"
 )
-
-func TestModelPickerSettingStoresBesideTheLastSelection(t *testing.T) {
-	path := filepath.Join(t.TempDir(), ".cxx", "launchpad.json")
-	if LoadModelPicker(path) {
-		t.Fatal("the picker is off until it is switched on")
-	}
-	if err := SaveModelPicker(path, true); err != nil {
-		t.Fatal(err)
-	}
-	if !LoadModelPicker(path) || LoadLast(path) != nil {
-		t.Fatalf("on=%v last=%v", LoadModelPicker(path), LoadLast(path))
-	}
-	// Saving the last selection keeps the setting, and the setting keeps the selection.
-	sel := Selection{Engine: "claude", Model: "claude-opus-5-5", Effort: "high"}
-	if err := SaveLast(path, sel); err != nil {
-		t.Fatal(err)
-	}
-	if !LoadModelPicker(path) || !reflect.DeepEqual(*LoadLast(path), sel) {
-		t.Fatalf("setting or selection lost: %v %v", LoadModelPicker(path), LoadLast(path))
-	}
-	if err := SaveModelPicker(path, false); err != nil {
-		t.Fatal(err)
-	}
-	if LoadModelPicker(path) || LoadLast(path) == nil {
-		t.Fatal("switching off must keep the selection")
-	}
-}
-
-func TestModelPickerDefaultsOffForLegacyAndBrokenState(t *testing.T) {
-	dir := t.TempDir()
-	legacy := filepath.Join(dir, "legacy.json")
-	if err := os.WriteFile(legacy, []byte(`{"engine":"codex","model":"gpt-6-astra","effort":"low"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	broken := filepath.Join(dir, "broken.json")
-	if err := os.WriteFile(broken, []byte(`{nope`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	for _, p := range []string{legacy, broken, filepath.Join(dir, "missing.json")} {
-		if LoadModelPicker(p) {
-			t.Fatalf("%s: picker must be off", p)
-		}
-	}
-	if LoadLast(legacy) == nil {
-		t.Fatal("a file from before the setting still loads")
-	}
-}
 
 func TestSplitPickFlags(t *testing.T) {
 	for _, tc := range []struct {

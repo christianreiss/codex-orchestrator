@@ -651,6 +651,12 @@ export class HostManagementService {
     return this.patchOwned(id, { autoUpdateOverride: value, updatedAt: nowIso() }, 'admin.host.auto_update', { fqdn: host.fqdn, override }, host);
   }
 
+  async setLaunchPickerOverride(id: number, override: boolean | null): Promise<ManagedHost> {
+    const host = await this.requireById(id);
+    const value = override === null ? null : override ? 1 : 0;
+    return this.patchOwned(id, { launchPickerOverride: value, updatedAt: nowIso() }, 'admin.host.launch_picker', { fqdn: host.fqdn, override }, host);
+  }
+
   async setCurlInsecure(id: number, allow: boolean): Promise<ManagedHost> {
     const host = await this.requireById(id);
     return this.patchOwned(id, { curlInsecure: allow ? 1 : 0, updatedAt: nowIso() }, 'admin.host.curl_insecure', {

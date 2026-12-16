@@ -1,16 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { countHostOverrides } from '../../../src/services/host-override-counts.js';
 
-const host = (id: number, autoUpdateOverride: number | null = null, reverseDnsMode: number | null = null) => ({
+const host = (
+  id: number,
+  autoUpdateOverride: number | null = null,
+  reverseDnsMode: number | null = null,
+  launchPickerOverride: number | null = null,
+) => ({
   id,
   autoUpdateOverride,
+  launchPickerOverride,
   reverseDnsMode,
 });
 
 describe('countHostOverrides', () => {
   it('counts host columns that hold an explicit choice, including an explicit off', () => {
-    const counts = countHostOverrides([host(1, 0), host(2, 1, 1), host(3)], []);
+    const counts = countHostOverrides([host(1, 0), host(2, 1, 1), host(3, null, null, 0)], []);
     expect(counts.auto_update).toBe(2);
+    expect(counts.launch_picker).toBe(1);
     expect(counts.reverse_dns).toBe(1);
   });
   it('counts per-engine RTK and housekeeping overrides of existing hosts only', () => {
@@ -33,6 +40,6 @@ describe('countHostOverrides', () => {
     expect(counts.session_housekeeping).toEqual({ grok: 1, claude: 0, codex: 0, kimi: 1 });
   });
   it('is all zero for an empty fleet', () => {
-    expect(countHostOverrides([], [])).toMatchObject({ auto_update: 0, reverse_dns: 0 });
+    expect(countHostOverrides([], [])).toMatchObject({ auto_update: 0, launch_picker: 0, reverse_dns: 0 });
   });
 });

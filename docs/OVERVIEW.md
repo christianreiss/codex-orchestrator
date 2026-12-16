@@ -355,6 +355,11 @@ models such as `gpt-6.1-luna` appear only where the host's own native catalog
 lists them. The launch uses the managed native path. Pipes and scripts still get the
 usage text with exit 2. Details are in `docs/interface-cdx.md`.
 
+The same model cross can open before an interactive `cdx`, `clx`, `cgx` or `ckx`
+launch (the launch picker). It is off by default; the console sets the fleet
+default (Settings, Hosts) and each host may override it. `--pick` and `--no-pick`
+decide a single launch.
+
 ## Managed native starts
 
 A launch reuses verified credentials confirmed by a fresh matching account lease

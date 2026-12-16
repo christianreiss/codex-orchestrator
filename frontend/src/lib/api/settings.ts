@@ -23,6 +23,7 @@ import type {
   ApiSurfaceUpdate,
   ApiKeysInChatValue,
   AutoUpdateValue,
+  LaunchPickerValue,
   CdxSilentValue,
   ClaudeSettingsValue,
   ClaudeVersionLockValue,
@@ -325,6 +326,29 @@ export function hostOverridesQuery() {
   return createQuery<HostOverrideCounts>(() => ({
     queryKey: hostOverridesQueryKey,
     queryFn: () => api.get<HostOverrideCounts>("/admin/settings/host-overrides"),
+  }));
+}
+
+/* ────────────────────────── 4c. Launch picker ───────────────────── */
+
+export const launchPickerQueryKey = ["settings", "launch-picker"] as const;
+
+export function launchPickerQuery() {
+  return createQuery<LaunchPickerValue>(() => ({
+    queryKey: launchPickerQueryKey,
+    queryFn: () => api.get<LaunchPickerValue>("/admin/launch-picker"),
+  }));
+}
+
+export function launchPickerMutation(opts: MutationOpts<LaunchPickerValue, boolean> = {}) {
+  const qc = useQueryClient();
+  return createMutation<LaunchPickerValue, Error, boolean>(() => ({
+    mutationFn: makeToggle<LaunchPickerValue>("/admin/launch-picker", "enabled"),
+    ...opts,
+    onSettled: (...args) => {
+      void qc.invalidateQueries({ queryKey: launchPickerQueryKey });
+      opts.onSettled?.(...args);
+    },
   }));
 }
 

@@ -666,7 +666,8 @@ account, with stale/missing readings identified and no provider call.
 
 ## Launch picker
 
-`clx launch-picker [status|on|off]`, `--pick` and `--no-pick` open the Claude
+The web console's launch-picker setting (fleet default, per-host override;
+`clx launch-picker` prints it), `--pick` and `--no-pick` open the Claude
 model cross (Fable, Opus, Sonnet, Haiku by the signed tiers) before an interactive
 `clx` launch; contract and bypass rules in `docs/interface-cdx.md` ("Launch
 picker"). The choice starts as `--model M --effort E`, like the launchpad.

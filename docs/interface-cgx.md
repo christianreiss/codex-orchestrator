@@ -460,7 +460,8 @@ on its card: the wrapper has no weekly quota observation.
 
 ## Launch picker
 
-`cgx launch-picker [status|on|off]`, `--pick` and `--no-pick` open the Grok model
+The web console's launch-picker setting (fleet default, per-host override;
+`cgx launch-picker` prints it), `--pick` and `--no-pick` open the Grok model
 cross before an interactive `cgx` launch; contract and bypass rules in
 `docs/interface-cdx.md` ("Launch picker"). The choice starts as
 `cgx run --model M --reasoning-effort E`, so the boot card stays.

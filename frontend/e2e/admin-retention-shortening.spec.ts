@@ -66,7 +66,7 @@ test("housekeeping asks before deleting more, with the hosts that follow the rul
     if (path === "/admin/session-housekeeping") return { codex: effective, claude: effective, grok: effective, kimi: effective };
     if (path === "/admin/session-housekeeping/codex" && body != null) { writes.push(body); const saved = body as typeof rule; effective = { ...saved, source: "fleet", override: null, fleet: saved }; return effective; }
     if (path === "/admin/hosts") return { ...hostsFixture, hosts: [1, 2, 3].map((id) => ({ ...host, id, fqdn: `h${id}.example.org`, engines: "codex", engines_list: ["codex"] })) };
-    if (path === "/admin/settings/host-overrides") return { auto_update: 0, reverse_dns: 0, rtk: { codex: 0, claude: 0, grok: 0, kimi: 0 }, session_housekeeping: { codex: 1, claude: 0, grok: 0, kimi: 0 } };
+    if (path === "/admin/settings/host-overrides") return { auto_update: 0, launch_picker: 0, reverse_dns: 0, rtk: { codex: 0, claude: 0, grok: 0, kimi: 0 }, session_housekeeping: { codex: 1, claude: 0, grok: 0, kimi: 0 } };
   });
   await page.goto("/admin/settings?group=retention#session-housekeeping");
   const card = page.locator("#session-housekeeping");

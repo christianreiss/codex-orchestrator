@@ -13,6 +13,8 @@ import { ENGINES, type Engine } from '../util/engine.js';
 export interface HostOverrideCounts {
   /** Hosts with their own auto-update choice. */
   auto_update: number;
+  /** Hosts with their own launch-picker choice. */
+  launch_picker: number;
   /** Hosts with their own reverse-DNS mode. */
   reverse_dns: number;
   rtk: Record<Engine, number>;
@@ -27,12 +29,13 @@ const perEngine = (): Record<Engine, number> => Object.fromEntries(ENGINES.map((
 
 /** Pure counting step: unit-testable without a database. */
 export function countHostOverrides(
-  hostRows: ReadonlyArray<{ id: number; autoUpdateOverride: number | null; reverseDnsMode: number | null }>,
+  hostRows: ReadonlyArray<{ id: number; autoUpdateOverride: number | null; launchPickerOverride: number | null; reverseDnsMode: number | null }>,
   settingRows: ReadonlyArray<{ name: string; version: string | null }>,
 ): HostOverrideCounts {
   const known = new Set(hostRows.map((h) => h.id));
   const counts: HostOverrideCounts = {
     auto_update: hostRows.filter((h) => h.autoUpdateOverride != null).length,
+    launch_picker: hostRows.filter((h) => h.launchPickerOverride != null).length,
     reverse_dns: hostRows.filter((h) => h.reverseDnsMode != null).length,
     rtk: perEngine(),
     session_housekeeping: perEngine(),

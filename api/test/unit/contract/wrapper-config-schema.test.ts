@@ -99,6 +99,7 @@ function fakeHost(): Host {
     secure: 1,
     allowRoamingIps: 0,
     reverseDnsMode: null,
+    launchPickerOverride: null,
     lastContactAt: null,
     transportPruneGuard: null,
     lastRefresh: null,

@@ -92,6 +92,7 @@
         "fqdn": { "type": "string", "minLength": 1 },
         "secure": { "type": "boolean" },
         "browseros_mcp_enabled": { "type": "boolean", "default": false },
+        "launch_picker": { "type": "boolean", "default": false, "description": "Effective launch-picker setting (host override, else fleet default); cxx shows its model picker before an interactive launch. Absent: start straight away." },
         "agent_messaging_enabled": { "type": "boolean", "default": false },
         "engines": { "type": "string" },
         "engines_list": { "type": "array", "items": { "type": "string", "enum": ["codex", "claude", "grok", "kimi"] } },

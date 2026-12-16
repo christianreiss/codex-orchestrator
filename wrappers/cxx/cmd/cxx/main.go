@@ -163,7 +163,7 @@ func runExplicit(args []string, stdout, stderr io.Writer) int {
 	case "housekeeping":
 		return housekeeping.Command(args[1:], "", stdout, stderr)
 	case "launch-picker":
-		return launchPickerCommand(args[1:], stdout, stderr)
+		return launchPickerCommand("", args[1:], stdout, stderr)
 	case "native":
 		return runNative(args[1:], stdout, stderr)
 	case "native-entry":
@@ -448,7 +448,7 @@ func printSelectorHelp(w io.Writer) {
 	fmt.Fprintln(w, "  cxx transfer get ID --output FILE [--resume] [--engine ENGINE] [--json]")
 	fmt.Fprintln(w, "  cxx rtk status [--engine ENGINE] [--json]; --no-rtk disables RTK for one launch")
 	fmt.Fprintln(w, "  cxx housekeeping [status|run [--dry-run]|pin|unpin] [--engine ENGINE] [--json]")
-	fmt.Fprintln(w, "  cxx launch-picker [status|on|off]  (model picker before an interactive cdx|clx|cgx|ckx launch; --pick/--no-pick for one launch)")
+	fmt.Fprintln(w, "  cxx launch-picker [status]  (model picker before an interactive cdx|clx|cgx|ckx launch, set in the web console; --pick/--no-pick for one launch)")
 	fmt.Fprintln(w, "  cxx workload run --memory 8GiB [--wait 5m] -- command [args...]  (Linux, cooperative jobs)")
 	fmt.Fprintln(w, "  cxx workload status|hold|resume | release ID --confirm-finished")
 	fmt.Fprintln(w, "  cxx cron [install|remove|run [--due]]")
@@ -509,7 +509,7 @@ func runPersona(engine string, args []string, stdout, stderr io.Writer) int {
 		return housekeeping.Command(args[1:], engine, stdout, stderr)
 	}
 	if len(args) > 0 && args[0] == "launch-picker" {
-		return launchPickerCommand(args[1:], stdout, stderr)
+		return launchPickerCommand(engine, args[1:], stdout, stderr)
 	}
 	rest, pickCode, picked := launchPick(engine, args, stdout, stderr)
 	if picked {

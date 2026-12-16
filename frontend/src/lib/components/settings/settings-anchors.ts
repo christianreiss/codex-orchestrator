@@ -19,6 +19,7 @@ export const SETTINGS_GROUP_LABEL: Record<SettingsGroup, string> = {
 const GROUP_OF_ID: Record<string, SettingsGroup> = {
   hosts: "hosts",
   "auto-update": "hosts",
+  "launch-picker": "hosts",
   "reverse-dns": "hosts",
   "insecure-approval": "hosts",
   "host-spawn": "hosts",

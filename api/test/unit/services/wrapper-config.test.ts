@@ -57,6 +57,7 @@ function fakeHost(overrides: Partial<Host> = {}): Host {
     secure: 1,
     allowRoamingIps: 0,
     reverseDnsMode: null,
+    launchPickerOverride: null,
     lastContactAt: null,
     transportPruneGuard: null,
     lastRefresh: null,
@@ -222,6 +223,25 @@ describe('wrapper-config', () => {
     expect((await bake(true)).claude_skip_account_dialog).toBe(true);
     expect(await bake(false)).not.toHaveProperty('claude_skip_account_dialog');
     expect(await bake(true, 'codex')).not.toHaveProperty('claude_skip_account_dialog');
+  });
+
+  it('signs host.launch_picker from the host override, else the fleet default, and omits it when off', async () => {
+    const { privateKey } = generateKeyPairSync('ed25519');
+    const signer: WrapperSigner = { kid: '1', fingerprint: FAKE_FINGERPRINT, publicKey: 'pk', sign: payload => cryptoSign(null, Buffer.from(payload), privateKey) };
+    const bake = async (override: number | null, fleet: boolean | undefined) => {
+      const host = fakeHost({ launchPickerOverride: override });
+      const svc = createWrapperConfigService({
+        db: ownedDb([host]),
+        keyring: makeKeyring(), binaries: fakeBinaries(), signing: makeSigningService(signer), installationId: 'launch-picker',
+        settings: { silentFlag: async () => false, adminThemeHint: async () => null, autoUpdateDefault: async () => true, wrapperTrack: async () => 'stable', ...(fleet === undefined ? {} : { launchPickerDefault: async () => fleet }) },
+      });
+      return (await svc.bakeForHost(host, 'codex', 'https://co.example')).payload.host;
+    };
+    expect(await bake(null, undefined)).not.toHaveProperty('launch_picker');
+    expect(await bake(null, false)).not.toHaveProperty('launch_picker');
+    expect((await bake(null, true)).launch_picker).toBe(true);
+    expect((await bake(1, false)).launch_picker).toBe(true);
+    expect(await bake(0, true)).not.toHaveProperty('launch_picker');
   });
 
   it('signs a stored retired Claude override as its official successor and keeps custom ids', async () => {

@@ -828,6 +828,8 @@ export function fixture(pathname: string): Record<string, unknown> {
           },
           auto_update_override: null,
           effective_auto_update_enabled: true,
+          launch_picker_override: null,
+          effective_launch_picker_enabled: false,
           auto_update_label: "Current",
           canonical_digest: "0123456789abcdef0123456789abcdef",
           claude_canonical_digest: "abcdef0123456789abcdef0123456789",
@@ -846,6 +848,7 @@ export function fixture(pathname: string): Record<string, unknown> {
           },
           reverse_dns_enabled: true,
           auto_update_enabled: true,
+          launch_picker_enabled: false,
           inactivity_window_days: 30,
         },
       };

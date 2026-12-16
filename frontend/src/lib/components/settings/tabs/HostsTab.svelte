@@ -7,6 +7,7 @@
 <Section id="hosts" title="Hosts" description="How managed hosts update, identify themselves and get access. A note shows when individual hosts keep their own value.">
   <div class="divide-y border-y">
     <TogglePolicy id="auto-update" />
+    <TogglePolicy id="launch-picker" />
     <TogglePolicy id="reverse-dns" />
     <TogglePolicy id="insecure-approval" />
     <TogglePolicy id="host-spawn" />

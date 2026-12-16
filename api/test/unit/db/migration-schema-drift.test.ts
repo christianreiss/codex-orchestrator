@@ -533,6 +533,8 @@ describe('migrations against the test baseline', () => {
       'plans.coordinator_assignment',
       // 0228: how a Git merge request ended, apart from the decided verdict.
       'git_merge_requests.outcome',
+      // 0229: the host's own launch-picker choice.
+      'hosts.launch_picker_override',
     ]);
   });
 

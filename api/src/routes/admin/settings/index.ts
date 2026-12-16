@@ -16,7 +16,7 @@ import { z } from 'zod';
 import type { RouteContext } from '../../index.js';
 import { readQuotaAdvice, parseQuotaAdvice, QUOTA_ADVICE_KEY } from '../../../services/quota-advice.js';
 import { readQuotaLimits } from '../../../services/quota-limits.js';
-import { AUTO_UPDATE_ENABLED_KEY, SettingsService } from '../../../services/settings.js';
+import { AUTO_UPDATE_ENABLED_KEY, LAUNCH_PICKER_ENABLED_KEY, SettingsService } from '../../../services/settings.js';
 import { CLAUDE_AUTO_COMPACT_KEY, loadClaudeAutoCompact, parseClaudeAutoCompact } from '../../../services/claude-auto-compact.js';
 import { CLAUDE_SKIP_ACCOUNT_DIALOG_KEY, loadClaudeSkipAccountDialog } from '../../../services/claude-account-dialog.js';
 import {
@@ -145,6 +145,7 @@ const FLAGS = {
   reverseDns: { field: 'enabled', key: 'reverse_dns_enabled', fallback: false, audit: 'admin.reverse_dns' },
   autoUpdate: { field: 'enabled', key: AUTO_UPDATE_ENABLED_KEY, fallback: false, audit: 'admin.auto_update', read: (settings) => settings.getFleetAutoUpdate() },
   insecureApproval: { field: 'enabled', key: 'insecure_approval_enabled', fallback: false, audit: 'admin.insecure_approval' },
+  launchPicker: { field: 'enabled', key: LAUNCH_PICKER_ENABLED_KEY, fallback: false, audit: 'admin.launch_picker' },
 } satisfies Record<string, FlagSetting>;
 
 type VersionLock = { locked_version: string | null; locked_at: string | null };
@@ -288,6 +289,8 @@ export async function registerAdminSettingsRoutes(
   app.post('/admin/reverse-dns', { preHandler: app.requireAdmin }, flagPost(FLAGS.reverseDns));
   app.get('/admin/auto-update', { preHandler: app.requireAdmin }, flagGet(FLAGS.autoUpdate));
   app.post('/admin/auto-update', { preHandler: app.requireAdmin }, flagPost(FLAGS.autoUpdate));
+  app.get('/admin/launch-picker', { preHandler: app.requireAdmin }, flagGet(FLAGS.launchPicker));
+  app.post('/admin/launch-picker', { preHandler: app.requireAdmin }, flagPost(FLAGS.launchPicker));
   app.get('/admin/insecure-approval', { preHandler: app.requireAdmin }, flagGet(FLAGS.insecureApproval));
   app.post('/admin/insecure-approval', { preHandler: app.requireAdmin }, flagPost(FLAGS.insecureApproval));
 

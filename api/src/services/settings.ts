@@ -30,6 +30,8 @@ export function isTruthyFlagValue(raw: string | null | undefined, defaultValue =
 }
 
 export const AUTO_UPDATE_ENABLED_KEY = 'auto_update_enabled';
+/** Fleet default of the wrapper's model picker before an interactive launch; unset is off. */
+export const LAUNCH_PICKER_ENABLED_KEY = 'launch_picker_enabled';
 
 /**
  * The fleet auto-update default, for every reader: the signed wrapper config

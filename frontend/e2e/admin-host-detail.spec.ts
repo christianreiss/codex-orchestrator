@@ -488,6 +488,21 @@ test('auto-update can be handed back to the fleet default, and the choice names 
   await expect(page.getByRole('group', { name: 'Reverse DNS lookup' }).getByRole('button', { name: 'Fleet default (off)' })).toBeVisible();
 });
 
+test('the launch picker can be forced, refused or handed back to the fleet default', async ({ page }) => {
+  const { host } = await fixture(page);
+  const posts: unknown[] = [];
+  await page.route('**/admin/hosts/1/detail', route => route.fulfill({ json: { status: 'ok', data: { host: { ...host, launch_picker_override: true, effective_launch_picker_enabled: true }, overview: { versions: {}, launch_picker_enabled: false } } } }));
+  await page.route('**/admin/hosts/1/launch-picker', route => { posts.push(route.request().postDataJSON()); return route.fulfill({ json: { status: 'ok', data: { host } } }); });
+  await page.goto('/admin/hosts/1');
+  await openAdvanced(page);
+  const group = page.getByRole('group', { name: 'Choose the model before a session starts' });
+  await expect(group.getByRole('button', { name: 'Always' })).toHaveAttribute('aria-pressed', 'true');
+  await group.getByRole('button', { name: 'Fleet default (off)' }).click();
+  await expect.poll(() => posts).toEqual([{ override: null }]);
+  await group.getByRole('button', { name: 'Never' }).click();
+  await expect.poll(() => posts).toEqual([{ override: null }, { override: false }]);
+});
+
 test('the exceptions count matches what is shown, a kept override of an absent engine is listed, and the credential digest is gone', async ({ page }) => {
   const { host } = await fixture(page);
   // Grok is switched off fleet-wide, so it has no panel; its override is kept and listed. The Claude effort pin has no editor.

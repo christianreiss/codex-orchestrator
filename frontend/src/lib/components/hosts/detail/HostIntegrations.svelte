@@ -7,6 +7,7 @@
   import {
     createAutoUpdateToggleMutation,
     createBrowserOsMcpToggleMutation,
+    createLaunchPickerMutation,
     createVipToggleMutation,
   } from "#lib/api/hosts.ts";
   import type { HostDetail, HostDetailResponse } from "#lib/api/types.ts";
@@ -32,7 +33,16 @@
   ]);
   const setUpdate = (mode: UpdateMode): Promise<void> => runQuiet(autoUpdate.mutateAsync({ id, value: mode === "fleet" ? null : mode === "on" }));
 
+  const pickerMode = $derived<UpdateMode>(host.launch_picker_override == null ? "fleet" : host.launch_picker_override ? "on" : "off");
+  const PICKER_MODES = $derived<Array<{ id: UpdateMode; label: string }>>([
+    { id: "fleet", label: overview ? `Fleet default (${overview.launch_picker_enabled ? "on" : "off"})` : "Fleet default" },
+    { id: "on", label: "Always" },
+    { id: "off", label: "Never" },
+  ]);
+  const setPicker = (mode: UpdateMode): Promise<void> => runQuiet(launchPicker.mutateAsync({ id, value: mode === "fleet" ? null : mode === "on" }));
+
   const qc = useQueryClient();
+  const launchPicker = createLaunchPickerMutation(qc);
   const vip = createVipToggleMutation(qc);
   const autoUpdate = createAutoUpdateToggleMutation(qc);
   const canary = wrapperCanaryMutation();
@@ -85,6 +95,7 @@
     <a href={resolve("settings?group=hosts#host-spawn")} class="text-body-sm text-primary underline-offset-2 hover:underline">System Spawn setting</a>
   {/if}
   <ChoiceRow label="Update automatically" note="Auto-update: the host agent and engine CLIs follow the fleet target versions." value={updateMode} options={UPDATE_MODES} disabled={!canManage || autoUpdate.isPending} onselect={setUpdate} />
+  <ChoiceRow label="Choose the model before a session starts" note="Launch picker on interactive starts. Needs cxx 1.1.1; applies after the next sync." value={pickerMode} options={PICKER_MODES} disabled={!canManage || launchPicker.isPending} onselect={setPicker} />
   <ToggleRow label="Try new host-agent versions early" note="cxx rollout canary: receives each staged rollout before every wave." checked={host.wrapper_canary ?? false} disabled={!canManage} onchange={(v) => runQuiet(canary.mutateAsync({ hostId: Number(id), enabled: v }))} />
   <ToggleRow label="BrowserOS MCP" note="Adds the BrowserOS MCP server to each engine assigned to this host." checked={host.browseros_mcp_enabled} disabled={!canManage} onchange={(v) => runQuiet(browserOs.mutateAsync({ id, value: v }))} />
 </div>

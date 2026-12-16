@@ -89,6 +89,8 @@ export const hosts = mysqlTable(
     modelOverride: varchar('model_override', { length: 128 }),
     reasoningEffortOverride: varchar('reasoning_effort_override', { length: 32 }),
     autoUpdateOverride: tinyint('auto_update_override'),
+    /** Own launch-picker choice (migration 0229); NULL follows the fleet `launch_picker_enabled`. */
+    launchPickerOverride: tinyint('launch_picker_override'),
     lastCronCheck: varchar('last_cron_check', { length: 100 }),
     engines: varchar('engines', { length: 32 }).notNull().default('codex'),
     claudeClientVersion: varchar('claude_client_version', { length: 64 }),

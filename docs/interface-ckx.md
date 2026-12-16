@@ -823,7 +823,8 @@ They use the same signed secure-host check (`docs/interface-cdx.md` →
 
 ## Launch picker
 
-`ckx launch-picker [status|on|off]`, `--pick` and `--no-pick` open the Kimi model
+The web console's launch-picker setting (fleet default, per-host override;
+`ckx launch-picker` prints it), `--pick` and `--no-pick` open the Kimi model
 cross before an interactive `ckx` launch; contract and bypass rules in
 `docs/interface-cdx.md` ("Launch picker"). The choice starts as `ckx run -m M`
 (Kimi's effort travels as `CKX_LAUNCH_EFFORT`, as for the launchpad), so the boot

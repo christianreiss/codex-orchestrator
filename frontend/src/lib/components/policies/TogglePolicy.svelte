@@ -4,7 +4,7 @@
   import { Switch } from "#lib/components/ui/switch/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import PolicyRow from "./PolicyRow.svelte";
-  import { autoUpdateQuery, autoUpdateMutation, reverseDnsQuery, reverseDnsMutation,
+  import { autoUpdateQuery, autoUpdateMutation, launchPickerQuery, launchPickerMutation, reverseDnsQuery, reverseDnsMutation,
     apiKeysInChatQuery, apiKeysInChatMutation, modelTierCheckQuery, modelTierCheckMutation,
     subagentModelSelectionQuery, subagentModelSelectionMutation,
     insecureApprovalQuery, insecureApprovalMutation, hostSpawnQuery, hostSpawnMutation, hostOverridesQuery,
@@ -20,6 +20,10 @@
       label: "Update hosts automatically",
       help: "Hosts install the fleet's pinned version in the background. Each host can override this.",
       details: "Maintenance checks every 15 minutes. Starting a session never waits for an upgrade." },
+    "launch-picker": { query: launchPickerQuery, mutation: launchPickerMutation,
+      label: "Choose the model before a session starts",
+      help: "Starting cdx, clx, cgx or ckx on a terminal shows a model picker first. Each host can override this.",
+      details: "Off by default. Only a bare launch on a terminal shows it: a prompt, resume, a named model and fleet-started sessions go straight to the engine. --pick and --no-pick decide a single launch. A host follows after its next configuration sync, with cxx 1.1.1 or later." },
     "reverse-dns": { query: reverseDnsQuery, mutation: reverseDnsMutation,
       label: "Look up host names",
       help: "Resolve host names from PTR records for connection metadata and audit logs. Each host can override this.",
@@ -46,13 +50,13 @@
       details: "On by default. clx sets CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG for every Claude launch (Claude Code 2.1.339+), so pool moves neither prompt nor stop an unattended resume. The conversation's history is then sent with the new account, which may belong to another organization. Off: Claude Code asks again on every move, and claude -p refuses to resume. Takes effect on the next launch with cxx 0.9.242 or later." },
   };
   /** Settings an individual host may override; the count comes from /admin/settings/host-overrides. */
-  const overridable = { "auto-update": "auto_update", "reverse-dns": "reverse_dns" } as const;
+  const overridable = { "auto-update": "auto_update", "launch-picker": "launch_picker", "reverse-dns": "reverse_dns" } as const;
   let { id }: { id: keyof typeof policies } = $props();
   // Each instance has a fixed policy identity for its entire mounted lifetime.
   const policy = untrack(() => policies[id]);
   const query = policy.query();
   const mutation = policy.mutation();
-  const overrideKey = untrack(() => (overridable as Record<string, "auto_update" | "reverse_dns">)[id]);
+  const overrideKey = untrack(() => (overridable as Record<string, "auto_update" | "launch_picker" | "reverse_dns">)[id]);
   const overrides = overrideKey ? hostOverridesQuery() : null;
   const overrideCount = $derived(overrideKey && overrides ? (overrides?.data?.[overrideKey] ?? null) : undefined);
   // A background refresh of data that is already loaded must not lock the control: the fleet

@@ -1760,16 +1760,24 @@ launch, which carries `↵`.
 
 ## Launch picker (`cxx launch-picker`)
 
-An optional per-user setting that opens the single-engine model cross (see
+An optional web console setting that opens the single-engine model cross (see
 "Bare `cxx` launchpad", *One engine: model cross*) before an interactive
-`cdx`, `clx`, `cgx` or `ckx` launch. It is off by default, and off means today's
-behaviour: the engine starts straight away.
+`cdx`, `clx`, `cgx` or `ckx` launch. It is off by default, and off means the
+engine starts straight away.
 
-- **Setting.** `cxx launch-picker [status|on|off]` (also `cdx|clx|cgx|ckx launch-picker …`)
-  prints or stores one switch for the user on this host, in
-  `~/.cxx/launchpad.json` next to the remembered selection (`"model_picker":
-  true`; saving a selection keeps it, switching it off keeps the selection).
-  It is not a fleet setting and sends nothing to the server.
+- **Setting.** The fleet default is `launch_picker_enabled` (console Settings,
+  Hosts tab; `GET|POST /admin/launch-picker`), and each host may override it
+  (the host's page; `POST /admin/hosts/{id}/launch-picker`). One switch covers
+  all four engines. The server signs the effective value into the host config as
+  `host.launch_picker: true` and omits the key when off. cxx reads it from the
+  config already on disk, so a change applies after the host's next
+  configuration sync. It reads the config only for a launch that could show the
+  picker; a missing, expired or badly signed config counts as off and the
+  launch reports the problem as usual. `cxx launch-picker [status]` (also
+  `cdx|clx|cgx|ckx launch-picker`) prints the signed value; plain `cxx` reads
+  the most recently issued engine config. `on` and `off` exit 2 and point to the
+  console. The `model_picker` key that cxx 1.1.0 kept in
+  `~/.cxx/launchpad.json` is ignored.
 - **One launch.** `--pick` opens the picker for this launch with the setting off,
   `--no-pick` skips it with the setting on (`--no-pick` wins over `--pick`).
   Both are removed before the engine sees its arguments. `--pick` on a launch
@@ -1803,7 +1811,8 @@ behaviour: the engine starts straight away.
   `TestLaunchPickBypassesEveryNonInteractiveLaunch`,
   `TestLaunchPickNeedsTwoModels`, `TestLaunchPickEscCancelsTheLaunch`,
   `TestPickerPreselectsTheLastPresetOrTheFleetDefault`,
-  `TestLaunchPickerCommandSetsAndReportsTheSetting`.
+  `TestLaunchPickReadsTheSignedSettingLast`,
+  `TestLaunchPickerCommandReportsTheConsoleSettingAndRefusesToWrite`.
 
 ## Adding a new config field
 

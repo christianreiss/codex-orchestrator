@@ -15,6 +15,9 @@ import (
 
 type pickHarness struct {
 	state             string
+	setting           bool // the console's launch-picker setting in the signed config
+	noConfig          bool // no readable signed config
+	settingAsked      []string
 	attended          bool
 	engines           []launchpad.Engine
 	result            launchpad.Selection
@@ -33,9 +36,18 @@ func newPickHarness(t *testing.T) *pickHarness {
 	h.engines = []launchpad.Engine{{Name: "claude", Model: "claude-opus-5-5", Models: []launchpad.Model{{ID: "claude-opus-5-5", Tier: 4}, {ID: "claude-sonnet-5-5", Tier: 3}}}}
 	h.result = launchpad.Selection{Engine: "claude", Model: "claude-sonnet-5-5", Effort: "low"}
 	oldAtt, oldEng, oldRun, oldLaunch, oldState := pickAttended, pickEngines, pickRun, pickLaunch, pickState
+	oldSetting := pickSetting
 	t.Cleanup(func() {
 		pickAttended, pickEngines, pickRun, pickLaunch, pickState = oldAtt, oldEng, oldRun, oldLaunch, oldState
+		pickSetting = oldSetting
 	})
+	pickSetting = func(engine string) (bool, string, bool) {
+		h.settingAsked = append(h.settingAsked, engine)
+		if h.noConfig {
+			return false, "", false
+		}
+		return h.setting, "2026-12-16T00:00:00Z", true
+	}
 	pickAttended = func(io.Writer, io.Writer) bool { return h.attended }
 	pickState = func() (string, error) { return h.state, nil }
 	pickEngines = func(string, *launchpad.Selection) ([]launchpad.Engine, launchpad.DefaultsAPI) {
@@ -59,46 +71,70 @@ func (h *pickHarness) pick(args ...string) (rest []string, code int, handled boo
 	return rest, code, handled, errOut.String()
 }
 
-func TestLaunchPickerCommandSetsAndReportsTheSetting(t *testing.T) {
+func TestLaunchPickerCommandReportsTheConsoleSettingAndRefusesToWrite(t *testing.T) {
 	h := newPickHarness(t)
-	run := func(args ...string) (int, string, string) {
+	run := func(engine string, args ...string) (int, string, string) {
 		var out, errOut bytes.Buffer
-		code := launchPickerCommand(args, &out, &errOut)
+		code := launchPickerCommand(engine, args, &out, &errOut)
 		return code, out.String(), errOut.String()
 	}
-	if code, out, _ := run(); code != 0 || out != "launch-picker: off\n" {
+	if code, out, _ := run("claude"); code != 0 || !strings.HasPrefix(out, "launch-picker: off (set in the web console") {
 		t.Fatalf("default status: %d %q", code, out)
 	}
-	if code, out, _ := run("on"); code != 0 || out != "launch-picker: on\n" || !launchpad.LoadModelPicker(h.state) {
-		t.Fatalf("on: %d %q", code, out)
+	h.setting = true
+	if code, out, _ := run("claude", "status"); code != 0 || !strings.HasPrefix(out, "launch-picker: on (") {
+		t.Fatalf("status on: %d %q", code, out)
 	}
-	if code, out, _ := run("status"); code != 0 || out != "launch-picker: on\n" {
-		t.Fatalf("status after on: %d %q", code, out)
-	}
-	if code, out, _ := run("off"); code != 0 || out != "launch-picker: off\n" || launchpad.LoadModelPicker(h.state) {
-		t.Fatalf("off: %d %q", code, out)
+	for _, write := range []string{"on", "off"} {
+		if code, out, errOut := run("claude", write); code != 2 || out != "" || !strings.Contains(errOut, "web console") {
+			t.Fatalf("%s: %d %q %q", write, code, out, errOut)
+		}
 	}
 	for _, bad := range [][]string{{"maybe"}, {"on", "off"}} {
-		if code, _, errOut := run(bad...); code != 2 || !strings.Contains(errOut, "Usage: cxx launch-picker") {
+		if code, _, errOut := run("", bad...); code != 2 || !strings.Contains(errOut, "Usage: cxx launch-picker") {
 			t.Fatalf("%v: %d %q", bad, code, errOut)
 		}
 	}
-	if code, out, _ := run("--help"); code != 0 || !strings.Contains(out, "--pick") || !strings.Contains(out, "--no-pick") {
+	if code, out, _ := run("", "--help"); code != 0 || !strings.Contains(out, "--pick") || !strings.Contains(out, "--no-pick") {
 		t.Fatalf("help: %d %q", code, out)
+	}
+	h.noConfig = true
+	if code, out, _ := run(""); code != 0 || !strings.HasPrefix(out, "launch-picker: off (no readable signed config") {
+		t.Fatalf("no config: %d %q", code, out)
+	}
+}
+
+// Plain `cxx` has no engine of its own: the most recently issued config wins.
+func TestLaunchPickerStatusFromCxxReadsTheNewestConfig(t *testing.T) {
+	h := newPickHarness(t)
+	pickSetting = func(engine string) (bool, string, bool) {
+		h.settingAsked = append(h.settingAsked, engine)
+		switch engine {
+		case "codex":
+			return false, "2026-12-01T00:00:00Z", true
+		case "grok":
+			return true, "2026-12-15T00:00:00Z", true
+		}
+		return false, "", false
+	}
+	var out, errOut bytes.Buffer
+	if launchPickerCommand("", nil, &out, &errOut) != 0 || !strings.HasPrefix(out.String(), "launch-picker: on (") || len(h.settingAsked) != 4 {
+		t.Fatalf("%q %q %v", out.String(), errOut.String(), h.settingAsked)
 	}
 }
 
 func TestLaunchPickerCommandIsReachableFromEveryPersonaAndFromCxx(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	h := newPickHarness(t)
-	for _, tc := range []struct{ invoked string }{{"cxx"}, {"cdx"}, {"clx"}, {"cgx"}, {"ckx"}} {
+	h.setting = true
+	for _, tc := range []struct{ invoked, engine string }{{"cxx", ""}, {"cdx", "codex"}, {"clx", "claude"}, {"cgx", "grok"}, {"ckx", "kimi"}} {
+		h.settingAsked = nil
 		var out, errOut bytes.Buffer
-		args := []string{"launch-picker", "on"}
-		if run(tc.invoked, args, &out, &errOut) != 0 || !launchpad.LoadModelPicker(h.state) {
+		if run(tc.invoked, []string{"launch-picker"}, &out, &errOut) != 0 || !strings.HasPrefix(out.String(), "launch-picker: on (") {
 			t.Fatalf("%s: %q %q", tc.invoked, out.String(), errOut.String())
 		}
-		if run(tc.invoked, []string{"launch-picker", "off"}, &out, &errOut) != 0 || launchpad.LoadModelPicker(h.state) {
-			t.Fatalf("%s off: %q %q", tc.invoked, out.String(), errOut.String())
+		if tc.engine != "" && !reflect.DeepEqual(h.settingAsked, []string{tc.engine}) {
+			t.Fatalf("%s read %v", tc.invoked, h.settingAsked)
 		}
 	}
 }
@@ -113,16 +149,14 @@ func TestLaunchPickIsOffByDefault(t *testing.T) {
 
 func TestLaunchPickShowsThePickerAndStartsTheChoice(t *testing.T) {
 	h := newPickHarness(t)
-	if err := launchpad.SaveModelPicker(h.state, true); err != nil {
-		t.Fatal(err)
-	}
+	h.setting = true
 	_, code, handled, _ := h.pick()
 	if !handled || code != 7 || h.ran != 1 || !reflect.DeepEqual(h.launched, []launchpad.Selection{h.result}) {
 		t.Fatalf("handled=%v code=%d ran=%d launched=%v", handled, code, h.ran, h.launched)
 	}
-	// The choice is remembered, so the next picker starts on it, and the setting survives.
-	if last := launchpad.LoadLast(h.state); last == nil || *last != h.result || !launchpad.LoadModelPicker(h.state) {
-		t.Fatalf("state after launch: last=%v on=%v", last, launchpad.LoadModelPicker(h.state))
+	// The choice is remembered, so the next picker starts on it.
+	if last := launchpad.LoadLast(h.state); last == nil || *last != h.result {
+		t.Fatalf("state after launch: last=%v", last)
 	}
 	// `run` is the wrapper's own word for a plain launch.
 	if _, _, handled, _ := h.pick("run"); !handled || h.ran != 2 {
@@ -132,7 +166,7 @@ func TestLaunchPickShowsThePickerAndStartsTheChoice(t *testing.T) {
 
 func TestLaunchPickEscCancelsTheLaunch(t *testing.T) {
 	h := newPickHarness(t)
-	_ = launchpad.SaveModelPicker(h.state, true)
+	h.setting = true
 	h.runErr = launchpad.ErrCancelled
 	_, code, handled, _ := h.pick()
 	if !handled || code != 130 || len(h.launched) != 0 {
@@ -154,11 +188,11 @@ func TestLaunchPickFlagsDecideOneLaunch(t *testing.T) {
 	if !handled || h.ran != 1 || len(rest) != 0 {
 		t.Fatalf("--pick: handled=%v ran=%d rest=%v", handled, h.ran, rest)
 	}
-	if launchpad.LoadModelPicker(h.state) {
-		t.Fatal("--pick must not change the setting")
+	if len(h.settingAsked) != 0 {
+		t.Fatalf("--pick needs no setting, asked %v", h.settingAsked)
 	}
 	// --no-pick skips it with the setting on and is stripped as well.
-	_ = launchpad.SaveModelPicker(h.state, true)
+	h.setting = true
 	rest, _, handled, _ = h.pick("--no-pick")
 	if handled || h.ran != 1 || len(rest) != 0 {
 		t.Fatalf("--no-pick: handled=%v ran=%d rest=%v", handled, h.ran, rest)
@@ -194,7 +228,7 @@ func TestLaunchPickBypassesEveryNonInteractiveLaunch(t *testing.T) {
 	} {
 		for _, flag := range [][]string{nil, {"--pick"}} {
 			h := newPickHarness(t)
-			_ = launchpad.SaveModelPicker(h.state, true)
+			h.setting = true
 			h.attended = tc.attended
 			for k, v := range tc.env {
 				t.Setenv(k, v)
@@ -222,7 +256,7 @@ func TestLaunchPickNeedsTwoModels(t *testing.T) {
 		"one available": {{Name: "claude", Models: []launchpad.Model{{ID: "a"}, {ID: "b", Unavailable: "old CLI"}}}},
 	} {
 		h := newPickHarness(t)
-		_ = launchpad.SaveModelPicker(h.state, true)
+		h.setting = true
 		h.engines = engines
 		_, _, handled, errOut := h.pick()
 		if handled || h.ran != 0 || errOut != "" {
@@ -243,8 +277,24 @@ func TestLaunchPickSaysWhyAnExplicitPickWasIgnored(t *testing.T) {
 		t.Fatalf("handled=%v err=%q", handled, errOut)
 	}
 	// The setting alone stays silent: nobody asked for it on this launch.
-	_ = launchpad.SaveModelPicker(h.state, true)
+	h.setting = true
 	if _, _, _, errOut := h.pick(); errOut != "" {
 		t.Fatalf("setting only: %q", errOut)
+	}
+}
+
+// The signed config is read only for a launch that could show the picker, and a
+// host without a readable one starts straight away.
+func TestLaunchPickReadsTheSignedSettingLast(t *testing.T) {
+	h := newPickHarness(t)
+	h.setting = true
+	h.pick("-p", "hi")
+	h.pick("--no-pick")
+	if len(h.settingAsked) != 0 {
+		t.Fatalf("config read for a launch that cannot pick: %v", h.settingAsked)
+	}
+	h.noConfig = true
+	if _, _, handled, errOut := h.pick(); handled || errOut != "" || h.enginesAsked != 0 || !reflect.DeepEqual(h.settingAsked, []string{"claude"}) {
+		t.Fatalf("no config: handled=%v err=%q asked=%v", handled, errOut, h.settingAsked)
 	}
 }

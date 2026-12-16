@@ -357,6 +357,44 @@ export function createAutoUpdateToggleMutation(qc: QueryClient) {
   }));
 }
 
+/** `value: null` hands the launch picker back to the fleet default. */
+export function createLaunchPickerMutation(qc: QueryClient) {
+  return createMutation<
+    unknown,
+    ApiError,
+    { id: number | string; value: boolean | null },
+    { previous?: HostDetailResponse }
+  >(() => ({
+    mutationFn: ({ id, value }) =>
+      api.post(`/admin/hosts/${id}/launch-picker`, { override: value }),
+    onMutate: async ({ id, value }) => {
+      await qc.cancelQueries({ queryKey: hostsKeys.detail(id) });
+      const previous = qc.getQueryData<HostDetailResponse>(
+        hostsKeys.detail(id),
+      );
+      if (previous && previous.host) {
+        qc.setQueryData<HostDetailResponse>(hostsKeys.detail(id), {
+          ...previous,
+          host: {
+            ...previous.host,
+            launch_picker_override: value,
+            effective_launch_picker_enabled: value ?? previous.overview?.launch_picker_enabled ?? previous.host.effective_launch_picker_enabled,
+          },
+        });
+      }
+      return { previous };
+    },
+    onError: (_err, vars, ctx) => {
+      if (ctx?.previous)
+        qc.setQueryData(hostsKeys.detail(vars.id), ctx.previous);
+    },
+    onSettled: (_d, _e, vars) => {
+      void qc.invalidateQueries({ queryKey: hostsKeys.detail(vars.id) });
+      void qc.invalidateQueries({ queryKey: hostsKeys.list() });
+    },
+  }));
+}
+
 export function createCurlInsecureToggleMutation(qc: QueryClient) {
   return makeBoolToggle(qc, {
     endpoint: "curl-insecure",

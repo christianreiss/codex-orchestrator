@@ -111,6 +111,10 @@ type Host struct {
 	FQDN                string `json:"fqdn"`
 	Secure              bool   `json:"secure"`
 	BrowserOSMCPEnabled bool   `json:"browseros_mcp_enabled,omitempty"`
+	// LaunchPicker is the console's launch-picker setting for this host (host
+	// override, else fleet default): an interactive persona launch opens the
+	// model picker first. Absent means off.
+	LaunchPicker bool `json:"launch_picker,omitempty"`
 	// AgentMessagingEnabled is the retired per-host Agent Messaging switch. It
 	// is still decoded so configs signed before the fleet switch became the
 	// only switch keep loading, but nothing reads it.

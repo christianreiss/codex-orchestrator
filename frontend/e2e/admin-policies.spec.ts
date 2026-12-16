@@ -5,11 +5,11 @@ import AxeBuilder from '@axe-core/playwright';
 import { SETTINGS_ANCHOR_IDS } from '../src/lib/components/settings/settings-anchors';
 function state() {
   return { values: {
-    'auto-update': { enabled: false }, 'reverse-dns': { enabled: true },
+    'auto-update': { enabled: false }, 'launch-picker': { enabled: false }, 'reverse-dns': { enabled: true },
     'api-keys-in-chat': { enabled: true }, 'insecure-approval': { enabled: false },
     authorization: { mode: 'compatible', updated_at: null, would_deny: [{ role: 'operator', capability: 'security.manage_authorization', route: 'POST /admin/authorization', first_seen: '2026-10-09T08:00:00Z', last_seen: '2026-10-09T08:00:00Z' }] },
     'prune-policy': { inactivity_window_days: 30 },
-    'host-overrides': { auto_update: 2, reverse_dns: 0, rtk: { codex: 1, claude: 0, grok: 0, kimi: 0 }, session_housekeeping: { codex: 0, claude: 3, grok: 0, kimi: 0 } },
+    'host-overrides': { auto_update: 2, launch_picker: 0, reverse_dns: 0, rtk: { codex: 1, claude: 0, grok: 0, kimi: 0 }, session_housekeeping: { codex: 0, claude: 3, grok: 0, kimi: 0 } },
   } as Record<string, Record<string, unknown>>, writes: [] as { key: string; body: Record<string, unknown> }[], fail: '', readFail: '' };
 }
 async function fixture(page: Page, shared: ReturnType<typeof state>, manage = true) {

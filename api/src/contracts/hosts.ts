@@ -106,6 +106,7 @@ export interface HostListRow<Time = string> extends HostRowCommon<Time> {
   insecure_window_minutes: number | null;
   claude_reasoning_effort_override: string | null;
   auto_update_override: boolean | null;
+  launch_picker_override: boolean | null;
 }
 
 /** `GET /admin/hosts`. */
@@ -150,6 +151,9 @@ export interface HostDetailRow<Time = string> extends HostRowCommon<Time> {
   /** The host's own auto-update choice; null = it follows the fleet setting. */
   auto_update_override: boolean | null;
   effective_auto_update_enabled: boolean;
+  /** The host's own launch-picker choice; null = it follows the fleet setting. */
+  launch_picker_override: boolean | null;
+  effective_launch_picker_enabled: boolean;
   /** Always null. Kept until the announced removal (FE-09). */
   auto_update_label: null;
   /** A temporary host: removed 2 hours after its last contact unless it is kept (`POST /admin/hosts/:id/temporary`). */
@@ -187,6 +191,8 @@ export interface HostDetailOverview {
   };
   reverse_dns_enabled: boolean;
   auto_update_enabled: boolean;
+  /** Fleet default of the wrapper's launch picker. */
+  launch_picker_enabled: boolean;
   inactivity_window_days: number;
 }
 

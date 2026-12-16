@@ -1182,6 +1182,10 @@ export interface ReverseDnsValue {
   enabled: boolean;
 }
 
+export interface LaunchPickerValue {
+  enabled: boolean;
+}
+
 export interface AutoUpdateValue {
   enabled: boolean;
 }
@@ -1250,6 +1254,7 @@ export interface QuotaModeValue {
 /** GET /admin/settings/host-overrides: how many hosts diverge from each fleet-wide setting. */
 export interface HostOverrideCounts {
   auto_update: number;
+  launch_picker: number;
   reverse_dns: number;
   rtk: Record<Engine, number>;
   session_housekeeping: Record<Engine, number>;

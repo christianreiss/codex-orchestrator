@@ -2,8 +2,8 @@ package launchpad
 
 import "strings"
 
-// The launch picker (docs/terminal-design.md §8): an optional per-user
-// setting that makes an interactive persona launch (cdx, clx, cgx, ckx) show
+// The launch picker (docs/terminal-design.md §8): an optional web console
+// setting (fleet default, per-host override) that makes an interactive persona launch (cdx, clx, cgx, ckx) show
 // the engine's model cross first. Whether it shows is decided here, as one
 // pure function, so that a launch nobody is watching can never wait for a key.
 
@@ -45,7 +45,7 @@ var unattendedEnv = []struct{ name, only string }{
 
 // PickInput is everything the decision reads.
 type PickInput struct {
-	// Setting is the stored setting; Force and Skip are --pick and --no-pick.
+	// Setting is the host's signed setting; Force and Skip are --pick and --no-pick.
 	Setting, Force, Skip bool
 	// Args are the persona arguments with the pick flags already removed.
 	Args []string

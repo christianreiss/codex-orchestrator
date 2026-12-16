@@ -131,6 +131,7 @@ const vipSchema = z.object({ vip: booleanish });
 const temporarySchema = z.object({ temporary: booleanish });
 const browserOsMcpSchema = z.object({ browseros_mcp: booleanish });
 const autoUpdateSchema = z.object({ override: optionalBooleanishOrNull.optional() });
+const launchPickerSchema = z.object({ override: optionalBooleanishOrNull });
 const insecureEnableSchema = z.object({ duration_minutes: durationMinutesSchema });
 const reverseDnsSchema = z.object({ mode: z.string() });
 
@@ -215,6 +216,8 @@ function hostToWire(h: Omit<Host, 'apiKey' | 'apiKeyEnc'>): Record<string, unkno
     wrapper_canary: h.wrapperCanary === 1,
     auto_update_override:
       h.autoUpdateOverride === null || h.autoUpdateOverride === undefined ? null : h.autoUpdateOverride === 1,
+    launch_picker_override:
+      h.launchPickerOverride === null || h.launchPickerOverride === undefined ? null : h.launchPickerOverride === 1,
     reverse_dns_mode: tinyintToModeString(h.reverseDnsMode ?? null),
     model_override: h.modelOverride,
     reasoning_effort_override: h.reasoningEffortOverride,
@@ -517,6 +520,19 @@ export async function registerAdminHostsRoutes(
       const body = parseZod(autoUpdateSchema, req.body);
       const override = body.override === undefined ? null : (body.override as boolean | null);
       const host = await hostService.setAutoUpdateOverride(id, override);
+      return { host: hostToWire(host) };
+    },
+  });
+
+  // ─── POST /admin/hosts/:id/launch-picker ───
+  app.route({
+    method: 'POST',
+    url: '/admin/hosts/:id/launch-picker',
+    preHandler: [app.requireAdmin],
+    handler: async (req) => {
+      const id = parseId((req.params as { id: string }).id);
+      const body = parseZod(launchPickerSchema, req.body);
+      const host = await hostService.setLaunchPickerOverride(id, body.override as boolean | null);
       return { host: hostToWire(host) };
     },
   });

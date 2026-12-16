@@ -6,7 +6,7 @@ const { SETTINGS_GROUPS, isSettingsGroup, settingsGroupForHash } = await import(
 
 it("maps every retired flat-page anchor to the tab that now holds it", () => {
   const cases: Record<string, string> = {
-    "#hosts": "hosts", "#auto-update": "hosts", "#reverse-dns": "hosts", "#insecure-approval": "hosts", "#host-spawn": "hosts",
+    "#hosts": "hosts", "#auto-update": "hosts", "#launch-picker": "hosts", "#reverse-dns": "hosts", "#insecure-approval": "hosts", "#host-spawn": "hosts",
     "#host-lifecycle": "hosts", "#prune-policy": "hosts",
     "#agents": "agents", "#agent-sessions": "agents", "#api-keys-in-chat": "agents", "#model-tier-check": "agents",
     "#subagent-model-selection": "agents", "#model-tiers": "agents", "#authorization": "agents", "#agent-coordination": "agents", "#agent-supervisor": "agents", "#chatty": "agents",

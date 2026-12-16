@@ -374,5 +374,10 @@ export function currentSchemaColumns(): Map<string, Set<string>> {
   tables.get('plans')!.add('coordinator_assignment');
   // Migration 0228 adds the Git merge request outcome (apart from the decided verdict).
   tables.get('git_merge_requests')!.add('outcome');
+  // Migration 0229 adds the per-host launch-picker override.
+  const launchPicker = readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0229_host_launch_picker.sql'), 'utf8');
+  if (!launchPicker.includes("'ALTER TABLE hosts ADD COLUMN launch_picker_override TINYINT NULL'"))
+    throw new Error('Migration 0229 must declare hosts.launch_picker_override; cannot project the bootstrap schema');
+  tables.get('hosts')!.add('launch_picker_override');
   return tables;
 }

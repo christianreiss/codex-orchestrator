@@ -146,6 +146,7 @@ function makeHost(overrides: Partial<HostListItem> = {}): HostListItem {
     engines: "codex",
     engines_list: ["codex"],
     auto_update_override: null,
+    launch_picker_override: null,
     cxx_update: null,
     canonical_digest: "sha256:codex",
     claude_canonical_digest: null,

@@ -149,6 +149,7 @@ GET /admin/kimi/config
 GET /admin/kimi/keys
 GET /admin/kimi/models
 GET /admin/kimi/settings
+GET /admin/launch-picker
 GET /admin/logs
 GET /admin/manual/article/:slug
 GET /admin/manual/manifest
@@ -413,6 +414,7 @@ HEAD /admin/kimi/config
 HEAD /admin/kimi/keys
 HEAD /admin/kimi/models
 HEAD /admin/kimi/settings
+HEAD /admin/launch-picker
 HEAD /admin/logs
 HEAD /admin/manual/article/:slug
 HEAD /admin/manual/manifest
@@ -738,6 +740,7 @@ POST /admin/hosts/:id/insecure/disable
 POST /admin/hosts/:id/insecure/enable
 POST /admin/hosts/:id/installer
 POST /admin/hosts/:id/kimi-version
+POST /admin/hosts/:id/launch-picker
 POST /admin/hosts/:id/model
 POST /admin/hosts/:id/release-ip-binding
 POST /admin/hosts/:id/reverse-dns
@@ -767,6 +770,7 @@ POST /admin/kimi/keys/:id/toggle
 POST /admin/kimi/models/:model/toggle
 POST /admin/kimi/settings
 POST /admin/kimi/version
+POST /admin/launch-picker
 POST /admin/memories/:scope
 POST /admin/memories/shared/:recordId/append
 POST /admin/memories/shared/:recordId/restore

@@ -23,6 +23,7 @@ export interface PolicyTerms {
 export const POLICY_TERMS: Readonly<Record<string, PolicyTerms>> = {
   "host-spawn": { group: "hosts", label: "Let agents set up new hosts", terms: ["System Spawn", "provision", "installer", "vip"] },
   "auto-update": { group: "hosts", label: "Update hosts automatically", terms: ["auto-update", "autoupdate", "upgrade", "versions"] },
+  "launch-picker": { group: "hosts", label: "Choose the model before a session starts", terms: ["launch picker", "launch-picker", "model picker"] },
   "reverse-dns": { group: "hosts", label: "Look up host names", terms: ["reverse DNS", "ptr", "dns"] },
   "insecure-approval": { group: "hosts", label: "Allow access requests", terms: ["insecure-host approvals", "insecure", "access window", "temporary access", "approval"] }, // slop-ok: search synonyms for the old words
   "prune-policy": { group: "hosts", label: "Remove inactive hosts", terms: ["prune policy", "inactivity", "stale hosts"] },

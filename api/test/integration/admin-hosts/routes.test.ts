@@ -137,6 +137,10 @@ function makeMocks() {
         autoUpdateOverride: override === null ? null : override ? 1 : 0,
       });
     },
+    setLaunchPickerOverride: async (id: number, override: boolean | null) => {
+      calls.push({ method: 'setLaunchPickerOverride', args: [id, override] });
+      return fakeHost({ id, launchPickerOverride: override === null ? null : override ? 1 : 0 });
+    },
     setCurlInsecure: async (id: number, allow: boolean) => {
       calls.push({ method: 'setCurlInsecure', args: [id, allow] });
       return fakeHost({ id, curlInsecure: allow ? 1 : 0 });
@@ -623,6 +627,29 @@ describe('admin hosts routes', () => {
       expect(r.statusCode).toBe(200);
       const call = calls.find((c) => c.method === 'setAutoUpdateOverride');
       expect(call?.args).toEqual([42, expected]);
+      await app.close();
+    });
+  });
+
+  describe('POST /admin/hosts/:id/launch-picker (tri-state)', () => {
+    it.each([
+      [{ override: true }, true],
+      [{ override: false }, false],
+      [{ override: null }, null],
+    ])('maps payload %j -> %s and returns it', async (payload, expected) => {
+      const { app, calls } = await build({ authenticated: true });
+      const r = await app.inject({ method: 'POST', url: '/admin/hosts/42/launch-picker', payload });
+      expect(r.statusCode).toBe(200);
+      expect(calls.find((c) => c.method === 'setLaunchPickerOverride')?.args).toEqual([42, expected]);
+      expect(r.json().host.launch_picker_override).toBe(expected);
+      await app.close();
+    });
+
+    it('refuses a body without override instead of clearing it', async () => {
+      const { app, calls } = await build({ authenticated: true });
+      const r = await app.inject({ method: 'POST', url: '/admin/hosts/42/launch-picker', payload: {} });
+      expect(r.statusCode).toBe(422);
+      expect(calls.find((c) => c.method === 'setLaunchPickerOverride')).toBeUndefined();
       await app.close();
     });
   });

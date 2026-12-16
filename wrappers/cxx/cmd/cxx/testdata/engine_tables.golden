@@ -85,7 +85,7 @@ Usage:
   cxx transfer get ID --output FILE [--resume] [--engine ENGINE] [--json]
   cxx rtk status [--engine ENGINE] [--json]; --no-rtk disables RTK for one launch
   cxx housekeeping [status|run [--dry-run]|pin|unpin] [--engine ENGINE] [--json]
-  cxx launch-picker [status|on|off]  (model picker before an interactive cdx|clx|cgx|ckx launch; --pick/--no-pick for one launch)
+  cxx launch-picker [status]  (model picker before an interactive cdx|clx|cgx|ckx launch, set in the web console; --pick/--no-pick for one launch)
   cxx workload run --memory 8GiB [--wait 5m] -- command [args...]  (Linux, cooperative jobs)
   cxx workload status|hold|resume | release ID --confirm-finished
   cxx cron [install|remove|run [--due]]
@@ -124,7 +124,7 @@ Usage:
   cxx transfer get ID --output FILE [--resume] [--engine ENGINE] [--json]
   cxx rtk status [--engine ENGINE] [--json]; --no-rtk disables RTK for one launch
   cxx housekeeping [status|run [--dry-run]|pin|unpin] [--engine ENGINE] [--json]
-  cxx launch-picker [status|on|off]  (model picker before an interactive cdx|clx|cgx|ckx launch; --pick/--no-pick for one launch)
+  cxx launch-picker [status]  (model picker before an interactive cdx|clx|cgx|ckx launch, set in the web console; --pick/--no-pick for one launch)
   cxx workload run --memory 8GiB [--wait 5m] -- command [args...]  (Linux, cooperative jobs)
   cxx workload status|hold|resume | release ID --confirm-finished
   cxx cron [install|remove|run [--due]]
@@ -163,7 +163,7 @@ Usage:
   cxx transfer get ID --output FILE [--resume] [--engine ENGINE] [--json]
   cxx rtk status [--engine ENGINE] [--json]; --no-rtk disables RTK for one launch
   cxx housekeeping [status|run [--dry-run]|pin|unpin] [--engine ENGINE] [--json]
-  cxx launch-picker [status|on|off]  (model picker before an interactive cdx|clx|cgx|ckx launch; --pick/--no-pick for one launch)
+  cxx launch-picker [status]  (model picker before an interactive cdx|clx|cgx|ckx launch, set in the web console; --pick/--no-pick for one launch)
   cxx workload run --memory 8GiB [--wait 5m] -- command [args...]  (Linux, cooperative jobs)
   cxx workload status|hold|resume | release ID --confirm-finished
   cxx cron [install|remove|run [--due]]
@@ -203,7 +203,7 @@ Usage:
   cxx transfer get ID --output FILE [--resume] [--engine ENGINE] [--json]
   cxx rtk status [--engine ENGINE] [--json]; --no-rtk disables RTK for one launch
   cxx housekeeping [status|run [--dry-run]|pin|unpin] [--engine ENGINE] [--json]
-  cxx launch-picker [status|on|off]  (model picker before an interactive cdx|clx|cgx|ckx launch; --pick/--no-pick for one launch)
+  cxx launch-picker [status]  (model picker before an interactive cdx|clx|cgx|ckx launch, set in the web console; --pick/--no-pick for one launch)
   cxx workload run --memory 8GiB [--wait 5m] -- command [args...]  (Linux, cooperative jobs)
   cxx workload status|hold|resume | release ID --confirm-finished
   cxx cron [install|remove|run [--due]]
