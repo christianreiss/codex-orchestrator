@@ -1,6 +1,7 @@
 /**
- * Whether the Plans page is listed in the rail and the phone menu: while the
- * module is on, or while an open plan exists (an off module drains its plans, so
+ * Whether the Plans page is listed in the rail and the phone menu: always for a
+ * reader with `plans.manage`, who switches the module on that page; otherwise while
+ * the module is on, or while an open plan exists (an off module drains its plans, so
  * their page must stay reachable). One shared read under the `plans` query root, so
  * `plan.changed` and `plans.changed` refresh it; no polling. Hidden for a reader
  * without `plans.read`, while the read is pending and when it failed.
@@ -19,6 +20,7 @@ export function usePlansNav(): { readonly visible: boolean } {
   }));
   return {
     get visible() {
+      if (get(authStore).can("plans.manage")) return true;
       return Boolean(state.data && (state.data.enabled || state.data.open_plans > 0));
     },
   };

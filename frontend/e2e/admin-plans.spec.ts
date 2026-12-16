@@ -154,15 +154,22 @@ test("force close asks for the typed slug", async ({ page }) => {
   expect(posted.find((entry) => entry.path.endsWith("/force-close"))!.body).toMatchObject({ reason: "Not needed any more.", confirm_slug: "audit-2026-12-14" });
 });
 
-test("the rail lists Plans only while the module is on or a plan is open", async ({ page }) => {
+test("the rail lists Plans while the module is on, a plan is open, or the reader may switch it", async ({ page }) => {
   await serve(page);
   await page.goto("/admin/agent-messaging");
-  await expect(page.getByRole("navigation", { name: "Primary navigation" }).getByRole("link", { name: "Plans" })).toBeVisible();
+  const rail = page.getByRole("navigation", { name: "Primary navigation" });
+  await expect(rail.getByRole("link", { name: "Plans" })).toBeVisible();
+  const off = { enabled: false, protocol_hosts: { ready: 0, outdated: 0 }, open_plans: 0 };
   await page.unroute("**/admin/**");
-  await installFixtures(page, (path) => (path === "/admin/plans/state" ? { enabled: false, protocol_hosts: { ready: 0, outdated: 0 }, open_plans: 0 } : undefined));
+  await installFixtures(page, (path) => (path === "/admin/plans/state" ? off : undefined));
   await page.goto("/admin/schedules");
-  await expect(page.getByRole("navigation", { name: "Primary navigation" }).getByRole("link", { name: "Git merges" })).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "Primary navigation" }).getByRole("link", { name: "Plans" })).toHaveCount(0);
+  await expect(rail.getByRole("link", { name: "Git merges" })).toBeVisible();
+  await expect(rail.getByRole("link", { name: "Plans" })).toBeVisible();
+  await page.unroute("**/admin/**");
+  await installFixtures(page, (path) => (path === "/admin/plans/state" ? off : path === "/admin/auth/status" ? { authenticated: true, enforced: true, user: { id: 2, name: "Reader", username: "reader", access_level: "viewer" }, roles: ["viewer"], capabilities: ["admin.read", "plans.read", "coordination.read", "git.read"] } : undefined));
+  await page.goto("/admin/schedules");
+  await expect(rail.getByRole("link", { name: "Agents" })).toBeVisible();
+  await expect(rail.getByRole("link", { name: "Plans" })).toHaveCount(0);
 });
 
 test("a switched-off module with no plan is the disabled state", async ({ page }) => {

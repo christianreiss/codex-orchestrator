@@ -1,5 +1,6 @@
 # 2026-12-16
 
+- **Plans is in the navigation for whoever can switch it on.** The rail and the phone menu listed Plans only while the module was on, so the switch on that page could not be found. A console user with `plans.manage` now always sees Plans; other readers still see it only while the module is on or a plan is open.
 - **Fresh installs reach MySQL again.** MySQL 8.4 signs users in with `caching_sha2_password`, and the first sign-in after a server start needs the server's RSA key. The API refused to fetch it, so `bin/install.sh` failed at "schema provisioning failed" on an empty volume, and a running server could lose its database after a MySQL restart until something else signed in first. The API now fetches the key, by default only from the bundled `mysql` service on the private compose network. The key is not verified, so an attacker able to intercept traffic on that network could swap it; for an external MySQL it stays off unless you set `DB_ALLOW_PUBLIC_KEY_RETRIEVAL=true`.
 
 # 2026-12-15
