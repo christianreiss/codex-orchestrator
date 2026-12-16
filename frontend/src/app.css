@@ -257,7 +257,18 @@
     /* Only the Chatty launcher remains (bottom 1.25rem + 52px), plus 1rem. */
     .app-main { padding-bottom: 1.5rem; scroll-padding-bottom: 1.5rem; }
     body:has(.chatty-launcher) .app-main { padding-bottom: 5.5rem; scroll-padding-bottom: 5.5rem; }
+    /* With a composer at the bottom the Agents chat runs to the edge and the composer makes room for the
+       launcher sideways. Without one (list only, Server stream, a viewer, the docked inspector) the
+       launcher keeps its own band, or it would sit on rows and buttons. */
+    .app-main:has(.agents-chat .chat-composer):not(:has([data-docked-inspector]:not(.hidden))),
+    body:has(.chatty-launcher) .app-main:has(.agents-chat .chat-composer):not(:has([data-docked-inspector]:not(.hidden))) { padding-bottom: 0.75rem; scroll-padding-bottom: 0.75rem; }
+    body:has(.chatty-launcher) .agents-chat .chat-composer { padding-right: 4.5rem; }
   }
+
+  /* The chat composers are one rounded field: attachments, text and send inside one border. */
+  .chat-field { border: 1px solid hsl(var(--input)); border-radius: 1.5rem; background: hsl(var(--background)); padding: 0.3125rem; }
+  .chat-field:has(.chat-input:focus-visible) { border-color: hsl(var(--ring)); box-shadow: 0 0 0 1px hsl(var(--ring)); }
+  .chat-input { border: 0; }
 
   /* Below lg the agents inspector is a fixed bottom card (bottom 4.5rem, max 55dvh). */
   @media not all and (min-width: 1024px) {

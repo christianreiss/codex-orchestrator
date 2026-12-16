@@ -82,6 +82,7 @@
   title="Agents"
   {verdict}
   inlineActions
+  dense={chats}
   phoneVerdict={chats ? "hidden" : "lead"}
   class={cn(chats && "chat-workspace agents-chat h-full gap-2", conversationOpen && "max-lg:[&>header]:sr-only")}
   width="wide"

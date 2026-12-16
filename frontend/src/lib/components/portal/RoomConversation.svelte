@@ -31,7 +31,7 @@
   import type { AgentAddress } from "#lib/api/agentMessaging.ts";
   import { agentSessionsQueryOptions } from "#lib/api/agentSessions.ts";
   import {
-    isOwnRoomActor,
+    isOwnRoomActor, roomActorMember,
     listedRoomRow,
     roomAsk,
     roomCounts,
@@ -45,6 +45,8 @@
   import RoomComposer from "#lib/components/agents/rooms/RoomComposer.svelte";
   import AnnouncementComposer from "#lib/components/agents/rooms/AnnouncementComposer.svelte";
   import MessageFrame from "./MessageFrame.svelte";
+  import EngineAvatar from "./EngineAvatar.svelte";
+  import { ENGINE_META, type Engine } from "#lib/constants/engines.ts";
   import MessageContent from "./MessageContent.svelte";
   import MessageActions from "./MessageActions.svelte";
   import ReplyQuote from "./ReplyQuote.svelte";
@@ -418,7 +420,7 @@
         <div
           bind:this={scroller}
           onscroll={scroll}
-          class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5 sm:px-6"
+          class="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5 sm:px-6"
           role="region"
           aria-label="Conversation history"
           tabindex="0"
@@ -455,7 +457,9 @@
               {#if event.kind === "membership"}
                 <details class="mx-auto max-w-[75ch] text-caption text-muted-foreground"><summary class="min-h-8 cursor-pointer py-2 pointer-coarse:min-h-11">Room update · {event.name}</summary><p class="whitespace-pre-wrap break-words">{event.content}</p></details>
               {:else}
-              <MessageFrame id={`room-event-${event.id}`} name={event.name} createdAt={event.created_at} operator={event.actor.startsWith("admin:")}>
+              {@const speaker = room?.members.find((m) => m.id === roomActorMember(event.actor))?.engine}
+              {#snippet avatar()}<EngineAvatar engine={speaker as Engine} size="xs" logo />{/snippet}
+              <MessageFrame chat lead={speaker && speaker in ENGINE_META ? avatar : undefined} id={`room-event-${event.id}`} name={event.name} createdAt={event.created_at} operator={event.actor.startsWith("admin:")} mine={isOwnRoomActor(event.actor, selfActor)}>
                 {#if pinned.includes(event.id)}<p class="mb-2 text-caption text-muted-foreground">Pinned</p>{/if}
                 {#if event.reply_to}
                   {@const original = events.find(e => e.id === event.reply_to)}

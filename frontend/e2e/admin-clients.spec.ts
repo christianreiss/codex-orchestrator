@@ -667,9 +667,9 @@ test("direct chat shares readable messages, quotes, continuous reading and expli
   await message.getByRole("button", { name: "Reply", exact: true }).click();
   await expect(page.getByText("Replying to Carla", { exact: false })).toBeVisible();
   const input = page.getByLabel("Message this agent");
-  await input.fill("Follow up"); await input.press("Enter");
+  await input.fill("Follow up"); await input.press("Shift+Enter");
   expect(state.bodies.filter(b => b.path.endsWith("/messages"))).toHaveLength(0);
-  await input.press("Control+Enter");
+  await input.press("Enter");
   await expect.poll(() => state.bodies.filter(b => b.path.endsWith("/messages")).length).toBe(1);
   expect(state.bodies.find(b => b.path.endsWith("/messages"))?.body).toMatchObject({ metadata: { reply_to: 2 } });
   await page.screenshot({ path: info.outputPath("direct-chat-redesign.png"), fullPage: true });

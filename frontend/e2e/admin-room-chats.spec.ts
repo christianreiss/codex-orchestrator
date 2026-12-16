@@ -466,9 +466,9 @@ test("one Send defaults to everyone, notes are explicit, and replies select the 
   await expect(page.getByText("Nobody you ask is online right now")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Ask the room" })).toHaveCount(0);
   await input.fill("Review together");
-  await input.press("Enter");
+  await input.press("Shift+Enter");
   expect(state.sends).toHaveLength(0);
-  await input.press("Control+Enter");
+  await input.press("Enter");
   await expect.poll(() => state.sends.length).toBe(1);
   expect(state.sends[0]).toMatchObject({ ask_all: true, recipients: [] });
   expect(state.sends[0]).not.toHaveProperty("delivery_timing");

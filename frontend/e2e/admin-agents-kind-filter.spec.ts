@@ -246,8 +246,14 @@ test("the group All shows its composer only to an operator who may manage messag
   // It is not the room composer: no recipients, no "ask everyone to answer".
   await expect(page.getByRole("button", { name: /choose recipients/ })).toHaveCount(0);
   await expect(form).toContainText("not woken");
+  // One keystroke would reach every online agent: a bare Enter only adds a line, and the form names the key that sends.
+  await expect(form).toContainText("Ctrl/⌘+Enter sends.");
   await form.getByRole("textbox").fill("Maintenance window at noon.");
-  await form.getByRole("button", { name: "Send" }).click();
+  await form.getByRole("textbox").press("Enter");
+  await expect(form.getByRole("textbox")).toHaveValue("Maintenance window at noon.\n");
+  expect(state.published).toHaveLength(0);
+  await form.getByRole("textbox").press("Backspace");
+  await form.getByRole("textbox").press("Control+Enter");
   await expect.poll(() => state.published.length).toBe(1);
   expect(state.published[0]).toMatchObject({ topic: "group:all", content: "Maintenance window at noon." });
   await expect(form).toContainText("Delivered to 2 online agents.");
