@@ -42,8 +42,8 @@ test('Kimi usage retains zero and all four independent windows', async ({ page }
     await page.setViewportSize({ width, height: 1000 });
     await page.emulateMedia({ colorScheme: scheme });
     await page.goto('/admin/dashboard');
-    // Four windows in one engine row: the two bars plus the monthly ones as a caption (per-window resets live on Accounts).
-    const usage = page.getByRole('table', { name: 'Quota by engine' }).locator('tr[data-engine="kimi"]');
+    // Four windows in one engine block: the two figures with bars plus the monthly ones as a caption (per-window resets live on Accounts).
+    const usage = page.getByRole('list', { name: 'Quota by engine' }).locator('[data-testid=engine-quota][data-engine="kimi"]');
     await expect(usage.getByRole('meter')).toHaveCount(2);
     await expect(usage.getByRole('meter', { name: 'Kimi Code 5-hour' })).toHaveAttribute('aria-valuenow', '0');
     await expect(usage.getByRole('meter', { name: 'Kimi Code Weekly' })).toHaveAttribute('aria-valuenow', '25');

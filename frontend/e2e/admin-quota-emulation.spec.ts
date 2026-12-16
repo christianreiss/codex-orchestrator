@@ -125,8 +125,8 @@ test('Accounts and Overview identify emulated readings, including stale usage ab
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Details for Local budget account' }).click();
   await expect(page.getByTestId('account-detail')).toContainText('Emulated quota stale: work allowed.');
-  // Overview names the emulated window on the engine's bar; its stale status is told on Accounts.
+  // Overview names the emulated window on the engine's figure; its stale status is told on Accounts.
   await page.goto('/admin/dashboard');
-  await expect(page.locator(`tr[data-engine="${engine}"]`).getByTestId('engine-short')).toContainText('Emulated 8-hour');
+  await expect(page.locator(`[data-testid=engine-quota][data-engine="${engine}"]`).getByTestId('engine-short')).toContainText('Emulated 8-hour');
   }
 });
