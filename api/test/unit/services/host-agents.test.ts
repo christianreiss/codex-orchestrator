@@ -612,6 +612,48 @@ describe('HostAgentsService Agent Messaging guidance', () => {
   });
 });
 
+describe('HostAgentsService guidance M3 inline settings', () => {
+  const rows = (flags: Array<{ name: string; version: string }>) => makeDb([
+    [agentsDocuments, [agentsRow(4, 'Canonical AGENTS body\n')]],
+    [clientConfigDocuments, [configRow(1, ENGINE_CODEX, { orchestrator_mcp_enabled: true })]],
+    [versions, [{ name: 'agent_messaging_enabled', version: '1' }, ...flags]],
+  ]);
+
+  it('moves both families to their Skills while Skills are served and no family is inline', async () => {
+    const out = String((await makeService(rows([])).retrieve(null, makeHost({ status: 'active' })))['content']);
+    expect(out).toContain('| `#messaging` |');
+    expect(out).toContain('| `#claims` |');
+    expect(out).not.toContain('Waiting claims contact owners');
+    expect(out).not.toContain('`agent_publish` reaches subscribers only.');
+  });
+
+  it('puts one family back inline when its fleet setting is on', async () => {
+    const out = String((await makeService(rows([{ name: 'guidance_messaging_inline', version: '1' }]))
+      .retrieve(null, makeHost({ status: 'active' })))['content']);
+    expect(out).not.toContain('| `#messaging` |');
+    expect(out).toContain('`agent_publish` reaches subscribers only.');
+    expect(out).toContain('| `#claims` |');
+    expect(out).not.toContain('Waiting claims contact owners');
+    const claims = String((await makeService(rows([{ name: 'guidance_claims_inline', version: '1' }]))
+      .retrieve(null, makeHost({ status: 'active' })))['content']);
+    expect(claims).toContain('Waiting claims contact owners');
+    expect(claims).not.toContain('| `#claims` |');
+    expect(claims).toContain('| `#messaging` |');
+  });
+
+  it('keeps everything inline when Skills are not served', async () => {
+    const db = makeDb([
+      [agentsDocuments, [agentsRow(4, 'Canonical AGENTS body\n')]],
+      [versions, [{ name: 'agent_messaging_enabled', version: '1' }]],
+    ]);
+    const out = await makeService(db).retrieve(null, makeHost({ status: 'active' }));
+    const content = String(out['content']);
+    expect(content).toContain('## Agent Messaging');
+    expect(content).not.toContain('`#messaging`');
+    expect(content).toContain('Waiting claims contact owners');
+  });
+});
+
 describe('HostAgentsService Fleet Advisor cxx gate', () => {
   // Feedback 289cfa53: a daemon-spawned Claude session read about advisor_* while the
   // daemon's private cxx (0.9.83) served none of them; /usr/local/bin/cxx was 0.9.99.

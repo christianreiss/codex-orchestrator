@@ -13,30 +13,30 @@ A profile with a ceiling must stay at or below it and above the floor 300 B unde
 
 | Profile | Production | Engine | Bytes | Tokens | Ceiling | Slack |
 | --- | --- | --- | --- | --- | --- | --- |
-| `fleet` | yes | codex | 30,346 | ~8,429 | 30,400 | 54 |
-| `fleet` | yes | claude | 30,241 | ~8,400 | 30,300 | 59 |
-| `fleet` | yes | grok | 29,848 | ~8,291 | 29,900 | 52 |
-| `fleet` | yes | kimi | 29,771 | ~8,270 | 29,800 | 29 |
-| `fleet-vip` | yes | codex | 31,232 | ~8,676 | 31,300 | 68 |
-| `fleet-vip` | yes | claude | 31,004 | ~8,612 | 31,100 | 96 |
-| `fleet-vip` | yes | grok | 30,611 | ~8,503 | 30,700 | 89 |
-| `fleet-vip` | yes | kimi | 30,534 | ~8,482 | 30,600 | 66 |
-| `all-on` | no | codex | 32,145 | ~8,929 | 32,200 | 55 |
-| `all-on` | no | claude | 31,917 | ~8,866 | 32,000 | 83 |
-| `all-on` | no | grok | 31,524 | ~8,757 | 31,600 | 76 |
-| `all-on` | no | kimi | 31,447 | ~8,735 | 31,500 | 53 |
-| `all-on-standard` | no | codex | 33,018 | ~9,172 | 33,100 | 82 |
-| `all-on-standard` | no | claude | 32,790 | ~9,108 | 32,800 | 10 |
-| `all-on-standard` | no | grok | 32,397 | ~8,999 | 32,400 | 3 |
-| `all-on-standard` | no | kimi | 32,320 | ~8,978 | 32,400 | 80 |
+| `fleet` | yes | codex | 30,354 | ~8,432 | 30,400 | 46 |
+| `fleet` | yes | claude | 30,249 | ~8,403 | 30,300 | 51 |
+| `fleet` | yes | grok | 29,856 | ~8,293 | 29,900 | 44 |
+| `fleet` | yes | kimi | 29,779 | ~8,272 | 29,800 | 21 |
+| `fleet-vip` | yes | codex | 31,240 | ~8,678 | 31,300 | 60 |
+| `fleet-vip` | yes | claude | 31,012 | ~8,614 | 31,100 | 88 |
+| `fleet-vip` | yes | grok | 30,619 | ~8,505 | 30,700 | 81 |
+| `fleet-vip` | yes | kimi | 30,542 | ~8,484 | 30,600 | 58 |
+| `all-on` | no | codex | 32,153 | ~8,931 | 32,200 | 47 |
+| `all-on` | no | claude | 31,925 | ~8,868 | 32,000 | 75 |
+| `all-on` | no | grok | 31,532 | ~8,759 | 31,600 | 68 |
+| `all-on` | no | kimi | 31,455 | ~8,738 | 31,500 | 45 |
+| `all-on-standard` | no | codex | 33,026 | ~9,174 | 33,100 | 74 |
+| `all-on-standard` | no | claude | 32,798 | ~9,111 | 32,900 | 102 |
+| `all-on-standard` | no | grok | 32,405 | ~9,001 | 32,500 | 95 |
+| `all-on-standard` | no | kimi | 32,328 | ~8,980 | 32,400 | 72 |
 | `messaging-off` | no | codex | 22,751 | ~6,320 |  |  |
 | `messaging-off` | no | claude | 22,646 | ~6,291 |  |  |
 | `messaging-off` | no | grok | 22,253 | ~6,181 |  |  |
 | `messaging-off` | no | kimi | 22,176 | ~6,160 |  |  |
-| `plain` | no | codex | 27,824 | ~7,729 |  |  |
-| `plain` | no | claude | 27,719 | ~7,700 |  |  |
-| `plain` | no | grok | 27,326 | ~7,591 |  |  |
-| `plain` | no | kimi | 27,249 | ~7,569 |  |  |
+| `plain` | no | codex | 27,832 | ~7,731 |  |  |
+| `plain` | no | claude | 27,727 | ~7,702 |  |  |
+| `plain` | no | grok | 27,334 | ~7,593 |  |  |
+| `plain` | no | kimi | 27,257 | ~7,571 |  |  |
 | `solo` | no | codex | 15,502 | ~4,306 |  |  |
 | `solo` | no | claude | 15,397 | ~4,277 |  |  |
 | `solo` | no | grok | 15,004 | ~4,168 |  |  |
@@ -89,7 +89,7 @@ A profile with a ceiling must stay at or below it and above the floor 300 B unde
 | Quotas | 424 | 424 | 424 | 424 |
 | Agent Messaging | 4,755 | 4,755 | 4,755 | 4,755 |
 | Shared Chat Rooms | 402 | 402 | 402 | 402 |
-| Scope Coordination | 1,112 | 1,112 | 1,112 | 1,112 |
+| Scope Coordination | 1,120 | 1,120 | 1,120 | 1,120 |
 | Git Director | 3,053 | 3,053 | 3,053 | 3,053 |
 | File Transfer | 1,088 | 1,088 | 1,088 | 1,088 |
 | Git commit messages | 587 | 588 | 586 | 591 |
@@ -98,13 +98,13 @@ A profile with a ceiling must stay at or below it and above the floor 300 B unde
 | Subagent Model Selection | 911 | 929 | 844 | 844 |
 | Fleet Advisor | 440 | 440 | 440 | 440 |
 | Workflows | 495 | 495 | 495 | 495 |
-| **Total** | 30,346 | 30,241 | 29,848 | 29,771 |
+| **Total** | 30,354 | 30,249 | 29,856 | 29,779 |
 
 ## Posture and module variants, profile `fleet`, Claude
 
 | Posture | All ten modules | Default modules |
 | --- | --- | --- |
-| contained | 30,428 | 30,008 |
-| standard | 31,114 | 30,694 |
-| trusted | 31,317 | 30,897 |
-| unrestricted | 30,241 | 29,821 |
+| contained | 30,436 | 30,016 |
+| standard | 31,122 | 30,702 |
+| trusted | 31,325 | 30,905 |
+| unrestricted | 30,249 | 29,829 |

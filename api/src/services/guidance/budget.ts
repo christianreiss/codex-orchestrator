@@ -51,7 +51,7 @@
  * replaces "Read the Skill first"; 23 sentences of rare messaging and claim cases moved to the managed
  * `messaging` and `claims` Skills (plus the reboot sentence to `#reboot-safe`); six sentences that a
  * tool description or the wrapper prompt states were removed (rules with `place: 'source:…'`).
- * fleet/claude 33,019 → 30,241 B.
+ * fleet/claude 33,019 → 30,249 B.
  */
 export const GUIDANCE_FLOOR_BYTES = 300;
 
@@ -59,5 +59,5 @@ export const GUIDANCE_CEILINGS: Readonly<Record<string, Readonly<Record<string, 
   fleet: { codex: 30_400, claude: 30_300, grok: 29_900, kimi: 29_800 },
   'fleet-vip': { codex: 31_300, claude: 31_100, grok: 30_700, kimi: 30_600 },
   'all-on': { codex: 32_200, claude: 32_000, grok: 31_600, kimi: 31_500 },
-  'all-on-standard': { codex: 33_100, claude: 32_800, grok: 32_400, kimi: 32_400 },
+  'all-on-standard': { codex: 33_100, claude: 32_900, grok: 32_500, kimi: 32_400 },
 };

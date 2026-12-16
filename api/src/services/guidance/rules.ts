@@ -225,6 +225,9 @@ export const GUIDANCE_RULES: readonly GuidanceRule[] = [
   c('SC-OWN', 'continue or end an own earlier claim', '`#claims` |', 'operator decision 2026-11-29; proposal §9 M3 (card #6, 2026-12-16): rare family, moved to its managed Skill behind a pointer row', { place: 'skill:claims', skillText: 'Own claim of an earlier binding/resumed transcript: renew:true\ncontinues, release ends it.', released: 'Own claim of an earlier binding/resumed transcript: renew:true continues, release ends it.' }),
   c('SC-SOLE', 'sole-agent release of a stale claim', '`#claims` |', 'operator decision 2026-11-29; proposal §9 M3 (card #6, 2026-12-16): rare family, moved to its managed Skill behind a pointer row', { place: 'skill:claims', skillText: 'Sole agent present (owner offline 60s+', released: "Sole agent present (owner offline 60s+, no other agent on its hosts; fleet if remote): release another's uncertain/waiting claim, completed/canceled plus reason." }),
   c('SC-NOACTIVE', "never a connected agent's active claim", 'an agent UUID alone never permits takeover', 'operator decision 2026-11-29'),
+  c('SC-NOACTIVE-ALONE', "never release a connected agent's active claim, standing alone once the sole-agent case moved", "Never release a connected agent's active claim; an agent UUID alone never permits takeover.", 'operator decision 2026-11-29; proposal §9 M3 (card #6, 2026-12-16): the verb left with the sole-agent sentence', {
+    released: "Never a connected agent's active claim; an agent UUID alone never permits takeover.",
+  }),
   c('SC-NOSANDBOX', 'a claim is not a sandbox', 'A claim is not an OS sandbox'),
   c('SC-INVALID', 'never mutate with an invalid claim', 'Never mutate with an invalid claim'),
   c('SC-MERGECLAIMS', 'merges need path and branch claims', 'Director merges need path and target-branch claims'),

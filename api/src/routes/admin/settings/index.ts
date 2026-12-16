@@ -61,6 +61,7 @@ import {
   CLAUDE_SUPPORTED_MODELS,
 } from '../../../services/claude-models.js';
 import { API_KEYS_IN_CHAT_ALLOWED_KEY } from '../../../services/api-keys-in-chat.js';
+import { GUIDANCE_CLAIMS_INLINE_KEY, GUIDANCE_MESSAGING_INLINE_KEY } from '../../../services/managed-agents-features.js';
 import {
   MODEL_TIER_CHECK_ENABLED_KEY,
   MODEL_TIER_OVERRIDES_KEY,
@@ -135,6 +136,9 @@ const FLAGS = {
   apiState: { field: 'disabled', key: 'api_disabled', fallback: false, audit: 'admin.api.state' },
   cdxSilent: { field: 'silent', key: 'cdx_silent', fallback: false, audit: 'admin.cdx_silent' },
   apiKeysInChat: { field: 'enabled', key: API_KEYS_IN_CHAT_ALLOWED_KEY, fallback: false, audit: 'admin.api_keys_in_chat' },
+  // Guidance M3: `inline: true` keeps a family's rare cases in the served document instead of its Skill.
+  guidanceMessagingInline: { field: 'inline', key: GUIDANCE_MESSAGING_INLINE_KEY, fallback: false, audit: 'admin.guidance_messaging_inline' },
+  guidanceClaimsInline: { field: 'inline', key: GUIDANCE_CLAIMS_INLINE_KEY, fallback: false, audit: 'admin.guidance_claims_inline' },
   // Default on: the Model Class Check ships to every host until switched off.
   modelTierCheck: { field: 'enabled', key: MODEL_TIER_CHECK_ENABLED_KEY, fallback: true, audit: 'admin.model_tier_check' },
   subagentModelSelection: { field: 'enabled', key: SUBAGENT_MODEL_SELECTION_ENABLED_KEY, fallback: false, audit: 'admin.subagent_model_selection' },
@@ -272,6 +276,10 @@ export async function registerAdminSettingsRoutes(
   app.post('/admin/cdx-silent', { preHandler: app.requireAdmin }, flagPost(FLAGS.cdxSilent));
   app.get('/admin/api-keys-in-chat', { preHandler: app.requireAdmin }, flagGet(FLAGS.apiKeysInChat));
   app.post('/admin/api-keys-in-chat', { preHandler: app.requireAdmin }, flagPost(FLAGS.apiKeysInChat));
+  app.get('/admin/guidance/messaging-inline', { preHandler: app.requireAdmin }, flagGet(FLAGS.guidanceMessagingInline));
+  app.post('/admin/guidance/messaging-inline', { preHandler: app.requireAdmin }, flagPost(FLAGS.guidanceMessagingInline));
+  app.get('/admin/guidance/claims-inline', { preHandler: app.requireAdmin }, flagGet(FLAGS.guidanceClaimsInline));
+  app.post('/admin/guidance/claims-inline', { preHandler: app.requireAdmin }, flagPost(FLAGS.guidanceClaimsInline));
   app.get('/admin/model-tier-check', { preHandler: app.requireAdmin }, flagGet(FLAGS.modelTierCheck));
   app.post('/admin/model-tier-check', { preHandler: app.requireAdmin }, flagPost(FLAGS.modelTierCheck));
   app.get('/admin/subagent-model-selection', { preHandler: app.requireAdmin }, flagGet(FLAGS.subagentModelSelection));

@@ -403,6 +403,9 @@ describe('served document byte invariance', () => {
         secrets: enabled(2),
         apiKeysInChat: enabled(),
         agentMessaging: enabled(),
+        // Guidance M3: what host-agents.ts builds while Skills are served and no family is inline.
+        messagingSkill: enabled(),
+        claimsSkill: enabled(),
       }),
       presetLevels('standard'),
       base.provenance,
@@ -478,11 +481,11 @@ describe('served document byte invariance', () => {
     // release and group:all sentences.
     // 2026-12-16: guidance M3/M4 (card #6): the pointer table replaces "Read the Skill first"; rare
     // messaging and claim cases moved to the managed `messaging` and `claims` Skills (this fixture serves
-    // Skills without the M3 context, so they stay inline here); six sentences a tool description or the
+    // Skills with both families moved, as production serves them); six sentences a tool description or the
     // wrapper prompt states were removed (Secrets 2, reception 2, Advisor 2).
-    expect(out.features_sha256).toBe('67e38d1ecb135e6f58ac962ef23dd48ec763fd1a4ee44aff146f6f28e896087c');
-    expect(out.managed_sha256).toBe('8e4116d746d067e58a11f4b29c51c8925e36c53b340bc7bf32a398bdbbcc56d2');
-    expect(sha256(out.body)).toBe('22ee8949cd63aba40c61cfcaddb1280df28a451c543fe998c1ad32783af7318a');
+    expect(out.features_sha256).toBe('307290536d02cab8d36120d355d667803ce476bb97b34ecc5227316e36572164');
+    expect(out.managed_sha256).toBe('83954a573bbb7d629e22e437c2fecae7793771ed241fbb88c6c3b0ac98896f1e');
+    expect(sha256(out.body)).toBe('db8a8170b49bba06341224100bb27e5eca3cf3c6e05643baac36eb97627024f5');
   });
 });
 
@@ -1122,7 +1125,7 @@ describe('managed Agent Messaging guidance', () => {
     // What stays: authority, the no-reply rule, the claim floor.
     expect(moved).toContain('Publications and `presence_notice` need no reply.');
     expect(moved).toContain('`author_role: "owner"`');
-    expect(moved).toContain("Never a connected\nagent's active claim");
+    expect(moved).toContain("Never release a connected\nagent's active claim");
     // The fleet setting puts one family back inline without touching the other.
     const messagingInline = renderManagedAgentFeatures('# Base\n', context(ENGINE_CODEX, {
       ...base, messagingSkill: disabled('guidance_messaging_inline'), claimsSkill: enabled(),
@@ -1139,6 +1142,7 @@ describe('managed Agent Messaging guidance', () => {
     expect(noSkills).not.toContain('`#claims`');
     expect(noSkills).toContain('Waiting claims contact owners');
     expect(noSkills).toContain('**Helpers and reboots.**');
+    expect(noSkills).toContain("Never a connected\nagent's active claim");
   });
 
   it('names every tool the fleet actually provisions', () => {
