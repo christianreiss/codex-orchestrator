@@ -189,6 +189,11 @@ Writes take a stable \`request_id\` and \`expected_revision\`. Only the coordina
 calls \`plan_coordinate\` after losing its token. Delegate with \`plan_step\` handoff and paste its
 \`PLAN-HANDOFF/1\` brief into the subagent prompt. Add to \`plan_ledger\` before creating anything;
 it comes before any host list. A reviewer gets the diff and step goal, not the author's conclusion.
+
+After native plan mode: once the requester approves the plan, record it with \`plan_create\` and work it
+there only when the work is large (likely to outlast one context window, or shared between several
+agents) or the requester asks for it. A small change gets no plan. Never while still in plan mode or
+as a native child, and no second plan for a task you already hold a role in. Re-check when the scope grows.
 `;
 
 interface RenderedSection {

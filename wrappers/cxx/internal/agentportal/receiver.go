@@ -120,6 +120,11 @@ func claudePluginArgs(args []string, receiver bool) ([]string, error) {
 			prior, _ := hooks[event].([]any)
 			hooks[event] = append(prior, entry)
 		}
+		// An approved native plan: put the server's sentence about recording it
+		// as an orchestrator plan in front of the model (card #2).
+		approval := map[string]any{"matcher": "ExitPlanMode", "hooks": []any{map[string]any{"type": "command", "command": quote(binary) + " agent plan-approved", "timeout": 5}}}
+		prior, _ := hooks["PostToolUse"].([]any)
+		hooks["PostToolUse"] = append(prior, approval)
 	}
 	hooksBody, _ := json.Marshal(map[string]any{"hooks": hooks})
 	if err := os.WriteFile(filepath.Join(plugin, "hooks", "hooks.json"), hooksBody, 0600); err != nil {

@@ -5,7 +5,9 @@ import type { RouteContext } from '../../../src/routes/index.js';
 import { HostDaemonService } from '../../../src/services/host-daemon/service.js';
 import { daemonSettingsSchema } from '../../../src/services/host-daemon/policy.js';
 import {
+  PLAN_APPROVED_PROMPT,
   PLAN_MODE_ADDENDUM,
+  planApprovedPrompt,
   assertPermissionMode,
   permissionModesFor,
   planModePrompt,
@@ -17,13 +19,13 @@ const open: Array<() => void> = [];
 afterEach(() => open.splice(0).forEach((close) => close()));
 
 /** Owner-mode daemon harness (same shape as daemon-owned.test.ts). */
-function harness() {
+function harness(plansOn = false) {
   const now = new Date().toISOString();
   const seed = {
     hosts: [{ id: 1, fqdn: 'fixture', apiKey: 'test', apiKeyHash: null, status: 'active', configVersion: 0, secure: 1, authDigest: 'a', claudeAuthDigest: 'a', grokAuthDigest: 'a', kimiAuthDigest: 'a',
       engines: 'codex,claude,grok,kimi', internalRole: null, expiresAt: null, insecureEnabledUntil: null }],
     hostDaemons: [{ hostId: 1, settings: daemonSettingsSchema.parse({ enabled: true, username: 'user' }), runtime: null, enabledAt: now, updatedAt: now }],
-    versions: [{ name: 'agent_messaging_enabled', version: '1' }],
+    versions: [{ name: 'agent_messaging_enabled', version: '1' }, ...(plansOn ? [{ name: 'plans_enabled', version: '1' }] : [])],
   };
   const { db, state, close } = memoryOwner(seed);
   open.push(close);
@@ -45,6 +47,15 @@ const start = (h: ReturnType<typeof harness>, engine: 'codex' | 'claude' | 'grok
   );
 
 describe('permission mode policy', () => {
+  it('asks an approved session for an orchestrator plan only while the Plans module is on, and only for large work', () => {
+    expect(planApprovedPrompt(false)).toBe(PLAN_APPROVED_PROMPT);
+    expect(planApprovedPrompt(true)).toContain(PLAN_APPROVED_PROMPT);
+    expect(planApprovedPrompt(true)).toMatch(/large .*plan_create.*A small change gets no plan\./);
+  });
+  it('reads the Plans switch for the resumed turn', () => {
+    expect(harness().service.approvedPlanPrompt()).toBe(planApprovedPrompt(false));
+    expect(harness(true).service.approvedPlanPrompt()).toBe(planApprovedPrompt(true));
+  });
   it('advertises plan only for Claude and Grok on a capable wrapper', () => {
     expect(permissionModesFor('claude', 1)).toEqual(['default', 'plan']);
     expect(permissionModesFor('grok', 1)).toEqual(['default', 'plan']);

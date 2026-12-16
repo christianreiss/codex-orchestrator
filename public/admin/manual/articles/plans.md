@@ -36,6 +36,13 @@ Turning plans on does not need an updated `cxx`. The automatic summary after a
 compaction or resume starts on each host once its `cxx` is new enough; the
 module state shows how many hosts are ready and how many are outdated.
 
+## Plan mode and Plans
+
+Agents can still start in their CLI's own plan mode. After you approve such a
+plan, a **large** task also becomes a plan here: one that is likely to outlast a
+single context window or that several agents work on. A small change does not.
+You can always ask for a plan explicitly.
+
 ## What you see
 
 - **The list** shows every plan with its state, project, current step, steps

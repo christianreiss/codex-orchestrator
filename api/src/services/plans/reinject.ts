@@ -16,7 +16,7 @@ import { isTruthyFlagValue } from '../settings.js';
 import { sha256Hex } from '../../security/hash.js';
 import type { OwnerStateSnapshot } from '../../control-plane/state/store.js';
 import { ENGINE_CLAUDE, ENGINE_CODEX, ENGINE_GROK, ENGINE_KIMI } from '../../util/engine.js';
-import { PLANS_ENABLED_FLAG } from './contract.js';
+import { LARGE_WORK, PLANS_ENABLED_FLAG } from './contract.js';
 import { currentStep, renderPlanBrief } from './brief.js';
 import { planRolesFor, type PlanRoleEntry } from './module.js';
 import { liveView, type TableSource } from './store.js';
@@ -52,6 +52,20 @@ export function addressBrief(source: TableSource, addressId: string): AddressBri
     currentStep: currentStep(view)?.stepKey ?? null,
     others: roles.length - 1,
   };
+}
+
+/**
+ * The sentence cxx puts in front of Claude right after the requester approved a
+ * native plan (PostToolUse on ExitPlanMode). Conditional on purpose: the hook
+ * fires for every approval, small changes included. Null while the module is
+ * off. An address with an open plan role is pointed at that plan.
+ */
+export function planApprovalNote(source: TableSource, addressId: string): string | null {
+  if (!plansEnabledIn(source)) return null;
+  const entry = planRolesFor(source, addressId)[0];
+  if (entry)
+    return `Plans are on and you already hold a role in plan ${entry.plan.slug}. If the approved plan belongs to that task, work it there (plan_next) instead of creating a second plan; create a new one with plan_create only for a different task that is ${LARGE_WORK}.`;
+  return `Plans are on. If the approved work is ${LARGE_WORK} or the requester asked for a plan, record it with plan_create before changing anything and work it there. A small change gets no plan.`;
 }
 
 /**

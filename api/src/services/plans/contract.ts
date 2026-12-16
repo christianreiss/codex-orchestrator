@@ -10,6 +10,9 @@ import type { Row } from '../../control-plane/state/catalog.js';
 
 export const PLANS_ENABLED_FLAG = 'plans_enabled';
 
+/** When an approved native plan becomes an orchestrator plan (operator decision 2026-12-16). */
+export const LARGE_WORK = 'large (likely to outlast one context window, or shared between several agents)';
+
 export const PLAN_STATES = ['draft', 'active', 'paused', 'closing', 'completed'] as const;
 export const PLAN_OUTCOMES = ['succeeded', 'partial', 'failed', 'canceled'] as const;
 export const STEP_STATUSES = ['pending', 'in_progress', 'blocked', 'review', 'accepted', 'reopened', 'dropped', 'declined'] as const;

@@ -6205,6 +6205,13 @@ gets `plan_brief_digest` (the digest of `plan.brief` without its `Last:` line),
 while `plans_enabled` is on; the mailbox peek below then carries `plan_brief` and
 `plan_brief_digest` too (null without an open plan role). The wrapper re-injects
 the brief once per digest (`docs/engine-parity.md` → *Plan re-injection*).
+`POST /host/agent-sessions/:id/agent-messaging/plan-approval-note` (`{}` body,
+bridge token) returns `{note}`: one conditional sentence about recording an
+approved native plan with `plan_create`, or a pointer to the plan in which the
+address already holds a role; `note` is null while `plans_enabled` is off.
+`cxx agent plan-approved` reads it from Claude's `PostToolUse` hook on
+`ExitPlanMode` (card #2; see `docs/plans.md` → *Approved native plans*). It is a
+route of its own because the `self` response is shown to the agent.
 The shared wrapper command `cxx agent self` reads this endpoint through the
 managed session broker and prints the JSON identity for local tooling.
 The local Codex MCP adapter adds nullable `session_model`

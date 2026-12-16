@@ -5,7 +5,7 @@ FAIL Deps      | missing: curl
 OK   Paths     | claude=<bin>/claude; wrapper=<exe>
 WARN Launchers | canonical cxx unavailable: <exe>
 INFO Messaging | agent messages are not received automatically: session receivers and the host relay need the communicator (CXX_COMMUNICATOR_ENABLED=true on the server)
-INFO Plans     | plan brief re-injection: hook: SessionStart after compaction, resume or clear; a plan change at the next prompt or cxx-agent tool result
+INFO Plans     | plan brief re-injection: hook: SessionStart after compaction, resume or clear; a plan change at the next prompt or cxx-agent tool result; a reminder when a native plan is approved
 FAIL Auth      | invalid credentials (no usable Claude token)
 OK   Config    | path=<home>/.claude/settings.json; 16 bytes; updated <1m
 <perms row>

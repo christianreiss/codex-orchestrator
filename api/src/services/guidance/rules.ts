@@ -304,6 +304,8 @@ export const GUIDANCE_RULES: readonly GuidanceRule[] = [
   c('PL-HANDOFF', 'delegate with a plan handoff brief', 'Delegate with `plan_step` handoff and paste its `PLAN-HANDOFF/1` brief into the subagent prompt.', 'card #2 §5.2'),
   c('PL-LEDGER', 'ledger before creating anything', 'Add to `plan_ledger` before creating anything; it comes before any host list.', 'card #2 §5.2'),
   c('PL-REVIEW', 'a reviewer gets the diff, not the conclusion', "A reviewer gets the diff and step goal, not the author's conclusion.", 'card #2 §5.2'),
+  c('PL-NATIVE', 'record an approved native plan only for large work', 'After native plan mode: once the requester approves the plan, record it with `plan_create` and work it there only when the work is large (likely to outlast one context window, or shared between several agents) or the requester asks for it. A small change gets no plan.', 'operator decision 2026-12-16'),
+  c('PL-NATIVE-ONCE', 'no plan in plan mode or as a child, and never a second one', 'Never while still in plan mode or as a native child, and no second plan for a task you already hold a role in. Re-check when the scope grows.', 'operator decision 2026-12-16'),
   // ── outside the served document: this repository's AGENTS.md ──
   c('RP-DEPLOY', 'repo: deploy only through scripts/deploy.sh', 'Deploy with `scripts/deploy.sh`', RELEASED, { place: 'repo' }),
   c('RP-PUSH', 'repo: push only when requested', 'Push only when explicitly requested', RELEASED, { place: 'repo' }),

@@ -311,6 +311,10 @@ func (b *Broker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(reply)
 		return
 	}
+	if strings.HasSuffix(r.URL.Path, "/receiver/plan-approval") {
+		_ = json.NewEncoder(w).Encode(map[string]string{"note": b.planApprovalNote()})
+		return
+	}
 	if strings.HasSuffix(r.URL.Path, "/receiver/channel-deliver") {
 		b.channelDeliver(w, r, raw)
 		return
@@ -475,7 +479,7 @@ func (b *Broker) allowedPath(path string) bool {
 	if path == sessionBase+"/activity" || path == sessionBase+"/watchdog/activity" || path == sessionBase+"/heartbeat" || path == sessionBase+"/events" || path == sessionBase+"/commands/claim" {
 		return true
 	}
-	for _, op := range []string{"register", "heartbeat", "stop", "ack", "status", "claim", "native", "activity-hook", "channel-deliver"} {
+	for _, op := range []string{"register", "heartbeat", "stop", "ack", "status", "claim", "native", "activity-hook", "channel-deliver", "plan-approval"} {
 		if path == sessionBase+"/receiver/"+op {
 			return true
 		}

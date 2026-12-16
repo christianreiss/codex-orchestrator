@@ -14,7 +14,7 @@ import { AdvisorService } from '../services/advisor.js';
 import { internalHostIds, isInternalHost } from '../services/internal-hosts.js';
 import { daemonSettingsSchema, daemonStartSchema, daemonExecutionEnabled } from '../services/host-daemon/policy.js';
 import { createHostAuthService } from '../services/host-auth.js';
-import { DAEMON_PERMISSION_MODES, PLAN_APPROVED_PROMPT } from '../services/host-daemon/permission-mode.js';
+import { DAEMON_PERMISSION_MODES } from '../services/host-daemon/permission-mode.js';
 import { createAgentMessagingService } from '../services/agent-messaging.js';
 import { createAdminEventsService } from '../services/admin-events.js';
 import { InsecureWindowAdminService } from '../services/insecure-window-admin.js';
@@ -94,7 +94,7 @@ export async function registerHostDaemonRoutes(app: FastifyInstance, ctx: RouteC
     const result = await service.setPermissionMode(sessionId(req), body.mode, undefined, actor);
     let operation: { operation_id: string } | null = null;
     if (body.client_message_id) {
-      operation = await service.turn(sessionId(req), PLAN_APPROVED_PROMPT, body.client_message_id);
+      operation = await service.turn(sessionId(req), service.approvedPlanPrompt(), body.client_message_id);
       reply.code(202);
     }
     return { ...result, operation_id: operation?.operation_id ?? null };
