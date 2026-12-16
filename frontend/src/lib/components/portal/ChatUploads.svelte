@@ -55,7 +55,7 @@
 <Popover.Root bind:open>
   <Popover.Trigger>
     {#snippet child({ props })}
-      <Button {...props} type="button" variant="outline" size="icon" {disabled} aria-label="Add attachments" title="Add attachments"><Plus class="h-4 w-4" /></Button>
+      <Button {...props} type="button" variant="ghost" size="icon" class="rounded-full" {disabled} aria-label="Add attachments" title="Add attachments"><Plus class="h-4 w-4" /></Button>
     {/snippet}
   </Popover.Trigger>
   <Popover.Content side="top" align="start" class="grid w-48 gap-1">

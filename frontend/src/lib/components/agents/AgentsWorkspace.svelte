@@ -12,6 +12,8 @@
   import DraftGuard from "#lib/components/page/DraftGuard.svelte";
   import { tick } from "svelte";
   import { resolve } from "$app/paths";
+  import { MediaQuery } from "svelte/reactivity";
+  import { readListCollapsed, writeListCollapsed } from "#lib/agents/list-collapsed.ts";
   import BotIcon from "@lucide/svelte/icons/bot";
   import { page } from "$app/state";
   import { Button } from "#lib/components/ui/button/index.ts";
@@ -44,6 +46,15 @@
   };
   let { host, search = $bindable(""), engine = $bindable("all"), facts = $bindable(null), oninspect, onstart }: Props = $props();
   const sessions = $derived(host.sessions);
+  // From lg the list can fold to an icon rail; a per-browser choice. Below lg it is always the full list.
+  const wide = new MediaQuery("(min-width: 1024px)");
+  const storage = typeof window === "undefined" ? null : window.localStorage;
+  let collapsed = $state(readListCollapsed(storage));
+  const rail = $derived(collapsed && wide.current);
+  function toggleList() {
+    collapsed = !collapsed;
+    writeListCollapsed(storage, collapsed);
+  }
   const conversationState = $derived(host.conversation);
   const canManage = $derived(host.canManage);
   // Current/Recent is a filter on the list, kept in the URL (INT-1, NAV-4).
@@ -200,8 +211,10 @@
       <!-- Rooms stay on while agent sessions are off: say so once, above the list (AGENTS-05e, AGENTS-18). -->
       <p class="mb-2 text-body-sm text-muted-foreground" data-sessions-off>Agent sessions are off. Turn on Agent sessions in Settings → Agents.{#if canManage}{" "}{@render sessionSettings()}{/if}</p>
     {/if}
-    <div class="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)] bg-card lg:grid-cols-[clamp(min(20rem,45%),26vw,26rem)_minmax(0,1fr)]">
+    <div class="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)] overflow-hidden rounded-xl bg-card ring-1 ring-border {rail ? 'lg:grid-cols-[5rem_minmax(0,1fr)]' : 'lg:grid-cols-[clamp(min(20rem,45%),26vw,26rem)_minmax(0,1fr)]'}">
       <AgentDirectory
+        {rail}
+        ontoggle={toggleList}
         sessions={rows}
         daemonLinks={host.join.links}
         unread={host.unread}

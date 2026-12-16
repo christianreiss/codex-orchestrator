@@ -111,7 +111,7 @@
     role="region"
     aria-label={label}
     tabindex="0"
-    class={cn("overflow-y-auto overscroll-contain pr-1 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", className)}
+    class={cn("relative overflow-y-auto overscroll-contain pr-1 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", className)}
   >
     {@render thread()}
   </div>

@@ -1,5 +1,6 @@
 <script lang="ts">
-  import type { EventRow } from "#lib/portal/types.ts";
+  import type { Engine, EventRow } from "#lib/portal/types.ts";
+  import EngineAvatar from "./EngineAvatar.svelte";
   import { eventText } from "#lib/portal/grouping.ts";
   import DeliveryLine from "#lib/components/agents/DeliveryLine.svelte";
   import type { DeliveryStatus } from "#lib/agents/delivery.ts";
@@ -21,8 +22,10 @@
     onresolve,
     highlight = null,
     onacknowledge,
-    agentName, replyName, replyText, onjump, questionText, onquestion,
+    agentName, replyName, replyText, onjump, questionText, onquestion, engine,
   }: {
+    /** The agent's engine, for the avatar beside its messages. */
+    engine?: Engine;
     event: EventRow;
     role: "you" | "agent";
     /** The delivery of an own message; null for agent messages or when unknown. */
@@ -82,7 +85,9 @@
   }
 </script>
 
-<MessageFrame important={marked === "open"} id={`session-event-${event.cursor}`} name={role === "you" ? "You" : agentName} createdAt={event.created_at} operator={role === "you"}>
+{#snippet avatar()}{#if engine}<EngineAvatar {engine} size="xs" logo />{/if}{/snippet}
+
+<MessageFrame chat lead={role === "agent" && engine ? avatar : undefined} important={marked === "open"} id={`session-event-${event.cursor}`} name={role === "you" ? "You" : agentName} createdAt={event.created_at} operator={role === "you"}>
   {#snippet meta()}{#if marked === "settled"}<span class="ml-2 text-caption font-normal text-muted-foreground">Important</span>{/if}{/snippet}
   {#if event.payload.reply_to}<ReplyQuote name={replyName} text={replyText} onjump={onjump} />
   {:else if role === "you" && typeof event.payload.prompt_id === "string"}<ReplyQuote label="Answer to the question" missing="Answer to an earlier question · Load earlier history to see it." text={questionText} onjump={onquestion} />{/if}

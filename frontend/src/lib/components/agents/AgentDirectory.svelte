@@ -20,6 +20,9 @@
   import SearchIcon from "@lucide/svelte/icons/search";
   import BotIcon from "@lucide/svelte/icons/bot";
   import SlidersHorizontal from "@lucide/svelte/icons/sliders-horizontal";
+  import PanelLeftCloseIcon from "@lucide/svelte/icons/panel-left-close";
+  import PanelLeftOpenIcon from "@lucide/svelte/icons/panel-left-open";
+  import EllipsisIcon from "@lucide/svelte/icons/ellipsis";
   import ServerIcon from "@lucide/svelte/icons/server";
   import { SimpleSelect } from "#lib/components/ui/select/index.ts";
   import { engineLabel } from "#lib/constants/engines.ts";
@@ -48,6 +51,9 @@
   type RoomList = { rooms: ChatRoom[]; enabled: boolean; hasMore: boolean; loading: boolean; error: boolean; fetchingMore: boolean };
 
   type Props = {
+    /** Folded to an icon rail (from lg). */
+    rail?: boolean;
+    ontoggle: () => void;
     /** The rows to list: direct sessions and daemon conversations (`joinDaemon`). */
     sessions: AgentSessionRow[];
     /** Daemon link per row id, from the same join the conversation uses. */
@@ -99,7 +105,7 @@
     onautoopen?: (id: string) => void;
   };
   let {
-    sessions, daemonLinks, unread, liveRooms, historyRooms, sendIssues, fresh, sessionsUnavailable,
+    rail = false, ontoggle, sessions, daemonLinks, unread, liveRooms, historyRooms, sendIssues, fresh, sessionsUnavailable,
     sessionsEnabled, needsTotal, sending, list, onlist, kind, onkind, streamOpen, onselectstream, search = $bindable(""), engine = $bindable("all"),
     now, selectedId, selectedRoom, agentOpen, canReply, onanswer,
     onselectclient, onselectroom, onretryrooms, onmorerooms, onsearchmessages, onnewroom, onstart, onautoopen,
@@ -141,6 +147,9 @@
   const canAnswer = $derived($authStore.can("agent_portal.manage"));
   const kindOptions = $derived(KIND_OPTIONS.map((option) => option.value === "agents" && canAnswer && needsTotal > 0 ? { ...option, count: needsTotal } : option));
 
+  /** Something the folded list cannot say: a narrowed list, waiting agents elsewhere, or rooms that failed. */
+  const railNotice = $derived(!rail ? "" : hiddenNeeds > 0 || otherNeeds > 0 ? "Some agents that need you are not listed" : canReadRooms && rooms.error ? "Rooms could not be loaded" : narrowed ? "The list is filtered" : "");
+
   // Direction A: the list leads with Needs you; from lg its first agent may open beside it (the workspace's rule).
   $effect(() => {
     const first = inbox.needsYou[0];
@@ -174,19 +183,19 @@
 
 <section class="min-h-0 min-w-0 flex-col lg:border-r {agentOpen || selectedRoom || streamOpen ? 'hidden lg:flex' : 'flex'}" aria-label="Conversation list">
   <!-- One header row: the heading (read, not shown below 640 px), the Current/Recent filter and the list's actions. -->
-  <div class="flex flex-wrap items-center gap-2 border-b px-3 py-2 max-sm:px-2 max-sm:py-0">
-    <h2 id="shared-room-heading" tabindex="-1" class="mr-auto text-body-sm font-semibold max-sm:sr-only">Conversations</h2><!-- slop-ok: programmatic focus target (tabindex=-1) -->
+  <div class={cn("flex flex-wrap items-center gap-2 max-sm:px-2 max-sm:py-0", rail ? "justify-center px-1 py-2" : "px-3 py-2")}>
+    <h2 id="shared-room-heading" tabindex="-1" class={cn("mr-auto text-body-sm font-semibold max-sm:sr-only lg:sr-only", rail && "sr-only")}>Conversations</h2><!-- slop-ok: programmatic focus target (tabindex=-1) -->
     <!-- A filter on this list (URL `list=recent`), not a second view switch. -->
-    {#if kind !== "server"}
+    {#if kind !== "server" && !rail}
       <SegmentedControl label="Show conversations" value={list} onChange={onlist} options={[
         { value: "current", label: "Current", hint: "Agents and rooms online now" },
         { value: "recent", label: "Recent", hint: "Offline and ended conversations and closed rooms" },
       ]} />
     {/if}
     <!-- Search, New and the filter control stay together at the row's end when a narrow directory wraps the header. -->
-    <div class="ml-auto flex items-center">
-      {#if $authStore.can("agent_messaging.reveal_content")}<Button variant="ghost" size="icon" class="max-sm:hidden pointer-coarse:size-11" aria-label="Search messages" title="Search messages" aria-haspopup="dialog" onclick={onsearchmessages}><SearchIcon class="h-4 w-4" /></Button>{/if}
-      {#if $authStore.can("agent_messaging.manage")}<Button variant="ghost" size="icon" class={cn("pointer-coarse:size-11", onstart && "max-sm:hidden")} aria-label="New conversation" title="New conversation: a room or conference" onclick={onnewroom}><PlusIcon class="h-4 w-4" /></Button>{/if}
+    <div class={cn("flex items-center", rail ? "flex-col" : "ml-auto")}>
+      {#if !rail && $authStore.can("agent_messaging.reveal_content")}<Button variant="ghost" size="icon" class="max-sm:hidden pointer-coarse:size-11" aria-label="Search messages" title="Search messages" aria-haspopup="dialog" onclick={onsearchmessages}><SearchIcon class="h-4 w-4" /></Button>{/if}
+      {#if !rail && $authStore.can("agent_messaging.manage")}<Button variant="ghost" size="icon" class={cn("pointer-coarse:size-11", onstart && "max-sm:hidden")} aria-label="New conversation" title="New conversation: a room or conference" onclick={onnewroom}><PlusIcon class="h-4 w-4" /></Button>{/if}
       {#if onstart}
         <!-- On a phone the page's Start agent steps aside: one "+" for both ways to start (P2-16). -->
         <div class="sm:hidden">
@@ -206,12 +215,16 @@
       <Button variant="ghost" size="icon" class="lg:hidden pointer-coarse:size-11" aria-label="Find and filter conversations" aria-expanded={filtersOpen || narrowed} aria-controls="conversation-filters" onclick={() => (filtersOpen = !filtersOpen)}>
         <span class="relative"><SlidersHorizontal class="h-4 w-4" />{#if narrowed}<span class="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-primary" aria-hidden="true"></span>{/if}</span>
       </Button>
+      <Button variant="ghost" size="icon" class="max-lg:hidden pointer-coarse:size-11" aria-label={rail ? "Expand conversation list" : "Collapse conversation list"} title={rail ? (railNotice ? `Expand conversation list · ${railNotice}` : "Expand conversation list") : "Collapse conversation list"} aria-expanded={!rail} aria-controls="conversation-list-items" onclick={ontoggle}>
+        <span class="relative">{#if rail}<PanelLeftOpenIcon class="h-4 w-4" />{:else}<PanelLeftCloseIcon class="h-4 w-4" />{/if}{#if railNotice}<span class="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-warning" aria-hidden="true"></span><span class="sr-only">{railNotice}</span>{/if}</span>
+      </Button>
     </div>
   </div>
   <!-- The kind filter: a filter on this one list (URL `kind=`), not tabs; Needs you stays under every kind.
        Below 640 px it waits behind "Find and filter conversations" with search, so the first row stays within 200 px. -->
-  <div class="px-2 pt-2 max-sm:hidden">
-    <SegmentedControl compact label="Show kind" value={kind} onChange={onkind} options={kindOptions} />
+  {#if !rail}
+  <div class="px-2 max-sm:hidden">
+    <SegmentedControl compact label="Show kind" value={kind} onChange={onkind} options={kindOptions} class="w-full [&>button]:grow [&>button]:px-1.5" />
   </div>
   <div id="conversation-filters" class={cn("flex flex-wrap items-center gap-2 px-2 pt-2", !(filtersOpen || narrowed) && "max-lg:hidden")}>
     <div class="w-full sm:hidden">
@@ -223,23 +236,24 @@
       <SimpleSelect aria-label="Engine" id="client-engine" value={engine} onValueChange={(value) => (engine = value as typeof engine)} options={[{ value: "all", label: "All engines" }, ...$fleet.enabled.map((item) => ({ value: item, label: engineLabel(item) }))]} />
     {/if}
   </div>
-  {#if canReadRooms && rooms.error && showsRooms(kind)}
+  {/if}
+  {#if !rail && canReadRooms && rooms.error && showsRooms(kind)}
     <!-- A fixed hint above the list, never a list row. -->
     <div role="alert" class="mx-2 mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-warning/30 bg-warning-muted px-3 py-2 text-caption">
       <span>Rooms could not be loaded.</span>
       <Button variant="outline" size="sm" onclick={onretryrooms}>Retry rooms</Button>
     </div>
   {/if}
-  <div class="min-h-0 flex-1 overflow-y-auto p-2 max-sm:pt-0.5">
+  <div id="conversation-list-items" class={cn("relative min-h-0 flex-1 overflow-y-auto max-sm:pt-0.5", rail ? "p-1" : "p-2")}>
     {#if kind === "server"}
-      {#if nothingNeedsYou}<p class="px-3 pb-1 pt-1 text-caption text-muted-foreground">Nothing needs you right now.</p>{/if}
+      {#if !rail && nothingNeedsYou}<p class="px-3 pb-1 pt-1 text-caption text-muted-foreground">Nothing needs you right now.</p>{/if}
       {@render needsElsewhere()}
-      <InboxSection id="inbox-server" title="Server" count={1}>
+      <InboxSection {rail} id="inbox-server" title="Server" count={1}>
         <li class="list-none">
           <div class="rounded-md transition-colors {streamOpen ? 'bg-primary/15' : 'hover:bg-muted/70'}">
-            <button type="button" id="server-stream-row" class="flex min-h-12 w-full items-start gap-3 rounded-md px-3 py-2 text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring" aria-current={streamOpen ? "true" : undefined} aria-controls={streamOpen ? "server-stream" : undefined} onclick={onselectstream}>
+            <button type="button" id="server-stream-row" class="flex min-h-12 w-full items-start gap-3 rounded-md py-2 text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring {rail ? 'justify-center px-0' : 'px-3'}" title={rail ? "Server messages" : undefined} aria-current={streamOpen ? "true" : undefined} aria-controls={streamOpen ? "server-stream" : undefined} onclick={onselectstream}>
               <span class="mt-0.5 grid h-9 w-9 shrink-0 place-content-center rounded-md border bg-background" aria-hidden="true"><ServerIcon class="h-4 w-4" /></span>
-              <span class="min-w-0 flex-1">
+              <span class={rail ? "sr-only" : "min-w-0 flex-1"}>
                 <span class="block truncate text-body-sm font-semibold">Server messages</span>
                 <span class="mt-0.5 block text-caption text-muted-foreground">Account, plan, quota and presence notices the server sent to agents · read only</span>
               </span>
@@ -248,17 +262,17 @@
         </li>
       </InboxSection>
     {:else if list === "current"}
-      {#if nothingNeedsYou}<p class="px-3 pb-1 pt-1 text-caption text-muted-foreground">Nothing needs you right now.</p>{/if}
+      {#if !rail && nothingNeedsYou}<p class="px-3 pb-1 pt-1 text-caption text-muted-foreground">Nothing needs you right now.</p>{/if}
       {@render needsElsewhere()}
-      {#if hiddenNeeds > 0}
+      {#if !rail && hiddenNeeds > 0}
         <p class="flex flex-wrap items-center gap-x-2 px-3 pb-1 pt-1 text-caption text-warning-muted-foreground" data-hidden-needs>
           <span class="font-medium">{hiddenNeeds} more {hiddenNeeds === 1 ? "needs" : "need"} you</span><span aria-hidden="true">·</span><button type="button" class="min-h-8 text-primary underline pointer-coarse:min-h-11" onclick={resetFilters}>Clear filters</button>
         </p>
       {/if}
       {#if inbox.needsYou.length}
-        <InboxSection id="inbox-needs-you" title={term("section", "needs_you") ?? "Needs you"} count={inbox.needsYou.length} tone="attention">
+        <InboxSection {rail} id="inbox-needs-you" title={term("section", "needs_you") ?? "Needs you"} count={inbox.needsYou.length} tone="attention">
           {#each inbox.needsYou as item (item.key)}
-            <InboxRow entry={agentEntry(item.key, item.agent, item.daemon, item.since)} need={item} {now} {reveal} selected={item.agent.id === selectedId}
+            <InboxRow {rail} entry={agentEntry(item.key, item.agent, item.daemon, item.since)} need={item} {now} {reveal} selected={item.agent.id === selectedId}
               canReply={canReply(item.agent)} busy={sending} answer={answers[item.agent.id]?.prompt === item.needs.prompt_id ? answers[item.agent.id] : null}
               controls={agentOpen ? "client-detail" : undefined}
               onopen={() => onselectclient(item.agent.id)} onanswer={(choice) => answer(item, choice)} />
@@ -266,17 +280,19 @@
         </InboxSection>
       {/if}
       {#if inbox.working.length}
-        <InboxSection id="inbox-working" title={term("section", "working") ?? "Working"} count={inbox.working.length}>
+        <InboxSection {rail} id="inbox-working" title={term("section", "working") ?? "Working"} count={inbox.working.length}>
           {#each inbox.working as entry (entry.key)}{@render row(entry)}{/each}
         </InboxSection>
       {/if}
       {#if inbox.ready.length}
-        <InboxSection id="inbox-ready" title={term("section", "ready") ?? "Ready"} count={inbox.ready.length}>
+        <InboxSection {rail} id="inbox-ready" title={term("section", "ready") ?? "Ready"} count={inbox.ready.length}>
           {#each inbox.ready as entry (entry.key)}{@render row(entry)}{/each}
         </InboxSection>
       {/if}
       {#if current === 0 && !sessionsUnavailable}
-        {#if filtered}
+        {#if rail}
+          <!-- The expand control says why nothing shows. -->
+        {:else if filtered}
           {@render noMatch()}
         {:else if !(canReadRooms && liveRooms.loading)}
           <div class="grid place-items-center px-4 py-10 text-center">
@@ -293,33 +309,33 @@
     {:else}
       {@render needsElsewhere()}
       {#if inbox.recent.length}
-        <InboxSection id="inbox-recent" title={term("section", "recent") ?? "Recent"} count={inbox.recent.length}>
+        <InboxSection {rail} id="inbox-recent" title={term("section", "recent") ?? "Recent"} count={inbox.recent.length}>
           {#each inbox.recent as entry (entry.key)}{@render row(entry)}{/each}
         </InboxSection>
       {:else if filtered}
-        {@render noMatch()}
-      {:else if !(canReadRooms && historyRooms.loading)}
+        {#if !rail}{@render noMatch()}{/if}
+      {:else if !rail && !(canReadRooms && historyRooms.loading)}
         <p class="px-3 py-6 text-center text-caption text-muted-foreground">{kind === "groups" ? "No other groups." : kind === "projects" ? "No closed project or host rooms." : "No recent conversations. Offline and ended agents and closed rooms appear here."}</p>
       {/if}
     {/if}
     {#if canReadRooms && kind !== "server" && showsRooms(kind)}
-      {#if rooms.loading}<div class="px-3 py-2"><StateBlock state="loading" rows={2} message="Loading rooms" /></div>
-      {:else if !rooms.enabled && !rooms.error}<p class="px-3 py-2 text-caption text-muted-foreground">Agent messaging is disabled.</p>{/if}
-      {#if rooms.hasMore}<Button variant="ghost" size="sm" class="m-2" disabled={rooms.fetchingMore} onclick={onmorerooms}>More rooms</Button>{/if}
+      {#if rooms.loading}<div class={rail ? "sr-only" : "px-3 py-2"}><StateBlock state="loading" rows={2} message="Loading rooms" /></div>
+      {:else if !rail && !rooms.enabled && !rooms.error}<p class="px-3 py-2 text-caption text-muted-foreground">Agent messaging is disabled.</p>{/if}
+      {#if rooms.hasMore}<Button variant="ghost" size={rail ? "icon" : "sm"} class={rail ? "mx-auto flex" : "m-2"} aria-label={rail ? "More rooms" : undefined} disabled={rooms.fetchingMore} onclick={onmorerooms}>{#if rail}<EllipsisIcon class="h-4 w-4" />{:else}More rooms{/if}</Button>{/if}
     {/if}
   </div>
 </section>
 
 {#snippet row(entry: InboxEntry)}
   {#if entry.type === "agent"}
-    <InboxRow {entry} {now} {reveal} selected={entry.agent.id === selectedId} controls={agentOpen ? "client-detail" : undefined} onopen={() => onselectclient(entry.agent.id)} />
+    <InboxRow {rail} {entry} {now} {reveal} selected={entry.agent.id === selectedId} controls={agentOpen ? "client-detail" : undefined} onopen={() => onselectclient(entry.agent.id)} />
   {:else}
-    <InboxRow {entry} {now} {reveal} selected={entry.room.id === selectedRoom} onopen={() => onselectroom(entry.room.id)} />
+    <InboxRow {rail} {entry} {now} {reveal} selected={entry.room.id === selectedRoom} onopen={() => onselectroom(entry.room.id)} />
   {/if}
 {/snippet}
 
 {#snippet needsElsewhere()}
-  {#if otherNeeds > 0}
+  {#if !rail && otherNeeds > 0}
     <!-- Needs you never disappears behind a kind: where the waiting agents are, with one step to them. -->
     <p class="flex flex-wrap items-center gap-x-2 px-3 pb-1 pt-1 text-caption text-warning-muted-foreground" data-other-needs>
       <span class="font-medium">{otherNeeds} {otherNeeds === 1 ? "agent needs" : "agents need"} you</span><span aria-hidden="true">·</span><button type="button" class="min-h-8 text-primary underline pointer-coarse:min-h-11" onclick={() => onkind("agents")}>Show agents</button>

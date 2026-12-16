@@ -40,7 +40,7 @@ async function fixtures(page: Page, options: { manage?: boolean; topology?: unkn
     window.EventSource = Feed as unknown as typeof EventSource;
   });
   const state = {
-    row: session(), events: [] as Record<string, unknown>[], deliveries: [] as unknown[],
+    row: session(), others: [] as Row[], events: [] as Record<string, unknown>[], deliveries: [] as unknown[],
     send: null as Reply | null, cancel: null as Reply | null,
     posts: [] as Array<{ path: string; body: Record<string, unknown> }>,
   };
@@ -53,7 +53,7 @@ async function fixtures(page: Page, options: { manage?: boolean; topology?: unkn
     if (path === "/admin/auth/status") return json({ authenticated: true, enforced: true, user: { id: 1, username: "operator", roles: ["owner"] }, capabilities: manage ? ["agent_portal.read", "agent_portal.manage", "agent_portal.reveal_transcript", "admin.read"] : ["agent_portal.read"] });
     if (path === "/admin/setup/status") return json({ setup_complete: true, critical_complete: true, checks: [], next_actions: [], wizard: { completed_at: "2026-09-28T00:00:00Z", dismissed_at: null } });
     if (path === "/admin/ws/info") return json({ enabled: true, url: new URL("/conversation-ws", request.url()).href.replace(/^http/, "ws") });
-    if (path === "/admin/agent-sessions") return json({ enabled: true, generated_at: new Date().toISOString(), timings: { heartbeat_fresh_seconds: 45, relay_fresh_seconds: 60, working_fresh_seconds: 3600, retention_hours: 24 }, sessions: [state.row] });
+    if (path === "/admin/agent-sessions") return json({ enabled: true, generated_at: new Date().toISOString(), timings: { heartbeat_fresh_seconds: 45, relay_fresh_seconds: 60, working_fresh_seconds: 3600, retention_hours: 24 }, sessions: [state.row, ...state.others] });
     if (path.endsWith("/events")) return json({ events: state.events, next_cursor: state.events.length, deliveries: state.deliveries });
     if (path === "/admin/topology") return json({ ...adminFixture(path), ...(options.topology as object | undefined) });
     if (path.endsWith("/cancel")) { const reply = state.cancel ?? { status: 200, body: { status: "canceled", terminal_reason: "withdrawn", already_canceled: false } }; return json(reply.body, reply.status); }
@@ -378,4 +378,79 @@ test("Stop agent… asks to close when no process control is known, and reports 
   await dialog.getByRole("button", { name: "Ask to close", exact: true }).click();
   await expect(dialog).toContainText("Close request queued");
   expect(state.posts.some((post) => post.path === `/admin/agent-sessions/${ID}/close`)).toBe(true);
+});
+
+/** Nothing outside the timeline and the list scrolls: their hidden (sr-only) words stay inside them. */
+const overflow = (page: Page) => page.evaluate(() => {
+  const main = document.querySelector("main.app-main")!;
+  const root = document.documentElement;
+  return { main: main.scrollHeight - main.clientHeight, document: root.scrollHeight - root.clientHeight };
+});
+
+test("a long timeline and a long list scroll inside themselves, never the page", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const state = await fixtures(page);
+  state.events = Array.from({ length: 80 }, (_, i) => own(`Step ${i}`, `s${i}`, delivery("read", { read_at: ago(1_000) })));
+  state.others = Array.from({ length: 30 }, (_, i) => session({ id: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`, launch_name: `Agent ${i}`, preview: { summary: "Done", cursor: 1, created_at: ago(1_000) } }));
+  await open(page);
+  const timeline = page.getByRole("region", { name: "Session timeline" });
+  await expect(page.getByRole("article").filter({ hasText: "Step 79" })).toBeVisible();
+  expect(await timeline.evaluate((element) => element.scrollHeight > element.clientHeight * 3)).toBe(true);
+  expect(await overflow(page)).toEqual({ main: 0, document: 0 });
+});
+
+test("Enter sends the message and Shift+Enter adds a line", async ({ page }) => {
+  const state = await fixtures(page);
+  await open(page);
+  const input = page.locator("#portal-composer");
+  await input.fill("First line");
+  await input.press("Shift+Enter");
+  await input.pressSequentially("second line");
+  await expect(input).toHaveValue("First line\nsecond line");
+  expect(state.posts.filter((post) => post.path.endsWith("/messages"))).toHaveLength(0);
+  await expect(page.locator("#portal-composer-hint")).toContainText("Enter sends · Shift+Enter adds a line");
+  await input.press("Enter");
+  await expect.poll(() => state.posts.filter((post) => post.path.endsWith("/messages")).length).toBe(1);
+  expect(state.posts.find((post) => post.path.endsWith("/messages"))?.body.content).toBe("First line\nsecond line");
+});
+
+test.describe("on a touch keyboard", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+  test("Enter adds a line and the arrow sends", async ({ page }) => {
+    const state = await fixtures(page);
+    await open(page);
+    const input = page.locator("#portal-composer");
+    await input.fill("First line");
+    await input.press("Enter");
+    await expect(input).toHaveValue("First line\n");
+    expect(state.posts.filter((post) => post.path.endsWith("/messages"))).toHaveLength(0);
+    await input.pressSequentially("second line");
+    await detail(page).getByRole("button", { name: "Send", exact: true }).click();
+    await expect.poll(() => state.posts.filter((post) => post.path.endsWith("/messages")).length).toBe(1);
+  });
+});
+
+test("the conversation list folds to icons, keeps the choice after a reload and still opens a row", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const state = await fixtures(page);
+  state.others = [session({ id: "55555555-5555-4555-8555-555555555555", launch_name: "Edda" })];
+  await open(page);
+  const list = page.getByRole("region", { name: "Conversation list" });
+  const width = async () => (await list.boundingBox())!.width;
+  expect(await width()).toBeGreaterThan(300);
+  await list.getByRole("button", { name: "Collapse conversation list" }).click();
+  await expect.poll(width).toBeLessThan(90);
+  await expect(list.getByRole("textbox", { name: "Find a conversation" })).toHaveCount(0);
+  await page.reload();
+  await expect(list.getByRole("button", { name: "Expand conversation list" })).toBeVisible({ timeout: 15_000 });
+  // The row keeps its name for assistive technology and as a tooltip.
+  const edda = list.getByRole("button", { name: /Edda/ });
+  await expect(edda).toHaveAttribute("title", /^Edda · build-02/);
+  await expect(edda.locator("[data-rail-name]")).toHaveText("Edda");
+  await edda.click();
+  await expect(page.getByRole("heading", { name: "Edda", level: 2 })).toBeVisible();
+  expect((await new AxeBuilder({ page }).include("#conversation-list-items").analyze()).violations).toEqual([]);
+  await list.getByRole("button", { name: "Expand conversation list" }).click();
+  await expect.poll(width).toBeGreaterThan(300);
 });
