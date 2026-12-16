@@ -48,6 +48,34 @@ export function policyFacts(policy: {
   return ["Automatic", strategy?.label ?? policy.strategy, limits, ...useUp, `Dwell ${policy.min_dwell_minutes} min`, ...pausing];
 }
 
+/**
+ * The saved policy as label/value pairs for the policy row above the account table (2026-12-16):
+ * [{ label: "Mode", value: "Automatic" }, { label: "Strategy", value: "Expiring first" },
+ *  { label: "Limits", value: "95 / 100 %", hint: "Prefer below 95 %, use up to 100 %" }, …].
+ * The same facts as `policyFacts`, which stays the row's accessible text.
+ */
+export function policyFactPairs(policy: Parameters<typeof policyFacts>[0]): Array<{ label: string; value: string; hint?: string }> {
+  const pausing = policy.pause === undefined ? [] : [{ label: "Pausing", value: policy.pause === "on" ? "On" : "Off" }];
+  if (policy.mode === "manual") return [{ label: "Mode", value: "Manual" }, ...pausing];
+  const strategy = STRATEGY_OPTIONS.find((option) => option.value === policy.strategy);
+  const spread = policy.spread ?? "normal";
+  const limits = usesCeilings((strategy?.value ?? "balanced") as PolicyStrategyName)
+    ? { label: "Limits", value: `${policy.soft_ceiling} / ${policy.hard_ceiling} %`, hint: `Prefer below ${policy.soft_ceiling} %, use up to ${policy.hard_ceiling} %` }
+    : { label: "Band", value: ({ eng: "Tight", normal: "Normal", locker: "Loose" } as Record<string, string>)[spread] ?? spread, hint: `${policy.spread_points ?? SPREAD_POINTS[spread as keyof typeof SPREAD_POINTS] ?? "?"} percentage points` };
+  const hours = policy.use_up_before_reset_hours;
+  const useUp = policy.strategy === "reset_aware" && hours !== undefined
+    ? [{ label: "Use up", value: hours > 0 ? `${hours} h before reset` : "Off" }]
+    : [];
+  return [
+    { label: "Mode", value: "Automatic" },
+    { label: "Strategy", value: strategy?.label ?? policy.strategy, hint: strategy?.hint },
+    limits,
+    ...useUp,
+    { label: "Dwell", value: `${policy.min_dwell_minutes} min` },
+    ...pausing,
+  ];
+}
+
 /** Strategies that fill accounts to "Prefer below" and "Use up to" (soft and hard ceiling); Balanced uses the band instead. */
 export const usesCeilings = (strategy: PolicyStrategyName): boolean => strategy !== "balanced";
 

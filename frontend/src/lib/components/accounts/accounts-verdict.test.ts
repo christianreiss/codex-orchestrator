@@ -49,6 +49,11 @@ describe("accounts verdict", () => {
   });
   it("is calm only with every pool read and nothing waiting", () => {
     assert.equal(verdictText(accountsVerdict({ status: "ok", pools: [pool()] })!), "Nothing needs you · quota on course · 2 of 2 accounts usable");
+    // Only the calm lead is marked calm: the console leaves it out and starts with the first fact (2026-12-16).
+    assert.equal(accountsVerdict({ status: "ok", pools: [pool()] })!.lead.calm, true);
+    assert.equal(accountsVerdict({ status: "ok", pools: [pool({ attention: 1 })] })!.lead.calm, undefined);
+    assert.equal(accountsVerdict({ status: "pending" })!.lead.calm, undefined);
+    assert.equal(accountsVerdict({ status: "error" })!.lead.calm, undefined);
     assert.equal(verdictText(accountsVerdict({ status: "error" })!), "Could not check accounts");
     assert.equal(verdictText(accountsVerdict({ status: "pending" })!), "Checking what needs you…");
     assert.equal(accountsVerdict({ status: "denied" }), null);

@@ -231,7 +231,13 @@
     </ul>
   {/if}
 
-  {#if tab}
+  {#if tab && $fleet.enabled.length === 1}
+    <!-- One engine: nothing to choose between, so no tab row (2026-12-16); its state is the verdict and the summary. -->
+    <div class="flex flex-col gap-4">
+      <QuotaStops />
+      <div class="flex flex-col gap-6 [container-type:inline-size]" data-engine={tab}>{@render panel(tab)}</div>
+    </div>
+  {:else if tab}
     <Tabs.Root value={tab} onValueChange={selectTab} class="flex flex-col gap-4">
       <!-- At 320 px the tabs scroll inside this strip, never the page. -->
       <div class="-m-1 max-w-full overflow-x-auto p-1">
@@ -272,18 +278,22 @@
   {/if}
 
   {#if hidden > 0}
-    <p class="text-body-sm text-muted-foreground" role="status">
-      {hidden} stored {hidden === 1 ? "account belongs" : "accounts belong"} to engines switched off fleet-wide and {hidden === 1 ? "is" : "are"} hidden. {hidden === 1 ? "It returns" : "They return"} when the engine is switched back on under <a class="text-primary underline-offset-2 hover:underline" href={resolve("engines")}>Engines</a>.
+    <p class="text-body-sm text-muted-foreground" role="status" title="Stored accounts are kept; they return when their engine is switched back on.">
+      {hidden} {hidden === 1 ? "account" : "accounts"} of switched-off engines hidden · <a class="text-primary underline-offset-2 hover:underline" href={resolve("engines")}>Engines</a>
     </p>
   {/if}
 </PageShell>
 
 {#snippet panel(engine: Engine)}
+  <div class="flex flex-col gap-4">
   {#if pool && query.data}
     <AccountSummary {pool}>
       {#snippet extra()}<CredentialCheck {engine} accounts={pool.accounts} onSignIn={canManage ? (account) => (dialog = { kind: "renew", account }) : undefined} />{/snippet}
     </AccountSummary>
   {/if}
+  <!-- The policy is one line right under the figures; its form opens in a sheet (2026-12-16). -->
+  {#key engine}<AccountPolicy {engine} {canManage} />{/key}
+  </div>
   {#if query.isError && query.data}<StateBlock state="stale" cause={query.error} message={`Could not refresh accounts: ${query.error.message}.`} onRetry={() => void query.refetch()} retryLabel="Retry accounts" />{/if}
   {#if searchable}
     <Toolbar bind:search={filterState.values.q} searchPlaceholder="Search accounts" count={countLabel} filtersActive={filtersOn} onClearFilters={clearFilters} />
@@ -325,7 +335,6 @@
   {#if liveEngines.includes(engine)}
     <AccountScopes {engine} accounts={accounts} {canManage} {canLogin} onSignIn={(account) => (dialog = { kind: "renew", account })} />
   {/if}
-  {#key engine}<AccountPolicy {engine} {canManage} />{/key}
 {/snippet}
 
 {#snippet accountRow(account: ProviderAccount, bankedColumn: boolean)}

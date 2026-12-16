@@ -516,10 +516,11 @@ test.describe("Overview on a phone (coarse pointer)", () => {
   test("the verdict keeps only its lead below 640 px, so Needs you starts in the first screen at 320 px and 200 % text", async ({ page }) => {
     await page.goto("/admin/dashboard");
     await expect(page.getByRole("heading", { name: "Needs you", level: 2 })).toBeVisible();
-    await expect(page.getByTestId("verdict-lead")).toBeVisible();
-    // The parts (hosts online, agents working, ...) are said by the sections right below.
+    // The parts (hosts online, agents working, ...) are said by the sections right below; the calm
+    // lead is not drawn (2026-12-16), so nothing of the sentence is left below 640 px.
+    await expect(page.getByTestId("verdict-lead")).toHaveCount(0);
+    await expect(page.getByTestId("verdict")).toBeHidden();
     const parts = page.getByTestId("verdict").getByTestId("verdict-part");
-    for (const part of await parts.all()) await expect(part).toBeHidden();
     await page.setViewportSize({ width: 320, height: 844 });
     await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
     const top = await page.getByRole("heading", { name: "Needs you", level: 2 }).evaluate((h) => h.getBoundingClientRect().top + window.scrollY);
@@ -685,9 +686,11 @@ test("Overview says calmly when nothing needs you", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Needs you", level: 2 })).toBeVisible();
   await expect(page.getByText("Nothing needs you right now.", { exact: true })).toBeVisible();
   await expect(page.getByRole("list", { name: "Needs you" })).toHaveCount(0);
-  // The verdict sentence says the same, calmly, with a tick; then the shared order: Needs you, quota, activity. No tabs.
-  await expect(page.getByTestId("verdict-lead")).toHaveText("Nothing needs you");
+  // The verdict sentence leaves the calm lead out (2026-12-16) and opens with its first fact; then the shared order: Needs you, quota, activity. No tabs.
+  await expect(page.getByTestId("verdict-lead")).toHaveCount(0);
   await expect(page.getByTestId("verdict")).toHaveAttribute("data-tone", "ok");
+  await expect(page.getByTestId("verdict")).not.toContainText("Nothing needs you");
+  await expect(page.getByTestId("verdict")).toHaveText(/^[A-Z0-9]/);
   const needsYou = await page.getByRole("heading", { name: "Needs you", level: 2 }).boundingBox();
   const quota = await page.getByRole("heading", { name: "Quota by engine", level: 2 }).boundingBox();
   const fleet = await page.getByTestId("fleet-health").boundingBox();
@@ -1078,7 +1081,8 @@ test("a role that may read but not act gets neutral words on the Overview and no
   await expect(notices.locator("svg")).toHaveCount(0);
   await expect(page.getByRole("list", { name: "Needs you" })).toHaveCount(0);
   await expect(page.getByText("Nothing needs you right now.")).toBeVisible();
-  await expect(page.getByTestId("verdict-lead")).not.toContainText(/\d/);
+  // A calm lead is not drawn (2026-12-16); whatever lead there is carries no count.
+  for (const lead of await page.getByTestId("verdict-lead").allTextContents()) expect(lead).not.toMatch(/\d/);
   await expect(page.getByTestId("health-runner").getByTestId("state-word")).not.toHaveClass(/text-destructive/);
   // No call to action in the shell: no Agents badge, no access alert on another page.
   await page.goto("/admin/hosts");

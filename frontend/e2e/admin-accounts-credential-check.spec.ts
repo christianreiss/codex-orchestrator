@@ -53,13 +53,15 @@ test("each engine tab names its credential check, and Claude's sign-in expiry wi
   const runs = await fixtures(page, ["admin.read", "auth.manage", "auth.login", "auth.metadata.read"]);
   await page.goto("/admin/accounts?engine=claude");
   const check = page.getByTestId("summary-credential-check");
-  await expect(check.locator("dd").first()).toHaveText("Failed");
-  await expect(check.locator("dd").first()).toHaveClass(/text-destructive/);
+  await expect(check.getByTestId("figure-value")).toHaveText("Failed");
+  await expect(check.getByTestId("figure-value")).toHaveClass(/text-destructive/);
   await expect(check).toContainText(/checked (1 h|\d+ min) ago/);
   await expect(page.getByTestId("credential-check-error")).toHaveText("Claude Beta failed its check: invalid_grant");
   // The expiry needs the operator: warning tone, the account named, the console sign-in as the remedy (never `/login`).
   const expiry = page.getByTestId("summary-sign-in-expiry");
-  await expect(expiry).toContainText("Sign-in expiry in 2 days (Claude Beta)");
+  await expect(expiry.locator("dt")).toHaveText("Sign-in expiry");
+  await expect(expiry.getByTestId("figure-value")).toHaveText("in 2 days");
+  await expect(expiry.getByTestId("figure-sub")).toHaveText("Claude Beta");
   await expect(expiry.locator(".text-warning")).toHaveCount(1);
   await expect(expiry).not.toContainText("/login");
   await expiry.getByRole("button", { name: "Sign in as Claude Beta…" }).click();
@@ -70,7 +72,7 @@ test("each engine tab names its credential check, and Claude's sign-in expiry wi
   await expect.poll(() => runs).toEqual(["/admin/runner/run-claude"]);
   // Codex: a passing check is plain words, and there is no sign-in expiry for it.
   await page.getByRole("tab", { name: /ChatGPT|Codex/ }).click();
-  await expect(page.getByTestId("summary-credential-check").locator("dd").first()).toHaveText("OK");
+  await expect(page.getByTestId("summary-credential-check").getByTestId("figure-value")).toHaveText("OK");
   await expect(page.getByTestId("summary-credential-check").locator(".text-destructive")).toHaveCount(0);
   await expect(page.getByTestId("summary-sign-in-expiry")).toHaveCount(0);
 });
