@@ -154,6 +154,7 @@ func claudePluginArgs(args []string, receiver bool) ([]string, error) {
 	if !receiver {
 		return out, nil
 	}
+	ensureInlinePluginRecord()
 	if approved {
 		recordChannelPolicy(plugin, "approved")
 		return append(out, "--channels", ChannelEntry), nil

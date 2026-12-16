@@ -281,6 +281,9 @@ func removeLocalState(home string, stdout, stderr io.Writer) error {
 		cleanupErr = errors.Join(cleanupErr, err)
 	}
 	removeChannelPolicy(stdout, stderr)
+	if err := agentportal.RemoveInlinePluginRecord(home); err != nil {
+		ui.Say(stderr, "clx", ui.ToneWarn, ui.TopicUninstall, "the cxx-receiver record stays in Claude Code's plugin registry: "+err.Error())
+	}
 	return cleanupErr
 }
 

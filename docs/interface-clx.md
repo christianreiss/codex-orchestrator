@@ -2410,6 +2410,16 @@ source of the messaging tools on Claude. MCP ping replies keep transport health
 independent of long-running model/tool calls. The Channels API remains a research
 preview.
 
+Claude Code's startup notice about channels looks a `plugin:` entry up in
+`~/.claude/plugins/installed_plugins.json` only, where a `--plugin-dir` plugin
+never appears, and printed `plugin:cxx-receiver@inline · plugin not installed`
+under a channel that had registered. Every receiver launch therefore makes sure
+that file holds a `cxx-receiver@inline` record. It is written once, keeps every
+other entry, and names an `installPath` that does not exist, because nothing is
+loaded from it. A registry of another version or shape is left alone, a write
+error never fails the launch, and `clx --uninstall` removes the record. Checked
+on Claude Code 2.1.348.
+
 ## Multiple provider accounts
 
 A launch reserves one verified account from this engine's pool before starting the native child. The
