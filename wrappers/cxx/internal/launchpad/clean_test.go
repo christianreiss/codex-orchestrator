@@ -14,10 +14,13 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/terminalui"
 )
 
-// The launchpad's clean-up rules (docs/terminal-design.md, "Launchpad"):
-// one card renderer in every variant, a sentence-case title, every text cell
-// readable on its own background, warnings in glyph and word, the arrow keys
-// where their cards are, and a full canvas rectangle.
+// The card renderer's rules (docs/terminal-design.md, "Launchpad"): no
+// decoration, a sentence-case title, every text cell readable on its own
+// background, warnings in glyph and word, the arrow keys where their cards
+// are, and a full canvas rectangle. A truecolor terminal with room wears the
+// nebula instead (nebula_test.go holds its rules); the "truecolor cards"
+// variant is the card renderer in 24-bit colour, as such a terminal draws it
+// wherever the nebula is off (too small, tmux without Tc).
 
 type lpVariant struct {
 	name    string
@@ -27,7 +30,7 @@ type lpVariant struct {
 
 func lpVariants() []lpVariant {
 	return []lpVariant{
-		{"truecolor", terminalui.Caps{IsTTY: true, UTF8: true, Palette: terminalui.RichPalette(colorprofile.TrueColor)}, colorprofile.TrueColor},
+		{"truecolor cards", terminalui.Caps{IsTTY: true, UTF8: true, Palette: terminalui.RichPalette(colorprofile.TrueColor)}, colorprofile.ANSI256},
 		{"256", terminalui.Caps{IsTTY: true, UTF8: true, Palette: terminalui.RichPalette(colorprofile.ANSI256)}, colorprofile.ANSI256},
 		{"16", terminalui.Caps{IsTTY: true, UTF8: true, Palette: terminalui.RichPalette(colorprofile.ANSI)}, colorprofile.ANSI},
 		{"no colour", terminalui.Caps{IsTTY: true, UTF8: true, NoColor: true}, colorprofile.NoTTY},
@@ -88,7 +91,7 @@ func lpScreens(v lpVariant, size [2]int) map[string]string {
 	return out
 }
 
-func TestLaunchpadHasNoDecorativeSkin(t *testing.T) {
+func TestCardRendererHasNoDecorativeSkin(t *testing.T) {
 	for _, v := range lpVariants() {
 		for _, size := range lpSizes {
 			for name, screen := range lpScreens(v, size) {
@@ -102,7 +105,7 @@ func TestLaunchpadHasNoDecorativeSkin(t *testing.T) {
 		}
 	}
 	p := newPicker(allEngines(), nil, lpVariants()[0].caps)
-	p.useProfile(colorprofile.TrueColor)
+	p.useProfile(lpVariants()[0].profile)
 	p.Update(tea.WindowSizeMsg{Width: 132, Height: 36})
 	if !strings.Contains(ansi.Strip(p.render()), "cxx / launchpad") {
 		t.Fatalf("the title is not sentence case:\n%s", ansi.Strip(p.render()))

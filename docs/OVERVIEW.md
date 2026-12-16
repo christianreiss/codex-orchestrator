@@ -319,13 +319,17 @@ The header Appearance menu applies light, dark, or system mode immediately and s
 
 ## Bare `cxx` launchpad
 
-The launchpad has one card presentation at every colour depth: dark engine
-cards on a cross, so each card sits where its arrow points, a sentence-case
-title, segmented effort controls and cached weekly bars. Warnings carry `!` and
-words, every text cell reads at 4.5:1 on its own background, and nothing moves
-while idle. Small terminals use a compact viewport in the same order.
-`CXX_REDUCED_MOTION=1` turns the short reveal off; ASCII/minimal and
-`NO_COLOR` output remain available.
+On a truecolor terminal of at least 76×23 the launchpad wears the nebula:
+each engine, or with one engine each model of the cross, is a soft cloud of
+light joined to a centre star under a starry sky, and opening a grid pans the
+camera there; idle, the sky breathes and twinkles. Everywhere else it has one
+card presentation: dark engine cards on a cross, so each card sits where its
+arrow points, a sentence-case title, segmented effort controls and cached
+weekly bars. Warnings carry `!` and words, every text cell reads at 4.5:1 on
+its own background, and the cards never move while idle. Small terminals use a
+compact viewport in the same order. `CXX_REDUCED_MOTION=1` stills the nebula
+and turns the cards' short reveal off; ASCII/minimal and `NO_COLOR` output
+remain available.
 
 The compass shows no cursor: each engine carries the arrow
 that opens it and only the `enter` target carries `↵`.

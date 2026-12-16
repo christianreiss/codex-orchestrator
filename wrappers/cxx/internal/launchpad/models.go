@@ -150,6 +150,9 @@ func (p *picker) selectSlot(slot int) {
 		p.picked = map[int]int{}
 	}
 	p.picked[c.model] = c.effort
+	if p.idles() {
+		p.bandFrom, p.band, p.charge = c.model, 0, 0
+	}
 	c.model = row
 	m := p.current().Models[row]
 	p.notice = m.Unavailable
@@ -174,6 +177,9 @@ func (p *picker) stepEffort(delta int) {
 	next := c.effort + delta
 	if next >= 0 && next < len(p.current().Models[c.model].Efforts) {
 		c.effort = next
+		if p.idles() {
+			p.charge = 0 // the nebula's strip charges up; the cards stay still
+		}
 	}
 }
 
@@ -289,7 +295,8 @@ func (p *picker) selectMark() string {
 
 // crossHeading is a model card's first row: the key that selects it and the
 // model; the selected card marks the model ▸ (> in ASCII) and carries ↵.
-func (p *picker) crossHeading(slot, width int) string {
+// key styles a key cap: cards raise it as a chip, the nebula lights it.
+func (p *picker) crossHeading(slot, width int, key func(k string, live bool) string) string {
 	e := p.current()
 	row := p.slots[slot]
 	name := modelName(e.Models[row].ID)
@@ -297,11 +304,22 @@ func (p *picker) crossHeading(slot, width int) string {
 	if selected {
 		name = p.bold(p.paint(p.accent(e.Name), p.selectMark()+name))
 	}
-	left := p.chip(p.slotKey(slot), true) + " " + name
+	left := key(p.slotKey(slot), true) + " " + name
 	if !selected {
 		return left
 	}
-	return joinSides(left, p.chip(p.enterKey(), true), width)
+	return joinSides(left, key(p.enterKey(), true), width)
+}
+
+// selectedSlot is the compass slot of the selected model on the cross; 0
+// when the cross does not hold it.
+func (p *picker) selectedSlot() int {
+	for slot, row := range p.slots {
+		if row >= 0 && row == p.cursors[p.focus].model {
+			return slot
+		}
+	}
+	return 0
 }
 
 // crossCard is one model card: heading, tier line and, when fleet defaults
@@ -310,7 +328,7 @@ func (p *picker) crossCard(slot, width int) []string {
 	e := p.current()
 	row := p.slots[slot]
 	inner := width - 4
-	content := []string{p.crossHeading(slot, inner), p.dim(p.tierLine(row))}
+	content := []string{p.crossHeading(slot, inner, p.chip), p.dim(p.tierLine(row))}
 	if p.defaults != nil {
 		content = append(content, p.crossStar(row))
 	}

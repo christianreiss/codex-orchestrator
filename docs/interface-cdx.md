@@ -1601,7 +1601,8 @@ Everywhere else (pipes, scripts, CI, no installed engine config) it prints usage
 on stderr and exits 2.
 
 - **Card presentation.** One card renderer serves every colour depth
-  (truecolor, 256 and 16 colours, `NO_COLOR`); there is no second skin. Unicode
+  (truecolor, 256 and 16 colours, `NO_COLOR`); a truecolor terminal with room
+  wears the nebula instead (next item). Unicode
   terminals at 76 columns by 23 rows or larger (24 rows with four engines) show
   dark engine cards and directional connecting paths under the sentence-case
   title `cxx / launchpad`. The compass is a cross, so every card sits where its
@@ -1629,12 +1630,50 @@ on stderr and exits 2.
   Cached weekly usage is also drawn as a bar where space permits; stale/reset
   semantics remain unchanged, and the Grok card says `usage not reported`.
   `NO_COLOR` keeps structural selection markers without colors; minimal/ASCII
-  output has no animation. The only motion is the reveal when a grid opens: at
-  most six frames (about 200 ms, 30 fps); nothing moves or redraws while idle.
-  Input, including launch and cancellation, is handled immediately.
-  `CXX_REDUCED_MOTION=1` disables the reveal without changing the layout. This
-  variable is local to the selector and is not part of the signed config or
-  launch arguments.
+  output has no animation. The cards' only motion is the reveal when a grid
+  opens: at most six frames (about 200 ms, 30 fps); the cards never move or
+  redraw while idle. Input, including launch and cancellation, is handled
+  immediately. `CXX_REDUCED_MOTION=1` disables the reveal without changing the
+  layout. This variable is local to the selector and is not part of the signed
+  config or launch arguments.
+- **Nebula presentation.** When the colour profile Bubble Tea detects is
+  truecolor (24-bit; inside tmux only with its RGB/`Tc` feature), the output is
+  Unicode with colour, and the terminal has at least 76 by 23 cells, the picker
+  draws no boxes (operator request 2026-12-04, removed 2026-12-14, restored
+  2026-12-16). Each engine is a soft cloud in its colour, painted in half-block
+  pixels over the dark canvas; light filaments run from a centre star to each
+  engine block; a sparse star field fills the sky under a title in the present
+  engines' colours. Codex sits left, Claude right, Grok below, Kimi Code above,
+  as on the cards. Engine blocks show the same key caps, `↵` target, choice,
+  weekly bar and fleet default as the cards, and with at most two engines the
+  faint model tree below. Opening an engine pans the camera in the arrow's
+  direction (12 frames, about 400 ms, eased): the compass slides out and fades,
+  the chosen block and its cloud travel to the head of the page, and the page
+  slides in from the arrow's side. Every engine page has one left-to-right
+  layout: the `MODEL` tree with a lit trunk and a glowing band under the chosen
+  model, a filament to the `EFFORT` cloud on the right, whose bars charge up
+  after each change and whose glow grows hotter and brighter with the level.
+  `esc` pans back; input during a pan acts at once, so `enter` launches
+  mid-flight and `esc` reverses the flight. **With one engine** (and in the
+  launch picker) the model cross takes the centre: the cross's models sit on
+  the compass slots by tier, each a cloud in the engine's colour joined to the
+  centre star; the selected model's cloud is brighter, its filament lit, and
+  its heading keeps `▸` and `↵`, so the selection never rests on colour alone.
+  The engine's facts and the effort strip stand under the cross, the strip
+  glowing warmer with the effort and charging up after `+` or `-`. `tab` pans
+  toward the selected model into the full grid and `esc` pans back. A terminal
+  too low for the cross's rows keeps its cards. Idle motion is time-based: the
+  mist drifts and breathes in half-second steps, stars twinkle, light pulses
+  run along the filaments, the effort glow flickers (at most 6 Hz), and after
+  30 seconds without a key the sky grows denser and the odd shooting star
+  crosses it; the next key ends this and still acts. Frames tick at 30 fps
+  while something moves and 12 fps otherwise; between idle frames about 2-3 %
+  of the cells change on average. Stars and streaks never draw over or beside
+  words. Title and footer stay in place throughout. 256- and 16-colour
+  terminals, `NO_COLOR`, minimal/ASCII output and smaller terminals keep the
+  cards or the compact viewport, which never tick while idle;
+  `CXX_REDUCED_MOTION=1` keeps the nebula as a still image and opens pages
+  without a pan.
 - **Engines.** An engine appears when its own signed config verifies and assigns
   it. They sit on a compass in fixed order: Codex left (`←`), Claude right (`→`),
   Grok below (`↓`), Kimi Code above (`↑`), filtered to the engines present, so two engines use left and
@@ -1784,7 +1823,8 @@ engine starts straight away.
   Both are removed before the engine sees its arguments. `--pick` on a launch
   that cannot show the picker says `--pick ignored: <reason>` on stderr and
   starts the engine.
-- **The picker.** It is the model cross of the persona's own engine, with the
+- **The picker.** It is the model cross of the persona's own engine, in the
+  nebula on a truecolor terminal with room (see *Nebula presentation*), with the
   same keys: the arrows select, `enter` starts the selected model, `tab` opens
   the full grid, `d` saves the fleet default. The selection starts on the
   last launchpad choice for that engine, otherwise the per-host override, the
