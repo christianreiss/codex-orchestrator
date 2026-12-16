@@ -338,7 +338,7 @@ describe('served document size budget', () => {
       expect(out.body).toContain('Before heavy work or large delegation call `quota_get`');
       expect(out.body).toContain('report unavailable and continue authorized work');
       // 2026-12-16 (card #7 M6): the server refuses agent_reboot until #reboot-safe was read.
-      expect(out.body).toContain('`agent_reboot`, `agent_conf_open` and a persistent `schedule_create` refuse until this session read their Skill via MCP.');
+      expect(out.body).toContain('`agent_reboot` (`#reboot-safe`), `agent_conf_open` (`#conference`) and a persistent `schedule_create` (`#wake-cron`) refuse until this session read that Skill via MCP.');
       const section = (heading: string): string => {
         const start = out.body.indexOf(`## ${heading}\n`);
         expect(start).toBeGreaterThanOrEqual(0);
@@ -478,9 +478,9 @@ describe('served document byte invariance', () => {
     // release and group:all sentences.
     // 2026-12-16: card #7 M6: agent_reboot, agent_conf_open and a persistent schedule_create are refused
     // by the server until their Skill was read; the conference tools are named as `agent_conf_*`.
-    expect(out.features_sha256).toBe('dd3092854603be0ee24d6c04307b305ef8757bcbaa207ce5fe09893d3dae689d');
-    expect(out.managed_sha256).toBe('448d80b6bf74d6e732737266537e018775f9b500faa7cad2f69db4436d045575');
-    expect(sha256(out.body)).toBe('e974e0070b0b0f7777d957307595f5939f7fd19794743ad545f9b10723104ee0');
+    expect(out.features_sha256).toBe('a00e1566f05ae0a4b6d1a37e7f4ca5ad3f8386111479fa7c9819d1dc2c8f795b');
+    expect(out.managed_sha256).toBe('a66873988e59385686bb5e277f91b691ae91c252a4146032ef34ce0fb0ecbdb7');
+    expect(sha256(out.body)).toBe('5a23b19f704d0fedbea542355b317bad4ae0b556d614d95ed8b136e2bf03a27e');
   });
 });
 

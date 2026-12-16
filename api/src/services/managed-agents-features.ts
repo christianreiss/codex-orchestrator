@@ -543,7 +543,7 @@ Use \`agent_portal_say\` for proactive messages and \`agent_receiver_reply\` for
 
 **Read the Skill first.** \`#wake-cron\` before \`schedule_*\`. \`#watchdog\` before \`watchdog_get\`,
 \`watchdog_enable\`, \`watchdog_disable\`, \`watchdog_finish\`. \`#conference\` before \`agent_conf_*\`.
-\`agent_reboot\`, \`agent_conf_open\` and a persistent \`schedule_create\` refuse until this session read their Skill via MCP.
+\`agent_reboot\` (\`#reboot-safe\`), \`agent_conf_open\` (\`#conference\`) and a persistent \`schedule_create\` (\`#wake-cron\`) refuse until this session read that Skill via MCP.
 
 **Groups.** \`agent_group_list\`, \`agent_group_create\`, \`agent_group_members\`, \`agent_group_delete\`;
 \`agent_subscribe\` to \`group:<slug>\` or \`agent:<uuid>\`, \`agent_subscriptions\`, \`agent_unsubscribe\`.
