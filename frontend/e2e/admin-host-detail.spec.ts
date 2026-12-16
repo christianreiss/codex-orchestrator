@@ -303,7 +303,9 @@ test('the verdict counts the Needs attention list, and a deep link opens the col
   await fixture(page);
   await page.goto('/admin/hosts/1#host-agents-extra');
   const items = await page.getByRole('list', { name: 'Needs attention on this host' }).getByRole('listitem').count();
-  await expect(page.getByTestId('verdict-lead')).toHaveText(items ? `${items} ${items === 1 ? 'thing needs' : 'things need'} attention` : 'Nothing needs attention');
+  // A calm lead is not drawn (2026-12-16).
+  if (items) await expect(page.getByTestId('verdict-lead')).toHaveText(`${items} ${items === 1 ? 'thing needs' : 'things need'} attention`);
+  else await expect(page.getByTestId('verdict-lead')).toHaveCount(0);
   // The link points inside Settings, so Settings opens by itself and the field is in view.
   await expect(page.getByTestId('host-settings')).toHaveAttribute('open', '');
   await expect(page.locator('#host-agents-extra')).toBeInViewport();
@@ -695,7 +697,7 @@ test('a temporary host says when it is removed, as plain information, and Keep h
   await expect(line.locator('svg')).toHaveCount(0);
   // The removal is the consequence, not a call to action: Needs attention and the verdict stay empty.
   await expect(page.getByTestId('host-attention-empty')).toBeVisible();
-  await expect(page.getByTestId('verdict-lead')).toHaveText('Nothing needs attention');
+  await expect(page.getByTestId('verdict-lead')).toHaveCount(0);
   await line.getByRole('button', { name: 'Keep host' }).click();
   await expect.poll(() => posts).toEqual([{ temporary: false }]);
   await expect(line).toHaveCount(0);

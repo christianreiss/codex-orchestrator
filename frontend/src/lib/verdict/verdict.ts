@@ -17,6 +17,12 @@ export interface VerdictPart {
   tone: VerdictTone;
   /** Route inside the console, without the base path. */
   href?: string;
+  /**
+   * The calm lead ("Nothing needs you"): every readable signal answered and none waits. The web
+   * console does not render it (operator decision 2026-12-16): the line starts with its first fact.
+   * The words stay for the other clients and the tests.
+   */
+  calm?: true;
 }
 
 export interface Verdict {
@@ -52,7 +58,7 @@ export function attentionLead(input: { waiting: number; danger: boolean; failed:
   if (input.pending) return { text: `Checking what ${what}…`, tone: "muted" };
   // Something this operator may not read could be waiting: never claim that nothing is.
   if (input.denied.length) return { text: `Nothing you can see ${what}`, tone: "muted" };
-  return { text: calm, tone: "ok" };
+  return { text: calm, tone: "ok", calm: true };
 }
 
 export function list(items: readonly string[]): string {
