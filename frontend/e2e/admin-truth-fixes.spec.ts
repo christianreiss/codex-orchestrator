@@ -79,7 +79,9 @@ test("Hosts: an offline host, an open window and a version-drifted host are not 
   await expect(chips.getByRole("button", { name: /^All hosts/ })).toContainText("4");
   await expect(chips.getByRole("button", { name: /^Needs attention/ })).toContainText("0");
   await expect(chips.getByRole("button", { name: /^Offline/ })).toContainText("1");
-  await expect(page.getByTestId("verdict-lead")).toHaveText("Nothing needs attention");
+  // Calm: the lead is not drawn (2026-12-16); the sentence opens with its first fact.
+  await expect(page.getByTestId("verdict-lead")).toHaveCount(0);
+  await expect(page.getByTestId("verdict")).not.toContainText("Nothing needs attention");
   for (const name of ["gone", "window", "drift"]) {
     await expect(row(`${name}.example.test`)).not.toContainText("Offline, last contact");
     await expect(row(`${name}.example.test`)).not.toContainText("Access is open");

@@ -2,10 +2,12 @@
   /**
    * Distribution policy of one engine's account pool: when the fleet moves work between accounts.
    * Saved explicitly (INT-3): the draft stays until the server confirms, and a background refresh
-   * never overwrites unsaved edits. At a glance the saved policy is one line of facts; the form
-   * opens on "Change policy" (or a link to #account-policy) and stays open while it has edits.
+   * never overwrites unsaved edits. At a glance the saved policy is one row of label/value pairs right
+   * under the engine's figures (2026-12-16); the form opens in a sheet on "Edit policy" (or a link to
+   * #account-policy), and closing it with edits asks before they are discarded.
    */
   import { page } from "$app/state";
+  import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { untrack } from "svelte";
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
@@ -17,13 +19,16 @@
   import { ChoiceCard } from "#lib/components/ui/choice-card/index.ts";
   import { Switch } from "#lib/components/ui/switch/index.ts";
   import { RangeSlider } from "#lib/components/ui/slider/index.ts";
-  import { Section, StateBlock, DraftGuard, SaveState } from "#lib/components/page/index.ts";
+  import { DraftGuard, SaveState } from "#lib/components/page/index.ts";
+  import * as Sheet from "#lib/components/ui/sheet/index.ts";
+  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
+  import { Skeleton } from "#lib/components/ui/skeleton/index.ts";
   import SegmentedControl from "#lib/components/page/SegmentedControl.svelte";
-  import { ceilingsFrom, policyFacts, policyIssues, usesCeilings, SPREAD_POINTS, STRATEGY_OPTIONS } from "./account-policy";
+  import { ceilingsFrom, policyFactPairs, policyFacts, policyIssues, usesCeilings, SPREAD_POINTS, STRATEGY_OPTIONS } from "./account-policy";
 
   const MODE_OPTIONS = [
     { value: "auto", label: "Automatic", explanation: "The server picks the account for new sessions and requests a switch when the strategy says so." },
-    { value: "manual", label: "Manual", explanation: "Nothing switches on its own. New sessions still start on the account with the most headroom; moving a running scope is an explicit action (below, or the account-switch skill)." },
+    { value: "manual", label: "Manual", explanation: "Nothing switches on its own. New sessions still start on the account with the most headroom; moving a running scope is an explicit action (Where sessions run, or the account-switch skill)." },
   ] as const;
 
   type Props = { engine: Engine; canManage: boolean };
@@ -116,48 +121,84 @@
   }
   const edit = (change: Partial<AccountPolicy>) => { if (draft) { draft = { ...draft, ...change }; saved = false; save.reset(); } };
   const prefix = $derived(`policy-${engine}`);
-  let editing = $state(false);
+  let open = $state(false);
+  let confirmDiscard = $state(false);
   // A link to the form (the pace panel's "Change the distribution policy") opens it.
-  $effect(() => { if (page.url.hash === "#account-policy") editing = true; });
-  const showForm = $derived(editing || dirty);
+  $effect(() => { if (page.url.hash === "#account-policy") open = true; });
+  /** Leave the sheet; the hash goes too, so the same link opens it again. */
+  function close(): void {
+    open = false;
+    if (page.url.hash === "#account-policy") void goto(`${page.url.pathname}${page.url.search}`, { replace: true, reset: false });
+  }
+  function requestOpen(next: boolean): void {
+    if (next) { open = true; return; }
+    if (dirty) { confirmDiscard = true; return; }
+    close();
+  }
+  function discard(): void {
+    const server = query.data;
+    if (server) { draft = { ...server }; baseline = JSON.stringify(draft); }
+    liveDraft = liveBaseline;
+    save.reset();
+    saved = false;
+    confirmDiscard = false;
+    close();
+  }
+  // Auto-drain starts only under the automatic mode, so a stored "on" under Manual does nothing.
+  const autoDrainWord = (policy: AccountPolicy): string | null =>
+    !always || policy.auto_drain === undefined ? null : policy.auto_drain ? (policy.mode === "manual" ? "On (inactive under Manual)" : "On") : "Off";
   const facts = $derived(query.data ? [
     ...policyFacts(query.data),
     ...(!always && liveBaseline !== null ? [liveBaseline ? "Live switching on" : "Live switching off"] : []),
-    // Auto-drain starts only under the automatic mode, so a stored "on" under Manual does nothing.
-    ...(always && query.data.auto_drain !== undefined ? [query.data.auto_drain ? (query.data.mode === "manual" ? "Auto-drain on (inactive under Manual)" : "Auto-drain on") : "Auto-drain off"] : []),
+    ...(autoDrainWord(query.data) ? [`Auto-drain ${autoDrainWord(query.data)!.replace(/^O/, "o")}`] : []),
+  ] : []);
+  const pairs = $derived(query.data ? [
+    ...policyFactPairs(query.data),
+    ...(!always && liveBaseline !== null ? [{ label: "Live switching", value: liveBaseline ? "On" : "Off", hint: undefined }] : []),
+    ...(autoDrainWord(query.data) ? [{ label: "Auto-drain", value: autoDrainWord(query.data)!, hint: "Drains an account to 100 % in the 24 h before its weekly reset." }] : []),
   ] : []);
   const label = $derived(ENGINE_META[engine].label);
 </script>
 
 <DraftGuard {dirty} preserveOnSamePath />
 
-<Section id="account-policy" title={`${label} distribution policy`} description="Decides which account new sessions use and when running sessions move to another one.">
-  {#if query.isError && !draft}
-    <StateBlock state="error" cause={query.error} message={`Could not load the ${label} policy: ${query.error.message}`} onRetry={() => query.refetch()} />
-  {:else if !draft}
-    <StateBlock state="loading" />
+<!-- At a glance the saved policy as label/value pairs; the form in a sheet. -->
+<div id="account-policy" class="flex scroll-mt-20 flex-wrap items-center gap-x-5 gap-y-2 text-body-sm" data-testid="policy-bar" aria-labelledby={`${prefix}-title`}>
+  <span id={`${prefix}-title`} class="font-medium">Distribution policy</span>
+  {#if query.isError && !query.data}
+    <span class="text-destructive" role="alert">Could not load the {label} policy: {query.error.message}</span>
+    <Button variant="outline" size="sm" onclick={() => query.refetch()}>Retry policy</Button>
+  {:else if !query.data}
+    <span class="flex gap-3" role="status" aria-label="Loading the distribution policy">
+      {#each [16, 24, 20, 14] as width, i (i)}<Skeleton class="h-4" style="width: {width / 4}rem" />{/each}
+    </span>
   {:else}
-    <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
-      <p class="text-body-sm" data-testid="policy-summary">
-        <span class="sr-only">Saved policy:{" "}</span>{#each facts as fact, i (fact)}{#if i > 0}<span class="text-muted-foreground">{" · "}</span>{/if}<span class={i === 0 ? "font-medium" : ""}>{fact}</span>{/each}
-      </p>
-      <Button
-        variant="outline"
-        size="sm"
-        aria-expanded={showForm}
-        aria-controls={`${prefix}-form`}
-        disabled={dirty}
-        title={dirty ? "Save or undo your changes first" : undefined}
-        onclick={() => (editing = !editing)}
-      >{showForm ? "Close" : canManage ? "Change policy" : "Show policy"}</Button>
-    </div>
-    {#if showForm}
-    <form id={`${prefix}-form`} class="grid max-w-3xl gap-5" onsubmit={submit}>
+    <p class="sr-only" data-testid="policy-summary">Saved policy: {facts.join(" · ")}</p>
+    <dl class="flex flex-wrap items-baseline gap-x-5 gap-y-1" aria-hidden="true">
+      {#each pairs as pair (pair.label)}
+        <div class="flex items-baseline gap-1.5" title={pair.hint}>
+          <dt class="text-muted-foreground">{pair.label}</dt>
+          <dd class="font-medium tabular-nums">{pair.value}</dd>
+        </div>
+      {/each}
+    </dl>
+    <Button variant="outline" size="sm" aria-haspopup="dialog" aria-expanded={open} onclick={() => requestOpen(true)}>{canManage ? "Edit policy" : "Show policy"}</Button>
+  {/if}
+</div>
+
+<Sheet.Root bind:open={() => open, requestOpen}>
+  <Sheet.Content side="right" class="w-full sm:max-w-xl">
+    <Sheet.Header>
+      <Sheet.Title>{label} distribution policy</Sheet.Title>
+      <Sheet.Description>Which account new sessions use and when running sessions move to another one.</Sheet.Description>
+    </Sheet.Header>
+    {#if draft}
+    <form id={`${prefix}-form`} class="mt-4 grid gap-5" onsubmit={submit}>
       <fieldset class="grid gap-4" disabled={!canManage || save.isPending}>
         <!-- Each choice is a card with its consequence on it: the difference between the options is the explanation. -->
         <div class="grid gap-2">
           <span id={`${prefix}-mode-label`} class="text-body-sm font-medium">Mode</span>
-          <div role="radiogroup" aria-labelledby={`${prefix}-mode-label`} class="grid gap-2 sm:grid-cols-2">
+          <div role="radiogroup" aria-labelledby={`${prefix}-mode-label`} class="grid gap-2">
             {#each MODE_OPTIONS as option (option.value)}
               <ChoiceCard title={option.label} description={option.explanation} checked={draft.mode === option.value} onSelect={() => edit({ mode: option.value })} />
             {/each}
@@ -167,7 +208,7 @@
         {#if draft.mode === "auto"}
           <div class="grid gap-2">
             <span id={`${prefix}-strategy-label`} class="text-body-sm font-medium">Strategy</span>
-            <div role="radiogroup" aria-labelledby={`${prefix}-strategy-label`} class="grid gap-2 md:grid-cols-3">
+            <div role="radiogroup" aria-labelledby={`${prefix}-strategy-label`} class="grid gap-2">
               {#each STRATEGY_OPTIONS as option (option.value)}
                 <ChoiceCard title={option.label} description={option.explanation} checked={draft.strategy === option.value} onSelect={() => edit({ strategy: option.value })} />
               {/each}
@@ -235,7 +276,7 @@
               <div class="grid gap-1">
                 <span id={`${prefix}-pause-label`} class="text-body-sm font-medium">Pause sessions for a switch</span>
                 <p id={`${prefix}-pause-hint`} class="text-body-sm text-muted-foreground">
-                  A switch needs a moment when no session of that user on that host is talking to the model. With several busy sessions that moment may not come for hours. When this is on, the server asks every session to wait at its next step, switches, and lets them continue. Sessions started before this was available cannot be paused, and their scope keeps waiting.
+                  A switch needs a moment when no session of that user on that host talks to the model, which can take hours. When on, the server asks the sessions to wait at their next step, switches, and lets them continue. Sessions started before this existed cannot be paused.
                 </p>
               </div>
               <Switch
@@ -288,7 +329,7 @@
             <div class="grid gap-1">
               <span id={`${prefix}-live-label`} class="text-body-sm font-medium">Live switching</span>
               <p id={`${prefix}-live-hint`} class="text-body-sm text-muted-foreground">
-                On by default, but not verified with two real accounts on this installation. When on, running {label} sessions whose wrapper can switch are moved to another account by the policy; a move that needs a backend restart happens only when the account cannot carry on or somebody asks for it. Off: the account changes at the next launch only. Sessions whose wrapper can switch (cxx 0.9.222 or newer: Codex with its receiver attached, Grok, Kimi) move; others change at their next launch.
+                When on, running {label} sessions whose wrapper can switch (cxx 0.9.222 or newer: Codex with its receiver attached, Grok, Kimi) move to another account by the policy; a move that needs a backend restart happens only when the account cannot carry on or somebody asks. Off, or an older wrapper: the account changes at the next launch. On by default, not yet verified with two real accounts here.
               </p>
             </div>
             <Switch
@@ -315,10 +356,21 @@
       {#if canManage}
         <div class="flex flex-wrap items-center gap-3">
           <Button type="submit" size="sm" disabled={save.isPending || !dirty || hasIssues}>Save policy</Button>
+          <Button type="button" variant="outline" size="sm" onclick={() => requestOpen(false)}>{dirty ? "Cancel" : "Close"}</Button>
           <SaveState pending={save.isPending} error={save.error} {dirty} {saved} />
         </div>
       {/if}
     </form>
     {/if}
-  {/if}
-</Section>
+  </Sheet.Content>
+</Sheet.Root>
+
+<ConfirmDialog
+  bind:open={confirmDiscard}
+  title="Discard policy changes?"
+  description={`Your changes to the ${label} distribution policy are not saved.`}
+  confirmLabel="Discard changes"
+  cancelLabel="Keep editing"
+  destructive
+  onConfirm={discard}
+/>

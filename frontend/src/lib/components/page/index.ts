@@ -1,6 +1,8 @@
 export { default as PageShell } from "./PageShell.svelte";
 export { default as Section } from "./Section.svelte";
 export { default as StatStrip, type Stat } from "./StatStrip.svelte";
+export { default as FigureRow } from "./FigureRow.svelte";
+export { default as Figure } from "./Figure.svelte";
 export { default as StateBlock } from "./StateBlock.svelte";
 export { default as Toolbar } from "./Toolbar.svelte";
 export { default as DataTable } from "./DataTable.svelte";

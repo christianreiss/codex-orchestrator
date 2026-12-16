@@ -95,7 +95,7 @@ test("pace chart: the operator's pool reads at a glance, by mouse, keyboard and 
     await expect(panel.getByTestId("pace-summary")).toHaveText("Lasts until 6 Dec 2026, 06:48 CET, 9 h before Private resets. At up to 2.3 points/h it lasts through; the pool now uses 2.5 points/h.");
     await expect(panel.getByTestId("pace-summary").locator("time")).toHaveAttribute("datetime", "2026-12-06T05:48:00.000Z");
     // Every account has a 5-hour reading here, so "Room now" counts them.
-    await expect(panel.getByTestId("pace-facts").locator("dd").nth(2)).toHaveText("3 of 3 accounts");
+    await expect(panel.getByTestId("pace-room").getByTestId("figure-value")).toHaveText("3 of 3 accounts");
     // Every line is named with its value now; the average leads.
     await expect(chart.getByTestId("pace-chart-legend").getByRole("listitem")).toHaveText([/^\s*Average\s*49 % now$/, /^\s*Private\s*0 % now$/, /^\s*Cod\s*95 % now$/, /^\s*Bay\s*53 % now$/]);
     // Reset marks name the account and the level reached (desktop: with what expires).
@@ -158,9 +158,7 @@ test("pace chart: the operator's pool reads at a glance, by mouse, keyboard and 
   await expect(table.getByRole("row").filter({ hasText: "Private" }).first()).toContainText("≥40 %");
   const { default: AxeBuilder } = await import("@axe-core/playwright");
   expect((await new AxeBuilder({ page }).include(`#pace-${engine}`).analyze()).violations).toEqual([]);
-  // The band moved into "Pace details".
-  await expect(page.locator(`#pace-${engine}`).getByTestId("pace-band")).toBeHidden();
-  await page.locator(`#pace-${engine}`).getByRole("button", { name: "Pace details" }).click();
+  // The band is a figure under the chart, always visible.
   await expect(page.locator(`#pace-${engine}`).getByTestId("pace-band")).toBeVisible();
   // Both ends of an empty stretch are dates: two relative times would read the same.
   await expect(page.locator(`#pace-${engine}`).getByTestId("pace-dry").getByRole("listitem").first()).toHaveText(/^Empty from \d{1,2} Dec 2026, \d\d:\d\d CET until \d{1,2} Dec 2026, \d\d:\d\d CET$/);
@@ -171,7 +169,7 @@ test("pace chart: the operator's pool reads at a glance, by mouse, keyboard and 
   for (const [width, scheme] of [[390, "light"], [390, "dark"]] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     await page.setViewportSize({ width, height: 3400 });
-    await expect(page.locator(`#pace-${engine}`).getByTestId("pace-details")).toBeVisible();
+    await expect(page.locator(`#pace-${engine}`).getByTestId("pace-facts")).toBeVisible();
     await page.locator(`#pace-${engine}`).scrollIntoViewIfNeeded();
     // Opened table and details never widen the page: the table scrolls in its own region.
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -208,7 +206,7 @@ for (const [kind, expectation] of [
       await expect(panel.getByTestId("pace-chart-legend")).toContainText(expectation.legend);
       await expect(panel.getByTestId("pace-summary")).toHaveText(expectation.summary);
       // No account here has a 5-hour reading: "Room now" is a dash, not the server's count.
-      await expect(panel.getByTestId("pace-facts").locator("dd").nth(2)).toHaveText("—");
+      await expect(panel.getByTestId("pace-room").getByTestId("figure-value")).toHaveText("—");
       // Grok and Kimi keep only the newest reading; the key says so.
       if (kind === "no_history") await expect(panel.getByTestId("pace-chart-key")).toContainText("Grok keeps only the newest reading");
       if (kind === "no_history_kimi") await expect(panel.getByTestId("pace-chart-key")).toContainText(/Kimi( Code)? keeps only the newest reading/);
@@ -294,21 +292,18 @@ test("pace chart: loading keeps the answer first, and a failed chart refresh is 
   await expect(panel.getByRole("slider")).toBeFocused();
 });
 
-test("the accounts table leads; the pace forecast is folded under its verdict and opens for a pace link", async ({ page }) => {
+test("the accounts table leads; the pace forecast is always drawn under its verdict", async ({ page }) => {
   const engine = await serve(page, "normal");
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(`/admin/accounts?engine=${engine}`);
   const panel = page.locator(`#pace-${engine}`);
-  // The answer stays visible: the verdict sentence and the three facts.
+  // The verdict sentence, the chart and the figures, with nothing to unfold.
   await expect(panel.getByTestId("pace-summary")).toBeVisible();
+  await expect(panel.getByTestId("pace-chart-plot")).toBeVisible();
   await expect(panel.getByTestId("pace-facts")).toBeVisible();
-  await expect(panel.getByTestId("pace-chart-plot")).toBeHidden();
+  await expect(panel.getByRole("button", { name: "Show pace forecast" })).toHaveCount(0);
   const table = await page.getByRole("table", { name: /accounts$/ }).boundingBox();
   expect(table!.y).toBeLessThan((await panel.boundingBox())!.y);
-  const toggle = panel.getByRole("button", { name: "Show pace forecast" });
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await toggle.click();
-  await expect(panel.getByTestId("pace-chart-plot")).toBeVisible();
   // The Overview links to the engine's pace: it lands open.
   await page.goto("/admin/dashboard");
   await page.goto(`/admin/accounts?engine=${engine}#pace-${engine}`);
