@@ -160,7 +160,7 @@
   {@const chart = pool ? chartOf(entry.engine) : null}
   <div class="flex flex-col gap-x-8 gap-y-3 lg:flex-row lg:items-start" data-testid="engine-quota" data-engine={entry.engine}>
     <div class="flex min-w-0 flex-col gap-1 lg:w-44 lg:shrink-0">
-      <a href={resolve(`accounts?engine=${entry.engine}`)} class="inline-flex items-center gap-2 text-body font-medium hover:underline">
+      <a href={resolve(`accounts?engine=${entry.engine}`)} class="inline-flex items-center gap-2 text-body font-medium hover:underline pointer-coarse:min-h-11">
         <span class={cn("h-2 w-2 shrink-0 rounded-full", meta.color)} aria-hidden="true"></span>{meta.label}
       </a>
       <p class="text-body-sm text-muted-foreground" data-testid="engine-accounts">
@@ -170,14 +170,14 @@
         {#if pool}
           {@const logins = engineLogins(pool)}
           {#if logins.problem && logins.href}
-            <a href={resolve(logins.href)} class="rounded-md focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring" data-testid="engine-logins-link"><Badge variant={logins.tone === "danger" ? "danger" : "warning"} class="whitespace-nowrap hover:underline">{logins.text}</Badge></a>
+            <a href={resolve(logins.href)} class="rounded-md focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center" data-testid="engine-logins-link"><Badge variant={logins.tone === "danger" ? "danger" : "warning"} class="whitespace-nowrap hover:underline">{logins.text}</Badge></a>
           {:else if logins.problem}
             <Badge variant={logins.tone === "danger" ? "danger" : "warning"} class="whitespace-nowrap">{logins.text}</Badge>
           {:else}
             <span class="text-muted-foreground">Sign-in {logins.text}</span>
           {/if}
         {:else}
-          <a href={resolve(`accounts?engine=${entry.engine}`)} class="text-primary underline-offset-2 hover:underline">Add an account<span class="sr-only"> for {meta.label}</span></a>
+          <a href={resolve(`accounts?engine=${entry.engine}`)} class="text-primary underline-offset-2 hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center">Add an account<span class="sr-only">&nbsp;for {meta.label}</span></a>
         {/if}
       </div>
     </div>
@@ -216,7 +216,7 @@
         <Figure label="Pace" testId="engine-pace">
           {#if p}
             {@const verdict = VERDICTS[p.verdict] ?? VERDICTS.unknown}
-            <a href={resolve(`accounts?engine=${entry.engine}#pace-${entry.engine}`)} class={cn("underline-offset-2 hover:underline", VERDICT_TONE[p.verdict] ?? VERDICT_TONE.unknown)}>{verdict.label}<span class="sr-only">, quota pace details for {meta.label} in Accounts</span></a>
+            <a href={resolve(`accounts?engine=${entry.engine}#pace-${entry.engine}`)} class={cn("underline-offset-2 hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center", VERDICT_TONE[p.verdict] ?? VERDICT_TONE.unknown)}>{verdict.label}<span class="sr-only">, quota pace details for {meta.label} in Accounts</span></a>
           {:else if pace.isPending}
             <Skeleton class="h-5 w-20" />
           {:else}

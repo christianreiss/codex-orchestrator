@@ -91,7 +91,7 @@
     {:else if figState === "denied"}
       <span class="text-body font-medium" data-testid="state-word">No access</span>
     {:else}
-      <a href={noEngines ? resolve("engines") : resolve("accounts")} class={cn("rounded text-body font-medium underline-offset-2 outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-ring", tone)} data-testid="state-word">{WORD[health]}</a>
+      <a href={noEngines ? resolve("engines") : resolve("accounts")} class={cn("rounded text-body font-medium underline-offset-2 outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center", tone)} data-testid="state-word">{WORD[health]}</a>
     {/if}
     {#snippet action()}
       {#if runner && !noEngines}
