@@ -1,6 +1,9 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import { MediaQuery } from "svelte/reactivity";
+  import ArrowUpIcon from "@lucide/svelte/icons/arrow-up";
   import { Button } from "#lib/components/ui/button/index.ts";
+  import { isSendKey } from "#lib/utils/send-key.ts";
 
   /**
    * The direct-chat composer. It never decides who may send: the conversation
@@ -50,15 +53,19 @@
     void onsend(value);
   }
 
+  const coarse = new MediaQuery("(pointer: coarse)");
+  /** The plain "Send" is the arrow; any other wording ("Continue", "Sending…") is shown. */
+  const arrow = $derived(!sending && sendLabel === "Send");
+
   function onKeydown(event: KeyboardEvent) {
-    if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.isComposing) {
+    if (isSendKey(event, coarse.current)) {
       event.preventDefault();
       submit();
     }
   }
 </script>
 
-<footer class="portal-composer border-t border-border bg-card px-3 pb-[calc(0.5rem+env(safe-area-inset-bottom))] pt-2 sm:px-4">
+<footer class="portal-composer chat-composer bg-card px-3 pb-[calc(0.5rem+env(safe-area-inset-bottom))] pt-1 sm:px-4">
   {#if readOnly}
     <p class="py-1.5 text-center text-caption text-muted-foreground">{blockedReason}</p>
   {:else}
@@ -71,7 +78,7 @@
       <p id="portal-composer-reason" class="pb-1.5 text-center text-caption text-muted-foreground">{blockedReason}</p>
     {/if}
     <form
-      class="portal-composer-form mx-auto grid max-w-[75ch] grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-2"
+      class="portal-composer-form chat-field mx-auto grid max-w-[75ch] grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-1"
       onsubmit={(event) => { event.preventDefault(); submit(); }}
     >
       {@render attachments()}
@@ -84,19 +91,16 @@
         rows="1"
         maxlength="32768"
         {placeholder}
-        aria-keyshortcuts="Control+Enter Meta+Enter"
+        aria-keyshortcuts="Enter Control+Enter Meta+Enter"
         aria-describedby={blockedReason ? "portal-composer-reason portal-composer-hint" : "portal-composer-hint"}
         onkeydown={onKeydown}
-        class="max-h-40 [field-sizing:content] min-h-9 w-full resize-none rounded border border-input
-               bg-background py-1.5 px-3 text-body-sm leading-6 transition
-               ring-offset-background placeholder:text-muted-foreground outline-hidden focus-visible:border-ring focus-visible:ring-2
-               focus-visible:ring-ring focus-visible:ring-offset-2"
+        class="chat-input max-h-40 [field-sizing:content] min-h-9 w-full resize-none bg-transparent px-2 py-1.5 pointer-coarse:py-2.5 text-body-sm leading-6 placeholder:text-muted-foreground outline-hidden"
       ></textarea>
-      <Button type="submit" size="sm" disabled={sending || (!draft.trim() && !hasAttachments) || Boolean(blockedReason)}>{sending ? "Sending…" : sendLabel}</Button>
+      <Button type="submit" size={arrow ? "icon" : "sm"} class="rounded-full" aria-label={arrow ? sendLabel : undefined} title={arrow ? sendLabel : undefined} disabled={sending || (!draft.trim() && !hasAttachments) || Boolean(blockedReason)}>{#if arrow}<ArrowUpIcon class="h-4 w-4" />{:else}{sending ? "Sending…" : sendLabel}{/if}</Button>
     </form>
     <p id="portal-composer-hint" class="mx-auto mt-1 max-w-[75ch] text-caption text-muted-foreground">
       <!-- No send shortcut while a reason blocks sending. -->
-      {#if blockedReason}{hint}{:else}{#if hint}{hint} · {/if}Ctrl/⌘+Enter sends · Enter adds a line{/if}
+      {#if blockedReason || coarse.current}{hint}{:else}{#if hint}{hint} · {/if}Enter sends · Shift+Enter adds a line{/if}
     </p>
   {/if}
 </footer>

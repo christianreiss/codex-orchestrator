@@ -31,12 +31,14 @@
      * the parts), or "hidden" (the list's own section headings say the same, with the same counts).
      */
     phoneVerdict?: "full" | "lead" | "hidden";
+    /** A workspace that needs the height: from md, title, verdict and actions share one slim row. */
+    dense?: boolean;
     /** The title is an identifier (FQDN, slug): set it in the monospace face. */
     monoTitle?: boolean;
     children?: Snippet;
     class?: string;
   };
-  let { title, description, verdict = null, width = "default", toggle, actions, subheader, inlineActions = false, phoneVerdict = "full", monoTitle = false, children, class: className }: Props = $props();
+  let { title, description, verdict = null, width = "default", toggle, actions, subheader, inlineActions = false, phoneVerdict = "full", dense = false, monoTitle = false, children, class: className }: Props = $props();
 
   const maxWidth = { narrow: "max-w-3xl", default: "max-w-6xl", wide: "max-w-none" } as const;
 </script>
@@ -44,11 +46,11 @@
 <svelte:head><title>{title} · Codex Orchestrator</title></svelte:head>
 
 <div class={cn("flex min-w-0 w-full flex-col gap-4", maxWidth[width], className)}>
-  <header class={cn("flex justify-between gap-3", inlineActions ? "flex-row flex-wrap items-start max-md:gap-y-1" : "flex-col items-stretch md:flex-row md:items-start")}>
-    <div class={cn("min-w-0 flex-1", inlineActions && "max-md:contents")}>
+  <header class={cn("flex justify-between gap-3", inlineActions ? "flex-row flex-wrap items-start max-md:gap-y-1" : "flex-col items-stretch md:flex-row md:items-start", dense && "md:items-center")}>
+    <div class={cn("min-w-0 flex-1", inlineActions && "max-md:contents", dense && "md:flex md:flex-wrap md:items-baseline md:gap-x-4")}>
       <!-- A hostname title is drawn in label pieces (HostName); its accessible name stays the name itself. -->
       <h1 aria-label={monoTitle ? title : undefined} class={cn("text-h1 [overflow-wrap:anywhere]", monoTitle && "font-mono", inlineActions && "max-md:min-h-11 max-md:flex-1 max-md:content-center")}>{#if monoTitle}<HostName name={title} />{:else}{title}{/if}</h1>
-      {#if verdict}<VerdictLine {verdict} compact={phoneVerdict === "lead"} class={cn("mt-1 max-w-3xl", inlineActions && "max-md:order-last max-md:mt-0 max-md:w-full", phoneVerdict === "hidden" && "max-sm:hidden")} />
+      {#if verdict}<VerdictLine {verdict} compact={phoneVerdict === "lead"} class={cn("mt-1 max-w-3xl", inlineActions && "max-md:order-last max-md:mt-0 max-md:w-full", phoneVerdict === "hidden" && "max-sm:hidden", dense && "md:mt-0")} />
       {:else if description}<p class={cn("mt-0.5 max-w-2xl text-body-sm text-muted-foreground", inlineActions && "max-md:order-last max-md:mt-0 max-md:w-full")}>{description}</p>{/if}
     </div>
     <div class="flex min-w-0 flex-wrap items-center gap-2 md:max-w-[60%] md:justify-end">
