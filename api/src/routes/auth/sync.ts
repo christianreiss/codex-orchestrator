@@ -144,6 +144,11 @@ export function registerSyncRoutes(core: AuthRoutesCore): void {
     const configDigest = typeof payload.config === 'string' ? (payload.config as string) : null;
     out.agents = await agentsService.retrieve(agentsDigest, enforced, engine);
     out.memory_routing = (out.agents as Record<string, unknown>).memory_routing;
+    // The native-child document (card #8) only for a wrapper that asks for it: it sends its
+    // local digest, or an empty string, as `agents_child`. Older wrappers never see the field.
+    if (typeof payload.agents_child === 'string') {
+      out.agents_child = await agentsService.retrieveChild(payload.agents_child || null, enforced, engine);
+    }
     const configHost = hostWithCallerWrapper(enforced, engine, req.headers['x-wrapper-version']);
     out.config = await agentsService.retrieveConfig(configDigest, configHost, engine, {
       home: typeof payload.home === 'string' ? payload.home : null,

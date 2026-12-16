@@ -99,6 +99,18 @@
             "type": "string"
           }
         },
+        "agents_child": {
+          "description": "Native-child document (card #8), only when the request sends agents_child (its local digest or an empty string). missing: the host is served no main document; not_applicable: the main document has no work lanes, so children keep the main file.",
+          "type": "object",
+          "required": ["status"],
+          "properties": {
+            "status": { "enum": ["missing", "not_applicable", "unchanged", "updated"] },
+            "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+            "size_bytes": { "type": "integer", "minimum": 0 },
+            "content": { "type": "string" }
+          },
+          "additionalProperties": false
+        },
         "agents": {
           "type": "object",
           "required": [
