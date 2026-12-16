@@ -58,3 +58,30 @@ describe('POST /admin/agent-sessions/:id/notices/resolve', () => {
     expect(resolve).not.toHaveBeenCalled();
   });
 });
+
+describe('POST /admin/agent-sessions/:id/attention/dismiss', () => {
+  const url = `/admin/agent-sessions/${SESSION}/attention/dismiss`;
+  function stubPortal() {
+    vi.spyOn(AgentPortalService.prototype, 'isEnabled').mockResolvedValue(true);
+    vi.spyOn(AgentPortalService.prototype, 'listEvents').mockResolvedValue({} as never);
+    vi.spyOn(CompanionRemote.prototype, 'find').mockResolvedValue(null as never);
+    return vi.spyOn(AgentPortalService.prototype, 'dismissApproval').mockResolvedValue({ dismissed: true } as never);
+  }
+
+  it('dismisses as the console operator', async () => {
+    const dismiss = stubPortal();
+    const res = await (await appFor('admin')).inject({ method: 'POST', url, payload: { event_cursor: 12 } });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ dismissed: true });
+    expect(dismiss).toHaveBeenCalledWith(expect.objectContaining({ kind: 'admin' }), SESSION, 12);
+  });
+
+  it('refuses an account without agent_portal.manage and a malformed body', async () => {
+    const dismiss = stubPortal();
+    const viewer = await (await appFor('viewer')).inject({ method: 'POST', url, payload: { event_cursor: 12 } });
+    expect(viewer.statusCode).toBe(403);
+    const bad = await (await appFor('admin')).inject({ method: 'POST', url, payload: { event_cursor: 'x' } });
+    expect(bad.statusCode).toBeGreaterThanOrEqual(400);
+    expect(dismiss).not.toHaveBeenCalled();
+  });
+});

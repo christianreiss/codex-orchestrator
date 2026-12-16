@@ -434,6 +434,11 @@ export class AgentPortalService {
     const owner = this.owned(); return await owner.resolve(actor,sessionId,noticeId,clientEventId);
   }
 
+  /** The operator's "Dismiss" on a terminal-approval alert; approves and denies nothing. */
+  async dismissApproval(actor: PortalActor, sessionId: string, eventCursor: number) {
+    const owner = this.owned(); return await owner.dismissApproval(actor, sessionId, eventCursor);
+  }
+
   /** The operator's "Got it" on an important message; idempotent across devices. */
   async acknowledgeImportant(actor: PortalActor, sessionId: string, eventCursor: number) {
     const owner = this.owned(); return await owner.acknowledgeImportant(actor, sessionId, eventCursor);

@@ -64,7 +64,7 @@ export async function registerAgentChatRoutes(app: FastifyInstance, ctx: RouteCo
       actor: { kind: 'admin', user: { id: user.id, displayName: user.name } } as PortalActor,
     };
   }
-  type Op = 'create' | 'put' | 'seal' | 'info' | 'download' | 'delete' | 'resolve' | 'acknowledge' | 'get';
+  type Op = 'create' | 'put' | 'seal' | 'info' | 'download' | 'delete' | 'resolve' | 'acknowledge' | 'dismiss' | 'get';
   const handler = (op: Op) => async (req: FastifyRequest, reply: import('fastify').FastifyReply) => {
     const auth = await identity(req, !['info', 'download', 'get'].includes(op));
     const p = params.parse(req.params);
@@ -75,6 +75,10 @@ export async function registerAgentChatRoutes(app: FastifyInstance, ctx: RouteCo
         .strict()
         .parse(req.body);
       return portal.resolveNotice(auth.actor!, auth.sessionId, body.notice_id, body.client_event_id);
+    }
+    if (op === 'dismiss') {
+      const body = z.object({ event_cursor: z.number().int().positive().max(Number.MAX_SAFE_INTEGER) }).strict().parse(req.body);
+      return portal.dismissApproval(auth.actor!, auth.sessionId, body.event_cursor);
     }
     if (op === 'acknowledge') {
       const body = z.object({ event_cursor: z.number().int().positive().max(Number.MAX_SAFE_INTEGER) }).strict().parse(req.body);
@@ -218,6 +222,9 @@ export async function registerAgentChatRoutes(app: FastifyInstance, ctx: RouteCo
   app.post('/admin/agent-sessions/:id/important/acknowledge', { preHandler: app.requireAdmin }, handler('acknowledge'));
   // The console's "Mark resolved" on a notice in the conversation (agent_portal.manage).
   app.post('/admin/agent-sessions/:id/notices/resolve', { preHandler: app.requireAdmin }, handler('resolve'));
+  // "Dismiss" on a terminal-approval alert that no longer applies (agent_portal.manage).
+  app.post('/companion/v1/agents/:id/attention/dismiss', handler('dismiss'));
+  app.post('/admin/agent-sessions/:id/attention/dismiss', { preHandler: app.requireAdmin }, handler('dismiss'));
   app.post('/host/agent-sessions/:id/attachments', handler('create'));
   app.post('/host/agent-sessions/:id/attachments/:attachmentId/chunks', handler('put'));
   app.post('/host/agent-sessions/:id/attachments/:attachmentId/seal', handler('seal'));

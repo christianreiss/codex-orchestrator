@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import Timestamp from "#lib/components/page/Timestamp.svelte";
   import AttachmentList from "#lib/components/portal/AttachmentList.svelte";
   import { Button } from "#lib/components/ui/button/index.ts";
   import type { AgentSessionRow } from "#lib/api/agentSessions.ts";
@@ -27,10 +28,12 @@
     onchoice: (value: string) => void;
     /** Focus the composer for a typed answer (or a reply to an attention notice). */
     ontype: () => void;
+    /** "Dismiss" of a terminal-approval notice; absent without manage rights. */
+    ondismiss?: (cursor: number) => Promise<void>;
     /** "Approve plan" of an open plan-mode daemon session; the bar shows it also without a question. */
     plan?: Snippet;
   };
-  let { agent, canAnswer, canType = false, answerReason, canAct, busy = false, onchoice, ontype, plan }: Props = $props();
+  let { agent, canAnswer, canType = false, answerReason, canAct, busy = false, onchoice, ontype, ondismiss, plan }: Props = $props();
 
   const prompt = $derived(agent.pending_prompt);
   const needs = $derived((agent as { needs_operator?: { kind?: string } | null }).needs_operator ?? null);
@@ -41,6 +44,26 @@
    * the host. A reply cannot do that, so the bar says where to act instead.
    */
   const approvalWait = $derived(attention?.wait_reason === "approval");
+  const dismissCursor = $derived(approvalWait && canAct && ondismiss ? attention?.cursor : undefined);
+  let dismissing = $state(false);
+  let dismissError = $state("");
+  // A newer notice, or another conversation, starts clean.
+  $effect(() => {
+    dismissCursor;
+    dismissing = false;
+    dismissError = "";
+  });
+  async function dismiss(cursor: number) {
+    dismissing = true;
+    dismissError = "";
+    try {
+      await ondismiss?.(cursor);
+    } catch (error) {
+      dismissError = `Could not dismiss: ${error instanceof Error ? error.message : "the request failed"}`;
+    } finally {
+      dismissing = false;
+    }
+  }
   /** A question the server reports but whose text this account may not read. */
   const hiddenQuestion = $derived(!prompt && needs?.kind === "question");
   const choices = $derived(prompt?.choices?.length ? prompt.choices : (prompt?.options ?? []).map((value) => ({ label: value, value })));
@@ -70,6 +93,12 @@
         {#if attentionText}<p class="mt-1 whitespace-pre-wrap break-words text-body-sm text-foreground">{attentionText}</p>{/if}
         {#if approvalWait}
           <p class="mt-1 text-body-sm text-foreground">Approve or deny in the terminal on {agent.host}.</p>
+          {#if attention?.since}<p class="mt-1 text-caption">Raised <Timestamp value={attention.since} live />.</p>{/if}
+          {#if dismissCursor !== undefined}
+            <p class="mt-1 text-caption">Nothing waiting there? Dismiss. If this notice was stuck, update cxx and restart the session, or new approvals stay unreported.</p>
+            <Button variant="outline" size="sm" class="mt-2 pointer-coarse:min-h-11" disabled={dismissing} onclick={() => dismiss(dismissCursor)}>{dismissing ? "Dismissing…" : "Dismiss"}</Button>
+            {#if dismissError}<p class="mt-2 text-caption font-semibold">{dismissError}</p>{/if}
+          {/if}
         {:else if canAct && !prompt}<Button variant="outline" size="sm" class="mt-2 pointer-coarse:min-h-11" onclick={ontype}>Reply</Button>{/if}
       {/if}
       {#if prompt}
