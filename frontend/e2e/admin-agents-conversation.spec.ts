@@ -467,3 +467,19 @@ test("the conversation list folds to icons, keeps the choice after a reload and 
   await list.getByRole("button", { name: "Expand conversation list" }).click();
   await expect.poll(width).toBeGreaterThan(300);
 });
+
+test("the chat runs to the bottom edge only where a composer makes room for the launcher", async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 900 });
+  await fixtures(page);
+  const bottom = () => page.locator("main.app-main").evaluate((main) => parseFloat(getComputedStyle(main).paddingBottom));
+  // The launcher itself is stood in: the rule keys on its class.
+  const launcher = () => page.evaluate(() => { const stub = document.createElement("div"); stub.className = "chatty-launcher"; document.body.append(stub); });
+  await page.goto("/admin/agents");
+  await expect(page.getByRole("region", { name: "Conversation list" })).toBeVisible({ timeout: 15_000 });
+  await launcher();
+  expect(await bottom()).toBeGreaterThan(80);
+  await open(page);
+  await launcher();
+  await expect(page.locator("#portal-composer")).toBeVisible();
+  expect(await bottom()).toBe(12);
+});
