@@ -391,7 +391,7 @@ test("desktop shell exposes direct task navigation and the command palette", asy
   }
   await expect(primary.getByRole("button")).toHaveCount(0);
   const hubPages: Array<[string, string, string[]]> = [
-    ["Coordination", "/admin/agent-messaging", ["Messaging", "Wake-ups", "Git merges", "Shared files", "Workflows"]],
+    ["Coordination", "/admin/agent-messaging", ["Messaging", "Wake-ups", "Git merges", "Shared files", "Workflows", "Plans"]],
     ["Activity", "/admin/activity", ["Activity", "Feedback"]],
     ["Providers", "/admin/accounts", ["Accounts", "Engines", "Usage limits"]],
     ["Access & Settings", "/admin/people", ["People", "API keys", "Connectors", "External clients", "Secrets", "Settings"]],
@@ -2855,6 +2855,8 @@ test("Access configuration saves routing and backend defaults and supports keybo
   await page.getByRole("switch", { name: "API traffic: On" }).click();
   await page.getByRole("dialog", { name: "Turn off all API traffic?" }).getByRole("button", { name: "Turn off API traffic" }).click();
   await expect.poll(() => writes).toContainEqual({ path: "/admin/api/state", body: { disabled: true } });
+  // The closing dialog hands focus back to its trigger; let it finish before moving focus.
+  await expect(page.getByRole("dialog", { name: "Turn off all API traffic?" })).toHaveCount(0);
   // Arrow keys move between the tabs and select them.
   await page.getByRole("tab", { name: "Routing", exact: true }).focus();
   await page.keyboard.press("ArrowLeft");
