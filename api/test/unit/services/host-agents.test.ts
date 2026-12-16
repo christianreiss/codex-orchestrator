@@ -1111,3 +1111,41 @@ describe('HostAgentsService per-host instructions', () => {
     expect(draft['host_instructions_sha256']).toBe(sha(EXTRA));
   });
 });
+
+describe('HostAgentsService.retrieveChild (native-child document, card #8)', () => {
+  const messagingOn = { name: 'agent_messaging_enabled', version: '1' };
+  const EXTRA = 'Run heavy builds through the load guard.';
+
+  it.each([ENGINE_CODEX, ENGINE_CLAUDE, ENGINE_GROK, ENGINE_KIMI])('%s: serves the short document with the host text and the digest protocol', async (engine) => {
+    const db = makeDb([
+      [agentsDocuments, [agentsRow(4, `Fleet ${engine} rules\n`, engine)]],
+      [versions, [messagingOn]],
+    ]);
+    const service = makeService(db);
+    const host = makeHost({ engines: engine, status: 'active', agentsExtra: EXTRA });
+    const main = await service.retrieve(null, host, engine);
+    const out = await service.retrieveChild(null, host, engine);
+
+    const served = String(out['content']);
+    expect(out['status']).toBe('updated');
+    expect(out['sha256']).toBe(sha(served));
+    expect(out['size_bytes']).toBe(Buffer.byteLength(served, 'utf8'));
+    expect(served).toContain('## Native subagent');
+    expect(served).toContain('It reads `agent_self` and follows its brief.');
+    expect(served).toContain('## Instruction Precedence and Safety Floor');
+    expect(served.trimEnd().endsWith(EXTRA)).toBe(true);
+    expect(served).not.toContain('## Agent Messaging');
+    expect(served).not.toContain(`Fleet ${engine} rules`);
+    expect(Buffer.byteLength(served, 'utf8')).toBeLessThan(Number(main['size_bytes']));
+
+    const unchanged = await service.retrieveChild(String(out['sha256']), host, engine);
+    expect(unchanged['status']).toBe('unchanged');
+    expect(unchanged).not.toHaveProperty('content');
+  });
+
+  it('is missing without a served document and not applicable without work lanes', async () => {
+    const host = makeHost({ status: 'active' });
+    expect(await makeService(makeDb([[agentsDocuments, []], [versions, [messagingOn]]])).retrieveChild(null, host)).toEqual({ status: 'missing' });
+    expect(await makeService(makeDb([[agentsDocuments, [agentsRow(4, 'Canonical AGENTS body\n')]]])).retrieveChild(null, host)).toEqual({ status: 'not_applicable' });
+  });
+});

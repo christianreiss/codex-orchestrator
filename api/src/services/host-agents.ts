@@ -4,6 +4,7 @@ import { speechInputPolicy } from './speech-input.js';
 import { mutateOwnerState, ownerRuntimeFor } from '../control-plane/state/runtime.js';
 import { servedAgentDocument } from '../control-plane/state/agent-documents.js';
 import { appendHostAgentsExtra } from './host-agents-extra.js';
+import { renderChildGuidance } from './guidance/child.js';
 /**
  * Host-facing agents + client config retrieval.
  */
@@ -226,6 +227,29 @@ export class HostAgentsService {
     const out: Record<string, unknown> = { ...metadata, status };
     if (status !== 'unchanged') out['content'] = served;
     return out;
+  }
+
+  /**
+   * The native-child document (card #8): the short policy a native subagent needs, plus this
+   * host's own instructions, which no lane lowers. Same digest protocol as `retrieve`.
+   * `missing` where the host is served no main document, and `not_applicable` where the main
+   * document renders no work lanes; the wrapper then leaves children on the main file.
+   */
+  async retrieveChild(providedSha: string | null, host: Host, engine: Engine = ENGINE_CODEX): Promise<Record<string, unknown>> {
+    const row = await this.resolveServedDocument(host, engine, false);
+    if (!row) return { status: 'missing' };
+    const featureContext = await this.resolveManagedFeatureContext(host, engine);
+    const fleet = renderChildGuidance(featureContext, await this.resolvePosture(host));
+    if (fleet === null) return { status: 'not_applicable' };
+    const served = appendHostAgentsExtra(fleet, host).body;
+    const sha256 = sha256Hex(served);
+    const status = providedSha && providedSha === sha256 ? 'unchanged' : 'updated';
+    return {
+      status,
+      sha256,
+      size_bytes: Buffer.byteLength(served, 'utf8'),
+      ...(status === 'unchanged' ? {} : { content: served }),
+    };
   }
 
   private async renderForHost(
