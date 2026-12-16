@@ -7,6 +7,8 @@ import { callerError, type CallTrace, type Capability, type McpToolsRegistry } f
 import type { McpResourcesService } from './mcp-resources.js';
 import { ENGINE_CODEX, type Engine } from '../util/engine.js';
 import { trafficCensus, type TrafficCensus } from '../observability/traffic-census.js';
+import { currentNativePrincipal } from '../control-plane/state/native-principal.js';
+import { skillReadGate, type SkillReadGate } from './skill-read-gate.js';
 
 /**
  * Served in every `initialize` response, so it is the one policy channel with
@@ -56,6 +58,8 @@ export class McpServer {
     private readonly resources: McpResourcesService,
     /** Counts tool calls, Skill reads and typed errors (fleet guidance proposal, M0). */
     private readonly census: TrafficCensus = trafficCensus,
+    /** Session receipts for Skills whose tools refuse until read (card #7, M6). */
+    private readonly skillReads: SkillReadGate = skillReadGate,
   ) {}
 
   async handlePayload(rawBody: unknown, ctx: DispatchContext): Promise<JsonRpcResponse | JsonRpcResponse[] | null> {
@@ -105,6 +109,7 @@ export class McpServer {
         : {};
     const capability: Capability = ctx.capability ?? 'host';
     let response: JsonRpcResponse | null = null;
+    this.skillReads.markSeen(currentNativePrincipal()?.sessionId);
 
     try {
       assertOwnerRequestAuthority();
@@ -156,6 +161,9 @@ export class McpServer {
             const slug = tool === 'skill_retrieve' ? validSlug(stringArg(args, 'slug'))
               : tool === 'resource_read' ? skillSlugFromUri(stringArg(args, 'uri')) : null;
             if (slug) this.census.skillRead(slug, ctx.engine ?? null);
+            const manifest = tool === 'skill_retrieve' ? slug
+              : tool === 'resource_read' ? skillManifestSlugFromUri(stringArg(args, 'uri')) : null;
+            if (manifest) this.skillReads.recordRead(currentNativePrincipal()?.sessionId, manifest);
           }
           response = okResponse(id, result);
           break;
@@ -180,6 +188,8 @@ export class McpServer {
           response = okResponse(id, await this.resources.read(uri, ctx.host, ctx.engine ?? ENGINE_CODEX));
           const slug = skillSlugFromUri(uri);
           if (slug) this.census.skillRead(slug, ctx.engine ?? null);
+          const manifest = skillManifestSlugFromUri(uri);
+          if (manifest) this.skillReads.recordRead(currentNativePrincipal()?.sessionId, manifest);
           break;
         }
         case 'resources/create': {
@@ -265,6 +275,13 @@ function skillSlugFromUri(uri: string | null): string | null {
   } catch {
     return null;
   }
+}
+
+/** `skill://<slug>` (the manifest, not a support file) → slug; anything else → null. */
+function skillManifestSlugFromUri(uri: string | null): string | null {
+  const rest = uri?.startsWith('skill://') ? uri.slice('skill://'.length) : null;
+  if (rest === null || rest.replace(/\/+$/, '').includes('/')) return null;
+  return skillSlugFromUri(uri);
 }
 
 function okResponse(id: unknown, result: unknown): JsonRpcResponse {

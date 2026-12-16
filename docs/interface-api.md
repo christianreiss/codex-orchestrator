@@ -6928,6 +6928,30 @@ Pins, incomplete session metadata, open native goals, queued native work, live s
 
 ## Planned reboot handoff (protocol 1)
 
+### Skill-read gate
+
+Three entry calls are refused until the calling native session has read the
+family's Skill through the fleet MCP (fleet guidance stage 2, card #7):
+
+| Call | Server path | Skill |
+| --- | --- | --- |
+| `agent_reboot`, `cxx reboot` | `POST /host/agent-sessions/:id/agent-messaging/reboot/prepare` (arm, status, restore and disarm are not gated) | `skill://reboot-safe` |
+| `agent_conf_open` (also with `join_existing: true`) | `POST /host/agent-sessions/:id/agent-messaging/conf/open` | `skill://conference` |
+| `schedule_create` or `schedule_update` with `persistent: true` | MCP `tools/call` | `skill://wake-cron` |
+
+A read is a successful MCP `resource_read` tool call or `resources/read` of the
+manifest `skill://<slug>` (a support file `skill://<slug>/<path>` does not
+count), or `skill_retrieve` with that slug, made with the broker's
+`X-Agent-Session-Id`; it counts for that session id for 7 days. The refusal is
+HTTP 409 (an MCP tool error with `structuredContent.error`) with
+`code: "skill_read_required"`, `skill: "skill://<slug>"`, `tool` and a message
+saying how to read it; nothing was done, and the same call succeeds after the
+read. The gate applies only to a session that has reached `/mcp` with its
+session id: a call without a native principal, or from a session that never
+used the fleet MCP (a disk-only Skills transport), is not gated, because no read
+could satisfy it. Receipts are held in the API process's memory; after an API
+restart a session reads the Skill once more.
+
 The code-managed `reboot-safe` Skill is listed and retrieved through the ordinary
 Skill API at `skill://reboot-safe` for Codex, Claude, Grok and Kimi. It documents the
 existing one-use lifecycle and ownership reconciliation without granting reboot
