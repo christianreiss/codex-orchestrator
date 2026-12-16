@@ -252,6 +252,7 @@ test("the group All shows its composer only to an operator who may manage messag
   await form.getByRole("textbox").press("Enter");
   await expect(form.getByRole("textbox")).toHaveValue("Maintenance window at noon.\n");
   expect(state.published).toHaveLength(0);
+  await form.getByRole("textbox").press("Backspace");
   await form.getByRole("textbox").press("Control+Enter");
   await expect.poll(() => state.published.length).toBe(1);
   expect(state.published[0]).toMatchObject({ topic: "group:all", content: "Maintenance window at noon." });
