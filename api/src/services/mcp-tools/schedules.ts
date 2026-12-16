@@ -3,6 +3,8 @@ import type { ToolDeps } from '../mcp-tools.js';
 import type { Host } from '../../db/schema.js';
 import { ForbiddenError } from '../../http/errors.js';
 import { parseSecretScope } from '../secret-scope.js';
+import { currentNativePrincipal } from '../../control-plane/state/native-principal.js';
+import { skillReadGate } from '../skill-read-gate.js';
 
 /** Wake / Cron: `schedule_*`. */
 export function scheduleTools(deps: Pick<ToolDeps, 'schedules'>): RegistrationInput[] {
@@ -23,7 +25,12 @@ export function scheduleTools(deps: Pick<ToolDeps, 'schedules'>): RegistrationIn
       const { prompt: _withheld, ...schedule } = result.schedule;
       return { ...result, schedule };
     };
+    // Persistent recovery needs #wake-cron read in this session (card #7, M6).
+    const persistentGate = (args: Record<string, unknown>, tool: string) => {
+      if (args.persistent === true) skillReadGate.assertRead(currentNativePrincipal()?.sessionId, 'wake-cron', tool);
+    };
     const update: ToolHandler = async (args, host) => {
+      persistentGate(args, 'schedule_update');
       if (scoped(host)) {
         ownAgent(host, schedules.targetOf(args.id) ?? args.target);
         if (args.target !== undefined) ownAgent(host, args.target);
@@ -41,7 +48,7 @@ export function scheduleTools(deps: Pick<ToolDeps, 'schedules'>): RegistrationIn
     const definitions: Array<[string, string, Record<string, unknown>, string[], ToolHandler]> = [
       ['schedule_list', 'List all fleet Wake/Cron schedules; paginate with after=next_cursor.', { limit: { type: 'integer' }, after: { type: 'string' } }, [], args => schedules.list(args)],
       ['schedule_get', 'Inspect a schedule, its prompt and latest 100 executions.', { id: { type: 'string' } }, ['id'], get],
-      ['schedule_create', 'Create a Wake/Cron/interval schedule. persistent recovery defaults OFF; enable only on explicit request and with an explicit progress timeout.', props, ['name', 'target', 'prompt', 'kind'], (args, host) => { ownAgent(host, args.target); return schedules.create(args, `host:${host.id}`); }],
+      ['schedule_create', 'Create a Wake/Cron/interval schedule. persistent recovery defaults OFF; enable only on explicit request and with an explicit progress timeout.', props, ['name', 'target', 'prompt', 'kind'], (args, host) => { persistentGate(args, 'schedule_create'); ownAgent(host, args.target); return schedules.create(args, `host:${host.id}`); }],
       ['schedule_update', 'Modify or pause any fleet schedule using the version from schedule_get. Repeating alone never implies persistent recovery.', { ...props, id: { type: 'string' }, version: { type: 'integer' } }, ['id', 'version'], update],
       ['schedule_delete', 'Soft-delete a fleet schedule and cancel pending attempts; accepted work continues.', { id: { type: 'string' }, version: { type: 'integer' } }, ['id', 'version'], (args, host) => schedules.remove(args, `host:${host.id}`)],
     ];

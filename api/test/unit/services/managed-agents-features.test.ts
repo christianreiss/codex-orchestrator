@@ -337,7 +337,8 @@ describe('served document size budget', () => {
       const out = { body: renderGuidanceProfile(engine, guidanceProfile('all-on'), { preset }) };
       expect(out.body).toContain('Before heavy work or large delegation call `quota_get`');
       expect(out.body).toContain('report unavailable and continue authorized work');
-      expect(out.body).toContain('`#reboot-safe` before `agent_reboot`');
+      // 2026-12-16 (card #7 M6): the server refuses agent_reboot until #reboot-safe was read.
+      expect(out.body).toContain('`agent_reboot` (`#reboot-safe`), `agent_conf_open` (`#conference`) and a persistent `schedule_create` (`#wake-cron`) refuse until this session read that Skill via MCP.');
       const section = (heading: string): string => {
         const start = out.body.indexOf(`## ${heading}\n`);
         expect(start).toBeGreaterThanOrEqual(0);
@@ -475,9 +476,11 @@ describe('served document byte invariance', () => {
     // better (owner decision D2); "Native children" moved into the Child lane of the policy block; the
     // Git Director's first duty is "Before you change a repository". Recomputed after merging the 24 h
     // release and group:all sentences.
-    expect(out.features_sha256).toBe('87193c3fab29fe38130a016898aeca48992f543eb82b0c1b3cc729a954118728');
-    expect(out.managed_sha256).toBe('93ba09a913d7930e96fcd63558f3e465cb71c47b03af7717ead3c9e18f7650c3');
-    expect(sha256(out.body)).toBe('1ba6b3723eabf7bd4a94881f7cdf7468e0fbf340d626597210137a5930a55c6b');
+    // 2026-12-16: card #7 M6: agent_reboot, agent_conf_open and a persistent schedule_create are refused
+    // by the server until their Skill was read; the conference tools are named as `agent_conf_*`.
+    expect(out.features_sha256).toBe('a00e1566f05ae0a4b6d1a37e7f4ca5ad3f8386111479fa7c9819d1dc2c8f795b');
+    expect(out.managed_sha256).toBe('a66873988e59385686bb5e277f91b691ae91c252a4146032ef34ce0fb0ecbdb7');
+    expect(sha256(out.body)).toBe('5a23b19f704d0fedbea542355b317bad4ae0b556d614d95ed8b136e2bf03a27e');
   });
 });
 
@@ -1120,6 +1123,8 @@ describe('managed Agent Messaging guidance', () => {
     for (const tool of AGENT_MESSAGING_TOOLS) {
       if (tool in MANAGED_BLOCK_UNNAMED_TOOLS) continue;
       if (tool.startsWith('agent_workflow_') && body.includes('`agent_workflow_*`')) continue;
+      // 2026-12-16 (card #7 M6): the conference tools are named as the `agent_conf_*` family.
+      if (tool.startsWith('agent_conf_') && body.includes('`agent_conf_*`')) continue;
       expect(body, tool).toContain(tool);
     }
     expect(body).not.toContain('#call');

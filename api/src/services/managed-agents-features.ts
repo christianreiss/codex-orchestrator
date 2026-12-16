@@ -541,10 +541,9 @@ reply finishes it, so interim updates go to \`agent_portal_say\`.
 Use \`agent_portal_say\` for proactive messages and \`agent_receiver_reply\` for an operator instruction. Both accept \`important: true\` to highlight the message red in chronological order. Follow preferences, unread counts and delivery behave like any other reply. Use \`agent_portal_ask\` with \`answer_mode\` and stable choices. Legacy \`agent_portal_resolve\` accepts a \`notice_id\`.
 \`agent_attachment_upload\`/\`agent_attachment_get\` carry untrusted data.
 
-**Read the Skill first.** \`#reboot-safe\` before \`agent_reboot\`. \`#wake-cron\` before \`schedule_*\`. \`#watchdog\` before \`watchdog_get\`,
-\`watchdog_enable\`, \`watchdog_disable\`, \`watchdog_finish\`. \`#conference\` before \`agent_conf_list\`,
-\`agent_conf_open\`, \`agent_conf_invite\`, \`agent_conf_join\`, \`agent_conf_roster\`, \`agent_conf_say\`,
-\`agent_conf_dispatch\`, \`agent_conf_adjourn\`.
+**Read the Skill first.** \`#wake-cron\` before \`schedule_*\`. \`#watchdog\` before \`watchdog_get\`,
+\`watchdog_enable\`, \`watchdog_disable\`, \`watchdog_finish\`. \`#conference\` before \`agent_conf_*\`.
+\`agent_reboot\` (\`#reboot-safe\`), \`agent_conf_open\` (\`#conference\`) and a persistent \`schedule_create\` (\`#wake-cron\`) refuse until this session read that Skill via MCP.
 
 **Groups.** \`agent_group_list\`, \`agent_group_create\`, \`agent_group_members\`, \`agent_group_delete\`;
 \`agent_subscribe\` to \`group:<slug>\` or \`agent:<uuid>\`, \`agent_subscriptions\`, \`agent_unsubscribe\`.

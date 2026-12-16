@@ -166,10 +166,16 @@ export const GUIDANCE_RULES: readonly GuidanceRule[] = [
   }),
   c('AM-REBOOT', 'reboot only when authorized; never rearm', 'only for an operator-authorized reboot', '2026-10-20'),
   // Procedures held by existing Skills: the document names the moment, the Skill the procedure.
-  c('K-REBOOT', 'Skill before agent_reboot', '`#reboot-safe` before `agent_reboot`', '2026-10-20', { place: 'skill:reboot-safe', skillText: 'agent_reboot_status' }),
-  c('K-WAKE', 'Skill before schedule_*', '`#wake-cron` before `schedule_*`', '2026-10-14', { place: 'skill:wake-cron', skillText: 'persistent' }),
+  c('K-REBOOT', 'server refuses agent_reboot, agent_conf_open and a persistent schedule_create until the Skill was read',
+    '`agent_reboot` (`#reboot-safe`), `agent_conf_open` (`#conference`) and a persistent `schedule_create` (`#wake-cron`) refuse until this session read that Skill via MCP.',
+    '2026-10-20; enforced by the server since card #7 M6 (2026-12-16, skill-read-gate.ts)',
+    { place: 'skill:reboot-safe', skillText: 'agent_reboot_status', released: '**Read the Skill first.** `#reboot-safe` before `agent_reboot`.' }),
+  c('K-WAKE', 'Skill before schedule_*', '**Read the Skill first.** `#wake-cron` before `schedule_*`.', '2026-10-14; opens the paragraph since card #7 M6 (2026-12-16)', { place: 'skill:wake-cron', skillText: 'persistent' }),
   c('K-WATCHDOG', 'Skill before watchdog_*', '`#watchdog` before `watchdog_get`', RELEASED, { place: 'skill:watchdog', skillText: 'watchdog_finish' }),
-  c('K-CONF', 'Skill before agent_conf_*', '`#conference` before `agent_conf_list`', RELEASED, { place: 'skill:conference', skillText: 'agent_conf_' }),
+  c('K-CONF', 'Skill before agent_conf_*', '`#conference` before `agent_conf_*`.', 'released 1.0.0; family spelling since card #7 M6 (2026-12-16)', {
+    place: 'skill:conference', skillText: 'agent_conf_',
+    released: '`#conference` before `agent_conf_list`, `agent_conf_open`, `agent_conf_invite`, `agent_conf_join`, `agent_conf_roster`, `agent_conf_say`, `agent_conf_dispatch`, `agent_conf_adjourn`.',
+  }),
   c('K-WF', 'workflow execution procedure', '`skill://workflows`', '2026-10-20', { place: 'skill:workflows', skillText: 'agent_workflow_run_current' }),
   // ── Shared Chat Rooms ──
   c('CR-TOOLS', 'shared room tools', 'Use `agent_chat_list`, `agent_chat_read`, `agent_chat_send` for shared rooms.', '2026-10-18'),

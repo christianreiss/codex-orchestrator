@@ -4,6 +4,7 @@ import { createWorkflowsService, registerWorkflowBridgeRoutes } from './workflow
 import { queuePolicySchema } from '../../services/agent-messaging/smart-queue.js';
 import { AGENT_DISCOVERY_FQDN_LIMIT } from '../../services/agent-messaging/discovery.js';
 import { RebootHandoffs } from '../../services/reboot-handoffs.js';
+import { skillReadGate } from '../../services/skill-read-gate.js';
 import { taskResultSchema, type TaskResult } from '../../services/agent-messaging/task-execution.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -58,7 +59,11 @@ export async function registerAgentMessagingRoutes(
         const { session } = await messaging.authenticateBridge(id, token);
         return reboot.disarm(session.hostId, body.request_id);
       }
-      if (operation === 'prepare') return reboot.prepare(id, token, req.body);
+      // Only prepare: gating arm/status/restore/disarm could strand a handoff (card #7, M6).
+      if (operation === 'prepare') {
+        skillReadGate.assertRead(id, 'reboot-safe', 'agent_reboot');
+        return reboot.prepare(id, token, req.body);
+      }
       if (operation === 'arm') {
         const body = z.object({ request_id: z.guid() }).strict().parse(req.body);
         return reboot.arm(id, body.request_id);
@@ -420,6 +425,8 @@ export async function registerAgentMessagingRoutes(
       })
       .strict()
       .parse(req.body ?? {});
+    await messaging.self(id, token);
+    skillReadGate.assertRead(id, 'conference', 'agent_conf_open');
     return await messaging.openConference(id, token, {
       topic: body.topic,
       purpose: body.purpose,
