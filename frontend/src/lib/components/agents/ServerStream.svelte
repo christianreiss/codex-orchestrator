@@ -62,7 +62,7 @@
     </div>
     <Button variant="ghost" size="icon" class="pointer-coarse:size-11" aria-label="Refresh server messages" title="Refresh" disabled={fetching} onclick={load}><RefreshCw class="h-4 w-4" /></Button>
   </header>
-  <div class="min-h-0 flex-1 overflow-y-auto p-3 sm:p-4">
+  <div class="relative min-h-0 flex-1 overflow-y-auto p-3 sm:p-4">
     {#if failure && !messages}
       <StateBlock state="error" cause={failure} message={`Server messages could not be loaded: ${failure.message}`} onRetry={load} busy={fetching} />
     {:else if !messages}

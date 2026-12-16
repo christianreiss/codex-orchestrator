@@ -82,7 +82,7 @@
   <div
     bind:this={scroller}
     onscroll={onScroll}
-    class="h-full overflow-y-auto overscroll-contain px-3 pb-3 pt-1 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-5"
+    class="relative h-full overflow-y-auto overscroll-contain px-3 pb-3 pt-1 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-5"
     tabindex="0"
     role="region"
     aria-label="Session timeline"
@@ -127,6 +127,7 @@
           session={agent.id}
           {onreply}
           agentName={agentName(agent)}
+          engine={agent.engine}
           replyName={original?.type === "user_message" ? "You" : agent.launch_name || "Agent"}
           replyText={original ? eventText(original) : undefined}
           onjump={original ? () => jumpTo(original.cursor) : undefined}

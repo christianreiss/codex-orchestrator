@@ -238,6 +238,24 @@ export function resolveNoticeMutation(opts: MutationOpts<unknown, { id: string; 
 }
 
 /**
+ * "Dismiss" on a terminal-approval notice that no longer applies
+ * (`POST /admin/agent-sessions/{id}/attention/dismiss`). It approves and denies
+ * nothing; a cursor the server no longer has open changes nothing.
+ */
+export function dismissAttentionMutation(opts: MutationOpts<unknown, { id: string; cursor: number }> = {}) {
+  const client = useQueryClient();
+  return createMutation<unknown, Error, { id: string; cursor: number }>(() => ({
+    mutationFn: ({ id, cursor }) =>
+      api.post(`/admin/agent-sessions/${encodeURIComponent(id)}/attention/dismiss`, { event_cursor: cursor }),
+    ...opts,
+    onSettled: (...args) => {
+      void client.invalidateQueries({ queryKey: agentSessionKeys.all });
+      opts.onSettled?.(...args);
+    },
+  }));
+}
+
+/**
  * "Got it" on an important message (`POST /admin/agent-sessions/{id}/important/acknowledge`).
  * Idempotent server-side: every device and retry lands on the same receipt.
  */

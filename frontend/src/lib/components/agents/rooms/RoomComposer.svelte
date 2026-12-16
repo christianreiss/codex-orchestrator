@@ -1,5 +1,8 @@
 <script lang="ts">
+  import { MediaQuery } from "svelte/reactivity";
+  import ArrowUpIcon from "@lucide/svelte/icons/arrow-up";
   import * as Popover from "#lib/components/ui/popover/index.ts";
+  import { isSendKey } from "#lib/utils/send-key.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { Checkbox } from "#lib/components/ui/checkbox/index.ts";
   import ChatUploads from "#lib/components/portal/ChatUploads.svelte";
@@ -33,6 +36,8 @@
     onsend: () => void;
   } = $props();
 
+  const coarse = new MediaQuery("(pointer: coarse)");
+  const arrow = $derived(!busy && !draft.pending);
   let input = $state<HTMLTextAreaElement>();
   export function focus() {
     input?.focus();
@@ -82,13 +87,14 @@
       ><button type="button" class="min-h-8 underline underline-offset-4 pointer-coarse:min-h-11" disabled={!!draft.pending} onclick={() => (draft.replyTo = undefined)}>Cancel reply</button>
     </div>{/if}
   <form
-    class="shrink-0 border-t px-3 py-2 sm:px-4"
+    class="chat-composer shrink-0 px-3 py-2 sm:px-4"
     onsubmit={(e) => {
       e.preventDefault();
       onsend();
     }}
   >
-    <div class="mx-auto grid max-w-[75ch] grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-2">
+    <div class="mx-auto max-w-[75ch] space-y-2">
+    <div class="chat-field grid grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-1">
       <ChatUploads
         session={`room:${id}`}
         items={draft.uploads}
@@ -104,25 +110,29 @@
         rows="1"
         maxlength="30000"
         placeholder="Write to the room…"
-        aria-keyshortcuts="Control+Enter Meta+Enter"
+        aria-keyshortcuts="Enter Control+Enter Meta+Enter"
         aria-describedby={nobodyOnline ? "room-nobody-online" : undefined}
-        class="block max-h-40 min-h-9 w-full resize-none [field-sizing:content] rounded border border-input bg-background px-3 py-2 text-body-sm"
+        class="chat-input block max-h-40 min-h-9 w-full resize-none [field-sizing:content] bg-transparent px-2 py-1.5 pointer-coarse:py-2.5 text-body-sm leading-6 placeholder:text-muted-foreground outline-hidden"
         onkeydown={(e) => {
-          if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.isComposing) {
+          if (isSendKey(e, coarse.current)) {
             e.preventDefault();
             onsend();
           }
         }}></textarea>
       <Button
         type="submit"
-        size="sm"
+        size={arrow ? "icon" : "sm"}
+        class="rounded-full"
+        aria-label={arrow ? "Send" : undefined}
+        title={arrow ? "Send" : undefined}
         disabled={busy ||
           (!draft.pending && draft.audience === "selected" && !draft.recipients.length) ||
           (!draft.text.trim() && !draft.uploads.length) ||
           draft.uploads.some((u) => u.state !== "ready")}
-        >{busy ? "Sending…" : draft.pending ? "Retry send" : "Send"}</Button
+        >{#if arrow}<ArrowUpIcon class="h-4 w-4" />{:else}{busy ? "Sending…" : "Retry send"}{/if}</Button
       >
-      <div class="col-span-full flex flex-wrap items-center gap-2">
+    </div>
+      <div class="flex flex-wrap items-center gap-2">
         <Popover.Root>
           <Popover.Trigger>
             {#snippet child({ props })}<button
@@ -198,14 +208,14 @@
           />Deliver during the current turn</label
         >
       </div>
-      {#if immediate}<p id="room-timing-help" class="col-span-full text-caption text-muted-foreground">
+      {#if immediate}<p id="room-timing-help" class="text-caption text-muted-foreground">
           Busy agents see it at their next step while their work keeps running. Nothing is interrupted; agents that cannot take it yet (Kimi, older wrappers) get it after the current turn.
         </p>{/if}
-      {#if nobodyOnline}<p id="room-nobody-online" class="col-span-full text-caption text-muted-foreground">
+      {#if nobodyOnline}<p id="room-nobody-online" class="text-caption text-muted-foreground">
           {NOBODY_ADDRESSED_ONLINE}
         </p>{/if}
       {#if draft.pending || (draft.audience === "selected" && !draft.recipients.length)}
-        <p class="col-span-full text-caption text-muted-foreground">
+        <p class="text-caption text-muted-foreground">
           {draft.pending ? "Send was not confirmed. Retry keeps the same request." : "Choose at least one agent."}
         </p>
       {/if}

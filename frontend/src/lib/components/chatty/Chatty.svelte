@@ -500,7 +500,7 @@
         {/if}
       </header>
 
-      <div bind:this={timelineEl} onscroll={trackReading} class="chatty-log min-h-0 flex-1 overflow-y-auto overscroll-contain px-3" role="log" aria-label="Chatty conversation">
+      <div bind:this={timelineEl} onscroll={trackReading} class="chatty-log relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-3" role="log" aria-label="Chatty conversation">
         {#if session.data && (session.data.generation === olderGeneration ? olderHasMore : session.data.has_older)}
           <Button variant="outline" class="chatty-element chatty-older mt-3" aria-disabled={busy || loadingOlder} aria-busy={loadingOlder} onclick={() => { if (!(busy || loadingOlder)) void more(); }}>{loadingOlder ? "Loading older messages…" : "Load older messages"}</Button>
           <p class="mt-1 text-body-sm text-destructive empty:hidden" role="status">{olderError ? "Older messages did not load. Try again." : ""}</p>

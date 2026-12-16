@@ -32,10 +32,12 @@
     /** DOM id of the open control; defaults to `client-<id>` / `room-<id>`. */
     id?: string;
     controls?: string;
+    /** Icons only (the folded list): the row text stays for assistive technology and as the tooltip. */
+    rail?: boolean;
     onopen: () => void;
     onanswer?: (choice: InlineChoice) => void;
   };
-  let { entry, need = null, now, selected = false, reveal = true, canReply = false, answer = null, busy = false, id, controls, onopen, onanswer }: Props = $props();
+  let { entry, need = null, now, selected = false, reveal = true, canReply = false, answer = null, busy = false, id, controls, rail = false, onopen, onanswer }: Props = $props();
 
   const agent = $derived(entry.type === "agent" ? entry.agent : null);
   const room = $derived(entry.type === "room" ? entry.room : null);
@@ -68,6 +70,9 @@
   /** This browser's last send to the agent did not go through: a line on its own row, never a Needs-you item (AGENTS-07). */
   const sendIssue = $derived(entry.type === "agent" ? entry.sendIssue ?? null : null);
   const notSent = $derived(sendIssue === "not_sent");
+  /** The one dot of a folded row, worst first; its words are in the row text. */
+  const railDot = $derived(!rail ? "" : notSent ? "bg-destructive" : need || sendIssue ? "bg-warning" : unread > 0 ? "bg-primary" : "");
+  const tooltip = $derived(rail ? [name, agent?.host ? hostShort(agent.host) : "", need ? needWord : working].filter(Boolean).join(" · ") : undefined);
   const ring = $derived(({
     working: "ring-2 ring-primary ring-offset-2 ring-offset-card motion-safe:animate-pulse",
     // Busy resolves itself (held messages go out when the turn ends): muted, not warning (C1, AGENTS-10).
@@ -82,7 +87,8 @@
     <button
       type="button"
       id={controlId}
-      class="flex min-h-12 w-full items-start gap-3 rounded-md px-3 py-2 text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      class="relative flex min-h-12 w-full rounded-md py-2 text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring {rail ? 'flex-col items-center justify-center gap-1 px-0.5' : 'items-start gap-3 px-3'}"
+      title={tooltip}
       aria-current={selected ? "true" : undefined}
       aria-controls={controls}
       onclick={onopen}
@@ -97,7 +103,10 @@
       {:else if room}
         <span class="mt-0.5 grid h-9 w-9 shrink-0 place-content-center rounded-md border bg-background" aria-hidden="true">{#if room.kind === "conference"}<MessagesSquareIcon class="h-4 w-4" />{:else if room.kind === "group"}<UsersIcon class="h-4 w-4" />{:else}<HashIcon class="h-4 w-4" />{/if}</span>
       {/if}
-      <span class="min-w-0 flex-1">
+      <!-- Avatars alone look alike (one engine, many agents): the folded row still says who it is. -->
+      {#if rail}<span class="block w-full truncate text-center text-caption text-muted-foreground" aria-hidden="true" data-rail-name>{name}</span>{/if}
+      {#if railDot}<span class="absolute right-2 top-1 h-2.5 w-2.5 rounded-full border border-card {railDot}" data-rail-dot aria-hidden="true"></span>{/if}
+      <span class={rail ? "sr-only" : "min-w-0 flex-1"}>
         <!-- With large text the time moves under the name before the name is cut to a letter. -->
         <span class="flex flex-wrap items-baseline gap-x-2">
           <span class="min-w-[min(6rem,100%)] flex-1 truncate text-body-sm font-semibold {dim ? 'text-muted-foreground' : ''}" title={name}>{name}{#if agent?.host}<span class="font-normal text-muted-foreground">{" · "}{hostShort(agent.host)}</span>{/if}</span>
@@ -128,7 +137,7 @@
         {/if}
       </span>
     </button>
-    {#if need && (choices.length || blockedAnswer || answer || longQuestion)}
+    {#if !rail && need && (choices.length || blockedAnswer || answer || longQuestion)}
       <div class="flex flex-wrap items-center gap-2 px-3 pb-2">
         {#if answer?.state === "sending"}
           <p role="status" class="text-caption text-muted-foreground">Sending answer…</p>

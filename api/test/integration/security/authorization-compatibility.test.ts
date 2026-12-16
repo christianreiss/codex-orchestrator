@@ -402,6 +402,7 @@ describe('the exceptions are exceptions, not holes', () => {
       'POST /admin/agent-sessions/:id/messages',
       'POST /admin/agent-sessions/:id/messages/:messageId/cancel',
       'POST /admin/agent-sessions/:id/notices/resolve',
+      'POST /admin/agent-sessions/:id/attention/dismiss',
       'POST /admin/agent-sessions/:id/important/acknowledge',
       'POST /admin/agent-sessions/:id/prompts/:promptId/answer',
       'POST /admin/agent-sessions/:id/receiver/verify',

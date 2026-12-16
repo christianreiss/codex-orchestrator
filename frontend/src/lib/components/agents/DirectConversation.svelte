@@ -9,7 +9,7 @@
   import { visibleTimeline, eventText } from "#lib/portal/grouping.ts";
   import type { ClientFeedState } from "#lib/portal/client-events.ts";
   import type { PresenceTimings, TimelineSource } from "#lib/portal/types.ts";
-  import { acknowledgeImportantMutation, resolveNoticeMutation, sessionEventsQuery, withdrawMessageMutation, type AgentSessionRow } from "#lib/api/agentSessions.ts";
+  import { acknowledgeImportantMutation, dismissAttentionMutation, resolveNoticeMutation, sessionEventsQuery, withdrawMessageMutation, type AgentSessionRow } from "#lib/api/agentSessions.ts";
   import { topologyQuery } from "#lib/api/topology.ts";
   import { requestCloseOf, type StopTarget } from "#lib/api/agent-stop.ts";
   import type { ConversationState } from "./conversation-state.svelte";
@@ -73,6 +73,7 @@
   const deliveries = $derived<MessageDelivery[] | undefined>(events.data?.deliveries);
   const withdraw = withdrawMessageMutation();
   const resolveNotice = resolveNoticeMutation();
+  const dismissAttention = dismissAttentionMutation();
   const acknowledgeImportant = acknowledgeImportantMutation();
   // Native process control and daemon links live in the topology snapshot;
   // without it (or without this agent in it) the stop dialog asks to close.
@@ -171,6 +172,7 @@
   function focusComposer() { composerInput?.focus(); }
   async function withdrawMessage(messageId: string) { await withdraw.mutateAsync({ id: agent.id, messageId }); }
   async function markNoticeResolved(noticeId: string) { await resolveNotice.mutateAsync({ id: agent.id, noticeId }); }
+  async function dismissApproval(cursor: number) { await dismissAttention.mutateAsync({ id: agent.id, cursor }); }
   async function acknowledge(cursor: number) { await acknowledgeImportant.mutateAsync({ id: agent.id, cursor }); }
 </script>
 
@@ -206,7 +208,7 @@
     {:else}<div class="flex-1"></div>{/if}
   {/if}
   <DecisionBar {agent} canAnswer={gate.canAnswer} canType={gate.canAnswerText} answerReason={gate.answerReason} canAct={canManage && canReadTranscript && enabled} busy={conversation.sending}
-    onchoice={(value) => { heading?.focus({ preventScroll: true }); void submit(value, true); }} ontype={focusComposer} plan={daemon?.plan && canRemoteManage && canReadTranscript ? approvePlan : undefined} />
+    onchoice={(value) => { heading?.focus({ preventScroll: true }); void submit(value, true); }} ontype={focusComposer} ondismiss={canManage ? dismissApproval : undefined} plan={daemon?.plan && canRemoteManage && canReadTranscript ? approvePlan : undefined} />
   {#if canReadTranscript && canManage}
     {#if local && local.kind !== "sending"}
       <div class="flex flex-wrap items-center gap-x-3 gap-y-1 border-t px-4 py-1.5 text-caption {local.kind === 'not_sent' ? 'bg-destructive-muted text-destructive-muted-foreground' : local.kind === 'unconfirmed' ? 'bg-warning-muted text-warning-muted-foreground' : 'text-muted-foreground'}" data-local-send={local.kind}>

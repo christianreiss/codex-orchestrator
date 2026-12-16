@@ -91,11 +91,14 @@ describe.skipIf(!handle)('terminal-approval attention and operator messages', ()
       });
     const attention = (payload: Record<string, unknown>) =>
       service.addAgentEvent(id, registered.bridge_token, { clientEventId: randomUUID(), type: 'attention', source: 'engine', payload });
+    const attentionAs = (clientEventId: string, payload: Record<string, unknown>) =>
+      service.addAgentEvent(id, registered.bridge_token, { clientEventId, type: 'attention', source: 'engine', payload });
     const reply = () => service.enqueueMessage(actor, { sessionId: id, clientMessageId: randomUUID(), content: 'Any news?' });
     const row = async () => (await service.listAgentsSnapshot()).sessions.find((s) => s.id === id)!;
     const resolutions = async () =>
       (await service.listEvents(id, 0, 500, true)).events.filter((e) => e.type === 'attention_resolved');
-    return { id, connect, report, attention, reply, row, resolutions };
+    const listed = async (at?: number) => (await service.listAgentsSnapshot(at)).sessions.find((s) => s.id === id)!;
+    return { id, connect, report, attention, attentionAs, reply, row, listed, resolutions };
   }
 
   it('keeps an approval wait in Needs you after an operator message, until the wait ends', async () => {
@@ -162,6 +165,68 @@ describe.skipIf(!handle)('terminal-approval attention and operator messages', ()
     expect(await s.row()).toMatchObject({ attention: null, needs_operator: null });
     await s.report(null);
     expect(await s.resolutions()).toHaveLength(1);
+  });
+
+  const notice = (approvalId: string) =>
+    ({ summary: 'Claude has been waiting for terminal approval for two minutes.', wait_reason: 'approval', approval_id: approvalId });
+
+  // An older cxx reports a finished wait for the rest of its process life, and
+  // a reply cannot clear the alert: the operator can.
+  it('closes the approval attention when the operator dismisses it', async () => {
+    const s = await claudeSession();
+    const approvalId = randomUUID();
+    await s.report(approvalId);
+    await s.attentionAs(approvalId, notice(approvalId));
+    const cursor = (await s.listed()).attention as { cursor: number };
+
+    expect(await service.dismissApproval(actor, s.id, cursor.cursor)).toEqual({ dismissed: true });
+    expect(await s.row()).toMatchObject({ attention: null, needs_operator: null });
+    expect(await s.resolutions()).toMatchObject([{ source: 'portal', payload: { summary: 'Dismissed by the operator.' } }]);
+    // A second click or a second device changes nothing.
+    expect(await service.dismissApproval(actor, s.id, cursor.cursor)).toEqual({ dismissed: false });
+
+    // The stuck broker keeps reporting the wait, and a restarted observer posts
+    // the same alert again under its approval ID: both stay closed.
+    await owner.sync();
+    await s.connect();
+    await s.report(approvalId);
+    await s.attentionAs(approvalId, notice(approvalId));
+    expect(await s.row()).toMatchObject({ attention: null, needs_operator: null });
+    expect(await s.resolutions()).toHaveLength(1);
+  });
+
+  it('does not let a late dismiss hide a newer alert, and dismisses nothing else', async () => {
+    const s = await claudeSession();
+    const first = randomUUID();
+    await s.report(first);
+    await s.attention(notice(first));
+    const stale = ((await s.listed()).attention as { cursor: number }).cursor;
+    const second = randomUUID();
+    await s.report(second);
+    await s.attention(notice(second));
+
+    expect(await service.dismissApproval(actor, s.id, stale)).toEqual({ dismissed: false });
+    expect((await s.row()).needs_operator).toMatchObject({ kind: 'attention', wait_reason: 'approval' });
+
+    const other = await claudeSession();
+    await expect(service.dismissApproval(actor, other.id, stale)).rejects.toMatchObject({ status: 404 });
+    await other.report(null);
+    await other.attention({ summary: 'Please look at the failing build.' });
+    const events = (await service.listEvents(other.id, 0, 500, true)).events;
+    const ordinary = events.find((e) => e.type === 'attention')!;
+    await expect(service.dismissApproval(actor, other.id, Number(ordinary.cursor))).rejects.toMatchObject({ status: 422 });
+    expect((await other.row()).needs_operator).toMatchObject({ kind: 'attention' });
+  });
+
+  it('stops showing an approval attention after one day, also while the wait is still reported', async () => {
+    const s = await claudeSession();
+    const approvalId = randomUUID();
+    await s.report(approvalId);
+    const raised = Date.now();
+    await s.attention(notice(approvalId));
+
+    expect((await s.listed(raised + 24 * 3600_000 - 60_000)).needs_operator).toMatchObject({ wait_reason: 'approval' });
+    expect(await s.listed(raised + 24 * 3600_000 + 60_000)).toMatchObject({ attention: null, needs_operator: null });
   });
 
   it('keeps the approval attention open while activity proves nothing', async () => {
