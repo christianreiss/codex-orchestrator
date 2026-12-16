@@ -145,8 +145,7 @@ test("an expired login whose renewal failed is the one not-checked warning, with
   });
   await page.goto("/admin/accounts?open=claude");
   const summary = page.getByTestId("summary-logins");
-  await expect(summary.locator(".text-warning")).toHaveText("1 not usable as a switch target");
-  await expect(summary).toContainText("(Private)");
+  await expect(summary.locator(".text-warning")).toHaveText("1 not usable as a switch target: Private");
   await expect(rowOf(page, /^Private/).getByTestId("account-status")).toContainText("Sign-in not checked");
   await page.getByRole("button", { name: "Details for Private", exact: true }).click();
   await expect(page.getByTestId("account-login-detail")).toContainText("The server could not renew it: the credential check could not run, 3 times in a row.");
@@ -170,7 +169,7 @@ test("the only room left on an unproven sign-in warns on its row, with Verify be
     ],
   });
   await page.goto("/admin/accounts?open=claude");
-  await expect(page.getByTestId("summary-logins").locator(".text-warning")).toHaveText("1 not usable as a switch target");
+  await expect(page.getByTestId("summary-logins").locator(".text-warning")).toHaveText("1 not usable as a switch target: ICS");
   const row = rowOf(page, /^ICS/);
   await expect(row.getByTestId("account-status")).toContainText("Sign-in not checked");
   await expect(row.getByTestId("account-status").locator(".text-warning, [class*=warning]").first()).toBeVisible();

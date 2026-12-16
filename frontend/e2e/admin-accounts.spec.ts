@@ -43,12 +43,14 @@ async function details(page: Page, label: string) {
   if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
   return page.locator(`#${await toggle.getAttribute("aria-controls")}`);
 }
-/** Opens an engine's "Pace details" (once) and returns the detail list. */
-async function paceDetails(panel: Locator) {
-  const toggle = panel.getByRole("button", { name: "Pace details" });
-  if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
-  return panel.getByTestId("pace-details");
+/** Opens the tooltip behind a pace figure's label and returns it. */
+async function paceTip(page: Page, panel: Locator, name: string) {
+  await panel.getByRole("button", { name }).focus();
+  // A tooltip that is still closing stays in the page for its exit animation.
+  return page.locator('[role=tooltip]:not([data-state="closed"])');
 }
+/** The large value of one pace figure. */
+const figure = (panel: Locator, testId: string) => panel.getByTestId(testId).getByTestId("figure-value");
 async function choose(page: Page, row: ReturnType<typeof rowOf>, label: string, item: string) {
   await row.getByRole("button", { name: `Actions for ${label}` }).click();
   await page.getByRole("menuitem", { name: item, exact: true }).click();
@@ -76,8 +78,11 @@ test("manages a Claude-only pool and shows each quota separately", async ({ page
   // Claude opens on its own tab; the summary above the table judges the pool, every account is a plain row.
   await expect(page.getByRole("tab", { name: /^Claude/ })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByTestId("summary-logins")).toContainText("3 of 3 OK");
-  await expect(page.getByTestId("summary-usage")).toContainText("Weekly 40% avg");
-  await expect(page.getByTestId("summary-usage")).toContainText("least used Claude Alpha 20%");
+  await expect(page.getByTestId("summary-usage").locator("dt")).toHaveText("Weekly avg");
+  await expect(page.getByTestId("summary-usage").getByTestId("figure-value")).toHaveText("40%");
+  await page.getByTestId("summary-usage").getByRole("button", { name: "How usage is counted" }).focus();
+  await expect(page.getByRole("tooltip")).toContainText("Least used: Claude Alpha 20%");
+  await page.keyboard.press("Escape");
   await expect(page.getByTestId("account-group")).toHaveCount(0);
   await expect(page.getByRole("columnheader")).toHaveText(["Account", "Sign-in", "Now", "5-hour", "Weekly", "Banked", "Actions"]);
   await expect(rowOf(page, /Claude Alpha/)).toBeVisible();
@@ -271,9 +276,28 @@ test("a login enrolled after load appears without a reload and joins its engine'
   await emit("accounts.updated");
   await expect(rowOf(page, /ops@example\.test/)).toBeVisible();
   await expect(page.getByTestId("summary-logins")).toContainText("2 of 2 OK");
-  await expect(page.getByTestId("summary-usage")).toContainText("least used ops@example.test 5%");
+  await page.getByTestId("summary-usage").getByRole("button", { name: "How usage is counted" }).focus();
+  await expect(page.getByRole("tooltip")).toContainText("Least used: ops@example.test 5%");
+  await page.keyboard.press("Escape");
   await expect(page.getByRole("tab", { name: /^Claude/ })).toContainText("2");
   expect(errors).toEqual([]);
+});
+
+test("with one engine switched on there is no tab row: its accounts stand alone (2026-12-16)", async ({ page }) => {
+  await fixtures(page, true, [account(4, "codex", "Codex Hidden", 10)]);
+  await page.route(/\/admin\/engines\/(state|active)$/, (route) => route.fulfill({ json: { status: "ok", data: {
+    engines: (["codex", "claude", "grok", "kimi"] as const).map((engine) => ({ engine, label: engine, enabled: engine === "claude", updated_at: null, updated_by: null, assigned_hosts: 1 })),
+  } } }));
+  await page.goto("/admin/accounts?engine=claude");
+  await expect(page.getByTestId("account-summary")).toBeVisible();
+  await expect(rowOf(page, /Claude Alpha/)).toBeVisible();
+  await expect(page.getByRole("tablist")).toHaveCount(0);
+  await expect(page.getByRole("tabpanel")).toHaveCount(0);
+  // The policy sits right under the figures, above the table.
+  const policy = (await page.getByTestId("policy-bar").boundingBox())!;
+  expect(policy.y).toBeLessThan((await page.getByRole("table", { name: /accounts$/ }).boundingBox())!.y);
+  await expect(page.getByText("1 account of switched-off engines hidden")).toBeVisible();
+  await expect(rowOf(page, /Codex Hidden/)).toHaveCount(0);
 });
 
 test("accounts that need attention are counted and marked on their engine tab; the rows go by their next reset", async ({ page }) => {
@@ -450,9 +474,9 @@ test("the distribution policy is chosen on cards and limited on one two-thumb sl
     await route.fulfill({ json: { status: "ok", data: policy } });
   });
   await page.goto("/admin/accounts");
-  // At a glance the saved policy is one line; the form opens on demand.
+  // At a glance the saved policy is one row under the figures; the form opens in a sheet.
   await expect(page.getByTestId("policy-summary")).toHaveText("Saved policy: Automatic · Balanced · Band normal (20 points) · Dwell 15 min");
-  await page.getByRole("button", { name: "Change policy" }).click();
+  await page.getByRole("button", { name: "Edit policy" }).click();
   const automatic = page.getByRole("radio", { name: /^Automatic/ });
   await expect(automatic).toHaveAttribute("aria-checked", "true");
   await expect(page.getByRole("radio", { name: /^Balanced/ })).toHaveAttribute("aria-checked", "true");
@@ -464,7 +488,7 @@ test("the distribution policy is chosen on cards and limited on one two-thumb sl
   // D-19: the ceilings say what they do, and the fleet limit is one link away.
   const soft = page.getByRole("slider", { name: "Prefer below" });
   const hard = page.getByRole("slider", { name: "Use up to" });
-  await expect(page.locator("#account-policy").getByRole("link", { name: "Usage limits" })).toHaveAttribute("href", "/admin/limits#quotas");
+  await expect(page.getByRole("dialog").getByRole("link", { name: "Usage limits" })).toHaveAttribute("href", "/admin/limits#quotas");
   // Reset-aware only: the use-up window before a weekly reset sits beside the ceilings.
   const useUp = page.getByLabel("Use up to the limit in the last N hours before a weekly reset");
   await expect(useUp).toHaveValue("24");
@@ -519,7 +543,7 @@ test("auto-drain before the weekly reset is a Claude policy switch saved with th
   });
   await page.goto("/admin/accounts");
   await expect(page.getByTestId("policy-summary")).toContainText("Auto-drain on");
-  await page.getByRole("button", { name: "Change policy" }).click();
+  await page.getByRole("button", { name: "Edit policy" }).click();
   const toggle = page.getByRole("switch", { name: "Auto-drain before reset" });
   await expect(toggle).toHaveAttribute("aria-checked", "true");
   await expect(page.getByText("Drains an account to 100 % in the 24 h before its weekly reset; Claude only.")).toBeVisible();
@@ -536,7 +560,7 @@ test("auto-drain stored on under the Manual policy is called inactive, and its s
     route.fulfill({ json: { status: "ok", data: { mode: "manual", strategy: "reset_aware", spread: "normal", spread_points: 20, soft_ceiling: 95, hard_ceiling: 100, min_dwell_minutes: 15, auto_drain: true } } }));
   await page.goto("/admin/accounts");
   await expect(page.getByTestId("policy-summary")).toContainText("Auto-drain on (inactive under Manual)");
-  await page.getByRole("button", { name: "Change policy" }).click();
+  await page.getByRole("button", { name: "Edit policy" }).click();
   await expect(page.getByRole("switch", { name: "Auto-drain before reset" })).toBeDisabled();
   await expect(page.getByText("It needs the automatic mode.")).toBeVisible();
 });
@@ -583,7 +607,7 @@ for (const mobile of [false, true]) {
     );
     await page.goto("/admin/accounts");
     await expect(page.getByTestId("policy-summary")).toHaveText(/^Saved policy: Manual · Pausing off$/);
-    await page.getByRole("button", { name: "Change policy" }).click();
+    await page.getByRole("button", { name: "Edit policy" }).click();
 
     // Off: one switch, no durations, and nothing about pausing in the summary line.
     const toggle = page.getByRole("switch", { name: "Pause sessions for a switch" });
@@ -609,6 +633,10 @@ for (const mobile of [false, true]) {
     await page.getByRole("button", { name: "Save policy" }).click();
     await expect.poll(() => posts.length).toBe(2);
     expect(posts[1]).toEqual({ mode: "manual", pause: "off" });
+    // Saved, so the sheet closes without asking.
+    await expect(page.getByRole("dialog").getByRole("button", { name: "Cancel" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
 
     const row = (host: string) => page.getByRole("row", { name: new RegExp(host.replace(".", "\\.")) });
     await expect(row("resting.test")).toContainText("None");
@@ -627,9 +655,13 @@ for (const mobile of [false, true]) {
 
     // Nothing may force the page sideways at 320 px.
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await page.getByRole("button", { name: "Edit policy" }).click();
     await toggle.click();
     await toggle.scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath(`accounts-pause-${mobile ? "mobile" : "desktop"}.png`), fullPage: true });
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await page.getByRole("button", { name: "Discard changes" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
     await row("pausing.test").scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath(`accounts-pause-scopes-${mobile ? "mobile" : "desktop"}.png`), fullPage: true });
   });
@@ -665,29 +697,36 @@ test("quota pace: Room to spare names what expires, what is not counted and how 
     const panel = page.locator("#pace-claude");
     await expect(panel.getByRole("heading", { name: "Claude quota pace", level: 2 })).toBeVisible();
     await expect(panel.getByText("Room to spare", { exact: true })).toBeVisible();
-    // At a glance (no chart served here): the verdict and three facts, no headline fragment; the band and the rest behind "Pace details".
+    // At a glance (no chart served here): the verdict and one row of figures, no headline fragment, no "Pace details".
     await expect(panel.getByTestId("pace-headline")).toHaveCount(0);
-    await expect(panel.getByTestId("pace-facts").locator("dd")).toHaveText(["52 points", "No", "3 of 3 accounts"]);
-    await expect(panel.getByRole("button", { name: "Low confidence: Claude quota pace" })).toBeVisible();
-    const list = await paceDetails(panel);
+    await expect(panel.getByRole("button", { name: "Pace details" })).toHaveCount(0);
+    await expect(figure(panel, "pace-now")).toHaveText("0.67/h");
+    await expect(figure(panel, "pace-waste")).toHaveText("52 points");
+    await expect(figure(panel, "pace-dry")).toHaveText("No");
+    await expect(figure(panel, "pace-room")).toHaveText("3 of 3 accounts");
     await expect(panel.getByRole("img", { name: "Current pace 0.67 points/h. 1.1–2.7 points/h uses what expires without emptying the pool." })).toBeVisible();
-    await expect(panel.getByTestId("pace-sentence")).toHaveText(/^Room to spare: at 0\.67 points\/h \(last 24 h\) 52 points expire unused, 4 on Claude Beta in 3 d and 48 on Claude Gamma in 5 d\./);
-    await expect(list.locator("dt")).toHaveText(["Current pace", "To use what expires", "Before the pool is empty", "Expires unused", "Right now (5 h)", "Not counted"]);
-    await expect(list.locator("dd").nth(0)).toContainText("0.67 points/h, measured over the last 24 h");
-    await expect(list.locator("dd").nth(0)).toContainText("Last 60 min: 1.2 points/h with 2 running sessions, about 0.60 per agent");
-    await expect(list.locator("dd").nth(1)).toHaveText("At least 1.1 points/h (+0.43, about 1 more agent running continuously)");
-    await expect(list.locator("dd").nth(2)).toHaveText("Up to 2.7 points/h (+2.0)");
+    // What expires is listed under its figure: a loss stays visible, not only in a tooltip.
     await expect(panel.getByTestId("pace-waste").getByRole("listitem")).toHaveText([/^4 points on Claude Beta at its reset/, /^48 points on Claude Gamma at its reset/]);
     await expect(panel.getByTestId("pace-waste").locator("time").first()).toHaveAttribute("datetime", "2026-12-01T12:00:00.000Z");
-    await expect(list.locator("dd").nth(4)).toHaveText("5 h: Claude Beta 16 % has room; Claude Alpha and Claude Gamma have no 5-hour reading (not counted for right now).");
     await expect(panel.getByTestId("pace-excluded")).toHaveText("Claude Spare: no reading");
+    // The figures' labels explain them: the basis and the server's sentence, the band's ends, the 5-hour room.
+    const now = await paceTip(page, panel, "About the current pace");
+    await expect(now.getByTestId("pace-sentence")).toHaveText(/^Room to spare: at 0\.67 points\/h \(last 24 h\) 52 points expire unused, 4 on Claude Beta in 3 d and 48 on Claude Gamma in 5 d\./);
+    await expect(now).toContainText("0.67 points/h, measured over the last 24 h");
+    await expect(now).toContainText("Last 60 min: 1.2 points/h with 2 running sessions, about 0.60 per agent");
+    const target = await paceTip(page, panel, "About the target pace");
+    await expect(target).toContainText("At least 1.1 points/h (+0.43, about 1 more agent running continuously) uses what expires");
+    await expect(target).toContainText("up to 2.7 points/h (+2.0) never leaves the pool empty");
+    const room = await paceTip(page, panel, "About room in the 5-hour window");
+    await expect(room).toHaveText("5 h: Claude Beta 16 % has room; Claude Alpha and Claude Gamma have no 5-hour reading (not counted for right now).");
     // Low confidence is explained, the routing assumption holds (Expiring first), so no strategy note.
-    await expect(panel.getByTestId("pace-confidence")).toContainText("judged on the counted accounts only");
+    const confidence = await paceTip(page, panel, "Low confidence: Claude quota pace");
+    await expect(confidence.getByTestId("pace-confidence")).toContainText("judged on the counted accounts only");
     await expect(panel.getByTestId("pace-strategy-note")).toHaveCount(0);
     // Each counted account row carries the server's mark as one caption.
     // The server's mark per counted account: in the row's weekly tooltip and its detail row.
     await rowOf(page, /Claude Gamma/).getByRole("button", { name: /^Weekly usage of Claude Gamma/ }).focus();
-    await expect(page.getByRole("tooltip")).toContainText("Behind linear pace by 12 points · 48 points expire at reset");
+    await expect(page.locator('[role=tooltip]:not([data-state="closed"])')).toContainText("Behind linear pace by 12 points · 48 points expire at reset");
     await expect(await details(page, "Claude Gamma")).toContainText("Behind linear pace by 12 points · 48 points expire at reset");
     await expect((await details(page, "Claude Alpha")).getByTestId("pace-mark")).toHaveText("On linear pace");
     await expect((await details(page, "Claude Spare")).getByTestId("pace-mark")).toHaveCount(0);
@@ -695,11 +734,10 @@ test("quota pace: Room to spare names what expires, what is not counted and how 
     const how = panel.getByRole("button", { name: "How this is calculated" });
     await expect(how).toHaveAttribute("aria-expanded", "false");
     await how.click();
-    await expect(panel.getByText(/target of 95 %, the routing ceiling/)).toBeVisible();
-    await expect(panel.getByText(/whose quota expires first/).first()).toBeVisible();
-    // The dl stacks below 640 px, and nothing scrolls the page sideways.
-    const columns = await list.evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(" ").length);
-    expect(columns).toBe(width < 640 ? 1 : 2);
+    await expect(page.getByText(/target of 95 %, the routing ceiling/)).toBeVisible();
+    await expect(page.getByText(/whose quota expires first/).first()).toBeVisible();
+    // Nothing scrolls the page sideways.
+    await page.keyboard.press("Escape");
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     const { default: AxeBuilder } = await import("@axe-core/playwright");
     expect((await new AxeBuilder({ page }).include("#pace-claude").analyze()).violations).toEqual([]);
@@ -736,32 +774,41 @@ test("quota pace: Too hot names the dry spans, and a non-expiring-first policy s
   await page.goto("/admin/accounts");
   const panel = page.locator("#pace-claude");
   await expect(panel.getByText("Too hot", { exact: true })).toBeVisible();
-  // Too hot carries its action in the visible line, outside "Pace details" (D-17).
+  // Too hot carries its action in the visible line, never in a tooltip (D-17).
   await expect(panel.getByTestId("pace-action")).toHaveText("Run about 1-2 fewer agents.");
   await expect(panel.getByTestId("pace-action")).toBeVisible();
   await expect(panel.getByTestId("pace-headline")).toHaveCount(0);
-  await expect(panel.getByTestId("pace-facts").locator("dd time")).toHaveAttribute("datetime", "2026-12-01T04:51:25.714Z");
-  // The policy caveat stays beside the headline, outside the details.
+  await expect(figure(panel, "pace-dry").locator("time")).toHaveAttribute("datetime", "2026-12-01T04:51:25.714Z");
+  // The policy caveat is one visible line.
   await expect(panel.getByTestId("pace-strategy-note")).toBeVisible();
   // The server's advice to spend a banked reset is the panel's call to action: visible, in warning tone (D-11).
   await expect(panel.getByTestId("pace-banked")).toBeVisible();
   await expect(panel.getByTestId("pace-banked")).toHaveText(`Banked reset: ${line}`);
   await expect(panel.getByTestId("pace-banked").locator(".text-warning")).toHaveText("Banked reset:");
-  const list = await paceDetails(panel);
-  await expect(panel.getByTestId("pace-sentence")).toHaveText("Too hot: at 3.5 points/h the pool runs dry in 2 d 17 h, until Claude Beta resets 7 h later. Stay below 2.7 points/h (-0.82, about 1-2 fewer agents).");
-  await expect(list.locator("dd").nth(1)).toHaveText("1.1 points/h, already reached at the current pace");
-  await expect(list.locator("dd").nth(2)).toContainText("Stay below 2.7 points/h (−0.82)");
-  // The agents range is the server sentence's alone; the ceiling row adds no second figure.
-  await expect(list.locator("dd").nth(2)).not.toContainText("agent");
+  const now = await paceTip(page, panel, "About the current pace");
+  await expect(now.getByTestId("pace-sentence")).toHaveText("Too hot: at 3.5 points/h the pool runs dry in 2 d 17 h, until Claude Beta resets 7 h later. Stay below 2.7 points/h (-0.82, about 1-2 fewer agents).");
+  const target = await paceTip(page, panel, "About the target pace");
+  await expect(target).toContainText("1.1 points/h, already reached at the current pace");
+  await expect(target).toContainText("stay below 2.7 points/h (−0.82)");
+  // The agents range is the server sentence's alone; the band adds no second figure.
+  await expect(target).not.toContainText("agent");
+  await page.keyboard.press("Escape");
+  // The empty spans are listed under their figure, visible.
   await expect(panel.getByTestId("pace-dry").getByRole("listitem")).toHaveCount(2);
-  await expect(panel.getByTestId("pace-dry").locator("time").first()).toHaveAttribute("datetime", "2026-12-01T04:51:25.714Z");
-  await expect(panel.getByTestId("pace-waste")).toHaveText("Nothing at the current pace");
-  await expect(panel.getByTestId("pace-confidence")).toHaveCount(0);
+  await expect(panel.getByTestId("pace-dry").getByRole("listitem").first().locator("time").first()).toHaveAttribute("datetime", "2026-12-01T04:51:25.714Z");
+  await expect(figure(panel, "pace-waste")).toHaveText("Nothing");
+  await expect(panel.getByRole("button", { name: /^Low confidence/ })).toHaveCount(0);
   const note = panel.getByTestId("pace-strategy-note");
-  await expect(note).toContainText("the Claude distribution policy is Balanced. Real losses will be higher than shown.");
-  await note.getByRole("link", { name: "Change the distribution policy" }).click();
-  await expect(page).toHaveURL(/#account-policy$/);
-  await expect(page.locator("#account-policy").getByRole("heading", { name: "Claude distribution policy" })).toBeInViewport();
+  await expect(note).toContainText("the Claude policy is Balanced, so real losses are higher.");
+  // The note's link opens the policy sheet, also a second time.
+  for (let i = 0; i < 2; i++) {
+    await note.getByRole("link", { name: "Change the distribution policy" }).click();
+    const sheet = page.getByRole("dialog", { name: "Claude distribution policy" });
+    await expect(sheet).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(sheet).toHaveCount(0);
+    await expect(page).not.toHaveURL(/#account-policy$/);
+  }
 });
 
 test("quota pace: Unknown names what is missing and shows nothing as zero", async ({ page }) => {
@@ -772,13 +819,11 @@ test("quota pace: Unknown names what is missing and shows nothing as zero", asyn
   await expect(panel.getByText("Usage unavailable", { exact: true })).toBeVisible();
   // No band and no number without a reading: dashes, never zero.
   await expect(panel.getByTestId("pace-band")).toHaveCount(0);
-  await expect(panel.getByTestId("pace-facts").locator("dd")).toHaveText(["—", "—", "—"]);
-  const list = await paceDetails(panel);
-  await expect(panel.getByTestId("pace-sentence")).toHaveText("Usage unavailable: no account is counted (Claude Spare: no reading).");
-  await expect(list.locator("dd").nth(0)).toHaveText("Unavailable");
-  await expect(list.locator("dd").nth(1)).toHaveText("Unavailable");
-  await expect(list.locator("dd").nth(2)).toHaveText("Unavailable");
-  await expect(panel.getByTestId("pace-waste")).toHaveText("Unavailable");
+  await expect(panel.getByTestId("pace-facts").getByTestId("figure-value")).toHaveText(["—", "—", "—", "—"]);
+  await expect(panel.getByTestId("pace-now").getByTestId("figure-sub")).toHaveText("Unavailable");
+  const now = await paceTip(page, panel, "About the current pace");
+  await expect(now.getByTestId("pace-sentence")).toHaveText("Usage unavailable: no account is counted (Claude Spare: no reading).");
+  await page.keyboard.press("Escape");
   await expect(panel.getByTestId("pace-excluded")).toHaveText("Claude Spare: no reading");
   await expect((await details(page, "Claude Spare")).getByTestId("pace-mark")).toHaveCount(0);
 });
@@ -793,11 +838,9 @@ test("quota pace: an aged reading is a lower bound with its report time", async 
     p.accounts[0].mark_text = "On linear pace · reported 2 h ago";
   }) } }));
   await page.goto("/admin/accounts?open=claude");
-  await paceDetails(page.locator("#pace-claude"));
   const aged = page.getByTestId("pace-aged");
-  await expect(aged.getByRole("listitem")).toHaveText(/^Claude Alpha ≥86 %, reported /);
+  await expect(aged).toHaveText(/^Claude Alpha ≥86 %, .+ \(a lower bound: usage only grows until a reset\)$/);
   await expect(aged.locator("time")).toHaveAttribute("datetime", "2026-11-28T10:00:00.000Z");
-  await expect(aged).toContainText("Counted as a lower bound");
   await expect((await details(page, "Claude Alpha")).getByTestId("pace-mark")).toHaveText("On linear pace · reported 2 h ago");
   await expect(page.getByTestId("pace-excluded")).toHaveCount(0);
 });
@@ -844,8 +887,8 @@ test("quota pace: a failed load offers Retry, keeps the last result as stale and
   await expect(stale).toHaveClass(/text-muted-foreground/);
   await expect(stale.locator('svg[data-glyph="info"]')).toHaveCount(1);
   await expect(panel.getByText("Stale", { exact: true })).toBeVisible();
-  await paceDetails(panel);
-  await expect(panel.getByTestId("pace-sentence")).toContainText("Too hot: at 3.5 points/h");
+  await expect((await paceTip(page, panel, "About the current pace")).getByTestId("pace-sentence")).toContainText("Too hot: at 3.5 points/h");
+  await page.keyboard.press("Escape");
   answer = { engines: { claude: pace("hot") } };
   await stale.getByRole("button", { name: "Retry quota pace" }).click();
   await expect(page.getByTestId("pace-stale")).toHaveCount(0);

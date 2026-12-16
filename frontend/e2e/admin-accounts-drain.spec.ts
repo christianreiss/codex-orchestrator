@@ -244,8 +244,9 @@ test("live switching help names the wrappers that can switch instead of saying n
       : route.fallback(),
   );
   await page.goto("/admin/accounts?engine=codex");
-  await page.getByRole("button", { name: "Change policy" }).click();
-  await expect(page.getByText("Sessions whose wrapper can switch (cxx 0.9.222 or newer: Codex with its receiver attached, Grok, Kimi) move; others change at their next launch.")).toBeVisible();
+  await page.getByRole("button", { name: "Edit policy" }).click();
+  await expect(page.getByText(/sessions whose wrapper can switch \(cxx 0\.9\.222 or newer: Codex with its receiver attached, Grok, Kimi\) move to another account/)).toBeVisible();
+  await expect(page.getByText(/Off, or an older wrapper: the account changes at the next launch\./)).toBeVisible();
   await expect(page.getByText("no Codex wrapper can switch yet")).toHaveCount(0);
 });
 

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 const mod: string = "./account-policy.ts";
-const { stuckScopeCount, boundReasonText, ceilingsFrom, policyFacts, policyIssues, scopePauseStatus, switchReasonText, switchTargets, usesCeilings, withdrawalText, SPREAD_POINTS, STRATEGY_OPTIONS } = (await import(mod)) as typeof import("./account-policy");
+const { stuckScopeCount, boundReasonText, ceilingsFrom, policyFacts, policyFactPairs, policyIssues, scopePauseStatus, switchReasonText, switchTargets, usesCeilings, withdrawalText, SPREAD_POINTS, STRATEGY_OPTIONS } = (await import(mod)) as typeof import("./account-policy");
 
 const base = { mode: "auto", strategy: "exhaust", soft_ceiling: 90, hard_ceiling: 99, min_dwell_minutes: 15 } as const;
 
@@ -128,6 +128,18 @@ describe("policyFacts", () => {
     assert.deepEqual(policyFacts({ mode: "auto", strategy: "exhaust", soft_ceiling: 90, hard_ceiling: 99, min_dwell_minutes: 15, use_up_before_reset_hours: 24 }), ["Automatic", "Exhaust", "Prefer below 90 % · use up to 99 %", "Dwell 15 min"]);
     assert.deepEqual(policyFacts({ mode: "auto", strategy: "balanced", soft_ceiling: 95, hard_ceiling: 100, min_dwell_minutes: 5, spread: "eng", spread_points: 10 }), ["Automatic", "Balanced", "Band tight (10 points)", "Dwell 5 min"]);
     assert.deepEqual(policyFacts({ mode: "manual", strategy: "exhaust", soft_ceiling: 90, hard_ceiling: 99, min_dwell_minutes: 15, pause: "on" }), ["Manual", "Pausing on"]);
+  });
+});
+
+describe("policyFactPairs", () => {
+  it("gives the same facts as label and value for the policy row", () => {
+    const pairs = (input: Parameters<typeof policyFacts>[0]) => policyFactPairs(input).map(({ label, value }) => `${label}=${value}`);
+    assert.deepEqual(pairs({ mode: "auto", strategy: "reset_aware", soft_ceiling: 99, hard_ceiling: 100, min_dwell_minutes: 15, pause: "on", use_up_before_reset_hours: 24 }),
+      ["Mode=Automatic", "Strategy=Expiring first", "Limits=99 / 100 %", "Use up=24 h before reset", "Dwell=15 min", "Pausing=On"]);
+    assert.equal(policyFactPairs({ mode: "auto", strategy: "reset_aware", soft_ceiling: 99, hard_ceiling: 100, min_dwell_minutes: 15 })[2]!.hint, "Prefer below 99 %, use up to 100 %");
+    assert.deepEqual(pairs({ mode: "auto", strategy: "reset_aware", soft_ceiling: 95, hard_ceiling: 100, min_dwell_minutes: 15, use_up_before_reset_hours: 0 })[3], "Use up=Off");
+    assert.deepEqual(pairs({ mode: "auto", strategy: "balanced", soft_ceiling: 95, hard_ceiling: 100, min_dwell_minutes: 5, spread: "eng", spread_points: 10 }), ["Mode=Automatic", "Strategy=Balanced", "Band=Tight", "Dwell=5 min"]);
+    assert.deepEqual(pairs({ mode: "manual", strategy: "exhaust", soft_ceiling: 90, hard_ceiling: 99, min_dwell_minutes: 15, pause: "off" }), ["Mode=Manual", "Pausing=Off"]);
   });
 });
 
