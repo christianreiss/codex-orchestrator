@@ -1472,7 +1472,16 @@ and completed installs show waiting for sync. One failed engine does not cancel
 its peers; cancellation joins workers before cursor/lock cleanup.
 A compact animated row per component replaces boot
 and quota dashboards; measured downloads show progress bars, other stages use
-spinners. Pipes and minimal mode receive plain completion lines on stderr.
+spinners. On a terminal of at least 60 columns and 16 rows the rows are the
+components of one framed update card (`docs/terminal-design.md` section 10): a
+verdict word (`Up to date`, `Updated`, `Needs attention`, `Failed`, `Skipped`),
+a sentence, host, count and elapsed time, and a `Guidance` step only when the
+operator has one to take (a sync held by an active session). The verdict follows
+the exit status; a skip policy asked for is information, not attention. When the
+wrapper restarts, the old release leaves one line and the new one draws its own
+card, whose first row names the wrapper update. Narrower terminals receive the
+compact rows; pipes, `TERM=dumb` and minimal mode receive plain completion lines
+on stderr, unchanged.
 Existing update policy, suspensions, version targets, overrides and active-session
 locks remain enforced; partial failures, sync pauses and report failures return
 nonzero. See the wrapper interface documents for continuation and failure details.

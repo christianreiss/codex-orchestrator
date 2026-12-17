@@ -6,7 +6,7 @@ package engine
 // or is started for other work (background maintenance) must not inherit
 // them: an inherited restart marker makes a later update look like a loop.
 var handOffMarkers = []string{
-	"CXX_UPDATE_WRAPPER_DONE",
+	"CXX_UPDATE_WRAPPER_DONE", "CXX_UPDATE_WRAPPER_FROM",
 	"CODEX_WRAPPER_RESTARTED", "CLAUDE_WRAPPER_RESTARTED", "CGX_WRAPPER_RESTARTED", "CKX_WRAPPER_RESTARTED",
 	"CODEX_WRAPPER_RESTART_DEPTH", "CLAUDE_WRAPPER_RESTART_DEPTH",
 	"CXX_CRON_ENGINE_ONLY", "CXX_CRON_COORDINATED",

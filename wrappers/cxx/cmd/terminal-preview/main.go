@@ -25,7 +25,7 @@ import (
 
 func main() {
 	engine := flag.String("engine", "codex", "codex, claude, grok, or kimi")
-	scene := flag.String("scene", "startup", "startup, attention, blocked, concurrent, stale, forecast, security, doctor, doctor-fail, accounts, accounts-empty, status-red, help, session, updates, notices, progress, host-update, prompt, or launchpad")
+	scene := flag.String("scene", "startup", "startup, attention, blocked, concurrent, stale, forecast, security, doctor, doctor-fail, accounts, accounts-empty, status-red, help, session, updates, notices, progress, host-update, host-update-ok, host-update-fail, host-update-handoff, prompt, or launchpad")
 	minimal := flag.Bool("minimal", false, "portable ASCII output")
 	engines := flag.String("engines", "codex,claude,grok,kimi", "launchpad scene: comma-separated engines on the compass")
 	defaultsState := flag.String("defaults-state", "ok", "launchpad defaults fixture: ok, offline, reject-once, lost-reply, or slow")
@@ -35,7 +35,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "terminal-preview: use -engine codex, -engine claude, or -engine grok")
 		os.Exit(2)
 	}
-	valid := map[string]bool{"startup": true, "attention": true, "blocked": true, "concurrent": true, "stale": true, "forecast": true, "security": true, "doctor": true, "doctor-fail": true, "accounts": true, "accounts-empty": true, "status-red": true, "help": true, "session": true, "updates": true, "notices": true, "progress": true, "prompt": true, "host-update": true, "launchpad": true}
+	valid := map[string]bool{"startup": true, "attention": true, "blocked": true, "concurrent": true, "stale": true, "forecast": true, "security": true, "doctor": true, "doctor-fail": true, "accounts": true, "accounts-empty": true, "status-red": true, "help": true, "session": true, "updates": true, "notices": true, "progress": true, "prompt": true, "host-update": true, "host-update-ok": true, "host-update-fail": true, "host-update-handoff": true, "launchpad": true}
 	if !valid[*scene] || (*scene == "security" && *engine != "claude") {
 		fmt.Fprintln(os.Stderr, "terminal-preview: unknown scene; security requires Claude")
 		os.Exit(2)
@@ -175,39 +175,8 @@ func preview(engine, scene string, minimal bool) {
 	case "doctor-fail":
 		cdx.PrintDoctor(os.Stdout, caps, doctorFailReport(engine, prefix, version))
 		return
-	case "host-update":
-		row := terminalui.StartUpdateRow(os.Stdout, caps, "cxx", "0.9.38")
-		time.Sleep(180 * time.Millisecond)
-		row.Finish(terminalui.ToneOK, "0.9.38", "up to date")
-		display := terminalui.StartUpdateRun(os.Stdout, caps, []string{"Codex", "Claude", "Grok", "Kimi Code"})
-		codex, claude, grok, kimi := display.Row(0), display.Row(1), display.Row(2), display.Row(3)
-		codex.SetVersion("0.161.0 → 0.162.0")
-		claude.SetVersion("2.1.294 → 2.1.295")
-		grok.SetVersion("1.0.46 → 1.0.50")
-		claude.Observe(updateprogress.Event{Phase: "installing"})
-		for _, percent := range []int64{0, 25, 50, 75, 100} {
-			codex.Observe(updateprogress.Event{Phase: "downloading", Artifact: "CLI", Bytes: percent << 20, Total: 100 << 20})
-			grok.Observe(updateprogress.Event{Phase: "downloading", Artifact: "package", Bytes: percent << 19, Total: 50 << 20})
-			time.Sleep(140 * time.Millisecond)
-		}
-		codex.Observe(updateprogress.Event{Phase: "downloading", Artifact: "companion", Bytes: 5 << 20, Total: 10 << 20})
-		grok.Observe(updateprogress.Event{Phase: "verifying"})
-		time.Sleep(180 * time.Millisecond)
-		for _, row := range []*terminalui.UpdateRow{codex, claude, grok, kimi} {
-			row.Observe(updateprogress.Event{Phase: "waiting for sync"})
-		}
-		time.Sleep(180 * time.Millisecond)
-		codex.Observe(updateprogress.Event{Phase: "syncing"})
-		time.Sleep(180 * time.Millisecond)
-		codex.Finish(terminalui.ToneWarn, "0.161.0 → 0.162.0", "updated · sync paused: active session")
-		claude.Observe(updateprogress.Event{Phase: "syncing"})
-		time.Sleep(180 * time.Millisecond)
-		claude.Finish(terminalui.ToneOK, "2.1.294 → 2.1.295", "updated · synced")
-		grok.Observe(updateprogress.Event{Phase: "syncing"})
-		time.Sleep(180 * time.Millisecond)
-		grok.Finish(terminalui.ToneOK, "1.0.46 → 1.0.50", "updated · synced")
-		kimi.Finish(terminalui.ToneOK, "2.5.3", "up to date · synced")
-		display.Close()
+	case "host-update", "host-update-ok", "host-update-fail", "host-update-handoff":
+		previewHostUpdate(caps, scene)
 		return
 
 	case "help":
@@ -413,4 +382,99 @@ func preview(engine, scene string, minimal bool) {
 	} else {
 		cdx.PrintBootScreen(os.Stdout, in)
 	}
+}
+
+// previewHostUpdate plays `cxx update` against sample data: the same card, the
+// same rows and the same options the command uses, without a network or a
+// fleet configuration behind them.
+//
+//	host-update          a sync held by an active session: Needs attention
+//	host-update-ok       every component current or updated: Updated
+//	host-update-fail     an install that failed: Failed
+//	host-update-handoff  the wrapper restarts into a new release mid-run
+func previewHostUpdate(caps terminalui.Caps, scene string) {
+	engines := []terminalui.UpdateEngine{{Name: "codex", Label: "Codex"}, {Name: "claude", Label: "Claude"}, {Name: "grok", Label: "Grok"}, {Name: "kimi", Label: "Kimi Code"}}
+	start := func() *terminalui.UpdateCard {
+		card := terminalui.StartUpdateCard(os.Stdout, caps, terminalui.UpdateCardOptions{LabelWidth: 9})
+		card.SetHost("web01.example.org")
+		return card
+	}
+	pause := func(ms int) { time.Sleep(time.Duration(ms) * time.Millisecond) }
+
+	var card *terminalui.UpdateCard
+	if scene == "host-update-handoff" {
+		card = start()
+		wrapper := card.Wrapper("1.1.4")
+		card.Announce(engines)
+		wrapper.SetVersion("1.1.4 → 1.1.6")
+		for _, percent := range []int64{0, 30, 60, 90, 100} {
+			wrapper.Observe(updateprogress.Event{Phase: "downloading", Artifact: "cxx", Bytes: percent << 17, Total: 100 << 17})
+			pause(140)
+		}
+		wrapper.Observe(updateprogress.Event{Phase: "installing"})
+		pause(260)
+		wrapper.Finish(terminalui.ToneOK, "1.1.4 → 1.1.6", "updated · restarting", terminalui.Updated())
+		card.Handoff()
+		// The new release continues with its own card, which names the update
+		// the old one finished: it knows the version it came from.
+		card = start()
+		if card.Framed() { // the compact rows keep to the engines: the old release printed its receipt there
+			card.Wrapper("1.1.6").Finish(terminalui.ToneOK, "1.1.4 → 1.1.6", "updated · restarted", terminalui.Updated())
+		}
+		card.Announce(engines)
+	} else {
+		card = start()
+		wrapper := card.Wrapper("1.1.6")
+		card.Announce(engines)
+		pause(260)
+		wrapper.Finish(terminalui.ToneOK, "1.1.6", "up to date")
+	}
+	rows := card.Engines(engines)
+	codex, claude, grok, kimi := rows[0], rows[1], rows[2], rows[3]
+	codex.SetVersion("0.161.0 → 0.162.0")
+	claude.SetVersion("2.1.294 → 2.1.295")
+	grok.SetVersion("1.0.46 → 1.0.50")
+	kimi.SetVersion("2.5.3")
+	claude.Observe(updateprogress.Event{Phase: "installing"})
+	for _, percent := range []int64{0, 25, 50, 75, 100} {
+		codex.Observe(updateprogress.Event{Phase: "downloading", Artifact: "CLI", Bytes: percent << 20, Total: 100 << 20})
+		grok.Observe(updateprogress.Event{Phase: "downloading", Artifact: "package", Bytes: percent << 19, Total: 50 << 20})
+		pause(140)
+	}
+	codex.Observe(updateprogress.Event{Phase: "downloading", Artifact: "companion", Bytes: 5 << 20, Total: 10 << 20})
+	grok.Observe(updateprogress.Event{Phase: "verifying"})
+	pause(180)
+	for _, row := range rows {
+		row.Observe(updateprogress.Event{Phase: "waiting for sync"})
+	}
+	pause(180)
+	switch scene {
+	case "host-update-fail":
+		codex.Observe(updateprogress.Event{Phase: "syncing"})
+		pause(180)
+		codex.Finish(terminalui.ToneOK, "0.161.0 → 0.162.0", "updated · synced", terminalui.Updated())
+		claude.Finish(terminalui.ToneFail, "2.1.294", "update failed: installed version \"2.1.294\" does not match target 2.1.295 · sync skipped")
+		grok.Finish(terminalui.ToneOK, "1.0.46 → 1.0.50", "updated · synced", terminalui.Updated())
+		kimi.Finish(terminalui.ToneWarn, "2.5.3", "skipped: binary override · synced", terminalui.Informational())
+	case "host-update-ok", "host-update-handoff":
+		codex.Observe(updateprogress.Event{Phase: "syncing"})
+		pause(180)
+		codex.Finish(terminalui.ToneOK, "0.161.0 → 0.162.0", "updated · synced", terminalui.Updated())
+		claude.Observe(updateprogress.Event{Phase: "syncing"})
+		pause(180)
+		claude.Finish(terminalui.ToneOK, "2.1.294 → 2.1.295", "updated · libc: glibc · synced", terminalui.Updated())
+		grok.Finish(terminalui.ToneOK, "1.0.46 → 1.0.50", "updated · synced", terminalui.Updated())
+		kimi.Finish(terminalui.ToneOK, "2.5.3", "up to date · synced")
+	default:
+		codex.Observe(updateprogress.Event{Phase: "syncing"})
+		pause(180)
+		codex.Finish(terminalui.ToneWarn, "0.161.0 → 0.162.0", "updated · sync paused: active session",
+			terminalui.Hint("Close the active Codex session, then run cxx update again."))
+		claude.Observe(updateprogress.Event{Phase: "syncing"})
+		pause(180)
+		claude.Finish(terminalui.ToneOK, "2.1.294 → 2.1.295", "updated · synced", terminalui.Updated())
+		grok.Finish(terminalui.ToneOK, "1.0.46 → 1.0.50", "updated · synced", terminalui.Updated())
+		kimi.Finish(terminalui.ToneOK, "2.5.3", "up to date · synced")
+	}
+	card.Close()
 }

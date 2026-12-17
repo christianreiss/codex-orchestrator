@@ -1,0 +1,15 @@
++----------------------------------------------------------------------------+
+| CXX  /  UPDATE                                           ! Needs attention |
+| Codex needs attention. Updated Claude.                                     |
+| web01.example.org | 5 components | 1.4 s                                   |
+|                                                                            |
+| Components --------------------------------------------------------------- |
+| OK cxx        1.1.6               up to date                               |
+| !  Codex      0.161.0 -> 0.162.0  updated - sync paused: active session    |
+| ^  Claude     2.1.294 -> 2.1.295  updated - synced                         |
+| OK Grok       1.0.50              up to date - synced                      |
+| -  Kimi Code  2.5.3               skipped: binary override - synced        |
+|                                                                            |
+| Guidance ----------------------------------------------------------------- |
+| 1  Close the active Codex session, then run cxx update again.              |
++----------------------------------------------------------------------------+

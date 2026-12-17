@@ -486,10 +486,19 @@ failure does not cancel its peers; cancellation stops and joins workers before
 restoring the terminal. Direct persona updates and scheduled maintenance keep
 their existing behavior.
 
-The compact update display uses engine colors, animated checks and download bars
-with measured bytes. Each component leaves one result line. Grok appears even
-when it needs no update. Use `cxx update --minimal` for plain output; redirected
-output also avoids animations. Update output goes to stderr.
+The update display uses engine colors, animated checks and download bars
+with measured bytes. On a terminal of at least 60 columns and 16 rows it is one
+framed card: a verdict (**Up to date**, **Updated**, **Needs attention**,
+**Failed**), a sentence that says what happened, the host, the number of
+components and how long it took, and one row per component. A step is listed
+under **Guidance** only when you have to do something, for example closing the
+active session that holds a sync. A skip that policy asked for, such as disabled
+binary updates, is shown quietly and never asks for attention. When cxx replaces
+itself, the old release leaves one line and the new one draws the card, with the
+update as its first row. Narrower terminals leave one result line per component. Grok appears even when it needs no
+update. Use `cxx update --minimal` for plain output; redirected output also
+avoids animations. `CXX_REDUCED_MOTION=1` keeps the card still. Update output
+goes to stderr.
 
 Update policy, suspended engines and custom binary overrides are shown as skips.
 Active sessions retain their executables and can pause content sync; the result

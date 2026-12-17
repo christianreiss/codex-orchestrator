@@ -1,0 +1,14 @@
+╭────────────────────────────────────────────────────────────────────────────╮
+│ CXX  /  UPDATE                                                    × Failed │
+│ Claude failed. Updated Codex.                                              │
+│ web01.example.org  ·  5 components  ·  1.4 s                               │
+│                                                                            │
+│ Components ─────────────────────────────────────────────────────────────── │
+│ ✓ cxx        1.1.6              up to date                                 │
+│ ↑ Codex      0.161.0 → 0.162.0  updated · synced                           │
+│ × Claude     2.1.294            update failed: installed version "2.1.294" │
+│                                 does not match target 2.1.295              │
+│                                 · sync skipped                             │
+│ ✓ Grok       1.0.50             up to date · synced                        │
+│ · Kimi Code  2.5.3              skipped: binary updates disabled           │
+╰────────────────────────────────────────────────────────────────────────────╯

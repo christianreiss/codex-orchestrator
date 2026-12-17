@@ -11,6 +11,7 @@ import (
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/claude"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/engine"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/ipc"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/operatorerror"
 	ui "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/terminalui"
@@ -27,24 +28,45 @@ type engineUpdateJob struct {
 	diagnostics                     []error
 	syncAllowed, done               bool
 	code                            int
+	// changed: this run installed or replaced the CLI. paused: an active
+	// session holds the sync, so the operator has one step to take. problems
+	// are the parts of the status that carry the trouble, for the card to
+	// colour (the rest says what was done).
+	changed, paused bool
+	problems        []string
+}
+
+// engineSpecs names the rows of engines: the engine decides the persona colour,
+// its label what the row says.
+func engineSpecs(engines []engineUpdate) []ui.UpdateEngine {
+	specs := make([]ui.UpdateEngine, len(engines))
+	for i, e := range engines {
+		specs[i] = ui.UpdateEngine{Name: e.name, Label: config.EngineLabel(e.name)}
+	}
+	return specs
+}
+
+// engineLabelWidth is the widest label of any engine this build manages, so
+// the rows of one update line up whichever engines the host has.
+func engineLabelWidth() int {
+	width := 0
+	for _, name := range engine.Names() {
+		width = max(width, ui.VisibleWidth(config.EngineLabel(name)))
+	}
+	return width
 }
 
 // Only independent checks and private native installations overlap. Credential
 // guards, content/auth sync, version reports and daemon changes stay serialized.
-func updateEngines(ctx context.Context, w io.Writer, caps ui.Caps, engines []engineUpdate, deps hostUpdateDeps) int {
+func updateEngines(ctx context.Context, w io.Writer, caps ui.Caps, card *ui.UpdateCard, engines []engineUpdate, deps hostUpdateDeps) int {
 	engines = fleetEngines(engines)
 	if len(engines) == 0 {
 		return 0
 	}
-	labels := make([]string, len(engines))
-	for i, e := range engines {
-		labels[i] = config.EngineLabel(e.name)
-	}
-	display := ui.StartUpdateRun(w, caps, labels)
-	defer display.Close()
+	rows := card.Engines(engineSpecs(engines))
 	jobs := make([]*engineUpdateJob, len(engines))
 	for i, e := range engines {
-		row := display.Row(i)
+		row := rows[i]
 		jobs[i] = &engineUpdateJob{e: e, ctx: updateprogress.WithObserver(ctx, row.Observe), row: row, syncAllowed: true, status: "up to date", tone: ui.ToneOK}
 	}
 	parallelJobs(jobs, func(j *engineUpdateJob) { j.prepare(deps) })
@@ -67,7 +89,9 @@ func updateEngines(ctx context.Context, w io.Writer, caps ui.Caps, engines []eng
 			worst = 1
 		}
 	}
-	display.Close()
+	// The settled card (or the settled rows) comes first; whatever explains a
+	// failure is printed below it, never into the live region.
+	card.Close()
 	ui.PrintFailure(w, caps, "cxx", "update", updateDiagnostics(jobs))
 	return worst
 }
@@ -119,7 +143,22 @@ func (j *engineUpdateJob) finish(code int, tone ui.Tone, status string) {
 	if j.before != "" && version != j.before {
 		version = j.before + " → " + version
 	}
-	j.row.Finish(tone, version, status)
+	var opts []ui.UpdateOption
+	switch {
+	case tone == ui.ToneWarn && code == 0:
+		// A skip the operator asked for (policy, an override of their own): the
+		// card shows it as information, not as something to do.
+		opts = append(opts, ui.Informational())
+	case tone == ui.ToneOK && j.changed:
+		opts = append(opts, ui.Updated())
+	}
+	for _, problem := range j.problems {
+		opts = append(opts, ui.Problem(problem))
+	}
+	if j.paused {
+		opts = append(opts, ui.Hint("Close the active "+config.EngineLabel(j.e.name)+" session, then run cxx update again."))
+	}
+	j.row.Finish(tone, version, status, opts...)
 }
 
 func (j *engineUpdateJob) cancel() { j.finish(1, ui.ToneFail, "cancelled") }
@@ -192,7 +231,7 @@ func (j *engineUpdateJob) install(deps hostUpdateDeps) {
 			j.err = fmt.Errorf("installed version %q does not match target %s", j.version, j.target)
 		}
 		if j.err == nil && j.target != "" && j.version != j.before {
-			j.status = "updated"
+			j.status, j.changed = "updated", true
 			if j.before == "" {
 				j.status = "installed"
 			}
@@ -225,6 +264,7 @@ func (j *engineUpdateJob) complete(deps hostUpdateDeps) {
 	}
 	if j.err != nil {
 		j.status, j.tone, j.code = "update failed: "+j.failure("update", j.err), ui.ToneFail, 1
+		j.problems = append(j.problems, j.status)
 	}
 	j.row.Observe(updateprogress.Event{Phase: "syncing"})
 	syncErr := deps.sync(j.ctx, j.e.cfg)
@@ -237,16 +277,21 @@ func (j *engineUpdateJob) complete(deps hostUpdateDeps) {
 		j.status += " · synced"
 	} else if errors.Is(syncErr, ipc.ErrHeld) || strings.Contains(syncErr.Error(), "managed sync paused by an active session") {
 		j.status += " · sync paused: active session"
+		j.problems = append(j.problems, "sync paused: active session")
 		if j.tone != ui.ToneFail {
 			j.tone = ui.ToneWarn
 		}
-		j.code = 1
+		j.code, j.paused = 1, true
 	} else {
-		j.status += " · sync failed: " + j.failure("sync", syncErr)
+		failed := "sync failed: " + j.failure("sync", syncErr)
+		j.status += " · " + failed
+		j.problems = append(j.problems, failed)
 		j.tone, j.code = ui.ToneFail, 1
 	}
 	if reportErr != nil {
-		j.status += " · version report failed: " + j.failure("version report", reportErr)
+		failed := "version report failed: " + j.failure("version report", reportErr)
+		j.status += " · " + failed
+		j.problems = append(j.problems, failed)
 		j.tone, j.code = ui.ToneFail, 1
 	}
 	j.finish(j.code, j.tone, j.status)

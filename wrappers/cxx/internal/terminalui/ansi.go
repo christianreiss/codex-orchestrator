@@ -185,16 +185,17 @@ func detectTerminalCaps(fd int, adminTheme string) Caps {
 
 	theme := resolveTheme(adminTheme)
 
-	g := BannerGlyphs{
-		Fill: "█", Empty: "░",
-		BoxTL: "╭", BoxTR: "╮", BoxBL: "╰", BoxBR: "╯", BoxH: "─", BoxV: "│",
-		BarFill: "━", BarEmpty: "─",
-		DotOK: "●", DotWarn: "●", DotFail: "●",
-		DotUp:  "↑",
-		IconOK: "✓", IconWarn: "!", IconFail: "×",
+	return Caps{
+		IsTTY: isTTY, NoColor: noColor, Dumb: dumb, UTF8: utf8, TrueColor: trueColor,
+		Columns: cols, Theme: theme, Palette: pal, BannerSym: bannerGlyphs(dumb || !utf8),
 	}
-	if dumb || !utf8 {
-		g = BannerGlyphs{
+}
+
+// bannerGlyphs is the frame and bar glyph set: Unicode, or the ASCII one for a
+// dumb terminal or a locale without UTF-8.
+func bannerGlyphs(ascii bool) BannerGlyphs {
+	if ascii {
+		return BannerGlyphs{
 			Fill: "#", Empty: "-",
 			BoxTL: "+", BoxTR: "+", BoxBL: "+", BoxBR: "+", BoxH: "-", BoxV: "|",
 			BarFill: "#", BarEmpty: "-",
@@ -203,10 +204,13 @@ func detectTerminalCaps(fd int, adminTheme string) Caps {
 			IconOK: "ok", IconWarn: "warn", IconFail: "FAIL",
 		}
 	}
-
-	return Caps{
-		IsTTY: isTTY, NoColor: noColor, Dumb: dumb, UTF8: utf8, TrueColor: trueColor,
-		Columns: cols, Theme: theme, Palette: pal, BannerSym: g,
+	return BannerGlyphs{
+		Fill: "█", Empty: "░",
+		BoxTL: "╭", BoxTR: "╮", BoxBL: "╰", BoxBR: "╯", BoxH: "─", BoxV: "│",
+		BarFill: "━", BarEmpty: "─",
+		DotOK: "●", DotWarn: "●", DotFail: "●",
+		DotUp:  "↑",
+		IconOK: "✓", IconWarn: "!", IconFail: "×",
 	}
 }
 

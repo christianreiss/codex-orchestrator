@@ -25,16 +25,62 @@ type UpdateRow struct {
 	run            *UpdateRun
 	tone           Tone
 	status         string
+	// labelWidth is the label column of a frameless terminal row. The widest
+	// engine label sets it, so "Kimi Code" no longer pushes its row out of line.
+	labelWidth int
+	// The framed card (UpdateCard) owns the rows it shows: they only record
+	// state, the card paints. name picks the persona colour; the options below
+	// are what a finished row tells the card beyond its tone and words.
+	card     *UpdateCard
+	name     string
+	quiet    bool     // a warning nobody has to act on: drawn muted, not as "!"
+	updated  bool     // changed this run: drawn with the "updated" glyph
+	hint     string   // the Guidance step this row asks for
+	problems []string // the parts of the words that carry the trouble
+}
+
+// UpdateOption refines a finished row for the framed card. Every other
+// destination ignores them, so a pipe, --minimal and a narrow terminal print
+// the same receipts as before the card existed.
+type UpdateOption func(*UpdateRow)
+
+// Informational marks a warning the operator has nothing to do about: a
+// skipped update that policy asked for. The card draws it as a muted "·".
+func Informational() UpdateOption { return func(r *UpdateRow) { r.quiet = true } }
+
+// Updated marks a component this run installed or replaced (the "↑" glyph).
+func Updated() UpdateOption { return func(r *UpdateRow) { r.updated = true } }
+
+// Hint is the step the card lists under Guidance for this row.
+func Hint(text string) UpdateOption { return func(r *UpdateRow) { r.hint = CleanInline(text) } }
+
+// Problem names a part of a finished row's words that carries the trouble
+// ("sync paused: active session"), so the card colours that part by its
+// consequence and not the part that merely says what was done ("updated").
+// A row without one has its first part as the problem. Several may be given.
+func Problem(text string) UpdateOption {
+	return func(r *UpdateRow) {
+		if text = CleanInline(text); text != "" {
+			r.problems = append(r.problems, text)
+		}
+	}
 }
 
 func StartUpdateRow(w io.Writer, caps Caps, label, version string) *UpdateRow {
+	return startUpdateRow(w, caps, label, label, version, 0)
+}
+
+// startUpdateRow is StartUpdateRow with the engine name that picks the
+// persona colour ("Kimi Code" is the label, "kimi" the name) and the label
+// column the card shares with its other rows.
+func startUpdateRow(w io.Writer, caps Caps, label, name, version string, labelWidth int) *UpdateRow {
 	if caps.Columns <= 0 {
 		caps.Columns = 80
 	}
 	if !caps.IsTTY || caps.Dumb {
 		caps = MinimalCaps(caps)
 	}
-	r := &UpdateRow{w: w, caps: engineCaps(caps, label), label: label, version: version,
+	r := &UpdateRow{w: w, caps: engineCaps(caps, name), label: label, name: name, version: version, labelWidth: labelWidth,
 		event: updateprogress.Event{Phase: "checking"}, stop: make(chan struct{}), done: make(chan struct{})}
 	r.live = caps.IsTTY && !caps.Dumb && caps.Columns >= 32
 	if !r.live {
@@ -127,21 +173,22 @@ func (r *UpdateRow) line(glyph, status string) string {
 	if !r.caps.IsTTY {
 		return fmt.Sprintf("%s %-7s %-23s %s", glyph, PlainInline(r.label), PlainInline(r.version), PlainInline(status))
 	}
+	labelWidth := max(7, r.labelWidth)
 	versionWidth := 23
 	if r.caps.Columns < 75 {
-		versionWidth = max(9, r.caps.Columns-47)
+		versionWidth = max(9, r.caps.Columns-47-(labelWidth-7))
 	}
 	tail := "…"
 	if !r.caps.UTF8 {
 		tail = "..."
 	}
 	version := ansi.Truncate(inlineFor(r.caps, r.version), versionWidth, tail)
-	line := fmt.Sprintf("%s %-7s %-*s %s", glyph, inlineFor(r.caps, r.label), versionWidth, version, inlineFor(r.caps, status))
+	line := fmt.Sprintf("%s %-*s %-*s %s", glyph, labelWidth, inlineFor(r.caps, r.label), versionWidth, version, inlineFor(r.caps, status))
 	line = ansi.Truncate(line, max(1, r.caps.Columns-1), tail)
 	return onCanvas(r.caps, r.caps.BannerColor()+line+r.caps.Palette.Reset)
 }
 
-func (r *UpdateRow) Finish(tone Tone, version, status string) {
+func (r *UpdateRow) Finish(tone Tone, version, status string, opts ...UpdateOption) {
 	r.mu.Lock()
 	if r.closed {
 		r.mu.Unlock()
@@ -149,7 +196,10 @@ func (r *UpdateRow) Finish(tone Tone, version, status string) {
 	}
 	r.closed = true
 	r.tone, r.version, r.status = tone, version, status
-	if r.run != nil {
+	for _, opt := range opts {
+		opt(r)
+	}
+	if r.run != nil || r.card != nil {
 		r.mu.Unlock()
 		return
 	}

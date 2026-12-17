@@ -29,7 +29,13 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/updateprogress"
 )
 
-const updateHandoffEnv = "CXX_UPDATE_WRAPPER_DONE"
+const (
+	updateHandoffEnv = "CXX_UPDATE_WRAPPER_DONE"
+	// updateHandoffFromEnv carries the version the old process ran, so the
+	// restarted release can name the update in its own card ("1.1.4 → 1.1.6").
+	// A release that predates it sets none, and the card then has no wrapper row.
+	updateHandoffFromEnv = "CXX_UPDATE_WRAPPER_FROM"
+)
 
 // These adapters keep orchestration testable without installing or launching a CLI.
 type hostUpdateDeps struct {
@@ -49,6 +55,9 @@ type hostUpdateDeps struct {
 	// retired worker or a 15-minute cron line does not outlive the binary that
 	// installed it until the next maintenance run (feedback 5dd116a1).
 	policy func(context.Context, io.Writer) error
+	// wrapperFrom is the version the previous process ran when this one is the
+	// continuation after a wrapper update; "" when it is unknown.
+	wrapperFrom string
 }
 
 type engineUpdate struct {
@@ -104,6 +113,9 @@ func runHostUpdate(args []string, stdout, stderr io.Writer) int {
 		caps = ui.MinimalCaps(caps)
 	}
 	continued := os.Getenv(updateHandoffEnv) == Version
+	if continued {
+		deps.wrapperFrom = os.Getenv(updateHandoffFromEnv)
+	}
 	code := updateHost(ctx, args, stderr, caps, deps, continued)
 	if code != 0 {
 		runErr = errors.New("host update incomplete")
@@ -117,9 +129,14 @@ func runHostUpdate(args []string, stdout, stderr io.Writer) int {
 
 func updateHost(ctx context.Context, args []string, w io.Writer, caps ui.Caps, deps hostUpdateDeps, continued bool) int {
 	quietCtx := updateprogress.WithOutput(ctx, io.Discard)
+	// The card is the one display of this run: a framed, live card on a capable
+	// terminal, the compact rows everywhere else. Close settles it; the deferred
+	// call only covers the paths that leave early.
+	card := ui.StartUpdateCard(w, caps, ui.UpdateCardOptions{LabelWidth: engineLabelWidth()})
+	defer card.Close()
 	var wrapperRow *ui.UpdateRow
 	if !continued {
-		wrapperRow = ui.StartUpdateRow(w, caps, "cxx", Version)
+		wrapperRow = card.Wrapper(Version)
 	}
 	var engines []engineUpdate
 	for _, name := range engine.Names() {
@@ -133,6 +150,7 @@ func updateHost(ctx context.Context, args []string, w io.Writer, caps ui.Caps, d
 		}
 		engines = append(engines, e)
 	}
+	card.SetHost(updateHostName(engines))
 	if len(engines) == 0 {
 		if wrapperRow != nil {
 			wrapperRow.Finish(ui.ToneFail, Version, "no installed engine config found")
@@ -164,6 +182,7 @@ func updateHost(ctx context.Context, args []string, w io.Writer, caps ui.Caps, d
 			} else {
 				fmt.Fprintln(w, "cxx update:", status)
 			}
+			card.Close()
 			printUpdateGuidance(w, caps, "Engine assignment refresh", err)
 			return 1
 		}
@@ -171,7 +190,18 @@ func updateHost(ctx context.Context, args []string, w io.Writer, caps ui.Caps, d
 		for _, cfg := range configs {
 			engines = append(engines, engineUpdate{name: cfg.Engine, cfg: cfg})
 		}
+		card.SetHost(updateHostName(engines))
 	}
+	// A restarted release tells the whole story in its own card: the wrapper
+	// row records what the old release did, finished before this one began. The
+	// plain rows keep to the engines, as the old release already printed its
+	// receipt. The row waits until here so that a failure above stays a line.
+	if continued && deps.wrapperFrom != "" && card.Framed() {
+		card.Wrapper(Version).Finish(ui.ToneOK, deps.wrapperFrom+" → "+Version, "updated · restarted", ui.Updated())
+	}
+	// The engines that will follow are known now: the framed card shows them
+	// waiting, so it has its final height before the first network call.
+	card.Announce(engineSpecs(fleetEngines(engines)))
 
 	worst := 0
 	if !continued {
@@ -197,7 +227,7 @@ func updateHost(ctx context.Context, args []string, w io.Writer, caps ui.Caps, d
 				allSuspended = allSuspended && e.loadErr == nil && e.cfg.EngineSuspended(e.name)
 			}
 			if allSuspended {
-				row.Finish(ui.ToneWarn, Version, "skipped: all engines suspended")
+				row.Finish(ui.ToneWarn, Version, "skipped: all engines suspended", ui.Informational())
 			} else {
 				row.Finish(ui.ToneFail, Version, "check failed; see engine results")
 				worst = 1
@@ -206,7 +236,7 @@ func updateHost(ctx context.Context, args []string, w io.Writer, caps ui.Caps, d
 			wrapper := seed.check.Wrapper
 			switch {
 			case seed.check.Action == "disable":
-				row.Finish(ui.ToneWarn, Version, "skipped: binary updates disabled")
+				row.Finish(ui.ToneWarn, Version, "skipped: binary updates disabled", ui.Informational())
 			case wrapper == nil || wrapper.Action != "update":
 				row.Finish(ui.ToneOK, Version, "up to date")
 			default:
@@ -231,14 +261,17 @@ func updateHost(ctx context.Context, args []string, w io.Writer, caps ui.Caps, d
 							return deps.installWrapper(ctx, cfg, wrapper)
 						},
 						Reexec: func(exe string) error {
-							row.Finish(ui.ToneOK, Version+" → "+wrapper.TargetVersion, "updated · restarting")
+							row.Finish(ui.ToneOK, Version+" → "+wrapper.TargetVersion, "updated · restarting", ui.Updated())
+							// The next release draws its own card. This process leaves
+							// one finished line instead of a frame it cannot close.
+							card.Handoff()
 							return deps.reexec(exe, wrapper.TargetVersion, args)
 						},
 					}.Run(wrapperCtx)
 					var continuation *coreupdate.ReexecError
 					if errors.As(err, &continuation) {
 						fmt.Fprintln(w, "cxx update: wrapper installed; continuation failed:", continuation.Err)
-						skipUpdateEngines(w, caps, engines, "wrapper continuation failed")
+						skipUpdateEngines(card, engines, "wrapper continuation failed")
 						return 1
 					}
 					if err != nil {
@@ -248,10 +281,18 @@ func updateHost(ctx context.Context, args []string, w io.Writer, caps ui.Caps, d
 							status = "installed; restart deferred: " + reason
 						}
 						row.Finish(ui.ToneFail, Version, status)
-						printUpdateGuidance(w, caps, "Wrapper update", err)
 						// Do not sync away unconfirmed native credentials or run
 						// installers with old code after a failed wrapper handoff.
-						skipUpdateEngines(w, caps, engines, "wrapper update failed")
+						// The framed card lists the skipped engines in its table and
+						// explains below it; the rows explain first, as they always did.
+						if card.Framed() {
+							skipUpdateEngines(card, engines, "wrapper update failed")
+							card.Close()
+							printUpdateGuidance(w, caps, "Wrapper update", err)
+						} else {
+							printUpdateGuidance(w, caps, "Wrapper update", err)
+							skipUpdateEngines(card, engines, "wrapper update failed")
+						}
 						return 1
 					}
 					return 0 // successful exec never returns
@@ -259,9 +300,11 @@ func updateHost(ctx context.Context, args []string, w io.Writer, caps ui.Caps, d
 			}
 		}
 	}
-	if updateEngines(quietCtx, w, caps, engines, deps) != 0 {
+	if updateEngines(quietCtx, w, caps, card, engines, deps) != 0 {
 		worst = 1
 	}
+	// Whatever follows prints below the settled card, never into its region.
+	card.Close()
 	// Reconcile once with visible output even when the wrapper was already
 	// current. Per-engine sync uses quiet output for its compact update rows.
 	if deps.reconcile != nil && ctx.Err() == nil {
@@ -286,11 +329,24 @@ func printUpdateGuidance(w io.Writer, caps ui.Caps, step string, err error) {
 	}
 }
 
-func skipUpdateEngines(w io.Writer, caps ui.Caps, engines []engineUpdate, reason string) {
+// skipUpdateEngines shows each engine as skipped without touching it. The skip
+// follows from a failure already reported, so the card draws it as information
+// and leaves the operator one thing to fix.
+func skipUpdateEngines(card *ui.UpdateCard, engines []engineUpdate, reason string) {
 	for _, e := range fleetEngines(engines) {
-		row := ui.StartUpdateRow(w, caps, config.EngineLabel(e.name), "")
-		row.Finish(ui.ToneWarn, "", "skipped: "+reason)
+		row := card.Row(ui.UpdateEngine{Name: e.name, Label: config.EngineLabel(e.name)}, "")
+		row.Finish(ui.ToneWarn, "", "skipped: "+reason, ui.Informational())
 	}
+}
+
+// updateHostName is the host's name as its first usable engine config knows it.
+func updateHostName(engines []engineUpdate) string {
+	for _, e := range engines {
+		if e.loadErr == nil && e.cfg != nil && e.cfg.Host.FQDN != "" {
+			return e.cfg.Host.FQDN
+		}
+	}
+	return ""
 }
 
 func protectHostUpdate(ctx context.Context, engines []engineUpdate, deps hostUpdateDeps) error {
@@ -384,6 +440,7 @@ func defaultHostUpdateDeps() hostUpdateDeps {
 			if err := os.Setenv(updateHandoffEnv, target); err != nil {
 				return err
 			}
+			_ = os.Setenv(updateHandoffFromEnv, Version)
 			// The verified executable reports its own version, not the old process's.
 			// ReexecAfterUpdateAs retains existing Codex auth-session handoffs.
 			return personaUpdate.ReExecAfterUpdateAs(exe, "", append([]string{"update"}, args...))

@@ -21,15 +21,30 @@ type UpdateRun struct {
 }
 
 func StartUpdateRun(w io.Writer, caps Caps, labels []string) *UpdateRun {
+	specs := make([]UpdateEngine, len(labels))
+	for i, label := range labels {
+		specs[i] = UpdateEngine{Name: label, Label: label}
+	}
+	return startUpdateRun(w, caps, specs, 0)
+}
+
+// startUpdateRun is StartUpdateRun for rows that know their engine name, and
+// whose label column is at least labelWidth: the widest label of the block
+// sets it, so "Kimi Code" no longer pushes its row out of line.
+func startUpdateRun(w io.Writer, caps Caps, engines []UpdateEngine, labelWidth int) *UpdateRun {
 	if caps.Columns <= 0 {
 		caps.Columns = 80
 	}
 	if !caps.IsTTY || caps.Dumb || caps.Columns < 32 {
 		caps = MinimalCaps(caps)
 	}
-	u := &UpdateRun{w: w, live: caps.IsTTY && !caps.Dumb && caps.Columns >= 32 && len(labels) > 0, stop: make(chan struct{}), done: make(chan struct{})}
-	for _, label := range labels {
-		u.rows = append(u.rows, &UpdateRow{w: w, caps: engineCaps(caps, label), label: label, event: updateprogress.Event{Phase: "checking"}, run: u})
+	labelWidth = max(7, labelWidth)
+	for _, e := range engines {
+		labelWidth = max(labelWidth, VisibleWidth(CleanInline(e.Label)))
+	}
+	u := &UpdateRun{w: w, live: caps.IsTTY && !caps.Dumb && caps.Columns >= 32 && len(engines) > 0, stop: make(chan struct{}), done: make(chan struct{})}
+	for _, e := range engines {
+		u.rows = append(u.rows, &UpdateRow{w: w, caps: engineCaps(caps, e.Name), label: e.Label, name: e.Name, labelWidth: labelWidth, event: updateprogress.Event{Phase: "checking"}, run: u})
 	}
 	if !u.live {
 		close(u.done)

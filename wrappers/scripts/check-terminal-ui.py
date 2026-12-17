@@ -31,7 +31,7 @@ SCENES = ("startup", "attention", "blocked", "concurrent", "stale", "forecast", 
 COLORS = {30: "#555766", 31: "#ef747b", 32: "#85ca97", 33: "#eac079", 34: "#88a9e8", 35: "#c79aee", 36: "#8bced7", 37: "#e2e5ed"}
 
 
-def capture(binary, engine, scene, width, mode):
+def capture(binary, engine, scene, width, mode, rows=240):
     env = dict(os.environ, TERM="xterm-256color", LANG="C.UTF-8", LC_ALL="C.UTF-8", COLUMNS="200")
     for name in ("NO_COLOR", "CDX_SKIP_BANNER", "CLX_SKIP_BANNER"):
         env.pop(name, None)
@@ -48,7 +48,7 @@ def capture(binary, engine, scene, width, mode):
         env["COLUMNS"] = str(width)
         return subprocess.run(args, env=env, check=True, capture_output=True, stdin=subprocess.DEVNULL, timeout=10).stdout.decode()
     master, slave = pty.openpty()
-    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 240, width, 0, 0))
+    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, width, 0, 0))
     process = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=slave, stderr=slave, env=env, close_fds=True)
     os.close(slave)
     output = bytearray()
@@ -122,6 +122,12 @@ def settled_update_rows(plain):
                 row = max(0, row - int(up.group(1)))
                 pos += len(up.group(0))
                 continue
+            if plain.startswith("\x1b[J", pos):
+                # Erase from the cursor to the end of the screen.
+                screen[row] = screen[row][:col]
+                del screen[row + 1:]
+                pos += len("\x1b[J")
+                continue
             assert plain.startswith("\x1b[2K", pos), "unexpected terminal control"
             screen[row] = ""
             pos += len("\x1b[2K")
@@ -142,13 +148,83 @@ def settled_update_rows(plain):
     return [line for line in screen if line.strip()]
 
 
-def verify_host_update(output, width, mode):
-    """Validate refresh-in-place rows as well as their four settled receipts."""
+UPDATE_LABELS = ("cxx", "Codex", "Claude", "Grok", "Kimi Code")
+# scene: (verdict the card shows, the receipt row that carries the proof, its text)
+UPDATE_SCENES = {
+    "host-update": ("Needs attention", 1, "sync paused"),
+    "host-update-ok": ("Updated", None, None),
+    "host-update-fail": ("Failed", 2, "update failed"),
+    "host-update-handoff": ("Updated", None, None),
+}
+# Narrower terminals keep the compact rows instead of the framed card.
+UPDATE_CARD_MIN_WIDTH = 60
+UPDATE_CARD_MIN_ROWS = 16
+
+
+def verify_update_card(output, width, mode, scene):
+    """The framed update card: one live block, settled into one finished card."""
+    word, _, text = UPDATE_SCENES[scene]
+    handoff = scene == "host-update-handoff"
+    # The wrapper restarts into a new release mid-run: two processes, two cards,
+    # so the cursor is taken and given back once for each.
+    owners = 2 if handoff else 1
+    assert output.count("\x1b[?25l") == owners, f"cursor must be hidden once per card, saw {output.count(chr(27) + '[?25l')}"
+    assert output.count("\x1b[?25h") == owners, "cursor not restored"
+    plain = SGR.sub("", output).replace("\x1b[?25l", "").replace("\x1b[?25h", "")
+    banned = [char for char in BANNED_STATUS_GLYPHS if char in plain]
+    assert not banned, f"status glyph outside the TD-2 set (✓ ! × · ↑): {banned}"
+    assert re.search(r"\x1b\[\d+A", plain), "the card is not repainted in place"
+    frames = re.sub(r"\x1b\[\d+A|\x1b\[2K|\x1b\[J", "", plain)
+    for frame in re.split(r"[\r\n]", frames):
+        assert visible_width(frame) < width, f"update card line wraps: {frame!r}"
+    screen = settled_update_rows(plain)
+    ascii_frame = mode in ("ascii", "dumb")
+    top, bottom = ("+", "+") if ascii_frame else ("╭", "╰")
+    # Exactly one card is left on screen: a frame's top rule, and in ASCII its
+    # bottom rule, are the only lines that are nothing but rule.
+    rules = [i for i, line in enumerate(screen) if line.startswith(top) and set(line) <= set("╭╮─-+")]
+    assert len(rules) == (2 if ascii_frame else 1), f"expected one settled card, found rules at {rules}: {screen}"
+    first = rules[0]
+    card = screen[first:]
+    assert len({visible_width(line) for line in card}) == 1, f"misaligned card edge: {card}"
+    assert card[-1].startswith(bottom), "card is not closed"
+    assert "UPDATE" in card[1] and word in card[1], f"verdict {word!r} missing: {card[1]!r}"
+    assert any(line.lstrip("│| ").startswith("Components") for line in card), "Components section missing"
+    rows = {}
+    for label in UPDATE_LABELS:
+        found = [line for line in card if re.match(r"^[│|] \S{1,2} +" + re.escape(label) + r" ", line)]
+        rows[label] = found[0] if found else None
+    assert rows["cxx"], "wrapper row missing"
+    if handoff:
+        # The old release left one line; the new release's card names the update.
+        assert first == 1, f"the old card was left on screen: {screen[:first]}"
+        receipt = screen[0]
+        assert "wrapper" in receipt and "restarting" in receipt, f"handoff receipt missing: {receipt!r}"
+        assert "restarted" in rows["cxx"], f"the continuation does not name the wrapper update: {rows['cxx']!r}"
+    for label in UPDATE_LABELS[1:]:
+        assert rows[label], f"missing {label} row"
+    if text:
+        assert text in "\n".join(card), f"{text!r} missing"
+    if scene == "host-update":
+        assert any(line.lstrip("│| ").startswith("Guidance") for line in card), "guidance missing"
+    if mode == "no-color":
+        assert not SGR.search(output), "color despite NO_COLOR"
+    if mode == "ascii":
+        assert plain.isascii(), "non-ASCII glyph in the ASCII card"
+    return "\n".join(screen) + "\n"
+
+
+def verify_host_update(output, width, mode, scene="host-update", rows=240):
+    """Validate the update display: the framed card, or the compact rows."""
+    live = mode in ("rich", "ascii", "no-color")
+    if live and width >= UPDATE_CARD_MIN_WIDTH and rows >= UPDATE_CARD_MIN_ROWS:
+        return verify_update_card(output, width, mode, scene)
+    _, row, text = UPDATE_SCENES[scene]
     plain = SGR.sub("", output)
     banned = [char for char in BANNED_STATUS_GLYPHS if char in plain]
     assert not banned, f"status glyph outside the TD-2 set (✓ ! × · ↑): {banned}"
-    live = mode in ("rich", "ascii", "no-color")
     if live:
+        # The wrapper's row and the engines' block each own the cursor.
         assert output.count("\x1b[?25l") == 2, "wrapper and shared block must each own cursor hide"
         assert output.count("\x1b[?25h") == 2, "cursor not restored"
         assert "\x1b[4A" in output, "parallel engine block missing"
@@ -162,9 +238,10 @@ def verify_host_update(output, width, mode):
         assert "\x1b" not in output and plain.isascii(), "non-portable update output"
         receipts = plain.splitlines()
     assert len(receipts) == 5, f"duplicate or missing receipts: {receipts}"
-    for label, receipt in zip(("cxx", "Codex", "Claude", "Grok", "Kimi Code"), receipts):
+    for label, receipt in zip(UPDATE_LABELS, receipts):
         assert label in receipt, f"missing {label} result"
-    assert "sync paused" in receipts[1], "partial success was hidden"
+    if text:
+        assert text in receipts[row], "partial success or failure was hidden"
     if mode == "no-color":
         assert not SGR.search(output), "color despite NO_COLOR"
     return "\n".join(receipts) + "\n"
@@ -231,6 +308,8 @@ def write_gallery(directory, cases):
     panels = []
     for case in cases:
         name = "-".join(str(case[key]) for key in ("engine", "scene", "width", "mode"))
+        if case.get("rows", 240) != 240:
+            name += f"-{case['rows']}rows"
         (directory / f"{name}.ansi").write_text(case["output"])
         (directory / f"{name}.txt").write_text(case["plain"])
         if case["mode"] == "rich" and case["width"] in (48, 80):
@@ -260,10 +339,25 @@ def main():
                 except AssertionError as error:
                     raise AssertionError(f"{engine}/{scene}/{width}/{mode}: {error}") from error
                 cases.append(dict(engine=engine, scene=scene, width=width, mode=mode, output=output, plain=plain))
-    for width, mode in [(80, "rich"), (48, "rich"), (80, "no-color"), (80, "ascii"), (80, "minimal"), (80, "dumb"), (80, "pipe")]:
-        output = capture(args.binary.resolve(), "codex", "host-update", width, mode)
-        plain = verify_host_update(output, width, mode)
-        cases.append(dict(engine="host", scene="host-update", width=width, mode=mode, output=output, plain=plain))
+    # The update display: the framed card from 60 columns up, the compact rows
+    # below that and wherever there is no terminal to repaint.
+    # A combo is (width, mode) on the usual 240-row terminal, or (width, mode,
+    # rows) where the height is the point: under 16 rows the card does not fit.
+    update_matrix = {
+        "host-update": [(120, "rich"), (80, "rich"), (64, "rich"), (60, "rich"), (48, "rich"), (80, "rich", 12), (80, "rich", 16), (80, "no-color"), (80, "ascii"), (80, "minimal"), (80, "dumb"), (80, "pipe")],
+        "host-update-ok": [(80, "rich"), (48, "rich"), (80, "ascii"), (80, "minimal")],
+        "host-update-fail": [(80, "rich"), (48, "rich"), (80, "no-color"), (80, "minimal")],
+        "host-update-handoff": [(80, "rich"), (48, "rich"), (80, "ascii"), (80, "minimal")],
+    }
+    for scene, combos in update_matrix.items():
+        for combo in combos:
+            width, mode, rows = (combo + (240,))[:3]
+            output = capture(args.binary.resolve(), "codex", scene, width, mode, rows)
+            try:
+                plain = verify_host_update(output, width, mode, scene, rows)
+            except AssertionError as error:
+                raise AssertionError(f"{scene}/{width}x{rows}/{mode}: {error}") from error
+            cases.append(dict(engine="host", scene=scene, width=width, mode=mode, rows=rows, output=output, plain=plain))
     if args.output:
         write_gallery(args.output, cases)
     print(f"{len(cases)} terminal cases passed: four engines, seven widths, five degraded modes.")

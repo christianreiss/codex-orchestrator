@@ -1622,6 +1622,25 @@ the cursor, and an engine failure leaves the other workers running. Narrow
 terminals fit the row; pipes, `TERM=dumb` and `--minimal` emit
 plain completion lines without cursor controls. Output goes to stderr.
 
+On a terminal of at least 60 columns and 16 rows (UTF-8 or ASCII, with colour or
+`NO_COLOR`) the rows are the `Components` of one framed update card (`docs/terminal-design.md`
+section 10, TD-15): `CXX  /  UPDATE` with a verdict word (`Up to date`, `Updated`,
+`Needs attention`, `Failed`, `Skipped`; `Updating` while it runs), a sentence, a facts
+line (host, component count, elapsed time), one row per component and, only when the
+operator has a step to take (a sync held by an active session), a numbered `Guidance`
+section. The verdict is computed from the same rows that decide the exit status; a skip
+the operator asked for is information (a muted `·`), never attention. The card is
+repainted in place, hides the cursor once and settles into one still card;
+`CXX_REDUCED_MOTION=1` keeps it still (no elapsed time until it settles). Narrower or
+lower terminals keep the compact rows, with one label column wide enough for `Kimi Code`;
+pipes, `TERM=dumb` and `--minimal` print them exactly as before. When the wrapper
+restarts into a new release, the old release erases its card and leaves one muted line
+(`· cxx update  wrapper 1.1.4 → 1.1.6 updated · restarting`) and hands its version to the
+new one in `CXX_UPDATE_WRAPPER_FROM` (a hand-off marker like `CXX_UPDATE_WRAPPER_DONE`,
+never inherited by other processes); the new release draws its own card, whose first row
+names the update (`1.1.4 → 1.1.6  updated · restarted`). Without the version it draws the
+engines only.
+
 Fleet/host binary-update policy, fleet engine suspensions, version targets and
 explicit native binary overrides are retained. Existing native sessions keep
 their staged executable. Managed sync respects session locks; a pause is shown

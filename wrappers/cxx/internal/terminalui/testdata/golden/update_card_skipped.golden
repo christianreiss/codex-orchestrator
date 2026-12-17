@@ -1,0 +1,10 @@
+╭────────────────────────────────────────────────────────────────────────────╮
+│ CXX  /  UPDATE                                                   · Skipped │
+│ Nothing was updated.                                                       │
+│ web01.example.org  ·  3 components  ·  1.4 s                               │
+│                                                                            │
+│ Components ─────────────────────────────────────────────────────────────── │
+│ · cxx     1.1.6    skipped: binary updates disabled                        │
+│ · Codex   0.162.0  skipped: binary updates disabled · synced               │
+│ · Claude  2.1.295  skipped: binary updates disabled · synced               │
+╰────────────────────────────────────────────────────────────────────────────╯

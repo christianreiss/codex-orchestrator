@@ -280,6 +280,20 @@ func contrastScenes(profile colorprofile.Profile, columns int) []contrastScene {
 			PrintFailure(b, caps, prefix, "config", errors.New("signed wrapper configuration unavailable"))
 		})
 	}
+	add("update card", func(b *bytes.Buffer) {
+		// Every tone a row can carry, in one card: failure, attention with its
+		// guidance, a muted skip, an update and a current component.
+		card := StartUpdateCard(b, contrastCaps(profile, columns), UpdateCardOptions{LabelWidth: 9})
+		card.SetHost("web01.example.org")
+		wrapper := card.Wrapper("1.1.6")
+		rows := card.Engines(updateCardEngines)
+		wrapper.Finish(ToneOK, "1.1.6", "up to date")
+		rows[0].Finish(ToneOK, "0.161.0 → 0.162.0", "updated · synced", Updated())
+		rows[1].Finish(ToneFail, "2.1.294", "update failed: installed version does not match target 2.1.295 · sync skipped")
+		rows[2].Finish(ToneWarn, "1.0.46 → 1.0.50", "updated · sync paused: active session", Problem("sync paused: active session"), Hint("Close the active Grok session, then run cxx update again."))
+		rows[3].Finish(ToneWarn, "2.5.3", "skipped: binary override", Informational())
+		card.Close()
+	})
 	add("approval", func(b *bytes.Buffer) {
 		started := time.Date(2026, 12, 14, 10, 0, 0, 0, time.UTC)
 		drawApprovalBox(b, contrastCaps(profile, columns), approvalBoxData{StartedAt: started, LastCheck: started.Add(time.Minute), Checks: 3, Status: "insecure"})

@@ -1,0 +1,12 @@
+╭────────────────────────────────────────────────────────────────────────────╮
+│ CXX  /  UPDATE                                                ✓ Up to date │
+│ All components are current.                                                │
+│ web01.example.org  ·  5 components  ·  1.4 s                               │
+│                                                                            │
+│ Components ─────────────────────────────────────────────────────────────── │
+│ ✓ cxx        1.1.6    up to date                                           │
+│ ✓ Codex      0.162.0  up to date · synced                                  │
+│ ✓ Claude     2.1.295  up to date · synced                                  │
+│ ✓ Grok       1.0.50   up to date · synced                                  │
+│ ✓ Kimi Code  2.5.3    up to date · synced                                  │
+╰────────────────────────────────────────────────────────────────────────────╯
