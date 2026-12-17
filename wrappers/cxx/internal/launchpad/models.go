@@ -137,11 +137,13 @@ func (p *picker) escToCross() bool {
 	return ok
 }
 
-// selectSlot moves the selection to the model in slot. Each model keeps the
+// selectSlot moves the selection to the model in slot.
+func (p *picker) selectSlot(slot int) { p.moveCursor(p.slots[slot]) }
+
+// moveCursor moves the selection to the model in row. Each model keeps the
 // effort it was last shown with; a model not yet selected starts at its own
 // default effort.
-func (p *picker) selectSlot(slot int) {
-	row := p.slots[slot]
+func (p *picker) moveCursor(row int) {
 	c := &p.cursors[p.focus]
 	if row < 0 || row == c.model {
 		return
@@ -314,15 +316,15 @@ func (p *picker) crossHeading(slot, width int, key func(k string, live bool) str
 	return joinSides(left, key(p.enterKey(), true), width)
 }
 
-// selectedSlot is the compass slot of the selected model on the cross; 0
-// when the cross does not hold it.
+// selectedSlot is the compass slot of the selected model on the cross. The
+// cross may not hold it (the clouds' centre launches the start model, which a
+// model chosen in the grid can displace); the camera then looks up, where the
+// grid's models lead.
 func (p *picker) selectedSlot() int {
-	for slot, row := range p.slots {
-		if row >= 0 && row == p.cursors[p.focus].model {
-			return slot
-		}
+	if slot := p.cloudSlotOf(p.cursors[p.focus].model); slot >= 0 {
+		return slot
 	}
-	return 0
+	return 3
 }
 
 // crossCard is one model card: heading, tier line and, when fleet defaults
@@ -531,6 +533,10 @@ func (p *picker) crossNav() string {
 		sep, effortKeys = "/", "-/+"
 	}
 	nav := strings.Join(keys, sep) + " model"
+	if p.cloudSkin() && p.open >= 0 {
+		// The way back to the centre is the key opposite the open cloud.
+		nav += "   " + slotArrows[oppositeSlot[p.open]] + " back"
+	}
 	if len(p.current().Models[p.cursors[p.focus].model].Efforts) > 1 {
 		nav += "   " + effortKeys + " effort"
 	}

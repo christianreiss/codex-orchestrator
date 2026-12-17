@@ -94,6 +94,16 @@ type picker struct {
 	crossReady bool
 	picked     map[int]int
 
+	// The model clouds (clouds.go). open is the slot of the cloud that stands
+	// open, -1 in the centre; homeRow is the start model, which the centre
+	// launches; grow counts each cloud's frames of openness, 0 to growFrames.
+	// tabOpen and tabModel remember where tab left the cross, so esc comes
+	// back to the same place. titles are the models' names (modelart.go).
+	open, homeRow     int
+	grow              [4]int
+	tabOpen, tabModel int
+	titles            []modelTitle
+
 	result    *Selection
 	cancelled bool
 }
@@ -111,8 +121,13 @@ func newPicker(engines []Engine, last *Selection, caps terminalui.Caps) *picker 
 		}
 	}
 	p.slots = [4]int{-1, -1, -1, -1}
-	if len(engines) == 1 && !p.openCross() {
-		p.stage = stageGrid
+	p.open, p.tabOpen = -1, -1
+	p.homeRow = p.cursors[p.focus].model
+	if len(engines) == 1 {
+		p.titles = modelTitles(engines[0].Models)
+		if !p.openCross() {
+			p.stage = stageGrid
+		}
 	}
 	p.frame, p.branch = p.doneFrames(), branchFrames
 	p.transition = 6
@@ -177,7 +192,7 @@ func (p *picker) startPan(slot int, in bool) {
 
 // moving reports whether a frame-counted effect still runs at 30 fps.
 func (p *picker) moving() bool {
-	return p.transition < 6 || p.pan < panFrames || p.charge < chargeFrames || p.band < bandFrames
+	return p.transition < 6 || p.pan < panFrames || p.charge < chargeFrames || p.band < bandFrames || p.growing()
 }
 
 // idles reports whether the picker keeps ticking once everything settled:
@@ -251,10 +266,12 @@ func (p *picker) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		idled := p.idles() && p.width > 0
 		p.width, p.height = msg.Width, msg.Height
+		p.keepSelectionOnCross()
 		return p, p.wake(idled)
 	case tea.ColorProfileMsg:
 		idled := p.idles()
 		p.useProfile(msg.Profile)
+		p.keepSelectionOnCross()
 		return p, p.wake(idled)
 	case frameMsg:
 		if msg.gen != p.gen || !p.animate || p.result != nil || p.cancelled {
@@ -269,6 +286,7 @@ func (p *picker) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		p.pan = min(panFrames, p.pan+1)
 		p.charge = min(chargeFrames, p.charge+1)
 		p.band = min(bandFrames, p.band+1)
+		p.stepGrow()
 		if !p.moving() && !p.idles() {
 			return p, nil // settled cards: no idle redraws
 		}
@@ -321,6 +339,7 @@ func (p *picker) key(k string) (tea.Model, tea.Cmd) {
 			return p.cancel()
 		case "tab":
 			// The full grid: effort and the models beyond the cross.
+			p.tabOpen, p.tabModel = p.open, p.cursors[p.focus].model
 			p.stage = stageGrid
 			p.startPan(p.selectedSlot(), true)
 			return p, p.restart(true)
@@ -333,7 +352,15 @@ func (p *picker) key(k string) (tea.Model, tea.Cmd) {
 		}
 		for slot, keys := range slotKeys {
 			if k == keys[0] || k == keys[1] {
-				p.selectSlot(slot)
+				switch {
+				case p.nebula():
+					p.cloudArrow(slot) // the clouds: open, close, jump
+				case p.slots[slot] >= 0:
+					// The cards keep the old selection; open follows it, so a
+					// resize into the nebula finds the cloud of the selection.
+					p.selectSlot(slot)
+					p.setOpen(slot)
+				}
 				return p, nil
 			}
 		}
@@ -349,6 +376,7 @@ func (p *picker) key(k string) (tea.Model, tea.Cmd) {
 				// the cross cannot hold leaves the launchpad as before.
 				p.picked[c.model] = c.effort
 				if p.openCross() {
+					p.returnToCross()
 					p.startPan(p.selectedSlot(), false)
 					return p, p.restart(false)
 				}

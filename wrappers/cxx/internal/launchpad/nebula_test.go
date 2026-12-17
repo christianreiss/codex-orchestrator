@@ -259,7 +259,7 @@ func TestNebulaIdleRedrawsLittle(t *testing.T) {
 	for _, tc := range []struct {
 		engines []Engine
 		keys    []string
-	}{{[]Engine{codexEngine(), claudeEngine()}, nil}, {[]Engine{codexEngine(), claudeEngine()}, []string{"left"}}, {[]Engine{claudeFleet()}, nil}} {
+	}{{[]Engine{codexEngine(), claudeEngine()}, nil}, {[]Engine{codexEngine(), claudeEngine()}, []string{"left"}}, {[]Engine{claudeFleet()}, nil}, {[]Engine{claudeFleet()}, []string{"up"}}, {[]Engine{previewShapes()["codex"]}, []string{"right"}}} {
 		keys := tc.keys
 		p, clk := nebulaPicker(t, tc.engines, 132, 36)
 		press(t, p, keys...)
@@ -348,9 +348,10 @@ func crossShapes() map[string]Engine {
 	return map[string]Engine{"four": claudeFleet(), "three": three, "two": two}
 }
 
-// One engine: the model cross wears the nebula too. Every model sits where
-// its arrow points around the centre star, and the engine's facts and the
-// effort strip stand under the cross, each said once.
+// One engine: the model cross wears the nebula too, as clouds. Every model's
+// name sits where its arrow points around the centre, which names what enter
+// starts; the engine's facts stand under the clouds, said once, and the
+// effort is not on show until a cloud opens.
 func TestNebulaModelCrossDrawsEveryModelWhereItsArrowPoints(t *testing.T) {
 	t.Setenv("CXX_REDUCED_MOTION", "")
 	for shape, engine := range crossShapes() {
@@ -361,40 +362,38 @@ func TestNebulaModelCrossDrawsEveryModelWhereItsArrowPoints(t *testing.T) {
 				if fleet {
 					withFleet(p)
 				}
-				if p.stage != stageModels || !p.nebula() {
-					t.Fatalf("%s: stage %v, nebula %v: one engine must open its cross in the nebula", name, p.stage, p.nebula())
+				if p.stage != stageModels || !p.nebula() || p.open != -1 {
+					t.Fatalf("%s: stage %v, nebula %v, open %d: one engine must open its clouds in the nebula, in the centre", name, p.stage, p.nebula(), p.open)
 				}
-				plain := ansi.Strip(p.render())
-				lines := strings.Split(plain, "\n")
-				// The mist may paint the cell right after a word, so a name
-				// ends where the id's characters end, not at a space.
-				at := func(id string) (int, int) {
-					if id == "" {
+				tier, _ := p.cloudTier(p.stageGeometry().w)
+				lines := textLayer(p)
+				plain := strings.Join(lines, "\n")
+				at := func(slot int) (y, x int) {
+					row := p.slots[slot]
+					if row < 0 {
 						return -1, -1
 					}
+					want := p.titles[row].name(tier)
 					for y, line := range lines {
-						for from := 0; ; {
-							x := strings.Index(line[from:], id)
-							if x < 0 {
-								break
-							}
-							x += from
-							if rest := line[x+len(id):]; rest == "" || !strings.ContainsAny(rest[:1], "abcdefghijklmnopqrstuvwxyz0123456789-.") {
-								return y, ansi.StringWidth(line[:x])
-							}
-							from = x + 1
+						if i := strings.Index(line, want); i >= 0 {
+							return y, ansi.StringWidth(line[:i])
 						}
 					}
-					t.Fatalf("%s: %s is not drawn:\n%s", name, id, plain)
+					t.Fatalf("%s: %s is not drawn:\n%s", name, want, plain)
 					return -1, -1
 				}
-				want := crossIDs(p.current().Models, p.slots)
-				up, _ := at(want[0])
-				right, rx := at(want[1])
-				left, lx := at(want[2])
-				down, _ := at(want[3])
-				if up < 0 || right < 0 || up >= right {
-					t.Fatalf("%s: ↑ row %d must stand above → row %d:\n%s", name, up, right, plain)
+				up, _ := at(3)
+				right, rx := at(1)
+				left, lx := at(0)
+				down, _ := at(2)
+				centre := -1
+				for y, line := range lines {
+					if strings.Contains(line, "●") {
+						centre = y
+					}
+				}
+				if up < 0 || right < 0 || up >= centre || centre >= right {
+					t.Fatalf("%s: ↑ row %d, the centre mark %d and → row %d must run down the screen:\n%s", name, up, centre, right, plain)
 				}
 				if left >= 0 && (left != right || lx >= rx) {
 					t.Fatalf("%s: ← row %d col %d, → row %d col %d:\n%s", name, left, lx, right, rx, plain)
@@ -402,20 +401,14 @@ func TestNebulaModelCrossDrawsEveryModelWhereItsArrowPoints(t *testing.T) {
 				if down >= 0 && down <= right {
 					t.Fatalf("%s: ↓ row %d must stand below → row %d:\n%s", name, down, right, plain)
 				}
-				if !strings.Contains(lines[right], "●") {
-					t.Fatalf("%s: no centre star on the side row:\n%s", name, plain)
+				if !strings.Contains(plain, "↵ start") || !strings.Contains(plain, p.cursorID()) {
+					t.Fatalf("%s: the centre does not name %s and what enter does:\n%s", name, p.cursorID(), plain)
 				}
 				if n := strings.Count(plain, "week") + strings.Count(plain, "usage not reported"); n != 1 {
 					t.Fatalf("%s: weekly usage drawn %d times:\n%s", name, n, plain)
 				}
-				strip := -1
-				for y, line := range lines {
-					if strings.Contains(line, crossEffortLabel) && strings.Contains(line, "medium") {
-						strip = y
-					}
-				}
-				if strip <= max(right, down) {
-					t.Fatalf("%s: effort strip at row %d, not under the cross:\n%s", name, strip, plain)
+				if strings.Contains(plain, crossEffortLabel) {
+					t.Fatalf("%s: the effort strip is on show before any cloud opens:\n%s", name, plain)
 				}
 			}
 		}
@@ -477,10 +470,10 @@ func TestNebulaTextReadsOnItsOwnBackground(t *testing.T) {
 	}
 }
 
-// The cross's keys move the nebula: + and - charge the effort strip, an
-// arrow slides the selection, tab pans toward the selected model into the
-// full grid, and esc pans back to the cross. The frame never changes size
-// and the footer never moves.
+// The cross's keys move the nebula: + and - change the start's effort in the
+// centre, an arrow lets a cloud grow and its strip charge, tab pans toward
+// the open model into the full grid, and esc pans back to the cloud. The
+// frame never changes size and the footer never moves.
 func TestNebulaModelCrossKeysMoveTheSky(t *testing.T) {
 	t.Setenv("CXX_REDUCED_MOTION", "")
 	for _, size := range [][2]int{{76, 23}, {132, 36}} {
@@ -509,21 +502,30 @@ func TestNebulaModelCrossKeysMoveTheSky(t *testing.T) {
 			}
 		}
 		press(t, p, "+")
-		if p.charge != 0 || !p.moving() || p.stage != stageModels {
-			t.Fatalf("%v +: charge %d moving %v stage %v", size, p.charge, p.moving(), p.stage)
+		if p.charge != 0 || !p.moving() || p.stage != stageModels || p.open != -1 {
+			t.Fatalf("%v +: charge %d moving %v stage %v open %d", size, p.charge, p.moving(), p.stage, p.open)
 		}
 		for i, v := range frames(p) {
 			check(fmt.Sprintf("charge %d", i), v)
 		}
-		if !strings.Contains(ansi.Strip(p.render()), "[xhigh]") {
-			t.Fatalf("%v: + did not reach the strip:\n%s", size, ansi.Strip(p.render()))
+		if !strings.Contains(strings.Join(textLayer(p), "\n"), "xhigh · ↵ start") {
+			t.Fatalf("%v: + did not reach the centre:\n%s", size, strings.Join(textLayer(p), "\n"))
 		}
 		opus := p.cursors[0].model
 		press(t, p, "up")
-		if p.band != 0 || p.bandFrom != opus {
-			t.Fatalf("%v up: band %d from %d, want 0 from %d", size, p.band, p.bandFrom, opus)
+		if p.open != 3 || p.grow[3] != 0 || !p.moving() || p.band != 0 || p.bandFrom != opus {
+			t.Fatalf("%v up: open %d grow %v moving %v band %d from %d, want a cloud growing from %d", size, p.open, p.grow, p.moving(), p.band, p.bandFrom, opus)
 		}
-		frames(p)
+		grown := frames(p)
+		for i, v := range grown {
+			check(fmt.Sprintf("grow %d", i), v)
+		}
+		if len(grown) != growFrames+1 || p.grow[3] != growFrames {
+			t.Fatalf("%v: the cloud grew in %d frames to %d, want %d", size, len(grown), p.grow[3], growFrames+1)
+		}
+		if out := strings.Join(textLayer(p), "\n"); !strings.Contains(out, "[medium]") || strings.Contains(out, "↵ start") {
+			t.Fatalf("%v: the open cloud lacks its strip or the centre stayed:\n%s", size, out)
+		}
 		pressTab(p)
 		if p.stage != stageGrid || !p.panIn || p.panSlot != 3 || p.pan != 0 {
 			t.Fatalf("%v tab: stage %v in %v slot %d pan %d, want the grid, panning up", size, p.stage, p.panIn, p.panSlot, p.pan)
@@ -536,15 +538,15 @@ func TestNebulaModelCrossKeysMoveTheSky(t *testing.T) {
 			t.Fatalf("%v: the grid did not pan in (%d frames):\n%s", size, len(opened), ansi.Strip(opened[len(opened)-1]))
 		}
 		press(t, p, "esc")
-		if p.stage != stageModels || p.panIn || p.pan != 0 {
-			t.Fatalf("%v esc: stage %v in %v pan %d, want the cross, panning back", size, p.stage, p.panIn, p.pan)
+		if p.stage != stageModels || p.panIn || p.pan != 0 || p.open != 3 {
+			t.Fatalf("%v esc: stage %v in %v pan %d open %d, want the cross, panning back to the open cloud", size, p.stage, p.panIn, p.pan, p.open)
 		}
 		closed := frames(p)
 		for i, v := range closed {
 			check(fmt.Sprintf("close frame %d", i), v)
 		}
-		if out := ansi.Strip(closed[len(closed)-1]); !strings.Contains(out, "●") || !strings.Contains(out, "▸ claude-fable-5-2") {
-			t.Fatalf("%v: esc did not come back to the cross:\n%s", size, out)
+		if out := strings.Join(textLayer(p), "\n"); !strings.Contains(out, "claude-fable-5-2") || !strings.Contains(out, "Tier 5") || strings.Contains(out, "●") {
+			t.Fatalf("%v: esc did not come back to the open cloud:\n%s", size, out)
 		}
 	}
 }

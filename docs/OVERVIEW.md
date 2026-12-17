@@ -320,9 +320,11 @@ The header Appearance menu applies light, dark, or system mode immediately and s
 ## Bare `cxx` launchpad
 
 On a truecolor terminal of at least 76×23 the launchpad wears the nebula:
-each engine, or with one engine each model of the cross, is a soft cloud of
-light joined to a centre star under a starry sky, and opening a grid pans the
-camera there; idle, the sky breathes and twinkles. Everywhere else it has one
+each engine is a soft cloud of light joined to a centre star under a starry
+sky, and opening a grid pans the camera there; with one engine each model is a
+cloud without a cross: you start in the centre, which says what `enter` starts,
+and an arrow lets a model's cloud grow with its settings. Idle, the sky
+breathes and twinkles. Everywhere else it has one
 card presentation: dark engine cards on a cross, so each card sits where its
 arrow points, a sentence-case title, segmented effort controls and cached
 weekly bars. Warnings carry `!` and words, every text cell reads at 4.5:1 on
@@ -347,8 +349,9 @@ On an attended terminal, `cxx` with no arguments opens a keyboard picker:
   readings older than 30 minutes say `stale`, and missing/reset readings show
   `week --`. Grok currently has no weekly reading.
 - **Model and effort**: `↑`/`↓` pick the model and `←`/`→` the reasoning effort.
-  With one engine the model cross comes first: the arrows pick a model, `+`/`-`
-  its effort, `tab` opens this grid.
+  With one engine the model cross comes first: on the cards the arrows pick a
+  model; in the nebula they open and close the model clouds. `+`/`-` set the
+  effort, `tab` opens this grid.
 - **Fleet default**: `d` saves the highlighted model and effort as the selected engine's central default and keeps the picker open. Any active host may do this for its assigned, enabled engines; host overrides still win. `d` sits with the other key actions; a `★` marks the fleet-default model and effort inside the model card wherever the cursor is, and each compass card names its engine's default, read with one concurrent GET per enabled engine when the compass opens (quiet on failure, reused by the grid). Session-only efforts cannot be saved. Defaults load asynchronously; offline launching still works.
 - **Start**: `enter` starts a new chat, `c` continues the latest session in this
   directory, and `r` opens the native resume picker.

@@ -174,12 +174,18 @@ type effortSpan struct{ index, x, w int }
 // the whole strip does not fit.
 func (p *picker) effortWindow(width int, hi func(string) string) (string, []effortSpan) {
 	c := p.cursors[p.focus]
-	efforts := p.current().Models[c.model].Efforts
+	return p.effortWindowAt(c.model, c.effort, width, hi)
+}
+
+// effortWindowAt is effortWindow for the model in row with effort selected:
+// a cloud that is closing still shows its own model's strip.
+func (p *picker) effortWindowAt(row, effort, width int, hi func(string) string) (string, []effortSpan) {
+	efforts := p.current().Models[row].Efforts
 	accent := p.accent(p.current().Name)
-	starred := p.defaultEffort(p.focus, c.model)
+	starred := p.defaultEffort(p.focus, row)
 	star := p.paint(accent, p.glyphs().star)
 	segment := func(i int) string {
-		if i == c.effort {
+		if i == effort {
 			// The raised surface, the brackets and bold mark the choice; the
 			// surface's own text colour keeps it readable at every depth.
 			s := hi(p.bold("[" + efforts[i] + "]"))
@@ -193,8 +199,8 @@ func (p *picker) effortWindow(width int, hi func(string) string) (string, []effo
 		}
 		return p.dim(" " + efforts[i] + " ")
 	}
-	start, end := c.effort, c.effort+1
-	total := ansi.StringWidth(segment(c.effort))
+	start, end := effort, effort+1
+	total := ansi.StringWidth(segment(effort))
 	for {
 		changed := false
 		if start > 0 && total+ansi.StringWidth(segment(start-1))+1 <= width-4 {

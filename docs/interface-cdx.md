@@ -1655,14 +1655,22 @@ on stderr and exits 2.
   after each change and whose glow grows hotter and brighter with the level.
   `esc` pans back; input during a pan acts at once, so `enter` launches
   mid-flight and `esc` reverses the flight. **With one engine** (and in the
-  launch picker) the model cross takes the centre: the cross's models sit on
-  the compass slots by tier, each a cloud in the engine's colour joined to the
-  centre star; the selected model's cloud is brighter, its filament lit, and
-  its heading keeps `▸` and `↵`, so the selection never rests on colour alone.
-  The engine's facts and the effort strip stand under the cross, the strip
-  glowing warmer with the effort and charging up after `+` or `-`. `tab` pans
-  toward the selected model into the full grid and `esc` pans back. A terminal
-  too low for the cross's rows keeps its cards. Idle motion is time-based: the
+  launch picker) the model clouds take the centre, with no cross, centre star
+  or filament (operator request 2026-12-17): the models sit on the compass
+  slots by tier, each a soft cloud in the engine's colour that shows only its
+  name, set in letter-spaced capitals read from the model id (`claude-opus-5-5`
+  becomes `O P U S  5.5`; an id that does not read that way stays as it is). No
+  model is open at the start. The centre says what `enter` starts: `●`, the
+  exact model id, `effort · ↵ start` and `★ fleet default` when that pair is the
+  fleet default. An arrow toward a cloud lets it grow (8 frames, about 270 ms)
+  and its words give way to the settings: the name, the exact id and `↵`,
+  `Tier N · effort`, and the effort as bars over its strip, glowing warmer with
+  the effort and charging up after `+` or `-`. The opposite arrow shrinks it
+  again and returns to the centre with the start pair as it was; an arrow to
+  the side jumps to that cloud. `tab` pans toward the cursor's model into the
+  full grid and `esc` pans back to the state it left. A terminal too narrow or
+  too low for the clouds keeps its cards, which keep the start model selected
+  and never animate. Idle motion is time-based: the
   mist drifts and breathes in half-second steps, stars twinkle, light pulses
   run along the filaments, the effort glow flickers (at most 6 Hz), and after
   30 seconds without a key the sky grows denser and the odd shooting star
@@ -1715,7 +1723,10 @@ on stderr and exits 2.
   the grid, `d` saves it as the fleet default, and `tab` opens the full model
   and effort grid on it, from which `esc` returns to the cross. The selection
   starts on the cursor below, so `enter` without moving launches what it did
-  before. Each model keeps the effort it was last shown with; a model not yet
+  before. In the nebula this is the model clouds (see *Nebula presentation*):
+  no model is selected at the start and the centre launches that cursor; an
+  arrow opens the cloud of the model on its side, its opposite arrow closes
+  it, `+`/`-`/`d`/`enter` act on what is open, and the centre when none is. Each model keeps the effort it was last shown with; a model not yet
   selected launches at its default effort. A catalog without tiers (older
   server), a disabled engine or a start model the cross cannot hold keep the
   single card. Layout, fallbacks and the star rule: `docs/terminal-design.md` §8.
@@ -1826,8 +1837,9 @@ engine starts straight away.
   starts the engine.
 - **The picker.** It is the model cross of the persona's own engine, in the
   nebula on a truecolor terminal with room (see *Nebula presentation*), with the
-  same keys: the arrows select, `enter` starts the selected model, `tab` opens
-  the full grid, `d` saves the fleet default. The selection starts on the
+  same keys: the arrows open and close the model clouds (they select a model on
+  the cards), `enter` starts what is open, or the start pair in the centre,
+  `tab` opens the full grid, `d` saves the fleet default. The selection starts on the
   last launchpad choice for that engine, otherwise the per-host override, the
   native settings and the catalog default, so `enter` without moving is
   today's launch. The choice is remembered like a launchpad choice and starts

@@ -57,9 +57,10 @@ type threadCell struct {
 	glyph string
 }
 
-// hubScene is the compass: one block of text per engine around a centre
+// hubScene is the engine compass: one block of text per engine around a centre
 // star, faint model trees below the blocks, a cloud behind each engine and
-// a filament from the star to each block.
+// a filament from the star to each block. The single engine's model clouds
+// are cloud_scene.go.
 type hubScene struct {
 	star   point
 	blocks []block
@@ -68,10 +69,6 @@ type hubScene struct {
 	pills  []pill
 	thread []thread
 	halo   cloud
-	// below holds what stands under the model cross: the engine's facts and
-	// the effort strip, with the strip's glow in belowClouds.
-	below       []block
-	belowClouds []cloud
 }
 
 func (p *picker) hubScene(st nebStage) hubScene {
@@ -165,130 +162,6 @@ func (p *picker) hubScene(st nebStage) hubScene {
 	}
 	s.halo = cloud{x: float64(mid) + 0.5, y: float64(s.star.y) + 0.5, rx: 8, ry: 3.2, tint: nebText, gain: 0.13}
 	return s
-}
-
-// modelScene is the single-engine model cross in the nebula: the models on
-// the compass slots around the centre star (↑ highest tier, → second, ←
-// third, ↓ lowest; models.go), one soft cloud each in the engine's colour,
-// the engine's facts and the effort strip under the cross. One engine means
-// one tint, so the selection is told apart by more than colour: its cloud is
-// brighter, its filament lit, and its heading keeps ▸ and ↵.
-func (p *picker) modelScene(st nebStage) hubScene {
-	e := p.current()
-	tint := engineRGB(e.Name)
-	mid := st.w / 2
-	bw := min(34, mid-9)
-	s := hubScene{blocks: make([]block, 4), trees: make([]block, 4), clouds: make([]cloud, 4), thread: make([]thread, 4)}
-	bh := p.modelBlockRows()
-	for slot, row := range p.slots {
-		if row < 0 {
-			continue
-		}
-		lines := []string{p.crossHeading(slot, bw, p.lightKey), p.dim(p.tierLine(row))}
-		if p.defaults != nil {
-			lines = append(lines, p.crossStar(row))
-		}
-		s.blocks[slot].lines = lines
-	}
-	spread := max(0, (mid-10-bw)/3)
-	lx := max(1, mid-9-bw-spread)
-	rx := st.w - lx - bw
-	up := 0
-	if p.slots[3] >= 0 {
-		up = bh + 2
-	}
-	top := max(0, (st.body-p.modelSceneRows())/2)
-	my := top + up
-	s.star = point{mid, my}
-	s.blocks[0].x, s.blocks[0].y = lx, my
-	s.blocks[1].x, s.blocks[1].y = rx, my
-	s.blocks[2].x, s.blocks[2].y = mid-bw/2, my+bh+2
-	s.blocks[3].x, s.blocks[3].y = mid-bw/2, top
-	selected := p.cursors[p.focus].model
-	for slot, row := range p.slots {
-		if row < 0 {
-			continue
-		}
-		b := s.blocks[slot]
-		on := row == selected
-		cw := 0
-		for _, line := range b.lines {
-			cw = max(cw, ansi.StringWidth(line))
-		}
-		gain, key := 0.16, 0.3
-		if on {
-			gain, key = 0.34, 0.5
-		}
-		s.clouds[slot] = cloud{x: float64(b.x) + float64(cw)/2, y: float64(b.y) + float64(bh)/2, rx: float64(cw)/2 + 10, ry: float64(bh)/2 + 3, tint: tint.Mix(rgb{R: 255, G: 255, B: 255}, 0.08), gain: gain, wisp: 1}
-		s.pills = append(s.pills, pill{x: b.x, y: b.y, w: 3, tint: tint, gain: key, owner: slot})
-		th := thread{from: nebBorder, to: tint.Mix(nebCanvas, 0.45), phase: float64(slot) * 0.83}
-		if on {
-			s.pills = append(s.pills, pill{x: b.x + bw - 3, y: b.y, w: 3, tint: nebText, gain: 0.3, owner: slot})
-			th.from, th.to = nebText, tint
-		}
-		switch slot {
-		case 0:
-			for x := mid - 2; x > b.x+bw; x-- {
-				th.cells = append(th.cells, threadCell{x, s.star.y, "─"})
-			}
-		case 1:
-			for x := mid + 2; x < b.x-1; x++ {
-				th.cells = append(th.cells, threadCell{x, s.star.y, "─"})
-			}
-		case 2:
-			for y := s.star.y + 1; y < b.y; y++ {
-				th.cells = append(th.cells, threadCell{mid, y, "│"})
-			}
-		case 3:
-			for y := s.star.y - 1; y >= b.y+bh; y-- {
-				th.cells = append(th.cells, threadCell{mid, y, "│"})
-			}
-		}
-		s.thread[slot] = th
-	}
-	// Under the cross: the engine's facts, then the selected model's effort
-	// strip, glowing warmer the higher the effort; a change charges it up.
-	y := my + bh + 1
-	if p.slots[2] >= 0 {
-		y = s.blocks[2].y + bh + 1
-	}
-	facts := p.crossFacts(st.w)
-	s.below = append(s.below, block{x: max(0, mid-ansi.StringWidth(facts)/2), y: y, lines: []string{facts}})
-	width := min(p.crossEffortWidth(), st.w)
-	s.below = append(s.below, block{x: max(0, mid-width/2), y: y + 1, lines: []string{p.crossEffortLine(width)}})
-	efforts := e.Models[selected].Efforts
-	if len(efforts) > 0 {
-		heat := float64(p.cursors[p.focus].effort+1) / float64(len(efforts))
-		if p.charge < chargeFrames {
-			heat *= float64(p.charge+1) / float64(chargeFrames+1)
-		}
-		s.belowClouds = append(s.belowClouds, cloud{x: float64(mid) + 0.5, y: float64(y+1) + 0.5, rx: float64(width)/2 + 6, ry: 1.4 + heat, tint: tint.Mix(nebWarm, 0.12+0.45*heat), gain: 0.1 + 0.2*heat, wisp: 0.8, flame: true})
-	}
-	s.halo = cloud{x: float64(mid) + 0.5, y: float64(s.star.y) + 0.5, rx: 8, ry: 3.2, tint: nebText, gain: 0.13}
-	return s
-}
-
-// modelBlockRows is the height of one model block: heading, tier line and,
-// with fleet defaults on, the ★ row.
-func (p *picker) modelBlockRows() int {
-	if p.defaults != nil {
-		return 3
-	}
-	return 2
-}
-
-// modelSceneRows is the height the model cross needs in the nebula: ↑ and
-// its stem, the side row, ↓ and its stem, the facts and the effort strip.
-func (p *picker) modelSceneRows() int {
-	bh := p.modelBlockRows()
-	rows := bh + 3
-	if p.slots[3] >= 0 {
-		rows += bh + 2
-	}
-	if p.slots[2] >= 0 {
-		rows += bh + 1
-	}
-	return rows
 }
 
 // lightKey is the nebula's key cap: the key in bold light text; its glow is

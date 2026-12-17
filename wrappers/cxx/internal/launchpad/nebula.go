@@ -26,8 +26,8 @@ func (p *picker) nebula() bool {
 	if !p.nebulaCapable() || p.width-2 < 74 || p.height < 23 {
 		return false
 	}
-	// The model cross keeps its cards where the sky has no room for it.
-	return !p.nebulaCross() || p.stageGeometry().body >= p.modelSceneRows()
+	// The model cross keeps its cards where the sky has no room for its clouds.
+	return !p.nebulaCross() || p.modelSceneFits()
 }
 
 // nebulaCross reports whether the nebula's centre is the model cross (one
@@ -290,9 +290,28 @@ func (c *canvas) mark(x, y int) {
 	}
 }
 
-// renderNebula composes the frame: the scenes the camera sees, filaments,
-// the HUD (title and footer), then the field and the sky behind everything.
+// nebulaFrame is a composed frame before the sky: the words on the canvas, the
+// light field behind them and the key-cap pills. Tests read the words from it.
+type nebulaFrame struct {
+	cv     *canvas
+	f      *field
+	pills  []pill
+	t      float64
+	hubOff point
+}
+
+// renderNebula composes the frame, then paints the field and the sky behind
+// everything.
 func (p *picker) renderNebula() string {
+	fr := p.composeNebula()
+	p.paintSky(fr.cv, fr.f, fr.pills, fr.t, fr.hubOff)
+	return fr.cv.buf.Render()
+}
+
+// composeNebula places the scenes the camera sees, filaments and the HUD
+// (title and footer) on a canvas, and gathers the clouds' light.
+func (p *picker) composeNebula() nebulaFrame {
+	p.legend = false // the clouds say whether a bare ★ needs its legend
 	st := p.stageGeometry()
 	cv := newCanvas(p.width, p.height)
 	t := p.ambient()
@@ -317,7 +336,6 @@ func (p *picker) renderNebula() string {
 		c.y += float64(st.y0 + o.y)
 		return c
 	}
-	breathe := func(i int) float64 { return 1 + 0.07*math.Sin(2*math.Pi*td/7+float64(i)*1.7) }
 
 	var hub hubScene
 	var page pageScene
@@ -330,12 +348,28 @@ func (p *picker) renderNebula() string {
 	// model cross cross-fades into the grid instead.
 	carry := travelling && !cross
 	showHub := cam < 1 && (len(p.engines) > 1 || cross)
-	if showHub {
-		if cross {
-			hub = p.modelScene(st)
-		} else {
-			hub = p.hubScene(st)
+	if showHub && cross {
+		// The model clouds: no filaments, no star; the words fade with the
+		// camera like the compass's.
+		scene := p.cloudScene(st, t, td)
+		for _, tx := range scene.texts {
+			if cv.layer(tx.alpha * hubAlpha) {
+				cv.block(shift(tx.block, hubOff), 0, 0)
+			}
 		}
+		for _, c := range scene.clouds {
+			c = moveCloud(c, hubOff)
+			c.gain *= 1 - 0.75*cam
+			f.clouds = append(f.clouds, c)
+		}
+		for _, pl := range scene.pills {
+			pl.x += st.x0 + hubOff.x
+			pl.y += st.y0 + hubOff.y
+			pl.gain *= hubAlpha
+			pills = append(pills, pl)
+		}
+	} else if showHub {
+		hub = p.hubScene(st)
 		fade := 1 - 0.75*cam
 		for i := range hub.blocks {
 			if carry && i == slot {
@@ -346,22 +380,12 @@ func (p *picker) renderNebula() string {
 				cv.block(shift(hub.trees[i], hubOff), 0, 0)
 			}
 			c := moveCloud(hub.clouds[i], hubOff)
-			c.gain *= fade * breathe(i)
+			c.gain *= fade * breathe(td, i)
 			f.clouds = append(f.clouds, c)
 			th := hub.thread[i]
 			th.cells = offsetCells(th.cells, st.x0+hubOff.x, st.y0+hubOff.y)
 			th.alpha = hubAlpha
 			threads = append(threads, th)
-		}
-		if cv.layer(hubAlpha) {
-			for _, b := range hub.below {
-				cv.block(shift(b, hubOff), 0, 0)
-			}
-		}
-		for _, c := range hub.belowClouds {
-			c = moveCloud(c, hubOff)
-			c.gain *= fade * p.flicker(t)
-			f.clouds = append(f.clouds, c)
 		}
 		for _, pl := range hub.pills {
 			if carry && pl.owner == slot {
@@ -443,8 +467,7 @@ func (p *picker) renderNebula() string {
 		}
 	}
 	cv.layer(1)
-	p.paintSky(cv, f, pills, t, hubOff)
-	return cv.buf.Render()
+	return nebulaFrame{cv: cv, f: f, pills: pills, t: t, hubOff: hubOff}
 }
 
 func offsetCells(cells []threadCell, dx, dy int) []threadCell {
