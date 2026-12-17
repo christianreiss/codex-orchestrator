@@ -222,7 +222,8 @@ async function oldCommand(owner: BoardOwner, prepare: Parameters<typeof mutateOw
 }
 
 describe.skipIf(!handle)('CoCo import (coco_v1)', () => {
-  const db = handle!.db;
+  // A skipped describe still runs its body to collect tests: no handle without a database.
+  const db = handle?.db as NonNullable<typeof handle>['db'];
   let owner: BoardOwner;
   let seeded: Seeded;
   let agent: Awaited<ReturnType<typeof seedAgentSession>>;
@@ -548,7 +549,8 @@ describe.skipIf(!handle)('CoCo import (coco_v1)', () => {
 });
 
 describe.skipIf(!handle)('board export', () => {
-  const db = handle!.db;
+  // A skipped describe still runs its body to collect tests: no handle without a database.
+  const db = handle?.db as NonNullable<typeof handle>['db'];
   let owner: BoardOwner;
   let seeded: Seeded;
   let root: string;
@@ -654,7 +656,8 @@ describe.skipIf(!handle)('board export', () => {
  * 126 released claims and one live, uncertain claim.
  */
 describe.skipIf(!handle)('import preview over a production-shaped data set', () => {
-  const db = handle!.db;
+  // A skipped describe still runs its body to collect tests: no handle without a database.
+  const db = handle?.db as NonNullable<typeof handle>['db'];
   const projects: Seeded[] = [];
   let owner: BoardOwner;
   const PRIORITIES = [...Array(128).fill(0), ...Array(55).fill(0).map((_, i) => [1, 2, 3, 10, 20, 40, 50, 55, 60, 65, 70, 80, 85, 90, 95, 100][i % 16]!)];
