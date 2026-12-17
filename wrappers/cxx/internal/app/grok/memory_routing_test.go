@@ -65,9 +65,14 @@ func TestGrokManagedSyncMemoryRoutingAndTrustLoss(t *testing.T) {
 	if err != nil || strings.Count(string(body), memoryrouting.Start) != 1 {
 		t.Fatalf("reminder %q %v", body, err)
 	}
-	// A transport outage preserves the last synced reminder.
-	server.Close()
-	if _, err := syncMeasuredManaged(context.Background(), cfg, client); err == nil {
+	// A transport outage preserves the last synced reminder. Nothing listens
+	// on port 1; the port of a closed test server could be taken by a parallel
+	// test (which answers) before this sync connects.
+	offline, err := orchestrator.New(orchestrator.Options{BaseURL: "http://127.0.0.1:1", APIKey: "fixture"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := syncMeasuredManaged(context.Background(), cfg, offline); err == nil {
 		t.Fatal("offline sync claimed success")
 	}
 	current, _ := os.ReadFile(path)

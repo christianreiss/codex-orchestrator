@@ -29,15 +29,19 @@ func engineSwitchHost(t *testing.T, handler http.HandlerFunc, suspended ...strin
 	if err := seedCodexAuth(json.RawMessage(`{"last_refresh":"2099-01-01T00:00:00Z","tokens":{"access_token":"live"}}`)); err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer(handler)
-	if handler == nil {
-		server.Close() // nothing listens: every request is a transport failure
-	} else {
+	// Nil handler: nothing listens, every request is a transport failure. Port
+	// 1 stays closed; a server started and closed here would free an ephemeral
+	// port that a parallel test can bind (and answer on) before the launch
+	// connects.
+	baseURL := "http://127.0.0.1:1"
+	if handler != nil {
+		server := httptest.NewServer(handler)
 		t.Cleanup(server.Close)
+		baseURL = server.URL
 	}
 	return &config.Config{
 		Engine:       config.EngineCodex,
-		Orchestrator: config.Orchestrator{BaseURL: server.URL, APIKey: "test-key"},
+		Orchestrator: config.Orchestrator{BaseURL: baseURL, APIKey: "test-key"},
 		Host:         config.Host{Secure: true, EnginesList: []string{config.EngineCodex}, FleetDisabledEngines: suspended},
 	}
 }

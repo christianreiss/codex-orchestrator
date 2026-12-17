@@ -80,10 +80,12 @@ func TestOtherUsersHonoursRootLevelUsersShape(t *testing.T) {
 }
 
 func TestOtherUsersReturnsEmptyOnNetworkError(t *testing.T) {
-	c, srv := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(500)
-	})
-	srv.Close()
+	// Nothing listens on port 1. A server closed here would free an ephemeral
+	// port that a parallel test can bind (and answer on) before the call.
+	c, err := orchestrator.New(orchestrator.Options{BaseURL: "http://127.0.0.1:1", APIKey: "sk-test"})
+	if err != nil {
+		t.Fatalf("new client: %v", err)
+	}
 	got, _ := otherUsersOrErr(context.Background(), c, "alice")
 	if got != nil {
 		t.Errorf("got = %v, want nil", got)

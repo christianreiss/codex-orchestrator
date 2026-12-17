@@ -34,9 +34,10 @@ func TestCheckAPITruthfulHTTPAndTransportTones(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 
 	t.Run("connection refusal", func(t *testing.T) {
-		server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
-		baseURL := server.URL
-		server.Close()
+		// Nothing listens on port 1. A server started and closed here would
+		// free an ephemeral port that a parallel test can bind before the
+		// probe connects to it.
+		baseURL := "http://127.0.0.1:1"
 
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()

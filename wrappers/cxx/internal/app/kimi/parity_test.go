@@ -281,15 +281,18 @@ func kimiLaunchHost(t *testing.T, handler http.HandlerFunc, suspended ...string)
 		t.Fatal(err)
 	}
 	t.Setenv("CKX_KIMI_BIN", cli)
-	server := httptest.NewServer(handler)
-	if handler == nil {
-		server.Close()
-	} else {
+	// A nil handler is an unreachable server. Nothing listens on port 1; a
+	// server started and closed here would free an ephemeral port that a
+	// parallel test can bind (and answer on) before the launch connects.
+	baseURL, httpClient := "http://127.0.0.1:1", &http.Client{Transport: &http.Transport{}}
+	if handler != nil {
+		server := httptest.NewServer(handler)
 		t.Cleanup(server.Close)
+		baseURL, httpClient = server.URL, server.Client()
 	}
-	client := &orchestrator.Client{BaseURL: server.URL, HTTP: server.Client()}
+	client := &orchestrator.Client{BaseURL: baseURL, HTTP: httpClient}
 	cfg := &config.Config{Engine: config.EngineKimi}
-	cfg.Orchestrator.BaseURL = server.URL
+	cfg.Orchestrator.BaseURL = baseURL
 	cfg.Host.EnginesList = []string{config.EngineKimi}
 	cfg.Host.FleetDisabledEngines = suspended
 	return run(context.Background(), cfg, client, options{skipBoot: true, minimal: true}, io.Discard, io.Discard)

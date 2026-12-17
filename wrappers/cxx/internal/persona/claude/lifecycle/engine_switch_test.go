@@ -50,19 +50,22 @@ func engineSwitchHost(t *testing.T, status int, body string, suspended ...string
 	if err := saveManagedState(managedState{Version: 1, KeyPaths: []string{"model"}, PermissionRules: map[string][]string{}}); err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(status)
-		_, _ = io.WriteString(w, body)
-	}))
-	if status == 0 {
-		server.Close()
-	} else {
+	// Status 0: nothing listens. Port 1 stays closed; a server started and
+	// closed here would free an ephemeral port that a parallel test can bind
+	// (and answer on) before the launch connects.
+	baseURL := "http://127.0.0.1:1"
+	if status != 0 {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(status)
+			_, _ = io.WriteString(w, body)
+		}))
 		t.Cleanup(server.Close)
+		baseURL = server.URL
 	}
 	return &config.Config{
 		Engine:       config.EngineClaude,
-		Orchestrator: config.Orchestrator{BaseURL: server.URL, APIKey: "test-key"},
+		Orchestrator: config.Orchestrator{BaseURL: baseURL, APIKey: "test-key"},
 		Host:         config.Host{Secure: true, EnginesList: []string{config.EngineClaude}, FleetDisabledEngines: suspended},
 	}, settings
 }
