@@ -58,12 +58,17 @@
  * 2026-12-16: `all-on` and `all-on-standard` raised by 500 B for the Plans paragraph on approved
  * native plans (rules PL-NATIVE, PL-NATIVE-ONCE, operator decision): only large work becomes an
  * orchestrator plan. Served only with the Plans module, so the other profiles are unchanged.
+ * 2026-12-18: +313 B on every engine and profile for the time-estimate paragraph of the Operating
+ * Contract (rule M-ESTIMATE, operator decision): estimates in the agent's own execution time instead
+ * of the human person-days models default to, waits named apart, plans ordered by dependency. Core
+ * because the question arrives in plain conversation: no tool call precedes it, so no tool response,
+ * tool description, delivery prompt or Skill pointer is present to carry it. fleet/claude 30,683 B.
  */
 export const GUIDANCE_FLOOR_BYTES = 300;
 
 export const GUIDANCE_CEILINGS: Readonly<Record<string, Readonly<Record<string, number>>>> = {
-  fleet: { codex: 30_500, claude: 30_400, grok: 30_000, kimi: 30_000 },
-  'fleet-vip': { codex: 31_400, claude: 31_200, grok: 30_800, kimi: 30_700 },
-  'all-on': { codex: 32_800, claude: 32_600, grok: 32_200, kimi: 32_100 },
-  'all-on-standard': { codex: 33_700, claude: 33_500, grok: 33_100, kimi: 33_000 },
+  fleet: { codex: 30_800, claude: 30_700, grok: 30_300, kimi: 30_300 },
+  'fleet-vip': { codex: 31_700, claude: 31_500, grok: 31_100, kimi: 31_000 },
+  'all-on': { codex: 33_000, claude: 32_800, grok: 32_400, kimi: 32_400 },
+  'all-on-standard': { codex: 33_900, claude: 33_700, grok: 33_300, kimi: 33_200 },
 };

@@ -94,12 +94,18 @@ const MODULES: readonly AgentPolicyModuleDefinition[] = [
   {
     id: 'operating_contract',
     label: 'Operating Contract',
-    description: 'Execute first, choose low-risk assumptions, keep diffs small, and prove the result.',
+    description: 'Execute first, choose low-risk assumptions, keep diffs small, prove the result, and estimate in agent time.',
     default_enabled: true,
     required: false,
+    // The second paragraph (operator decision 2026-12-18): models answer "how long will this take"
+    // with the human person-days of their training data, weeks for work an agent finishes in half an
+    // hour. It lives in this default-on module because a composed document re-renders its modules at
+    // serve time (`baseBodyForMode`), so it reaches the fleet without an operator re-save.
     markdown: `## Operating Contract (FAST)
 
-Do the work, then prove it worked. Ask only when a Hard Stop Line applies; otherwise pick the most reasonable lowest-risk interpretation, state it in one line, and proceed without permission loops. Run commands yourself. Keep the diff small: no drive-by refactors, renames, or formatting churn. A behavior change needs checks plus the docs and changelog the repository keeps. Never claim done with failures: say what is red and keep going while safe progress remains.`,
+Do the work, then prove it worked. Ask only when a Hard Stop Line applies; otherwise pick the most reasonable lowest-risk interpretation, state it in one line, and proceed without permission loops. Run commands yourself. Keep the diff small: no drive-by refactors, renames, or formatting churn. A behavior change needs checks plus the docs and changelog the repository keeps. Never claim done with failures: say what is red and keep going while safe progress remains.
+
+When you estimate time, use your own execution time: minutes or hours, not the human person-days, weeks or sprints your training suggests, unless asked for human effort. Name waits on people, CI, review or deploys separately and say what the figure rests on. Order plan steps by dependency, not calendar phases.`,
   },
   {
     id: 'remote_access',

@@ -68,6 +68,7 @@ export const GUIDANCE_RULES: readonly GuidanceRule[] = [
   c('P-DUTY-CHECKS', 'state checks not run', 'State plainly which canonical checks were not run'),
   c('P-ADDRESS', 'informal address', 'German "du"'),
   c('M-CONTRACT', 'never claim done with failures', 'Never claim done with failures'),
+  c('M-ESTIMATE', 'estimate in agent execution time, not human person-days; waits named apart; plans by dependency', 'When you estimate time, use your own execution time: minutes or hours, not the human person-days, weeks or sprints your training suggests, unless asked for human effort. Name waits on people, CI, review or deploys separately and say what the figure rests on. Order plan steps by dependency, not calendar phases.', 'operator decision 2026-12-18: agents quoted weeks for work finished in about 30 minutes; the question comes in plain conversation, so no tool, Skill or delivery prompt is there to carry the rule'),
   c('M-REMOTE', 'diagnose read-only before changing a host', 'Diagnose read-only before changing a host'),
   c('M-VERIFY', 'canonical checks before reporting', 'the canonical checks before reporting'),
   c('M-EVIDENCE', 'code over prose for present behavior', 'trust the code for present behavior'),

@@ -413,7 +413,9 @@ describe('served document byte invariance', () => {
       base.provenance,
     );
 
-    expect(base.sha256).toBe('b0dbfff2b92182e13faf1171f6daf6910c8e59839ce64b67798b6c38af759740');
+    // 2026-12-18: the Operating Contract gains its time-estimate paragraph (rule M-ESTIMATE, operator
+    // decision): estimates in the agent's own execution time, not human person-days.
+    expect(base.sha256).toBe('9d659950c90ea0fae08724dc441916d0abbf43d84652f969ede030ae8a8a50ae');
     // 2026-11-11: ca8c23e1 intentionally scoped the policy to managed sessions;
     // desktop apps without agent_self/skill_list are exempt. Pin that reviewed
     // scope addition, rather than removing it to restore the earlier digest.
@@ -487,7 +489,9 @@ describe('served document byte invariance', () => {
     // wrapper prompt states were removed (Secrets 2, reception 2, Advisor 2).
     expect(out.features_sha256).toBe('d6fd26a9e37f0a54b827ad9acb6951b0fd8cf8e6884cefd652322c5b5a4f8fde');
     expect(out.managed_sha256).toBe('04bbc1e69cbb0eeebedc97771353a9c64fe2687a5d70d5a656de4f4cbfb522dd');
-    expect(sha256(out.body)).toBe('78dce3befd68c3310eb5933f5fb0a387508370e841f30c08c107bec2c0a3fc85');
+    // 2026-12-18: the whole body follows the base digest above (time-estimate paragraph, M-ESTIMATE);
+    // the policy, feature and managed blocks are unchanged.
+    expect(sha256(out.body)).toBe('056452df352612353da2090bb5a9a705fdb1d1d94a5aa43680e04106619090bc');
   });
 });
 
