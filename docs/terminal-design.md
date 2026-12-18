@@ -1,8 +1,8 @@
 # Terminal design
 
-The binding design standard for what `cdx`, `clx`, `cgx`, `ckx` and `cxx` print: the launch card, `status`, `doctor`, notices, prompts, `cxx update` and `cxx agent list`. Browser surfaces follow `DESIGN.md`, the phone app follows `docs/android-design.md`; this file is the terminal's counterpart and shares their words, status colours and persona colours. A change to terminal output that departs from a rule here writes the amendment into this file in the same commit.
+The binding design standard for what `cdx`, `clx`, `cgx`, `ckx` and `cxx` print: the launch card, `status`, `doctor`, notices, prompts, `cxx update` and `cxx agent list`, and for the host installer (`curl …/install/<token> | sh`), the first terminal surface an operator sees. Browser surfaces follow `DESIGN.md`, the phone app follows `docs/android-design.md`; this file is the terminal's counterpart and shares their words, status colours and persona colours. A change to terminal output that departs from a rule here writes the amendment into this file in the same commit.
 
-Code: `wrappers/cxx/internal/terminalui` (one renderer for all four engines). Tests that hold these rules are named per rule.
+Code: `wrappers/cxx/internal/terminalui` (one renderer for all four engines); the installer is POSIX shell, `api/src/services/wrapper-installer/installer-ui.sh` (section 11). Tests that hold these rules are named per rule.
 
 ## 1. Order of facts
 
@@ -76,8 +76,9 @@ One word set across the console, the phone app and the terminal. The terminal us
 | Activity counters | `running here`, `hosts in the last 30 min`, `syncs today (UTC)`, `syncs this month (UTC)` | The compact form keeps the keys `local procs`, `hosts 30m`, `syncs UTC day`, `syncs UTC month`. |
 | Checks | `Passed` · `Warning` · `Failed` | The portable doctor report's status column: `OK`, `WARN`, `FAIL`, and `INFO` for information. |
 | Update verdict | `Up to date` · `Updated` · `Needs attention` · `Failed` · `Skipped`; `Updating` while it runs | The update card's title line (section 10). `Updated` is a change of state, not a success: primary blue with `↑`. `Needs attention` and `Failed` follow the exit status. |
+| Setup verdict | `Ready` · `Needs attention` · `Incomplete`; `Installing` while it runs | The installer card's title line (section 11). `Incomplete` only with a non-zero exit. Pipes keep `READY \| …` and `INCOMPLETE \| …`: they are a script interface and are not renamed. |
 
-Section labels: `Needs you`, `Quota`, `Activity`, `System` (and a doctor's `Checks`, `Guidance`, the update card's `Components`, `Guidance`). The doctor card is drawn like the launch card: `CDX  /  DOCTOR` with the verdict word at the right of the title line, sentence-case check names in the muted ink, a muted facts line (counts and the check time with its zone, `checked 2026-09-07 12:00 UTC`), and Guidance steps without backticks around commands. A `Needs you` item reads `<what>: run <command>` or just `<what>`; the command is never wrapped in backticks on the card.
+Section labels: `Needs you`, `Quota`, `Activity`, `System` (and a doctor's `Checks`, `Guidance`, the update card's `Components`, `Guidance`, the installer card's `Steps`, `Guidance`, `Next`). The doctor card is drawn like the launch card: `CDX  /  DOCTOR` with the verdict word at the right of the title line, sentence-case check names in the muted ink, a muted facts line (counts and the check time with its zone, `checked 2026-09-07 12:00 UTC`), and Guidance steps without backticks around commands. A `Needs you` item reads `<what>: run <command>` or just `<what>`; the command is never wrapped in backticks on the card.
 
 ## 3. Glyphs
 
@@ -115,9 +116,11 @@ Quota is coloured by **consequence** (TD-3): room left is primary blue at every 
 
 On a truecolor Unicode TTY (inside tmux only with its RGB/`Tc` feature) the launch and status card uses the token hex values above directly (`nebula.go`; the doctor card, the update card, help, footers and prompts keep the plain frame): a neutral frame whose left rule and prefix carry the persona, section rules in the border colour, quota bars coloured by consequence with eighth-block precision, the `┃` pace tick and a faint `░` forecast ghost, and a warning or failure behind a coloured `▌` stripe that keeps its `!` or `×`. It changes colours and a few glyphs only: text, visible widths and line counts equal the plain card (`TestNebulaCardKeepsPlainGeometry`). 256 or 16 colours, `NO_COLOR`, ASCII, `dumb`, redirects and `--minimal` keep the plain card. There is no glow, gradient or motion: the card is written once, never animated in (operator decision 2026-12-14, `TestTruecolorCardIsDrawnOnce`). The update card is the one card that is repainted: it is a progress display, not an entrance, and it settles into a still card (section 10). The launchpad is not a card: it has its own truecolor skin, the animated nebula (§8). `CXX_REDUCED_MOTION=1` keeps the launchpad still, the nebula included.
 
+One exception to "no decoration" (operator decision 2026-12-18): the host installer draws a wordmark, `cxx  /  S E T U P`, once above its card (section 11). It is the launchpad title's formula (`nebulaTitle`): `cxx` in bold text ink, a muted `/`, and the letters shaded across the installed engines' persona colours in fleet order, each mixed a quarter towards the text colour, so every letter reads at 4.5:1 or more on the canvas for all fifteen engine mixes. It appears only on a truecolor UTF-8 terminal with colour, is static (no glint, no motion) and is never repainted; the card below it follows every rule here. The server computes the colours (`installerWordmarkRgb`); the shell only paints them.
+
 ### Personas
 
-The engine persona is the one identity colour of an engine, the same on the console and the phone app. On the terminal it appears in two places only: the left rule of every card and the prefix (`CLX`) (TD-4). One amendment (2026-12-17): a card that is a table of engines names them in their persona colour, so four engines are told apart at a glance. Today that is the update card's component list (section 10); the colour is on the name and nowhere else in the row.
+The engine persona is the one identity colour of an engine, the same on the console and the phone app. On the terminal it appears in two places only: the left rule of every card and the prefix (`CLX`) (TD-4). One amendment (2026-12-17): a card that is a table of engines names them in their persona colour, so four engines are told apart at a glance. Today that is the update card's component list (section 10) and the installer card's engine rows (section 11); the colour is on the name and nowhere else in the row.
 
 The values are the dark column of `docs/contracts/status-terms.json` (`personas`), exactly; the terminal draws on its own dark canvas only, so it never uses the light column.
 
@@ -204,7 +207,7 @@ The launchpad (`cxx` without arguments) has two skins: the card renderer at ever
 | TD-1 | The verdict word and the first next step are in the first three lines of the card. | `TestGoldenBootCardVerdictFirst`, `TestVerdictFirstAtEveryWidth` |
 | TD-2 | One tick, warning and cross set; no emoji; colour never the only signal. | `TestStatusIconsAreTheCardGlyphs`, `TestStatusGlyphsAreTheTD2Set`, `check-terminal-ui.py` (rejects `▲ ✗ ↻ › ✔ ✘ ⚠` in every scene) |
 | TD-3 | Quota is coloured by consequence: primary while there is room anywhere, destructive only when the launch is blocked. | `TestQuotaFillIsColouredByConsequence`, `TestQuotaToneByConsequence` |
-| TD-4 | The persona colour appears on the left rule and the prefix only, and on the engine names of a table of engines (the update card); the values equal the contract and pass the shared constraint set. The truecolor skin changes colours only and never moves. | `TestTruecolorCardIsDrawnOnce`, `TestNebulaCardKeepsPlainGeometry`, `TestThemesResolveToPersonaColours`, `TestEngineIdentityChangesOnlyAccentAndPrefix`, `TestPersonaPaletteIsDistinctFromStatusAndEachOther`, `TestPersonaPaletteEqualsTheContract` |
+| TD-4 | The persona colour appears on the left rule and the prefix only, and on the engine names of a table of engines (the update card, the installer card); the values equal the contract and pass the shared constraint set. The truecolor skin changes colours only and never moves. | `TestTruecolorCardIsDrawnOnce`, `TestNebulaCardKeepsPlainGeometry`, `TestThemesResolveToPersonaColours`, `TestEngineIdentityChangesOnlyAccentAndPrefix`, `TestPersonaPaletteIsDistinctFromStatusAndEachOther`, `TestPersonaPaletteEqualsTheContract` |
 | TD-5 | Every coloured line paints the canvas; 4.5:1 on a white and a black terminal. | `TestCardsAreReadableOnLightAndDarkTerminals` |
 | TD-6 | Compact output is one record per line, verdict second, stable `status=` values. | `TestMinimalRecordsAreNeverWrapped`, `check-terminal-ui.py` |
 | TD-7 | Agent states use the shared contract's words and never guess one. | `TestAgentStatesMatchTheSharedContract`, `TestRawStatesMapThroughTheContractWithoutGuessing` |
@@ -216,6 +219,7 @@ The launchpad (`cxx` without arguments) has two skins: the card renderer at ever
 | TD-13 | Truecolor with room: the launchpad wears the nebula, the compass and the one-engine model clouds alike; the selection never rests on colour alone; stars never touch words; every word reads at 4.5:1 on its own light; the cards never tick while idle; reduced motion is still. | `TestNebulaNeedsTrueColorAndRoom`, `TestNebulaTextReadsOnItsOwnBackground`, `TestNebulaFitsEveryFrame`, `TestNebulaSkyNeverCoversWords`, `TestNebulaIdleRedrawsLittle`, `TestNebulaReducedMotionIsStill`, `TestNebulaModelCrossDrawsEveryModelWhereItsArrowPoints`, `TestNebulaModelCrossKeysMoveTheSky`, `TestNebulaModelCrossReducedMotionIsStill`, `TestCloudsTextReadsOnItsOwnBackground`, `TestCardsNeverRedrawWhileIdle` |
 | TD-14 | One engine in the nebula: no cross; you start in the centre with nothing open and it says what `enter` starts; an arrow lets a cloud grow with its settings, the opposite arrow shrinks it back to the start pair; a closed cloud shows only its name; the fleet default is said once per state; the cards keep the old selection and never tick. | `TestCloudsStartInTheCentre`, `TestCloudsHaveNoCross`, `TestCloudsNavigation`, `TestCloudsBackRestoresTheStart`, `TestCloudsGrowAndShrinkFrameByFrame`, `TestCloudsFitEveryState`, `TestCloudsSayTheFleetDefaultOnce`, `TestCloudNamesNeverMove`, `TestCloudsCardsKeepTheOldSelectionAndNeverTick`, `TestCloudsResizeToCardsPutsTheLaunchedModelOnACard`, `TestCloudsGolden` |
 | TD-15 | `cxx update` is one live card in the doctor frame: verdict word, a sentence, a facts line, a row per component; the verdict, the sentence and the exit status share their rows; information never asks for attention; it repaints in place, hides the cursor once, keeps its height while it runs and holds still under reduced motion; where it does not fit the compact rows remain (pipes, `--minimal` and `dumb` exactly as before); a restart leaves one muted line and the next release draws the card, naming the update. | `TestUpdateCardGoldens`, `TestUpdateCardLiveGolden`, `TestUpdateCardVerdictFollowsTheRowsAndTheExitCode`, `TestUpdateCardSentenceNamesWhatHappened`, `TestUpdateCardFits`, `TestUpdateCardWithoutAFrameIsTheCompactRows`, `TestUpdateCardRepaintsInPlace`, `TestUpdateCardOneWritePerFrame`, `TestUpdateCardReducedMotionHoldsStill`, `TestUpdateCardEveryLineFitsTheTerminal`, `TestUpdateCardLiveRowsStayOnOneLine`, `TestUpdateCardHidesAndShowsTheCursorOnce`, `TestUpdateCardHandoffLeavesOneReceiptAndNoFrame`, `TestUpdateCardStatusKeepsContextMuted`, `TestUpdateCardColoursThePartThatCarriesTheTrouble`, `TestHostUpdateCardVerdictIsTheExitStatus`, `TestHostUpdateCardHandoffIsOneReceiptAndAnUninformedNextCardHasNoWrapperRow`, `TestHostUpdateCardContinuationNamesTheWrapperUpdate`, `TestHostUpdateCardWrapperFailuresListSkippedEnginesInTheCard`, `TestHostUpdateCardInformationalSkipsDoNotAskForAttention`, `TestHostUpdateWithoutRoomForTheCardKeepsTheRows`, `TestCardsAreReadableOnLightAndDarkTerminals` (scene `update card`), `check-terminal-ui.py` |
+| TD-16 | The host installer is one live card in the doctor frame on a terminal that has room: verdict word, a sentence, a facts line, a row per step and per engine, announced before the first network call; `Incomplete` only with a non-zero exit, `Needs attention` only when Guidance lists a step; information is muted and never a warning; the work stays in the foreground and only a painter repaints; Ctrl-C settles the card and restores the cursor; logs stand below the card; pipes and `dumb` print exactly as before. | `api/test/unit/services/wrapper-installer-card.test.ts`: `installer plain output › stays byte-identical`, `installer card on a terminal › settles a ready card`, `› settles Incomplete when … fails`, `› settles Needs attention when the operator has a step to take`, `› notes an unfinished credential sync without asking anything of the operator`, `› settles the card and restores the terminal on Ctrl-C`, `› keeps still under reduced motion`, `› shows the running time of a long step`, `› falls back to notice lines`, `installer card palette › uses the contract persona colours`, `› keeps every wordmark letter readable on the canvas for every engine mix`; `wrapper-installer-shellcheck.test.ts` |
 
 ## 10. Update card (`cxx update`)
 
@@ -246,3 +250,65 @@ The launchpad (`cxx` without arguments) has two skins: the card renderer at ever
 - **Where it applies.** On a terminal of at least 60 columns and 16 rows that is not `dumb`, in UTF-8 or ASCII, with colour or `NO_COLOR` (ASCII uses `OK`, `!`, `X`, `^`, `-` for the glyphs and the frame falls back to `+ - |`). Everything else keeps the compact rows, one line per component. Pipes, logs, `--minimal` and `dumb` print them exactly as before (the `update_transaction_*` goldens); a terminal narrower than 60 columns or lower than 16 rows draws the same live rows in colour, with one label column as wide as the longest engine name, so `Kimi Code` no longer pushes its row out of line, and every engine name in its persona colour (`TestUpdateCardWithoutAFrameIsTheCompactRows`, `scripts/check-terminal-ui.py`, which runs the scene at 12 and 16 rows).
 - **Restart.** When the wrapper replaces itself, the old release erases its card, leaves one finished, muted line (`· cxx update  wrapper 1.1.4 → 1.1.6 updated · restarting`, an update notice as in section 1) and starts the new release. That release draws its own complete card, and since the old release hands its version over, the card that stays on screen tells the whole story: the `cxx` row comes first (`1.1.4 → 1.1.6  updated · restarted`) and the verdict and the sentence count it (`↑ Updated`, `Updated cxx and Claude.`). A release started by one that did not hand its version over draws the engines only. A frame is never left on screen for the other process to close (`TestUpdateCardHandoffLeavesOneReceiptAndNoFrame`, `TestHostUpdateCardContinuationNamesTheWrapperUpdate`). If the restart fails, the old release reports on lines of its own, as before.
 - **Below the card.** Whatever explains a failure (diagnostics, notices, the daemon and runtime-policy lines) is printed below the settled card, never into it. A continued run that fails before any row exists (no installed engine config) says so in one line, not in a card.
+
+## 11. Installer card (`curl …/install/<token> | sh`)
+
+The host installer is the first surface an operator sees, and it is POSIX shell: it runs under dash, bash, busybox and pfSense before anything of cxx exists on the host. It draws the update card's frame (TD-16; `api/src/services/wrapper-installer/installer-ui.sh`, spliced into the installer as a fragment): `CXX  /  SETUP` with the verdict at the right of the title line, one sentence, a muted facts line (host, engines, bin directory, elapsed time), a `Steps` section with one row per step and per engine, then `Guidance` (numbered, only when the operator has a step to take) and `Next` (on success).
+
+```
+╭────────────────────────────────────────────────────────────────────────────╮
+│ CXX  /  SETUP                                                      ✓ Ready │
+│ Claude is installed and ready.                                             │
+│ vaultwarden-test.example.org  ·  Claude  ·  /usr/local/bin  ·  48 s        │
+│                                                                            │
+│ Steps ──────────────────────────────────────────────────────────────────── │
+│ ✓ Config           1.1.7                  signed config verified           │
+│ ✓ Node.js + npm    v20.19.2 / npm 10.9.2  ready                            │
+│ ↑ cxx              1.1.7                  installed                        │
+│ ✓ Native commands                         managed starts prepared          │
+│ ✓ Schedule                                nightly if auto-update           │
+│ ✓ Maintenance                             CLIs updated · config synced     │
+│ ✓ Claude           2.1.295                available · credentials synced   │
+│                                                                            │
+│ Next ───────────────────────────────────────────────────────────────────── │
+│ clx run      Start Claude                                                  │
+│ clx doctor   Verify Claude setup                                           │
+│ Open a new shell to activate the native commands.                          │
+╰────────────────────────────────────────────────────────────────────────────╯
+```
+
+On a truecolor UTF-8 terminal the wordmark stands above the card (section 4), the title line carries the host instead of `CXX  /  SETUP`, and the facts line drops it.
+
+```
+╭────────────────────────────────────────────────────────────────────────────╮
+│ CXX  /  SETUP                                                 × Incomplete │
+│ Maintenance did not finish. Installed CLIs may still work.                 │
+│ web01.example.org  ·  Codex + Claude  ·  /usr/local/bin  ·  2m 07s         │
+│                                                                            │
+│ Steps ──────────────────────────────────────────────────────────────────── │
+│ ✓ Config           1.1.7                  signed config verified           │
+│ ✓ Node.js + npm    v20.19.2 / npm 10.9.2  ready                            │
+│ ✓ cxx              1.1.7                  already current                  │
+│ ✓ Native commands                         managed starts prepared          │
+│ ✓ Schedule                                nightly if auto-update           │
+│ × Maintenance                             did not finish                   │
+│                                           · cause below the card           │
+│ ✓ Codex            0.162.0                available                        │
+│ ✓ Claude           2.1.295                available                        │
+│                                                                            │
+│ Guidance ───────────────────────────────────────────────────────────────── │
+│ 1  Fix the cause shown below the card, then retry maintenance:             │
+│    cxx cron run                                                            │
+╰────────────────────────────────────────────────────────────────────────────╯
+  Maintenance
+      cdx cron: Configuration sync failed
+        Host name does not match this installation
+```
+
+- **Rows.** `Config`, `Node.js + npm` (only with Claude), `cxx`, `Native commands`, `Schedule`, `Maintenance`, then one row per engine with its product name in its persona colour. They are all announced before the first network call, so the live card has its final height from the start. Glyph, name, version (engines show the bare version, as `cxx update` does), words; a row's parts follow the update card's colour rule: the part that carries the trouble in its consequence colour, the rest in the muted ink.
+- **Verdict.** `Installing` with the spinner while it runs, and the sentence counts (`3 of 7 steps finished.`). Then `✓ Ready` (exit 0, nothing in Guidance), `! Needs attention` (exit 0, Guidance lists a step: an old wrapper that could not be removed, a shell that still resolves an engine command to another binary) or `× Incomplete`, which exists only with a non-zero exit. The sentence says what it adds up to: `Claude is installed and ready.`, `Codex and Claude are installed. 1 step needs you.`, `Maintenance did not finish. Installed CLIs may still work.`, `Setup was interrupted at Maintenance.`
+- **Information is not a warning (TD-10).** No npm (the native Claude CLI is used instead), a credential sync that did not finish (it runs again at the first start; the row names `retry: clx sync` in the muted ink), native commands an older cxx does not support: a muted `·`, never Guidance. Starting points are `Next`, not warnings: the `run` commands, `doctor`, `Open a new shell to activate the native commands.` and `Before running: export PATH="…:$PATH"` when the bin directory is not on the parent shell's PATH. A command in Guidance or Next is kept in one piece on a line of its own when it does not fit beside its sentence, so it can be copied.
+- **Live.** The work stays in the foreground, so Ctrl-C reaches `apt`, `npm` and `curl` as before; a painter subshell repaints the card every 100 ms while a step runs (once a second where `sleep` takes no fractions) and stops between two frames before the installer paints again, so the two never write at once. The engine maintenance reports only when each engine is done, so its row shows the phase and the time it has taken, not a progress figure. One write per frame, the cursor hidden once and shown once, a live row is one line. `CXX_REDUCED_MOTION=1` is still: no spinner, no running time, a repaint only when something changed. Ctrl-C or any early exit settles the card (`× interrupted` or `× failed` on the running step, `not started` on the rest, the consumed single-use installer under Guidance) and shows the cursor.
+- **Below the card.** While the card is live the installer's stderr goes to a log, so nothing tears the frame. The settled card is followed by the failing step's log under its name, then anything else that wrote to stderr (`Details`), then notices such as the IP binding refusal. The host-spawn completion runs after the card.
+- **Where it applies.** A terminal of at least 60 columns whose height is known and larger than the live card, not `dumb`, in UTF-8 or ASCII (`LANG=C` on a fresh host: `OK ! X ^ -` and the `+ - |` frame), with colour or `NO_COLOR`. Narrower, lower or of unknown height, the installer prints its notice lines in the standard's glyphs and colours with one topic column and `✓ Ready` / `× Incomplete`. Pipes, SSH without a TTY and `TERM=dumb` print exactly what they printed before the card (`api/test/golden/wrapper-installer/plain-*.txt`): host spawn, agents and the docs read `READY` and `INCOMPLETE` there.
+- **Width.** dash counts bytes, not characters. Every value from outside the script (host, path, versions, statuses) is folded to printable ASCII before it is measured; the card's own multi-byte glyphs sit at fixed places with a known width of one cell.

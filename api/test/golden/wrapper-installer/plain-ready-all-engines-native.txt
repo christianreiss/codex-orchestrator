@@ -1,0 +1,45 @@
+
+== CODEX ORCHESTRATOR / HOST SETUP ==
+   fixture.example | Codex + Claude + Grok + Kimi Code | <DIR>/install-bin
+
+cxx config: fetching enabled engines...
+cxx config: ready
+  0.9.24
+clx prerequisites: ready
+  v22.0.0 / npm 10.9.2
+cxx wrapper: installing...
+cxx wrapper: ready
+  0.9.24
+cxx native commands: managed starts prepared
+  Open a new shell to activate native commands; cdx, clx, cgx and ckx remain available.
+cxx maintenance: scheduling
+cxx maintenance: nightly if auto-update
+cxx engine maintenance: updating CLIs + syncing configuration...
+cxx engine maintenance: completed
+cdx codex: available
+  codex-cli 0.144.6
+clx claude: available
+  2.1.215 (Claude Code)
+cgx grok: available
+  grok 1.0.46 (stable)
+ckx kimi: available
+  2.5.3
+cdx sync: credentials synced
+clx sync: credentials synced
+cgx sync: credentials synced
+ckx sync: credentials synced
+----------------------------------------------
+READY | Codex + Claude + Grok + Kimi Code installed successfully
+  cdx run       Start Codex
+  clx run       Start Claude Code
+  cgx run       Start Grok Build
+  ckx run       Start Kimi Code
+  cdx doctor    Verify Codex setup
+  clx doctor    Verify Claude setup
+  cgx doctor    Verify Grok setup
+  ckx doctor    Verify Kimi setup
+cxx PATH: not active in the parent shell
+  <DIR>/install-bin
+  Before running: export PATH="<DIR>/install-bin:$PATH"
+--- stderr ---
+--- exit 0 ---

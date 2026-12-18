@@ -1,8 +1,8 @@
 {
   "codex-alone": {
-    "sha256": "453ccb447c9f207ba9ccfd10f05a9166000c35445c46b10404b01bdcd9e9c98f",
-    "bytes": 48604,
-    "lines": 1366,
+    "sha256": "6dee3b69a6170b4ea91bd8850aba6a67a7d1a62439da565c8062490691756d78",
+    "bytes": 87369,
+    "lines": 2545,
     "head": [
       "#!/bin/sh",
       "# Codex Orchestrator wrapper-v2 installer for cdx.",
@@ -32,6 +32,7 @@
       "HAS_CLAUDE=0",
       "HAS_GROK=0",
       "HAS_KIMI=0",
+      "UI_WORDMARK_RGB='104;206;226 104;206;226 104;206;226 104;206;226 104;206;226'",
       "CODEX_INSTALL_CURL_INSECURE=${CODEX_INSTALL_CURL_INSECURE:-0}",
       "",
       "BIN_DIR=${BIN_DIR:-/usr/local/bin}",
@@ -41,20 +42,20 @@
     ],
     "noticeLines": [],
     "tail": [
-      "if [ \"$HAS_CODEX\" = \"0\" ] && [ \"$HAS_CLAUDE\" = \"0\" ] && [ \"$HAS_GROK\" = \"0\" ]; then RETRY_NAME=ckx; fi",
-      "if [ \"$SCHEDULE_FAILED\" = \"1\" ]; then ui_hint \"Retry maintenance schedule: $RETRY_NAME cron install\"; fi",
+      "if [ \"$BIN_ROOT_ON_PATH\" = \"0\" ]; then ui_path_warning; fi",
+      "if [ \"$SCHEDULE_FAILED\" = \"1\" ]; then ui_retry_hint \"Retry maintenance schedule: $RETRY_NAME cron install\"; fi",
       "if [ \"$MAINTENANCE_FAILED\" = \"1\" ]; then",
-      "  ui_hint \"After fixing the cause above, retry maintenance: cxx cron run\"",
+      "  ui_retry_hint \"After fixing the cause above, retry maintenance: cxx cron run\"",
       "fi",
-      "ui_hint \"Installed CLIs may be available even when configuration sync or another setup step failed.\"",
+      "ui_retry_hint \"Installed CLIs may be available even when configuration sync or another setup step failed.\"",
       "exit 1",
       ""
     ]
   },
   "codex-insecure": {
-    "sha256": "2e1beaabc83a406ed101b2401b6b3aa00a13aef852f95bdf9cf32ed3e8f04305",
-    "bytes": 48604,
-    "lines": 1366,
+    "sha256": "7e0fa3e6ed408a90a81ba7bd5934f21b94fe4729e45101342137bca86734a51a",
+    "bytes": 87369,
+    "lines": 2545,
     "head": [
       "#!/bin/sh",
       "# Codex Orchestrator wrapper-v2 installer for cdx.",
@@ -84,6 +85,7 @@
       "HAS_CLAUDE=0",
       "HAS_GROK=0",
       "HAS_KIMI=0",
+      "UI_WORDMARK_RGB='104;206;226 104;206;226 104;206;226 104;206;226 104;206;226'",
       "CODEX_INSTALL_CURL_INSECURE=${CODEX_INSTALL_CURL_INSECURE:-1}",
       "",
       "BIN_DIR=${BIN_DIR:-/usr/local/bin}",
@@ -93,20 +95,20 @@
     ],
     "noticeLines": [],
     "tail": [
-      "if [ \"$HAS_CODEX\" = \"0\" ] && [ \"$HAS_CLAUDE\" = \"0\" ] && [ \"$HAS_GROK\" = \"0\" ]; then RETRY_NAME=ckx; fi",
-      "if [ \"$SCHEDULE_FAILED\" = \"1\" ]; then ui_hint \"Retry maintenance schedule: $RETRY_NAME cron install\"; fi",
+      "if [ \"$BIN_ROOT_ON_PATH\" = \"0\" ]; then ui_path_warning; fi",
+      "if [ \"$SCHEDULE_FAILED\" = \"1\" ]; then ui_retry_hint \"Retry maintenance schedule: $RETRY_NAME cron install\"; fi",
       "if [ \"$MAINTENANCE_FAILED\" = \"1\" ]; then",
-      "  ui_hint \"After fixing the cause above, retry maintenance: cxx cron run\"",
+      "  ui_retry_hint \"After fixing the cause above, retry maintenance: cxx cron run\"",
       "fi",
-      "ui_hint \"Installed CLIs may be available even when configuration sync or another setup step failed.\"",
+      "ui_retry_hint \"Installed CLIs may be available even when configuration sync or another setup step failed.\"",
       "exit 1",
       ""
     ]
   },
   "codex-all-peers": {
-    "sha256": "d47df22dceb12bf923a14c29ad771cfdb28c29d9d8725cea851c11806f3822d0",
-    "bytes": 48632,
-    "lines": 1366,
+    "sha256": "6ebafcd240c96d6b5f490c2dcac501ccb0773902654861d8d080bd9c3c3122ae",
+    "bytes": 87397,
+    "lines": 2545,
     "head": [
       "#!/bin/sh",
       "# Codex Orchestrator wrapper-v2 installer for cdx.",
@@ -136,6 +138,7 @@
       "HAS_CLAUDE=1",
       "HAS_GROK=1",
       "HAS_KIMI=1",
+      "UI_WORDMARK_RGB='104;206;226 158;160;242 174;160;172 182;168;124 212;150;206'",
       "CODEX_INSTALL_CURL_INSECURE=${CODEX_INSTALL_CURL_INSECURE:-0}",
       "",
       "BIN_DIR=${BIN_DIR:-/usr/local/bin}",
@@ -145,20 +148,20 @@
     ],
     "noticeLines": [],
     "tail": [
-      "if [ \"$HAS_CODEX\" = \"0\" ] && [ \"$HAS_CLAUDE\" = \"0\" ] && [ \"$HAS_GROK\" = \"0\" ]; then RETRY_NAME=ckx; fi",
-      "if [ \"$SCHEDULE_FAILED\" = \"1\" ]; then ui_hint \"Retry maintenance schedule: $RETRY_NAME cron install\"; fi",
+      "if [ \"$BIN_ROOT_ON_PATH\" = \"0\" ]; then ui_path_warning; fi",
+      "if [ \"$SCHEDULE_FAILED\" = \"1\" ]; then ui_retry_hint \"Retry maintenance schedule: $RETRY_NAME cron install\"; fi",
       "if [ \"$MAINTENANCE_FAILED\" = \"1\" ]; then",
-      "  ui_hint \"After fixing the cause above, retry maintenance: cxx cron run\"",
+      "  ui_retry_hint \"After fixing the cause above, retry maintenance: cxx cron run\"",
       "fi",
-      "ui_hint \"Installed CLIs may be available even when configuration sync or another setup step failed.\"",
+      "ui_retry_hint \"Installed CLIs may be available even when configuration sync or another setup step failed.\"",
       "exit 1",
       ""
     ]
   },
   "claude-alone": {
-    "sha256": "a50d07222b6286b11cd3f209d172be8a188f31881c434588a1cc96f34ba15b65",
-    "bytes": 48605,
-    "lines": 1366,
+    "sha256": "ef48b0aee223b1b00755182c9b9f4719dc64e3ed946a151b79c6424c9df4b784",
+    "bytes": 87370,
+    "lines": 2545,
     "head": [
       "#!/bin/sh",
       "# Codex Orchestrator wrapper-v2 installer for clx.",
@@ -188,6 +191,7 @@
       "HAS_CLAUDE=1",
       "HAS_GROK=0",
       "HAS_KIMI=0",
+      "UI_WORDMARK_RGB='176;146;248 176;146;248 176;146;248 176;146;248 176;146;248'",
       "CODEX_INSTALL_CURL_INSECURE=${CODEX_INSTALL_CURL_INSECURE:-0}",
       "",
       "BIN_DIR=${BIN_DIR:-/usr/local/bin}",
@@ -197,20 +201,20 @@
     ],
     "noticeLines": [],
     "tail": [
-      "if [ \"$HAS_CODEX\" = \"0\" ] && [ \"$HAS_CLAUDE\" = \"0\" ] && [ \"$HAS_GROK\" = \"0\" ]; then RETRY_NAME=ckx; fi",
-      "if [ \"$SCHEDULE_FAILED\" = \"1\" ]; then ui_hint \"Retry maintenance schedule: $RETRY_NAME cron install\"; fi",
+      "if [ \"$BIN_ROOT_ON_PATH\" = \"0\" ]; then ui_path_warning; fi",
+      "if [ \"$SCHEDULE_FAILED\" = \"1\" ]; then ui_retry_hint \"Retry maintenance schedule: $RETRY_NAME cron install\"; fi",
       "if [ \"$MAINTENANCE_FAILED\" = \"1\" ]; then",
-      "  ui_hint \"After fixing the cause above, retry maintenance: cxx cron run\"",
+      "  ui_retry_hint \"After fixing the cause above, retry maintenance: cxx cron run\"",
       "fi",
-      "ui_hint \"Installed CLIs may be available even when configuration sync or another setup step failed.\"",
+      "ui_retry_hint \"Installed CLIs may be available even when configuration sync or another setup step failed.\"",
       "exit 1",
       ""
     ]
   },
   "claude-insecure": {
-    "sha256": "77387f922203ca5373a766c2149f06419c371eaddabde3bfa37465fe1f82679a",
-    "bytes": 48605,
-    "lines": 1366,
+    "sha256": "40a16c26731e3fc149fc36b5008e29abed9da510c601b51a8ccb2b123c6e8378",
+    "bytes": 87370,
+    "lines": 2545,
     "head": [
       "#!/bin/sh",
       "# Codex Orchestrator wrapper-v2 installer for clx.",
@@ -240,6 +244,7 @@
       "HAS_CLAUDE=1",
       "HAS_GROK=0",
       "HAS_KIMI=0",
+      "UI_WORDMARK_RGB='176;146;248 176;146;248 176;146;248 176;146;248 176;146;248'",
       "CODEX_INSTALL_CURL_INSECURE=${CODEX_INSTALL_CURL_INSECURE:-1}",
       "",
       "BIN_DIR=${BIN_DIR:-/usr/local/bin}",
@@ -249,20 +254,20 @@
     ],
     "noticeLines": [],
     "tail": [
-      "if [ \"$HAS_CODEX\" = \"0\" ] && [ \"$HAS_CLAUDE\" = \"0\" ] && [ \"$HAS_GROK\" = \"0\" ]; then RETRY_NAME=ckx; fi",
-      "if [ \"$SCHEDULE_FAILED\" = \"1\" ]; then ui_hint \"Retry maintenance schedule: $RETRY_NAME cron install\"; fi",
+      "if [ \"$BIN_ROOT_ON_PATH\" = \"0\" ]; then ui_path_warning; fi",
+      "if [ \"$SCHEDULE_FAILED\" = \"1\" ]; then ui_retry_hint \"Retry maintenance schedule: $RETRY_NAME cron install\"; fi",
       "if [ \"$MAINTENANCE_FAILED\" = \"1\" ]; then",
-      "  ui_hint \"After fixing the cause above, retry maintenance: cxx cron run\"",
+      "  ui_retry_hint \"After fixing the cause above, retry maintenance: cxx cron run\"",
       "fi",
-      "ui_hint \"Installed CLIs may be available even when configuration sync or another setup step failed.\"",
+      "ui_retry_hint \"Installed CLIs may be available even when configuration sync or another setup step failed.\"",
       "exit 1",
       ""
     ]
   },
   "claude-all-peers": {
-    "sha256": "59626ad826514f11a0cff1aa170e51be31c77bef18bd435e0d0caf697664be4e",
-    "bytes": 48632,
-    "lines": 1366,
+    "sha256": "bee33d6bee60dc242576b93c99d95a06726843d671158f0f3b160b3d7583c39e",
+    "bytes": 87397,
+    "lines": 2545,
     "head": [
       "#!/bin/sh",
       "# Codex Orchestrator wrapper-v2 installer for clx.",
@@ -292,6 +297,7 @@
       "HAS_CLAUDE=1",
       "HAS_GROK=1",
       "HAS_KIMI=1",
+      "UI_WORDMARK_RGB='104;206;226 158;160;242 174;160;172 182;168;124 212;150;206'",
       "CODEX_INSTALL_CURL_INSECURE=${CODEX_INSTALL_CURL_INSECURE:-0}",
       "",
       "BIN_DIR=${BIN_DIR:-/usr/local/bin}",
@@ -301,20 +307,20 @@
     ],
     "noticeLines": [],
     "tail": [
-      "if [ \"$HAS_CODEX\" = \"0\" ] && [ \"$HAS_CLAUDE\" = \"0\" ] && [ \"$HAS_GROK\" = \"0\" ]; then RETRY_NAME=ckx; fi",
-      "if [ \"$SCHEDULE_FAILED\" = \"1\" ]; then ui_hint \"Retry maintenance schedule: $RETRY_NAME cron install\"; fi",
+      "if [ \"$BIN_ROOT_ON_PATH\" = \"0\" ]; then ui_path_warning; fi",
+      "if [ \"$SCHEDULE_FAILED\" = \"1\" ]; then ui_retry_hint \"Retry maintenance schedule: $RETRY_NAME cron install\"; fi",
       "if [ \"$MAINTENANCE_FAILED\" = \"1\" ]; then",
-      "  ui_hint \"After fixing the cause above, retry maintenance: cxx cron run\"",
+      "  ui_retry_hint \"After fixing the cause above, retry maintenance: cxx cron run\"",
       "fi",
-      "ui_hint \"Installed CLIs may be available even when configuration sync or another setup step failed.\"",
+      "ui_retry_hint \"Installed CLIs may be available even when configuration sync or another setup step failed.\"",
       "exit 1",
       ""
     ]
   },
   "grok-alone": {
-    "sha256": "2cefe19c1aa3e9295bee9850582f8c5056f484736df60ad4d8af68ddee521087",
-    "bytes": 48603,
-    "lines": 1366,
+    "sha256": "022a683f4a8326a364c0b8e42915da5e091bbb4e289ed6c0f3eb75084c336089",
+    "bytes": 87363,
+    "lines": 2545,
     "head": [
       "#!/bin/sh",
       "# Codex Orchestrator wrapper-v2 installer for cgx.",
@@ -344,6 +350,7 @@
       "HAS_CLAUDE=0",
       "HAS_GROK=1",
       "HAS_KIMI=0",
+      "UI_WORDMARK_RGB='174;174;96 174;174;96 174;174;96 174;174;96 174;174;96'",
       "CODEX_INSTALL_CURL_INSECURE=${CODEX_INSTALL_CURL_INSECURE:-0}",
       "",
       "BIN_DIR=${BIN_DIR:-/usr/local/bin}",
@@ -353,20 +360,20 @@
     ],
     "noticeLines": [],
     "tail": [
-      "if [ \"$HAS_CODEX\" = \"0\" ] && [ \"$HAS_CLAUDE\" = \"0\" ] && [ \"$HAS_GROK\" = \"0\" ]; then RETRY_NAME=ckx; fi",
-      "if [ \"$SCHEDULE_FAILED\" = \"1\" ]; then ui_hint \"Retry maintenance schedule: $RETRY_NAME cron install\"; fi",
+      "if [ \"$BIN_ROOT_ON_PATH\" = \"0\" ]; then ui_path_warning; fi",
+      "if [ \"$SCHEDULE_FAILED\" = \"1\" ]; then ui_retry_hint \"Retry maintenance schedule: $RETRY_NAME cron install\"; fi",
       "if [ \"$MAINTENANCE_FAILED\" = \"1\" ]; then",
-      "  ui_hint \"After fixing the cause above, retry maintenance: cxx cron run\"",
+      "  ui_retry_hint \"After fixing the cause above, retry maintenance: cxx cron run\"",
       "fi",
-      "ui_hint \"Installed CLIs may be available even when configuration sync or another setup step failed.\"",
+      "ui_retry_hint \"Installed CLIs may be available even when configuration sync or another setup step failed.\"",
       "exit 1",
       ""
     ]
   },
   "grok-insecure": {
-    "sha256": "26d63ee6b2b75351a807962a8c3f888be795cb0cf9152fde3cbd3a22bea4ef6a",
-    "bytes": 48603,
-    "lines": 1366,
+    "sha256": "478d83318d2d682902319da4963d07bb21f74141b55580a4ab5a42bf6bba1957",
+    "bytes": 87363,
+    "lines": 2545,
     "head": [
       "#!/bin/sh",
       "# Codex Orchestrator wrapper-v2 installer for cgx.",
@@ -396,6 +403,7 @@
       "HAS_CLAUDE=0",
       "HAS_GROK=1",
       "HAS_KIMI=0",
+      "UI_WORDMARK_RGB='174;174;96 174;174;96 174;174;96 174;174;96 174;174;96'",
       "CODEX_INSTALL_CURL_INSECURE=${CODEX_INSTALL_CURL_INSECURE:-1}",
       "",
       "BIN_DIR=${BIN_DIR:-/usr/local/bin}",
@@ -405,20 +413,20 @@
     ],
     "noticeLines": [],
     "tail": [
-      "if [ \"$HAS_CODEX\" = \"0\" ] && [ \"$HAS_CLAUDE\" = \"0\" ] && [ \"$HAS_GROK\" = \"0\" ]; then RETRY_NAME=ckx; fi",
-      "if [ \"$SCHEDULE_FAILED\" = \"1\" ]; then ui_hint \"Retry maintenance schedule: $RETRY_NAME cron install\"; fi",
+      "if [ \"$BIN_ROOT_ON_PATH\" = \"0\" ]; then ui_path_warning; fi",
+      "if [ \"$SCHEDULE_FAILED\" = \"1\" ]; then ui_retry_hint \"Retry maintenance schedule: $RETRY_NAME cron install\"; fi",
       "if [ \"$MAINTENANCE_FAILED\" = \"1\" ]; then",
-      "  ui_hint \"After fixing the cause above, retry maintenance: cxx cron run\"",
+      "  ui_retry_hint \"After fixing the cause above, retry maintenance: cxx cron run\"",
       "fi",
-      "ui_hint \"Installed CLIs may be available even when configuration sync or another setup step failed.\"",
+      "ui_retry_hint \"Installed CLIs may be available even when configuration sync or another setup step failed.\"",
       "exit 1",
       ""
     ]
   },
   "grok-all-peers": {
-    "sha256": "7a696435ccc41cc2a6d4e716637f33b55a59d278cb30848280af530c8f1bb642",
-    "bytes": 48632,
-    "lines": 1366,
+    "sha256": "84ef7b988f0bf167797ff3e3f0b35d2231960859ca99bf025c574bfee1410c3b",
+    "bytes": 87397,
+    "lines": 2545,
     "head": [
       "#!/bin/sh",
       "# Codex Orchestrator wrapper-v2 installer for cgx.",
@@ -448,6 +456,7 @@
       "HAS_CLAUDE=1",
       "HAS_GROK=1",
       "HAS_KIMI=1",
+      "UI_WORDMARK_RGB='104;206;226 158;160;242 174;160;172 182;168;124 212;150;206'",
       "CODEX_INSTALL_CURL_INSECURE=${CODEX_INSTALL_CURL_INSECURE:-0}",
       "",
       "BIN_DIR=${BIN_DIR:-/usr/local/bin}",
@@ -457,20 +466,20 @@
     ],
     "noticeLines": [],
     "tail": [
-      "if [ \"$HAS_CODEX\" = \"0\" ] && [ \"$HAS_CLAUDE\" = \"0\" ] && [ \"$HAS_GROK\" = \"0\" ]; then RETRY_NAME=ckx; fi",
-      "if [ \"$SCHEDULE_FAILED\" = \"1\" ]; then ui_hint \"Retry maintenance schedule: $RETRY_NAME cron install\"; fi",
+      "if [ \"$BIN_ROOT_ON_PATH\" = \"0\" ]; then ui_path_warning; fi",
+      "if [ \"$SCHEDULE_FAILED\" = \"1\" ]; then ui_retry_hint \"Retry maintenance schedule: $RETRY_NAME cron install\"; fi",
       "if [ \"$MAINTENANCE_FAILED\" = \"1\" ]; then",
-      "  ui_hint \"After fixing the cause above, retry maintenance: cxx cron run\"",
+      "  ui_retry_hint \"After fixing the cause above, retry maintenance: cxx cron run\"",
       "fi",
-      "ui_hint \"Installed CLIs may be available even when configuration sync or another setup step failed.\"",
+      "ui_retry_hint \"Installed CLIs may be available even when configuration sync or another setup step failed.\"",
       "exit 1",
       ""
     ]
   },
   "kimi-alone": {
-    "sha256": "8b126fad0a793a9aa2ac5fcd64a5b0ba96ea47b08b2295d773d87e755b247252",
-    "bytes": 48608,
-    "lines": 1366,
+    "sha256": "9f6af7efdf509b41ac531429776068c110a62a50c2d6d991932a92b2446d5627",
+    "bytes": 87373,
+    "lines": 2545,
     "head": [
       "#!/bin/sh",
       "# Codex Orchestrator wrapper-v2 installer for ckx.",
@@ -500,6 +509,7 @@
       "HAS_CLAUDE=0",
       "HAS_GROK=0",
       "HAS_KIMI=1",
+      "UI_WORDMARK_RGB='212;150;206 212;150;206 212;150;206 212;150;206 212;150;206'",
       "CODEX_INSTALL_CURL_INSECURE=${CODEX_INSTALL_CURL_INSECURE:-0}",
       "",
       "BIN_DIR=${BIN_DIR:-/usr/local/bin}",
@@ -509,20 +519,20 @@
     ],
     "noticeLines": [],
     "tail": [
-      "if [ \"$HAS_CODEX\" = \"0\" ] && [ \"$HAS_CLAUDE\" = \"0\" ] && [ \"$HAS_GROK\" = \"0\" ]; then RETRY_NAME=ckx; fi",
-      "if [ \"$SCHEDULE_FAILED\" = \"1\" ]; then ui_hint \"Retry maintenance schedule: $RETRY_NAME cron install\"; fi",
+      "if [ \"$BIN_ROOT_ON_PATH\" = \"0\" ]; then ui_path_warning; fi",
+      "if [ \"$SCHEDULE_FAILED\" = \"1\" ]; then ui_retry_hint \"Retry maintenance schedule: $RETRY_NAME cron install\"; fi",
       "if [ \"$MAINTENANCE_FAILED\" = \"1\" ]; then",
-      "  ui_hint \"After fixing the cause above, retry maintenance: cxx cron run\"",
+      "  ui_retry_hint \"After fixing the cause above, retry maintenance: cxx cron run\"",
       "fi",
-      "ui_hint \"Installed CLIs may be available even when configuration sync or another setup step failed.\"",
+      "ui_retry_hint \"Installed CLIs may be available even when configuration sync or another setup step failed.\"",
       "exit 1",
       ""
     ]
   },
   "kimi-insecure": {
-    "sha256": "4ad46697af57c1ee002d3ef95ea010eac33bbe4a044279f98dceb2fd863e4884",
-    "bytes": 48608,
-    "lines": 1366,
+    "sha256": "74588036aba6c90b99e83a153a0f7ea9156ab21e82f17be438aa3c08ddc8cf48",
+    "bytes": 87373,
+    "lines": 2545,
     "head": [
       "#!/bin/sh",
       "# Codex Orchestrator wrapper-v2 installer for ckx.",
@@ -552,6 +562,7 @@
       "HAS_CLAUDE=0",
       "HAS_GROK=0",
       "HAS_KIMI=1",
+      "UI_WORDMARK_RGB='212;150;206 212;150;206 212;150;206 212;150;206 212;150;206'",
       "CODEX_INSTALL_CURL_INSECURE=${CODEX_INSTALL_CURL_INSECURE:-1}",
       "",
       "BIN_DIR=${BIN_DIR:-/usr/local/bin}",
@@ -561,20 +572,20 @@
     ],
     "noticeLines": [],
     "tail": [
-      "if [ \"$HAS_CODEX\" = \"0\" ] && [ \"$HAS_CLAUDE\" = \"0\" ] && [ \"$HAS_GROK\" = \"0\" ]; then RETRY_NAME=ckx; fi",
-      "if [ \"$SCHEDULE_FAILED\" = \"1\" ]; then ui_hint \"Retry maintenance schedule: $RETRY_NAME cron install\"; fi",
+      "if [ \"$BIN_ROOT_ON_PATH\" = \"0\" ]; then ui_path_warning; fi",
+      "if [ \"$SCHEDULE_FAILED\" = \"1\" ]; then ui_retry_hint \"Retry maintenance schedule: $RETRY_NAME cron install\"; fi",
       "if [ \"$MAINTENANCE_FAILED\" = \"1\" ]; then",
-      "  ui_hint \"After fixing the cause above, retry maintenance: cxx cron run\"",
+      "  ui_retry_hint \"After fixing the cause above, retry maintenance: cxx cron run\"",
       "fi",
-      "ui_hint \"Installed CLIs may be available even when configuration sync or another setup step failed.\"",
+      "ui_retry_hint \"Installed CLIs may be available even when configuration sync or another setup step failed.\"",
       "exit 1",
       ""
     ]
   },
   "kimi-all-peers": {
-    "sha256": "ea7e135384502c70ac5ccbe54c92c77e9ea5ea129a0de3481ce2b268ffd3e6f7",
-    "bytes": 48632,
-    "lines": 1366,
+    "sha256": "56a6cea68ab62afb9c63212e1fad4a0178cc49727c3ffccf3268ee8175052b06",
+    "bytes": 87397,
+    "lines": 2545,
     "head": [
       "#!/bin/sh",
       "# Codex Orchestrator wrapper-v2 installer for ckx.",
@@ -604,6 +615,7 @@
       "HAS_CLAUDE=1",
       "HAS_GROK=1",
       "HAS_KIMI=1",
+      "UI_WORDMARK_RGB='104;206;226 158;160;242 174;160;172 182;168;124 212;150;206'",
       "CODEX_INSTALL_CURL_INSECURE=${CODEX_INSTALL_CURL_INSECURE:-0}",
       "",
       "BIN_DIR=${BIN_DIR:-/usr/local/bin}",
@@ -613,20 +625,20 @@
     ],
     "noticeLines": [],
     "tail": [
-      "if [ \"$HAS_CODEX\" = \"0\" ] && [ \"$HAS_CLAUDE\" = \"0\" ] && [ \"$HAS_GROK\" = \"0\" ]; then RETRY_NAME=ckx; fi",
-      "if [ \"$SCHEDULE_FAILED\" = \"1\" ]; then ui_hint \"Retry maintenance schedule: $RETRY_NAME cron install\"; fi",
+      "if [ \"$BIN_ROOT_ON_PATH\" = \"0\" ]; then ui_path_warning; fi",
+      "if [ \"$SCHEDULE_FAILED\" = \"1\" ]; then ui_retry_hint \"Retry maintenance schedule: $RETRY_NAME cron install\"; fi",
       "if [ \"$MAINTENANCE_FAILED\" = \"1\" ]; then",
-      "  ui_hint \"After fixing the cause above, retry maintenance: cxx cron run\"",
+      "  ui_retry_hint \"After fixing the cause above, retry maintenance: cxx cron run\"",
       "fi",
-      "ui_hint \"Installed CLIs may be available even when configuration sync or another setup step failed.\"",
+      "ui_retry_hint \"Installed CLIs may be available even when configuration sync or another setup step failed.\"",
       "exit 1",
       ""
     ]
   },
   "codex-claude": {
-    "sha256": "db4f8a4304a451a5642fdf429432c2d144509aa6ef5e55db544ca58e03be9b20",
-    "bytes": 48613,
-    "lines": 1366,
+    "sha256": "e9ad13e2cb1afa08d733abc123f0502f158627cb46600afbafc5f24c281ffb34",
+    "bytes": 87378,
+    "lines": 2545,
     "head": [
       "#!/bin/sh",
       "# Codex Orchestrator wrapper-v2 installer for cdx.",
@@ -656,6 +668,7 @@
       "HAS_CLAUDE=1",
       "HAS_GROK=0",
       "HAS_KIMI=0",
+      "UI_WORDMARK_RGB='104;206;226 122;190;232 140;176;238 158;160;242 176;146;248'",
       "CODEX_INSTALL_CURL_INSECURE=${CODEX_INSTALL_CURL_INSECURE:-0}",
       "",
       "BIN_DIR=${BIN_DIR:-/usr/local/bin}",
@@ -665,20 +678,20 @@
     ],
     "noticeLines": [],
     "tail": [
-      "if [ \"$HAS_CODEX\" = \"0\" ] && [ \"$HAS_CLAUDE\" = \"0\" ] && [ \"$HAS_GROK\" = \"0\" ]; then RETRY_NAME=ckx; fi",
-      "if [ \"$SCHEDULE_FAILED\" = \"1\" ]; then ui_hint \"Retry maintenance schedule: $RETRY_NAME cron install\"; fi",
+      "if [ \"$BIN_ROOT_ON_PATH\" = \"0\" ]; then ui_path_warning; fi",
+      "if [ \"$SCHEDULE_FAILED\" = \"1\" ]; then ui_retry_hint \"Retry maintenance schedule: $RETRY_NAME cron install\"; fi",
       "if [ \"$MAINTENANCE_FAILED\" = \"1\" ]; then",
-      "  ui_hint \"After fixing the cause above, retry maintenance: cxx cron run\"",
+      "  ui_retry_hint \"After fixing the cause above, retry maintenance: cxx cron run\"",
       "fi",
-      "ui_hint \"Installed CLIs may be available even when configuration sync or another setup step failed.\"",
+      "ui_retry_hint \"Installed CLIs may be available even when configuration sync or another setup step failed.\"",
       "exit 1",
       ""
     ]
   },
   "claude-grok-kimi": {
-    "sha256": "edcf5390bcaf86707e772afd093dc15e661ce3a0910a26add8ca27bd8b8a61da",
-    "bytes": 48624,
-    "lines": 1366,
+    "sha256": "860ae1f3d95233d9fb2d006f08d6ce22b1cf17f74f1bcdad6705d26631ae850f",
+    "bytes": 87388,
+    "lines": 2545,
     "head": [
       "#!/bin/sh",
       "# Codex Orchestrator wrapper-v2 installer for clx.",
@@ -708,6 +721,7 @@
       "HAS_CLAUDE=1",
       "HAS_GROK=1",
       "HAS_KIMI=1",
+      "UI_WORDMARK_RGB='176;146;248 174;160;172 174;174;96 192;162;152 212;150;206'",
       "CODEX_INSTALL_CURL_INSECURE=${CODEX_INSTALL_CURL_INSECURE:-0}",
       "",
       "BIN_DIR=${BIN_DIR:-/usr/local/bin}",
@@ -717,20 +731,20 @@
     ],
     "noticeLines": [],
     "tail": [
-      "if [ \"$HAS_CODEX\" = \"0\" ] && [ \"$HAS_CLAUDE\" = \"0\" ] && [ \"$HAS_GROK\" = \"0\" ]; then RETRY_NAME=ckx; fi",
-      "if [ \"$SCHEDULE_FAILED\" = \"1\" ]; then ui_hint \"Retry maintenance schedule: $RETRY_NAME cron install\"; fi",
+      "if [ \"$BIN_ROOT_ON_PATH\" = \"0\" ]; then ui_path_warning; fi",
+      "if [ \"$SCHEDULE_FAILED\" = \"1\" ]; then ui_retry_hint \"Retry maintenance schedule: $RETRY_NAME cron install\"; fi",
       "if [ \"$MAINTENANCE_FAILED\" = \"1\" ]; then",
-      "  ui_hint \"After fixing the cause above, retry maintenance: cxx cron run\"",
+      "  ui_retry_hint \"After fixing the cause above, retry maintenance: cxx cron run\"",
       "fi",
-      "ui_hint \"Installed CLIs may be available even when configuration sync or another setup step failed.\"",
+      "ui_retry_hint \"Installed CLIs may be available even when configuration sync or another setup step failed.\"",
       "exit 1",
       ""
     ]
   },
   "trailing-slashes": {
-    "sha256": "453ccb447c9f207ba9ccfd10f05a9166000c35445c46b10404b01bdcd9e9c98f",
-    "bytes": 48604,
-    "lines": 1366,
+    "sha256": "6dee3b69a6170b4ea91bd8850aba6a67a7d1a62439da565c8062490691756d78",
+    "bytes": 87369,
+    "lines": 2545,
     "head": [
       "#!/bin/sh",
       "# Codex Orchestrator wrapper-v2 installer for cdx.",
@@ -760,6 +774,7 @@
       "HAS_CLAUDE=0",
       "HAS_GROK=0",
       "HAS_KIMI=0",
+      "UI_WORDMARK_RGB='104;206;226 104;206;226 104;206;226 104;206;226 104;206;226'",
       "CODEX_INSTALL_CURL_INSECURE=${CODEX_INSTALL_CURL_INSECURE:-0}",
       "",
       "BIN_DIR=${BIN_DIR:-/usr/local/bin}",
@@ -769,20 +784,20 @@
     ],
     "noticeLines": [],
     "tail": [
-      "if [ \"$HAS_CODEX\" = \"0\" ] && [ \"$HAS_CLAUDE\" = \"0\" ] && [ \"$HAS_GROK\" = \"0\" ]; then RETRY_NAME=ckx; fi",
-      "if [ \"$SCHEDULE_FAILED\" = \"1\" ]; then ui_hint \"Retry maintenance schedule: $RETRY_NAME cron install\"; fi",
+      "if [ \"$BIN_ROOT_ON_PATH\" = \"0\" ]; then ui_path_warning; fi",
+      "if [ \"$SCHEDULE_FAILED\" = \"1\" ]; then ui_retry_hint \"Retry maintenance schedule: $RETRY_NAME cron install\"; fi",
       "if [ \"$MAINTENANCE_FAILED\" = \"1\" ]; then",
-      "  ui_hint \"After fixing the cause above, retry maintenance: cxx cron run\"",
+      "  ui_retry_hint \"After fixing the cause above, retry maintenance: cxx cron run\"",
       "fi",
-      "ui_hint \"Installed CLIs may be available even when configuration sync or another setup step failed.\"",
+      "ui_retry_hint \"Installed CLIs may be available even when configuration sync or another setup step failed.\"",
       "exit 1",
       ""
     ]
   },
   "quotes-and-newlines": {
-    "sha256": "44f3b9fa9e907f91e5753fb03852daf98ef98d51f7aa3b10afc2ffc36e0c78a7",
-    "bytes": 48626,
-    "lines": 1367,
+    "sha256": "64dc23e440e33b8ce23be120709503bdd69e50ef300112dfec9028dbc610e1a9",
+    "bytes": 87391,
+    "lines": 2546,
     "head": [
       "#!/bin/sh",
       "# Codex Orchestrator wrapper-v2 installer for clx.",
@@ -813,6 +828,7 @@
       "HAS_CLAUDE=1",
       "HAS_GROK=0",
       "HAS_KIMI=0",
+      "UI_WORDMARK_RGB='104;206;226 122;190;232 140;176;238 158;160;242 176;146;248'",
       "CODEX_INSTALL_CURL_INSECURE=${CODEX_INSTALL_CURL_INSECURE:-0}",
       "",
       "BIN_DIR=${BIN_DIR:-/usr/local/bin}",
@@ -822,20 +838,20 @@
     ],
     "noticeLines": [],
     "tail": [
-      "if [ \"$HAS_CODEX\" = \"0\" ] && [ \"$HAS_CLAUDE\" = \"0\" ] && [ \"$HAS_GROK\" = \"0\" ]; then RETRY_NAME=ckx; fi",
-      "if [ \"$SCHEDULE_FAILED\" = \"1\" ]; then ui_hint \"Retry maintenance schedule: $RETRY_NAME cron install\"; fi",
+      "if [ \"$BIN_ROOT_ON_PATH\" = \"0\" ]; then ui_path_warning; fi",
+      "if [ \"$SCHEDULE_FAILED\" = \"1\" ]; then ui_retry_hint \"Retry maintenance schedule: $RETRY_NAME cron install\"; fi",
       "if [ \"$MAINTENANCE_FAILED\" = \"1\" ]; then",
-      "  ui_hint \"After fixing the cause above, retry maintenance: cxx cron run\"",
+      "  ui_retry_hint \"After fixing the cause above, retry maintenance: cxx cron run\"",
       "fi",
-      "ui_hint \"Installed CLIs may be available even when configuration sync or another setup step failed.\"",
+      "ui_retry_hint \"Installed CLIs may be available even when configuration sync or another setup step failed.\"",
       "exit 1",
       ""
     ]
   },
   "refused-ipv4": {
-    "sha256": "ddd3b563259b7f9f20cf248d10c2f0f16c892ea0c514074dd3ed90e5021aac14",
-    "bytes": 49519,
-    "lines": 1381,
+    "sha256": "4e839ad1f986f0cb84f65807a2149e1293519594076ff9fb36c9edf152db9fc9",
+    "bytes": 88284,
+    "lines": 2560,
     "head": [
       "#!/bin/sh",
       "# Codex Orchestrator wrapper-v2 installer for cdx.",
@@ -865,6 +881,7 @@
       "HAS_CLAUDE=0",
       "HAS_GROK=0",
       "HAS_KIMI=0",
+      "UI_WORDMARK_RGB='104;206;226 104;206;226 104;206;226 104;206;226 104;206;226'",
       "CODEX_INSTALL_CURL_INSECURE=${CODEX_INSTALL_CURL_INSECURE:-0}",
       "",
       "BIN_DIR=${BIN_DIR:-/usr/local/bin}",
@@ -885,53 +902,53 @@
     ],
     "noticeLines": [
       [
-        32,
+        33,
         "IP_BINDING_SEEN_IP='203.0.113.7'"
       ],
       [
-        33,
+        34,
         "IP_BINDING_SEEN_FAMILY=IPv4"
       ],
       [
-        37,
+        38,
         "ip_binding_notice() {"
       ],
       [
-        38,
+        39,
         "  ui_warn \"cxx\" \"IP binding\" \"The Orchestrator saw this installer claimed from $IP_BINDING_SEEN_IP ($IP_BINDING_SEEN_FAMILY), which is not the address bound to this host's registration.\" \"this host's IP binding refused $IP_BINDING_SEEN_IP when this installer was claimed\""
       ],
       [
-        367,
+        1503,
         "    ip_binding_notice >&2"
       ],
       [
-        1000,
+        2160,
         "ip_binding_notice"
       ],
       [
-        1357,
+        2546,
         "  ip_binding_notice"
       ],
       [
-        1366,
+        2552,
         "ip_binding_notice >&2"
       ]
     ],
     "tail": [
-      "if [ \"$HAS_CODEX\" = \"0\" ] && [ \"$HAS_CLAUDE\" = \"0\" ] && [ \"$HAS_GROK\" = \"0\" ]; then RETRY_NAME=ckx; fi",
-      "if [ \"$SCHEDULE_FAILED\" = \"1\" ]; then ui_hint \"Retry maintenance schedule: $RETRY_NAME cron install\"; fi",
+      "if [ \"$BIN_ROOT_ON_PATH\" = \"0\" ]; then ui_path_warning; fi",
+      "if [ \"$SCHEDULE_FAILED\" = \"1\" ]; then ui_retry_hint \"Retry maintenance schedule: $RETRY_NAME cron install\"; fi",
       "if [ \"$MAINTENANCE_FAILED\" = \"1\" ]; then",
-      "  ui_hint \"After fixing the cause above, retry maintenance: cxx cron run\"",
+      "  ui_retry_hint \"After fixing the cause above, retry maintenance: cxx cron run\"",
       "fi",
-      "ui_hint \"Installed CLIs may be available even when configuration sync or another setup step failed.\"",
+      "ui_retry_hint \"Installed CLIs may be available even when configuration sync or another setup step failed.\"",
       "exit 1",
       ""
     ]
   },
   "refused-ipv6-all": {
-    "sha256": "36d33d57fcd8050a1804e9888b7585fdac18276428777ca35e9f817b120b397e",
-    "bytes": 49547,
-    "lines": 1381,
+    "sha256": "6a55b2edf5c35b6f1d37366ddfdf5609eb795516b19a321253bbbd62a15027f3",
+    "bytes": 88312,
+    "lines": 2560,
     "head": [
       "#!/bin/sh",
       "# Codex Orchestrator wrapper-v2 installer for clx.",
@@ -961,6 +978,7 @@
       "HAS_CLAUDE=1",
       "HAS_GROK=1",
       "HAS_KIMI=1",
+      "UI_WORDMARK_RGB='104;206;226 158;160;242 174;160;172 182;168;124 212;150;206'",
       "CODEX_INSTALL_CURL_INSECURE=${CODEX_INSTALL_CURL_INSECURE:-1}",
       "",
       "BIN_DIR=${BIN_DIR:-/usr/local/bin}",
@@ -981,53 +999,53 @@
     ],
     "noticeLines": [
       [
-        32,
+        33,
         "IP_BINDING_SEEN_IP='2001:db8::1'"
       ],
       [
-        33,
+        34,
         "IP_BINDING_SEEN_FAMILY=IPv6"
       ],
       [
-        37,
+        38,
         "ip_binding_notice() {"
       ],
       [
-        38,
+        39,
         "  ui_warn \"cxx\" \"IP binding\" \"The Orchestrator saw this installer claimed from $IP_BINDING_SEEN_IP ($IP_BINDING_SEEN_FAMILY), which is not the address bound to this host's registration.\" \"this host's IP binding refused $IP_BINDING_SEEN_IP when this installer was claimed\""
       ],
       [
-        367,
+        1503,
         "    ip_binding_notice >&2"
       ],
       [
-        1000,
+        2160,
         "ip_binding_notice"
       ],
       [
-        1357,
+        2546,
         "  ip_binding_notice"
       ],
       [
-        1366,
+        2552,
         "ip_binding_notice >&2"
       ]
     ],
     "tail": [
-      "if [ \"$HAS_CODEX\" = \"0\" ] && [ \"$HAS_CLAUDE\" = \"0\" ] && [ \"$HAS_GROK\" = \"0\" ]; then RETRY_NAME=ckx; fi",
-      "if [ \"$SCHEDULE_FAILED\" = \"1\" ]; then ui_hint \"Retry maintenance schedule: $RETRY_NAME cron install\"; fi",
+      "if [ \"$BIN_ROOT_ON_PATH\" = \"0\" ]; then ui_path_warning; fi",
+      "if [ \"$SCHEDULE_FAILED\" = \"1\" ]; then ui_retry_hint \"Retry maintenance schedule: $RETRY_NAME cron install\"; fi",
       "if [ \"$MAINTENANCE_FAILED\" = \"1\" ]; then",
-      "  ui_hint \"After fixing the cause above, retry maintenance: cxx cron run\"",
+      "  ui_retry_hint \"After fixing the cause above, retry maintenance: cxx cron run\"",
       "fi",
-      "ui_hint \"Installed CLIs may be available even when configuration sync or another setup step failed.\"",
+      "ui_retry_hint \"Installed CLIs may be available even when configuration sync or another setup step failed.\"",
       "exit 1",
       ""
     ]
   },
   "refused-invalid-ip": {
-    "sha256": "2cefe19c1aa3e9295bee9850582f8c5056f484736df60ad4d8af68ddee521087",
-    "bytes": 48603,
-    "lines": 1366,
+    "sha256": "022a683f4a8326a364c0b8e42915da5e091bbb4e289ed6c0f3eb75084c336089",
+    "bytes": 87363,
+    "lines": 2545,
     "head": [
       "#!/bin/sh",
       "# Codex Orchestrator wrapper-v2 installer for cgx.",
@@ -1057,6 +1075,7 @@
       "HAS_CLAUDE=0",
       "HAS_GROK=1",
       "HAS_KIMI=0",
+      "UI_WORDMARK_RGB='174;174;96 174;174;96 174;174;96 174;174;96 174;174;96'",
       "CODEX_INSTALL_CURL_INSECURE=${CODEX_INSTALL_CURL_INSECURE:-0}",
       "",
       "BIN_DIR=${BIN_DIR:-/usr/local/bin}",
@@ -1066,20 +1085,20 @@
     ],
     "noticeLines": [],
     "tail": [
-      "if [ \"$HAS_CODEX\" = \"0\" ] && [ \"$HAS_CLAUDE\" = \"0\" ] && [ \"$HAS_GROK\" = \"0\" ]; then RETRY_NAME=ckx; fi",
-      "if [ \"$SCHEDULE_FAILED\" = \"1\" ]; then ui_hint \"Retry maintenance schedule: $RETRY_NAME cron install\"; fi",
+      "if [ \"$BIN_ROOT_ON_PATH\" = \"0\" ]; then ui_path_warning; fi",
+      "if [ \"$SCHEDULE_FAILED\" = \"1\" ]; then ui_retry_hint \"Retry maintenance schedule: $RETRY_NAME cron install\"; fi",
       "if [ \"$MAINTENANCE_FAILED\" = \"1\" ]; then",
-      "  ui_hint \"After fixing the cause above, retry maintenance: cxx cron run\"",
+      "  ui_retry_hint \"After fixing the cause above, retry maintenance: cxx cron run\"",
       "fi",
-      "ui_hint \"Installed CLIs may be available even when configuration sync or another setup step failed.\"",
+      "ui_retry_hint \"Installed CLIs may be available even when configuration sync or another setup step failed.\"",
       "exit 1",
       ""
     ]
   },
   "refused-null": {
-    "sha256": "8b126fad0a793a9aa2ac5fcd64a5b0ba96ea47b08b2295d773d87e755b247252",
-    "bytes": 48608,
-    "lines": 1366,
+    "sha256": "9f6af7efdf509b41ac531429776068c110a62a50c2d6d991932a92b2446d5627",
+    "bytes": 87373,
+    "lines": 2545,
     "head": [
       "#!/bin/sh",
       "# Codex Orchestrator wrapper-v2 installer for ckx.",
@@ -1109,6 +1128,7 @@
       "HAS_CLAUDE=0",
       "HAS_GROK=0",
       "HAS_KIMI=1",
+      "UI_WORDMARK_RGB='212;150;206 212;150;206 212;150;206 212;150;206 212;150;206'",
       "CODEX_INSTALL_CURL_INSECURE=${CODEX_INSTALL_CURL_INSECURE:-0}",
       "",
       "BIN_DIR=${BIN_DIR:-/usr/local/bin}",
@@ -1118,12 +1138,12 @@
     ],
     "noticeLines": [],
     "tail": [
-      "if [ \"$HAS_CODEX\" = \"0\" ] && [ \"$HAS_CLAUDE\" = \"0\" ] && [ \"$HAS_GROK\" = \"0\" ]; then RETRY_NAME=ckx; fi",
-      "if [ \"$SCHEDULE_FAILED\" = \"1\" ]; then ui_hint \"Retry maintenance schedule: $RETRY_NAME cron install\"; fi",
+      "if [ \"$BIN_ROOT_ON_PATH\" = \"0\" ]; then ui_path_warning; fi",
+      "if [ \"$SCHEDULE_FAILED\" = \"1\" ]; then ui_retry_hint \"Retry maintenance schedule: $RETRY_NAME cron install\"; fi",
       "if [ \"$MAINTENANCE_FAILED\" = \"1\" ]; then",
-      "  ui_hint \"After fixing the cause above, retry maintenance: cxx cron run\"",
+      "  ui_retry_hint \"After fixing the cause above, retry maintenance: cxx cron run\"",
       "fi",
-      "ui_hint \"Installed CLIs may be available even when configuration sync or another setup step failed.\"",
+      "ui_retry_hint \"Installed CLIs may be available even when configuration sync or another setup step failed.\"",
       "exit 1",
       ""
     ]

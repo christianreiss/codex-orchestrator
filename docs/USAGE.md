@@ -135,7 +135,11 @@ What the installer does:
   every changed crontab plus the new system entry if cleanup cannot complete.
 - Prints compact progress and installed versions. A final `READY` with exit 0
   is the success signal; `INCOMPLETE` is non-zero and includes direct retry
-  commands. The installer does not open an interactive engine session.
+  commands. On a terminal with room the same run is one live card instead
+  (`Ready`, `Needs attention` or `Incomplete`, with a row per step and engine;
+  `docs/terminal-design.md` section 11); pipes, SSH without a TTY and
+  `TERM=dumb` keep the `READY`/`INCOMPLETE` lines. The installer does not open
+  an interactive engine session.
 
 If the installer reports a conflicting wrapper path, put the selected
 `BIN_DIR` first on `PATH` or open a new shell. For an explicit per-user prefix,

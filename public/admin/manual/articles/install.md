@@ -229,7 +229,10 @@ What the installer actually does on the target machine:
    native credential generations written by detached Claude daemons.
 6. Prints `READY` only after the common wrapper, every CLI, and cron setup verifies. Any
    partial failure prints `INCOMPLETE`, exits non-zero, and gives a direct retry;
-   wrapper/config failures require minting a fresh single-use installer.
+   wrapper/config failures require minting a fresh single-use installer. On a
+   terminal with room the run is one live card that ends in `Ready`, `Needs attention`
+   or `Incomplete` (the last always with a non-zero exit); output piped to a file or
+   run over SSH without a terminal keeps the `READY`/`INCOMPLETE` lines.
 
 ## Wrapper distribution
 

@@ -1,0 +1,33 @@
+
+== CODEX ORCHESTRATOR / HOST SETUP ==
+   fixture.example | Codex + Claude | <DIR>/install-bin
+
+cxx config: fetching enabled engines...
+cxx config: ready
+  0.6.50
+clx prerequisites: ready
+  v22.0.0 / npm 10.9.2
+cxx wrapper: installing...
+cxx wrapper: ready
+  0.6.50
+cxx maintenance: scheduling
+cxx maintenance: nightly if auto-update
+cxx engine maintenance: updating CLIs + syncing configuration...
+cxx engine maintenance: completed
+cdx codex: available
+  codex-cli 0.144.6
+clx claude: available
+  2.1.215 (Claude Code)
+cdx sync: credentials synced
+clx sync: credentials synced
+----------------------------------------------
+READY | Codex + Claude installed successfully
+  cdx run       Start Codex
+  clx run       Start Claude Code
+  cdx doctor    Verify Codex setup
+  clx doctor    Verify Claude setup
+cxx PATH: not active in the parent shell
+  <DIR>/install-bin
+  Before running: export PATH="<DIR>/install-bin:$PATH"
+--- stderr ---
+--- exit 0 ---

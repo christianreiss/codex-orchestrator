@@ -1,0 +1,7 @@
+----------------------------------------------
+  This single-use installer was consumed. Fix the cause, then mint and run a fresh installer.
+--- stderr ---
+cxx preflight: <DIR>/not-a-dir/bin is not writable and sudo -n is unavailable
+  Cannot install cdx into <DIR>/not-a-dir/bin: re-run the pipe into 'sudo sh', allow passwordless sudo, or set BIN_DIR=<DIR>/home/.local/bin for a per-user install
+INCOMPLETE | Setup stopped before every requested component was ready
+--- exit 1 ---

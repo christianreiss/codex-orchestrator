@@ -1,7 +1,7 @@
 import net from 'node:net';
 import type { Engine } from '../util/engine.js';
 import { ENGINE_CLAUDE, ENGINE_CODEX, ENGINE_GROK, ENGINE_KIMI, ENGINE_COMMANDS, ENGINE_LABELS } from '../util/engine.js';
-import { ARGUMENT_GUARD, installerBody, launcherBody } from './wrapper-installer-assets.js';
+import { ARGUMENT_GUARD, installerBody, installerWordmarkRgb, launcherBody } from './wrapper-installer-assets.js';
 
 export function buildWrapperV2InstallerScript(opts: {
   fqdn: string;
@@ -50,6 +50,7 @@ HAS_CODEX=${hasCodex ? '1' : '0'}
 HAS_CLAUDE=${needsClaude ? '1' : '0'}
 HAS_GROK=${requestedEngines.includes(ENGINE_GROK) ? '1' : '0'}
 HAS_KIMI=${requestedEngines.includes(ENGINE_KIMI) ? '1' : '0'}
+UI_WORDMARK_RGB=${shellQuote(installerWordmarkRgb(requestedEngines))}
 CODEX_INSTALL_CURL_INSECURE=\${CODEX_INSTALL_CURL_INSECURE:-${defaultCurlInsecure}}
 
 BIN_DIR=\${BIN_DIR:-/usr/local/bin}
