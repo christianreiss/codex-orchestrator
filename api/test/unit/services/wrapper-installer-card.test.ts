@@ -267,6 +267,36 @@ describe.skipIf(!PTY_AVAILABLE)('installer card on a terminal', () => {
   });
 });
 
+describe('installer card painter', () => {
+  // dash loses a TERM that reaches a background subshell before it has set
+  // its own trap; an installer that relied on it waited for ever while the
+  // painter kept painting (CI, 2026-12-18). The installer stops it fast, many
+  // times over, with its own TERM trap in place.
+  it.skipIf(!SHELLS.includes('dash'))('stops every time it is asked to, however early', () => {
+    const fragment = readFileSync(join(INSTALLER_ASSET_DIR, 'installer-ui.sh'), 'utf8');
+    const start = fragment.indexOf('ui_painter_start() {');
+    const end = fragment.indexOf('\n}\n', fragment.indexOf('ui_painter_stop() {'));
+    expect(start).toBeGreaterThan(0);
+    expect(end).toBeGreaterThan(start);
+    const script = [
+      'set -eu',
+      'UI_PARENT_PID=$$ UI_STILL=0 UI_LIVE=1 UI_TICK=0.01 UI_FRAME=0 UI_PAINTER=',
+      'UI_PAINT_RUN=$(mktemp)',
+      "trap 'exit 143' TERM",
+      'ui_card_paint() { :; }',
+      fragment.slice(start, end + 2),
+      'i=0',
+      'while [ "$i" -lt 200 ]; do ui_painter_start; ui_painter_stop; i=$((i + 1)); done',
+      'rm -f "$UI_PAINT_RUN"',
+      'echo stopped "$i"',
+    ].join('\n');
+    const result = spawnSync('dash', ['-c', script], { encoding: 'utf8', timeout: 15_000 });
+    expect(result.signal).toBeNull();
+    expect(result.status).toBe(0);
+    expect(result.stdout.trim()).toBe('stopped 200');
+  });
+});
+
 describe('installer card palette', () => {
   it('uses the contract persona colours', () => {
     const contract = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../docs/contracts/status-terms.json'), 'utf8')) as {

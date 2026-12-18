@@ -142,6 +142,8 @@ export function ptyRunner(options: PtyOptions) {
       encoding: 'utf8',
       env,
       timeout: options.timeoutMs ?? 60_000,
+      // A run that hangs should fail on its timeout, not on the 1 MiB default.
+      maxBuffer: 64 * 1024 * 1024,
     });
     return { status: result.status, stdout: result.stdout ?? '', stderr: result.stderr ?? '' };
   };

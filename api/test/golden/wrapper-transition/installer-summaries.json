@@ -1,8 +1,8 @@
 {
   "codex-alone": {
-    "sha256": "6dee3b69a6170b4ea91bd8850aba6a67a7d1a62439da565c8062490691756d78",
-    "bytes": 87369,
-    "lines": 2545,
+    "sha256": "a725a8f89c2e323c5b356d8c9a83243afcbdb38b08f02f7a46ad0ba6ae29d06f",
+    "bytes": 87747,
+    "lines": 2551,
     "head": [
       "#!/bin/sh",
       "# Codex Orchestrator wrapper-v2 installer for cdx.",
@@ -53,9 +53,9 @@
     ]
   },
   "codex-insecure": {
-    "sha256": "7e0fa3e6ed408a90a81ba7bd5934f21b94fe4729e45101342137bca86734a51a",
-    "bytes": 87369,
-    "lines": 2545,
+    "sha256": "63441db0f56ba54e05e9186d8c8ced93a690a15b8c1baa6eaacf2ff62f1337a5",
+    "bytes": 87747,
+    "lines": 2551,
     "head": [
       "#!/bin/sh",
       "# Codex Orchestrator wrapper-v2 installer for cdx.",
@@ -106,9 +106,9 @@
     ]
   },
   "codex-all-peers": {
-    "sha256": "6ebafcd240c96d6b5f490c2dcac501ccb0773902654861d8d080bd9c3c3122ae",
-    "bytes": 87397,
-    "lines": 2545,
+    "sha256": "9a29c2d6a74b148c61da1befe78c4aea04a0603c3b07159829f4b2aa9e1ca255",
+    "bytes": 87775,
+    "lines": 2551,
     "head": [
       "#!/bin/sh",
       "# Codex Orchestrator wrapper-v2 installer for cdx.",
@@ -159,9 +159,9 @@
     ]
   },
   "claude-alone": {
-    "sha256": "ef48b0aee223b1b00755182c9b9f4719dc64e3ed946a151b79c6424c9df4b784",
-    "bytes": 87370,
-    "lines": 2545,
+    "sha256": "2cbb5a6bcc4bb6b746dc1ba223330f20b7dafb917df30e79d10a4e062faad427",
+    "bytes": 87748,
+    "lines": 2551,
     "head": [
       "#!/bin/sh",
       "# Codex Orchestrator wrapper-v2 installer for clx.",
@@ -212,9 +212,9 @@
     ]
   },
   "claude-insecure": {
-    "sha256": "40a16c26731e3fc149fc36b5008e29abed9da510c601b51a8ccb2b123c6e8378",
-    "bytes": 87370,
-    "lines": 2545,
+    "sha256": "85c2f60d480aeca83d8a15def02b99afa4b42c73da34b0c1a1b1f86d38ca1c23",
+    "bytes": 87748,
+    "lines": 2551,
     "head": [
       "#!/bin/sh",
       "# Codex Orchestrator wrapper-v2 installer for clx.",
@@ -265,9 +265,9 @@
     ]
   },
   "claude-all-peers": {
-    "sha256": "bee33d6bee60dc242576b93c99d95a06726843d671158f0f3b160b3d7583c39e",
-    "bytes": 87397,
-    "lines": 2545,
+    "sha256": "7ce18271869a9c4dbc4a9beb19069a8f79f71e9034a96a9865d9ccfd77f0d8cb",
+    "bytes": 87775,
+    "lines": 2551,
     "head": [
       "#!/bin/sh",
       "# Codex Orchestrator wrapper-v2 installer for clx.",
@@ -318,9 +318,9 @@
     ]
   },
   "grok-alone": {
-    "sha256": "022a683f4a8326a364c0b8e42915da5e091bbb4e289ed6c0f3eb75084c336089",
-    "bytes": 87363,
-    "lines": 2545,
+    "sha256": "b84a0c772f3a0244a831924a529bd61f49086f2ed2bfb9aa9abf71c34b3dec58",
+    "bytes": 87741,
+    "lines": 2551,
     "head": [
       "#!/bin/sh",
       "# Codex Orchestrator wrapper-v2 installer for cgx.",
@@ -371,9 +371,9 @@
     ]
   },
   "grok-insecure": {
-    "sha256": "478d83318d2d682902319da4963d07bb21f74141b55580a4ab5a42bf6bba1957",
-    "bytes": 87363,
-    "lines": 2545,
+    "sha256": "ed4ff6cc244a28f49b73194d8aeac196d33a4fdaafe3bff1ec49bc0ab6784c18",
+    "bytes": 87741,
+    "lines": 2551,
     "head": [
       "#!/bin/sh",
       "# Codex Orchestrator wrapper-v2 installer for cgx.",
@@ -424,9 +424,9 @@
     ]
   },
   "grok-all-peers": {
-    "sha256": "84ef7b988f0bf167797ff3e3f0b35d2231960859ca99bf025c574bfee1410c3b",
-    "bytes": 87397,
-    "lines": 2545,
+    "sha256": "05aa614a4b74222bd14a162ba124c52ff12d6d3f1efb1ec23c4170c653828b68",
+    "bytes": 87775,
+    "lines": 2551,
     "head": [
       "#!/bin/sh",
       "# Codex Orchestrator wrapper-v2 installer for cgx.",
@@ -477,9 +477,9 @@
     ]
   },
   "kimi-alone": {
-    "sha256": "9f6af7efdf509b41ac531429776068c110a62a50c2d6d991932a92b2446d5627",
-    "bytes": 87373,
-    "lines": 2545,
+    "sha256": "63e6498a4f92b44f22d917f43c36e47f3e6435b039db51205f3214001c3240da",
+    "bytes": 87751,
+    "lines": 2551,
     "head": [
       "#!/bin/sh",
       "# Codex Orchestrator wrapper-v2 installer for ckx.",
@@ -530,9 +530,9 @@
     ]
   },
   "kimi-insecure": {
-    "sha256": "74588036aba6c90b99e83a153a0f7ea9156ab21e82f17be438aa3c08ddc8cf48",
-    "bytes": 87373,
-    "lines": 2545,
+    "sha256": "d0f3603f56ae6ade99da7815fa94ff91a094f1f5f73e24aa0843c92ae420d2e6",
+    "bytes": 87751,
+    "lines": 2551,
     "head": [
       "#!/bin/sh",
       "# Codex Orchestrator wrapper-v2 installer for ckx.",
@@ -583,9 +583,9 @@
     ]
   },
   "kimi-all-peers": {
-    "sha256": "56a6cea68ab62afb9c63212e1fad4a0178cc49727c3ffccf3268ee8175052b06",
-    "bytes": 87397,
-    "lines": 2545,
+    "sha256": "cc307bb7c01db5df3346371c8cc2906242c506e8fe7f631837861d7f77a59787",
+    "bytes": 87775,
+    "lines": 2551,
     "head": [
       "#!/bin/sh",
       "# Codex Orchestrator wrapper-v2 installer for ckx.",
@@ -636,9 +636,9 @@
     ]
   },
   "codex-claude": {
-    "sha256": "e9ad13e2cb1afa08d733abc123f0502f158627cb46600afbafc5f24c281ffb34",
-    "bytes": 87378,
-    "lines": 2545,
+    "sha256": "1cffad32ba107341d8a19fe07d85220dce920faefa6fe3cf5f888cd2010abbc7",
+    "bytes": 87756,
+    "lines": 2551,
     "head": [
       "#!/bin/sh",
       "# Codex Orchestrator wrapper-v2 installer for cdx.",
@@ -689,9 +689,9 @@
     ]
   },
   "claude-grok-kimi": {
-    "sha256": "860ae1f3d95233d9fb2d006f08d6ce22b1cf17f74f1bcdad6705d26631ae850f",
-    "bytes": 87388,
-    "lines": 2545,
+    "sha256": "510169a4a872feb2ba0056a4a81c0be6145e6141a0b26dc295b2ad2f61132801",
+    "bytes": 87766,
+    "lines": 2551,
     "head": [
       "#!/bin/sh",
       "# Codex Orchestrator wrapper-v2 installer for clx.",
@@ -742,9 +742,9 @@
     ]
   },
   "trailing-slashes": {
-    "sha256": "6dee3b69a6170b4ea91bd8850aba6a67a7d1a62439da565c8062490691756d78",
-    "bytes": 87369,
-    "lines": 2545,
+    "sha256": "a725a8f89c2e323c5b356d8c9a83243afcbdb38b08f02f7a46ad0ba6ae29d06f",
+    "bytes": 87747,
+    "lines": 2551,
     "head": [
       "#!/bin/sh",
       "# Codex Orchestrator wrapper-v2 installer for cdx.",
@@ -795,9 +795,9 @@
     ]
   },
   "quotes-and-newlines": {
-    "sha256": "64dc23e440e33b8ce23be120709503bdd69e50ef300112dfec9028dbc610e1a9",
-    "bytes": 87391,
-    "lines": 2546,
+    "sha256": "3eead238729b47c716850beff473fd00543df7c5581e5db8111db28aebbd3afd",
+    "bytes": 87769,
+    "lines": 2552,
     "head": [
       "#!/bin/sh",
       "# Codex Orchestrator wrapper-v2 installer for clx.",
@@ -849,9 +849,9 @@
     ]
   },
   "refused-ipv4": {
-    "sha256": "4e839ad1f986f0cb84f65807a2149e1293519594076ff9fb36c9edf152db9fc9",
-    "bytes": 88284,
-    "lines": 2560,
+    "sha256": "7b3abf65f916a8e0be7a34eee3c82cce02c756b2919794c2fd567b4178c46e93",
+    "bytes": 88662,
+    "lines": 2566,
     "head": [
       "#!/bin/sh",
       "# Codex Orchestrator wrapper-v2 installer for cdx.",
@@ -918,19 +918,19 @@
         "  ui_warn \"cxx\" \"IP binding\" \"The Orchestrator saw this installer claimed from $IP_BINDING_SEEN_IP ($IP_BINDING_SEEN_FAMILY), which is not the address bound to this host's registration.\" \"this host's IP binding refused $IP_BINDING_SEEN_IP when this installer was claimed\""
       ],
       [
-        1503,
+        1509,
         "    ip_binding_notice >&2"
       ],
       [
-        2160,
+        2166,
         "ip_binding_notice"
       ],
       [
-        2546,
+        2552,
         "  ip_binding_notice"
       ],
       [
-        2552,
+        2558,
         "ip_binding_notice >&2"
       ]
     ],
@@ -946,9 +946,9 @@
     ]
   },
   "refused-ipv6-all": {
-    "sha256": "6a55b2edf5c35b6f1d37366ddfdf5609eb795516b19a321253bbbd62a15027f3",
-    "bytes": 88312,
-    "lines": 2560,
+    "sha256": "f9ba90cdad5c8c3f1e6e38fc6339923e0d3958531b49e9c7cee72817702f3917",
+    "bytes": 88690,
+    "lines": 2566,
     "head": [
       "#!/bin/sh",
       "# Codex Orchestrator wrapper-v2 installer for clx.",
@@ -1015,19 +1015,19 @@
         "  ui_warn \"cxx\" \"IP binding\" \"The Orchestrator saw this installer claimed from $IP_BINDING_SEEN_IP ($IP_BINDING_SEEN_FAMILY), which is not the address bound to this host's registration.\" \"this host's IP binding refused $IP_BINDING_SEEN_IP when this installer was claimed\""
       ],
       [
-        1503,
+        1509,
         "    ip_binding_notice >&2"
       ],
       [
-        2160,
+        2166,
         "ip_binding_notice"
       ],
       [
-        2546,
+        2552,
         "  ip_binding_notice"
       ],
       [
-        2552,
+        2558,
         "ip_binding_notice >&2"
       ]
     ],
@@ -1043,9 +1043,9 @@
     ]
   },
   "refused-invalid-ip": {
-    "sha256": "022a683f4a8326a364c0b8e42915da5e091bbb4e289ed6c0f3eb75084c336089",
-    "bytes": 87363,
-    "lines": 2545,
+    "sha256": "b84a0c772f3a0244a831924a529bd61f49086f2ed2bfb9aa9abf71c34b3dec58",
+    "bytes": 87741,
+    "lines": 2551,
     "head": [
       "#!/bin/sh",
       "# Codex Orchestrator wrapper-v2 installer for cgx.",
@@ -1096,9 +1096,9 @@
     ]
   },
   "refused-null": {
-    "sha256": "9f6af7efdf509b41ac531429776068c110a62a50c2d6d991932a92b2446d5627",
-    "bytes": 87373,
-    "lines": 2545,
+    "sha256": "63e6498a4f92b44f22d917f43c36e47f3e6435b039db51205f3214001c3240da",
+    "bytes": 87751,
+    "lines": 2551,
     "head": [
       "#!/bin/sh",
       "# Codex Orchestrator wrapper-v2 installer for ckx.",

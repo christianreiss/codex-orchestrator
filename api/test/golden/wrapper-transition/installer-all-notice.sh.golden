@@ -303,6 +303,7 @@ UI_NOTICED=0
 UI_STRAY_LOG=
 UI_DIAG_LOG=
 UI_BELOW_LOG=
+UI_PAINT_RUN=
 UI_VER_W=0
 UI_HOST=
 UI_BIN=
@@ -758,6 +759,7 @@ ui_card_begin() {
   UI_STRAY_LOG=$(mktemp "${TMPDIR:-/tmp}/cxx.ui.XXXXXX")
   UI_DIAG_LOG=$(mktemp "${TMPDIR:-/tmp}/cxx.ui.XXXXXX")
   UI_BELOW_LOG=$(mktemp "${TMPDIR:-/tmp}/cxx.ui.XXXXXX")
+  UI_PAINT_RUN=$(mktemp "${TMPDIR:-/tmp}/cxx.ui.XXXXXX")
   ui_ascii "$HOST_LABEL"
   UI_HOST=$UI_ASCII
   ui_ascii "$BIN_DIR"
@@ -778,19 +780,23 @@ ui_card_begin() {
 
 # The painter is a subshell that repaints the card it was started with, so
 # the spinner turns and the time runs while a step works in the foreground.
-# It stops between two frames on TERM, and by itself once the installer is
-# gone; only ui_step starts it and every other card call stops it first, so
-# it and the installer never write at the same time.
+# It paints only while its run file exists and stops between two frames once
+# the file is gone, and by itself once the installer is gone; only ui_step
+# starts it and every other card call stops it first, so it and the installer
+# never write at the same time. A file, not a signal, stops it: dash loses a
+# TERM that arrives before the subshell has set its own trap, and the
+# installer would then wait for a painter that never stops.
 ui_painter_start() {
   if [ "$UI_STILL" = "1" ] || [ "$UI_LIVE" != "1" ]; then return 0; fi
+  : >"$UI_PAINT_RUN"
   (
     trap - EXIT
     exec 9>&- 8>&-
     UI_PAINT_STOP=0
     trap 'UI_PAINT_STOP=1' TERM
-    while [ "$UI_PAINT_STOP" = "0" ]; do
+    while [ "$UI_PAINT_STOP" = "0" ] && [ -e "$UI_PAINT_RUN" ]; do
       sleep "$UI_TICK" || break
-      if [ "$UI_PAINT_STOP" != "0" ] || ! kill -0 "$UI_PARENT_PID" 2>/dev/null; then break; fi
+      if [ "$UI_PAINT_STOP" != "0" ] || [ ! -e "$UI_PAINT_RUN" ] || ! kill -0 "$UI_PARENT_PID" 2>/dev/null; then break; fi
       # The frame counter turns only in the painter's copy; that is the point.
       # shellcheck disable=SC2030
       UI_FRAME=$((UI_FRAME + 1))
@@ -802,7 +808,7 @@ ui_painter_start() {
 
 ui_painter_stop() {
   if [ -n "$UI_PAINTER" ]; then
-    kill "$UI_PAINTER" 2>/dev/null || true
+    rm -f "$UI_PAINT_RUN"
     wait "$UI_PAINTER" 2>/dev/null || true
     UI_PAINTER=
   fi
@@ -1475,7 +1481,7 @@ ui_abort() {
 # Invoked indirectly by on_exit below.
 # shellcheck disable=SC2329
 cleanup() {
-  for CLEAN_PATH in "$CODEX_BUNDLE" "$CLAUDE_BUNDLE" "$GROK_BUNDLE" "$KIMI_BUNDLE" "$BIN_TMP" "$STEP_LOG" "$NODE_SHIM_TMP" "$NPM_SHIM_TMP" "$UI_STRAY_LOG" "$UI_DIAG_LOG" "$UI_BELOW_LOG"; do
+  for CLEAN_PATH in "$CODEX_BUNDLE" "$CLAUDE_BUNDLE" "$GROK_BUNDLE" "$KIMI_BUNDLE" "$BIN_TMP" "$STEP_LOG" "$NODE_SHIM_TMP" "$NPM_SHIM_TMP" "$UI_STRAY_LOG" "$UI_DIAG_LOG" "$UI_BELOW_LOG" "$UI_PAINT_RUN"; do
     if [ -n "$CLEAN_PATH" ]; then rm -f "$CLEAN_PATH"; fi
   done
   for CLEAN_PATH in "$INSTALL_BIN_TMP" "$ALIAS_TMP"; do

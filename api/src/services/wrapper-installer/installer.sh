@@ -27,7 +27,7 @@ INSTALL_WITH_SUDO=0
 # Invoked indirectly by on_exit below.
 # shellcheck disable=SC2329
 cleanup() {
-  for CLEAN_PATH in "$CODEX_BUNDLE" "$CLAUDE_BUNDLE" "$GROK_BUNDLE" "$KIMI_BUNDLE" "$BIN_TMP" "$STEP_LOG" "$NODE_SHIM_TMP" "$NPM_SHIM_TMP" "$UI_STRAY_LOG" "$UI_DIAG_LOG" "$UI_BELOW_LOG"; do
+  for CLEAN_PATH in "$CODEX_BUNDLE" "$CLAUDE_BUNDLE" "$GROK_BUNDLE" "$KIMI_BUNDLE" "$BIN_TMP" "$STEP_LOG" "$NODE_SHIM_TMP" "$NPM_SHIM_TMP" "$UI_STRAY_LOG" "$UI_DIAG_LOG" "$UI_BELOW_LOG" "$UI_PAINT_RUN"; do
     if [ -n "$CLEAN_PATH" ]; then rm -f "$CLEAN_PATH"; fi
   done
   for CLEAN_PATH in "$INSTALL_BIN_TMP" "$ALIAS_TMP"; do
