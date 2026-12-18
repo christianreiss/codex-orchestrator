@@ -92,8 +92,18 @@ jobs:
     if: ${{ contains(fromJSON(needs.changes.outputs.suites), 'website') }}
     uses: ./.github/workflows/website.yml
 
+  workers:
+    needs: changes
+    if: ${{ contains(fromJSON(needs.changes.outputs.suites), 'workers') }}
+    uses: ./.github/workflows/workers.yml
+
+  e2e:
+    needs: changes
+    if: ${{ contains(fromJSON(needs.changes.outputs.suites), 'e2e') }}
+    uses: ./.github/workflows/e2e.yml
+
   all-green:
-    needs: [changes, api, frontend, wrappers, images, runner, plasmoid, android, website]
+    needs: [changes, api, frontend, wrappers, images, runner, plasmoid, android, website, workers, e2e]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -180,5 +180,120 @@ describe("frontend entries in the CI path map", () => {
       Object.keys(ALLOWED).filter((segment) => !found.has(segment)),
       [],
     );
+  });
+});
+
+/**
+ * The browser tests run on their own (`e2e` in the map), so that a change to
+ * the api does not start five browser jobs for a console it cannot touch.
+ * They run the built console against mocked routes, so what they depend on
+ * outside `frontend/` is what the console, the Playwright specs and what they
+ * import read or import — and, for a file of the api, what that file imports
+ * in turn. Every such path has to be covered by the `e2e` entries.
+ */
+const E2E_ENTRIES = (JSON.parse(readFileSync(resolve(ROOT, PATHS), "utf8")) as Record<string, string[]>).e2e ?? [];
+
+/** Literals that name a repo path without the browser tests reading it, and why. */
+const E2E_NOT_READ: Record<string, string> = {
+  "api/src": "frontend/e2e/admin-fixtures.ts: the declared_paths value of a mocked agent session",
+};
+
+/** Where the scan starts: the console, the Playwright specs and fixtures, and the configs. */
+function e2eRoots(): string[] {
+  const found: string[] = [];
+  const walk = (dir: string): void => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) walk(path);
+      else if (CODE.test(entry.name) && !/\.test\.(ts|mjs)$/.test(entry.name)) found.push(path);
+    }
+  };
+  walk(SRC);
+  walk(resolve(FRONTEND, "e2e"));
+  for (const file of readdirSync(FRONTEND)) {
+    if (/\.config\.(ts|js|mjs)$/.test(file)) found.push(resolve(FRONTEND, file));
+  }
+  return found;
+}
+
+const CODE = /\.(ts|js|mjs|svelte)$/;
+
+/** A module specifier as the bundler resolves it: as written, with `.ts`, or `.js` written for `.ts`. */
+function moduleFile(absolute: string): string | null {
+  for (const candidate of [absolute, `${absolute}.ts`, absolute.replace(/\.js$/, ".ts"), join(absolute, "index.ts")]) {
+    if (existsSync(candidate) && statSync(candidate).isFile()) return candidate;
+  }
+  return existsSync(absolute) ? absolute : null;
+}
+
+const RELATIVE_IMPORT = /(?:\bfrom|\bimport)\s*\(?\s*(['"])(\.{1,2}\/[^'"]+)\1/g;
+const fromRoot = (path: string): string => relative(ROOT, path).split(sep).join("/");
+
+/** Every repo path outside `frontend/` the browser tests depend on, with where it came from. */
+function e2eDependencies(): Map<string, string> {
+  const found = new Map<string, string>();
+  const frontendQueue = e2eRoots();
+  const seen = new Set(frontendQueue);
+  const apiQueue: string[] = [];
+  const add = (absolute: string, where: string): void => {
+    const file = moduleFile(absolute);
+    if (!file) return;
+    if (!relative(FRONTEND, file).startsWith("..")) {
+      // A module of the frontend that a spec or the console imports, such as
+      // a screenshot helper under scripts/.
+      if (CODE.test(file) && !file.includes(`${sep}node_modules${sep}`) && !seen.has(file)) {
+        seen.add(file);
+        frontendQueue.push(file);
+      }
+      return;
+    }
+    const path = fromRoot(file);
+    if (!path || path.startsWith("..") || path in E2E_NOT_READ || found.has(path)) return;
+    found.set(path, where);
+    if (path.endsWith(".ts")) apiQueue.push(file);
+  };
+  for (let file = frontendQueue.shift(); file; file = frontendQueue.shift()) {
+    const path = file;
+    stripComments(readFileSync(path, "utf8"))
+      .split("\n")
+      .forEach((line, index) => {
+        for (const match of line.matchAll(PATH_LITERAL)) {
+          const literal = match[2];
+          if (literal) add(literal.startsWith(".") ? resolve(dirname(path), literal) : resolve(ROOT, literal), `${fromRoot(path)}:${index + 1}`);
+        }
+      });
+  }
+  // What an api file the console imports imports in turn.
+  for (let file = apiQueue.shift(); file; file = apiQueue.shift()) {
+    for (const match of stripComments(readFileSync(file, "utf8")).matchAll(RELATIVE_IMPORT)) {
+      if (match[2]) add(resolve(dirname(file), match[2]), fromRoot(file));
+    }
+  }
+  return found;
+}
+
+describe("e2e entries in the CI path map", () => {
+  const dependencies = e2eDependencies();
+
+  it("follows the imports it is known to need", () => {
+    // A scan that stopped seeing these would pass everything below.
+    assert.ok(covered(E2E_ENTRIES, "frontend/src/app.html"), `no frontend/ entry under "e2e" in ${PATHS}`);
+    assert.ok(dependencies.has("api/src/services/manual-articles.ts"), JSON.stringify([...dependencies]));
+    // Only an import of manual-articles.ts reaches this one.
+    assert.equal(dependencies.get("api/src/util/timestamp.ts"), "api/src/services/manual-articles.ts");
+  });
+
+  it("covers every path the browser tests depend on", () => {
+    const uncovered = [...dependencies]
+      .filter(([path]) => !covered(E2E_ENTRIES, path))
+      .map(([path, where]) => `${where} — ${path} is missing from "e2e" in ${PATHS}`);
+    assert.deepEqual(uncovered.sort(), []);
+  });
+
+  it("keeps no stale exceptions", () => {
+    const literals = e2eRoots().flatMap((file) =>
+      [...stripComments(readFileSync(file, "utf8")).matchAll(PATH_LITERAL)].map((match) => match[2] ?? ""),
+    );
+    assert.deepEqual(Object.keys(E2E_NOT_READ).filter((path) => !literals.includes(path)), []);
   });
 });

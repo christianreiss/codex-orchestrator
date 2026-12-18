@@ -1,0 +1,26 @@
+name: workers
+
+# Called by ci.yml, which decides from .github/ci-paths.json whether to run it.
+# The worker images are built from their own directories only, so a change
+# elsewhere cannot break them; the runner image downloads every pinned CLI.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.directory }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        directory: [runner, advisor, media-worker, slop-worker]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: docker build -t ${{ matrix.directory }}:ci ${{ matrix.directory }}
+      # The pinned CLIs must offer the model no tool and attach no local file.
+      - if: matrix.directory == 'runner'
+        run: docker run --rm --network none --entrypoint python runner:ci /app/probe_no_tools.py

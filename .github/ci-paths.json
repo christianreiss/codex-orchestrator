@@ -10,7 +10,7 @@
     "docs/contracts/", "wrappers/"
   ],
   "images": [
-    ".dockerignore", "Dockerfile", "README.md", "advisor/", "api/", "docs/", "frontend/", "media-worker/", "public/", "runner/", "scripts/smoke-image.sh", "slop-worker/", "wrappers/README.md"
+    ".dockerignore", "Dockerfile", "README.md", "api/", "docs/", "frontend/", "public/", "runner/README.md", "scripts/smoke-image.sh", "wrappers/README.md"
   ],
   "runner": [
     "advisor/", "docs/auth-runner.md", "media-worker/", "runner/"
@@ -23,5 +23,12 @@
   ],
   "website": [
     "frontend/.npmrc", "frontend/package-lock.json", "frontend/package.json", "scripts/test-website-language.mjs", "website/"
+  ],
+  "workers": [
+    "advisor/", "media-worker/", "runner/", "slop-worker/"
+  ],
+  "e2e": [
+    "api/src/contracts/", "api/src/services/account-view.ts", "api/src/services/manual-articles.ts", "api/src/services/topology/types.ts", "api/src/util/timestamp.ts",
+    "api/test/fixtures/board-console.json", "docs/contracts/", "frontend/", "public/admin/"
   ]
 }
