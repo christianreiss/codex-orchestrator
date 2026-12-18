@@ -460,12 +460,14 @@ and the Docker host's build cache older than 24 hours (`--no-builder-prune` keep
 an API-only restart, or `--skip-git` to deploy the checkout as it is, without a
 pull.
 
-The deploy refuses a commit that GitHub's `stable` does not contain, uncommitted
-changes or untracked files (ignored ones are fine), and a `stable` it cannot
-fetch, before it changes anything. `--skip-git`
-does not change that. Wait for CI on `main`, or, in an emergency that cannot wait,
-pass `--allow-untested-commit`. `--stable-url URL` reads `stable` from another
-repository, for an installation that follows its own fork. A new wrapper version
+The deploy builds the commit the checkout holds at once; it does not wait for
+CI, which checks the same commit on GitHub after the push. It refuses
+uncommitted changes and untracked files (ignored ones are fine) before it
+changes anything, also with `--skip-git`. `--require-tested-commit` deploys only a
+commit that GitHub's `stable` contains, i.e. one that passed CI, and refuses a
+`stable` it cannot fetch; `bin/orchestrator update` passes it.
+`--allow-untested-commit` skips both checks. `--stable-url URL` reads `stable` from
+another repository, for an installation that follows its own fork. A new wrapper version
 is started once on this machine (`cxx --version`) before it is published.
 
 It creates no database dump, storage archive, credential copy or rollback image

@@ -79,7 +79,8 @@ cmd_update() {
     STAGE=deploy
     # Preserve detected/explicit profiles across re-exec and the deploy helper.
     # Replaced images of this installation go; the host's shared build cache stays.
-    local -a deploy_args=(--skip-git --no-builder-prune)
+    # Other installations take only commits CI has passed.
+    local -a deploy_args=(--skip-git --no-builder-prune --require-tested-commit)
     local profile
     for profile in "${INSTANCE_PROFILES[@]}"; do deploy_args+=(--profile "$profile"); done
     [[ -z "$REPO_URL" ]] || deploy_args+=(--stable-url "$REPO_URL")

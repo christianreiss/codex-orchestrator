@@ -166,7 +166,7 @@ exit ${deployExit}
 
 afterEach(() => { for (const dir of fixtures.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 
-describe('deploy.sh deploys only what stable contains', () => {
+describe('deploy.sh deploys the committed checkout at once', () => {
   const ARGS = ['--skip-wrappers', '--no-cleanup', '--no-wait', '--service', 'api', '--skip-git'];
   function deployable() {
     const f = fixture();
@@ -182,10 +182,21 @@ describe('deploy.sh deploys only what stable contains', () => {
     return { f, tested, deploy, touched };
   }
 
-  it('refuses an untested commit before it changes anything, also with --skip-git', () => {
+  it('deploys a commit CI has not passed yet, without reading stable', () => {
+    // Operator decision 2026-12-18: a feature is live minutes after the push;
+    // CI checks the same commit on GitHub afterwards.
+    const { f, deploy } = deployable();
+    f.git('remote', 'set-url', 'github', join(f.dir, 'missing.git'));
+    const r = deploy();
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain('at once; CI checks it on GitHub after the push');
+    expect(r.stdout).not.toContain('CI passed');
+  });
+
+  it('with --require-tested-commit, refuses an untested commit before it changes anything, also with --skip-git', () => {
     const { f, deploy, touched } = deployable();
     const env = readFileSync(join(f.repo, '.env'), 'utf8');
-    const r = deploy();
+    const r = deploy('--require-tested-commit');
     expect(r.status).toBe(1);
     expect(r.stderr).toContain('is not in stable');
     expect(r.stderr).toContain('--allow-untested-commit');
@@ -193,13 +204,14 @@ describe('deploy.sh deploys only what stable contains', () => {
     expect(readFileSync(join(f.repo, '.env'), 'utf8')).toBe(env);
   });
 
-  it('deploys a commit stable has moved past', () => {
+  it('with --require-tested-commit, deploys a commit stable has moved past', () => {
     const { f, tested, deploy } = deployable();
     f.git('reset', '--hard', `${tested}`);
     const github = f.git('remote', 'get-url', 'github');
     expect(spawnSync('git', ['-C', github, 'branch', '-f', 'stable', 'main'], { env: f.env }).status).toBe(0);
-    const r = deploy();
+    const r = deploy('--require-tested-commit');
     expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain('CI passed for');
   });
 
   it('refuses tracked changes on top of a tested commit', () => {
@@ -225,10 +237,10 @@ describe('deploy.sh deploys only what stable contains', () => {
     expect(touched()).toBe(false);
   });
 
-  it('refuses when stable cannot be read', () => {
+  it('with --require-tested-commit, refuses when stable cannot be read', () => {
     const { f, deploy, touched } = deployable();
     f.git('remote', 'set-url', 'github', join(f.dir, 'missing.git'));
-    const r = deploy();
+    const r = deploy('--require-tested-commit');
     expect(r.status).toBe(1);
     expect(r.stderr).toContain('could not fetch branch stable');
     expect(touched()).toBe(false);
@@ -237,7 +249,7 @@ describe('deploy.sh deploys only what stable contains', () => {
   it('takes the named emergency flag and says what it skipped', () => {
     const { f, deploy } = deployable();
     f.git('remote', 'set-url', 'github', join(f.dir, 'missing.git'));
-    const r = deploy('--allow-untested-commit');
+    const r = deploy('--require-tested-commit', '--allow-untested-commit');
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toContain('WARNING: --allow-untested-commit');
   });
@@ -729,7 +741,7 @@ else: print('{"ok":true,"checks":[]}\\n200', end='')
     expect(r.status, r.stderr).toBe(0);
     expect(f.git('rev-parse', 'HEAD')).toBe(u.target);
     expect(r.stderr).toContain('Updated CLI ran:');
-    expect(readFileSync(u.deployLog, 'utf8')).toContain('--skip-git --no-builder-prune --profile caddy');
+    expect(readFileSync(u.deployLog, 'utf8')).toContain('--skip-git --no-builder-prune --require-tested-commit --profile caddy');
     expect(existsSync(join(f.data, 'backups'))).toBe(false);
     expect(f.run(['update', '--repo-url', u.remote], { MOCK_DEPLOY_LOG: u.deployLog }).status).toBe(0);
     expect(f.calls().some(call => call.args.some(arg => arg.includes('mysqldump')))).toBe(false);
@@ -766,6 +778,8 @@ else: print('{"ok":true,"checks":[]}\\n200', end='')
     const r = f.run(['update', '--repo-url', u.remote], { MOCK_DEPLOY_LOG: u.deployLog });
     expect(r.status, r.stderr).toBe(0);
     expect(readFileSync(u.deployLog, 'utf8')).toContain(`--stable-url ${u.remote}`);
+    // Other installations take only commits CI has passed.
+    expect(readFileSync(u.deployLog, 'utf8')).toContain('--require-tested-commit');
   });
 
   it('stops an update handed over by an older CLI, which still followed main, until CI has passed', () => {

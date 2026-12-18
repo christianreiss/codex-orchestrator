@@ -23,6 +23,7 @@ skip_git=0
 no_wait=0
 skip_wrappers=0
 allow_untested_commit=0
+require_tested=0
 stable_url=""
 wrappers_published=0
 staged_wrapper_dir=""
@@ -49,17 +50,23 @@ Options:
   --service NAME       Deploy only the named compose service. Repeatable.
   --no-wait            Do not pass docker compose up --wait.
   --skip-wrappers      Do not build/publish the cxx wrapper matrix.
+  --require-tested-commit
+                       Deploy only a commit that GitHub's branch stable
+                       contains, i.e. one CI has passed (bin/orchestrator
+                       update passes this).
   --stable-url URL     Read the branch stable from URL instead of GitHub.
   --allow-untested-commit
-                       Emergency only: deploy although CI has not passed.
+                       Skip the worktree check and --require-tested-commit.
   -h, --help           Show this help.
 
-Tested commits only:
-  CI on GitHub moves the branch stable to a commit once every check passed. The
-  deploy fetches it and refuses a commit it does not contain, uncommitted
-  changes or untracked files, and a stable it cannot read. --skip-git does not
-  change that.
-  --allow-untested-commit does, for an emergency that cannot wait for CI.
+Committed code, at once:
+  The deploy builds the commit this checkout holds as soon as it is pulled; it
+  does not wait for CI, which checks the same commit on GitHub after the push
+  (operator decision 2026-12-18). It refuses uncommitted changes and untracked
+  files, which git does not hold and an image build would copy, also with
+  --skip-git. --require-tested-commit adds the CI check: CI moves the branch
+  stable to a commit once every check passed, and the deploy then refuses a
+  commit stable does not contain and a stable it cannot read.
 
 Wrappers:
   When the api is deployed, the cxx wrapper matrix is built in the
@@ -150,6 +157,9 @@ while [[ $# -gt 0 ]]; do
     --allow-untested-commit)
       allow_untested_commit=1
       ;;
+    --require-tested-commit)
+      require_tested=1
+      ;;
     --stable-url)
       [[ $# -ge 2 && -n "$2" ]] || fail "--stable-url requires a value"
       stable_url="$2"
@@ -214,21 +224,25 @@ else
 fi
 
 # Runs after the pull and before anything is written, and also for --skip-git:
-# bin/orchestrator update passes that flag.
+# bin/orchestrator update passes that flag, and --require-tested-commit.
 require_tested_commit() {
   local head stable
   if [[ "${allow_untested_commit}" -eq 1 ]]; then
-    log "WARNING: --allow-untested-commit: deploying without checking that CI passed"
+    log "WARNING: --allow-untested-commit: deploying the worktree as it is, without checking it or CI"
     return 0
   fi
-  head="$(git rev-parse HEAD 2>/dev/null)" || fail "not a git checkout, so CI cannot vouch for it; --allow-untested-commit overrides this"
+  head="$(git rev-parse HEAD 2>/dev/null)" || fail "not a git checkout; --allow-untested-commit overrides this"
   # Untracked files count too: the image build copies them, and an untracked
   # migration would run against the database. Ignored files stay allowed.
   local changed
   changed="$(git status --porcelain --untracked-files=all --ignore-submodules)" \
     || fail "could not read the worktree state of ${head}; --allow-untested-commit overrides this"
   [[ -z "${changed}" ]] \
-    || fail "the worktree has uncommitted changes or untracked files, which CI never saw: $(printf '%s\n' "${changed}" | cut -c4- | head -n 5 | paste -sd ' ' -); --allow-untested-commit overrides this"
+    || fail "the worktree has uncommitted changes or untracked files, which git does not hold: $(printf '%s\n' "${changed}" | cut -c4- | head -n 5 | paste -sd ' ' -); --allow-untested-commit overrides this"
+  if [[ "${require_tested}" -eq 0 ]]; then
+    log "deploying ${head} at once; CI checks it on GitHub after the push"
+    return 0
+  fi
   stable="$(stable_fetch "$(stable_source "${stable_url}")")" \
     || fail "could not fetch branch stable to check ${head}; --allow-untested-commit overrides this"
   git merge-base --is-ancestor "${head}" "${stable}" \
