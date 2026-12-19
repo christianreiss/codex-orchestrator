@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { supervisorFixture } from '../../helpers/supervisor.js';
 import { mutateOwnerState } from '../../../src/control-plane/state/runtime.js';
 import { stageUpdate } from '../../../src/control-plane/state/rows.js';
@@ -920,6 +920,42 @@ describe('overdrive: a drain into the quota reserve', () => {
     const drain = await startAutoDrain(f.db, { engine: 'claude', pool: await switches.pool('claude'), policy: await readAccountPolicy(f.db, 'claude'), limitPercent: 95 });
     expect(drain).toMatchObject({ account_id: B, target_percent: 90 });
     expect(drain!.overdrive).toBeUndefined();
+  });
+
+  it('keeps an auto-drain waiting at a reserve whose release has not begun yet, then opens it as points are freed', async () => {
+    // A 6 h release, the reset in 12 h: the auto-drain (24 h) starts before the release does.
+    const sixHours = [{ name: 'account_policy_claude', version: JSON.stringify({ ...DEFAULT_ACCOUNT_POLICY, reserve_release_hours: 6 }) }];
+    const f = pool({ reserveB: 10, a: { short: 20, weekly: 99 }, b: { short: 10, weekly: 40, weeklyReset: at(12 * HOUR) }, extraVersions: sixHours });
+    const switches = new AccountSwitchService(f.db, f.keyring);
+    const drain = await startAutoDrain(f.db, { engine: 'claude', pool: await switches.pool('claude'), policy: await readAccountPolicy(f.db, 'claude'), limitPercent: 95 });
+    expect(drain).toMatchObject({ account_id: B, target_percent: 100 });
+    // At 90 % the whole 10 % reserve still counts: B is at its ceiling, but the drain waits for the release.
+    await setWeekly(f, 2, 90);
+    expect((await switches.pool('claude')).find((a) => a.id === B)).toMatchObject({ score: 100, reserve_percent: 10, reserve_releasing: false });
+    await settleDrains(f.db, 'claude', await switches.pool('claude'), Date.now(), 100);
+    expect(stored(f)).toMatchObject({ state: 'active' });
+    // Three hours before the reset half the reserve is freed and the drain takes work again.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(Date.now() + 9 * HOUR);
+      const b = (await switches.pool('claude')).find((a) => a.id === B)!;
+      expect(b).toMatchObject({ score: 95, reserve_percent: 5, reserve_releasing: true });
+      await settleDrains(f.db, 'claude', await switches.pool('claude'), Date.now(), 100);
+      expect(stored(f)).toMatchObject({ state: 'active' });
+      expect(drainView(stored(f)!, b, 100).phase).toBe('open');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('ends a drain at the reserve when the policy does not release it', async () => {
+    const noRelease = [{ name: 'account_policy_claude', version: JSON.stringify({ ...DEFAULT_ACCOUNT_POLICY, reserve_release_hours: 0 }) }];
+    const f = pool({ reserveB: 10, a: { short: 20, weekly: 99 }, b: { short: 10, weekly: 40, weeklyReset: at(12 * HOUR) }, extraVersions: noRelease });
+    const switches = new AccountSwitchService(f.db, f.keyring);
+    await startAutoDrain(f.db, { engine: 'claude', pool: await switches.pool('claude'), policy: await readAccountPolicy(f.db, 'claude'), limitPercent: 95 });
+    await setWeekly(f, 2, 90);
+    await settleDrains(f.db, 'claude', await switches.pool('claude'), Date.now(), 100);
+    expect(stored(f)).toMatchObject({ state: 'returning', ended_reason: 'target_reached' });
   });
 
   it('aims an auto-drain at 100 while the reserve is released and holds it at the shrinking reserve', async () => {

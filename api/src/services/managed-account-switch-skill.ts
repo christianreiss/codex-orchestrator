@@ -42,7 +42,9 @@ in its ACCOUNT/1 notice, and no QUOTA/1 warning comes for it while the drain
 is open (the limit notice still does). account_status shows the drain on the
 account. An operator may run a drain in overdrive: it also spends the
 account's quota reserve, so the account's reserve_percent reads 0 until the
-drain ends. That is intended; keep working.
+drain ends. That is intended; keep working. In the last hours before an
+account's weekly reset its reserve also shrinks to 0 (the policy's
+reserve_release_hours), so reserve_percent reads lower then; also intended.
 
 ## Banked resets (Claude)
 

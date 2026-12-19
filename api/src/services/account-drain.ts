@@ -225,6 +225,8 @@ function supersede(drain: StoredDrain, by: number, actor: string | null, now: nu
  */
 export async function settleDrains(db: Database, engine: Engine, pool: DrainAccount[], now = Date.now(), maxTarget = 100): Promise<number> {
   let changed = 0;
+  // The engine policy's reserve release (`reserve_release_hours`): see the `target_reached` latch below.
+  const releaseHours = (await readAccountPolicy(db, engine)).reserve_release_hours ?? 0;
   // Records from before one drain per engine: the newest keeps running, the others are superseded.
   if ((await readStoredDrains(db, engine)).filter((d) => d.state === 'active').length > 1) {
     const repaired = await mutateEngineDrains(db, engine, (drains) => {
@@ -258,12 +260,16 @@ export async function settleDrains(db: Database, engine: Engine, pool: DrainAcco
     // The engine's maximum less the account's reserve: a raised reserve ends the drain where the reserve begins.
     const reserve = reservePercentOf(account!.reserve_percent);
     const reach = Math.min(drain.target_percent, maxTarget - reserve);
-    // While the reserve is being released before the weekly reset, the point
-    // where it begins moves up: a drain there below its own target waits
-    // (the score keeps it at its ceiling) instead of ending, and goes on with
-    // every point the release frees.
-    const releasing = account!.reserve_releasing === true && reserve > 0 && weekly !== null && weekly < Math.min(drain.target_percent, maxTarget);
-    let reason: DrainEndReason | null = weekly !== null && weekly >= reach && !releasing ? 'target_reached' : null;
+    // A reserve the policy releases before the account's proven weekly reset
+    // (`releasedReserve`) moves the point where it begins up to the maximum. A
+    // drain there below its own target waits (the score keeps it at its
+    // ceiling) instead of ending, also before the first point is freed, and
+    // goes on with every point the release frees. Ending it would hold the
+    // account as spent for the rest of its week, so the reserve would expire
+    // unused after all.
+    const released = !drain.overdrive && releaseHours > 0 && reserve > 0 && weeklyDeadline(account!.weekly_resets_at, now) !== null;
+    const waits = released && weekly !== null && weekly < Math.min(drain.target_percent, maxTarget);
+    let reason: DrainEndReason | null = weekly !== null && weekly >= reach && !waits ? 'target_reached' : null;
     if (!reason) {
       // A refusal at the weekly limit is the account being done. One of the 5-hour
       // window passes with it, and so does one whose window is unknown: the pool
