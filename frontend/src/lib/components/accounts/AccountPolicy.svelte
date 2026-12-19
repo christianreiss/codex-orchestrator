@@ -94,10 +94,12 @@
       // Pausing is its own choice and applies in both modes; its durations are sent only while it is on.
       const pausing = !pausable ? {} : d.pause === "on" ? { pause: "on" as const, pause_after_seconds: d.pause_after_seconds, pause_hold_seconds: d.pause_hold_seconds } : { pause: "off" as const };
       const autoDrain = autoDrainable ? { auto_drain: d.auto_drain === true } : {};
-      if (d.mode === "manual") return accountsApi.setPolicy(engine, { mode: "manual", ...pausing, ...autoDrain });
+      const release = d.reserve_release_hours !== undefined ? { reserve_release_hours: d.reserve_release_hours } : {};
+      if (d.mode === "manual") return accountsApi.setPolicy(engine, { mode: "manual", ...pausing, ...autoDrain, ...release });
       return accountsApi.setPolicy(engine, {
         ...pausing,
         ...autoDrain,
+        ...release,
         mode: "auto",
         strategy: d.strategy,
         min_dwell_minutes: d.min_dwell_minutes,
@@ -265,6 +267,15 @@
           <FormField id={`${prefix}-dwell`} label="Minimum dwell (minutes)" hint="After a switch the scope stays put at least this long, 0 to 240. Each switch rebuilds the prompt cache." error={issues.min_dwell_minutes}>
             {#snippet children(f)}
               <Input id={`${prefix}-dwell`} class="sm:max-w-48" type="number" min={0} max={240} step={1} required value={draft!.min_dwell_minutes} oninput={(e) => edit({ min_dwell_minutes: e.currentTarget.valueAsNumber })} aria-describedby={f.describedBy} aria-invalid={f.invalid} />
+            {/snippet}
+          </FormField>
+        {/if}
+
+        {#if draft.reserve_release_hours !== undefined}
+          <!-- Both modes: the quota reserve also bounds launches under the manual policy. -->
+          <FormField id={`${prefix}-reserve-release`} label="Release the quota reserve over the last N hours before a weekly reset" hint="An account's quota reserve, the share kept for your own use such as the provider's web chat, shrinks step by step to 0 over these hours before its weekly reset, so what you have not used goes to the fleet instead of expiring. 0 to 72; 0 keeps the whole reserve until the reset." error={issues.reserve_release_hours}>
+            {#snippet children(f)}
+              <Input id={`${prefix}-reserve-release`} class="sm:max-w-48" type="number" min={0} max={72} step={1} required value={draft!.reserve_release_hours} oninput={(e) => edit({ reserve_release_hours: e.currentTarget.valueAsNumber })} aria-describedby={f.describedBy} aria-invalid={f.invalid} />
             {/snippet}
           </FormField>
         {/if}

@@ -205,6 +205,8 @@ export async function companionAccounts(ctx: RouteContext) {
             // Account controls (account_actions_protocol 1): the stored reserve the app edits, and the drain with its limits.
             reserve_configured_percent: Number((row as unknown as { reserve_percent?: number | null }).reserve_percent ?? 0),
             reserve_suspended: (row as unknown as { reserve_suspended?: boolean }).reserve_suspended === true,
+            // The reserve shrinking ahead of the weekly reset (`reserve_release_hours`).
+            reserve_releasing: (row as unknown as { reserve_releasing?: boolean }).reserve_releasing === true,
             drain: drainOf(row),
             drain_min_percent: DRAIN_MIN_TARGET,
             drain_max_percent: (row as unknown as { drain_max_percent?: number | null }).drain_max_percent ?? null,

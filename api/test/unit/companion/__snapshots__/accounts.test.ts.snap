@@ -47,6 +47,7 @@ exports[`console GET /admin/accounts > keeps its full output (the default listin
         "emulation_blocked": false,
         "exhausted_until": null,
         "reserve_percent": 0,
+        "reserve_releasing": false,
         "score": 64,
         "short": 30,
         "usable": true,
@@ -129,6 +130,7 @@ exports[`console GET /admin/accounts > keeps its full output (the default listin
       "refresh_expires_at": null,
       "renewal": null,
       "reserve_percent": 0,
+      "reserve_releasing": false,
       "reserve_suspended": false,
       "sessions": [
         {
@@ -190,6 +192,7 @@ exports[`console GET /admin/accounts > keeps its full output (the default listin
         "emulation_blocked": false,
         "exhausted_until": null,
         "reserve_percent": 0,
+        "reserve_releasing": false,
         "score": 88,
         "short": 12,
         "usable": true,
@@ -272,6 +275,7 @@ exports[`console GET /admin/accounts > keeps its full output (the default listin
       "refresh_expires_at": null,
       "renewal": null,
       "reserve_percent": 0,
+      "reserve_releasing": false,
       "reserve_suspended": false,
       "sessions": [
         {
@@ -351,6 +355,7 @@ exports[`console GET /admin/accounts > keeps its full output (the default listin
         "emulation_blocked": false,
         "exhausted_until": null,
         "reserve_percent": 0,
+        "reserve_releasing": false,
         "score": null,
         "short": null,
         "usable": true,
@@ -398,6 +403,7 @@ exports[`console GET /admin/accounts > keeps its full output (the default listin
       "refresh_expires_at": null,
       "renewal": null,
       "reserve_percent": 0,
+      "reserve_releasing": false,
       "reserve_suspended": false,
       "sessions": [],
       "state": "enabled",
@@ -465,6 +471,7 @@ exports[`console GET /admin/accounts > keeps its full output (the default listin
           "emulation_blocked": false,
           "exhausted_until": null,
           "reserve_percent": 0,
+          "reserve_releasing": false,
           "score": 64,
           "short": 30,
           "usable": true,
@@ -547,6 +554,7 @@ exports[`console GET /admin/accounts > keeps its full output (the default listin
         "refresh_expires_at": null,
         "renewal": null,
         "reserve_percent": 0,
+        "reserve_releasing": false,
         "reserve_suspended": false,
         "sessions": [
           {
@@ -608,6 +616,7 @@ exports[`console GET /admin/accounts > keeps its full output (the default listin
           "emulation_blocked": false,
           "exhausted_until": null,
           "reserve_percent": 0,
+          "reserve_releasing": false,
           "score": 88,
           "short": 12,
           "usable": true,
@@ -690,6 +699,7 @@ exports[`console GET /admin/accounts > keeps its full output (the default listin
         "refresh_expires_at": null,
         "renewal": null,
         "reserve_percent": 0,
+        "reserve_releasing": false,
         "reserve_suspended": false,
         "sessions": [
           {
@@ -769,6 +779,7 @@ exports[`console GET /admin/accounts > keeps its full output (the default listin
           "emulation_blocked": false,
           "exhausted_until": null,
           "reserve_percent": 0,
+          "reserve_releasing": false,
           "score": null,
           "short": null,
           "usable": true,
@@ -816,6 +827,7 @@ exports[`console GET /admin/accounts > keeps its full output (the default listin
         "refresh_expires_at": null,
         "renewal": null,
         "reserve_percent": 0,
+        "reserve_releasing": false,
         "reserve_suspended": false,
         "sessions": [],
         "state": "enabled",

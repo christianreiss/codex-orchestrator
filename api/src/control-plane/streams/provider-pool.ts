@@ -14,7 +14,7 @@
 import type { OwnerStateSnapshot } from '../state/store.js';
 import { ConflictError } from '../../http/errors.js';
 import { accountScore, quotaWindowScore } from '../../services/account-selection.js';
-import { accountPolicyKey, parseStoredPolicy, selectForLaunch, softPreference, withDrains, type AccountPolicy, type PolicyCandidate } from '../../services/account-policy.js';
+import { accountPolicyKey, drainReserveRelease, parseStoredPolicy, reserveRelease, selectForLaunch, softPreference, withDrains, type AccountPolicy, type PolicyCandidate } from '../../services/account-policy.js';
 import { accountDrainKey, effectiveReserve, ownedDrains, parseDrain } from '../../services/account-drain/store.js';
 import { quotaUnlimited } from '../../services/quota-policy.js';
 import { ownedQuotaExhaustion } from '../../services/quota-exhaustion.js';
@@ -81,10 +81,10 @@ export interface OwnedPoolPosition {
  * (drains) and the weekly reset the policy may race.
  */
 export function ownedPoolPosition(s: OwnerStateSnapshot, engine: Engine, id: number, now: number = Date.now()): OwnedPoolPosition {
-  // An active overdrive drain suspends the reserve (`effectiveReserve`).
-  const reserve = effectiveReserve(s.accounts.get(id)?.reservePercent, parseDrain(s.setting(accountDrainKey(id)), id));
+  const configured = s.accounts.get(id)?.reservePercent;
+  const drain = parseDrain(s.setting(accountDrainKey(id)), id);
   // Unlimited quota never expires, so it has no reset to race.
-  if (quotaUnlimited((key) => s.setting(key), engine, id)) return { score: 0, weekly: null, weeklyResetsAt: null, reserve, fiveHour: false };
+  if (quotaUnlimited((key) => s.setting(key), engine, id)) return { score: 0, weekly: null, weeklyResetsAt: null, reserve: effectiveReserve(configured, drain), fiveHour: false };
   // The provider refused a turn on this account with its usage limit: a new
   // launch goes elsewhere while any other account has room.
   const exhausted = !!ownedQuotaExhaustion(s, id, now);
@@ -136,6 +136,8 @@ export function ownedPoolPosition(s: OwnerStateSnapshot, engine: Engine, id: num
     weeklyResetsAt = weekly?.reset ?? null;
     fiveHour = !!short;
   }
+  // An active overdrive drain suspends the reserve; the release before the weekly reset shrinks it (`effectiveReserve`).
+  const reserve = effectiveReserve(configured, drain, reserveRelease(parseStoredPolicy(s.setting(accountPolicyKey(engine))), weeklyResetsAt, now));
   const { score } = accountScore({ windows: values, unlimited: false, full: exhausted, reserve });
   return { score, weekly: grokWeekly !== undefined ? grokWeekly : (values[1] ?? null), weeklyResetsAt, reserve, fiveHour };
 }
@@ -167,9 +169,11 @@ export interface PoolProjection {
 export function projectPool(s: OwnerStateSnapshot, engine: Engine, now: number = Date.now()): PoolProjection {
   const leases = s.table('providerAccountSessions').all().filter((r) => isLiveLease(r, now));
   const drains = ownedDrains(s, engine);
-  const policy = withDrains(parseStoredPolicy(s.setting(accountPolicyKey(engine))), drains, (id) =>
-    effectiveReserve(s.accounts.get(id)?.reservePercent, drains.find((d) => d.account_id === id)),
-  );
+  const stored = parseStoredPolicy(s.setting(accountPolicyKey(engine)));
+  const policy = withDrains(stored, drains, (id) => {
+    const drain = drains.find((d) => d.account_id === id);
+    return effectiveReserve(s.accounts.get(id)?.reservePercent, drain, drain ? drainReserveRelease(drain, stored.reserve_release_hours, now) : null);
+  });
   const members = s.accounts.by('engine', engine).map((account) => {
     const usable = ownedAccountUsable(s, account);
     return {

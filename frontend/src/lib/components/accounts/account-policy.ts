@@ -35,17 +35,19 @@ export const STRATEGY_OPTIONS: ReadonlyArray<{ value: PolicyStrategyName; label:
  */
 export function policyFacts(policy: {
   mode: string; strategy: string; soft_ceiling: number; hard_ceiling: number; min_dwell_minutes: number;
-  spread?: string; spread_points?: number; pause?: "on" | "off"; use_up_before_reset_hours?: number;
+  spread?: string; spread_points?: number; pause?: "on" | "off"; use_up_before_reset_hours?: number; reserve_release_hours?: number;
 }): string[] {
   const pausing = policy.pause === undefined ? [] : [policy.pause === "on" ? "Pausing on" : "Pausing off"];
-  if (policy.mode === "manual") return ["Manual", ...pausing];
+  const release = policy.reserve_release_hours;
+  const releasing = release === undefined ? [] : [release > 0 ? `Release reserve ${release} h before reset` : "Reserve kept to reset"];
+  if (policy.mode === "manual") return ["Manual", ...releasing, ...pausing];
   const strategy = STRATEGY_OPTIONS.find((option) => option.value === policy.strategy);
   const limits = usesCeilings((strategy?.value ?? "balanced") as PolicyStrategyName)
     ? `Prefer below ${policy.soft_ceiling} % · use up to ${policy.hard_ceiling} %`
     : `Band ${({ eng: "tight", normal: "normal", locker: "loose" } as Record<string, string>)[policy.spread ?? "normal"] ?? policy.spread} (${policy.spread_points ?? SPREAD_POINTS[(policy.spread ?? "normal") as keyof typeof SPREAD_POINTS] ?? "?"} points)`;
   const hours = policy.use_up_before_reset_hours;
   const useUp = policy.strategy === "reset_aware" && hours !== undefined ? [hours > 0 ? `Use up ${hours} h before reset` : "No use-up before reset"] : [];
-  return ["Automatic", strategy?.label ?? policy.strategy, limits, ...useUp, `Dwell ${policy.min_dwell_minutes} min`, ...pausing];
+  return ["Automatic", strategy?.label ?? policy.strategy, limits, ...useUp, ...releasing, `Dwell ${policy.min_dwell_minutes} min`, ...pausing];
 }
 
 /**
@@ -56,7 +58,11 @@ export function policyFacts(policy: {
  */
 export function policyFactPairs(policy: Parameters<typeof policyFacts>[0]): Array<{ label: string; value: string; hint?: string }> {
   const pausing = policy.pause === undefined ? [] : [{ label: "Pausing", value: policy.pause === "on" ? "On" : "Off" }];
-  if (policy.mode === "manual") return [{ label: "Mode", value: "Manual" }, ...pausing];
+  const release = policy.reserve_release_hours;
+  const releasing = release === undefined
+    ? []
+    : [{ label: "Reserve", value: release > 0 ? `Released ${release} h before reset` : "Kept to reset", hint: "Each account's quota reserve shrinks to 0 over these hours before its weekly reset, so it does not expire unused." }];
+  if (policy.mode === "manual") return [{ label: "Mode", value: "Manual" }, ...releasing, ...pausing];
   const strategy = STRATEGY_OPTIONS.find((option) => option.value === policy.strategy);
   const spread = policy.spread ?? "normal";
   const limits = usesCeilings((strategy?.value ?? "balanced") as PolicyStrategyName)
@@ -71,6 +77,7 @@ export function policyFactPairs(policy: Parameters<typeof policyFacts>[0]): Arra
     { label: "Strategy", value: strategy?.label ?? policy.strategy, hint: strategy?.hint },
     limits,
     ...useUp,
+    ...releasing,
     { label: "Dwell", value: `${policy.min_dwell_minutes} min` },
     ...pausing,
   ];
@@ -91,9 +98,11 @@ export interface PolicyDraft {
   pause_hold_seconds?: number;
   /** Reset-aware only; absent on a server before it. */
   use_up_before_reset_hours?: number;
+  /** Both modes, every strategy; absent on a server before it. */
+  reserve_release_hours?: number;
 }
 
-type PolicyField = "soft_ceiling" | "hard_ceiling" | "min_dwell_minutes" | "pause_after_seconds" | "pause_hold_seconds" | "use_up_before_reset_hours";
+type PolicyField = "soft_ceiling" | "hard_ceiling" | "min_dwell_minutes" | "pause_after_seconds" | "pause_hold_seconds" | "use_up_before_reset_hours" | "reserve_release_hours";
 
 const whole = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value);
 
@@ -107,6 +116,9 @@ export function policyIssues(policy: PolicyDraft): Partial<Record<PolicyField, s
     if (!whole(policy.pause_hold_seconds) || policy.pause_hold_seconds < 30 || policy.pause_hold_seconds > 300)
       issues.pause_hold_seconds = "Enter a whole number of seconds from 30 to 300.";
   }
+  // The reserve release applies in both modes: the reserve also bounds launches under the manual policy.
+  if (policy.reserve_release_hours !== undefined && (!whole(policy.reserve_release_hours) || policy.reserve_release_hours < 0 || policy.reserve_release_hours > 72))
+    issues.reserve_release_hours = "Enter a whole number of hours from 0 to 72.";
   if (policy.mode !== "auto") return issues;
   if (usesCeilings(policy.strategy)) {
     if (!whole(policy.soft_ceiling) || policy.soft_ceiling < 50 || policy.soft_ceiling > 99) issues.soft_ceiling = "Enter a whole number from 50 to 99.";

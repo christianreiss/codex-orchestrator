@@ -6,7 +6,7 @@ import type { Engine } from '../util/engine.js';
 import { SettingsService } from './settings.js';
 import { appendAuditLog } from './audit-log.js';
 import { nowIso } from '../util/timestamp.js';
-import { reservePercentOf, selectAccount, selectionOrder, trialDue, weeklyDeadline, type AccountChoice } from './account-selection.js';
+import { reservePercentOf, selectAccount, selectionOrder, trialDue, weeklyDeadline, type AccountChoice, type ReserveRelease } from './account-selection.js';
 import { ownerRuntimeFor } from '../control-plane/state/runtime.js';
 import { effectiveReserve, readStoredDrains, type StoredDrain } from './account-drain/store.js';
 
@@ -44,6 +44,9 @@ const policySchema = z
     // Reset-aware only: an account whose proven weekly reset is this close is
     // used up to the hard ceiling, the soft ceiling does not hold it back. 0: off.
     use_up_before_reset_hours: z.number().int().min(0).max(72),
+    // Every strategy: an account's quota reserve shrinks linearly to 0 over
+    // this many hours before its proven weekly reset (`releasedReserve`). 0: off.
+    reserve_release_hours: z.number().int().min(0).max(72),
   })
   .strict()
   .refine((p) => p.hard_ceiling >= p.soft_ceiling, { message: 'hard_ceiling must be at least soft_ceiling' });
@@ -164,6 +167,7 @@ export const DEFAULT_ACCOUNT_POLICY: StoredAccountPolicy = {
   pause_after_seconds: 120,
   pause_hold_seconds: 90,
   use_up_before_reset_hours: 24,
+  reserve_release_hours: 24,
 };
 
 export const accountPolicyKey = (engine: Engine) => `account_policy_${engine}`;
@@ -425,20 +429,33 @@ export function parseStoredPolicy(raw: string | null | undefined): AccountPolicy
 
 export async function readAccountPolicy(db: PersistenceTransaction, engine: Engine): Promise<AccountPolicy> {
   const stored = await readStoredDrains(db, engine);
-  const reserves = await drainReserves(db, stored);
-  const policy = withDrains(parseStoredPolicy(await new SettingsService(db).getString(accountPolicyKey(engine))), stored, (id) => reserves.get(id) ?? 0);
+  const parsed = parseStoredPolicy(await new SettingsService(db).getString(accountPolicyKey(engine)));
+  const reserves = drainReserves(db, stored, parsed.reserve_release_hours);
+  const policy = withDrains(parsed, stored, (id) => reserves.get(id) ?? 0);
   return { ...policy, auto_drain: await readAutoDrain(db, engine) };
 }
 
+/**
+ * The reserve release of a drained account: a drain lives within one weekly
+ * window (it ends `window_reset`), so its `long_resets_at` is that window's reset.
+ */
+export function drainReserveRelease(drain: Pick<StoredDrain, 'long_resets_at'>, releaseHours: number, now: number): ReserveRelease {
+  return { weeklyResetsAt: drain.long_resets_at, releaseHours, now };
+}
+
 /** The quota reserves of the drained accounts (`PolicyDrain.reserve`); none without a running drain. */
-async function drainReserves(db: PersistenceTransaction, stored: StoredDrain[]): Promise<Map<number, number>> {
-  const ids = stored.filter((d) => d.state === 'active' || d.state === 'returning').map((d) => d.account_id);
-  if (!ids.length) return new Map();
-  // An active overdrive drain suspends its account's reserve (`effectiveReserve`).
-  const drainOf = (id: number) => stored.find((d) => d.account_id === id);
+function drainReserves(db: PersistenceTransaction, stored: StoredDrain[], releaseHours: number, now = Date.now()): Map<number, number> {
+  const running = stored.filter((d) => d.state === 'active' || d.state === 'returning');
+  if (!running.length) return new Map();
+  // An active overdrive drain suspends its account's reserve, and the release before the reset shrinks it (`effectiveReserve`).
   const owner = ownerRuntimeFor(db);
   const accounts = owner.state.snapshot().accounts;
-  return new Map(ids.map((id) => [id, effectiveReserve(accounts.get(id)?.reservePercent, drainOf(id))]));
+  return new Map(running.map((d) => [d.account_id, effectiveReserve(accounts.get(d.account_id)?.reservePercent, d, drainReserveRelease(d, releaseHours, now))]));
+}
+
+/** The reserve release of an account under an engine policy (`releasedReserve`). */
+export function reserveRelease(policy: Pick<AccountPolicy, 'reserve_release_hours'>, weeklyResetsAt: string | null | undefined, now: number): ReserveRelease {
+  return { weeklyResetsAt, releaseHours: policy.reserve_release_hours ?? 0, now };
 }
 
 /**

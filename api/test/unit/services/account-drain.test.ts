@@ -912,12 +912,34 @@ describe('overdrive: a drain into the quota reserve', () => {
     expect((await switches.pool('claude')).find((a) => a.id === B)).toMatchObject({ score: 100, reserve_percent: 10 });
   });
 
-  it('never runs an auto-drain into the reserve', async () => {
-    const f = pool({ reserveB: 10, a: { short: 20, weekly: 99 }, b: { short: 10, weekly: 40, weeklyReset: at(12 * HOUR) } });
+  it('never runs an auto-drain into the reserve without a reserve release', async () => {
+    const noRelease = [{ name: 'account_policy_claude', version: JSON.stringify({ ...DEFAULT_ACCOUNT_POLICY, reserve_release_hours: 0 }) }];
+    const f = pool({ reserveB: 10, a: { short: 20, weekly: 99 }, b: { short: 10, weekly: 40, weeklyReset: at(12 * HOUR) }, extraVersions: noRelease });
     const switches = new AccountSwitchService(f.db, f.keyring);
+    expect((await switches.pool('claude')).find((a) => a.id === B)).toMatchObject({ reserve_percent: 10, reserve_releasing: false });
     const drain = await startAutoDrain(f.db, { engine: 'claude', pool: await switches.pool('claude'), policy: await readAccountPolicy(f.db, 'claude'), limitPercent: 95 });
     expect(drain).toMatchObject({ account_id: B, target_percent: 90 });
     expect(drain!.overdrive).toBeUndefined();
+  });
+
+  it('aims an auto-drain at 100 while the reserve is released and holds it at the shrinking reserve', async () => {
+    // Reset in 12 h of a 24 h release: half of the 10 % reserve still counts.
+    const f = pool({ reserveB: 10, a: { short: 20, weekly: 99 }, b: { short: 10, weekly: 40, weeklyReset: at(12 * HOUR) } });
+    const switches = new AccountSwitchService(f.db, f.keyring);
+    expect((await switches.pool('claude')).find((a) => a.id === B)).toMatchObject({ score: 45, reserve_percent: 5, reserve_configured_percent: 10, reserve_releasing: true });
+    const drain = await startAutoDrain(f.db, { engine: 'claude', pool: await switches.pool('claude'), policy: await readAccountPolicy(f.db, 'claude'), limitPercent: 95 });
+    expect(drain).toMatchObject({ account_id: B, target_percent: 100 });
+    // Not overdrive: the reserve that counts still bounds it.
+    expect(drain!.overdrive).toBeUndefined();
+    // At 95 % the released 5 % hold B at its ceiling, but the drain waits for the next freed point instead of ending.
+    await setWeekly(f, 2, 95);
+    expect((await switches.pool('claude')).find((a) => a.id === B)).toMatchObject({ score: 100, used: 95 });
+    await settleDrains(f.db, 'claude', await switches.pool('claude'), Date.now(), 100);
+    expect(stored(f)).toMatchObject({ state: 'active' });
+    // At the account's limit the drain is done.
+    await setWeekly(f, 2, 100);
+    await settleDrains(f.db, 'claude', await switches.pool('claude'), Date.now(), 100);
+    expect(stored(f)).toMatchObject({ state: 'returning', ended_reason: 'target_reached' });
   });
 });
 

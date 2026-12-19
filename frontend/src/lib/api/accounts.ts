@@ -156,7 +156,7 @@ export interface ProviderAccount {
    * are the windows as scored (null without a current reading); `usable` means enabled and verified.
    * Older servers send `score` alone (then it is `used`).
    */
-  pool?: { score: number | null; used?: number | null; reserve_percent?: number; short?: number | null; weekly?: number | null; usable: boolean; emulation_blocked: boolean };
+  pool?: { score: number | null; used?: number | null; reserve_percent?: number; reserve_releasing?: boolean; short?: number | null; weekly?: number | null; usable: boolean; emulation_blocked: boolean };
   /** Quota reserve (0-50 %): points of the subscription kept for the operator's own use. */
   reserve_percent?: number;
   /** The provider refused a turn at its usage limit: the account scores 100 until `until`. */
@@ -175,6 +175,8 @@ export interface ProviderAccount {
   drain_overdrive_max_percent?: number | null;
   /** An overdrive drain runs: the configured reserve does not count until it ends. */
   reserve_suspended?: boolean;
+  /** The reserve is being released ahead of the weekly reset (`reserve_release_hours`): `pool.reserve_percent` is what still counts. */
+  reserve_releasing?: boolean;
 }
 
 /**
@@ -273,6 +275,8 @@ export interface AccountPolicy {
   pause_hold_seconds: number;
   /** Reset-aware: an account whose proven weekly reset is this many hours away is used up to `hard_ceiling`; 0 off. Absent on an older server. */
   use_up_before_reset_hours?: number;
+  /** Every strategy: an account's quota reserve shrinks linearly to 0 over this many hours before its proven weekly reset; 0 off. Absent on an older server. */
+  reserve_release_hours?: number;
   /**
    * Auto-drain: the server drains an account to 100 % in the 24 h before its weekly reset (Claude only,
    * under the automatic policy; always false elsewhere). Absent on an older server.
@@ -280,7 +284,7 @@ export interface AccountPolicy {
   auto_drain?: boolean;
 }
 export type AccountPolicyChanges = Partial<
-  Pick<AccountPolicy, "mode" | "strategy" | "spread" | "soft_ceiling" | "hard_ceiling" | "min_dwell_minutes" | "pause" | "pause_after_seconds" | "pause_hold_seconds" | "use_up_before_reset_hours" | "auto_drain">
+  Pick<AccountPolicy, "mode" | "strategy" | "spread" | "soft_ceiling" | "hard_ceiling" | "min_dwell_minutes" | "pause" | "pause_after_seconds" | "pause_hold_seconds" | "use_up_before_reset_hours" | "reserve_release_hours" | "auto_drain">
 >;
 
 /** One live scope: every session of one user on one host shares this binding. */

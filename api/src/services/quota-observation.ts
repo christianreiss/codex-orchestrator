@@ -4,6 +4,7 @@ import type { Database } from '../db/client.js';
 import { isEngine, type Engine } from '../util/engine.js';
 import { readQuotaPolicy } from './quota-policy.js';
 import { readEffectiveReserve } from './account-drain/store.js';
+import { accountPolicyKey, parseStoredPolicy } from './account-policy.js';
 import { reservedScore } from './account-selection.js';
 
 export interface QuotaRecovery {
@@ -87,8 +88,14 @@ export async function quotaSnapshot(db: Pick<Database, 'select'>, accountId: num
   return { emulation, emulation_status, account_id: account.id, account_label: account.label, account_state: account.state, engine,
     unlimited: policy.effective.unlimited, policy: policy.effective,
     // Quota reserve (0-50): points kept for the operator; the fleet treats the account as that much fuller.
-    // 0 while an overdrive drain suspends it.
-    reserve_percent: policy.effective.unlimited ? 0 : await readEffectiveReserve(db, accountId, account.reservePercent),
+    // 0 while an overdrive drain suspends it; it shrinks before a weekly reset (`releasedReserve`).
+    reserve_percent: policy.effective.unlimited
+      ? 0
+      : await readEffectiveReserve(db, accountId, account.reservePercent, {
+          weeklyResetsAt: windows.find((w) => w.kind === 'long' && w.limit_seconds === 604800 && w.source !== 'emulated')?.resets_at ?? null,
+          releaseHours: parseStoredPolicy(state.setting(accountPolicyKey(engine))).reserve_release_hours,
+          now,
+        }),
     status: policy.effective.unlimited ? 'unlimited' : !windows.length ? 'unavailable' : windows.some(w => w.status === 'stale') ? 'stale' : 'fresh',
     windows, short: windows.find(w => w.kind === 'short') ?? null, long: windows.find(w => w.kind === 'long') ?? null,
     server_time: new Date(now).toISOString(),

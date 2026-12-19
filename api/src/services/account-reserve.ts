@@ -14,11 +14,11 @@
 
 import type { PersistenceTransaction } from '../control-plane/persistence.js';
 import { ownerRuntimeFor } from '../control-plane/state/runtime.js';
-import type { Database } from '../db/client.js';
 import { ApiError } from '../http/errors.js';
 import type { Engine } from '../util/engine.js';
 import { accountCeiling } from './account-policy.js';
-import { readEffectiveReserve } from './account-drain/store.js';
+import { ownedPoolPosition } from '../control-plane/streams/provider-pool.js';
+import { reservePercentOf } from './account-selection.js';
 import { poolQuotaState } from './quota-pool.js';
 
 /** Why new work on an account would spend the operator's reserve. */
@@ -34,10 +34,18 @@ export interface QuotaReserveRefusal {
   available_at: string | null;
 }
 
-/** The account's reserve that counts now: 0 while an overdrive drain suspends it, or when the account is unknown or the store cannot be read. */
-export async function readAccountReserve(db: PersistenceTransaction, accountId: number): Promise<number> {
+/**
+ * The account's reserve that counts now, as the launch pick scores it
+ * (`ownedPoolPosition`): 0 while an overdrive drain suspends it or when the
+ * account is unknown, shrunk by the release before its weekly reset.
+ */
+export async function readAccountReserve(db: PersistenceTransaction, accountId: number, now = Date.now()): Promise<number> {
   const owner = ownerRuntimeFor(db);
-  return readEffectiveReserve(db as Database, accountId, owner.state.snapshot().accounts.get(accountId)?.reservePercent);
+  owner.assertOwner();
+  const snapshot = owner.state.snapshot();
+  const row = snapshot.accounts.get(accountId);
+  if (!row || !reservePercentOf(row.reservePercent)) return 0;
+  return ownedPoolPosition(snapshot, row.engine as Engine, accountId, now).reserve;
 }
 
 /**
@@ -47,7 +55,7 @@ export async function readAccountReserve(db: PersistenceTransaction, accountId: 
  * of 0 changes nothing).
  */
 export async function quotaReserveRefusal(db: PersistenceTransaction, engine: Engine, accountId: number, now = Date.now()): Promise<QuotaReserveRefusal | null> {
-  if (!(await readAccountReserve(db, accountId))) return null;
+  if (!(await readAccountReserve(db, accountId, now))) return null;
   const state = await poolQuotaState(db, engine, now);
   const account = state.accounts.find((a) => a.id === accountId);
   if (!account || !account.reserve_percent) return null;

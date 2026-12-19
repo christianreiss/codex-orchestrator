@@ -218,6 +218,10 @@ export const poolScore = (account: ProviderAccount): number | null => rules.pool
 export const reservePercent = (account: Pick<ProviderAccount, "pool" | "reserve_percent">): number =>
   account.pool?.reserve_percent ?? account.reserve_percent ?? 0;
 
+/** The reserve is being released ahead of the weekly reset: `reservePercent` is below `configuredReserve`. */
+export const reserveReleasing = (account: Pick<ProviderAccount, "pool" | "reserve_releasing">): boolean =>
+  account.reserve_releasing ?? account.pool?.reserve_releasing ?? false;
+
 /** The configured quota reserve, also while an overdrive drain suspends it. */
 export const configuredReserve = (account: Pick<ProviderAccount, "pool" | "reserve_percent">): number =>
   account.reserve_percent ?? account.pool?.reserve_percent ?? 0;
@@ -883,7 +887,7 @@ export function usageState(account: ProviderAccount, hostNames: ReadonlyMap<numb
     case "reserve":
       return {
         kind: "reserve", label: "Reserve",
-        detail: `${reservePercent(account)}% kept for your own use; sessions move to other accounts until it resets.${score === null ? "" : ` At ${Math.round(score)}% used.`}${tail}`,
+        detail: `${reservePercent(account)}% kept for your own use${reserveReleasing(account) ? ` (of ${configuredReserve(account)}%, released step by step before the weekly reset)` : ""}; sessions move to other accounts until it resets.${score === null ? "" : ` At ${Math.round(score)}% used.`}${tail}`,
         times: resets,
       };
     case "active":
@@ -952,6 +956,8 @@ export interface UsageCell {
   reset: string | null;
   /** The account's quota reserve on a provider window (absent: none): the meter marks 100 - reserve. */
   reserve?: number;
+  /** The configured reserve while it is being released before the weekly reset (absent: not releasing). */
+  reserveOf?: number;
 }
 
 /** A window's figure as it stands now: 100 while a refusal holds that window (`windowNow`). */
@@ -967,12 +973,13 @@ export function usageCells(account: ProviderAccount, now = Date.now()): { short:
   // mark uses the console's `reservePercent`, which also reads a top-level `reserve_percent`.
   const cells = rules.usageCells(account, now);
   const reserve = account.quota_policy?.unlimited ? 0 : reservePercent(account);
+  const releasing = reserve > 0 && reserveReleasing(account) ? { reserveOf: configuredReserve(account) } : {};
   const NOTE = { unsupported: "Quota not reported by this provider", no_reading: "Usage unavailable", waiting: "Waiting for usage data" } as const;
   const LONG_LABEL: Record<string, string | null> = { weekly: null, monthly: "Monthly", period: "Period" };
   const word = (cell: rules.UsageCell | null, long: boolean): UsageCell | null => {
     if (!cell) return null;
     const label = cell.kind === "emulated" ? `Emulated ${cell.hours}h` : long && account.engine === "grok" ? (LONG_LABEL[cell.kind] ?? null) : null;
-    return { label, used: cell.used, reset: cell.reset, ...(reserve && cell.kind !== "emulated" ? { reserve } : {}) };
+    return { label, used: cell.used, reset: cell.reset, ...(reserve && cell.kind !== "emulated" ? { reserve, ...releasing } : {}) };
   };
   return { short: word(cells.short, false), long: word(cells.long, true), note: cells.note ? NOTE[cells.note] : null };
 }

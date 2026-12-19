@@ -40,6 +40,18 @@ describe("policy form validation", () => {
     // Hidden under the other strategies: never judged there.
     assert.deepEqual(policyIssues({ ...base, use_up_before_reset_hours: 99 }), {});
   });
+  it("bounds the reserve release before a weekly reset to 0..72 whole hours, in both modes", () => {
+    assert.deepEqual(policyIssues({ ...base, reserve_release_hours: 0 }), {});
+    assert.deepEqual(policyIssues({ ...base, strategy: "balanced", reserve_release_hours: 72 }), {});
+    assert.match(policyIssues({ ...base, reserve_release_hours: 73 }).reserve_release_hours ?? "", /0 to 72/);
+    assert.ok(policyIssues({ ...base, reserve_release_hours: 2.5 }).reserve_release_hours);
+    assert.ok(policyIssues({ ...base, mode: "manual", reserve_release_hours: -1 }).reserve_release_hours);
+  });
+  it("summarises the reserve release when the server sends it", () => {
+    assert.deepEqual(policyFacts({ ...base, reserve_release_hours: 24 }), ["Automatic", "Exhaust", "Prefer below 90 % · use up to 99 %", "Release reserve 24 h before reset", "Dwell 15 min"]);
+    assert.deepEqual(policyFacts({ ...base, mode: "manual", reserve_release_hours: 0 }), ["Manual", "Reserve kept to reset"]);
+    assert.deepEqual(policyFactPairs({ ...base, reserve_release_hours: 12 }).find((pair) => pair.label === "Reserve")?.value, "Released 12 h before reset");
+  });
   it("offers the three server strategies, each with a label, a hint and one explanation", () => {
     assert.deepEqual(STRATEGY_OPTIONS.map((option) => option.value), ["balanced", "exhaust", "reset_aware"]);
     for (const option of STRATEGY_OPTIONS) assert.ok(option.label && option.hint && option.explanation.endsWith("."));

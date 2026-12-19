@@ -11,9 +11,9 @@ afterEach(() => {
 });
 
 /** One Claude account at `weekly` percent; `stored` are the `versions` rows of an operator who saved the quota mode. */
-function install(weekly: number, stored: Record<string, string> = {}, reservePercent = 0) {
+function install(weekly: number, stored: Record<string, string> = {}, reservePercent = 0, resetInMs = 3 * 86_400_000) {
   const now = new Date().toISOString();
-  const reset = new Date(Date.now() + 3 * 86_400_000).toISOString();
+  const reset = new Date(Date.now() + resetInMs).toISOString();
   const f = supervisorFixture('claude', {
     versions: Object.entries(stored).map(([name, version]) => ({ name, version, updatedAt: now })),
     providerAccounts: [{ id: 1, engine: 'claude', label: 'one', identityKey: 'identity-1', mergedIntoAccountId: null, state: 'enabled', payloadId: 11, generation: 1, reservePercent, lastSelectedAt: null, createdAt: now, updatedAt: now }],
@@ -69,5 +69,16 @@ describe('the same quota limits for hosts and server-side runs', () => {
     expect(await install(80, drain('active'), 20).host()).toMatchObject({ quota_limit_percent: 95, quota_snapshot: { reserve_percent: 0 } });
     expect(await install(80, drain('active'), 20).serverRun()).toBe(1);
     expect(await install(80, drain('ended'), 20).host()).toMatchObject({ quota_limit_percent: 75 });
+  });
+
+  it('raises the limit as the reserve is released before the weekly reset', async () => {
+    const hours = (h: number) => h * 3_600_000;
+    // 6 h before the reset, a 20 % reserve released over the default 24 h counts 5 %.
+    expect(await install(80, {}, 20, hours(6)).host()).toMatchObject({ quota_limit_percent: 90, quota_snapshot: { reserve_percent: 5 } });
+    expect(await install(80, {}, 20, hours(6)).serverRun()).toBe(1);
+    // With the release off it holds to the reset.
+    const off = { account_policy_claude: JSON.stringify({ reserve_release_hours: 0 }) };
+    expect(await install(80, off, 20, hours(6)).host()).toMatchObject({ quota_limit_percent: 75, quota_snapshot: { reserve_percent: 20 } });
+    await expect(install(80, off, 20, hours(6)).serverRun()).rejects.toMatchObject({ code: 'quota_reserve' });
   });
 });

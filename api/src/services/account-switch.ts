@@ -14,7 +14,7 @@ import { pickLaunchAccount, projectPool } from '../control-plane/streams/provide
 import { stageUpdate } from '../control-plane/state/rows.js';
 import { appendAuditLog, persistAuditLog } from './audit-log.js';
 import { wsPublisher } from '../ws/publisher.js';
-import { accountScore, quotaWindowScore, reservePercentOf } from './account-selection.js';
+import { accountScore, quotaWindowScore, releasedReserve, reservePercentOf } from './account-selection.js';
 import { emulationBlocks } from './quota-emulation.js';
 import { grokPoolWindow, type GrokUsageWindow } from './grok-usage.js';
 import { ProviderAccountsService } from './provider-accounts.js';
@@ -23,6 +23,8 @@ import { AccountPauseRounds, type PauseReportState, type PauseScopeView } from '
 import {
   SWITCH_TARGET_RULES,
   accountCeiling,
+  accountPolicyKey,
+  parseStoredPolicy,
   policyCeiling,
   poolHeadroomTarget,
   poolRecommendation,
@@ -144,6 +146,8 @@ export interface PoolAccount {
   reserve_percent?: number;
   /** The configured reserve, also while an overdrive drain suspends it (absent: `reserve_percent`). */
   reserve_configured_percent?: number;
+  /** The reserve is shrinking ahead of the weekly reset (`releasedReserve`). */
+  reserve_releasing?: boolean;
   emulation_blocked: boolean;
   /** Unlimited by quota policy: no window to save, so no reset to order by. */
   unlimited: boolean;
@@ -204,8 +208,10 @@ export interface PoolPosition {
   score: number | null;
   /** max(short, weekly) used percent; a passed reset is no reading, unlimited is 0, an emulated block or a provider refusal is 100. What people read. */
   used: number | null;
-  /** The account's quota reserve (0-50): points kept for the operator's own use. */
+  /** The account's quota reserve that counts (0-50): points kept for the operator's own use. */
   reserve_percent: number;
+  /** The reserve is shrinking ahead of the weekly reset (`releasedReserve`): `reserve_percent` is below the one given. */
+  reserve_releasing: boolean;
   /** The short and weekly window as scored (null without a current reading), for pool averages. */
   short: number | null;
   weekly: number | null;
@@ -231,6 +237,8 @@ export interface PoolPositionInput {
   refresh_state?: string | null;
   /** The account's quota reserve (`provider_accounts.reserve_percent`); absent: none. */
   reserve_percent?: number | null;
+  /** The engine policy's `reserve_release_hours`: the reserve shrinks to 0 over these hours before the weekly reset. Absent: no release. */
+  reserve_release_hours?: number | null;
 }
 
 /**
@@ -264,12 +272,15 @@ export function poolPosition(account: PoolPositionInput, now: number): PoolPosit
   // outranks every reading, which only repeats the last successful response.
   const until = account.quota_exhausted?.until;
   const exhausted = !unlimited && !!until && Date.parse(until) > now;
-  const reserve = reservePercentOf(account.reserve_percent);
+  // The reserve shrinks before a proven weekly reset; a monthly Grok period has none (`grokPoolWindow`).
+  const weeklyResetsAt = billing ? billing.weekly_resets_at : str(usage.weekly_resets_at);
+  const reserve = releasedReserve(account.reserve_percent, { weeklyResetsAt, releaseHours: account.reserve_release_hours, now });
   const { used, score } = accountScore({ windows: [short, billing ? billing.score : weekly], unlimited, full: blocked || exhausted, reserve });
   return {
     score,
     used,
     reserve_percent: reserve,
+    reserve_releasing: reserve < reservePercentOf(account.reserve_percent),
     short,
     weekly,
     usable: accountUsable({ state: account.state, verificationState: account.verification_state, refreshState: account.refresh_state ?? null }),
@@ -479,6 +490,7 @@ export class AccountSwitchService {
     const drains = await readStoredDrains(this.db, engine);
     const owned = ownerRuntimeFor(this.db).state.snapshot();
     const now = Date.now();
+    const releaseHours = parseStoredPolicy(owned.setting(accountPolicyKey(engine))).reserve_release_hours;
     const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
     const str = (v: unknown) => (typeof v === 'string' ? v : null);
     // The listed row already carries the effective quota policy and snapshot.
@@ -487,8 +499,11 @@ export class AccountSwitchService {
       .map((a) => {
         const usage = a.usage as Record<string, unknown>;
         const verification = headVerdict(owned, a);
-        // An active overdrive drain suspends the reserve for scoring and limits.
-        const position = poolPosition({ ...a, verification_state: verification, reserve_percent: effectiveReserve(a.reserve_percent, drains.find((d) => d.account_id === a.id)) }, now);
+        // An active overdrive drain suspends the reserve for scoring and limits; the release before the weekly reset shrinks it.
+        const position = poolPosition(
+          { ...a, verification_state: verification, reserve_percent: effectiveReserve(a.reserve_percent, drains.find((d) => d.account_id === a.id)), reserve_release_hours: releaseHours },
+          now,
+        );
         const billing = a.engine === 'grok' ? grokPoolWindow(usage.current_window as GrokUsageWindow | null | undefined, now) : null;
         return {
           id: a.id,
@@ -509,6 +524,7 @@ export class AccountSwitchService {
           used: position.used,
           reserve_percent: position.reserve_percent,
           reserve_configured_percent: reservePercentOf(a.reserve_percent),
+          reserve_releasing: position.reserve_releasing,
           emulation_blocked: position.emulation_blocked,
           unlimited: a.quota_policy?.unlimited === true,
           active_sessions: a.sessions.length,

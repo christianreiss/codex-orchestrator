@@ -68,6 +68,33 @@ export function reservePercentOf(value: unknown): number {
   return Math.max(0, Math.min(RESERVE_MAX_PERCENT, n));
 }
 
+/** What the reserve release needs: the account's weekly reset and the engine policy's `reserve_release_hours`. */
+export interface ReserveRelease {
+  weeklyResetsAt: string | null | undefined;
+  releaseHours: number | null | undefined;
+  now: number;
+}
+
+/**
+ * The quota reserve after its release before the weekly reset (operator
+ * decision 2026-12-19): within `releaseHours` of the account's proven weekly
+ * reset (`weeklyDeadline`, never a guess) the reserve shrinks linearly to 0,
+ * so what the operator has not used by then goes to the fleet instead of
+ * expiring. Whole points, rounded up: never less than the linear share.
+ * Without a proven reset, without a release (0 hours) or outside the window it
+ * is the configured reserve.
+ */
+export function releasedReserve(configured: unknown, release?: ReserveRelease | null): number {
+  const reserve = reservePercentOf(configured);
+  const hours = release?.releaseHours ?? 0;
+  if (!reserve || !release || !(hours > 0)) return reserve;
+  const deadline = weeklyDeadline(release.weeklyResetsAt, release.now);
+  if (deadline === null) return reserve;
+  const window = hours * 3_600_000;
+  const left = deadline - release.now;
+  return left >= window ? reserve : Math.max(0, Math.min(reserve, Math.ceil((reserve * left) / window)));
+}
+
 /**
  * The pool score with the account's quota reserve added: the fleet treats an
  * account as `reserve` points fuller than it is, so every ceiling comparison

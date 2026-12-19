@@ -123,7 +123,7 @@
         <div class="grid gap-1">
           {#if aged}<p>Last known reading{#if staleSince}, taken <Timestamp value={staleSince} />{/if}; it may be out of date.</p>{/if}
           {#each notes as note (note)}<p>{note}</p>{/each}
-          {#if reserve}<p>Reserve: {reserve}% kept for your own use, from {100 - reserve}%; sessions move to other accounts before it.</p>{/if}
+          {#if reserve}<p>Reserve: {reserve}% kept for your own use, from {100 - reserve}%; sessions move to other accounts before it.{#if cell?.reserveOf} It is released step by step before the weekly reset (configured: {cell.reserveOf}%).{/if}</p>{/if}
         </div>
       {/snippet}
     </InfoTip>

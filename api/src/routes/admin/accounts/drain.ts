@@ -5,7 +5,7 @@ import { ValidationError } from '../../../http/errors.js';
 import { AccountSwitchService, headVerdict, poolPosition, type PoolPosition } from '../../../services/account-switch.js';
 import { ownerRuntimeFor } from '../../../control-plane/state/runtime.js';
 import { effectiveReserve, reserveSuspended } from '../../../services/account-drain/store.js';
-import { accountCeiling, policyCeiling, readAccountPolicy, type AccountPolicy } from '../../../services/account-policy.js';
+import { accountCeiling, accountPolicyKey, parseStoredPolicy, policyCeiling, readAccountPolicy, type AccountPolicy } from '../../../services/account-policy.js';
 import { drainHandover, drainMaxTarget, drainViews, readStoredDrains, type DrainAccount, type DrainView } from '../../../services/account-drain.js';
 import { grokPoolWindow, type GrokUsageWindow } from '../../../services/grok-usage.js';
 import { ProviderAccountsService } from '../../../services/provider-accounts.js';
@@ -29,7 +29,20 @@ export async function withPoolPositions<T extends Listed>(db: Database, listed: 
   }
   // An account without a head pointer is not usable in the pool, whatever its newest credential reads (`headVerdict`).
   const owned = ownerRuntimeFor(db).state.snapshot();
-  return listed.map((account) => ({ ...account, pool: poolPosition({ ...account, verification_state: headVerdict(owned, account), reserve_percent: effectiveReserve(account.reserve_percent, drains.get(account.id)) }, now) }));
+  // The release before the weekly reset shrinks the reserve (`releasedReserve`), per engine policy.
+  const releaseHours = (engine: string) => parseStoredPolicy(owned.setting(accountPolicyKey(engine as Engine))).reserve_release_hours;
+  return listed.map((account) => ({
+    ...account,
+    pool: poolPosition(
+      {
+        ...account,
+        verification_state: headVerdict(owned, account),
+        reserve_percent: effectiveReserve(account.reserve_percent, drains.get(account.id)),
+        reserve_release_hours: releaseHours(account.engine),
+      },
+      now,
+    ),
+  }));
 }
 
 /** The listed accounts with their drain (`drain: null` without one) and the highest target a drain may have. */
@@ -67,6 +80,7 @@ export async function withAccountDrains<T extends ListedAccount>(db: Database, r
       exhausted_until: row.quota_exhausted?.until ?? null,
       reserve_percent: row.pool.reserve_percent,
       reserve_configured_percent: row.reserve_percent ?? 0,
+      reserve_releasing: row.pool.reserve_releasing,
     };
   };
   // An engine's drains are viewed together: an open drain behind another one is `queued`.
@@ -98,6 +112,8 @@ export async function withAccountDrains<T extends ListedAccount>(db: Database, r
         drainable && (row.reserve_percent ?? 0) > 0 ? drainMaxTarget(row.engine as Engine, engine.policy, limit, 0) : null,
       // The reserve the console shows as suspended while an overdrive drain runs.
       reserve_suspended: reserveSuspended(engine?.drains.find((d) => d.account_id === row.id)),
+      // The reserve shrinking ahead of the weekly reset (`reserve_release_hours`): `pool.reserve_percent` is what still counts.
+      reserve_releasing: row.pool.reserve_releasing,
       // A target above this runs the account past the hand-over ceiling (a drain to 100, Claude under auto).
       // It is the engine's ceiling, compared with the pool score that already carries the reserve.
       drain_ceiling_percent: engine && row.engine !== 'grok' ? engine.handover : null,
